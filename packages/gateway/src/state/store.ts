@@ -639,6 +639,11 @@ export class Store {
     queue.moveQueueItem(this.#ctx, id, by);
   }
 
+  /** Put an item ahead of everything else that is waiting (a lesson in the queue asked for to study now, QS1). */
+  queueItemToFront(id: string): void {
+    queue.queueItemToFront(this.#ctx, id);
+  }
+
   /**
    * The queue as it stands: a lesson it built that has since been started (or thrown away) has left it, and one
    * left "building" when the app last stopped waits to be built again.

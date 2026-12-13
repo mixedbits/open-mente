@@ -74,19 +74,27 @@ export class LessonQueue {
 
   /**
    * Have a lesson built. `atFront`: it is wanted now ("Start lesson", "Study": QS1), so it goes ahead of everything
-   * that is waiting; what is being built finishes first.
+   * that is waiting (what is being built finishes first), and, like practice and a roadmap, it isn't held to the
+   * most the queue holds.
    */
   add(goalId: string, conceptId: string, context: string | null, atFront = false): QueueRow {
     this.#store.tidyLessonQueue();
-    // The same lesson asked for twice is one lesson: the first stays where it is (one that failed is tried again).
+    // The same lesson asked for twice is one lesson (one that failed is tried again). It stays where it is, unless
+    // it is wanted now and still has to wait: then it goes to the front.
     const lessons = this.#store.lessonQueue().filter((q) => q.kind === "lesson");
     const same = lessons.find((q) => q.goalId === goalId && q.conceptId === conceptId && (q.context ?? null) === context);
-    if (same && same.state !== "failed") return same;
+    if (same && same.state !== "failed") {
+      if (atFront && same.state === "waiting") this.#store.queueItemToFront(same.id);
+      return this.#store.queueItem(same.id);
+    }
     // A lesson on it is ready (or under way) already: that one is what to open.
     const already = this.#alreadyThere(goalId, conceptId, context);
     if (already) throw new StateError("conflict", already);
-    if (same) return this.retry(same.id);
-    if (lessons.length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: start or remove one first.`);
+    if (same) {
+      if (atFront) this.#store.queueItemToFront(same.id);
+      return this.retry(same.id);
+    }
+    if (!atFront && lessons.length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: start or remove one first.`);
     const row = this.#store.enqueueLesson(goalId, conceptId, context, atFront);
     this.#kick();
     return row;
@@ -305,6 +313,14 @@ export class LessonQueue {
     else store.dequeueLesson(item.id);
   }
 
+  /** Resolves once no lesson is being prepared for the goal outside the queue, or the item was stopped. */
+  async #preparedElsewhere(goalId: string, signal: AbortSignal): Promise<void> {
+    const stopped = new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+    while (this.#preparer.isPreparing(goalId) && !signal.aborted) {
+      await Promise.race([this.#preparer.settled(goalId), stopped]);
+    }
+  }
+
   async #build(item: QueueRow, abort: AbortController): Promise<void> {
     if (item.kind === "practice") return this.#buildPractice(item, abort);
     if (item.kind === "plan") return this.#buildRoadmap(item, abort);
@@ -312,6 +328,12 @@ export class LessonQueue {
     const conceptId = item.conceptId!;
     const store = this.#store;
     const gone = () => !store.queueItemExists(item.id);
+    // A lesson is being prepared for the goal outside the queue (its page's, or the one made ahead of a study time):
+    // it finishes first, so two aren't written at once, and one on this very concept is found below, not written again.
+    await this.#preparedElsewhere(item.goalId, abort.signal);
+    if (gone()) return;
+    // Stopped while it waited because the models changed: it still waits, and is built with the new ones.
+    if (abort.signal.aborted) return;
     // Still something a lesson can be made about: it may have become a big topic, been broken down or linked since.
     // (Or studied another way since it was queued: then there is nothing to build.)
     const why = this.#studyable(item.goalId, conceptId) ?? this.#alreadyThere(item.goalId, conceptId, item.context);

@@ -12,6 +12,7 @@ import { Store } from "../state/store.ts";
 import { SessionPreparer } from "./prepare.ts";
 import { whyNotStudyable } from "../api/session.ts";
 import { LessonQueue } from "./queue.ts";
+import { SessionScheduler } from "./scheduler.ts";
 import { planBuildsFor } from "../planner/builds.ts";
 import { DraftSchema } from "../planner/draft.ts";
 import type { PlanBuilder } from "../planner/run-build.ts";
@@ -28,7 +29,10 @@ const LESSON = {
 
 let written: string[] = [];
 /** "hang": the model doesn't answer until the request is aborted. "fail": it answers with nothing usable. */
-let mode: "answer" | "hang" | "fail" = "answer";
+let mode: "answer" | "hang" | "fail" | "held" = "answer";
+/** With "held": the model answers once this is called. `holding`: a call is waiting for it. */
+let release: () => void = () => {};
+let holding = false;
 const streamer: Streamer = {
   streamSimple: (_m: Model, ctx: Context, opts?: SimpleStreamOptions) =>
     (async function* (): AsyncGenerator<StreamEvent> {
@@ -40,6 +44,11 @@ const streamer: Streamer = {
         throw new Error("aborted");
       }
       if (mode === "fail") throw new Error("The model is out of service.");
+      if (mode === "held") {
+        holding = true;
+        await new Promise<void>((resolve) => (release = resolve));
+        holding = false;
+      }
       const asked = JSON.stringify(ctx.messages);
       const title = ["Photosynthesis", "Respiration", "Osmosis"].find((t) => asked.includes(t)) ?? "?";
       written.push(title);
@@ -451,33 +460,138 @@ describe("a lesson asked for to study now (QS1)", () => {
     store.deleteGoal(other.id);
   });
 
-  it("asked for again, is the same item where it is; one that failed is tried again", async () => {
+  it("asked for again, is the same item, moved to the front if it was waiting; one that failed is tried again, first", async () => {
     queue.hold(true);
     await add("Photosynthesis");
     await add("Respiration");
-    // Already in the queue, behind another: it is one item, and nothing moves.
+    // Already in the queue, behind another: it is one item, and it goes ahead of what is waiting.
     expect((await study("Respiration")).status).toBe(200);
-    expect(await titles()).toEqual(["Photosynthesis", "Respiration"]);
+    expect(await titles()).toEqual(["Respiration", "Photosynthesis"]);
+    // Asked for with Build lesson, it stays where it is.
+    await add("Photosynthesis");
+    expect(await titles()).toEqual(["Respiration", "Photosynthesis"]);
     await study("Osmosis");
     await study("Osmosis");
-    expect(await titles()).toEqual(["Osmosis", "Photosynthesis", "Respiration"]);
+    expect(await titles()).toEqual(["Osmosis", "Respiration", "Photosynthesis"]);
 
     mode = "fail";
     queue.hold(false);
     await queue.settled();
     expect((await list()).items.map((i) => i.state)).toEqual(["failed", "failed", "failed"]);
     mode = "answer";
-    const again = await study("Respiration");
+    // A failed one asked for again goes ahead of what waits: here, a lesson tried again before it.
+    queue.hold(true);
+    await call("POST", `/api/lesson-queue/${(await list()).items[0]!.id}/retry`, {});
+    const again = await study("Photosynthesis");
     expect(again.status).toBe(200);
-    await queue.settled();
     expect((await list()).items.map((i) => [i.conceptTitle, i.state])).toEqual([
-      ["Osmosis", "failed"],
-      ["Photosynthesis", "failed"],
-      ["Respiration", "ready"],
+      ["Photosynthesis", "waiting"],
+      ["Osmosis", "waiting"],
+      ["Respiration", "failed"],
     ]);
+    written = [];
+    queue.hold(false);
+    await queue.settled();
+    expect(written).toEqual(["Photosynthesis", "Osmosis"]);
   });
 
-  it("is refused like any queued lesson: one that can't be studied, one ready already, a full queue", async () => {
+  it("is built or ready already: asked for again, it stays as it is", async () => {
+    mode = "hang";
+    await add("Photosynthesis");
+    await until(async () => (await list()).items[0]?.state === "building");
+    await add("Respiration");
+    await study("Photosynthesis");
+    expect((await list()).items.map((i) => [i.conceptTitle, i.state])).toEqual([
+      ["Photosynthesis", "building"],
+      ["Respiration", "waiting"],
+    ]);
+    queue.hold(true);
+    for (const item of (await list()).items) await call("DELETE", `/api/lesson-queue/${item.id}`);
+  });
+
+  it("moves across items that share a place", async () => {
+    queue.hold(true);
+    await add("Photosynthesis");
+    await add("Respiration");
+    store.db.run("UPDATE lesson_queue SET position = 7");
+    const second = (await list()).items[1]!.id;
+    expect((await call("POST", `/api/lesson-queue/${second}/move`, { by: -1 })).body.items.map((i) => i.conceptTitle)).toEqual(["Respiration", "Photosynthesis"]);
+    expect((await call("POST", `/api/lesson-queue/${second}/move`, { by: 1 })).body.items.map((i) => i.conceptTitle)).toEqual(["Photosynthesis", "Respiration"]);
+  });
+
+  it("waits for a lesson being prepared for the goal outside the queue, instead of building beside it", async () => {
+    mode = "held";
+    const prepared = preparer.ensure(goalId, undefined, false, concept.Photosynthesis!);
+    await until(() => holding);
+    mode = "answer";
+    expect((await study("Photosynthesis")).status).toBe(200);
+    expect((await study("Respiration")).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 50));
+    // Nothing is written by the queue while the other preparation runs.
+    expect((await list()).items.map((i) => i.state)).toEqual(["waiting", "waiting"]);
+    expect(written).toEqual([]);
+    release();
+    await prepared;
+    await queue.settled();
+    // The lesson prepared meanwhile is the one to start: it wasn't written twice. The other is built after it.
+    const items = (await list()).items;
+    expect(items.map((i) => [i.conceptTitle, i.state])).toEqual([
+      ["Respiration", "ready"],
+      ["Photosynthesis", "failed"],
+    ]);
+    expect(items[1]!.message).toContain("ready already");
+    expect(written).toEqual(["Photosynthesis", "Respiration"]);
+  });
+
+  it("stops waiting for that preparation when it is taken out, or the models are changed", async () => {
+    mode = "hang";
+    const prepared = preparer.ensure(goalId, undefined, false, concept.Photosynthesis!).catch(() => {});
+    await until(() => preparer.isPreparing(goalId));
+    await study("Respiration");
+    await new Promise((r) => setTimeout(r, 30));
+    const [item] = (await list()).items;
+    expect(item!.state).toBe("waiting");
+    // Taken out: the queue is free at once, though the preparation still runs.
+    await call("DELETE", `/api/lesson-queue/${item!.id}`);
+    await queue.settled();
+    expect(preparer.isPreparing(goalId)).toBe(true);
+
+    await study("Osmosis");
+    await new Promise((r) => setTimeout(r, 30));
+    // The models are changed: it stops waiting, stays in the queue, and is built with the new ones.
+    queue.hold(true);
+    queue.modelsChanged();
+    await queue.settled();
+    expect((await list()).items.map((i) => [i.conceptTitle, i.state])).toEqual([["Osmosis", "waiting"]]);
+    preparer.cancel(goalId);
+    await prepared;
+    mode = "answer";
+    queue.hold(false);
+    await queue.settled();
+    expect((await list()).items.map((i) => [i.conceptTitle, i.state])).toEqual([["Osmosis", "ready"]]);
+  });
+
+  it("keeps the gateway from preparing the goal's next lesson ahead while a lesson of it waits or is built", async () => {
+    // (The learner studies on Mondays at 18:00 UTC: this is that morning.)
+    const scheduler = new SessionScheduler(store, preparer, () => new Date("2026-12-14T12:00:00Z"));
+    expect(scheduler.due()).toContain(goalId);
+    queue.hold(true);
+    await study("Respiration");
+    expect(scheduler.due()).not.toContain(goalId);
+    // Nor while it is built, nor right after a lesson is finished.
+    const [item] = store.lessonQueue();
+    store.updateQueueItem(item!.id, { state: "building" });
+    expect(scheduler.due()).not.toContain(goalId);
+    scheduler.kick(goalId);
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(preparer.isPreparing(goalId)).toBe(false);
+    expect(written).toEqual([]);
+    // Out of the queue, the goal is the scheduler's again.
+    store.dequeueLesson(item!.id);
+    expect(scheduler.due()).toContain(goalId);
+  });
+
+  it("is refused like any queued lesson when it can't be studied or one is ready already; it isn't held to the five", async () => {
     expect((await call("POST", "/api/lesson-queue", { goal: slug, conceptId: "nope", front: true })).status).toBe(404);
     store.db.run("UPDATE concepts SET big = 1 WHERE id = ?", concept.Meiosis!);
     const big = await study("Meiosis");
@@ -492,10 +606,11 @@ describe("a lesson asked for to study now (QS1)", () => {
 
     queue.hold(true);
     for (const title of ["Respiration", "Osmosis", "Diffusion", "Mitosis"]) expect((await add(title)).status).toBe(200);
+    expect((await call("POST", "/api/lesson-queue", { goal: slug, conceptId: concept.Photosynthesis, context: "with a focus" })).status).toBe(200);
+    // The queue is full for Build lesson; a lesson asked for to study now still goes in, at the front.
+    expect((await add("Meiosis")).status).toBe(409);
     expect((await study("Meiosis")).status).toBe(200);
-    const sixth = await call("POST", "/api/lesson-queue", { goal: slug, conceptId: concept.Photosynthesis, context: "with a focus", front: true });
-    expect(sixth.status).toBe(409);
-    expect(JSON.stringify(sixth.body)).toContain("The queue holds 5 lessons at most");
+    expect(await titles()).toEqual(["Meiosis", "Respiration", "Osmosis", "Diffusion", "Mitosis", "Photosynthesis"]);
   });
 
   it("keeps the focus asked for", async () => {

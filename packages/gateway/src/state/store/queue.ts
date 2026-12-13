@@ -104,8 +104,18 @@ export function moveQueueItem(ctx: StoreContext, id: string, by: -1 | 1): void {
   const at = rows.findIndex((r) => r.id === id);
   const other = rows[at + by];
   if (at < 0 || !other) return;
-  ctx.db.run("UPDATE lesson_queue SET position = ? WHERE id = ?", other.position, id);
-  ctx.db.run("UPDATE lesson_queue SET position = ? WHERE id = ?", rows[at]!.position, other.id);
+  rows[at + by] = rows[at]!;
+  rows[at] = other;
+  // Every item is given its place anew: two that shared one (an item put ahead of the waiting ones can land on the
+  // place of the item before it) are told apart from here on.
+  rows.forEach((row, k) => ctx.db.run("UPDATE lesson_queue SET position = ? WHERE id = ?", k + 1, row.id));
+}
+
+export function queueItemToFront(ctx: StoreContext, id: string): void {
+  const firstOther = ctx.db.get<{ p: number | null }>("SELECT MIN(position) AS p FROM lesson_queue WHERE state = 'waiting' AND id != ?", id)!.p;
+  // Nothing else is waiting: it is next where it is.
+  if (firstOther === null) return;
+  ctx.db.run("UPDATE lesson_queue SET position = ? WHERE id = ?", firstOther - 1, id);
 }
 
 export function tidyLessonQueue(ctx: StoreContext, restarting = false): void {
