@@ -9,7 +9,7 @@ import type { BandId } from "../learner/band.ts";
  * skill asked of a planner that the app already does in code is left out (answer keys kept from the learner, the
  * record of supported and independent work, a lesson's layout); the rest is kept close to its words.
  */
-const CORE = `Teaching mathematics to a school student (kindergarten to grade 12). This works within the lesson design, the rules for the parts and what was said above about this student, their grade and this lesson (a refresher stays short; a young student's lesson stays within its time); where they differ, those hold.
+const CORE = `Teaching mathematics to a school student (kindergarten to grade 12). This works within the lesson design, the rules for the parts and what was said above about this student, their grade and this lesson (a refresher stays short; the lesson stays within the time given); where they differ, those hold.
 - Balance why it works (understanding), how it is done (fluency) and when to use it (application), across the parts of the lesson.
 - Build from what the student already knows. Tie together what they do or see, a picture, the words and the symbols, and say how each matches the other: showing two representations side by side is not linking them.
 - Procedures are accurate, efficient and flexible, and grounded in what they mean; a procedure is practised until the student can do it alone.
