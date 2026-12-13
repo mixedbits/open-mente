@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api.ts";
-import { toastItem } from "../LessonQueue.tsx";
+import { dismissalsKept, toastItem } from "../LessonQueue.tsx";
 
 /**
  * The lesson queue (QU1): how many lessons it holds, for the count beside its link.
@@ -12,18 +12,23 @@ export function useLessonQueue(loading: boolean) {
   const queued = queue?.items.length ?? 0;
   const [queueDismissed, setQueueDismissed] = useState<ReadonlyMap<string, api.QueueItem["state"]>>(new Map());
   const dismissQueued = (item: api.QueueItem) => setQueueDismissed((d) => new Map(d).set(item.id, item.state));
+  /** The queue as it is now: a dismissal its items have moved past is forgotten. */
+  const takeQueue = (q: api.LessonQueueView) => {
+    setQueue(q);
+    setQueueDismissed((d) => dismissalsKept(d, q));
+  };
   // Only the latest read counts: one sent before a change mustn't land after it and bring a lesson back.
   const queueReads = useRef(0);
   const readQueue = () => {
     const n = ++queueReads.current;
     return api
       .getLessonQueue()
-      .then((q) => n === queueReads.current && setQueue(q))
+      .then((q) => n === queueReads.current && takeQueue(q))
       .catch(() => {});
   };
   const queueChanged = (q: api.LessonQueueView) => {
     queueReads.current++;
-    setQueue(q);
+    takeQueue(q);
   };
   const queueBusy = !!queue?.items.some((i) => i.state === "waiting" || i.state === "building");
   useEffect(() => {

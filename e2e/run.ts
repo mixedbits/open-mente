@@ -1654,12 +1654,16 @@ try {
       await shot(page, "08a2b1-rows-dark");
       await page.emulateMedia({ colorScheme: "light" });
       // QU2: a toast says what is queued and how it's going, wherever you are, with Cancel.
+      // It is about the lesson queued last (QT1), not the one being built.
       const queueToast = page.locator(".queue-toast");
       await queueToast.getByText(/^(Lesson queued|Building a queued lesson)$/).waitFor({ timeout: 15_000 });
-      await queueToast.getByText(titles[0]!, { exact: true }).waitFor({ timeout: 15_000 });
+      await queueToast.getByText(titles[1]!, { exact: true }).waitFor({ timeout: 15_000 });
       await queueToast.getByRole("button", { name: "Cancel" }).waitFor({ timeout: 5_000 });
       await queueToast.getByText("1 more in the queue").waitFor({ timeout: 15_000 });
       await shot(page, "08a2c-queue-toast");
+      // Dismissed while it waits, it steps aside: the toast is then about the lesson queued before it.
+      await queueToast.getByRole("button", { name: "Dismiss" }).click();
+      await queueToast.getByText(titles[0]!, { exact: true }).waitFor({ timeout: 5_000 });
       const queueLink = page.locator(".sidebar-foot").getByRole("button", { name: /^Queue/ });
       await queueLink.locator(".nav-count", { hasText: "2" }).waitFor({ timeout: 15_000 });
       await queueLink.click();
