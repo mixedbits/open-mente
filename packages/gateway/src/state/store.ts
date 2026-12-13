@@ -604,9 +604,12 @@ export class Store {
     return queue.queueItem(this.#ctx, id);
   }
 
-  /** Add a lesson to the end of the queue. */
-  enqueueLesson(goalId: string, conceptId: string, context: string | null): QueueRow {
-    return queue.enqueueLesson(this.#ctx, goalId, conceptId, context);
+  /**
+   * Add a lesson to the end of the queue; `atFront` (asked for to study now, QS1): ahead of everything that is
+   * waiting instead.
+   */
+  enqueueLesson(goalId: string, conceptId: string, context: string | null, atFront = false): QueueRow {
+    return queue.enqueueLesson(this.#ctx, goalId, conceptId, context, atFront);
   }
 
   /**
@@ -634,6 +637,11 @@ export class Store {
   /** Move a lesson one place earlier (-1) or later (1) in the queue. */
   moveQueueItem(id: string, by: -1 | 1): void {
     queue.moveQueueItem(this.#ctx, id, by);
+  }
+
+  /** Put an item ahead of everything else that is waiting (a lesson in the queue asked for to study now, QS1). */
+  queueItemToFront(id: string): void {
+    queue.queueItemToFront(this.#ctx, id);
   }
 
   /**

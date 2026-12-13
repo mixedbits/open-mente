@@ -238,10 +238,17 @@ export class SessionPreparer {
     return this.#deps.store.unshelveSession(session.id, inputsHash(this.#deps.store, now));
   }
 
+  /** The concept the goal's next lesson is on, when none is chosen: the one the roadmap would teach next, if any. */
+  nextConcept(goalId: string): { id: string; title: string } | null {
+    const focus = buildBlueprint(this.#deps.store, goalId, this.#now(), null, null).focus;
+    if (!focus) return null;
+    return { id: focus.conceptId, title: focus.title };
+  }
+
   /** A queued lesson (QU1) on the concept the roadmap would teach next: what "the next lesson" should be, as built. */
   shelvedNext(goalId: string): SessionRow | undefined {
-    const next = buildBlueprint(this.#deps.store, goalId, this.#now(), null, null).focus?.conceptId;
-    return next ? this.#shelf(goalId, next, null) : undefined;
+    const next = this.nextConcept(goalId);
+    return next ? this.#shelf(goalId, next.id, null) : undefined;
   }
 
   /** Stop an in-flight preparation: model calls are aborted and the half-made session discarded. */

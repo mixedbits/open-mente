@@ -27,27 +27,33 @@ export function queueItem(ctx: StoreContext, id: string): QueueRow {
   return row;
 }
 
-export function enqueueLesson(ctx: StoreContext, goalId: string, conceptId: string, context: string | null): QueueRow {
-  const id = randomUUID();
-  const last = ctx.db.get<{ p: number | null }>("SELECT MAX(position) AS p FROM lesson_queue")!.p ?? 0;
-  ctx.db.run(
-    "INSERT INTO lesson_queue (id, goal_id, concept_id, context, position, state, created_at) VALUES (?, ?, ?, ?, ?, 'waiting', ?)",
-    id,
-    goalId,
-    conceptId,
-    context,
-    last + 1,
-    ctx.iso(),
-  );
-  return ctx.store.queueItem(id);
-}
-
 /** The place of an item that goes ahead of everything waiting. */
 function positionAheadOfWaiting(ctx: StoreContext): number {
   const firstWaiting = ctx.db.get<{ p: number | null }>("SELECT MIN(position) AS p FROM lesson_queue WHERE state = 'waiting'")!.p;
   const last = ctx.db.get<{ p: number | null }>("SELECT MAX(position) AS p FROM lesson_queue")!.p ?? 0;
   if (firstWaiting === null) return last + 1;
   return firstWaiting - 1;
+}
+
+/** The place of an item that goes after everything in the queue. */
+function positionAtTheEnd(ctx: StoreContext): number {
+  const last = ctx.db.get<{ p: number | null }>("SELECT MAX(position) AS p FROM lesson_queue")!.p ?? 0;
+  return last + 1;
+}
+
+export function enqueueLesson(ctx: StoreContext, goalId: string, conceptId: string, context: string | null, atFront: boolean): QueueRow {
+  const id = randomUUID();
+  const position = atFront ? positionAheadOfWaiting(ctx) : positionAtTheEnd(ctx);
+  ctx.db.run(
+    "INSERT INTO lesson_queue (id, goal_id, concept_id, context, position, state, created_at) VALUES (?, ?, ?, ?, ?, 'waiting', ?)",
+    id,
+    goalId,
+    conceptId,
+    context,
+    position,
+    ctx.iso(),
+  );
+  return ctx.store.queueItem(id);
 }
 
 export function enqueuePractice(ctx: StoreContext, goalId: string, conceptId: string, sessionId: string): QueueRow {
@@ -98,8 +104,18 @@ export function moveQueueItem(ctx: StoreContext, id: string, by: -1 | 1): void {
   const at = rows.findIndex((r) => r.id === id);
   const other = rows[at + by];
   if (at < 0 || !other) return;
-  ctx.db.run("UPDATE lesson_queue SET position = ? WHERE id = ?", other.position, id);
-  ctx.db.run("UPDATE lesson_queue SET position = ? WHERE id = ?", rows[at]!.position, other.id);
+  rows[at + by] = rows[at]!;
+  rows[at] = other;
+  // Every item is given its place anew: two that shared one (an item put ahead of the waiting ones can land on the
+  // place of the item before it) are told apart from here on.
+  rows.forEach((row, k) => ctx.db.run("UPDATE lesson_queue SET position = ? WHERE id = ?", k + 1, row.id));
+}
+
+export function queueItemToFront(ctx: StoreContext, id: string): void {
+  const firstOther = ctx.db.get<{ p: number | null }>("SELECT MIN(position) AS p FROM lesson_queue WHERE state = 'waiting' AND id != ?", id)!.p;
+  // Nothing else is waiting: it is next where it is.
+  if (firstOther === null) return;
+  ctx.db.run("UPDATE lesson_queue SET position = ? WHERE id = ?", firstOther - 1, id);
 }
 
 export function tidyLessonQueue(ctx: StoreContext, restarting = false): void {

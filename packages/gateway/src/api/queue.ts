@@ -12,6 +12,8 @@ const AddSchema = z.strictObject({
   conceptId: z.string().min(1).max(64),
   /** What the learner wants the lesson to focus on (H1). */
   context: z.string().trim().max(1000).optional().nullable(),
+  /** The lesson is wanted now ("Start lesson", "Study": QS1): it goes ahead of everything that is waiting. */
+  front: z.boolean().optional(),
 });
 const PracticeSchema = z.strictObject({ sessionId: z.string().min(1).max(64) });
 const PlanSchema = z.strictObject({
@@ -25,7 +27,8 @@ const HoldSchema = z.strictObject({ held: z.boolean() });
 /**
  * The lesson queue (QU1):
  * GET    /api/lesson-queue              — every learner's queued lessons, and whether the queue is held
- * POST   /api/lesson-queue              — { goal, conceptId, context? } add a lesson to the end
+ * POST   /api/lesson-queue              — { goal, conceptId, context?, front? } add a lesson to the end, or (`front`,
+ *                                         QS1) ahead of everything that is waiting
  * POST   /api/lesson-queue/practice     — { sessionId } have the practice problems of a lesson under way made (PQ1)
  * POST   /api/lesson-queue/plan         — { goal, feedback? } have the goal's roadmap built (QP1)
  * DELETE /api/lesson-queue/:id          — take it out (a lesson it built and nobody started goes with it)
@@ -62,10 +65,10 @@ export async function handleQueue(deps: SessionDeps, req: IncomingMessage, res: 
   try {
     if (path === "/api/lesson-queue" && method === "GET") return void sendJson(res, 200, queue.view()), true;
     if (path === "/api/lesson-queue" && method === "POST") {
-      const { goal: ref, conceptId, context } = AddSchema.parse(await readJsonBody(req));
+      const { goal: ref, conceptId, context, front } = AddSchema.parse(await readJsonBody(req));
       const goal = store.getGoal(ref);
       checkStudyable(store, goal, conceptId);
-      const item = queue.add(goal.id, conceptId, context?.trim() || null);
+      const item = queue.add(goal.id, conceptId, context?.trim() || null, front ?? false);
       return void sendJson(res, 200, { item, ...queue.view() }), true;
     }
     if (path === "/api/lesson-queue/practice" && method === "POST") {

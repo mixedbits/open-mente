@@ -89,7 +89,7 @@ function newLesson({ c, rows, cost, study, practice, readItem, links }: RowParts
       {estimate && <CostHint estimate={estimate.session} />}
     </span>
   );
-  const items: Item[] = [{ label: "Build and start now", hint: `Write it now and open it when it's ready${cost}`, onSelect: study }, ...practice, ...readItem, ...links];
+  const items: Item[] = [{ label: "Build and start now", hint: `Built first, ahead of the queue: start it when it's ready${cost}`, onSelect: study }, ...practice, ...readItem, ...links];
   return { main, items };
 }
 

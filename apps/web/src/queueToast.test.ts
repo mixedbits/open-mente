@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LessonQueueView, QueueItem } from "./api.ts";
-import { dismissalsKept, toastItem, toastTitle } from "./LessonQueue.tsx";
+import { dismissalsKept, dismissalsWithout, toastItem, toastTitle } from "./LessonQueue.tsx";
 
 /** A queued lesson, queued at the given second. */
 const item = (id: string, state: QueueItem["state"], second: number): QueueItem => ({
@@ -108,5 +108,21 @@ describe("what the toast calls an item", () => {
   it("still names lessons and practice problems as it did", () => {
     expect(toastTitle(item("lesson", "waiting", 1))).toBe("Lesson queued");
     expect(toastTitle({ ...item("practice", "ready", 1), kind: "practice" })).toBe("Your practice problems are ready");
+  });
+});
+
+describe("a queued item asked for again", () => {
+  it("has its toast shown again when it had been dismissed; the other dismissals stay", () => {
+    const queue = view(item("old", "waiting", 1), item("asked", "waiting", 2));
+    const dismissed = new Map<string, QueueItem["state"]>([["old", "waiting"], ["asked", "waiting"]]);
+    expect(toastItem(queue, dismissed)).toBeNull();
+    const now = dismissalsWithout(dismissed, "asked");
+    expect(toastItem(queue, now)?.id).toBe("asked");
+    expect([...now.keys()]).toEqual(["old"]);
+  });
+
+  it("changes nothing when it wasn't dismissed", () => {
+    const dismissed = new Map<string, QueueItem["state"]>([["old", "waiting"]]);
+    expect(dismissalsWithout(dismissed, "asked")).toBe(dismissed);
   });
 });

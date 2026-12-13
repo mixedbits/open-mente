@@ -853,13 +853,9 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 20px; z-index: 50; max-width: 380px; display: flex; gap: 14px; align-items: center; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 12px; background: var(--surface); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
 .toast.failed { border-color: var(--err); }
 /* The queue's toast: what it says reads across the whole toast, and its actions (up to three) go in a row under it. */
-.toasts > .toast.queue-toast { width: min(380px, calc(100vw - 32px)); flex-direction: column; align-items: stretch; gap: 10px; }
+.toast.queue-toast { width: min(380px, calc(100vw - 32px)); flex-direction: column; align-items: stretch; gap: 10px; }
 .toast.failed .toast-actions, .toast.queue-toast .toast-actions { justify-content: flex-end; align-items: center; flex-wrap: wrap; }
 .toast-error { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-/* The job toast and the lesson queue's (QU2), stacked at the bottom: neither covers the other */
-.toasts { position: fixed; left: 50%; transform: translateX(-50%); bottom: 20px; z-index: 50; display: flex; flex-direction: column-reverse; gap: 8px; align-items: center; pointer-events: none; }
-.toasts > .toast { position: static; transform: none; pointer-events: auto; width: max-content; max-width: min(380px, calc(100vw - 32px)); }
-.toasts:empty { display: none; }
 .toast-text { display: grid; gap: 2px; min-width: 0; font-size: 13.5px; }
 .toast-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast-actions { display: flex; gap: 6px; flex-shrink: 0; }

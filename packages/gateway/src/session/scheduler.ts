@@ -42,6 +42,11 @@ export class SessionScheduler {
     this.#cron?.stop();
   }
 
+  /** Is a lesson of this goal waiting in the lesson queue, or being built there? The queue is making its lesson (QS1). */
+  #queueIsBuildingFor(goalId: string): boolean {
+    return this.#store.lessonQueue().some((q) => q.kind === "lesson" && q.goalId === goalId && (q.state === "waiting" || q.state === "building"));
+  }
+
   /** Goals that need a session prepared now. Exposed for tests. */
   due(): string[] {
     const now = this.#now();
@@ -61,6 +66,7 @@ export class SessionScheduler {
       .filter((g) => soon.has(g.learnerId))
       // A research space is read, not studied in sessions (D66): a path left from its first design isn't prepared.
       .filter((g) => g.status === "active" && !g.space && this.#store.concepts(g.id).length > 0 && !this.#preparer.isPreparing(g.id))
+      .filter((g) => !this.#queueIsBuildingFor(g.id))
       .filter((g) => {
         const s = this.#store.currentSession(g.id);
         // The next lesson is waiting in the lesson queue (QU1): nothing to prepare ahead.
@@ -92,6 +98,7 @@ export class SessionScheduler {
       try {
         if (!(await this.#allowed())) return;
         if (!this.#store.currentSession(goalId) && this.#preparer.shelvedNext?.(goalId)) return; // waiting in the lesson queue (QU1)
+        if (this.#queueIsBuildingFor(goalId)) return;
         await withUsage({ background: true }, () => this.#preparer.prepare(goalId));
       } catch (err) {
         if (!(err instanceof CancelledError)) console.error(`[scheduler] ${(err as Error).message}`);

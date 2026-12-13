@@ -2,7 +2,6 @@ import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type * as api from "../api.ts";
 import type { BudgetStatus, Goal, GoalSummary, Profile, SetupState } from "../api.ts";
 import type { AssessmentStart } from "../Assessment.tsx";
-import type { Job } from "../jobs.tsx";
 import type { StandingExamStart } from "../StandingExam.tsx";
 import type { LessonQueueState } from "./useLessonQueue.ts";
 import type { View } from "./views.ts";
@@ -16,7 +15,7 @@ export function useLoadedState() {
   const [progress, setProgress] = useState<Record<string, number>>({});
   const [goal, setGoal] = useState<GoalSummary | null>(null);
   const [view, setView] = useState<View>("loading");
-  // The latest goal and view, for work that finishes later (a background job).
+  // The latest goal and view, for work that finishes later.
   const goalRef = useRef<GoalSummary | null>(null);
   const viewRef = useRef<View>("loading");
   goalRef.current = goal;
@@ -44,20 +43,11 @@ export function useOpenPageState() {
   return { practiceConcept, setPracticeConcept, worksheetId, setWorksheetId, reading, setReading, readingAt, setReadingAt, studyConcept, setStudyConcept, sessionContext, setSessionContext, pastLesson, setPastLesson, showNote, setShowNote };
 }
 
-/** One background job at a time (D59): preparing a session, shown in a toast that follows you. */
-export function useJobState() {
-  const [job, setJob] = useState<Job | null>(null);
-  const jobRef = useRef<Job | null>(null);
-  jobRef.current = job;
-  const jobRun = useRef(0);
-  const resumed = useRef(false);
-  // How to open what a finished job made, and how to run it again.
-  const jobActions = useRef<{ open: () => void; retry: () => void; cancel: () => void }>({ open: () => {}, retry: () => {}, cancel: () => {} });
-  return { job, setJob, jobRef, jobRun, resumed, jobActions };
-}
-
-/** Pages with their own state in the app: the budget, and the assessment or standing exam being taken. */
+/** Pages with their own state in the app: the budget, the assessment or standing exam being taken, and why a lesson couldn't be queued. */
 interface OtherState {
+  /** Why the lesson asked for ("Start lesson", "Study") wasn't put in the queue, said above the page. */
+  studyError: string | null;
+  setStudyError: Dispatch<SetStateAction<string | null>>;
   budget: BudgetStatus | null;
   setBudget: Dispatch<SetStateAction<BudgetStatus | null>>;
   assessment: AssessmentStart | null;
@@ -67,7 +57,7 @@ interface OtherState {
 }
 
 /** Everything the app keeps, as one render sees it: what the actions change and the pages show. */
-export type AppState = ReturnType<typeof useLoadedState> & ReturnType<typeof useOpenPageState> & ReturnType<typeof useJobState> & LessonQueueState & OtherState;
+export type AppState = ReturnType<typeof useLoadedState> & ReturnType<typeof useOpenPageState> & LessonQueueState & OtherState;
 
 export function weeklyHours(app: AppState): number {
   return (app.profile?.slots ?? []).reduce((s, x) => s + x.minutes, 0) / 60;
