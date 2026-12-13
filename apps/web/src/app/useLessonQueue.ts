@@ -1,0 +1,54 @@
+import { useEffect, useRef, useState } from "react";
+import * as api from "../api.ts";
+import { toastItem } from "../LessonQueue.tsx";
+
+/**
+ * The lesson queue (QU1): how many lessons it holds, for the count beside its link.
+ * Its toast (QU2) follows the learner like the job toast: read often while lessons are being built.
+ * `loading`: the app is still on its loading page, where the queue isn't read yet.
+ */
+export function useLessonQueue(loading: boolean) {
+  const [queue, setQueue] = useState<api.LessonQueueView | null>(null);
+  const queued = queue?.items.length ?? 0;
+  const [queueDismissed, setQueueDismissed] = useState<ReadonlyMap<string, api.QueueItem["state"]>>(new Map());
+  const dismissQueued = (item: api.QueueItem) => setQueueDismissed((d) => new Map(d).set(item.id, item.state));
+  // Only the latest read counts: one sent before a change mustn't land after it and bring a lesson back.
+  const queueReads = useRef(0);
+  const readQueue = () => {
+    const n = ++queueReads.current;
+    return api
+      .getLessonQueue()
+      .then((q) => n === queueReads.current && setQueue(q))
+      .catch(() => {});
+  };
+  const queueChanged = (q: api.LessonQueueView) => {
+    queueReads.current++;
+    setQueue(q);
+  };
+  const queueBusy = !!queue?.items.some((i) => i.state === "waiting" || i.state === "building");
+  useEffect(() => {
+    if (loading) return;
+    void readQueue();
+    const timer = setInterval(() => void readQueue(), queueBusy ? 2000 : 10_000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, queueBusy]);
+  // On every page, the queue's own included, and for every learner: it follows the learner (QU2).
+  const queueToast = toastItem(queue, queueDismissed);
+  return { queue, queued, dismissQueued, readQueue, queueChanged, queueToast };
+}
+
+export type LessonQueueState = ReturnType<typeof useLessonQueue>;
+
+/** While `held` (the models are being changed), the queue is paused: the lesson being built is built again with the new model once that is done. */
+export function useLessonQueueHeld(held: boolean) {
+  useEffect(() => {
+    if (!held) return;
+    void api.holdLessonQueue(true).catch(() => {});
+    const timer = setInterval(() => void api.holdLessonQueue(true).catch(() => {}), 20_000);
+    return () => {
+      clearInterval(timer);
+      void api.holdLessonQueue(false).catch(() => {});
+    };
+  }, [held]);
+}
