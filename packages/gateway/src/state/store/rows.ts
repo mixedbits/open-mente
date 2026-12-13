@@ -1,0 +1,109 @@
+// Rows as the database holds them, and how they become the views in `store-types.ts`.
+import type { Goal, GoalKind, QueueRow, QueueState, SchoolGrade, SelfEstimate, TargetLevel } from "../store-types.ts";
+
+export type QueueDbRow = {
+  id: string;
+  kind: "lesson" | "practice";
+  goal_id: string;
+  concept_id: string;
+  context: string | null;
+  position: number;
+  state: QueueState;
+  stage: string | null;
+  message: string | null;
+  session_id: string | null;
+  created_at: string;
+  slug: string;
+  statement: string;
+  learner_id: string;
+  learner_name: string | null;
+  title: string;
+};
+
+export const toQueueRow = (r: QueueDbRow): QueueRow => ({
+  id: r.id,
+  kind: r.kind,
+  goalId: r.goal_id,
+  goalSlug: r.slug,
+  goalStatement: r.statement,
+  learnerId: r.learner_id,
+  learnerName: r.learner_name,
+  conceptId: r.concept_id,
+  conceptTitle: r.title,
+  context: r.context,
+  position: r.position,
+  state: r.state,
+  stage: r.stage,
+  message: r.message,
+  sessionId: r.session_id,
+  createdAt: r.created_at,
+});
+
+export interface LearnerRow {
+  id: string;
+  name: string | null;
+  language: string;
+  timezone: string;
+  grade: SchoolGrade | null;
+  current: number;
+}
+
+/** Goals with the grade they are taught at (their own, else their learner's). */
+export const GOALS = "SELECT g.*, COALESCE(g.grade, l.grade) AS audience_grade FROM goals g JOIN learners l ON l.id = g.learner_id";
+
+export interface GoalRow {
+  id: string;
+  learner_id: string;
+  grade: SchoolGrade | null;
+  audience_grade: SchoolGrade | null;
+  slug: string;
+  kind: GoalKind;
+  statement: string;
+  why: string | null;
+  deadline: string | null;
+  weekly_hours: number;
+  self_estimate: SelfEstimate | null;
+  self_estimate_note: string | null;
+  target_level: TargetLevel;
+  target_note: string | null;
+  mode: "relaxed" | "strict";
+  integrity: "feedback" | "no_outside_help";
+  language: string;
+  status: Goal["status"];
+  created_at: string;
+  updated_at: string;
+  parent_goal_id: string | null;
+  parent_concept_id: string | null;
+  context: string | null;
+  space: number | null;
+  depth: Goal["depth"];
+}
+
+export const toGoal = (r: GoalRow): Goal => ({
+  id: r.id,
+  learnerId: r.learner_id,
+  grade: r.grade,
+  audienceGrade: r.audience_grade,
+  slug: r.slug,
+  kind: r.kind,
+  statement: r.statement,
+  why: r.why,
+  deadline: r.deadline,
+  weeklyHours: r.weekly_hours,
+  selfEstimate: r.self_estimate,
+  selfEstimateNote: r.self_estimate_note,
+  targetLevel: r.target_level,
+  targetNote: r.target_note,
+  mode: r.mode,
+  integrity: r.integrity,
+  language: r.language,
+  status: r.status,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+  parentGoalId: r.parent_goal_id ?? null,
+  parentConceptId: r.parent_concept_id ?? null,
+  context: r.context ?? null,
+  space: !!r.space,
+  // Chosen once; after that it is whatever the target says (Edit goal can change the target, so they can't disagree).
+  depth: r.depth ? ({ familiar: "gist", working: "conversational", proficient: "working", expert: "expert" } as const)[r.target_level] : null,
+});
