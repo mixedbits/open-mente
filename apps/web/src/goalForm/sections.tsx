@@ -1,0 +1,176 @@
+import { gradeLabel } from "../api.ts";
+import { FileTextButton } from "../FileTextButton.tsx";
+import { Options } from "./Options.tsx";
+import { KINDS, PLACEHOLDER } from "./options.ts";
+import type { GoalFormState } from "./state.ts";
+
+function pageTitle({ editing, first }: GoalFormState): string {
+  if (editing) return "Edit goal";
+  if (first) return "Set your first goal";
+  return "New goal";
+}
+
+function pageLede({ editing, started }: GoalFormState): string {
+  if (!editing) return 'Be specific. "Pass ARTH 101 with a B" gives your tutor more to work with than "learn art".';
+  if (started) {
+    return "Your roadmap and progress belong to this goal, so what it was planned for stays fixed. Time and how your tutor works can change any time. To change the rest, start the roadmap over from the goal page (that deletes your progress on it).";
+  }
+  return "Changes apply right away. If you have a roadmap, its time estimate updates to match.";
+}
+
+/** The page's title and the line under it. */
+export function pageHead(form: GoalFormState) {
+  return (
+    <div className="page-head">
+      <h1>{pageTitle(form)}</h1>
+      <p className="lede">
+        {pageLede(form)}
+      </p>
+    </div>
+  );
+}
+
+/** "What you want": the kind of goal, the goal itself, and why it matters. */
+export function wantSection(form: GoalFormState) {
+  const { editing, started, kind, setKind, statement, setStatement, namedGrade, why, setWhy } = form;
+  return (
+    <div className="section">
+      <h2>What you want</h2>
+      {editing ? (
+        <p className="hint">
+          Kind: <strong>{KINDS.find((k) => k.value === kind)?.label}</strong>. To change the kind, create a new goal.
+        </p>
+      ) : (
+        <fieldset>
+          <legend>Kind of goal</legend>
+          <Options name="kind" value={kind} options={KINDS} onChange={setKind} />
+        </fieldset>
+      )}
+      {started ? (
+        <p className="hint">
+          Your goal: <strong>{editing!.statement}</strong>. To learn something else, create a new goal.
+        </p>
+      ) : (
+        <label className="field">
+          <span>Your goal</span>
+          <input value={statement} required maxLength={200} placeholder={PLACEHOLDER[kind]} onChange={(e) => setStatement(e.target.value)} />
+          {/* Said here, where it was written, not only at the Grade menu further down. */}
+          {namedGrade && <span className="hint" role="status">This will be taught and shown for {gradeLabel(namedGrade)}, from what you wrote. Not for a student in that grade? Change it under Grade below.</span>}
+        </label>
+      )}
+      <label className="field">
+        <span>Why it matters to you <em>optional, but it helps your tutor</em></span>
+        <textarea rows={2} value={why} maxLength={1000} placeholder="e.g. I start ML coursework next term" onChange={(e) => setWhy(e.target.value)} />
+      </label>
+    </div>
+  );
+}
+
+function documentHeading({ kind, dated }: GoalFormState): string {
+  if (kind === "exam") return "Exam outline";
+  if (dated) return "Syllabus";
+  return "Start from a document";
+}
+
+function documentLabel({ kind, dated }: GoalFormState): string {
+  if (kind === "exam") return "Upload or paste the exam outline or spec";
+  if (dated) return "Upload or paste your course syllabus";
+  return "Notes, a course outline or a reading list";
+}
+
+/** A new goal's document: a syllabus or an exam outline, or material to learn from. */
+export function documentSection(form: GoalFormState) {
+  const { dated, wholePdf, pdf, setPdf, sourceText, setSourceText } = form;
+  return (
+    <div className="section">
+      <h2>{documentHeading(form)}</h2>
+      <label className="field">
+        <span>
+          {documentLabel(form)}{" "}
+          <em>{dated ? "optional, but your roadmap follows it exactly" : "optional: your roadmap is built around what it covers"}</em>
+        </span>
+        {/* (A syllabus or an exam outline says what a course covers: it isn't what is taught from, so it stays text.) */}
+        <FileTextButton maxChars={60000} onText={(text) => setSourceText(text)} {...(wholePdf ? { onPdf: setPdf } : {})} />
+        {wholePdf && pdf && (
+          <span className="hint">
+            The whole of <strong>{pdf.name}</strong> is kept with this goal, with its figures: your roadmap is planned from all of it, and lessons teach from the pages about each concept and show
+            its figures. The box below shows the first part; what is used is the PDF itself, whatever you change there.{" "}
+            <button type="button" className="link" onClick={() => setPdf(null)}>Use only the text below</button>
+          </span>
+        )}
+        <textarea
+          rows={5}
+          value={sourceText}
+          maxLength={60000}
+          placeholder={dated ? "Weeks, units, readings, exam and due dates…" : "Or paste it here"}
+          onChange={(e) => setSourceText(e.target.value)}
+        />
+      </label>
+    </div>
+  );
+}
+
+function deadlineLabel({ kind, dated }: GoalFormState): string {
+  if (!dated) return "Deadline";
+  if (kind === "exam") return "Exam date";
+  return "Final exam or course end";
+}
+
+/** "Time": the deadline and the hours per week. */
+export function timeSection(form: GoalFormState) {
+  const { editing, deadline, setDeadline, hours, setHours, today } = form;
+  return (
+    <div className="section">
+      <h2>Time</h2>
+      <div className="grid-2">
+        <div className="field">
+          <label htmlFor="goal-deadline">
+            <span>{deadlineLabel(form)} <em>optional</em></span>
+          </label>
+          <div className="date-row">
+            <input id="goal-deadline" type="date" className={deadline ? "" : "unset"} value={deadline} {...(editing ? {} : { min: today })} onChange={(e) => setDeadline(e.target.value)} />
+            {deadline && <button type="button" className="btn ghost small" onClick={() => setDeadline("")}>Clear</button>}
+          </div>
+          <span className="hint">
+            {deadline ? "The plan is paced to this date." : "No date set: your finish date comes from your hours per week and the roadmap's estimate."}
+          </span>
+        </div>
+        <label className="field">
+          <span>Hours per week</span>
+          <input type="number" min={0.5} max={80} step={0.5} value={hours} required onChange={(e) => setHours(Number(e.target.value))} />
+        </label>
+      </div>
+    </div>
+  );
+}
+
+/** "How your tutor works": relaxed or strict, and whether graded work allows outside help. */
+export function tutorSection(form: GoalFormState) {
+  const { kind, dated, mode, setMode, noOutsideHelp, setNoOutsideHelp } = form;
+  return (
+    <div className="section">
+      <h2>How your tutor works</h2>
+      <div className="cards" role="radiogroup">
+        <label className={`card-choice ${mode === "relaxed" ? "selected" : ""}`}>
+          <input type="radio" name="mode" checked={mode === "relaxed"} onChange={() => setMode("relaxed")} />
+          <span className="option-label">Relaxed</span>
+          <span className="option-hint">Skip around: study or practise any concept, any time. Checkpoints and reviews are advice.</span>
+        </label>
+        <label className={`card-choice ${mode === "strict" ? "selected" : ""}`}>
+          <input type="radio" name="mode" checked={mode === "strict"} onChange={() => setMode("strict")} />
+          <span className="option-label">Strict</span>
+          <span className="option-hint">Pass a checkpoint to unlock what's next. Due reviews come first.</span>
+        </label>
+      </div>
+      {dated && (
+        <label className="check">
+          <input type="checkbox" checked={noOutsideHelp} onChange={(e) => setNoOutsideHelp(e.target.checked)} />
+          <span>
+            My {kind} doesn't allow outside help on graded work.
+            <em> Your tutor never writes graded work for you either way. With this on, it won't look at graded work at all.</em>
+          </span>
+        </label>
+      )}
+    </div>
+  );
+}
