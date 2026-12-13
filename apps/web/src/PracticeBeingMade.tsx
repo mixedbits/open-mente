@@ -22,7 +22,20 @@ export function PracticeBeingMade({ status, cost, onRetry }: { status: PracticeS
     );
   }
 
-  const what = status.kind === "making" ? "Writing and checking the problems" : "Waiting for what is being built ahead of them";
+  if (status.kind === "stopped") {
+    return (
+      <div className="panel practice-making" role="status">
+        <h2>Your practice problems aren&rsquo;t being made</h2>
+        <p className="muted">They were taken out of the queue before they were ready.</p>
+        <div className="actions">
+          <button type="button" className="btn secondary" onClick={onRetry}>Make them</button>
+          <ActionCost estimate={cost} />
+        </div>
+      </div>
+    );
+  }
+
+  const what = status.kind === "making" ? "Writing and checking the problems" : "Waiting their turn in the queue";
   return (
     <div className="panel practice-making" role="status">
       <h2>Making your practice problems</h2>

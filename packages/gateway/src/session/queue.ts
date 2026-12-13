@@ -90,9 +90,11 @@ export class LessonQueue {
    */
   addPractice(sessionId: string): QueueRow {
     this.#store.tidyLessonQueue();
-    if (!this.#owesPractice(sessionId)) throw new StateError("conflict", "This lesson has no practice problems left to make.");
+    // Already in the queue (waiting, being made, or made and not yet taken by the page): that item is the answer.
     const same = this.#store.lessonQueue().find((q) => q.kind === "practice" && q.sessionId === sessionId);
-    if (same) return same.state === "failed" ? this.retry(same.id) : same;
+    if (same?.state === "failed") return this.retry(same.id);
+    if (same) return same;
+    if (!this.#owesPractice(sessionId)) throw new StateError("conflict", "This lesson has no practice problems left to make.");
     const session = this.#store.session(sessionId);
     const focus = (session.blueprint as Blueprint).focus!;
     const row = this.#store.enqueuePractice(session.goalId, focus.conceptId, sessionId);

@@ -678,8 +678,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   }
   // Getting to Practice (Continue, its place in the lesson's header, or coming back to a lesson left there) has the
   // problems made, through the queue (PQ1): they go on being made if the page is left.
-  const practiceWanted = step === "practice" && session?.status === "active" && !!session.practicePending;
-  const practiceQueue = usePracticeQueue({ sessionId: session?.id ?? null, wanted: practiceWanted, onReady: takePractice, onChanged: onQueueChanged });
+  const atPractice = step === "practice" && session?.status === "active";
+  const practiceQueue = usePracticeQueue({ sessionId: session?.id ?? null, atPractice, pending: !!session?.practicePending, onReady: takePractice, onChanged: onQueueChanged });
 
   async function go(next: SessionStep) {
     setStepState(next);

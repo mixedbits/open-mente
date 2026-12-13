@@ -3,9 +3,9 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context, Model, SimpleStreamOptions } from "@openclaw/ai";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
-import type { StreamEvent, Streamer } from "../models/runtime.ts";
+import { CancelledError, type StreamEvent, type Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
@@ -392,13 +392,13 @@ describe("a lesson's practice in the queue (PQ1)", () => {
     await queue.settled();
     expect(await kinds()).toEqual([["practice", "Photosynthesis", "ready"]]);
     expect(owes(sessionId)).toBe(false);
-    // Nothing left to make: asking again is refused, and the item stays until it is removed.
-    expect((await practice(sessionId)).status).toBe(409);
+    // Asked for again while it waits to be taken: the same item, not a refusal.
+    expect((await practice(sessionId)).status).toBe(200);
     const [item] = (await list()).items;
     await call("DELETE", `/api/lesson-queue/${item!.id}`);
     expect((await list()).items).toEqual([]);
-    // Removing it leaves the lesson as it is.
-    expect(store.session(sessionId).status).toBe("active");
+    // Once it is taken there is nothing left to make: asking again is refused.
+    expect((await practice(sessionId)).status).toBe(409);
   });
 
   it("goes ahead of the lessons that are waiting, and isn't counted among the five", async () => {
@@ -416,12 +416,23 @@ describe("a lesson's practice in the queue (PQ1)", () => {
     await practice(sessionId);
     store.updateSession(sessionId, { status: "done" });
     expect((await list()).items).toEqual([]);
-    // And one being made is stopped when the lesson is dropped from the queue.
-    const other = await lessonOwingPractice("Respiration");
-    await practice(other);
-    queue.dropPractice(other);
+  });
+
+  it("stops making them when it is taken out of the queue, and makes nothing more", async () => {
+    const sessionId = await lessonOwingPractice("Respiration");
+    // Being made: the run doesn't finish until it is stopped.
+    let stop = () => {};
+    const making = vi.spyOn(preparer, "practice").mockImplementation(() => new Promise((_resolve, reject) => (stop = () => reject(new CancelledError()))));
+    const stopping = vi.spyOn(preparer, "stopPractice").mockImplementation(() => stop());
+    await practice(sessionId);
+    await until(async () => (await kinds())[0]?.[2] === "building");
+    queue.dropPractice(sessionId);
+    await queue.settled();
+    expect(stopping).toHaveBeenCalledWith(sessionId);
     expect((await list()).items).toEqual([]);
-    expect(owes(other)).toBe(true);
+    expect(owes(sessionId)).toBe(true);
+    making.mockRestore();
+    stopping.mockRestore();
   });
 
   it("is refused for a lesson that isn't under way", async () => {
