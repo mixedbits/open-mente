@@ -22,6 +22,7 @@ import * as cards from "./store/cards.ts";
 import * as sources from "./store/sources.ts";
 import * as journal from "./store/journal.ts";
 import * as plans from "./store/plans.ts";
+import * as extensions from "./store/extensions.ts";
 
 export * from "./store-types.ts";
 
@@ -396,61 +397,16 @@ export class Store {
   // ---------- raising the target (G2) ----------
 
   saveExtension(goalId: string, e: { targetLevel: TargetLevel; targetNote: string | null; extension: Extension; model: string; attempts: number; feedback: string | null }): ExtensionView {
-    return this.db.tx(() => {
-      this.db.run("UPDATE plan_extensions SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
-      const id = this.db.run(
-        "INSERT INTO plan_extensions (goal_id, status, target_level, target_note, body, created_at) VALUES (?, 'draft', ?, ?, ?, ?)",
-        goalId,
-        e.targetLevel,
-        e.targetNote,
-        JSON.stringify({ extension: e.extension, model: e.model, attempts: e.attempts, feedback: e.feedback }),
-        this.iso(),
-      ).lastInsertRowid;
-      return this.extensionById(goalId, Number(id))!;
-    });
-  }
-
-  private extensionById(goalId: string, id: number): ExtensionView | undefined {
-    const row = this.db.get<{ id: number; status: ExtensionView["status"]; target_level: TargetLevel; target_note: string | null; body: string; created_at: string }>(
-      "SELECT * FROM plan_extensions WHERE id = ? AND goal_id = ?",
-      id,
-      goalId,
-    );
-    if (!row) return undefined;
-    const body = JSON.parse(row.body) as { extension: unknown; model: string };
-    const extension = ExtensionSchema.parse(body.extension);
-    const goal = this.getGoal(goalId);
-    const base = this.currentPlan(goalId)?.plan.draft;
-    const addedHours = extension.concepts.reduce((sum, c) => sum + c.estHours, 0);
-    const profileMinutes = this.db.get<{ m: number | null }>("SELECT SUM(minutes) AS m FROM slots WHERE learner_id = ?", goal.learnerId)?.m ?? 0;
-    return {
-      id: row.id,
-      status: row.status,
-      targetLevel: row.target_level,
-      targetNote: row.target_note,
-      extension,
-      model: body.model,
-      addedHours,
-      timeFit: timeFit({
-        // Once approved, the additions are already part of the plan.
-        studyHours: (base?.concepts ?? []).reduce((sum, c) => sum + c.estHours, 0) + (row.status === "approved" ? 0 : addedHours),
-        weeklyHours: goal.weeklyHours,
-        deadline: goal.deadline,
-        profileWeeklyHours: profileMinutes / 60,
-        today: this.#now(),
-      }),
-      createdAt: row.created_at,
-    };
+    return extensions.saveExtension(this.#ctx, goalId, e);
   }
 
   /** The additions waiting for review, if any. */
   pendingExtension(goalId: string): ExtensionView | undefined {
-    const row = this.db.get<{ id: number }>("SELECT id FROM plan_extensions WHERE goal_id = ? AND status = 'draft' ORDER BY id DESC LIMIT 1", goalId);
-    return row ? this.extensionById(goalId, row.id) : undefined;
+    return extensions.pendingExtension(this.#ctx, goalId);
   }
 
   discardExtension(goalId: string, id: number): void {
-    this.db.run("UPDATE plan_extensions SET status = 'discarded' WHERE id = ? AND goal_id = ? AND status = 'draft'", id, goalId);
+    extensions.discardExtension(this.#ctx, goalId, id);
   }
 
   /**
@@ -459,64 +415,7 @@ export class Store {
    * the approved plan so time fit and PLAN.md include them, and raise the goal's target.
    */
   approveExtension(goalId: string, id: number): ExtensionView {
-    return this.db.tx(() => {
-      const view = this.extensionById(goalId, id);
-      if (!view) throw new StateError("not_found", "Those additions weren't found.");
-      if (view.status !== "draft") throw new StateError("conflict", "Only proposed additions can be approved.");
-      const approved = this.db.get<{ id: number }>("SELECT id FROM plans WHERE goal_id = ? AND status = 'approved'", goalId);
-      if (!approved) throw new StateError("conflict", "This goal has no approved roadmap to extend.");
-      const plan = this.plan(approved.id)!;
-      const base = plan.plan.draft;
-      const ext = view.extension;
-      // Existing concepts by key, through their titles (unique per goal).
-      const idByTitle = new Map(this.db.all<{ id: string; title: string }>("SELECT id, title FROM concepts WHERE goal_id = ?", goalId).map((r) => [r.title, r.id]));
-      const idOf = new Map<string, string>();
-      for (const c of base.concepts) {
-        const cid = idByTitle.get(c.title);
-        if (cid) idOf.set(c.key, cid);
-      }
-      const merged = mergeExtension(base, ext);
-      for (const c of orderedConcepts(merged)) {
-        if (idOf.has(c.key)) continue;
-        const cid = this.addConcept(goalId, { title: c.title, pack: c.pack, kind: c.kind, masteryCriteria: c.masteryCriteria, estHours: c.estHours });
-        this.db.run("UPDATE concepts SET anchor_ref = ?, enrichment = ?, big = ? WHERE id = ?", c.anchorRef ?? null, c.enrichment ? 1 : 0, c.big ? 1 : 0, cid);
-        idOf.set(c.key, cid);
-      }
-      for (const c of ext.concepts) {
-        for (const p of c.prereqs) {
-          const from = idOf.get(p);
-          if (from) this.addPrereq(from, idOf.get(c.key)!);
-        }
-      }
-      const start = this.db.get<{ n: number | null }>("SELECT MAX(position) AS n FROM milestones WHERE goal_id = ?", goalId)?.n ?? -1;
-      ext.milestones.forEach((m, i) => {
-        const mid = randomUUID();
-        this.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES (?, ?, ?, ?, ?)", mid, goalId, m.title, m.checkpoint, start + 1 + i);
-        for (const k of m.conceptKeys) this.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES (?, ?)", mid, idOf.get(k)!);
-      });
-      this.db.run("UPDATE plans SET body = ? WHERE id = ?", JSON.stringify({ ...plan.plan, draft: merged }), approved.id);
-      // A higher target needs everything below it: concepts made optional by an earlier lowering are required again.
-      // A milestone passed while some of its concepts were optional is open again if one of them isn't mastered yet.
-      const wasOptional = this.db.all<{ id: string }>("SELECT id FROM concepts WHERE goal_id = ? AND optional = 1", goalId).map((r) => r.id);
-      const restored = this.db.run("UPDATE concepts SET optional = 0 WHERE goal_id = ? AND optional = 1", goalId).changes;
-      if (wasOptional.length) {
-        const status = new Map(this.concepts(goalId).map((c) => [c.id, c.status]));
-        for (const m of this.milestones(goalId)) {
-          if (m.passedAt && m.conceptIds.some((c) => wasOptional.includes(c) && status.get(c) !== "mastered")) {
-            this.db.run("UPDATE milestones SET passed_at = NULL WHERE id = ?", m.id);
-          }
-        }
-      }
-      const before = this.getGoal(goalId);
-      this.db.run("UPDATE goals SET target_level = ?, target_note = ?, updated_at = ? WHERE id = ?", view.targetLevel, view.targetNote, this.iso(), goalId);
-      this.db.run("UPDATE plan_extensions SET status = 'approved', approved_at = ? WHERE id = ?", this.iso(), id);
-      this.addJournal(
-        goalId,
-        "plan",
-        `Target raised from ${before.targetLevel} to ${view.targetLevel}: ${ext.concepts.length} concepts in ${ext.milestones.length} milestones added (about ${view.addedHours} hours)${restored ? `; ${restored} optional concept${restored === 1 ? " is" : "s are"} required again` : ""}.`,
-      );
-      return this.extensionById(goalId, id)!;
-    });
+    return extensions.approveExtension(this.#ctx, goalId, id);
   }
 
   /** Change an approved roadmap, all or none (D94); with `dryRun`, only say what would change. See `changeRoadmap`. */
