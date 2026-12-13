@@ -3,9 +3,9 @@ import type { Goal, GoalKind, QueueRow, QueueState, SchoolGrade, SelfEstimate, T
 
 export type QueueDbRow = {
   id: string;
-  kind: "lesson" | "practice";
+  kind: "lesson" | "practice" | "plan";
   goal_id: string;
-  concept_id: string;
+  concept_id: string | null;
   context: string | null;
   position: number;
   state: QueueState;
@@ -17,7 +17,7 @@ export type QueueDbRow = {
   statement: string;
   learner_id: string;
   learner_name: string | null;
-  title: string;
+  title: string | null;
 };
 
 export const toQueueRow = (r: QueueDbRow): QueueRow => ({

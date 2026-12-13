@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "../api.ts";
 import type { GoalSummary } from "../api.ts";
 import type { RowFacts } from "../conceptRow.ts";
+import { isLesson } from "../queueItems.ts";
 
 /** The latest finished lesson on each concept (LS1): read again from its row, at no cost. */
 export function useLastLessons(goal: GoalSummary["goal"], summary: GoalSummary) {
@@ -42,8 +43,9 @@ function waitingItem(goal: GoalSummary["goal"], c: { id: string; title: string }
  */
 export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, onQueued: (() => void) | undefined) {
   const [queueItems, setQueueItems] = useState<api.QueueItem[]>([]);
-  // (A lesson's practice being made is in the queue too, PQ1: it isn't a lesson waiting on a concept's row.)
-  const queuedLessons = queueItems.filter((item) => item.kind !== "practice");
+  // (A lesson's practice being made, PQ1, and a goal's roadmap being built, QP1, are in the queue too: neither is
+  // a lesson waiting on a concept's row.)
+  const queuedLessons = queueItems.filter(isLesson);
   const [ownLesson, setOwnLesson] = useState<RowFacts["session"]>(null);
   const [dueByConcept, setDueByConcept] = useState<Map<string, api.DueCard[]>>(new Map());
   const [queueError, setQueueError] = useState<{ id: string; message: string } | null>(null);

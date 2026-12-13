@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LessonQueueView, QueueItem } from "./api.ts";
-import { dismissalsKept, toastItem } from "./LessonQueue.tsx";
+import { dismissalsKept, toastItem, toastTitle } from "./LessonQueue.tsx";
 
 /** A queued lesson, queued at the given second. */
 const item = (id: string, state: QueueItem["state"], second: number): QueueItem => ({
@@ -93,5 +93,20 @@ describe("which dismissals still hold as the queue changes", () => {
   it("forgets the dismissal of an item that is gone", () => {
     const dismissed = new Map<string, QueueItem["state"]>([["gone", "ready"]]);
     expect(dismissalsKept(dismissed, view()).size).toBe(0);
+  });
+});
+
+describe("what the toast calls an item", () => {
+  it("names a roadmap in every state (QP1)", () => {
+    const roadmap = (state: QueueItem["state"]): QueueItem => ({ ...item("plan", state, 1), kind: "plan", conceptId: null, conceptTitle: null });
+    expect(toastTitle(roadmap("waiting"))).toBe("Roadmap queued");
+    expect(toastTitle(roadmap("building"))).toBe("Building your roadmap");
+    expect(toastTitle(roadmap("ready"))).toBe("Your roadmap is ready");
+    expect(toastTitle(roadmap("failed"))).toBe("Your roadmap couldn't be built");
+  });
+
+  it("still names lessons and practice problems as it did", () => {
+    expect(toastTitle(item("lesson", "waiting", 1))).toBe("Lesson queued");
+    expect(toastTitle({ ...item("practice", "ready", 1), kind: "practice" })).toBe("Your practice problems are ready");
   });
 });

@@ -4,18 +4,22 @@ import { call, sendAs } from "./http.ts";
 
 export interface QueueItem {
   id: string;
-  /** A lesson to build (also when left out), or the practice problems of the lesson under way in `sessionId` (PQ1). */
-  kind?: "lesson" | "practice";
+  /**
+   * A lesson to build (also when left out), the practice problems of the lesson under way in `sessionId` (PQ1), or
+   * the goal's roadmap (QP1: it is about no concept, and `context` is what the learner asked to change).
+   */
+  kind?: "lesson" | "practice" | "plan";
   sessionId?: string | null;
   goalSlug: string;
   goalStatement: string;
   learnerId: string;
   learnerName: string | null;
-  conceptId: string;
-  conceptTitle: string;
+  /** Null for a roadmap. */
+  conceptId: string | null;
+  conceptTitle: string | null;
   context: string | null;
   state: "waiting" | "building" | "ready" | "failed";
-  /** While building: what it is doing (planning, lesson, practice). */
+  /** While building: what it is doing (planning, lesson, practice); for a roadmap, the planner's progress as JSON. */
   stage: string | null;
   /** Why it failed. */
   message: string | null;
@@ -31,6 +35,8 @@ export const getLessonQueue = () => call<LessonQueueView>("/api/lesson-queue");
 export const queueLesson = (goal: string, conceptId: string, context: string | null = null) => sendAs<LessonQueueView>("POST", "/api/lesson-queue", { goal, conceptId, context });
 /** Have the practice problems of a lesson under way made, through the queue (PQ1). */
 export const queuePractice = (sessionId: string) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/practice", { sessionId });
+/** Have a goal's roadmap built through the queue (QP1). `feedback`: what to change in the draft there is. */
+export const queuePlan = (goal: string, feedback: string | null = null) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/plan", { goal, feedback });
 export const unqueueLesson = (id: string) => sendAs<LessonQueueView>("DELETE", `/api/lesson-queue/${encodeURIComponent(id)}`, {});
 export const retryQueuedLesson = (id: string) => sendAs<LessonQueueView>("POST", `/api/lesson-queue/${encodeURIComponent(id)}/retry`, {});
 export const moveQueuedLesson = (id: string, by: -1 | 1) => sendAs<LessonQueueView>("POST", `/api/lesson-queue/${encodeURIComponent(id)}/move`, { by });

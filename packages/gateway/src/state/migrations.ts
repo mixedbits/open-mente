@@ -908,4 +908,28 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE lesson_queue ADD COLUMN kind TEXT NOT NULL DEFAULT 'lesson' CHECK (kind IN ('lesson','practice'));
   `,
+  // 51 — a goal's roadmap is built through the queue (QP1): a third kind of item, "plan", which is about a goal and
+  // no concept (what the learner asked to change is in `context`). The table is made again to let concept_id be
+  // empty for it; every row is kept.
+  `
+  CREATE TABLE lesson_queue_next (
+    id          TEXT PRIMARY KEY,
+    kind        TEXT NOT NULL DEFAULT 'lesson' CHECK (kind IN ('lesson','practice','plan')),
+    goal_id     TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    concept_id  TEXT REFERENCES concepts(id) ON DELETE CASCADE,   -- none for a roadmap
+    context     TEXT,             -- what the learner asked the lesson to focus on, or the roadmap to change
+    position    REAL NOT NULL,    -- the order items are built in
+    state       TEXT NOT NULL CHECK (state IN ('waiting','building','ready','failed')),
+    stage       TEXT,             -- while building: planning, lesson, practice; a roadmap's progress as JSON
+    message     TEXT,             -- why it failed
+    session_id  TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    created_at  TEXT NOT NULL,
+    CHECK (kind = 'plan' OR concept_id IS NOT NULL)
+  );
+  INSERT INTO lesson_queue_next (id, kind, goal_id, concept_id, context, position, state, stage, message, session_id, created_at)
+    SELECT id, kind, goal_id, concept_id, context, position, state, stage, message, session_id, created_at FROM lesson_queue;
+  DROP TABLE lesson_queue;
+  ALTER TABLE lesson_queue_next RENAME TO lesson_queue;
+  CREATE INDEX lesson_queue_order ON lesson_queue (position);
+  `,
 ];

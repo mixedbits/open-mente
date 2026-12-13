@@ -44,7 +44,7 @@ export function useOpenPageState() {
   return { practiceConcept, setPracticeConcept, worksheetId, setWorksheetId, reading, setReading, readingAt, setReadingAt, studyConcept, setStudyConcept, sessionContext, setSessionContext, pastLesson, setPastLesson, showNote, setShowNote };
 }
 
-/** One background job at a time (D59): preparing a session or building a roadmap, shown in a toast that follows you. */
+/** One background job at a time (D59): preparing a session, shown in a toast that follows you. */
 export function useJobState() {
   const [job, setJob] = useState<Job | null>(null);
   const jobRef = useRef<Job | null>(null);
