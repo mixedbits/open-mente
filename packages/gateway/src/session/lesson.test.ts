@@ -386,6 +386,7 @@ describe("a reading, writing or language lesson for a school student (EP1, D119)
       await write(grade, "writing");
       expect(seen).toContain(CORE);
       expect(seen).toContain("never invent a passage, a quotation or a citation and present it as an author's");
+      expect(seen).toContain("their grade and this lesson (a refresher stays short");
       expect(seen).not.toContain(ASIDE);
       for (const [id, head] of Object.entries(HEADS)) expect(seen.includes(head), `${head} for grade ${grade}`).toBe(id === band);
     }
