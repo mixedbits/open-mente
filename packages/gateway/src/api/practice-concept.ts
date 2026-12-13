@@ -1,0 +1,125 @@
+import { z } from "zod";
+import { loadConfig, type Config } from "../config.ts";
+import { sourceTextsFor } from "../library/library.ts";
+import { ModelCallError } from "../models/runtime.ts";
+import { generateItems } from "../packs/generate.ts";
+import { packFor } from "../packs/registry.ts";
+import type { BaseItem, PackContext } from "../packs/types.ts";
+import type { Store } from "../state/store.ts";
+import { bandOf } from "../learner/band.ts";
+import { VerifierError } from "../verify/verifier.ts";
+import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { estimatePractice, quickEstimate } from "../usage/features.ts";
+import { modelErrorMessage, openEventStream, practiceItems, publicItem, toHttp, type EventStream, type PracticeContext } from "./practice-shared.ts";
+
+const GenerateSchema = z.strictObject({
+  count: z.number().int().min(1).max(10).default(5),
+  difficulty: z.number().int().min(1).max(3).default(2),
+  types: z.array(z.string().max(20)).min(1).optional(),
+});
+type GenerateRequest = z.infer<typeof GenerateSchema>;
+
+type ConceptWithGoal = ReturnType<Store["conceptWithGoal"]>;
+type Pack = NonNullable<ReturnType<typeof packFor>>;
+
+/** What "5 more problems" would take with the drill model (tokens; cost when priced). Never blocks the page. */
+async function moreProblemsEstimate({ deps, store, home }: PracticeContext, concept: ConceptWithGoal["concept"]) {
+  const pack = packFor(concept);
+  if (!pack) return null;
+  if (pack.needsVerifier && !deps.verifier) return null;
+  return quickEstimate(async () => {
+    const config = await loadConfig(home);
+    if (!config.models.primary) return null;
+    return estimatePractice({ db: store.db, config, openrouter: deps.openrouterPrices });
+  });
+}
+
+/** `GET /api/concepts/:id/practice`: the concept's practice page. */
+export async function sendConceptPractice(ctx: PracticeContext, conceptId: string): Promise<void> {
+  const { store, res } = ctx;
+  try {
+    const { goal, concept: c } = store.conceptWithGoal(conceptId);
+    const estimate = await moreProblemsEstimate(ctx, c);
+    sendJson(res, 200, {
+      estimate,
+      goal: { slug: goal.slug, statement: goal.statement, mode: goal.mode },
+      // The age band the page is laid out for (D101): the youngest answer without the formula box (PW1).
+      band: bandOf(goal.audienceGrade)?.id ?? null,
+      concept: c,
+      supported: !!packFor(c),
+      // Skills improve gradually: show the recent scores, not just the mastery estimate.
+      trend: store.evidenceTrend(c.id),
+      // Assessment questions stay with their assessment while it's open.
+      // (Nor a worksheet's problems: those are answered on the worksheet.)
+      // (Nor a programming problem written for a pure-math concept: still kept, not shown.)
+      items: practiceItems(store, c).map(publicItem),
+    });
+  } catch (err) {
+    toHttp(err);
+  }
+}
+
+/** The pack that writes this concept's problems, or the reason the concept has no practice of its own here. */
+function packToPractise({ deps }: PracticeContext, concept: ConceptWithGoal["concept"]): Pack {
+  if (concept.subgoal) throw new HttpError(409, "has_roadmap", `"${concept.title}" has its own roadmap: practise its concepts there.`);
+  if (concept.sameAs) throw new HttpError(409, "elsewhere", `"${concept.title}" is studied in another goal, as "${concept.sameAs.title}": practise it there.`);
+  if (concept.big) throw new HttpError(409, "big_topic", `"${concept.title}" is a big topic: plan its roadmap first, or choose to study it as one concept.`);
+  const pack = packFor(concept);
+  if (!pack) throw new HttpError(409, "pack_unsupported", `Practice for ${concept.pack} concepts isn't available yet.`);
+  if (pack.needsVerifier && !deps.verifier) throw new HttpError(503, "verifier", "The checker isn't available.");
+  return pack;
+}
+
+/** Write the problems, keep the ones the checker let through, and send them as the `done` event. */
+async function writeAndStoreProblems({ deps, store }: PracticeContext, { goal, concept }: ConceptWithGoal, pack: Pack, config: Config, body: GenerateRequest, { send, abort }: EventStream): Promise<void> {
+  const packCtx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, art: deps.art, goal, signal: abort.signal, sourceTexts: sourceTextsFor(store, concept.id) };
+  const existing = store.items(concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
+  const result = await generateItems(pack, packCtx, {
+    concept,
+    count: body.count,
+    difficulty: body.difficulty,
+    ...(body.types ? { types: body.types } : {}),
+    avoid: existing,
+    onProgress: (p) => send("progress", p),
+  });
+  const ids = result.items.map((item) => store.addItem(concept.id, pack.id, item.type, item, item.difficulty, result.model));
+  store.addJournal(
+    goal.id,
+    "practice",
+    `${ids.length} practice problem${ids.length === 1 ? "" : "s"} for "${concept.title}" (${result.rejected.length} rejected by the checker).`,
+  );
+  send("done", { items: ids.map((id) => publicItem(store.item(id))), rejected: result.rejected.length, model: result.model });
+}
+
+/** A failure while the problems were being written, as the `error` event; nothing is said to a browser that has left. */
+function sendGenerationError(err: unknown, { send, abort }: EventStream): void {
+  if (err instanceof ModelCallError) send("error", { message: modelErrorMessage(err) });
+  else if (err instanceof VerifierError) send("error", { message: `The checker had a problem: ${err.message}` });
+  else if (!abort.signal.aborted) {
+    console.error("[gateway] practice generation failed", err);
+    send("error", { message: "Couldn't make practice problems." });
+  }
+}
+
+/** `POST /api/concepts/:id/practice`: more problems for the concept, written by a model and streamed as they are made. */
+export async function generatePractice(ctx: PracticeContext, conceptId: string): Promise<void> {
+  const { store, home, req, res } = ctx;
+  const body = GenerateSchema.parse(await readJsonBody(req));
+  let found: ConceptWithGoal;
+  try {
+    found = store.conceptWithGoal(conceptId);
+  } catch (err) {
+    toHttp(err);
+  }
+  const pack = packToPractise(ctx, found.concept);
+  const config = await loadConfig(home);
+  if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+
+  const stream = openEventStream(res);
+  try {
+    await writeAndStoreProblems(ctx, found, pack, config, body, stream);
+  } catch (err) {
+    sendGenerationError(err, stream);
+  }
+  res.end();
+}
