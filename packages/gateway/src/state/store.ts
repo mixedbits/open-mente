@@ -18,15 +18,13 @@ import * as goals from "./store/goals.ts";
 import * as subgoals from "./store/subgoals.ts";
 import * as concepts from "./store/concepts.ts";
 import * as evidence from "./store/evidence.ts";
+import * as cards from "./store/cards.ts";
 
 export * from "./store-types.ts";
 
 // (In a file of its own so that modules this one loads can raise it.)
 export { StateError };
 
-
-/** Self-rated recall → evidence score (spaced-repetition reviews are self-graded). */
-const RATING_SCORE: Record<Grade, number> = { [Rating.Again]: 0, [Rating.Hard]: 0.6, [Rating.Good]: 0.85, [Rating.Easy]: 1 };
 
 /**
  * All learner state goes through this class. Mastery is recomputed here whenever evidence
@@ -342,57 +340,20 @@ export class Store {
 
   /** A card for a concept; one with the same question already there is kept instead (WU1): a lesson written again doesn't add it twice. */
   addCard(conceptId: string, front: string, back: string): string {
-    const same = this.db.get<{ id: string }>("SELECT id FROM cards WHERE concept_id = ? AND lower(trim(front)) = lower(trim(?))", this.studiedAs(conceptId), front);
-    if (same) return same.id;
-    const id = randomUUID();
-    const card = createEmptyCard(this.#now());
-    this.db.run(
-      "INSERT INTO cards (id, concept_id, front, back, fsrs, due, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      id,
-      this.studiedAs(conceptId),
-      front,
-      back,
-      JSON.stringify(card),
-      card.due.toISOString(),
-      this.iso(),
-    );
-    return id;
+    return cards.addCard(this.#ctx, conceptId, front, back);
   }
 
   dueCards(goalId: string, limit = 50): CardView[] {
-    return this.cardsWhere("c.goal_id = ? AND k.due <= ?", [goalId, this.iso()], limit);
+    return cards.dueCards(this.#ctx, goalId, limit);
   }
 
   allCards(goalId: string): CardView[] {
-    return this.cardsWhere("c.goal_id = ?", [goalId], 10_000);
-  }
-
-  private cardsWhere(where: string, params: string[], limit: number): CardView[] {
-    return this.db
-      .all<{ id: string; concept_id: string; front: string; back: string; due: string; fsrs: string }>(
-        `SELECT k.id, k.concept_id, k.front, k.back, k.due, k.fsrs FROM cards k JOIN concepts c ON c.id = k.concept_id
-         WHERE ${where} ORDER BY k.due LIMIT ?`,
-        ...params,
-        limit,
-      )
-      .map((r) => {
-        const card = JSON.parse(r.fsrs) as Card;
-        return { id: r.id, conceptId: r.concept_id, front: r.front, back: r.back, due: r.due, reps: card.reps, lapses: card.lapses };
-      });
+    return cards.allCards(this.#ctx, goalId);
   }
 
   /** Schedule the next review with FSRS and record the recall as (self-graded) evidence. */
   reviewCard(cardId: string, rating: Grade): { due: string; mastery: MasteryEstimate } {
-    return this.db.tx(() => {
-      const row = this.db.get<{ concept_id: string; fsrs: string }>("SELECT concept_id, fsrs FROM cards WHERE id = ?", cardId);
-      if (!row) throw new StateError("not_found", "Card not found.");
-      const now = this.#now();
-      const { card, log } = this.#scheduler.next(JSON.parse(row.fsrs) as Card, now, rating);
-      this.db.run("UPDATE cards SET fsrs = ?, due = ? WHERE id = ?", JSON.stringify(card), card.due.toISOString(), cardId);
-      this.db.run("INSERT INTO review_log (card_id, rating, ts, fsrs_log) VALUES (?, ?, ?, ?)", cardId, rating, now.toISOString(), JSON.stringify(log));
-      const mastery = this.recordEvidence(row.concept_id, { kind: "review", score: RATING_SCORE[rating], grader: "self" });
-      return { due: card.due.toISOString(), mastery };
-    });
+    return cards.reviewCard(this.#ctx, this.#scheduler, cardId, rating);
   }
 
   // ---------- sources (syllabus, exam spec) ----------
