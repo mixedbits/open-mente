@@ -215,6 +215,9 @@ export function readiness(concept: Pick<ConceptView, "mastery" | "lessons" | "pl
   return `nearly there or there: ${work}. Keep the recap short and the examples demanding.`;
 }
 
+/** Words that say a concept planned as "general" is about reading, writing or language (EP1). English only: other languages aren't caught. */
+const LITERACY = /\b(?:language arts|ela|literacy|read|reading|reads|phonics|phonemic|decod\w*|spelling|vocabulary|grammar|punctuation|literature|literary|poems?|poetry|novels?|stor(?:y|ies)|essays?|comprehension|handwriting|sentences?|paragraphs?)\b/i;
+
 export async function generateLesson(
   deps: LlmDeps & { verifier?: Verifier },
   goal: Goal,
@@ -252,11 +255,12 @@ export async function generateLesson(
     `Time for the lesson: about ${band ? Math.min(opts.minutes, band.lessonMinutes) : opts.minutes} minutes of reading and thinking.`,
     // A math lesson for a school student (a grade is set): how mathematics is taught at that age (MP1).
     concept.pack === "math" && band ? `\n${mathPedagogy(band.id)}` : null,
-    // The same for English language arts and literacy (EP1). A writing concept is one; reading, phonics, grammar and
-    // literature are planned as "general", beside other subjects, so there the writer is told when it applies.
+    // The same for language arts and literacy (EP1). A writing concept is one. Reading, phonics, grammar and literature
+    // are planned as "general", beside other subjects: there it is given when the concept's own words say literacy,
+    // and the writer is told to leave it aside if the concept is something else after all.
     band && concept.pack === "writing" ? `\n${elaPedagogy(band.id)}` : null,
-    band && concept.pack === "general"
-      ? `\nIf this concept is English language arts or literacy (reading, phonics, spelling, vocabulary, grammar, literature, writing, speaking and listening), teach it as follows; if it is another subject, leave this aside.\n${elaPedagogy(band.id)}`
+    band && concept.pack === "general" && LITERACY.test(`${goal.statement} ${concept.title} ${concept.masteryCriteria}`)
+      ? `\nIf this concept is language arts or literacy in the student's own language (reading, phonics, spelling, vocabulary, grammar, literature, writing), teach it as follows; if it is another subject, or a foreign language being learned, leave this aside.\n${elaPedagogy(band.id)}`
       : null,
     opts.brief ? `\nWho you are teaching:\n${opts.brief}` : null,
     opts.sources ? `\n${opts.sources}` : null,
