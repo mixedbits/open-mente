@@ -1,0 +1,118 @@
+// The lesson queue (QU1).
+// Each exported function is the body of the `Store` method of the same name, which is where it is documented.
+import { randomUUID } from "node:crypto";
+import { StateError } from "../errors.ts";
+import type { QueueState, QueueRow } from "../store-types.ts";
+import type { StoreContext } from "./context.ts";
+import { toQueueRow, type QueueDbRow } from "./rows.ts";
+
+export function lessonQueue(ctx: StoreContext): QueueRow[] {
+  return ctx.db
+    .all<QueueDbRow>(
+      `SELECT q.*, g.slug, g.statement, g.learner_id, l.name AS learner_name, c.title
+         FROM lesson_queue q JOIN goals g ON g.id = q.goal_id JOIN concepts c ON c.id = q.concept_id
+         LEFT JOIN learners l ON l.id = g.learner_id
+        ORDER BY q.position, q.created_at`,
+    )
+    .map(toQueueRow);
+}
+
+export function queueItemExists(ctx: StoreContext, id: string): boolean {
+  return !!ctx.db.get("SELECT 1 FROM lesson_queue WHERE id = ?", id);
+}
+
+export function queueItem(ctx: StoreContext, id: string): QueueRow {
+  const row = ctx.store.lessonQueue().find((q) => q.id === id);
+  if (!row) throw new StateError("not_found", "That lesson isn't in the queue.");
+  return row;
+}
+
+export function enqueueLesson(ctx: StoreContext, goalId: string, conceptId: string, context: string | null): QueueRow {
+  const id = randomUUID();
+  const last = ctx.db.get<{ p: number | null }>("SELECT MAX(position) AS p FROM lesson_queue")!.p ?? 0;
+  ctx.db.run(
+    "INSERT INTO lesson_queue (id, goal_id, concept_id, context, position, state, created_at) VALUES (?, ?, ?, ?, ?, 'waiting', ?)",
+    id,
+    goalId,
+    conceptId,
+    context,
+    last + 1,
+    ctx.iso(),
+  );
+  return ctx.store.queueItem(id);
+}
+
+export function enqueuePractice(ctx: StoreContext, goalId: string, conceptId: string, sessionId: string): QueueRow {
+  const id = randomUUID();
+  const firstWaiting = ctx.db.get<{ p: number | null }>("SELECT MIN(position) AS p FROM lesson_queue WHERE state = 'waiting'")!.p;
+  const last = ctx.db.get<{ p: number | null }>("SELECT MAX(position) AS p FROM lesson_queue")!.p ?? 0;
+  const position = firstWaiting === null ? last + 1 : firstWaiting - 1;
+  ctx.db.run(
+    "INSERT INTO lesson_queue (id, kind, goal_id, concept_id, position, state, session_id, created_at) VALUES (?, 'practice', ?, ?, ?, 'waiting', ?, ?)",
+    id,
+    goalId,
+    conceptId,
+    position,
+    sessionId,
+    ctx.iso(),
+  );
+  return ctx.store.queueItem(id);
+}
+
+export function updateQueueItem(ctx: StoreContext, id: string, patch: Partial<{ state: QueueState; stage: string | null; message: string | null; sessionId: string | null }>): void {
+  const sets: string[] = [];
+  const values: (string | null)[] = [];
+  if (patch.state) (sets.push("state = ?"), values.push(patch.state));
+  if ("stage" in patch) (sets.push("stage = ?"), values.push(patch.stage ?? null));
+  if ("message" in patch) (sets.push("message = ?"), values.push(patch.message ?? null));
+  if ("sessionId" in patch) (sets.push("session_id = ?"), values.push(patch.sessionId ?? null));
+  if (sets.length) ctx.db.run(`UPDATE lesson_queue SET ${sets.join(", ")} WHERE id = ?`, ...values, id);
+}
+
+export function dequeueLesson(ctx: StoreContext, id: string): void {
+  const row = ctx.db.get<{ session_id: string | null }>("SELECT session_id FROM lesson_queue WHERE id = ? AND kind = 'lesson'", id);
+  if (row?.session_id) ctx.db.run("UPDATE sessions SET status = 'discarded' WHERE id = ? AND shelved = 1 AND status IN ('ready','preparing','failed')", row.session_id);
+  ctx.db.run("DELETE FROM lesson_queue WHERE id = ?", id);
+}
+
+export function moveQueueItem(ctx: StoreContext, id: string, by: -1 | 1): void {
+  const rows = ctx.store.lessonQueue();
+  const at = rows.findIndex((r) => r.id === id);
+  const other = rows[at + by];
+  if (at < 0 || !other) return;
+  ctx.db.run("UPDATE lesson_queue SET position = ? WHERE id = ?", other.position, id);
+  ctx.db.run("UPDATE lesson_queue SET position = ? WHERE id = ?", rows[at]!.position, other.id);
+}
+
+export function tidyLessonQueue(ctx: StoreContext, restarting = false): void {
+  // A queued lesson made unneeded by a lesson on the same concept started after it was built (studied another
+  // way): thrown away, and out of the queue.
+  const superseded = `SELECT q.id FROM lesson_queue q JOIN sessions s ON s.id = q.session_id
+     WHERE q.kind = 'lesson' AND q.state = 'ready' AND s.shelved = 1 AND EXISTS (
+       SELECT 1 FROM sessions o WHERE o.goal_id = q.goal_id AND o.id != q.session_id AND o.started_at IS NOT NULL
+         AND json_extract(o.blueprint, '$.focus.conceptId') = q.concept_id AND o.started_at > q.created_at
+         AND coalesce(json_extract(o.blueprint, '$.context'), '') = coalesce(q.context, ''))`;
+  ctx.db.run(`UPDATE sessions SET status = 'discarded' WHERE id IN (SELECT session_id FROM lesson_queue WHERE id IN (${superseded}))`);
+  ctx.db.run(`DELETE FROM lesson_queue WHERE id IN (${superseded})`);
+  ctx.db.run(
+    `DELETE FROM lesson_queue WHERE kind = 'lesson' AND state = 'ready'
+       AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = lesson_queue.session_id AND s.shelved = 1 AND s.status = 'ready'))`,
+  );
+  // Practice (PQ1) belongs to a lesson under way: once that lesson is finished or thrown away, it leaves the queue.
+  ctx.db.run(
+    `DELETE FROM lesson_queue WHERE kind = 'practice'
+       AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = lesson_queue.session_id AND s.status = 'active'))`,
+  );
+  if (restarting) ctx.db.run("UPDATE lesson_queue SET state = 'waiting', stage = NULL WHERE state = 'building'");
+  // A queued lesson whose place in the queue is gone (its concept was removed with a roadmap change, say), or one
+  // left half-built when the app stopped: thrown away.
+  ctx.db.run(
+    `UPDATE sessions SET status = 'discarded' WHERE shelved = 1 AND (status = 'ready' ${restarting ? "OR status = 'preparing'" : ""})
+       AND json_extract(blueprint, '$.queued') IS NOT NULL AND id NOT IN (SELECT session_id FROM lesson_queue WHERE session_id IS NOT NULL)`,
+  );
+  // A lesson set aside (PK1) whose concept is gone (the roadmap was changed): nothing leads back to it.
+  ctx.db.run(
+    `UPDATE sessions SET status = 'discarded' WHERE shelved = 1 AND status IN ('ready', 'active') AND json_extract(blueprint, '$.queued') IS NULL
+       AND NOT EXISTS (SELECT 1 FROM concepts c WHERE c.id = json_extract(sessions.blueprint, '$.focus.conceptId'))`,
+  );
+}
