@@ -369,6 +369,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [rereading, setRereading] = useState(false);
   const [items, setItems] = useState<PracticeItem[]>([]);
   const [reviewItems, setReviewItems] = useState<PracticeItem[]>([]);
+  // The practice problems are made when the learner gets to them (PD1): what is being done, or why it failed.
+  const [practice, setPractice] = useState<{ making: string } | { error: string } | null>(null);
+  const practiceFor = useRef<string | null>(null);
   const [reflection, setReflection] = useState("");
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [usage, setUsage] = useState<api.UsageTotals | null>(null);
@@ -506,6 +509,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     if (s.blueprint.context) setFocusText(s.blueprint.context);
     setItems(s.items);
     setReviewItems(s.reviewItems ?? []);
+    setPractice(null);
     if (s.status === "active") {
       const current = s.progress.step ?? "learn";
       setStepState(current);
@@ -621,9 +625,40 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     ...(dueCards.length ? (["warmup"] as const) : []),
     ...(session?.lesson ? (["learn"] as const) : []),
     ...(session?.lesson?.checkQuestions.length ? (["check"] as const) : []),
-    ...(items.length ? (["practice"] as const) : []),
+    ...(items.length || session?.practicePending || step === "practice" ? (["practice"] as const) : []),
     "wrapup",
   ];
+
+  /** Have the lesson's practice problems made (PD1). Asked for again while they're being made, it does nothing. */
+  function makePractice() {
+    if (!session?.practicePending || practiceFor.current === session.id) return;
+    const id = session.id;
+    practiceFor.current = id;
+    const mine = () => practiceFor.current === id;
+    setPractice({ making: prepText({ stage: "practice" }) });
+    api
+      .makePractice(id, (e) => {
+        if (!mine()) return;
+        if (e.type === "progress") setPractice({ making: prepText(e.progress.stage === "practice" ? e.progress : { stage: "practice" }) });
+        else if (e.type === "done") {
+          // Only the practice is taken: nothing else on the page is replaced.
+          setSession((now) => (now?.id === id ? { ...now, practicePending: false, reviewConcept: e.session.reviewConcept ?? null } : now));
+          setItems(e.session.items);
+          setReviewItems(e.session.reviewItems ?? []);
+          setPractice(null);
+        } else setPractice({ error: e.type === "error" ? e.message : "Making the practice problems was stopped." });
+      })
+      .catch((e: Error) => mine() && setPractice({ error: e.message }))
+      .finally(() => {
+        if (mine()) practiceFor.current = null;
+      });
+  }
+  // Getting to Practice (Continue, its place in the lesson's header, or coming back to a lesson left there) has them made.
+  const practiceWanted = step === "practice" && session?.status === "active" && !!session.practicePending;
+  useEffect(() => {
+    if (practiceWanted) makePractice();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [practiceWanted, session?.id]);
 
   async function go(next: SessionStep) {
     setStepState(next);
@@ -851,7 +886,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               // session is active. Warm-up is left out: its cards are rated once, and it isn't a step to return to.
               const furthest = STEP_ORDER.indexOf(laterStep(reached, step));
               const done = s !== step && STEP_ORDER.indexOf(s) < furthest;
-              const visited = s !== step && s !== "warmup" && STEP_ORDER.indexOf(s) <= furthest;
+              // Practice can be gone to ahead of time: its problems are made on getting there (PD1).
+              const visited = s !== step && s !== "warmup" && (STEP_ORDER.indexOf(s) <= furthest || s === "practice");
               const label = (
                 <>
                   <span className="n">{done ? "✓" : steps.indexOf(s) + 1}</span>
@@ -861,7 +897,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               return (
                 <li key={s} className={s === step ? "current" : done ? "done" : ""} {...(s === step ? { "aria-current": "step" as const } : {})}>
                   {visited && active ? (
-                    <button type="button" className="step-link" onClick={() => void go(s)} title={`Back to ${STEP_LABEL[s]}`}>
+                    <button type="button" className="step-link" onClick={() => void go(s)} title={STEP_ORDER.indexOf(s) <= furthest ? `Back to ${STEP_LABEL[s]}` : `Go to ${STEP_LABEL[s]}${session?.practicePending ? ": your problems are made now" : ""}`}>
                       {label}
                     </button>
                   ) : (
@@ -1006,6 +1042,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               {session!.lesson && <li>Explanation: {session!.lesson.title}{session!.lesson.workedExamples.length ? ` (${session!.lesson.workedExamples.length} worked examples)` : ""}</li>}
               {session!.lesson?.checkQuestions.length ? <li>Check: {session!.lesson.checkQuestions.length} question{session!.lesson.checkQuestions.length === 1 ? "" : "s"}{session!.lesson.checkQuestions.some((q) => q.kind === "problem") ? ", mostly problems to work out" : " in your own words"}</li> : null}
               {items.length > 0 && <li>Practice: {items.length} checked problems</li>}
+              {items.length === 0 && session!.practicePending && <li>Practice: about {bp!.practiceCount} checked problems, made when you get to them</li>}
               {reviewItems.length > 0 && <li>Review: {reviewItems.length} problems from {session!.reviewConcept?.title}</li>}
               {bp!.remediation.length > 0 && <li>Goes back over: {bp!.remediation.map(mixUp).join("; ")}</li>}
               {!bp!.focus && <li>Everything on your roadmap is mastered. This lesson is reviews only.</li>}
@@ -1055,7 +1092,10 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               ))}
             </details>
           )}
-          <div className="actions"><button type="button" className="btn" onClick={() => void go(nextAfter("learn"))}>I've got it, check me</button></div>
+          <div className="actions">
+            <button type="button" className="btn" onClick={() => void go(nextAfter("learn"))}>I've got it, check me</button>
+            {nextAfter("learn") === "practice" && session!.practicePending && <ActionCost estimate={costs?.practice} />}
+          </div>
         </>
       ) : step === "check" && session!.lesson && rereading ? (
         <p className="muted thinking">Loading your answers</p>
@@ -1079,11 +1119,28 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             </div>
           )}
           {session!.teach && <TeachBack sessionId={session!.id} concept={session!.blueprint.focus?.title ?? session!.lesson.title} initial={session!.teach} />}
-          <div className="actions"><button type="button" className="btn" onClick={() => void go(nextAfter("check"))}>Continue</button></div>
+          <div className="actions">
+            <button type="button" className="btn" onClick={() => void go(nextAfter("check"))}>Continue</button>
+            {nextAfter("check") === "practice" && session!.practicePending && (
+              <>
+                <ActionCost estimate={costs?.practice} />
+                <span className="hint">Your practice problems are made next.</span>
+              </>
+            )}
+          </div>
         </>
       ) : step === "practice" ? (
         <>
           <div className="step-tools">{phoneButton}</div>
+          {practice && "making" in practice && <p className="muted thinking" role="status">{practice.making}</p>}
+          {practice && "error" in practice && (
+            <div className="actions">
+              <span className="error-text" role="alert">{practice.error}</span>
+              <button type="button" className="btn secondary small" onClick={makePractice}>Try again</button>
+              <ActionCost estimate={costs?.practice} />
+            </div>
+          )}
+          {!practice && !session!.practicePending && items.length === 0 && <p className="muted">No practice problems could be made for this lesson.</p>}
           {items.map((item, i) => (
             <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setItems(items.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} band={session!.band ?? null} />
           ))}

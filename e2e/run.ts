@@ -914,6 +914,8 @@ try {
   await page.getByRole("button", { name: "I've got it, check me" }).waitFor({ state: "detached", timeout: 10_000 });
   await page.getByText("Loading your answers").waitFor({ state: "detached", timeout: 10_000 });
   await page.getByRole("button", { name: here === "Check" ? "Continue" : "Finish practice" }).waitFor({ timeout: 10_000 });
+  // (A lesson with no check questions goes straight to Practice, whose problems are made on getting there: PD1.)
+  if (here !== "Check") await page.locator("article.item").first().waitFor({ timeout: 300_000 });
   log(`stepper: back to the lesson and forward to ${here}`);
 
   // A problem's own tools (copy, ask the tutor), on the first question of this step: Copy puts the problem on the clipboard as
@@ -1385,13 +1387,23 @@ try {
       await page.getByText(/^Second opinion: \d+%/).first().waitFor({ timeout: 180_000 });
       log("second opinion on an explanation");
     }
+    // PD1: the practice isn't written with the lesson. Continue says the problems are made next (with what that takes),
+    // and they are made on getting to Practice.
+    const pending = await page.getByText("Your practice problems are made next.").count();
+    await shot(page, "06d-continue-to-practice");
     await page.getByRole("button", { name: "Continue" }).click();
+    if (pending) {
+      await page.getByText(/Making practice problems/).waitFor({ timeout: 15_000 });
+      await shot(page, "07-practice-being-made");
+      log("practice: not written with the lesson; being made on getting to it");
+    }
   }
 
   const practice = page.getByRole("button", { name: "Finish practice" });
   const hasPractice = await practice.waitFor({ timeout: 10_000 }).then(() => true, () => false);
   if ((programming || history || writing || artGoal || skill) && !hasPractice) throw new Error("this session should include practice");
   if (hasPractice) {
+    await page.locator("article.item").first().waitFor({ timeout: 300_000 });
     // Answer the first problem (deliberately simply; it may be wrong — grading is what's tested).
     const first = page.locator("article.item").first();
     await first.locator('math-field, input, textarea, .option').first().waitFor({ timeout: 15_000 }).catch(() => {});

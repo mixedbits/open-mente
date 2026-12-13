@@ -25,6 +25,11 @@ export type PrepareProgress =
 export interface SessionAssets {
   lesson: VerifiedLesson | null;
   itemIds: string[];
+  /**
+   * The lesson has practice that isn't written yet (PD1): it is made when the learner gets to it, not with the
+   * lesson. Absent: the problems are in `itemIds`, or the lesson has none.
+   */
+  practicePending?: boolean;
   /** Problems from an earlier concept, mixed in for retrieval practice (interleaving). */
   reviewItemIds?: string[];
   /** Which earlier concept they're from. */
@@ -83,6 +88,9 @@ function difficultyFor(estimate: number | null): number {
 export class SessionPreparer {
   readonly #deps: PreparerDeps;
   readonly #inflight = new Map<string, { promise: Promise<SessionRow>; listeners: Set<(p: PrepareProgress) => void>; abort: AbortController; chosenId: string | null; context: string | null }>();
+
+  /** Practice being made for a lesson under way (PD1), by session. */
+  readonly #practice = new Map<string, { promise: Promise<SessionRow>; listeners: Set<(p: PrepareProgress) => void>; abort: AbortController }>();
 
   constructor(deps: PreparerDeps) {
     this.#deps = deps;
@@ -243,10 +251,97 @@ export class SessionPreparer {
     return [...this.#inflight].filter(([, r]) => !r.abort.signal.aborted).map(([id]) => id);
   }
 
-  /** Stop every preparation (the models were changed: D107). */
+  /** Stop every preparation (the models were changed: D107), a lesson's practice being made included. */
   cancelAll(): number {
     for (const r of this.#inflight.values()) r.abort.abort();
-    return this.#inflight.size;
+    for (const r of this.#practice.values()) r.abort.abort();
+    return this.#inflight.size + this.#practice.size;
+  }
+
+  /**
+   * Make a lesson's practice problems (PD1): asked for when the learner gets to them. One run per lesson: a
+   * second request joins the first. A lesson whose problems are made, or that has none, is returned as it is.
+   */
+  practice(sessionId: string, onProgress?: (p: PrepareProgress) => void): Promise<SessionRow> {
+    const running = this.#practice.get(sessionId);
+    if (running) {
+      if (onProgress) running.listeners.add(onProgress);
+      return running.promise;
+    }
+    const session = this.#deps.store.session(sessionId);
+    if (!(session.assets as SessionAssets | null)?.practicePending) return Promise.resolve(session);
+    const listeners = new Set<(p: PrepareProgress) => void>(onProgress ? [onProgress] : []);
+    const abort = new AbortController();
+    const promise = withUsage({ goalId: session.goalId, sessionId }, () => this.#makePractice(session, (p) => listeners.forEach((l) => l(p)), abort.signal)).finally(() => this.#practice.delete(sessionId));
+    this.#practice.set(sessionId, { promise, listeners, abort });
+    return promise;
+  }
+
+  async #makePractice(session: SessionRow, emit: (p: PrepareProgress) => void, signal: AbortSignal): Promise<SessionRow> {
+    const { store, home } = this.#deps;
+    const blueprint = session.blueprint as Blueprint;
+    const config = await loadConfig(home);
+    if (!config.models.primary) throw new Error("Connect a model first.");
+    const llm = { streamer: this.#deps.streamer, config, signal, ...(this.#deps.resolve ? { resolve: this.#deps.resolve } : {}) };
+    const stopIfCancelled = () => {
+      if (signal.aborted) throw new CancelledError();
+    };
+    const made: Pick<SessionAssets, "itemIds" | "reviewItemIds" | "reviewConcept" | "rejectedPractice"> & { model?: string | null } = { itemIds: [], rejectedPractice: 0 };
+    try {
+      const goal = store.getGoal(session.goalId);
+      const concepts = store.concepts(session.goalId);
+      const concept = concepts.find((c) => c.id === blueprint.focus!.conceptId)!;
+      const pack = packFor(concept);
+      if (pack && (!pack.needsVerifier || this.#deps.verifier)) {
+        emit({ stage: "practice" });
+        const r = await generateItems(
+          pack,
+          { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, sourceTexts: sourceTextsFor(store, concept.id) },
+          {
+            concept,
+            count: blueprint.practiceCount,
+            difficulty: difficultyFor(concept.mastery.estimate),
+            ...(blueprint.context ? { focus: blueprint.context } : {}),
+            avoid: store.items(concept.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")),
+            onProgress: (p) => p.stage === "verifying" && emit({ stage: "practice", detail: `checking ${p.checked} of ${p.total}` }),
+          },
+        );
+        stopIfCancelled();
+        made.itemIds = r.items.map((item) => store.addItem(concept.id, pack.id, item.type, item, item.difficulty, r.model));
+        made.model = r.model;
+        made.rejectedPractice = r.rejected.length;
+
+        // Interleaving: two problems on the earlier concept practiced longest ago, so older
+        // material gets retrieved, not just recognised on a flashcard.
+        const earlier = interleaveCandidate(store, concepts, concept.id);
+        const earlierPack = earlier ? packFor(earlier) : undefined;
+        if (earlier && earlierPack && (!earlierPack.needsVerifier || this.#deps.verifier) && (earlierPack.minutesPerItem ?? 5) < 10) {
+          emit({ stage: "practice", detail: `a review of ${earlier.title}` });
+          const rr = await generateItems(
+            earlierPack,
+            { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, sourceTexts: sourceTextsFor(store, earlier.id) },
+            { concept: earlier, count: 2, difficulty: difficultyFor(earlier.mastery.estimate), avoid: store.items(earlier.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")), maxRounds: 1 },
+          ).catch(() => null);
+          stopIfCancelled();
+          if (rr?.items.length) {
+            made.reviewItemIds = rr.items.map((item) => store.addItem(earlier.id, earlierPack.id, item.type, item, item.difficulty, rr.model));
+            made.reviewConcept = { id: earlier.id, title: earlier.title };
+          }
+        }
+      }
+    } catch (err) {
+      if (signal.aborted) throw new CancelledError();
+      throw err;
+    }
+    // The lesson as it is now: it may have been corrected, or given more check questions, meanwhile.
+    const now = store.session(session.id);
+    // Finished or thrown away meanwhile: its practice is no longer wanted.
+    if (now.status !== "active") throw new CancelledError();
+    const { practicePending: _, ...assets } = now.assets as SessionAssets;
+    const { model, ...rest } = made;
+    const done = store.updateSession(session.id, { assets: { ...assets, ...rest, models: { ...assets.models, practice: model ?? null } } });
+    emit({ stage: "ready" });
+    return done;
   }
 
   /** Resolves once any in-flight preparation for the goal has finished (or been cancelled). */
@@ -335,44 +430,10 @@ export class SessionPreparer {
         assets.lesson = lesson;
         assets.models.lesson = model;
 
+        // The practice problems are made when the learner gets to them (PD1), so a lesson is ready sooner
+        // and nothing is spent on problems for a lesson that isn't finished.
         const pack = packFor(concept);
-        if (blueprint.practiceCount > 0 && pack && (!pack.needsVerifier || this.#deps.verifier)) {
-          emit({ stage: "practice" });
-          const r = await generateItems(
-            pack,
-            { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, sourceTexts: sourceTextsFor(store, concept.id) },
-            {
-              concept,
-              count: blueprint.practiceCount,
-              difficulty: difficultyFor(concept.mastery.estimate),
-              ...(blueprint.context ? { focus: blueprint.context } : {}),
-              avoid: store.items(concept.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")),
-              onProgress: (p) => p.stage === "verifying" && emit({ stage: "practice", detail: `checking ${p.checked} of ${p.total}` }),
-            },
-          );
-          stopIfCancelled();
-          assets.itemIds = r.items.map((item) => store.addItem(concept.id, pack.id, item.type, item, item.difficulty, r.model));
-          assets.models.practice = r.model;
-          assets.rejectedPractice = r.rejected.length;
-
-          // Interleaving: two problems on the earlier concept practiced longest ago, so older
-          // material gets retrieved, not just recognised on a flashcard.
-          const earlier = interleaveCandidate(store, concepts, concept.id);
-          const earlierPack = earlier ? packFor(earlier) : undefined;
-          if (earlier && earlierPack && (!earlierPack.needsVerifier || this.#deps.verifier) && (earlierPack.minutesPerItem ?? 5) < 10) {
-            emit({ stage: "practice", detail: `a review of ${earlier.title}` });
-            const rr = await generateItems(
-              earlierPack,
-              { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, sourceTexts: sourceTextsFor(store, earlier.id) },
-              { concept: earlier, count: 2, difficulty: difficultyFor(earlier.mastery.estimate), avoid: store.items(earlier.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")), maxRounds: 1 },
-            ).catch(() => null);
-            stopIfCancelled();
-            if (rr?.items.length) {
-              assets.reviewItemIds = rr.items.map((item) => store.addItem(earlier.id, earlierPack.id, item.type, item, item.difficulty, rr.model));
-              assets.reviewConcept = { id: earlier.id, title: earlier.title };
-            }
-          }
-        }
+        if (blueprint.practiceCount > 0 && pack && (!pack.needsVerifier || this.#deps.verifier)) assets.practicePending = true;
       }
       const done = store.updateSession(id, { status: "ready", assets, preparedAt: true });
       emit({ stage: "ready" });
