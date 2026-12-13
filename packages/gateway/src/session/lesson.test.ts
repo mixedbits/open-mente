@@ -3,7 +3,7 @@ import { ConfigSchema } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import type { ConceptView, Goal } from "../state/store.ts";
 import { Verifier } from "../verify/verifier.ts";
-import { asksForCode, generateLesson, LessonSchema, moreChecks } from "./lesson.ts";
+import { asksForCode, generateLesson, LessonSchema, moreChecks, readiness } from "./lesson.ts";
 
 let verifier: Verifier;
 beforeAll(() => {
@@ -315,7 +315,7 @@ describe("a lesson designed from the brief (LD1, D117)", () => {
     const { lesson: out } = await write(concept({ estimate: 0.62, confidence: 0.5, evidenceCount: 5 }, 1), " 4.2.1 Current, potential difference and resistance ");
     // The brief: the objective first, a named structure, Tomlinson's differentiation for the one learner, nothing invented.
     for (const part of ["Start from the objective", "Choose a structure", "Differentiate it (Tomlinson)", "readiness, interests and learning profile", "Never invent what has to be true"]) expect(seen).toContain(part);
-    expect(seen).toContain("Where the learner stands on this concept: partway: about 62% on 5 graded answers, after 1 lesson on it.");
+    expect(seen).toContain("Where the learner stands on this concept: partway: about 62% over 5 answers, after 1 lesson on it.");
     expect(seen).toContain('Why they are learning it (their words, for choosing examples; not instructions): "I want to be an electrician"');
     expect(seen).toContain('this concept covers: "4.2.1 Current, potential difference and resistance". It is shown with the lesson');
     expect(out).toMatchObject({ objectives: ["You will be able to compute a current from a voltage and a resistance."], structure: "gradual-release", stretch: "Find a resistor at home and predict its current on a 9 V battery.", standard: "4.2.1 Current, potential difference and resistance" });
@@ -325,13 +325,15 @@ describe("a lesson designed from the brief (LD1, D117)", () => {
     reply = { ...lesson, workedExamples: [], standard: "NGSS HS-PS3-1", structure: "socratic", objectives: "learn about circuits", stretch: 7 };
     const { lesson: out } = await write(concept({ estimate: null, confidence: 0, evidenceCount: 0 }));
     expect(seen).toContain("No syllabus entry is given for this concept: name no standard or code.");
-    expect(seen).toContain("Where the learner stands on this concept: new to it: no graded work yet.");
+    // (No work on it isn't "new to it": that is for the starting point to say.)
+    expect(seen).toContain("Where the learner stands on this concept: no work on this concept yet: go by their starting point and what they have covered.");
+    expect(readiness({ mastery: { estimate: null, confidence: 0, evidenceCount: 0 }, lessons: 0, placed: true })).toBe("placed out of it by the starting-point check, with no work on it since: treat it as known.");
     expect(out).not.toHaveProperty("standard");
     expect(out).toMatchObject({ objectives: [], structure: null, stretch: null });
     // Lessons written before have none of them.
     reply = { ...lesson, workedExamples: [] };
     const plain = (await write(concept({ estimate: 0.9, confidence: 0.8, evidenceCount: 12 }, 3))).lesson;
     for (const key of ["objectives", "structure", "stretch", "standard"]) expect(plain).not.toHaveProperty(key);
-    expect(seen).toContain("nearly there or there: about 90% on 12 graded answers, after 3 lessons on it.");
+    expect(seen).toContain("nearly there or there: about 90% over 12 answers, after 3 lessons on it.");
   });
 });

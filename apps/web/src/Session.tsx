@@ -188,7 +188,7 @@ export function LessonView({ lesson, sources = [], reading = null, band = null }
 export function StretchTask({ lesson }: { lesson: { stretch?: string | null } }) {
   if (!lesson.stretch) return null;
   return (
-    <div className="panel stretch">
+    <div className="stretch">
       <h3>Go further <em>optional, not graded</em></h3>
       <MathText text={lesson.stretch} />
     </div>

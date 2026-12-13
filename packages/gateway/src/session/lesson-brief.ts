@@ -11,7 +11,7 @@
  */
 export const LESSON_BRIEF = `## 1. Start from the objective
 
-- Write 1–3 objectives before anything else. Each is one sentence the learner could be tested on: "You will be able to" and a verb that can be seen done (compute, derive, solve, explain why, compare, identify, write, draw, predict). Never "understand", "know" or "learn about". Take them from what mastering the concept means; one lesson may cover only part of it.
+- Write 1–3 objectives before anything else. Each is one sentence the learner could be tested on: "You will be able to" (said in the learner's language) and a verb that can be seen done (compute, derive, solve, explain why, compare, identify, write, draw, predict). Never "understand", "know" or "learn about". Take them from what mastering the concept means; one lesson may cover only part of it.
 - Every part of the lesson serves an objective. An activity, a section, an example or a question that serves none is cut.
 - The check questions measure the objectives, not the topic: together they cover each objective, and a learner who meets a question's rubric has shown its objective.
 
@@ -20,7 +20,7 @@ export const LESSON_BRIEF = `## 1. Start from the objective
 Pick the one that fits the concept and name it in "structure":
 - "5e" (engage, explore, explain, elaborate, evaluate): for an idea the learner can find for themselves, as in much of science: a pattern, a cause, a relationship. The steps to try carry the discovery; the sections explain what was found; the examples take it somewhere new.
 - "direct" (a hook, the idea told and shown, then checked): for a definition, a rule or a fact that is best stated plainly and then modelled.
-- "gradual-release" (I do, we do, you do): for a skill or a procedure. The worked examples go from fully worked, to one where a step is left for the learner to fill in before reading on, and the check questions are done alone.
+- "gradual-release" (I do, we do, you do): for a skill or a procedure. The worked examples go from fully worked, to one whose steps stop to ask the learner for the next step before giving it, and the check questions are done alone. (The pause is written into the steps: an example's answer, check, code and tests are always complete.)
 
 Whatever the structure, the parts are the same and each has its job:
 - the intro is the hook: why this matters to this learner, tied to what they already know;

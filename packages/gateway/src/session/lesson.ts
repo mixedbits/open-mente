@@ -132,7 +132,7 @@ export type VerifiedLesson = Omit<Lesson, "workedExamples" | "checkQuestions"> &
 const LESSON_CALL = { maxTokens: 48_000, effort: "low" } as const;
 
 /** What a learner reads of a lesson as running text: its explanation, not its questions or cards. */
-const lessonProse = (l: Lesson): string => [l.intro, ...(l.explore ?? []), ...l.sections.flatMap((s) => [s.body, s.rule ?? "", s.note ?? ""]), ...l.workedExamples.map((e) => `${e.problem}\n${e.steps}`), ...l.keyIdeas].join("\n");
+const lessonProse = (l: Lesson): string => [...(l.objectives ?? []), l.intro, ...(l.explore ?? []), ...l.sections.flatMap((s) => [s.body, s.rule ?? "", s.note ?? ""]), ...l.workedExamples.map((e) => `${e.problem}\n${e.steps}`), ...l.keyIdeas].join("\n");
 
 const SYSTEM = `You are OpenMente's tutor writing the explanation for one lesson, for one learner. Teach the concept so the learner can do the practice that follows: build intuition first, then the precise idea, then worked examples.
 
@@ -162,7 +162,7 @@ How a lesson is designed:
 ${LESSON_BRIEF}
 
 Rules for the parts:
-- "objectives": 1–3 sentences, each starting "You will be able to", shown to the learner at the top of the lesson. "stretch": one task, in two or three sentences, that a learner who found the lesson easy can take further on their own; it isn't graded and has no answer given, so it must be something they can judge for themselves (a case to try, a claim to test, something to make). null for a learner in grade 2 or below, and when nothing worth doing comes to mind.
+- "objectives": 1–3 sentences, each starting "You will be able to" (said in the learner's language), shown to the learner at the top of the lesson. "stretch": one task, in two or three sentences, that a learner who found the lesson easy can take further on their own; it isn't graded and has no answer given, so it must be something they can judge for themselves (a case to try, a claim to test, something to make). null for a learner in grade 2 or below, and when nothing worth doing comes to mind.
 - The lesson is laid out in named parts, like a good textbook page; you write the content of each, never how it looks. "explore": 2–4 short steps of one activity the learner does before reading on (try a few cases, sort, measure, draw, predict), ending with a question about what they noticed, so the explanation answers something they have just met; [] only when the concept truly has nothing to try. A section's "rule": when the section establishes a rule, definition or fact worth remembering, that rule alone in one simple sentence (it is shown in a box of its own; the reasoning stays in the body); null for a section that has none. A section's "note": at most one short margin note (a hint, a reminder of an earlier idea, a common slip, a side fact), one or two sentences; null when there is nothing worth the margin. In the body, put each new term in **bold** once, where it is first explained, and nothing else in bold.
 - Teach at the learner's level and toward their target. Prefer concrete examples before abstraction.
 - For math, every worked example has an "answer" and a "check" that computes it independently with SymPy (diff, integrate, solve, Matrix(...).det(), Rational, ...); never restate the number.
@@ -197,12 +197,17 @@ const ASKS_FOR_CODE =
 /** Is this a pure-math concept (so no code may be asked for)? */
 const noCodeHere = (concept: ConceptView, programming: boolean | undefined) => concept.pack === "math" && !programming;
 
-/** Where the learner stands on the concept, from their graded work on it (LD1): what the lesson is pitched from. */
-export function readiness(concept: Pick<ConceptView, "mastery" | "lessons">): string {
+/** Where the learner stands on the concept, from their work on it (LD1): what the lesson is pitched from. */
+export function readiness(concept: Pick<ConceptView, "mastery" | "lessons" | "placed">): string {
   const { estimate, evidenceCount } = concept.mastery;
   const lessons = concept.lessons ? `, after ${concept.lessons} lesson${concept.lessons === 1 ? "" : "s"} on it` : "";
-  if (estimate === null || evidenceCount === 0) return `new to it: no graded work yet${lessons}.`;
-  const work = `about ${Math.round(estimate * 100)}% on ${evidenceCount} graded answer${evidenceCount === 1 ? "" : "s"}${lessons}`;
+  // No work on it says nothing about what they know: their starting point and what they have covered do.
+  if (estimate === null || evidenceCount === 0) {
+    return concept.placed
+      ? `placed out of it by the starting-point check, with no work on it since${lessons}: treat it as known.`
+      : `no work on this concept yet${lessons}: go by their starting point and what they have covered.`;
+  }
+  const work = `about ${Math.round(estimate * 100)}% over ${evidenceCount} answer${evidenceCount === 1 ? "" : "s"}${lessons}`;
   if (estimate < 0.5) return `still shaky: ${work}. Rebuild it in small steps.`;
   if (estimate < 0.8) return `partway: ${work}. Shore up what is weak, then push on.`;
   return `nearly there or there: ${work}. Keep the recap short and the examples demanding.`;
