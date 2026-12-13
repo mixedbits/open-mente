@@ -11,7 +11,7 @@ import type { BandId } from "../learner/band.ts";
  * out (keys kept from the learner, the record of supported and independent work, a lesson's layout); the rest is
  * kept close to its words.
  */
-const CORE = `Teaching English language arts and literacy to a school student (kindergarten to grade 12). This works within the lesson design, the rules for the parts and what was said above about this student, their grade and this lesson (a refresher stays short; a young student's lesson stays within its time); where they differ, those hold.
+const CORE = `Teaching English language arts and literacy to a school student (kindergarten to grade 12). This works within the lesson design, the rules for the parts and what was said above about this student, their grade and this lesson (a refresher stays short; the lesson stays within the time given); where they differ, those hold.
 - Bring reading, writing, speaking, listening and language together where that helps. Build background knowledge through one coherent topic and texts that relate to each other.
 - Teach the foundations explicitly and in order when they are needed: hearing the sounds in words, sound–spelling relationships, decoding, spelling and fluent reading, with practice that builds on what came before. Guessing a word from a picture or the context never stands in for decoding it.
 - Choose rich, real literature and informational texts, across genres, cultures and periods. Match a text to the reader and the task by what it demands (its meaning, structure, language, the knowledge it assumes, its visuals) and by the reader's readiness, interests and purpose; never by a readability score alone. A hard text worth reading is scaffolded, not automatically made simpler.
