@@ -23,6 +23,7 @@ import * as sources from "./store/sources.ts";
 import * as journal from "./store/journal.ts";
 import * as plans from "./store/plans.ts";
 import * as extensions from "./store/extensions.ts";
+import * as items from "./store/items.ts";
 
 export * from "./store-types.ts";
 
@@ -477,28 +478,11 @@ export class Store {
   }
 
   addItem(conceptId: string, pack: string, type: string, body: unknown, difficulty: number, model: string | null): string {
-    const id = randomUUID();
-    this.db.run(
-      "INSERT INTO items (id, concept_id, pack, type, body, difficulty, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      id,
-      conceptId,
-      pack,
-      type,
-      JSON.stringify(body),
-      difficulty,
-      model,
-      this.iso(),
-    );
-    return id;
+    return items.addItem(this.#ctx, conceptId, pack, type, body, difficulty, model);
   }
 
   item(id: string): ItemRow {
-    const r = this.db.get<{ id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string }>(
-      "SELECT * FROM items WHERE id = ? AND retired_at IS NULL",
-      id,
-    );
-    if (!r) throw new StateError("not_found", "Problem not found.");
-    return this.toItem(r);
+    return items.item(this.#ctx, id);
   }
 
   // ---------- worksheets (D103) ----------
@@ -581,36 +565,7 @@ export class Store {
   }
 
   items(conceptId: string): ItemRow[] {
-    return this.db
-      .all<{ id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string }>(
-        "SELECT * FROM items WHERE concept_id = ? AND retired_at IS NULL ORDER BY created_at, rowid",
-        conceptId,
-      )
-      .map((r) => this.toItem(r));
-  }
-
-  private toItem(r: { id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string; assessment_id?: string | null }): ItemRow {
-    const attempts = this.db
-      .all<{ id: number; kind: "answer" | "reveal"; response: string | null; working: string | null; score: number; correct: number; feedback: string | null; model: string | null; ts: string; ap_reason: string | null; ap_original: number | null; ap_feedback: string | null; ap_model: string | null; ap_ts: string | null }>(
-        `SELECT a.id, a.kind, a.response, a.working, a.score, a.correct, a.feedback, a.model, a.ts,
-                p.reason AS ap_reason, p.original_score AS ap_original, p.feedback AS ap_feedback, p.model AS ap_model, p.ts AS ap_ts
-         FROM attempts a LEFT JOIN appeals p ON p.attempt_id = a.id WHERE a.item_id = ? ORDER BY a.ts, a.id`,
-        r.id,
-      )
-      .map(({ ap_reason, ap_original, ap_feedback, ap_model, ap_ts, ...a }) => ({
-        ...a,
-        correct: !!a.correct,
-        appeal: ap_ts ? { reason: ap_reason, originalScore: ap_original!, feedback: ap_feedback!, model: ap_model, ts: ap_ts } : null,
-      }));
-    const assessmentId = r.assessment_id ?? null;
-    const examOpen =
-      !!assessmentId &&
-      !!this.db.get(
-        "SELECT 1 FROM assessments WHERE id = ? AND status IN ('preparing','open') UNION ALL SELECT 1 FROM standing_exams WHERE id = ? AND status IN ('preparing','open','grading')",
-        assessmentId,
-        assessmentId,
-      );
-    return { id: r.id, conceptId: r.concept_id, pack: r.pack, type: r.type, body: JSON.parse(r.body), difficulty: r.difficulty, model: r.model, createdAt: r.created_at, attempts, assessmentId, examOpen };
+    return items.items(this.#ctx, conceptId);
   }
 
   /**
@@ -624,33 +579,7 @@ export class Store {
     counted: boolean;
     mastery: MasteryEstimate | null;
   } {
-    return this.db.tx(() => {
-      const item = this.item(itemId);
-      const first = item.attempts.length === 0;
-      this.db.run(
-        "INSERT INTO attempts (item_id, kind, response, working, score, correct, feedback, model, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        itemId,
-        a.kind,
-        a.response,
-        a.working ?? null,
-        a.score,
-        a.correct ? 1 : 0,
-        a.feedback,
-        a.model ?? null,
-        this.iso(),
-      );
-      // Exam answers count when the assessment is finished, so nothing about the grade shows meanwhile.
-      if (!first || item.examOpen) return { counted: false, mastery: null };
-      const mastery = this.recordEvidence(item.conceptId, {
-        kind: a.kind === "reveal" ? "revealed" : item.type === "code" ? "code" : item.type === "short" ? "explain" : item.type === "essay" || item.type === "revise" ? "writing" : "problem",
-        score: a.score,
-        grader: a.grader ?? "deterministic",
-        artifactRef: `item:${itemId}`,
-        weight: a.byHand ? 1 : itemWeight(item.type),
-        ...(a.byHand ? { note: "marked by hand" } : {}),
-      });
-      return { counted: true, mastery };
-    });
+    return items.recordAttempt(this.#ctx, itemId, a);
   }
 
   /**
@@ -662,26 +591,7 @@ export class Store {
     attemptId: number,
     a: { reason: string | null; score: number; correct: boolean; feedback: string; model: string | null },
   ): { mastery: MasteryEstimate | null } {
-    return this.db.tx(() => {
-      const item = this.item(itemId);
-      const attempt = item.attempts.find((x) => x.id === attemptId);
-      if (!attempt) throw new StateError("not_found", "Answer not found.");
-      if (attempt.appeal) throw new StateError("conflict", "This answer already has a second opinion.");
-      this.db.run(
-        "INSERT INTO appeals (attempt_id, reason, original_score, score, correct, feedback, model, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        attemptId,
-        a.reason,
-        attempt.score,
-        a.score,
-        a.correct ? 1 : 0,
-        a.feedback,
-        a.model,
-        this.iso(),
-      );
-      this.db.run("UPDATE attempts SET score = ?, correct = ? WHERE id = ?", a.score, a.correct ? 1 : 0, attemptId);
-      if (item.attempts[0]?.id !== attemptId) return { mastery: null };
-      return { mastery: this.rescoreEvidence(item.conceptId, `item:${itemId}`, a.score) };
-    });
+    return items.appealAttempt(this.#ctx, itemId, attemptId, a);
   }
 
   // ---------- study sessions ----------
