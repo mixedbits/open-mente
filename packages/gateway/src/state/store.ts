@@ -25,6 +25,7 @@ import * as plans from "./store/plans.ts";
 import * as extensions from "./store/extensions.ts";
 import * as items from "./store/items.ts";
 import * as worksheets from "./store/worksheets.ts";
+import * as sessions from "./store/sessions.ts";
 
 export * from "./store-types.ts";
 
@@ -561,17 +562,7 @@ export class Store {
 
   /** `shelved`: built by the lesson queue, kept apart from the goal's current lesson until it is started (QU1). */
   createSession(goalId: string, inputsHash: string, blueprint: unknown, shelved = false): string {
-    const id = randomUUID();
-    this.db.run(
-      "INSERT INTO sessions (id, goal_id, status, inputs_hash, blueprint, progress, created_at, shelved) VALUES (?, ?, 'preparing', ?, ?, '{}', ?, ?)",
-      id,
-      goalId,
-      inputsHash,
-      JSON.stringify(blueprint),
-      this.iso(),
-      shelved ? 1 : 0,
-    );
-    return id;
+    return sessions.createSession(this.#ctx, goalId, inputsHash, blueprint, shelved);
   }
 
   /**
@@ -580,21 +571,12 @@ export class Store {
    * none is asked for: its row's Continue or Start goes back to it.
    */
   shelvedSession(goalId: string, conceptId: string, context: string | null): SessionRow | undefined {
-    const r = this.db.get<{ id: string }>(
-      `SELECT id FROM sessions WHERE goal_id = ? AND shelved = 1 AND status IN ('ready', 'active') AND json_extract(blueprint, '$.focus.conceptId') = ?
-         AND (coalesce(json_extract(blueprint, '$.context'), '') = coalesce(?, '') OR (json_extract(blueprint, '$.queued') IS NULL AND ? IS NULL))
-       ORDER BY status = 'active' DESC, created_at LIMIT 1`,
-      goalId,
-      conceptId,
-      context,
-      context,
-    );
-    return r ? this.session(r.id) : undefined;
+    return sessions.shelvedSession(this.#ctx, goalId, conceptId, context);
   }
 
   /** Set a lesson aside (PK1): another lesson of the goal was opened. It keeps where the learner got to. */
   parkSession(id: string): void {
-    this.db.run("UPDATE sessions SET shelved = 1 WHERE id = ?", id);
+    sessions.parkSession(this.#ctx, id);
   }
 
   /**
@@ -602,25 +584,12 @@ export class Store {
    * `shelvedSession` finds it. How many were thrown away (0 or 1).
    */
   discardParked(goalId: string, conceptId: string): number {
-    return this.db.run(
-      `UPDATE sessions SET status = 'discarded' WHERE id = (
-         SELECT id FROM sessions WHERE goal_id = ? AND shelved = 1 AND status IN ('ready', 'active')
-           AND json_extract(blueprint, '$.queued') IS NULL AND json_extract(blueprint, '$.focus.conceptId') = ?
-         ORDER BY status = 'active' DESC, created_at LIMIT 1)`,
-      goalId,
-      conceptId,
-    ).changes;
+    return sessions.discardParked(this.#ctx, goalId, conceptId);
   }
 
   /** The lessons set aside on a goal (PK1), not the queue's, oldest first. */
   parkedLessons(goalId: string): SessionRow[] {
-    return this.db
-      .all<{ id: string }>(
-        `SELECT id FROM sessions WHERE goal_id = ? AND shelved = 1 AND status IN ('ready', 'active') AND json_extract(blueprint, '$.queued') IS NULL
-           AND json_extract(blueprint, '$.focus.conceptId') IS NOT NULL ORDER BY created_at`,
-        goalId,
-      )
-      .map((r) => this.session(r.id));
+    return sessions.parkedLessons(this.#ctx, goalId);
   }
 
   /**
@@ -628,8 +597,7 @@ export class Store {
    * up to date with from here on), and is judged like any other from then on.
    */
   unshelveSession(id: string, inputsHash: string): SessionRow {
-    this.db.run("UPDATE sessions SET shelved = 0, inputs_hash = ?, blueprint = json_remove(blueprint, '$.queued') WHERE id = ?", inputsHash, id);
-    return this.session(id);
+    return sessions.unshelveSession(this.#ctx, id, inputsHash);
   }
 
   // ---------- the lesson queue (QU1) ----------
@@ -761,82 +729,38 @@ export class Store {
     id: string,
     patch: Partial<{ status: SessionStatus; assets: unknown; progress: Record<string, unknown>; error: string | null; summary: unknown; preparedAt: boolean; startedAt: boolean; endedAt: boolean }>,
   ): SessionRow {
-    const sets: string[] = [];
-    const values: (string | null)[] = [];
-    const json = (v: unknown) => (v === undefined ? null : JSON.stringify(v));
-    if (patch.status) (sets.push("status = ?"), values.push(patch.status));
-    if ("assets" in patch) (sets.push("assets = ?"), values.push(json(patch.assets)));
-    if (patch.progress) (sets.push("progress = ?"), values.push(json(patch.progress)));
-    if ("error" in patch) (sets.push("error = ?"), values.push(patch.error ?? null));
-    if ("summary" in patch) (sets.push("summary = ?"), values.push(json(patch.summary)));
-    for (const [flag, col] of [["preparedAt", "prepared_at"], ["startedAt", "started_at"], ["endedAt", "ended_at"]] as const) {
-      if (patch[flag]) (sets.push(`${col} = ?`), values.push(this.iso()));
-    }
-    if (sets.length) this.db.run(`UPDATE sessions SET ${sets.join(", ")} WHERE id = ?`, ...values, id);
-    return this.session(id);
+    return sessions.updateSession(this.#ctx, id, patch);
   }
 
   session(id: string): SessionRow {
-    const r = this.db.get<Record<string, string | null>>("SELECT * FROM sessions WHERE id = ?", id);
-    if (!r) throw new StateError("not_found", "Lesson not found.");
-    const parse = (v: string | null) => (v ? JSON.parse(v) : null);
-    return {
-      id: r.id!,
-      goalId: r.goal_id!,
-      status: r.status as SessionStatus,
-      inputsHash: r.inputs_hash!,
-      blueprint: parse(r.blueprint!),
-      assets: parse(r.assets ?? null),
-      progress: parse(r.progress ?? null) ?? {},
-      error: r.error ?? null,
-      summary: parse(r.summary ?? null),
-      createdAt: r.created_at!,
-      preparedAt: r.prepared_at ?? null,
-      startedAt: r.started_at ?? null,
-      endedAt: r.ended_at ?? null,
-    };
+    return sessions.session(this.#ctx, id);
   }
 
   /** The session the learner would open next: active, else ready, else preparing, else failed. */
   currentSession(goalId: string): SessionRow | undefined {
-    const r = this.db.get<{ id: string }>(
-      `SELECT id FROM sessions WHERE goal_id = ? AND shelved = 0 AND status IN ('active','ready','preparing','failed')
-       ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'ready' THEN 1 WHEN 'preparing' THEN 2 ELSE 3 END, created_at DESC LIMIT 1`,
-      goalId,
-    );
-    return r ? this.session(r.id) : undefined;
+    return sessions.currentSession(this.#ctx, goalId);
   }
 
   /** Throw away prepared-but-unstarted sessions (stale or superseded). */
   discardUnstartedSessions(goalId: string, exceptId?: string): number {
-    return this.db.run(
-      "UPDATE sessions SET status = 'discarded' WHERE goal_id = ? AND shelved = 0 AND status IN ('ready','preparing','failed') AND id != ?",
-      goalId,
-      exceptId ?? "",
-    ).changes;
+    return sessions.discardUnstartedSessions(this.#ctx, goalId, exceptId);
   }
 
   /** The lessons finished on a goal, newest first (LS1): each can be read again as it was taken, at no cost. */
   finishedLessons(goalId: string): { id: string; conceptId: string; title: string; endedAt: string | null }[] {
-    return this.db.all<{ id: string; conceptId: string; title: string; endedAt: string | null }>(
-      `SELECT id, json_extract(blueprint, '$.focus.conceptId') AS conceptId, json_extract(blueprint, '$.focus.title') AS title, ended_at AS endedAt
-         FROM sessions
-        WHERE goal_id = ? AND status = 'done' AND json_extract(blueprint, '$.focus.conceptId') IS NOT NULL AND json_extract(assets, '$.lesson') IS NOT NULL
-        ORDER BY coalesce(ended_at, created_at) DESC, rowid DESC`,
-      goalId,
-    );
+    return sessions.finishedLessons(this.#ctx, goalId);
   }
 
   doneSessions(goalId: string): number {
-    return this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sessions WHERE goal_id = ? AND status = 'done'", goalId)!.n;
+    return sessions.doneSessions(this.#ctx, goalId);
   }
 
   addTutorMessage(sessionId: string, role: "user" | "assistant", text: string): void {
-    this.db.run("INSERT INTO tutor_messages (session_id, role, text, ts) VALUES (?, ?, ?, ?)", sessionId, role, text, this.iso());
+    sessions.addTutorMessage(this.#ctx, sessionId, role, text);
   }
 
   tutorMessages(sessionId: string): { role: "user" | "assistant"; text: string; ts: string }[] {
-    return this.db.all("SELECT role, text, ts FROM tutor_messages WHERE session_id = ? ORDER BY id", sessionId);
+    return sessions.tutorMessages(this.#ctx, sessionId);
   }
 
   // ---------- journal ----------
