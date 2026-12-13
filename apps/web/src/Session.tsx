@@ -195,6 +195,19 @@ export function StretchTask({ lesson }: { lesson: { stretch?: string | null } })
   );
 }
 
+/** Has every one of the lesson's own check questions been answered? Extra ones, asked for while checking, don't count. */
+function checksAnswered(session: SessionView | null): boolean {
+  const questions = session?.lesson?.checkQuestions ?? [];
+  const answered = new Set(session?.progress.checks.map((c) => c.index));
+  return questions.every((q, i) => q.extra || answered.has(i));
+}
+
+/** Have the practice problems been made, and has every one been tried? */
+function practiceTried(session: SessionView | null, items: PracticeItem[], reviewItems: PracticeItem[]): boolean {
+  if (session?.practicePending || items.length === 0) return false;
+  return [...items, ...reviewItems].every((item) => item.firstScore !== null);
+}
+
 // ---------- check understanding ----------
 
 function CheckQuestion({ sessionId, index, question, problem = false, options, correctIndex, initial, band = null, onAsk, formulas = false, onAnswered }: { /** The question was answered and graded: the lesson's steps show the check as done once every one is. */ onAnswered?: (r: CheckResult) => void; /** Put this question to the tutor. */ onAsk: (text: string) => void; /** A math or science question (not for the youngest, who give a number or a word): the answer box has the formula editor and symbols. */ formulas?: boolean; /** The age band the page is laid out for. */ band?: api.Band | null; sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; /** Multiple choice: pick one; checked against the answer key. */ options?: string[] | undefined; /** Its key, once answered. */ correctIndex?: number | undefined; initial: CheckResult | undefined }) {
@@ -914,14 +927,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               // Steps before the furthest reached are done (✓); every step up to it can be revisited while the
               // session is active. Warm-up is left out: its cards are rated once, and it isn't a step to return to.
               const furthest = STEP_ORDER.indexOf(laterStep(reached, step));
-              // Check and Practice are ticked only once finished: every one of the lesson's own check
-              // questions answered; every problem tried. Gone past unfinished, they keep their number.
-              const finished =
-                s === "check"
-                  ? !!session?.lesson?.checkQuestions.every((q, i) => q.extra || session.progress.checks.some((c) => c.index === i))
-                  : s === "practice"
-                    ? !session?.practicePending && items.length > 0 && [...items, ...reviewItems].every((i) => i.firstScore !== null)
-                    : true;
+              // Check and Practice are ticked only once finished. Gone past unfinished, they keep their number.
+              const finished = s === "check" ? checksAnswered(session) : s === "practice" ? practiceTried(session, items, reviewItems) : true;
               const done = s !== step && STEP_ORDER.indexOf(s) < furthest && finished;
               // Practice can be gone to ahead of time: its problems are made on getting there (PD1).
               const visited = s !== step && s !== "warmup" && (STEP_ORDER.indexOf(s) <= furthest || s === "practice");
