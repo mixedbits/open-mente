@@ -10,6 +10,7 @@ import { atMost, optionalText, text, validItems } from "../lenient.ts";
 import { audienceLines, bandOf, gradeLabel, readingLevel, tooHard, youngChecksLine } from "../learner/band.ts";
 import { DRAWINGS_HELP } from "../draw/drawings.ts";
 import { LESSON_BRIEF } from "./lesson-brief.ts";
+import { mathPedagogy } from "./math-pedagogy.ts";
 
 // A lesson costs real money to write, so its limits are trimmed to, never failed on (lenient.ts).
 // Only what's missing or unusable (no sections, no key ideas) sends the model back to try again.
@@ -248,6 +249,8 @@ export async function generateLesson(
     youngChecksLine(goal),
     // A younger learner's lesson is shorter, whatever the study time holds (D100).
     `Time for the lesson: about ${band ? Math.min(opts.minutes, band.lessonMinutes) : opts.minutes} minutes of reading and thinking.`,
+    // A math lesson for a school student (a grade is set): how mathematics is taught at that age (MP1).
+    concept.pack === "math" && band ? `\n${mathPedagogy(band.id)}` : null,
     opts.brief ? `\nWho you are teaching:\n${opts.brief}` : null,
     opts.sources ? `\n${opts.sources}` : null,
     "Write the explanation now. JSON only.",

@@ -337,3 +337,33 @@ describe("a lesson designed from the brief (LD1, D117)", () => {
     expect(seen).toContain("nearly there or there: about 90% over 12 answers, after 3 lessons on it.");
   });
 });
+
+describe("a math lesson for a school student (MP1, D118)", () => {
+  const write = (grade: string | null, pack: string) =>
+    generateLesson(
+      { streamer, config: ConfigSchema.parse({ models: { primary: "a/b" } }), resolve: async () => ({ provider: {} as never, modelId: "m", apiKey: "k" }) },
+      { statement: "Fractions", targetLevel: "working", targetNote: null, language: "en", audienceGrade: grade } as unknown as Goal,
+      { title: "Halves", pack, masteryCriteria: "Name a half", prereqs: [], mastery: { estimate: null, confidence: 0, evidenceCount: 0 }, lessons: 0 } as unknown as ConceptView,
+      { minutes: 20, remediation: [], prereqTitles: [] },
+    );
+  const HEADS = { k2: "For kindergarten to grade 2", "35": "For grades 3 to 5", "68": "For grades 6 to 8", "912": "For grades 9 to 12" };
+
+  it("is told how mathematics is taught, with the part for the student's grade band and no other", { timeout: 180_000 }, async () => {
+    reply = { ...lesson, workedExamples: [] };
+    for (const [grade, band] of [["1", "k2"], ["4", "35"], ["7", "68"], ["11", "912"]] as const) {
+      await write(grade, "math");
+      expect(seen).toContain("Teaching mathematics to a school student");
+      expect(seen).toContain("Balance why it works (understanding), how it is done (fluency) and when to use it (application)");
+      expect(seen).toContain("where they differ, those hold");
+      for (const [id, head] of Object.entries(HEADS)) expect(seen.includes(head), `${head} for grade ${grade}`).toBe(id === band);
+    }
+  });
+
+  it("isn't told it without a grade, or for a concept that isn't mathematics", { timeout: 180_000 }, async () => {
+    reply = { ...lesson, workedExamples: [] };
+    await write(null, "math");
+    expect(seen).not.toContain("Teaching mathematics to a school student");
+    await write("4", "science");
+    expect(seen).not.toContain("Teaching mathematics to a school student");
+  });
+});
