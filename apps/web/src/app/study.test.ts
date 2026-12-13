@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { SessionView } from "../api.ts";
-import { currentLessonServes } from "./study.ts";
+import type { SessionState, SessionView } from "../api.ts";
+import { beingPrepared, currentLessonServes } from "./study.ts";
 
 /** A goal's current lesson, on a concept, with the focus it was given. */
 function lesson(status: SessionView["status"], conceptId: string, context?: string, fresh = true): SessionView {
@@ -15,7 +15,7 @@ describe("whether the goal's current lesson is the one to open (QS1)", () => {
     expect(currentLessonServes(lesson("ready", "atoms", undefined, false), null, null)).toBe(false);
   });
 
-  it("is when one is under way, whatever it is about: its page asks before switching", () => {
+  it("is when one is under way, whatever was asked: its page decides whether to set it aside for another", () => {
     expect(currentLessonServes(lesson("active", "bonds"), atoms, "with a focus")).toBe(true);
   });
 
@@ -27,5 +27,24 @@ describe("whether the goal's current lesson is the one to open (QS1)", () => {
     expect(currentLessonServes(lesson("ready", "atoms", "ions"), atoms, null)).toBe(true);
     expect(currentLessonServes(lesson("ready", "atoms", "ions"), atoms, "ions")).toBe(true);
     expect(currentLessonServes(lesson("ready", "atoms"), atoms, "ions")).toBe(false);
+  });
+});
+
+describe("whether the lesson asked for is being prepared outside the queue (QS1)", () => {
+  const state = (session: SessionView | null, preparing = true) => ({ session, preparing, parked: [], dueCards: [], hasRoadmap: true }) as SessionState;
+
+  it("is when the goal's lesson in the making is on the concept asked for, with the focus asked for", () => {
+    expect(beingPrepared(state(lesson("preparing", "atoms")), atoms, null)).toBe(true);
+    expect(beingPrepared(state(lesson("preparing", "atoms", "ions")), atoms, null)).toBe(true);
+    expect(beingPrepared(state(lesson("preparing", "atoms", "ions")), atoms, "ions")).toBe(true);
+  });
+
+  it("is not for another concept or focus, nor when nothing is being prepared", () => {
+    expect(beingPrepared(state(lesson("preparing", "bonds")), atoms, null)).toBe(false);
+    expect(beingPrepared(state(lesson("preparing", "atoms")), atoms, "ions")).toBe(false);
+    expect(beingPrepared(state(lesson("preparing", "atoms"), false), atoms, null)).toBe(false);
+    expect(beingPrepared(state(lesson("failed", "atoms")), atoms, null)).toBe(false);
+    expect(beingPrepared(state(null), atoms, null)).toBe(false);
+    expect(beingPrepared(null, atoms, null)).toBe(false);
   });
 });
