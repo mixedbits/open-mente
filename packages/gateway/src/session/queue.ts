@@ -290,8 +290,8 @@ export class LessonQueue {
     };
     // Taken out of the queue, or the models changed: the build is stopped, and nothing is saved.
     abort.signal.addEventListener("abort", () => builds.cancel(goal.id));
-    if (abort.signal.aborted) return;
-    await builds.build(goal.id, listener, (signal, onProgress) => this.#buildPlan(goal, item.context, signal, onProgress));
+    // (Stopped already, while the dying build was let finish: nothing is started, and it ends as cancelled below.)
+    if (!abort.signal.aborted) await builds.build(goal.id, listener, (signal, onProgress) => this.#buildPlan(goal, item.context, signal, onProgress));
 
     if (gone()) return;
     if (end.type === "done") return void store.updateQueueItem(item.id, { state: "ready", stage: null });
