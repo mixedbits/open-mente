@@ -1818,7 +1818,7 @@ export class Store {
   }
 
   /**
-   * Start a roadmap over, at any time (Joel, D58): destructive. The roadmap, its concepts and
+   * Start a roadmap over, at any time (D58): destructive. The roadmap, its concepts and
    * everything recorded on them (graded work, practice, flashcards, sessions, checks) are removed,
    * and so are the roadmaps of topics broken down from it. The goal itself, its journal, resources
    * and usage stay; it's back to having no roadmap, so its settings can all change and the next

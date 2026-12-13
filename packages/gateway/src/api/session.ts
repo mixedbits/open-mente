@@ -416,7 +416,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     const before = checksOf(s).find((c) => c.index === body.index);
     const first = !before;
     // Only the lesson's own questions are mastery evidence: extra ones asked for while checking are practice
-    // (Joel's choice), so asking for many can't raise mastery. A misconception they show is still noted.
+    // (a product decision), so asking for many can't raise mastery. A misconception they show is still noted.
     if (first && !q.extra) {
       store.recordEvidence(bp.focus.conceptId, {
         kind: choice ? "problem" : "explain",
@@ -427,7 +427,7 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
         ...(choice ? { weight: itemWeight("choice") } : {}),
       });
     }
-    // Answered again: the latest answer is the one that counts (Joel's choice, D92). It keeps the
+    // Answered again: the latest answer is the one that counts (D92). It keeps the
     // question's place in time: answering again can't move it ahead of the practice done since.
     // (Not a multiple-choice question: once answered its key is shown, so a second pick says nothing. The first one counts.)
     if (!first && !q.extra && !choice) {

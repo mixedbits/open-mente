@@ -21,7 +21,7 @@ afterAll(async () => {
 const goal = (statement: string) => store.createGoal({ kind: "competence", statement, weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
 
 describe("programming problems in mathematics are decided per concept (CK9)", () => {
-  // Joel's case: a quant goal whose roadmap has Python concepts, and a calculus part with some of its own.
+  // The case that prompted this: a quant goal whose roadmap has Python concepts, and a calculus part with some of its own.
   const chainRule = { title: "Chain rule, implicit and logarithmic differentiation", masteryCriteria: "Differentiates composite and implicit functions." };
   const integration = { title: "Numerical integration in Python", masteryCriteria: "Implements the trapezoid and Simpson rules in NumPy and compares their errors." };
 

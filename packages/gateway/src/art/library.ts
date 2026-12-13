@@ -41,7 +41,7 @@ const TIMEOUT = 15_000;
 const IMAGE_HOSTS = new Set(["www.artic.edu", "images.metmuseum.org", "upload.wikimedia.org", "thumb.wikimedia.org"]);
 /**
  * Wikimedia asks every client to name itself and give a contact (its User-Agent policy); one that
- * doesn't is held to 10 requests a minute. The contact is the project's page (Joel's choice, D89).
+ * doesn't is held to 10 requests a minute. The contact is the project's page (D89).
  * Sent to Wikipedia and Wikimedia Commons only.
  */
 const WIKIMEDIA_CLIENT = "OpenMente (https://github.com/joelpaulino/open-mente)";

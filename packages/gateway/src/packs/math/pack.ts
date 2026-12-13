@@ -91,7 +91,7 @@ export function shownInPractice(item: { pack: string; type: string }, concept: P
 export const mathPack: Pack<MathItem> = {
   id: "math",
   types: ["numeric", "expression", "code", "choice"],
-  // No programming in mathematics, unless the concept itself is about programming (Joel, 2026-12-07, 2026-12-08).
+  // No programming in mathematics, unless the concept itself is about programming (decided 2026-12-07, 2026-12-08).
   typesFor: (_goal, concept) => (hasProgramming(concept) ? ["numeric", "expression", "code", "choice"] : ["numeric", "expression", "choice"]),
   schema: MathItemSchema,
   system: MATH_SYSTEM,
