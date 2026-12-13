@@ -1,16 +1,11 @@
-import { randomUUID } from "node:crypto";
-import { StateError } from "./errors.ts";
-import { changeRoadmap, type RoadmapChange } from "./roadmap-change.ts";
-import { createEmptyCard, fsrs, Rating, type Card, type Grade } from "ts-fsrs";
-import { orderedConcepts, type Draft } from "../planner/draft.ts";
-import { StoredPlanSchema, type StoredPlan } from "../planner/planner.ts";
-import { ExtensionSchema, mergeExtension, type Extension } from "../planner/extend.ts";
-import { timeFit } from "../planner/timefit.ts";
+import { fsrs, type Grade } from "ts-fsrs";
+import type { StoredPlan } from "../planner/planner.ts";
+import type { Extension } from "../planner/extend.ts";
 import { Db } from "./db.ts";
-import { packFor } from "../packs/registry.ts";
-import { computeMastery, conceptStatus, itemWeight, MASTERED, stillHeld, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
-import { MAX_SUBGOAL_DEPTH, slugify, type CardView, type ConceptInput, type ConceptView, type ExtensionView, type Goal, type GoalInput, type GoalPatch, type ItemRow, type JournalEntry, type Learner, type MilestoneView, type PlanView, type Profile, type QueueRow, type QueueState, type SessionRow, type SessionStatus, type Slot, type SourceView, type TargetLevel, type WorksheetRow } from "./store-types.ts";
-import { GOALS, toGoal, toQueueRow, type GoalRow, type LearnerRow, type QueueDbRow } from "./store/rows.ts";
+import { StateError } from "./errors.ts";
+import type { ConceptStatus, Grader, MasteryEstimate } from "./mastery.ts";
+import { changeRoadmap, type RoadmapChange } from "./roadmap-change.ts";
+import type { CardView, ConceptInput, ConceptView, ExtensionView, Goal, GoalInput, GoalPatch, ItemRow, JournalEntry, Learner, MilestoneView, PlanView, Profile, QueueRow, QueueState, SessionRow, SessionStatus, SourceView, TargetLevel, WorksheetRow } from "./store-types.ts";
 import type { StoreContext } from "./store/context.ts";
 import * as learners from "./store/learners.ts";
 import * as sameAs from "./store/same-as.ts";
@@ -33,14 +28,12 @@ export * from "./store-types.ts";
 // (In a file of its own so that modules this one loads can raise it.)
 export { StateError };
 
-
 /**
  * All learner state goes through this class. Mastery is recomputed here whenever evidence
  * changes, so callers can't write it directly.
  */
 export class Store {
   readonly db: Db;
-  readonly #now: () => Date;
   // Long-term scheduling only (WU1): reviews are the warm-up at the start of a lesson, not drills within one, so a card
   // isn't brought back the same day (FSRS's short-term learning steps): "Forgot" brings it back the next day, "Good"
   // a few days later.
@@ -51,16 +44,11 @@ export class Store {
 
   constructor(path: string, now: () => Date = () => new Date()) {
     this.db = new Db(path);
-    this.#now = now;
     this.#ctx = { store: this, db: this.db, now, iso: () => now().toISOString() };
   }
 
   close(): void {
     this.db.close();
-  }
-
-  private iso(): string {
-    return this.#now().toISOString();
   }
 
   // ---------- profile ----------
@@ -424,7 +412,7 @@ export class Store {
 
   /** Change an approved roadmap, all or none (D94); with `dryRun`, only say what would change. See `changeRoadmap`. */
   changeRoadmap(goalId: string, changes: readonly RoadmapChange[], opts: { dryRun?: boolean } = {}): string[] {
-    return changeRoadmap(this, this.iso(), goalId, changes, opts);
+    return changeRoadmap(this, this.#ctx.iso(), goalId, changes, opts);
   }
 
   /**

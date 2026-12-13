@@ -39,7 +39,6 @@ const PATCH_LABELS: Record<keyof GoalPatch, string> = {
   grade: "grade",
 };
 
-
 export function createGoal(ctx: StoreContext, input: GoalInput): Goal {
   return ctx.db.tx(() => {
     const base = slugify(input.statement);
