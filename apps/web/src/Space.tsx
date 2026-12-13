@@ -190,6 +190,7 @@ function total(a: Estimate, b: Estimate): Estimate {
     tokens: [a.tokens[0] + b.tokens[0], a.tokens[1] + b.tokens[1]],
     costUsd: a.costUsd && b.costUsd ? [a.costUsd[0] + b.costUsd[0], a.costUsd[1] + b.costUsd[1]] : null,
     unpriced: [...new Set([...a.unpriced, ...b.unpriced])],
+    free: [...new Set([...a.free, ...b.free])],
     calibrated: a.calibrated && b.calibrated,
     models: { ...a.models, ...b.models },
   };

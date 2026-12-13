@@ -82,6 +82,8 @@ export interface Estimate {
   costUsd: [number, number] | null;
   /** Models (provider/model) the estimate couldn't price. */
   unpriced: string[];
+  /** Models in the estimate that cost nothing (on this computer, or priced at $0): beside a paid one, the page says what the price is for. */
+  free: string[];
   /** Based on the learner's own history rather than defaults. */
   calibrated: boolean;
   /** Which model each role in the estimate uses. */
@@ -150,6 +152,7 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
   let tokens: [number, number] = [0, 0];
   let cost: [number, number] = [0, 0];
   const unpriced = new Set<string>();
+  const free = new Set<string>();
   let calibrated = extraCalibrated;
 
   for (const part of parts) {
@@ -176,6 +179,7 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
       unpriced.add(ref);
       continue;
     }
+    if (!price.input && !price.output) free.add(ref);
     const one = costOf(price, { ...profile, cacheWrite: 0 });
     cost = [cost[0] + one * lo, cost[1] + one * hi];
   }
@@ -183,6 +187,7 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     tokens: [Math.round(tokens[0]), Math.round(tokens[1])],
     costUsd: unpriced.size ? null : cost,
     unpriced: [...unpriced],
+    free: [...free],
     calibrated,
     models,
   };

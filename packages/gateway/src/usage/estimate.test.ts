@@ -63,6 +63,8 @@ describe("estimates", () => {
     expect(withPages.tokens[0] - session.tokens[0]).toBeGreaterThan(0);
     expect(session.models).toMatchObject({ tutor: "anthropic/claude-opus-5-5", drill: "ollama/qwen3-vl:8b" });
     expect(session.costUsd![0]).toBeGreaterThan(0);
+    // The model on this computer is named as the free one, so the page can say what the price is for.
+    expect(session.free).toEqual(["ollama/qwen3-vl:8b"]);
     const unknown = await estimateSession({ db: store.db, config: cfg({ models: { primary: "openai/gpt-x" } }) });
     expect(unknown.costUsd).toBeNull();
     expect(unknown.unpriced).toEqual(["openai/gpt-x"]);

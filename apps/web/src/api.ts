@@ -1141,6 +1141,8 @@ export interface Estimate {
   /** null when a model in the estimate has no known price. */
   costUsd: [number, number] | null;
   unpriced: string[];
+  /** Models in the estimate that cost nothing (on this computer, or priced at $0). */
+  free: string[];
   calibrated: boolean;
   models: Partial<Record<Role, string>>;
 }
