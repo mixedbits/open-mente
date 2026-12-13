@@ -457,3 +457,35 @@ describe("a social studies lesson for a school student (SP1, D120)", () => {
     }
   });
 });
+
+describe("a science lesson for a school student (SE1, D121)", () => {
+  const write = (grade: string | null, pack: string) =>
+    generateLesson(
+      { streamer, config: ConfigSchema.parse({ models: { primary: "a/b" } }), resolve: async () => ({ provider: {} as never, modelId: "m", apiKey: "k" }) },
+      { statement: "Life science", targetLevel: "working", targetNote: null, language: "en", audienceGrade: grade } as unknown as Goal,
+      { title: "Photosynthesis", pack, masteryCriteria: "Explain what a plant needs to make food", prereqs: [], mastery: { estimate: null, confidence: 0, evidenceCount: 0 }, lessons: 0 } as unknown as ConceptView,
+      { minutes: 20, remediation: [], prereqTitles: [] },
+    );
+  const CORE = "Teaching science and engineering to a school student";
+  const HEADS = { k2: "For kindergarten to grade 2 (observe and explore)", "35": "For grades 3 to 5 (connect and investigate)", "68": "For grades 6 to 8 (explain systems and relationships)", "912": "For grades 9 to 12 (analyse, model and optimize)" };
+
+  it("is told how science is taught, with the part for the student's grade band and no other; safety first, nothing fabricated", { timeout: 180_000 }, async () => {
+    reply = { ...lesson, workedExamples: [] };
+    for (const [grade, band] of [["K", "k2"], ["4", "35"], ["8", "68"], ["9", "912"]] as const) {
+      await write(grade, "science");
+      expect(seen).toContain(CORE);
+      expect(seen).toContain("Safety comes first, and the student is on their own");
+      expect(seen).toContain("Never fabricate an observation, a source or a result and present it as real.");
+      expect(seen).toContain("where they differ, those hold");
+      for (const [id, head] of Object.entries(HEADS)) expect(seen.includes(head), `${head} for grade ${grade}`).toBe(id === band);
+    }
+  });
+
+  it("isn't told it without a grade, or for a concept that isn't science", { timeout: 180_000 }, async () => {
+    reply = { ...lesson, workedExamples: [] };
+    for (const [grade, pack] of [[null, "science"], ["4", "math"], ["4", "general"], ["4", "history"]] as const) {
+      await write(grade, pack);
+      expect(seen, `${pack}, grade ${grade}`).not.toContain(CORE);
+    }
+  });
+});
