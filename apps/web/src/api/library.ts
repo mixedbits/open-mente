@@ -1,0 +1,93 @@
+import { call, send } from "./http.ts";
+import type { FeatureUsage } from "./standing.ts";
+import type { Estimate } from "./usage.ts";
+
+// ---------- the library (N1) ----------
+
+export type SourceKind = "text" | "paper" | "video" | "site" | "person" | "tool";
+export interface SourceLink {
+  conceptId: string;
+  locator: string | null;
+  /** Sessions on this concept assign this reading instead of a model-written lesson. */
+  assign: boolean;
+}
+export interface LibrarySource {
+  id: number;
+  kind: SourceKind;
+  title: string;
+  url: string | null;
+  note: string | null;
+  excerpt: string | null;
+  /** "suggested": proposed by the tutor; not used until you confirm it. */
+  status: "active" | "suggested";
+  createdAt: string;
+  concepts: SourceLink[];
+  /** Your assessment of it (N4), once made. */
+  assessment: { response: string; score: number; feedback: string; answeredAt: string; originalScore: number | null; appealable: boolean } | null;
+  /** Assigned as a reading but not assessed yet. */
+  needsVetting: boolean;
+  /** The question that vets this source. */
+  vettingQuestion: string;
+  /** Its saved copy to read in the app (RD1), if it has one. */
+  snapshot?: Pick<Snapshot, "site" | "retrievedAt" | "words" | "via"> | null;
+}
+export type SourceInput = Pick<LibrarySource, "kind" | "title" | "url" | "note" | "excerpt"> & { concepts: { conceptId: string; locator?: string | null; assign?: boolean }[] };
+/** A source as a session shows it. */
+export interface SessionSource {
+  id: number;
+  kind: SourceKind;
+  title: string;
+  url: string | null;
+  locator: string | null;
+  note: string | null;
+}
+const lib = (r: { sources: LibrarySource[] }) => r.sources;
+export const getLibrary = (slug: string) => call<{ sources: LibrarySource[]; vettingRubric: string[]; usage: FeatureUsage; estimates: { suggest: Estimate; vet: Estimate } | null }>(`/api/goals/${encodeURIComponent(slug)}/library`);
+export const assessSource = (id: number, response: string) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/assess`, { response }).then(lib);
+export const appealSourceAssessment = (id: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/assess/appeal`, {}).then(lib);
+export const addSource = (slug: string, s: SourceInput) => send<{ sources: LibrarySource[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/library`, s).then(lib);
+export const updateSource = (id: number, s: SourceInput) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}`, s).then(lib);
+export const confirmSource = (id: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/confirm`, {}).then(lib);
+export const deleteSource = (id: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/delete`, {}).then(lib);
+export const suggestSources = (slug: string) => send<{ sources: LibrarySource[]; suggested: number }>("POST", `/api/goals/${encodeURIComponent(slug)}/library/suggest`, {});
+
+// The reader (RD1): a saved copy of a web article, to read and highlight in.
+export interface SnapshotBlock {
+  /** "figure": an image saved with the copy; its text is how the page describes it (often nothing). */
+  type: "heading" | "paragraph" | "quote" | "code" | "item" | "figure";
+  text: string;
+  /** Has formulas, as TeX between `$…$` (or `$$…$$` on their own line). */
+  math?: true;
+  /** A figure's image, by its number among the copy's saved images. */
+  image?: number;
+}
+/** Where a saved figure is served from (this computer; nothing is loaded from the web). */
+/** `version` (when the copy was saved) keeps a new copy's figures from being shown as the old one's. */
+export const snapshotImageUrl = (sourceId: number, image: number, version: string) => `/api/library/${sourceId}/snapshot/image/${image}?v=${encodeURIComponent(version)}`;
+export interface Snapshot {
+  sourceId: number;
+  url: string | null;
+  title: string;
+  byline: string | null;
+  site: string | null;
+  published: string | null;
+  retrievedAt: string;
+  /** Downloaded from its link, or text you pasted. */
+  via: "link" | "paste";
+  blocks: SnapshotBlock[];
+  words: number;
+}
+export interface SavedArticle {
+  sourceId: number;
+  title: string;
+  words: number;
+  site: string | null;
+  retrievedAt: string;
+}
+/** Save a web article as a resource, with a copy to read. No model is called. */
+export const addFromLink = (slug: string, url: string) => send<{ sources: LibrarySource[]; saved: SavedArticle }>("POST", `/api/goals/${encodeURIComponent(slug)}/library/link`, { url });
+export const getSnapshot = (sourceId: number) => call<{ source: { id: number; title: string; url: string | null; goalSlug: string }; snapshot: Snapshot }>(`/api/library/${sourceId}/snapshot`);
+/** Download a resource's link (again) as its saved copy. */
+export const refreshSnapshot = (sourceId: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${sourceId}/snapshot`, {}).then(lib);
+/** Use pasted text as a resource's saved copy (for pages that can't be downloaded). */
+export const pasteSnapshot = (sourceId: number, text: string) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${sourceId}/snapshot`, { text }).then(lib);

@@ -1,0 +1,250 @@
+import { ApiError, call, readEvents, send } from "./http.ts";
+import type { LessonFigure } from "./goals.ts";
+import type { SchoolGrade } from "./learners.ts";
+import type { SessionSource } from "./library.ts";
+import type { PracticeItem } from "./practice.ts";
+import type { TeachState } from "./teach.ts";
+import type { UsageTotals } from "./usage.ts";
+
+// ---------- study sessions (M5) ----------
+
+export interface WorkedExample {
+  problem: string;
+  steps: string;
+  answer?: string | null;
+  /** Programming: the example program, which ran and passed its tests if `verified`. */
+  code?: string | null;
+  verified: boolean;
+}
+
+export interface Lesson {
+  title: string;
+  /** What the learner will be able to do by the end (LD1): one to three sentences the check questions measure. */
+  objectives?: string[];
+  /** The entry of the learner's syllabus or exam specification the concept covers, as the roadmap recorded it. */
+  standard?: string;
+  /** One optional, ungraded task a level harder, for afterwards. */
+  stretch?: string | null;
+  intro: string;
+  /** Written for a grade (D100): how it reads, measured by the app. */
+  reading?: { grade: number | null; sentenceWords: number; for: SchoolGrade; rewritten: boolean };
+  /** Something to try before the explanation (D101): the steps of one short activity. */
+  explore?: string[];
+  sections: { heading: string; body: string; /** The one rule the section teaches, shown in a box of its own. */ rule?: string | null; /** A margin note: a hint or a side fact. */ note?: string | null; /** Works of art the section is about (D89): looked up and shown under it. Absent in older lessons. */ artworks?: { artist: string | null; title: string; caption?: string }[]; /** Figures of the learner's course document that the section is written around (D97). */ figures?: LessonFigure[] }[];
+  workedExamples: WorkedExample[];
+  keyIdeas: string[];
+  /** The concept was too broad for one session: what this lesson left out (H3). */
+  tooBig?: string | null;
+  commonMistakes: string[];
+  cards: { front: string; back: string }[];
+  /** A check question; "problem": worked out by hand (math and the sciences). Its rubric and answer come once it is answered. */
+  checkQuestions: { /** Asked for while checking: practice only, not one of the lesson's own. */ extra?: boolean; question: string; kind?: "problem" | "explain" | "choice"; rubric?: string[]; answer?: string | null; /** Multiple choice: the options, and the key once answered. */ options?: string[]; correctIndex?: number }[];
+}
+
+export interface CheckResult {
+  index: number;
+  answer: string;
+  score: number;
+  feedback: string;
+  misconception: string | null;
+  model?: string | null;
+  /** Answered again after seeing the rubric (for a lesson's own question, the latest answer is the one that counts). */
+  resubmitted?: boolean;
+  /** A second opinion; it already replaced score and feedback. */
+  appeal?: { reason: string | null; originalScore: number; originalFeedback: string; model: string | null } | null;
+}
+
+/** "This grade looks wrong" on an explanation: another model grades it again (once). */
+export const appealCheck = (sessionId: string, index: number, reason: string | null) =>
+  send<{ result: CheckResult; differentModel: boolean }>("POST", `/api/sessions/${sessionId}/check-appeal`, { index, reason });
+
+export type SessionStep = "warmup" | "learn" | "check" | "practice" | "wrapup";
+
+/** An age band (D100): what the page is laid out for. */
+export type Band = "k2" | "35" | "68" | "912";
+
+export interface SessionView {
+  id: string;
+  /** The band of the goal's grade; null or absent: no grade. */
+  band?: Band | null;
+  status: "preparing" | "ready" | "active" | "done" | "discarded" | "failed";
+  fresh: boolean;
+  error: string | null;
+  /** Where the learner stands on this lesson's concept: lessons finished on it before this one, and their work on it so far (0–1). */
+  prior?: { lessons: number; estimate: number | null } | null;
+  blueprint: {
+    focus: { conceptId: string; title: string; pack: string; masteryCriteria: string } | null;
+    /** The learner chose this concept ("Study") instead of the roadmap's next one. */
+    chosen?: boolean;
+    /** What the learner asked this session to focus on (H1). */
+    context?: string;
+    remediation: string[];
+    minutes: number;
+    plan: { reviewsMin: number; learnMin: number; checkMin: number; practiceMin: number };
+    practiceCount: number;
+    nextSlot: { start: string; minutes: number } | null;
+    /** A refresher for something learned before (maintenance goals, or everything mastered). */
+    refresh?: boolean;
+  };
+  lesson: Lesson | null;
+  /** The lesson has practice still to be made, when the learner gets to it (PD1). */
+  practicePending?: boolean;
+  items: PracticeItem[];
+  /** Interleaved problems from an earlier concept. */
+  reviewItems?: PracticeItem[];
+  reviewConcept?: { id: string; title: string } | null;
+  /** Your own sources for this concept, and the reading this session assigned (N1). */
+  sources?: SessionSource[];
+  reading?: SessionSource | null;
+  /** Problems you reported in the lesson, and what the tutor made of each (L2). */
+  reports?: LessonReport[];
+  /** Teach-back: who to explain to, the rubric and your attempts. Null when the session has no lesson. */
+  teach?: TeachState | null;
+  /** `reached`: the furthest step so far; every step up to it can be revisited. */
+  progress: { step: SessionStep | null; reached?: SessionStep | null; checks: CheckResult[]; reviews: number };
+  messages: { role: "user" | "assistant"; text: string; ts: string }[];
+  summary: SessionSummary | null;
+  preparedAt: string | null;
+  startedAt: string | null;
+}
+
+export interface SessionSummary {
+  concept: string | null;
+  /** Interleaved problems from an earlier concept. */
+  review?: { concept: string | null; answered: number; correct: number; total: number } | null;
+  practice: { answered: number; correct: number; total: number };
+  check: number | null;
+  reviews: number;
+  newMisconceptions: string[];
+  cardsAdded: number;
+  reflection: string | null;
+  minutes: number | null;
+  /** Where the lesson's concept stands after it (0–1), and whether that masters it. Absent on lessons finished before this was recorded. */
+  standing?: { estimate: number | null; mastered: boolean } | null;
+}
+
+export interface DueCard {
+  id: string;
+  conceptId: string;
+  front: string;
+  back: string;
+  due: string;
+}
+
+export interface SessionState {
+  session: SessionView | null;
+  preparing: boolean;
+  /** Lessons set aside when another was opened (PK1): gone back to from their concept's row. */
+  parked: { conceptId: string; status: "ready" | "active" }[];
+  dueCards: DueCard[];
+  hasRoadmap: boolean;
+}
+
+export type PrepareProgress = { stage: "planning" } | { stage: "lesson" } | { stage: "practice"; detail?: string } | { stage: "ready" };
+
+export const getSession = (slug: string) => call<SessionState>(`/api/goals/${encodeURIComponent(slug)}/session`);
+/** A lesson finished on a goal (LS1). */
+export interface FinishedLesson {
+  id: string;
+  conceptId: string;
+  title: string;
+  endedAt: string | null;
+}
+/** A finished lesson, to read again as it was taken (LS1). */
+export interface PastLessonView {
+  session: SessionView;
+  goal: { slug: string; statement: string };
+  endedAt: string | null;
+}
+export const getFinishedLessons = (slug: string) => call<{ lessons: FinishedLesson[] }>(`/api/goals/${encodeURIComponent(slug)}/lessons`);
+export const getPastLesson = (id: string) => call<PastLessonView>(`/api/sessions/${encodeURIComponent(id)}`);
+/** A problem reported in a lesson: the tutor's verdict, its answer, and what it changed. */
+export interface LessonReport {
+  ts: string;
+  quote: string;
+  problem: string;
+  verdict: "right" | "wrong";
+  reason: string;
+  edits: { label: string; before: string; after: string }[];
+  /** Changes the tutor asked for that couldn't be placed. */
+  missed?: number;
+  model: string | null;
+}
+/** Report a problem in the lesson. The tutor judges it and corrects the lesson only if the report is right. */
+export const reportLessonProblem = (sessionId: string, quote: string, problem: string) => send<{ report: LessonReport; session: SessionView }>("POST", `/api/sessions/${sessionId}/report`, { quote, problem });
+
+export const startSession = (id: string) => send<{ session: SessionView }>("POST", `/api/sessions/${id}/start`, {});
+export const setStep = (id: string, step: SessionStep) => send<{ ok: true }>("POST", `/api/sessions/${id}/step`, { step });
+/** More check questions while checking: written and (in math) proved, then added after the lesson's own. One model call. */
+export const moreChecks = (id: string, count = 2) => send<{ session: SessionView; added: number }>("POST", `/api/sessions/${id}/more-checks`, { count });
+export const checkAnswer = (id: string, index: number, answer: string) =>
+  send<{ result: CheckResult; counted: boolean; rubric: string[]; /** A problem's final answer, once answered. */ answer?: string | null; /** A multiple-choice question's key. */ correctIndex?: number }>("POST", `/api/sessions/${id}/check`, { index, answer });
+export const completeSession = (id: string, reflection: string | null) => send<{ summary: SessionSummary; usage: UsageTotals }>("POST", `/api/sessions/${id}/complete`, { reflection });
+export const reviewCard = (slug: string, cardId: string, rating: 1 | 2 | 3 | 4) =>
+  send<{ due: string; dueCards: DueCard[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/reviews`, { cardId, rating });
+
+export type PrepareEvent =
+  | { type: "progress"; progress: PrepareProgress }
+  | { type: "done"; session: SessionView }
+  | { type: "cancelled" }
+  | { type: "error"; message: string };
+
+/**
+ * Prepare (or with `regenerate`, replace) the goal's session; progress arrives over SSE. With
+ * `conceptId`, the session is about that concept (the learner chose to study it).
+ */
+export async function prepareSession(
+  slug: string,
+  onEvent: (e: PrepareEvent) => void,
+  signal?: AbortSignal,
+  regenerate = false,
+  conceptId: string | null = null,
+  /** What the learner wants this session to focus on, in their words (H1). */
+  context: string | null = null,
+) {
+  const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/session/prepare`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...(regenerate ? { regenerate: true } : {}), ...(conceptId ? { conceptId } : {}), ...(context ? { context } : {}) }),
+    ...(signal ? { signal } : {}),
+  });
+  await readEvents(res, (name, data) => {
+    if (name === "progress") onEvent({ type: "progress", progress: data as PrepareProgress });
+    else if (name === "done") onEvent({ type: "done", session: (data as { session: SessionView }).session });
+    else if (name === "cancelled") onEvent({ type: "cancelled" });
+    else if (name === "error") onEvent({ type: "error", message: (data as { message: string }).message });
+  });
+}
+
+/** Throw away the lesson set aside on a concept (PK2): the one under way first. */
+export const removeParkedLesson = (slug: string, conceptId: string) => send<{ removed: number }>("POST", `/api/goals/${encodeURIComponent(slug)}/session/parked/remove`, { conceptId });
+/** Stop an in-flight preparation (its model calls are aborted on the gateway). */
+export const cancelPreparation = (slug: string) => send<{ cancelled: boolean }>("POST", `/api/goals/${encodeURIComponent(slug)}/session/cancel`, {});
+
+/** `graded`: the question is about graded work; the reply is checked before it's shown (DESIGN §11). */
+export async function askTutor(
+  sessionId: string,
+  question: string,
+  onDelta: (t: string) => void,
+  signal?: AbortSignal,
+  graded = false,
+  onChecking?: () => void,
+  /** A passage highlighted in the session that the question is about. */
+  quote: string | null = null,
+  /** The quote is a problem being worked on, not a passage: the tutor hints, and doesn't answer it. */
+  problem = false,
+): Promise<void> {
+  const res = await fetch(`/api/sessions/${sessionId}/ask`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ question, ...(quote ? { quote, ...(problem ? { about: "problem" } : {}) } : {}), ...(graded ? { graded: true } : {}) }),
+    ...(signal ? { signal } : {}),
+  });
+  let error: string | null = null;
+  await readEvents(res, (name, data) => {
+    if (name === "checking") onChecking?.();
+    else if (name === "delta") onDelta((data as { text: string }).text);
+    else if (name === "error") error = (data as { message: string }).message;
+  });
+  if (error) throw new ApiError(error);
+}
