@@ -178,6 +178,15 @@ function discoveryToHttp(err: unknown): never {
   throw err;
 }
 
+/** What the setup routes work with: resolved once by `handleSetup`. */
+interface SetupContext {
+  deps: SetupDeps;
+  home: string;
+  fetchImpl: typeof fetch;
+  req: IncomingMessage;
+  res: ServerResponse;
+}
+
 /** Handles `/api/setup/*`. Returns false if the route isn't ours. */
 export async function handleSetup(
   deps: SetupDeps,
@@ -185,149 +194,174 @@ export async function handleSetup(
   res: ServerResponse,
   path: string,
 ): Promise<boolean> {
-  const home = deps.home ?? openmenteHome();
-  const fetchImpl = deps.fetch ?? fetch;
+  const ctx: SetupContext = { deps, home: deps.home ?? openmenteHome(), fetchImpl: deps.fetch ?? fetch, req, res };
+  const routes: Record<string, (ctx: SetupContext) => Promise<void>> = {
+    "GET /api/setup/state": sendState,
+    "GET /api/setup/detect": detectAccess,
+    "POST /api/setup/models": listProviderModels,
+    "POST /api/setup/test": testModel,
+    "GET /api/setup/roles": sendRoles,
+    "PUT /api/setup/roles": saveRoles,
+    "POST /api/setup/save": saveConnection,
+  };
   const route = `${req.method} ${path}`;
+  if (!Object.hasOwn(routes, route)) return false;
+  await routes[route]!(ctx);
+  return true;
+}
 
-  switch (route) {
-    case "GET /api/setup/state": {
-      sendJson(res, 200, await state(home));
-      return true;
+/** GET /api/setup/state — what is connected, and which model does what. */
+async function sendState({ home, res }: SetupContext): Promise<void> {
+  sendJson(res, 200, await state(home));
+}
+
+/** GET /api/setup/detect — access to models this computer already has: keys in the environment, local servers that answer. */
+async function detectAccess({ deps, home, fetchImpl, res }: SetupContext): Promise<void> {
+  // Local servers are looked for at the addresses saved for them, not only their defaults.
+  const { config } = await loadConfigSafe(home);
+  const providers = BUILT_IN_PROVIDERS.map((p) => resolveProvider(p.id, config.models.providers) ?? p);
+  sendJson(res, 200, { detected: await detectExistingAccess(deps.env ?? process.env, fetchImpl, providers) });
+}
+
+/** POST /api/setup/models — the models a provider offers, with the key and address given. */
+async function listProviderModels({ home, fetchImpl, req, res }: SetupContext): Promise<void> {
+  const conn = ConnectionSchema.parse(await readJsonBody(req));
+  const { config } = await loadConfigSafe(home);
+  const provider = providerFor(conn, config);
+  let key: string | undefined;
+  const takesNoKey = provider.kind === "local" && !provider.keyOptional;
+  if (!takesNoKey) key = keyToList(provider, await keyFor(conn, provider, config, home));
+  const models = await listModels(provider, key, fetchImpl).catch(discoveryToHttp);
+  sendJson(res, 200, { models });
+}
+
+/** POST /api/setup/test — onboarding step 3: verify with a real completion. Streams Server-Sent Events. */
+async function testModel({ deps, home, req, res }: SetupContext): Promise<void> {
+  const body = TestSchema.parse(await readJsonBody(req));
+  const { config } = await loadConfigSafe(home);
+  const provider = providerFor(body, config);
+  const apiKey = await keyFor(body, provider, config, home);
+
+  res.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-store",
+    connection: "keep-alive",
+  });
+  const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  const abort = new AbortController();
+  res.on("close", () => abort.abort());
+  const started = Date.now();
+  try {
+    const result = await withUsage({ purpose: "test" }, () => streamText(
+      deps.streamer,
+      { provider, modelId: body.model, apiKey },
+      { systemPrompt: TEST_PROMPT.systemPrompt, messages: [{ role: "user", content: TEST_PROMPT.question, timestamp: Date.now() }] },
+      (delta) => send("delta", { text: delta }),
+      // Room for thinking: current Claude models always reason before the visible reply.
+      { maxTokens: 4096, signal: abort.signal, onThinking: () => send("thinking", {}) },
+    ));
+    if (!result.text.trim()) {
+      send("error", { message: emptyReplyMessage(result.stopReason) });
+    } else {
+      send("done", { ms: Date.now() - started, usage: result.usage ?? null });
     }
-
-    case "GET /api/setup/detect": {
-      // Local servers are looked for at the addresses saved for them, not only their defaults.
-      const { config } = await loadConfigSafe(home);
-      const providers = BUILT_IN_PROVIDERS.map((p) => resolveProvider(p.id, config.models.providers) ?? p);
-      sendJson(res, 200, { detected: await detectExistingAccess(deps.env ?? process.env, fetchImpl, providers) });
-      return true;
-    }
-
-    case "POST /api/setup/models": {
-      const conn = ConnectionSchema.parse(await readJsonBody(req));
-      const { config } = await loadConfigSafe(home);
-      const provider = providerFor(conn, config);
-      const key = provider.kind === "local" && !provider.keyOptional ? undefined : keyToList(provider, await keyFor(conn, provider, config, home));
-      const models = await listModels(provider, key, fetchImpl).catch(discoveryToHttp);
-      sendJson(res, 200, { models });
-      return true;
-    }
-
-    case "POST /api/setup/test": {
-      // Onboarding step 3: verify with a real completion. Streams Server-Sent Events.
-      const body = TestSchema.parse(await readJsonBody(req));
-      const { config } = await loadConfigSafe(home);
-      const provider = providerFor(body, config);
-      const apiKey = await keyFor(body, provider, config, home);
-
-      res.writeHead(200, {
-        "content-type": "text/event-stream; charset=utf-8",
-        "cache-control": "no-store",
-        connection: "keep-alive",
-      });
-      const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      const abort = new AbortController();
-      res.on("close", () => abort.abort());
-      const started = Date.now();
-      try {
-        const result = await withUsage({ purpose: "test" }, () => streamText(
-          deps.streamer,
-          { provider, modelId: body.model, apiKey },
-          { systemPrompt: TEST_PROMPT.systemPrompt, messages: [{ role: "user", content: TEST_PROMPT.question, timestamp: Date.now() }] },
-          (delta) => send("delta", { text: delta }),
-          // Room for thinking: current Claude models always reason before the visible reply.
-          { maxTokens: 4096, signal: abort.signal, onThinking: () => send("thinking", {}) },
-        ));
-        if (!result.text.trim()) {
-          send("error", {
-            message:
-              result.stopReason === "length"
-                ? "The model used its whole budget thinking and never answered. Try again, or pick a different model."
-                : "The model answered with no text. Try a different model.",
-          });
-        } else {
-          send("done", { ms: Date.now() - started, usage: result.usage ?? null });
-        }
-      } catch (err) {
-        send("error", { message: friendlyModelError(err instanceof Error ? err.message : String(err), provider.label) });
-      }
-      res.end();
-      return true;
-    }
-
-    case "GET /api/setup/roles": {
-      const { config } = await loadConfigSafe(home);
-      sendJson(res, 200, { primary: config.models.primary ?? null, roles: config.models.roles, available: await availableModels(config, home, fetchImpl) });
-      return true;
-    }
-
-    case "PUT /api/setup/roles": {
-      // Which model does which job (DESIGN §6). Unset roles use the primary model.
-      const body = RolesSchema.parse(await readJsonBody(req));
-      const { config, error } = await loadConfigSafe(home);
-      if (error) throw new HttpError(409, "config_invalid", error);
-      for (const role of ROLES) {
-        const ref = body[role];
-        if (ref === undefined) continue;
-        if (ref === null || ref === config.models.primary) {
-          delete config.models.roles[role];
-          continue;
-        }
-        const parsed = parseModelRef(ref)!;
-        const provider = resolveProvider(parsed.provider, config.models.providers);
-        if (!provider) throw new HttpError(400, "unknown_provider", `Unknown provider "${parsed.provider}".`);
-        if (provider.kind === "api-key" && !(await resolveApiKey(provider, config, home))) {
-          throw new HttpError(400, "missing_key", `Connect ${provider.label} before using it for a role.`);
-        }
-        config.models.roles[role] = ref;
-      }
-      const before = JSON.stringify((await loadConfigSafe(home)).config.models);
-      await saveConfig(config, home);
-      if (JSON.stringify(config.models) !== before) deps.onModelsChanged?.();
-      sendJson(res, 200, await state(home));
-      return true;
-    }
-
-    case "POST /api/setup/save": {
-      const body = SaveSchema.parse(await readJsonBody(req));
-      const { config, error } = await loadConfigSafe(home);
-      if (error) throw new HttpError(409, "config_invalid", error);
-      const builtIn = BUILT_IN_PROVIDERS.find((p) => p.id === body.provider);
-      const provider = providerFor(body, config);
-
-      if (body.apiKey) {
-        await keyFor(body, provider, config, home); // rejects subscription tokens
-        await storeApiKey(provider.id, body.apiKey, home);
-        config.auth[provider.id] = { apiKey: { source: "store" } };
-      }
-      if (body.baseUrl && body.baseUrl !== builtIn?.baseUrl) {
-        config.models.providers[provider.id] = { ...config.models.providers[provider.id], baseUrl: body.baseUrl };
-      } else if (body.baseUrl && config.models.providers[provider.id]?.baseUrl) {
-        // Back to its default address: forget the one saved before.
-        const { baseUrl: _, ...rest } = config.models.providers[provider.id]!;
-        config.models.providers[provider.id] = rest;
-      }
-      if (body.keepAlive !== undefined && builtIn?.listing === "ollama") {
-        const { keepAlive: _, ...rest } = config.models.providers[provider.id] ?? {};
-        if (body.keepAlive) config.models.providers[provider.id] = { ...rest, keepAlive: body.keepAlive };
-        else if (Object.keys(rest).length) config.models.providers[provider.id] = rest;
-        else delete config.models.providers[provider.id];
-      }
-      if (body.thinking !== undefined && builtIn?.listing === "ollama") {
-        const { thinking: _, ...rest } = config.models.providers[provider.id] ?? {};
-        if (!body.thinking) config.models.providers[provider.id] = { ...rest, thinking: false };
-        else if (Object.keys(rest).length) config.models.providers[provider.id] = rest;
-        else delete config.models.providers[provider.id];
-      }
-      config.models.primary = `${provider.id}/${body.model}`;
-      if (body.fallbacks) config.models.fallbacks = body.fallbacks.filter((f) => f !== config.models.primary);
-
-      const before = whichModels((await loadConfigSafe(home)).config.models);
-      await saveConfig(config, home);
-      if (whichModels(config.models) !== before) deps.onModelsChanged?.();
-      sendJson(res, 200, await state(home));
-      return true;
-    }
+  } catch (err) {
+    send("error", { message: friendlyModelError(err instanceof Error ? err.message : String(err), provider.label) });
   }
-  return false;
+  res.end();
+}
+
+/** Why a test reply came back with no text. */
+function emptyReplyMessage(stopReason: unknown): string {
+  if (stopReason === "length") return "The model used its whole budget thinking and never answered. Try again, or pick a different model.";
+  return "The model answered with no text. Try a different model.";
+}
+
+/** GET /api/setup/roles — which model does which job, and the models there are to choose from. */
+async function sendRoles({ home, fetchImpl, res }: SetupContext): Promise<void> {
+  const { config } = await loadConfigSafe(home);
+  sendJson(res, 200, { primary: config.models.primary ?? null, roles: config.models.roles, available: await availableModels(config, home, fetchImpl) });
+}
+
+/** PUT /api/setup/roles — which model does which job (DESIGN §6). Unset roles use the primary model. */
+async function saveRoles({ deps, home, req, res }: SetupContext): Promise<void> {
+  const body = RolesSchema.parse(await readJsonBody(req));
+  const { config, error } = await loadConfigSafe(home);
+  if (error) throw new HttpError(409, "config_invalid", error);
+  for (const role of ROLES) {
+    const ref = body[role];
+    if (ref === undefined) continue;
+    await setRole(config, home, role, ref);
+  }
+  const before = JSON.stringify((await loadConfigSafe(home)).config.models);
+  await saveConfig(config, home);
+  if (JSON.stringify(config.models) !== before) deps.onModelsChanged?.();
+  sendJson(res, 200, await state(home));
+}
+
+/** Give a role its model in `config`; null, or the primary model, clears it. The model's provider must be connected. */
+async function setRole(config: Config, home: string, role: (typeof ROLES)[number], ref: string | null): Promise<void> {
+  if (ref === null || ref === config.models.primary) {
+    delete config.models.roles[role];
+    return;
+  }
+  const parsed = parseModelRef(ref)!;
+  const provider = resolveProvider(parsed.provider, config.models.providers);
+  if (!provider) throw new HttpError(400, "unknown_provider", `Unknown provider "${parsed.provider}".`);
+  if (provider.kind === "api-key" && !(await resolveApiKey(provider, config, home))) {
+    throw new HttpError(400, "missing_key", `Connect ${provider.label} before using it for a role.`);
+  }
+  config.models.roles[role] = ref;
+}
+
+/** POST /api/setup/save — keep a connection (its key, address and Ollama settings) and make its model the primary one. */
+async function saveConnection({ deps, home, req, res }: SetupContext): Promise<void> {
+  const body = SaveSchema.parse(await readJsonBody(req));
+  const { config, error } = await loadConfigSafe(home);
+  if (error) throw new HttpError(409, "config_invalid", error);
+  const builtIn = BUILT_IN_PROVIDERS.find((p) => p.id === body.provider);
+  const provider = providerFor(body, config);
+
+  if (body.apiKey) {
+    await keyFor(body, provider, config, home); // rejects subscription tokens
+    await storeApiKey(provider.id, body.apiKey, home);
+    config.auth[provider.id] = { apiKey: { source: "store" } };
+  }
+  if (body.baseUrl) setBaseUrl(config, provider.id, body.baseUrl, builtIn?.baseUrl);
+  if (body.keepAlive !== undefined && builtIn?.listing === "ollama") setKeepAlive(config, provider.id, body.keepAlive);
+  if (body.thinking !== undefined && builtIn?.listing === "ollama") setThinking(config, provider.id, body.thinking);
+  config.models.primary = `${provider.id}/${body.model}`;
+  if (body.fallbacks) config.models.fallbacks = body.fallbacks.filter((f) => f !== config.models.primary);
+
+  const before = whichModels((await loadConfigSafe(home)).config.models);
+  await saveConfig(config, home);
+  if (whichModels(config.models) !== before) deps.onModelsChanged?.();
+  sendJson(res, 200, await state(home));
+}
+
+/** Keep the address a provider is reached at, when it isn't its default one. */
+function setBaseUrl(config: Config, providerId: string, baseUrl: string, defaultUrl: string | undefined): void {
+  if (baseUrl !== defaultUrl) {
+    config.models.providers[providerId] = { ...config.models.providers[providerId], baseUrl };
+  } else if (config.models.providers[providerId]?.baseUrl) {
+    // Back to its default address: forget the one saved before.
+    const { baseUrl: _, ...rest } = config.models.providers[providerId]!;
+    config.models.providers[providerId] = rest;
+  }
+}
+
+/** Keep how long Ollama keeps a model loaded; empty forgets it (Ollama's own setting). */
+function setKeepAlive(config: Config, providerId: string, keepAlive: string): void {
+  const { keepAlive: _, ...rest } = config.models.providers[providerId] ?? {};
+  if (keepAlive) config.models.providers[providerId] = { ...rest, keepAlive };
+  else if (Object.keys(rest).length) config.models.providers[providerId] = rest;
+  else delete config.models.providers[providerId];
+}
+
+/** Keep that Ollama's models shouldn't think first; thinking is what they do when nothing is saved. */
+function setThinking(config: Config, providerId: string, thinking: boolean): void {
+  const { thinking: _, ...rest } = config.models.providers[providerId] ?? {};
+  if (!thinking) config.models.providers[providerId] = { ...rest, thinking: false };
+  else if (Object.keys(rest).length) config.models.providers[providerId] = rest;
+  else delete config.models.providers[providerId];
 }
