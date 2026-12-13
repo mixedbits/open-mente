@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LessonQueueView, QueueItem } from "./api.ts";
-import { toastItem } from "./LessonQueue.tsx";
+import { dismissalsKept, toastItem } from "./LessonQueue.tsx";
 
 /** A queued lesson, queued at the given second. */
 const item = (id: string, state: QueueItem["state"], second: number): QueueItem => ({
@@ -52,5 +52,46 @@ describe("which queued item the toast is about", () => {
     expect(toastItem(null, none)).toBeNull();
     expect(toastItem(view(), none)).toBeNull();
     expect(toastItem(view(item("only", "waiting", 1)), new Map([["only", "waiting"]]))).toBeNull();
+  });
+
+  it("keeps an item dismissed while it is built when it goes back to waiting (the models changed)", () => {
+    const dismissed = new Map<string, QueueItem["state"]>([["only", "building"]]);
+    expect(toastItem(view(item("only", "waiting", 1)), dismissed)).toBeNull();
+  });
+
+  it("shows a failed or ready item though another failed one was dismissed", () => {
+    const queue = view(item("old", "failed", 1), item("new", "failed", 2), item("done", "ready", 3));
+    expect(toastItem(queue, new Map([["old", "failed"]]))?.id).toBe("new");
+    expect(toastItem(queue, new Map<string, QueueItem["state"]>([["old", "failed"], ["new", "failed"]]))?.id).toBe("done");
+  });
+
+  it("is the later one in the queue when two were queued at the same moment or the time isn't known", () => {
+    expect(toastItem(view(item("a", "waiting", 1), item("b", "waiting", 1)), none)?.id).toBe("b");
+    const untimed = (id: string): QueueItem => ({ ...item(id, "waiting", 1), createdAt: undefined });
+    expect(toastItem(view(untimed("a"), untimed("b")), none)?.id).toBe("b");
+  });
+});
+
+describe("which dismissals still hold as the queue changes", () => {
+  it("shows a failure again when an item dismissed as failed is tried again and fails again", () => {
+    let dismissed: ReadonlyMap<string, QueueItem["state"]> = new Map([["a", "failed"]]);
+    // Tried again: it waits, then is built. The dismissal is about the first failure, and is forgotten.
+    const retried = view(item("a", "waiting", 1));
+    dismissed = dismissalsKept(dismissed, retried);
+    expect(dismissed.size).toBe(0);
+    const failedAgain = view(item("a", "failed", 1));
+    dismissed = dismissalsKept(dismissed, failedAgain);
+    expect(toastItem(failedAgain, dismissed)?.id).toBe("a");
+  });
+
+  it("keeps a dismissal while its item is as it was, or is still under way", () => {
+    const dismissed = new Map<string, QueueItem["state"]>([["failed", "failed"], ["going", "waiting"]]);
+    const queue = view(item("failed", "failed", 1), item("going", "building", 2));
+    expect(dismissalsKept(dismissed, queue)).toBe(dismissed);
+  });
+
+  it("forgets the dismissal of an item that is gone", () => {
+    const dismissed = new Map<string, QueueItem["state"]>([["gone", "ready"]]);
+    expect(dismissalsKept(dismissed, view()).size).toBe(0);
   });
 });

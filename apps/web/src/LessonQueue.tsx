@@ -173,6 +173,20 @@ function isDismissed(item: QueueItem, dismissedIn: QueueItem["state"] | undefine
 }
 
 /**
+ * The dismissals that still hold for the queue as it is now. One is forgotten once its item is seen in a state it
+ * doesn't cover (dismissed as failed, then tried again: if it fails again, the toast says so) or is gone.
+ */
+export function dismissalsKept(dismissed: ReadonlyMap<string, QueueItem["state"]>, view: LessonQueueView): ReadonlyMap<string, QueueItem["state"]> {
+  const kept = new Map<string, QueueItem["state"]>();
+  for (const item of view.items) {
+    const dismissedIn = dismissed.get(item.id);
+    if (dismissedIn !== undefined && isDismissed(item, dismissedIn)) kept.set(item.id, dismissedIn);
+  }
+  if (kept.size === dismissed.size) return dismissed;
+  return kept;
+}
+
+/**
  * Which queued item the toast is about (QU2): one that failed or is ready, until dismissed (it needs the
  * learner); else, of those waiting or being built, the one the learner queued last. Null when there's nothing to say.
  * `dismissed`: each dismissed item's state when it was dismissed (one dismissed while under way is shown again when
