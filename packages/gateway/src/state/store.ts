@@ -9,65 +9,12 @@ import { timeFit } from "../planner/timefit.ts";
 import { Db } from "./db.ts";
 import { packFor } from "../packs/registry.ts";
 import { computeMastery, conceptStatus, itemWeight, MASTERED, stillHeld, type ConceptStatus, type Grader, type MasteryEstimate } from "./mastery.ts";
+import { MAX_SUBGOAL_DEPTH, slugify, type CardView, type ConceptInput, type ConceptView, type ExtensionView, type Goal, type GoalInput, type GoalPatch, type ItemRow, type JournalEntry, type Learner, type MilestoneView, type PlanView, type Profile, type QueueRow, type QueueState, type SessionRow, type SessionStatus, type Slot, type SourceView, type TargetLevel, type WorksheetRow } from "./store-types.ts";
+import { GOALS, toGoal, toQueueRow, type GoalRow, type LearnerRow, type QueueDbRow } from "./store/rows.ts";
+import type { StoreContext } from "./store/context.ts";
+import * as learners from "./store/learners.ts";
 
-export type GoalKind = "competence" | "course" | "exam" | "skill" | "maintenance";
-export type SelfEstimate = "new" | "some" | "rusty" | "comfortable";
-export type TargetLevel = "familiar" | "working" | "proficient" | "expert";
-
-export interface Slot {
-  weekday: number;
-  start: string;
-  minutes: number;
-}
-
-/** SQL for the id of the learner the app is showing (D99): pages that look across goals look across that learner's. */
-export const SHOWN_LEARNER = "(SELECT id FROM learners WHERE current = 1)";
-/** SQL for the ids of the concepts of the learner the app is showing. */
-export const SHOWN_CONCEPTS = `(SELECT c.id FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE g.learner_id = ${SHOWN_LEARNER})`;
-
-/** A school grade, kindergarten to 12 (D100). Null: no grade (an adult, or not said). */
-export const GRADES = ["K", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"] as const;
-export type SchoolGrade = (typeof GRADES)[number];
-
-/** What a learner tells the app about themselves: who they are and when they can study. */
-export interface Profile {
-  name: string | null;
-  language: string;
-  timezone: string;
-  slots: Slot[];
-  grade?: SchoolGrade | null | undefined;
-}
-
-/** One of the people who learn with this app (D99): its owner, or a student they added. */
-export interface Learner extends Profile {
-  id: string;
-  grade: SchoolGrade | null;
-  /** The learner the app is showing. */
-  current: boolean;
-}
-
-export interface GoalInput {
-  kind: GoalKind;
-  statement: string;
-  why?: string | null | undefined;
-  deadline?: string | null | undefined;
-  weeklyHours: number;
-  selfEstimate?: SelfEstimate | null | undefined;
-  selfEstimateNote?: string | null | undefined;
-  targetLevel: TargetLevel;
-  targetNote?: string | null | undefined;
-  mode: "relaxed" | "strict";
-  integrity?: "feedback" | "no_outside_help" | undefined;
-  language: string;
-  /** Whose goal it is (D99). Left out: the learner being shown. */
-  learnerId?: string | undefined;
-  /** The grade this goal is taught at, when it isn't its learner's (D100). Null or left out: the learner's. */
-  grade?: SchoolGrade | null | undefined;
-}
-
-/** Fields a learner can change after creating a goal. Kind is fixed: it changes what the goal means. */
-/** (Nor whose it is: a goal doesn't change hands.) */
-export type GoalPatch = Partial<Omit<GoalInput, "kind" | "language" | "learnerId">>;
+export * from "./store-types.ts";
 
 const PATCH_COLUMNS: Record<keyof GoalPatch, string> = {
   statement: "statement",
@@ -100,334 +47,10 @@ const PATCH_LABELS: Record<keyof GoalPatch, string> = {
   grade: "grade",
 };
 
-export interface Goal extends Required<Omit<GoalInput, "integrity" | "grade">> {
-  /** The goal's own grade, if it has one (D100). */
-  grade?: SchoolGrade | null;
-  /** The grade it is taught at: its own, else its learner's; null when neither has one. Read by everything that writes for the learner. */
-  audienceGrade?: SchoolGrade | null;
-  id: string;
-  slug: string;
-  integrity: "feedback" | "no_outside_help";
-  status: "active" | "paused" | "done" | "maintenance";
-  createdAt: string;
-  updatedAt: string;
-  /** A research space (RS1): the goal owns its material, and its path is planned from it. */
-  space?: boolean;
-  /** How deeply the learner chose to understand a space's material. */
-  depth?: "gist" | "conversational" | "working" | "expert" | null;
-  /** A sub-goal (H2): the goal and the concept of it that this goal expands. */
-  parentGoalId?: string | null;
-  parentConceptId?: string | null;
-  /** What the learner said this topic should cover, when they broke it down. */
-  context?: string | null;
-}
-
-/** Sub-goals nest this deep below a top goal (D57). */
-export const MAX_SUBGOAL_DEPTH = 3;
-
-export interface ConceptInput {
-  title: string;
-  pack: string;
-  masteryCriteria: string;
-  kind?: "knowledge" | "skill";
-  estHours?: number | null;
-}
-
-export interface ConceptView {
-  id: string;
-  title: string;
-  kind: "knowledge" | "skill";
-  pack: string;
-  masteryCriteria: string;
-  estHours: number | null;
-  prereqs: string[];
-  mastery: MasteryEstimate;
-  /** Lessons finished on this concept. */
-  lessons: number;
-  status: ConceptStatus;
-  openMisconceptions: string[];
-  /** Placed out by the starting-point check (M6). */
-  placed: boolean;
-  /** Strict mode: locked until this earlier milestone's checkpoint is passed (M6). */
-  gatedBy: string | null;
-  /** A whole subject in itself (H3): not taught in this goal's sessions; it gets its own roadmap when reached. */
-  big: boolean;
-  /** The learner chose to study a big topic as one concept: lessons don't suggest breaking it down again. */
-  oneConcept?: boolean;
-  /** Broken down into its own roadmap (H2): studied there, and mastered when that roadmap is. */
-  subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number; /** A goal of its own that covers this topic (D96), not a sub-goal made for it. */ shared?: boolean } | null;
-  /**
-   * The same concept as one in another goal (D93): studied there, not here. Its mastery, lessons
-   * and status here are that concept's.
-   */
-  sameAs?: { conceptId: string; title: string; goalSlug: string; goalStatement: string } | null;
-  /** Beyond the goal's target since it was lowered (G2b): kept and studiable, but not required. */
-  optional: boolean;
-}
-
-export interface CardView {
-  id: string;
-  conceptId: string;
-  front: string;
-  back: string;
-  due: string;
-  reps: number;
-  lapses: number;
-}
-
-export interface SourceView {
-  id: number;
-  kind: "syllabus" | "exam_spec" | "notes";
-  title: string;
-  text: string;
-  createdAt: string;
-}
-
-/** Additions proposed for a higher target (G2), waiting for the learner's review. */
-export interface ExtensionView {
-  id: number;
-  status: "draft" | "approved" | "discarded";
-  targetLevel: TargetLevel;
-  targetNote: string | null;
-  extension: Extension;
-  model: string;
-  /** Hours the additions add, and the roadmap's time fit with them. */
-  addedHours: number;
-  timeFit: ReturnType<typeof timeFit>;
-  createdAt: string;
-}
-
-export interface PlanView {
-  id: number;
-  status: "draft" | "approved" | "discarded";
-  plan: StoredPlan;
-  createdAt: string;
-  approvedAt: string | null;
-}
-
-export interface MilestoneView {
-  id: string;
-  title: string;
-  checkpoint: string;
-  conceptIds: string[];
-  /** Checkpoint passed, or every concept placed out (M6). */
-  passedAt: string | null;
-}
-
-export interface ItemRow {
-  id: string;
-  conceptId: string;
-  pack: string;
-  type: string;
-  body: unknown;
-  difficulty: number;
-  model: string | null;
-  createdAt: string;
-  attempts: AttemptRow[];
-  /** Made for an assessment (M6). */
-  assessmentId: string | null;
-  /** That assessment is still open: exam rules apply (one answer, no feedback or solution yet). */
-  examOpen: boolean;
-}
-
-export interface AttemptRow {
-  id: number;
-  kind: "answer" | "reveal";
-  response: string | null;
-  /** The steps written above the answer, in math and science (PW1): kept, not graded. */
-  working: string | null;
-  score: number;
-  correct: boolean;
-  feedback: string | null;
-  /** Model that graded it (model-graded answers only). */
-  model: string | null;
-  ts: string;
-  /** A second opinion, if the learner asked for one. Its score is already the attempt's score. */
-  appeal: { reason: string | null; originalScore: number; feedback: string; model: string | null; ts: string } | null;
-}
-
-export type SessionStatus = "preparing" | "ready" | "active" | "done" | "discarded" | "failed";
-
-export type QueueState = "waiting" | "building" | "ready" | "failed";
-
-/** A lesson in the queue, with what the queue page shows of it (QU1). */
-export interface QueueRow {
-  id: string;
-  /** A lesson to build, or the practice problems of the lesson under way in `sessionId` (PQ1). */
-  kind: "lesson" | "practice";
-  goalId: string;
-  goalSlug: string;
-  goalStatement: string;
-  learnerId: string;
-  learnerName: string | null;
-  conceptId: string;
-  conceptTitle: string;
-  context: string | null;
-  position: number;
-  state: QueueState;
-  stage: string | null;
-  message: string | null;
-  sessionId: string | null;
-  createdAt: string;
-}
-
-type QueueDbRow = {
-  id: string;
-  kind: "lesson" | "practice";
-  goal_id: string;
-  concept_id: string;
-  context: string | null;
-  position: number;
-  state: QueueState;
-  stage: string | null;
-  message: string | null;
-  session_id: string | null;
-  created_at: string;
-  slug: string;
-  statement: string;
-  learner_id: string;
-  learner_name: string | null;
-  title: string;
-};
-
-const toQueueRow = (r: QueueDbRow): QueueRow => ({
-  id: r.id,
-  kind: r.kind,
-  goalId: r.goal_id,
-  goalSlug: r.slug,
-  goalStatement: r.statement,
-  learnerId: r.learner_id,
-  learnerName: r.learner_name,
-  conceptId: r.concept_id,
-  conceptTitle: r.title,
-  context: r.context,
-  position: r.position,
-  state: r.state,
-  stage: r.stage,
-  message: r.message,
-  sessionId: r.session_id,
-  createdAt: r.created_at,
-});
-
-export interface SessionRow {
-  id: string;
-  goalId: string;
-  status: SessionStatus;
-  inputsHash: string;
-  blueprint: unknown;
-  assets: unknown;
-  progress: Record<string, unknown>;
-  error: string | null;
-  summary: unknown;
-  createdAt: string;
-  preparedAt: string | null;
-  startedAt: string | null;
-  endedAt: string | null;
-}
-
-export interface JournalEntry {
-  ts: string;
-  kind: string;
-  text: string;
-}
-
-/** A worksheet (D103): a named, ordered set of practice items of one goal. */
-export interface WorksheetRow {
-  id: string;
-  goalId: string;
-  /** Short, printed on the sheet. */
-  code: string;
-  title: string;
-  /** How many problems were asked for. */
-  asked: number | null;
-  createdAt: string;
-  itemIds: string[];
-}
-
-interface LearnerRow {
-  id: string;
-  name: string | null;
-  language: string;
-  timezone: string;
-  grade: SchoolGrade | null;
-  current: number;
-}
-
-/** Goals with the grade they are taught at (their own, else their learner's). */
-const GOALS = "SELECT g.*, COALESCE(g.grade, l.grade) AS audience_grade FROM goals g JOIN learners l ON l.id = g.learner_id";
-
-interface GoalRow {
-  id: string;
-  learner_id: string;
-  grade: SchoolGrade | null;
-  audience_grade: SchoolGrade | null;
-  slug: string;
-  kind: GoalKind;
-  statement: string;
-  why: string | null;
-  deadline: string | null;
-  weekly_hours: number;
-  self_estimate: SelfEstimate | null;
-  self_estimate_note: string | null;
-  target_level: TargetLevel;
-  target_note: string | null;
-  mode: "relaxed" | "strict";
-  integrity: "feedback" | "no_outside_help";
-  language: string;
-  status: Goal["status"];
-  created_at: string;
-  updated_at: string;
-  parent_goal_id: string | null;
-  parent_concept_id: string | null;
-  context: string | null;
-  space: number | null;
-  depth: Goal["depth"];
-}
-
-const toGoal = (r: GoalRow): Goal => ({
-  id: r.id,
-  learnerId: r.learner_id,
-  grade: r.grade,
-  audienceGrade: r.audience_grade,
-  slug: r.slug,
-  kind: r.kind,
-  statement: r.statement,
-  why: r.why,
-  deadline: r.deadline,
-  weeklyHours: r.weekly_hours,
-  selfEstimate: r.self_estimate,
-  selfEstimateNote: r.self_estimate_note,
-  targetLevel: r.target_level,
-  targetNote: r.target_note,
-  mode: r.mode,
-  integrity: r.integrity,
-  language: r.language,
-  status: r.status,
-  createdAt: r.created_at,
-  updatedAt: r.updated_at,
-  parentGoalId: r.parent_goal_id ?? null,
-  parentConceptId: r.parent_concept_id ?? null,
-  context: r.context ?? null,
-  space: !!r.space,
-  // Chosen once; after that it is whatever the target says (Edit goal can change the target, so they can't disagree).
-  depth: r.depth ? ({ familiar: "gist", working: "conversational", proficient: "working", expert: "expert" } as const)[r.target_level] : null,
-});
 
 // (In a file of its own so that modules this one loads can raise it.)
 export { StateError };
 
-/** URL- and filesystem-safe slug from a goal statement. */
-export function slugify(text: string): string {
-  const slug = text
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48)
-    .replace(/-+$/g, "");
-  return slug || "goal";
-}
 
 /** Self-rated recall → evidence score (spaced-repetition reviews are self-graded). */
 const RATING_SCORE: Record<Grade, number> = { [Rating.Again]: 0, [Rating.Hard]: 0.6, [Rating.Good]: 0.85, [Rating.Easy]: 1 };
@@ -444,9 +67,13 @@ export class Store {
   // a few days later.
   readonly #scheduler = fsrs({ enable_fuzz: false, enable_short_term: false });
 
+  /** What the area modules in `store/` are given: the database, the clock, and this store. */
+  readonly #ctx: StoreContext;
+
   constructor(path: string, now: () => Date = () => new Date()) {
     this.db = new Db(path);
     this.#now = now;
+    this.#ctx = { store: this, db: this.db, now, iso: () => now().toISOString() };
   }
 
   close(): void {
@@ -463,95 +90,48 @@ export class Store {
   // current learner's; code that works for a goal reads that goal's learner (`learnerOf`), since
   // work goes on in the background for learners the app isn't showing.
 
-  #learner(row: LearnerRow): Learner {
-    const slots = this.db.all<Slot>("SELECT weekday, start, minutes FROM slots WHERE learner_id = ? ORDER BY weekday, start", row.id);
-    return { id: row.id, name: row.name, language: row.language, timezone: row.timezone, grade: row.grade, current: row.current === 1, slots };
-  }
-
   /** Every learner, the first one added first. */
   listLearners(): Learner[] {
-    return this.db.all<LearnerRow>("SELECT * FROM learners ORDER BY created_at, rowid").map((r) => this.#learner(r));
+    return learners.listLearners(this.#ctx);
   }
 
   getLearner(id: string): Learner {
-    const row = this.db.get<LearnerRow>("SELECT * FROM learners WHERE id = ?", id);
-    if (!row) throw new StateError("not_found", "Learner not found.");
-    return this.#learner(row);
+    return learners.getLearner(this.#ctx, id);
   }
 
   /** The learner the app is showing, or null before anyone has been set up. */
   currentLearner(): Learner | null {
-    const row = this.db.get<LearnerRow>("SELECT * FROM learners WHERE current = 1");
-    return row ? this.#learner(row) : null;
+    return learners.currentLearner(this.#ctx);
   }
 
   /** The id of the learner the app is showing; refuses when nobody has been set up. */
   currentLearnerId(): string {
-    const row = this.db.get<{ id: string }>("SELECT id FROM learners WHERE current = 1");
-    if (!row) throw new StateError("conflict", "Set up a learner first.");
-    return row.id;
-  }
-
-  /**
-   * The learner being shown, for a goal made without naming one. The app asks for a profile before
-   * a goal (`POST /api/goals`), so with nobody set up this is a script or a test working on the
-   * store directly: the goal goes to a first learner made with defaults, as the workspace files
-   * already assume when there is no profile.
-   */
-  #firstLearnerId(language: string): string {
-    const current = this.db.get<{ id: string }>("SELECT id FROM learners WHERE current = 1");
-    return current?.id ?? this.addLearner({ name: null, language, timezone: "UTC", slots: [] }).id;
+    return learners.currentLearnerId(this.#ctx);
   }
 
   /** The id of the learner a concept is studied by (its goal's learner). */
   learnerOfConcept(conceptId: string): string {
-    const row = this.db.get<{ learner_id: string }>("SELECT g.learner_id FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE c.id = ?", conceptId);
-    if (!row) throw new StateError("not_found", "Concept not found.");
-    return row.learner_id;
+    return learners.learnerOfConcept(this.#ctx, conceptId);
   }
 
   /** The learner a goal belongs to. */
   learnerOf(goalId: string): Learner {
-    const row = this.db.get<{ learner_id: string }>("SELECT learner_id FROM goals WHERE id = ? OR slug = ?", goalId, goalId);
-    if (!row) throw new StateError("not_found", "Goal not found.");
-    return this.getLearner(row.learner_id);
+    return learners.learnerOf(this.#ctx, goalId);
   }
 
   /** Add a learner and show them. */
   addLearner(p: Profile): Learner {
-    return this.db.tx(() => {
-      const id = randomUUID();
-      const now = this.iso();
-      this.db.run("UPDATE learners SET current = 0 WHERE current = 1");
-      this.db.run("INSERT INTO learners (id, name, language, timezone, grade, current, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)", id, p.name, p.language, p.timezone, p.grade ?? null, now, now);
-      for (const s of p.slots) this.db.run("INSERT INTO slots (learner_id, weekday, start, minutes) VALUES (?, ?, ?, ?)", id, s.weekday, s.start, s.minutes);
-      return this.getLearner(id);
-    });
+    return learners.addLearner(this.#ctx, p);
   }
 
   /** Change a learner's details and study times. */
   updateLearner(id: string, p: Profile): Learner {
-    return this.db.tx(() => {
-      this.getLearner(id);
-      // The grade is kept when the caller doesn't speak of it (the study-times form before LR2, tests).
-      this.db.run(
-        `UPDATE learners SET name = ?, language = ?, timezone = ?, grade = ${p.grade === undefined ? "grade" : "?"}, updated_at = ? WHERE id = ?`,
-        ...[p.name, p.language, p.timezone, ...(p.grade === undefined ? [] : [p.grade]), this.iso(), id],
-      );
-      this.db.run("DELETE FROM slots WHERE learner_id = ?", id);
-      for (const s of p.slots) this.db.run("INSERT INTO slots (learner_id, weekday, start, minutes) VALUES (?, ?, ?, ?)", id, s.weekday, s.start, s.minutes);
-      return this.getLearner(id);
-    });
+    return learners.updateLearner(this.#ctx, id, p);
   }
 
   /** Show another learner. */
   switchLearner(id: string): Learner {
-    return this.db.tx(() => {
-      this.getLearner(id);
-      this.db.run("UPDATE learners SET current = 0 WHERE current = 1");
-      this.db.run("UPDATE learners SET current = 1 WHERE id = ?", id);
-      return this.getLearner(id);
-    });
+    return learners.switchLearner(this.#ctx, id);
   }
 
   /**
@@ -559,7 +139,7 @@ export class Store {
    * up), so the month doesn't move when another learner is shown.
    */
   budgetTimezone(): string {
-    return this.db.get<{ timezone: string }>("SELECT timezone FROM learners ORDER BY created_at, rowid LIMIT 1")?.timezone ?? "UTC";
+    return learners.budgetTimezone(this.#ctx);
   }
 
   /** The current learner's profile (null before anyone has been set up). */
@@ -569,8 +149,7 @@ export class Store {
 
   /** Save the current learner's profile; the first save sets up the first learner. */
   saveProfile(p: Profile): Profile {
-    const current = this.currentLearner();
-    return current ? this.updateLearner(current.id, p) : this.addLearner(p);
+    return learners.saveProfile(this.#ctx, p);
   }
 
   // ---------- goals ----------
@@ -588,7 +167,7 @@ export class Store {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         // The learner it is for: named (a goal made from another goal is that goal's learner's), else the one being shown.
-        input.learnerId ?? this.#firstLearnerId(input.language),
+        input.learnerId ?? learners.firstLearnerId(this.#ctx, input.language),
         slug,
         input.kind,
         input.statement,
