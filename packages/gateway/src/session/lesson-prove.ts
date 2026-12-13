@@ -1,0 +1,151 @@
+import type { ConceptView, Goal } from "../state/store.ts";
+import { VerifierError, type Verifier } from "../verify/verifier.ts";
+import type { LlmDeps } from "./llm.ts";
+import { keyCheckChoices, shuffleChoice, verifyChoice } from "../packs/choice.ts";
+import { verifyMathChoice } from "../packs/math/pack.ts";
+import type { PackContext } from "../packs/types.ts";
+import { bandOf } from "../learner/band.ts";
+import type { CheckQuestion, Lesson, WorkedExample } from "./lesson-schema.ts";
+
+type WrittenExample = Lesson["workedExamples"][number];
+type WrittenCheck = Lesson["checkQuestions"][number];
+
+/**
+ * Prove worked examples: math answers with SymPy, programming examples by running their tests.
+ * An example that fails is dropped; one that couldn't be checked is shown unmarked.
+ */
+export async function proveWorkedExamples(verifier: Verifier | undefined, concept: ConceptView, examples: WrittenExample[]): Promise<WorkedExample[]> {
+  const proved: WorkedExample[] = [];
+  for (const ex of examples) {
+    const example = await provedExample(verifier, concept, ex);
+    if (example) proved.push(example);
+  }
+  return proved;
+}
+
+/** One worked example, marked as verified when it was, or null when it is dropped. */
+async function provedExample(verifier: Verifier | undefined, concept: ConceptView, ex: WrittenExample): Promise<WorkedExample | null> {
+  if (concept.pack === "programming" && (ex.code || ex.tests)) return ranProgram(verifier, ex);
+  if (concept.pack === "math" && ex.answer && ex.check && verifier) return computedExample(verifier, ex, ex.answer, ex.check);
+  return { ...ex, verified: false };
+}
+
+/** Programming examples are run; one that can't show it works (no tests, failing, too slow) isn't shown. */
+async function ranProgram(verifier: Verifier | undefined, ex: WrittenExample): Promise<WorkedExample | null> {
+  if (!ex.code || !ex.tests) return null;
+  if (!verifier) return { ...ex, verified: false };
+  try {
+    const r = await verifier.call<{ passed: number; total: number; error?: string }>("om_run_code", [ex.code, ex.tests], 5_000);
+    if (r.error || r.total < 1 || r.passed !== r.total) return null;
+    return { ...ex, verified: true };
+  } catch (err) {
+    // The example's own fault (an endless loop, broken tests, sys.exit): drop it. The checker
+    // being unavailable or crashing isn't: show it, unmarked.
+    if (err instanceof VerifierError && (err.kind === "timeout" || err.kind === "python")) return null;
+    return { ...ex, verified: false };
+  }
+}
+
+/** A math example whose answer is computed independently: dropped when the computation disagrees, unmarked when it couldn't run. */
+async function computedExample(verifier: Verifier, ex: WrittenExample, answer: string, check: string): Promise<WorkedExample | null> {
+  try {
+    const r = await verifier.call<{ ok: boolean }>("om_check", ["expression", check, answer, ex.variables, 1e-9, 1e-9]);
+    if (!r.ok) return null;
+    return { ...ex, verified: true };
+  } catch {
+    return { ...ex, verified: false };
+  }
+}
+
+/**
+ * Prove check problems' answers as worked examples are proved: one whose computation disagrees with
+ * its stated answer is dropped (its answer would grade the learner wrongly); one that couldn't be
+ * proved is kept without its answer.
+ */
+export async function proveChecks(
+  verifier: Verifier | undefined,
+  concept: ConceptView,
+  questions: Lesson["checkQuestions"],
+  /** To have an independent model answer the multiple-choice questions; without it none is asked. */
+  llm?: LlmDeps & { goal: Goal },
+): Promise<CheckQuestion[]> {
+  const checks: CheckQuestion[] = [];
+  for (const q of questions) {
+    const proved = await provedCheck(verifier, concept, q, !!llm);
+    if (proved) checks.push(proved);
+  }
+  // Multiple choice: an independent model must choose the keyed answer, as for practice (packs/choice.ts).
+  // If that can't be asked, the questions go: a key nobody checked isn't used to grade.
+  const choices = checks.filter((q) => q.kind === "choice");
+  if (!choices.length || !llm) return checks;
+  let reasons: (string | null)[];
+  try {
+    reasons = await keyCheckChoices(choices.map((q) => ({ type: "choice" as const, prompt: q.question, options: q.options!, correct: q.correct! })), llm as unknown as PackContext);
+  } catch {
+    reasons = choices.map(() => "the answer-key check couldn't run");
+  }
+  // Written answers first, then the pick: a lesson's questions keep that order wherever they show.
+  return [...checks.filter((q) => q.kind !== "choice"), ...choices.filter((_, i) => !reasons[i])];
+}
+
+/** One check question as it may be asked, or null when it isn't. A multiple-choice one is asked only when its key can be checked. */
+async function provedCheck(verifier: Verifier | undefined, concept: ConceptView, q: WrittenCheck, keyCanBeChecked: boolean): Promise<CheckQuestion | null> {
+  if (q.kind === "choice") {
+    if (!keyCanBeChecked) return null;
+    return proveChoice(verifier, concept, q);
+  }
+  // Not proved: neither the grader nor the learner is given an answer that may be wrong.
+  const unproved: CheckQuestion = { ...q, answer: null, verified: false };
+  if (q.kind !== "problem" || !q.answer || !q.check || !verifier || (concept.pack !== "math" && concept.pack !== "science")) return unproved;
+  try {
+    const r = await computeAnswer(verifier, concept, q, q.answer, q.check);
+    if (r.ok) return { ...q, verified: true };
+    // The stated answer is wrong: the question would grade the learner wrongly, so it isn't asked.
+    if (/^stated answer [\s\S]+ != computed/.test(r.reason ?? "")) return null;
+    // It couldn't be checked (an answer the checker can't read, a check that didn't run): asked with no answer to hold to.
+    return unproved;
+  } catch {
+    return unproved;
+  }
+}
+
+/** Science: a quantity with its unit, within 1% (as the science pack checks its problems). Math: exact, or a rounding of it. */
+function computeAnswer(verifier: Verifier, concept: ConceptView, q: WrittenCheck, answer: string, check: string) {
+  if (concept.pack === "science") {
+    return verifier.call<{ ok: boolean; reason?: string | null }>("om_check_quantity", [check, answer, 0.01]);
+  }
+  return verifier.call<{ ok: boolean; reason?: string | null }>("om_check", ["expression", check, answer, q.variables ?? [], 1e-3, 1e-9]);
+}
+
+/**
+ * A multiple-choice check question, proved and with its options shuffled, or null when it can't be
+ * asked. Math with `values` and `check`: by the math checker, as a practice item is (D102).
+ */
+async function proveChoice(verifier: Verifier | undefined, concept: ConceptView, q: Lesson["checkQuestions"][number]): Promise<CheckQuestion | null> {
+  if (!q.options || q.options.length < 3 || q.correct === null || q.correct === undefined) return null;
+  const item = { type: "choice" as const, prompt: q.question, options: q.options, correct: q.correct, mistakes: q.mistakes, values: q.values, check: q.check, variables: q.variables ?? [] };
+  try {
+    if (concept.pack === "math" && (item.values?.length || item.check)) {
+      // Written to be proved by the math checker: without it, it isn't asked (as in practice).
+      if (!verifier) return null;
+      const r = await verifyMathChoice(verifier, item);
+      if ("reason" in r) return null;
+      return { ...q, options: r.item.options, correct: r.item.correct, mistakes: r.item.mistakes, values: r.item.values, answer: null, verified: true };
+    }
+    if (verifyChoice(item)) return null;
+    const s = shuffleChoice(item);
+    return { ...q, options: s.options, correct: s.correct, mistakes: s.mistakes, values: null, check: null, answer: null, verified: false };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * For a student in kindergarten to grade 2 (LR5), the questions that ask for an explanation are left out when the
+ * writer wrote them anyway, as long as one that is answered with a number or a pick remains.
+ */
+export function withoutEssays<Q extends { kind?: "problem" | "explain" | "choice" }>(goal: Goal, checks: Q[]): Q[] {
+  if (bandOf(goal.audienceGrade)?.id !== "k2") return checks;
+  const short = checks.filter((q) => q.kind === "problem" || q.kind === "choice");
+  return short.length ? short : checks;
+}
