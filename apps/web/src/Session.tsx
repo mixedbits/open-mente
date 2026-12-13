@@ -197,7 +197,7 @@ export function StretchTask({ lesson }: { lesson: { stretch?: string | null } })
 
 // ---------- check understanding ----------
 
-function CheckQuestion({ sessionId, index, question, problem = false, options, correctIndex, initial, band = null, onAsk, formulas = false }: { /** Put this question to the tutor. */ onAsk: (text: string) => void; /** A math or science question (not for the youngest, who give a number or a word): the answer box has the formula editor and symbols. */ formulas?: boolean; /** The age band the page is laid out for. */ band?: api.Band | null; sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; /** Multiple choice: pick one; checked against the answer key. */ options?: string[] | undefined; /** Its key, once answered. */ correctIndex?: number | undefined; initial: CheckResult | undefined }) {
+function CheckQuestion({ sessionId, index, question, problem = false, options, correctIndex, initial, band = null, onAsk, formulas = false, onAnswered }: { /** The question was answered and graded: the lesson's steps show the check as done once every one is. */ onAnswered?: (r: CheckResult) => void; /** Put this question to the tutor. */ onAsk: (text: string) => void; /** A math or science question (not for the youngest, who give a number or a word): the answer box has the formula editor and symbols. */ formulas?: boolean; /** The age band the page is laid out for. */ band?: api.Band | null; sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; /** Multiple choice: pick one; checked against the answer key. */ options?: string[] | undefined; /** Its key, once answered. */ correctIndex?: number | undefined; initial: CheckResult | undefined }) {
   const costs = useActionEstimates();
   const [answer, setAnswer] = useState(initial?.answer ?? "");
   const [result, setResult] = useState<CheckResult | null>(initial ?? null);
@@ -224,6 +224,7 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
     try {
       const r = await api.appealCheck(sessionId, index, reason.trim() || null);
       setResult(r.result);
+      onAnswered?.(r.result);
       setAppealing(false);
     } catch (e) {
       setError((e as Error).message);
@@ -241,6 +242,7 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
       // Submitted: the phone's photo for it is done with (PH10).
       photoSubmitted(`check:${index}`);
       setResult(r.result);
+      onAnswered?.(r.result);
       setRubric(r.rubric);
       setSolution(r.answer ?? null);
       setKey(r.correctIndex);
@@ -912,7 +914,15 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               // Steps before the furthest reached are done (✓); every step up to it can be revisited while the
               // session is active. Warm-up is left out: its cards are rated once, and it isn't a step to return to.
               const furthest = STEP_ORDER.indexOf(laterStep(reached, step));
-              const done = s !== step && STEP_ORDER.indexOf(s) < furthest;
+              // Check and Practice are ticked only once finished (Joel): every one of the lesson's own check
+              // questions answered; every problem tried. Gone past unfinished, they keep their number.
+              const finished =
+                s === "check"
+                  ? !!session?.lesson?.checkQuestions.every((q, i) => q.extra || session.progress.checks.some((c) => c.index === i))
+                  : s === "practice"
+                    ? !session?.practicePending && items.length > 0 && [...items, ...reviewItems].every((i) => i.firstScore !== null)
+                    : true;
+              const done = s !== step && STEP_ORDER.indexOf(s) < furthest && finished;
               // Practice can be gone to ahead of time: its problems are made on getting there (PD1).
               const visited = s !== step && s !== "warmup" && (STEP_ORDER.indexOf(s) <= furthest || s === "practice");
               const label = (
@@ -1131,7 +1141,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           {/* Answering on the phone is about these questions: it sits with them. */}
           <div className="step-tools">{phoneButton}</div>
           {session!.lesson.checkQuestions.map((q, i) => (
-            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session!.progress.checks.find((c) => c.index === i)} band={session!.band ?? null} onAsk={askAbout} formulas={["math", "science"].includes(bp?.focus?.pack ?? "") && session!.band !== "k2"} />
+            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session!.progress.checks.find((c) => c.index === i)} band={session!.band ?? null} onAsk={askAbout} formulas={["math", "science"].includes(bp?.focus?.pack ?? "") && session!.band !== "k2"} onAnswered={(r) => setSession((now) => (now && !now.progress.checks.some((c) => c.index === r.index) ? { ...now, progress: { ...now.progress, checks: [...now.progress.checks, r] } } : now))} />
           ))}
           {/* More to practise on, while checking: written now (math problems are proved first), added below. */}
           {session!.lesson.checkQuestions.length < 12 && (
