@@ -13,6 +13,7 @@ import { LESSON_BRIEF } from "./lesson-brief.ts";
 import { mathPedagogy } from "./math-pedagogy.ts";
 import { elaPedagogy } from "./ela-pedagogy.ts";
 import { socialStudiesPedagogy } from "./social-studies-pedagogy.ts";
+import { sciencePedagogy } from "./science-pedagogy.ts";
 
 // A lesson costs real money to write, so its limits are trimmed to, never failed on (lenient.ts).
 // Only what's missing or unusable (no sections, no key ideas) sends the model back to try again.
@@ -266,6 +267,8 @@ export async function generateLesson(
     band && concept.pack === "general" && LITERACY.test(`${goal.statement} ${concept.title} ${concept.masteryCriteria}`)
       ? `\nIf this concept is language arts or literacy in the student's own language (reading, phonics, spelling, vocabulary, grammar, literature, writing), teach it as follows; if it is another subject, or a foreign language being learned, leave this aside.\n${elaPedagogy(band.id)}`
       : null,
+    // And for science and engineering (SE1): a science concept.
+    band && concept.pack === "science" ? `\n${sciencePedagogy(band.id)}` : null,
     // And for social studies (SP1). A history concept is one. Geography, civics and economics are planned as "general":
     // there it is given when the concept's own words say so, as for literacy.
     band && concept.pack === "history" ? `\n${socialStudiesPedagogy(band.id)}` : null,
