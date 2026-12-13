@@ -60,19 +60,113 @@ export function reaches(ctx: StoreContext, start: string, target: string): boole
   return false;
 }
 
+/** A concept's row, with its mastery row's columns beside it. */
+type ConceptDbRow = {
+  id: string;
+  title: string;
+  kind: "knowledge" | "skill";
+  pack: string;
+  mastery_criteria: string;
+  est_hours: number | null;
+  position: number;
+  estimate: number | null;
+  confidence: number | null;
+  evidence_count: number | null;
+};
+type SameAs = NonNullable<ConceptView["sameAs"]>;
+type Subgoal = NonNullable<ConceptView["subgoal"]>;
+
+/**
+ * The concepts of this goal that are studied in another (D93), by id. Each takes the other concept's
+ * mastery, placement and finished lessons, written over its own in the maps given.
+ */
+function studiedElsewhere(ctx: StoreContext, goalId: string, mastery: Map<string, MasteryEstimate>, placed: Set<string>, lessonsOf: Map<string | null, number>): Map<string, SameAs> {
+  // Concepts that are the same as one in another goal (D93): where that one stands is where these stand.
+  // (Read directly, not through `concepts()` of the other goal: two goals may each point at the other.)
+  const sameOf = new Map<string, NonNullable<ConceptView["sameAs"]>>();
+  for (const o of ctx.db.all<{ here: string; id: string; title: string; slug: string; statement: string; placed_at: string | null; estimate: number | null; confidence: number | null; evidence_count: number | null; mastered_at: string | null; lessons: number }>(
+    `SELECT c.id AS here, o.id, o.title, g.slug, g.statement, o.placed_at, m.estimate, m.confidence, m.evidence_count, m.mastered_at,
+       (SELECT COUNT(*) FROM sessions s WHERE s.goal_id = o.goal_id AND s.status = 'done' AND json_extract(s.blueprint, '$.focus.conceptId') = o.id) AS lessons
+     FROM concepts c JOIN concepts o ON o.id = c.same_as JOIN goals g ON g.id = o.goal_id LEFT JOIN mastery m ON m.concept_id = o.id WHERE c.goal_id = ?`,
+    goalId,
+  )) {
+    sameOf.set(o.here, { conceptId: o.id, title: o.title, goalSlug: o.slug, goalStatement: o.statement });
+    mastery.set(o.here, { estimate: o.estimate, confidence: o.confidence ?? 0, evidenceCount: o.evidence_count ?? 0, ...(o.mastered_at ? { held: true } : {}) });
+    // Placed out in either goal counts (until confident evidence says otherwise, as for any placement).
+    if (o.placed_at) placed.add(o.here);
+    lessonsOf.set(o.here, o.lessons);
+  }
+  return sameOf;
+}
+
+/** The concepts of this goal studied in a roadmap of their own, by id, with how far that roadmap is. */
+function ownRoadmaps(ctx: StoreContext, goalId: string): Map<string, Subgoal> {
+  // Concepts broken down into sub-goals (H2): their progress is the sub-goal's required concepts.
+  const subOf = new Map<string, NonNullable<ConceptView["subgoal"]>>();
+  for (const g of ctx.db.all<{ id: string; slug: string; statement: string; parent_concept_id: string }>(
+    "SELECT id, slug, statement, parent_concept_id FROM goals WHERE parent_goal_id = ? AND parent_concept_id IS NOT NULL",
+    goalId,
+  )) {
+    const required = ctx.store.concepts(g.id).filter((c) => !c.optional);
+    subOf.set(g.parent_concept_id, { slug: g.slug, statement: g.statement, planned: required.length > 0, mastered: required.filter((c) => c.status === "mastered").length, total: required.length });
+  }
+  // Topics covered by a goal the learner already has (D96): the same, but that goal is its own, and may cover topics elsewhere too.
+  for (const r of ctx.db.all<{ id: string; goal: string; slug: string; statement: string }>(
+    "SELECT c.id, g.id AS goal, g.slug, g.statement FROM concepts c JOIN goals g ON g.id = c.covered_by WHERE c.goal_id = ?",
+    goalId,
+  )) {
+    const required = ctx.store.concepts(r.goal).filter((c) => !c.optional);
+    subOf.set(r.id, { slug: r.slug, statement: r.statement, planned: required.length > 0, mastered: required.filter((c) => c.status === "mastered").length, total: required.length, shared: true });
+  }
+  return subOf;
+}
+
+/** The milestone each gated concept waits for, by concept id (empty unless the goal is strict). */
+function strictGates(ctx: StoreContext, goalId: string, rows: ConceptDbRow[], subOf: Map<string, Subgoal>, sameOf: Map<string, SameAs>, isMastered: (id: string) => boolean): Map<string, string> {
+  // Strict mode (DESIGN §10): a milestone's concepts wait for every earlier checkpoint to be passed.
+  const goal = ctx.store.getGoal(goalId);
+  const gateOf = new Map<string, string>();
+  if (goal.mode === "strict") {
+    const ms = ctx.db.all<{ id: string; title: string; passed_at: string | null }>("SELECT id, title, passed_at FROM milestones WHERE goal_id = ? ORDER BY position", goalId);
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const packOf = new Map(rows.filter((r) => !(r as unknown as { optional: number }).optional).map((r) => [r.id, { pack: r.pack, kind: r.kind }]));
+    let blocking: string | null = null;
+    const earlier = new Set<string>();
+    for (const m of ms) {
+      const members = ctx.db.all<{ concept_id: string }>("SELECT concept_id FROM milestone_concepts WHERE milestone_id = ?", m.id).map((r) => r.concept_id);
+      // A concept also in the blocking (or an earlier) milestone isn't gated by it.
+      if (blocking) for (const c of members) if (!earlier.has(c)) gateOf.set(c, blocking);
+      for (const c of members) earlier.add(c);
+      // A milestone with nothing required that can be tested has no checkpoint to pass: it never blocks.
+      // Topics with their own roadmap (or waiting for one) aren't in the checkpoint: they hold the
+      // milestone only until they're mastered there, so one made of such topics can't lock the rest forever.
+      // Nor are concepts studied in another goal (D93).
+      const apart = (c: string) => subOf.has(c) || sameOf.has(c) || !!(byId.get(c) as unknown as { big: number } | undefined)?.big;
+      const checkpoint = members.some((c) => packOf.has(c) && packFor(packOf.get(c)!) && !apart(c));
+      const waiting = members.some((c) => packOf.has(c) && apart(c) && !isMastered(c));
+      if (!m.passed_at && !blocking && (checkpoint || waiting)) blocking = m.title;
+    }
+  }
+  return gateOf;
+}
+
+/** The concepts in a valid learning order: prerequisites first, ties by creation order. */
+function learningOrder(rows: ConceptDbRow[], edges: { from_concept: string; to_concept: string }[], prereqsOf: Map<string, string[]>): ConceptDbRow[] {
+  // Kahn's algorithm, picking the earliest-created ready concept each step.
+  const indegree = new Map(rows.map((r) => [r.id, prereqsOf.get(r.id)!.length]));
+  const order: typeof rows = [];
+  const remaining = [...rows];
+  while (remaining.length) {
+    const i = remaining.findIndex((r) => indegree.get(r.id) === 0);
+    const next = remaining.splice(i === -1 ? 0 : i, 1)[0]!;
+    order.push(next);
+    for (const e of edges) if (e.from_concept === next.id) indegree.set(e.to_concept, (indegree.get(e.to_concept) ?? 1) - 1);
+  }
+  return order;
+}
+
 export function concepts(ctx: StoreContext, goalId: string): ConceptView[] {
-  const rows = ctx.db.all<{
-    id: string;
-    title: string;
-    kind: "knowledge" | "skill";
-    pack: string;
-    mastery_criteria: string;
-    est_hours: number | null;
-    position: number;
-    estimate: number | null;
-    confidence: number | null;
-    evidence_count: number | null;
-  }>(
+  const rows = ctx.db.all<ConceptDbRow>(
     `SELECT c.*, m.estimate, m.confidence, m.evidence_count, m.mastered_at FROM concepts c
      LEFT JOIN mastery m ON m.concept_id = c.id WHERE c.goal_id = ? ORDER BY c.position`,
     goalId,
@@ -101,79 +195,16 @@ export function concepts(ctx: StoreContext, goalId: string): ConceptView[] {
   );
   const statusOf = new Map<string, ConceptStatus>();
   const placed = new Set(rows.filter((r) => (r as unknown as { placed_at: string | null }).placed_at).map((r) => r.id));
-  // Concepts that are the same as one in another goal (D93): where that one stands is where these stand.
-  // (Read directly, not through `concepts()` of the other goal: two goals may each point at the other.)
-  const sameOf = new Map<string, NonNullable<ConceptView["sameAs"]>>();
-  for (const o of ctx.db.all<{ here: string; id: string; title: string; slug: string; statement: string; placed_at: string | null; estimate: number | null; confidence: number | null; evidence_count: number | null; mastered_at: string | null; lessons: number }>(
-    `SELECT c.id AS here, o.id, o.title, g.slug, g.statement, o.placed_at, m.estimate, m.confidence, m.evidence_count, m.mastered_at,
-       (SELECT COUNT(*) FROM sessions s WHERE s.goal_id = o.goal_id AND s.status = 'done' AND json_extract(s.blueprint, '$.focus.conceptId') = o.id) AS lessons
-     FROM concepts c JOIN concepts o ON o.id = c.same_as JOIN goals g ON g.id = o.goal_id LEFT JOIN mastery m ON m.concept_id = o.id WHERE c.goal_id = ?`,
-    goalId,
-  )) {
-    sameOf.set(o.here, { conceptId: o.id, title: o.title, goalSlug: o.slug, goalStatement: o.statement });
-    mastery.set(o.here, { estimate: o.estimate, confidence: o.confidence ?? 0, evidenceCount: o.evidence_count ?? 0, ...(o.mastered_at ? { held: true } : {}) });
-    // Placed out in either goal counts (until confident evidence says otherwise, as for any placement).
-    if (o.placed_at) placed.add(o.here);
-    lessonsOf.set(o.here, o.lessons);
-  }
-  // Concepts broken down into sub-goals (H2): their progress is the sub-goal's required concepts.
-  const subOf = new Map<string, NonNullable<ConceptView["subgoal"]>>();
-  for (const g of ctx.db.all<{ id: string; slug: string; statement: string; parent_concept_id: string }>(
-    "SELECT id, slug, statement, parent_concept_id FROM goals WHERE parent_goal_id = ? AND parent_concept_id IS NOT NULL",
-    goalId,
-  )) {
-    const required = ctx.store.concepts(g.id).filter((c) => !c.optional);
-    subOf.set(g.parent_concept_id, { slug: g.slug, statement: g.statement, planned: required.length > 0, mastered: required.filter((c) => c.status === "mastered").length, total: required.length });
-  }
-  // Topics covered by a goal the learner already has (D96): the same, but that goal is its own, and may cover topics elsewhere too.
-  for (const r of ctx.db.all<{ id: string; goal: string; slug: string; statement: string }>(
-    "SELECT c.id, g.id AS goal, g.slug, g.statement FROM concepts c JOIN goals g ON g.id = c.covered_by WHERE c.goal_id = ?",
-    goalId,
-  )) {
-    const required = ctx.store.concepts(r.goal).filter((c) => !c.optional);
-    subOf.set(r.id, { slug: r.slug, statement: r.statement, planned: required.length > 0, mastered: required.filter((c) => c.status === "mastered").length, total: required.length, shared: true });
-  }
+  const sameOf = studiedElsewhere(ctx, goalId, mastery, placed, lessonsOf);
+  const subOf = ownRoadmaps(ctx, goalId);
   const subMastered = (id: string) => {
     const sub = subOf.get(id)!;
     return sub.total > 0 && sub.mastered === sub.total;
   };
   const isMastered = (id: string) => (subOf.has(id) ? subMastered(id) : conceptStatus(mastery.get(id), true, placed.has(id)) === "mastered");
 
-  // Strict mode (DESIGN §10): a milestone's concepts wait for every earlier checkpoint to be passed.
-  const goal = ctx.store.getGoal(goalId);
-  const gateOf = new Map<string, string>();
-  if (goal.mode === "strict") {
-    const ms = ctx.db.all<{ id: string; title: string; passed_at: string | null }>("SELECT id, title, passed_at FROM milestones WHERE goal_id = ? ORDER BY position", goalId);
-    const byId = new Map(rows.map((r) => [r.id, r]));
-    const packOf = new Map(rows.filter((r) => !(r as unknown as { optional: number }).optional).map((r) => [r.id, { pack: r.pack, kind: r.kind }]));
-    let blocking: string | null = null;
-    const earlier = new Set<string>();
-    for (const m of ms) {
-      const members = ctx.db.all<{ concept_id: string }>("SELECT concept_id FROM milestone_concepts WHERE milestone_id = ?", m.id).map((r) => r.concept_id);
-      // A concept also in the blocking (or an earlier) milestone isn't gated by it.
-      if (blocking) for (const c of members) if (!earlier.has(c)) gateOf.set(c, blocking);
-      for (const c of members) earlier.add(c);
-      // A milestone with nothing required that can be tested has no checkpoint to pass: it never blocks.
-      // Topics with their own roadmap (or waiting for one) aren't in the checkpoint: they hold the
-      // milestone only until they're mastered there, so one made of such topics can't lock the rest forever.
-      // Nor are concepts studied in another goal (D93).
-      const apart = (c: string) => subOf.has(c) || sameOf.has(c) || !!(byId.get(c) as unknown as { big: number } | undefined)?.big;
-      const checkpoint = members.some((c) => packOf.has(c) && packFor(packOf.get(c)!) && !apart(c));
-      const waiting = members.some((c) => packOf.has(c) && apart(c) && !isMastered(c));
-      if (!m.passed_at && !blocking && (checkpoint || waiting)) blocking = m.title;
-    }
-  }
-
-  // Kahn's algorithm, picking the earliest-created ready concept each step.
-  const indegree = new Map(rows.map((r) => [r.id, prereqsOf.get(r.id)!.length]));
-  const order: typeof rows = [];
-  const remaining = [...rows];
-  while (remaining.length) {
-    const i = remaining.findIndex((r) => indegree.get(r.id) === 0);
-    const next = remaining.splice(i === -1 ? 0 : i, 1)[0]!;
-    order.push(next);
-    for (const e of edges) if (e.from_concept === next.id) indegree.set(e.to_concept, (indegree.get(e.to_concept) ?? 1) - 1);
-  }
+  const gateOf = strictGates(ctx, goalId, rows, subOf, sameOf, isMastered);
+  const order = learningOrder(rows, edges, prereqsOf);
 
   return order.map((r) => {
     const prereqs = prereqsOf.get(r.id)!;

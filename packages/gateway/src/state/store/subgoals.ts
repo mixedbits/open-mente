@@ -24,16 +24,18 @@ export function restsOn(ctx: StoreContext, goalId: string, seen = new Set<string
   return seen;
 }
 
+/** Words that say nothing about a topic: left out when topics and goals are compared. */
+const LITTLE = new Set(
+    "a an the of to and or for in on with at by from as is are it its this that i my me you your want learn learning understand understanding become be get study basics basic introduction intro review how what why when about level can able using use them each one two more most well enough simple short first key main idea ideas concept concepts topic topics part know knows explain explains solve solves compute computes apply applies given problem problems question questions words own".split(" "),
+);
+// (Accents aside, and a plural's s: "matrices" and "matrix" still differ, which the tutor's own check is for.)
+const words = (s: string) => new Set(s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !LITTLE.has(w)).map((w) => (w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w)));
+
 export function coverCandidates(ctx: StoreContext, conceptId: string): { slug: string; statement: string; mastered: number; total: number; fit: boolean; matches: string[] }[] {
   const c = ctx.db.get<{ goal_id: string; title: string; mastery_criteria: string }>("SELECT goal_id, title, mastery_criteria FROM concepts WHERE id = ?", conceptId);
   if (!c) throw new StateError("not_found", "Concept not found.");
   const mine = family(ctx, c.goal_id);
   const context = ctx.db.get<{ context: string | null }>("SELECT context FROM goals WHERE parent_concept_id = ?", conceptId)?.context ?? "";
-  const LITTLE = new Set(
-    "a an the of to and or for in on with at by from as is are it its this that i my me you your want learn learning understand understanding become be get study basics basic introduction intro review how what why when about level can able using use them each one two more most well enough simple short first key main idea ideas concept concepts topic topics part know knows explain explains solve solves compute computes apply applies given problem problems question questions words own".split(" "),
-  );
-  // (Accents aside, and a plural's s: "matrices" and "matrix" still differ, which the tutor's own check is for.)
-  const words = (s: string) => new Set(s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !LITTLE.has(w)).map((w) => (w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w)));
   const called = words(c.title);
   const topic = words(`${c.title} ${c.mastery_criteria} ${context}`);
   const out = [];

@@ -2,7 +2,7 @@
 // Each exported function is the body of the `Store` method of the same name, which is where it is documented.
 import { randomUUID } from "node:crypto";
 import { StateError } from "../errors.ts";
-import { orderedConcepts, type Draft } from "../../planner/draft.ts";
+import { orderedConcepts, type ConceptDraft, type Draft } from "../../planner/draft.ts";
 import { StoredPlanSchema, type StoredPlan } from "../../planner/planner.ts";
 import { timeFit } from "../../planner/timefit.ts";
 import type { Goal, PlanView, MilestoneView } from "../store-types.ts";
@@ -19,30 +19,36 @@ export function rejectDraft(ctx: StoreContext, goalId: string, planId: number): 
   });
 }
 
+/**
+ * The plan with its topics covered by the goals that covered them before (D96). `kept`: the goal's slug, by the
+ * title the topic had.
+ * By name; and where the planner renamed the topic, by the new concept whose name is closest to it
+ * (half or more of the two names' words in common), each topic to one concept.
+ */
+function keepCoverage(plan: StoredPlan, kept: Map<string, string>): StoredPlan {
+  const words = (t: string) => new Set(t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !["and", "the", "for", "with", "review", "introduction", "basics"].includes(w)));
+  const close = (a: string, b: string) => {
+    const [x, y] = [words(a), words(b)];
+    const both = [...x].filter((w) => y.has(w)).length;
+    return both ? both / (x.size + y.size - both) : 0;
+  };
+  const to = new Map<string, string>();
+  for (const [title, slug] of kept) {
+    const free = plan.draft.concepts.filter((c) => !c.coveredBy && !c.sameAs && !to.has(c.key));
+    const same = free.find((c) => c.title.toLowerCase() === title.toLowerCase());
+    const best = same ?? free.map((c) => ({ c, n: close(c.title, title) })).sort((a, b) => b.n - a.n).find((x) => x.n >= 0.5)?.c;
+    if (best) to.set(best.key, slug);
+  }
+  return { ...plan, draft: { ...plan.draft, concepts: plan.draft.concepts.map((c) => ({ ...c, coveredBy: c.coveredBy ?? to.get(c.key) ?? null })) } };
+}
+
 export function saveDraftPlan(ctx: StoreContext, goalId: string, plan: StoredPlan): PlanView {
   return ctx.db.tx(() => {
     // A new draft in place of a reopened one keeps which goals cover its topics (D96), for the topics it still has by name.
     const before = ctx.db.get<{ body: string }>("SELECT body FROM plans WHERE goal_id = ? AND status = 'draft' ORDER BY id DESC LIMIT 1", goalId);
     const kept = new Map<string, string>();
     if (before) for (const c of (JSON.parse(before.body) as StoredPlan).draft.concepts) if (c.coveredBy) kept.set(c.title, c.coveredBy);
-    if (kept.size) {
-      // By name; and where the planner renamed the topic, by the new concept whose name is closest to it
-      // (half or more of the two names' words in common), each topic to one concept.
-      const words = (t: string) => new Set(t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !["and", "the", "for", "with", "review", "introduction", "basics"].includes(w)));
-      const close = (a: string, b: string) => {
-        const [x, y] = [words(a), words(b)];
-        const both = [...x].filter((w) => y.has(w)).length;
-        return both ? both / (x.size + y.size - both) : 0;
-      };
-      const to = new Map<string, string>();
-      for (const [title, slug] of kept) {
-        const free = plan.draft.concepts.filter((c) => !c.coveredBy && !c.sameAs && !to.has(c.key));
-        const same = free.find((c) => c.title.toLowerCase() === title.toLowerCase());
-        const best = same ?? free.map((c) => ({ c, n: close(c.title, title) })).sort((a, b) => b.n - a.n).find((x) => x.n >= 0.5)?.c;
-        if (best) to.set(best.key, slug);
-      }
-      plan = { ...plan, draft: { ...plan.draft, concepts: plan.draft.concepts.map((c) => ({ ...c, coveredBy: c.coveredBy ?? to.get(c.key) ?? null })) } };
-    }
+    if (kept.size) plan = keepCoverage(plan, kept);
     // Only the newest draft matters; older unapproved drafts are discarded.
     ctx.db.run("UPDATE plans SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
     const id = ctx.db.run(
@@ -104,6 +110,29 @@ export function currentPlan(ctx: StoreContext, goalId: string): PlanView | undef
   return view;
 }
 
+/**
+ * A concept just made from an approved draft takes up what the draft says of the learner's other goals: the goal
+ * that covered it (D96), and the concept of another goal it is the same as (D93). `linked`: the concepts of other
+ * goals that concepts of this roadmap are already studied as.
+ */
+function linkToOtherGoals(ctx: StoreContext, goalId: string, c: ConceptDraft, id: string, linked: Set<string>): void {
+  // Covered by a goal of the learner's before the roadmap was reopened (D96): again, if that goal can still cover it.
+  if (c.coveredBy && ctx.store.coverCandidates(id).some((g) => g.slug === c.coveredBy)) {
+    ctx.db.run("UPDATE concepts SET covered_by = (SELECT id FROM goals WHERE slug = ?) WHERE id = ?", c.coveredBy, id);
+  }
+  // Planned as the same as a concept of another goal (D93): studied there, if that concept is still there to be.
+  if (c.sameAs && typeof c.sameAs === "object" && !c.big) {
+    const other = ctx.db.get<{ id: string; same_as: string | null; goal_id: string; big: number }>("SELECT id, same_as, goal_id, big FROM concepts WHERE id = ?", c.sameAs.conceptId);
+    const target = other?.same_as ?? other?.id;
+    const own = target ? ctx.db.get<{ goal_id: string; big: number }>("SELECT goal_id, big FROM concepts WHERE id = ?", target) : undefined;
+    // (As when linking by hand: never within one goal's family, and one concept of this roadmap per concept there.)
+    if (target && own && ctx.store.learnerOf(own.goal_id).id === ctx.store.learnerOf(goalId).id && family(ctx, own.goal_id) !== family(ctx, goalId) && !linked.has(target) && own.big !== 1 && !ctx.store.hasOwnRoadmap(target)) {
+      ctx.db.run("UPDATE concepts SET same_as = ? WHERE id = ?", target, id);
+      linked.add(target);
+    }
+  }
+}
+
 export function approvePlan(ctx: StoreContext, goalId: string, planId: number): PlanView {
   return ctx.db.tx(() => {
     const view = ctx.store.plan(planId);
@@ -127,21 +156,7 @@ export function approvePlan(ctx: StoreContext, goalId: string, planId: number): 
       });
       ctx.db.run("UPDATE concepts SET anchor_ref = ?, enrichment = ?, big = ? WHERE id = ?", c.anchorRef ?? null, c.enrichment ? 1 : 0, c.big ? 1 : 0, id);
       idOf.set(c.key, id);
-      // Covered by a goal of the learner's before the roadmap was reopened (D96): again, if that goal can still cover it.
-      if (c.coveredBy && ctx.store.coverCandidates(id).some((g) => g.slug === c.coveredBy)) {
-        ctx.db.run("UPDATE concepts SET covered_by = (SELECT id FROM goals WHERE slug = ?) WHERE id = ?", c.coveredBy, id);
-      }
-      // Planned as the same as a concept of another goal (D93): studied there, if that concept is still there to be.
-      if (c.sameAs && typeof c.sameAs === "object" && !c.big) {
-        const other = ctx.db.get<{ id: string; same_as: string | null; goal_id: string; big: number }>("SELECT id, same_as, goal_id, big FROM concepts WHERE id = ?", c.sameAs.conceptId);
-        const target = other?.same_as ?? other?.id;
-        const own = target ? ctx.db.get<{ goal_id: string; big: number }>("SELECT goal_id, big FROM concepts WHERE id = ?", target) : undefined;
-        // (As when linking by hand: never within one goal's family, and one concept of this roadmap per concept there.)
-        if (target && own && ctx.store.learnerOf(own.goal_id).id === ctx.store.learnerOf(goalId).id && family(ctx, own.goal_id) !== family(ctx, goalId) && !linked.has(target) && own.big !== 1 && !ctx.store.hasOwnRoadmap(target)) {
-          ctx.db.run("UPDATE concepts SET same_as = ? WHERE id = ?", target, id);
-          linked.add(target);
-        }
-      }
+      linkToOtherGoals(ctx, goalId, c, id, linked);
     }
     for (const c of draft.concepts) for (const p of c.prereqs) ctx.store.addPrereq(idOf.get(p)!, idOf.get(c.key)!);
     draft.milestones.forEach((m, i) => {
