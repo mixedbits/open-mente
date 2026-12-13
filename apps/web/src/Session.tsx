@@ -1,366 +1,40 @@
 import { HighlightNote } from "./HighlightNote.tsx";
-import { LuChartSpline, LuClipboardList, LuFilePlus2, LuMessageCircleQuestion, LuNotebookPen, LuPlus } from "react-icons/lu";
-import { TeachBack } from "./TeachBack.tsx";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "./api.ts";
 import type { CheckResult, DueCard, PracticeItem, PrepareProgress, SessionStep, SessionSummary, SessionView } from "./api.ts";
-import { FormulaText, InlineText, MathText } from "./MathText.tsx";
-import { Reviews } from "./Reviews.tsx";
-import { ResourceTitle } from "./ResourceTitle.tsx";
-import { ReportOutcome, ReportProblem } from "./ReportProblem.tsx";
-import { PhoneAnswers, PhoneDraft, usePhotoSubmitted } from "./PhoneLink.tsx";
-import { standing } from "./GoalHome.tsx";
+import { InlineText } from "./MathText.tsx";
+import { ReportProblem } from "./ReportProblem.tsx";
+import { PhoneAnswers } from "./PhoneLink.tsx";
 import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
-import { ProblemTools } from "./ProblemTools.tsx";
-import { WorkedAnswer } from "./WorkedAnswer.tsx";
 import { WorksheetMaker } from "./Worksheets.tsx";
-import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
+import { anchorOf, fingerprint, useNoteMarks } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
-import { ActionCost, costText, useActionEstimates } from "./CostEstimate.tsx";
-import { PracticeBeingMade } from "./PracticeBeingMade.tsx";
+import { useActionEstimates } from "./CostEstimate.tsx";
 import { usePracticeQueue } from "./usePracticeQueue.ts";
-import { ItemCard } from "./Practice.tsx";
-import { NotebookPane } from "./Notebooks.tsx";
-import { selectionText } from "./selection.ts";
 import type { OfferedWorksheet } from "./suggested.ts";
-import { TutorArtworks } from "./TutorArtworks.tsx";
 import { TutorDrawer } from "./TutorDrawer.tsx";
+import { checkStep } from "./session/checkStep.tsx";
+import { GraphDrawer, NotesDrawer } from "./session/drawers.tsx";
+import { learnStep } from "./session/learnStep.tsx";
+import { lessonOverview } from "./session/lessonOverview.tsx";
+import { LessonRail } from "./session/LessonRail.tsx";
+import { NewLessonConfirm } from "./session/NewLessonConfirm.tsx";
+import { NoteAddedToast } from "./session/NoteAddedToast.tsx";
+import { freshProblems, withFreshChecks } from "./session/phoneGrades.ts";
+import { practiceStep } from "./session/practiceStep.tsx";
+import { preparingPanel } from "./session/preparingPanel.tsx";
+import { SelectionButtons } from "./session/SelectionButtons.tsx";
+import { SessionSteps } from "./session/SessionSteps.tsx";
+import { laterStep, lessonSteps, usable, writesFormulas } from "./session/steps.ts";
+import { summaryPanel } from "./session/summaryPanel.tsx";
+import { useGoalNotes } from "./session/useGoalNotes.ts";
+import { useHighlight, type Picked } from "./session/useHighlight.ts";
+import { useSidePanels } from "./session/useSidePanels.ts";
+import { warmupStep } from "./session/warmupStep.tsx";
+import { wrapUpStep } from "./session/wrapUpStep.tsx";
 
-// Graphs (GR1) need a math parser and a plotting library: loaded when the panel is first opened.
-const GraphPanel = lazy(() => import("./Graph.tsx").then((m) => ({ default: m.GraphPanel })));
-/** A selection that is one formula, which can be graphed. */
-const oneFormula = (text: string) => /^\${1,2}[^$]+\${1,2}$/.test(text.trim()) && /[a-z]/i.test(text);
-
-const STEP_ORDER: SessionStep[] = ["warmup", "learn", "check", "practice", "wrapup"];
-const laterStep = (a: SessionStep | null | undefined, b: SessionStep) => (a && STEP_ORDER.indexOf(a) > STEP_ORDER.indexOf(b) ? a : b);
-/** A misunderstanding is recorded as the tutor noted it ("thinks a fragment is…"): on the page it is named as what it is. */
-const mixUp = (noted: string) => noted.replace(/^(thinks|believes)( that)? (?!of )/i, "the idea that ");
-
-const STEP_LABEL: Record<SessionStep, string> = { warmup: "Warm-up", learn: "Explanation", check: "Check", practice: "Practice", wrapup: "Wrap-up" };
-
-export function prepText(p: PrepareProgress | null): string {
-  if (!p || p.stage === "planning") return "Choosing what to cover…";
-  if (p.stage === "lesson") return "Writing the explanation…";
-  if (p.stage === "practice") return `Making practice problems${p.detail ? ` (${p.detail})` : ""}…`;
-  return "Ready.";
-}
-
-// ---------- learn ----------
-
-const SOURCE_KIND: Record<string, string> = { text: "Text", paper: "Paper", video: "Video", site: "Site", person: "Person", tool: "Tool" };
-
-function SourceLine({ s }: { s: NonNullable<SessionView["sources"]>[number] }) {
-  return (
-    <>
-      <span className="tag">{SOURCE_KIND[s.kind] ?? s.kind}</span>{" "}
-      <ResourceTitle title={s.title} url={s.url} />
-      {s.locator ? `, ${s.locator}` : ""}
-    </>
-  );
-}
-
-/** What a lesson's fixed parts are called (D101): by age band, and as they always were where there is none. */
-const BLOCK_NAMES: Record<api.Band | "none", { objectives: string; explore: string; examples: string; roundup: string; mistakes: string }> = {
-  k2: { objectives: "Your goals", explore: "Try it", examples: "Look", roundup: "Remember", mistakes: "Watch out" },
-  "35": { objectives: "Your goals", explore: "Explore", examples: "Examples", roundup: "Round up", mistakes: "Watch out" },
-  "68": { objectives: "Objectives", explore: "Explore", examples: "Examples", roundup: "Round up", mistakes: "Common mistakes" },
-  "912": { objectives: "Objectives", explore: "Explore", examples: "Worked examples", roundup: "Key ideas", mistakes: "Common mistakes" },
-  none: { objectives: "Objectives", explore: "Try it first", examples: "Worked examples", roundup: "Key ideas", mistakes: "Common mistakes" },
-};
-
-export function LessonView({ lesson, sources = [], reading = null, band = null }: { lesson: NonNullable<SessionView["lesson"]>; sources?: NonNullable<SessionView["sources"]>; reading?: SessionView["reading"]; /** The age band the page is laid out for; null: none. */ band?: api.Band | null }) {
-  const others = sources.filter((s) => s.id !== reading?.id);
-  const names = BLOCK_NAMES[band ?? "none"];
-  return (
-    // The band chooses how the parts look (styles.css); the lesson's words are the same in every band.
-    <div className="page lesson" {...(band ? { "data-band": band } : {})}>
-      {reading && (
-        <div className="panel reading">
-          <h3>Read first</h3>
-          <p><SourceLine s={reading} /></p>
-          <p className="muted">This explanation is a guide to that reading, from your resources. Read it, then come back for the questions.</p>
-        </div>
-      )}
-      {others.length > 0 && (
-        <p className="muted lesson-sources">
-          From your resources:{" "}
-          {others.map((s, i) => (
-            <span key={s.id}>{i > 0 ? " · " : ""}<SourceLine s={s} /></span>
-          ))}
-        </p>
-      )}
-      {lesson.tooBig && (
-        <p className="alert muted-alert" role="note">
-          <strong>This concept is too big for one lesson.</strong> {lesson.tooBig} You can give it its own roadmap with <strong>Break down</strong>, in the
-          menu (⋮) at the end of its row on the goal page.
-        </p>
-      )}
-      <MathText text={lesson.intro} className="lede" />
-      {/* Written for a grade: what the app measured, so whoever is in charge can see it wasn't left to the model's say-so. */}
-      {lesson.reading && (
-        <p className="hint reading-level">
-          Written for {api.gradeLabel(lesson.reading.for)}.{" "}
-          {lesson.reading.grade !== null ? (Math.round(lesson.reading.grade) < 1 ? "It reads below grade 1" : `It reads at about grade ${Math.round(lesson.reading.grade)}`) : `Its sentences average ${Math.round(lesson.reading.sentenceWords)} words`}
-          {lesson.reading.rewritten ? " (after being asked for again, simpler)" : ""}; the subject's own terms can raise that.
-        </p>
-      )}
-      {/* What the learner will be able to do by the end (LD1), and the entry of their syllabus it covers. */}
-      {((lesson.objectives?.length ?? 0) > 0 || lesson.standard) && (
-        <section className="lesson-block objectives">
-          {(lesson.objectives?.length ?? 0) > 0 && (
-            <>
-              <h2 className="block-banner">{names.objectives}</h2>
-              <ul className="rubric">{lesson.objectives!.map((o, i) => <li key={i}><MathText text={o} /></li>)}</ul>
-            </>
-          )}
-          {lesson.standard && <p className="hint">From your syllabus: {lesson.standard}</p>}
-        </section>
-      )}
-      {/* Something to do before reading on: the explanation then answers what was just met. */}
-      {(lesson.explore?.length ?? 0) > 0 && (
-        <section className="lesson-block explore">
-          <h2 className="block-banner">{names.explore}</h2>
-          <ul className="explore-steps">{lesson.explore!.map((x, i) => <li key={i}><MathText text={x} /></li>)}</ul>
-        </section>
-      )}
-      {lesson.sections.map((s, i) => (
-        <section key={s.heading} className="lesson-section">
-          <h2>{s.heading}</h2>
-          {/* As in a textbook: a figure above the text that discusses it, numbered through the lesson, with a caption. */}
-          <TutorArtworks works={s.artworks ?? []} figureFrom={lesson.sections.slice(0, i).reduce((n, x) => n + (x.artworks?.length ?? 0), 1)} />
-          {/* Figures from the learner's own course document (D97): above the text written around them, with caption and page. */}
-          {(s.figures?.length ?? 0) > 0 && (
-            <div className="tutor-artworks lesson-figures doc-figures">
-              {s.figures!.map((f) => (
-                <figure key={f.id} className="artwork tutor-artwork">
-                  <img src={api.figureImage(f.id)} alt={f.caption || `A figure from page ${f.page} of your document`} loading="lazy" />
-                  <figcaption>
-                    {f.caption && <span className="figure-text">{f.caption}</span>}
-                    <span className="hint figure-source">From your course document, page {f.page}</span>
-                  </figcaption>
-                </figure>
-              ))}
-            </div>
-          )}
-          {/* The text, with its margin note beside it where there is room. */}
-          <div className={`section-body${s.note ? " has-note" : ""}`}>
-            <MathText text={s.body} />
-            {s.note && <aside className="margin-note"><MathText text={s.note} /></aside>}
-          </div>
-          {/* The rule the section arrives at, apart from the reasoning that led to it. */}
-          {s.rule && <div className="rule-box"><MathText text={s.rule} /></div>}
-        </section>
-      ))}
-      {lesson.workedExamples.length > 0 && (
-        <section className="lesson-section examples">
-          <h2 className="block-banner">{names.examples}</h2>
-          {lesson.workedExamples.map((ex, i) => (
-            <div key={i} className="panel example">
-              <div className="head-row">
-                <span className="badge muted">Example {i + 1}</span>
-                {ex.verified && (ex.code ? <span className="badge ok" title="The example code was run and passed its checks">✓ Code ran</span> : <span className="badge ok" title="The answer was checked with SymPy">✓ Answer checked</span>)}
-              </div>
-              <MathText text={ex.problem} />
-              {ex.code && <pre className="code-example"><code>{ex.code}</code></pre>}
-              <details>
-                <summary>Work through it{ex.answer ? <> · answer <code>{ex.answer}</code></> : null}</summary>
-                <MathText text={ex.steps} />
-              </details>
-            </div>
-          ))}
-        </section>
-      )}
-      <div className="grid-2">
-        <div className="panel roundup">
-          <h2 className="block-banner">{names.roundup}</h2>
-          <ul className="rubric">{lesson.keyIdeas.map((k) => <li key={k}><MathText text={k} /></li>)}</ul>
-        </div>
-        {lesson.commonMistakes.length > 0 && (
-          <div className="panel mistakes">
-            <h2 className="block-banner">{names.mistakes}</h2>
-            <ul className="rubric">{lesson.commonMistakes.map((k) => <li key={k}><MathText text={k} /></li>)}</ul>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** The lesson's stretch task (LD1): one optional, ungraded task a level harder, for a learner who wants more. */
-export function StretchTask({ lesson }: { lesson: { stretch?: string | null } }) {
-  if (!lesson.stretch) return null;
-  return (
-    <div className="stretch">
-      <h3>Go further <em>optional, not graded</em></h3>
-      <MathText text={lesson.stretch} />
-    </div>
-  );
-}
-
-/** Has every one of the lesson's own check questions been answered? Extra ones, asked for while checking, don't count. */
-function checksAnswered(session: SessionView | null): boolean {
-  const questions = session?.lesson?.checkQuestions ?? [];
-  const answered = new Set(session?.progress.checks.map((c) => c.index));
-  return questions.every((q, i) => q.extra || answered.has(i));
-}
-
-/** Have the practice problems been made, and has every one been tried? */
-function practiceTried(session: SessionView | null, items: PracticeItem[], reviewItems: PracticeItem[]): boolean {
-  if (session?.practicePending || items.length === 0) return false;
-  return [...items, ...reviewItems].every((item) => item.firstScore !== null);
-}
-
-// ---------- check understanding ----------
-
-function CheckQuestion({ sessionId, index, question, problem = false, options, correctIndex, initial, band = null, onAsk, formulas = false, onAnswered }: { /** The question was answered and graded: the lesson's steps show the check as done once every one is. */ onAnswered?: (r: CheckResult) => void; /** Put this question to the tutor. */ onAsk: (text: string) => void; /** A math or science question (not for the youngest, who give a number or a word): the answer box has the formula editor and symbols. */ formulas?: boolean; /** The age band the page is laid out for. */ band?: api.Band | null; sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; /** Multiple choice: pick one; checked against the answer key. */ options?: string[] | undefined; /** Its key, once answered. */ correctIndex?: number | undefined; initial: CheckResult | undefined }) {
-  const costs = useActionEstimates();
-  const [answer, setAnswer] = useState(initial?.answer ?? "");
-  const [result, setResult] = useState<CheckResult | null>(initial ?? null);
-  const [rubric, setRubric] = useState<string[] | null>(null);
-  /** A problem's final answer, shown once it is graded. */
-  const [solution, setSolution] = useState<string | null>(null);
-  const [key, setKey] = useState<number | undefined>(correctIndex);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [appealing, setAppealing] = useState(false);
-  // A result saved elsewhere (graded from the phone) is shown here too, unless something else is being written in this box.
-  const savedSig = initial ? `${initial.score}|${initial.answer}` : "";
-  useEffect(() => {
-    if (!initial || (result && `${result.score}|${result.answer}` === savedSig)) return;
-    if (answer.trim() && answer !== initial.answer && answer !== (result?.answer ?? "")) return;
-    setResult(initial);
-    setAnswer(initial.answer);
-  }, [savedSig]);
-  const [reason, setReason] = useState("");
-
-  async function appeal() {
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await api.appealCheck(sessionId, index, reason.trim() || null);
-      setResult(r.result);
-      onAnswered?.(r.result);
-      setAppealing(false);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const photoSubmitted = usePhotoSubmitted();
-  async function submit() {
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await api.checkAnswer(sessionId, index, answer);
-      // Submitted: the phone's photo for it is done with (PH10).
-      photoSubmitted(`check:${index}`);
-      setResult(r.result);
-      onAnswered?.(r.result);
-      setRubric(r.rubric);
-      setSolution(r.answer ?? null);
-      setKey(r.correctIndex);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className={`panel check-question ${problem ? "problem" : ""}`} {...(band ? { "data-band": band } : {})}>
-      <div className="head-row">
-        {problem ? <span className="badge soft">Problem</span> : <span />}
-        <ProblemTools parts={{ prompt: question, options }} onAsk={onAsk} />
-      </div>
-      <MathText text={question} />
-      {options ? (
-        <div className="options" role="radiogroup" aria-label="Choose one">
-          {options.map((o, i) => {
-            // Right and wrong are marked for the answer that was graded, not for a pick made since.
-            // The key comes with the grade, or with the lesson when it was graded elsewhere (the phone, an earlier visit).
-            const right = key ?? correctIndex;
-            const state = result && right !== undefined ? (i === right ? "right" : String(i) === result.answer ? "wrong" : "") : "";
-            return (
-              <label key={i} className={`option ${String(i) === answer ? "selected" : ""} ${state}`}>
-                <input type="radio" name={`check-${sessionId}-${index}`} checked={String(i) === answer} disabled={!!result} onChange={() => setAnswer(String(i))} />
-                <span className="dot" aria-hidden="true" />
-                <span className="option-label"><MathText text={o} /></span>
-              </label>
-            );
-          })}
-        </div>
-      ) : formulas ? (
-        // Math and science: formulas written in the math editor, and the symbols a keyboard lacks.
-        <WorkedAnswer
-          rows={problem ? 7 : 4}
-          value={answer}
-          onChange={setAnswer}
-          placeholder={problem ? "Work it out: show your steps, then your answer" : "Explain in your own words…"}
-          label={problem ? "Your working and answer" : "Your answer"}
-          // A photo from the phone sits between the symbols and the box it is read into.
-          above={<PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} photoGradable />}
-        />
-      ) : (
-        <textarea
-          rows={problem ? 7 : 4}
-          value={answer}
-          maxLength={6000}
-          placeholder={problem ? "Work it out: show your steps, then your answer" : "Explain in your own words…"}
-          aria-label={problem ? "Your working and answer" : "Your answer"}
-          onChange={(e) => setAnswer(e.target.value)}
-        />
-      )}
-      {!(options && result) && !(formulas && !options) && <PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} {...(options ? { describe: (t: string) => options[Number(t)] ?? t } : { photoGradable: true })} />}
-      <div className="actions">
-        {/* A multiple-choice question is answered once: its key shows with the result. */}
-        {!(options && result) && (
-          <button type="button" className="btn" disabled={busy || !answer.trim()} onClick={() => void submit()}>
-            {busy ? (options ? "Checking…" : "Reading your answer…") : result ? "Submit again" : "Submit"}
-          </button>
-        )}
-        <span className="hint">{options ? "Checked against the answer key. It counts half as much as a worked answer." : problem ? "Graded on your steps and on reaching the right answer." : "Graded by your grader model against a rubric."}</span>
-        {/* A multiple-choice answer is checked by code: no model is called, so there is nothing to estimate. */}
-        {!options && <ActionCost estimate={costs?.grade} />}
-      </div>
-      {result && (
-        <div className={`fit ${result.score >= 0.8 ? "ok" : result.score >= 0.5 ? "warn" : "error"}`}>
-          <strong>{result.appeal ? "Second opinion: " : ""}{options ? (result.score >= 1 ? "✓ Right" : "✗ Not right") : `${Math.round(result.score * 100)}%`}</strong>
-          <MathText text={result.feedback} />
-          {result.appeal && <span className="hint">First grade was {Math.round(result.appeal.originalScore * 100)}%; this replaces it.</span>}
-          {solution && <span>The answer: <code>{solution}</code></span>}
-          {rubric && (
-            <details>
-              <summary>What a full answer covers</summary>
-              <ul className="rubric">{rubric.map((r) => <li key={r}><MathText text={r} /></li>)}</ul>
-            </details>
-          )}
-        </div>
-      )}
-      {result && !options && !result.appeal && !result.resubmitted && !appealing && (
-        <button type="button" className="btn ghost small appeal" onClick={() => setAppealing(true)}>This grade looks wrong</button>
-      )}
-      {appealing && (
-        <div className="second-opinion">
-          <label className="field">
-            <span>What did the grader miss? <em>— optional</em></span>
-            <textarea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
-          </label>
-          <span className="hint">A different model grades your answer again from scratch. Its grade replaces this one, even if it's lower.</span>
-          <div className="actions">
-            <button type="button" className="btn secondary small" disabled={busy} onClick={() => void appeal()}>{busy ? "Getting a second opinion…" : "Get a second opinion"}</button>
-            <ActionCost estimate={costs?.appeal} />
-            <button type="button" className="btn ghost small" disabled={busy} onClick={() => setAppealing(false)}>Cancel</button>
-          </div>
-        </div>
-      )}
-      {error && <p className="alert error">{error}</p>}
-    </div>
-  );
-}
-
-// ---------- the session ----------
+export { LessonView, StretchTask } from "./session/LessonView.tsx";
+export { prepText } from "./session/steps.ts";
 
 interface Props {
   slug: string;
@@ -383,20 +57,17 @@ interface Props {
   onWorksheet: (id: string) => void;
 }
 
-/** A study session: warm-up reviews → lesson → check understanding → practice → wrap-up. */
-/** "What should this session focus on?": optional words from the learner that shape the lesson and practice (H1). */
-function FocusBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <label className="field focus-box">
-      <span>What should this lesson focus on? <em>optional</em></span>
-      <textarea rows={2} value={value} maxLength={1000} placeholder="e.g. constrained optimization; I know single-variable calculus; use NumPy" onChange={(e) => onChange(e.target.value)} />
-    </label>
-  );
+/** The page's heading: the lesson's concept, where it has one. */
+function lessonHeading(bp: SessionView["blueprint"] | undefined, summary: SessionSummary | null): string {
+  if (bp?.focus) return bp.focus.title;
+  if (summary) return "Lesson complete";
+  return "Lesson";
 }
 
 /** Asks from the Notebooks page to show a note that were already handled (by `seq`). */
 const handledShows = new Set<number>();
 
+/** A study session: warm-up reviews → lesson → check understanding → practice → wrap-up. */
 export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, showNote = null, onExit, onGoalStarted, onOpenGoal, onWorksheet, onQueueChanged }: Props) {
   const costs = useActionEstimates();
   const [session, setSession] = useState<SessionView | null>(null);
@@ -414,41 +85,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [reflection, setReflection] = useState("");
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [usage, setUsage] = useState<api.UsageTotals | null>(null);
-  const [tutorOpen, setTutorOpen] = useState(false);
-  /** The graph drawer: open, and a formula chosen in the lesson to start from. */
-  const [graph, setGraph] = useState<{ open: boolean; start: string; seq: number }>({ open: false, start: "", seq: 0 });
-  // The goal's notebook beside the session (NB1): write notes while studying; a highlight can be
-  // added as a quote card. One side panel at a time: the notes or the tutor.
-  // `openSeq` asks the panel to open `noteId`; `refresh` asks it to re-read its list. Neither remounts it,
-  // so a note being written stays open.
-  const [notes, setNotes] = useState<{ open: boolean; noteId: number | null; openSeq: number; refresh: number }>({ open: false, noteId: null, openSeq: 0, refresh: 0 });
-  const [notebookId, setNotebookId] = useState<number | null>(null);
-  /** The goal's notes: the ones made on this lesson's text are marked in it (NB6). */
-  const [saved, setSaved] = useState<api.NoteSummary[]>([]);
-  const lessonText = useRef<HTMLDivElement | null>(null);
-  /** Counts changes made in the notes beside the lesson, so its marks are read again. */
-  const [savedSeq, setSavedSeq] = useState(0);
-  const [added, setAdded] = useState<{ noteId: number; here: boolean } | { error: string } | null>(null);
-  useEffect(() => {
-    let live = true;
-    api
-      .getGoalNotebook(slug)
-      .then((r) => {
-        if (!live) return;
-        setNotebookId(r.notebook.id);
-        setSaved(r.notes);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-    // Read again when a note was added, and when the notes beside the lesson close (one may have been edited or deleted).
-  }, [slug, notes.refresh, notes.open, savedSeq]);
-  useEffect(() => {
-    if (!added) return;
-    const t = setTimeout(() => setAdded(null), 6000);
-    return () => clearTimeout(t);
-  }, [added]);
+  const panels = useSidePanels();
+  const { tutorOpen, setTutorOpen, graph, setGraph, notes, setNotes } = panels;
+  const { notebookId, saved, lessonText, setSavedSeq, added, setAdded } = useGoalNotes(slug, notes);
   /** Keep a tutor reply as a note, titled with the question it answered and linked to this session. */
   async function keepReply(question: string, reply: string, about: string | null) {
     if (!notebookId || !session) return;
@@ -470,62 +109,14 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     // An open notes panel shows it at once, and the passage is marked.
     setNotes((n) => ({ ...n, refresh: n.refresh + 1 }));
   }
-  // Ask about a highlight: text selected in the session (not in a text box) offers buttons by the
-  // selection; the passage then travels with the question, or becomes a note. In the tutor panel
-  // only the conversation itself counts: what the tutor said can be noted as the lesson's text can.
-  const [quote, setQuoteText] = useState<string | null>(null);
-  const [quoteIsProblem, setQuoteIsProblem] = useState(false);
-  /** A highlighted passage (or none): not a problem. */
-  const setQuote = (q: string | null) => {
-    setQuoteIsProblem(false);
-    setQuoteText(q);
-  };
+  const { quote, setQuoteText, quoteIsProblem, setQuoteIsProblem, setQuote, pick, setPick, noting, setNoting, reporting, setReporting } = useHighlight();
   /** A problem's Ask the tutor: the tutor opens with the problem quoted, as with a highlight. */
   const askAbout = (text: string) => {
     // (As long as the tutor's request takes; a longer problem is put to it from its start.)
     setQuoteText(text.slice(0, 6000));
     setQuoteIsProblem(true);
-    setNotes((n) => ({ ...n, open: false }));
-    setGraph((g) => ({ ...g, open: false }));
-    setTutorOpen(true);
+    panels.showTutor();
   };
-  const [pick, setPick] = useState<{ text: string; x: number; y: number; mid: number; top: number; bottom: number; lesson: boolean } | null>(null);
-  /** A passage being noted (NB5): its editor stays open while the page scrolls or the selection goes. */
-  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null } | null>(null);
-  /** A passage of the lesson being reported as wrong. */
-  const [reporting, setReporting] = useState<{ text: string; x: number; top: number; bottom: number } | null>(null);
-  useEffect(() => {
-    const inside = (n: Node | null | undefined) => {
-      const el = n ? (n.nodeType === 1 ? (n as Element) : n.parentElement) : null;
-      return !!el?.closest(".page.session") && !el.closest("textarea, input, math-field, dialog, .ask-selection, .highlight-note") && (!el.closest(".tutor") || !!reply(el));
-    };
-    // The tutor's reply a place is in (what the tutor said; not the learner's own messages, nor the rest of the panel).
-    const reply = (n: Node | null) => (n?.nodeType === 1 ? (n as Element) : n?.parentElement)?.closest(".tutor-log .bubble.assistant") ?? null;
-    // In the lesson's own text: the part a problem can be reported in.
-    const inLesson = (n: Node | null) => !!(n?.nodeType === 1 ? (n as Element) : n?.parentElement)?.closest(".lesson");
-    const onSelect = () => {
-      const sel = window.getSelection();
-      const editing = /^(TEXTAREA|INPUT|MATH-FIELD)$/.test(document.activeElement?.tagName ?? "");
-      // Both ends in the session's own text: not dragged into the tutor, and not text being typed.
-      if (!sel || sel.isCollapsed || sel.rangeCount === 0 || editing || !inside(sel.anchorNode) || !inside(sel.focusNode)) return setPick(null);
-      // Within one reply of the tutor's, or wholly outside the conversation: not from the lesson into a reply, nor across two.
-      if (reply(sel.anchorNode) !== reply(sel.focusNode)) return setPick(null);
-      const text = selectionText(sel.getRangeAt(0));
-      const r = sel.getRangeAt(0).getBoundingClientRect();
-      if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
-      // The buttons, centred on the selection and kept on the screen: three of them in the lesson's text.
-      const wide = (inLesson(sel.anchorNode) && inLesson(sel.focusNode) ? 410 : 260) + (oneFormula(text) ? 90 : 0);
-      setPick({ text: text.slice(0, 2000), x: Math.max(8, Math.min(r.left + r.width / 2 - wide / 2, window.innerWidth - wide - 30)), y: Math.max(8, r.top - 40), mid: r.left + r.width / 2, top: r.top, bottom: r.bottom, lesson: inLesson(sel.anchorNode) && inLesson(sel.focusNode) });
-    };
-    // Scrolling moves the selection: hide the button (it comes back with the next selection change) rather than chase it.
-    const onScroll = () => setPick((p) => (p ? null : p));
-    document.addEventListener("selectionchange", onSelect);
-    window.addEventListener("scroll", onScroll, true);
-    return () => {
-      document.removeEventListener("selectionchange", onSelect);
-      window.removeEventListener("scroll", onScroll, true);
-    };
-  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cancelled, setCancelled] = useState(false);
@@ -537,8 +128,6 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   // Until the first status check returns, show nothing alarming (not "Couldn't prepare").
   const [loaded, setLoaded] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
-
-  const usable = (s: SessionView | null) => !!s && (s.status === "active" || (s.status === "ready" && s.fresh));
 
   function adopt(s: SessionView) {
     setSession(s);
@@ -659,13 +248,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
 
-  const steps: SessionStep[] = [
-    ...(dueCards.length ? (["warmup"] as const) : []),
-    ...(session?.lesson ? (["learn"] as const) : []),
-    ...(session?.lesson?.checkQuestions.length ? (["check"] as const) : []),
-    ...(items.length || session?.practicePending || step === "practice" ? (["practice"] as const) : []),
-    "wrapup",
-  ];
+  const steps = lessonSteps(dueCards, session, items, step);
 
   /** The practice problems are made: the page takes them, and nothing else on it is replaced. */
   async function takePractice() {
@@ -776,12 +359,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     setPendingShow(showNote.noteId);
     if (step !== "learn") void go("learn");
   }, [showNote?.seq, session?.id]);
-  /** Open a note in the notes beside the lesson. */
-  function openNote(noteId: number) {
-    setTutorOpen(false);
-    setGraph((g) => ({ ...g, open: false }));
-    setNotes((n) => ({ open: true, noteId, openSeq: n.openSeq + 1, refresh: n.refresh }));
-  }
+  const openNote = panels.openNote;
   // Passages saved from this lesson's text (here, or in an earlier lesson on the same concept) are marked in it.
   const here = saved.filter((n) => n.quote && n.origin?.kind === "session" && (n.origin.sessionId === session?.id || (!!bp?.focus && n.origin.conceptId === bp.focus.conceptId)));
   const marks = useNoteMarks(
@@ -812,29 +390,126 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   /** A note's passage was asked for but isn't in this explanation. */
   const [showMissed, setShowMissed] = useState(false);
 
+  /** An answer was graded from the phone: the lesson is read again, so its result shows here too. */
+  function phoneGraded() {
+    void api
+      .getSession(slug)
+      .then((st) => {
+        const fresh = st.session;
+        if (!fresh) return;
+        // Only the saved results change: each check question takes its own new one (see CheckQuestion), and the
+        // problems their new attempts. Nothing being written here is touched, and the step stays.
+        setSession((now) => withFreshChecks(now, fresh));
+        setItems((now) => freshProblems(now, fresh.items));
+        setReviewItems((now) => freshProblems(now, fresh.reviewItems));
+      })
+      .catch(() => {});
+  }
+
+  /** The warm-up's cards are rated: on to the lesson's first step, or to the wait for the lesson if it isn't ready. */
+  function warmupDone() {
+    const after = nextAfter("warmup");
+    setDueCards([]);
+    if (!usable(session)) setStepState(null);
+    else if (active) void go(after);
+    else void start(after);
+  }
+
+  /** A check question was graded: its result replaces the one the page had for it. */
+  function checkAnswered(r: CheckResult) {
+    setSession((now) => (now ? { ...now, progress: { ...now.progress, checks: [...now.progress.checks.filter((c) => c.index !== r.index), r] } } : now));
+  }
+
+  /** Ask the tutor about the selection. */
+  function askPicked(picked: Picked) {
+    setQuote(picked.text);
+    setPick(null);
+    panels.showTutor();
+    window.getSelection()?.removeAllRanges();
+  }
+  /** Note the selection. */
+  function notePicked(picked: Picked) {
+    // Where in the explanation it is, worked out now (the selection is still there): its mark is found again by it.
+    const sel = window.getSelection();
+    const anchor = lessonText.current && sel && sel.rangeCount > 0 && lessonText.current.contains(sel.anchorNode) && lessonText.current.contains(sel.focusNode) ? anchorOf(lessonText.current, sel.getRangeAt(0)) : null;
+    setNoting({ text: picked.text, x: picked.mid, top: picked.top, bottom: picked.bottom, anchor });
+    setPick(null);
+  }
+  /** Report the selection as wrong. */
+  function reportPicked(picked: Picked) {
+    setReporting({ text: picked.text, x: picked.mid, top: picked.top, bottom: picked.bottom });
+    setPick(null);
+  }
+  /** Graph the selection, a formula. */
+  function graphPicked(picked: Picked) {
+    setGraph((g) => ({ open: true, start: picked.text, seq: g.seq + 1 }));
+    setPick(null);
+    setTutorOpen(false);
+    setNotes((n) => ({ ...n, open: false }));
+    window.getSelection()?.removeAllRanges();
+  }
+
+  /** Show the passage a note was made on, from the notes beside the lesson; what is returned says why it can't be. */
+  function showPassage(note: api.NoteSummary): string | void {
+    // A passage of this lesson: the explanation, at the passage.
+    if (note.origin?.kind === "session" && note.origin.sessionId === session?.id) {
+      // Highlighted in a question or a problem rather than the explanation: that has no place to show it in.
+      if (!note.origin.anchor) return "This was highlighted outside the explanation: in a question of this lesson, or in your conversation with the tutor.";
+      if (step === "learn" && marks.reveal(note.id)) return;
+      setShowMissed(false);
+      setPendingShow(note.id);
+      if (step !== "learn") void go("learn");
+      return;
+    }
+    if (note.origin?.kind === "session") return "That passage is from an earlier lesson, which is finished. It is kept in the note.";
+    return "That passage is in a document: open it from the Notebooks page or the goal's resources.";
+  }
+
+  /** The middle of the page: the step the lesson is at, or what stands in for it while there is none. */
+  function stepBody(phoneButton: ReactNode) {
+    if (summary) return summaryPanel({ summary, usage, refresh: bp?.refresh, onExit });
+    if (step === "warmup" && dueCards.length > 0) {
+      return warmupStep({ slug, cards: dueCards, preparing, prep, cancelling, onDone: warmupDone, onCancel: () => void cancel() });
+    }
+    if (!loaded) return <p className="muted thinking">Loading your lesson</p>;
+    if (!usable(session)) {
+      return preparingPanel({ preparing, cancelling, cancelled, prep, problem: error ?? session?.error ?? "Something went wrong.", cost: costs?.session, onCancel: () => void cancel(), onPrepare: () => void prepare() });
+    }
+    const current = session!;
+    if (!active) {
+      return lessonOverview({ session: current, dueCards, items, reviewItems, busy, different, focusText, cost: costs?.session, onStart: () => void start(steps[0] ?? "wrapup"), onDifferent: () => setDifferent(!different), onFocusText: setFocusText, onRemake: remake });
+    }
+    if (step === "learn" && current.lesson) {
+      const practiceNext = nextAfter("learn") === "practice" && current.practicePending;
+      return learnStep({ session: current, lesson: current.lesson, lessonText, missing: marks.missing.length, practiceNext, practiceCost: costs?.practice, onNext: () => void go(nextAfter("learn")) });
+    }
+    if (step === "check" && current.lesson && rereading) return <p className="muted thinking">Loading your answers</p>;
+    if (step === "check" && current.lesson) {
+      const practiceNext = nextAfter("check") === "practice" && current.practicePending;
+      return checkStep({ session: current, lesson: current.lesson, phoneButton, moreBusy, moreError, moreCost: costs?.moreChecks, practiceNext, practiceCost: costs?.practice, onAsk: askAbout, onAnswered: checkAnswered, onMore: () => void addChecks(), onNext: () => void go(nextAfter("check")) });
+    }
+    if (step === "practice") {
+      return practiceStep({
+        session: current,
+        phoneButton,
+        status: practiceQueue.status,
+        cost: costs?.practice,
+        items,
+        reviewItems,
+        onRetry: practiceQueue.retry,
+        onItem: (u) => setItems((now) => now.map((x) => (x.id === u.id ? u : x))),
+        onReviewItem: (u) => setReviewItems((now) => now.map((x) => (x.id === u.id ? u : x))),
+        onAsk: askAbout,
+        onWrapUp: () => void go("wrapup"),
+      });
+    }
+    return wrapUpStep({ session: current, items, reflection, busy, cost: costs?.finish, onReflection: setReflection, onFinish: () => void finish() });
+  }
+
   return (
     <PhoneAnswers
       target={session && active && !summary ? `/api/sessions/${session.id}` : null}
-      onGraded={() => {
-        // An answer was graded from the phone: the lesson is read again, so its result shows here too.
-        void api
-          .getSession(slug)
-          .then((st) => {
-            const fresh = st.session;
-            if (!fresh) return;
-            // Only the saved results change: each check question takes its own new one (see CheckQuestion), and the
-            // problems their new attempts. Nothing being written here is touched, and the step stays.
-            // (A multiple-choice question's key comes with the lesson once it is answered: the questions are taken too.)
-            setSession((now) =>
-              now && now.id === fresh.id
-                ? { ...now, progress: { ...now.progress, checks: fresh.progress.checks }, lesson: now.lesson && fresh.lesson && fresh.lesson.checkQuestions.length === now.lesson.checkQuestions.length ? { ...now.lesson, checkQuestions: fresh.lesson.checkQuestions } : now.lesson }
-                : now,
-            );
-            setItems((now) => (now.length && fresh.items.length && now[0]!.id === fresh.items[0]!.id ? fresh.items : now));
-            setReviewItems((now) => (fresh.reviewItems && now.length && fresh.reviewItems.length && now[0]!.id === fresh.reviewItems[0]!.id ? fresh.reviewItems : now));
-          })
-          .catch(() => {});
-      }}
+      onGraded={phoneGraded}
     >
     {(phoneButton) => (
     <section className={`page session workspace ${panelOpen ? "with-tutor" : ""}`}>
@@ -844,95 +519,24 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         </div>
         {/* The lesson's tools, in a strip down the side: each with its icon and name. */}
         {session && (tools || notebookId) && (
-          <nav className="lesson-rail" aria-label="Lesson tools">
-            {active && !summary && <button
-              type="button"
-              className={tutorOpen ? "active" : ""}
-              aria-pressed={tutorOpen}
-              onClick={() => {
-                setNotes((n) => ({ ...n, open: false }));
-                setGraph((g) => ({ ...g, open: false }));
-                setTutorOpen(!tutorOpen);
-              }}
-            >
-              <LuMessageCircleQuestion aria-hidden="true" />
-              <span>Ask the tutor</span>
-            </button>}
-            {notebookId && (
-              <button
-                type="button"
-                className={notes.open ? "active" : ""}
-                aria-pressed={notes.open}
-                onClick={() => {
-                  setTutorOpen(false);
-                  setGraph((g) => ({ ...g, open: false }));
-                  setNotes((n) => ({ ...n, open: !n.open }));
-                }}
-              >
-                <LuNotebookPen aria-hidden="true" />
-                <span>Notes</span>
-              </button>
-            )}
-            {active && !summary && <button
-              type="button"
-              className={graph.open ? "active" : ""}
-              aria-pressed={graph.open}
-              onClick={() => {
-                setTutorOpen(false);
-                setNotes((n) => ({ ...n, open: false }));
-                setGraph((g) => ({ ...g, open: !g.open }));
-              }}
-            >
-              <LuChartSpline aria-hidden="true" />
-              <span>Graph</span>
-            </button>}
-            {/* A worksheet on this lesson's concept (D103), where it has practice problems. */}
-            {active && !summary && bp?.focus && bp.practiceCount > 0 && <button type="button" onClick={() => { setSheetOffer(null); setMakingSheet(true); }}>
-              <LuClipboardList aria-hidden="true" />
-              <span>Worksheet</span>
-            </button>}
-            {active && !summary && <button type="button" className="rail-end" onClick={() => setConfirmNew(true)}>
-              <LuFilePlus2 aria-hidden="true" />
-              <span>New lesson…</span>
-            </button>}
-          </nav>
+          <LessonRail
+            tools={tools}
+            notebookId={notebookId}
+            worksheet={!!bp?.focus && bp.practiceCount > 0}
+            tutorOpen={tutorOpen}
+            notesOpen={notes.open}
+            graphOpen={graph.open}
+            onTutor={panels.toggleTutor}
+            onNotes={panels.toggleNotes}
+            onGraph={panels.toggleGraph}
+            onWorksheet={() => { setSheetOffer(null); setMakingSheet(true); }}
+            onNewLesson={() => setConfirmNew(true)}
+          />
         )}
-        <h1>{bp?.focus ? bp.focus.title : summary ? "Lesson complete" : "Lesson"}</h1>
+        <h1>{lessonHeading(bp, summary)}</h1>
         {bp?.refresh && !summary && <span className="badge soft">Refresher</span>}
         {bp?.focus && <p className="lede"><InlineText text={bp.focus.masteryCriteria} /></p>}
-        {!summary && step && (
-          <ol className="stepper session-steps">
-            {steps.map((s) => {
-              // Steps before the furthest reached are done (✓); every step up to it can be revisited while the
-              // session is active. Warm-up is left out: its cards are rated once, and it isn't a step to return to.
-              const furthest = STEP_ORDER.indexOf(laterStep(reached, step));
-              // Check and Practice are ticked only once finished. Gone past unfinished, they keep their number.
-              const passed = s !== step && STEP_ORDER.indexOf(s) < furthest;
-              let done = passed;
-              if (s === "check") done = passed && checksAnswered(session);
-              if (s === "practice") done = passed && practiceTried(session, items, reviewItems);
-              // Practice can be gone to ahead of time: its problems are made on getting there (PD1).
-              const visited = s !== step && s !== "warmup" && (STEP_ORDER.indexOf(s) <= furthest || s === "practice");
-              const label = (
-                <>
-                  <span className="n">{done ? "✓" : steps.indexOf(s) + 1}</span>
-                  <span>{STEP_LABEL[s]}</span>
-                </>
-              );
-              return (
-                <li key={s} className={s === step ? "current" : done ? "done" : ""} {...(s === step ? { "aria-current": "step" as const } : {})}>
-                  {visited && active ? (
-                    <button type="button" className="step-link" onClick={() => void go(s)} title={STEP_ORDER.indexOf(s) <= furthest ? `Back to ${STEP_LABEL[s]}` : `Go to ${STEP_LABEL[s]}${session?.practicePending ? `: your problems are made now${costs?.practice ? ` (${costText(costs.practice)})` : ""}` : ""}`}>
-                      {label}
-                    </button>
-                  ) : (
-                    label
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        )}
+        {!summary && step && <SessionSteps steps={steps} step={step} reached={reached} active={active} session={session} items={items} reviewItems={reviewItems} practiceCost={costs?.practice} onGo={(s) => void go(s)} />}
       </div>
 
       {/* When no session could be prepared, the panel below says why: once is enough. */}
@@ -948,323 +552,12 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       {makingSheet && bp?.focus && (
         <WorksheetMaker slug={slug} concepts={[{ id: bp.focus.conceptId, title: bp.focus.title }]} stay preset={sheetOffer} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} />
       )}
-      {confirmNew && active && !summary && (
-        <div className="panel confirm" role="alertdialog" aria-label="Start over with a new lesson">
-          <p>
-            Start over with a new lesson? Answers you've already given still count toward mastery, but this lesson's explanation and remaining
-            questions are thrown away and a new one is prepared.
-          </p>
-          <FocusBox value={focusText} onChange={setFocusText} />
-          <div className="actions">
-            <button type="button" className="btn" onClick={remake}>Make a new lesson</button>
-            <ActionCost estimate={costs?.session} />
-            <button type="button" className="btn ghost" onClick={() => setConfirmNew(false)}>Keep going</button>
-          </div>
-        </div>
-      )}
+      {confirmNew && active && !summary && <NewLessonConfirm focusText={focusText} cost={costs?.session} onFocusText={setFocusText} onRemake={remake} onKeep={() => setConfirmNew(false)} />}
 
-      {summary ? (
-        <div className="panel">
-          <h2>Nice work.</h2>
-          <ul className="rubric">
-            {summary.practice.answered > 0 && <li>Practice: {summary.practice.correct} of {summary.practice.answered} right on the first try</li>}
-            {summary.review && summary.review.answered > 0 && <li>From earlier ({summary.review.concept}): {summary.review.correct} of {summary.review.answered} right</li>}
-            {summary.check !== null && <li>Your answers to the check: {summary.check}%</li>}
-            {summary.reviews > 0 && <li>{summary.reviews} flashcards reviewed</li>}
-            {summary.cardsAdded > 0 && <li>{summary.cardsAdded} new flashcards for future warm-ups</li>}
-            {summary.newMisconceptions.map((m) => <li key={m}>To work on next time: {mixUp(m)}</li>)}
-          </ul>
-          {/* What this lesson did for the concept, and so what comes next. */}
-          {/* A refresher is on something already mastered: there is no "what comes next" to say about it. */}
-          {summary.standing && summary.concept && !bp?.refresh && (
-            <p>
-              {summary.standing.mastered
-                ? <>You've mastered <strong>{summary.concept}</strong>: your roadmap moves on from it.</>
-                : summary.standing.estimate !== null
-                  ? <>Your work on <strong>{summary.concept}</strong> is now at {standing(summary.standing.estimate, false)}: that is your recent graded answers on it, the latest counting most. There is more to do on it: another lesson, a new one, goes back over what was shaky.</>
-                  : null}
-            </p>
-          )}
-          <p className="muted">Your next lesson is being prepared around what happened today.</p>
-          {usage && usage.calls > 0 && (
-            <p className="hint">
-              Model use for this lesson: {api.formatTokens(usage.tokens)} tokens
-              {usage.unpricedCalls < usage.calls && <> · {api.formatUsd(usage.costUsd)}</>}
-            </p>
-          )}
-          <div className="actions"><button type="button" className="btn" onClick={onExit}>Back to goal</button></div>
-        </div>
-      ) : step === "warmup" && dueCards.length > 0 ? (
-        <>
-          <Reviews
-            slug={slug}
-            cards={dueCards}
-            onDone={() => {
-              const after = nextAfter("warmup");
-              setDueCards([]);
-              if (!usable(session)) setStepState(null);
-              else if (active) void go(after);
-              else void start(after);
-            }}
-          />
-          {preparing && (
-            <p className="hint">
-              <span className="thinking">{prepText(prep)} (in the background)</span>{" "}
-              <button type="button" className="btn ghost small" disabled={cancelling} onClick={() => void cancel()}>Cancel</button>
-            </p>
-          )}
-        </>
-      ) : !loaded ? (
-        <p className="muted thinking">Loading your lesson</p>
-      ) : !usable(session) ? (
-        <div className="panel next working" aria-live="polite">
-          {preparing ? (
-            <>
-              <div>
-                <h2>{cancelling ? "Cancelling…" : "Preparing your lesson"}</h2>
-                <p className="muted thinking">{cancelling ? "Stopping the model" : prepText(prep)}</p>
-                <p className="hint">Lessons are usually prepared ahead of your study times. This one is being made now.</p>
-              </div>
-              <button type="button" className="btn secondary" disabled={cancelling} onClick={() => void cancel()}>Cancel</button>
-            </>
-          ) : cancelled ? (
-            <>
-              <div>
-                <h2>Lesson preparation cancelled</h2>
-                <p className="muted">Nothing was saved. Generate a lesson whenever you're ready.</p>
-              </div>
-              <div className="cta">
-                <button type="button" className="btn" onClick={() => void prepare()}>Generate lesson</button>
-                <ActionCost estimate={costs?.session} />
-              </div>
-            </>
-          ) : (
-            <>
-              <div>
-                <h2>Couldn't prepare a lesson</h2>
-                <p className="muted">{error ?? session?.error ?? "Something went wrong."}</p>
-              </div>
-              <div className="cta">
-                <button type="button" className="btn" onClick={() => void prepare()}>Try again</button>
-                <ActionCost estimate={costs?.session} />
-              </div>
-            </>
-          )}
-        </div>
-      ) : !active ? (
-        <div className="panel next stacked">
-          <div>
-            <h2>Today's lesson · about {bp!.minutes} minutes</h2>
-            {/* Not the first lesson on this concept: say so, and why there is another. (A refresher is one by nature.) */}
-            {!bp!.refresh && session!.prior && session!.prior.lessons > 0 && session!.prior.estimate !== null && (
-              <p className="muted">
-                Lesson {session!.prior.lessons + 1} on this concept. Your work on it so far is at {standing(session!.prior.estimate, false)}, so this is a new lesson on the same
-                concept: it goes back over what was shaky rather than repeating the last.
-              </p>
-            )}
-            <ul className="rubric">
-              {dueCards.length > 0 && <li>Warm-up: {dueCards.length} flashcard{dueCards.length === 1 ? "" : "s"} from what you've studied</li>}
-              {session!.lesson && <li>Explanation: {session!.lesson.title}{session!.lesson.workedExamples.length ? ` (${session!.lesson.workedExamples.length} worked examples)` : ""}</li>}
-              {session!.lesson?.checkQuestions.length ? <li>Check: {session!.lesson.checkQuestions.length} question{session!.lesson.checkQuestions.length === 1 ? "" : "s"}{session!.lesson.checkQuestions.some((q) => q.kind === "problem") ? ", mostly problems to work out" : " in your own words"}</li> : null}
-              {items.length > 0 && <li>Practice: {items.length} checked problems</li>}
-              {items.length === 0 && session!.practicePending && <li>Practice: about {bp!.practiceCount} checked problems, made when you get to them</li>}
-              {reviewItems.length > 0 && <li>Review: {reviewItems.length} problems from {session!.reviewConcept?.title}</li>}
-              {bp!.remediation.length > 0 && <li>Goes back over: {bp!.remediation.map(mixUp).join("; ")}</li>}
-              {!bp!.focus && <li>Everything on your roadmap is mastered. This lesson is reviews only.</li>}
-              {bp!.context && <li>Your focus: {bp!.context}</li>}
-            </ul>
-          </div>
-          <div className="cta">
-            <button type="button" className="btn" disabled={busy} onClick={() => void start(steps[0] ?? "wrapup")}>
-              {busy ? "Starting…" : "Start"}
-            </button>
-            <button type="button" className="link push-end" disabled={busy} onClick={() => setDifferent(!different)}>
-              Make a different lesson…
-            </button>
-          </div>
-          {different && (
-            <div className="different-session">
-              {bp!.focus && <FocusBox value={focusText} onChange={setFocusText} />}
-              <div className="actions">
-                <button type="button" className="btn secondary small" disabled={busy} onClick={remake}>Make it</button>
-                <ActionCost estimate={costs?.session} />
-              </div>
-            </div>
-          )}
-        </div>
-      ) : step === "learn" && session!.lesson ? (
-        <>
-          <div ref={lessonText}>
-            <LessonView lesson={session!.lesson} sources={session!.sources ?? []} reading={session!.reading ?? null} band={session!.band ?? null} />
-          </div>
-          {marks.missing.length > 0 && (
-            <p className="hint">
-              {marks.missing.length === 1 ? "One passage you highlighted isn't" : `${marks.missing.length} passages you highlighted aren't`} in this text any more (it was corrected or written again). {marks.missing.length === 1 ? "Its note is" : "Their notes are"} still in your notebook.
-            </p>
-          )}
-          {(session!.reports ?? []).length > 0 && (
-            <details className="lesson-reports">
-              <summary>
-                {session!.reports!.length === 1 ? "A problem you reported" : `${session!.reports!.length} problems you reported`}
-                {session!.reports!.some((r) => r.edits.length) ? ": this explanation was corrected" : ""}
-              </summary>
-              {session!.reports!.map((r) => (
-                <div key={r.ts} className="lesson-report">
-                  <blockquote className="quoted"><FormulaText text={r.quote} /></blockquote>
-                  <p className="muted">You said: {r.problem}</p>
-                  <ReportOutcome report={r} />
-                </div>
-              ))}
-            </details>
-          )}
-          <div className="actions">
-            <button type="button" className="btn" onClick={() => void go(nextAfter("learn"))}>I've got it, check me</button>
-            {nextAfter("learn") === "practice" && session!.practicePending && <ActionCost estimate={costs?.practice} />}
-          </div>
-        </>
-      ) : step === "check" && session!.lesson && rereading ? (
-        <p className="muted thinking">Loading your answers</p>
-      ) : step === "check" && session!.lesson ? (
-        <>
-          {/* Answering on the phone is about these questions: it sits with them. */}
-          <div className="step-tools">{phoneButton}</div>
-          {session!.lesson.checkQuestions.map((q, i) => (
-            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session!.progress.checks.find((c) => c.index === i)} band={session!.band ?? null} onAsk={askAbout} formulas={["math", "science"].includes(bp?.focus?.pack ?? "") && session!.band !== "k2"} onAnswered={(r) => setSession((now) => (now ? { ...now, progress: { ...now.progress, checks: [...now.progress.checks.filter((c) => c.index !== r.index), r] } } : now))} />
-          ))}
-          {/* More to practise on, while checking: written now (math problems are proved first), added below. */}
-          {session!.lesson.checkQuestions.length < 12 && (
-            <div className="actions more-checks">
-              <button type="button" className="btn secondary" disabled={moreBusy} onClick={() => void addChecks()}>
-                <LuPlus aria-hidden="true" />
-                {moreBusy ? "Writing more questions…" : session!.lesson.checkQuestions.some((q) => q.kind === "problem") ? "More problems" : "More check questions"}
-              </button>
-              <ActionCost estimate={costs?.moreChecks} />
-              <span className="hint">Practice: these don't count toward mastery.</span>
-              {moreError && <span className="error-text" role="alert">{moreError}</span>}
-            </div>
-          )}
-          {session!.teach && <TeachBack sessionId={session!.id} concept={session!.blueprint.focus?.title ?? session!.lesson.title} initial={session!.teach} />}
-          <div className="actions">
-            <button type="button" className="btn" onClick={() => void go(nextAfter("check"))}>Continue</button>
-            {nextAfter("check") === "practice" && session!.practicePending && (
-              <>
-                <ActionCost estimate={costs?.practice} />
-                <span className="hint">Your practice problems are made next.</span>
-              </>
-            )}
-          </div>
-        </>
-      ) : step === "practice" ? (
-        <>
-          <div className="step-tools">{phoneButton}</div>
-          <PracticeBeingMade status={practiceQueue.status} cost={costs?.practice} onRetry={practiceQueue.retry} />
-          {!session!.practicePending && items.length === 0 && <p className="muted">No practice problems could be made for this lesson.</p>}
-          {items.map((item, i) => (
-            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setItems((now) => now.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} band={session!.band ?? null} />
-          ))}
-          {reviewItems.length > 0 && (
-            <>
-              <h2 className="section-title">From earlier: {session!.reviewConcept?.title}</h2>
-              <p className="hint">Mixing in an older topic helps it stick.</p>
-              {reviewItems.map((item, i) => (
-                <ItemCard key={item.id} item={item} n={items.length + i + 1} onUpdate={(u) => setReviewItems((now) => now.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} band={session!.band ?? null} />
-              ))}
-            </>
-          )}
-          <div className="actions">
-            {items.length > 0 ? (
-              <button type="button" className="btn" onClick={() => void go("wrapup")}>Finish practice</button>
-            ) : (
-              <button type="button" className="btn ghost" onClick={() => void go("wrapup")}>Skip practice</button>
-            )}
-          </div>
-        </>
-      ) : (
-        <div className="panel">
-          <h2>Wrap-up</h2>
-          {session?.lesson && <StretchTask lesson={session.lesson} />}
-          <p className="muted">
-            {items.length > 0 && `Practice: ${items.filter((i) => i.firstScore !== null && i.firstScore >= 1).length} of ${items.filter((i) => i.firstScore !== null).length} right first try. `}
-            Your mistakes are turned into things to work on, and today's key ideas become flashcards for future warm-ups.
-          </p>
-          <label className="field">
-            <span>One thing you learned or still find confusing <em>optional</em></span>
-            <textarea rows={2} value={reflection} maxLength={2000} onChange={(e) => setReflection(e.target.value)} />
-          </label>
-          <div className="actions">
-            <button type="button" className="btn" disabled={busy} onClick={() => void finish()}>{busy ? "Wrapping up…" : "Finish lesson"}</button>
-            <ActionCost estimate={costs?.finish} />
-          </div>
-        </div>
-      )}
+      {stepBody(phoneButton)}
 
       {session && active && !summary && pick && (
-        <div
-          className="ask-selection"
-          style={{ left: pick.x, top: pick.y }}
-          // Keep the selection while a button is pressed (mouse and touch).
-          onPointerDown={(e) => e.preventDefault()}
-          onMouseDown={(e) => e.preventDefault()}
-        >
-          <button
-            type="button"
-            className="btn small"
-            onClick={() => {
-              setQuote(pick.text);
-              setPick(null);
-              setNotes((n) => ({ ...n, open: false }));
-              setGraph((g) => ({ ...g, open: false }));
-              setTutorOpen(true);
-              window.getSelection()?.removeAllRanges();
-            }}
-          >
-            Ask the tutor
-          </button>
-          {notebookId && !noting && (
-            <button
-              type="button"
-              className="btn secondary small"
-              onClick={() => {
-                // Where in the explanation it is, worked out now (the selection is still there): its mark is found again by it.
-                const sel = window.getSelection();
-                const anchor = lessonText.current && sel && sel.rangeCount > 0 && lessonText.current.contains(sel.anchorNode) && lessonText.current.contains(sel.focusNode) ? anchorOf(lessonText.current, sel.getRangeAt(0)) : null;
-                setNoting({ text: pick.text, x: pick.mid, top: pick.top, bottom: pick.bottom, anchor });
-                setPick(null);
-              }}
-            >
-              Add note
-            </button>
-          )}
-          {session.lesson && pick.lesson && !reporting && (
-            <button
-              type="button"
-              className="btn secondary small"
-              title="Something wrong here? Your tutor checks it and corrects the explanation if you're right."
-              onClick={() => {
-                setReporting({ text: pick.text, x: pick.mid, top: pick.top, bottom: pick.bottom });
-                setPick(null);
-              }}
-            >
-              Report a problem
-            </button>
-          )}
-          {oneFormula(pick.text) && (
-            <button
-              type="button"
-              className="btn secondary small"
-              title="Draw this formula, here on your computer"
-              onClick={() => {
-                setGraph((g) => ({ open: true, start: pick.text, seq: g.seq + 1 }));
-                setPick(null);
-                setTutorOpen(false);
-                setNotes((n) => ({ ...n, open: false }));
-                window.getSelection()?.removeAllRanges();
-              }}
-            >
-              Graph it
-            </button>
-          )}
-        </div>
+        <SelectionButtons pick={pick} notebookId={notebookId} noting={!!noting} canReport={!!session.lesson && pick.lesson && !reporting} onAsk={askPicked} onNote={notePicked} onReport={reportPicked} onGraph={graphPicked} />
       )}
       {reporting && session && (
         <ReportProblem
@@ -1291,76 +584,38 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         />
       )}
       {added && (
-        <div className="toast note-added" role="status">
-          {"error" in added ? (
-            <span className="error-text">Couldn't add it to your notebook: {added.error}</span>
-          ) : (
-            <>
-              <span className="toast-text"><strong>Added to your notebook</strong></span>
-              <button
-                type="button"
-                hidden={!added.here}
-                className="btn ghost small"
-                onClick={() => {
-                  setTutorOpen(false);
-                  setGraph((g) => ({ ...g, open: false }));
-                  setNotes((n) => ({ open: true, noteId: added.noteId, openSeq: n.openSeq + 1, refresh: n.refresh + 1 }));
-                  setAdded(null);
-                }}
-              >
-                Open
-              </button>
-            </>
-          )}
-        </div>
+        <NoteAddedToast
+          added={added}
+          onOpen={(noteId) => {
+            panels.openAddedNote(noteId);
+            setAdded(null);
+          }}
+        />
       )}
       {panelOpen && <PanelResizer {...panel} />}
       {session && notebookId && notes.open && (
-        <aside className="tutor notes-drawer" aria-label="Notes">
-          <div className="head-row">
-            <h2>Notes</h2>
-            <button type="button" className="icon-btn" aria-label="Close" onClick={() => setNotes((n) => ({ ...n, open: false }))}>×</button>
-          </div>
-          <div className="notes-drawer-body">
-            <NotebookPane
-              notebookId={notebookId}
-              openNoteId={notes.noteId}
-              openSeq={notes.openSeq}
-              refresh={notes.refresh}
-              compact
-              footer
-              onChanged={() => setSavedSeq((n) => n + 1)}
-              notFound={new Set(marks.missing)}
-              onShow={(note) => {
-                // A passage of this lesson: the explanation, at the passage.
-                if (note.origin?.kind === "session" && note.origin.sessionId === session?.id) {
-                  // Highlighted in a question or a problem rather than the explanation: that has no place to show it in.
-                  if (!note.origin.anchor) return "This was highlighted outside the explanation: in a question of this lesson, or in your conversation with the tutor.";
-                  if (step === "learn" && marks.reveal(note.id)) return;
-                  setShowMissed(false);
-                  setPendingShow(note.id);
-                  if (step !== "learn") void go("learn");
-                  return;
-                }
-                if (note.origin?.kind === "session") return "That passage is from an earlier lesson, which is finished. It is kept in the note.";
-                return "That passage is in a document: open it from the Notebooks page or the goal's resources.";
-              }}
-            />
-          </div>
-        </aside>
+        <NotesDrawer notebookId={notebookId} notes={notes} notFound={marks.missing} onClose={() => setNotes((n) => ({ ...n, open: false }))} onChanged={() => setSavedSeq((n) => n + 1)} onShow={showPassage} />
       )}
-      {session && active && !summary && graph.open && (
-        <aside className="tutor graph-drawer" aria-label="Graph">
-          <div className="head-row">
-            <h2>Graph</h2>
-            <button type="button" className="icon-btn" aria-label="Close" onClick={() => setGraph((g) => ({ ...g, open: false }))}>×</button>
-          </div>
-          <Suspense fallback={<p className="hint">Loading…</p>}>
-            <GraphPanel start={graph.start} startSeq={graph.seq} />
-          </Suspense>
-        </aside>
+      {session && active && !summary && graph.open && <GraphDrawer graph={graph} onClose={() => setGraph((g) => ({ ...g, open: false }))} />}
+      {session && active && (
+        <TutorDrawer
+          formulas={writesFormulas(session)}
+          initial={session.messages}
+          send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, undefined, o.graded, o.onChecking, o.quote, o.problem)}
+          concept={bp?.focus?.title ?? null}
+          slug={slug}
+          onGoalStarted={onGoalStarted}
+          onOpenGoal={onOpenGoal}
+          {...(bp?.focus && bp.practiceCount > 0 ? { onWorksheet: (offer: OfferedWorksheet) => { setSheetOffer(offer); setMakingSheet(true); } } : {})}
+          open={tutorOpen && !summary}
+          onClose={() => setTutorOpen(false)}
+          quote={quote}
+          quoteIsProblem={quoteIsProblem}
+          onClearQuote={() => setQuoteText(null)}
+          onRestoreQuote={setQuoteText}
+          {...(notebookId ? { onKeep: keepReply } : {})}
+        />
       )}
-      {session && active && <TutorDrawer formulas={["math", "science"].includes(bp?.focus?.pack ?? "") && session.band !== "k2"} initial={session.messages} send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, undefined, o.graded, o.onChecking, o.quote, o.problem)} concept={bp?.focus?.title ?? null} slug={slug} onGoalStarted={onGoalStarted} onOpenGoal={onOpenGoal} {...(bp?.focus && bp.practiceCount > 0 ? { onWorksheet: (offer: OfferedWorksheet) => { setSheetOffer(offer); setMakingSheet(true); } } : {})} open={tutorOpen && !summary} onClose={() => setTutorOpen(false)} quote={quote} quoteIsProblem={quoteIsProblem} onClearQuote={() => setQuoteText(null)} onRestoreQuote={setQuoteText} {...(notebookId ? { onKeep: keepReply } : {})} />}
     </section>
     )}
     </PhoneAnswers>

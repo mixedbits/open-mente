@@ -1,0 +1,47 @@
+import * as api from "../api.ts";
+import type { SessionSummary } from "../api.ts";
+import { standing } from "../GoalHome.tsx";
+import { mixUp } from "./steps.ts";
+
+// The lesson's steps (this file and the others named for a step or a panel of the page's middle) are plain
+// functions that return what to show, called by the page; they are not components. They take turns in one place
+// on the page, and what two of them have in common there is kept as the page goes from one to the other.
+
+/** What this lesson did for the concept, and so what comes next. */
+function whatComesNext(concept: string, now: NonNullable<SessionSummary["standing"]>) {
+  if (now.mastered) return <>You've mastered <strong>{concept}</strong>: your roadmap moves on from it.</>;
+  if (now.estimate !== null) return <>Your work on <strong>{concept}</strong> is now at {standing(now.estimate, false)}: that is your recent graded answers on it, the latest counting most. There is more to do on it: another lesson, a new one, goes back over what was shaky.</>;
+  return null;
+}
+
+/** The lesson is finished: what was done in it, and where the concept stands. */
+export function summaryPanel({ summary, usage, refresh, onExit }: { summary: SessionSummary; usage: api.UsageTotals | null; /** The lesson was a refresher. */ refresh: boolean | undefined; onExit: () => void }) {
+  return (
+    <div className="panel">
+      <h2>Nice work.</h2>
+      <ul className="rubric">
+        {summary.practice.answered > 0 && <li>Practice: {summary.practice.correct} of {summary.practice.answered} right on the first try</li>}
+        {summary.review && summary.review.answered > 0 && <li>From earlier ({summary.review.concept}): {summary.review.correct} of {summary.review.answered} right</li>}
+        {summary.check !== null && <li>Your answers to the check: {summary.check}%</li>}
+        {summary.reviews > 0 && <li>{summary.reviews} flashcards reviewed</li>}
+        {summary.cardsAdded > 0 && <li>{summary.cardsAdded} new flashcards for future warm-ups</li>}
+        {summary.newMisconceptions.map((m) => <li key={m}>To work on next time: {mixUp(m)}</li>)}
+      </ul>
+      {/* What this lesson did for the concept, and so what comes next. */}
+      {/* A refresher is on something already mastered: there is no "what comes next" to say about it. */}
+      {summary.standing && summary.concept && !refresh && (
+        <p>
+          {whatComesNext(summary.concept, summary.standing)}
+        </p>
+      )}
+      <p className="muted">Your next lesson is being prepared around what happened today.</p>
+      {usage && usage.calls > 0 && (
+        <p className="hint">
+          Model use for this lesson: {api.formatTokens(usage.tokens)} tokens
+          {usage.unpricedCalls < usage.calls && <> · {api.formatUsd(usage.costUsd)}</>}
+        </p>
+      )}
+      <div className="actions"><button type="button" className="btn" onClick={onExit}>Back to goal</button></div>
+    </div>
+  );
+}
