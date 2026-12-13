@@ -195,9 +195,22 @@ export function StretchTask({ lesson }: { lesson: { stretch?: string | null } })
   );
 }
 
+/** Has every one of the lesson's own check questions been answered? Extra ones, asked for while checking, don't count. */
+function checksAnswered(session: SessionView | null): boolean {
+  const questions = session?.lesson?.checkQuestions ?? [];
+  const answered = new Set(session?.progress.checks.map((c) => c.index));
+  return questions.every((q, i) => q.extra || answered.has(i));
+}
+
+/** Have the practice problems been made, and has every one been tried? */
+function practiceTried(session: SessionView | null, items: PracticeItem[], reviewItems: PracticeItem[]): boolean {
+  if (session?.practicePending || items.length === 0) return false;
+  return [...items, ...reviewItems].every((item) => item.firstScore !== null);
+}
+
 // ---------- check understanding ----------
 
-function CheckQuestion({ sessionId, index, question, problem = false, options, correctIndex, initial, band = null, onAsk, formulas = false }: { /** Put this question to the tutor. */ onAsk: (text: string) => void; /** A math or science question (not for the youngest, who give a number or a word): the answer box has the formula editor and symbols. */ formulas?: boolean; /** The age band the page is laid out for. */ band?: api.Band | null; sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; /** Multiple choice: pick one; checked against the answer key. */ options?: string[] | undefined; /** Its key, once answered. */ correctIndex?: number | undefined; initial: CheckResult | undefined }) {
+function CheckQuestion({ sessionId, index, question, problem = false, options, correctIndex, initial, band = null, onAsk, formulas = false, onAnswered }: { /** The question was answered and graded: the lesson's steps show the check as done once every one is. */ onAnswered?: (r: CheckResult) => void; /** Put this question to the tutor. */ onAsk: (text: string) => void; /** A math or science question (not for the youngest, who give a number or a word): the answer box has the formula editor and symbols. */ formulas?: boolean; /** The age band the page is laid out for. */ band?: api.Band | null; sessionId: string; index: number; question: string; /** Worked out by hand: show the steps and the answer. */ problem?: boolean; /** Multiple choice: pick one; checked against the answer key. */ options?: string[] | undefined; /** Its key, once answered. */ correctIndex?: number | undefined; initial: CheckResult | undefined }) {
   const costs = useActionEstimates();
   const [answer, setAnswer] = useState(initial?.answer ?? "");
   const [result, setResult] = useState<CheckResult | null>(initial ?? null);
@@ -224,6 +237,7 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
     try {
       const r = await api.appealCheck(sessionId, index, reason.trim() || null);
       setResult(r.result);
+      onAnswered?.(r.result);
       setAppealing(false);
     } catch (e) {
       setError((e as Error).message);
@@ -241,6 +255,7 @@ function CheckQuestion({ sessionId, index, question, problem = false, options, c
       // Submitted: the phone's photo for it is done with (PH10).
       photoSubmitted(`check:${index}`);
       setResult(r.result);
+      onAnswered?.(r.result);
       setRubric(r.rubric);
       setSolution(r.answer ?? null);
       setKey(r.correctIndex);
@@ -912,7 +927,11 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               // Steps before the furthest reached are done (✓); every step up to it can be revisited while the
               // session is active. Warm-up is left out: its cards are rated once, and it isn't a step to return to.
               const furthest = STEP_ORDER.indexOf(laterStep(reached, step));
-              const done = s !== step && STEP_ORDER.indexOf(s) < furthest;
+              // Check and Practice are ticked only once finished. Gone past unfinished, they keep their number.
+              const passed = s !== step && STEP_ORDER.indexOf(s) < furthest;
+              let done = passed;
+              if (s === "check") done = passed && checksAnswered(session);
+              if (s === "practice") done = passed && practiceTried(session, items, reviewItems);
               // Practice can be gone to ahead of time: its problems are made on getting there (PD1).
               const visited = s !== step && s !== "warmup" && (STEP_ORDER.indexOf(s) <= furthest || s === "practice");
               const label = (
@@ -1131,7 +1150,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           {/* Answering on the phone is about these questions: it sits with them. */}
           <div className="step-tools">{phoneButton}</div>
           {session!.lesson.checkQuestions.map((q, i) => (
-            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session!.progress.checks.find((c) => c.index === i)} band={session!.band ?? null} onAsk={askAbout} formulas={["math", "science"].includes(bp?.focus?.pack ?? "") && session!.band !== "k2"} />
+            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session!.progress.checks.find((c) => c.index === i)} band={session!.band ?? null} onAsk={askAbout} formulas={["math", "science"].includes(bp?.focus?.pack ?? "") && session!.band !== "k2"} onAnswered={(r) => setSession((now) => (now ? { ...now, progress: { ...now.progress, checks: [...now.progress.checks.filter((c) => c.index !== r.index), r] } } : now))} />
           ))}
           {/* More to practise on, while checking: written now (math problems are proved first), added below. */}
           {session!.lesson.checkQuestions.length < 12 && (
@@ -1169,14 +1188,14 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           )}
           {!practice && !session!.practicePending && items.length === 0 && <p className="muted">No practice problems could be made for this lesson.</p>}
           {items.map((item, i) => (
-            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setItems(items.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} band={session!.band ?? null} />
+            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setItems((now) => now.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} band={session!.band ?? null} />
           ))}
           {reviewItems.length > 0 && (
             <>
               <h2 className="section-title">From earlier: {session!.reviewConcept?.title}</h2>
               <p className="hint">Mixing in an older topic helps it stick.</p>
               {reviewItems.map((item, i) => (
-                <ItemCard key={item.id} item={item} n={items.length + i + 1} onUpdate={(u) => setReviewItems(reviewItems.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} band={session!.band ?? null} />
+                <ItemCard key={item.id} item={item} n={items.length + i + 1} onUpdate={(u) => setReviewItems((now) => now.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} band={session!.band ?? null} />
               ))}
             </>
           )}

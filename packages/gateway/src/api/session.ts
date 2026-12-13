@@ -168,7 +168,7 @@ function sessionView(store: Store, s: SessionRow, fresh: boolean) {
         ...assets.lesson,
         // Before it is answered: the question, its kind and a choice's options only (not the rubric, a problem's answer or the key). After: those too.
         checkQuestions: assets.lesson.checkQuestions.map((q, i) => {
-          const shown = { question: q.question, kind: q.kind ?? "explain", ...(q.kind === "choice" ? { options: q.options ?? [] } : {}) };
+          const shown = { question: q.question, kind: q.kind ?? "explain", ...(q.kind === "choice" ? { options: q.options ?? [] } : {}), ...(q.extra ? { extra: true } : {}) };
           if (!checks.some((c) => c.index === i)) return shown;
           return { ...shown, rubric: q.rubric, answer: q.answer ?? null, ...(q.kind === "choice" ? { correctIndex: q.correct ?? 0 } : {}) };
         }),

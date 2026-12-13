@@ -798,7 +798,7 @@ export interface Lesson {
   commonMistakes: string[];
   cards: { front: string; back: string }[];
   /** A check question; "problem": worked out by hand (math and the sciences). Its rubric and answer come once it is answered. */
-  checkQuestions: { question: string; kind?: "problem" | "explain" | "choice"; rubric?: string[]; answer?: string | null; /** Multiple choice: the options, and the key once answered. */ options?: string[]; correctIndex?: number }[];
+  checkQuestions: { /** Asked for while checking: practice only, not one of the lesson's own. */ extra?: boolean; question: string; kind?: "problem" | "explain" | "choice"; rubric?: string[]; answer?: string | null; /** Multiple choice: the options, and the key once answered. */ options?: string[]; correctIndex?: number }[];
 }
 
 export interface CheckResult {
