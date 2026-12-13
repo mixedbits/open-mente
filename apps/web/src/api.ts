@@ -841,6 +841,8 @@ export interface SessionView {
     refresh?: boolean;
   };
   lesson: Lesson | null;
+  /** The lesson has practice still to be made, when the learner gets to it (PD1). */
+  practicePending?: boolean;
   items: PracticeItem[];
   /** Interleaved problems from an earlier concept. */
   reviewItems?: PracticeItem[];
@@ -1001,6 +1003,17 @@ export async function prepareSession(
     body: JSON.stringify({ ...(regenerate ? { regenerate: true } : {}), ...(conceptId ? { conceptId } : {}), ...(context ? { context } : {}) }),
     ...(signal ? { signal } : {}),
   });
+  await readEvents(res, (name, data) => {
+    if (name === "progress") onEvent({ type: "progress", progress: data as PrepareProgress });
+    else if (name === "done") onEvent({ type: "done", session: (data as { session: SessionView }).session });
+    else if (name === "cancelled") onEvent({ type: "cancelled" });
+    else if (name === "error") onEvent({ type: "error", message: (data as { message: string }).message });
+  });
+}
+
+/** Make a lesson's practice problems, now that the learner has got to them (PD1): progress, then the lesson with them. */
+export async function makePractice(sessionId: string, onEvent: (e: PrepareEvent) => void) {
+  const res = await fetch(`/api/sessions/${sessionId}/practice`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   await readEvents(res, (name, data) => {
     if (name === "progress") onEvent({ type: "progress", progress: data as PrepareProgress });
     else if (name === "done") onEvent({ type: "done", session: (data as { session: SessionView }).session });

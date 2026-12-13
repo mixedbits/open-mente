@@ -96,6 +96,8 @@ export async function estimateActions(ctx: EstimateContext, secondOpinion?: Esti
     ["handwriting", [one("handwriting")]],
     // Grading a photo of handwritten work as it is (PH9): a grade, with the picture (most of a reading's input).
     ["gradePhoto", [{ purpose: "grade" as const, calls: [1, 1] as [number, number], extraInput: 1600 }]],
+    // A lesson's practice problems, made when the learner gets to them (PD1): the set (asked for again, up to twice, while too few hold up) and a short review of an earlier concept.
+    ["practice", [one("practice", [1, 4])]],
     // More check questions while checking: one call, once more if its reply can't be used.
     ["moreChecks", [one("checks", [1, 2])]],
     // A problem reported in the lesson: the tutor reads the whole lesson and judges it; once more if its correction couldn't be placed.

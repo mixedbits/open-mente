@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import { UsageLedger } from "../usage/ledger.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
-import type { StreamEvent, Streamer } from "../models/runtime.ts";
+import { CancelledError, type StreamEvent, type Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
@@ -149,21 +149,18 @@ describe("blueprint", () => {
 describe("a study session", { timeout: 180_000 }, () => {
   let sessionId: string;
 
-  it("prepares a lesson with checked worked examples and verified practice", async () => {
+  it("prepares a lesson with checked worked examples, and leaves its practice for later (PD1)", async () => {
     const sse = await (await post(`/api/goals/${goalSlug}/session/prepare`)).text();
     expect(sse).toContain('"stage":"lesson"');
-    expect(sse).toContain('"stage":"practice"');
+    expect(sse).not.toContain('"stage":"practice"');
     const { session } = sseDone(sse);
     sessionId = session.id;
     expect(session.status).toBe("ready");
     expect(session.lesson.workedExamples).toHaveLength(1); // the wrong one was dropped
     expect(session.lesson.workedExamples[0].verified).toBe(true);
     expect(session.lesson.checkQuestions[0].rubric).toBeUndefined(); // hidden until answered
-    expect(session.items.length).toBe(session.blueprint.practiceCount);
-    expect(JSON.stringify(session.items)).not.toContain('"check"');
-    // Interleaving: two problems on the earlier concept (Derivative basics, already studied).
-    expect(session.reviewConcept?.title).toBe("Derivative basics");
-    expect(session.reviewItems).toHaveLength(2);
+    // The practice isn't written with the lesson: it is made when the learner gets to it.
+    expect(session).toMatchObject({ practicePending: true, items: [], reviewItems: [] });
   });
 
   it("is idempotent: asking again returns the same fresh session", async () => {
@@ -173,8 +170,28 @@ describe("a study session", { timeout: 180_000 }, () => {
 
   it("runs: start, check understanding, practice, ask the tutor", async () => {
     expect((await post(`/api/sessions/${sessionId}/check`, { index: 0, answer: "x" })).status).toBe(409); // not started
+    expect((await post(`/api/sessions/${sessionId}/practice`)).status).toBe(409); // not started
     const started = await (await post(`/api/sessions/${sessionId}/start`)).json();
     expect(started.session.status).toBe("active");
+
+    // PD1: getting to Practice has the problems made, checked like any others. Two requests at once share one run.
+    const beforePractice = calls.length;
+    const [sse, twin] = await Promise.all([post(`/api/sessions/${sessionId}/practice`).then((r) => r.text()), post(`/api/sessions/${sessionId}/practice`).then((r) => r.text())]);
+    expect(sse).toContain('"stage":"practice"');
+    const made = sseDone(sse).session;
+    expect(made.practicePending).toBe(false);
+    expect(made.items.length).toBe(made.blueprint.practiceCount);
+    expect(JSON.stringify(made.items)).not.toContain('"check"');
+    // Interleaving: two problems on the earlier concept (Derivative basics, already studied).
+    expect(made.reviewConcept?.title).toBe("Derivative basics");
+    expect(made.reviewItems).toHaveLength(2);
+    expect(sseDone(twin).session.items.map((i: { id: string }) => i.id)).toEqual(made.items.map((i: { id: string }) => i.id));
+    // Asked for again once made: the same problems, and no model call.
+    // (One run for the two requests: the set and the review, one call each.)
+    expect(calls.length - beforePractice).toBe(2);
+    const asked = calls.length;
+    expect(sseDone(await (await post(`/api/sessions/${sessionId}/practice`)).text()).session.items).toHaveLength(made.items.length);
+    expect(calls.length).toBe(asked);
 
     // Going back keeps the furthest step reached, so the stepper can go forward again.
     await post(`/api/sessions/${sessionId}/step`, { step: "practice" });
@@ -423,5 +440,25 @@ describe("a check question answered again", { timeout: 180_000 }, () => {
     expect(when).toBe(firstAt);
     expect(store.concepts(relaxed.id)[0]!.mastery.estimate).toBeCloseTo(0.9, 5);
     expect(store.concepts(relaxed.id)[0]!.openMisconceptions).toHaveLength(0);
+  });
+});
+
+describe("a lesson's practice, made on getting to it (PD1)", { timeout: 180_000 }, () => {
+  it("is dropped when it is stopped (the lesson finished or thrown away), and can be asked for again", async () => {
+    const goal = store.createGoal({ kind: "competence", statement: "Trigonometry refresh", weeklyHours: 1, targetLevel: "working", mode: "relaxed", language: "en" });
+    const concept = store.addConcept(goal.id, { title: "Derivatives of sine", pack: "math", masteryCriteria: "Differentiate sin(kx)" });
+    const lesson = await preparer.ensure(goal.id);
+    store.updateSession(lesson.id, { status: "active", startedAt: true });
+    const pending = () => (store.session(lesson.id).assets as { practicePending?: boolean }).practicePending;
+    expect(pending()).toBe(true);
+    const run = preparer.practice(lesson.id);
+    preparer.stopPractice(lesson.id);
+    await expect(run).rejects.toBeInstanceOf(CancelledError);
+    // Nothing kept: no problems added to the concept, and the lesson still owes its practice.
+    expect(store.items(concept)).toHaveLength(0);
+    expect(pending()).toBe(true);
+    const made = await preparer.practice(lesson.id);
+    expect((made.assets as { itemIds: string[] }).itemIds.length).toBeGreaterThan(0);
+    expect(pending()).toBeUndefined();
   });
 });
