@@ -177,131 +177,169 @@ export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCo
   }
 }
 
+type PhoneDeps = { store?: Store; phone?: PhoneLinks; streamer?: Streamer; home?: string; openrouterPrices?: OpenRouterPrices };
+
+/** What the phone routes work with: resolved once by `handlePhone`. */
+interface PhoneContext {
+  deps: PhoneDeps;
+  phone: PhoneLinks;
+  req: IncomingMessage;
+  res: ServerResponse;
+  /** The link's key (a lesson's id, `practice:<concept>` or `worksheet:<id>`). */
+  sessionId: string;
+  /** The goal a reading is billed to. */
+  goalId: string;
+  /** Whether the link is a lesson's: a reading is then recorded against the lesson too. */
+  isLesson: boolean;
+}
+
 /**
  * `/api/sessions/:id/phone`, `/api/concepts/:id/practice/phone` and `/api/worksheets/:id/phone` — answering a
  * lesson, a practice page or a worksheet from a phone (PH7): POST opens a link and returns its address and QR code,
  * GET says whether a phone has connected and what it has sent, DELETE ends it. These are asked by the app on this
  * computer; the phone never reaches them.
  */
-export async function handlePhone(deps: { store?: Store; phone?: PhoneLinks; streamer?: Streamer; home?: string; openrouterPrices?: OpenRouterPrices }, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+export async function handlePhone(deps: PhoneDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   // …/phone/photo/<question> is the photo sent for a question (GET shows it, DELETE forgets it); …/phone/read/<question> has it read.
   const match = /^\/api\/(?:sessions\/([A-Za-z0-9-]+)|concepts\/([A-Za-z0-9-]+)\/practice|worksheets\/([A-Za-z0-9-]+))\/phone(?:\/(photo|read|submit)\/([A-Za-z0-9:_%-]{1,160}))?$/.exec(path);
   if (!match) return false;
   const { store, phone } = deps;
   if (!store || !phone) throw new HttpError(503, "unavailable", "Answering from a phone isn't available.");
-  // The link's key (a lesson's id, `practice:<concept>` or `worksheet:<id>`), and the goal a reading is billed to.
   const [, lessonId, conceptId, worksheetId, action, question] = match;
-  let sessionId: string;
-  let goalId: string;
+  const { sessionId, goalId } = linkTarget(store, lessonId, conceptId, worksheetId);
+  const ctx: PhoneContext = { deps, phone, req, res, sessionId, goalId, isLesson: !!lessonId };
+  if (action) {
+    await handleQuestionPhoto(ctx, action, question!);
+    return true;
+  }
+  if (req.method === "GET") await sendLinkStatus(ctx);
+  else if (req.method === "POST") await openLink(ctx);
+  else if (req.method === "DELETE") await closeLink(ctx);
+  else throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+  return true;
+}
+
+/** The link's key (a lesson's id, `practice:<concept>` or `worksheet:<id>`), and the goal a reading is billed to. */
+function linkTarget(store: Store, lessonId: string | undefined, conceptId: string | undefined, worksheetId: string | undefined): { sessionId: string; goalId: string } {
   try {
-    if (lessonId) {
-      sessionId = lessonId;
-      goalId = store.session(lessonId).goalId;
-    } else if (conceptId) {
-      sessionId = `practice:${conceptId}`;
-      goalId = store.conceptWithGoal(conceptId).goal.id;
-    } else {
-      const sheet = store.worksheet(worksheetId!);
-      sessionId = `worksheet:${sheet.id}`;
-      goalId = sheet.goalId;
-    }
+    if (lessonId) return { sessionId: lessonId, goalId: store.session(lessonId).goalId };
+    if (conceptId) return { sessionId: `practice:${conceptId}`, goalId: store.conceptWithGoal(conceptId).goal.id };
+    const sheet = store.worksheet(worksheetId!);
+    return { sessionId: `worksheet:${sheet.id}`, goalId: sheet.goalId };
   } catch (err) {
-    if (err instanceof StateError) throw new HttpError(404, "not_found", lessonId ? "Lesson not found." : conceptId ? "Concept not found." : "Worksheet not found.");
-    throw err;
+    if (!(err instanceof StateError)) throw err;
+    if (lessonId) throw new HttpError(404, "not_found", "Lesson not found.");
+    if (conceptId) throw new HttpError(404, "not_found", "Concept not found.");
+    throw new HttpError(404, "not_found", "Worksheet not found.");
   }
-  const route = [match[0], sessionId, action, question] as const;
-  if (route[2]) {
-    // The question's name as the page wrote it into the address ("check:0" arrives as "check%3A0").
-    let key: string;
-    try {
-      key = decodeURIComponent(route[3]!);
-    } catch {
-      throw new HttpError(404, "not_found", "There's no photo for that question.");
-    }
-    // POST …/submit/<question> — grade the question's photo itself (PH9), within the phone's limits on gradings.
-    if (route[2] === "submit") {
-      if (req.method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
-      await readJsonBody(req);
-      const r = await phone.submitPhoto(sessionId, key);
-      if ("ok" in r) {
-        sendJson(res, 200, { result: r.result, status: phone.status(sessionId) });
-        return true;
-      }
-      const refused: Record<string, [number, string]> = {
-        no_link: [404, "There's no phone link open here."],
-        no_photo: [404, "There's no photo for that question."],
-        not_photo: [409, "This one can't be graded from a photo."],
-        no_vision: [409, "Your grading model can't see pictures. Read the photo into text and submit that, or choose a model that can."],
-        busy: [409, "It's being graded."],
-        limit: [429, "That's as many gradings as this link allows. Submit it in the box instead."],
-        too_soon: [429, "Give it a few seconds before submitting again."],
-      };
-      const [status, message] = refused[r.error] ?? [502, r.message ?? "It couldn't be graded."];
-      throw new HttpError(status, r.error, message);
-    }
-    const photo = phone.photo(sessionId, key);
-    // Which photo these bytes are: taken with them, so a photo taken again meanwhile isn't credited with this reading.
-    const at = phone.photoAt(sessionId, key);
-    if (route[2] === "photo" && req.method === "DELETE") {
-      // Which photo the learner was looking at: one taken again since then isn't thrown away unseen.
-      const body = (await readJsonBody(req)) as { at?: unknown } | null;
-      phone.discardPhoto(sessionId, key, typeof body?.at === "string" ? body.at : null);
-      sendJson(res, 200, phone.status(sessionId));
-      return true;
-    }
-    if (!photo) throw new HttpError(404, "not_found", "There's no photo for that question.");
-    if (route[2] === "photo" && req.method === "GET") {
-      // Shown as a picture and nothing else, whatever its bytes hold.
-      res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "content-disposition": 'inline; filename="photo.jpg"' });
-      res.end(photo);
-      return true;
-    }
-    // POST …/read/<question> — what is written in the photo, as text and formulas (one call to the tutor's model, which must read images).
-    if (route[2] === "read" && req.method === "POST") {
-      await readJsonBody(req);
-      if (!deps.streamer) throw new HttpError(503, "unavailable", "Reading a photo isn't available.");
-      const config = await loadConfig(deps.home ?? openmenteHome());
-      if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-      // Only by a model that can see it (PH9).
-      const chain = await visionChain(config, "tutor", { openrouter: deps.openrouterPrices });
-      if (!chain.length) throw new HttpError(409, "no_vision", "Your tutor's model can't see pictures, so it can't read a photo. Choose a model that can, or type your answer.");
-      try {
-        const read = await withUsage({ goalId, ...(lessonId ? { sessionId } : {}) }, () => readHandwriting({ streamer: deps.streamer!, config, chain }, photo));
-        // `at`: which photo this is the reading of.
-        sendJson(res, 200, { text: read.text, at });
-      } catch (err) {
-        if (err instanceof ModelCallError) throw new HttpError(502, "model", friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model"));
-        throw new HttpError(502, "model", (err as Error).message);
-      }
-      return true;
-    }
-    throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+}
+
+/** The routes about one question's photo: …/phone/submit/<question>, …/phone/photo/<question> and …/phone/read/<question>. */
+async function handleQuestionPhoto(ctx: PhoneContext, action: string, question: string): Promise<void> {
+  const { phone, req, sessionId } = ctx;
+  // The question's name as the page wrote it into the address ("check:0" arrives as "check%3A0").
+  let key: string;
+  try {
+    key = decodeURIComponent(question);
+  } catch {
+    throw new HttpError(404, "not_found", "There's no photo for that question.");
   }
-  if (req.method === "GET") {
-    const status = phone.status(sessionId);
-    // What a photo can be used for here (PH9): read into text by the tutor's model, graded by the grader's; each only by one that can see it.
-    if (status.open) {
-      const config = await loadConfig(deps.home ?? openmenteHome());
-      const vision = { openrouter: deps.openrouterPrices };
-      const [read, grade] = await Promise.all([visionChain(config, "tutor", vision), visionChain(config, "grader", vision)]);
-      sendJson(res, 200, { ...status, sees: { read: read.length > 0, grade: grade.length > 0 } });
-    } else sendJson(res, 200, status);
-    return true;
-  }
-  if (req.method === "POST") {
-    await readJsonBody(req);
-    try {
-      sendJson(res, 201, await phone.open(sessionId));
-    } catch (err) {
-      throw new HttpError(409, "conflict", (err as Error).message);
-    }
-    return true;
-  }
-  if (req.method === "DELETE") {
-    await readJsonBody(req);
-    phone.close(sessionId);
-    sendJson(res, 200, { open: false });
-    return true;
-  }
+  if (action === "submit") return submitPhoto(ctx, key);
+  const photo = phone.photo(sessionId, key);
+  // Which photo these bytes are: taken with them, so a photo taken again meanwhile isn't credited with this reading.
+  const at = phone.photoAt(sessionId, key);
+  if (action === "photo" && req.method === "DELETE") return discardPhoto(ctx, key);
+  if (!photo) throw new HttpError(404, "not_found", "There's no photo for that question.");
+  if (action === "photo" && req.method === "GET") return showPhoto(ctx, photo);
+  if (action === "read" && req.method === "POST") return readPhoto(ctx, photo, at);
   throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+}
+
+/** Why a photo wasn't graded: the status and the message for each refusal. */
+const REFUSED: Record<string, [number, string]> = {
+  no_link: [404, "There's no phone link open here."],
+  no_photo: [404, "There's no photo for that question."],
+  not_photo: [409, "This one can't be graded from a photo."],
+  no_vision: [409, "Your grading model can't see pictures. Read the photo into text and submit that, or choose a model that can."],
+  busy: [409, "It's being graded."],
+  limit: [429, "That's as many gradings as this link allows. Submit it in the box instead."],
+  too_soon: [429, "Give it a few seconds before submitting again."],
+};
+
+/** POST …/submit/<question> — grade the question's photo itself (PH9), within the phone's limits on gradings. */
+async function submitPhoto({ phone, req, res, sessionId }: PhoneContext, key: string): Promise<void> {
+  if (req.method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+  await readJsonBody(req);
+  const r = await phone.submitPhoto(sessionId, key);
+  if ("ok" in r) {
+    sendJson(res, 200, { result: r.result, status: phone.status(sessionId) });
+    return;
+  }
+  const [status, message] = REFUSED[r.error] ?? [502, r.message ?? "It couldn't be graded."];
+  throw new HttpError(status, r.error, message);
+}
+
+/** DELETE …/photo/<question> — forget the question's photo. */
+async function discardPhoto({ phone, req, res, sessionId }: PhoneContext, key: string): Promise<void> {
+  // Which photo the learner was looking at: one taken again since then isn't thrown away unseen.
+  const body = (await readJsonBody(req)) as { at?: unknown } | null;
+  phone.discardPhoto(sessionId, key, typeof body?.at === "string" ? body.at : null);
+  sendJson(res, 200, phone.status(sessionId));
+}
+
+/** GET …/photo/<question> — the photo itself. */
+function showPhoto({ res }: PhoneContext, photo: Buffer): void {
+  // Shown as a picture and nothing else, whatever its bytes hold.
+  res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "content-disposition": 'inline; filename="photo.jpg"' });
+  res.end(photo);
+}
+
+/** POST …/read/<question> — what is written in the photo, as text and formulas (one call to the tutor's model, which must read images). */
+async function readPhoto({ deps, req, res, sessionId, goalId, isLesson }: PhoneContext, photo: Buffer, at: string | null): Promise<void> {
+  await readJsonBody(req);
+  if (!deps.streamer) throw new HttpError(503, "unavailable", "Reading a photo isn't available.");
+  const config = await loadConfig(deps.home ?? openmenteHome());
+  if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+  // Only by a model that can see it (PH9).
+  const chain = await visionChain(config, "tutor", { openrouter: deps.openrouterPrices });
+  if (!chain.length) throw new HttpError(409, "no_vision", "Your tutor's model can't see pictures, so it can't read a photo. Choose a model that can, or type your answer.");
+  try {
+    const read = await withUsage({ goalId, ...(isLesson ? { sessionId } : {}) }, () => readHandwriting({ streamer: deps.streamer!, config, chain }, photo));
+    // `at`: which photo this is the reading of.
+    sendJson(res, 200, { text: read.text, at });
+  } catch (err) {
+    if (err instanceof ModelCallError) throw new HttpError(502, "model", friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model"));
+    throw new HttpError(502, "model", (err as Error).message);
+  }
+}
+
+/** GET …/phone — whether a phone has connected and what it has sent. */
+async function sendLinkStatus({ deps, phone, res, sessionId }: PhoneContext): Promise<void> {
+  const status = phone.status(sessionId);
+  if (!status.open) {
+    sendJson(res, 200, status);
+    return;
+  }
+  // What a photo can be used for here (PH9): read into text by the tutor's model, graded by the grader's; each only by one that can see it.
+  const config = await loadConfig(deps.home ?? openmenteHome());
+  const vision = { openrouter: deps.openrouterPrices };
+  const [read, grade] = await Promise.all([visionChain(config, "tutor", vision), visionChain(config, "grader", vision)]);
+  sendJson(res, 200, { ...status, sees: { read: read.length > 0, grade: grade.length > 0 } });
+}
+
+/** POST …/phone — open a link: its address and QR code. */
+async function openLink({ phone, req, res, sessionId }: PhoneContext): Promise<void> {
+  await readJsonBody(req);
+  try {
+    sendJson(res, 201, await phone.open(sessionId));
+  } catch (err) {
+    throw new HttpError(409, "conflict", (err as Error).message);
+  }
+}
+
+/** DELETE …/phone — end the link. */
+async function closeLink({ phone, req, res, sessionId }: PhoneContext): Promise<void> {
+  await readJsonBody(req);
+  phone.close(sessionId);
+  sendJson(res, 200, { open: false });
 }
