@@ -433,6 +433,11 @@ export class SessionPreparer {
           // So does the course document the goal was built with (D97): the pages about this concept, and their figures.
           sources: [sourcesPrompt(own), notesPrompt(store, goal, concept.id), fromDocument?.prompt].filter(Boolean).join("\n\n") || null,
           ...(fromDocument?.figures.length ? { figures: fromDocument.figures } : {}),
+          // The syllabus unit or exam area the planner tied this concept to: only for a goal that has a syllabus or
+          // exam specification of the learner's own (without one, the planner's units are its own invention).
+          standard: store.sources(goal.id).some((s) => s.kind === "syllabus" || s.kind === "exam_spec")
+            ? (store.db.get<{ anchor_ref: string | null }>("SELECT anchor_ref FROM concepts WHERE id = ?", concept.id)?.anchor_ref ?? null)
+            : null,
         });
         stopIfCancelled();
         // The learner already chose to study this as one concept: don't suggest breaking it down again.

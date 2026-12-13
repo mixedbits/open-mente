@@ -549,6 +549,14 @@ try {
   if (!(await page.getByRole("heading", { name: "Read first" }).count())) throw new Error("The lesson doesn't show the assigned reading from the library");
   log("lesson is a guide to the assigned reading");
   await shot(page, "05-lesson");
+  // LD1: the lesson is written from the lesson-design brief: it opens with what the learner will be able to do.
+  const objectives = await page.locator(".lesson .objectives li").allInnerTexts();
+  // (The writer may leave them out: a lesson stands without them.)
+  if (objectives.length) {
+    await page.locator(".lesson .objectives").scrollIntoViewIfNeeded();
+    await shot(page, "05-lesson-objectives");
+  }
+  log(`lesson objectives: ${objectives.length}${objectives.length ? ` ("${objectives[0]!.replace(/\s+/g, " ").slice(0, 100)}")` : " (none written)"}`);
   // The lesson's named parts (LR3, D101): what the writer gave this time. The writer may leave any of them out.
   // Drawings made by code (LR4): the gateway draws a named one; the lesson may or may not have asked for any.
   const fromGateway = (await (await page.request.get(`${new URL(page.url()).origin}/api/drawings?block=${encodeURIComponent("ten-frame 7\nnot a drawing")}`)).json()) as { drawings: { svg: string }[] };
@@ -1498,6 +1506,9 @@ try {
     await page.getByRole("button", { name: "Close" }).click();
   }
 
+  // LD1: a stretch task, when the writer gave one, is offered at the end, ungraded.
+  if (await page.locator(".stretch").count()) await shot(page, "07z-stretch-task");
+  log(`stretch task at wrap-up: ${(await page.locator(".stretch").count()) ? "shown" : "none written"}`);
   await page.getByRole("button", { name: "Finish lesson" }).click();
   await page.getByText("Nice work.").waitFor({ timeout: 180_000 });
   log("session complete");

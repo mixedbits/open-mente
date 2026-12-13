@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { FinishedLesson, PastLessonView } from "./api.ts";
 import { InlineText, MathText } from "./MathText.tsx";
-import { LessonView } from "./Session.tsx";
+import { LessonView, StretchTask } from "./Session.tsx";
 
 const dayOf = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "");
 /** The day and time: two lessons finished on one day are told apart. */
@@ -69,6 +69,7 @@ export function PastLesson({ sessionId, backTo = null, onBack, onOpen }: { sessi
         </label>
       )}
       <LessonView lesson={lesson} sources={s.sources ?? []} reading={s.reading ?? null} band={s.band ?? null} />
+      <StretchTask lesson={lesson} />
       {lesson.checkQuestions.length > 0 && (
         <section className="page past-checks">
           <h2>Check</h2>

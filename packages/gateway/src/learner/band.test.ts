@@ -144,7 +144,7 @@ describe("a lesson written for a grade", () => {
   };
   const deps = { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) };
   const goal = (audienceGrade: Goal["audienceGrade"]) => ({ statement: "Fractions", targetLevel: "working", language: "en", audienceGrade }) as Goal;
-  const concept = { title: "Halves and quarters", pack: "general", masteryCriteria: "Name halves and quarters", prereqs: [] } as unknown as ConceptView;
+  const concept = { title: "Halves and quarters", pack: "general", masteryCriteria: "Name halves and quarters", prereqs: [], mastery: { estimate: null, confidence: 0, evidenceCount: 0 }, lessons: 0 } as unknown as ConceptView;
   const make = (g: Goal, minutes = 40) => generateLesson(deps, g, concept, { minutes, remediation: [], prereqTitles: [] });
   beforeEach(() => {
     prompts.length = 0;

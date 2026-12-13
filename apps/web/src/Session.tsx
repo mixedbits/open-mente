@@ -58,12 +58,12 @@ function SourceLine({ s }: { s: NonNullable<SessionView["sources"]>[number] }) {
 }
 
 /** What a lesson's fixed parts are called (D101): by age band, and as they always were where there is none. */
-const BLOCK_NAMES: Record<api.Band | "none", { explore: string; examples: string; roundup: string; mistakes: string }> = {
-  k2: { explore: "Try it", examples: "Look", roundup: "Remember", mistakes: "Watch out" },
-  "35": { explore: "Explore", examples: "Examples", roundup: "Round up", mistakes: "Watch out" },
-  "68": { explore: "Explore", examples: "Examples", roundup: "Round up", mistakes: "Common mistakes" },
-  "912": { explore: "Explore", examples: "Worked examples", roundup: "Key ideas", mistakes: "Common mistakes" },
-  none: { explore: "Try it first", examples: "Worked examples", roundup: "Key ideas", mistakes: "Common mistakes" },
+const BLOCK_NAMES: Record<api.Band | "none", { objectives: string; explore: string; examples: string; roundup: string; mistakes: string }> = {
+  k2: { objectives: "Your goals", explore: "Try it", examples: "Look", roundup: "Remember", mistakes: "Watch out" },
+  "35": { objectives: "Your goals", explore: "Explore", examples: "Examples", roundup: "Round up", mistakes: "Watch out" },
+  "68": { objectives: "Objectives", explore: "Explore", examples: "Examples", roundup: "Round up", mistakes: "Common mistakes" },
+  "912": { objectives: "Objectives", explore: "Explore", examples: "Worked examples", roundup: "Key ideas", mistakes: "Common mistakes" },
+  none: { objectives: "Objectives", explore: "Try it first", examples: "Worked examples", roundup: "Key ideas", mistakes: "Common mistakes" },
 };
 
 export function LessonView({ lesson, sources = [], reading = null, band = null }: { lesson: NonNullable<SessionView["lesson"]>; sources?: NonNullable<SessionView["sources"]>; reading?: SessionView["reading"]; /** The age band the page is laid out for; null: none. */ band?: api.Band | null }) {
@@ -101,6 +101,18 @@ export function LessonView({ lesson, sources = [], reading = null, band = null }
           {lesson.reading.grade !== null ? (Math.round(lesson.reading.grade) < 1 ? "It reads below grade 1" : `It reads at about grade ${Math.round(lesson.reading.grade)}`) : `Its sentences average ${Math.round(lesson.reading.sentenceWords)} words`}
           {lesson.reading.rewritten ? " (after being asked for again, simpler)" : ""}; the subject's own terms can raise that.
         </p>
+      )}
+      {/* What the learner will be able to do by the end (LD1), and the entry of their syllabus it covers. */}
+      {((lesson.objectives?.length ?? 0) > 0 || lesson.standard) && (
+        <section className="lesson-block objectives">
+          {(lesson.objectives?.length ?? 0) > 0 && (
+            <>
+              <h2 className="block-banner">{names.objectives}</h2>
+              <ul className="rubric">{lesson.objectives!.map((o, i) => <li key={i}><MathText text={o} /></li>)}</ul>
+            </>
+          )}
+          {lesson.standard && <p className="hint">From your syllabus: {lesson.standard}</p>}
+        </section>
       )}
       {/* Something to do before reading on: the explanation then answers what was just met. */}
       {(lesson.explore?.length ?? 0) > 0 && (
@@ -168,6 +180,17 @@ export function LessonView({ lesson, sources = [], reading = null, band = null }
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The lesson's stretch task (LD1): one optional, ungraded task a level harder, for a learner who wants more. */
+export function StretchTask({ lesson }: { lesson: { stretch?: string | null } }) {
+  if (!lesson.stretch) return null;
+  return (
+    <div className="stretch">
+      <h3>Go further <em>optional, not graded</em></h3>
+      <MathText text={lesson.stretch} />
     </div>
   );
 }
@@ -1162,6 +1185,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       ) : (
         <div className="panel">
           <h2>Wrap-up</h2>
+          {session?.lesson && <StretchTask lesson={session.lesson} />}
           <p className="muted">
             {items.length > 0 && `Practice: ${items.filter((i) => i.firstScore !== null && i.firstScore >= 1).length} of ${items.filter((i) => i.firstScore !== null).length} right first try. `}
             Your mistakes are turned into things to work on, and today's key ideas become flashcards for future warm-ups.
