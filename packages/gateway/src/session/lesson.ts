@@ -11,6 +11,7 @@ import { audienceLines, bandOf, gradeLabel, readingLevel, tooHard, youngChecksLi
 import { DRAWINGS_HELP } from "../draw/drawings.ts";
 import { LESSON_BRIEF } from "./lesson-brief.ts";
 import { mathPedagogy } from "./math-pedagogy.ts";
+import { elaPedagogy } from "./ela-pedagogy.ts";
 
 // A lesson costs real money to write, so its limits are trimmed to, never failed on (lenient.ts).
 // Only what's missing or unusable (no sections, no key ideas) sends the model back to try again.
@@ -251,6 +252,12 @@ export async function generateLesson(
     `Time for the lesson: about ${band ? Math.min(opts.minutes, band.lessonMinutes) : opts.minutes} minutes of reading and thinking.`,
     // A math lesson for a school student (a grade is set): how mathematics is taught at that age (MP1).
     concept.pack === "math" && band ? `\n${mathPedagogy(band.id)}` : null,
+    // The same for English language arts and literacy (EP1). A writing concept is one; reading, phonics, grammar and
+    // literature are planned as "general", beside other subjects, so there the writer is told when it applies.
+    band && concept.pack === "writing" ? `\n${elaPedagogy(band.id)}` : null,
+    band && concept.pack === "general"
+      ? `\nIf this concept is English language arts or literacy (reading, phonics, spelling, vocabulary, grammar, literature, writing, speaking and listening), teach it as follows; if it is another subject, leave this aside.\n${elaPedagogy(band.id)}`
+      : null,
     opts.brief ? `\nWho you are teaching:\n${opts.brief}` : null,
     opts.sources ? `\n${opts.sources}` : null,
     "Write the explanation now. JSON only.",
