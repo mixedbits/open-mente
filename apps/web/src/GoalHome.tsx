@@ -324,6 +324,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   // What each concept row shows (T4): the lesson queue (QU1), the goal's own lesson (under way or prepared ahead),
   // and the flashcards due on each concept. Looked at again every few seconds while a lesson of this goal is being built.
   const [queueItems, setQueueItems] = useState<api.QueueItem[]>([]);
+  // (A lesson's practice being made is in the queue too, PQ1: it isn't a lesson waiting on a concept's row.)
+  const queuedLessons = queueItems.filter((item) => item.kind !== "practice");
   const [ownLesson, setOwnLesson] = useState<RowFacts["session"]>(null);
   const [dueByConcept, setDueByConcept] = useState<Map<string, api.DueCard[]>>(new Map());
   const [queueError, setQueueError] = useState<{ id: string; message: string } | null>(null);
@@ -912,7 +914,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
                               <RowMenu label={`More for ${c.title}`} items={readItem} />
                             </>
                           );
-                        const state = rowState(c, { session: ownLesson, parked, queue: queueItems, dueCards: dueByConcept.get(c.id)?.length ?? 0, relaxed: goal.mode === "relaxed" });
+                        const state = rowState(c, { session: ownLesson, parked, queue: queuedLessons, dueCards: dueByConcept.get(c.id)?.length ?? 0, relaxed: goal.mode === "relaxed" });
                         const study = () => {
                           onStudy({ id: c.id, title: c.title });
                           // Its lesson is being written now: look again, so the row follows it.

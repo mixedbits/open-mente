@@ -4,6 +4,23 @@ import type { LearnerRef, LessonQueueView, QueueItem } from "./api.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { prepText } from "./Session.tsx";
 
+/** Is this queue item the practice problems of a lesson under way (PQ1), not a lesson to build? */
+const isPractice = (item: QueueItem) => item.kind === "practice";
+
+/** What the toast calls a queue item, by what it is and where it stands. */
+function toastTitle(item: QueueItem): string {
+  if (isPractice(item)) {
+    if (item.state === "building") return "Making your practice problems";
+    if (item.state === "ready") return "Your practice problems are ready";
+    if (item.state === "failed") return "Couldn't make your practice problems";
+    return "Practice problems queued";
+  }
+  if (item.state === "building") return "Building a queued lesson";
+  if (item.state === "ready") return "Your queued lesson is ready";
+  if (item.state === "failed") return "Couldn't build a queued lesson";
+  return "Lesson queued";
+}
+
 /** What a queued lesson is doing, in words. `ahead`: how many lessons are built before it. */
 function stateText(item: QueueItem, ahead: number): string {
   if (item.state === "building") return prepText(item.stage ? ({ stage: item.stage } as never) : null);
@@ -86,7 +103,7 @@ export function LessonQueue({
             return (
               <li key={item.id} className={`queue-item ${item.state}`} data-state={item.state}>
                 <div className="queue-what">
-                  <strong>{item.conceptTitle}</strong>
+                  <strong>{isPractice(item) ? `Practice problems: ${item.conceptTitle}` : item.conceptTitle}</strong>
                   <span className="muted">
                     <button type="button" className="link" disabled={!mine} onClick={() => onOpenGoal(item.goalSlug)}>
                       {item.goalStatement}
@@ -100,7 +117,7 @@ export function LessonQueue({
                   {item.state === "ready" &&
                     (mine ? (
                       <button type="button" className="btn small" onClick={() => onStart(item)}>
-                        Start
+                        {isPractice(item) ? "Open" : "Start"}
                       </button>
                     ) : (
                       <span className="hint">Show {nameOf(item)} to start it</span>
@@ -110,10 +127,10 @@ export function LessonQueue({
                       <button type="button" className="btn secondary small" onClick={() => act(api.retryQueuedLesson(item.id))}>
                         Try again
                       </button>
-                      <ActionCost estimate={costs?.session} />
+                      <ActionCost estimate={isPractice(item) ? costs?.practice : costs?.session} />
                     </>
                   )}
-                  {item.state === "waiting" && (
+                  {item.state === "waiting" && !isPractice(item) && (
                     <>
                       <button type="button" className="btn ghost small" aria-label={`Build ${item.conceptTitle} sooner`} title="Sooner" disabled={k === 0} onClick={() => act(api.moveQueuedLesson(item.id, -1))}>
                         ↑
@@ -182,14 +199,7 @@ export function QueueToast({
   const mine = item.learnerId === (learners.find((l) => l.current)?.id ?? null);
   const others = view.items.filter((i) => i.id !== item.id && i.state !== "failed").length;
   const ahead = item.state === "waiting" ? view.items.filter((i) => i.state === "building").length + view.items.slice(0, view.items.indexOf(item)).filter((i) => i.state === "waiting").length : 0;
-  const title =
-    item.state === "building"
-      ? "Building a queued lesson"
-      : item.state === "ready"
-        ? "Your queued lesson is ready"
-        : item.state === "failed"
-          ? "Couldn't build a queued lesson"
-          : "Lesson queued";
+  const title = toastTitle(item);
   return (
     <div className={`toast queue-toast${item.state === "failed" ? " failed" : ""}`} role="status">
       <div className="toast-text">
@@ -206,7 +216,7 @@ export function QueueToast({
       <div className="toast-actions">
         {item.state === "ready" && mine && (
           <button type="button" className="btn small" onClick={() => onStart(item)}>
-            Start
+            {isPractice(item) ? "Open" : "Start"}
           </button>
         )}
         {item.state === "failed" && (
@@ -214,7 +224,7 @@ export function QueueToast({
             <button type="button" className="btn secondary small" onClick={() => act(api.retryQueuedLesson(item.id))}>
               Try again
             </button>
-            <ActionCost estimate={costs?.session} />
+            <ActionCost estimate={isPractice(item) ? costs?.practice : costs?.session} />
           </>
         )}
         {(item.state === "building" || item.state === "waiting") && (
