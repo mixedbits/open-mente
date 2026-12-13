@@ -914,7 +914,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               // Steps before the furthest reached are done (✓); every step up to it can be revisited while the
               // session is active. Warm-up is left out: its cards are rated once, and it isn't a step to return to.
               const furthest = STEP_ORDER.indexOf(laterStep(reached, step));
-              // Check and Practice are ticked only once finished (Joel): every one of the lesson's own check
+              // Check and Practice are ticked only once finished: every one of the lesson's own check
               // questions answered; every problem tried. Gone past unfinished, they keep their number.
               const finished =
                 s === "check"
@@ -1141,7 +1141,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           {/* Answering on the phone is about these questions: it sits with them. */}
           <div className="step-tools">{phoneButton}</div>
           {session!.lesson.checkQuestions.map((q, i) => (
-            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session!.progress.checks.find((c) => c.index === i)} band={session!.band ?? null} onAsk={askAbout} formulas={["math", "science"].includes(bp?.focus?.pack ?? "") && session!.band !== "k2"} onAnswered={(r) => setSession((now) => (now && !now.progress.checks.some((c) => c.index === r.index) ? { ...now, progress: { ...now.progress, checks: [...now.progress.checks, r] } } : now))} />
+            <CheckQuestion key={i} sessionId={session!.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session!.progress.checks.find((c) => c.index === i)} band={session!.band ?? null} onAsk={askAbout} formulas={["math", "science"].includes(bp?.focus?.pack ?? "") && session!.band !== "k2"} onAnswered={(r) => setSession((now) => (now ? { ...now, progress: { ...now.progress, checks: [...now.progress.checks.filter((c) => c.index !== r.index), r] } } : now))} />
           ))}
           {/* More to practise on, while checking: written now (math problems are proved first), added below. */}
           {session!.lesson.checkQuestions.length < 12 && (
@@ -1179,14 +1179,14 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           )}
           {!practice && !session!.practicePending && items.length === 0 && <p className="muted">No practice problems could be made for this lesson.</p>}
           {items.map((item, i) => (
-            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setItems(items.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} band={session!.band ?? null} />
+            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setItems((now) => now.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} band={session!.band ?? null} />
           ))}
           {reviewItems.length > 0 && (
             <>
               <h2 className="section-title">From earlier: {session!.reviewConcept?.title}</h2>
               <p className="hint">Mixing in an older topic helps it stick.</p>
               {reviewItems.map((item, i) => (
-                <ItemCard key={item.id} item={item} n={items.length + i + 1} onUpdate={(u) => setReviewItems(reviewItems.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} band={session!.band ?? null} />
+                <ItemCard key={item.id} item={item} n={items.length + i + 1} onUpdate={(u) => setReviewItems((now) => now.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} band={session!.band ?? null} />
               ))}
             </>
           )}
