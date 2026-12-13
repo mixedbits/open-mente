@@ -166,7 +166,10 @@ export class SessionPreparer {
       if (this.#inflight.has(goalId)) this.cancel(goalId);
       // Let a cancelled run record its "discarded" status before replacing it.
       await this.#inflight.get(goalId)?.promise.catch(() => {});
-      if (current && current.status !== "done") this.#deps.store.updateSession(current.id, { status: "discarded" });
+      if (current && current.status !== "done") {
+        this.stopPractice(current.id);
+        this.#deps.store.updateSession(current.id, { status: "discarded" });
+      }
       return this.prepare(goalId, onProgress, chosenId, context);
     }
     if (current?.status === "active") return current;
@@ -205,7 +208,10 @@ export class SessionPreparer {
     if (!session || session.status === "done") return;
     const keep = (session.blueprint as Blueprint).focus && (session.status === "active" || (session.status === "ready" && this.isFresh(session)));
     if (keep) this.#deps.store.parkSession(session.id);
-    else this.#deps.store.updateSession(session.id, { status: "discarded" });
+    else {
+      this.stopPractice(session.id);
+      this.#deps.store.updateSession(session.id, { status: "discarded" });
+    }
   }
 
   /**
@@ -258,6 +264,11 @@ export class SessionPreparer {
     return this.#inflight.size + this.#practice.size;
   }
 
+  /** Stop a lesson's practice being made: the lesson was finished or thrown away, so the problems aren't wanted. */
+  stopPractice(sessionId: string): void {
+    this.#practice.get(sessionId)?.abort.abort();
+  }
+
   /**
    * Make a lesson's practice problems (PD1): asked for when the learner gets to them. One run per lesson: a
    * second request joins the first. A lesson whose problems are made, or that has none, is returned as it is.
@@ -283,8 +294,9 @@ export class SessionPreparer {
     const config = await loadConfig(home);
     if (!config.models.primary) throw new Error("Connect a model first.");
     const llm = { streamer: this.#deps.streamer, config, signal, ...(this.#deps.resolve ? { resolve: this.#deps.resolve } : {}) };
+    // Stopped, or the lesson finished or thrown away meanwhile: nothing is kept of what was being made.
     const stopIfCancelled = () => {
-      if (signal.aborted) throw new CancelledError();
+      if (signal.aborted || store.session(session.id).status !== "active") throw new CancelledError();
     };
     const made: Pick<SessionAssets, "itemIds" | "reviewItemIds" | "reviewConcept" | "rejectedPractice"> & { model?: string | null } = { itemIds: [], rejectedPractice: 0 };
     try {
@@ -335,8 +347,6 @@ export class SessionPreparer {
     }
     // The lesson as it is now: it may have been corrected, or given more check questions, meanwhile.
     const now = store.session(session.id);
-    // Finished or thrown away meanwhile: its practice is no longer wanted.
-    if (now.status !== "active") throw new CancelledError();
     const { practicePending: _, ...assets } = now.assets as SessionAssets;
     const { model, ...rest } = made;
     const done = store.updateSession(session.id, { assets: { ...assets, ...rest, models: { ...assets.models, practice: model ?? null } } });

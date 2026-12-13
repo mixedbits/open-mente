@@ -16,7 +16,7 @@ import { WorkedAnswer } from "./WorkedAnswer.tsx";
 import { WorksheetMaker } from "./Worksheets.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
-import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
+import { ActionCost, costText, useActionEstimates } from "./CostEstimate.tsx";
 import { ItemCard } from "./Practice.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
@@ -509,7 +509,11 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     if (s.blueprint.context) setFocusText(s.blueprint.context);
     setItems(s.items);
     setReviewItems(s.reviewItems ?? []);
-    setPractice(null);
+    // Another lesson: what was being made for the one before is no longer this page's.
+    if (practiceFor.current !== s.id) {
+      practiceFor.current = null;
+      setPractice(null);
+    }
     if (s.status === "active") {
       const current = s.progress.step ?? "learn";
       setStepState(current);
@@ -897,7 +901,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               return (
                 <li key={s} className={s === step ? "current" : done ? "done" : ""} {...(s === step ? { "aria-current": "step" as const } : {})}>
                   {visited && active ? (
-                    <button type="button" className="step-link" onClick={() => void go(s)} title={STEP_ORDER.indexOf(s) <= furthest ? `Back to ${STEP_LABEL[s]}` : `Go to ${STEP_LABEL[s]}${session?.practicePending ? ": your problems are made now" : ""}`}>
+                    <button type="button" className="step-link" onClick={() => void go(s)} title={STEP_ORDER.indexOf(s) <= furthest ? `Back to ${STEP_LABEL[s]}` : `Go to ${STEP_LABEL[s]}${session?.practicePending ? `: your problems are made now${costs?.practice ? ` (${costText(costs.practice)})` : ""}` : ""}`}>
                       {label}
                     </button>
                   ) : (

@@ -754,6 +754,8 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
   // POST /complete — diagnose mistakes, add flashcards, journal, and prepare the next session.
   if (action === "complete") {
     const { reflection } = CompleteSchema.parse(await readJsonBody(req));
+    // Practice still being made isn't waited for: the lesson ends with what was answered.
+    preparer.stopPractice(s.id);
     const items = assets.itemIds.flatMap((id) => {
       try {
         return [store.item(id)];
