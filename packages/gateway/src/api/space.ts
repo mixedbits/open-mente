@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { loadConfig, openmenteHome } from "../config.ts";
+import { loadConfig, openmenteHome, type Config } from "../config.ts";
 import { addSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
@@ -9,8 +9,8 @@ import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPl
 import { askTutor, CHECK_CHARS, checkUnderstanding, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
 import { addFromLink, extractArticle, fetchImages, fetchPage, pastedBlocks, ReaderError, sameLink, saveSnapshot, type Fetch } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
-import { StateError, type Store } from "../state/store.ts";
-import { estimateCalls, estimatePlan, estimateSession } from "../usage/estimate.ts";
+import { StateError, type Goal, type Store } from "../state/store.ts";
+import { estimateCalls, estimatePlan, estimateSession, type EstimateContext } from "../usage/estimate.ts";
 import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -47,6 +47,19 @@ export interface SpaceApiDeps {
   openrouterPrices?: OpenRouterPrices;
 }
 
+/** What every route here works with: resolved once by `handleSpace`. */
+interface SpaceContext {
+  deps: SpaceApiDeps;
+  store: Store;
+  home: string;
+  req: IncomingMessage;
+  res: ServerResponse;
+}
+
+type NewSpace = z.infer<typeof NewSpaceSchema>;
+type Article = ReturnType<typeof extractArticle>;
+type Images = Awaited<ReturnType<typeof fetchImages>>["images"];
+
 /**
  * Research spaces (RS1): `POST /api/spaces` (from a link or a document's text; no model is called),
  * `GET /api/goals/:id/space` (the material's map, the depths with their estimates, the model that
@@ -61,226 +74,329 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
   if (path !== "/api/spaces" && !one && !suggested && !check) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Research spaces aren't available.");
-  const home = deps.home ?? openmenteHome();
+  const ctx: SpaceContext = { deps, store, home: deps.home ?? openmenteHome(), req, res };
   const method = req.method ?? "GET";
   try {
     if (path === "/api/spaces" && method === "POST") {
-      const body = NewSpaceSchema.parse(await readJsonBody(req, 2_500_000));
-      // The same link again is the space you already have, not a second one.
-      const already = "url" in body ? spaceWithLink(store, sameLink, body.url) : null;
-      if (already) {
-        sendJson(res, 200, { slug: already.slug, existing: true });
-        return true;
-      }
-      // For the learner being shown when it was asked for (the page takes a while to read: they may have switched meanwhile).
-      const profile = store.currentLearner();
-      if (!profile) throw new HttpError(409, "profile_required", "Set up your profile first.");
-      // The page is read before anything is created: a link that can't be read leaves nothing behind.
-      let article: ReturnType<typeof extractArticle>;
-      let images: Awaited<ReturnType<typeof fetchImages>>["images"] = [];
-      let url: string | null = null;
-      if ("url" in body) {
-        url = body.url;
-        const read = extractArticle(await fetchPage(url, deps.fetchPage), url);
-        const fetched = await fetchImages(read.blocks, url, deps.fetchPage);
-        article = { ...read, blocks: fetched.blocks };
-        images = fetched.images;
-      } else {
-        article = { title: body.title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text) };
-      }
-      // Never more than the learner's study times add up to (rounded down to the half hour).
-      const weekly = Math.floor((profile.slots.reduce((n, s) => n + s.minutes, 0) / 60) * 2) / 2;
-      const slug = store.db.tx(() => {
-        const goal = store.createGoal({
-          learnerId: profile.id,
-          kind: "competence",
-          statement: `Understand "${article.title.slice(0, 180)}"`,
-          weeklyHours: weekly > 0 ? weekly : 3,
-          targetLevel: DEPTH_INFO.conversational.target,
-          mode: "relaxed",
-          language: profile.language,
-        });
-        const space = markSpace(store, goal.id);
-        if (body.depth) chooseDepth(store, space, body.depth);
-        const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: url ? "site" : "text", title: (article.title.length >= 2 ? article.title : `Document: ${article.title}`).slice(0, 300), url: url ? new URL(url).toString() : null, concepts: [] }));
-        saveSnapshot(store, source.id, article, url ? "link" : "paste", url, new Date(), images);
-        return goal.slug;
-      });
-      await writeGoalWorkspace(store, home, store.getGoal(slug).id);
-      sendJson(res, 201, { slug });
+      await createSpace(ctx);
       return true;
     }
-    // /api/goals/:id/suggested-goals — goals this goal's (or space's) tutor suggested and the learner
-    // started (D67): list them, or start one. An ordinary goal is made; no model is called.
-    if (suggested) {
-      const from = store.getGoal(suggested[1]!);
-      if (method === "GET") {
-        sendJson(res, 200, { started: startedFrom(store, from.id) });
-        return true;
-      }
-      if (method === "POST") {
-        const { sections, ...suggestion } = z
-          .strictObject({ title: z.string().trim().min(3).max(120), why: z.string().trim().max(300).default(""), /** From a space's recommended goals: the sections it names become the goal's document. */ sections: z.array(z.string().trim().max(300)).max(8).optional() })
-          .parse(await readJsonBody(req));
-        const fromSections = !!from.space && !!sections?.length;
-        // The sections are the goal's document (what its roadmap is planned from), and the space's copy of them one of its resources (what its lessons cite, RN3c).
-        const goal = startSuggestedGoal(store, from, suggestion, fromSections ? sectionsDocument(store, from.id, sections!) : null, fromSections ? (g) => void copySpaceSections(store, from.id, g.id, sections!) : undefined);
-        await writeGoalWorkspace(store, home, goal.id);
-        sendJson(res, 201, { slug: goal.slug, started: startedFrom(store, from.id) });
-        return true;
-      }
-    }
-    // POST /space/tutor/:message/check — explain a tutor reply back and have that checked (RN2b). The grader is the only thing called.
+    if (suggested && (await handleSuggestedGoals(ctx, method, suggested[1]!))) return true;
     if (check && method === "POST") {
-      const goal = store.getGoal(check[1]!);
-      if (!goal.space) throw new HttpError(404, "not_found", "This goal isn't a research space.");
-      const { explanation } = z.strictObject({ explanation: z.string().trim().min(20, "Explain it in a sentence or two at least.").max(CHECK_CHARS) }).parse(await readJsonBody(req));
-      const config = await loadConfig(home);
-      if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-      const message = await withUsage({ goalId: goal.id }, () => checkUnderstanding({ streamer: deps.streamer, config }, store, goal, Number(check[2]), explanation));
-      await writeGoalWorkspace(store, home, goal.id);
-      sendJson(res, 200, { message });
+      await checkTutorReply(ctx, check[1]!, Number(check[2]));
       return true;
     }
-    if (one) {
-      const goal = store.getGoal(one[1]!);
-      if (!goal.space) throw new HttpError(404, "not_found", "This goal isn't a research space.");
-      if (!one[2] && method === "GET") {
-        const config = await loadConfig(home);
-        // Every model the work can reach: the planner, the tutor and the grader, with what each falls back to.
-        const models = [...new Set((["planner", "tutor", "grader", "drill"] as const).flatMap((role) => chainFor(config, role)))];
-        const model = models[0] ?? null;
-        const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
-        // What the path would cost at each depth: planning it once from this material, then a session a concept.
-        // One question to the tutor: it reads the passages picked for it, the recent turns and the notebook's open questions; a reply that can't be used is asked for once more.
-        const [estimates, askEstimate, checkEstimate] = model
-          ? await Promise.all([
-              quickEstimate(async () => {
-                const plan = await estimatePlan(ctx, planningChars(store, goal));
-                return Promise.all(DEPTHS.map(async (d) => ({ depth: d, plan, sessions: await estimateSession(ctx, DEPTH_INFO[d].concepts) })));
-              }),
-              quickEstimate(() => estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 2], extraInput: Math.ceil(TUTOR_CHARS / 4) }])),
-              // Explaining a reply back: one grading call, once more if its reply can't be used.
-              quickEstimate(() => estimateCalls(ctx, [{ purpose: "grade", calls: [1, 2] }])),
-            ])
-          : [null, null, null];
-        const tutors = chainFor(config, "tutor");
-        sendJson(res, 200, {
-          // The tutor answers questions about the material: it, not the planner, is who the passages go to.
-          ask: tutors[0] ? { estimate: askEstimate, model: tutors[0], local: tutors.every((m) => resolveProvider(m.split("/")[0] ?? "")?.kind === "local") } : null,
-          // What "Check my understanding" on a reply costs.
-          check: model ? { estimate: checkEstimate } : null,
-          material: spaceMaterial(store, goal.id),
-          depth: goal.depth ?? null,
-          depths: DEPTHS.map((d) => {
-            const { rule: _rule, ...info } = DEPTH_INFO[d];
-            const e = estimates?.find((x) => x.depth === d);
-            return { ...info, estimate: e ? { plan: e.plan, sessions: e.sessions } : null };
-          }),
-          // Which models do the work, and whether what they read leaves this computer: only when every one of them runs here.
-          model: model ? { ref: model, refs: models, local: models.every((m) => resolveProvider(m.split("/")[0] ?? "")?.kind === "local") } : null,
-        });
-        return true;
-      }
-      // POST /space/material — add another link, file or pasted text to the space. No model is called.
-      if (one[2] === "/material" && method === "POST") {
-        const body = NewSpaceSchema.parse(await readJsonBody(req, 2_500_000));
-        if ("url" in body) await addFromLink(store, goal.id, body.url, deps.fetchPage);
-        else {
-          const title = body.title;
-          store.db.tx(() => {
-            const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: "text", title, concepts: [] }));
-            saveSnapshot(store, source.id, { title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text) }, "paste", null);
-          });
-        }
-        sendJson(res, 201, { material: spaceMaterial(store, goal.id) });
-        return true;
-      }
-      // /space/tutor — the conversation beside the document. A question's passages are found on this
-      // computer; the tutor model is the only thing called.
-      if (one[2] === "/tutor" && method === "GET") {
-        sendJson(res, 200, { messages: spaceMessages(store, goal.id) });
-        return true;
-      }
-      if (one[2] === "/tutor" && method === "DELETE") {
-        clearSpaceMessages(store, goal.id);
-        sendJson(res, 200, { messages: [] });
-        return true;
-      }
-      if (one[2] === "/tutor" && method === "POST") {
-        const input = TutorSchema.parse(await readJsonBody(req));
-        const config = await loadConfig(home);
-        if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-        const turnInput = { question: input.question ?? null, selection: input.selection ?? null, explain: input.explain ?? false };
-        if (input.stream) {
-          // Each sentence goes out as soon as it is written and its quote has been checked. Leaving
-          // the page stops the model; nothing is saved unless the reply finishes.
-          res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
-          const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-          const abort = new AbortController();
-          res.on("close", () => abort.abort());
-          try {
-            const turn = await withUsage({ goalId: goal.id }, () =>
-              askTutor({ streamer: deps.streamer, config, signal: abort.signal }, store, goal, turnInput, (sentence) => send("sentence", { sentence })),
-            );
-            send("done", { messages: [turn.asked, turn.reply] });
-          } catch (err) {
-            if (!abort.signal.aborted) {
-              const message = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message || "The tutor couldn't answer.";
-              send("error", { message });
-            }
-          }
-          res.end();
-          return true;
-        }
-        const turn = await withUsage({ goalId: goal.id }, () => askTutor({ streamer: deps.streamer, config }, store, goal, turnInput));
-        sendJson(res, 200, { messages: [turn.asked, turn.reply] });
-        return true;
-      }
-      // /space/goals — the Goals tab (RN3b): the goals last recommended for this document, what "Recommend goals"
-      // would cost, and the goals started from the space with their progress. POST asks for recommendations (one model call).
-      if (one[2] === "/goals" && (method === "GET" || method === "POST")) {
-        const config = await loadConfig(home);
-        const tutors = chainFor(config, "tutor");
-        if (method === "POST") {
-          await readJsonBody(req);
-          if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-          if (sectionPlaces(store, goal.id).length === 0) throw new HttpError(409, "conflict", "This space has no document to recommend goals from.");
-          await withUsage({ goalId: goal.id }, () => recommendGoals({ streamer: deps.streamer, config }, store, goal));
-        }
-        const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
-        // The document's map goes with the request: its size is what the call mostly costs.
-        const mapChars = Math.min(MAP_CHARS, spaceMaterial(store, goal.id).reduce((n, m) => n + m.sections.length * 450, 0));
-        const estimate = tutors[0] ? await quickEstimate(() => estimateCalls(ctx, [{ purpose: "goals", calls: [1, 2], extraInput: Math.ceil(mapChars / 4) }])) : null;
-        // What the space's tutor suggested in conversation, newest first, without repeats.
-        const suggested: { title: string; why: string }[] = [];
-        for (const m of spaceMessages(store, goal.id).reverse()) for (const g of m.goals) if (!suggested.some((x) => x.title.toLowerCase() === g.title.toLowerCase())) suggested.push(g);
-        sendJson(res, method === "POST" ? 201 : 200, {
-          recommended: recommendation(store, goal.id),
-          suggested: suggested.slice(0, 12),
-          started: startedFrom(store, goal.id),
-          // Where each section is in the document, for a goal's sections to be shown.
-          sections: sectionPlaces(store, goal.id),
-          depth: goal.depth ?? null,
-          ask: tutors[0] ? { estimate, model: tutors[0], local: tutors.every((m) => resolveProvider(m.split("/")[0] ?? "")?.kind === "local") } : null,
-        });
-        return true;
-      }
-      if (one[2] === "/depth" && method === "POST") {
-        const { depth } = z.strictObject({ depth: z.enum(DEPTHS) }).parse(await readJsonBody(req));
-        const updated = chooseDepth(store, goal, depth);
-        store.addJournal(goal.id, "goal", `Depth chosen: ${DEPTH_INFO[depth].label} (able to ${DEPTH_INFO[depth].can}).`);
-        await writeGoalWorkspace(store, home, goal.id);
-        sendJson(res, 200, { depth: updated.depth, targetLevel: updated.targetLevel });
-        return true;
-      }
-    }
+    if (one && (await handleOneSpace(ctx, method, one[1]!, one[2]))) return true;
   } catch (err) {
-    if (err instanceof ReaderError) throw new HttpError(422, "unreadable", err.message);
-    if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : err.code === "invalid" ? 400 : 409, err.code, err.message);
-    if (err instanceof ModelCallError) throw new HttpError(502, "model", friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model"));
-    if (err instanceof Error && /reply couldn't be used/.test(err.message)) throw new HttpError(502, "model", `${err.message} Try again.`);
-    throw err;
+    throw asHttpError(err);
   }
   throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+}
+
+/** The routes under `/api/goals/:id/space`. False when the method isn't one the route takes. */
+async function handleOneSpace(ctx: SpaceContext, method: string, goalId: string, sub: string | undefined): Promise<boolean> {
+  const goal = spaceGoal(ctx.store, goalId);
+  if (!sub && method === "GET") await sendSpace(ctx, goal);
+  else if (sub === "/material" && method === "POST") await addMaterial(ctx, goal);
+  else if (sub === "/tutor" && method === "GET") sendTutorMessages(ctx, goal);
+  else if (sub === "/tutor" && method === "DELETE") clearTutorMessages(ctx, goal);
+  else if (sub === "/tutor" && method === "POST") await askTheTutor(ctx, goal);
+  else if (sub === "/goals" && method === "GET") await sendSpaceGoals(ctx, goal, 200);
+  else if (sub === "/goals" && method === "POST") await recommendSpaceGoals(ctx, goal);
+  else if (sub === "/depth" && method === "POST") await changeDepth(ctx, goal);
+  else return false;
+  return true;
+}
+
+/** The goal, which must be a research space. */
+function spaceGoal(store: Store, goalId: string): Goal {
+  const goal = store.getGoal(goalId);
+  if (!goal.space) throw new HttpError(404, "not_found", "This goal isn't a research space.");
+  return goal;
+}
+
+/** What a failure in any of these routes is answered with. */
+function asHttpError(err: unknown): unknown {
+  if (err instanceof ReaderError) return new HttpError(422, "unreadable", err.message);
+  if (err instanceof StateError) return new HttpError(stateErrorStatus(err.code), err.code, err.message);
+  if (err instanceof ModelCallError) return new HttpError(502, "model", friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model"));
+  if (err instanceof Error && /reply couldn't be used/.test(err.message)) return new HttpError(502, "model", `${err.message} Try again.`);
+  return err;
+}
+
+function stateErrorStatus(code: StateError["code"]): number {
+  if (code === "not_found") return 404;
+  if (code === "invalid") return 400;
+  return 409;
+}
+
+/** The saved settings, which must name a model. */
+async function configWithModel(home: string): Promise<Config> {
+  const config = await loadConfig(home);
+  if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+  return config;
+}
+
+/** Whether every one of these models runs on this computer. */
+function allLocal(refs: string[]): boolean {
+  return refs.every((m) => resolveProvider(m.split("/")[0] ?? "")?.kind === "local");
+}
+
+/** POST /api/spaces — a space from a link or a document's text. No model is called. */
+async function createSpace({ deps, store, home, req, res }: SpaceContext): Promise<void> {
+  const body = NewSpaceSchema.parse(await readJsonBody(req, 2_500_000));
+  // The same link again is the space you already have, not a second one.
+  const already = "url" in body ? spaceWithLink(store, sameLink, body.url) : null;
+  if (already) {
+    sendJson(res, 200, { slug: already.slug, existing: true });
+    return;
+  }
+  // For the learner being shown when it was asked for (the page takes a while to read: they may have switched meanwhile).
+  const profile = store.currentLearner();
+  if (!profile) throw new HttpError(409, "profile_required", "Set up your profile first.");
+  // The page is read before anything is created: a link that can't be read leaves nothing behind.
+  const { article, images, url } = await readNewSpace(body, deps.fetchPage);
+  // Never more than the learner's study times add up to (rounded down to the half hour).
+  const weekly = Math.floor((profile.slots.reduce((n, s) => n + s.minutes, 0) / 60) * 2) / 2;
+  const slug = store.db.tx(() => {
+    const goal = store.createGoal({
+      learnerId: profile.id,
+      kind: "competence",
+      statement: `Understand "${article.title.slice(0, 180)}"`,
+      weeklyHours: weekly > 0 ? weekly : 3,
+      targetLevel: DEPTH_INFO.conversational.target,
+      mode: "relaxed",
+      language: profile.language,
+    });
+    const space = markSpace(store, goal.id);
+    if (body.depth) chooseDepth(store, space, body.depth);
+    const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: url ? "site" : "text", title: sourceTitle(article.title), url: url ? new URL(url).toString() : null, concepts: [] }));
+    saveSnapshot(store, source.id, article, url ? "link" : "paste", url, new Date(), images);
+    return goal.slug;
+  });
+  await writeGoalWorkspace(store, home, store.getGoal(slug).id);
+  sendJson(res, 201, { slug });
+}
+
+/** What a new space is made from: the page at its link, downloaded with its pictures, or the text it was given. */
+async function readNewSpace(body: NewSpace, fetchPageImpl: Fetch | undefined): Promise<{ article: Article; images: Images; url: string | null }> {
+  if (!("url" in body)) {
+    const article = { title: body.title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text) };
+    return { article, images: [], url: null };
+  }
+  const url = body.url;
+  const read = extractArticle(await fetchPage(url, fetchPageImpl), url);
+  const fetched = await fetchImages(read.blocks, url, fetchPageImpl);
+  return { article: { ...read, blocks: fetched.blocks }, images: fetched.images, url };
+}
+
+/** A source's title is at least two characters long, and at most 300. */
+function sourceTitle(title: string): string {
+  if (title.length >= 2) return title.slice(0, 300);
+  return `Document: ${title}`.slice(0, 300);
+}
+
+/**
+ * /api/goals/:id/suggested-goals — goals this goal's (or space's) tutor suggested and the learner
+ * started (D67): list them, or start one. False when the method is neither.
+ */
+async function handleSuggestedGoals(ctx: SpaceContext, method: string, goalId: string): Promise<boolean> {
+  const from = ctx.store.getGoal(goalId);
+  if (method === "GET") {
+    sendJson(ctx.res, 200, { started: startedFrom(ctx.store, from.id) });
+    return true;
+  }
+  if (method === "POST") {
+    await startSuggested(ctx, from);
+    return true;
+  }
+  return false;
+}
+
+/** POST /suggested-goals — start a suggested goal. An ordinary goal is made; no model is called. */
+async function startSuggested({ store, home, req, res }: SpaceContext, from: Goal): Promise<void> {
+  const { sections, ...suggestion } = z
+    .strictObject({ title: z.string().trim().min(3).max(120), why: z.string().trim().max(300).default(""), /** From a space's recommended goals: the sections it names become the goal's document. */ sections: z.array(z.string().trim().max(300)).max(8).optional() })
+    .parse(await readJsonBody(req));
+  const fromSections = !!from.space && !!sections?.length;
+  // The sections are the goal's document (what its roadmap is planned from), and the space's copy of them one of its resources (what its lessons cite, RN3c).
+  const document = fromSections ? sectionsDocument(store, from.id, sections!) : null;
+  const copySections = fromSections ? (g: { id: string }) => void copySpaceSections(store, from.id, g.id, sections!) : undefined;
+  const goal = startSuggestedGoal(store, from, suggestion, document, copySections);
+  await writeGoalWorkspace(store, home, goal.id);
+  sendJson(res, 201, { slug: goal.slug, started: startedFrom(store, from.id) });
+}
+
+/** POST /space/tutor/:message/check — explain a tutor reply back and have that checked (RN2b). The grader is the only thing called. */
+async function checkTutorReply({ deps, store, home, req, res }: SpaceContext, goalId: string, messageId: number): Promise<void> {
+  const goal = spaceGoal(store, goalId);
+  const { explanation } = z.strictObject({ explanation: z.string().trim().min(20, "Explain it in a sentence or two at least.").max(CHECK_CHARS) }).parse(await readJsonBody(req));
+  const config = await configWithModel(home);
+  const message = await withUsage({ goalId: goal.id }, () => checkUnderstanding({ streamer: deps.streamer, config }, store, goal, messageId, explanation));
+  await writeGoalWorkspace(store, home, goal.id);
+  sendJson(res, 200, { message });
+}
+
+/** GET /space — the material's map, the depths with their estimates, and the models that would do the work. */
+async function sendSpace({ deps, store, home, res }: SpaceContext, goal: Goal): Promise<void> {
+  const config = await loadConfig(home);
+  // Every model the work can reach: the planner, the tutor and the grader, with what each falls back to.
+  const models = [...new Set((["planner", "tutor", "grader", "drill"] as const).flatMap((role) => chainFor(config, role)))];
+  const model = models[0] ?? null;
+  const estimates = model ? await spaceEstimates({ db: store.db, config, openrouter: deps.openrouterPrices }, store, goal) : null;
+  const tutors = chainFor(config, "tutor");
+  sendJson(res, 200, {
+    // The tutor answers questions about the material: it, not the planner, is who the passages go to.
+    ask: tutors[0] ? { estimate: estimates?.ask ?? null, model: tutors[0], local: allLocal(tutors) } : null,
+    // What "Check my understanding" on a reply costs.
+    check: model ? { estimate: estimates?.check ?? null } : null,
+    material: spaceMaterial(store, goal.id),
+    depth: goal.depth ?? null,
+    depths: DEPTHS.map((d) => {
+      const { rule: _rule, ...info } = DEPTH_INFO[d];
+      const e = estimates?.depths?.find((x) => x.depth === d);
+      return { ...info, estimate: e ? { plan: e.plan, sessions: e.sessions } : null };
+    }),
+    // Which models do the work, and whether what they read leaves this computer: only when every one of them runs here.
+    model: model ? { ref: model, refs: models, local: allLocal(models) } : null,
+  });
+}
+
+/** What the space's work would cost: the path at each depth, a question to the tutor, a check of a reply. Each is null when it took too long. */
+async function spaceEstimates(ctx: EstimateContext, store: Store, goal: Goal) {
+  const [depths, ask, check] = await Promise.all([
+    // What the path would cost at each depth: planning it once from this material, then a session a concept.
+    quickEstimate(async () => {
+      const plan = await estimatePlan(ctx, planningChars(store, goal));
+      return Promise.all(DEPTHS.map(async (d) => ({ depth: d, plan, sessions: await estimateSession(ctx, DEPTH_INFO[d].concepts) })));
+    }),
+    // One question to the tutor: it reads the passages picked for it, the recent turns and the notebook's open questions; a reply that can't be used is asked for once more.
+    quickEstimate(() => estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 2], extraInput: Math.ceil(TUTOR_CHARS / 4) }])),
+    // Explaining a reply back: one grading call, once more if its reply can't be used.
+    quickEstimate(() => estimateCalls(ctx, [{ purpose: "grade", calls: [1, 2] }])),
+  ]);
+  return { depths, ask, check };
+}
+
+/** POST /space/material — add another link, file or pasted text to the space. No model is called. */
+async function addMaterial({ deps, store, req, res }: SpaceContext, goal: Goal): Promise<void> {
+  const body = NewSpaceSchema.parse(await readJsonBody(req, 2_500_000));
+  if ("url" in body) await addFromLink(store, goal.id, body.url, deps.fetchPage);
+  else {
+    const title = body.title;
+    store.db.tx(() => {
+      const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: "text", title, concepts: [] }));
+      saveSnapshot(store, source.id, { title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text) }, "paste", null);
+    });
+  }
+  sendJson(res, 201, { material: spaceMaterial(store, goal.id) });
+}
+
+// /space/tutor — the conversation beside the document. A question's passages are found on this
+// computer; the tutor model is the only thing called.
+
+/** GET /space/tutor — the conversation so far. */
+function sendTutorMessages({ store, res }: SpaceContext, goal: Goal): void {
+  sendJson(res, 200, { messages: spaceMessages(store, goal.id) });
+}
+
+/** DELETE /space/tutor — start the conversation over. */
+function clearTutorMessages({ store, res }: SpaceContext, goal: Goal): void {
+  clearSpaceMessages(store, goal.id);
+  sendJson(res, 200, { messages: [] });
+}
+
+type TutorTurn = Parameters<typeof askTutor>[3];
+
+/** POST /space/tutor — a question, or a selected passage, for the tutor: answered whole, or sentence by sentence. */
+async function askTheTutor(ctx: SpaceContext, goal: Goal): Promise<void> {
+  const { deps, store, home, req, res } = ctx;
+  const input = TutorSchema.parse(await readJsonBody(req));
+  const config = await configWithModel(home);
+  const turnInput = { question: input.question ?? null, selection: input.selection ?? null, explain: input.explain ?? false };
+  if (input.stream) {
+    await streamTutorTurn(ctx, goal, config, turnInput);
+    return;
+  }
+  const turn = await withUsage({ goalId: goal.id }, () => askTutor({ streamer: deps.streamer, config }, store, goal, turnInput));
+  sendJson(res, 200, { messages: [turn.asked, turn.reply] });
+}
+
+/**
+ * The tutor's reply as server-sent events. Each sentence goes out as soon as it is written and its
+ * quote has been checked. Leaving the page stops the model; nothing is saved unless the reply finishes.
+ */
+async function streamTutorTurn({ deps, store, res }: SpaceContext, goal: Goal, config: Config, turnInput: TutorTurn): Promise<void> {
+  res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
+  const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  const abort = new AbortController();
+  res.on("close", () => abort.abort());
+  try {
+    const turn = await withUsage({ goalId: goal.id }, () =>
+      askTutor({ streamer: deps.streamer, config, signal: abort.signal }, store, goal, turnInput, (sentence) => send("sentence", { sentence })),
+    );
+    send("done", { messages: [turn.asked, turn.reply] });
+  } catch (err) {
+    if (!abort.signal.aborted) send("error", { message: tutorErrorMessage(err) });
+  }
+  res.end();
+}
+
+function tutorErrorMessage(err: unknown): string {
+  if (err instanceof ModelCallError) return friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model");
+  return (err as Error).message || "The tutor couldn't answer.";
+}
+
+/** POST /space/goals — ask for goals to be recommended for this document (one model call), then answer as the Goals tab. */
+async function recommendSpaceGoals(ctx: SpaceContext, goal: Goal): Promise<void> {
+  const { deps, store, home, req } = ctx;
+  const config = await loadConfig(home);
+  await readJsonBody(req);
+  if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+  if (sectionPlaces(store, goal.id).length === 0) throw new HttpError(409, "conflict", "This space has no document to recommend goals from.");
+  await withUsage({ goalId: goal.id }, () => recommendGoals({ streamer: deps.streamer, config }, store, goal));
+  await sendSpaceGoals(ctx, goal, 201, config);
+}
+
+/**
+ * /space/goals — the Goals tab (RN3b): the goals last recommended for this document, what "Recommend goals"
+ * would cost, and the goals started from the space with their progress.
+ */
+async function sendSpaceGoals({ deps, store, home, res }: SpaceContext, goal: Goal, status: 200 | 201, loaded?: Config): Promise<void> {
+  const config = loaded ?? (await loadConfig(home));
+  const tutors = chainFor(config, "tutor");
+  const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
+  // The document's map goes with the request: its size is what the call mostly costs.
+  const mapChars = Math.min(MAP_CHARS, spaceMaterial(store, goal.id).reduce((n, m) => n + m.sections.length * 450, 0));
+  const estimate = tutors[0] ? await quickEstimate(() => estimateCalls(ctx, [{ purpose: "goals", calls: [1, 2], extraInput: Math.ceil(mapChars / 4) }])) : null;
+  sendJson(res, status, {
+    recommended: recommendation(store, goal.id),
+    suggested: suggestedInConversation(store, goal.id).slice(0, 12),
+    started: startedFrom(store, goal.id),
+    // Where each section is in the document, for a goal's sections to be shown.
+    sections: sectionPlaces(store, goal.id),
+    depth: goal.depth ?? null,
+    ask: tutors[0] ? { estimate, model: tutors[0], local: allLocal(tutors) } : null,
+  });
+}
+
+/** What the space's tutor suggested in conversation, newest first, without repeats. */
+function suggestedInConversation(store: Store, goalId: string): { title: string; why: string }[] {
+  const suggested: { title: string; why: string }[] = [];
+  for (const m of spaceMessages(store, goalId).reverse()) {
+    for (const g of m.goals) {
+      const repeated = suggested.some((x) => x.title.toLowerCase() === g.title.toLowerCase());
+      if (!repeated) suggested.push(g);
+    }
+  }
+  return suggested;
+}
+
+/** POST /space/depth — change how well the learner wants to understand it. */
+async function changeDepth({ store, home, req, res }: SpaceContext, goal: Goal): Promise<void> {
+  const { depth } = z.strictObject({ depth: z.enum(DEPTHS) }).parse(await readJsonBody(req));
+  const updated = chooseDepth(store, goal, depth);
+  store.addJournal(goal.id, "goal", `Depth chosen: ${DEPTH_INFO[depth].label} (able to ${DEPTH_INFO[depth].can}).`);
+  await writeGoalWorkspace(store, home, goal.id);
+  sendJson(res, 200, { depth: updated.depth, targetLevel: updated.targetLevel });
 }

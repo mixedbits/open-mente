@@ -88,6 +88,31 @@ function remainingHours(store: Store, goal: Goal): { hours: number; planStatus: 
   return { hours: all > 0 ? (total * left) / all : 0, planStatus: "approved" };
 }
 
+/** What the usage routes work with: resolved once by `handleUsage`. */
+interface UsageContext {
+  deps: UsageDeps;
+  store: Store;
+  ledger: UsageLedger;
+  home: string;
+  req: IncomingMessage;
+  res: ServerResponse;
+  url: URL;
+  /** The goal in the address, for the routes under `/api/goals/:id`. */
+  goalSlug: string | undefined;
+}
+
+const ROUTES: Record<string, (ctx: UsageContext) => void | Promise<void>> = {
+  "GET /api/goals/:id/usage": sendGoalUsage,
+  "GET /api/usage/actions": sendActionEstimates,
+  "GET /api/goals/:id/estimate": sendGoalEstimate,
+  "POST /api/usage/estimate": previewEstimate,
+  "GET /api/usage/budget": sendBudget,
+  "PUT /api/usage/settings": saveSettings,
+  "GET /api/usage": sendUsage,
+  "GET /api/usage/prices": sendPrices,
+  "PUT /api/usage/prices": savePrice,
+};
+
 /** Handles `/api/usage*`, `/api/goals/:id/usage` and `/api/goals/:id/estimate`. */
 export async function handleUsage(deps: UsageDeps, req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   const path = url.pathname;
@@ -95,126 +120,141 @@ export async function handleUsage(deps: UsageDeps, req: IncomingMessage, res: Se
   if (!path.startsWith("/api/usage") && !goalRoute) return false;
   const { store, ledger } = deps;
   if (!store || !ledger) throw new HttpError(503, "state_unavailable", "Usage tracking isn't available.");
-  const home = deps.home ?? openmenteHome();
+  const ctx: UsageContext = { deps, store, ledger, home: deps.home ?? openmenteHome(), req, res, url, goalSlug: goalRoute?.[1] };
   const method = req.method ?? "GET";
   const route = `${method} ${goalRoute ? `/api/goals/:id/${goalRoute[2]}` : path}`;
-  const goal = (): Goal => {
-    try {
-      return store.getGoal(goalRoute![1]!); // the UI addresses goals by slug; calls are recorded by id
-    } catch {
-      throw new HttpError(404, "not_found", "Goal not found.");
-    }
-  };
-  const ctx = (config: Config) => ({ db: store.db, config, openrouter: deps.openrouterPrices });
+  if (!Object.hasOwn(ROUTES, route)) throw new HttpError(404, "not_found", "Not found.");
+  await ROUTES[route]!(ctx);
+  return true;
+}
 
-  switch (route) {
-    case "GET /api/goals/:id/usage": {
-      sendJson(res, 200, { totals: usageTotals(store.db, { goalId: goal().id }) });
-      return true;
-    }
-
-    // What each kind of action costs with the configured models: tutor replies, grading, second
-    // opinions, teach-back, finishing a session… shown next to every button that calls a model.
-    case "GET /api/usage/actions": {
-      const config = await loadConfig(home);
-      if (!config.models.primary) {
-        sendJson(res, 200, { actions: null });
-        return true;
-      }
-      const c = ctx(config);
-      const second = secondOpinionConfig(config, chainFor(config, "grader")[0] ?? null).config;
-      const actions = await quickEstimate(async () => {
-        const [act, session, plan] = await Promise.all([estimateActions(c, second), estimateSession(c), estimatePlan(c)]);
-        return { ...act, session, plan };
-      });
-      sendJson(res, 200, { actions });
-      return true;
-    }
-
-    // What the next actions on a goal will likely cost, and what finishing its roadmap will (DESIGN §13.3).
-    case "GET /api/goals/:id/estimate": {
-      const g = goal();
-      const config = await loadConfig(home);
-      const left = remainingHours(store, g);
-      const sessions = left ? sessionsFor(left.hours, sessionMinutes(store, g.id)) : null;
-      // A goal with a course document (D97): each lesson also reads the pages about its concept, counted by their length.
-      const docTokens = lessonDocumentTokens(store, g.id);
-      const roadmap: (Estimate & { sessions: [number, number]; hours: number; planStatus: string }) | null =
-        left && sessions ? { ...(await estimateSession(ctx(config), sessions, docTokens)), sessions, hours: left.hours, planStatus: left.planStatus } : null;
-      sendJson(res, 200, {
-        // Planning a research space (again, or deeper) reads its material: the estimate counts it.
-        plan: await estimatePlan(ctx(config), g.space ? planningChars(store, g) : 0),
-        session: await estimateSession(ctx(config), [1, 1], docTokens),
-        roadmap,
-        spent: usageTotals(store.db, { goalId: g.id }),
-      });
-      return true;
-    }
-
-    case "POST /api/usage/estimate": {
-      const body = EstimateBody.parse(await readJsonBody(req));
-      const saved = await loadConfig(home);
-      const roles = { ...saved.models.roles };
-      for (const [role, ref] of Object.entries(body.roles ?? {})) {
-        if (ref) roles[role as keyof typeof roles] = ref;
-        else delete roles[role as keyof typeof roles];
-      }
-      const config = ConfigSchema.parse({ ...saved, models: { ...saved.models, roles } });
-      sendJson(res, 200, { plan: await estimatePlan(ctx(config)), session: await estimateSession(ctx(config)) });
-      return true;
-    }
-
-    case "GET /api/usage/budget": {
-      const config = await loadConfig(home);
-      sendJson(res, 200, budgetStatus(store.db, config, store.budgetTimezone(), deps.now?.() ?? new Date()));
-      return true;
-    }
-
-    case "PUT /api/usage/settings": {
-      const body = SettingsBody.parse(await readJsonBody(req));
-      const config = await loadConfig(home);
-      const usage = { ...config.usage };
-      if (body.monthlyBudgetUsd === null) delete usage.monthlyBudgetUsd;
-      else if (body.monthlyBudgetUsd !== undefined) usage.monthlyBudgetUsd = body.monthlyBudgetUsd;
-      if (body.prepareAhead !== undefined) usage.prepareAhead = body.prepareAhead;
-      await saveConfig({ ...config, usage }, home);
-      sendJson(res, 200, budgetStatus(store.db, { ...config, usage }, store.budgetTimezone(), deps.now?.() ?? new Date()));
-      return true;
-    }
-
-    case "GET /api/usage": {
-      const range = z.enum(RANGES).catch("month").parse(url.searchParams.get("range") ?? "month");
-      const tz = store.getProfile()?.timezone ?? "UTC";
-      const { from, to } = rangeBounds(range, deps.now?.() ?? new Date(), tz);
-      sendJson(res, 200, { range, timeZone: tz, ...ledger.summary(from, to, tz), recent: ledger.calls({ from, to }, 25) });
-      return true;
-    }
-
-    case "GET /api/usage/prices": {
-      const config = await loadConfig(home);
-      const configured = [config.models.primary, ...config.models.fallbacks, ...ROLES.map((r) => config.models.roles[r])].filter((r): r is string => !!r);
-      const refs = [...new Set([...chainFor(config), ...configured, ...ledger.usedModels(), ...Object.keys(config.usage.prices)])];
-      const models = await Promise.all(
-        refs.map(async (ref) => {
-          const parsed = parseModelRef(ref)!;
-          const price = await resolvePrice(parsed.provider, parsed.model, config, deps.openrouterPrices).catch(() => null);
-          return { ref, inUse: configured.includes(ref), price };
-        }),
-      );
-      sendJson(res, 200, { builtinAsOf: BUILTIN_PRICES_AS_OF, currency: "USD", unit: "per million tokens", models });
-      return true;
-    }
-
-    case "PUT /api/usage/prices": {
-      const body = PriceBody.parse(await readJsonBody(req));
-      const config = await loadConfig(home);
-      const prices = { ...config.usage.prices };
-      if (body.price) prices[body.ref] = body.price;
-      else delete prices[body.ref];
-      await saveConfig({ ...config, usage: { ...config.usage, prices } }, home);
-      sendJson(res, 200, { ok: true });
-      return true;
-    }
+/** The goal in the address. */
+function goalOf({ store, goalSlug }: UsageContext): Goal {
+  try {
+    return store.getGoal(goalSlug!); // the UI addresses goals by slug; calls are recorded by id
+  } catch {
+    throw new HttpError(404, "not_found", "Goal not found.");
   }
-  throw new HttpError(404, "not_found", "Not found.");
+}
+
+/** What an estimate is worked out from, with these model settings. */
+function estimateContext({ deps, store }: UsageContext, config: Config) {
+  return { db: store.db, config, openrouter: deps.openrouterPrices };
+}
+
+function now(deps: UsageDeps): Date {
+  return deps.now?.() ?? new Date();
+}
+
+/** GET /api/goals/:id/usage — what the goal has used so far. */
+function sendGoalUsage(ctx: UsageContext): void {
+  sendJson(ctx.res, 200, { totals: usageTotals(ctx.store.db, { goalId: goalOf(ctx).id }) });
+}
+
+/**
+ * GET /api/usage/actions — what each kind of action costs with the configured models: tutor replies, grading,
+ * second opinions, teach-back, finishing a session… shown next to every button that calls a model.
+ */
+async function sendActionEstimates(ctx: UsageContext): Promise<void> {
+  const config = await loadConfig(ctx.home);
+  if (!config.models.primary) {
+    sendJson(ctx.res, 200, { actions: null });
+    return;
+  }
+  const c = estimateContext(ctx, config);
+  const second = secondOpinionConfig(config, chainFor(config, "grader")[0] ?? null).config;
+  const actions = await quickEstimate(async () => {
+    const [act, session, plan] = await Promise.all([estimateActions(c, second), estimateSession(c), estimatePlan(c)]);
+    return { ...act, session, plan };
+  });
+  sendJson(ctx.res, 200, { actions });
+}
+
+/** GET /api/goals/:id/estimate — what the next actions on a goal will likely cost, and what finishing its roadmap will (DESIGN §13.3). */
+async function sendGoalEstimate(ctx: UsageContext): Promise<void> {
+  const { store, home, res } = ctx;
+  const g = goalOf(ctx);
+  const config = await loadConfig(home);
+  const left = remainingHours(store, g);
+  const sessions = left ? sessionsFor(left.hours, sessionMinutes(store, g.id)) : null;
+  // A goal with a course document (D97): each lesson also reads the pages about its concept, counted by their length.
+  const docTokens = lessonDocumentTokens(store, g.id);
+  let roadmap: (Estimate & { sessions: [number, number]; hours: number; planStatus: string }) | null = null;
+  if (left && sessions) {
+    const estimate = await estimateSession(estimateContext(ctx, config), sessions, docTokens);
+    roadmap = { ...estimate, sessions, hours: left.hours, planStatus: left.planStatus };
+  }
+  sendJson(res, 200, {
+    // Planning a research space (again, or deeper) reads its material: the estimate counts it.
+    plan: await estimatePlan(estimateContext(ctx, config), g.space ? planningChars(store, g) : 0),
+    session: await estimateSession(estimateContext(ctx, config), [1, 1], docTokens),
+    roadmap,
+    spent: usageTotals(store.db, { goalId: g.id }),
+  });
+}
+
+/** POST /api/usage/estimate — preview estimates for model choices not saved yet (Settings → Models). */
+async function previewEstimate(ctx: UsageContext): Promise<void> {
+  const body = EstimateBody.parse(await readJsonBody(ctx.req));
+  const saved = await loadConfig(ctx.home);
+  const roles = { ...saved.models.roles };
+  for (const [role, ref] of Object.entries(body.roles ?? {})) {
+    if (ref) roles[role as keyof typeof roles] = ref;
+    else delete roles[role as keyof typeof roles];
+  }
+  const config = ConfigSchema.parse({ ...saved, models: { ...saved.models, roles } });
+  const estimates = estimateContext(ctx, config);
+  sendJson(ctx.res, 200, { plan: await estimatePlan(estimates), session: await estimateSession(estimates) });
+}
+
+/** GET /api/usage/budget — this month's spending against the budget. */
+async function sendBudget({ deps, store, home, res }: UsageContext): Promise<void> {
+  const config = await loadConfig(home);
+  sendJson(res, 200, budgetStatus(store.db, config, store.budgetTimezone(), now(deps)));
+}
+
+/** PUT /api/usage/settings — the monthly budget, and whether lessons are prepared ahead. */
+async function saveSettings({ deps, store, home, req, res }: UsageContext): Promise<void> {
+  const body = SettingsBody.parse(await readJsonBody(req));
+  const config = await loadConfig(home);
+  const usage = { ...config.usage };
+  if (body.monthlyBudgetUsd === null) delete usage.monthlyBudgetUsd;
+  else if (body.monthlyBudgetUsd !== undefined) usage.monthlyBudgetUsd = body.monthlyBudgetUsd;
+  if (body.prepareAhead !== undefined) usage.prepareAhead = body.prepareAhead;
+  await saveConfig({ ...config, usage }, home);
+  sendJson(res, 200, budgetStatus(store.db, { ...config, usage }, store.budgetTimezone(), now(deps)));
+}
+
+/** GET /api/usage — what was used over a range of days, with the latest calls. */
+function sendUsage({ deps, store, ledger, res, url }: UsageContext): void {
+  const range = z.enum(RANGES).catch("month").parse(url.searchParams.get("range") ?? "month");
+  const tz = store.getProfile()?.timezone ?? "UTC";
+  const { from, to } = rangeBounds(range, now(deps), tz);
+  sendJson(res, 200, { range, timeZone: tz, ...ledger.summary(from, to, tz), recent: ledger.calls({ from, to }, 25) });
+}
+
+/** GET /api/usage/prices — the price of every model that is configured, was used, or has a price of the learner's own. */
+async function sendPrices({ deps, ledger, home, res }: UsageContext): Promise<void> {
+  const config = await loadConfig(home);
+  const configured = [config.models.primary, ...config.models.fallbacks, ...ROLES.map((r) => config.models.roles[r])].filter((r): r is string => !!r);
+  const refs = [...new Set([...chainFor(config), ...configured, ...ledger.usedModels(), ...Object.keys(config.usage.prices)])];
+  const models = await Promise.all(
+    refs.map(async (ref) => {
+      const parsed = parseModelRef(ref)!;
+      const price = await resolvePrice(parsed.provider, parsed.model, config, deps.openrouterPrices).catch(() => null);
+      return { ref, inUse: configured.includes(ref), price };
+    }),
+  );
+  sendJson(res, 200, { builtinAsOf: BUILTIN_PRICES_AS_OF, currency: "USD", unit: "per million tokens", models });
+}
+
+/** PUT /api/usage/prices — the learner's own price for a model, or none again. */
+async function savePrice({ home, req, res }: UsageContext): Promise<void> {
+  const body = PriceBody.parse(await readJsonBody(req));
+  const config = await loadConfig(home);
+  const prices = { ...config.usage.prices };
+  if (body.price) prices[body.ref] = body.price;
+  else delete prices[body.ref];
+  await saveConfig({ ...config, usage: { ...config.usage, prices } }, home);
+  sendJson(res, 200, { ok: true });
 }
