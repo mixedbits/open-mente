@@ -779,6 +779,12 @@ export interface WorkedExample {
 
 export interface Lesson {
   title: string;
+  /** What the learner will be able to do by the end (LD1): one to three sentences the check questions measure. */
+  objectives?: string[];
+  /** The entry of the learner's syllabus or exam specification the concept covers, as the roadmap recorded it. */
+  standard?: string;
+  /** One optional, ungraded task a level harder, for afterwards. */
+  stretch?: string | null;
   intro: string;
   /** Written for a grade (D100): how it reads, measured by the app. */
   reading?: { grade: number | null; sentenceWords: number; for: SchoolGrade; rewritten: boolean };

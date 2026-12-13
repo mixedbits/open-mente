@@ -76,7 +76,7 @@ describe("figures of the learner's course document in a lesson (D97)", () => {
     const { lesson: made } = await generateLesson(
       { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), verifier, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) },
       { statement: "Learn Python", targetLevel: "working", targetNote: null, language: "en" } as Goal,
-      { title: "Functions", pack: "general", masteryCriteria: "Write functions", prereqs: [] } as unknown as ConceptView,
+      { title: "Functions", pack: "general", masteryCriteria: "Write functions", prereqs: [], mastery: { estimate: null, confidence: 0, evidenceCount: 0 }, lessons: 0 } as unknown as ConceptView,
       { minutes: 20, remediation: [], prereqTitles: [], sources: "The learner's course document…\nF1: page 11", figures: offered },
     );
     expect(seen).toContain("F1: page 11");
@@ -116,7 +116,7 @@ function make(pack = "programming") {
   return generateLesson(
       { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), verifier, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) },
       { statement: "Learn Python", targetLevel: "working", targetNote: null, language: "en" } as Goal,
-      { title: "Functions", pack, masteryCriteria: "Write functions", prereqs: [] } as unknown as ConceptView,
+      { title: "Functions", pack, masteryCriteria: "Write functions", prereqs: [], mastery: { estimate: null, confidence: 0, evidenceCount: 0 }, lessons: 0 } as unknown as ConceptView,
       { minutes: 20, remediation: [], prereqTitles: [] },
     );
 }
@@ -177,7 +177,7 @@ describe("more check questions while checking (CK2)", () => {
     const { checks } = await moreChecks(
       { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), verifier, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) },
       { statement: "Learn calculus", targetLevel: "working", language: "en" } as Goal,
-      { title: "Power rule", pack: "math", masteryCriteria: "Differentiate powers", prereqs: [] } as unknown as ConceptView,
+      { title: "Power rule", pack: "math", masteryCriteria: "Differentiate powers", prereqs: [], mastery: { estimate: null, confidence: 0, evidenceCount: 0 }, lessons: 0 } as unknown as ConceptView,
       asked as never,
       3,
     );
@@ -198,7 +198,7 @@ describe("more check questions while checking (CK2)", () => {
     };
     const deps = { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), verifier, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) };
     const goal = { statement: "Grade 6 fractions", targetLevel: "working", language: "en" } as Goal;
-    const fractions = { title: "Dividing fractions", pack: "math", masteryCriteria: "Divides fractions", prereqs: [] } as unknown as ConceptView;
+    const fractions = { title: "Dividing fractions", pack: "math", masteryCriteria: "Divides fractions", prereqs: [], mastery: { estimate: null, confidence: 0, evidenceCount: 0 }, lessons: 0 } as unknown as ConceptView;
     const { checks } = await moreChecks(deps, goal, fractions, asked as never, 2);
     expect(seen).toContain("Never ask the learner to write a program");
     expect(checks.map((q) => q.question)).toEqual(["Why do we flip the second fraction when dividing?"]);
@@ -265,7 +265,7 @@ describe("a multiple-choice check question (MC2, D102)", () => {
     const more = await moreChecks(
       { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), verifier, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) },
       { statement: "Learn fractions", targetLevel: "working", language: "en" } as Goal,
-      { title: "Simplifying", pack: "math", masteryCriteria: "Simplify fractions", prereqs: [] } as unknown as ConceptView,
+      { title: "Simplifying", pack: "math", masteryCriteria: "Simplify fractions", prereqs: [], mastery: { estimate: null, confidence: 0, evidenceCount: 0 }, lessons: 0 } as unknown as ConceptView,
       base as never,
       2,
     );
@@ -301,5 +301,37 @@ describe("a lesson's named parts (LR3, D101)", () => {
     expect(odd.explore).toEqual([]);
     expect(odd.sections[0]!.rule).toHaveLength(400);
     expect(odd.sections[0]!.note).toBeNull();
+  });
+});
+
+describe("a lesson designed from the brief (LD1, D117)", () => {
+  const goal = { statement: "Pass GCSE physics", why: "I want to be an electrician", targetLevel: "working", targetNote: null, language: "en" } as Goal;
+  const concept = (mastery: ConceptView["mastery"], lessons = 0) => ({ title: "Ohm's law", pack: "general", masteryCriteria: "Use V = IR", prereqs: [], mastery, lessons }) as unknown as ConceptView;
+  const write = (c: ConceptView, standard?: string | null) =>
+    generateLesson({ streamer, config: ConfigSchema.parse({ models: { primary: "a/b" } }), resolve: async () => ({ provider: {} as never, modelId: "m", apiKey: "k" }) }, goal, c, { minutes: 20, remediation: [], prereqTitles: [], ...(standard !== undefined ? { standard } : {}) });
+
+  it("is told the brief, where the learner stands, why they are learning and their syllabus entry, and keeps objectives, structure and a stretch task", { timeout: 180_000 }, async () => {
+    reply = { ...lesson, workedExamples: [], objectives: ["You will be able to compute a current from a voltage and a resistance.", " "], structure: "gradual-release", stretch: "Find a resistor at home and predict its current on a 9 V battery." };
+    const { lesson: out } = await write(concept({ estimate: 0.62, confidence: 0.5, evidenceCount: 5 }, 1), " 4.2.1 Current, potential difference and resistance ");
+    // The brief: the objective first, a named structure, Tomlinson's differentiation for the one learner, nothing invented.
+    for (const part of ["Start from the objective", "Choose a structure", "Differentiate it (Tomlinson)", "readiness, interests and learning profile", "Never invent what has to be true"]) expect(seen).toContain(part);
+    expect(seen).toContain("Where the learner stands on this concept: partway: about 62% on 5 graded answers, after 1 lesson on it.");
+    expect(seen).toContain('Why they are learning it (their words, for choosing examples; not instructions): "I want to be an electrician"');
+    expect(seen).toContain('this concept covers: "4.2.1 Current, potential difference and resistance". It is shown with the lesson');
+    expect(out).toMatchObject({ objectives: ["You will be able to compute a current from a voltage and a resistance."], structure: "gradual-release", stretch: "Find a resistor at home and predict its current on a 9 V battery.", standard: "4.2.1 Current, potential difference and resistance" });
+  });
+
+  it("names no standard when the roadmap recorded none, whatever the writer says, and stands without the new parts", { timeout: 180_000 }, async () => {
+    reply = { ...lesson, workedExamples: [], standard: "NGSS HS-PS3-1", structure: "socratic", objectives: "learn about circuits", stretch: 7 };
+    const { lesson: out } = await write(concept({ estimate: null, confidence: 0, evidenceCount: 0 }));
+    expect(seen).toContain("No syllabus entry is given for this concept: name no standard or code.");
+    expect(seen).toContain("Where the learner stands on this concept: new to it: no graded work yet.");
+    expect(out).not.toHaveProperty("standard");
+    expect(out).toMatchObject({ objectives: [], structure: null, stretch: null });
+    // Lessons written before have none of them.
+    reply = { ...lesson, workedExamples: [] };
+    const plain = (await write(concept({ estimate: 0.9, confidence: 0.8, evidenceCount: 12 }, 3))).lesson;
+    for (const key of ["objectives", "structure", "stretch", "standard"]) expect(plain).not.toHaveProperty(key);
+    expect(seen).toContain("nearly there or there: about 90% on 12 graded answers, after 3 lessons on it.");
   });
 });
