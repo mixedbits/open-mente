@@ -35,15 +35,39 @@ export function PracticeBeingMade({ status, cost, onRetry }: { status: PracticeS
     );
   }
 
-  const what = status.kind === "making" ? "Writing and checking the problems" : "Waiting their turn in the queue";
+  let what = "Waiting their turn in the queue";
+  if (status.kind === "making") what = "Writing and checking the problems";
   return (
-    <div className="panel practice-making" role="status">
-      <h2>Making your practice problems</h2>
-      <p className="practice-making-now">
-        <span className="spinner" aria-hidden="true" />
-        <span className="thinking">{what}</span>
-      </p>
-      <p className="hint">This runs in the background. You can go on to anything else: the note at the bottom of the window follows you and says when they&rsquo;re ready.</p>
+    <>
+      <div className="panel next working" role="status">
+        <div>
+          <h2>Making your practice problems</h2>
+          <p className="practice-making-now">
+            <span className="spinner" aria-hidden="true" />
+            <span className="thinking">{what}</span>
+          </p>
+          <div className="progress-running" aria-hidden="true">
+            <span />
+          </div>
+          <p className="hint">This runs in the background. You can go on to anything else: the note at the bottom of the window follows you and says when they&rsquo;re ready.</p>
+        </div>
+      </div>
+      <PracticePlaceholders />
+    </>
+  );
+}
+
+/** Where the problems will be: empty cards, so the page shows what is on its way. */
+function PracticePlaceholders() {
+  return (
+    <div className="practice-placeholders" aria-hidden="true">
+      {[1, 2, 3].map((n) => (
+        <div key={n} className="practice-placeholder">
+          <span className="placeholder-label">Problem {n}</span>
+          <span className="placeholder-line" />
+          <span className="placeholder-line short" />
+        </div>
+      ))}
     </div>
   );
 }
