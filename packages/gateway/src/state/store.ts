@@ -24,6 +24,7 @@ import * as journal from "./store/journal.ts";
 import * as plans from "./store/plans.ts";
 import * as extensions from "./store/extensions.ts";
 import * as items from "./store/items.ts";
+import * as worksheets from "./store/worksheets.ts";
 
 export * from "./store-types.ts";
 
@@ -489,40 +490,16 @@ export class Store {
 
   /** A worksheet from items already made for it, in order. Its code is short enough to print and type. */
   createWorksheet(goalId: string, title: string, itemIds: readonly string[], asked: number | null = null): WorksheetRow {
-    return this.db.tx(() => {
-      const id = randomUUID();
-      // Letters and digits that aren't mistaken for each other on paper.
-      const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-      let code = "";
-      do code = Array.from({ length: 5 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
-      while (this.db.get("SELECT 1 FROM worksheets WHERE code = ?", code));
-      this.db.run("INSERT INTO worksheets (id, goal_id, code, title, asked, created_at) VALUES (?, ?, ?, ?, ?, ?)", id, goalId, code, title, asked, this.iso());
-      itemIds.forEach((itemId, i) => this.db.run("INSERT INTO worksheet_items (worksheet_id, item_id, position) VALUES (?, ?, ?)", id, itemId, i));
-      this.addJournal(goalId, "practice", `Worksheet "${title}" made: ${itemIds.length} problem${itemIds.length === 1 ? "" : "s"}.`);
-      return this.worksheet(id);
-    });
+    return worksheets.createWorksheet(this.#ctx, goalId, title, itemIds, asked);
   }
 
   worksheet(id: string): WorksheetRow {
-    const r = this.db.get<{ id: string; goal_id: string; code: string; title: string; asked: number | null; created_at: string }>("SELECT * FROM worksheets WHERE id = ? OR code = ?", id, id.toUpperCase());
-    if (!r) throw new StateError("not_found", "Worksheet not found.");
-    const itemIds = this.db.all<{ item_id: string }>("SELECT item_id FROM worksheet_items WHERE worksheet_id = ? ORDER BY position", r.id).map((x) => x.item_id);
-    return { id: r.id, goalId: r.goal_id, code: r.code, title: r.title, asked: r.asked, createdAt: r.created_at, itemIds };
+    return worksheets.worksheet(this.#ctx, id);
   }
 
   /** A goal's worksheets, newest first, with how far each is done (by first answers, which are the ones that count). */
   worksheets(goalId: string): (Omit<WorksheetRow, "itemIds" | "asked"> & { problems: number; answered: number; right: number })[] {
-    // One whose problems are all gone (their concepts were removed, or the roadmap was rebuilt) is gone with them.
-    this.db.run("DELETE FROM worksheets WHERE goal_id = ? AND NOT EXISTS (SELECT 1 FROM worksheet_items wi WHERE wi.worksheet_id = worksheets.id)", goalId);
-    return this.db
-      .all<{ id: string; goal_id: string; code: string; title: string; created_at: string; problems: number; answered: number; right: number }>(
-        `SELECT w.*, COUNT(wi.item_id) AS problems,
-           COALESCE(SUM((SELECT 1 FROM attempts a WHERE a.item_id = wi.item_id LIMIT 1)), 0) AS answered,
-           COALESCE(SUM((SELECT a.correct FROM attempts a WHERE a.item_id = wi.item_id ORDER BY a.ts, a.id LIMIT 1)), 0) AS right
-         FROM worksheets w LEFT JOIN worksheet_items wi ON wi.worksheet_id = w.id WHERE w.goal_id = ? GROUP BY w.id ORDER BY w.created_at DESC, w.rowid DESC`,
-        goalId,
-      )
-      .map((r) => ({ id: r.id, goalId: r.goal_id, code: r.code, title: r.title, createdAt: r.created_at, problems: r.problems, answered: r.answered, right: r.right }));
+    return worksheets.worksheets(this.#ctx, goalId);
   }
 
   /**
@@ -537,31 +514,17 @@ export class Store {
     keep: (item: { pack: string; type: string }, concept: { title: string; masteryCriteria: string }) => boolean,
     untouched: (worksheet: { goalId: string; code: string }) => boolean = () => true,
   ): number {
-    const rows = this.db.all<{ worksheet_id: string; goal_id: string; code: string; item_id: string; pack: string; type: string; title: string; mastery_criteria: string }>(
-      `SELECT wi.worksheet_id, w.goal_id, w.code, wi.item_id, i.pack, i.type, c.title, c.mastery_criteria
-         FROM worksheet_items wi JOIN worksheets w ON w.id = wi.worksheet_id JOIN items i ON i.id = wi.item_id JOIN concepts c ON c.id = i.concept_id
-        WHERE NOT EXISTS (SELECT 1 FROM worksheet_items started JOIN attempts a ON a.item_id = started.item_id WHERE started.worksheet_id = wi.worksheet_id)`,
-    );
-    const drop = rows.filter((r) => !keep({ pack: r.pack, type: r.type }, { title: r.title, masteryCriteria: r.mastery_criteria }) && untouched({ goalId: r.goal_id, code: r.code }));
-    this.db.tx(() => {
-      for (const r of drop) {
-        this.db.run("DELETE FROM worksheet_items WHERE worksheet_id = ? AND item_id = ?", r.worksheet_id, r.item_id);
-        this.db.run("UPDATE worksheets SET asked = asked - 1 WHERE id = ? AND asked IS NOT NULL", r.worksheet_id);
-      }
-    });
-    return drop.length;
+    return worksheets.pruneWorksheets(this.#ctx, keep, untouched);
   }
 
   /** Remove a worksheet. Its problems stay with their concepts, as practice problems (answers given count as they did). */
   deleteWorksheet(id: string): void {
-    const w = this.worksheet(id);
-    this.db.run("DELETE FROM worksheets WHERE id = ?", w.id);
-    this.addJournal(w.goalId, "practice", `Worksheet "${w.title}" deleted; its problems stay as practice.`);
+    worksheets.deleteWorksheet(this.#ctx, id);
   }
 
   /** The ids of a concept's items that belong to a worksheet: they are answered there, not on the practice page. */
   worksheetItemIds(conceptId: string): Set<string> {
-    return new Set(this.db.all<{ id: string }>("SELECT i.id FROM items i JOIN worksheet_items w ON w.item_id = i.id WHERE i.concept_id = ?", conceptId).map((r) => r.id));
+    return worksheets.worksheetItemIds(this.#ctx, conceptId);
   }
 
   items(conceptId: string): ItemRow[] {
