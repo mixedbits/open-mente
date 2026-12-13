@@ -4,7 +4,7 @@ import { StateError, type Store } from "../state/store.ts";
 
 /**
  * Which of the learner's goals could stand for a topic (D96), judged by the tutor, in two steps
- * (Joel: "first read the titles, and if there is a possible match read the content"). First it is
+ * (as asked for: "first read the titles, and if there is a possible match read the content"). First it is
  * shown the goals' names only and says which could be about the topic. Then, for those alone, it
  * reads what each one teaches and says whether it fits, and why in a sentence. A goal whose name
  * rules it out is never read. Code decides which goals are candidates and reads the answers back

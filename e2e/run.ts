@@ -741,7 +741,7 @@ try {
     const ask = drawer.locator(".tutor-input .worked-answer");
     await ask.getByRole("button", { name: "∑ Formula" }).click();
     await ask.locator("math-field").waitFor({ timeout: 30_000 });
-    // The formula being written sits between the question and Send (Joel: "this input should be above send").
+    // The formula being written sits between the question and Send (as asked for: "this input should be above send").
     const fieldBox = await ask.locator("math-field").boundingBox();
     const sendBox = await ask.getByRole("button", { name: "Send" }).boundingBox();
     if (!fieldBox || !sendBox || fieldBox.y + fieldBox.height > sendBox.y) throw new Error("the tutor's formula editor isn't above Send");
