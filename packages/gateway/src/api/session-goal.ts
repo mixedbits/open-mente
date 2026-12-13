@@ -44,7 +44,10 @@ export function checkStudyable(store: Store, goal: { id: string; mode: string },
   }
 }
 
-/** GET /api/goals/:id/session — current session (if any), due reviews, and whether it's stale. */
+/**
+ * GET /api/goals/:id/session — current session (if any), due reviews, and whether it's stale. `next`: the concept
+ * the next lesson is on when none is chosen (what "Start lesson" asks the queue for, QS1), or null.
+ */
 export function currentSession(ctx: GoalContext): void {
   const { store, preparer, goal } = ctx;
   const s = store.currentSession(goal.id);
@@ -53,6 +56,7 @@ export function currentSession(ctx: GoalContext): void {
     session: s ? sessionView(store, s, fresh) : null,
     preparing: preparer.isPreparing(goal.id),
     parked: preparer.parked(goal.id).map((p) => ({ conceptId: (p.blueprint as Blueprint).focus!.conceptId, status: p.status })),
+    next: preparer.nextConcept(goal.id),
     dueCards: store.dueCards(goal.id, 30),
     hasRoadmap: store.concepts(goal.id).length > 0,
   });

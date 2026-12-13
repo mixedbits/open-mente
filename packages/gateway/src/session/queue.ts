@@ -72,7 +72,11 @@ export class LessonQueue {
     return this.#now() < this.#heldUntil;
   }
 
-  add(goalId: string, conceptId: string, context: string | null): QueueRow {
+  /**
+   * Have a lesson built. `atFront`: it is wanted now ("Start lesson", "Study": QS1), so it goes ahead of everything
+   * that is waiting; what is being built finishes first.
+   */
+  add(goalId: string, conceptId: string, context: string | null, atFront = false): QueueRow {
     this.#store.tidyLessonQueue();
     // The same lesson asked for twice is one lesson: the first stays where it is (one that failed is tried again).
     const lessons = this.#store.lessonQueue().filter((q) => q.kind === "lesson");
@@ -83,7 +87,7 @@ export class LessonQueue {
     if (already) throw new StateError("conflict", already);
     if (same) return this.retry(same.id);
     if (lessons.length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: start or remove one first.`);
-    const row = this.#store.enqueueLesson(goalId, conceptId, context);
+    const row = this.#store.enqueueLesson(goalId, conceptId, context, atFront);
     this.#kick();
     return row;
   }
