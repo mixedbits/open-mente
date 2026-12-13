@@ -1,0 +1,95 @@
+import { useState } from "react";
+import * as api from "../api.ts";
+import type { GoalSummary } from "../api.ts";
+import { CostHint } from "../CostEstimate.tsx";
+import { Modal } from "../Modal.tsx";
+
+/**
+ * "Start the roadmap over" (destructive): what it would remove and cost, shown before confirming.
+ * The dialog remembers which goal it was opened for, and only ever acts on that one.
+ */
+export function useRoadmapRedo(goal: GoalSummary["goal"], onChanged: () => void) {
+  const [redo, setRedo] = useState<{ slug: string; info: api.RedoImpact | null; busy: boolean; error: string | null } | null>(null);
+  async function openRedo() {
+    const slug = goal.slug;
+    setRedo({ slug, info: null, busy: false, error: null });
+    try {
+      const info = await api.getRedoImpact(slug);
+      setRedo((r) => (r?.slug === slug ? { ...r, info } : r));
+    } catch (e) {
+      setRedo((r) => (r?.slug === slug ? { ...r, error: (e as Error).message } : r));
+    }
+  }
+  async function startOver() {
+    if (!redo || redo.slug !== goal.slug) return;
+    setRedo((r) => (r ? { ...r, busy: true, error: null } : r));
+    try {
+      await api.redoRoadmap(redo.slug);
+      setRedo(null);
+      onChanged();
+    } catch (e) {
+      setRedo((r) => (r ? { ...r, busy: false, error: (e as Error).message } : r));
+    }
+  }
+  return { redo, setRedo, openRedo, startOver };
+}
+
+type RoadmapRedo = ReturnType<typeof useRoadmapRedo>;
+
+/** What starting over would remove, keep and cost. */
+function RedoImpactList({ info }: { info: api.RedoImpact }) {
+  return (
+    <ul className="rubric">
+      <li>
+        {info.impact.concepts} concept{info.impact.concepts === 1 ? " is" : "s are"} removed
+        {info.impact.withProgress > 0 ? `, ${info.impact.withProgress} with graded work` : ""}.
+      </li>
+      {(info.impact.attempts > 0 || info.impact.cards > 0 || info.impact.sessions > 0) && (
+        <li>
+          {info.impact.attempts} practice answer{info.impact.attempts === 1 ? "" : "s"}, {info.impact.cards} flashcard
+          {info.impact.cards === 1 ? "" : "s"} and {info.impact.sessions} lesson{info.impact.sessions === 1 ? "" : "s"} go with them.
+        </li>
+      )}
+      {info.impact.subgoals.length > 0 && (
+        <li>
+          {info.impact.subgoals.length === 1 ? "A topic's own roadmap is" : `${info.impact.subgoals.length} topics' own roadmaps are`} deleted too (counted
+          above): {info.impact.subgoals.join("; ")}.
+        </li>
+      )}
+      {(info.impact.covered?.length ?? 0) > 0 && (
+        <li>
+          {info.impact.covered!.length === 1 ? "A topic that another of your goals covers is" : `${info.impact.covered!.length} topics that other goals of yours cover are`} no
+          longer covered ({info.impact.covered!.join("; ")}). Those goals and everything in them stay.
+        </li>
+      )}
+      <li>Kept: the goal, its journal, your resources (their links to concepts are lost), and what you've spent.</li>
+      <li>
+        Building the new roadmap: {info.estimate ? <CostHint estimate={info.estimate} /> : "an estimate isn't available"}. Its lessons and practice
+        are made again as you study.
+      </li>
+    </ul>
+  );
+}
+
+export function RedoDialog({ redo, setRedo, startOver }: { redo: NonNullable<RoadmapRedo["redo"]>; setRedo: RoadmapRedo["setRedo"]; startOver: RoadmapRedo["startOver"] }) {
+  return (
+    <Modal title="Start the roadmap over?" busy={redo.busy} onClose={() => setRedo(null)}>
+      <p>
+        <strong>This deletes your progress on this roadmap and can't be undone.</strong> A new roadmap is then planned from the goal's settings as they
+        are now (you can change them first: goal, why it matters, target, starting point, document).
+      </p>
+      {redo.info ? (
+        <RedoImpactList info={redo.info} />
+      ) : (
+        !redo.error && <p className="muted thinking">Checking what would be removed</p>
+      )}
+      {redo.error && <p className="error-text" role="alert">{redo.error}</p>}
+      <div className="actions">
+        <button type="button" className="btn ghost" disabled={redo.busy} onClick={() => setRedo(null)} autoFocus>Keep my roadmap</button>
+        <button type="button" className="btn danger" disabled={!redo.info || redo.busy} onClick={() => void startOver()}>
+          {redo.busy ? "Deleting…" : "Delete progress and start over"}
+        </button>
+      </div>
+    </Modal>
+  );
+}

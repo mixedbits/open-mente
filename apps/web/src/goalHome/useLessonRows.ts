@@ -1,0 +1,101 @@
+import { useEffect, useState } from "react";
+import * as api from "../api.ts";
+import type { GoalSummary } from "../api.ts";
+import type { RowFacts } from "../conceptRow.ts";
+
+/** The latest finished lesson on each concept (LS1): read again from its row, at no cost. */
+export function useLastLessons(goal: GoalSummary["goal"], summary: GoalSummary) {
+  const [lastLesson, setLastLesson] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    let live = true;
+    api
+      .getFinishedLessons(goal.slug)
+      .then((r) => {
+        if (!live) return;
+        const latest = new Map<string, string>();
+        for (const l of r.lessons) if (!latest.has(l.conceptId)) latest.set(l.conceptId, l.id);
+        setLastLesson(latest);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [goal.slug, summary]);
+  return lastLesson;
+}
+
+/** The flashcards due, under the concept each is on. */
+function dueCardsByConcept(cards: api.DueCard[]): Map<string, api.DueCard[]> {
+  const due = new Map<string, api.DueCard[]>();
+  for (const card of cards) due.set(card.conceptId, [...(due.get(card.conceptId) ?? []), card]);
+  return due;
+}
+
+/** A lesson just asked for, as the queue will list it: shown until the queue's own answer replaces it. */
+function waitingItem(goal: GoalSummary["goal"], c: { id: string; title: string }): api.QueueItem {
+  return { id: `new-${c.id}`, goalSlug: goal.slug, goalStatement: goal.statement, learnerId: "", learnerName: null, conceptId: c.id, conceptTitle: c.title, context: null, state: "waiting", stage: null, message: null };
+}
+
+/**
+ * What each concept row shows (T4): the lesson queue (QU1), the goal's own lesson (under way or prepared ahead),
+ * and the flashcards due on each concept. Looked at again every few seconds while a lesson of this goal is being built.
+ */
+export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, onQueued: (() => void) | undefined) {
+  const [queueItems, setQueueItems] = useState<api.QueueItem[]>([]);
+  // (A lesson's practice being made is in the queue too, PQ1: it isn't a lesson waiting on a concept's row.)
+  const queuedLessons = queueItems.filter((item) => item.kind !== "practice");
+  const [ownLesson, setOwnLesson] = useState<RowFacts["session"]>(null);
+  const [dueByConcept, setDueByConcept] = useState<Map<string, api.DueCard[]>>(new Map());
+  const [queueError, setQueueError] = useState<{ id: string; message: string } | null>(null);
+  const [lookAgain, setLookAgain] = useState(0);
+  // The goal's own lesson being written ("Build and start now"): its row is built once it's done.
+  const [preparing, setPreparing] = useState(false);
+  // Lessons set aside when another was opened (PK1): their rows go back to them.
+  const [parked, setParked] = useState<api.SessionState["parked"]>([]);
+  useEffect(() => {
+    let live = true;
+    void api
+      .getLessonQueue()
+      .then((q) => live && setQueueItems(q.items))
+      .catch(() => {});
+    void api
+      .getSession(goal.slug)
+      .then((s) => {
+        if (!live) return;
+        setPreparing(!!s.preparing);
+        setParked(s.parked ?? []);
+        setOwnLesson(s.session ? { status: s.session.status, fresh: s.session.fresh, focusId: s.session.blueprint.focus?.conceptId ?? null } : null);
+        setDueByConcept(dueCardsByConcept(s.dueCards));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [goal.slug, summary, lookAgain]);
+  const building = preparing || queueItems.some((i) => i.goalSlug === goal.slug && (i.state === "waiting" || i.state === "building"));
+  useEffect(() => {
+    if (!building) return;
+    const t = setInterval(() => setLookAgain((n) => n + 1), 4000);
+    return () => clearInterval(t);
+  }, [building]);
+  const queue = (c: { id: string; title: string }) => {
+    setQueueError(null);
+    // Shown as queued at once; the queue's own answer replaces it.
+    setQueueItems((q) => [...q, waitingItem(goal, c)]);
+    api
+      .queueLesson(goal.slug, c.id)
+      .then((q) => {
+        setQueueItems(q.items);
+        onQueued?.();
+      })
+      .catch((e: Error) => {
+        setQueueItems((q) => q.filter((i) => i.id !== `new-${c.id}`));
+        setQueueError({ id: c.id, message: e.message });
+      });
+  };
+  const queueChange = (c: { id: string }, change: Promise<api.LessonQueueView>) => {
+    setQueueError(null);
+    change.then((q) => setQueueItems(q.items)).catch((e: Error) => setQueueError({ id: c.id, message: e.message }));
+  };
+  return { queuedLessons, ownLesson, dueByConcept, queueError, setLookAgain, parked, queue, queueChange };
+}
