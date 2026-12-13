@@ -11,6 +11,7 @@ const AddSchema = z.strictObject({
   /** What the learner wants the lesson to focus on (H1). */
   context: z.string().trim().max(1000).optional().nullable(),
 });
+const PracticeSchema = z.strictObject({ sessionId: z.string().min(1).max(64) });
 const MoveSchema = z.strictObject({ by: z.union([z.literal(-1), z.literal(1)]) });
 const HoldSchema = z.strictObject({ held: z.boolean() });
 
@@ -18,6 +19,7 @@ const HoldSchema = z.strictObject({ held: z.boolean() });
  * The lesson queue (QU1):
  * GET    /api/lesson-queue              — every learner's queued lessons, and whether the queue is held
  * POST   /api/lesson-queue              — { goal, conceptId, context? } add a lesson to the end
+ * POST   /api/lesson-queue/practice     — { sessionId } have the practice problems of a lesson under way made (PQ1)
  * DELETE /api/lesson-queue/:id          — take it out (a lesson it built and nobody started goes with it)
  * POST   /api/lesson-queue/:id/retry    — build a lesson that failed again
  * POST   /api/lesson-queue/:id/move     — { by: -1 | 1 } earlier or later
@@ -55,6 +57,11 @@ export async function handleQueue(deps: SessionDeps, req: IncomingMessage, res: 
       const goal = store.getGoal(ref);
       checkStudyable(store, goal, conceptId);
       const item = queue.add(goal.id, conceptId, context?.trim() || null);
+      return void sendJson(res, 200, { item, ...queue.view() }), true;
+    }
+    if (path === "/api/lesson-queue/practice" && method === "POST") {
+      const { sessionId } = PracticeSchema.parse(await readJsonBody(req));
+      const item = queue.addPractice(sessionId);
       return void sendJson(res, 200, { item, ...queue.view() }), true;
     }
     if (path === "/api/lesson-queue/hold" && method === "POST") {

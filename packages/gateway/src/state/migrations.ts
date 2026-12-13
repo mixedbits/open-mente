@@ -903,4 +903,9 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX advisor_messages_by_learner ON advisor_messages (learner_id, id);
   `,
+  // 50 — a lesson's practice problems are made through the queue (PQ1): a queue item is a lesson to build, or the
+  // practice of the lesson under way named in session_id.
+  `
+  ALTER TABLE lesson_queue ADD COLUMN kind TEXT NOT NULL DEFAULT 'lesson' CHECK (kind IN ('lesson','practice'));
+  `,
 ];

@@ -170,28 +170,26 @@ describe("a study session", { timeout: 180_000 }, () => {
 
   it("runs: start, check understanding, practice, ask the tutor", async () => {
     expect((await post(`/api/sessions/${sessionId}/check`, { index: 0, answer: "x" })).status).toBe(409); // not started
-    expect((await post(`/api/sessions/${sessionId}/practice`)).status).toBe(409); // not started
     const started = await (await post(`/api/sessions/${sessionId}/start`)).json();
     expect(started.session.status).toBe("active");
 
-    // PD1: getting to Practice has the problems made, checked like any others. Two requests at once share one run.
+    // PD1: getting to Practice has the problems made, checked like any others (through the queue: see queue.test.ts).
+    // Two requests at once share one run.
     const beforePractice = calls.length;
-    const [sse, twin] = await Promise.all([post(`/api/sessions/${sessionId}/practice`).then((r) => r.text()), post(`/api/sessions/${sessionId}/practice`).then((r) => r.text())]);
-    expect(sse).toContain('"stage":"practice"');
-    const made = sseDone(sse).session;
+    const [one, twin] = await Promise.all([preparer.practice(sessionId), preparer.practice(sessionId)]);
+    expect(twin.id).toBe(one.id);
+    const made = (await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json()).session;
     expect(made.practicePending).toBe(false);
     expect(made.items.length).toBe(made.blueprint.practiceCount);
     expect(JSON.stringify(made.items)).not.toContain('"check"');
     // Interleaving: two problems on the earlier concept (Derivative basics, already studied).
     expect(made.reviewConcept?.title).toBe("Derivative basics");
     expect(made.reviewItems).toHaveLength(2);
-    expect(sseDone(twin).session.items.map((i: { id: string }) => i.id)).toEqual(made.items.map((i: { id: string }) => i.id));
-    // Asked for again once made: the same problems, and no model call.
     // (One run for the two requests: the set and the review, one call each.)
     expect(calls.length - beforePractice).toBe(2);
-    const asked = calls.length;
-    expect(sseDone(await (await post(`/api/sessions/${sessionId}/practice`)).text()).session.items).toHaveLength(made.items.length);
-    expect(calls.length).toBe(asked);
+    // Asked for again once made: the same lesson, and no model call.
+    await preparer.practice(sessionId);
+    expect(calls.length - beforePractice).toBe(2);
 
     // Going back keeps the furthest step reached, so the stepper can go forward again.
     await post(`/api/sessions/${sessionId}/step`, { step: "practice" });
