@@ -276,7 +276,10 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
   const readyItem = item?.state === "ready" ? item : null;
   useEffect(() => {
     if (!readyItem) return;
-    if (!draftIsOf(readyItem, summary.plan)) return onChanged();
+    if (!draftIsOf(readyItem, summary.plan)) {
+      onChanged();
+      return;
+    }
     void api.unqueueLesson(readyItem.id).then(queueChanged).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readyItem?.id, summary.plan?.id]);
