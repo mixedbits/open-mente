@@ -9,6 +9,8 @@ export interface ProviderSummary {
   keyOptional?: boolean;
   /** Ollama: how long it keeps a model loaded after each request, as saved ("" for its own setting). Absent: not offered. */
   keepAlive?: string;
+  /** Ollama: whether its models think before they answer (false once turned off). Absent: not offered. */
+  thinking?: boolean;
   baseUrl: string;
   hasKey: boolean;
 }
@@ -40,6 +42,8 @@ export interface Connection {
   baseUrl?: string;
   /** Ollama's keep_alive; empty: none is sent. */
   keepAlive?: string;
+  /** Ollama: false asks its models not to think before they answer. */
+  thinking?: boolean;
 }
 
 export class ApiError extends Error {}

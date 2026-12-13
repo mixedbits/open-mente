@@ -130,6 +130,31 @@ describe("setup API", () => {
     expect(changed).toBe(1);
   });
 
+  it("keeps Ollama's thinking turned off, without cancelling what's being made", async () => {
+    let changed = 0;
+    await new Promise((r) => server.close(r));
+    server = createGateway({ home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
+    base = `http://127.0.0.1:${await listen(server, 0)}`;
+    const provider = async (id: string) => (await (await fetch(`${base}/api/setup/state`)).json()).providers.find((p: { id: string }) => p.id === id);
+    expect(await provider("ollama")).toMatchObject({ thinking: true });
+    expect((await provider("lmstudio")).thinking).toBeUndefined();
+    await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b", keepAlive: "24h" });
+    expect(changed).toBe(1);
+    await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b", thinking: false });
+    expect(await provider("ollama")).toMatchObject({ thinking: false, keepAlive: "24h" });
+    expect(await readFile(join(home, "openmente.json5"), "utf8")).toContain('"thinking": false');
+    // Leaving it out keeps it; turning it back on forgets it, and leaves the rest. Neither changes which models make things.
+    await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b" });
+    expect(await provider("ollama")).toMatchObject({ thinking: false });
+    await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b", thinking: true });
+    expect(await provider("ollama")).toMatchObject({ thinking: true, keepAlive: "24h" });
+    expect(await readFile(join(home, "openmente.json5"), "utf8")).not.toContain("thinking");
+    // Not Ollama: nothing is kept.
+    await post("/api/setup/save", { provider: "lmstudio", model: "m", thinking: false });
+    expect(await readFile(join(home, "openmente.json5"), "utf8")).not.toContain("thinking");
+    expect(changed).toBe(2);
+  });
+
   it("keeps the port the person set for oMLX", async () => {
     const omlxBase = "http://127.0.0.1:8123/v1";
     await post("/api/setup/save", { provider: "omlx", model: "Qwen3-8B-4bit", apiKey: "om-key", baseUrl: omlxBase });
