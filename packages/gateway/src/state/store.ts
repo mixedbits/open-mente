@@ -16,6 +16,7 @@ import * as learners from "./store/learners.ts";
 import * as sameAs from "./store/same-as.ts";
 import * as goals from "./store/goals.ts";
 import * as subgoals from "./store/subgoals.ts";
+import * as concepts from "./store/concepts.ts";
 
 export * from "./store-types.ts";
 
@@ -225,204 +226,17 @@ export class Store {
   // ---------- concepts & prerequisites ----------
 
   addConcept(goalId: string, c: ConceptInput): string {
-    this.getGoal(goalId);
-    const id = randomUUID();
-    const position = this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM concepts WHERE goal_id = ?", goalId)!.n;
-    try {
-      this.db.run(
-        "INSERT INTO concepts (id, goal_id, title, kind, pack, mastery_criteria, est_hours, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        id,
-        goalId,
-        c.title,
-        c.kind ?? "knowledge",
-        c.pack,
-        c.masteryCriteria,
-        c.estHours ?? null,
-        position,
-      );
-    } catch (err) {
-      if (String(err).includes("UNIQUE")) throw new StateError("conflict", `Concept "${c.title}" already exists in this goal.`);
-      throw err;
-    }
-    this.db.run("INSERT INTO mastery (concept_id, estimate, confidence, evidence_count, updated_at) VALUES (?, NULL, 0, 0, ?)", id, this.iso());
-    return id;
+    return concepts.addConcept(this.#ctx, goalId, c);
   }
 
   /** Record that `prereq` must be mastered before `concept`. Rejects edges that would make a cycle. */
   addPrereq(prereq: string, concept: string): void {
-    if (prereq === concept) throw new StateError("invalid", "A concept can't be its own prerequisite.");
-    const goals = this.db.all<{ goal_id: string }>("SELECT DISTINCT goal_id FROM concepts WHERE id IN (?, ?)", prereq, concept);
-    if (goals.length !== 1 || this.db.all("SELECT 1 FROM concepts WHERE id IN (?, ?)", prereq, concept).length !== 2) {
-      throw new StateError("invalid", "Both concepts must exist in the same goal.");
-    }
-    if (this.reaches(concept, prereq)) {
-      throw new StateError("invalid", "That prerequisite would create a cycle.");
-    }
-    this.db.run("INSERT OR IGNORE INTO prereqs (from_concept, to_concept) VALUES (?, ?)", prereq, concept);
-  }
-
-  /** Is `target` reachable from `start` by following prerequisite → dependent edges? */
-  private reaches(start: string, target: string): boolean {
-    const seen = new Set<string>();
-    const stack = [start];
-    while (stack.length) {
-      const node = stack.pop()!;
-      if (node === target) return true;
-      if (seen.has(node)) continue;
-      seen.add(node);
-      for (const r of this.db.all<{ to_concept: string }>("SELECT to_concept FROM prereqs WHERE from_concept = ?", node)) {
-        stack.push(r.to_concept);
-      }
-    }
-    return false;
+    concepts.addPrereq(this.#ctx, prereq, concept);
   }
 
   /** Concepts in a valid learning order (prerequisites first; ties by creation order). */
   concepts(goalId: string): ConceptView[] {
-    const rows = this.db.all<{
-      id: string;
-      title: string;
-      kind: "knowledge" | "skill";
-      pack: string;
-      mastery_criteria: string;
-      est_hours: number | null;
-      position: number;
-      estimate: number | null;
-      confidence: number | null;
-      evidence_count: number | null;
-    }>(
-      `SELECT c.*, m.estimate, m.confidence, m.evidence_count, m.mastered_at FROM concepts c
-       LEFT JOIN mastery m ON m.concept_id = c.id WHERE c.goal_id = ? ORDER BY c.position`,
-      goalId,
-    );
-    const edges = this.db.all<{ from_concept: string; to_concept: string }>(
-      `SELECT p.from_concept, p.to_concept FROM prereqs p JOIN concepts c ON c.id = p.to_concept WHERE c.goal_id = ?`,
-      goalId,
-    );
-    const misconceptions = this.db.all<{ concept_id: string; description: string }>(
-      `SELECT mi.concept_id, mi.description FROM misconceptions mi JOIN concepts c ON c.id = mi.concept_id
-       WHERE c.goal_id = ? AND mi.status = 'open' ORDER BY mi.created_at`,
-      goalId,
-    );
-
-    // Lessons finished on each concept: progress the roadmap can show before the concept is mastered.
-    const lessonsOf = new Map(
-      this.db
-        .all<{ concept: string | null; n: number }>("SELECT json_extract(blueprint, '$.focus.conceptId') AS concept, COUNT(*) AS n FROM sessions WHERE goal_id = ? AND status = 'done' GROUP BY concept", goalId)
-        .map((r) => [r.concept, r.n]),
-    );
-    const prereqsOf = new Map<string, string[]>(rows.map((r) => [r.id, []]));
-    for (const e of edges) prereqsOf.get(e.to_concept)?.push(e.from_concept);
-
-    const mastery = new Map<string, MasteryEstimate>(
-      rows.map((r) => [r.id, { estimate: r.estimate, confidence: r.confidence ?? 0, evidenceCount: r.evidence_count ?? 0, ...((r as unknown as { mastered_at: string | null }).mastered_at ? { held: true } : {}) }]),
-    );
-    const statusOf = new Map<string, ConceptStatus>();
-    const placed = new Set(rows.filter((r) => (r as unknown as { placed_at: string | null }).placed_at).map((r) => r.id));
-    // Concepts that are the same as one in another goal (D93): where that one stands is where these stand.
-    // (Read directly, not through `concepts()` of the other goal: two goals may each point at the other.)
-    const sameOf = new Map<string, NonNullable<ConceptView["sameAs"]>>();
-    for (const o of this.db.all<{ here: string; id: string; title: string; slug: string; statement: string; placed_at: string | null; estimate: number | null; confidence: number | null; evidence_count: number | null; mastered_at: string | null; lessons: number }>(
-      `SELECT c.id AS here, o.id, o.title, g.slug, g.statement, o.placed_at, m.estimate, m.confidence, m.evidence_count, m.mastered_at,
-         (SELECT COUNT(*) FROM sessions s WHERE s.goal_id = o.goal_id AND s.status = 'done' AND json_extract(s.blueprint, '$.focus.conceptId') = o.id) AS lessons
-       FROM concepts c JOIN concepts o ON o.id = c.same_as JOIN goals g ON g.id = o.goal_id LEFT JOIN mastery m ON m.concept_id = o.id WHERE c.goal_id = ?`,
-      goalId,
-    )) {
-      sameOf.set(o.here, { conceptId: o.id, title: o.title, goalSlug: o.slug, goalStatement: o.statement });
-      mastery.set(o.here, { estimate: o.estimate, confidence: o.confidence ?? 0, evidenceCount: o.evidence_count ?? 0, ...(o.mastered_at ? { held: true } : {}) });
-      // Placed out in either goal counts (until confident evidence says otherwise, as for any placement).
-      if (o.placed_at) placed.add(o.here);
-      lessonsOf.set(o.here, o.lessons);
-    }
-    // Concepts broken down into sub-goals (H2): their progress is the sub-goal's required concepts.
-    const subOf = new Map<string, NonNullable<ConceptView["subgoal"]>>();
-    for (const g of this.db.all<{ id: string; slug: string; statement: string; parent_concept_id: string }>(
-      "SELECT id, slug, statement, parent_concept_id FROM goals WHERE parent_goal_id = ? AND parent_concept_id IS NOT NULL",
-      goalId,
-    )) {
-      const required = this.concepts(g.id).filter((c) => !c.optional);
-      subOf.set(g.parent_concept_id, { slug: g.slug, statement: g.statement, planned: required.length > 0, mastered: required.filter((c) => c.status === "mastered").length, total: required.length });
-    }
-    // Topics covered by a goal the learner already has (D96): the same, but that goal is its own, and may cover topics elsewhere too.
-    for (const r of this.db.all<{ id: string; goal: string; slug: string; statement: string }>(
-      "SELECT c.id, g.id AS goal, g.slug, g.statement FROM concepts c JOIN goals g ON g.id = c.covered_by WHERE c.goal_id = ?",
-      goalId,
-    )) {
-      const required = this.concepts(r.goal).filter((c) => !c.optional);
-      subOf.set(r.id, { slug: r.slug, statement: r.statement, planned: required.length > 0, mastered: required.filter((c) => c.status === "mastered").length, total: required.length, shared: true });
-    }
-    const subMastered = (id: string) => {
-      const sub = subOf.get(id)!;
-      return sub.total > 0 && sub.mastered === sub.total;
-    };
-    const isMastered = (id: string) => (subOf.has(id) ? subMastered(id) : conceptStatus(mastery.get(id), true, placed.has(id)) === "mastered");
-
-    // Strict mode (DESIGN §10): a milestone's concepts wait for every earlier checkpoint to be passed.
-    const goal = this.getGoal(goalId);
-    const gateOf = new Map<string, string>();
-    if (goal.mode === "strict") {
-      const ms = this.db.all<{ id: string; title: string; passed_at: string | null }>("SELECT id, title, passed_at FROM milestones WHERE goal_id = ? ORDER BY position", goalId);
-      const byId = new Map(rows.map((r) => [r.id, r]));
-      const packOf = new Map(rows.filter((r) => !(r as unknown as { optional: number }).optional).map((r) => [r.id, { pack: r.pack, kind: r.kind }]));
-      let blocking: string | null = null;
-      const earlier = new Set<string>();
-      for (const m of ms) {
-        const members = this.db.all<{ concept_id: string }>("SELECT concept_id FROM milestone_concepts WHERE milestone_id = ?", m.id).map((r) => r.concept_id);
-        // A concept also in the blocking (or an earlier) milestone isn't gated by it.
-        if (blocking) for (const c of members) if (!earlier.has(c)) gateOf.set(c, blocking);
-        for (const c of members) earlier.add(c);
-        // A milestone with nothing required that can be tested has no checkpoint to pass: it never blocks.
-        // Topics with their own roadmap (or waiting for one) aren't in the checkpoint: they hold the
-        // milestone only until they're mastered there, so one made of such topics can't lock the rest forever.
-        // Nor are concepts studied in another goal (D93).
-        const apart = (c: string) => subOf.has(c) || sameOf.has(c) || !!(byId.get(c) as unknown as { big: number } | undefined)?.big;
-        const checkpoint = members.some((c) => packOf.has(c) && packFor(packOf.get(c)!) && !apart(c));
-        const waiting = members.some((c) => packOf.has(c) && apart(c) && !isMastered(c));
-        if (!m.passed_at && !blocking && (checkpoint || waiting)) blocking = m.title;
-      }
-    }
-
-    // Kahn's algorithm, picking the earliest-created ready concept each step.
-    const indegree = new Map(rows.map((r) => [r.id, prereqsOf.get(r.id)!.length]));
-    const order: typeof rows = [];
-    const remaining = [...rows];
-    while (remaining.length) {
-      const i = remaining.findIndex((r) => indegree.get(r.id) === 0);
-      const next = remaining.splice(i === -1 ? 0 : i, 1)[0]!;
-      order.push(next);
-      for (const e of edges) if (e.from_concept === next.id) indegree.set(e.to_concept, (indegree.get(e.to_concept) ?? 1) - 1);
-    }
-
-    return order.map((r) => {
-      const prereqs = prereqsOf.get(r.id)!;
-      let status = conceptStatus(mastery.get(r.id), prereqs.every(isMastered), placed.has(r.id));
-      const sub = subOf.get(r.id);
-      // A broken-down concept: mastered when its roadmap is; in progress once that has any mastery; else as its prerequisites allow.
-      if (sub) status = subMastered(r.id) ? "mastered" : sub.mastered > 0 ? "in_progress" : prereqs.every(isMastered) ? "ready" : "locked";
-      const gatedBy = status === "ready" ? (gateOf.get(r.id) ?? null) : null;
-      if (gatedBy) status = "locked";
-      statusOf.set(r.id, status);
-      return {
-        id: r.id,
-        title: r.title,
-        kind: r.kind,
-        pack: r.pack,
-        masteryCriteria: r.mastery_criteria,
-        estHours: r.est_hours,
-        prereqs,
-        mastery: mastery.get(r.id)!,
-        lessons: lessonsOf.get(r.id) ?? 0,
-        status,
-        openMisconceptions: misconceptions.filter((m) => m.concept_id === r.id).map((m) => m.description),
-        placed: placed.has(r.id),
-        gatedBy,
-        optional: !!(r as unknown as { optional: number }).optional,
-        big: (r as unknown as { big: number }).big === 1,
-        ...((r as unknown as { big: number }).big === -1 ? { oneConcept: true } : {}),
-        ...(sub ? { subgoal: sub } : {}),
-        ...(sameOf.has(r.id) ? { sameAs: sameOf.get(r.id)! } : {}),
-      };
-    });
+    return concepts.concepts(this.#ctx, goalId);
   }
 
   // ---------- the same concept in two goals (D93) ----------
@@ -468,27 +282,12 @@ export class Store {
    * rebuild keeps it), and lessons stop suggesting to break it down.
    */
   setBig(conceptId: string, big: boolean): void {
-    this.db.tx(() => {
-      const { goal, concept } = this.conceptWithGoal(conceptId);
-      if (big && (concept.subgoal || concept.status === "mastered")) throw new StateError("conflict", "This concept is mastered or already has its own roadmap.");
-      if (big) sameAs.notShared(this.#ctx, conceptId, "become a big topic");
-      this.db.run("UPDATE concepts SET big = ? WHERE id = ?", big ? 1 : -1, conceptId);
-      const approved = this.db.get<{ id: number; body: string }>("SELECT id, body FROM plans WHERE goal_id = ? AND status = 'approved'", goal.id);
-      if (approved) {
-        const body = JSON.parse(approved.body) as { draft: { concepts: { title: string; big?: boolean | null }[] } };
-        const c = body.draft.concepts.find((x) => x.title === concept.title);
-        if (c) {
-          c.big = big;
-          this.db.run("UPDATE plans SET body = ? WHERE id = ?", JSON.stringify(body), approved.id);
-        }
-      }
-      this.addJournal(goal.id, "plan", big ? `"${concept.title}" marked as a big topic: it gets its own roadmap.` : `"${concept.title}" is studied in lessons, as one concept.`);
-    });
+    concepts.setBig(this.#ctx, conceptId, big);
   }
 
   /** Titles of the goal's optional concepts. */
   optionalTitles(goalId: string): Set<string> {
-    return new Set(this.db.all<{ title: string }>("SELECT title FROM concepts WHERE goal_id = ? AND optional = 1", goalId).map((r) => r.title));
+    return concepts.optionalTitles(this.#ctx, goalId);
   }
 
   // ---------- evidence → mastery ----------
@@ -1129,10 +928,7 @@ export class Store {
 
   /** Find a concept by id, with its goal (for prompts and ownership checks). */
   conceptWithGoal(conceptId: string): { goal: Goal; concept: ConceptView } {
-    const row = this.db.get<{ goal_id: string }>("SELECT goal_id FROM concepts WHERE id = ?", conceptId);
-    if (!row) throw new StateError("not_found", "Concept not found.");
-    const goal = this.getGoal(row.goal_id);
-    return { goal, concept: this.concepts(goal.id).find((c) => c.id === conceptId)! };
+    return concepts.conceptWithGoal(this.#ctx, conceptId);
   }
 
   addItem(conceptId: string, pack: string, type: string, body: unknown, difficulty: number, model: string | null): string {
