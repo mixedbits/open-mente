@@ -1,9 +1,9 @@
 import * as api from "../api.ts";
 import type { AppState } from "./state.ts";
 
-/** What is wrong, above the page: the gateway out of reach, the budget nearly or fully spent, a broken settings file. */
+/** What is wrong, above the page: the gateway out of reach, the budget nearly or fully spent, a broken settings file, a lesson that couldn't be queued. */
 export function alerts(app: AppState) {
-  const { loadError, budget, view, setView, setup } = app;
+  const { loadError, budget, view, setView, setup, studyError, setStudyError } = app;
   return (
     <>
       {loadError && <p className="alert error">Can't reach the OpenMente gateway. Quit the app and open it again.</p>}
@@ -18,6 +18,12 @@ export function alerts(app: AppState) {
       {setup?.configError && (
         <p className="alert error" role="alert">
           Your settings file has a problem, so OpenMente is using defaults: {setup.configError}
+        </p>
+      )}
+      {studyError && (
+        <p className="alert error" role="alert">
+          {studyError}{" "}
+          <button type="button" className="link" onClick={() => setStudyError(null)}>Dismiss</button>
         </p>
       )}
     </>

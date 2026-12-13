@@ -136,6 +136,8 @@ export interface SessionState {
   preparing: boolean;
   /** Lessons set aside when another was opened (PK1): gone back to from their concept's row. */
   parked: { conceptId: string; status: "ready" | "active" }[];
+  /** The concept the next lesson is on when none is chosen, as the gateway decides it; null when there is none. */
+  next?: { id: string; title: string } | null;
   dueCards: DueCard[];
   hasRoadmap: boolean;
 }

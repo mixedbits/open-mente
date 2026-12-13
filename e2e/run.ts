@@ -529,16 +529,21 @@ try {
   await page.getByLabel(/What should it focus on/).fill("Keep it concrete: one worked example per idea");
   await page.getByRole("button", { name: "Start lesson" }).click();
   log("preparing session…");
-  // The session is prepared in the background: a toast (with Cancel) follows you to other pages.
-  const toast = page.locator(".toast");
-  await toast.getByText("Preparing your lesson").waitFor({ timeout: 15_000 });
+  // QS1: the lesson is built through the queue, at its front: the queue's toast (with Cancel and Dismiss) follows
+  // you to other pages, and you stay on the page you were on.
+  const toast = page.locator(".queue-toast");
+  const underWay = /^(Lesson queued|Building a queued lesson)$/;
+  await toast.getByText(underWay).waitFor({ timeout: 15_000 });
   await toast.getByRole("button", { name: "Cancel" }).waitFor({ timeout: 5_000 });
+  await toast.getByRole("button", { name: "Dismiss" }).waitFor({ timeout: 5_000 });
+  if ((await page.locator(".toast").count()) !== 1) throw new Error("more than one toast for a lesson asked for with Start lesson");
+  await page.locator(".plan-facts").waitFor({ timeout: 5_000 });
   await page.getByRole("button", { name: "Standing", exact: true }).click();
-  await toast.getByText("Preparing your lesson").waitFor({ timeout: 15_000 });
-  await shot(page, "04a-preparing-toast");
+  await toast.getByText(underWay).waitFor({ timeout: 15_000 });
+  await shot(page, "04a-study-queue-toast");
   await Promise.race([
-    toast.getByText("Your lesson is ready").waitFor({ timeout: 600_000 }),
-    toast.getByText("Couldn't prepare your lesson").waitFor({ timeout: 600_000 }).then(async () => {
+    toast.getByText("Your queued lesson is ready").waitFor({ timeout: 600_000 }),
+    toast.getByText("Couldn't build a queued lesson").waitFor({ timeout: 600_000 }).then(async () => {
       throw new Error(`session failed: ${await toast.innerText()}`);
     }),
   ]);
@@ -1603,8 +1608,8 @@ try {
     log("read the finished lesson again from its row, with its check answers");
   }
 
-  // Relaxed mode: skip around. "Build and start now", in the menu of a concept that isn't up next, makes a lesson
-  // about it on the spot (T4: the row's own button builds it in the background).
+  // Relaxed mode: skip around. "Build and start now", in the menu of a concept that isn't up next, has a lesson
+  // about it built first, ahead of the queue (T4: the row's own button puts it at the end of the queue).
   const notYet = page.locator("li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).first();
   /** The concept studied out of order: its lesson is ready, so it isn't one to queue (QU1). */
   let studiedOutOfOrder = "";
@@ -1615,8 +1620,9 @@ try {
     if (await notYet.getByRole("button", { name: /^(Study|Queue)$/ }).count()) throw new Error("a concept row still offers Study or Queue");
     await notYet.getByRole("button", { name: /^More for / }).click();
     await notYet.getByRole("menuitem", { name: /^Build and start now/ }).click();
-    await page.locator(".toast").getByText("Your lesson is ready").waitFor({ timeout: 300_000 });
-    await page.locator(".toast").getByRole("button", { name: "Start", exact: true }).click();
+    // Built through the queue, ahead of anything waiting (QS1): its toast offers Start when it is ready.
+    await page.locator(".queue-toast").getByText("Your queued lesson is ready").waitFor({ timeout: 300_000 });
+    await page.locator(".queue-toast").getByRole("button", { name: "Start", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: title }).waitFor({ timeout: 30_000 });
     // Ready to start, or due flashcards first (the warm-up).
     await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().waitFor({ timeout: 60_000 });

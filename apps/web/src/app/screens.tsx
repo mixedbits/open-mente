@@ -111,7 +111,7 @@ function standingScreen(app: AppState, actions: AppActions) {
 
 function homeScreen(app: AppState, actions: AppActions) {
   const { learners, goals, setView, setGoals } = app;
-  return <Home key={learners.find((l) => l.current)?.id ?? ""} goals={goals} onOpenGoal={(slug) => void actions.openGoal(slug)} onStart={(g) => void actions.startSession(g.slug, g.statement, null, null)} onNewGoal={() => setView("goal-new")} onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})} />;
+  return <Home key={learners.find((l) => l.current)?.id ?? ""} goals={goals} onOpenGoal={(slug) => void actions.openGoal(slug)} onStart={(g) => void actions.startSession(g.slug, null, null)} onNewGoal={() => setView("goal-new")} onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})} />;
 }
 
 /** The page for the app's view: null while there is nothing to show for it. */

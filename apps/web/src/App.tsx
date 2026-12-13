@@ -9,14 +9,13 @@ import { AppShell } from "./app/AppShell.tsx";
 import { keepSessionGoal, sessionGoal } from "./app/asked.ts";
 import { Onboarding, onboardingStep } from "./app/Onboarding.tsx";
 import { screenFor } from "./app/screens.tsx";
-import { onboarded, useJobState, useLoadedState, useOpenPageState, type AppState } from "./app/state.ts";
+import { onboarded, useLoadedState, useOpenPageState, type AppState } from "./app/state.ts";
 import { toasts } from "./app/toasts.tsx";
 import { useLessonQueue, useLessonQueueHeld } from "./app/useLessonQueue.ts";
 
 export function App() {
   const loaded = useLoadedState();
   const openPage = useOpenPageState();
-  const jobs = useJobState();
   const { setup, learners, goals, progress, goal, view, setView, setLoadError } = loaded;
   const lessonQueue = useLessonQueue(view === "loading");
   // Changing models pauses the queue: the lesson being built is built again with the new model once that is done.
@@ -25,8 +24,9 @@ export function App() {
   const [budget, setBudget] = useState<BudgetStatus | null>(null);
   const [assessment, setAssessment] = useState<AssessmentStart | null>(null);
   const [standingExam, setStandingExam] = useState<StandingExamStart | null>(null);
+  const [studyError, setStudyError] = useState<string | null>(null);
 
-  const app: AppState = { ...loaded, ...openPage, ...jobs, ...lessonQueue, budget, setBudget, assessment, setAssessment, standingExam, setStandingExam };
+  const app: AppState = { ...loaded, ...openPage, ...lessonQueue, budget, setBudget, assessment, setAssessment, standingExam, setStandingExam, studyError, setStudyError };
   const actions = appActions(app);
 
   useEffect(() => {
@@ -42,6 +42,11 @@ export function App() {
   // A new page starts at the top (and shows any banner), not where the last one was scrolled to.
   useEffect(() => {
     window.scrollTo(0, 0);
+  }, [view, goal?.goal.id]);
+
+  // Why a lesson couldn't be queued is about the page it was asked from: another page doesn't carry it.
+  useEffect(() => {
+    setStudyError(null);
   }, [view, goal?.goal.id]);
 
   const errors = alerts(app);

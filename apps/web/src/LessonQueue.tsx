@@ -221,6 +221,14 @@ export function dismissalsKept(dismissed: ReadonlyMap<string, QueueItem["state"]
   return kept;
 }
 
+/** The dismissals without this item's: it was asked for again, so its toast is shown again. */
+export function dismissalsWithout(dismissed: ReadonlyMap<string, QueueItem["state"]>, id: string): ReadonlyMap<string, QueueItem["state"]> {
+  if (!dismissed.has(id)) return dismissed;
+  const rest = new Map(dismissed);
+  rest.delete(id);
+  return rest;
+}
+
 /**
  * Which queued item the toast is about (QU2): one that failed or is ready, until dismissed (it needs the
  * learner); else, of those waiting or being built, the one the learner queued last. Null when there's nothing to say.

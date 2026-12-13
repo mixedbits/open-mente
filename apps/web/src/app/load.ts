@@ -1,6 +1,5 @@
 import * as api from "../api.ts";
 import type { AppActions } from "./actions.ts";
-import { forgetSessionJob, rememberedSessionJob } from "./asked.ts";
 import type { AppState } from "./state.ts";
 
 export async function openGoal(app: AppState, slug: string) {
@@ -35,16 +34,5 @@ export async function load(app: AppState, actions: AppActions, preferSlug?: stri
     app.setGoal(null);
     app.setView("home");
   }
-  // A session the learner asked for before a reload: pick its toast (and Cancel) up again. Once, at start.
-  // Only what they asked for: the gateway also prepares the next session ahead on its own, with no toast.
-  if (app.resumed.current) return;
-  app.resumed.current = true;
-  // (A roadmap that was being built needs nothing here: it is in the queue, which the gateway keeps, QP1.)
-  const asked = rememberedSessionJob();
-  if (!asked) return;
-  if (!list.some((g) => g.slug === asked.slug)) return forgetSessionJob();
-  const st = await api.getSession(asked.slug).catch(() => null);
-  const ready = st?.session?.status === "ready" && st.session.fresh;
-  if (st?.preparing || ready) void actions.startSession(asked.slug, asked.statement, asked.concept, asked.context, true);
-  else forgetSessionJob();
+  // (What was being built before a reload needs nothing here: it is in the queue, which the gateway keeps.)
 }

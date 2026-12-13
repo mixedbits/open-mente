@@ -80,8 +80,8 @@ function roadmapScreen(app: AppState, actions: AppActions, goal: GoalSummary) {
         setView("worksheet");
       }}
       onOpenGoal={(slug) => void actions.load(slug)}
-      onSession={(context) => void actions.startSession(goal.goal.slug, goal.goal.statement, null, context?.trim() || null)}
-      onStudy={(c) => void actions.startSession(goal.goal.slug, goal.goal.statement, c, null)}
+      onSession={(context) => void actions.startSession(goal.goal.slug, null, context?.trim() || null)}
+      onStudy={(c) => void actions.startSession(goal.goal.slug, c, null)}
       onReadLesson={(id) => actions.readLesson(id, "goal")}
       onQueued={() => void readQueue()}
       onStartQueued={actions.startQueued}

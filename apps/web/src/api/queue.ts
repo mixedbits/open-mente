@@ -33,6 +33,12 @@ export interface LessonQueueView {
 }
 export const getLessonQueue = () => call<LessonQueueView>("/api/lesson-queue");
 export const queueLesson = (goal: string, conceptId: string, context: string | null = null) => sendAs<LessonQueueView>("POST", "/api/lesson-queue", { goal, conceptId, context });
+/**
+ * Have a lesson built to study now ("Start lesson", "Study": QS1): it goes ahead of everything that is waiting.
+ * `item`: the lesson in the queue (the one already there, when it was asked for before).
+ */
+export const queueLessonFirst = (goal: string, conceptId: string, context: string | null) =>
+  sendAs<LessonQueueView & { item: QueueItem }>("POST", "/api/lesson-queue", { goal, conceptId, context, front: true });
 /** Have the practice problems of a lesson under way made, through the queue (PQ1). */
 export const queuePractice = (sessionId: string) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/practice", { sessionId });
 /** Have a goal's roadmap built through the queue (QP1). `feedback`: what to change in the draft there is. */
