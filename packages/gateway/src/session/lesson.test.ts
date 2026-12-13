@@ -414,3 +414,46 @@ describe("a reading, writing or language lesson for a school student (EP1, D119)
     expect(seen).not.toContain(CORE);
   });
 });
+
+describe("a social studies lesson for a school student (SP1, D120)", () => {
+  const write = (grade: string | null, pack: string, statement = "World history", title = "The Roman Republic") =>
+    generateLesson(
+      { streamer, config: ConfigSchema.parse({ models: { primary: "a/b" } }), resolve: async () => ({ provider: {} as never, modelId: "m", apiKey: "k" }) },
+      { statement, targetLevel: "working", targetNote: null, language: "en", audienceGrade: grade } as unknown as Goal,
+      { title, pack, masteryCriteria: "Explain it", prereqs: [], mastery: { estimate: null, confidence: 0, evidenceCount: 0 }, lessons: 0 } as unknown as ConceptView,
+      { minutes: 20, remediation: [], prereqTitles: [] },
+    );
+  const CORE = "Teaching social studies (history, geography, civics, economics) to a school student";
+  const ASIDE = "If this concept is social studies (history, geography, civics or government, economics), teach it as follows; if it is another subject, leave this aside.";
+  const HEADS = { k2: "For kindergarten to grade 2 (concrete social understanding)", "35": "For grades 3 to 5 (connected knowledge, guided inquiry)", "68": "For grades 6 to 8 (disciplinary analysis)", "912": "For grades 9 to 12 (synthesis, independent investigation)" };
+
+  it("is told how social studies is taught, with the part for the student's grade band and no other; sources real or labelled, no side taken", { timeout: 180_000 }, async () => {
+    reply = { ...lesson, workedExamples: [] };
+    for (const [grade, band] of [["2", "k2"], ["3", "35"], ["6", "68"], ["10", "912"]] as const) {
+      await write(grade, "history");
+      expect(seen).toContain(CORE);
+      expect(seen).toContain("Never invent a quotation, a document, a citation or a figure and present it as real");
+      expect(seen).toContain("Never prescribe a political belief.");
+      expect(seen).toContain("Never tell the student to look at a picture or a map that isn't there.");
+      expect(seen).toContain("A source's words are never reworded");
+      expect(seen).toContain("Don't assume a country.");
+      expect(seen).toContain("where they differ, those hold");
+      expect(seen).not.toContain(ASIDE);
+      for (const [id, head] of Object.entries(HEADS)) expect(seen.includes(head), `${head} for grade ${grade}`).toBe(id === band);
+    }
+  });
+
+  it("for a concept planned as general, is given it only when its words say social studies; not without a grade, nor for other subjects", { timeout: 180_000 }, async () => {
+    reply = { ...lesson, workedExamples: [] };
+    await write("7", "general", "Middle school civics", "The three branches of government");
+    expect(seen).toContain(ASIDE);
+    expect(seen).toContain(HEADS["68"]);
+    // Not literacy: the two don't come together unless the words say both.
+    expect(seen).not.toContain("Teaching language arts and literacy");
+    // (Words that only look like it don't bring it in: a mind map, country music, fuel economy.)
+    for (const [grade, pack, statement, title] of [[null, "history", "World history", "Rome"], ["7", "general", "Learn the recorder", "Quarter notes"], ["7", "general", "Study skills", "Mind maps for your notes"], ["7", "general", "Guitar", "Country music strumming"], ["7", "general", "Cars", "Fuel economy"], ["7", "math", "Algebra", "Slopes"], ["7", "science", "Biology", "Cells"]] as const) {
+      await write(grade, pack, statement, title);
+      expect(seen, `${pack}: ${statement}`).not.toContain(CORE);
+    }
+  });
+});
