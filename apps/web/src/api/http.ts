@@ -1,0 +1,49 @@
+export class ApiError extends Error {}
+
+export async function call<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, body === undefined ? {} : {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as { message?: string };
+  if (!res.ok) throw new ApiError(data.message ?? `Request failed (${res.status}).`);
+  return data as T;
+}
+
+/** Read a server-sent-event stream from a POST response, calling onEvent(name, data) per event. */
+export async function readEvents(res: Response, onEvent: (name: string, data: unknown) => void): Promise<void> {
+  if (!res.ok || !res.body) {
+    const data = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new ApiError(data.message ?? `Request failed (${res.status}).`);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value;
+    let split: number;
+    while ((split = buffer.indexOf("\n\n")) !== -1) {
+      const frame = buffer.slice(0, split);
+      buffer = buffer.slice(split + 2);
+      const name = /^event: (.+)$/m.exec(frame)?.[1];
+      const data = /^data: (.+)$/m.exec(frame)?.[1];
+      if (name && data) onEvent(name, JSON.parse(data));
+    }
+  }
+}
+
+export async function send<T>(method: "PUT" | "POST", path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = (await res.json().catch(() => ({}))) as { message?: string };
+  if (!res.ok) throw new ApiError(data.message ?? `Request failed (${res.status}).`);
+  return data as T;
+}
+
+export async function sendAs<T>(method: "PUT" | "POST" | "PATCH" | "DELETE", path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = (await res.json().catch(() => ({}))) as { message?: string };
+  if (!res.ok) throw new ApiError(data.message ?? `Request failed (${res.status}).`);
+  return data as T;
+}

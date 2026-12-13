@@ -1,0 +1,137 @@
+import { ApiError, call, readEvents, send, sendAs } from "./http.ts";
+import type { Goal } from "./goals.ts";
+import type { Estimate } from "./usage.ts";
+
+// Research spaces (RS1): a goal that owns its material.
+export interface SpaceMaterial {
+  sourceId: number;
+  title: string;
+  url: string | null;
+  site: string | null;
+  words: number;
+  retrievedAt: string;
+  /** The material's own headings, in order. */
+  sections: { heading: string; words: number; /** The block of the copy it starts at. */ block: number }[];
+}
+export interface SpaceDepth {
+  id: "gist" | "conversational" | "working" | "expert";
+  label: string;
+  /** What you can do at this depth. */
+  can: string;
+  target: Goal["targetLevel"];
+  /** How many concepts (so, roughly, sessions) the path has. */
+  concepts: [number, number];
+  /** Planning the path once, and its sessions; null when it can't be estimated. */
+  estimate: { plan: Estimate; sessions: Estimate } | null;
+}
+export interface SpaceView {
+  material: SpaceMaterial[];
+  depth: SpaceDepth["id"] | null;
+  depths: SpaceDepth[];
+  /** The model that plans and teaches, and whether it runs on this computer. */
+  model: { ref: string; refs: string[]; local: boolean } | null;
+  /** Asking the tutor about the document: the model that answers, whether it runs on this computer, and what one question would cost. */
+  ask?: { estimate: Estimate | null; model: string; local: boolean } | null;
+  /** What "Check my understanding" on a tutor reply costs. */
+  check?: { estimate: Estimate | null } | null;
+}
+/** A turn of the conversation with the tutor beside a space's document (RN2). */
+/** One sentence of a tutor's reply: with a quote it is what the document says (checked against the copy); without, the tutor's own explanation. */
+export interface TutorSentence {
+  text: string;
+  quote: string | null;
+  sourceId: number | null;
+  title: string | null;
+  where: string | null;
+}
+export interface SpaceMessage {
+  id: number;
+  role: "user" | "tutor";
+  text: string;
+  /** For a question: the passage it was about. */
+  quote: string | null;
+  /** For a reply: its sentences. One with a quote is what the document says, checked against the copy; one without is the tutor's own explanation. */
+  sentences: TutorSentence[] | null;
+  /** Sentences left out because their quote wasn't in the document. */
+  dropped: number;
+  /** For a reply: goals the tutor suggested, each of which can be started as a goal of its own. */
+  goals: { title: string; why: string }[];
+  /** For a reply: works of art it is about, looked up and shown under it. */
+  artworks: { artist: string | null; title: string }[];
+  /** For a reply: vectors the tutor asked to have drawn under it, as the lines of a block. */
+  drawing?: string | null;
+  /** For a reply: the term it defines (a few selected words, explained). Shown as a definition. */
+  term: string | null;
+  /** The document that term was selected in. */
+  termSourceId: number | null;
+  /** For a reply: you explained it back and had that checked. The latest try. */
+  check: { explanation: string; score: number; feedback: string; /** This try is what the notebook now holds. */ kept: boolean; /** The note an explanation of this reply is kept as, from this try or an earlier one. */ noteId: number | null; model: string | null } | null;
+  createdAt: string;
+}
+// Goals a tutor suggested (D67), for any goal or space: the ones started from it, and starting one. No model is called.
+const suggestedPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/suggested-goals`;
+/** A goal started from a goal's or space's tutor, with how far it has got (no concepts until its roadmap is built). */
+export interface StartedGoal {
+  title: string;
+  slug: string;
+  mastered: number;
+  total: number;
+}
+export const startedGoals = (slug: string) => call<{ started: StartedGoal[] }>(suggestedPath(slug)).then((r) => r.started);
+/** Start a suggested goal. From a space's recommended goals, the sections it names become the goal's document. */
+export const startSuggestedGoal = (slug: string, suggestion: { title: string; why: string; sections?: string[] }) =>
+  send<{ slug: string; started: StartedGoal[] }>("POST", suggestedPath(slug), { title: suggestion.title, why: suggestion.why, ...(suggestion.sections?.length ? { sections: suggestion.sections } : {}) });
+/** A goal recommended for understanding a space's document: the sections it comes from, and roughly how long it takes. */
+export interface RecommendedGoal {
+  title: string;
+  why: string;
+  sections: string[];
+  hours: number | null;
+}
+/** A space's Goals tab: what was last recommended, what the tutor suggested, what was started, and what recommending costs. */
+export interface SpaceGoals {
+  recommended: { background: RecommendedGoal[]; ideas: RecommendedGoal[]; depth: string | null; createdAt: string } | null;
+  suggested: { title: string; why: string }[];
+  started: StartedGoal[];
+  /** Where each of the document's sections is, by the name a goal gives it. */
+  sections: { label: string; sourceId: number; block: number }[];
+  depth: string | null;
+  ask: { estimate: Estimate | null; model: string; local: boolean } | null;
+}
+const spaceGoalsPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/space/goals`;
+export const getSpaceGoals = (slug: string) => call<SpaceGoals>(spaceGoalsPath(slug));
+export const recommendSpaceGoals = (slug: string) => send<SpaceGoals>("POST", spaceGoalsPath(slug), {});
+const tutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/space/tutor`;
+export const getSpaceTutor = (slug: string) => call<{ messages: SpaceMessage[] }>(tutorPath(slug)).then((r) => r.messages);
+/** Ask the tutor: a question, a selected passage to ask about, or a passage to have explained simply. Returns the two new turns. */
+/**
+ * The reply arrives sentence by sentence: `onSentence` is called with each one as soon as the model
+ * has written it and its quote has been checked. Resolves with the two saved turns when it's done.
+ */
+export async function askSpaceTutor(
+  slug: string,
+  turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean },
+  onSentence: (s: TutorSentence) => void,
+): Promise<SpaceMessage[]> {
+  const res = await fetch(tutorPath(slug), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...turn, stream: true }) });
+  let messages: SpaceMessage[] | null = null;
+  let failed: string | null = null;
+  await readEvents(res, (name, data) => {
+    if (name === "sentence") onSentence((data as { sentence: TutorSentence }).sentence);
+    else if (name === "done") messages = (data as { messages: SpaceMessage[] }).messages;
+    else if (name === "error") failed = (data as { message: string }).message;
+  });
+  if (failed || !messages) throw new ApiError(failed ?? "The tutor's reply was cut off. Ask again.");
+  return messages;
+}
+/** Explain a tutor reply back and have it checked: the reply comes back with the check on it. */
+export const checkSpaceUnderstanding = (slug: string, messageId: number, explanation: string) =>
+  sendAs<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/check`, { explanation }).then((r) => r.message);
+export const clearSpaceTutor = (slug: string) => sendAs<{ messages: SpaceMessage[] }>("DELETE", tutorPath(slug), {}).then((r) => r.messages);
+
+/** Start a space from a link, or from a document's text. No model is called. */
+export const createSpace = (input: ({ url: string } | { title: string; text: string }) & { /** How well you want to understand it. */ depth?: SpaceDepth["id"] }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);
+/** Add another link, file or pasted text to a space. No model is called. */
+export const addSpaceMaterial = (slug: string, input: { url: string } | { title: string; text: string }) => send<{ material: SpaceMaterial[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/material`, input);
+export const getSpace = (slug: string) => call<SpaceView>(`/api/goals/${encodeURIComponent(slug)}/space`);
+export const chooseSpaceDepth = (slug: string, depth: SpaceDepth["id"]) => send<{ depth: SpaceDepth["id"]; targetLevel: Goal["targetLevel"] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/depth`, { depth });
