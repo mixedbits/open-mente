@@ -474,7 +474,9 @@ describe("a science lesson for a school student (SE1, D121)", () => {
     for (const [grade, band] of [["K", "k2"], ["4", "35"], ["8", "68"], ["9", "912"]] as const) {
       await write(grade, "science");
       expect(seen).toContain(CORE);
-      expect(seen).toContain("Safety comes first, and the student is on their own");
+      expect(seen).toContain("a hands-on step is allowed only when it is safe for them to do entirely alone");
+      expect(seen).toContain("Every hands-on step is optional");
+      expect(seen).toContain("Never code, a spreadsheet or other software.");
       expect(seen).toContain("Never fabricate an observation, a source or a result and present it as real.");
       expect(seen).toContain("where they differ, those hold");
       for (const [id, head] of Object.entries(HEADS)) expect(seen.includes(head), `${head} for grade ${grade}`).toBe(id === band);
