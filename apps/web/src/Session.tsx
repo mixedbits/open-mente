@@ -928,8 +928,10 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               // session is active. Warm-up is left out: its cards are rated once, and it isn't a step to return to.
               const furthest = STEP_ORDER.indexOf(laterStep(reached, step));
               // Check and Practice are ticked only once finished. Gone past unfinished, they keep their number.
-              const finished = s === "check" ? checksAnswered(session) : s === "practice" ? practiceTried(session, items, reviewItems) : true;
-              const done = s !== step && STEP_ORDER.indexOf(s) < furthest && finished;
+              const passed = s !== step && STEP_ORDER.indexOf(s) < furthest;
+              let done = passed;
+              if (s === "check") done = passed && checksAnswered(session);
+              if (s === "practice") done = passed && practiceTried(session, items, reviewItems);
               // Practice can be gone to ahead of time: its problems are made on getting there (PD1).
               const visited = s !== step && s !== "warmup" && (STEP_ORDER.indexOf(s) <= furthest || s === "practice");
               const label = (
