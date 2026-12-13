@@ -4,6 +4,8 @@ import { StateError } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { checkStudyable, type SessionDeps } from "./session.ts";
 import { planBuildsFor } from "../planner/builds.ts";
+import { loadConfig, openmenteHome } from "../config.ts";
+import { checkCanBuild } from "./plan-build.ts";
 
 const AddSchema = z.strictObject({
   goal: z.string().min(1).max(100),
@@ -12,6 +14,11 @@ const AddSchema = z.strictObject({
   context: z.string().trim().max(1000).optional().nullable(),
 });
 const PracticeSchema = z.strictObject({ sessionId: z.string().min(1).max(64) });
+const PlanSchema = z.strictObject({
+  goal: z.string().min(1).max(100),
+  /** What the learner asked to change in the draft there is. */
+  feedback: z.string().trim().max(2000).optional().nullable(),
+});
 const MoveSchema = z.strictObject({ by: z.union([z.literal(-1), z.literal(1)]) });
 const HoldSchema = z.strictObject({ held: z.boolean() });
 
@@ -20,6 +27,7 @@ const HoldSchema = z.strictObject({ held: z.boolean() });
  * GET    /api/lesson-queue              — every learner's queued lessons, and whether the queue is held
  * POST   /api/lesson-queue              — { goal, conceptId, context? } add a lesson to the end
  * POST   /api/lesson-queue/practice     — { sessionId } have the practice problems of a lesson under way made (PQ1)
+ * POST   /api/lesson-queue/plan         — { goal, feedback? } have the goal's roadmap built (QP1)
  * DELETE /api/lesson-queue/:id          — take it out (a lesson it built and nobody started goes with it)
  * POST   /api/lesson-queue/:id/retry    — build a lesson that failed again
  * POST   /api/lesson-queue/:id/move     — { by: -1 | 1 } earlier or later
@@ -41,7 +49,8 @@ export async function handleQueue(deps: SessionDeps, req: IncomingMessage, res: 
     for (const id of planBuildsFor(store).building()) items.push({ kind: "roadmap", what: name(id) ?? "a goal" });
     for (const id of deps.preparer?.preparing() ?? []) items.push({ kind: "lesson", what: name(id) ?? "a goal" });
     const queued = deps.lessonQueue?.building();
-    if (queued) items.push({ kind: "queued", what: queued.conceptTitle });
+    // (A roadmap the queue is building is among the roadmaps above.)
+    if (queued && queued.kind !== "plan") items.push({ kind: "queued", what: queued.conceptTitle ?? "a lesson" });
     sendJson(res, 200, { items });
     return true;
   }
@@ -62,6 +71,14 @@ export async function handleQueue(deps: SessionDeps, req: IncomingMessage, res: 
     if (path === "/api/lesson-queue/practice" && method === "POST") {
       const { sessionId } = PracticeSchema.parse(await readJsonBody(req));
       const item = queue.addPractice(sessionId);
+      return void sendJson(res, 200, { item, ...queue.view() }), true;
+    }
+    if (path === "/api/lesson-queue/plan" && method === "POST") {
+      const { goal: ref, feedback } = PlanSchema.parse(await readJsonBody(req));
+      const goal = store.getGoal(ref);
+      // A build of it already running (asked for another way) is the one the queue follows: nothing new is started.
+      if (!planBuildsFor(store).isBuilding(goal.id)) checkCanBuild(store, goal, await loadConfig(deps.home ?? openmenteHome()));
+      const item = queue.addPlan(goal.id, feedback?.trim() || null);
       return void sendJson(res, 200, { item, ...queue.view() }), true;
     }
     if (path === "/api/lesson-queue/hold" && method === "POST") {

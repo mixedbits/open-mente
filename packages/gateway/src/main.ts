@@ -11,6 +11,7 @@ import { Verifier } from "./verify/verifier.ts";
 import { SessionPreparer } from "./session/prepare.ts";
 import { LessonQueue } from "./session/queue.ts";
 import { planBuildsFor } from "./planner/builds.ts";
+import { planBuilder } from "./planner/run-build.ts";
 import { whyNotStudyable } from "./api/session.ts";
 import { SessionScheduler } from "./session/scheduler.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
@@ -63,7 +64,11 @@ Assessments.recoverInterrupted(store);
 StandingExams.recoverInterrupted(store);
 const preparer = new SessionPreparer({ store, streamer, verifier, art, home });
 // Lessons the learner queued (QU1): built one after another, picked up where they were left.
-const lessonQueue = new LessonQueue(store, preparer, { studyable: (goalId, conceptId) => whyNotStudyable(store, goalId, conceptId) });
+// A goal's roadmap is built through it too (QP1).
+const lessonQueue = new LessonQueue(store, preparer, {
+  studyable: (goalId, conceptId) => whyNotStudyable(store, goalId, conceptId),
+  buildPlan: planBuilder({ store, streamer, home }),
+});
 /** The models were changed: what was being created with the old ones is cancelled (D107); queued lessons are built again. */
 const onModelsChanged = () => {
   planBuildsFor(store).cancelAll();

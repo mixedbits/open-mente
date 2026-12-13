@@ -216,15 +216,19 @@ export type QueueState = "waiting" | "building" | "ready" | "failed";
 /** A lesson in the queue, with what the queue page shows of it (QU1). */
 export interface QueueRow {
   id: string;
-  /** A lesson to build, or the practice problems of the lesson under way in `sessionId` (PQ1). */
-  kind: "lesson" | "practice";
+  /**
+   * A lesson to build, the practice problems of the lesson under way in `sessionId` (PQ1), or the goal's roadmap
+   * (QP1: it is about no concept, and `context` is what the learner asked to change).
+   */
+  kind: "lesson" | "practice" | "plan";
   goalId: string;
   goalSlug: string;
   goalStatement: string;
   learnerId: string;
   learnerName: string | null;
-  conceptId: string;
-  conceptTitle: string;
+  /** Null for a roadmap. */
+  conceptId: string | null;
+  conceptTitle: string | null;
   context: string | null;
   position: number;
   state: QueueState;

@@ -1,5 +1,7 @@
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { friendlyModelError } from "../api/setup.ts";
+import { planBuildsFor, type BuildEnd, type BuildEvent } from "../planner/builds.ts";
+import type { PlanBuilder } from "../planner/run-build.ts";
 import { StateError, type QueueRow, type Store } from "../state/store.ts";
 import type { Blueprint } from "./blueprint.ts";
 import type { PrepareProgress, SessionAssets, SessionPreparer } from "./prepare.ts";
@@ -35,6 +37,7 @@ export class LessonQueue {
   readonly #store: Store;
   readonly #preparer: SessionPreparer;
   readonly #studyable: Studyable;
+  readonly #buildPlan: PlanBuilder;
   #running: { id: string; abort: AbortController; why: "models" | "removed" | null } | null = null;
   #heldUntil = 0;
   #wake: ReturnType<typeof setTimeout> | null = null;
@@ -45,10 +48,11 @@ export class LessonQueue {
   #idle: Promise<void> = Promise.resolve();
   #now: () => number;
 
-  constructor(store: Store, preparer: SessionPreparer, opts: { studyable: Studyable; now?: () => number; gapMs?: number }) {
+  constructor(store: Store, preparer: SessionPreparer, opts: { studyable: Studyable; buildPlan: PlanBuilder; now?: () => number; gapMs?: number }) {
     this.#store = store;
     this.#preparer = preparer;
     this.#studyable = opts.studyable;
+    this.#buildPlan = opts.buildPlan;
     this.#now = opts.now ?? Date.now;
     this.#gapMs = opts.gapMs ?? GAP_MS;
   }
@@ -98,6 +102,23 @@ export class LessonQueue {
     const session = this.#store.session(sessionId);
     const focus = (session.blueprint as Blueprint).focus!;
     const row = this.#store.enqueuePractice(session.goalId, focus.conceptId, sessionId);
+    this.#kick();
+    return row;
+  }
+
+  /**
+   * Have a goal's roadmap built (QP1): `feedback` is what the learner asked to change in the draft there is. Like
+   * practice, it goes ahead of the lessons that are waiting and doesn't count toward the most the queue holds.
+   * One item per goal: asked for again while it waits or is built, it is that item; one that failed, or whose
+   * draft is ready, is replaced by what is asked for now. (The route checks first that the goal can be planned.)
+   */
+  addPlan(goalId: string, feedback: string | null): QueueRow {
+    this.#store.tidyLessonQueue();
+    const same = this.#store.lessonQueue().find((q) => q.kind === "plan" && q.goalId === goalId);
+    const underWay = same?.state === "waiting" || same?.state === "building";
+    if (same && underWay) return same;
+    if (same) this.#store.dequeueLesson(same.id);
+    const row = this.#store.enqueuePlan(goalId, feedback);
     this.#kick();
     return row;
   }
@@ -244,23 +265,62 @@ export class LessonQueue {
     }
   }
 
+  /** Why a roadmap couldn't be built, with its first problems when the planner named some. */
+  #planFailure(end: Extract<BuildEnd, { type: "error" }>): string {
+    if (!end.problems?.length) return end.message;
+    return `${end.message} (${end.problems.slice(0, 2).join("; ")})`;
+  }
+
+  /**
+   * Build a goal's roadmap (QP1). It is the gateway's one build for the goal (`PlanBuilds`): a page can listen to
+   * it, POST /plan/cancel stops it, and one already running for the goal is joined instead of starting another.
+   */
+  async #buildRoadmap(item: QueueRow, abort: AbortController): Promise<void> {
+    const store = this.#store;
+    const builds = planBuildsFor(store);
+    const gone = () => !store.queueItemExists(item.id);
+    const goal = store.getGoal(item.goalId);
+    store.updateQueueItem(item.id, { state: "building", stage: null, message: null });
+    // A build of it that was just cancelled is let finish first, so this never joins a dying one.
+    if (builds.isStopping(goal.id)) await builds.settled(goal.id);
+    let end = { type: "cancelled" } as BuildEnd;
+    const listener = (e: BuildEvent) => {
+      if (e.type !== "progress") end = e;
+      else if (!gone()) store.updateQueueItem(item.id, { stage: JSON.stringify(e.progress) });
+    };
+    // Taken out of the queue, or the models changed: the build is stopped, and nothing is saved.
+    abort.signal.addEventListener("abort", () => builds.cancel(goal.id));
+    if (abort.signal.aborted) return;
+    await builds.build(goal.id, listener, (signal, onProgress) => this.#buildPlan(goal, item.context, signal, onProgress));
+
+    if (gone()) return;
+    if (end.type === "done") return void store.updateQueueItem(item.id, { state: "ready", stage: null });
+    if (end.type === "error") return void store.updateQueueItem(item.id, { state: "failed", stage: null, message: this.#planFailure(end) });
+    // Stopped because the models changed: built again with the new ones. Stopped any other way (Cancel): dropped.
+    if (this.#running?.why === "models") store.updateQueueItem(item.id, { state: "waiting", stage: null });
+    else store.dequeueLesson(item.id);
+  }
+
   async #build(item: QueueRow, abort: AbortController): Promise<void> {
     if (item.kind === "practice") return this.#buildPractice(item, abort);
+    if (item.kind === "plan") return this.#buildRoadmap(item, abort);
+    // (A lesson is about a concept: only a roadmap has none.)
+    const conceptId = item.conceptId!;
     const store = this.#store;
     const gone = () => !store.queueItemExists(item.id);
     // Still something a lesson can be made about: it may have become a big topic, been broken down or linked since.
     // (Or studied another way since it was queued: then there is nothing to build.)
-    const why = this.#studyable(item.goalId, item.conceptId) ?? this.#alreadyThere(item.goalId, item.conceptId, item.context);
+    const why = this.#studyable(item.goalId, conceptId) ?? this.#alreadyThere(item.goalId, conceptId, item.context);
     if (why) return void store.updateQueueItem(item.id, { state: "failed", stage: null, message: why });
     store.updateQueueItem(item.id, { state: "building", stage: "planning", message: null });
     try {
-      const session = await this.#preparer.build(item.goalId, item.conceptId, item.context, (p: PrepareProgress) => !gone() && store.updateQueueItem(item.id, { stage: p.stage }), abort.signal);
+      const session = await this.#preparer.build(item.goalId, conceptId, item.context, (p: PrepareProgress) => !gone() && store.updateQueueItem(item.id, { stage: p.stage }), abort.signal);
       if (gone()) {
         // Taken out of the queue just as it was finished: the lesson goes with it.
         store.updateSession(session.id, { status: "discarded" });
         return;
       }
-      if ((session.blueprint as Blueprint).focus?.conceptId !== item.conceptId) {
+      if ((session.blueprint as Blueprint).focus?.conceptId !== conceptId) {
         store.updateSession(session.id, { status: "discarded" });
         return void store.updateQueueItem(item.id, { state: "failed", stage: null, message: "A lesson can't be made about this concept now." });
       }

@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { Rating } from "ts-fsrs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { renderJournal, renderLearner, renderPlan } from "../workspace/render.ts";
@@ -595,6 +596,39 @@ describe("spaced repetition", () => {
     // The older copy where neither was reviewed; the reviewed copy, though newer, where one was.
     expect(ids).toEqual(["a1", "b2"]);
     expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM review_log")!.n).toBe(1);
+  });
+});
+
+describe("migration 51: the queue holds roadmaps too (QP1)", () => {
+  it("keeps the lessons and practice already queued, and takes a roadmap, which is about no concept", () => {
+    const path = join(dir, "before-plans.sqlite");
+    const raw = new DatabaseSync(path);
+    raw.exec("PRAGMA foreign_keys = ON;");
+    for (const sql of MIGRATIONS.slice(0, 50)) raw.exec(sql);
+    raw.exec(`PRAGMA user_version = 50;
+      INSERT INTO learners (id, name, language, timezone, current, created_at, updated_at) VALUES ('l1', 'Ada', 'en', 'UTC', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+      INSERT INTO goals (id, slug, kind, statement, weekly_hours, target_level, mode, language, learner_id, created_at, updated_at)
+        VALUES ('g1', 'biology', 'competence', 'Biology', 3, 'working', 'relaxed', 'en', 'l1', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+      INSERT INTO concepts (id, goal_id, title, pack, mastery_criteria, position) VALUES ('c1', 'g1', 'Osmosis', 'general', 'x', 0);
+      INSERT INTO sessions (id, goal_id, status, inputs_hash, blueprint, created_at) VALUES ('s1', 'g1', 'active', 'h', '{}', '2026-12-01T00:00:00Z');
+      INSERT INTO lesson_queue (id, kind, goal_id, concept_id, context, position, state, stage, message, session_id, created_at) VALUES
+        ('q1', 'lesson', 'g1', 'c1', 'only water potential', 1, 'failed', NULL, 'The model is out of service.', NULL, '2026-12-01T00:00:01Z'),
+        ('q2', 'practice', 'g1', 'c1', NULL, 0, 'building', 'practice', NULL, 's1', '2026-12-01T00:00:02Z');`);
+    raw.close();
+    const old = new Store(path, () => clock);
+    try {
+      expect(old.lessonQueue().map((q) => [q.id, q.kind, q.conceptTitle, q.context, q.position, q.state, q.stage, q.message, q.sessionId, q.createdAt])).toEqual([
+        ["q2", "practice", "Osmosis", null, 0, "building", "practice", null, "s1", "2026-12-01T00:00:02Z"],
+        ["q1", "lesson", "Osmosis", "only water potential", 1, "failed", null, "The model is out of service.", null, "2026-12-01T00:00:01Z"],
+      ]);
+      expect(old.db.get("SELECT name FROM sqlite_master WHERE name = 'lesson_queue_order'")).toBeDefined();
+      const plan = old.enqueuePlan("g1", "Fewer concepts");
+      expect(plan).toMatchObject({ kind: "plan", conceptId: null, conceptTitle: null, context: "Fewer concepts", goalSlug: "biology", state: "waiting" });
+      // Only a roadmap is about no concept.
+      expect(() => old.db.run("INSERT INTO lesson_queue (id, kind, goal_id, position, state, created_at) VALUES ('q3', 'lesson', 'g1', 5, 'waiting', 'now')")).toThrow();
+    } finally {
+      old.close();
+    }
   });
 });
 

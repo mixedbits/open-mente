@@ -617,6 +617,11 @@ export class Store {
     return queue.enqueuePractice(this.#ctx, goalId, conceptId, sessionId);
   }
 
+  /** Add the building of a goal's roadmap to the queue (QP1), ahead of the lessons that are waiting. */
+  enqueuePlan(goalId: string, feedback: string | null): QueueRow {
+    return queue.enqueuePlan(this.#ctx, goalId, feedback);
+  }
+
   updateQueueItem(id: string, patch: Partial<{ state: QueueState; stage: string | null; message: string | null; sessionId: string | null }>): void {
     queue.updateQueueItem(this.#ctx, id, patch);
   }

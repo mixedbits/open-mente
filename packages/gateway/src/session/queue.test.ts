@@ -12,6 +12,10 @@ import { Store } from "../state/store.ts";
 import { SessionPreparer } from "./prepare.ts";
 import { whyNotStudyable } from "../api/session.ts";
 import { LessonQueue } from "./queue.ts";
+import { planBuildsFor } from "../planner/builds.ts";
+import { DraftSchema } from "../planner/draft.ts";
+import type { PlanBuilder } from "../planner/run-build.ts";
+import { timeFit } from "../planner/timefit.ts";
 
 const LESSON = {
   title: "Lesson",
@@ -53,8 +57,36 @@ let base: string;
 let slug: string;
 let goalId: string;
 const concept: Record<string, string> = {};
+
+const DRAFT = DraftSchema.parse({
+  summary: "Atoms first, then bonds, then reactions.",
+  capstone: { description: "Explain why salt dissolves.", rubric: ["Names the bonds", "Explains the energy"] },
+  concepts: [
+    { key: "atoms", title: "Atoms", masteryCriteria: "Describe an atom", estHours: 2, pack: "general" },
+    { key: "bonds", title: "Bonds", masteryCriteria: "Tell ionic from covalent", estHours: 2, pack: "general", prereqs: ["atoms"] },
+    { key: "reactions", title: "Reactions", masteryCriteria: "Balance an equation", estHours: 2, pack: "general", prereqs: ["bonds"] },
+  ],
+  milestones: [{ title: "Foundations", conceptKeys: ["atoms", "bonds", "reactions"], checkpoint: "Explain a simple reaction" }],
+});
+/** "hang": the roadmap isn't finished until the build is stopped. "fail": the planner gives up. */
+let planMode: "done" | "hang" | "fail" = "done";
+/** Each roadmap the queue's build was asked for: the goal, and what was asked to change. */
+let planned: [string, string | null][] = [];
+/** The roadmap build the queue is given, in place of the planner. */
+const buildPlan: PlanBuilder = async (goal, feedback, signal, onProgress) => {
+  planned.push([goal.slug, feedback]);
+  onProgress({ stage: "thinking" });
+  if (planMode === "hang") {
+    await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+    return { type: "cancelled" };
+  }
+  if (planMode === "fail") return { type: "error", message: "The draft didn't hold together.", problems: ["No milestones", "No capstone", "No summary"] };
+  const fit = timeFit({ studyHours: 2, weeklyHours: 1, deadline: null, profileWeeklyHours: 1 });
+  const plan = store.saveDraftPlan(goal.id, { draft: DRAFT, timeFit: fit, model: "ollama/a", attempts: 1, feedback });
+  return { type: "done", plan };
+};
 // No rest between lessons here; one test sets it.
-const queueOpts = () => ({ studyable: (g: string, c: string) => whyNotStudyable(store, g, c), gapMs: 0 });
+const queueOpts = () => ({ studyable: (g: string, c: string) => whyNotStudyable(store, g, c), buildPlan, gapMs: 0 });
 
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), "om-queue-"));
@@ -79,6 +111,8 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   mode = "answer";
+  planMode = "done";
+  planned = [];
   queue.hold(false);
   await queue.settled();
   for (const q of store.lessonQueue()) store.dequeueLesson(q.id);
@@ -439,5 +473,173 @@ describe("a lesson's practice in the queue (PQ1)", () => {
     const lesson = await preparer.ensure(goalId, undefined, false, concept["Osmosis"]!);
     expect((await practice(lesson.id)).status).toBe(409);
     expect((await practice("no-such-lesson")).status).toBe(409);
+  });
+});
+
+describe("a goal's roadmap in the queue (QP1)", () => {
+  let n = 0;
+  /** A goal with no roadmap yet. */
+  const newGoal = () => store.createGoal({ kind: "competence", statement: `Chemistry basics ${++n}`, weeklyHours: 1, targetLevel: "working", mode: "relaxed", language: "en" });
+  const plan = (goal: string, feedback?: string) => call("POST", "/api/lesson-queue/plan", { goal, ...(feedback ? { feedback } : {}) });
+  const rows = async () => (await list()).items.map((i) => [(i as unknown as { kind: string }).kind, i.conceptTitle, i.state]);
+  const draftOf = (goalId: string) => store.currentPlan(goalId);
+
+  it("is built through the queue, and waits there, ready, until its page takes it", async () => {
+    const goal = newGoal();
+    queue.hold(true);
+    expect((await plan(goal.slug, "Fewer concepts")).status).toBe(200);
+    // Asked for twice, it is one item (what was asked first stands).
+    await plan(goal.slug, "More concepts");
+    expect(await rows()).toEqual([["plan", null, "waiting"]]);
+    queue.hold(false);
+    await queue.settled();
+    expect(await rows()).toEqual([["plan", null, "ready"]]);
+    expect(planned).toEqual([[goal.slug, "Fewer concepts"]]);
+    expect(draftOf(goal.id)).toMatchObject({ status: "draft", plan: { feedback: "Fewer concepts" } });
+    // The gateway's own account of the goal's build agrees.
+    expect(planBuildsFor(store).status(goal.id).last).toEqual({ state: "done" });
+    // Asked for again once the draft is ready (another draft, with changes): a new item takes its place.
+    await plan(goal.slug, "Shorter");
+    await queue.settled();
+    expect(await rows()).toEqual([["plan", null, "ready"]]);
+    expect(planned[1]).toEqual([goal.slug, "Shorter"]);
+  });
+
+  it("goes ahead of the lessons that are waiting, and isn't counted among the five", async () => {
+    const goal = newGoal();
+    queue.hold(true);
+    for (const title of ["Respiration", "Osmosis", "Diffusion", "Mitosis", "Meiosis"]) expect((await add(title)).status).toBe(200);
+    expect((await plan(goal.slug)).status).toBe(200);
+    expect((await rows())[0]).toEqual(["plan", null, "waiting"]);
+    expect((await list()).items).toHaveLength(6);
+  });
+
+  it("says why it failed, with the planner's first problems; asked for again, it is built with what is asked now", async () => {
+    const goal = newGoal();
+    planMode = "fail";
+    await plan(goal.slug);
+    await queue.settled();
+    const [failed] = (await list()).items;
+    expect(failed).toMatchObject({ state: "failed", stage: null, message: "The draft didn't hold together. (No milestones; No capstone)" });
+    // Tried again as it was asked.
+    planMode = "done";
+    await call("POST", `/api/lesson-queue/${failed!.id}/retry`, {});
+    await queue.settled();
+    expect(await rows()).toEqual([["plan", null, "ready"]]);
+    // A failed one asked for again with other changes: one item, built with those.
+    const other = newGoal();
+    planMode = "fail";
+    await plan(other.slug);
+    await queue.settled();
+    planMode = "done";
+    await plan(other.slug, "Skip the proofs");
+    await queue.settled();
+    expect((await list()).items.map((i) => i.state)).toEqual(["ready", "ready"]);
+    expect(planned.at(-1)).toEqual([other.slug, "Skip the proofs"]);
+  });
+
+  it("shows how far the build is, and stops it when it is taken out of the queue", async () => {
+    const goal = newGoal();
+    planMode = "hang";
+    await plan(goal.slug);
+    await until(async () => (await list()).items[0]?.stage !== null && (await list()).items[0]?.state === "building");
+    const [item] = (await list()).items;
+    expect(JSON.parse(item!.stage!)).toEqual({ stage: "thinking" });
+    // It is the goal's one build: the model settings list it once, as a roadmap.
+    expect(planBuildsFor(store).isBuilding(goal.id)).toBe(true);
+    const inProgress = (await (await fetch(`${base}/api/in-progress`)).json()) as { items: unknown[] };
+    expect(inProgress.items).toEqual([{ kind: "roadmap", what: goal.statement }]);
+    expect((await call("DELETE", `/api/lesson-queue/${item!.id}`)).body.items).toEqual([]);
+    await queue.settled();
+    expect(planBuildsFor(store).isBuilding(goal.id)).toBe(false);
+    expect(draftOf(goal.id)).toBeUndefined();
+    expect((await list()).items).toEqual([]);
+  });
+
+  it("leaves the queue when its build is cancelled (POST /plan/cancel)", async () => {
+    const goal = newGoal();
+    planMode = "hang";
+    await plan(goal.slug);
+    await until(async () => (await list()).items[0]?.state === "building");
+    const res = await fetch(`${base}/api/goals/${goal.slug}/plan/cancel`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    expect(await res.json()).toEqual({ cancelled: true });
+    await queue.settled();
+    expect((await list()).items).toEqual([]);
+    expect(draftOf(goal.id)).toBeUndefined();
+  });
+
+  it("goes back to waiting when the models are changed, and is built with the new ones", async () => {
+    const goal = newGoal();
+    planMode = "hang";
+    await plan(goal.slug);
+    await until(async () => (await list()).items[0]?.state === "building");
+    queue.hold(true);
+    planMode = "done";
+    queue.modelsChanged();
+    await until(async () => (await list()).items[0]?.state === "waiting");
+    expect(await rows()).toEqual([["plan", null, "waiting"]]);
+    queue.hold(false);
+    await queue.settled();
+    expect(await rows()).toEqual([["plan", null, "ready"]]);
+    expect(planned).toHaveLength(2);
+  });
+
+  it("is built again when the app starts, if it was being built when the app stopped", async () => {
+    const goal = newGoal();
+    queue.hold(true);
+    const { body } = await plan(goal.slug);
+    store.updateQueueItem(body.items[0]!.id, { state: "building", stage: JSON.stringify({ stage: "thinking" }) });
+    const again = new LessonQueue(store, preparer, queueOpts());
+    again.start();
+    await again.settled();
+    expect(store.queueItem(body.items[0]!.id)).toMatchObject({ state: "ready", stage: null });
+    expect(draftOf(goal.id)?.status).toBe("draft");
+  });
+
+  it("is refused for a goal that has a roadmap, and when no model is connected", async () => {
+    const withRoadmap = await call("POST", "/api/lesson-queue/plan", { goal: slug });
+    expect(withRoadmap.status).toBe(409);
+    expect(withRoadmap.body).toMatchObject({ error: "has_plan", message: "This goal already has a roadmap." });
+    const goal = newGoal();
+    await saveConfig(ConfigSchema.parse({}), home);
+    const noModel = await plan(goal.slug);
+    await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/a" } }), home);
+    expect(noModel.status).toBe(409);
+    expect(noModel.body).toMatchObject({ error: "no_model" });
+    expect((await list()).items).toEqual([]);
+  });
+
+  it("leaves the queue once it no longer makes sense: its draft was rejected, or the goal has a roadmap", async () => {
+    const rejected = newGoal();
+    await plan(rejected.slug);
+    await queue.settled();
+    await fetch(`${base}/api/goals/${rejected.slug}/plan/${draftOf(rejected.id)!.id}/reject`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    expect((await list()).items).toEqual([]);
+    // Another draft asked for, waiting its turn, when the one there is approved: nothing is left to build.
+    const approved = newGoal();
+    await plan(approved.slug);
+    await queue.settled();
+    queue.hold(true);
+    await plan(approved.slug, "Another one");
+    expect(await rows()).toEqual([["plan", null, "waiting"]]);
+    store.approvePlan(approved.id, draftOf(approved.id)!.id);
+    expect((await list()).items).toEqual([]);
+  });
+
+  it("follows a build of the goal that is running already, instead of starting a second", async () => {
+    const goal = newGoal();
+    // Started the other way (POST /plan): the planner is called, and doesn't answer until it is stopped.
+    mode = "hang";
+    const listening = new AbortController();
+    void fetch(`${base}/api/goals/${goal.slug}/plan`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: listening.signal }).catch(() => {});
+    await until(() => planBuildsFor(store).isBuilding(goal.id));
+    expect((await plan(goal.slug)).status).toBe(200);
+    await until(async () => (await list()).items[0]?.state === "building");
+    expect(planned).toEqual([]);
+    // Stopped: the item goes with it.
+    planBuildsFor(store).cancel(goal.id);
+    await queue.settled();
+    expect((await list()).items).toEqual([]);
+    listening.abort();
   });
 });

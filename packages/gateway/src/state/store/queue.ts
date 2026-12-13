@@ -10,7 +10,7 @@ export function lessonQueue(ctx: StoreContext): QueueRow[] {
   return ctx.db
     .all<QueueDbRow>(
       `SELECT q.*, g.slug, g.statement, g.learner_id, l.name AS learner_name, c.title
-         FROM lesson_queue q JOIN goals g ON g.id = q.goal_id JOIN concepts c ON c.id = q.concept_id
+         FROM lesson_queue q JOIN goals g ON g.id = q.goal_id LEFT JOIN concepts c ON c.id = q.concept_id
          LEFT JOIN learners l ON l.id = g.learner_id
         ORDER BY q.position, q.created_at`,
     )
@@ -42,18 +42,36 @@ export function enqueueLesson(ctx: StoreContext, goalId: string, conceptId: stri
   return ctx.store.queueItem(id);
 }
 
-export function enqueuePractice(ctx: StoreContext, goalId: string, conceptId: string, sessionId: string): QueueRow {
-  const id = randomUUID();
+/** The place of an item that goes ahead of everything waiting. */
+function positionAheadOfWaiting(ctx: StoreContext): number {
   const firstWaiting = ctx.db.get<{ p: number | null }>("SELECT MIN(position) AS p FROM lesson_queue WHERE state = 'waiting'")!.p;
   const last = ctx.db.get<{ p: number | null }>("SELECT MAX(position) AS p FROM lesson_queue")!.p ?? 0;
-  const position = firstWaiting === null ? last + 1 : firstWaiting - 1;
+  if (firstWaiting === null) return last + 1;
+  return firstWaiting - 1;
+}
+
+export function enqueuePractice(ctx: StoreContext, goalId: string, conceptId: string, sessionId: string): QueueRow {
+  const id = randomUUID();
   ctx.db.run(
     "INSERT INTO lesson_queue (id, kind, goal_id, concept_id, position, state, session_id, created_at) VALUES (?, 'practice', ?, ?, ?, 'waiting', ?, ?)",
     id,
     goalId,
     conceptId,
-    position,
+    positionAheadOfWaiting(ctx),
     sessionId,
+    ctx.iso(),
+  );
+  return ctx.store.queueItem(id);
+}
+
+export function enqueuePlan(ctx: StoreContext, goalId: string, feedback: string | null): QueueRow {
+  const id = randomUUID();
+  ctx.db.run(
+    "INSERT INTO lesson_queue (id, kind, goal_id, context, position, state, created_at) VALUES (?, 'plan', ?, ?, ?, 'waiting', ?)",
+    id,
+    goalId,
+    feedback,
+    positionAheadOfWaiting(ctx),
     ctx.iso(),
   );
   return ctx.store.queueItem(id);
@@ -102,6 +120,13 @@ export function tidyLessonQueue(ctx: StoreContext, restarting = false): void {
   ctx.db.run(
     `DELETE FROM lesson_queue WHERE kind = 'practice'
        AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = lesson_queue.session_id AND s.status = 'active'))`,
+  );
+  // A roadmap (QP1) is built for a goal that has none: once the goal has one (a draft was approved), its item leaves
+  // the queue. One that is ready says a draft waits to be looked at: it leaves when that draft is gone (rejected).
+  ctx.db.run("DELETE FROM lesson_queue WHERE kind = 'plan' AND EXISTS (SELECT 1 FROM concepts c WHERE c.goal_id = lesson_queue.goal_id)");
+  ctx.db.run(
+    `DELETE FROM lesson_queue WHERE kind = 'plan' AND state = 'ready'
+       AND NOT EXISTS (SELECT 1 FROM plans p WHERE p.goal_id = lesson_queue.goal_id AND p.status = 'draft')`,
   );
   if (restarting) ctx.db.run("UPDATE lesson_queue SET state = 'waiting', stage = NULL WHERE state = 'building'");
   // A queued lesson whose place in the queue is gone (its concept was removed with a roadmap change, say), or one
