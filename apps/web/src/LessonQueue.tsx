@@ -153,15 +153,36 @@ export function LessonQueue({
   );
 }
 
+/** The item put in the queue last. */
+function lastQueued(items: QueueItem[]): QueueItem | null {
+  let last: QueueItem | null = null;
+  for (const item of items) {
+    if (!last || (item.createdAt ?? "") >= (last.createdAt ?? "")) last = item;
+  }
+  return last;
+}
+
+/** Is the item still under way: waiting its turn, or being built? */
+const underWay = (state: QueueItem["state"]) => state === "waiting" || state === "building";
+
+/** Was the item dismissed as it is now? One dismissed while under way stays so until it is ready or has failed. */
+function isDismissed(item: QueueItem, dismissedIn: QueueItem["state"] | undefined): boolean {
+  if (dismissedIn === undefined) return false;
+  if (underWay(dismissedIn) && underWay(item.state)) return true;
+  return dismissedIn === item.state;
+}
+
 /**
- * Which queued lesson the toast is about (QU2): one that failed or is ready, until dismissed (it needs the
- * learner); else the one being built; else the next one waiting. Null when there's nothing to say.
- * `dismissed`: each dismissed lesson's state when it was dismissed (failing again shows it again).
+ * Which queued item the toast is about (QU2): one that failed or is ready, until dismissed (it needs the
+ * learner); else, of those waiting or being built, the one the learner queued last. Null when there's nothing to say.
+ * `dismissed`: each dismissed item's state when it was dismissed (one dismissed while under way is shown again when
+ * it is ready or has failed; one that failed is shown again when it fails again).
  */
 export function toastItem(view: LessonQueueView | null, dismissed: ReadonlyMap<string, QueueItem["state"]>): QueueItem | null {
-  const items = view?.items ?? [];
-  const pick = (state: QueueItem["state"]) => items.find((i) => i.state === state && dismissed.get(i.id) !== state) ?? null;
-  return pick("failed") ?? pick("ready") ?? pick("building") ?? pick("waiting");
+  const shown = (view?.items ?? []).filter((i) => !isDismissed(i, dismissed.get(i.id)));
+  const needsLearner = shown.find((i) => i.state === "failed") ?? shown.find((i) => i.state === "ready");
+  if (needsLearner) return needsLearner;
+  return lastQueued(shown.filter((i) => underWay(i.state)));
 }
 
 /**
@@ -235,11 +256,9 @@ export function QueueToast({
         <button type="button" className="btn ghost small" onClick={onOpenQueue}>
           Queue
         </button>
-        {(item.state === "ready" || item.state === "failed") && (
-          <button type="button" className="btn ghost small" onClick={() => onDismiss(item)}>
-            Dismiss
-          </button>
-        )}
+        <button type="button" className="btn ghost small" onClick={() => onDismiss(item)}>
+          Dismiss
+        </button>
       </div>
     </div>
   );

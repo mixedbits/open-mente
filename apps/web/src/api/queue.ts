@@ -19,6 +19,8 @@ export interface QueueItem {
   stage: string | null;
   /** Why it failed. */
   message: string | null;
+  /** When it was put in the queue. */
+  createdAt?: string;
 }
 export interface LessonQueueView {
   items: QueueItem[];
