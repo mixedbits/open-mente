@@ -434,6 +434,9 @@ describe("a social studies lesson for a school student (SP1, D120)", () => {
       expect(seen).toContain(CORE);
       expect(seen).toContain("Never invent a quotation, a document, a citation or a figure and present it as real");
       expect(seen).toContain("Never prescribe a political belief.");
+      expect(seen).toContain("Never tell the student to look at a picture or a map that isn't there.");
+      expect(seen).toContain("A source's words are never reworded");
+      expect(seen).toContain("Don't assume a country.");
       expect(seen).toContain("where they differ, those hold");
       expect(seen).not.toContain(ASIDE);
       for (const [id, head] of Object.entries(HEADS)) expect(seen.includes(head), `${head} for grade ${grade}`).toBe(id === band);
@@ -447,7 +450,8 @@ describe("a social studies lesson for a school student (SP1, D120)", () => {
     expect(seen).toContain(HEADS["68"]);
     // Not literacy: the two don't come together unless the words say both.
     expect(seen).not.toContain("Teaching language arts and literacy");
-    for (const [grade, pack, statement, title] of [[null, "history", "World history", "Rome"], ["7", "general", "Learn the recorder", "Quarter notes"], ["7", "math", "Algebra", "Slopes"], ["7", "science", "Biology", "Cells"]] as const) {
+    // (Words that only look like it don't bring it in: a mind map, country music, fuel economy.)
+    for (const [grade, pack, statement, title] of [[null, "history", "World history", "Rome"], ["7", "general", "Learn the recorder", "Quarter notes"], ["7", "general", "Study skills", "Mind maps for your notes"], ["7", "general", "Guitar", "Country music strumming"], ["7", "general", "Cars", "Fuel economy"], ["7", "math", "Algebra", "Slopes"], ["7", "science", "Biology", "Cells"]] as const) {
       await write(grade, pack, statement, title);
       expect(seen, `${pack}: ${statement}`).not.toContain(CORE);
     }

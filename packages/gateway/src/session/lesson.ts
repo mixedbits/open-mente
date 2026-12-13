@@ -217,10 +217,10 @@ export function readiness(concept: Pick<ConceptView, "mastery" | "lessons" | "pl
 }
 
 /** Words that say a concept planned as "general" is about reading, writing or language (EP1). English only: other languages aren't caught. */
-const LITERACY = /\b(?:language arts|ela|literacy|read|reading|reads|phonics|phonemic|decod\w*|spelling|vocabulary|grammar|punctuation|literature|literary|poems?|poetry|novels?|stor(?:y|ies)|essays?|comprehension|handwriting|sentences?|paragraphs?)\b/i;
+const LITERACY = /\b(?:language arts|ela|literacy|reading|phonics|phonemic|decod\w*|spelling|vocabulary|grammar|punctuation|literature|literary|poems?|poetry|novels?|comprehension|handwriting)\b/i;
 
 /** Words that say a concept planned as "general" is social studies (SP1). English only, as for literacy. */
-const SOCIAL_STUDIES = /\b(?:social studies|histor(?:y|ical)|geograph\w*|civics?|government|citizen\w*|econom\w*|constitution\w*|democra\w*|elections?|maps?|continents?|countr(?:y|ies)|communit(?:y|ies)|cultures?|supply and demand)\b/i;
+const SOCIAL_STUDIES = /\b(?:social studies|histor(?:y|ies|ical|ians?)|geograph\w*|civics?|governments?|citizen\w*|economics|economies|the economy|constitution\w*|democra\w*|elections?|voting|parliament|congress|supreme court|(?:human|civil) rights|scarcity|opportunity cost|supply and demand|inflation|taxes|landforms?|latitude|longitude|continents?|migration|civili[sz]ations?|world religions)\b/i;
 
 export async function generateLesson(
   deps: LlmDeps & { verifier?: Verifier },
