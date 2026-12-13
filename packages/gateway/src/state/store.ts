@@ -17,6 +17,7 @@ import * as sameAs from "./store/same-as.ts";
 import * as goals from "./store/goals.ts";
 import * as subgoals from "./store/subgoals.ts";
 import * as concepts from "./store/concepts.ts";
+import * as evidence from "./store/evidence.ts";
 
 export * from "./store-types.ts";
 
@@ -293,50 +294,7 @@ export class Store {
   // ---------- evidence → mastery ----------
 
   recordEvidence(asked: string, e: { kind: string; score: number; grader: Grader; note?: string; artifactRef?: string; /** Default 1; a multiple-choice answer counts half (`itemWeight`). */ weight?: number }): MasteryEstimate {
-    return this.db.tx(() => {
-      if (!this.db.get("SELECT 1 FROM concepts WHERE id = ?", asked)) throw new StateError("not_found", "Concept not found.");
-      // Work on a concept studied in another goal (D93) is that goal's concept's: one place for all of it.
-      const conceptId = this.studiedAs(asked);
-      this.db.run(
-        "INSERT INTO evidence (concept_id, kind, score, grader, note, artifact_ref, ts, weight) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        conceptId,
-        e.kind,
-        e.score,
-        e.grader,
-        e.note ?? null,
-        e.artifactRef ?? null,
-        this.iso(),
-        e.weight ?? 1,
-      );
-      this.resolveOutgrownMisconceptions(conceptId);
-      return this.recomputeMastery(conceptId);
-    });
-  }
-
-  /**
-   * A misconception is resolved (by code) once the concept's last 3 graded results, all recorded
-   * after it was noted, are each 80% or better: the learner has shown it's gone. Reveals and
-   * self-rated reviews don't count.
-   */
-  private resolveOutgrownMisconceptions(conceptId: string): void {
-    const open = this.db.all<{ id: number; description: string; created_at: string }>(
-      "SELECT id, description, created_at FROM misconceptions WHERE concept_id = ? AND status = 'open'",
-      conceptId,
-    );
-    if (open.length === 0) return;
-    const recent = this.db.all<{ score: number; ts: string }>(
-      "SELECT score, ts FROM evidence WHERE concept_id = ? AND kind != 'revealed' AND grader != 'self' ORDER BY ts DESC, id DESC LIMIT 3",
-      conceptId,
-    );
-    if (recent.length < 3 || recent.some((r) => r.score < 0.8)) return;
-    const goalId = this.db.get<{ goal_id: string }>("SELECT goal_id FROM concepts WHERE id = ?", conceptId)!.goal_id;
-    for (const m of open) {
-      // Strictly after: the result that noted it (same moment) doesn't count toward clearing it.
-      if (recent.every((r) => r.ts > m.created_at)) {
-        this.resolveMisconception(m.id);
-        this.addJournal(goalId, "misconception", `No longer an issue: ${m.description}`);
-      }
-    }
+    return evidence.recordEvidence(this.#ctx, asked, e);
   }
 
   /**
@@ -345,17 +303,12 @@ export class Store {
    * move it ahead of work done since.
    */
   rescoreEvidence(asked: string, artifactRef: string, score: number): MasteryEstimate {
-    return this.db.tx(() => {
-      const conceptId = this.studiedAs(asked);
-      this.db.run("UPDATE evidence SET score = ? WHERE concept_id = ? AND artifact_ref = ?", score, conceptId, artifactRef);
-      return this.recomputeMastery(conceptId);
-    });
+    return evidence.rescoreEvidence(this.#ctx, asked, artifactRef, score);
   }
 
   /** The open misunderstanding of this wording noted on a concept (or on the concept it is studied as, D93), cleared. */
   resolveMisconceptionNamed(conceptId: string, description: string): void {
-    const m = this.db.get<{ id: number }>("SELECT id FROM misconceptions WHERE concept_id = ? AND description = ? AND status = 'open'", this.studiedAs(conceptId), description);
-    if (m) this.resolveMisconception(m.id);
+    evidence.resolveMisconceptionNamed(this.#ctx, conceptId, description);
   }
 
   /**
@@ -364,59 +317,25 @@ export class Store {
    * between versions of the app (D92).
    */
   recomputeAllMastery(): void {
-    this.db.tx(() => {
-      for (const { concept_id } of this.db.all<{ concept_id: string }>("SELECT DISTINCT concept_id FROM evidence")) this.recomputeMastery(concept_id);
-    });
+    evidence.recomputeAllMastery(this.#ctx);
   }
 
   /** The only writer of the mastery table. */
   recomputeMastery(conceptId: string): MasteryEstimate {
-    const evidence = this.db.all<{ score: number; grader: Grader; ts: string; weight: number }>(
-      "SELECT score, grader, ts, weight FROM evidence WHERE concept_id = ? ORDER BY ts, id",
-      conceptId,
-    );
-    const m = computeMastery(evidence, this.#now());
-    // Mastered once, a concept is held as mastered through a slip, until recent work really falls away (D92): remembered here.
-    const was = this.db.get<{ mastered_at: string | null }>("SELECT mastered_at FROM mastery WHERE concept_id = ?", conceptId)?.mastered_at ?? null;
-    const reached = m.estimate !== null && m.estimate >= MASTERED.estimate && m.confidence >= MASTERED.confidence;
-    const masteredAt = reached ? (was ?? this.iso()) : was && stillHeld(m, evidence) ? was : null;
-    this.db.run(
-      `INSERT INTO mastery (concept_id, estimate, confidence, evidence_count, updated_at, mastered_at) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT (concept_id) DO UPDATE SET estimate = excluded.estimate, confidence = excluded.confidence,
-         evidence_count = excluded.evidence_count, updated_at = excluded.updated_at, mastered_at = excluded.mastered_at`,
-      conceptId,
-      m.estimate,
-      m.confidence,
-      m.evidenceCount,
-      this.iso(),
-      masteredAt,
-    );
-    return masteredAt ? { ...m, held: true } : m;
+    return evidence.recomputeMastery(this.#ctx, conceptId);
   }
 
   /** The concept's graded evidence over time, oldest first (the last `limit`): a skill's rubric trend (P3). */
   evidenceTrend(conceptId: string, limit = 12): { score: number; kind: string; ts: string }[] {
-    return this.db
-      .all<{ score: number; kind: string; ts: string }>(
-        // Graded work only: not reveals, and not self-rated flashcard reviews.
-        "SELECT score, kind, ts FROM evidence WHERE concept_id = ? AND kind != 'revealed' AND grader != 'self' ORDER BY ts DESC, id DESC LIMIT ?",
-        conceptId,
-        limit,
-      )
-      .reverse();
+    return evidence.evidenceTrend(this.#ctx, conceptId, limit);
   }
 
   addMisconception(conceptId: string, description: string): number {
-    return this.db.run(
-      "INSERT INTO misconceptions (concept_id, description, created_at) VALUES (?, ?, ?)",
-      this.studiedAs(conceptId),
-      description,
-      this.iso(),
-    ).lastInsertRowid;
+    return evidence.addMisconception(this.#ctx, conceptId, description);
   }
 
   resolveMisconception(id: number): void {
-    this.db.run("UPDATE misconceptions SET status = 'resolved', resolved_at = ? WHERE id = ?", this.iso(), id);
+    evidence.resolveMisconception(this.#ctx, id);
   }
 
   // ---------- spaced repetition (FSRS) ----------
