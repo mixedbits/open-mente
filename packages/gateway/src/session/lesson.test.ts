@@ -354,6 +354,7 @@ describe("a math lesson for a school student (MP1, D118)", () => {
       await write(grade, "math");
       expect(seen).toContain("Teaching mathematics to a school student");
       expect(seen).toContain("Balance why it works (understanding), how it is done (fluency) and when to use it (application)");
+      expect(seen).toContain("where they differ, those hold");
       for (const [id, head] of Object.entries(HEADS)) expect(seen.includes(head), `${head} for grade ${grade}`).toBe(id === band);
     }
   });
