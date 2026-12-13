@@ -13,6 +13,21 @@ export function tokenRange([lo, hi]: [number, number]): string {
 /** The estimate has a price to show (priced models; not models on this computer, which cost nothing). */
 const priced = (e: Estimate): e is Estimate & { costUsd: [number, number] } => !!e.costUsd && e.costUsd[1] > 0;
 
+/** Each role as the price names it: the names Settings → Models gives them (a role does several jobs: the grader also checks). */
+const WORK = { planner: "the planner", tutor: "the tutor", drill: "drills", grader: "the grader" } as const;
+const list = (items: string[]) => new Intl.ListFormat("en", { type: "conjunction" }).format(items);
+
+/**
+ * Where a paid model does part of the work beside one that costs nothing (a model on this computer with, say,
+ * the grading on a paid one): the paid models and what they do, so the price doesn't read as the free model's.
+ */
+function paidPart(e: Estimate): { work: string; refs: string[] } | null {
+  const roles = (Object.keys(WORK) as (keyof typeof WORK)[]).filter((r) => e.models[r]);
+  const paid = roles.filter((r) => !e.free.includes(e.models[r]!));
+  if (!paid.length || paid.length === roles.length) return null;
+  return { work: list(paid.map((r) => WORK[r])), refs: [...new Set(paid.map((r) => e.models[r]!))] };
+}
+
 /**
  * The short estimate shown next to an action (D21: inline but small), for the models that would do it:
  * the cost when there is one ("≈ $0.03–0.09", tokens in the tooltip), otherwise tokens ("~20k–60k
@@ -20,7 +35,10 @@ const priced = (e: Estimate): e is Estimate & { costUsd: [number, number] } => !
  */
 export function costText(e: Estimate, per = ""): string {
   const each = per ? ` ${per}` : "";
-  if (priced(e)) return `≈ ${formatUsdRange(e.costUsd)}${each}`;
+  if (priced(e)) {
+    const part = paidPart(e);
+    return `≈ ${formatUsdRange(e.costUsd)}${each}${part ? ` for ${part.work}` : ""}`;
+  }
   if (!e.costUsd) return `${tokenRange(e.tokens)}${each} (no price for ${e.unpriced.join(", ")})`;
   return `${tokenRange(e.tokens)}${each}`;
 }
@@ -29,6 +47,8 @@ export function costText(e: Estimate, per = ""): string {
 export function modelsText(e: Estimate): string {
   const refs = [...new Set(Object.values(e.models).filter(Boolean))];
   const models = refs.length ? `with ${refs.join(", ")}` : "";
+  const part = priced(e) ? paidPart(e) : null;
+  if (part) return `${tokenRange(e.tokens)} ${models}. The price is for ${part.work} (${list(part.refs)}); ${list(e.free)} cost${e.free.length === 1 ? "s" : ""} nothing.`;
   if (priced(e)) return `${tokenRange(e.tokens)} ${models}`.trim();
   return models ? `W${models.slice(1)}` : "";
 }
@@ -63,7 +83,7 @@ export function RoadmapCost({ estimate, remaining }: { estimate: GoalEstimate | 
     <p className="hint roadmap-cost">
       {remaining ? "Finishing this plan" : "Completing this plan"}: about {sessions} lessons,{" "}
       {priced(r) ? (
-        <strong title={modelsText(r)}>≈ {formatUsdRange(r.costUsd)} with your models</strong>
+        <strong title={modelsText(r)}>≈ {formatUsdRange(r.costUsd)} {paidPart(r) ? `for ${paidPart(r)!.work}` : "with your models"}</strong>
       ) : (
         <span title={modelsText(r)}>{tokenRange(r.tokens)}{r.costUsd ? "" : ` (no price for ${r.unpriced.join(", ")})`}</span>
       )}
@@ -77,7 +97,8 @@ export function RoadmapCost({ estimate, remaining }: { estimate: GoalEstimate | 
 export function roadmapCostShort(estimate: GoalEstimate | null): string | null {
   const r = estimate?.roadmap;
   if (!r || r.sessions[1] === 0) return null;
-  return `${priced(r) ? `≈ ${formatUsdRange(r.costUsd)}` : tokenRange(r.tokens)} to finish`;
+  const part = priced(r) ? paidPart(r) : null;
+  return `${priced(r) ? `≈ ${formatUsdRange(r.costUsd)}` : tokenRange(r.tokens)} to finish${part ? ` (${part.work})` : ""}`;
 }
 
 export type ActionEstimates = Record<"tutor" | "report" | "handwriting" | "gradePhoto" | "moreChecks" | "grade" | "appeal" | "teach" | "teachAnswer" | "simplify" | "reexplain" | "finish" | "lower" | "sorting" | "session" | "plan", Estimate>;
