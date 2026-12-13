@@ -19,6 +19,8 @@ import * as subgoals from "./store/subgoals.ts";
 import * as concepts from "./store/concepts.ts";
 import * as evidence from "./store/evidence.ts";
 import * as cards from "./store/cards.ts";
+import * as sources from "./store/sources.ts";
+import * as journal from "./store/journal.ts";
 
 export * from "./store-types.ts";
 
@@ -360,26 +362,11 @@ export class Store {
 
   /** Set the goal's single source of a kind (replaces any previous one). */
   setSource(goalId: string, kind: SourceView["kind"], title: string, text: string): SourceView {
-    this.getGoal(goalId);
-    return this.db.tx(() => {
-      this.db.run("DELETE FROM sources WHERE goal_id = ? AND kind = ?", goalId, kind);
-      const id = this.db.run(
-        "INSERT INTO sources (goal_id, kind, title, text, created_at) VALUES (?, ?, ?, ?, ?)",
-        goalId,
-        kind,
-        title,
-        text,
-        this.iso(),
-      ).lastInsertRowid;
-      return this.sources(goalId).find((s) => s.id === id)!;
-    });
+    return sources.setSource(this.#ctx, goalId, kind, title, text);
   }
 
   sources(goalId: string): SourceView[] {
-    return this.db.all<SourceView>(
-      "SELECT id, kind, title, text, created_at AS createdAt FROM sources WHERE goal_id = ? ORDER BY id",
-      goalId,
-    );
+    return sources.sources(this.#ctx, goalId);
   }
 
   // ---------- plans ----------
@@ -1304,10 +1291,10 @@ export class Store {
   // ---------- journal ----------
 
   addJournal(goalId: string, kind: string, text: string): void {
-    this.db.run("INSERT INTO journal (goal_id, ts, kind, text) VALUES (?, ?, ?, ?)", goalId, this.iso(), kind, text);
+    journal.addJournal(this.#ctx, goalId, kind, text);
   }
 
   journal(goalId: string): JournalEntry[] {
-    return this.db.all<JournalEntry>("SELECT ts, kind, text FROM journal WHERE goal_id = ? ORDER BY ts, id", goalId);
+    return journal.journal(this.#ctx, goalId);
   }
 }
