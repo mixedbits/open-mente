@@ -21,6 +21,7 @@ import * as evidence from "./store/evidence.ts";
 import * as cards from "./store/cards.ts";
 import * as sources from "./store/sources.ts";
 import * as journal from "./store/journal.ts";
+import * as plans from "./store/plans.ts";
 
 export * from "./store-types.ts";
 
@@ -373,58 +374,15 @@ export class Store {
 
   /** Reject a draft roadmap: it is put aside (kept as discarded), and the goal is back to having no roadmap to review. */
   rejectDraft(goalId: string, planId: number): void {
-    this.db.tx(() => {
-      const row = this.db.get<{ status: string }>("SELECT status FROM plans WHERE id = ? AND goal_id = ?", planId, goalId);
-      if (!row) throw new StateError("not_found", "Plan not found.");
-      if (row.status !== "draft") throw new StateError("conflict", "Only a draft roadmap can be rejected.");
-      this.db.run("UPDATE plans SET status = 'discarded' WHERE id = ?", planId);
-      this.addJournal(goalId, "plan", "Draft roadmap rejected.");
-    });
+    plans.rejectDraft(this.#ctx, goalId, planId);
   }
 
   saveDraftPlan(goalId: string, plan: StoredPlan): PlanView {
-    return this.db.tx(() => {
-      // A new draft in place of a reopened one keeps which goals cover its topics (D96), for the topics it still has by name.
-      const before = this.db.get<{ body: string }>("SELECT body FROM plans WHERE goal_id = ? AND status = 'draft' ORDER BY id DESC LIMIT 1", goalId);
-      const kept = new Map<string, string>();
-      if (before) for (const c of (JSON.parse(before.body) as StoredPlan).draft.concepts) if (c.coveredBy) kept.set(c.title, c.coveredBy);
-      if (kept.size) {
-        // By name; and where the planner renamed the topic, by the new concept whose name is closest to it
-        // (half or more of the two names' words in common), each topic to one concept.
-        const words = (t: string) => new Set(t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !["and", "the", "for", "with", "review", "introduction", "basics"].includes(w)));
-        const close = (a: string, b: string) => {
-          const [x, y] = [words(a), words(b)];
-          const both = [...x].filter((w) => y.has(w)).length;
-          return both ? both / (x.size + y.size - both) : 0;
-        };
-        const to = new Map<string, string>();
-        for (const [title, slug] of kept) {
-          const free = plan.draft.concepts.filter((c) => !c.coveredBy && !c.sameAs && !to.has(c.key));
-          const same = free.find((c) => c.title.toLowerCase() === title.toLowerCase());
-          const best = same ?? free.map((c) => ({ c, n: close(c.title, title) })).sort((a, b) => b.n - a.n).find((x) => x.n >= 0.5)?.c;
-          if (best) to.set(best.key, slug);
-        }
-        plan = { ...plan, draft: { ...plan.draft, concepts: plan.draft.concepts.map((c) => ({ ...c, coveredBy: c.coveredBy ?? to.get(c.key) ?? null })) } };
-      }
-      // Only the newest draft matters; older unapproved drafts are discarded.
-      this.db.run("UPDATE plans SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
-      const id = this.db.run(
-        "INSERT INTO plans (goal_id, status, body, created_at) VALUES (?, 'draft', ?, ?)",
-        goalId,
-        JSON.stringify(plan),
-        this.iso(),
-      ).lastInsertRowid;
-      return this.plan(id)!;
-    });
+    return plans.saveDraftPlan(this.#ctx, goalId, plan);
   }
 
   plan(id: number): PlanView | undefined {
-    const row = this.db.get<{ id: number; status: PlanView["status"]; body: string; created_at: string; approved_at: string | null }>(
-      "SELECT * FROM plans WHERE id = ?",
-      id,
-    );
-    if (!row) return undefined;
-    return { id: row.id, status: row.status, plan: StoredPlanSchema.parse(JSON.parse(row.body)), createdAt: row.created_at, approvedAt: row.approved_at };
+    return plans.plan(this.#ctx, id);
   }
 
   /**
@@ -432,43 +390,7 @@ export class Store {
    * goal's current hours and deadline and today's date, so editing a goal updates it instantly.
    */
   currentPlan(goalId: string): PlanView | undefined {
-    const row = this.db.get<{ id: number }>(
-      `SELECT id FROM plans WHERE goal_id = ? AND status IN ('approved','draft')
-       ORDER BY (status = 'approved') DESC, id DESC LIMIT 1`,
-      goalId,
-    );
-    const view = row ? this.plan(row.id) : undefined;
-    if (!view) return undefined;
-    const goal = this.getGoal(goalId);
-    const profileMinutes = this.db.get<{ m: number | null }>("SELECT SUM(minutes) AS m FROM slots WHERE learner_id = ?", goal.learnerId)?.m ?? 0;
-    const optional = this.optionalTitles(goalId);
-    // A concept broken down into a sub-goal counts with that roadmap's hours once it's approved (H2).
-    const expanded = new Map<string, number>();
-    if (view.status === "approved") {
-      for (const g of this.db.all<{ id: string; title: string }>(
-        "SELECT g.id, c.title FROM goals g JOIN concepts c ON c.id = g.parent_concept_id WHERE g.parent_goal_id = ?",
-        goalId,
-      )) {
-        const sub = this.currentPlan(g.id);
-        if (sub?.status === "approved") expanded.set(g.title, sub.plan.timeFit.studyHours);
-      }
-    }
-    // So do topics covered by a goal of its own (D96): that goal has its own hours and its own date.
-    for (const r of this.db.all<{ title: string }>("SELECT title FROM concepts WHERE goal_id = ? AND covered_by IS NOT NULL", goalId)) expanded.set(r.title, 0);
-    // Concepts studied in another goal (D93) take their hours there.
-    const elsewhere = new Set(this.db.all<{ title: string }>("SELECT title FROM concepts WHERE goal_id = ? AND same_as IS NOT NULL", goalId).map((r) => r.title));
-    view.plan.timeFit = timeFit({
-      // Optional concepts (beyond a lowered target) aren't part of the required roadmap.
-      // (In a draft the concepts aren't made yet: those the planner marked as the same as another goal's count there too.)
-      studyHours: view.plan.draft.concepts
-        .filter((c) => !optional.has(c.title) && !elsewhere.has(c.title) && !(view.status === "draft" && c.sameAs))
-        .reduce((sum, c) => sum + (expanded.get(c.title) ?? c.estHours), 0),
-      weeklyHours: goal.weeklyHours,
-      deadline: goal.deadline,
-      profileWeeklyHours: profileMinutes / 60,
-      today: this.#now(),
-    });
-    return view;
+    return plans.currentPlan(this.#ctx, goalId);
   }
 
   // ---------- raising the target (G2) ----------
@@ -607,60 +529,7 @@ export class Store {
    * concepts yet: re-planning a goal that has evidence is a later milestone (it must keep history).
    */
   approvePlan(goalId: string, planId: number): PlanView {
-    return this.db.tx(() => {
-      const view = this.plan(planId);
-      if (!view || this.db.get<{ goal_id: string }>("SELECT goal_id FROM plans WHERE id = ?", planId)?.goal_id !== goalId) {
-        throw new StateError("not_found", "Plan not found.");
-      }
-      if (view.status !== "draft") throw new StateError("conflict", "Only a draft plan can be approved.");
-      if (this.db.get("SELECT 1 FROM concepts WHERE goal_id = ?", goalId)) {
-        throw new StateError("conflict", "This goal already has a roadmap.");
-      }
-      const draft: Draft = view.plan.draft;
-      const idOf = new Map<string, string>();
-      const linked = new Set<string>();
-      for (const c of orderedConcepts(draft)) {
-        const id = this.addConcept(goalId, {
-          title: c.title,
-          pack: c.pack,
-          kind: c.kind,
-          masteryCriteria: c.masteryCriteria,
-          estHours: c.estHours,
-        });
-        this.db.run("UPDATE concepts SET anchor_ref = ?, enrichment = ?, big = ? WHERE id = ?", c.anchorRef ?? null, c.enrichment ? 1 : 0, c.big ? 1 : 0, id);
-        idOf.set(c.key, id);
-        // Covered by a goal of the learner's before the roadmap was reopened (D96): again, if that goal can still cover it.
-        if (c.coveredBy && this.coverCandidates(id).some((g) => g.slug === c.coveredBy)) {
-          this.db.run("UPDATE concepts SET covered_by = (SELECT id FROM goals WHERE slug = ?) WHERE id = ?", c.coveredBy, id);
-        }
-        // Planned as the same as a concept of another goal (D93): studied there, if that concept is still there to be.
-        if (c.sameAs && typeof c.sameAs === "object" && !c.big) {
-          const other = this.db.get<{ id: string; same_as: string | null; goal_id: string; big: number }>("SELECT id, same_as, goal_id, big FROM concepts WHERE id = ?", c.sameAs.conceptId);
-          const target = other?.same_as ?? other?.id;
-          const own = target ? this.db.get<{ goal_id: string; big: number }>("SELECT goal_id, big FROM concepts WHERE id = ?", target) : undefined;
-          // (As when linking by hand: never within one goal's family, and one concept of this roadmap per concept there.)
-          if (target && own && this.learnerOf(own.goal_id).id === this.learnerOf(goalId).id && sameAs.family(this.#ctx, own.goal_id) !== sameAs.family(this.#ctx, goalId) && !linked.has(target) && own.big !== 1 && !this.hasOwnRoadmap(target)) {
-            this.db.run("UPDATE concepts SET same_as = ? WHERE id = ?", target, id);
-            linked.add(target);
-          }
-        }
-      }
-      for (const c of draft.concepts) for (const p of c.prereqs) this.addPrereq(idOf.get(p)!, idOf.get(c.key)!);
-      draft.milestones.forEach((m, i) => {
-        const mid = randomUUID();
-        this.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES (?, ?, ?, ?, ?)", mid, goalId, m.title, m.checkpoint, i);
-        for (const k of m.conceptKeys) this.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES (?, ?)", mid, idOf.get(k)!);
-      });
-      this.db.run("UPDATE plans SET status = 'approved', approved_at = ? WHERE id = ?", this.iso(), planId);
-      this.db.run("UPDATE goals SET updated_at = ? WHERE id = ?", this.iso(), goalId);
-      const tf = view.plan.timeFit;
-      this.addJournal(
-        goalId,
-        "plan",
-        `Roadmap approved: ${draft.concepts.length} concepts in ${draft.milestones.length} milestones, about ${tf.totalHours} hours (finish around ${tf.projectedFinish}).`,
-      );
-      return this.plan(planId)!;
-    });
+    return plans.approvePlan(this.#ctx, goalId, planId);
   }
 
   /**
@@ -669,19 +538,7 @@ export class Store {
    * conversation)? Until then, the roadmap can be rebuilt freely.
    */
   hasProgress(goalId: string): boolean {
-    const concepts = "SELECT id FROM concepts WHERE goal_id = ?";
-    return !!this.db.get(
-      `SELECT 1 WHERE EXISTS (SELECT 1 FROM evidence WHERE concept_id IN (${concepts}))
-         OR EXISTS (SELECT 1 FROM attempts a JOIN items i ON i.id = a.item_id WHERE i.concept_id IN (${concepts}))
-         OR EXISTS (SELECT 1 FROM review_log r JOIN cards c ON c.id = r.card_id WHERE c.concept_id IN (${concepts}))
-         OR EXISTS (SELECT 1 FROM sessions WHERE goal_id = ? AND started_at IS NOT NULL)
-         OR EXISTS (SELECT 1 FROM goals WHERE parent_goal_id = ?)`,
-      goalId,
-      goalId,
-      goalId,
-      goalId,
-      goalId,
-    );
+    return plans.hasProgress(this.#ctx, goalId);
   }
 
   /**
@@ -690,51 +547,12 @@ export class Store {
    * sessions it produced are removed. Refused once there's progress: that history must be kept (M6).
    */
   reopenPlan(goalId: string): PlanView {
-    return this.db.tx(() => {
-      if (this.hasProgress(goalId)) {
-        throw new StateError("conflict", "You've already made progress on this roadmap, so it can't be rebuilt yet.");
-      }
-      const approved = this.db.get<{ id: number }>("SELECT id FROM plans WHERE goal_id = ? AND status = 'approved'", goalId);
-      if (!approved) throw new StateError("not_found", "This goal has no approved roadmap.");
-      // Any newer draft is superseded by the reopened one; additions proposed for the old roadmap go too.
-      this.db.run("UPDATE plans SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
-      this.db.run("UPDATE plan_extensions SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
-      // Topics covered by a goal of the learner's (D96) are remembered in the plan, so approving it again covers them again.
-      const coveredBy = new Map(this.db.all<{ title: string; slug: string }>("SELECT c.title, g.slug FROM concepts c JOIN goals g ON g.id = c.covered_by WHERE c.goal_id = ?", goalId).map((r) => [r.title, r.slug]));
-      if (coveredBy.size) {
-        const plan = this.plan(approved.id)!.plan;
-        this.db.run("UPDATE plans SET body = ? WHERE id = ?", JSON.stringify({ ...plan, draft: { ...plan.draft, concepts: plan.draft.concepts.map((c) => ({ ...c, coveredBy: coveredBy.get(c.title) ?? null })) } }), approved.id);
-      }
-      this.db.run("UPDATE plans SET status = 'draft', approved_at = NULL WHERE id = ?", approved.id);
-      this.db.run("DELETE FROM sessions WHERE goal_id = ?", goalId);
-      // Assessments of the old roadmap lose their concepts and questions.
-      this.db.run("UPDATE assessments SET status = 'abandoned' WHERE goal_id = ? AND status IN ('preparing','open')", goalId);
-      this.db.run("DELETE FROM milestones WHERE goal_id = ?", goalId);
-      this.db.run("DELETE FROM concepts WHERE goal_id = ?", goalId);
-      this.db.run("UPDATE goals SET updated_at = ? WHERE id = ?", this.iso(), goalId);
-      this.addJournal(goalId, "plan", "Roadmap reopened for changes before any study.");
-      return this.plan(approved.id)!;
-    });
+    return plans.reopenPlan(this.#ctx, goalId);
   }
 
   /** What starting a roadmap over would remove: shown before the learner confirms. */
   redoImpact(goalId: string): { concepts: number; withProgress: number; attempts: number; cards: number; sessions: number; subgoals: string[]; covered: string[] } {
-    // This goal and every roadmap below it: their progress goes too.
-    const below = this.descendants(goalId);
-    const goals = [goalId, ...below.map((g) => g.id)];
-    const marks = goals.map(() => "?").join(",");
-    const ids = `SELECT id FROM concepts WHERE goal_id IN (${marks})`;
-    const n = (sql: string) => this.db.get<{ n: number }>(sql, ...goals)!.n;
-    return {
-      concepts: n(`SELECT COUNT(*) AS n FROM concepts WHERE goal_id IN (${marks})`),
-      withProgress: n(`SELECT COUNT(DISTINCT concept_id) AS n FROM evidence WHERE concept_id IN (${ids})`),
-      attempts: n(`SELECT COUNT(*) AS n FROM attempts a JOIN items i ON i.id = a.item_id WHERE i.concept_id IN (${ids})`),
-      cards: n(`SELECT COUNT(*) AS n FROM cards WHERE concept_id IN (${ids})`),
-      sessions: n(`SELECT COUNT(*) AS n FROM sessions WHERE goal_id IN (${marks}) AND started_at IS NOT NULL`),
-      subgoals: this.descendants(goalId).map((g) => g.statement),
-      // Topics a goal of the learner's covers (D96): the link goes with the roadmap; those goals stay.
-      covered: this.db.all<{ title: string }>(`SELECT title FROM concepts WHERE goal_id IN (${marks}) AND covered_by IS NOT NULL`, ...goals).map((r) => r.title),
-    };
+    return plans.redoImpact(this.#ctx, goalId);
   }
 
   /**
@@ -745,50 +563,11 @@ export class Store {
    * roadmap is planned from them. Returns the sub-goals removed (their folders are the caller's).
    */
   redoRoadmap(goalId: string): Goal[] {
-    return this.db.tx(() => {
-      const impact = this.redoImpact(goalId);
-      if (impact.concepts === 0 && !this.db.get("SELECT 1 FROM plans WHERE goal_id = ? AND status IN ('approved','draft')", goalId)) {
-        throw new StateError("not_found", "This goal has no roadmap to start over.");
-      }
-      const below = this.descendants(goalId);
-      // Other goals may study some of their concepts here (D93): what is recorded on those goes back to them first.
-      for (const g of [{ id: goalId }, ...below]) sameAs.releaseSameAs(this.#ctx, g.id);
-      this.db.run("UPDATE plans SET status = 'discarded' WHERE goal_id = ? AND status IN ('approved','draft')", goalId);
-      this.db.run("UPDATE plan_extensions SET status = 'discarded' WHERE goal_id = ? AND status = 'draft'", goalId);
-      this.db.run("DELETE FROM sessions WHERE goal_id = ?", goalId);
-      // Every check of the old roadmap goes, finished ones too: the new roadmap gets its own starting-point check.
-      this.db.run("UPDATE assessments SET status = 'abandoned' WHERE goal_id = ?", goalId);
-      this.db.run("DELETE FROM milestones WHERE goal_id = ?", goalId);
-      // Sub-goals go first (explicitly: their rows hang on these concepts), then the concepts and all recorded on them.
-      for (const g of [...below].reverse()) this.db.run("DELETE FROM goals WHERE id = ?", g.id);
-      this.db.run("DELETE FROM concepts WHERE goal_id = ?", goalId);
-      this.db.run("UPDATE goals SET updated_at = ? WHERE id = ?", this.iso(), goalId);
-      this.addJournal(
-        goalId,
-        "plan",
-        `Roadmap started over: ${impact.concepts} concepts removed (${impact.withProgress} with graded work, ${impact.attempts} practice answers, ${impact.cards} flashcards)${
-          impact.subgoals.length ? `, and ${impact.subgoals.length} topic roadmap${impact.subgoals.length === 1 ? "" : "s"}` : ""
-        }.`,
-      );
-      return below;
-    });
+    return plans.redoRoadmap(this.#ctx, goalId);
   }
 
   milestones(goalId: string): MilestoneView[] {
-    const rows = this.db.all<{ id: string; title: string; checkpoint: string; passedAt: string | null }>(
-      "SELECT id, title, checkpoint, passed_at AS passedAt FROM milestones WHERE goal_id = ? ORDER BY position",
-      goalId,
-    );
-    return rows.map((m) => ({
-      ...m,
-      conceptIds: this.db
-        .all<{ concept_id: string }>(
-          `SELECT mc.concept_id FROM milestone_concepts mc JOIN concepts c ON c.id = mc.concept_id
-           WHERE mc.milestone_id = ? ORDER BY c.position`,
-          m.id,
-        )
-        .map((r) => r.concept_id),
-    }));
+    return plans.milestones(this.#ctx, goalId);
   }
 
   // ---------- practice items & attempts ----------
