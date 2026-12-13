@@ -1,14 +1,48 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { LearnerRef, LessonQueueView, QueueItem } from "./api.ts";
-import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
+import { ActionCost, useActionEstimates, type ActionEstimates } from "./CostEstimate.tsx";
+import { planStageText } from "./PlanBuilder.tsx";
+import { isLesson, isPlan } from "./queueItems.ts";
 import { prepText } from "./Session.tsx";
 
 /** Is this queue item the practice problems of a lesson under way (PQ1), not a lesson to build? */
 const isPractice = (item: QueueItem) => item.kind === "practice";
 
+/** What a queue item is about: its concept, or, for a roadmap (QP1), its goal. */
+function aboutWhat(item: QueueItem): string {
+  if (isPlan(item) || item.conceptTitle === null) return item.goalStatement;
+  return item.conceptTitle;
+}
+
+/** What the Queue page calls an item. */
+function rowTitle(item: QueueItem): string {
+  if (isPlan(item)) return "Roadmap";
+  if (isPractice(item)) return `Practice problems: ${aboutWhat(item)}`;
+  return aboutWhat(item);
+}
+
+/** What building the item again costs: a roadmap, practice problems, or a lesson. */
+function retryEstimate(item: QueueItem, costs: ActionEstimates | null) {
+  if (isPlan(item)) return costs?.plan;
+  if (isPractice(item)) return costs?.practice;
+  return costs?.session;
+}
+
+/** What the button that opens a ready item says: a lesson is started, anything else is opened. */
+function openLabel(item: QueueItem): string {
+  if (isLesson(item)) return "Start";
+  return "Open";
+}
+
 /** What the toast calls a queue item, by what it is and where it stands. */
-function toastTitle(item: QueueItem): string {
+export function toastTitle(item: QueueItem): string {
+  if (isPlan(item)) {
+    if (item.state === "building") return "Building your roadmap";
+    if (item.state === "ready") return "Your roadmap is ready";
+    if (item.state === "failed") return "Your roadmap couldn't be built";
+    return "Roadmap queued";
+  }
   if (isPractice(item)) {
     if (item.state === "building") return "Making your practice problems";
     if (item.state === "ready") return "Your practice problems are ready";
@@ -23,6 +57,7 @@ function toastTitle(item: QueueItem): string {
 
 /** What a queued lesson is doing, in words. `ahead`: how many lessons are built before it. */
 function stateText(item: QueueItem, ahead: number): string {
+  if (item.state === "building" && isPlan(item)) return planStageText(item.stage);
   if (item.state === "building") return prepText(item.stage ? ({ stage: item.stage } as never) : null);
   if (item.state === "ready") return "Ready";
   if (item.state === "failed") return item.message ?? "Couldn't be built.";
@@ -103,39 +138,39 @@ export function LessonQueue({
             return (
               <li key={item.id} className={`queue-item ${item.state}`} data-state={item.state}>
                 <div className="queue-what">
-                  <strong>{isPractice(item) ? `Practice problems: ${item.conceptTitle}` : item.conceptTitle}</strong>
+                  <strong>{rowTitle(item)}</strong>
                   <span className="muted">
                     <button type="button" className="link" disabled={!mine} onClick={() => onOpenGoal(item.goalSlug)}>
                       {item.goalStatement}
                     </button>
                     {learners.length > 1 && <> · for {nameOf(item)}</>}
                   </span>
-                  {item.context && <span className="hint">Focus: {item.context}</span>}
+                  {item.context && <span className="hint">{isPlan(item) ? "Changes asked for" : "Focus"}: {item.context}</span>}
                   <span className={item.state === "failed" ? "error-text" : item.state === "building" ? "muted thinking" : "muted"}>{stateText(item, before)}</span>
                 </div>
                 <div className="queue-actions">
                   {item.state === "ready" &&
                     (mine ? (
                       <button type="button" className="btn small" onClick={() => onStart(item)}>
-                        {isPractice(item) ? "Open" : "Start"}
+                        {openLabel(item)}
                       </button>
                     ) : (
-                      <span className="hint">Show {nameOf(item)} to start it</span>
+                      <span className="hint">Show {nameOf(item)} to {openLabel(item).toLowerCase()} it</span>
                     ))}
                   {item.state === "failed" && (
                     <>
                       <button type="button" className="btn secondary small" onClick={() => act(api.retryQueuedLesson(item.id))}>
                         Try again
                       </button>
-                      <ActionCost estimate={isPractice(item) ? costs?.practice : costs?.session} />
+                      <ActionCost estimate={retryEstimate(item, costs)} />
                     </>
                   )}
-                  {item.state === "waiting" && !isPractice(item) && (
+                  {item.state === "waiting" && isLesson(item) && (
                     <>
-                      <button type="button" className="btn ghost small" aria-label={`Build ${item.conceptTitle} sooner`} title="Sooner" disabled={k === 0} onClick={() => act(api.moveQueuedLesson(item.id, -1))}>
+                      <button type="button" className="btn ghost small" aria-label={`Build ${aboutWhat(item)} sooner`} title="Sooner" disabled={k === 0} onClick={() => act(api.moveQueuedLesson(item.id, -1))}>
                         ↑
                       </button>
-                      <button type="button" className="btn ghost small" aria-label={`Build ${item.conceptTitle} later`} title="Later" disabled={k === view.items.length - 1} onClick={() => act(api.moveQueuedLesson(item.id, 1))}>
+                      <button type="button" className="btn ghost small" aria-label={`Build ${aboutWhat(item)} later`} title="Later" disabled={k === view.items.length - 1} onClick={() => act(api.moveQueuedLesson(item.id, 1))}>
                         ↓
                       </button>
                     </>
@@ -239,19 +274,19 @@ export function QueueToast({
     <div className={`toast queue-toast${item.state === "failed" ? " failed" : ""}`} role="status">
       <div className="toast-text">
         <strong>{title}</strong>
-        <span className="muted toast-what" title={`${item.conceptTitle}: ${item.goalStatement}`}>
-          {item.conceptTitle}
+        <span className="muted toast-what" title={isPlan(item) ? item.goalStatement : `${aboutWhat(item)}: ${item.goalStatement}`}>
+          {aboutWhat(item)}
           {learners.length > 1 && ` · for ${item.learnerName ?? "you"}`}
         </span>
         {item.state !== "ready" && <span className={item.state === "failed" ? "error-text toast-error" : item.state === "building" ? "muted thinking" : "muted"} {...(item.state === "failed" ? { title: stateText(item, ahead) } : {})}>{view.held && item.state !== "failed" ? "Paused while you change models" : stateText(item, ahead)}</span>}
-        {item.state === "ready" && !mine && <span className="hint">Show {item.learnerName ?? "that learner"} to start it.</span>}
+        {item.state === "ready" && !mine && <span className="hint">Show {item.learnerName ?? "that learner"} to {openLabel(item).toLowerCase()} it.</span>}
         {others > 0 && <span className="hint">{others} more in the queue</span>}
         {error && <span className="error-text">{error}</span>}
       </div>
       <div className="toast-actions">
         {item.state === "ready" && mine && (
           <button type="button" className="btn small" onClick={() => onStart(item)}>
-            {isPractice(item) ? "Open" : "Start"}
+            {openLabel(item)}
           </button>
         )}
         {item.state === "failed" && (
@@ -259,7 +294,7 @@ export function QueueToast({
             <button type="button" className="btn secondary small" onClick={() => act(api.retryQueuedLesson(item.id))}>
               Try again
             </button>
-            <ActionCost estimate={isPractice(item) ? costs?.practice : costs?.session} />
+            <ActionCost estimate={retryEstimate(item, costs)} />
           </>
         )}
         {(item.state === "building" || item.state === "waiting") && (

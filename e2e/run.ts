@@ -262,23 +262,28 @@ try {
   if (!/tokens with /.test((await planEstimate.getAttribute("title")) ?? "")) throw new Error("the roadmap estimate has no tokens on hover");
   await page.getByRole("button", { name: "Build my roadmap" }).click();
   log("building roadmap…");
-  // Built in the background: the toast says so and can cancel it; the draft appears here when it's done.
-  await page.locator(".toast").getByText("Building your roadmap").waitFor({ timeout: 15_000 });
-  await page.locator(".toast").getByRole("button", { name: "Cancel" }).waitFor({ timeout: 5_000 });
-  // A reload doesn't stop it (the gateway keeps building): the toast comes back, or the draft is already there.
+  // Built through the queue (QP1): its toast says so and can cancel it; the draft appears here when it's done.
+  const planToast = page.locator(".queue-toast");
+  await planToast.getByText("Building your roadmap").waitFor({ timeout: 15_000 });
+  await planToast.getByRole("button", { name: "Cancel" }).waitFor({ timeout: 5_000 });
+  await shot(page, "02a-roadmap-queue-toast");
+  // A reload doesn't stop it (the queue is the gateway's): the toast comes back, or the draft is already there.
   await page.reload();
   await Promise.race([
-    page.locator(".toast").getByText("Building your roadmap").waitFor({ timeout: 30_000 }).then(() => log("roadmap still building after a reload")),
+    planToast.getByText("Building your roadmap").waitFor({ timeout: 30_000 }).then(() => log("roadmap still building after a reload")),
     page.getByText("Review your draft roadmap").waitFor({ timeout: 30_000 }),
   ]);
-  const planFailed = page.locator(".toast").getByText("Couldn't build your roadmap");
+  const planFailed = planToast.getByText("Your roadmap couldn't be built");
   await Promise.race([
     page.getByText("Review your draft roadmap").waitFor({ timeout: 600_000 }),
     planFailed.waitFor({ timeout: 600_000 }).then(async () => {
-      throw new Error(`roadmap failed: ${await page.locator(".toast").innerText()}`);
+      throw new Error(`roadmap failed: ${await planToast.innerText()}`);
     }),
   ]);
-  if (await page.locator(".toast").count()) throw new Error("the roadmap toast stayed after the draft appeared");
+  // The page has the draft: the item has left the queue, and its toast with it.
+  await planToast.waitFor({ state: "detached", timeout: 15_000 }).catch(() => {
+    throw new Error("the roadmap toast stayed after the draft appeared");
+  });
   log("draft roadmap ready");
   await page.getByText(/Completing this plan: .* lessons/).waitFor({ timeout: 10_000 });
   await shot(page, "02-roadmap-draft");

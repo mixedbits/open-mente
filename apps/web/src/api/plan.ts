@@ -120,20 +120,6 @@ export const discardExtension = (slug: string, id: number) =>
     if (!r.ok) throw new ApiError(`Request failed (${r.status}).`);
   });
 
-export type PlanEvent =
-  | { type: "progress"; progress: PlanProgress }
-  | { type: "done"; plan: PlanView }
-  | { type: "error"; message: string; problems?: string[] }
-  | { type: "cancelled" };
-
-/** A goal's roadmap build as the gateway knows it: it goes on there while the page reloads (D59). */
-export interface PlanBuildStatus {
-  building: boolean;
-  progress: PlanProgress | null;
-  /** How the last build ended, until the next one starts. Null: none is known (the app was restarted). */
-  last: { state: "done" } | { state: "cancelled" } | { state: "failed"; message: string; problems?: string[] } | null;
-}
-
 export const approvePlan = (slug: string, planId: number) =>
   send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/${planId}/approve`, {});
 /** Reject a draft roadmap: it is put aside, and the goal is back to having none. No model is called. */
@@ -148,28 +134,3 @@ export const getRedoImpact = (slug: string) => call<RedoImpact>(`/api/goals/${en
 export const redoRoadmap = (slug: string) => send<{ ok: true; removedSubgoals: number }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/redo`, { confirm: true });
 /** Back to draft review: only while nothing has been studied (summary.canRebuild). */
 export const reopenPlan = (slug: string) => send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/reopen`, {});
-
-export const getPlanBuild = (slug: string) => call<{ build: PlanBuildStatus }>(`/api/goals/${encodeURIComponent(slug)}/plan`).then((r) => r.build);
-/** Stop a goal's roadmap build: nothing is saved. */
-export const cancelPlan = (slug: string) => send<{ cancelled: boolean }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/cancel`, {});
-
-/**
- * Build a roadmap draft, or listen to the build already running for the goal; progress, the
- * finished draft, an error or a cancel arrive through onEvent. Closing the request (`signal`, a
- * reload) only stops listening: the gateway keeps building until `cancelPlan`.
- */
-export async function generatePlan(slug: string, feedback: string | null, onEvent: (e: PlanEvent) => void, signal?: AbortSignal, join = false): Promise<void> {
-  const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/plan`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    // `join`: only listen to a build that is running, or hear how it ended; never start one.
-    body: JSON.stringify({ ...(feedback ? { feedback } : {}), ...(join ? { join: true } : {}) }),
-    ...(signal ? { signal } : {}),
-  });
-  await readEvents(res, (name, data) => {
-    if (name === "progress") onEvent({ type: "progress", progress: data as PlanProgress });
-    else if (name === "done") onEvent({ type: "done", plan: (data as { plan: PlanView }).plan });
-    else if (name === "error") onEvent({ type: "error", ...(data as { message: string; problems?: string[] }) });
-    else if (name === "cancelled") onEvent({ type: "cancelled" });
-  });
-}

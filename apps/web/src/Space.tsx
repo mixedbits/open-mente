@@ -4,7 +4,7 @@ import type { Estimate, GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
 import { CostHint, costText, modelsText, tokenRange } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { assumedBackground, backgroundGoal } from "./assumes.ts";
-import { useJobs } from "./jobs.tsx";
+import { useQueue } from "./queueContext.ts";
 
 const savedDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const range = ([lo, hi]: [number, number]) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
@@ -235,8 +235,7 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
   const [error, setError] = useState<string | null>(null);
   // Adding another link, file or pasted text before the path is built.
   const [adding, setAdding] = useState(false);
-  const jobs = useJobs();
-  const otherJob = jobs.job?.state === "running";
+  const { queueChanged } = useQueue();
   const reload = () => api.getSpace(goal.slug).then(setSpace);
 
   useEffect(() => {
@@ -259,8 +258,8 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
     setError(null);
     try {
       await api.chooseSpaceDepth(goal.slug, depth);
-      // Built in the background, like any roadmap: the toast follows you and the draft appears here.
-      jobs.buildPlan({ slug: goal.slug, statement: goal.statement, kind: goal.kind }, null, null);
+      // Built through the queue, like any roadmap (QP1): the toast follows you and the draft appears here.
+      queueChanged(await api.queuePlan(goal.slug, null));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -349,7 +348,7 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
         </div>
         {error && <p className="error-text" role="alert">{error}</p>}
         <div className="depth-go">
-          <button type="button" className="btn" disabled={busy || otherJob || !space.model || space.material.length === 0} title={otherJob ? "One at a time: something else is being prepared" : undefined} onClick={() => void build()}>
+          <button type="button" className="btn" disabled={busy || !space.model || space.material.length === 0} onClick={() => void build()}>
             {busy ? "Starting…" : `Build my ${chosen ? chosen.label.toLowerCase() : ""} path`}
           </button>
           {chosen?.estimate && (

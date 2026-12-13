@@ -4,7 +4,8 @@ import * as api from "./api.ts";
 import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
-import { useJobs } from "./jobs.tsx";
+import { useQueue } from "./queueContext.ts";
+import { draftIsOf, planBuildStatus, planItem, type PlanBuildStatus } from "./queueItems.ts";
 import type { Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
 import { InlineText } from "./MathText.tsx";
 
@@ -32,6 +33,23 @@ export function progressText(p: PlanProgress | null): string {
     case "repairing":
       return `Fixing ${p.problems.length} problem${p.problems.length === 1 ? "" : "s"} in the draft (try ${p.attempt + 1})…`;
   }
+}
+
+/** How far a roadmap in the queue is (QP1): the queue item's `stage` holds the planner's progress as JSON. */
+export function planStageText(stage: string | null): string {
+  if (!stage) return progressText(null);
+  try {
+    return progressText(JSON.parse(stage) as PlanProgress);
+  } catch {
+    return progressText(null);
+  }
+}
+
+/** What the goal's page says while its roadmap is in the queue and not built yet. */
+function buildingText(build: PlanBuildStatus): string {
+  if (build.kind === "building") return planStageText(build.stage);
+  if (build.kind === "ready") return "Opening your draft…";
+  return "Waiting its turn in the queue…";
 }
 
 /** Matches the gateway's PRACTICE_OVERHEAD: study hours × 1.25 = total hours. */
@@ -231,21 +249,37 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
   const [hasSource, setHasSource] = useState(summary.sources.length > 0);
   const anchored = goal.kind === "course" || goal.kind === "exam";
 
-  // Building happens in the background (D59): the app's shell runs it and shows the toast; the draft
-  // appears here when it's done. One job at a time, so the buttons wait while one is running.
-  const jobs = useJobs();
-  const building = jobs.job?.state === "running" && jobs.job.kind === "plan" && jobs.job.slug === goal.slug;
-  const otherJob = jobs.job?.state === "running" && !building;
-  function generate(withFeedback: string | null) {
+  // Building goes through the queue (QP1): the gateway builds it whatever page is open, the queue's toast follows
+  // the learner, and this page shows where its goal's item stands. The draft appears here when it's done.
+  const { queue, queueChanged } = useQueue();
+  const item = planItem(queue, goal.slug);
+  const build = planBuildStatus(item);
+  async function generate(withFeedback: string | null) {
     setError(null);
     const source = anchored && sourceText.trim().length >= 20 ? sourceText.trim() : null;
-    // Not started (something else is running; the toast says so): keep what was typed.
-    if (!jobs.buildPlan({ slug: goal.slug, statement: goal.statement, kind: goal.kind }, withFeedback, source)) return;
+    try {
+      // The syllabus or outline is saved first: the plan follows it.
+      if (source) await api.setSource(goal.slug, goal.kind === "exam" ? "exam_spec" : "syllabus", source);
+      queueChanged(await api.queuePlan(goal.slug, withFeedback));
+    } catch (e) {
+      // Not queued: what was typed stays.
+      setError({ message: (e as Error).message });
+      return;
+    }
     if (source) {
       setHasSource(true);
       setSourceText("");
     }
   }
+
+  // Built: read the goal again for the draft; once the page holds it, the item has done its job and leaves the queue.
+  const readyItem = item?.state === "ready" ? item : null;
+  useEffect(() => {
+    if (!readyItem) return;
+    if (!draftIsOf(readyItem, summary.plan)) return onChanged();
+    void api.unqueueLesson(readyItem.id).then(queueChanged).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readyItem?.id, summary.plan?.id]);
 
   async function approve() {
     if (!plan) return;
@@ -276,13 +310,13 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
     }
   }
 
-  if (building) {
+  if (build && build.kind !== "failed") {
     return (
       <div className="panel next working" aria-live="polite">
         <div>
           <h2>{plan ? "Redoing your roadmap" : goal.space ? "Planning your path through the material" : "Building your roadmap"}</h2>
-          <p className="muted thinking">{jobs.job!.stage}</p>
-          <p className="hint">It's being built in the background: you can keep using the app, and the draft will be here when it's ready. Cancel it from the note in the corner.</p>
+          <p className="muted thinking">{buildingText(build)}</p>
+          <p className="hint">It's being built in the background: you can keep using the app, and the draft will be here when it's ready. Cancel it from the note in the corner, or on the Queue page.</p>
         </div>
       </div>
     );
@@ -311,9 +345,16 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
             {anchored && hasSource && <p className="hint" style={{ marginTop: 8 }}>✓ Using your {goal.kind === "exam" ? "exam outline" : "syllabus"}.</p>}
           </div>
           <div className="cta">
-            <button type="button" className="btn" disabled={otherJob} title={otherJob ? "One at a time: something else is being prepared" : undefined} onClick={() => generate(null)}>Build my roadmap</button>
+            <button type="button" className="btn" onClick={() => void generate(null)}>Build my roadmap</button>
             {estimate && <CostHint estimate={estimate.plan} />}
           </div>
+        </div>
+      )}
+
+      {/* The build failed: the reason; building again (the button here, with its cost) is the retry. */}
+      {build?.kind === "failed" && (
+        <div className="alert error" role="alert">
+          Your roadmap couldn&rsquo;t be built: {build.message}
         </div>
       )}
 
@@ -359,7 +400,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
                 await api.updateGoal(goal.slug, patch);
                 onChanged();
               },
-              onNarrow: (feedback) => generate(feedback),
+              onNarrow: (feedback) => void generate(feedback),
               onEditStudyTimes,
             }}
           />
@@ -373,7 +414,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
               onChange={(e) => setFeedback(e.target.value)}
             />
             <div className="actions">
-              <button type="button" className="btn secondary" disabled={otherJob} onClick={() => generate(feedback.trim() || null)}>
+              <button type="button" className="btn secondary" onClick={() => void generate(feedback.trim() || null)}>
                 {feedback.trim() ? "Redo with these changes" : "Try a different draft"}
               </button>
               {estimate && <CostHint estimate={estimate.plan} />}

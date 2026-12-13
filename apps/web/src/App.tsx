@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { BudgetStatus } from "./api.ts";
-import { JobsContext } from "./jobs.tsx";
+import { QueueContext } from "./queueContext.ts";
 import type { StandingExamStart } from "./StandingExam.tsx";
 import type { AssessmentStart } from "./Assessment.tsx";
 import { appActions } from "./app/actions.ts";
@@ -51,7 +51,7 @@ export function App() {
 
   if (onboarded(app)) {
     return (
-      <JobsContext.Provider value={{ job: jobs.job, buildPlan: actions.buildPlan }}>
+      <QueueContext.Provider value={{ queue: lessonQueue.queue, queueChanged: lessonQueue.queueChanged }}>
       <AppShell
         learners={learners}
         onShowLearner={actions.showLearner}
@@ -80,7 +80,7 @@ export function App() {
           {content}
         </div>
       </AppShell>
-      </JobsContext.Provider>
+      </QueueContext.Provider>
     );
   }
 

@@ -1,13 +1,11 @@
 import * as api from "../api.ts";
 import type { AppActions } from "./actions.ts";
-import { ASKED_PLAN, forget, forgetSessionJob, remembered, rememberedSessionJob, type AskedPlan } from "./asked.ts";
+import { forgetSessionJob, rememberedSessionJob } from "./asked.ts";
 import type { AppState } from "./state.ts";
 
 export async function openGoal(app: AppState, slug: string) {
   const g = await api.getGoal(slug);
   app.setGoal(g);
-  // A "draft is ready" note for this goal has done its job.
-  app.setJob((j) => (j && j.kind === "plan" && j.slug === slug && j.state === "ready" ? null : j));
   const required = g.concepts.filter((c) => !c.optional);
   const mastered = required.filter((c) => c.status === "mastered").length;
   app.setProgress((p) => ({ ...p, [g.goal.slug]: required.length ? mastered / required.length : 0 }));
@@ -41,13 +39,7 @@ export async function load(app: AppState, actions: AppActions, preferSlug?: stri
   // Only what they asked for: the gateway also prepares the next session ahead on its own, with no toast.
   if (app.resumed.current) return;
   app.resumed.current = true;
-  // A roadmap that was being built: the gateway kept building it. Listen again, or say how it ended.
-  const plan = remembered<AskedPlan>(ASKED_PLAN);
-  if (plan) {
-    const build = list.some((g) => g.slug === plan.slug) ? await api.getPlanBuild(plan.slug).catch(() => null) : null;
-    if (build) return void actions.runPlan(plan, plan.feedback, null, build);
-    forget(ASKED_PLAN);
-  }
+  // (A roadmap that was being built needs nothing here: it is in the queue, which the gateway keeps, QP1.)
   const asked = rememberedSessionJob();
   if (!asked) return;
   if (!list.some((g) => g.slug === asked.slug)) return forgetSessionJob();
