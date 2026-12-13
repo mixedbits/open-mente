@@ -253,6 +253,8 @@ export type QueueState = "waiting" | "building" | "ready" | "failed";
 /** A lesson in the queue, with what the queue page shows of it (QU1). */
 export interface QueueRow {
   id: string;
+  /** A lesson to build, or the practice problems of the lesson under way in `sessionId` (PQ1). */
+  kind: "lesson" | "practice";
   goalId: string;
   goalSlug: string;
   goalStatement: string;
@@ -271,6 +273,7 @@ export interface QueueRow {
 
 type QueueDbRow = {
   id: string;
+  kind: "lesson" | "practice";
   goal_id: string;
   concept_id: string;
   context: string | null;
@@ -289,6 +292,7 @@ type QueueDbRow = {
 
 const toQueueRow = (r: QueueDbRow): QueueRow => ({
   id: r.id,
+  kind: r.kind,
   goalId: r.goal_id,
   goalSlug: r.slug,
   goalStatement: r.statement,
@@ -2204,6 +2208,27 @@ export class Store {
     return this.queueItem(id);
   }
 
+  /**
+   * Add the practice of a lesson under way to the queue (PQ1), ahead of the lessons that are waiting: the learner
+   * is in that lesson now.
+   */
+  enqueuePractice(goalId: string, conceptId: string, sessionId: string): QueueRow {
+    const id = randomUUID();
+    const firstWaiting = this.db.get<{ p: number | null }>("SELECT MIN(position) AS p FROM lesson_queue WHERE state = 'waiting'")!.p;
+    const last = this.db.get<{ p: number | null }>("SELECT MAX(position) AS p FROM lesson_queue")!.p ?? 0;
+    const position = firstWaiting === null ? last + 1 : firstWaiting - 1;
+    this.db.run(
+      "INSERT INTO lesson_queue (id, kind, goal_id, concept_id, position, state, session_id, created_at) VALUES (?, 'practice', ?, ?, ?, 'waiting', ?, ?)",
+      id,
+      goalId,
+      conceptId,
+      position,
+      sessionId,
+      this.iso(),
+    );
+    return this.queueItem(id);
+  }
+
   updateQueueItem(id: string, patch: Partial<{ state: QueueState; stage: string | null; message: string | null; sessionId: string | null }>): void {
     const sets: string[] = [];
     const values: (string | null)[] = [];
@@ -2216,7 +2241,7 @@ export class Store {
 
   /** Take a lesson out of the queue; a lesson it built and nobody started goes with it. */
   dequeueLesson(id: string): void {
-    const row = this.db.get<{ session_id: string | null }>("SELECT session_id FROM lesson_queue WHERE id = ?", id);
+    const row = this.db.get<{ session_id: string | null }>("SELECT session_id FROM lesson_queue WHERE id = ? AND kind = 'lesson'", id);
     if (row?.session_id) this.db.run("UPDATE sessions SET status = 'discarded' WHERE id = ? AND shelved = 1 AND status IN ('ready','preparing','failed')", row.session_id);
     this.db.run("DELETE FROM lesson_queue WHERE id = ?", id);
   }
@@ -2239,15 +2264,20 @@ export class Store {
     // A queued lesson made unneeded by a lesson on the same concept started after it was built (studied another
     // way): thrown away, and out of the queue.
     const superseded = `SELECT q.id FROM lesson_queue q JOIN sessions s ON s.id = q.session_id
-       WHERE q.state = 'ready' AND s.shelved = 1 AND EXISTS (
+       WHERE q.kind = 'lesson' AND q.state = 'ready' AND s.shelved = 1 AND EXISTS (
          SELECT 1 FROM sessions o WHERE o.goal_id = q.goal_id AND o.id != q.session_id AND o.started_at IS NOT NULL
            AND json_extract(o.blueprint, '$.focus.conceptId') = q.concept_id AND o.started_at > q.created_at
            AND coalesce(json_extract(o.blueprint, '$.context'), '') = coalesce(q.context, ''))`;
     this.db.run(`UPDATE sessions SET status = 'discarded' WHERE id IN (SELECT session_id FROM lesson_queue WHERE id IN (${superseded}))`);
     this.db.run(`DELETE FROM lesson_queue WHERE id IN (${superseded})`);
     this.db.run(
-      `DELETE FROM lesson_queue WHERE state = 'ready'
+      `DELETE FROM lesson_queue WHERE kind = 'lesson' AND state = 'ready'
          AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = lesson_queue.session_id AND s.shelved = 1 AND s.status = 'ready'))`,
+    );
+    // Practice (PQ1) belongs to a lesson under way: once that lesson is finished or thrown away, it leaves the queue.
+    this.db.run(
+      `DELETE FROM lesson_queue WHERE kind = 'practice'
+         AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = lesson_queue.session_id AND s.status = 'active'))`,
     );
     if (restarting) this.db.run("UPDATE lesson_queue SET state = 'waiting', stage = NULL WHERE state = 'building'");
     // A queued lesson whose place in the queue is gone (its concept was removed with a roadmap change, say), or one

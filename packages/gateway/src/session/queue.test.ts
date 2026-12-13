@@ -3,9 +3,9 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context, Model, SimpleStreamOptions } from "@openclaw/ai";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
-import type { StreamEvent, Streamer } from "../models/runtime.ts";
+import { CancelledError, type StreamEvent, type Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
@@ -369,5 +369,75 @@ describe("the lesson queue", () => {
     await until(() => store.lessonQueue()[1]!.state !== "waiting");
     await resting.settled();
     expect(store.lessonQueue().map((q) => q.state)).toEqual(["ready", "ready"]);
+  });
+});
+
+describe("a lesson's practice in the queue (PQ1)", () => {
+  /** A lesson under way on a concept, owing its practice problems. */
+  const lessonOwingPractice = async (title: string): Promise<string> => {
+    const lesson = await preparer.ensure(goalId, undefined, false, concept[title]!);
+    const assets = { ...(lesson.assets as object), practicePending: true };
+    store.updateSession(lesson.id, { status: "active", startedAt: true, assets: assets as never });
+    return lesson.id;
+  };
+  const practice = (sessionId: string) => call("POST", "/api/lesson-queue/practice", { sessionId });
+  const owes = (sessionId: string) => !!(store.session(sessionId).assets as { practicePending?: boolean }).practicePending;
+  const kinds = async () => (await list()).items.map((i) => [(i as unknown as { kind: string }).kind, i.conceptTitle, i.state]);
+
+  it("is made through the queue, and waits there, ready, until the lesson's page takes it", async () => {
+    const sessionId = await lessonOwingPractice("Photosynthesis");
+    expect((await practice(sessionId)).status).toBe(200);
+    // Asked for twice, it is one item.
+    await practice(sessionId);
+    await queue.settled();
+    expect(await kinds()).toEqual([["practice", "Photosynthesis", "ready"]]);
+    expect(owes(sessionId)).toBe(false);
+    // Asked for again while it waits to be taken: the same item, not a refusal.
+    expect((await practice(sessionId)).status).toBe(200);
+    const [item] = (await list()).items;
+    await call("DELETE", `/api/lesson-queue/${item!.id}`);
+    expect((await list()).items).toEqual([]);
+    // Once it is taken there is nothing left to make: asking again is refused.
+    expect((await practice(sessionId)).status).toBe(409);
+  });
+
+  it("goes ahead of the lessons that are waiting, and isn't counted among the five", async () => {
+    queue.hold(true);
+    for (const title of ["Respiration", "Osmosis", "Diffusion", "Mitosis", "Meiosis"]) expect((await add(title)).status).toBe(200);
+    const sessionId = await lessonOwingPractice("Photosynthesis");
+    expect((await practice(sessionId)).status).toBe(200);
+    expect((await kinds())[0]).toEqual(["practice", "Photosynthesis", "waiting"]);
+    expect((await list()).items).toHaveLength(6);
+  });
+
+  it("leaves the queue when its lesson is finished or thrown away before it is made", async () => {
+    queue.hold(true);
+    const sessionId = await lessonOwingPractice("Photosynthesis");
+    await practice(sessionId);
+    store.updateSession(sessionId, { status: "done" });
+    expect((await list()).items).toEqual([]);
+  });
+
+  it("stops making them when it is taken out of the queue, and makes nothing more", async () => {
+    const sessionId = await lessonOwingPractice("Respiration");
+    // Being made: the run doesn't finish until it is stopped.
+    let stop = () => {};
+    const making = vi.spyOn(preparer, "practice").mockImplementation(() => new Promise((_resolve, reject) => (stop = () => reject(new CancelledError()))));
+    const stopping = vi.spyOn(preparer, "stopPractice").mockImplementation(() => stop());
+    await practice(sessionId);
+    await until(async () => (await kinds())[0]?.[2] === "building");
+    queue.dropPractice(sessionId);
+    await queue.settled();
+    expect(stopping).toHaveBeenCalledWith(sessionId);
+    expect((await list()).items).toEqual([]);
+    expect(owes(sessionId)).toBe(true);
+    making.mockRestore();
+    stopping.mockRestore();
+  });
+
+  it("is refused for a lesson that isn't under way", async () => {
+    const lesson = await preparer.ensure(goalId, undefined, false, concept["Osmosis"]!);
+    expect((await practice(lesson.id)).status).toBe(409);
+    expect((await practice("no-such-lesson")).status).toBe(409);
   });
 });

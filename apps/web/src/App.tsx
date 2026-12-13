@@ -677,6 +677,7 @@ export function App() {
             onExit={() => void load(goal.goal.slug)}
             onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})}
             onOpenGoal={(slug) => void load(slug)}
+            onQueueChanged={() => void readQueue()}
             onWorksheet={(id) => {
               setWorksheetId(id);
               setView("worksheet");

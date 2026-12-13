@@ -1017,17 +1017,6 @@ export async function prepareSession(
   });
 }
 
-/** Make a lesson's practice problems, now that the learner has got to them (PD1): progress, then the lesson with them. */
-export async function makePractice(sessionId: string, onEvent: (e: PrepareEvent) => void) {
-  const res = await fetch(`/api/sessions/${sessionId}/practice`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-  await readEvents(res, (name, data) => {
-    if (name === "progress") onEvent({ type: "progress", progress: data as PrepareProgress });
-    else if (name === "done") onEvent({ type: "done", session: (data as { session: SessionView }).session });
-    else if (name === "cancelled") onEvent({ type: "cancelled" });
-    else if (name === "error") onEvent({ type: "error", message: (data as { message: string }).message });
-  });
-}
-
 /** Throw away the lesson set aside on a concept (PK2): the one under way first. */
 export const removeParkedLesson = (slug: string, conceptId: string) => send<{ removed: number }>("POST", `/api/goals/${encodeURIComponent(slug)}/session/parked/remove`, { conceptId });
 /** Stop an in-flight preparation (its model calls are aborted on the gateway). */
@@ -1918,6 +1907,9 @@ export const chooseSpaceDepth = (slug: string, depth: SpaceDepth["id"]) => send<
 
 export interface QueueItem {
   id: string;
+  /** A lesson to build (also when left out), or the practice problems of the lesson under way in `sessionId` (PQ1). */
+  kind?: "lesson" | "practice";
+  sessionId?: string | null;
   goalSlug: string;
   goalStatement: string;
   learnerId: string;
@@ -1938,6 +1930,8 @@ export interface LessonQueueView {
 }
 export const getLessonQueue = () => call<LessonQueueView>("/api/lesson-queue");
 export const queueLesson = (goal: string, conceptId: string, context: string | null = null) => sendAs<LessonQueueView>("POST", "/api/lesson-queue", { goal, conceptId, context });
+/** Have the practice problems of a lesson under way made, through the queue (PQ1). */
+export const queuePractice = (sessionId: string) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/practice", { sessionId });
 export const unqueueLesson = (id: string) => sendAs<LessonQueueView>("DELETE", `/api/lesson-queue/${encodeURIComponent(id)}`, {});
 export const retryQueuedLesson = (id: string) => sendAs<LessonQueueView>("POST", `/api/lesson-queue/${encodeURIComponent(id)}/retry`, {});
 export const moveQueuedLesson = (id: string, by: -1 | 1) => sendAs<LessonQueueView>("POST", `/api/lesson-queue/${encodeURIComponent(id)}/move`, { by });

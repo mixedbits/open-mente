@@ -235,7 +235,7 @@ function toHttp(err: unknown): never {
 /** `/api/goals/:id/session*`, `/api/goals/:id/reviews`, `/api/goals/:id/lessons`, `/api/sessions/:id/*`. */
 export async function handleSession(deps: SessionDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|session\/cancel|session\/parked\/remove|reviews|lessons)$/.exec(path);
-  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|practice|check|check-appeal|teach|teach-answer|teach-appeal|teach-simplify|ask|report|more-checks|complete)$/.exec(path);
+  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|teach-simplify|ask|report|more-checks|complete)$/.exec(path);
   const finishedRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)$/.exec(path);
   if (!goalRoute && !sessionRoute && !finishedRoute) return false;
   const store = deps.store;
@@ -365,24 +365,6 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
     const { step } = StepSchema.parse(await readJsonBody(req));
     s = store.updateSession(s.id, { progress: { ...s.progress, step, reached: laterStep(s.progress.reached ?? s.progress.step, step) } });
     sendJson(res, 200, { ok: true });
-    return true;
-  }
-
-  // POST /practice — make the lesson's practice problems, now that the learner has got to them (PD1); progress over SSE.
-  if (action === "practice") {
-    await readJsonBody(req);
-    res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
-    const send = (event: string, data: unknown) => {
-      if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-    };
-    try {
-      const made = await preparer.practice(s.id, (p: PrepareProgress) => send("progress", p));
-      send("done", { session: sessionView(store, made, true) });
-    } catch (err) {
-      if (err instanceof CancelledError) send("cancelled", {});
-      else send("error", { message: err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message });
-    }
-    res.end();
     return true;
   }
 
@@ -754,7 +736,8 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
   // POST /complete — diagnose mistakes, add flashcards, journal, and prepare the next session.
   if (action === "complete") {
     const { reflection } = CompleteSchema.parse(await readJsonBody(req));
-    // Practice still being made isn't waited for: the lesson ends with what was answered.
+    // Practice still waiting or being made isn't waited for: the lesson ends with what was answered.
+    deps.lessonQueue?.dropPractice(s.id);
     preparer.stopPractice(s.id);
     const items = assets.itemIds.flatMap((id) => {
       try {

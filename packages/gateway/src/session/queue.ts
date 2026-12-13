@@ -2,7 +2,7 @@ import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { friendlyModelError } from "../api/setup.ts";
 import { StateError, type QueueRow, type Store } from "../state/store.ts";
 import type { Blueprint } from "./blueprint.ts";
-import type { PrepareProgress, SessionPreparer } from "./prepare.ts";
+import type { PrepareProgress, SessionAssets, SessionPreparer } from "./prepare.ts";
 
 /** How long a hold lasts unless the page holding it says again that it still is (it says so every 20 s). */
 const HOLD_MS = 60_000;
@@ -71,16 +71,51 @@ export class LessonQueue {
   add(goalId: string, conceptId: string, context: string | null): QueueRow {
     this.#store.tidyLessonQueue();
     // The same lesson asked for twice is one lesson: the first stays where it is (one that failed is tried again).
-    const same = this.#store.lessonQueue().find((q) => q.goalId === goalId && q.conceptId === conceptId && (q.context ?? null) === context);
+    const lessons = this.#store.lessonQueue().filter((q) => q.kind === "lesson");
+    const same = lessons.find((q) => q.goalId === goalId && q.conceptId === conceptId && (q.context ?? null) === context);
     if (same && same.state !== "failed") return same;
     // A lesson on it is ready (or under way) already: that one is what to open.
     const already = this.#alreadyThere(goalId, conceptId, context);
     if (already) throw new StateError("conflict", already);
     if (same) return this.retry(same.id);
-    if (this.#store.lessonQueue().length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: start or remove one first.`);
+    if (lessons.length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: start or remove one first.`);
     const row = this.#store.enqueueLesson(goalId, conceptId, context);
     this.#kick();
     return row;
+  }
+
+  /**
+   * Have the practice problems of a lesson under way made (PQ1). It goes ahead of the lessons that are waiting,
+   * and doesn't count toward the most the queue holds. Asked for twice, it is one item.
+   */
+  addPractice(sessionId: string): QueueRow {
+    this.#store.tidyLessonQueue();
+    // Already in the queue (waiting, being made, or made and not yet taken by the page): that item is the answer.
+    const same = this.#store.lessonQueue().find((q) => q.kind === "practice" && q.sessionId === sessionId);
+    if (same?.state === "failed") return this.retry(same.id);
+    if (same) return same;
+    if (!this.#owesPractice(sessionId)) throw new StateError("conflict", "This lesson has no practice problems left to make.");
+    const session = this.#store.session(sessionId);
+    const focus = (session.blueprint as Blueprint).focus!;
+    const row = this.#store.enqueuePractice(session.goalId, focus.conceptId, sessionId);
+    this.#kick();
+    return row;
+  }
+
+  /** The lesson was finished or thrown away: its practice, waiting or being made, is no longer wanted. */
+  dropPractice(sessionId: string): void {
+    const item = this.#store.lessonQueue().find((q) => q.kind === "practice" && q.sessionId === sessionId);
+    if (item) this.remove(item.id);
+  }
+
+  /** Is this a lesson under way whose practice problems haven't been made yet? */
+  #owesPractice(sessionId: string): boolean {
+    try {
+      const session = this.#store.session(sessionId);
+      return session.status === "active" && !!(session.assets as SessionAssets | null)?.practicePending;
+    } catch {
+      return false;
+    }
   }
 
   /** Why this lesson needn't be built: one on the concept (with this focus) is ready or under way already. */
@@ -180,7 +215,37 @@ export class LessonQueue {
     });
   }
 
+  /** What to tell the learner when a model call failed. */
+  #failureMessage(err: unknown): string {
+    if (err instanceof ModelCallError) return friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model");
+    return (err as Error).message;
+  }
+
+  /** Make the practice problems of a lesson under way (PQ1). */
+  async #buildPractice(item: QueueRow, abort: AbortController): Promise<void> {
+    const store = this.#store;
+    const sessionId = item.sessionId;
+    const gone = () => !store.queueItemExists(item.id);
+    // The lesson was finished, or its practice made another way, while this waited: nothing to make.
+    if (!sessionId || !this.#owesPractice(sessionId)) return void store.dequeueLesson(item.id);
+
+    store.updateQueueItem(item.id, { state: "building", stage: "practice", message: null });
+    abort.signal.addEventListener("abort", () => this.#preparer.stopPractice(sessionId));
+    try {
+      await this.#preparer.practice(sessionId);
+      if (!gone()) store.updateQueueItem(item.id, { state: "ready", stage: null });
+    } catch (err) {
+      if (gone()) return;
+      const stopped = err instanceof CancelledError || abort.signal.aborted;
+      if (!stopped) return void store.updateQueueItem(item.id, { state: "failed", stage: null, message: this.#failureMessage(err) });
+      // Stopped because the models changed: made again with the new ones. Stopped because the lesson ended: dropped.
+      if (this.#owesPractice(sessionId)) store.updateQueueItem(item.id, { state: "waiting", stage: null });
+      else store.dequeueLesson(item.id);
+    }
+  }
+
   async #build(item: QueueRow, abort: AbortController): Promise<void> {
+    if (item.kind === "practice") return this.#buildPractice(item, abort);
     const store = this.#store;
     const gone = () => !store.queueItemExists(item.id);
     // Still something a lesson can be made about: it may have become a big topic, been broken down or linked since.
@@ -207,8 +272,7 @@ export class LessonQueue {
         store.updateQueueItem(item.id, { state: "waiting", stage: null });
         return;
       }
-      const message = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : (err as Error).message;
-      store.updateQueueItem(item.id, { state: "failed", stage: null, message });
+      store.updateQueueItem(item.id, { state: "failed", stage: null, message: this.#failureMessage(err) });
     }
   }
 }

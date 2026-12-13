@@ -921,7 +921,8 @@ try {
   await page.locator(".session-steps").getByRole("button", { name: new RegExp(here) }).click();
   await page.getByRole("button", { name: "I've got it, check me" }).waitFor({ state: "detached", timeout: 10_000 });
   await page.getByText("Loading your answers").waitFor({ state: "detached", timeout: 10_000 });
-  await page.getByRole("button", { name: here === "Check" ? "Continue" : "Finish practice" }).waitFor({ timeout: 10_000 });
+  // (Finish practice is there once the problems are: they are made on getting to Practice, PD1.)
+  await page.getByRole("button", { name: here === "Check" ? "Continue" : "Finish practice" }).waitFor({ timeout: here === "Check" ? 10_000 : 300_000 });
   // (A lesson with no check questions goes straight to Practice, whose problems are made on getting there: PD1.)
   if (here !== "Check") await page.locator("article.item").first().waitFor({ timeout: 300_000 });
   log(`stepper: back to the lesson and forward to ${here}`);
@@ -1401,14 +1402,22 @@ try {
     await shot(page, "06d-continue-to-practice");
     await page.getByRole("button", { name: "Continue" }).click();
     if (pending) {
-      await page.getByText(/Making practice problems/).waitFor({ timeout: 15_000 });
+      await page.getByRole("heading", { name: "Making your practice problems" }).waitFor({ timeout: 15_000 });
       await shot(page, "07-practice-being-made");
-      log("practice: not written with the lesson; being made on getting to it");
+      // PQ1: the problems are made through the queue, so they go on being made when the lesson is left: the
+      // queue's toast follows to another page, says when they're ready, and opens the lesson on them.
+      await page.locator("nav").getByRole("button", { name: "Home", exact: true }).click();
+      const toast = page.locator(".queue-toast");
+      await toast.getByText(/Making your practice problems|Your practice problems are ready/).waitFor({ timeout: 30_000 });
+      await shot(page, "07-practice-toast");
+      await toast.getByText("Your practice problems are ready").waitFor({ timeout: 300_000 });
+      await toast.getByRole("button", { name: "Open" }).click();
+      log("practice: made through the queue while on another page; the toast said when it was ready and opened the lesson");
     }
   }
 
   const practice = page.getByRole("button", { name: "Finish practice" });
-  const hasPractice = await practice.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+  const hasPractice = await practice.waitFor({ timeout: 60_000 }).then(() => true, () => false);
   if ((programming || history || writing || artGoal || skill) && !hasPractice) throw new Error("this session should include practice");
   if (hasPractice) {
     await page.locator("article.item").first().waitFor({ timeout: 300_000 });

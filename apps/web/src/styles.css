@@ -401,6 +401,13 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .lesson { container-type: inline-size; }
 .lesson .explore > .block-banner { font-size: 18px; }
 .lesson .explore { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+/* The Practice step while its problems are being made (PQ1). */
+.practice-making { border-left: 4px solid var(--accent); }
+.practice-making.failed { border-left-color: var(--danger, #c0392b); }
+.practice-making-now { display: flex; align-items: center; gap: 10px; font-weight: 600; margin: 0; }
+.spinner { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 /* What the learner will be able to do, and the syllabus entry (LD1); the stretch task offered afterwards. */
 .lesson .objectives { display: flex; flex-direction: column; gap: 8px; }
 .stretch { display: flex; flex-direction: column; gap: 6px; }

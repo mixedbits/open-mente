@@ -17,6 +17,8 @@ import { WorksheetMaker } from "./Worksheets.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
 import { ActionCost, costText, useActionEstimates } from "./CostEstimate.tsx";
+import { PracticeBeingMade } from "./PracticeBeingMade.tsx";
+import { usePracticeQueue } from "./usePracticeQueue.ts";
 import { ItemCard } from "./Practice.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
@@ -375,6 +377,8 @@ interface Props {
   /** A goal the tutor suggested was started: the list of goals has one more. */
   onGoalStarted: () => void;
   onOpenGoal: (slug: string) => void;
+  /** The lesson queue changed from here (this lesson's practice went in, or came out): its toast reads it again. */
+  onQueueChanged?: () => void;
   /** Open a worksheet made from this lesson. */
   onWorksheet: (id: string) => void;
 }
@@ -393,7 +397,7 @@ function FocusBox({ value, onChange }: { value: string; onChange: (v: string) =>
 /** Asks from the Notebooks page to show a note that were already handled (by `seq`). */
 const handledShows = new Set<number>();
 
-export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, showNote = null, onExit, onGoalStarted, onOpenGoal, onWorksheet }: Props) {
+export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, showNote = null, onExit, onGoalStarted, onOpenGoal, onWorksheet, onQueueChanged }: Props) {
   const costs = useActionEstimates();
   const [session, setSession] = useState<SessionView | null>(null);
   const [dueCards, setDueCards] = useState<DueCard[]>([]);
@@ -407,9 +411,6 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [rereading, setRereading] = useState(false);
   const [items, setItems] = useState<PracticeItem[]>([]);
   const [reviewItems, setReviewItems] = useState<PracticeItem[]>([]);
-  // The practice problems are made when the learner gets to them (PD1): what is being done, or why it failed.
-  const [practice, setPractice] = useState<{ making: string } | { error: string } | null>(null);
-  const practiceFor = useRef<string | null>(null);
   const [reflection, setReflection] = useState("");
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [usage, setUsage] = useState<api.UsageTotals | null>(null);
@@ -547,11 +548,6 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     if (s.blueprint.context) setFocusText(s.blueprint.context);
     setItems(s.items);
     setReviewItems(s.reviewItems ?? []);
-    // Another lesson: what was being made for the one before is no longer this page's.
-    if (practiceFor.current !== s.id) {
-      practiceFor.current = null;
-      setPractice(null);
-    }
     if (s.status === "active") {
       const current = s.progress.step ?? "learn";
       setStepState(current);
@@ -671,36 +667,19 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     "wrapup",
   ];
 
-  /** Have the lesson's practice problems made (PD1). Asked for again while they're being made, it does nothing. */
-  function makePractice() {
-    if (!session?.practicePending || practiceFor.current === session.id) return;
-    const id = session.id;
-    practiceFor.current = id;
-    const mine = () => practiceFor.current === id;
-    setPractice({ making: prepText({ stage: "practice" }) });
-    api
-      .makePractice(id, (e) => {
-        if (!mine()) return;
-        if (e.type === "progress") setPractice({ making: prepText(e.progress.stage === "practice" ? e.progress : { stage: "practice" }) });
-        else if (e.type === "done") {
-          // Only the practice is taken: nothing else on the page is replaced.
-          setSession((now) => (now?.id === id ? { ...now, practicePending: false, reviewConcept: e.session.reviewConcept ?? null } : now));
-          setItems(e.session.items);
-          setReviewItems(e.session.reviewItems ?? []);
-          setPractice(null);
-        } else setPractice({ error: e.type === "error" ? e.message : "Making the practice problems was stopped." });
-      })
-      .catch((e: Error) => mine() && setPractice({ error: e.message }))
-      .finally(() => {
-        if (mine()) practiceFor.current = null;
-      });
+  /** The practice problems are made: the page takes them, and nothing else on it is replaced. */
+  async function takePractice() {
+    if (!session) return;
+    const fresh = (await api.getSession(slug)).session;
+    if (fresh?.id !== session.id) return;
+    setSession((now) => (now?.id === fresh.id ? { ...now, practicePending: false, reviewConcept: fresh.reviewConcept ?? null } : now));
+    setItems(fresh.items);
+    setReviewItems(fresh.reviewItems ?? []);
   }
-  // Getting to Practice (Continue, its place in the lesson's header, or coming back to a lesson left there) has them made.
-  const practiceWanted = step === "practice" && session?.status === "active" && !!session.practicePending;
-  useEffect(() => {
-    if (practiceWanted) makePractice();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [practiceWanted, session?.id]);
+  // Getting to Practice (Continue, its place in the lesson's header, or coming back to a lesson left there) has the
+  // problems made, through the queue (PQ1): they go on being made if the page is left.
+  const atPractice = step === "practice" && session?.status === "active";
+  const practiceQueue = usePracticeQueue({ sessionId: session?.id ?? null, atPractice, pending: !!session?.practicePending, onReady: takePractice, onChanged: onQueueChanged });
 
   async function go(next: SessionStep) {
     setStepState(next);
@@ -1178,15 +1157,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       ) : step === "practice" ? (
         <>
           <div className="step-tools">{phoneButton}</div>
-          {practice && "making" in practice && <p className="muted thinking" role="status">{practice.making}</p>}
-          {practice && "error" in practice && (
-            <div className="actions">
-              <span className="error-text" role="alert">{practice.error}</span>
-              <button type="button" className="btn secondary small" onClick={makePractice}>Try again</button>
-              <ActionCost estimate={costs?.practice} />
-            </div>
-          )}
-          {!practice && !session!.practicePending && items.length === 0 && <p className="muted">No practice problems could be made for this lesson.</p>}
+          <PracticeBeingMade status={practiceQueue.status} cost={costs?.practice} onRetry={practiceQueue.retry} />
+          {!session!.practicePending && items.length === 0 && <p className="muted">No practice problems could be made for this lesson.</p>}
           {items.map((item, i) => (
             <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setItems((now) => now.map((x) => (x.id === u.id ? u : x)))} onAsk={askAbout} band={session!.band ?? null} />
           ))}
@@ -1199,7 +1171,13 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
               ))}
             </>
           )}
-          <div className="actions"><button type="button" className="btn" onClick={() => void go("wrapup")}>Finish practice</button></div>
+          <div className="actions">
+            {items.length > 0 ? (
+              <button type="button" className="btn" onClick={() => void go("wrapup")}>Finish practice</button>
+            ) : (
+              <button type="button" className="btn ghost" onClick={() => void go("wrapup")}>Skip practice</button>
+            )}
+          </div>
         </>
       ) : (
         <div className="panel">
