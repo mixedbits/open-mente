@@ -12,6 +12,7 @@ import { DRAWINGS_HELP } from "../draw/drawings.ts";
 import { LESSON_BRIEF } from "./lesson-brief.ts";
 import { mathPedagogy } from "./math-pedagogy.ts";
 import { elaPedagogy } from "./ela-pedagogy.ts";
+import { socialStudiesPedagogy } from "./social-studies-pedagogy.ts";
 
 // A lesson costs real money to write, so its limits are trimmed to, never failed on (lenient.ts).
 // Only what's missing or unusable (no sections, no key ideas) sends the model back to try again.
@@ -218,6 +219,9 @@ export function readiness(concept: Pick<ConceptView, "mastery" | "lessons" | "pl
 /** Words that say a concept planned as "general" is about reading, writing or language (EP1). English only: other languages aren't caught. */
 const LITERACY = /\b(?:language arts|ela|literacy|read|reading|reads|phonics|phonemic|decod\w*|spelling|vocabulary|grammar|punctuation|literature|literary|poems?|poetry|novels?|stor(?:y|ies)|essays?|comprehension|handwriting|sentences?|paragraphs?)\b/i;
 
+/** Words that say a concept planned as "general" is social studies (SP1). English only, as for literacy. */
+const SOCIAL_STUDIES = /\b(?:social studies|histor(?:y|ical)|geograph\w*|civics?|government|citizen\w*|econom\w*|constitution\w*|democra\w*|elections?|maps?|continents?|countr(?:y|ies)|communit(?:y|ies)|cultures?|supply and demand)\b/i;
+
 export async function generateLesson(
   deps: LlmDeps & { verifier?: Verifier },
   goal: Goal,
@@ -261,6 +265,12 @@ export async function generateLesson(
     band && concept.pack === "writing" ? `\n${elaPedagogy(band.id)}` : null,
     band && concept.pack === "general" && LITERACY.test(`${goal.statement} ${concept.title} ${concept.masteryCriteria}`)
       ? `\nIf this concept is language arts or literacy in the student's own language (reading, phonics, spelling, vocabulary, grammar, literature, writing), teach it as follows; if it is another subject, or a foreign language being learned, leave this aside.\n${elaPedagogy(band.id)}`
+      : null,
+    // And for social studies (SP1). A history concept is one. Geography, civics and economics are planned as "general":
+    // there it is given when the concept's own words say so, as for literacy.
+    band && concept.pack === "history" ? `\n${socialStudiesPedagogy(band.id)}` : null,
+    band && concept.pack === "general" && SOCIAL_STUDIES.test(`${goal.statement} ${concept.title} ${concept.masteryCriteria}`)
+      ? `\nIf this concept is social studies (history, geography, civics or government, economics), teach it as follows; if it is another subject, leave this aside.\n${socialStudiesPedagogy(band.id)}`
       : null,
     opts.brief ? `\nWho you are teaching:\n${opts.brief}` : null,
     opts.sources ? `\n${opts.sources}` : null,
