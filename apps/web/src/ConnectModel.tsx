@@ -25,6 +25,7 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [keepAlive, setKeepAlive] = useState("");
+  const [thinking, setThinking] = useState(true);
   const [models, setModels] = useState<ModelOption[] | null>(null);
   const [model, setModel] = useState("");
   const [busy, setBusy] = useState<"models" | "save" | null>(null);
@@ -45,8 +46,12 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
     ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
     ...(baseUrl.trim() && baseUrl.trim() !== provider?.baseUrl ? { baseUrl: baseUrl.trim() } : {}),
   });
-  /** For the test and the save: how long Ollama keeps the model loaded (listing models doesn't load one). */
-  const withKeepAlive = (): api.Connection => ({ ...connection(), ...(provider?.keepAlive !== undefined ? { keepAlive: keepAlive.trim() } : {}) });
+  /** For the test and the save: how long Ollama keeps the model loaded and whether it thinks (listing models doesn't load one). */
+  const withKeepAlive = (): api.Connection => ({
+    ...connection(),
+    ...(provider?.keepAlive !== undefined ? { keepAlive: keepAlive.trim() } : {}),
+    ...(provider?.thinking !== undefined ? { thinking } : {}),
+  });
 
   function choose(p: ProviderSummary, found?: Detection) {
     abortRef.current?.abort();
@@ -54,6 +59,7 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
     setApiKey("");
     setBaseUrl(p.baseUrl);
     setKeepAlive(p.keepAlive ?? "");
+    setThinking(p.thinking ?? true);
     setError(null);
     setTest({ kind: "idle" });
     setModels(found?.models ?? null);
@@ -204,6 +210,25 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
               <input value={keepAlive} spellCheck={false} placeholder="Ollama's own setting (5m unless you changed it)" onChange={(e) => setKeepAlive(e.target.value)} />
               <span className="hint">
                 Sent with every request: how long {provider.label} keeps the model in memory afterwards. 10m or 24h, seconds like 3600, -1 to keep it loaded, 0 to unload it right away.
+              </span>
+            </label>
+          )}
+
+          {provider.thinking !== undefined && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={thinking}
+                onChange={(e) => {
+                  setThinking(e.target.checked);
+                  // The model is asked differently: test it that way before saving.
+                  abortRef.current?.abort();
+                  setTest({ kind: "idle" });
+                }}
+              />
+              <span>
+                Let the model think before it answers
+                <span className="hint"> — off: {provider.label} is asked for the answer straight away, which is faster and can be less accurate. Models that don't think are unaffected.</span>
               </span>
             </label>
           )}

@@ -23,6 +23,8 @@ export interface ProviderInfo {
   keyOptional?: boolean;
   /** Ollama: how long it keeps a model loaded after each request, sent as `keep_alive` with every one. */
   keepAlive?: string;
+  /** Ollama: false asks the model not to think before it answers. Absent: the model's own way. */
+  thinking?: false;
   listing: ModelListing;
   /** Preselected in onboarding when the provider lists it. */
   recommendedModel?: string;
@@ -111,6 +113,7 @@ export interface ProviderOverride {
   api?: string | undefined;
   baseUrl?: string | undefined;
   keepAlive?: string | undefined;
+  thinking?: boolean | undefined;
 }
 
 /**
@@ -144,6 +147,7 @@ export function resolveProvider(
       ...(override?.api ? { api: override.api } : {}),
       ...(override?.baseUrl ? { baseUrl: override.baseUrl } : {}),
       ...(override?.keepAlive && builtIn.listing === "ollama" ? { keepAlive: override.keepAlive } : {}),
+      ...(override?.thinking === false && builtIn.listing === "ollama" ? { thinking: false as const } : {}),
     };
   }
   if (override?.baseUrl) {

@@ -30,6 +30,8 @@ const ConnectionSchema = z.strictObject({
     .max(20)
     .refine((v) => v === "" || isKeepAlive(v), "Keep the model loaded: a length like 10m or 24h, seconds like 3600, -1 to keep it loaded, or 0.")
     .optional(),
+  /** Ollama: false asks its models not to think before they answer. */
+  thinking: z.boolean().optional(),
 });
 type Connection = z.infer<typeof ConnectionSchema>;
 
@@ -101,6 +103,7 @@ function providerFor(conn: Connection, config: Config): ProviderInfo {
       ...config.models.providers[conn.provider],
       ...(conn.baseUrl ? { baseUrl: conn.baseUrl } : {}),
       ...(conn.keepAlive !== undefined ? { keepAlive: conn.keepAlive || undefined } : {}),
+      ...(conn.thinking !== undefined ? { thinking: conn.thinking } : {}),
     },
   });
   if (!provider) throw new HttpError(400, "unknown_provider", `Unknown provider "${conn.provider}".`);
@@ -127,13 +130,13 @@ function keyToList(provider: ProviderInfo, key: string | undefined): string | un
 }
 
 /**
- * The models, as far as what is being made with them goes (D107): how long Ollama keeps one loaded changes how
- * it's run, not which, so changing it cancels nothing.
+ * The models, as far as what is being made with them goes (D107): how long Ollama keeps one loaded, and whether
+ * it thinks first, change how it's run, not which, so changing them cancels nothing.
  */
 function whichModels(models: Config["models"]): string {
   const providers = Object.fromEntries(
     Object.entries(models.providers)
-      .map(([id, { keepAlive: _, ...rest }]) => [id, rest] as const)
+      .map(([id, { keepAlive: _, thinking: __, ...rest }]) => [id, rest] as const)
       .filter(([, rest]) => Object.keys(rest).length),
   );
   return JSON.stringify({ ...models, providers });
@@ -153,6 +156,8 @@ async function state(home: string) {
       keyOptional: !!p.keyOptional,
       // Offered for Ollama: what's saved, or empty for its own setting.
       ...(p.listing === "ollama" ? { keepAlive: resolveProvider(p.id, config.models.providers)?.keepAlive ?? "" } : {}),
+      // Offered for Ollama: false once turned off.
+      ...(p.listing === "ollama" ? { thinking: resolveProvider(p.id, config.models.providers)?.thinking !== false } : {}),
       hasKey: p.kind === "api-key" || p.keyOptional ? !!keyToList(p, await resolveApiKey(p, config, home)) : true,
     })),
   );
@@ -305,6 +310,12 @@ export async function handleSetup(
       if (body.keepAlive !== undefined && builtIn?.listing === "ollama") {
         const { keepAlive: _, ...rest } = config.models.providers[provider.id] ?? {};
         if (body.keepAlive) config.models.providers[provider.id] = { ...rest, keepAlive: body.keepAlive };
+        else if (Object.keys(rest).length) config.models.providers[provider.id] = rest;
+        else delete config.models.providers[provider.id];
+      }
+      if (body.thinking !== undefined && builtIn?.listing === "ollama") {
+        const { thinking: _, ...rest } = config.models.providers[provider.id] ?? {};
+        if (!body.thinking) config.models.providers[provider.id] = { ...rest, thinking: false };
         else if (Object.keys(rest).length) config.models.providers[provider.id] = rest;
         else delete config.models.providers[provider.id];
       }

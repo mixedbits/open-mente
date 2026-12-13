@@ -53,6 +53,8 @@ export const ConfigSchema = z.strictObject({
             api: z.string().optional(),
             baseUrl: z.url().optional(),
             keepAlive: z.string().refine(isKeepAlive).optional(),
+            /** Ollama: false asks its models not to think before they answer. */
+            thinking: z.boolean().optional(),
           }),
         )
         .prefault({}),

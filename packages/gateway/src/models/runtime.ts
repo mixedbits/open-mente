@@ -138,8 +138,16 @@ export async function streamText(
       ...(options.effort && heldBack(model) ? { reasoning: options.effort } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.live ? { live: true } : {}),
-      // Ollama's own field, beside the OpenAI ones its /v1 endpoint reads.
-      ...(target.provider.keepAlive ? { onPayload: (payload: unknown) => ({ ...(payload as object), keep_alive: keepAliveValue(target.provider.keepAlive!) }) } : {}),
+      // Ollama's own field, beside the OpenAI ones its /v1 endpoint reads; "none" is how that endpoint is told not to think.
+      ...(target.provider.keepAlive || target.provider.thinking === false
+        ? {
+            onPayload: (payload: unknown) => ({
+              ...(payload as object),
+              ...(target.provider.keepAlive ? { keep_alive: keepAliveValue(target.provider.keepAlive) } : {}),
+              ...(target.provider.thinking === false ? { reasoning_effort: "none" } : {}),
+            }),
+          }
+        : {}),
     })) {
       if (event.type.startsWith("thinking") && !thinkingSeen) {
         // Current Claude models always think before answering; let the UI say so.

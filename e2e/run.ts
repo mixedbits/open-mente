@@ -2112,6 +2112,16 @@ try {
   log("model settings show cost previews");
   await shot(page, "11-model-costs", true);
 
+  // OL2: Connect a model offers Ollama a switch for thinking, on until turned off (nothing is saved here).
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+  await page.locator("button.provider", { hasText: "Ollama" }).click();
+  const think = page.getByLabel(/Let the model think before it answers/);
+  if (!(await think.isChecked())) throw new Error("Ollama's thinking switch should start on");
+  await think.uncheck();
+  await shot(page, "11b-ollama-thinking");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  log("Connect a model: Ollama has a switch to turn thinking off");
+
   // D58: start the roadmap over (destructive): the warning lists what goes and what a new one costs.
   // Worksheets (WS1, D103), while the first goal still has its roadmap: from its page, a worksheet of five problems on one concept is made (its cost
   // by the button), opens, and a problem answered there shows in its result. Skipped where the goal's concepts have no

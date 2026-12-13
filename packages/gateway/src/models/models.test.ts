@@ -247,6 +247,26 @@ describe("failover", () => {
     expect(sent).toEqual([{ model: "m", keep_alive: "24h" }, { model: "m", keep_alive: 3600 }, { model: "m", keep_alive: -1 }, "none", "none"]);
   });
 
+  it("asks Ollama not to think once thinking is turned off, beside its keep_alive, and no other provider", async () => {
+    const sent: unknown[] = [];
+    const s: Streamer = {
+      streamSimple: (model, _context, options) =>
+        (async function* () {
+          sent.push(options?.onPayload ? await options.onPayload({ model: model.id }, model) : "none");
+          yield { type: "done", reason: "stop" } as StreamEvent;
+        })(),
+    };
+    const run = async (id: string, override: { thinking?: boolean; keepAlive?: string }) => {
+      const provider = resolveProvider(id, { [id]: override })!;
+      await streamWithFallback(s, [`${id}/m`], config, { messages: [] }, () => {}, () => Promise.resolve({ provider, modelId: "m", apiKey: "k" }));
+    };
+    await run("ollama", { thinking: false });
+    await run("ollama", { thinking: false, keepAlive: "24h" });
+    await run("ollama", { thinking: true });
+    await run("lmstudio", { thinking: false });
+    expect(sent).toEqual([{ model: "m", reasoning_effort: "none" }, { model: "m", keep_alive: "24h", reasoning_effort: "none" }, "none", "none"]);
+  });
+
   it("reports every failure when the whole chain fails", async () => {
     const s = streamer({ "a/one": [fail("x")], "b/two": [fail("y")] });
     const err = await streamWithFallback(s, chainFor(config), config, { messages: [] }, () => {}, target).catch((e: unknown) => e);
