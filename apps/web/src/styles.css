@@ -248,8 +248,6 @@ details.advanced[open] summary { margin-bottom: 10px; }
 /* In the toast a long reason is cut at two lines (the whole of it shows on hover); the time goes under it. */
 .queue-toast .queue-doing.error-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .queue-toast .queue-doing.error-text + .queue-time::before { content: none; }
-/* On the page that waits for the item, what it is doing stands out as the panel's own words did. */
-.practice-making-now .queue-doing { color: var(--fg); }
 .model-chip { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); text-align: left; color: var(--fg); }
 .model-chip:hover { border-color: var(--accent); }
 .model-chip span { font-size: 11.5px; color: var(--faint); }
@@ -413,7 +411,7 @@ details.advanced[open] summary { margin-bottom: 10px; }
 /* The Practice step while its problems are being made (PQ1). */
 .practice-making { border-left: 4px solid var(--accent); }
 .practice-making.failed { border-left-color: var(--danger, #c0392b); }
-.practice-making-now { display: flex; align-items: center; gap: 10px; font-weight: 600; margin: 0; }
+.practice-making-now { display: flex; align-items: center; gap: 10px; margin: 0; }
 /* Work under way with no known end: a bar that keeps moving. */
 .progress-running { height: 4px; margin: 12px 0 10px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .progress-running > span { display: block; width: 35%; height: 100%; border-radius: 2px; background: var(--accent); animation: progress-run 1.6s ease-in-out infinite; }
