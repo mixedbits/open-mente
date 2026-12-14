@@ -35,10 +35,11 @@ interface RowParts {
 function linkItems(c: ConceptView, rows: RowTools): Item[] {
   const { setBreaking } = rows.breakDown;
   const { setLinking, openLinking } = rows.sameAs;
+  const { setAgain } = rows.buildAgain;
   if (c.status === "mastered") return [];
   return [
-    { label: "Break down", hint: "Too big for a few lessons? Give it its own roadmap", onSelect: () => (setLinking(null), setBreaking({ id: c.id, context: "", busy: false, error: null })) },
-    { label: "Same as a concept in another goal…", hint: "Studying this in another goal too? Study it once: it counts in both", onSelect: () => void openLinking(c.id) },
+    { label: "Break down", hint: "Too big for a few lessons? Give it its own roadmap", onSelect: () => (setLinking(null), setAgain(null), setBreaking({ id: c.id, context: "", busy: false, error: null })) },
+    { label: "Same as a concept in another goal…", hint: "Studying this in another goal too? Study it once: it counts in both", onSelect: () => (setAgain(null), void openLinking(c.id)) },
   ];
 }
 
@@ -66,14 +67,17 @@ function removeParkedItems(c: ConceptView, rows: RowTools): Item[] {
 }
 
 /**
- * "Build it again" (QL1): a new lesson on the concept through the queue, built first. The lesson there is (under
- * way, set aside, or prepared ahead) stays until the new one is started; one the queue built and nobody started
- * (`queued`) is replaced at once.
+ * "Build it again" (QL1): a new lesson on the concept through the queue, built first. It opens the panel under the
+ * row (QF1), where the new lesson can be given a focus and is asked for. `queued`: the lesson there is was built by
+ * the queue and nobody started it, so it is replaced at once.
  */
-function rebuildItems(c: ConceptView, rows: RowTools, cost: string, queued: boolean): Item[] {
-  let hint = `A new lesson in place of this one, built first: this one stays until you start the new one${cost}`;
-  if (queued) hint = `A new lesson in place of this one, built first${cost}`;
-  return [{ label: "Build it again", hint, onSelect: () => rows.lessons.rebuild(c) }];
+function rebuildItems(c: ConceptView, rows: RowTools, queued: boolean): Item[] {
+  const openPanel = () => {
+    rows.sameAs.setLinking(null);
+    rows.breakDown.setBreaking(null);
+    rows.buildAgain.setAgain({ id: c.id, focus: "", replacedAtOnce: queued });
+  };
+  return [{ label: "Build it again", hint: "A new lesson in place of this one, with a focus if you like", onSelect: openPanel }];
 }
 
 function refresherItem({ c, rows, cost }: RowParts): Item {
@@ -253,7 +257,7 @@ export function RowActions({ c, rows }: { c: ConceptView; rows: RowTools }) {
   const practice: Item[] = c.practice && state.kind !== "locked" ? [{ label: "Practice", hint: "Problems on this concept, without a lesson", onSelect: () => onPractice(c.id) }] : [];
   // (A lesson built again that is ready is in the queue too: asked for once more, it is replaced at once as well.)
   const queuedLesson = state.kind === "built" && !!state.item;
-  const rebuild = canRebuild(state) ? rebuildItems(c, rows, cost, queuedLesson) : [];
+  const rebuild = canRebuild(state) ? rebuildItems(c, rows, queuedLesson) : [];
   const parts: RowParts = { c, rows, cost, study, practice, readItem, links: linkItems(c, rows), removeParked: removeParkedItems(c, rows), rebuild };
   const lesson = lessonAction(state, parts);
   const main = c.status === "mastered" ? reviewButton(state, parts, read) : lesson.main;

@@ -47,9 +47,9 @@ export const queueLessonFirst = (goal: string, conceptId: string, context: strin
   sendAs<LessonQueueView & { item: QueueItem }>("POST", "/api/lesson-queue", { goal, conceptId, context, front: true });
 /**
  * "Build it again" (QL1): a new lesson on the concept, built first, in place of the one there is (ready, under way
- * or set aside). That one stays until the new one is opened.
+ * or set aside). That one stays until the new one is opened. `context`: what the new one is to focus on (QF1).
  */
-export const rebuildLesson = (goal: string, conceptId: string) => sendAs<LessonQueueView>("POST", "/api/lesson-queue", { goal, conceptId, context: null, front: true, rebuild: true });
+export const rebuildLesson = (goal: string, conceptId: string, context: string | null) => sendAs<LessonQueueView>("POST", "/api/lesson-queue", { goal, conceptId, context, front: true, rebuild: true });
 /** Have the practice problems of a lesson under way made, through the queue (PQ1). */
 export const queuePractice = (sessionId: string) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/practice", { sessionId });
 /** Have a goal's roadmap built through the queue (QP1). `feedback`: what to change in the draft there is. */

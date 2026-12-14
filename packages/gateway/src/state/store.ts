@@ -630,6 +630,11 @@ export class Store {
     queue.markRebuild(this.#ctx, id);
   }
 
+  /** A lesson in the queue that is built again takes the focus now asked for (QF1); null: none. */
+  setQueueItemFocus(id: string, context: string | null): void {
+    queue.setQueueItemFocus(this.#ctx, id, context);
+  }
+
   /**
    * Add the practice of a lesson under way to the queue (PQ1), ahead of the lessons that are waiting: the learner
    * is in that lesson now.

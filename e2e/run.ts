@@ -1669,6 +1669,13 @@ try {
       db.close();
       return row.status;
     };
+    /** What the lesson was asked to focus on, as its blueprint has it. */
+    const focusOf = (id: string) => {
+      const db = new DatabaseSync(join(home, "state", "openmente.sqlite"));
+      const row = db.prepare("SELECT json_extract(blueprint, '$.context') AS focus FROM sessions WHERE id = ?").get(id) as { focus: string | null };
+      db.close();
+      return row.focus;
+    };
     const queuedHere = async () => ((await (await fetch(`${url}/api/lesson-queue`)).json()) as { items: { conceptTitle: string }[] }).items.filter((q) => q.conceptTitle === title).length;
     const outOfDate = readyLesson();
     if (!outOfDate) throw new Error("the lesson studied out of order isn't the goal's ready lesson");
@@ -1707,8 +1714,24 @@ try {
     await builtRow.getByRole("menuitem", { name: /^Build it again/ }).waitFor({ timeout: 5_000 });
     await shot(page, "08a2e-row-build-it-again");
     await builtRow.getByRole("menuitem", { name: /^Build it again/ }).click();
+    // QF1: it opens a panel under the row, where the new lesson can be given a focus. The box has the keyboard;
+    // Escape closes the panel and nothing is queued.
+    const focusBox = builtRow.getByLabel(/What should it focus on/);
+    await focusBox.waitFor({ timeout: 5_000 });
+    if (!(await focusBox.evaluate((el) => el === document.activeElement))) throw new Error("the focus box of Build it again didn't take the keyboard");
+    await page.keyboard.press("Escape");
+    await focusBox.waitFor({ state: "detached", timeout: 5_000 });
+    if (await queuedHere()) throw new Error("Escape in the Build it again panel queued a lesson");
+    await builtRow.getByRole("button", { name: /^More for / }).click();
+    await builtRow.getByRole("menuitem", { name: /^Build it again/ }).click();
+    const rebuildFocus = "Use one everyday example";
+    await focusBox.fill(rebuildFocus);
+    await shot(page, "08a2f-row-build-it-again-focus");
+    await builtRow.getByRole("button", { name: "Build it again", exact: true }).click();
     const rebuildToast = page.locator(".queue-toast");
     await rebuildToast.getByText(/^(Lesson queued|Building your lesson)$/).waitFor({ timeout: 15_000 });
+    const queuedFocus = ((await (await fetch(`${url}/api/lesson-queue`)).json()) as { items: { conceptTitle: string; context: string | null }[] }).items.find((q) => q.conceptTitle === title)?.context;
+    if (queuedFocus !== rebuildFocus) throw new Error(`the lesson being built again didn't take its focus: the queue says ${JSON.stringify(queuedFocus)}`);
     await builtRow.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 5_000 });
     if (statusOf(builtByQueue) !== "ready") throw new Error("the lesson being built again was thrown away before the new one was started");
     await rebuildToast.getByText("Your lesson is ready").waitFor({ timeout: 300_000 });
@@ -1718,6 +1741,7 @@ try {
     await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().waitFor({ timeout: 60_000 });
     const builtAgain = readyLesson();
     if (!builtAgain || builtAgain === builtByQueue) throw new Error("Build it again didn't open a new lesson");
+    if (focusOf(builtAgain) !== rebuildFocus) throw new Error("the lesson built again wasn't built with the focus it was given");
     // Opened and not started: the lesson it replaces is kept, set aside, and the new one keeps its place in the queue.
     if (statusOf(builtByQueue) !== "ready") throw new Error("the lesson being built again was thrown away when the new one was opened, before it was started");
     if (!(await queuedHere())) throw new Error("the lesson built again left the queue before it was started");

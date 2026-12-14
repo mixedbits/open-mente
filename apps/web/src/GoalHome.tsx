@@ -21,7 +21,7 @@ import { MilestoneSection } from "./goalHome/MilestoneSection.tsx";
 import { ExtensionPanel, MissedNudge } from "./goalHome/Notices.tsx";
 import { PlanFacts, useRebuild } from "./goalHome/PlanFacts.tsx";
 import { RedoDialog, useRoadmapRedo } from "./goalHome/RedoDialog.tsx";
-import type { RowTools } from "./goalHome/rowTools.ts";
+import type { BuildAgain, RowTools } from "./goalHome/rowTools.ts";
 import { UpNext } from "./goalHome/UpNext.tsx";
 import { useLastLessons, useLessonRows } from "./goalHome/useLessonRows.ts";
 
@@ -75,6 +75,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   // A topic's own goal with no roadmap yet: use a goal the learner already has for the topic instead (D96).
   const offer = useTopicCover(summary, onChanged, onOpenGoal, sameAs.setRowError);
   const [focus, setFocus] = useState("");
+  // "Build it again" (QF1): the concept whose lesson is to be built again, and the focus typed for the new one.
+  const [again, setAgain] = useState<BuildAgain | null>(null);
   const rebuilder = useRebuild(goal, onChanged);
   const estimate = useGoalEstimate(goal.slug, summary);
   // The latest finished lesson on each concept (LS1): read again from its row, at no cost.
@@ -108,6 +110,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
     lessons,
     breakDown,
     sameAs,
+    buildAgain: { again, setAgain },
     asOneConcept: topic.asOneConcept,
     ownRoadmap: offer.ownRoadmap,
     reviewing,
