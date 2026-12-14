@@ -49,7 +49,8 @@ export interface Connection {
 
 export const getState = () => call<SetupState>("/api/setup/state");
 export const detect = () => call<{ detected: Detection[] }>("/api/setup/detect").then((r) => r.detected);
-export const listModels = (conn: Connection) => call<{ models: ModelOption[] }>("/api/setup/models", conn).then((r) => r.models);
+/** The models a provider offers; `kept`: the key and address typed worked, and were saved. */
+export const listModels = (conn: Connection) => call<{ models: ModelOption[]; kept: boolean }>("/api/setup/models", conn);
 export const save = (conn: Connection & { model: string; fallbacks?: string[] }) => call<SetupState>("/api/setup/save", conn);
 
 export type TestEvent =

@@ -12,6 +12,8 @@ type TestState =
 interface Props {
   state: SetupState;
   onSaved: (state: SetupState) => void;
+  /** A connection that worked was kept (its key, address): what is connected now. */
+  onKept: (state: SetupState) => void;
   onCancel?: () => void;
 }
 
@@ -19,7 +21,7 @@ interface Props {
  * Onboarding: connect a model. Mirrors `openclaw onboard`:
  * detect what you already have → connect → verify with a real completion → save.
  */
-export function ConnectModel({ state, onSaved, onCancel }: Props) {
+export function ConnectModel({ state, onSaved, onKept, onCancel }: Props) {
   const [detected, setDetected] = useState<Detection[] | null>(null);
   const [providerId, setProviderId] = useState<string | null>(null);
   const [apiKey, setApiKey] = useState("");
@@ -31,6 +33,7 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
   const [busy, setBusy] = useState<"models" | "save" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [test, setTest] = useState<TestState>({ kind: "idle" });
+  const [kept, setKept] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const provider = state.providers.find((p) => p.id === providerId) ?? null;
@@ -46,7 +49,7 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
     ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
     ...(baseUrl.trim() && baseUrl.trim() !== provider?.baseUrl ? { baseUrl: baseUrl.trim() } : {}),
   });
-  /** For the test and the save: how long Ollama keeps the model loaded and whether it thinks (listing models doesn't load one). */
+  /** With how long Ollama keeps the model loaded and whether it thinks: kept once its models are listed, used by the test and the save. */
   const withKeepAlive = (): api.Connection => ({
     ...connection(),
     ...(provider?.keepAlive !== undefined ? { keepAlive: keepAlive.trim() } : {}),
@@ -62,27 +65,39 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
     setThinking(p.thinking ?? true);
     setError(null);
     setTest({ kind: "idle" });
+    setKept(false);
     setModels(found?.models ?? null);
     setModel(found?.models?.[0]?.id ?? "");
     // Providers that need nothing more from the person: fetch models straight away.
-    if (!found?.models && (p.kind === "local" || p.hasKey)) void findModels(p.id);
+    if (!found?.models && (p.kind === "local" || p.hasKey)) void findModels({ provider: p.id });
   }
 
-  async function findModels(id = providerId!) {
+  /** The models a provider offers; by default with what is typed (just chosen: with nothing, as the fields were reset). */
+  async function findModels(conn = withKeepAlive()) {
     setBusy("models");
     setError(null);
     setModels(null);
     setTest({ kind: "idle" });
+    setKept(false);
     try {
-      const list = await api.listModels(id === providerId ? connection() : { provider: id });
+      const listed = await api.listModels(conn);
+      const list = listed.models;
       setModels(list);
       setModel(list[0]?.id ?? "");
       if (list.length === 0) setError("No chat models found. For local apps, download a model first.");
+      if (listed.kept) await showKept();
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(null);
     }
+  }
+
+  /** The key and address typed worked and were kept: the key field now shows the saved key. */
+  async function showKept() {
+    setKept(true);
+    setApiKey("");
+    onKept(await api.getState());
   }
 
   async function runTest() {
@@ -197,6 +212,7 @@ export function ConnectModel({ state, onSaved, onCancel }: Props) {
             </label>
           )}
 
+          {kept && <p className="hint">✓ Connected and kept: you can give it a job under Models.</p>}
           {provider.kind === "local" && busy === "models" && <p className="muted">Looking for models…</p>}
           {provider.kind === "local" && !provider.keyOptional && !models && busy !== "models" && (
             <div className="actions">
