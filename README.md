@@ -4,55 +4,86 @@
 
 OpenMente is built around you: part university, part research library, part extension of your own mind.
 
-**Courses.** Name a subject, or hand it a textbook. It builds the full course around you, at any level from kindergarten to graduate study: a syllabus in the right order, a lesson for every step, problem sets, exams, and a tutor whose office hours never close.
+![A goal's page: the lesson up next, the time to finish, what it has cost so far, and the start of the roadmap](docs/images/roadmap.png)
 
-**Research.** Open a paper, an article or a document and read it with a tutor that answers from the text and quotes what it relies on. Your highlights and notes collect in notebooks.
+Name a subject, or hand it a textbook. OpenMente builds the whole course around you: a syllabus in the right order, a lesson for every step, problem sets, exams, and a tutor whose office hours never close. It does this for everyone in your house, from kindergarten to graduate study, and keeps a record of what each of you actually knows.
 
-**An extension of your mind.** It knows what you've mastered and what's slipping, across everything you study, and keeps a record of what you actually know.
+It runs on your computer, with the AI you choose.
 
-Any subject. Any age. Your computer, with the AI you choose.
+## Turn anything into a course
 
-## What it does
+Tell it what you want to learn, how much time you have and how far you want to go. You get a roadmap: concepts in the order they build on each other, grouped into milestones with checkpoints, fitted to your hours and your deadline.
 
-**Plans the whole path**
-- You state a goal, how much time you have, and the level you want to reach. It builds a roadmap: concepts in the order they depend on each other, grouped into milestones with checkpoints, checked against your hours and deadline.
-- A short, optional starting-point check places you past what you already know.
-- Start from a course syllabus, an exam outline, your notes or a document, and the roadmap is built around it.
-- Start a goal from a PDF of up to 800 pages, such as a textbook or course notes: the roadmap is planned from it, and lessons teach from its pages and show its figures.
-- Big topics get their own roadmap. A concept two goals share is studied once, and a goal you already have can stand in for a topic of another.
+- **Start from what you have.** A course syllabus, an exam outline, your notes, or a PDF textbook of up to 800 pages: the roadmap is built around it, and lessons teach from a PDF's pages and show its figures.
+- **Skip what you know.** A short starting-point check places you past it.
+- **Big topics get their own roadmap.** A concept two goals share is studied once.
 
-**Teaches, then makes you do the work**
-- Each lesson says what you will be able to do by the end, then explains the concept in words written for you, pitched from where you stand on it. Your understanding is then checked with questions and reinforced with practice. A short warm-up comes first when reviews are due.
-- Math answers are computed independently before you see them. Art lessons show the works they discuss when a public-domain picture can be found.
-- Answer by typing, in a math editor, or by photographing handwritten work with your phone, on the same network, if your model reads images.
-- A tutor sits beside every lesson: select any passage and ask about it, and keep its replies as notes.
-- Worksheets are sets of checked problems to answer on screen or print as a PDF with an answer key. In teach-back you explain a concept to a simulated student, and the explanation is graded. A model's grade can be graded again for a second opinion, by a different model when you have one connected.
+## Lessons written for you
 
-**Knows what you actually know**
-- Mastery is a score per concept, computed by code from your graded answers and weighted toward what you did most recently. Answers are checked by code where the question allows, such as multiple choice or code that is run, and by a model against a rubric elsewhere; a math problem you work out is graded by a model on your steps, and held to the computed answer. A model grades an answer; it never sets your mastery score.
-- Mix-ups are recorded and addressed in the next lesson on that concept. Flashcards are scheduled with spaced repetition, earlier concepts come back in later practice, and a level you reached shows as rusty on the Standing page when it goes too long without review.
-- A Standing page shows where you are across every subject, with exams you can take to back it up.
+![A lesson on limits: what you will be able to do by the end, a reading from your textbook, and a first exercise, with the math typeset](docs/images/lesson.png)
 
-**Adapts when you ask**
-- Ask the tutor on a goal's page why the plan is ordered as it is, or to change it: add a concept, drop one you haven't started, reorder, mark what you already know, or link a concept to another goal that already teaches it. It proposes; nothing changes until you approve.
-- Raise or lower the target, change your hours, or start a roadmap over at any time.
+Each lesson says what you will be able to do by the end, then explains the idea in words written for you, pitched from where you stand. Questions check that it landed, and practice makes it stick. When reviews are due, a short warm-up comes first.
 
-**Teaches everyone in the house**
-- Add a learner for each person, of any age: you, and the students you add. Each has their own goals, level, standing, reviews and notebooks; you switch between them in the sidebar. Models, keys and the budget are shared, and there is no sign-in.
-- Set a learner's school grade and everything is written for that age: lessons, problems, the tutor and feedback. Up to grade 8 the lesson page looks the part too, with larger type, shorter lines and more colour. Up to grade 2, a lesson's questions ask for a number, a word or a pick, not an explanation.
-- With no grade set, lessons go as deep as the target you set for the goal, up to a college or graduate course.
+Lessons can be written ahead in the background while you study, so the next one is ready when you are. Art lessons show the works they discuss.
 
-**Reads with you**
-- A research space takes a paper, an article or a document and opens it beside a tutor that answers from the text: what it says the document says carries a quote, checked by code, and its own explanations are marked as its own. It also proposes goals for understanding the material.
-- Highlight and take notes in lessons and in what you read; notebooks collect them per goal.
+## A tutor beside every lesson
 
-**Is upfront about cost, and keeps your data with you**
-- Works with the AI you choose: Claude, OpenAI, Gemini or OpenRouter, or local models through Ollama, LM Studio or oMLX.
-- Buttons that call a model show an estimate of what the click will cost, in tokens for local models. A Usage page shows what each goal has cost.
-- Your study data lives on your machine, in a SQLite database with readable Markdown files beside it: your goals, plans, progress and a daily journal. There is no account, no telemetry and no update check.
-- What goes out: your prompts, and a photo of handwritten work if you use that, to the model provider you picked; the names of artworks a lesson shows, looked up at Wikipedia, Wikimedia Commons, the Art Institute of Chicago and the Met; the pages you ask it to save from a link; and, if you use OpenRouter or OpenAI, a download of OpenRouter's public model list. When every model you use runs on this computer, no prompt leaves it.
+![The tutor beside a lesson, drawing two vectors and their sum on a grid](docs/images/tutor-drawing.png)
 
-**Where it stands:** a working desktop app in active development. Claude is the provider it is tested against end to end; the others are supported but less exercised, and local models plan noticeably worse. Problem sets and exams exist for math, science, programming in Python, history, writing and art, and rubric-graded tasks and exams for practical skills; other subjects get lessons and check questions for now. Builds are unsigned.
+Select any passage and ask about it. The tutor explains with typeset math, and draws graphs and vectors to show what it means. Keep any reply as a note.
+
+## Do the work, and see how it went
+
+<img src="docs/images/phone.png" alt="The phone page: a check question answered on the phone, with its grade and feedback" width="280" align="right">
+
+- **Answer your way.** Type, use the math editor, or photograph handwritten work with your phone.
+- **Graded on the work.** Math answers are computed independently before you see them, programs are run, and multiple choice is checked against its key. Everything else is graded by a model against a rubric, with feedback that tells you what to try next. Ask for a second opinion, from a different model when you have one.
+- **Worksheets.** Sets of checked problems to answer on screen, or to print as a PDF with an answer key.
+- **Teach it back.** Explain a concept to a simulated student, and the explanation is graded.
+
+Problem sets and exams cover math, science, Python programming, history, writing and art, with rubric-graded tasks for practical skills.
+
+<br clear="right">
+
+## Know what you know
+
+![The Standing page: your level in calculus on a ladder from high-school student to researcher, with the syllabus of each rung](docs/images/standing.png)
+
+- **A mastery score for every concept,** computed by code from your graded answers and weighted toward your recent work. A model grades an answer; it never sets your score.
+- **What you learn stays learned.** Mix-ups come back in the next lesson on that concept, flashcards follow spaced repetition, and earlier concepts return in later practice.
+- **Standing** shows your level in each field on a ladder people recognise, from high-school student to researcher. Take an exam to back it up. A level shows as rusty when it goes too long without review.
+
+## A plan that listens
+
+![The tutor on a goal's page proposing to add a concept to the roadmap, with Apply to my roadmap and Not now](docs/images/plan-changes.png)
+
+Ask the tutor on a goal's page why the plan is ordered as it is, or to change it: add a concept, drop one you haven't started, reorder, mark what you already know, or link a concept another goal already teaches. It proposes; nothing changes until you approve. Raise or lower the target, change your hours, or start over at any time.
+
+## One app for the whole house
+
+Add a learner for each person: you, your kids, anyone you teach. Each has their own goals, level, standing, reviews and notebooks; switch between them in the sidebar. There is no sign-in.
+
+Set a learner's school grade and everything is written for that age: lessons, problems, the tutor and the feedback. Younger learners get larger type, shorter lines and more colour, and the youngest answer with a number, a word or a pick. With no grade set, lessons go as deep as your goal asks, up to a college or graduate course.
+
+## Read with a tutor
+
+Open a paper, an article or a document in a research space and read it beside a tutor that answers from the text. When it says what the document says, it quotes it, and the quote is checked. Its own explanations are marked as its own. It also suggests goals for understanding the material.
+
+Highlight and take notes in lessons and in what you read; your notebooks collect them for each goal.
+
+## Know the cost before you click
+
+![A roadmap in dark mode: the cost beside each Build lesson button, and a lesson queued to be written in the background](docs/images/queue-dark.png)
+
+Use Claude, OpenAI, Gemini or OpenRouter, or run local models through Ollama, LM Studio or oMLX. Every button that calls a model shows what the click will cost, in tokens for local models. The Usage page shows what each goal has cost, and you can set a monthly budget.
+
+## Your data stays with you
+
+Your study lives on your machine: a SQLite database with readable Markdown files beside it, holding your goals, plans, progress and a daily journal. No account, no telemetry, no update check.
+
+What goes out: your prompts (and a photo of handwritten work, if you send one) to the model provider you picked; the names of artworks a lesson shows, looked up at Wikipedia, Wikimedia Commons, the Art Institute of Chicago and the Met; the pages you ask it to save from a link; and, if you use OpenRouter or OpenAI, a download of OpenRouter's public model list. When every model you use runs on your computer, no prompt leaves it.
+
+**Any subject. Any age. Your computer, with the AI you choose.**
 
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and the log of every decision behind it, and [`PLAN.md`](PLAN.md) for the roadmap, status and known gaps.
 
@@ -143,7 +174,7 @@ flowchart TB
 | `apps/web` | Web UI in React and Vite, served by the gateway. |
 | `apps/desktop` | Tauri v2 shell: starts the gateway as a sidecar, tray icon, launch at login. |
 | `e2e/` | The end-to-end run and the script that attaches its screenshots to a PR. |
-| `docs/` | Design doc, positioning and example goals. |
+| `docs/` | Design doc, positioning, example goals and the README's pictures (`docs/images/`). |
 | `marketing-assets/` | Pictures of the app for marketing. |
 
 ## Develop
