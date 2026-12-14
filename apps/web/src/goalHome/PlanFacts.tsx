@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { AssessmentStart } from "../Assessment.tsx";
 import * as api from "../api.ts";
-import type { ConceptView, Estimate, GoalEstimate, GoalSummary } from "../api.ts";
+import type { ConceptView, GoalEstimate, GoalSummary } from "../api.ts";
 import { formatTokens, formatUsd } from "../api.ts";
-import { CostHint, noPriceNote, RoadmapCost, tokensText } from "../CostEstimate.tsx";
+import { CostHint, noPriceNote, RoadmapCost } from "../CostEstimate.tsx";
 import { EstimateNote } from "../FeatureUsage.tsx";
 import { FitBanner, fitHeadline } from "../PlanBuilder.tsx";
 import type { useAssessments } from "./assessments.ts";
@@ -63,12 +63,6 @@ function TimeFact({ goal, plan, fitFlag, onChanged, onEditStudyTimes }: TimeFact
   );
 }
 
-/** What a lesson costs, in the Cost row: in tokens when the model has no price (the note under the line says why). */
-function LessonCost({ estimate }: { estimate: Estimate }) {
-  if (noPriceNote(estimate)) return <span className="hint">{tokensText(estimate, "a lesson")}</span>;
-  return <CostHint estimate={estimate} per="a lesson" />;
-}
-
 function CostFact({ estimate, costLine, concepts }: { estimate: GoalEstimate | null; costLine: string | null; concepts: ConceptView[] }) {
   const usage = estimate?.spent ?? null;
   return (
@@ -78,7 +72,7 @@ function CostFact({ estimate, costLine, concepts }: { estimate: GoalEstimate | n
         <span className="fact-value">
         {costLine}
         {/* What "Study" on any row costs: in sight whatever is up next. */}
-        {estimate && concepts.length > 0 && <>{costLine ? " · " : ""}<LessonCost estimate={estimate.session} /></>}
+        {estimate && concepts.length > 0 && <>{costLine ? " · " : ""}<CostHint estimate={estimate.session} per="a lesson" /></>}
         {estimate && noPriceNote(estimate.session) && <span className="hint cost-no-price">{noPriceNote(estimate.session)}</span>}
       </span>
       </summary>

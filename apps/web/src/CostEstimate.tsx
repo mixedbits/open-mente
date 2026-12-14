@@ -34,15 +34,15 @@ function hasNoPrice(e: Estimate): boolean {
 }
 
 /** The estimate in tokens: "~20k–60k tokens a lesson". */
-export function tokensText(e: Estimate, per = ""): string {
+function tokensText(e: Estimate, per = ""): string {
   const each = per ? ` ${per}` : "";
   return `${tokenRange(e.tokens)}${each}`;
 }
 
 /**
  * The short estimate shown next to an action (D21: inline but small), for the models that would do it:
- * the cost when there is one ("≈ $0.03–0.09", tokens in the tooltip); "No price set" for a paid model whose price
- * isn't known (tokens and the model in the tooltip); tokens for models on this computer ("~20k–60k tokens").
+ * the cost when there is one ("≈ $0.03–0.09", tokens in the tooltip); otherwise tokens ("~20k–60k tokens"): for
+ * models on this computer, which cost nothing, and for a paid model whose price isn't set ("No price set" on hover).
  */
 export function costText(e: Estimate, per = ""): string {
   const each = per ? ` ${per}` : "";
@@ -50,7 +50,6 @@ export function costText(e: Estimate, per = ""): string {
     const part = paidPart(e);
     return `≈ ${formatUsdRange(e.costUsd)}${each}${part ? ` for ${part.work}` : ""}`;
   }
-  if (hasNoPrice(e)) return "No price set";
   return tokensText(e, per);
 }
 
@@ -67,11 +66,9 @@ export function modelsText(e: Estimate): string {
   const part = priced(e) ? paidPart(e) : null;
   if (part) return `${tokenRange(e.tokens)} ${models}. The price is for ${part.work} (${list(part.refs)}); ${list(e.free)} cost${e.free.length === 1 ? "s" : ""} nothing.`;
   if (priced(e)) return `${tokenRange(e.tokens)} ${models}`.trim();
-  const withModels = models ? `W${models.slice(1)}` : "";
-  const note = noPriceNote(e);
-  if (!note) return withModels;
-  // No price: the tokens are what there is to say, with the model and how to give it a price.
-  return `${`${tokenRange(e.tokens)} ${models}`.trim()}. ${note}`;
+  // A paid model with no price: the tokens are shown; the hover says why there is no cost, and where to set one.
+  if (hasNoPrice(e)) return `No price set for ${list(e.unpriced)}. Set one under Usage & cost.`;
+  return models ? `W${models.slice(1)}` : "";
 }
 
 /** An estimate as a small inline note with its tooltip. */
