@@ -98,9 +98,12 @@ export function BreakDownPanel({ c, breaking, breakDown: { setBreaking, breakDow
 export function BuildAgainPanel({ c, again, rows }: { c: ConceptView; again: BuildAgain; rows: RowTools }) {
   const { setAgain } = rows.buildAgain;
   const close = () => setAgain(null);
-  const build = () => {
-    rows.lessons.rebuild(c, again.focus.trim() || null);
-    close();
+  // Closed once the queue has it; refused, it stays open with what was typed and why.
+  const build = async () => {
+    setAgain({ ...again, busy: true, error: null });
+    const error = await rows.lessons.rebuild(c, again.focus.trim() || null);
+    if (error) setAgain({ ...again, busy: false, error });
+    else close();
   };
   let whatHappens = "gets a new lesson in place of this one, built first: this one stays until you start the new one.";
   if (again.replacedAtOnce) whatHappens = "gets a new lesson in place of this one, built first.";
@@ -126,10 +129,11 @@ export function BuildAgainPanel({ c, again, rows }: { c: ConceptView; again: Bui
           onChange={(e) => setAgain({ ...again, focus: e.target.value })}
         />
       </label>
+      {again.error && <p className="error-text" role="alert">{again.error}</p>}
       <div className="actions">
-        <button type="button" className="btn secondary small" onClick={build}>Build it again</button>
+        <button type="button" className="btn secondary small" disabled={again.busy} onClick={() => void build()}>Build it again</button>
         <ActionCost estimate={rows.estimate?.session} per="a lesson" />
-        <button type="button" className="btn ghost small" onClick={close}>Cancel</button>
+        <button type="button" className="btn ghost small" disabled={again.busy} onClick={close}>Cancel</button>
       </div>
     </div>
   );

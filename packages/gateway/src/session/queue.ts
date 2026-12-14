@@ -19,6 +19,12 @@ export interface LessonQueueView {
   held: boolean;
 }
 
+/** Why a lesson being built can't take the focus asked for now (QF1). */
+function focusTooLate(focus: string | null): string {
+  const what = focus ? `with the focus "${focus}"` : "with no focus";
+  return `A lesson on this is being built ${what} already. Wait for it to be ready, then build it again.`;
+}
+
 /** Why a lesson can't be made about this concept now, or null when it can (the checks "Study" makes). */
 export type Studyable = (goalId: string, conceptId: string) => string | null;
 
@@ -110,9 +116,11 @@ export class LessonQueue {
       for (const built of onConcept.filter((q) => q.state === "ready")) this.remove(built.id);
       // One asked for before, that waits, is being built or failed: it is the one built again.
       same = onConcept.find((q) => q.state !== "ready");
+      // Being built with another focus: that can't be changed now, so say so rather than drop the one asked for (QF1).
+      if (same?.state === "building" && (same.context ?? null) !== context) throw new StateError("conflict", focusTooLate(same.context ?? null));
       if (same) {
         this.#store.markRebuild(same.id);
-        // It takes the focus asked for now (none clears it), unless it is being built: that one keeps its own (QF1).
+        // It takes the focus asked for now (none clears it).
         if (same.state !== "building") this.#store.setQueueItemFocus(same.id, context);
       }
     }

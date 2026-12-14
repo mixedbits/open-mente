@@ -1343,12 +1343,17 @@ describe("a lesson built again with a focus (QF1)", () => {
     expect(focusOf(items[0]!.sessionId!)).toBeNull();
   });
 
-  it("leaves a lesson that is being built with the focus it has", async () => {
+  it("refuses another focus for a lesson that is being built, rather than drop it; the same focus is the same item", async () => {
     mode = "held";
     await withFocus("Photosynthesis", "only the light reactions");
     await until(() => holding);
     expect(store.lessonQueue().map((q) => q.state)).toEqual(["building"]);
-    await rebuild("Photosynthesis", "more word problems");
+    const refused = await rebuild("Photosynthesis", "more word problems");
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.body)).toContain('being built with the focus \\"only the light reactions\\"');
+    expect(focuses()).toEqual([["only the light reactions", false]]);
+    // Asked for with the focus it is being built with: it is that item, now the one built again.
+    expect((await rebuild("Photosynthesis", "only the light reactions")).status).toBe(200);
     expect(focuses()).toEqual([["only the light reactions", true]]);
     release();
     await queue.settled();

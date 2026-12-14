@@ -8,6 +8,10 @@ export interface BuildAgain {
   focus: string;
   /** The lesson there is was built by the queue and never started: the new one takes its place at once. */
   replacedAtOnce: boolean;
+  /** Sent, waiting for the queue's answer. */
+  busy?: boolean;
+  /** Why the queue refused it; the panel stays open with what was typed. */
+  error?: string | null;
 }
 
 /** What a concept's row reads and can do: the page's state for the rows, and the ways out of the page. */
