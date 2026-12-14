@@ -13,6 +13,7 @@ export type QueueDbRow = {
   message: string | null;
   session_id: string | null;
   created_at: string;
+  rebuild: number;
   slug: string;
   statement: string;
   learner_id: string;
@@ -37,6 +38,7 @@ export const toQueueRow = (r: QueueDbRow): QueueRow => ({
   message: r.message,
   sessionId: r.session_id,
   createdAt: r.created_at,
+  rebuild: r.rebuild === 1,
 });
 
 export interface LearnerRow {

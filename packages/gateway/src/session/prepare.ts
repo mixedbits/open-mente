@@ -137,14 +137,19 @@ export class SessionPreparer {
     const asked = (bp: Blueprint | undefined) => (!chosenId || bp?.focus?.conceptId === chosenId) && (!context || bp?.context === context);
     // A lesson the queue built for this concept (QU1) is taken off the shelf, unless the current lesson is already
     // about it (then "regenerate" means a different one): what was asked for was made ahead, so it isn't remade.
-    const shelved = chosenId ? this.#shelf(goalId, chosenId, context) : undefined;
+    // One built again (QL1) comes first: it was asked for in place of the lesson there is on the concept, current
+    // or set aside, which is thrown away as this one is taken.
+    const rebuilt = chosenId ? this.#deps.store.rebuiltSession(goalId, chosenId, context) : undefined;
+    const shelved = rebuilt ?? (chosenId ? this.#shelf(goalId, chosenId, context) : undefined);
     if (shelved && !(current && current.status !== "done" && asked(current.blueprint as Blueprint) && regenerate)) {
       // What was asked for is the current lesson already: under way, or ready and up to date.
-      if (current && asked(current.blueprint as Blueprint) && !regenerate && (current.status === "active" || (current.status === "ready" && this.isFresh(current)))) return current;
+      if (!rebuilt && current && asked(current.blueprint as Blueprint) && !regenerate && (current.status === "active" || (current.status === "ready" && this.isFresh(current)))) return current;
       if (this.#inflight.has(goalId)) this.cancel(goalId);
       await this.#inflight.get(goalId)?.promise.catch(() => {});
       // Removed from the shelf meanwhile (PK2, or taken out of the queue): asked for again, as things now stand.
-      if (this.#shelf(goalId, chosenId!, context)?.id !== shelved.id) return this.ensure(goalId, onProgress, regenerate, chosenId, context);
+      const still = this.#deps.store.rebuiltSession(goalId, chosenId!, context) ?? this.#shelf(goalId, chosenId!, context);
+      if (still?.id !== shelved.id) return this.ensure(goalId, onProgress, regenerate, chosenId, context);
+      if (rebuilt) this.#discardReplaced(goalId, chosenId!);
       this.#setAside(this.#deps.store.currentSession(goalId));
       return this.#handOver(shelved);
     }
@@ -211,6 +216,21 @@ export class SessionPreparer {
     else {
       this.stopPractice(session.id);
       this.#deps.store.updateSession(session.id, { status: "discarded" });
+    }
+  }
+
+  /**
+   * A lesson built again is taken (QL1): the lessons it was asked for in place of, the goal's current one and those
+   * set aside on the concept, are thrown away. What was answered in them stays counted.
+   */
+  #discardReplaced(goalId: string, conceptId: string): void {
+    const store = this.#deps.store;
+    const current = store.currentSession(goalId);
+    const unfinished = [...(current ? [current] : []), ...store.parkedLessons(goalId)];
+    for (const lesson of unfinished) {
+      if ((lesson.blueprint as Blueprint).focus?.conceptId !== conceptId) continue;
+      this.stopPractice(lesson.id);
+      store.updateSession(lesson.id, { status: "discarded" });
     }
   }
 

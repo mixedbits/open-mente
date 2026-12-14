@@ -32,6 +32,18 @@ export function shelvedSession(ctx: StoreContext, goalId: string, conceptId: str
   return r ? ctx.store.session(r.id) : undefined;
 }
 
+export function rebuiltSession(ctx: StoreContext, goalId: string, conceptId: string, context: string | null): SessionRow | undefined {
+  const r = ctx.db.get<{ id: string }>(
+    `SELECT s.id FROM sessions s JOIN lesson_queue q ON q.session_id = s.id
+      WHERE q.rebuild = 1 AND q.state = 'ready' AND q.goal_id = ? AND q.concept_id = ? AND coalesce(q.context, '') = coalesce(?, '')
+        AND s.shelved = 1 AND s.status = 'ready'`,
+    goalId,
+    conceptId,
+    context,
+  );
+  return r ? ctx.store.session(r.id) : undefined;
+}
+
 export function parkSession(ctx: StoreContext, id: string): void {
   ctx.db.run("UPDATE sessions SET shelved = 1 WHERE id = ?", id);
 }

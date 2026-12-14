@@ -236,6 +236,8 @@ export interface QueueRow {
   message: string | null;
   sessionId: string | null;
   createdAt: string;
+  /** A lesson built again (QL1), in place of the lesson there is on its concept: that one goes when this is opened. */
+  rebuild: boolean;
 }
 
 export interface SessionRow {

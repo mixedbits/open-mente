@@ -563,6 +563,14 @@ export class Store {
     return sessions.shelvedSession(this.#ctx, goalId, conceptId, context);
   }
 
+  /**
+   * A lesson built again for this concept and focus (QL1) that is ready on the shelf: the one to open for the
+   * concept, in place of the lesson there was.
+   */
+  rebuiltSession(goalId: string, conceptId: string, context: string | null): SessionRow | undefined {
+    return sessions.rebuiltSession(this.#ctx, goalId, conceptId, context);
+  }
+
   /** Set a lesson aside (PK1): another lesson of the goal was opened. It keeps where the learner got to. */
   parkSession(id: string): void {
     sessions.parkSession(this.#ctx, id);
@@ -606,10 +614,15 @@ export class Store {
 
   /**
    * Add a lesson to the end of the queue; `atFront` (asked for to study now, QS1): ahead of everything that is
-   * waiting instead.
+   * waiting instead. `rebuild` (QL1): it is built in place of a lesson there is on the concept.
    */
-  enqueueLesson(goalId: string, conceptId: string, context: string | null, atFront = false): QueueRow {
-    return queue.enqueueLesson(this.#ctx, goalId, conceptId, context, atFront);
+  enqueueLesson(goalId: string, conceptId: string, context: string | null, atFront = false, rebuild = false): QueueRow {
+    return queue.enqueueLesson(this.#ctx, goalId, conceptId, context, atFront, rebuild);
+  }
+
+  /** A lesson in the queue is to be built again (QL1): in place of the lesson there is on its concept. */
+  markRebuild(id: string): void {
+    queue.markRebuild(this.#ctx, id);
   }
 
   /**
