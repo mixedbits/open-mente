@@ -4,7 +4,7 @@
 
 OpenMente is built around you: part university, part research library, part extension of your own mind.
 
-![A goal's page: the lesson up next, the time to finish, what it has cost so far, and the start of the roadmap](docs/images/roadmap.png)
+![An art history lesson: Monet's Impression, Sunrise shown as Figure 1, with what to look for in it, and the lesson's explanation beside a margin note](docs/images/art-lesson.jpg)
 
 Name a subject, or hand it a textbook. OpenMente builds the whole course around you: a syllabus in the right order, a lesson for every step, problem sets, exams, and a tutor whose office hours never close. It does this for everyone in your house, from kindergarten to graduate study, and keeps a record of what each of you actually knows.
 
@@ -18,9 +18,11 @@ Tell it what you want to learn, how much time you have and how far you want to g
 - **Skip what you know.** A short starting-point check places you past it.
 - **Big topics get their own roadmap.** A concept two goals share is studied once.
 
+![A goal's page: the lesson up next, the time to finish, what it has cost so far, and the start of the roadmap](docs/images/roadmap.png)
+
 ## Lessons written for you
 
-![A lesson on limits: what you will be able to do by the end, a reading from your textbook, and a first exercise, with the math typeset](docs/images/lesson.png)
+![A physics check question on displacement and distance, with the math typeset, a formula editor, and the cost beside Submit](docs/images/science-check.png)
 
 Each lesson says what you will be able to do by the end, then explains the idea in words written for you, pitched from where you stand. Questions check that it landed, and practice makes it stick. When reviews are due, a short warm-up comes first.
 
@@ -42,6 +44,8 @@ Select any passage and ask about it. The tutor explains with typeset math, and d
 - **Teach it back.** Explain a concept to a simulated student, and the explanation is graded.
 
 Problem sets and exams cover math, science, Python programming, history, writing and art, with rubric-graded tasks for practical skills.
+
+![An art history practice question on why the Paris Salon turned away avant-garde paintings: the right answer marked, and feedback on the mistake](docs/images/art-practice.png)
 
 <br clear="right">
 
