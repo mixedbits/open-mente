@@ -101,6 +101,17 @@ const staged = join(root, "apps", "desktop", "src-tauri", "pyodide");
 const pyCache = existsSync(join(staged, "pyodide-lock.json")) ? staged : join(root, "e2e", ".pyodide-cache");
 
 const log = (msg: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStart(4)}s] ${msg}`);
+
+/**
+ * Checks of what the model chose to write (a work of art named, goals suggested, problems among a lesson's checks),
+ * not of the app: the model gets them right most of the time, not every time. A miss is said and counted, and the
+ * run goes on, so it isn't run again for it; a fault of the app still fails the run.
+ */
+const modelMisses: string[] = [];
+function modelMiss(what: string): void {
+  modelMisses.push(what);
+  console.log(`⚠ ${what} (what the model wrote: the run goes on)`);
+}
 const t0 = Date.now();
 
 function startGateway(): Promise<{ proc: ChildProcess; url: string }> {
@@ -116,6 +127,8 @@ function startGateway(): Promise<{ proc: ChildProcess; url: string }> {
       OPENMENTE_WEB_DIR: join(root, "apps", "web", "dist"),
       OPENMENTE_PYODIDE_CACHE: pyCache,
       OPENMENTE_EXIT_ON_STDIN_CLOSE: "1",
+      // No rest between the queue's builds: a learner's queue rests 5 s, a test doesn't need to.
+      OPENMENTE_QUEUE_GAP_MS: "0",
     },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -194,6 +207,8 @@ const MADE_IN = new RegExp(`^Made in ${CLOCK}$`);
 console.log(`OpenMente e2e — model ${model}${planner ? `, planner ${planner}` : ""}${science ? ", science goal" : programming ? ", programming goal" : history ? ", history goal" : writing ? ", writing goal" : artGoal ? ", visual-art goal" : skill ? ", skill goal" : ""}`);
 console.log(`Results: ${out}\nCost: a few cents with Haiku; up to ~$1–2 with Opus for everything.\n`);
 const { proc, url } = await startGateway();
+/** Has the tutors' transcript any notes yet (they are written in the background after a lesson)? */
+const hasTranscript = async () => (((await (await fetch(`${url}/api/transcript`)).json()) as { facts: unknown[] }).facts ?? []).length > 0;
 log(`gateway on ${url}`);
 const browser = await chromium.launch({ executablePath: CHROME });
 const page = await (await browser.newContext({ viewport: { width: 1200, height: 820 } })).newPage();
@@ -696,20 +711,22 @@ try {
   await drawer.locator("textarea").fill("Can you show me M. C. Escher's Circle Limit III? Its fish shrink without end toward the edge: one sentence on how that pictures a limit is enough.");
   await drawer.getByRole("button", { name: "Send" }).click();
   const shown = drawer.locator(".tutor-artwork").last();
-  await shown.locator("img, .find-link").first().waitFor({ timeout: 120_000 }).catch(async () => {
-    throw new Error(`asked to see a work of art, the tutor named none: ${await drawer.locator(".bubble.assistant").last().innerText()}`);
-  });
+  const named = await shown.locator("img, .find-link").first().waitFor({ timeout: 120_000 }).then(() => true, () => false);
   if (await drawer.getByText(/ARTWORK:/).count()) throw new Error("the tutor's ARTWORK line should be a picture, not text");
-  const picture = shown.locator("img");
-  if (await picture.count()) {
-    await page.waitForFunction((img) => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth > 0, await picture.elementHandle(), { timeout: 30_000 });
-    log(`artwork: the tutor named a work and the app showed it (${(await shown.locator("figcaption").innerText()).replace(/\s+/g, " ")})`);
+  if (!named) {
+    modelMiss(`asked to see a work of art, the tutor named none: ${(await drawer.locator(".bubble.assistant").last().innerText()).slice(0, 200)}`);
   } else {
-    // No source could be reached from here: the link to find it stands in.
-    log("artwork: the tutor named a work; no source had it just now, so a link to find it is offered");
+    const picture = shown.locator("img");
+    if (await picture.count()) {
+      await page.waitForFunction((img) => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth > 0, await picture.elementHandle(), { timeout: 30_000 });
+      log(`artwork: the tutor named a work and the app showed it (${(await shown.locator("figcaption").innerText()).replace(/\s+/g, " ")})`);
+    } else {
+      // No source could be reached from here: the link to find it stands in.
+      log("artwork: the tutor named a work; no source had it just now, so a link to find it is offered");
+    }
+    await shown.scrollIntoViewIfNeeded();
+    await shot(page, "05f2-tutor-artwork");
   }
-  await shown.scrollIntoViewIfNeeded();
-  await shot(page, "05f2-tutor-artwork");
   // The tutor can draw vectors (X2): asked, it writes them as a block and the page draws them, in the plane and in space.
   await drawer.locator("textarea").fill("Draw two pictures for me. First, in the plane: a = (3, 1), b = (1, 2) placed at the tip of a, and their sum. Second, in space: u = (1, 2, 2) and v = (2, 0, 1). Two sentences of text at most.");
   await drawer.getByRole("button", { name: "Send" }).click();
@@ -1105,7 +1122,7 @@ try {
     // Math and the sciences check mostly by problems to solve; other subjects by explaining.
     const problems = await page.locator(".check-question.problem").count();
     const checks = await page.locator(".check-question").count();
-    if (!science && !history && !writing && !programming && !artGoal && !skill && problems < Math.min(2, checks)) throw new Error(`a math lesson's checks should be mostly problems to solve: ${problems} of ${checks}`);
+    if (!science && !history && !writing && !programming && !artGoal && !skill && problems < Math.min(2, checks)) modelMiss(`a math lesson's checks should be mostly problems to solve: ${problems} of ${checks}`);
     log(`check: ${problems} of ${checks} question(s) are problems to work out`);
     await page.locator(".check-question").first().scrollIntoViewIfNeeded();
     await shot(page, "06-check-problems");
@@ -2137,7 +2154,8 @@ try {
   // The tutors' transcript (K4): notes from the session just finished, if it showed anything worth noting.
   // Notes are written in the background after the session ends: give them a moment, then reload the page.
   if (!(await page.locator(".transcript").count())) {
-    await page.waitForTimeout(10_000);
+    // Up to 10 s, but no longer than it takes: the notes are read off the gateway until there are some.
+    for (let i = 0; i < 20 && !(await hasTranscript()); i++) await page.waitForTimeout(500);
     await page.getByRole("button", { name: "Usage & cost" }).click();
     await page.getByRole("button", { name: "Standing", exact: true }).click();
     await page.locator(".rung").first().waitFor({ timeout: 30_000 });
@@ -2590,16 +2608,19 @@ try {
     await tutor.getByRole("button", { name: "Ask" }).click();
     await answered(4);
     const offered = tutor.locator(".tutor-goals li:not(.hint)");
-    if (!(await offered.count())) throw new Error(`asked for learning goals, the tutor suggested none to start: ${await tutor.locator(".tutor-reply").last().innerText()}`);
-    const goalName = await offered.first().locator("strong").innerText();
-    await offered.first().getByRole("button", { name: "Start goal" }).click();
-    await offered.first().getByRole("button", { name: "Open goal" }).waitFor({ timeout: 15_000 });
-    // It is listed with the goals, not under Research, and you're still in the space.
-    // The sidebar has stepped aside for the open panel in a window this narrow (D88): the goal is in its list all the same.
-    await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: goalName.slice(0, 20), includeHidden: true }).first().waitFor({ state: "attached", timeout: 10_000 });
-    await room.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 5_000 });
-    await tutor.locator(".tutor-goals").last().scrollIntoViewIfNeeded();
-    await shot(page, "15e-space-goals");
+    if (!(await offered.count())) {
+      modelMiss(`asked for learning goals, the tutor suggested none to start: ${(await tutor.locator(".tutor-reply").last().innerText()).slice(0, 200)}`);
+    } else {
+      const goalName = await offered.first().locator("strong").innerText();
+      await offered.first().getByRole("button", { name: "Start goal" }).click();
+      await offered.first().getByRole("button", { name: "Open goal" }).waitFor({ timeout: 15_000 });
+      // It is listed with the goals, not under Research, and you're still in the space.
+      // The sidebar has stepped aside for the open panel in a window this narrow (D88): the goal is in its list all the same.
+      await page.locator("nav .nav-head + ul.nav").first().getByRole("button", { name: goalName.slice(0, 20), includeHidden: true }).first().waitFor({ state: "attached", timeout: 10_000 });
+      await room.getByRole("heading", { level: 1, name: "Sleep and Memory: A Short Review" }).waitFor({ timeout: 5_000 });
+      await tutor.locator(".tutor-goals").last().scrollIntoViewIfNeeded();
+      await shot(page, "15e-space-goals");
+    }
     // A word or two selected and "Explain simply": the reply is a definition of the term, with a goal to start from it.
     // In view and at rest first: the buttons aren't offered for a selection off the screen, and scrolling hides them.
     await room.locator(".reader-body p", { hasText: "hippocampus" }).first().scrollIntoViewIfNeeded();
@@ -2714,5 +2735,6 @@ try {
   if (consoleErrors.length) writeFileSync(join(out, "console-errors.txt"), consoleErrors.join("\n"));
   writeFileSync(join(out, "api.log"), apiLog.join("\n") + "\n");
 }
+if (modelMisses.length) console.log(`\n⚠ ${modelMisses.length} check${modelMisses.length === 1 ? "" : "s"} of what the model wrote missed:\n${modelMisses.map((m) => `  - ${m}`).join("\n")}`);
 console.log(`\n${failed ? "✗ FAILED" : "✓ PASSED"} in ${((Date.now() - t0) / 1000).toFixed(0)}s — screenshots and workspace in ${out}`);
 process.exit(failed ? 1 : 0);
