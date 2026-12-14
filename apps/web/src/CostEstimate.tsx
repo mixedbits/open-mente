@@ -39,8 +39,15 @@ export function costText(e: Estimate, per = ""): string {
     const part = paidPart(e);
     return `≈ ${formatUsdRange(e.costUsd)}${each}${part ? ` for ${part.work}` : ""}`;
   }
-  if (!e.costUsd) return `${tokenRange(e.tokens)}${each} (no price for ${e.unpriced.join(", ")})`;
+  // No price is known for the model: tokens alone, like a model on this computer. Why is said once, in the goal's
+  // Cost row, and on hover: beside every button it made each line long enough to break the row's layout.
   return `${tokenRange(e.tokens)}${each}`;
+}
+
+/** Which models an estimate has no price for, as a note; null when every model has one (or costs nothing). */
+export function noPriceNote(e: Estimate): string | null {
+  if (e.costUsd || !e.unpriced.length) return null;
+  return `No price is set for ${list(e.unpriced)}, so estimates are in tokens. Set one under Usage & cost to see them in dollars.`;
 }
 
 /** The tooltip: tokens when the text shows a cost, and which models the estimate is for. */
@@ -50,7 +57,11 @@ export function modelsText(e: Estimate): string {
   const part = priced(e) ? paidPart(e) : null;
   if (part) return `${tokenRange(e.tokens)} ${models}. The price is for ${part.work} (${list(part.refs)}); ${list(e.free)} cost${e.free.length === 1 ? "s" : ""} nothing.`;
   if (priced(e)) return `${tokenRange(e.tokens)} ${models}`.trim();
-  return models ? `W${models.slice(1)}` : "";
+  const withModels = models ? `W${models.slice(1)}` : "";
+  const note = noPriceNote(e);
+  if (!note) return withModels;
+  if (!withModels) return note;
+  return `${withModels}. ${note}`;
 }
 
 /** An estimate as a small inline note with its tooltip. */

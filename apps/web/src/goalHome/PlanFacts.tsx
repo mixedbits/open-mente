@@ -3,7 +3,7 @@ import type { AssessmentStart } from "../Assessment.tsx";
 import * as api from "../api.ts";
 import type { ConceptView, GoalEstimate, GoalSummary } from "../api.ts";
 import { formatTokens, formatUsd } from "../api.ts";
-import { CostHint, RoadmapCost } from "../CostEstimate.tsx";
+import { CostHint, noPriceNote, RoadmapCost } from "../CostEstimate.tsx";
 import { EstimateNote } from "../FeatureUsage.tsx";
 import { FitBanner, fitHeadline } from "../PlanBuilder.tsx";
 import type { useAssessments } from "./assessments.ts";
@@ -73,6 +73,7 @@ function CostFact({ estimate, costLine, concepts }: { estimate: GoalEstimate | n
         {costLine}
         {/* What "Study" on any row costs: in sight whatever is up next. */}
         {estimate && concepts.length > 0 && <>{costLine ? " · " : ""}<CostHint estimate={estimate.session} per="a lesson" /></>}
+        {estimate && noPriceNote(estimate.session) && <span className="hint cost-no-price">{noPriceNote(estimate.session)}</span>}
       </span>
       </summary>
     {usage && usage.calls > 0 && (
