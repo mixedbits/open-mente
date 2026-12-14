@@ -1820,6 +1820,19 @@ try {
       await page.locator('.queue-item[data-state="building"] .queue-time', { hasText: RUNNING_TIME }).waitFor({ timeout: 10_000 });
       if (await items.nth(1).locator(".queue-time").count()) throw new Error("a lesson waiting its turn shows a build time");
       await shot(page, "08a3-lesson-queue");
+      // QO1: the lesson being built shows what its model calls write, as they write it: each call headed with what
+      // it is for and the model.
+      // (Followed by its concept: it may be ready before this is done.)
+      const building = itemOf(await page.locator('.queue-item[data-state="building"] .queue-about').first().innerText());
+      await building.getByRole("button", { name: "Model output" }).click();
+      const outputCall = building.locator(".queue-output-call").first();
+      await outputCall.locator(".queue-output-text", { hasText: /\S/ }).last().waitFor({ timeout: 120_000 });
+      const outputHead = await outputCall.locator(".queue-output-head").innerText();
+      if (!outputHead.includes(model)) throw new Error(`a queue item's model output doesn't name the model: "${outputHead}"`);
+      if (!/^(Lesson|Check questions|Practice problems) · /.test(outputHead)) throw new Error(`a queue item's model output doesn't say what the call is for: "${outputHead}"`);
+      await shot(page, "08a3a-queue-model-output");
+      log(`queue: the lesson being built shows its model output as it is written ("${outputHead}")`);
+      await building.getByRole("button", { name: "Hide model output" }).click();
       // Changing models pauses it: nothing new starts while the model settings are open; just looking at them
       // throws nothing away (the lesson being built goes on), and leaving them lets the queue go on.
       await page.locator(".model-chip").click();

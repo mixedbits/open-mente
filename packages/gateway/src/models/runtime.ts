@@ -6,6 +6,7 @@ import { keepAliveValue, resolveProvider, type ProviderInfo } from "./providers.
 import { parseModelRef } from "./refs.ts";
 import { heldBack, streamAnthropic } from "./live.ts";
 import { currentUsageScope, recordModelCall } from "../usage/scope.ts";
+import { outputFor } from "./output.ts";
 
 /** The minimal slice of the `@openclaw/ai` runtime we use; injectable for tests. */
 export interface Streamer {
@@ -129,7 +130,10 @@ export async function streamText(
   let thinkingSeen = false;
   let reported: EventUsage | undefined;
   let status: "ok" | "error" | "cancelled" = "error";
+  let failure: string | null = null;
   const started = performance.now();
+  // Inside a queue item's build, what the model writes is kept for the Queue page to show (QO1).
+  const output = outputFor(ref);
   try {
     const model = buildModel(target, options.images ?? false, options.maxTokens);
     for await (const event of streamer.streamSimple(model, context, {
@@ -154,8 +158,10 @@ export async function streamText(
         thinkingSeen = true;
         options.onThinking?.();
       }
+      if (event.type === "thinking_delta" && "delta" in event) output?.thinking(event.delta);
       if (event.type === "text_delta" && "delta" in event) {
         text += event.delta;
+        output?.text(event.delta);
         onDelta(event.delta);
       } else if (event.type === "error" && "error" in event) {
         reported = event.error.usage;
@@ -171,9 +177,11 @@ export async function streamText(
     status = "ok";
   } catch (err) {
     if (options.signal?.aborted) status = "cancelled";
+    failure = err instanceof Error ? err.message : String(err);
     if (err instanceof ModelCallError) throw err;
-    throw new ModelCallError(ref, err instanceof Error ? err.message : String(err));
+    throw new ModelCallError(ref, failure);
   } finally {
+    output?.end(status, failure);
     recordModelCall({
       ...currentUsageScope(),
       provider: target.provider.id,

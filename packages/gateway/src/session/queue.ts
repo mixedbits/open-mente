@@ -1,4 +1,5 @@
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
+import { OutputRecord, withOutput } from "../models/output.ts";
 import { friendlyModelError } from "../api/setup.ts";
 import { planBuildsFor, type BuildEnd, type BuildEvent } from "../planner/builds.ts";
 import type { PlanBuilder } from "../planner/run-build.ts";
@@ -55,6 +56,8 @@ export class LessonQueue {
   #now: () => number;
   /** Stopped for good (`stop`): it starts nothing more, and what it was building no longer writes anything. */
   #stopped = false;
+  /** What each item's last build wrote, while the item is in the queue (QO1). In memory only. */
+  readonly #outputs = new Map<string, OutputRecord>();
 
   constructor(store: Store, preparer: SessionPreparer, opts: { studyable: Studyable; buildPlan: PlanBuilder; now?: () => number; gapMs?: number }) {
     this.#store = store;
@@ -87,7 +90,31 @@ export class LessonQueue {
 
   view(): LessonQueueView {
     this.#store.tidyLessonQueue();
-    return { items: this.#store.lessonQueue(), held: this.held() };
+    const items = this.#store.lessonQueue();
+    this.#dropOutputsGone(items);
+    return { items, held: this.held() };
+  }
+
+  /**
+   * What the item's last build wrote, call by call (QO1), or null when nothing was kept (it waits its turn, or was
+   * built before the app started). Throws when there is no such item.
+   */
+  output(id: string): OutputRecord | null {
+    this.#store.queueItem(id);
+    return this.#outputs.get(id) ?? null;
+  }
+
+  /** Lets go of what was kept of items no longer in the queue (they may leave it in many ways). */
+  #dropOutputsGone(items: QueueRow[]): void {
+    const ids = new Set(items.map((q) => q.id));
+    for (const id of [...this.#outputs.keys()]) {
+      if (!ids.has(id)) this.#dropOutput(id);
+    }
+  }
+
+  #dropOutput(id: string): void {
+    this.#outputs.get(id)?.end();
+    this.#outputs.delete(id);
   }
 
   held(): boolean {
@@ -222,6 +249,7 @@ export class LessonQueue {
       this.#running.abort.abort();
     }
     this.#store.dequeueLesson(id);
+    this.#dropOutput(id);
   }
 
   retry(id: string): QueueRow {
@@ -293,12 +321,18 @@ export class LessonQueue {
     if (!next) return;
     const abort = new AbortController();
     this.#running = { id: next.id, abort, why: null };
-    this.#idle = this.#build(next, abort)
+    // What this build's model calls write is kept from scratch (QO1): an earlier build's goes.
+    const output = new OutputRecord();
+    this.#dropOutput(next.id);
+    this.#outputs.set(next.id, output);
+    this.#idle = withOutput(output, () => this.#build(next, abort))
       .catch((err: unknown) => {
         // A build cut short by `stop` may find the database closed under it: there is nothing left to say.
         if (!this.#stopped) throw err;
       })
       .finally(() => {
+        output.end();
+        if (!this.#stopped) this.#dropOutputsGone(this.#store.lessonQueue());
         this.#running = null;
         this.#restUntil = this.#now() + this.#gapMs;
         this.#kick();

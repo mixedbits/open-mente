@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { OutputEvent, OutputSnapshot } from "../models/output.ts";
 import { z } from "zod";
 import { StateError } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -6,6 +7,7 @@ import { checkStudyable, type SessionDeps } from "./session.ts";
 import { planBuildsFor } from "../planner/builds.ts";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { checkCanBuild } from "./plan-build.ts";
+import type { LessonQueue } from "../session/queue.ts";
 
 const AddSchema = z.strictObject({
   goal: z.string().min(1).max(100),
@@ -38,6 +40,7 @@ const HoldSchema = z.strictObject({ held: z.boolean() });
  * POST   /api/lesson-queue/:id/retry    — build a lesson that failed again
  * POST   /api/lesson-queue/:id/move     — { by: -1 | 1 } earlier or later
  * POST   /api/lesson-queue/hold         — { held } while models are being changed
+ * GET    /api/lesson-queue/:id/output   — what its build's model calls wrote (QO1), then what they write, as server-sent events
  */
 export async function handleQueue(deps: SessionDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   // GET /api/in-progress — what is being created with the models now (a roadmap, a lesson, the queue's lesson):
@@ -92,6 +95,8 @@ export async function handleQueue(deps: SessionDeps, req: IncomingMessage, res: 
       queue.hold(held);
       return void sendJson(res, 200, queue.view()), true;
     }
+    const output = /^\/api\/lesson-queue\/([A-Za-z0-9-]+)\/output$/.exec(path);
+    if (output && method === "GET") return void streamOutput(queue, output[1]!, res), true;
     const m = /^\/api\/lesson-queue\/([A-Za-z0-9-]+)(?:\/(retry|move))?$/.exec(path);
     if (!m) return false;
     const id = m[1]!;
@@ -107,4 +112,35 @@ export async function handleQueue(deps: SessionDeps, req: IncomingMessage, res: 
     if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : 409, err.code, err.message);
     throw err;
   }
+}
+
+/** What a page that stopped reading may leave unread before it is let go of, so it holds neither memory nor the build. */
+const MAX_UNREAD = 1_000_000;
+const NOTHING_KEPT: OutputSnapshot = { calls: [], trimmed: false, ended: true };
+
+/**
+ * The item's model output (QO1): a "record" event with everything kept so far, then each call that starts ("call"),
+ * each piece written ("delta") and how each call ended ("call-end"), until the build is over ("end").
+ */
+function streamOutput(queue: LessonQueue, id: string, res: ServerResponse): void {
+  const record = queue.output(id);
+  res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
+  const write = (name: string, data: unknown) => {
+    if (res.writableEnded || res.destroyed) return;
+    res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+    if (res.writableLength > MAX_UNREAD) res.destroy();
+  };
+  if (!record || record.ended) {
+    write("record", record ? record.snapshot() : NOTHING_KEPT);
+    write("end", {});
+    res.end();
+    return;
+  }
+  write("record", record.snapshot());
+  const stop = record.listen((e: OutputEvent) => {
+    const { type, ...data } = e;
+    write(type, data);
+    if (type === "end") res.end();
+  });
+  res.on("close", stop);
 }
