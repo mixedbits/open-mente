@@ -107,12 +107,20 @@ export function dequeueLesson(ctx: StoreContext, id: string): void {
   ctx.db.run("DELETE FROM lesson_queue WHERE id = ?", id);
 }
 
+/**
+ * Move a waiting item sooner (-1) or later (1): it changes places with the nearest waiting item on that side. What
+ * is being built, is ready or has failed isn't waiting for a turn, so it is passed over; with no waiting item on
+ * that side, nothing moves.
+ */
 export function moveQueueItem(ctx: StoreContext, id: string, by: -1 | 1): void {
   const rows = ctx.store.lessonQueue();
   const at = rows.findIndex((r) => r.id === id);
-  const other = rows[at + by];
-  if (at < 0 || !other) return;
-  rows[at + by] = rows[at]!;
+  if (at < 0 || rows[at]!.state !== "waiting") return;
+  let to = at + by;
+  while (rows[to] && rows[to]!.state !== "waiting") to += by;
+  const other = rows[to];
+  if (!other) return;
+  rows[to] = rows[at]!;
   rows[at] = other;
   // Every item is given its place anew: two that shared one (an item put ahead of the waiting ones can land on the
   // place of the item before it) are told apart from here on.

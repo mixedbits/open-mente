@@ -2,12 +2,11 @@ import type { ReactNode } from "react";
 import * as api from "../api.ts";
 import type { ConceptView } from "../api.ts";
 import { CostHint, costText } from "../CostEstimate.tsx";
+import { QueueProgress } from "../QueueProgress.tsx";
 import { RowMenu } from "../RowMenu.tsx";
-import { canRebuild, ordinal, rowState, type RowState } from "../conceptRow.ts";
+import { canRebuild, refresherStatus, rowState, type RowState } from "../conceptRow.ts";
+import { itemActions, itemProgress } from "../queueItems.ts";
 import type { RowTools } from "./rowTools.ts";
-
-/** What a lesson being built in the queue is doing, on its concept's row. */
-const BUILD_STAGE: Record<string, string> = { planning: "choosing what to cover", lesson: "writing the explanation", practice: "making practice" };
 
 /** What starting a lesson built again does to the one it replaces (QL1). */
 const REBUILT_START = "Opens the new lesson, built again. The one it replaces is thrown away when you start the new one (what you answered in it stays counted)";
@@ -109,21 +108,23 @@ function newLesson({ c, rows, cost, study, practice, readItem, links }: RowParts
   return { main, items };
 }
 
+/** In the queue, waiting or being built: the row says what the toast and the Queue page say about the item. */
 function lessonInQueue(state: Extract<RowState, { kind: "queued" | "building" }>, { c, rows, practice, readItem }: RowParts): Action {
-  const { queueChange } = rows.lessons;
+  const { queueChange, queueView } = rows.lessons;
   const main = (
     <span className="row-status" role="status">
-      {state.kind === "queued" ? `Queued · ${ordinal(state.position)} in line` : <><span className="row-dot" aria-hidden="true" />Building · {BUILD_STAGE[state.item.stage ?? ""] ?? "starting"}…</>}
+      {state.kind === "building" && <span className="row-dot" aria-hidden="true" />}
+      <QueueProgress {...itemProgress(queueView, state.item)} />
     </span>
   );
-  const items: Item[] = [{ label: state.kind === "queued" ? "Remove from queue" : "Cancel", hint: "Nothing is built; you can build it again later", onSelect: () => queueChange(c, api.unqueueLesson(state.item.id)) }, ...practice, ...readItem];
+  const items: Item[] = [{ label: itemActions(state.item).takeOut, hint: "Nothing is built; you can build it again later", onSelect: () => queueChange(c, api.unqueueLesson(state.item.id)) }, ...practice, ...readItem];
   return { main, items };
 }
 
 function failedLesson(state: Extract<RowState, { kind: "failed" }>, { c, rows, cost, practice, readItem }: RowParts): Action {
   const { queueChange } = rows.lessons;
   const main = <button type="button" className="btn secondary small" title={`${state.item.message ?? "It couldn't be built"}${cost}`} onClick={() => queueChange(c, api.retryQueuedLesson(state.item.id))}>Try again</button>;
-  const items: Item[] = [{ label: "Remove from queue", onSelect: () => queueChange(c, api.unqueueLesson(state.item.id)) }, ...practice, ...readItem];
+  const items: Item[] = [{ label: itemActions(state.item).takeOut, hint: "Takes the failed lesson out of the queue; the concept stays", onSelect: () => queueChange(c, api.unqueueLesson(state.item.id)) }, ...practice, ...readItem];
   return { main, items };
 }
 
@@ -183,13 +184,6 @@ function lessonAction(state: RowState, parts: RowParts): Action {
   }
 }
 
-/** A refresher lesson's place in the queue, for a mastered concept's Review button. */
-function refresherStatus(state: RowState): string | null {
-  if (state.kind === "queued") return `Refresher queued, ${ordinal(state.position)} in line`;
-  if (state.kind === "building") return "Building a refresher lesson";
-  return null;
-}
-
 /** What a mastered concept's Review does, and its hint: the first of these that applies. */
 function reviewAction(state: RowState, parts: RowParts, read: (() => void) | null, due: number): [(() => void) | null, string] {
   const { c, rows, cost, study } = parts;
@@ -201,7 +195,7 @@ function reviewAction(state: RowState, parts: RowParts, read: (() => void) | nul
   if (state.kind === "built") return [() => (state.item && onStartQueued ? onStartQueued(state.item) : study()), "Start your refresher lesson: it is built, nothing is written again"];
   if (read) return [read, "Read the lesson you took, as it was: free, nothing is written again"];
   if (c.practice) return [() => onPractice(c.id), "Problems on this concept, without a lesson"];
-  if (busy) return [null, refresherStatus(state) ?? ""];
+  if (busy) return [null, refresherStatus(state, rows.lessons.queueView) ?? ""];
   return [() => queue(c), `Build a refresher lesson in the background${cost}`];
 }
 
@@ -213,9 +207,9 @@ function reviewAction(state: RowState, parts: RowParts, read: (() => void) | nul
 function reviewButton(state: RowState, parts: RowParts, read: (() => void) | null) {
   const { c, rows } = parts;
   const { estimate, reviewing } = rows;
-  const { dueByConcept } = rows.lessons;
+  const { dueByConcept, queueView } = rows.lessons;
   const busy = state.kind === "queued" || state.kind === "building";
-  const status = refresherStatus(state);
+  const status = refresherStatus(state, queueView);
   // Cards due come first, even with a refresher lesson open, queued or built.
   const due = dueByConcept.get(c.id)?.length ?? 0;
   const [onReview, title] = reviewAction(state, parts, read, due);

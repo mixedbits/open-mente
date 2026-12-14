@@ -642,6 +642,21 @@ describe("a lesson asked for to study now (QS1)", () => {
     expect((await call("POST", `/api/lesson-queue/${second}/move`, { by: 1 })).body.items.map((i) => i.conceptTitle)).toEqual(["Photosynthesis", "Respiration"]);
   });
 
+  it("moves a waiting lesson past what isn't waiting, to change places with the nearest one that is; nothing else moves", async () => {
+    queue.hold(true);
+    await add("Photosynthesis");
+    await add("Respiration");
+    await add("Osmosis");
+    const [, middle, last] = (await list()).items;
+    store.db.run("UPDATE lesson_queue SET state = 'failed' WHERE id = ?", middle!.id);
+    const titles = async (id: string, by: -1 | 1) => (await call("POST", `/api/lesson-queue/${id}/move`, { by })).body.items.map((i) => i.conceptTitle);
+    expect(await titles(last!.id, -1)).toEqual(["Osmosis", "Respiration", "Photosynthesis"]);
+    // Nothing waits before it now, and one that failed has no turn to change.
+    expect(await titles(last!.id, -1)).toEqual(["Osmosis", "Respiration", "Photosynthesis"]);
+    expect(await titles(middle!.id, 1)).toEqual(["Osmosis", "Respiration", "Photosynthesis"]);
+    expect(await titles(last!.id, 1)).toEqual(["Photosynthesis", "Respiration", "Osmosis"]);
+  });
+
   it("waits for a lesson being prepared for the goal outside the queue, instead of building beside it", async () => {
     mode = "held";
     const prepared = preparer.ensure(goalId, undefined, false, concept.Photosynthesis!);

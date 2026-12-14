@@ -24,7 +24,7 @@ export function practiceStep({ session, phoneButton, status, cost, items, review
   onWrapUp: () => void;
 }) {
   // The problems have arrived: the "being made" panel and its empty cards go at once, though the status follows a moment later.
-  const arrived = !session.practicePending && (status.kind === "waiting" || status.kind === "making");
+  const arrived = !session.practicePending && (status.kind === "waiting" || status.kind === "making" || status.kind === "ready");
   return (
     <>
       <div className="step-tools">{phoneButton}</div>

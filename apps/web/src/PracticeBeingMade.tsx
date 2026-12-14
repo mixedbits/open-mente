@@ -1,50 +1,30 @@
+import type { ReactNode } from "react";
 import type { Estimate } from "./api.ts";
-import { BeingMadePanel } from "./BeingMadePanel.tsx";
-import { ActionCost } from "./CostEstimate.tsx";
+import { BeingMadePanel, CouldntBeMadePanel, TakenOutPanel } from "./BeingMadePanel.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
-import { queueTitle } from "./queueItems.ts";
+import { openingText, queueTitle, waitHint } from "./queueItems.ts";
 import type { PracticeStatus } from "./usePracticeQueue.ts";
 
 /**
  * The Practice step while its problems are made through the queue (PQ1): what is happening, that it goes on in
- * the background, and a way to try again when it failed.
+ * the background, and a way to try again when it failed or was taken out of the queue.
  */
 export function PracticeBeingMade({ status, cost, onRetry }: { status: PracticeStatus; /** What making the problems takes. */ cost: Estimate | null | undefined; onRetry: () => void }) {
   if (status.kind === "idle") return null;
 
   if (status.kind === "failed") {
-    return (
-      <div className="panel practice-making failed" role="alert">
-        <h2>Your practice problems couldn&rsquo;t be made</h2>
-        <p className="error-text">{status.message}</p>
-        <div className="actions">
-          <button type="button" className="btn secondary" onClick={onRetry}>Try again</button>
-          <ActionCost estimate={cost} />
-        </div>
-      </div>
-    );
+    let title = "Your practice problems couldn't be made";
+    if (status.progress) title = queueTitle(status.progress.item);
+    return <CouldntBeMadePanel title={title} progress={status.progress} message={status.message} cost={cost} onRetry={onRetry} />;
   }
+  if (status.kind === "stopped") return <TakenOutPanel kind="practice" cost={cost} onPutBack={onRetry} />;
 
-  if (status.kind === "stopped") {
-    return (
-      <div className="panel practice-making" role="status">
-        <h2>Your practice problems aren&rsquo;t being made</h2>
-        <p className="muted">They were taken out of the queue before they were ready.</p>
-        <div className="actions">
-          <button type="button" className="btn secondary" onClick={onRetry}>Make them</button>
-          <ActionCost estimate={cost} />
-        </div>
-      </div>
-    );
-  }
-
+  // What is happening now: the queue's line about the item, until the problems are made and being opened.
+  let now: ReactNode = <QueueProgress {...status.progress} />;
+  if (status.kind === "ready") now = <span className="thinking">{openingText("practice")}</span>;
   return (
     <>
-      <BeingMadePanel
-        title={queueTitle(status.progress.item)}
-        now={<QueueProgress {...status.progress} />}
-        hint="This runs in the background. You can go on to anything else: the note at the bottom of the window follows you and says when they’re ready."
-      />
+      <BeingMadePanel title={queueTitle(status.progress.item)} now={now} hint={waitHint("practice")} />
       <PracticePlaceholders />
     </>
   );

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { QueueItem } from "./api.ts";
-import { canRebuild, ordinal, rowState, upNext, type RowFacts, type RowState } from "./conceptRow.ts";
+import type { LessonQueueView, QueueItem } from "./api.ts";
+import { doingText } from "./QueueProgress.tsx";
+import { canRebuild, refresherStatus, rowState, upNext, type RowFacts, type RowState } from "./conceptRow.ts";
+import { buildTimeText, itemActions, itemProgress } from "./queueItems.ts";
 
 const item = (conceptId: string, state: QueueItem["state"]): QueueItem => ({
   id: `q-${conceptId}`,
@@ -22,7 +24,7 @@ describe("a concept row's state (T4)", () => {
     const c = { id: "a", status: "ready" as const };
     expect(rowState(c, facts()).kind).toBe("new");
     const queue = [item("x", "building"), item("y", "waiting"), item("a", "waiting")];
-    expect(rowState(c, facts({ queue }))).toMatchObject({ kind: "queued", position: 2 });
+    expect(rowState(c, facts({ queue }))).toEqual({ kind: "queued", item: queue[2] });
     expect(rowState(c, facts({ queue: [item("a", "building")] })).kind).toBe("building");
     expect(rowState(c, facts({ queue: [item("a", "failed")] })).kind).toBe("failed");
     expect(rowState(c, facts({ queue: [item("a", "ready")] })).kind).toBe("built");
@@ -66,8 +68,48 @@ describe("a concept row's state (T4)", () => {
     expect(rowState({ id: "a", status: "mastered" }, facts({ queue: [item("a", "failed")] })).kind).toBe("mastered");
   });
 
-  it("counts places in the queue", () => {
-    expect([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal)).toEqual(["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd"]);
+});
+
+describe("what a concept row says about its lesson in the queue: what the toast and the Queue page say", () => {
+  const c = { id: "a", status: "ready" as const };
+  const mastered = { id: "a", status: "mastered" as const };
+  /** What the row shows for the concept: the queue's line about the item its state holds. */
+  const rowLine = (view: LessonQueueView): string | null => {
+    const state = rowState(c, facts({ queue: view.items }));
+    if (state.kind !== "queued" && state.kind !== "building") return null;
+    return doingText(itemProgress(view, state.item));
+  };
+
+  it("counts what is built before it as they do: the one being built, and all that wait ahead, of any kind", () => {
+    const roadmap: QueueItem = { ...item("r", "waiting"), kind: "plan", conceptId: null };
+    const view: LessonQueueView = { held: false, items: [item("x", "building"), roadmap, item("a", "waiting")] };
+    expect(rowLine(view)).toBe("Waiting its turn: 2 before it");
+    expect(rowLine(view)).toBe(doingText(itemProgress(view, view.items[2]!)));
+    expect(rowLine({ held: false, items: [item("a", "waiting")] })).toBe("Next in the queue");
+    expect(rowLine({ held: true, items: [item("a", "waiting")] })).toBe("Paused while you change models");
+  });
+
+  it("says what is being written while it is built, with the time its build has run", () => {
+    const building: QueueItem = { ...item("a", "building"), stage: "lesson", startedAt: "2026-01-01T00:00:00.000Z" };
+    const view: LessonQueueView = { held: false, items: [building] };
+    const state = rowState(c, facts({ queue: view.items }));
+    expect(state).toEqual({ kind: "building", item: building });
+    expect(rowLine(view)).toBe("Writing the explanation");
+    expect(buildTimeText(building, Date.parse("2026-01-01T00:00:42.000Z"))).toBe("0:42");
+  });
+
+  it("takes it out with the queue's words: Cancel while it waits or is built, Remove once it failed", () => {
+    expect(itemActions(item("a", "waiting")).takeOut).toBe("Cancel");
+    expect(itemActions(item("a", "building")).takeOut).toBe("Cancel");
+    expect(itemActions(item("a", "failed")).takeOut).toBe("Remove");
+  });
+
+  it("says the same of a refresher lesson, in the hint of a mastered concept's Review", () => {
+    const view: LessonQueueView = { held: false, items: [item("x", "building"), item("a", "waiting")] };
+    expect(refresherStatus(rowState(mastered, facts({ queue: view.items })), view)).toBe("Refresher lesson · Waiting its turn: 1 before it");
+    const built: LessonQueueView = { held: false, items: [{ ...item("a", "building"), stage: "planning" }] };
+    expect(refresherStatus(rowState(mastered, facts({ queue: built.items })), built)).toBe("Refresher lesson · Choosing what to cover");
+    expect(refresherStatus({ kind: "mastered" }, view)).toBeNull();
   });
 });
 
@@ -95,7 +137,7 @@ describe("a concept row while its lesson is built again (QL1)", () => {
   it("is offered where there is a lesson to build again: built and not started, or under way; nowhere else", () => {
     const queued = item("a", "ready");
     const offered: RowState[] = [{ kind: "built", item: null }, { kind: "built", item: queued }, { kind: "open" }];
-    const notOffered: RowState[] = [{ kind: "new" }, { kind: "queued", item: queued, position: 1 }, { kind: "building", item: queued }, { kind: "failed", item: queued }, { kind: "due", cards: 2 }, { kind: "mastered" }, { kind: "locked" }];
+    const notOffered: RowState[] = [{ kind: "new" }, { kind: "queued", item: queued }, { kind: "building", item: queued }, { kind: "failed", item: queued }, { kind: "due", cards: 2 }, { kind: "mastered" }, { kind: "locked" }];
     expect(offered.map(canRebuild)).toEqual([true, true, true]);
     expect(notOffered.map(canRebuild)).toEqual(notOffered.map(() => false));
   });

@@ -1,14 +1,13 @@
 import type { ReactNode } from "react";
 import type { Estimate } from "../api.ts";
-import { BeingMadePanel } from "../BeingMadePanel.tsx";
-import { ActionCost } from "../CostEstimate.tsx";
+import { BeingMadePanel, CouldntBeMadePanel, TakenOutPanel } from "../BeingMadePanel.tsx";
 import { QueueProgress } from "../QueueProgress.tsx";
-import { queueTitle, type ItemProgress } from "../queueItems.ts";
+import { openingText, queueTitle, waitHint, type ItemProgress } from "../queueItems.ts";
 import type { LessonBuildStatus } from "./opening.ts";
 
 /** What is happening with the lesson now: the queue's line about its item, until it is built and being opened. */
 function happeningNow(status: LessonBuildStatus, taking: boolean, progress: ItemProgress | null): ReactNode {
-  if (taking || status.kind === "ready" || !progress) return <span className="thinking">Opening your lesson</span>;
+  if (taking || status.kind === "ready" || !progress) return <span className="thinking">{openingText("lesson")}</span>;
   return <QueueProgress {...progress} />;
 }
 
@@ -28,31 +27,11 @@ export function LessonBeingBuilt({ status, progress, taking, cost, onRetry }: {
 }) {
   if (taking) return beingBuilt(status, taking, progress);
   if (status.kind === "failed") {
-    return (
-      <div className="panel practice-making failed" role="alert">
-        <h2>Your lesson couldn&rsquo;t be built</h2>
-        <p className="error-text">{status.message}</p>
-        <div className="actions">
-          <button type="button" className="btn secondary" onClick={onRetry}>Try again</button>
-          <ActionCost estimate={cost} />
-        </div>
-      </div>
-    );
+    let title = "Your lesson couldn't be built";
+    if (progress) title = queueTitle(progress.item);
+    return <CouldntBeMadePanel title={title} progress={progress} message={status.message} cost={cost} onRetry={onRetry} />;
   }
-
-  if (status.kind === "stopped") {
-    return (
-      <div className="panel practice-making" role="status">
-        <h2>Your lesson isn&rsquo;t being built</h2>
-        <p className="muted">It was taken out of the queue before it was ready.</p>
-        <div className="actions">
-          <button type="button" className="btn secondary" onClick={onRetry}>Build it</button>
-          <ActionCost estimate={cost} />
-        </div>
-      </div>
-    );
-  }
-
+  if (status.kind === "stopped") return <TakenOutPanel kind="lesson" cost={cost} onPutBack={onRetry} />;
   return beingBuilt(status, taking, progress);
 }
 
@@ -61,7 +40,7 @@ function beingBuilt(status: LessonBuildStatus, taking: boolean, progress: ItemPr
     <BeingMadePanel
       title={progress ? queueTitle(progress.item) : "Building your lesson"}
       now={happeningNow(status, taking, progress)}
-      hint="This runs in the background, ahead of the lessons that are waiting. You can go on to anything else: the note at the bottom of the window follows you and says when it’s ready. Stay here, and the lesson opens by itself."
+      hint={waitHint("lesson")}
     />
   );
 }

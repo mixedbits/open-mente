@@ -185,6 +185,8 @@ async function shot(page: Page, name: string, fullPage = false) {
 /** QD1: a build's running time in the queue, as a clock ("0:07", "1:05"), and how long a finished one took. */
 const CLOCK = "\\d+:\\d\\d(:\\d\\d)?";
 const RUNNING_TIME = new RegExp(`^${CLOCK}$`);
+/** What a concept's row says of its lesson while it waits or is built (QC1): the queue's line, as in the toast. */
+const ROW_QUEUE_LINE = /^(Next in the queue|Waiting its turn: \d+ before it|Choosing what to cover|Writing the explanation|Making practice problems.*)$/;
 const BUILT_IN = new RegExp(`^Built in ${CLOCK}$`);
 const MADE_IN = new RegExp(`^Made in ${CLOCK}$`);
 
@@ -1428,6 +1430,8 @@ try {
       await page.getByRole("heading", { name: /^(Making your practice problems|Practice problems queued)$/ }).waitFor({ timeout: 15_000 });
       // PM1: empty cards stand where the problems will be, so the page shows what is on its way.
       if ((await page.locator(".practice-placeholder").count()) !== 3) throw new Error("the Practice step should show three empty cards while its problems are made");
+      // QC1: the panel says the problems open by themselves, as the lesson page and the roadmap panel say of theirs.
+      await page.locator(".panel.next.working").getByText(/Stay here, and the problems open by themselves\.$/).waitFor({ timeout: 5_000 });
       await shot(page, "07-practice-being-made");
       // PQ1: the problems are made through the queue, so they go on being made when the lesson is left: the
       // queue's toast follows to another page, says when they're ready, and opens the lesson on them.
@@ -1755,10 +1759,13 @@ try {
         const row = rows.nth(k);
         titles.push(await rowTitle(row));
         await row.getByRole("button", { name: "Build lesson" }).click();
-        // Waiting or being built: said on the row, with no button (T4).
-        await row.locator(".row-status").getByText(/^(Queued · \d+(st|nd|rd|th) in line|Building · .*)$/).waitFor({ timeout: 10_000 });
+        // Waiting or being built: said on the row, with no button (T4), in the words of the toast and the Queue page (QC1).
+        await row.locator(".row-status .queue-doing").getByText(ROW_QUEUE_LINE).waitFor({ timeout: 10_000 });
         if (await row.getByRole("button", { name: "Build lesson" }).count()) throw new Error("a queued concept still offers Build lesson");
       }
+      // QC1: the row of the lesson being built counts up as the toast does; the one that waits says how many are before it.
+      await rows.nth(candidates[0]!).locator(".row-status .queue-time", { hasText: RUNNING_TIME }).waitFor({ timeout: 30_000 });
+      await rows.nth(candidates[1]!).locator(".row-status").getByText(/^Waiting its turn: \d+ before it$/).waitFor({ timeout: 10_000 });
       await rows.first().scrollIntoViewIfNeeded();
       await shot(page, "08a2b0-rows-queued");
       // The same rows in the dark: the buttons alike, only the lesson to start filled.
