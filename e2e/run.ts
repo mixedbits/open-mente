@@ -2608,10 +2608,12 @@ try {
     await tutor.getByRole("button", { name: "Ask" }).click();
     await answered(4);
     const offered = tutor.locator(".tutor-goals li:not(.hint)");
+    // The goal started from the tutor's suggestion; none when the tutor suggested none (a miss, below).
+    let goalName = "none: the tutor suggested no goals";
     if (!(await offered.count())) {
       modelMiss(`asked for learning goals, the tutor suggested none to start: ${(await tutor.locator(".tutor-reply").last().innerText()).slice(0, 200)}`);
     } else {
-      const goalName = await offered.first().locator("strong").innerText();
+      goalName = await offered.first().locator("strong").innerText();
       await offered.first().getByRole("button", { name: "Start goal" }).click();
       await offered.first().getByRole("button", { name: "Open goal" }).waitFor({ timeout: 15_000 });
       // It is listed with the goals, not under Research, and you're still in the space.
