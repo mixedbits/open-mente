@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { LessonQueueView, PlanView, QueueItem } from "./api.ts";
 import { planStageText } from "./PlanBuilder.tsx";
 import { doingText } from "./QueueProgress.tsx";
-import { aheadOf, buildTimeText, draftIsOf, durationText, isLesson, itemActions, itemProgress, planBuildStatus, planItem } from "./queueItems.ts";
+import { aheadOf, buildTimeText, canMove, draftIsOf, durationText, forWhom, isLesson, itemActions, itemProgress, openingText, planBuildStatus, planItem, PUT_BACK_LABEL, queueTitle, showToOpen, takenOutText, waitHint } from "./queueItems.ts";
+import { statusOf } from "./usePracticeQueue.ts";
 
 const QUEUED_AT = "2026-01-01T00:00:10.000Z";
 /** A lesson in the queue for a goal. */
@@ -173,7 +174,10 @@ describe("the same for a lesson, practice problems and a roadmap (QD1)", () => {
     const now = (item: QueueItem) => doingText({ item, ahead: 0, held: false });
     expect(now({ ...of("lesson", "building"), stage: "lesson" })).toBe("Writing the explanation");
     expect(now({ ...of("lesson", "building"), stage: "planning" })).toBe("Choosing what to cover");
-    expect(now({ ...of("practice", "building"), stage: "practice" })).toBe("Making practice problems");
+    // (A lesson's own practice is one stage of it; practice problems made alone say what the title doesn't.)
+    expect(now({ ...of("lesson", "building"), stage: "practice" })).toBe("Making practice problems");
+    expect(now({ ...of("practice", "building"), stage: "practice" })).toBe("Writing and checking the problems");
+    expect(queueTitle(of("practice", "building"))).not.toContain(now({ ...of("practice", "building"), stage: "practice" }));
     expect(now({ ...of("plan", "building"), stage: '{"stage":"checking"}' })).toBe("Checking the plan");
   });
 
@@ -185,6 +189,83 @@ describe("the same for a lesson, practice problems and a roadmap (QD1)", () => {
       // What is being built goes on while models are changed: it says what it is doing, as when nothing is paused.
       expect(doingText({ item: of(kind, "building"), ahead: 0, held: true })).toBe(doingText({ item: of(kind, "building"), ahead: 0, held: false }));
     }
+  });
+});
+
+describe("the page that waits for an item, the same for each kind (QC1)", () => {
+  const item = (kind: NonNullable<QueueItem["kind"]>, state: QueueItem["state"], more: Partial<QueueItem> = {}): QueueItem => ({ ...lesson("a"), kind, state, ...more });
+
+  it("says that it goes on in the background and opens by itself, and nothing of its place in the queue", () => {
+    const goesOn = "This runs in the background. You can go on to anything else: the note at the bottom of the window follows you and says when";
+    expect(waitHint("lesson")).toBe(`${goesOn} it’s ready. Stay here, and the lesson opens by itself.`);
+    expect(waitHint("plan")).toBe(`${goesOn} it’s ready. Stay here, and the draft opens by itself.`);
+    expect(waitHint("practice")).toBe(`${goesOn} they’re ready. Stay here, and the problems open by themselves.`);
+  });
+
+  it("says it is opening what was made, once it is ready", () => {
+    expect([openingText("lesson"), openingText("practice"), openingText("plan")]).toEqual(["Opening your lesson", "Opening your practice problems", "Opening your draft"]);
+  });
+
+  it("has a ready step for practice problems, as for a lesson and a roadmap, and the queue's line when they failed", () => {
+    const ready = item("practice", "ready");
+    expect(statusOf(view(ready), ready)).toEqual({ kind: "ready", progress: itemProgress(view(ready), ready) });
+    const failed = item("practice", "failed", { message: "The model is out of service.", startedAt: "2026-01-01T00:00:00.000Z", endedAt: "2026-01-01T00:00:12.000Z" });
+    const status = statusOf(view(failed), failed);
+    expect(status).toMatchObject({ kind: "failed", progress: { item: failed } });
+    // The panel's line: the reason and the time, as in the toast and on the Queue page.
+    expect(doingText(itemProgress(view(failed), failed))).toBe("The model is out of service.");
+    expect(buildTimeText(failed, Date.now())).toBe("Failed after 0:12");
+  });
+
+  it("is titled as the queue titles a failed item of its kind", () => {
+    expect((["lesson", "practice", "plan"] as const).map((kind) => queueTitle(item(kind, "failed")))).toEqual(["Your lesson couldn't be built", "Your practice problems couldn't be made", "Your roadmap couldn't be built"]);
+  });
+
+  it("says one thing, with one button, when a lesson or practice problems were taken out of the queue", () => {
+    expect(takenOutText("lesson")).toEqual({ title: "Your lesson isn’t being built", why: "It was taken out of the queue before it was ready." });
+    expect(takenOutText("practice")).toEqual({ title: "Your practice problems aren’t being made", why: "They were taken out of the queue before they were ready." });
+    expect(PUT_BACK_LABEL).toBe("Put back in the queue");
+  });
+});
+
+describe("whom an item is for, and who can open it (QC1)", () => {
+  it("names the learner, or says \"you\" when there is no name, in the toast and on the Queue page alike", () => {
+    expect(forWhom({ ...lesson("a"), learnerName: "Ana" })).toBe("Ana");
+    expect(forWhom(lesson("a"))).toBe("you");
+  });
+
+  it("says to show the learner a ready item is for, to open it", () => {
+    expect(showToOpen({ ...lesson("a"), learnerName: "Ana" })).toBe("Show Ana to open it.");
+    expect(showToOpen(lesson("a"))).toBe("Show that learner to open it.");
+  });
+});
+
+describe("which way a waiting item can be moved (QC1)", () => {
+  const at = (id: string, state: QueueItem["state"]): QueueItem => ({ ...lesson("a"), id, state });
+  const arrows = (queue: LessonQueueView, id: string) => {
+    const item = queue.items.find((i) => i.id === id)!;
+    return { sooner: canMove(queue, item, -1), later: canMove(queue, item, 1) };
+  };
+
+  it("is sooner only with a waiting item before it, later only with one after it", () => {
+    const queue = view(at("first", "waiting"), at("middle", "waiting"), at("last", "waiting"));
+    expect(arrows(queue, "first")).toEqual({ sooner: false, later: true });
+    expect(arrows(queue, "middle")).toEqual({ sooner: true, later: true });
+    expect(arrows(queue, "last")).toEqual({ sooner: true, later: false });
+  });
+
+  it("doesn't count a neighbour that is being built, is ready or has failed: there is no turn to change places with", () => {
+    const queue = view(at("done", "ready"), at("now", "building"), at("only", "waiting"), at("broken", "failed"));
+    expect(arrows(queue, "only")).toEqual({ sooner: false, later: false });
+    // Past what isn't waiting, the nearest waiting item is the one to change places with.
+    const apart = view(at("one", "waiting"), at("broken", "failed"), at("two", "waiting"));
+    expect(arrows(apart, "one")).toEqual({ sooner: false, later: true });
+    expect(arrows(apart, "two")).toEqual({ sooner: true, later: false });
+  });
+
+  it("is neither for an item that isn't waiting", () => {
+    const queue = view(at("a", "waiting"), at("now", "building"), at("b", "waiting"));
+    expect(arrows(queue, "now")).toEqual({ sooner: false, later: false });
   });
 });
 

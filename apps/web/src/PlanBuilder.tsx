@@ -5,9 +5,9 @@ import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { useQueue } from "./queueContext.ts";
-import { BeingMadePanel } from "./BeingMadePanel.tsx";
+import { BeingMadePanel, CouldntBeMadePanel } from "./BeingMadePanel.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
-import { draftIsOf, itemProgress, planBuildStatus, planItem, queueTitle } from "./queueItems.ts";
+import { draftIsOf, itemProgress, openingText, planBuildStatus, planItem, queueTitle, waitHint } from "./queueItems.ts";
 import type { Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
 import { InlineText } from "./MathText.tsx";
 
@@ -293,21 +293,28 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
     // Waiting its turn, it is titled as the toast and the Queue page title it.
     if (item?.state === "waiting") title = queueTitle(item);
     // What is happening now: the queue's line about the item, until the draft is built and being opened.
-    let now = <span className="thinking">Opening your draft</span>;
+    let now = <span className="thinking">{openingText("plan")}</span>;
     if (build.kind !== "ready" && queue && item) now = <QueueProgress {...itemProgress(queue, item)} />;
-    return (
-      <BeingMadePanel
-        title={title}
-        now={now}
-        hint="This runs in the background. You can go on to anything else: the note at the bottom of the window follows you and says when it&rsquo;s ready. Stay here, and the draft opens by itself."
-      />
-    );
+    return <BeingMadePanel title={title} now={now} hint={waitHint("plan")} />;
+  }
+
+  // The build failed: its panel has Try again, which builds what was asked for (with the same changes) again. With
+  // no draft, that is all "Build my roadmap" would do, so the panel stands in for the start; the start stays when
+  // it has something to add first (a syllabus to paste, a space's own start).
+  const failedItem = item?.state === "failed" ? item : null;
+  const failed = build?.kind === "failed" ? build : null;
+  const startAsksMore = anchored && !hasSource;
+  const showStart = !plan && !start && (!failed || startAsksMore);
+  function tryAgain() {
+    if (!failedItem) return;
+    setError(null);
+    api.retryQueuedLesson(failedItem.id).then(queueChanged, (e: Error) => setError({ message: e.message }));
   }
 
   return (
     <>
       {!plan && start}
-      {!plan && !start && (
+      {showStart && (
         <div className={`panel next ${anchored && !hasSource ? "stacked" : ""}`}>
           <div>
             <h2>Next: build your roadmap</h2>
@@ -333,11 +340,14 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
         </div>
       )}
 
-      {/* The build failed: the reason; building again (the button here, with its cost) is the retry. */}
-      {build?.kind === "failed" && (
-        <div className="alert error" role="alert">
-          Your roadmap couldn&rsquo;t be built: {build.message}
-        </div>
+      {failed && failedItem && (
+        <CouldntBeMadePanel
+          title={queueTitle(failedItem)}
+          progress={queue ? itemProgress(queue, failedItem) : null}
+          message={failed.message}
+          cost={costs?.plan}
+          onRetry={tryAgain}
+        />
       )}
 
       {error && (

@@ -9,9 +9,12 @@ export type PracticeStatus =
   /** In the queue, behind something else. `progress`: its item, for the line the queue shows about it. */
   | { kind: "waiting"; progress: ItemProgress }
   | { kind: "making"; progress: ItemProgress }
+  /** Made: the page is taking them, and shows them without a click. */
+  | { kind: "ready"; progress: ItemProgress }
   /** Taken out of the queue before they were made (cancelled from the toast or the Queue page). */
   | { kind: "stopped" }
-  | { kind: "failed"; message: string };
+  /** `progress`: the failed item, for the queue's line about it; null when the queue couldn't be asked. */
+  | { kind: "failed"; message: string; progress: ItemProgress | null };
 
 const IDLE: PracticeStatus = { kind: "idle" };
 const POLL_MS = 2000;
@@ -20,9 +23,10 @@ const POLL_MS = 2000;
 const practiceItem = (view: LessonQueueView, sessionId: string): QueueItem | undefined =>
   view.items.find((item) => item.kind === "practice" && item.sessionId === sessionId);
 
-function statusOf(view: LessonQueueView, item: QueueItem): PracticeStatus {
-  if (item.state === "failed") return { kind: "failed", message: item.message ?? "The practice problems couldn't be made." };
+export function statusOf(view: LessonQueueView, item: QueueItem): PracticeStatus {
   const progress = itemProgress(view, item);
+  if (item.state === "failed") return { kind: "failed", message: item.message ?? "The practice problems couldn't be made.", progress };
+  if (item.state === "ready") return { kind: "ready", progress };
   if (item.state === "building") return { kind: "making", progress };
   return { kind: "waiting", progress };
 }
@@ -81,7 +85,10 @@ export function usePracticeQueue(opts: {
       const view = await api.getLessonQueue();
       if (!live) return;
       const item = practiceItem(view, sessionId!);
-      if (item?.state === "ready") return take(item);
+      if (item?.state === "ready") {
+        setStatus(statusOf(view, item));
+        return take(item);
+      }
       if (!latest.current.pending) {
         // Made and taken, and nothing of it left in the queue: there is nothing more to look for.
         if (!item) clearInterval(timer);
@@ -99,7 +106,7 @@ export function usePracticeQueue(opts: {
       try {
         await look();
       } catch (e) {
-        if (live) setStatus({ kind: "failed", message: (e as Error).message });
+        if (live) setStatus({ kind: "failed", message: (e as Error).message, progress: null });
       } finally {
         busy = false;
       }

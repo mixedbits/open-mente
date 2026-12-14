@@ -42,7 +42,9 @@ function waitingItem(goal: GoalSummary["goal"], c: { id: string; title: string }
  * and the flashcards due on each concept. Looked at again every few seconds while a lesson of this goal is being built.
  */
 export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, onQueued: (() => void) | undefined) {
-  const [queueItems, setQueueItems] = useState<api.QueueItem[]>([]);
+  // The whole queue: a row says of its lesson what the toast and the Queue page say, which counts every item.
+  const [queueView, setQueueView] = useState<api.LessonQueueView>({ items: [], held: false });
+  const queueItems = queueView.items;
   // (A lesson's practice being made, PQ1, and a goal's roadmap being built, QP1, are in the queue too: neither is
   // a lesson waiting on a concept's row.)
   const queuedLessons = queueItems.filter(isLesson);
@@ -58,7 +60,7 @@ export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, o
     let live = true;
     void api
       .getLessonQueue()
-      .then((q) => live && setQueueItems(q.items))
+      .then((q) => live && setQueueView(q))
       .catch(() => {});
     void api
       .getSession(goal.slug)
@@ -83,21 +85,21 @@ export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, o
   const queue = (c: { id: string; title: string }) => {
     setQueueError(null);
     // Shown as queued at once; the queue's own answer replaces it.
-    setQueueItems((q) => [...q, waitingItem(goal, c)]);
+    setQueueView((q) => ({ ...q, items: [...q.items, waitingItem(goal, c)] }));
     api
       .queueLesson(goal.slug, c.id)
       .then((q) => {
-        setQueueItems(q.items);
+        setQueueView(q);
         onQueued?.();
       })
       .catch((e: Error) => {
-        setQueueItems((q) => q.filter((i) => i.id !== `new-${c.id}`));
+        setQueueView((q) => ({ ...q, items: q.items.filter((i) => i.id !== `new-${c.id}`) }));
         setQueueError({ id: c.id, message: e.message });
       });
   };
   const queueChange = (c: { id: string }, change: Promise<api.LessonQueueView>) => {
     setQueueError(null);
-    change.then((q) => setQueueItems(q.items)).catch((e: Error) => setQueueError({ id: c.id, message: e.message }));
+    change.then(setQueueView).catch((e: Error) => setQueueError({ id: c.id, message: e.message }));
   };
   /** "Build it again" (QL1): a new lesson in place of the one there is, built first; the queue's toast takes over. */
   const rebuild = (c: { id: string }) => {
@@ -105,10 +107,10 @@ export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, o
     api
       .rebuildLesson(goal.slug, c.id)
       .then((q) => {
-        setQueueItems(q.items);
+        setQueueView(q);
         onQueued?.();
       })
       .catch((e: Error) => setQueueError({ id: c.id, message: e.message }));
   };
-  return { queuedLessons, ownLesson, dueByConcept, queueError, setLookAgain, parked, queue, queueChange, rebuild };
+  return { queueView, queuedLessons, ownLesson, dueByConcept, queueError, setLookAgain, parked, queue, queueChange, rebuild };
 }

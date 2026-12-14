@@ -3,7 +3,7 @@ import * as api from "./api.ts";
 import type { LearnerRef, LessonQueueView, QueueItem } from "./api.ts";
 import { ActionCost, useActionEstimates, type ActionEstimates } from "./CostEstimate.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
-import { OPEN_LABEL, isPlan, isPractice, itemActions, itemProgress, queueTitle } from "./queueItems.ts";
+import { OPEN_LABEL, canMove, forWhom, isPlan, isPractice, itemActions, itemProgress, queueTitle, showToOpen } from "./queueItems.ts";
 
 export { queueTitle } from "./queueItems.ts";
 
@@ -20,9 +20,12 @@ function retryEstimate(item: QueueItem, costs: ActionEstimates | null) {
   return costs?.session;
 }
 
-/** For a lesson built again that is ready (QL1): what starting it does to the lesson it replaces. */
+/**
+ * For a lesson built again that is ready (QL1): what starting it does to the lesson it replaces. Said to the
+ * learner it is for (`mine`), who is the one who can start it.
+ */
 const REBUILT_READY = "Built again: the lesson it replaces is thrown away when you start this one.";
-const rebuiltReady = (item: QueueItem) => !!item.rebuild && item.state === "ready";
+const rebuiltReady = (item: QueueItem, mine: boolean) => !!item.rebuild && item.state === "ready" && mine;
 
 /**
  * The lesson queue (QU1): lessons asked for ahead, built one after another on this computer whatever page is
@@ -46,7 +49,6 @@ export function LessonQueue({
   const [error, setError] = useState<string | null>(null);
   const costs = useActionEstimates();
   const shown = learners.find((l) => l.current)?.id ?? null;
-  const nameOf = (item: QueueItem) => item.learnerName ?? "You";
 
   // Read again every few seconds while lessons are being built, less often when nothing is.
   const busy = !!view?.items.some((i) => i.state === "waiting" || i.state === "building");
@@ -89,7 +91,7 @@ export function LessonQueue({
       {view && view.items.length === 0 && <p className="hint">Nothing in the queue.</p>}
       {view && view.items.length > 0 && (
         <ol className="queue-list" role="list">
-          {view.items.map((item, k) => {
+          {view.items.map((item) => {
             const mine = item.learnerId === shown;
             const actions = itemActions(item);
             return (
@@ -102,10 +104,10 @@ export function LessonQueue({
                     <button type="button" className="link" disabled={!mine} onClick={() => onOpenGoal(item.goalSlug)}>
                       {item.goalStatement}
                     </button>
-                    {learners.length > 1 && <> · for {nameOf(item)}</>}
+                    {learners.length > 1 && <> · for {forWhom(item)}</>}
                   </span>
                   {item.context && <span className="hint">{isPlan(item) ? "Changes asked for" : "Focus"}: {item.context}</span>}
-                  {rebuiltReady(item) && <span className="hint">{REBUILT_READY}</span>}
+                  {rebuiltReady(item, mine) && <span className="hint">{REBUILT_READY}</span>}
                   <QueueProgress {...itemProgress(view, item)} />
                 </div>
                 <div className="queue-actions">
@@ -115,7 +117,7 @@ export function LessonQueue({
                         {OPEN_LABEL}
                       </button>
                     ) : (
-                      <span className="hint">Show {nameOf(item)} to {OPEN_LABEL.toLowerCase()} it</span>
+                      <span className="hint">{showToOpen(item)}</span>
                     ))}
                   {actions.retry && (
                     <>
@@ -127,10 +129,10 @@ export function LessonQueue({
                   )}
                   {actions.move && (
                     <>
-                      <button type="button" className="btn ghost small" aria-label={`Move ${aboutWhat(item)} sooner`} title="Sooner" disabled={k === 0} onClick={() => act(api.moveQueuedLesson(item.id, -1))}>
+                      <button type="button" className="btn ghost small" aria-label={`Move ${aboutWhat(item)} sooner`} title="Sooner" disabled={!canMove(view, item, -1)} onClick={() => act(api.moveQueuedLesson(item.id, -1))}>
                         ↑
                       </button>
-                      <button type="button" className="btn ghost small" aria-label={`Move ${aboutWhat(item)} later`} title="Later" disabled={k === view.items.length - 1} onClick={() => act(api.moveQueuedLesson(item.id, 1))}>
+                      <button type="button" className="btn ghost small" aria-label={`Move ${aboutWhat(item)} later`} title="Later" disabled={!canMove(view, item, 1)} onClick={() => act(api.moveQueuedLesson(item.id, 1))}>
                         ↓
                       </button>
                     </>
@@ -244,11 +246,11 @@ export function QueueToast({
         <strong>{title}</strong>
         <span className="muted toast-what" title={isPlan(item) ? item.goalStatement : `${aboutWhat(item)}: ${item.goalStatement}`}>
           {aboutWhat(item)}
-          {learners.length > 1 && ` · for ${item.learnerName ?? "you"}`}
+          {learners.length > 1 && ` · for ${forWhom(item)}`}
         </span>
         <QueueProgress {...itemProgress(view, item)} />
-        {rebuiltReady(item) && mine && <span className="hint">{REBUILT_READY}</span>}
-        {item.state === "ready" && !mine && <span className="hint">Show {item.learnerName ?? "that learner"} to {OPEN_LABEL.toLowerCase()} it.</span>}
+        {rebuiltReady(item, mine) && <span className="hint">{REBUILT_READY}</span>}
+        {item.state === "ready" && !mine && <span className="hint">{showToOpen(item)}</span>}
         {others > 0 && <span className="hint">{others} more in the queue</span>}
         {error && <span className="error-text">{error}</span>}
       </div>

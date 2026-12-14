@@ -90,6 +90,58 @@ export function itemActions(item: QueueItem): ItemActions {
   return { open: item.state === "ready", retry: item.state === "failed", move: item.state === "waiting", takeOut };
 }
 
+/**
+ * Can a waiting item be moved that way (-1: sooner, 1: later)? Only when another item waits on that side: it
+ * changes places with the nearest one. What is being built, is ready or has failed has no turn to give up.
+ */
+export function canMove(view: LessonQueueView, item: QueueItem, by: -1 | 1): boolean {
+  if (item.state !== "waiting") return false;
+  const at = view.items.findIndex((i) => i.id === item.id);
+  let side = view.items.slice(at + 1);
+  if (by === -1) side = view.items.slice(0, at);
+  return side.some((i) => i.state === "waiting");
+}
+
+/** Whom an item is for, after "for": the learner's name, or "you" when the queue has no name for them. */
+export function forWhom(item: QueueItem): string {
+  return item.learnerName ?? "you";
+}
+
+/** Beside a ready item of a learner who isn't the one shown: it is opened once that learner is shown. */
+export function showToOpen(item: QueueItem): string {
+  return `Show ${item.learnerName ?? "that learner"} to ${OPEN_LABEL.toLowerCase()} it.`;
+}
+
+/** What the page that waits for an item is waiting for: a lesson, a lesson's practice problems, or a roadmap. */
+export type WaitedFor = NonNullable<QueueItem["kind"]>;
+
+/** Under the panel of the page that waits for an item: it goes on in the background, and opens by itself here. */
+export function waitHint(kind: WaitedFor): string {
+  const goesOn = "This runs in the background. You can go on to anything else: the note at the bottom of the window follows you and says when";
+  if (kind === "practice") return `${goesOn} they’re ready. Stay here, and the problems open by themselves.`;
+  if (kind === "plan") return `${goesOn} it’s ready. Stay here, and the draft opens by itself.`;
+  return `${goesOn} it’s ready. Stay here, and the lesson opens by itself.`;
+}
+
+/** What the page says while it takes a ready item: it opens without a click. */
+export function openingText(kind: WaitedFor): string {
+  if (kind === "practice") return "Opening your practice problems";
+  if (kind === "plan") return "Opening your draft";
+  return "Opening your lesson";
+}
+
+/** What the button says that puts back an item taken out of the queue before it was ready, whatever it is. */
+export const PUT_BACK_LABEL = "Put back in the queue";
+
+/**
+ * What the page that waited for an item says once it was taken out of the queue before it was ready. (A roadmap
+ * has no such page: its goal's page is back to "Build my roadmap".)
+ */
+export function takenOutText(kind: "lesson" | "practice"): { title: string; why: string } {
+  if (kind === "practice") return { title: "Your practice problems aren’t being made", why: "They were taken out of the queue before they were ready." };
+  return { title: "Your lesson isn’t being built", why: "It was taken out of the queue before it was ready." };
+}
+
 /** The queue's item for this goal's roadmap, if it has one. */
 export function planItem(view: LessonQueueView | null, goalSlug: string): QueueItem | null {
   return view?.items.find((item) => isPlan(item) && item.goalSlug === goalSlug) ?? null;

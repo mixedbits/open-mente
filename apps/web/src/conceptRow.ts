@@ -1,10 +1,13 @@
-import type { ConceptView, QueueItem, SessionView } from "./api.ts";
+import type { ConceptView, LessonQueueView, QueueItem, SessionView } from "./api.ts";
+import { doingText } from "./QueueProgress.tsx";
+import { itemProgress } from "./queueItems.ts";
 
 /**
  * Where a concept's lesson stands, as its row on a goal's page shows it (T4): each state has one main action on the
  * row, and the rest is in the row's menu.
  * - `new`: no lesson built for it. Main: Build lesson (in the background, by the lesson queue).
- * - `queued` / `building` / `failed`: in the lesson queue. No button while it waits; Try again once it failed.
+ * - `queued` / `building` / `failed`: in the lesson queue. No button while it waits or is built: the row shows the
+ *   queue's line about its item, as the toast and the Queue page do. Try again once it failed.
  * - `built`: a lesson is ready for it (on the queue's shelf, set aside, or the goal's lesson prepared ahead). Main: Start lesson.
  * - `open`: a lesson on it is under way (or was, and was set aside when another was opened). Main: Continue lesson.
  *
@@ -16,7 +19,7 @@ import type { ConceptView, QueueItem, SessionView } from "./api.ts";
  */
 export type RowState =
   | { kind: "new" }
-  | { kind: "queued"; item: QueueItem; position: number }
+  | { kind: "queued"; item: QueueItem }
   | { kind: "building"; item: QueueItem }
   | { kind: "failed"; item: QueueItem }
   | { kind: "built"; item: QueueItem | null }
@@ -28,7 +31,7 @@ export type RowState =
 export interface RowFacts {
   /** The goal's own lesson (getSession): the one under way, or the one prepared ahead. */
   session: Pick<SessionView, "status" | "fresh"> & { focusId: string | null } | null;
-  /** The whole lesson queue, in queue order: places in it count every goal's lessons. */
+  /** The lessons in the queue, in queue order, whatever goal they are for. */
   queue: QueueItem[];
   /** Lessons set aside when another was opened (PK1). */
   parked: { conceptId: string; status: "ready" | "active" }[];
@@ -51,7 +54,7 @@ export function rowState(c: Pick<ConceptView, "id" | "status">, f: RowFacts): Ro
   const items = onConcept.filter((i) => !(i.rebuild && stands));
   const find = (state: QueueItem["state"]) => items.find((i) => i.state === state);
   const waiting = find("waiting");
-  if (waiting) return { kind: "queued", item: waiting, position: f.queue.filter((i) => i.state === "waiting").indexOf(waiting) + 1 };
+  if (waiting) return { kind: "queued", item: waiting };
   const building = find("building");
   if (building) return { kind: "building", item: building };
   const ready = find("ready");
@@ -74,8 +77,14 @@ export function canRebuild(state: RowState): boolean {
   return state.kind === "built" || state.kind === "open";
 }
 
-/** "1st", "2nd", "3rd", "4th"… */
-export const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+/**
+ * A refresher lesson in the queue, for the hint of a mastered concept's Review button: what the queue's line says
+ * its item is doing. Null when none waits or is being built.
+ */
+export function refresherStatus(state: RowState, view: LessonQueueView): string | null {
+  if (state.kind !== "queued" && state.kind !== "building") return null;
+  return `Refresher lesson · ${doingText(itemProgress(view, state.item))}`;
+}
 
 /**
  * What a goal's next lesson is about ("Up next"), of its required concepts: this goal's own next concept first; a topic
