@@ -7,11 +7,14 @@ import type { AppActions } from "./actions.ts";
 import { onboarded, weeklyHours, type AppState } from "./state.ts";
 
 export function newGoalScreen(app: AppState, actions: AppActions) {
-  const { profile, goals, goal, setView } = app;
+  const { profile, learners, goals, goal, setView } = app;
+  const learnerId = learners.find((l) => l.current)?.id ?? "";
   return (
     <GoalForm
+      key={learnerId}
       first={!onboarded(app)}
       weeklyHours={weeklyHours(app)}
+      learnerId={learnerId}
       learnerGrade={profile?.grade ?? null}
       onCreated={(g) => void actions.load(g.goal.slug)}
       {...(onboarded(app) && goals.length ? { onCancel: () => setView(goal ? "goal" : "home") } : {})}

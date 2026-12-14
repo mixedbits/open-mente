@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ExtensionView, Goal, GoalInput, GoalKind, GoalSummary, SchoolGrade } from "../api.ts";
 import { gradeInText } from "../gradeInText.ts";
+import { blankDraft, browserStorage, clearDraft, isBlank, keepPdf, keptPdf, readDraft, writeDraft, type GoalDraft } from "./draft.ts";
 
 export interface GoalFormProps {
   first: boolean;
   weeklyHours: number;
+  /** The learner a new goal is for: their draft of it is kept until it is created or cleared. */
+  learnerId?: string;
   /** The grade of the learner the goal is for, if they have one: what "the learner's grade" means in the grade menu. */
   learnerGrade?: SchoolGrade | null;
   /** Edit an existing goal instead of creating one. */
@@ -31,32 +34,80 @@ function scopeStartNote(start: GoalInput["selfEstimate"], startNote: string, edi
 }
 
 /** Everything the goal form holds: what it was given, what has been typed, and what follows from the two. */
-export function useGoalForm({ first, weeklyHours, learnerGrade = null, editing, roadmap = "none", extension = null, onRaised, onProposalChanged, onCreated, onDeleted, onCancel }: GoalFormProps) {
-  const [kind, setKind] = useState<GoalKind>(editing?.kind ?? "competence");
-  const [statement, setStatement] = useState(editing?.statement ?? "");
-  const [why, setWhy] = useState(editing?.why ?? "");
-  const [deadline, setDeadline] = useState(editing?.deadline ?? "");
-  const [hours, setHours] = useState(editing?.weeklyHours ?? (Math.max(0.5, Math.round(weeklyHours * 2) / 2) || 3));
-  const [start, setStart] = useState<GoalInput["selfEstimate"]>(editing?.selfEstimate ?? null);
-  const [startNote, setStartNote] = useState(editing?.selfEstimateNote ?? "");
-  const [target, setTarget] = useState<GoalInput["targetLevel"]>(editing?.targetLevel ?? "working");
-  const [targetNote, setTargetNote] = useState(editing?.targetNote ?? "");
-  const [chosenGrade, setGrade] = useState<SchoolGrade | "">(editing?.grade ?? "");
+export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade = null, editing, roadmap = "none", extension = null, onRaised, onProposalChanged, onCreated, onDeleted, onCancel }: GoalFormProps) {
+  // A new goal starts from the learner's draft, if they left one (GD1).
+  const [restored] = useState(() => (editing ? null : readDraft(browserStorage(), learnerId)));
+  const blank = blankDraft(weeklyHours);
+  const opening = restored ?? blank;
+  const [kind, setKind] = useState<GoalKind>(editing?.kind ?? opening.kind);
+  const [statement, setStatement] = useState(editing?.statement ?? opening.statement);
+  const [why, setWhy] = useState(editing?.why ?? opening.why);
+  const [deadline, setDeadline] = useState(editing?.deadline ?? opening.deadline);
+  const [hours, setHours] = useState(editing?.weeklyHours ?? opening.hours);
+  const [start, setStart] = useState<GoalInput["selfEstimate"]>(editing?.selfEstimate ?? opening.start);
+  const [startNote, setStartNote] = useState(editing?.selfEstimateNote ?? opening.startNote);
+  const [target, setTarget] = useState<GoalInput["targetLevel"]>(editing?.targetLevel ?? opening.target);
+  const [targetNote, setTargetNote] = useState(editing?.targetNote ?? opening.targetNote);
+  const [chosenGrade, setGrade] = useState<SchoolGrade | "">(editing?.grade ?? opening.grade);
   // A new goal that names a grade ("a 7th grade math course for my 7th grader") is for that grade, until the menu says otherwise.
-  const [gradeTouched, setGradeTouched] = useState(false);
+  const [gradeTouched, setGradeTouched] = useState(opening.gradeTouched);
   const namedGrade = editing || gradeTouched ? null : gradeInText(statement);
   const grade: SchoolGrade | "" = namedGrade ?? chosenGrade;
-  const [mode, setMode] = useState<GoalInput["mode"]>(editing?.mode ?? "relaxed");
-  const [noOutsideHelp, setNoOutsideHelp] = useState(editing?.integrity === "no_outside_help");
-  const [sourceText, setSourceText] = useState("");
+  const [mode, setMode] = useState<GoalInput["mode"]>(editing?.mode ?? opening.mode);
+  const [noOutsideHelp, setNoOutsideHelp] = useState(editing?.integrity === "no_outside_help" || opening.noOutsideHelp);
+  const [sourceText, setSourceText] = useState(opening.sourceText);
   const [busy, setBusy] = useState(false);
   /** A PDF chosen as the goal's document: read whole (every page, and its figures) once the goal exists (D97). */
-  const [pdf, setPdf] = useState<File | null>(null);
+  const [pdf, setPdf] = useState<File | null>(() => (restored ? keptPdf(learnerId) : null));
+  /** The restored draft had a PDF, but the app was closed since: it has to be chosen again. */
+  const [pdfLost, setPdfLost] = useState(() => !!restored?.hadPdf && !keptPdf(learnerId));
+  /** The "draft from before" line is shown, until the form is cleared. */
+  const [draftShown, setDraftShown] = useState(!!restored);
   const [reading, setReading] = useState<string | null>(null);
   /** The goal was made, but its document (or part of it) wasn't kept: said before going on to the goal. */
   const [docProblem, setDocProblem] = useState<{ goal: GoalSummary; message: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const draft: GoalDraft = {
+    kind, statement, why, deadline, hours, start, startNote, target, targetNote,
+    // A PDF still to be chosen again after a restart stays in the draft, so its note shows on every visit until it is.
+    grade: chosenGrade, gradeTouched, mode, noOutsideHelp, sourceText, hadPdf: pdf !== null || pdfLost,
+  };
+  const draftJson = JSON.stringify(draft);
+  // Kept as it is typed, so leaving the page (or closing the app) finds it again. (The deps are the fields, as text.)
+  useEffect(() => {
+    if (editing) return;
+    // Being created: the draft has done its job (it is cleared once the goal exists), so nothing typed now brings it back.
+    // (Not a dependency: the draft is written when a field changes, never just because saving ended.)
+    if (busy) return;
+    keepPdf(learnerId, pdf);
+    if (isBlank(draft, blank)) clearDraft(browserStorage(), learnerId);
+    else writeDraft(browserStorage(), learnerId, draft);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftJson, pdf]);
+
+  /** "Clear form": back to a blank form, and no draft. */
+  function clearForm() {
+    clearDraft(browserStorage(), learnerId);
+    setKind(blank.kind);
+    setStatement(blank.statement);
+    setWhy(blank.why);
+    setDeadline(blank.deadline);
+    setHours(blank.hours);
+    setStart(blank.start);
+    setStartNote(blank.startNote);
+    setTarget(blank.target);
+    setTargetNote(blank.targetNote);
+    setGrade(blank.grade);
+    setGradeTouched(blank.gradeTouched);
+    setMode(blank.mode);
+    setNoOutsideHelp(blank.noOutsideHelp);
+    setSourceText(blank.sourceText);
+    setPdf(null);
+    setPdfLost(false);
+    setDraftShown(false);
+  }
 
   const dated = kind === "course" || kind === "exam";
   /** The document is material to learn from (kept whole, with its figures, D97), not a syllabus or an exam outline. */
@@ -81,12 +132,12 @@ export function useGoalForm({ first, weeklyHours, learnerGrade = null, editing, 
   const today = new Date().toISOString().slice(0, 10);
 
   return {
-    first, learnerGrade, editing, extension, onRaised, onProposalChanged, onCreated, onDeleted, onCancel,
+    first, learnerId, learnerGrade, editing, extension, onRaised, onProposalChanged, onCreated, onDeleted, onCancel,
     kind, setKind, statement, setStatement, why, setWhy, deadline, setDeadline, hours, setHours,
     start, setStart, startNote, setStartNote, target, setTarget, targetNote, setTargetNote,
     setGrade, setGradeTouched, namedGrade, grade, mode, setMode, noOutsideHelp, setNoOutsideHelp,
     sourceText, setSourceText, busy, setBusy, pdf, setPdf, reading, setReading, docProblem, setDocProblem,
-    confirmDelete, setConfirmDelete, error, setError,
+    confirmDelete, setConfirmDelete, error, setError, pdfLost, setPdfLost, draftShown, clearForm,
     dated, wholePdf, started, scope, rescoped, today,
   };
 }
