@@ -71,12 +71,16 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
 
   const draft: GoalDraft = {
     kind, statement, why, deadline, hours, start, startNote, target, targetNote,
-    grade: chosenGrade, gradeTouched, mode, noOutsideHelp, sourceText, hadPdf: pdf !== null,
+    // A PDF still to be chosen again after a restart stays in the draft, so its note shows on every visit until it is.
+    grade: chosenGrade, gradeTouched, mode, noOutsideHelp, sourceText, hadPdf: pdf !== null || pdfLost,
   };
   const draftJson = JSON.stringify(draft);
   // Kept as it is typed, so leaving the page (or closing the app) finds it again. (The deps are the fields, as text.)
   useEffect(() => {
     if (editing) return;
+    // Being created: the draft has done its job (it is cleared once the goal exists), so nothing typed now brings it back.
+    // (Not a dependency: the draft is written when a field changes, never just because saving ended.)
+    if (busy) return;
     keepPdf(learnerId, pdf);
     if (isBlank(draft, blank)) clearDraft(browserStorage(), learnerId);
     else writeDraft(browserStorage(), learnerId, draft);
