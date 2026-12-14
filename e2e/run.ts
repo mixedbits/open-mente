@@ -741,33 +741,36 @@ try {
     await shown.scrollIntoViewIfNeeded();
     await shot(page, "05f2-tutor-artwork");
   }
-  // The tutor can draw vectors (X2): asked, it writes them as a block and the page draws them, in the plane and in space.
-  await drawer.locator("textarea").fill("Draw two pictures for me. First, in the plane: a = (3, 1), b = (1, 2) placed at the tip of a, and their sum. Second, in space: u = (1, 2, 2) and v = (2, 0, 1). Two sentences of text at most.");
-  await drawer.getByRole("button", { name: "Send" }).click();
-  const drawn = drawer.locator(".vector-diagram");
-  await drawn.first().waitFor({ timeout: 120_000 }).catch(async () => {
-    throw new Error(`asked to draw vectors, the tutor drew none: ${(await drawer.locator(".bubble.assistant").last().innerText()).slice(0, 300)}`);
-  });
-  await drawer.getByRole("button", { name: "Send" }).waitFor({ state: "visible", timeout: 120_000 });
-  const pictures = await drawn.count();
-  const turnable = await drawer.locator(".vector-diagram svg.turnable").count();
-  if (!(await drawn.first().locator("svg line[marker-end]").count())) throw new Error("the vector diagram has no arrows in it");
-  if (turnable) {
-    // In space the picture turns when dragged: an arrow's end moves on the page.
-    const svg = drawer.locator(".vector-diagram svg.turnable").first();
-    await svg.scrollIntoViewIfNeeded();
-    const arrow = svg.locator("line[stroke-width='2.4']").first();
-    const before = await arrow.getAttribute("x2");
-    const box = (await svg.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2 + 10, { steps: 5 });
-    await page.mouse.up();
-    if ((await arrow.getAttribute("x2")) === before) throw new Error("dragging the 3D vector diagram didn't turn it");
+  // The tutor can draw vectors (X2), in a math or science lesson: another course's tutor rightly declines them (TU1).
+  if (!history && !writing && !programming && !artGoal && !skill) {
+    // Asked, it writes them as a block and the page draws them, in the plane and in space.
+    await drawer.locator("textarea").fill("Draw two pictures for me. First, in the plane: a = (3, 1), b = (1, 2) placed at the tip of a, and their sum. Second, in space: u = (1, 2, 2) and v = (2, 0, 1). Two sentences of text at most.");
+    await drawer.getByRole("button", { name: "Send" }).click();
+    const drawn = drawer.locator(".vector-diagram");
+    await drawn.first().waitFor({ timeout: 120_000 }).catch(async () => {
+      throw new Error(`asked to draw vectors, the tutor drew none: ${(await drawer.locator(".bubble.assistant").last().innerText()).slice(0, 300)}`);
+    });
+    await drawer.getByRole("button", { name: "Send" }).waitFor({ state: "visible", timeout: 120_000 });
+    const pictures = await drawn.count();
+    const turnable = await drawer.locator(".vector-diagram svg.turnable").count();
+    if (!(await drawn.first().locator("svg line[marker-end]").count())) throw new Error("the vector diagram has no arrows in it");
+    if (turnable) {
+      // In space the picture turns when dragged: an arrow's end moves on the page.
+      const svg = drawer.locator(".vector-diagram svg.turnable").first();
+      await svg.scrollIntoViewIfNeeded();
+      const arrow = svg.locator("line[stroke-width='2.4']").first();
+      const before = await arrow.getAttribute("x2");
+      const box = (await svg.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2 + 10, { steps: 5 });
+      await page.mouse.up();
+      if ((await arrow.getAttribute("x2")) === before) throw new Error("dragging the 3D vector diagram didn't turn it");
+    }
+    await drawn.first().scrollIntoViewIfNeeded();
+    await shot(page, "05f3-tutor-vectors");
+    log(`tutor drew ${pictures} vector diagram${pictures === 1 ? "" : "s"}${turnable ? `, ${turnable} in space (turned by dragging)` : " (none in space)"}`);
   }
-  await drawn.first().scrollIntoViewIfNeeded();
-  await shot(page, "05f3-tutor-vectors");
-  log(`tutor drew ${pictures} vector diagram${pictures === 1 ? "" : "s"}${turnable ? `, ${turnable} in space (turned by dragging)` : " (none in space)"}`);
   // The tutor's worksheet skill (WS5), in a math or science lesson: asked for a worksheet, it offers one under its reply; the
   // button opens the form on what it offered, with the cost by its button. Closed without making it.
   if (!history && !writing && !programming && !artGoal && !skill) {
@@ -816,8 +819,9 @@ try {
     log("tutor's question box: a formula from the editor and a symbol went into the question; the formula is drawn under the box");
   }
   // The tutor graphs functions: asked for two on one graph, it writes them and the app draws both, each in its own
-  // colour, with what each is under the picture. (It used to say it could only plot points.)
-  {
+  // colour, with what each is under the picture. (It used to say it could only plot points.) In a math or science
+  // lesson: another course's tutor rightly declines (TU1).
+  if (!history && !writing && !programming && !artGoal && !skill) {
     await drawer.locator("textarea").fill("Graph y = x^2 and y = 2x - 1 on one graph, from -3 to 3. One sentence of text at most.");
     await drawer.getByRole("button", { name: "Send" }).click({ timeout: 120_000 });
     const figure = drawer.locator(".graph-figure").last();
