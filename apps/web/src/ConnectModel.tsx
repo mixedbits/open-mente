@@ -69,17 +69,18 @@ export function ConnectModel({ state, onSaved, onKept, onCancel }: Props) {
     setModels(found?.models ?? null);
     setModel(found?.models?.[0]?.id ?? "");
     // Providers that need nothing more from the person: fetch models straight away.
-    if (!found?.models && (p.kind === "local" || p.hasKey)) void findModels(p.id);
+    if (!found?.models && (p.kind === "local" || p.hasKey)) void findModels({ provider: p.id });
   }
 
-  async function findModels(id = providerId!) {
+  /** The models a provider offers; by default with what is typed (just chosen: with nothing, as the fields were reset). */
+  async function findModels(conn = withKeepAlive()) {
     setBusy("models");
     setError(null);
     setModels(null);
     setTest({ kind: "idle" });
     setKept(false);
     try {
-      const listed = await api.listModels(id === providerId ? withKeepAlive() : { provider: id });
+      const listed = await api.listModels(conn);
       const list = listed.models;
       setModels(list);
       setModel(list[0]?.id ?? "");

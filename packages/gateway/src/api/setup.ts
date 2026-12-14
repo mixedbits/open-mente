@@ -224,45 +224,69 @@ async function detectAccess({ deps, home, fetchImpl, res }: SetupContext): Promi
 }
 
 /**
- * POST /api/setup/models — the models a provider offers, with the key and address given. Once they're listed, the key
- * and address are known to work: they're kept, so the provider can be given a job whichever model is the primary one.
+ * POST /api/setup/models — the models a provider offers, with the key and address given. A provider that isn't in use
+ * keeps what was typed once its models are listed, so it can be given a job whichever model is the primary one.
  */
-async function listProviderModels({ deps, home, fetchImpl, req, res }: SetupContext): Promise<void> {
+async function listProviderModels({ home, fetchImpl, req, res }: SetupContext): Promise<void> {
   const conn = ConnectionSchema.parse(await readJsonBody(req));
-  const { config, error } = await loadConfigSafe(home);
+  const { config } = await loadConfigSafe(home);
   const provider = providerFor(conn, config);
   let key: string | undefined;
   const takesNoKey = provider.kind === "local" && !provider.keyOptional;
   if (!takesNoKey) key = keyToList(provider, await keyFor(conn, provider, config, home));
   const models = await listModels(provider, key, fetchImpl).catch(discoveryToHttp);
-
-  // Nothing typed, or a config file that can't be read (it would be overwritten): nothing to keep.
-  const kept = !error && typedSomething(conn);
-  if (kept) {
-    await keepConnection(config, provider, conn, home);
-    const before = whichModels((await loadConfigSafe(home)).config.models);
-    await saveConfig(config, home);
-    if (whichModels(config.models) !== before) deps.onModelsChanged?.();
-  }
+  let kept = false;
+  if (models.length > 0) kept = await keepListedConnection(home, provider, conn);
   sendJson(res, 200, { models, kept });
 }
 
-/** Whether the request carries something of the learner's own: a key, an address or an Ollama setting. */
-function typedSomething(conn: Connection): boolean {
-  if (conn.apiKey || conn.baseUrl) return true;
-  return conn.keepAlive !== undefined || conn.thinking !== undefined;
+/**
+ * After a listing: keep the key, address and Ollama settings typed, when the listing shows they work. Not for a provider
+ * in use (a listing is weak proof: changing what the models in use run on is Save's job, after a test message), nor one
+ * whose listing doesn't check the key. Read afresh: the listing may have taken a while. True when something was saved.
+ */
+async function keepListedConnection(home: string, provider: ProviderInfo, conn: Connection): Promise<boolean> {
+  const builtIn = BUILT_IN_PROVIDERS.find((p) => p.id === conn.provider);
+  if (!builtIn || builtIn.listingIgnoresKey) return false;
+  const { config, error } = await loadConfigSafe(home);
+  // A config file that can't be read would be overwritten.
+  if (error || isInUse(config, provider.id)) return false;
+
+  const keyIsNew = !!conn.apiKey && takesKey(provider) && (await resolveApiKey(provider, config, home)) !== conn.apiKey;
+  const settingsBefore = JSON.stringify(config.models.providers[provider.id] ?? {});
+  keepSettings(config, provider.id, conn);
+  const settingsChanged = JSON.stringify(config.models.providers[provider.id] ?? {}) !== settingsBefore;
+  if (!keyIsNew && !settingsChanged) return false;
+
+  if (keyIsNew) await keepKey(config, provider.id, conn.apiKey!, home);
+  // Nothing in use changed, so nothing being made is cancelled.
+  await saveConfig(config, home);
+  return true;
 }
 
-/** Keep a connection in `config`: its key (in the credential store), address and Ollama settings. */
-async function keepConnection(config: Config, provider: ProviderInfo, conn: Connection, home: string): Promise<void> {
+/** Whether a provider's models are in use: the primary one, a fallback, or a role's. */
+function isInUse(config: Config, providerId: string): boolean {
+  const refs = [config.models.primary, ...config.models.fallbacks, ...Object.values(config.models.roles)];
+  return refs.some((ref) => ref !== undefined && parseModelRef(ref)?.provider === providerId);
+}
+
+/** Whether a provider uses an API key: not a local server, unless it may ask for one. */
+function takesKey(provider: ProviderInfo): boolean {
+  return provider.kind === "api-key" || !!provider.keyOptional;
+}
+
+/** Keep a provider's key: in the credential store, referred to from the config. */
+async function keepKey(config: Config, providerId: string, apiKey: string, home: string): Promise<void> {
+  await storeApiKey(providerId, apiKey, home);
+  config.auth[providerId] = { apiKey: { source: "store" } };
+}
+
+/** Keep a provider's address and Ollama settings in `config`. */
+function keepSettings(config: Config, providerId: string, conn: Connection): void {
   const builtIn = BUILT_IN_PROVIDERS.find((p) => p.id === conn.provider);
-  if (conn.apiKey) {
-    await storeApiKey(provider.id, conn.apiKey, home);
-    config.auth[provider.id] = { apiKey: { source: "store" } };
-  }
-  if (conn.baseUrl) setBaseUrl(config, provider.id, conn.baseUrl, builtIn?.baseUrl);
-  if (conn.keepAlive !== undefined && builtIn?.listing === "ollama") setKeepAlive(config, provider.id, conn.keepAlive);
-  if (conn.thinking !== undefined && builtIn?.listing === "ollama") setThinking(config, provider.id, conn.thinking);
+  if (conn.baseUrl) setBaseUrl(config, providerId, conn.baseUrl, builtIn?.baseUrl);
+  if (conn.keepAlive !== undefined && builtIn?.listing === "ollama") setKeepAlive(config, providerId, conn.keepAlive);
+  if (conn.thinking !== undefined && builtIn?.listing === "ollama") setThinking(config, providerId, conn.thinking);
 }
 
 /** POST /api/setup/test — onboarding step 3: verify with a real completion. Streams Server-Sent Events. */
@@ -352,7 +376,8 @@ async function saveConnection({ deps, home, req, res }: SetupContext): Promise<v
   const provider = providerFor(body, config);
 
   if (body.apiKey) await keyFor(body, provider, config, home); // rejects subscription tokens
-  await keepConnection(config, provider, body, home);
+  if (body.apiKey && takesKey(provider)) await keepKey(config, provider.id, body.apiKey, home);
+  keepSettings(config, provider.id, body);
   config.models.primary = `${provider.id}/${body.model}`;
   if (body.fallbacks) config.models.fallbacks = body.fallbacks.filter((f) => f !== config.models.primary);
 

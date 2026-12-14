@@ -26,6 +26,8 @@ export interface ProviderInfo {
   /** Ollama: false asks the model not to think before it answers. Absent: the model's own way. */
   thinking?: false;
   listing: ModelListing;
+  /** Its models are listed for anyone, whatever the key: a listing doesn't show that the key works. */
+  listingIgnoresKey?: true;
   /** Preselected in onboarding when the provider lists it. */
   recommendedModel?: string;
   /** Shown in onboarding under the provider name. */
@@ -76,6 +78,7 @@ export const BUILT_IN_PROVIDERS: readonly ProviderInfo[] = [
     envKey: "OPENROUTER_API_KEY",
     keyUrl: "https://openrouter.ai/keys",
     listing: "openai",
+    listingIgnoresKey: true,
     blurb: "One key for models from many vendors.",
   },
   {

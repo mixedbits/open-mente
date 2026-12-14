@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -46,8 +46,30 @@ const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => 
     return auth === "Bearer om-key" ? Response.json({ data: [{ id: "Qwen3-8B-4bit" }] }) : Response.json({}, { status: 401 });
   }
   if (url.startsWith("https://api.anthropic.com/v1/models")) return Response.json({ data: [{ id: "claude-x", display_name: "Claude X" }] });
+  // OpenAI: answers once `openaiGate` opens (a slow listing); a key with no chat models lists none.
+  if (url.startsWith("https://api.openai.com/v1/models")) {
+    await openaiGate;
+    const auth = (init?.headers as Record<string, string> | undefined)?.authorization;
+    return Response.json({ data: auth === "Bearer sk-empty" ? [] : [{ id: "gpt-x" }] });
+  }
+  // OpenRouter lists its models for anyone, whatever the key.
+  if (url.startsWith("https://openrouter.ai/api/v1/models")) return Response.json({ data: [{ id: "vendor/model-x" }] });
   throw new TypeError("fetch failed");
 }) as typeof fetch;
+
+let openaiGate: Promise<void> = Promise.resolve();
+/** Holds OpenAI's model listing until the returned function is called. */
+function holdOpenAiListing(): () => void {
+  let open!: () => void;
+  openaiGate = new Promise((r) => (open = r));
+  return () => {
+    open();
+    openaiGate = Promise.resolve();
+  };
+}
+
+const configPath = () => join(home, "openmente.json5");
+const credentialsFile = () => readFile(join(home, "credentials.json"), "utf8").catch(() => "");
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "om-setup-"));
@@ -213,6 +235,66 @@ describe("setup API", () => {
     expect(providers.find((p: { id: string }) => p.id === "omlx")).toMatchObject({ baseUrl: omlxBase, hasKey: true });
     const { available } = await (await fetch(`${base}/api/setup/roles`)).json();
     expect(available.map((m: { ref: string }) => m.ref)).toContain("omlx/Qwen3-8B-4bit");
+  });
+
+  it("doesn't change the key or address of a provider in use: that's Save's job, after a test", async () => {
+    let changed = 0;
+    await new Promise((r) => server.close(r));
+    server = createGateway({ home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
+    base = `http://127.0.0.1:${await listen(server, 0)}`;
+    await post("/api/setup/save", { provider: "anthropic", model: "claude-x", apiKey: "sk-works" });
+    await post("/api/setup/save", { provider: "omlx", model: "Qwen3-8B-4bit", apiKey: "om-key" });
+    await fetch(`${base}/api/setup/roles`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ planner: "anthropic/claude-x" }) });
+    const changedBefore = changed;
+    // A typo in the key of a provider a role uses: its models list (listing is weak proof), the working key stays.
+    expect(await (await post("/api/setup/models", { provider: "anthropic", apiKey: "sk-typo" })).json()).toMatchObject({ kept: false });
+    expect(await credentialsFile()).toContain("sk-works");
+    expect(await credentialsFile()).not.toContain("sk-typo");
+    // Another address for the primary model's provider: listed, not saved, nothing cancelled.
+    expect(await (await post("/api/setup/models", { provider: "omlx", baseUrl: "http://127.0.0.1:8123/v1" })).json()).toMatchObject({ kept: false });
+    const { providers } = await (await fetch(`${base}/api/setup/state`)).json();
+    expect(providers.find((p: { id: string }) => p.id === "omlx").baseUrl).toBe("http://127.0.0.1:8000/v1");
+    expect(changed).toBe(changedBefore);
+  });
+
+  it("keeps nothing from OpenRouter's listing, which doesn't check the key", async () => {
+    const res = await post("/api/setup/models", { provider: "openrouter", apiKey: "sk-or-typo" });
+    expect(await res.json()).toMatchObject({ models: [{ id: "vendor/model-x" }], kept: false });
+    expect(await credentialsFile()).toBe("");
+  });
+
+  it("keeps nothing for an empty list, unchanged Ollama settings, or a key for a server that takes none", async () => {
+    expect(await (await post("/api/setup/models", { provider: "openai", apiKey: "sk-empty" })).json()).toMatchObject({ models: [], kept: false });
+    expect(await (await post("/api/setup/models", { provider: "ollama", keepAlive: "", thinking: true })).json()).toMatchObject({ kept: false });
+    await expect(readFile(configPath(), "utf8")).rejects.toThrow();
+    // Ollama takes no key: its setting is kept, the key isn't, by the listing or by Save.
+    expect(await (await post("/api/setup/models", { provider: "ollama", apiKey: "sk-stray", keepAlive: "24h" })).json()).toMatchObject({ kept: true });
+    await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b", apiKey: "sk-stray" });
+    expect(await credentialsFile()).toBe("");
+    expect(await readFile(configPath(), "utf8")).not.toContain("\"source\"");
+  });
+
+  it("keeps a connection on the config as it is after a slow listing, not as it was before", async () => {
+    const release = holdOpenAiListing();
+    const listing = post("/api/setup/models", { provider: "openai", apiKey: "sk-openai" });
+    await new Promise((r) => setTimeout(r, 50));
+    await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b" });
+    release();
+    expect(await (await listing).json()).toMatchObject({ kept: true });
+    const state = await (await fetch(`${base}/api/setup/state`)).json();
+    expect(state.primary).toBe("ollama/qwen3:8b");
+    expect(state.providers.find((p: { id: string }) => p.id === "openai")).toMatchObject({ hasKey: true });
+  });
+
+  it("doesn't write over a config that became unreadable during the listing", async () => {
+    const release = holdOpenAiListing();
+    const listing = post("/api/setup/models", { provider: "openai", apiKey: "sk-openai" });
+    await new Promise((r) => setTimeout(r, 50));
+    await writeFile(configPath(), "{ not json5");
+    release();
+    expect(await (await listing).json()).toMatchObject({ kept: false });
+    expect(await readFile(configPath(), "utf8")).toBe("{ not json5");
+    expect(await credentialsFile()).toBe("");
   });
 
   it("lists models, requiring a key for API providers", async () => {
