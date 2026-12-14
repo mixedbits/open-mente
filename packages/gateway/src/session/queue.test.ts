@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context, Model, SimpleStreamOptions } from "@openclaw/ai";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
 import { CancelledError, type StreamEvent, type Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
@@ -113,7 +113,20 @@ beforeAll(async () => {
   server = createGateway({ home, store, streamer, preparer, lessonQueue: queue });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
+/** The queues a test made besides the one above. They share its store, so each is stopped when its test ends. */
+let others: LessonQueue[] = [];
+const anotherQueue = (opts: { now?: () => number; gapMs?: number } = {}) => {
+  const other = new LessonQueue(store, preparer, { ...queueOpts(), ...opts });
+  others.push(other);
+  return other;
+};
+afterEach(() => {
+  // Left running, one would build what a later test queues (after its rest, say).
+  for (const other of others) other.stop();
+  others = [];
+});
 afterAll(async () => {
+  queue.stop();
   await new Promise((r) => server.close(r));
   store.close();
   await rm(home, { recursive: true, force: true });
@@ -144,7 +157,7 @@ const until = async (ok: () => boolean | Promise<boolean>) => {
 const timedQueue = () => {
   const START = Date.UTC(2026, 11, 13, 9, 0, 0);
   let clock = START;
-  const timed = new LessonQueue(store, preparer, { ...queueOpts(), now: () => clock });
+  const timed = anotherQueue({ now: () => clock });
   const at = (seconds: number) => void (clock = START + seconds * 1000);
   const iso = (seconds: number) => new Date(START + seconds * 1000).toISOString();
   return { timed, at, iso };
@@ -281,7 +294,7 @@ describe("the lesson queue", () => {
     await queue.settled();
     const last = store.lessonQueue().find((q) => q.conceptTitle === "Photosynthesis")!;
     store.updateQueueItem(last.id, { state: "building", sessionId: null });
-    const again = new LessonQueue(store, preparer, queueOpts());
+    const again = anotherQueue();
     again.start();
     await again.settled();
     expect(store.queueItem(last.id).state).toBe("ready");
@@ -416,11 +429,33 @@ describe("the lesson queue", () => {
     expect((await list()).items).toHaveLength(5);
   });
 
+  it("stopped, starts nothing more: not after its rest, nor when asked; what it was building is cancelled and left to the next start", async () => {
+    queue.hold(true);
+    mode = "hang";
+    const first = store.enqueueLesson(goalId, concept["Photosynthesis"]!, null);
+    const second = store.enqueueLesson(goalId, concept["Respiration"]!, null);
+    const stopping = anotherQueue({ gapMs: 20 });
+    stopping.start();
+    await until(() => store.queueItem(first.id).state === "building");
+    stopping.stop();
+    await stopping.settled();
+    mode = "answer";
+    stopping.retry(second.id);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(store.lessonQueue().map((q) => q.state)).toEqual(["building", "waiting"]);
+    expect(written).toEqual([]);
+    // The next start picks both up.
+    const next = anotherQueue();
+    next.start();
+    await next.settled();
+    expect(store.lessonQueue().map((q) => q.state)).toEqual(["ready", "ready"]);
+  });
+
   it("rests between one lesson and the next", async () => {
     queue.hold(true);
     store.enqueueLesson(goalId, concept["Photosynthesis"]!, null);
     store.enqueueLesson(goalId, concept["Respiration"]!, null);
-    const resting = new LessonQueue(store, preparer, { ...queueOpts(), gapMs: 300 });
+    const resting = anotherQueue({ gapMs: 300 });
     resting.start();
     await resting.settled();
     expect(store.lessonQueue().map((q) => q.state)).toEqual(["ready", "waiting"]);
@@ -948,7 +983,7 @@ describe("a goal's roadmap in the queue (QP1)", () => {
     queue.hold(true);
     const { body } = await plan(goal.slug);
     store.updateQueueItem(body.items[0]!.id, { state: "building", stage: JSON.stringify({ stage: "thinking" }) });
-    const again = new LessonQueue(store, preparer, queueOpts());
+    const again = anotherQueue();
     again.start();
     await again.settled();
     expect(store.queueItem(body.items[0]!.id)).toMatchObject({ state: "ready", stage: null });

@@ -47,6 +47,8 @@ export class LessonQueue {
   #rest: ReturnType<typeof setTimeout> | null = null;
   #idle: Promise<void> = Promise.resolve();
   #now: () => number;
+  /** Stopped for good (`stop`): it starts nothing more, and what it was building no longer writes anything. */
+  #stopped = false;
 
   constructor(store: Store, preparer: SessionPreparer, opts: { studyable: Studyable; buildPlan: PlanBuilder; now?: () => number; gapMs?: number }) {
     this.#store = store;
@@ -61,6 +63,20 @@ export class LessonQueue {
   start(): void {
     this.#store.tidyLessonQueue(true);
     this.#kick();
+  }
+
+  /**
+   * Stop for good (the app is shutting down; a test is done with it): its timers are cleared, what it is building
+   * is cancelled, and it starts nothing more. An item it was building stays as it is in the database: it is built
+   * again when the app next starts.
+   */
+  stop(): void {
+    this.#stopped = true;
+    if (this.#wake) clearTimeout(this.#wake);
+    this.#wake = null;
+    if (this.#rest) clearTimeout(this.#rest);
+    this.#rest = null;
+    this.#running?.abort.abort();
   }
 
   view(): LessonQueueView {
@@ -247,7 +263,7 @@ export class LessonQueue {
 
   /** Build the next lesson that is waiting, unless one is being built, the queue is resting or it is held. */
   #kick(): void {
-    if (this.#running || this.held()) return;
+    if (this.#stopped || this.#running || this.held()) return;
     // Never longer than the gap, even if the clock was set back during it.
     const rest = Math.min(this.#restUntil - this.#now(), this.#gapMs);
     if (rest > 0) {
@@ -265,11 +281,16 @@ export class LessonQueue {
     if (!next) return;
     const abort = new AbortController();
     this.#running = { id: next.id, abort, why: null };
-    this.#idle = this.#build(next, abort).finally(() => {
-      this.#running = null;
-      this.#restUntil = this.#now() + this.#gapMs;
-      this.#kick();
-    });
+    this.#idle = this.#build(next, abort)
+      .catch((err: unknown) => {
+        // A build cut short by `stop` may find the database closed under it: there is nothing left to say.
+        if (!this.#stopped) throw err;
+      })
+      .finally(() => {
+        this.#running = null;
+        this.#restUntil = this.#now() + this.#gapMs;
+        this.#kick();
+      });
   }
 
   /**
@@ -284,6 +305,11 @@ export class LessonQueue {
     else this.#store.updateQueueItem(id, { ...patch, state, endedAt: now });
   }
 
+  /** Is there nothing left to do for this item: it was taken out of the queue, or the queue was stopped? */
+  #gone(id: string): boolean {
+    return this.#stopped || !this.#store.queueItemExists(id);
+  }
+
   /** What to tell the learner when a model call failed. */
   #failureMessage(err: unknown): string {
     if (err instanceof ModelCallError) return friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model");
@@ -294,7 +320,7 @@ export class LessonQueue {
   async #buildPractice(item: QueueRow, abort: AbortController): Promise<void> {
     const store = this.#store;
     const sessionId = item.sessionId;
-    const gone = () => !store.queueItemExists(item.id);
+    const gone = () => this.#gone(item.id);
     // The lesson was finished, or its practice made another way, while this waited: nothing to make.
     if (!sessionId || !this.#owesPractice(sessionId)) return void store.dequeueLesson(item.id);
 
@@ -326,7 +352,7 @@ export class LessonQueue {
   async #buildRoadmap(item: QueueRow, abort: AbortController): Promise<void> {
     const store = this.#store;
     const builds = planBuildsFor(store);
-    const gone = () => !store.queueItemExists(item.id);
+    const gone = () => this.#gone(item.id);
     const goal = store.getGoal(item.goalId);
     // A build of it that was just cancelled is let finish first, so this never joins a dying one. (That wait isn't
     // build time, QD1: the item is "building" from when its own build can start.)
@@ -364,7 +390,7 @@ export class LessonQueue {
     // (A lesson is about a concept: only a roadmap has none.)
     const conceptId = item.conceptId!;
     const store = this.#store;
-    const gone = () => !store.queueItemExists(item.id);
+    const gone = () => this.#gone(item.id);
     // A lesson is being prepared for the goal outside the queue (the one made ahead of a study time, or after a lesson):
     // it finishes first, so two aren't written at once, and one on this very concept is found below, not written again.
     await this.#preparedElsewhere(item.goalId, abort.signal);
