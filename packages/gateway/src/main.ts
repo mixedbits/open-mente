@@ -34,6 +34,7 @@ import { join } from "node:path";
  *   OPENMENTE_PORT                  port to bind on 127.0.0.1 (default 18790; 0 = pick a free port)
  *   OPENMENTE_WEB_DIR               directory with the built web UI
  *   OPENMENTE_EXIT_ON_STDIN_CLOSE   "1" = exit when stdin closes (desktop sidecar: dies with its parent)
+ *   OPENMENTE_QUEUE_GAP_MS          how long the queue rests between builds, in ms (default 5000; the e2e run uses 0)
  *
  * Prints exactly one line `OPENMENTE_READY {"port":N,"version":"…"}` on stdout once listening.
  * The desktop shell waits for that line before showing the UI.
@@ -68,7 +69,14 @@ const preparer = new SessionPreparer({ store, streamer, verifier, art, home });
 const lessonQueue = new LessonQueue(store, preparer, {
   studyable: (goalId, conceptId) => whyNotStudyable(store, goalId, conceptId),
   buildPlan: planBuilder({ store, streamer, home }),
+  ...queueGap(),
 });
+/** The queue's rest between builds, when one is set (OPENMENTE_QUEUE_GAP_MS); otherwise its own. */
+function queueGap(): { gapMs?: number } {
+  const gap = Number(process.env.OPENMENTE_QUEUE_GAP_MS);
+  if (!process.env.OPENMENTE_QUEUE_GAP_MS || !Number.isFinite(gap) || gap < 0) return {};
+  return { gapMs: gap };
+}
 /** The models were changed: what was being created with the old ones is cancelled (D107); queued lessons are built again. */
 const onModelsChanged = () => {
   planBuildsFor(store).cancelAll();
