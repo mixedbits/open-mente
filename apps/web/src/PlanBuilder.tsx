@@ -295,7 +295,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
     // What is happening now: the queue's line about the item, until the draft is built and being opened.
     let now = <span className="thinking">{openingText("plan")}</span>;
     if (build.kind !== "ready" && queue && item) now = <QueueProgress {...itemProgress(queue, item)} />;
-    return <BeingMadePanel title={title} now={now} hint={waitHint("plan")} />;
+    return <BeingMadePanel title={title} now={now} hint={waitHint("plan")} item={item} />;
   }
 
   // The build failed: its panel says why. With no draft and nothing more to give, it has Try again and stands in

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import type { Estimate } from "./api.ts";
+import type { Estimate, QueueItem } from "./api.ts";
 import { ActionCost } from "./CostEstimate.tsx";
+import { ModelOutputButton } from "./ModelOutputButton.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
 import { PUT_BACK_LABEL, takenOutText, type ItemProgress } from "./queueItems.ts";
 
@@ -8,9 +9,17 @@ import { PUT_BACK_LABEL, takenOutText, type ItemProgress } from "./queueItems.ts
  * The highlighted panel for something being made through the queue while the learner waits on its page (a lesson's
  * practice problems, PM1; a lesson, QL1): what it is, what is happening now, and a bar that keeps moving.
  */
-export function BeingMadePanel({ title, now, hint }: { title: string; /** What is happening now: the queue's line about the item. */ now: ReactNode; hint: string }) {
+export function BeingMadePanel({ title, now, hint, item }: {
+  title: string;
+  /** What is happening now: the queue's line about the item. */
+  now: ReactNode;
+  hint: string;
+  /** The queue item being built, for its model output; null when the page follows none. */
+  item: QueueItem | null;
+}) {
   return (
     <div className="panel next working" role="status">
+      {item && <ModelOutputButton item={item} title={title} />}
       <div>
         <h2>{title}</h2>
         <p className="practice-making-now">
@@ -43,6 +52,7 @@ export function CouldntBeMadePanel({ title, progress, message, cost, onRetry }: 
 }) {
   return (
     <div className="panel practice-making failed" role="alert">
+      {progress && <ModelOutputButton item={progress.item} title={title} />}
       <h2>{title}</h2>
       <p>
         {progress && <QueueProgress {...progress} />}

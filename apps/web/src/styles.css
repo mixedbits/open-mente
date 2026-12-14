@@ -422,6 +422,11 @@ button.link.queue-output-toggle { justify-self: start; align-self: flex-start; f
 .practice-making { border-left: 4px solid var(--accent); }
 .practice-making.failed { border-left-color: var(--danger, #c0392b); }
 .practice-making-now { display: flex; align-items: center; gap: 10px; margin: 0; }
+/* What the model writes for the item being built (QO2): a quiet icon in the panel's corner, and a wider dialog. */
+.panel.working, .panel.practice-making.failed { position: relative; }
+.model-output-btn { position: absolute; top: 10px; right: 10px; }
+.model-output-btn:hover { color: var(--fg); }
+dialog.modal:has(.queue-output) { width: min(820px, calc(100vw - 32px)); max-width: none; }
 /* Work under way with no known end: a bar that keeps moving. */
 .progress-running { height: 4px; margin: 12px 0 10px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .progress-running > span { display: block; width: 35%; height: 100%; border-radius: 2px; background: var(--accent); animation: progress-run 1.6s ease-in-out infinite; }
