@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Estimate, GoalEstimate } from "./api.ts";
-import { costText, modelsText, noPriceNote, roadmapCostShort } from "./CostEstimate.tsx";
+import { costText, modelsText, noPriceNote, roadmapCostShort, tokensText } from "./CostEstimate.tsx";
 
 const est = (costUsd: [number, number] | null, unpriced: string[] = []): Estimate => ({
   tokens: [11_000, 65_000],
@@ -22,12 +22,14 @@ describe("estimate text", () => {
     const local = { ...est([0, 0]), free: ["ollama/qwen3-vl:8b"], models: { tutor: "ollama/qwen3-vl:8b" } };
     expect(costText(local)).toBe("~11k–65k tokens");
     expect(modelsText(local)).toBe("With ollama/qwen3-vl:8b");
-    // A model without a price: tokens beside the button, and why on hover (said once on the goal's page, not on every line).
+    // A paid model without a price: "No price set" beside the button, however it is counted; the tokens, the model and
+    // how to give it a price on hover. (A model on this computer costs nothing: it shows tokens, above.)
     const unpriced = est(null, ["custom/model"]);
-    expect(costText(unpriced)).toBe("~11k–65k tokens");
-    expect(costText(unpriced, "a lesson")).toBe("~11k–65k tokens a lesson");
-    expect(noPriceNote(unpriced)).toBe("No price is set for custom/model, so estimates are in tokens. Set one under Usage & cost to see them in dollars.");
-    expect(modelsText(unpriced)).toBe(`With anthropic/claude-haiku-5-5. ${noPriceNote(unpriced)}`);
+    expect(costText(unpriced)).toBe("No price set");
+    expect(costText(unpriced, "a lesson")).toBe("No price set");
+    expect(tokensText(unpriced, "a lesson")).toBe("~11k–65k tokens a lesson");
+    expect(noPriceNote(unpriced)).toBe("No price is set for custom/model. Set one under Usage & cost to see what things cost.");
+    expect(modelsText(unpriced)).toBe(`~11k–65k tokens with anthropic/claude-haiku-5-5. ${noPriceNote(unpriced)}`);
     expect(noPriceNote(local)).toBeNull();
     expect(noPriceNote(est([0.04, 0.22]))).toBeNull();
   });

@@ -28,10 +28,21 @@ function paidPart(e: Estimate): { work: string; refs: string[] } | null {
   return { work: list(paid.map((r) => WORK[r])), refs: [...new Set(paid.map((r) => e.models[r]!))] };
 }
 
+/** Is the estimate for a paid model whose price isn't known (not a model on this computer, which costs nothing)? */
+function hasNoPrice(e: Estimate): boolean {
+  return !e.costUsd && e.unpriced.length > 0;
+}
+
+/** The estimate in tokens: "~20k–60k tokens a lesson". */
+export function tokensText(e: Estimate, per = ""): string {
+  const each = per ? ` ${per}` : "";
+  return `${tokenRange(e.tokens)}${each}`;
+}
+
 /**
  * The short estimate shown next to an action (D21: inline but small), for the models that would do it:
- * the cost when there is one ("≈ $0.03–0.09", tokens in the tooltip), otherwise tokens ("~20k–60k
- * tokens": models on this computer, or a model without a known price).
+ * the cost when there is one ("≈ $0.03–0.09", tokens in the tooltip); "No price set" for a paid model whose price
+ * isn't known (tokens and the model in the tooltip); tokens for models on this computer ("~20k–60k tokens").
  */
 export function costText(e: Estimate, per = ""): string {
   const each = per ? ` ${per}` : "";
@@ -39,15 +50,14 @@ export function costText(e: Estimate, per = ""): string {
     const part = paidPart(e);
     return `≈ ${formatUsdRange(e.costUsd)}${each}${part ? ` for ${part.work}` : ""}`;
   }
-  // No price is known for the model: tokens alone, like a model on this computer. Why is said once, in the goal's
-  // Cost row, and on hover: beside every button it made each line long enough to break the row's layout.
-  return `${tokenRange(e.tokens)}${each}`;
+  if (hasNoPrice(e)) return "No price set";
+  return tokensText(e, per);
 }
 
 /** Which models an estimate has no price for, as a note; null when every model has one (or costs nothing). */
 export function noPriceNote(e: Estimate): string | null {
-  if (e.costUsd || !e.unpriced.length) return null;
-  return `No price is set for ${list(e.unpriced)}, so estimates are in tokens. Set one under Usage & cost to see them in dollars.`;
+  if (!hasNoPrice(e)) return null;
+  return `No price is set for ${list(e.unpriced)}. Set one under Usage & cost to see what things cost.`;
 }
 
 /** The tooltip: tokens when the text shows a cost, and which models the estimate is for. */
@@ -60,8 +70,8 @@ export function modelsText(e: Estimate): string {
   const withModels = models ? `W${models.slice(1)}` : "";
   const note = noPriceNote(e);
   if (!note) return withModels;
-  if (!withModels) return note;
-  return `${withModels}. ${note}`;
+  // No price: the tokens are what there is to say, with the model and how to give it a price.
+  return `${`${tokenRange(e.tokens)} ${models}`.trim()}. ${note}`;
 }
 
 /** An estimate as a small inline note with its tooltip. */
