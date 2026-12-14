@@ -248,6 +248,8 @@ details.advanced[open] summary { margin-bottom: 10px; }
 /* In the toast a long reason is cut at two lines (the whole of it shows on hover); the time goes under it. */
 .queue-toast .queue-doing.error-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .queue-toast .queue-doing.error-text + .queue-time::before { content: none; }
+/* On a page's panel the whole reason shows; a long unbroken one wraps. */
+.practice-making .error-text { overflow-wrap: anywhere; }
 .model-chip { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); text-align: left; color: var(--fg); }
 .model-chip:hover { border-color: var(--accent); }
 .model-chip span { font-size: 11.5px; color: var(--faint); }

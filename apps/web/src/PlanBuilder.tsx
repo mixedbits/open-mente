@@ -298,13 +298,15 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
     return <BeingMadePanel title={title} now={now} hint={waitHint("plan")} />;
   }
 
-  // The build failed: its panel has Try again, which builds what was asked for (with the same changes) again. With
-  // no draft, that is all "Build my roadmap" would do, so the panel stands in for the start; the start stays when
-  // it has something to add first (a syllabus to paste, a space's own start).
+  // The build failed: its panel says why. With no draft and nothing more to give, it has Try again and stands in
+  // for the start ("Build my roadmap" would do the same). Where the page has its own way to build beside it, with
+  // something that can be changed first (a syllabus to paste, a space's own start, the changes typed under a
+  // draft), that button is the one to build again with: the panel has none, so there aren't two.
   const failedItem = item?.state === "failed" ? item : null;
   const failed = build?.kind === "failed" ? build : null;
   const startAsksMore = anchored && !hasSource;
   const showStart = !plan && !start && (!failed || startAsksMore);
+  const buildsAgainElsewhere = !!plan || !!start || startAsksMore;
   function tryAgain() {
     if (!failedItem) return;
     setError(null);
@@ -346,7 +348,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
           progress={queue ? itemProgress(queue, failedItem) : null}
           message={failed.message}
           cost={costs?.plan}
-          onRetry={tryAgain}
+          onRetry={buildsAgainElsewhere ? undefined : tryAgain}
         />
       )}
 

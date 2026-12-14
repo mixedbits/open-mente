@@ -38,7 +38,8 @@ export function CouldntBeMadePanel({ title, progress, message, cost, onRetry }: 
   /** What went wrong, said when there is no item to say it. */
   message: string;
   cost: Estimate | null | undefined;
-  onRetry: () => void;
+  /** Left out when the page has its own way to build again right beside the panel (one button, not two). */
+  onRetry?: (() => void) | undefined;
 }) {
   return (
     <div className="panel practice-making failed" role="alert">
@@ -47,10 +48,12 @@ export function CouldntBeMadePanel({ title, progress, message, cost, onRetry }: 
         {progress && <QueueProgress {...progress} />}
         {!progress && <span className="error-text">{message}</span>}
       </p>
-      <div className="actions">
-        <button type="button" className="btn secondary" onClick={onRetry}>Try again</button>
-        <ActionCost estimate={cost} />
-      </div>
+      {onRetry && (
+        <div className="actions">
+          <button type="button" className="btn secondary" onClick={onRetry}>Try again</button>
+          <ActionCost estimate={cost} />
+        </div>
+      )}
     </div>
   );
 }

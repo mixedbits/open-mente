@@ -124,7 +124,7 @@ function lessonInQueue(state: Extract<RowState, { kind: "queued" | "building" }>
 function failedLesson(state: Extract<RowState, { kind: "failed" }>, { c, rows, cost, practice, readItem }: RowParts): Action {
   const { queueChange } = rows.lessons;
   const main = <button type="button" className="btn secondary small" title={`${state.item.message ?? "It couldn't be built"}${cost}`} onClick={() => queueChange(c, api.retryQueuedLesson(state.item.id))}>Try again</button>;
-  const items: Item[] = [{ label: itemActions(state.item).takeOut, onSelect: () => queueChange(c, api.unqueueLesson(state.item.id)) }, ...practice, ...readItem];
+  const items: Item[] = [{ label: itemActions(state.item).takeOut, hint: "Takes the failed lesson out of the queue; the concept stays", onSelect: () => queueChange(c, api.unqueueLesson(state.item.id)) }, ...practice, ...readItem];
   return { main, items };
 }
 
