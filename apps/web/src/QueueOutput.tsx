@@ -75,7 +75,7 @@ export function QueueOutput({ item }: { item: QueueItem }) {
       {record.calls.map((call) => (
         <div key={call.id} className="queue-output-call">
           <p className="queue-output-head">{callHeading(call)}</p>
-          <PromptDetails prompt={call.prompt} />
+          {call.prompt && <PromptDetails prompt={call.prompt} />}
           {call.thinking && (
             <>
               <span className="hint">Thinking</span>
