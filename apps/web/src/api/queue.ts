@@ -68,6 +68,11 @@ export const getInProgress = () => call<{ items: InProgressItem[] }>("/api/in-pr
 
 // ---------- what a queue item's model calls write (QO1), for debugging ----------
 
+/** What a model call was sent (QO3): the system prompt and each message (an image as "[image]"). */
+export interface OutputPrompt {
+  system: string;
+  messages: { role: string; text: string }[];
+}
 /** One model call of an item's build, as the gateway keeps it. */
 export interface OutputCall {
   id: number;
@@ -76,6 +81,7 @@ export interface OutputCall {
   /** provider/model */
   model: string;
   startedAt: string;
+  prompt: OutputPrompt;
   /** What the model wrote while thinking, when it is sent as text. */
   thinking: string;
   text: string;

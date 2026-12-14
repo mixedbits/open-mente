@@ -1882,6 +1882,14 @@ try {
       if (!/^(Lesson|Check questions|Practice problems) · /.test(outputHead)) throw new Error(`a queue item's model output doesn't say what the call is for: "${outputHead}"`);
       await shot(page, "08a3a-queue-model-output");
       log(`queue: the lesson being built shows its model output as it is written ("${outputHead}")`);
+      // QO3: under the call's heading, its prompt, closed until opened: the system prompt it was sent, then the messages.
+      const promptDetails = outputCall.locator("details.queue-output-prompt");
+      await promptDetails.locator("summary", { hasText: "Prompt" }).click();
+      await promptDetails.locator(".queue-output-text", { hasText: /\S/ }).first().waitFor({ timeout: 10_000 });
+      if (!(await promptDetails.locator("span.hint", { hasText: /^System$/ }).count())) throw new Error("a model call's prompt shows no system prompt");
+      await shot(page, "08a3a2-queue-model-prompt");
+      log("queue: a model call's prompt opens under its heading, with its system prompt");
+      await promptDetails.locator("summary").click();
       await building.getByRole("button", { name: "Hide model output" }).click();
       // Changing models pauses it: nothing new starts while the model settings are open; just looking at them
       // throws nothing away (the lesson being built goes on), and leaving them lets the queue go on.

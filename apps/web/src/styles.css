@@ -249,6 +249,10 @@ button.link.queue-output-toggle { justify-self: start; align-self: flex-start; f
 .queue-output-head { margin: 0; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
 .queue-output-text { margin: 0; max-height: 280px; overflow: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .queue-output-text.thinking { max-height: 140px; color: var(--muted); }
+.queue-output-prompt { font-size: 12.5px; }
+.queue-output-prompt summary { cursor: pointer; color: var(--muted); }
+.queue-output-prompt[open] { display: grid; gap: 4px; }
+.queue-output-message { display: grid; gap: 4px; }
 /* The one line about a queue item (QD1): what it is doing, then, quieter, how long its build has run or took. */
 .queue-progress { min-width: 0; color: var(--muted); }
 .queue-time { font-weight: 400; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }

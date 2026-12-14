@@ -44,6 +44,14 @@ export function callHeading(call: OutputCall): string {
   return parts.join(" · ");
 }
 
+/** Who a message of a call's prompt is from: "user" is "User". */
+export function roleLabel(role: string): string {
+  if (role === "user") return "User";
+  if (role === "assistant") return "Assistant";
+  if (role === "toolResult") return "Tool result";
+  return role;
+}
+
 /** Does the item have a build whose output there may be? One waiting its turn has none yet. */
 export function hasOutput(item: QueueItem): boolean {
   return item.state !== "waiting";

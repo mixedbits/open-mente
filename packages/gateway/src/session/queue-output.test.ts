@@ -117,6 +117,11 @@ describe("a queue item's model output (QO1)", () => {
     const [first, ...rest] = events;
     expect(first![0]).toBe("record");
     expect((first![1].calls as { text: string }[]).map((c) => c.text)).toEqual([FIRST_PIECE]);
+    // QO3: with the prompt the call was sent: the lesson's system prompt and the request.
+    const [sent] = first![1].calls as { prompt: { system: string; messages: { role: string; text: string }[] } }[];
+    expect(sent!.prompt.system).toMatch(/\S/);
+    expect(sent!.prompt.messages[0]!.role).toBe("user");
+    expect(sent!.prompt.messages[0]!.text).toContain("Osmosis");
     expect(rest[0]).toEqual(["delta", { call: 1, text: WRITTEN.slice(FIRST_PIECE.length), thinking: false }]);
     expect(rest[1]).toEqual(["call-end", { call: 1, state: "done", message: null }]);
     expect(rest.at(-1)).toEqual(["end", {}]);

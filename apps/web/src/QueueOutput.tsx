@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { OutputRecord, QueueItem } from "./api.ts";
-import { applyOutputEvent, callHeading, NO_OUTPUT } from "./queueOutput.ts";
+import type { OutputPrompt, OutputRecord, QueueItem } from "./api.ts";
+import { applyOutputEvent, callHeading, NO_OUTPUT, roleLabel } from "./queueOutput.ts";
 
 /** How close to the end a box must be scrolled to keep following what is written. */
 const NEAR_END_PX = 24;
@@ -23,6 +23,27 @@ function FollowingText({ text, className }: { text: string; className: string })
     <pre ref={box} className={className} onScroll={onScroll}>
       {text}
     </pre>
+  );
+}
+
+/** What a call was sent (QO3), closed until opened: the system prompt, then each message, as plain text. */
+function PromptDetails({ prompt }: { prompt: OutputPrompt }) {
+  return (
+    <details className="queue-output-prompt">
+      <summary>Prompt</summary>
+      {prompt.system && (
+        <>
+          <span className="hint">System</span>
+          <pre className="queue-output-text">{prompt.system}</pre>
+        </>
+      )}
+      {prompt.messages.map((m, i) => (
+        <div key={i} className="queue-output-message">
+          <span className="hint">{roleLabel(m.role)}</span>
+          <pre className="queue-output-text">{m.text}</pre>
+        </div>
+      ))}
+    </details>
   );
 }
 
@@ -54,6 +75,7 @@ export function QueueOutput({ item }: { item: QueueItem }) {
       {record.calls.map((call) => (
         <div key={call.id} className="queue-output-call">
           <p className="queue-output-head">{callHeading(call)}</p>
+          <PromptDetails prompt={call.prompt} />
           {call.thinking && (
             <>
               <span className="hint">Thinking</span>
