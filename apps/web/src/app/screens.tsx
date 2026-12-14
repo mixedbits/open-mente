@@ -64,6 +64,7 @@ function connectScreen(app: AppState, actions: AppActions) {
         setSetup(s);
         void actions.load(goal?.goal.slug);
       }}
+      onKept={setSetup}
       {...(setup.configured ? { onCancel: () => void actions.load(goal?.goal.slug) } : {})}
     />
   ) : null;

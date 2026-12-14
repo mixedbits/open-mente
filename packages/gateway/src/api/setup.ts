@@ -223,16 +223,46 @@ async function detectAccess({ deps, home, fetchImpl, res }: SetupContext): Promi
   sendJson(res, 200, { detected: await detectExistingAccess(deps.env ?? process.env, fetchImpl, providers) });
 }
 
-/** POST /api/setup/models — the models a provider offers, with the key and address given. */
-async function listProviderModels({ home, fetchImpl, req, res }: SetupContext): Promise<void> {
+/**
+ * POST /api/setup/models — the models a provider offers, with the key and address given. Once they're listed, the key
+ * and address are known to work: they're kept, so the provider can be given a job whichever model is the primary one.
+ */
+async function listProviderModels({ deps, home, fetchImpl, req, res }: SetupContext): Promise<void> {
   const conn = ConnectionSchema.parse(await readJsonBody(req));
-  const { config } = await loadConfigSafe(home);
+  const { config, error } = await loadConfigSafe(home);
   const provider = providerFor(conn, config);
   let key: string | undefined;
   const takesNoKey = provider.kind === "local" && !provider.keyOptional;
   if (!takesNoKey) key = keyToList(provider, await keyFor(conn, provider, config, home));
   const models = await listModels(provider, key, fetchImpl).catch(discoveryToHttp);
-  sendJson(res, 200, { models });
+
+  // Nothing typed, or a config file that can't be read (it would be overwritten): nothing to keep.
+  const kept = !error && typedSomething(conn);
+  if (kept) {
+    await keepConnection(config, provider, conn, home);
+    const before = whichModels((await loadConfigSafe(home)).config.models);
+    await saveConfig(config, home);
+    if (whichModels(config.models) !== before) deps.onModelsChanged?.();
+  }
+  sendJson(res, 200, { models, kept });
+}
+
+/** Whether the request carries something of the learner's own: a key, an address or an Ollama setting. */
+function typedSomething(conn: Connection): boolean {
+  if (conn.apiKey || conn.baseUrl) return true;
+  return conn.keepAlive !== undefined || conn.thinking !== undefined;
+}
+
+/** Keep a connection in `config`: its key (in the credential store), address and Ollama settings. */
+async function keepConnection(config: Config, provider: ProviderInfo, conn: Connection, home: string): Promise<void> {
+  const builtIn = BUILT_IN_PROVIDERS.find((p) => p.id === conn.provider);
+  if (conn.apiKey) {
+    await storeApiKey(provider.id, conn.apiKey, home);
+    config.auth[provider.id] = { apiKey: { source: "store" } };
+  }
+  if (conn.baseUrl) setBaseUrl(config, provider.id, conn.baseUrl, builtIn?.baseUrl);
+  if (conn.keepAlive !== undefined && builtIn?.listing === "ollama") setKeepAlive(config, provider.id, conn.keepAlive);
+  if (conn.thinking !== undefined && builtIn?.listing === "ollama") setThinking(config, provider.id, conn.thinking);
 }
 
 /** POST /api/setup/test — onboarding step 3: verify with a real completion. Streams Server-Sent Events. */
@@ -319,17 +349,10 @@ async function saveConnection({ deps, home, req, res }: SetupContext): Promise<v
   const body = SaveSchema.parse(await readJsonBody(req));
   const { config, error } = await loadConfigSafe(home);
   if (error) throw new HttpError(409, "config_invalid", error);
-  const builtIn = BUILT_IN_PROVIDERS.find((p) => p.id === body.provider);
   const provider = providerFor(body, config);
 
-  if (body.apiKey) {
-    await keyFor(body, provider, config, home); // rejects subscription tokens
-    await storeApiKey(provider.id, body.apiKey, home);
-    config.auth[provider.id] = { apiKey: { source: "store" } };
-  }
-  if (body.baseUrl) setBaseUrl(config, provider.id, body.baseUrl, builtIn?.baseUrl);
-  if (body.keepAlive !== undefined && builtIn?.listing === "ollama") setKeepAlive(config, provider.id, body.keepAlive);
-  if (body.thinking !== undefined && builtIn?.listing === "ollama") setThinking(config, provider.id, body.thinking);
+  if (body.apiKey) await keyFor(body, provider, config, home); // rejects subscription tokens
+  await keepConnection(config, provider, body, home);
   config.models.primary = `${provider.id}/${body.model}`;
   if (body.fallbacks) config.models.fallbacks = body.fallbacks.filter((f) => f !== config.models.primary);
 

@@ -94,12 +94,11 @@ describe("setup API", () => {
     const without = await post("/api/setup/models", { provider: "omlx" });
     expect(without.status).toBe(401);
     expect((await without.json()).message).toBe("oMLX on this computer asks for an API key. Enter the one you set in its settings.");
-    const pasted = await post("/api/setup/models", { provider: "omlx", apiKey: "om-key" });
-    expect((await pasted.json()).models).toEqual([{ id: "Qwen3-8B-4bit", label: "Qwen3-8B-4bit" }]);
-
     const omlx = async () => (await (await fetch(`${base}/api/setup/state`)).json()).providers.find((p: { id: string }) => p.id === "omlx");
     expect(await omlx()).toMatchObject({ kind: "local", keyOptional: true, hasKey: false });
-    await post("/api/setup/save", { provider: "omlx", model: "Qwen3-8B-4bit", apiKey: "om-key" });
+    // Pasted and found to work: kept, without being saved as the primary model.
+    const pasted = await post("/api/setup/models", { provider: "omlx", apiKey: "om-key" });
+    expect(await pasted.json()).toEqual({ models: [{ id: "Qwen3-8B-4bit", label: "Qwen3-8B-4bit" }], kept: true });
     expect(await omlx()).toMatchObject({ hasKey: true });
     // Saved: found again without pasting it, and offered among the models to choose from.
     expect((await (await post("/api/setup/models", { provider: "omlx" })).json()).models).toHaveLength(1);
@@ -167,6 +166,53 @@ describe("setup API", () => {
     // Back to its default port.
     const back = await (await post("/api/setup/save", { provider: "omlx", model: "Qwen3-8B-4bit", baseUrl: "http://127.0.0.1:8000/v1" })).json();
     expect(back.providers.find((p: { id: string }) => p.id === "omlx").baseUrl).toBe("http://127.0.0.1:8000/v1");
+  });
+
+  it("keeps a key that lists models, without making its model the primary one", async () => {
+    await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b" });
+    const res = await post("/api/setup/models", { provider: "anthropic", apiKey: "sk-works" });
+    expect(await res.json()).toMatchObject({ kept: true });
+    const config = await readFile(join(home, "openmente.json5"), "utf8");
+    expect(config).toContain('"source": "store"');
+    expect(config).not.toContain("sk-works");
+    expect(await readFile(join(home, "credentials.json"), "utf8")).toContain("sk-works");
+    const state = await (await fetch(`${base}/api/setup/state`)).json();
+    expect(state.primary).toBe("ollama/qwen3:8b");
+    expect(state.providers.find((p: { id: string }) => p.id === "anthropic")).toMatchObject({ hasKey: true });
+    // Usable for a job, whichever model is the primary one.
+    const { available } = await (await fetch(`${base}/api/setup/roles`)).json();
+    expect(available.map((m: { ref: string }) => m.ref)).toContain("anthropic/claude-x");
+    const roles = await fetch(`${base}/api/setup/roles`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ planner: "anthropic/claude-x" }) });
+    expect(roles.status).toBe(200);
+    // Save, without the key again, still makes a model the primary one.
+    const saved = await (await post("/api/setup/save", { provider: "anthropic", model: "claude-x" })).json();
+    expect(saved.primary).toBe("anthropic/claude-x");
+  });
+
+  it("keeps nothing when the listing fails, or when nothing was typed", async () => {
+    const rejected = await post("/api/setup/models", { provider: "omlx", apiKey: "wrong-key" });
+    expect(rejected.status).toBe(401);
+    const unreachable = await post("/api/setup/models", { provider: "lmstudio", baseUrl: "http://127.0.0.1:9999/v1" });
+    expect(unreachable.status).toBe(502);
+    expect(await (await post("/api/setup/models", { provider: "ollama" })).json()).toMatchObject({ kept: false });
+    await expect(readFile(join(home, "credentials.json"), "utf8")).rejects.toThrow();
+    await expect(readFile(join(home, "openmente.json5"), "utf8")).rejects.toThrow();
+  });
+
+  it("refuses a subscription token when listing, and keeps nothing", async () => {
+    const res = await post("/api/setup/models", { provider: "anthropic", apiKey: "sk-ant-oat01-abc" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("subscription_token");
+    await expect(readFile(join(home, "credentials.json"), "utf8")).rejects.toThrow();
+  });
+
+  it("keeps the address a local server answered at", async () => {
+    const omlxBase = "http://127.0.0.1:8123/v1";
+    await post("/api/setup/models", { provider: "omlx", apiKey: "om-key", baseUrl: omlxBase });
+    const { providers } = await (await fetch(`${base}/api/setup/state`)).json();
+    expect(providers.find((p: { id: string }) => p.id === "omlx")).toMatchObject({ baseUrl: omlxBase, hasKey: true });
+    const { available } = await (await fetch(`${base}/api/setup/roles`)).json();
+    expect(available.map((m: { ref: string }) => m.ref)).toContain("omlx/Qwen3-8B-4bit");
   });
 
   it("lists models, requiring a key for API providers", async () => {
