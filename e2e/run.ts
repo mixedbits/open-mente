@@ -182,10 +182,11 @@ async function shot(page: Page, name: string, fullPage = false) {
   await page.screenshot({ path: join(out, `${name}.png`), fullPage });
 }
 
-/** QD1: a build's running time in the queue ("7 s", "1 min 05 s"), and how long a finished one took. */
-const RUNNING_TIME = /^\d+ (s|min \d\d s)$/;
-const BUILT_IN = /^Built in \d+ (s|min \d\d s)$/;
-const MADE_IN = /^Made in \d+ (s|min \d\d s)$/;
+/** QD1: a build's running time in the queue, as a clock ("0:07", "1:05"), and how long a finished one took. */
+const CLOCK = "\\d+:\\d\\d(:\\d\\d)?";
+const RUNNING_TIME = new RegExp(`^${CLOCK}$`);
+const BUILT_IN = new RegExp(`^Built in ${CLOCK}$`);
+const MADE_IN = new RegExp(`^Made in ${CLOCK}$`);
 
 // ---------- the run ----------
 console.log(`OpenMente e2e — model ${model}${planner ? `, planner ${planner}` : ""}${science ? ", science goal" : programming ? ", programming goal" : history ? ", history goal" : writing ? ", writing goal" : artGoal ? ", visual-art goal" : skill ? ", skill goal" : ""}`);
@@ -537,7 +538,7 @@ try {
   // QS1: the lesson is built through the queue, at its front: the queue's toast (with Cancel and Dismiss) follows
   // you to other pages, and you stay on the page you were on.
   const toast = page.locator(".queue-toast");
-  const underWay = /^(Lesson queued|Building a queued lesson)$/;
+  const underWay = /^(Lesson queued|Building your lesson)$/;
   await toast.getByText(underWay).waitFor({ timeout: 15_000 });
   await toast.getByRole("button", { name: "Cancel" }).waitFor({ timeout: 5_000 });
   await toast.getByRole("button", { name: "Dismiss" }).waitFor({ timeout: 5_000 });
@@ -549,15 +550,15 @@ try {
   await toast.locator(".queue-time", { hasText: RUNNING_TIME }).waitFor({ timeout: 60_000 });
   await shot(page, "04a-study-queue-toast");
   await Promise.race([
-    toast.getByText("Your queued lesson is ready").waitFor({ timeout: 600_000 }),
-    toast.getByText("Couldn't build a queued lesson").waitFor({ timeout: 600_000 }).then(async () => {
+    toast.getByText("Your lesson is ready").waitFor({ timeout: 600_000 }),
+    toast.getByText("Your lesson couldn't be built").waitFor({ timeout: 600_000 }).then(async () => {
       throw new Error(`session failed: ${await toast.innerText()}`);
     }),
   ]);
   // QD1: ready, it says how long the build took.
   await toast.locator(".queue-time", { hasText: BUILT_IN }).waitFor({ timeout: 5_000 });
   await shot(page, "04a2-study-queue-toast-ready");
-  await toast.getByRole("button", { name: "Start", exact: true }).click();
+  await toast.getByRole("button", { name: "Open", exact: true }).click();
   await page.getByRole("button", { name: "Start", exact: true }).waitFor({ timeout: 30_000 });
   if (await toast.count()) throw new Error("the toast stayed after opening the session");
   log("session ready");
@@ -1639,8 +1640,8 @@ try {
     await notYet.getByRole("button", { name: /^More for / }).click();
     await notYet.getByRole("menuitem", { name: /^Build and start now/ }).click();
     // Built through the queue, ahead of anything waiting (QS1): its toast offers Start when it is ready.
-    await page.locator(".queue-toast").getByText("Your queued lesson is ready").waitFor({ timeout: 300_000 });
-    await page.locator(".queue-toast").getByRole("button", { name: "Start", exact: true }).click();
+    await page.locator(".queue-toast").getByText("Your lesson is ready").waitFor({ timeout: 300_000 });
+    await page.locator(".queue-toast").getByRole("button", { name: "Open", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: title }).waitFor({ timeout: 30_000 });
     // Ready to start, or due flashcards first (the warm-up).
     await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().waitFor({ timeout: 60_000 });
@@ -1681,7 +1682,7 @@ try {
     await lessonStart.or(followsQueue).first().waitFor({ timeout: 30_000 });
     if (!(await followsQueue.count())) await lessonStart.click({ timeout: 5_000 }).catch(() => {});
     await followsQueue.waitFor({ timeout: 30_000 });
-    await page.locator(".queue-toast").getByText(/^(Lesson queued|Building a queued lesson)$/).waitFor({ timeout: 15_000 });
+    await page.locator(".queue-toast").getByText(/^(Lesson queued|Building your lesson)$/).waitFor({ timeout: 15_000 });
     await shot(page, "08a2d-lesson-page-follows-queue");
     // Built: the page opens it without another click, and the queue lets the item go.
     await page.getByRole("button", { name: "Start", exact: true }).waitFor({ timeout: 300_000 });
@@ -1703,12 +1704,12 @@ try {
     await shot(page, "08a2e-row-build-it-again");
     await builtRow.getByRole("menuitem", { name: /^Build it again/ }).click();
     const rebuildToast = page.locator(".queue-toast");
-    await rebuildToast.getByText(/^(Lesson queued|Building a queued lesson)$/).waitFor({ timeout: 15_000 });
+    await rebuildToast.getByText(/^(Lesson queued|Building your lesson)$/).waitFor({ timeout: 15_000 });
     await builtRow.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 5_000 });
     if (statusOf(builtByQueue) !== "ready") throw new Error("the lesson being built again was thrown away before the new one was started");
-    await rebuildToast.getByText("Your queued lesson is ready").waitFor({ timeout: 300_000 });
+    await rebuildToast.getByText("Your lesson is ready").waitFor({ timeout: 300_000 });
     if (readyLesson() !== builtByQueue) throw new Error("the lesson there was didn't stay the goal's lesson until the new one was started");
-    await rebuildToast.getByRole("button", { name: "Start", exact: true }).click();
+    await rebuildToast.getByRole("button", { name: "Open", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: title }).waitFor({ timeout: 30_000 });
     await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().waitFor({ timeout: 60_000 });
     const builtAgain = readyLesson();
@@ -1767,7 +1768,7 @@ try {
       // QU2: a toast says what is queued and how it's going, wherever you are, with Cancel.
       // It is about the lesson queued last (QT1), not the one being built.
       const queueToast = page.locator(".queue-toast");
-      await queueToast.getByText(/^(Lesson queued|Building a queued lesson)$/).waitFor({ timeout: 15_000 });
+      await queueToast.getByText(/^(Lesson queued|Building your lesson)$/).waitFor({ timeout: 15_000 });
       await queueToast.getByText(titles[1]!, { exact: true }).waitFor({ timeout: 15_000 });
       await queueToast.getByRole("button", { name: "Cancel" }).waitFor({ timeout: 5_000 });
       await queueToast.getByText("1 more in the queue").waitFor({ timeout: 15_000 });
@@ -1781,7 +1782,7 @@ try {
       await page.getByRole("heading", { level: 1, name: "Queue" }).waitFor({ timeout: 10_000 });
       const items = page.locator(".queue-item");
       // A queued lesson's row, by its concept's own title (not the goal's, which every row shows too).
-      const itemOf = (t: string) => items.filter({ has: page.locator(".queue-what > strong").getByText(t, { exact: true }) });
+      const itemOf = (t: string) => items.filter({ has: page.locator(".queue-about").getByText(t, { exact: true }) });
       await page.locator('.queue-item[data-state="building"]').first().waitFor({ timeout: 30_000 });
       if ((await items.nth(1).getAttribute("data-state")) !== "waiting") throw new Error("the queue builds more than one lesson at a time");
       // QD1: the row of the lesson being built shows how long it has been building; one that waits shows no time.
@@ -1813,7 +1814,7 @@ try {
       await rest.waitFor({ state: "detached", timeout: 10_000 });
       // Started from here, it opens without being written again: the lesson shown is the one the queue built.
       const { sessionId: built, goalSlug } = (await readQueue()).items.find((q) => q.conceptTitle === titles[0])!;
-      await itemOf(titles[0]!).getByRole("button", { name: "Start", exact: true }).click();
+      await itemOf(titles[0]!).getByRole("button", { name: "Open", exact: true }).click();
       await page.getByRole("heading", { level: 1, name: titles[0] }).waitFor({ timeout: 30_000 });
       await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().waitFor({ timeout: 60_000 });
       const shown = ((await (await fetch(`${url}/api/goals/${goalSlug}/session`)).json()) as { session: { id: string } | null }).session?.id;

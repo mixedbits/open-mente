@@ -21,6 +21,7 @@ import { LessonBeingBuilt } from "./session/LessonBeingBuilt.tsx";
 import { lessonOverview } from "./session/lessonOverview.tsx";
 import { LessonRail } from "./session/LessonRail.tsx";
 import { NoteAddedToast } from "./session/NoteAddedToast.tsx";
+import { itemProgress } from "./queueItems.ts";
 import { lessonBuildStatus, lessonOpening } from "./session/opening.ts";
 import { freshProblems, withFreshChecks } from "./session/phoneGrades.ts";
 import { practiceStep } from "./session/practiceStep.tsx";
@@ -184,6 +185,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const { queue, queueChanged } = useQueue();
   const [followed, setFollowed] = useState<string | null>(null);
   const building = lessonBuildStatus(followed, queue);
+  const followedItem = queue?.items.find((i) => i.id === followed) ?? null;
+  const followedProgress = queue && followedItem ? itemProgress(queue, followedItem) : null;
   const onItsWay = !!building && building.kind !== "failed" && building.kind !== "stopped";
 
   /** Have the lesson built through the queue, at its front, and follow its item on this page. */
@@ -489,7 +492,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     }
     if (!loaded) return <p className="muted thinking">Loading your lesson</p>;
     // Its lesson is in the queue (QL1): the page follows the item, and opens the lesson once it is built.
-    if (!usable(session) && building) return <LessonBeingBuilt status={building} taking={preparing} cost={costs?.session} onRetry={() => void open()} />;
+    if (!usable(session) && building) return <LessonBeingBuilt status={building} progress={followedProgress} taking={preparing} cost={costs?.session} onRetry={() => void open()} />;
     if (!usable(session)) {
       return preparingPanel({ preparing, cancelling, cancelled, prep, problem: error ?? session?.error ?? "Something went wrong.", cost: costs?.session, onCancel: () => void cancel(), onPrepare: () => void open() });
     }

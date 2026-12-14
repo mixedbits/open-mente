@@ -20,13 +20,12 @@ function twoDigits(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-/** How long something took, in words (QD1): "48 s", "1 min 05 s", "1 h 02 min". Never negative. */
+/** How long something took, as a clock (QD1): "0:05", "1:42", "1:02:05" past an hour. Never negative. */
 export function durationText(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 60) return `${seconds} s`;
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} min ${twoDigits(seconds % 60)} s`;
-  return `${Math.floor(minutes / 60)} h ${twoDigits(minutes % 60)} min`;
+  if (minutes < 60) return `${minutes}:${twoDigits(seconds % 60)}`;
+  return `${Math.floor(minutes / 60)}:${twoDigits(minutes % 60)}:${twoDigits(seconds % 60)}`;
 }
 
 /**
@@ -44,6 +43,48 @@ export function buildTimeText(item: QueueItem, now: number): string | null {
   if (item.state !== "ready") return null;
   if (isPractice(item)) return `Made in ${took}`;
   return `Built in ${took}`;
+}
+
+/** How many items are built before this one: the one being built, and those waiting ahead of it. None once it is being built. */
+export function aheadOf(view: LessonQueueView, item: QueueItem): number {
+  if (item.state !== "waiting") return 0;
+  const at = view.items.findIndex((i) => i.id === item.id);
+  const building = view.items.filter((i) => i.state === "building").length;
+  const waitingBefore = view.items.slice(0, at).filter((i) => i.state === "waiting").length;
+  return building + waitingBefore;
+}
+
+/** A queue item with what the line about it needs (QD1): how many are built before it, and whether the queue is paused. */
+export interface ItemProgress {
+  item: QueueItem;
+  ahead: number;
+  held: boolean;
+}
+
+export function itemProgress(view: LessonQueueView, item: QueueItem): ItemProgress {
+  return { item, ahead: aheadOf(view, item), held: view.held };
+}
+
+/** What the button that opens a ready item says, whatever it is (a lesson is then started on its own page). */
+export const OPEN_LABEL = "Open";
+
+/** What can be done with a queue item, by where it stands. The same for a lesson, practice problems and a roadmap. */
+export interface ItemActions {
+  /** Ready: it can be opened. */
+  open: boolean;
+  /** Failed: it can be tried again (the button shows what that takes). */
+  retry: boolean;
+  /** Waiting: it can be moved sooner or later. */
+  move: boolean;
+  /** The word for taking it out of the queue: cancelled while it waits or is built, removed once that is over. */
+  takeOut: "Cancel" | "Remove";
+}
+
+export function itemActions(item: QueueItem): ItemActions {
+  const underWay = item.state === "waiting" || item.state === "building";
+  let takeOut: ItemActions["takeOut"] = "Remove";
+  if (underWay) takeOut = "Cancel";
+  return { open: item.state === "ready", retry: item.state === "failed", move: item.state === "waiting", takeOut };
 }
 
 /** The queue's item for this goal's roadmap, if it has one. */

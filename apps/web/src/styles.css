@@ -241,13 +241,15 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .queue-what { display: grid; gap: 2px; min-width: 0; }
 .queue-what .link { padding: 0; text-align: left; }
 .queue-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; flex: none; }
-/* What an item is doing, with how long its build has run or took (QD1) beside it. */
-.queue-status { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
-.queue-status:empty { display: none; }
-.queue-status > :first-child { min-width: 0; }
-.queue-time { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--fg); }
-/* In the toast the time sits at the right edge, on the line of what it is doing. */
-.queue-toast .queue-status { justify-content: space-between; }
+/* The one line about a queue item (QD1): what it is doing, then, quieter, how long its build has run or took. */
+.queue-progress { min-width: 0; color: var(--muted); }
+.queue-time { font-weight: 400; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
+.queue-doing + .queue-time::before { content: "·"; margin: 0 6px; }
+/* In the toast a long reason is cut at two lines (the whole of it shows on hover); the time goes under it. */
+.queue-toast .queue-doing.error-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.queue-toast .queue-doing.error-text + .queue-time::before { content: none; }
+/* On the page that waits for the item, what it is doing stands out as the panel's own words did. */
+.practice-making-now .queue-doing { color: var(--fg); }
 .model-chip { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); text-align: left; color: var(--fg); }
 .model-chip:hover { border-color: var(--accent); }
 .model-chip span { font-size: 11.5px; color: var(--faint); }
@@ -872,7 +874,6 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 /* The queue's toast: what it says reads across the whole toast, and its actions (up to three) go in a row under it. */
 .toast.queue-toast { width: min(380px, calc(100vw - 32px)); flex-direction: column; align-items: stretch; gap: 10px; }
 .toast.failed .toast-actions, .toast.queue-toast .toast-actions { justify-content: flex-end; align-items: center; flex-wrap: wrap; }
-.toast-error { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .toast-text { display: grid; gap: 2px; min-width: 0; font-size: 13.5px; }
 .toast-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast-actions { display: flex; gap: 6px; flex-shrink: 0; }

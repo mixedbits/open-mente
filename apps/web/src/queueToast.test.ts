@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LessonQueueView, QueueItem } from "./api.ts";
-import { dismissalsKept, dismissalsWithout, toastItem, toastTitle } from "./LessonQueue.tsx";
+import { dismissalsKept, dismissalsWithout, queueTitle, toastItem } from "./LessonQueue.tsx";
 
 /** A queued lesson, queued at the given second. */
 const item = (id: string, state: QueueItem["state"], second: number): QueueItem => ({
@@ -96,18 +96,20 @@ describe("which dismissals still hold as the queue changes", () => {
   });
 });
 
-describe("what the toast calls an item", () => {
-  it("names a roadmap in every state (QP1)", () => {
-    const roadmap = (state: QueueItem["state"]): QueueItem => ({ ...item("plan", state, 1), kind: "plan", conceptId: null, conceptTitle: null });
-    expect(toastTitle(roadmap("waiting"))).toBe("Roadmap queued");
-    expect(toastTitle(roadmap("building"))).toBe("Building your roadmap");
-    expect(toastTitle(roadmap("ready"))).toBe("Your roadmap is ready");
-    expect(toastTitle(roadmap("failed"))).toBe("Your roadmap couldn't be built");
-  });
+describe("what a queue item is called", () => {
+  const lesson = (state: QueueItem["state"]): QueueItem => item("lesson", state, 1);
+  const practice = (state: QueueItem["state"]): QueueItem => ({ ...item("practice", state, 1), kind: "practice" });
+  const roadmap = (state: QueueItem["state"]): QueueItem => ({ ...item("plan", state, 1), kind: "plan", conceptId: null, conceptTitle: null });
 
-  it("still names lessons and practice problems as it did", () => {
-    expect(toastTitle(item("lesson", "waiting", 1))).toBe("Lesson queued");
-    expect(toastTitle({ ...item("practice", "ready", 1), kind: "practice" })).toBe("Your practice problems are ready");
+  it("follows one pattern for a lesson, practice problems and a roadmap, in every state", () => {
+    expect([lesson("waiting"), practice("waiting"), roadmap("waiting")].map(queueTitle)).toEqual(["Lesson queued", "Practice problems queued", "Roadmap queued"]);
+    expect([lesson("building"), practice("building"), roadmap("building")].map(queueTitle)).toEqual(["Building your lesson", "Making your practice problems", "Building your roadmap"]);
+    expect([lesson("ready"), practice("ready"), roadmap("ready")].map(queueTitle)).toEqual(["Your lesson is ready", "Your practice problems are ready", "Your roadmap is ready"]);
+    expect([lesson("failed"), practice("failed"), roadmap("failed")].map(queueTitle)).toEqual([
+      "Your lesson couldn't be built",
+      "Your practice problems couldn't be made",
+      "Your roadmap couldn't be built",
+    ]);
   });
 });
 

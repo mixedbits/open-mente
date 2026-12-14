@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { LessonQueueView, PlanView, QueueItem } from "./api.ts";
 import { planStageText } from "./PlanBuilder.tsx";
-import { buildTimeText, draftIsOf, durationText, isLesson, planBuildStatus, planItem } from "./queueItems.ts";
+import { doingText } from "./QueueProgress.tsx";
+import { aheadOf, buildTimeText, draftIsOf, durationText, isLesson, itemActions, itemProgress, planBuildStatus, planItem } from "./queueItems.ts";
 
 const QUEUED_AT = "2026-01-01T00:00:10.000Z";
 /** A lesson in the queue for a goal. */
@@ -72,25 +73,25 @@ describe("a goal's roadmap among the queue's items (QP1)", () => {
 
 describe("how long something took, in words (QD1)", () => {
   it("is seconds under a minute", () => {
-    expect(durationText(0)).toBe("0 s");
-    expect(durationText(48_000)).toBe("48 s");
-    expect(durationText(59_999)).toBe("59 s");
+    expect(durationText(0)).toBe("0:00");
+    expect(durationText(48_000)).toBe("0:48");
+    expect(durationText(59_999)).toBe("0:59");
   });
 
   it("is minutes and seconds from a minute on, the seconds in two digits", () => {
-    expect(durationText(60_000)).toBe("1 min 00 s");
-    expect(durationText(65_000)).toBe("1 min 05 s");
-    expect(durationText(102_400)).toBe("1 min 42 s");
-    expect(durationText(59 * 60_000 + 59_000)).toBe("59 min 59 s");
+    expect(durationText(60_000)).toBe("1:00");
+    expect(durationText(65_000)).toBe("1:05");
+    expect(durationText(102_400)).toBe("1:42");
+    expect(durationText(59 * 60_000 + 59_000)).toBe("59:59");
   });
 
   it("is hours and minutes from an hour on", () => {
-    expect(durationText(3_600_000)).toBe("1 h 00 min");
-    expect(durationText(3_600_000 + 2 * 60_000 + 30_000)).toBe("1 h 02 min");
+    expect(durationText(3_600_000)).toBe("1:00:00");
+    expect(durationText(3_600_000 + 2 * 60_000 + 30_000)).toBe("1:02:30");
   });
 
   it("is never negative", () => {
-    expect(durationText(-5_000)).toBe("0 s");
+    expect(durationText(-5_000)).toBe("0:00");
   });
 });
 
@@ -107,24 +108,24 @@ describe("what the queue says about an item's build time (QD1)", () => {
   });
 
   it("counts up from the start while it is being built, whatever kind it is", () => {
-    expect(buildTimeText(timed("building", null), startedMs + 65_000)).toBe("1 min 05 s");
-    expect(buildTimeText(timed("building", null, { kind: "practice" }), startedMs + 7_000)).toBe("7 s");
-    expect(buildTimeText(roadmap("a", "building", { startedAt: STARTED, endedAt: null }), startedMs + 3_000)).toBe("3 s");
+    expect(buildTimeText(timed("building", null), startedMs + 65_000)).toBe("1:05");
+    expect(buildTimeText(timed("building", null, { kind: "practice" }), startedMs + 7_000)).toBe("0:07");
+    expect(buildTimeText(roadmap("a", "building", { startedAt: STARTED, endedAt: null }), startedMs + 3_000)).toBe("0:03");
   });
 
   it("shows no negative time when the page's clock is behind the start", () => {
-    expect(buildTimeText(timed("building", null), startedMs - 4_000)).toBe("0 s");
+    expect(buildTimeText(timed("building", null), startedMs - 4_000)).toBe("0:00");
   });
 
   it("says how long it took once it is ready: a lesson and a roadmap were built, practice problems made", () => {
     const now = startedMs + 999_000;
-    expect(buildTimeText(timed("ready", 102), now)).toBe("Built in 1 min 42 s");
-    expect(buildTimeText(timed("ready", 48, { kind: "practice" }), now)).toBe("Made in 48 s");
-    expect(buildTimeText(roadmap("a", "ready", { startedAt: STARTED, endedAt: after(200) }), now)).toBe("Built in 3 min 20 s");
+    expect(buildTimeText(timed("ready", 102), now)).toBe("Built in 1:42");
+    expect(buildTimeText(timed("ready", 48, { kind: "practice" }), now)).toBe("Made in 0:48");
+    expect(buildTimeText(roadmap("a", "ready", { startedAt: STARTED, endedAt: after(200) }), now)).toBe("Built in 3:20");
   });
 
   it("says how long it ran before it failed", () => {
-    expect(buildTimeText(timed("failed", 12), startedMs + 999_000)).toBe("Failed after 12 s");
+    expect(buildTimeText(timed("failed", 12), startedMs + 999_000)).toBe("Failed after 0:12");
   });
 
   it("says nothing while it waits its turn, or when its times aren't known", () => {
@@ -134,5 +135,54 @@ describe("what the queue says about an item's build time (QD1)", () => {
     // It failed before anything was built (it can't be studied any more): there is no build to time.
     expect(buildTimeText(timed("failed", 5, { startedAt: null }), startedMs)).toBeNull();
     expect(buildTimeText({ ...lesson("a"), state: "building" }, startedMs)).toBeNull();
+  });
+});
+
+describe("the same for a lesson, practice problems and a roadmap (QD1)", () => {
+  const STATES: QueueItem["state"][] = ["waiting", "building", "ready", "failed"];
+  const of = (kind: NonNullable<QueueItem["kind"]>, state: QueueItem["state"], id = `${kind}-${state}`): QueueItem => {
+    if (kind === "plan") return { ...roadmap("a", state), id };
+    return { ...lesson("a"), id, kind, state };
+  };
+  const KINDS: NonNullable<QueueItem["kind"]>[] = ["lesson", "practice", "plan"];
+
+  it("offers the same actions in each state, whatever the item is", () => {
+    for (const kind of KINDS) {
+      expect(STATES.map((state) => itemActions(of(kind, state)))).toEqual([
+        { open: false, retry: false, move: true, takeOut: "Cancel" },
+        { open: false, retry: false, move: false, takeOut: "Cancel" },
+        { open: true, retry: false, move: false, takeOut: "Remove" },
+        { open: false, retry: true, move: false, takeOut: "Remove" },
+      ]);
+    }
+  });
+
+  it("counts what is built before a waiting item the same way, whatever it is", () => {
+    for (const kind of KINDS) {
+      const waiting = of(kind, "waiting");
+      const queue = view(of("lesson", "ready", "done"), of("lesson", "building", "now"), of("practice", "waiting", "before"), waiting, of("plan", "waiting", "after"));
+      expect(aheadOf(queue, waiting)).toBe(2);
+      expect(doingText(itemProgress(queue, waiting))).toBe("Waiting its turn: 2 before it");
+      expect(doingText(itemProgress(view(waiting), waiting))).toBe("Next in the queue");
+      // Being built, nothing is before it.
+      expect(aheadOf(view(of("lesson", "waiting", "other"), of(kind, "building")), of(kind, "building"))).toBe(0);
+    }
+  });
+
+  it("says what each is doing while it is built, without the dots the line adds itself", () => {
+    const now = (item: QueueItem) => doingText({ item, ahead: 0, held: false });
+    expect(now({ ...of("lesson", "building"), stage: "lesson" })).toBe("Writing the explanation");
+    expect(now({ ...of("lesson", "building"), stage: "planning" })).toBe("Choosing what to cover");
+    expect(now({ ...of("practice", "building"), stage: "practice" })).toBe("Making practice problems");
+    expect(now({ ...of("plan", "building"), stage: '{"stage":"checking"}' })).toBe("Checking the plan");
+  });
+
+  it("says why it failed; says nothing of its own once it is ready; says the queue is paused while it is", () => {
+    for (const kind of KINDS) {
+      expect(doingText({ item: { ...of(kind, "failed"), message: "The model is out of service." }, ahead: 0, held: true })).toBe("The model is out of service.");
+      expect(doingText({ item: of(kind, "ready"), ahead: 0, held: true })).toBeNull();
+      expect(doingText({ item: of(kind, "waiting"), ahead: 1, held: true })).toBe("Paused while you change models");
+      expect(doingText({ item: of(kind, "building"), ahead: 0, held: true })).toBe("Paused while you change models");
+    }
   });
 });

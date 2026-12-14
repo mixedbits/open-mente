@@ -1,6 +1,7 @@
 import type { Estimate } from "./api.ts";
 import { BeingMadePanel } from "./BeingMadePanel.tsx";
 import { ActionCost } from "./CostEstimate.tsx";
+import { QueueProgress } from "./QueueProgress.tsx";
 import type { PracticeStatus } from "./usePracticeQueue.ts";
 
 /**
@@ -36,13 +37,11 @@ export function PracticeBeingMade({ status, cost, onRetry }: { status: PracticeS
     );
   }
 
-  let what = "Waiting their turn in the queue";
-  if (status.kind === "making") what = "Writing and checking the problems";
   return (
     <>
       <BeingMadePanel
         title="Making your practice problems"
-        now={what}
+        now={<QueueProgress {...status.progress} />}
         hint="This runs in the background. You can go on to anything else: the note at the bottom of the window follows you and says when they’re ready."
       />
       <PracticePlaceholders />
