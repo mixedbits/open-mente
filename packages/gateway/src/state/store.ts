@@ -612,6 +612,11 @@ export class Store {
     return queue.queueItem(this.#ctx, id);
   }
 
+  /** A lesson built again was taken off the shelf (QL1): starting it throws away the lesson it replaces. */
+  markReplacement(id: string): void {
+    sessions.markReplacement(this.#ctx, id);
+  }
+
   /**
    * Add a lesson to the end of the queue; `atFront` (asked for to study now, QS1): ahead of everything that is
    * waiting instead. `rebuild` (QL1): it is built in place of a lesson there is on the concept.

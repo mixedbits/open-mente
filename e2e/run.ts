@@ -1658,8 +1658,15 @@ try {
       db.prepare("UPDATE sessions SET inputs_hash = 'changed since' WHERE id = ?").run(outOfDate);
       db.close();
     }
-    await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().click();
-    await page.locator(".panel.next.working", { hasText: "Building your lesson" }).waitFor({ timeout: 30_000 });
+    // The warm-up, when it shows, comes before the lesson's own Start: skipped, it goes on to start the lesson by
+    // itself if the lesson is on the page by then; otherwise the lesson's Start is pressed.
+    const lessonStart = page.getByRole("button", { name: "Start", exact: true });
+    const followsQueue = page.locator(".panel.next.working", { hasText: "Building your lesson" });
+    const skipWarmup = page.getByRole("button", { name: "Skip the rest" });
+    if (await skipWarmup.count()) await skipWarmup.click();
+    await lessonStart.or(followsQueue).first().waitFor({ timeout: 30_000 });
+    if (!(await followsQueue.count())) await lessonStart.click({ timeout: 5_000 }).catch(() => {});
+    await followsQueue.waitFor({ timeout: 30_000 });
     await page.locator(".queue-toast").getByText(/^(Lesson queued|Building a queued lesson)$/).waitFor({ timeout: 15_000 });
     await shot(page, "08a2d-lesson-page-follows-queue");
     // Built: the page opens it without another click, and the queue lets the item go.
@@ -1692,8 +1699,21 @@ try {
     await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().waitFor({ timeout: 60_000 });
     const builtAgain = readyLesson();
     if (!builtAgain || builtAgain === builtByQueue) throw new Error("Build it again didn't open a new lesson");
-    if (statusOf(builtByQueue) !== "discarded") throw new Error("the lesson that was built again wasn't thrown away when the new one was opened");
-    log(`row menu: "${title}" built again through the queue; the old lesson stayed until the new one was opened`);
+    // Opened and not started: the lesson it replaces is kept, set aside, and the new one keeps its place in the queue.
+    if (statusOf(builtByQueue) !== "ready") throw new Error("the lesson being built again was thrown away when the new one was opened, before it was started");
+    if (!(await queuedHere())) throw new Error("the lesson built again left the queue before it was started");
+    // Started (after the warm-up, when there is one): the old one goes, and the queue lets the item go.
+    const skipAgain = page.getByRole("button", { name: "Skip the rest" });
+    if (await skipAgain.count()) await skipAgain.click();
+    for (let i = 0; i < 50 && statusOf(builtAgain) !== "active"; i++) {
+      if (await lessonStart.count()) await lessonStart.click({ timeout: 2_000 }).catch(() => {});
+      await page.waitForTimeout(200);
+    }
+    if (statusOf(builtAgain) !== "active") throw new Error("the lesson built again couldn't be started");
+    if (statusOf(builtByQueue) !== "discarded") throw new Error("the lesson that was built again wasn't thrown away when the new one was started");
+    for (let i = 0; i < 25 && (await queuedHere()); i++) await page.waitForTimeout(200);
+    if (await queuedHere()) throw new Error("the lesson built again stayed in the queue after it was started");
+    log(`row menu: "${title}" built again through the queue; the old lesson stayed until the new one was started`);
     await page.getByRole("button", { name: /^← / }).first().click();
     await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
   }

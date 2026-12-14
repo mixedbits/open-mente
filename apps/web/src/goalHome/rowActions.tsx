@@ -9,6 +9,9 @@ import type { RowTools } from "./rowTools.ts";
 /** What a lesson being built in the queue is doing, on its concept's row. */
 const BUILD_STAGE: Record<string, string> = { planning: "choosing what to cover", lesson: "writing the explanation", practice: "making practice" };
 
+/** What starting a lesson built again does to the one it replaces (QL1). */
+const REBUILT_START = "Opens the new lesson, built again. The one it replaces is thrown away when you start the new one (what you answered in it stays counted)";
+
 type Item = { label: string; hint?: string; onSelect: () => void };
 
 /** A row's main action and what its menu holds. */
@@ -126,10 +129,10 @@ function failedLesson(state: Extract<RowState, { kind: "failed" }>, { c, rows, c
 
 function builtLesson(state: Extract<RowState, { kind: "built" }>, { c, rows, study, practice, readItem, links, removeParked, rebuild }: RowParts): Action {
   const { onStartQueued, setReviewing } = rows;
-  const { dueByConcept } = rows.lessons;
+  const { dueByConcept, queueChange } = rows.lessons;
   const item = state.item;
   let title = "Opens the lesson as it was built: nothing is written again";
-  if (item?.rebuild) title = "Opens the new lesson, built again: the one it replaces is thrown away (what you answered in it stays counted)";
+  if (item?.rebuild) title = REBUILT_START;
   const main = (
     <button type="button" className="btn small" title={title} onClick={() => (item && onStartQueued ? onStartQueued(item) : study())}>
       Start lesson
@@ -141,6 +144,8 @@ function builtLesson(state: Extract<RowState, { kind: "built" }>, { c, rows, stu
     ...(dueHere ? [{ label: "Review", hint: `${dueHere} card${dueHere === 1 ? "" : "s"} due`, onSelect: () => setReviewing(c.id) }] : []),
     ...practice,
     ...rebuild,
+    // Built again and not wanted after all: out of the queue, and the lesson there was is this row's again.
+    ...(item?.rebuild ? [{ label: "Don't use the new lesson", hint: "It is thrown away: the lesson you had on this concept stays as it was", onSelect: () => queueChange(c, api.unqueueLesson(item.id)) }] : []),
     ...(item ? [] : removeParked),
     ...readItem,
     ...links,

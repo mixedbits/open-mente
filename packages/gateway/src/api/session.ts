@@ -142,7 +142,12 @@ async function startLesson(ctx: SessionContext, ready: SessionRow): Promise<void
   await readJsonBody(ctx.req);
   if (s.status === "ready" && !ctx.preparer.isFresh(s)) throw new HttpError(409, "stale", "This lesson is out of date; preparing a new one.");
   if (s.status !== "ready" && s.status !== "active") throw new HttpError(409, "not_ready", "This lesson isn't ready.");
-  if (s.status === "ready") s = store.updateSession(s.id, { status: "active", startedAt: true });
+  if (s.status === "ready") {
+    s = store.updateSession(s.id, { status: "active", startedAt: true });
+    // Built again (QL1): from now it is the lesson on its concept, and the one it replaces goes.
+    const bp = s.blueprint as Blueprint;
+    if (bp.replaces && bp.focus) ctx.deps.lessonQueue?.rebuiltStarted(s.goalId, bp.focus.conceptId);
+  }
   sendJson(ctx.res, 200, { session: sessionView(store, s, true) });
 }
 

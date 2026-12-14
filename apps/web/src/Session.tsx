@@ -147,9 +147,10 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   /**
    * Take the lesson from the gateway as it stands (QL1): one that is built comes off the shelf, one being prepared
    * outside the queue is joined, and with nothing new to teach the session is reviews alone. No lesson is written
-   * for this: one that has to be written goes through the queue (`build`).
+   * for this: one that has to be written goes through the queue (`build`). If what was to be taken is gone by now,
+   * the gateway says the lesson isn't ready, and the page works out again what to do (once: `again`).
    */
-  async function take(concept: string | null, focus: string | null) {
+  async function take(concept: string | null, focus: string | null, again = false) {
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -164,6 +165,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           if (e.type === "progress") setPrep(e.progress);
           else if (e.type === "done") adopt(e.session);
           else if (e.type === "cancelled") setCancelled(true);
+          else if (!again && /isn't ready/.test(e.message)) void open(true);
           else setError(e.message);
         },
         ctrl.signal,
@@ -194,8 +196,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   /**
    * Work out what the page shows (when it is opened, and on every "Try again"): the goal's lesson, one taken as it
    * stands, or one built through the queue. Returns what the gateway said of the goal's lesson, or null if it failed.
+   * `again`: asked by `take`, whose lesson wasn't there to take.
    */
-  async function open(): Promise<api.SessionState | null> {
+  async function open(again = false): Promise<api.SessionState | null> {
     setError(null);
     setCancelled(false);
     setFollowed(null);
@@ -206,7 +209,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         setFocusNote(opening.focusNotApplied);
         adopt(opening.session);
       } else if (opening.kind === "gone") setShowGone(true);
-      else if (opening.kind === "take") void take(opening.conceptId, opening.context);
+      else if (opening.kind === "take") void take(opening.conceptId, opening.context, again);
       else await build(opening.conceptId, opening.context);
       return state;
     } catch (e) {

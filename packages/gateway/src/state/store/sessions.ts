@@ -74,6 +74,10 @@ export function unshelveSession(ctx: StoreContext, id: string, inputsHash: strin
   return ctx.store.session(id);
 }
 
+export function markReplacement(ctx: StoreContext, id: string): void {
+  ctx.db.run("UPDATE sessions SET blueprint = json_set(blueprint, '$.replaces', json('true')) WHERE id = ?", id);
+}
+
 export function updateSession(
   ctx: StoreContext,
   id: string,

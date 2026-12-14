@@ -13,6 +13,8 @@ const PrepareSchema = z.strictObject({
   conceptId: z.string().max(64).optional(),
   /** What the learner wants this session to focus on (H1). */
   context: z.string().trim().max(1000).optional().nullable(),
+  /** The lesson page (QL1): take what there is, join what is being prepared, but write no lesson. */
+  takeOnly: z.boolean().optional(),
 });
 const ReviewSchema = z.strictObject({ cardId: z.string().min(1), rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]) });
 
@@ -77,17 +79,19 @@ export async function cancelPreparing(ctx: GoalContext): Promise<void> {
 /**
  * POST /api/goals/:id/session/prepare — make sure a fresh session exists; progress over SSE.
  * { regenerate: true } throws away the current unfinished session and makes a new one.
+ * { takeOnly: true } (the lesson page, QL1): no lesson is written; where one would be, the answer is an error
+ * saying the lesson isn't ready, and the page has it built through the queue.
  */
 export async function prepareSession(ctx: GoalContext): Promise<void> {
   const { store, preparer, goal, res } = ctx;
-  const { regenerate, conceptId, context } = PrepareSchema.parse(await readJsonBody(ctx.req));
+  const { regenerate, conceptId, context, takeOnly } = PrepareSchema.parse(await readJsonBody(ctx.req));
   checkStudyable(store, goal, conceptId ?? null);
   res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
   const send = (event: string, data: unknown) => {
     if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
   try {
-    const s = await preparer.ensure(goal.id, (p: PrepareProgress) => send("progress", p), regenerate ?? false, conceptId ?? null, context?.trim() || null);
+    const s = await preparer.ensure(goal.id, (p: PrepareProgress) => send("progress", p), regenerate ?? false, conceptId ?? null, context?.trim() || null, takeOnly ?? false);
     send("done", { session: sessionView(store, s, true) });
   } catch (err) {
     if (err instanceof CancelledError) send("cancelled", {});

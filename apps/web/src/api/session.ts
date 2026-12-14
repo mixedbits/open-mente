@@ -194,7 +194,8 @@ export type PrepareEvent =
 /**
  * Take the goal's lesson as it stands; progress arrives over SSE. With `conceptId`, the lesson on that concept.
  * The lesson page uses it only where no lesson is written (QL1): to take one that is built off the shelf, to join
- * one already being prepared, and for a session of reviews alone. A lesson to write goes through the queue.
+ * one already being prepared, and for a session of reviews alone. A lesson to write goes through the queue: the
+ * gateway is told so (`takeOnly`), and answers that the lesson isn't ready where it would have to write one.
  */
 export async function prepareSession(
   slug: string,
@@ -207,7 +208,7 @@ export async function prepareSession(
   const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/session/prepare`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ...(conceptId ? { conceptId } : {}), ...(context ? { context } : {}) }),
+    body: JSON.stringify({ takeOnly: true, ...(conceptId ? { conceptId } : {}), ...(context ? { context } : {}) }),
     ...(signal ? { signal } : {}),
   });
   await readEvents(res, (name, data) => {
