@@ -3,11 +3,8 @@ import * as api from "./api.ts";
 import type { LearnerRef, LessonQueueView, QueueItem } from "./api.ts";
 import { ActionCost, useActionEstimates, type ActionEstimates } from "./CostEstimate.tsx";
 import { planStageText } from "./PlanBuilder.tsx";
-import { isLesson, isPlan } from "./queueItems.ts";
+import { buildTimeText, isLesson, isPlan, isPractice } from "./queueItems.ts";
 import { prepText } from "./Session.tsx";
-
-/** Is this queue item the practice problems of a lesson under way (PQ1), not a lesson to build? */
-const isPractice = (item: QueueItem) => item.kind === "practice";
 
 /** What a queue item is about: its concept, or, for a roadmap (QP1), its goal. */
 function aboutWhat(item: QueueItem): string {
@@ -66,6 +63,34 @@ function stateText(item: QueueItem, ahead: number): string {
   if (item.state === "ready") return "Ready";
   if (item.state === "failed") return item.message ?? "Couldn't be built.";
   return ahead === 0 ? "Next" : `Waiting: ${ahead} before it`;
+}
+
+/** The time now, read again every second while `ticking`. */
+function useNow(ticking: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!ticking) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [ticking]);
+  return now;
+}
+
+/**
+ * How long an item's build has run, counting up every second, or how long it took (QD1). Nothing while it waits.
+ * (The gateway and the page are on one computer, so their clocks agree.)
+ */
+function BuildTime({ item }: { item: QueueItem }) {
+  const building = item.state === "building";
+  const now = useNow(building);
+  const text = buildTimeText(item, now);
+  if (text === null) return null;
+  return (
+    <span className="queue-time" {...(building ? { title: "How long it has been building" } : {})}>
+      {text}
+    </span>
+  );
 }
 
 /**
@@ -151,7 +176,10 @@ export function LessonQueue({
                   </span>
                   {item.context && <span className="hint">{isPlan(item) ? "Changes asked for" : "Focus"}: {item.context}</span>}
                   {rebuiltReady(item) && <span className="hint">{REBUILT_READY}</span>}
-                  <span className={item.state === "failed" ? "error-text" : item.state === "building" ? "muted thinking" : "muted"}>{stateText(item, before)}</span>
+                  <span className="queue-status">
+                    <span className={item.state === "failed" ? "error-text" : item.state === "building" ? "muted thinking" : "muted"}>{stateText(item, before)}</span>
+                    <BuildTime item={item} />
+                  </span>
                 </div>
                 <div className="queue-actions">
                   {item.state === "ready" &&
@@ -291,7 +319,10 @@ export function QueueToast({
           {aboutWhat(item)}
           {learners.length > 1 && ` · for ${item.learnerName ?? "you"}`}
         </span>
-        {item.state !== "ready" && <span className={item.state === "failed" ? "error-text toast-error" : item.state === "building" ? "muted thinking" : "muted"} {...(item.state === "failed" ? { title: stateText(item, ahead) } : {})}>{view.held && item.state !== "failed" ? "Paused while you change models" : stateText(item, ahead)}</span>}
+        <span className="queue-status">
+          {item.state !== "ready" && <span className={item.state === "failed" ? "error-text toast-error" : item.state === "building" ? "muted thinking" : "muted"} {...(item.state === "failed" ? { title: stateText(item, ahead) } : {})}>{view.held && item.state !== "failed" ? "Paused while you change models" : stateText(item, ahead)}</span>}
+          <BuildTime item={item} />
+        </span>
         {rebuiltReady(item) && mine && <span className="hint">{REBUILT_READY}</span>}
         {item.state === "ready" && !mine && <span className="hint">Show {item.learnerName ?? "that learner"} to {openLabel(item).toLowerCase()} it.</span>}
         {others > 0 && <span className="hint">{others} more in the queue</span>}

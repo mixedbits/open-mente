@@ -241,6 +241,13 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .queue-what { display: grid; gap: 2px; min-width: 0; }
 .queue-what .link { padding: 0; text-align: left; }
 .queue-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; flex: none; }
+/* What an item is doing, with how long its build has run or took (QD1) beside it. */
+.queue-status { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+.queue-status:empty { display: none; }
+.queue-status > :first-child { min-width: 0; }
+.queue-time { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--fg); }
+/* In the toast the time sits at the right edge, on the line of what it is doing. */
+.queue-toast .queue-status { justify-content: space-between; }
 .model-chip { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); text-align: left; color: var(--fg); }
 .model-chip:hover { border-color: var(--accent); }
 .model-chip span { font-size: 11.5px; color: var(--faint); }

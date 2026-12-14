@@ -937,4 +937,10 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE lesson_queue ADD COLUMN rebuild INTEGER NOT NULL DEFAULT 0;
   `,
+  // 53 — how long each build took (QD1): when the build of an item started (it went to "building") and when it
+  // ended (ready or failed). Both are empty while it waits its turn, so each attempt is timed from its own start.
+  `
+  ALTER TABLE lesson_queue ADD COLUMN started_at TEXT;
+  ALTER TABLE lesson_queue ADD COLUMN ended_at TEXT;
+  `,
 ];

@@ -25,6 +25,10 @@ export interface QueueItem {
   message: string | null;
   /** When it was put in the queue. */
   createdAt?: string;
+  /** When the build under way, or the last one, started (QD1); none while it waits its turn. */
+  startedAt?: string | null;
+  /** When that build ended, ready or failed (QD1). */
+  endedAt?: string | null;
   /** A lesson built again (QL1), in place of the lesson there is on its concept: that one goes when this is opened. */
   rebuild?: boolean;
 }

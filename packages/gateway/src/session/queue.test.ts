@@ -140,6 +140,21 @@ const until = async (ok: () => boolean | Promise<boolean>) => {
   for (let i = 0; i < 200 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 10));
 };
 
+/** A second queue on a clock the test sets (QD1): `at(seconds)` sets the time, `iso(seconds)` is that time as kept. */
+const timedQueue = () => {
+  const START = Date.UTC(2026, 11, 13, 9, 0, 0);
+  let clock = START;
+  const timed = new LessonQueue(store, preparer, { ...queueOpts(), now: () => clock });
+  const at = (seconds: number) => void (clock = START + seconds * 1000);
+  const iso = (seconds: number) => new Date(START + seconds * 1000).toISOString();
+  return { timed, at, iso };
+};
+/** When the item's build started and ended, as the store has them. */
+const times = (id: string) => {
+  const row = store.queueItem(id);
+  return [row.state, row.startedAt, row.endedAt];
+};
+
 describe("the lesson queue", () => {
   it("builds the lessons asked for one after another, each kept apart until it is started", async () => {
     await add("Photosynthesis");
@@ -412,6 +427,79 @@ describe("the lesson queue", () => {
     await until(() => store.lessonQueue()[1]!.state !== "waiting");
     await resting.settled();
     expect(store.lessonQueue().map((q) => q.state)).toEqual(["ready", "ready"]);
+  });
+
+  it("keeps when a lesson's build started and ended: the wait for its turn isn't counted (QD1)", async () => {
+    queue.hold(true);
+    const { timed, at, iso } = timedQueue();
+    mode = "held";
+    const item = store.enqueueLesson(goalId, concept["Photosynthesis"]!, null);
+    expect(times(item.id)).toEqual(["waiting", null, null]);
+    at(30);
+    timed.start();
+    await until(() => store.queueItem(item.id).state === "building");
+    expect(times(item.id)).toEqual(["building", iso(30), null]);
+    await until(() => holding);
+    at(72);
+    release();
+    await timed.settled();
+    expect(times(item.id)).toEqual(["ready", iso(30), iso(72)]);
+  });
+
+  it("times each attempt from its own start: a failure is timed; tried again, or cancelled by a change of models, it starts anew (QD1)", async () => {
+    queue.hold(true);
+    const { timed, at, iso } = timedQueue();
+    mode = "fail";
+    const item = store.enqueueLesson(goalId, concept["Photosynthesis"]!, null);
+    at(10);
+    timed.start();
+    await timed.settled();
+    const [state, startedAt, endedAt] = times(item.id);
+    expect([state, startedAt]).toEqual(["failed", iso(10)]);
+    expect(endedAt).toBe(iso(10));
+    // Tried again: it waits with no times, and is timed from when it is built again.
+    mode = "hang";
+    at(100);
+    expect(timed.retry(item.id)).toMatchObject({ state: "waiting", startedAt: null, endedAt: null });
+    await until(() => store.queueItem(item.id).state === "building");
+    expect(times(item.id)).toEqual(["building", iso(100), null]);
+    // The models change: back to waiting, with no times.
+    timed.hold(true);
+    timed.modelsChanged();
+    await until(() => store.queueItem(item.id).state === "waiting");
+    expect(times(item.id)).toEqual(["waiting", null, null]);
+    mode = "answer";
+    at(200);
+    timed.hold(false);
+    await timed.settled();
+    expect(times(item.id)).toEqual(["ready", iso(200), iso(200)]);
+  });
+
+  it("forgets the start of a build the app stopped in the middle of (QD1)", async () => {
+    queue.hold(true);
+    const item = store.enqueueLesson(goalId, concept["Photosynthesis"]!, null);
+    store.updateQueueItem(item.id, { state: "building", startedAt: "2026-12-13T09:00:00.000Z" });
+    store.tidyLessonQueue(true);
+    expect(times(item.id)).toEqual(["waiting", null, null]);
+  });
+
+  it("doesn't count the wait for a lesson being prepared outside the queue as build time (QD1)", async () => {
+    queue.hold(true);
+    const { timed, at, iso } = timedQueue();
+    mode = "held";
+    const outside = preparer.ensure(goalId, undefined, false, concept["Respiration"]!);
+    await until(() => holding);
+    const item = store.enqueueLesson(goalId, concept["Photosynthesis"]!, null);
+    at(5);
+    timed.start();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(times(item.id)).toEqual(["waiting", null, null]);
+    at(60);
+    mode = "answer";
+    release();
+    await outside;
+    await timed.settled();
+    expect(times(item.id)).toEqual(["ready", iso(60), iso(60)]);
   });
 });
 
@@ -696,6 +784,17 @@ describe("a lesson's practice in the queue (PQ1)", () => {
     stopping.mockRestore();
   });
 
+  it("keeps when making them started and ended (QD1)", async () => {
+    const sessionId = await lessonOwingPractice("Photosynthesis");
+    queue.hold(true);
+    const { timed, at, iso } = timedQueue();
+    const item = store.enqueuePractice(goalId, concept["Photosynthesis"]!, sessionId);
+    at(15);
+    timed.start();
+    await timed.settled();
+    expect(times(item.id)).toEqual(["ready", iso(15), iso(15)]);
+  });
+
   it("is refused for a lesson that isn't under way", async () => {
     const lesson = await preparer.ensure(goalId, undefined, false, concept["Osmosis"]!);
     expect((await practice(lesson.id)).status).toBe(409);
@@ -809,6 +908,39 @@ describe("a goal's roadmap in the queue (QP1)", () => {
     await queue.settled();
     expect(await rows()).toEqual([["plan", null, "ready"]]);
     expect(planned).toHaveLength(2);
+  });
+
+  it("keeps when its build started and ended, ready or failed; back to waiting, it has no times (QD1)", async () => {
+    queue.hold(true);
+    const { timed, at, iso } = timedQueue();
+    const built = store.enqueuePlan(newGoal().id, null);
+    at(20);
+    timed.start();
+    await timed.settled();
+    expect(times(built.id)).toEqual(["ready", iso(20), iso(20)]);
+
+    planMode = "fail";
+    const failed = store.enqueuePlan(newGoal().id, null);
+    at(40);
+    timed.retry(failed.id);
+    await timed.settled();
+    expect(times(failed.id)).toEqual(["failed", iso(40), iso(40)]);
+
+    // Tried again: it is timed from this start, not the first.
+    planMode = "hang";
+    at(50);
+    timed.retry(failed.id);
+    await until(() => store.queueItem(failed.id).state === "building");
+    expect(times(failed.id)).toEqual(["building", iso(50), null]);
+    timed.hold(true);
+    planMode = "done";
+    timed.modelsChanged();
+    await until(() => store.queueItem(failed.id).state === "waiting");
+    expect(times(failed.id)).toEqual(["waiting", null, null]);
+    at(90);
+    timed.hold(false);
+    await timed.settled();
+    expect(times(failed.id)).toEqual(["ready", iso(90), iso(90)]);
   });
 
   it("is built again when the app starts, if it was being built when the app stopped", async () => {

@@ -84,13 +84,15 @@ export function enqueuePlan(ctx: StoreContext, goalId: string, feedback: string 
   return ctx.store.queueItem(id);
 }
 
-export function updateQueueItem(ctx: StoreContext, id: string, patch: Partial<{ state: QueueState; stage: string | null; message: string | null; sessionId: string | null }>): void {
+export function updateQueueItem(ctx: StoreContext, id: string, patch: Partial<{ state: QueueState; stage: string | null; message: string | null; sessionId: string | null; startedAt: string | null; endedAt: string | null }>): void {
   const sets: string[] = [];
   const values: (string | null)[] = [];
   if (patch.state) (sets.push("state = ?"), values.push(patch.state));
   if ("stage" in patch) (sets.push("stage = ?"), values.push(patch.stage ?? null));
   if ("message" in patch) (sets.push("message = ?"), values.push(patch.message ?? null));
   if ("sessionId" in patch) (sets.push("session_id = ?"), values.push(patch.sessionId ?? null));
+  if ("startedAt" in patch) (sets.push("started_at = ?"), values.push(patch.startedAt ?? null));
+  if ("endedAt" in patch) (sets.push("ended_at = ?"), values.push(patch.endedAt ?? null));
   if (sets.length) ctx.db.run(`UPDATE lesson_queue SET ${sets.join(", ")} WHERE id = ?`, ...values, id);
 }
 
@@ -154,7 +156,7 @@ export function tidyLessonQueue(ctx: StoreContext, restarting = false): void {
     `DELETE FROM lesson_queue WHERE kind = 'plan' AND state = 'ready'
        AND NOT EXISTS (SELECT 1 FROM plans p WHERE p.goal_id = lesson_queue.goal_id AND p.status = 'draft')`,
   );
-  if (restarting) ctx.db.run("UPDATE lesson_queue SET state = 'waiting', stage = NULL WHERE state = 'building'");
+  if (restarting) ctx.db.run("UPDATE lesson_queue SET state = 'waiting', stage = NULL, started_at = NULL, ended_at = NULL WHERE state = 'building'");
   // A queued lesson whose place in the queue is gone (its concept was removed with a roadmap change, say), or one
   // left half-built when the app stopped: thrown away.
   ctx.db.run(

@@ -182,6 +182,11 @@ async function shot(page: Page, name: string, fullPage = false) {
   await page.screenshot({ path: join(out, `${name}.png`), fullPage });
 }
 
+/** QD1: a build's running time in the queue ("7 s", "1 min 05 s"), and how long a finished one took. */
+const RUNNING_TIME = /^\d+ (s|min \d\d s)$/;
+const BUILT_IN = /^Built in \d+ (s|min \d\d s)$/;
+const MADE_IN = /^Made in \d+ (s|min \d\d s)$/;
+
 // ---------- the run ----------
 console.log(`OpenMente e2e — model ${model}${planner ? `, planner ${planner}` : ""}${science ? ", science goal" : programming ? ", programming goal" : history ? ", history goal" : writing ? ", writing goal" : artGoal ? ", visual-art goal" : skill ? ", skill goal" : ""}`);
 console.log(`Results: ${out}\nCost: a few cents with Haiku; up to ~$1–2 with Opus for everything.\n`);
@@ -540,6 +545,8 @@ try {
   await page.locator(".plan-facts").waitFor({ timeout: 5_000 });
   await page.getByRole("button", { name: "Standing", exact: true }).click();
   await toast.getByText(underWay).waitFor({ timeout: 15_000 });
+  // QD1: while it is built, the toast shows how long it has been building.
+  await toast.locator(".queue-time", { hasText: RUNNING_TIME }).waitFor({ timeout: 60_000 });
   await shot(page, "04a-study-queue-toast");
   await Promise.race([
     toast.getByText("Your queued lesson is ready").waitFor({ timeout: 600_000 }),
@@ -547,6 +554,9 @@ try {
       throw new Error(`session failed: ${await toast.innerText()}`);
     }),
   ]);
+  // QD1: ready, it says how long the build took.
+  await toast.locator(".queue-time", { hasText: BUILT_IN }).waitFor({ timeout: 5_000 });
+  await shot(page, "04a2-study-queue-toast-ready");
   await toast.getByRole("button", { name: "Start", exact: true }).click();
   await page.getByRole("button", { name: "Start", exact: true }).waitFor({ timeout: 30_000 });
   if (await toast.count()) throw new Error("the toast stayed after opening the session");
@@ -1423,8 +1433,12 @@ try {
       await page.locator("nav").getByRole("button", { name: "Home", exact: true }).click();
       const toast = page.locator(".queue-toast");
       await toast.getByText(/Making your practice problems|Your practice problems are ready/).waitFor({ timeout: 30_000 });
+      // QD1: a time is shown: running while they are made, how long it took once they are.
+      await toast.locator(".queue-time").waitFor({ timeout: 10_000 });
       await shot(page, "07-practice-toast");
       await toast.getByText("Your practice problems are ready").waitFor({ timeout: 300_000 });
+      await toast.locator(".queue-time", { hasText: MADE_IN }).waitFor({ timeout: 5_000 });
+      await shot(page, "07-practice-toast-ready");
       await toast.getByRole("button", { name: "Open" }).click();
       log("practice: made through the queue while on another page; the toast said when it was ready and opened the lesson");
     }
@@ -1770,6 +1784,9 @@ try {
       const itemOf = (t: string) => items.filter({ has: page.locator(".queue-what > strong").getByText(t, { exact: true }) });
       await page.locator('.queue-item[data-state="building"]').first().waitFor({ timeout: 30_000 });
       if ((await items.nth(1).getAttribute("data-state")) !== "waiting") throw new Error("the queue builds more than one lesson at a time");
+      // QD1: the row of the lesson being built shows how long it has been building; one that waits shows no time.
+      await page.locator('.queue-item[data-state="building"] .queue-time', { hasText: RUNNING_TIME }).waitFor({ timeout: 10_000 });
+      if (await items.nth(1).locator(".queue-time").count()) throw new Error("a lesson waiting its turn shows a build time");
       await shot(page, "08a3-lesson-queue");
       // Changing models pauses it: nothing new starts while the model settings are open; just looking at them
       // throws nothing away (the lesson being built goes on), and leaving them lets the queue go on.
@@ -1788,6 +1805,8 @@ try {
       if ((await readQueue()).held) throw new Error("the lesson queue stayed paused after leaving the model settings");
       // The first is ready; the second is taken out.
       await itemOf(titles[0]!).and(page.locator('[data-state="ready"]')).waitFor({ timeout: 300_000 });
+      // QD1: ready, its row says how long the build took.
+      await itemOf(titles[0]!).locator(".queue-time", { hasText: BUILT_IN }).waitFor({ timeout: 5_000 });
       await shot(page, "08a4-lesson-queue-ready");
       const rest = itemOf(titles[1]!);
       await rest.getByRole("button", { name: /^(Remove|Cancel)$/ }).click();

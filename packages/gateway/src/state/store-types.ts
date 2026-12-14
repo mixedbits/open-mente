@@ -236,6 +236,10 @@ export interface QueueRow {
   message: string | null;
   sessionId: string | null;
   createdAt: string;
+  /** When the build under way, or the last one, started (QD1); null while it waits its turn. */
+  startedAt: string | null;
+  /** When that build ended, ready or failed (QD1); null until then. */
+  endedAt: string | null;
   /** A lesson built again (QL1), in place of the lesson there is on its concept: that one goes when this is opened. */
   rebuild: boolean;
 }
