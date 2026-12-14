@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api.ts";
 import { dismissalsKept, dismissalsWithout, toastItem } from "../LessonQueue.tsx";
+import { readDismissals, writeDismissals, type Dismissals } from "./dismissals.ts";
 
 /**
  * The lesson queue (QU1): how many lessons it holds, for the count beside its link.
@@ -10,7 +11,9 @@ import { dismissalsKept, dismissalsWithout, toastItem } from "../LessonQueue.tsx
 export function useLessonQueue(loading: boolean) {
   const [queue, setQueue] = useState<api.LessonQueueView | null>(null);
   const queued = queue?.items.length ?? 0;
-  const [queueDismissed, setQueueDismissed] = useState<ReadonlyMap<string, api.QueueItem["state"]>>(new Map());
+  // Kept on this computer: a toast dismissed doesn't come back when the app is opened again (until its item changes).
+  const [queueDismissed, setQueueDismissed] = useState<Dismissals>(() => readDismissals());
+  useEffect(() => writeDismissals(queueDismissed), [queueDismissed]);
   const dismissQueued = (item: api.QueueItem) => setQueueDismissed((d) => new Map(d).set(item.id, item.state));
   /** Asked for again: its toast is shown again, if it had been dismissed. */
   const showQueued = (item: api.QueueItem) => setQueueDismissed((d) => dismissalsWithout(d, item.id));
