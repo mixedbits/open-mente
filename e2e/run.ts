@@ -1413,6 +1413,8 @@ try {
     await page.getByRole("button", { name: "Continue" }).click();
     if (pending) {
       await page.getByRole("heading", { name: "Making your practice problems" }).waitFor({ timeout: 15_000 });
+      // PM1: empty cards stand where the problems will be, so the page shows what is on its way.
+      if ((await page.locator(".practice-placeholder").count()) !== 3) throw new Error("the Practice step should show three empty cards while its problems are made");
       await shot(page, "07-practice-being-made");
       // PQ1: the problems are made through the queue, so they go on being made when the lesson is left: the
       // queue's toast follows to another page, says when they're ready, and opens the lesson on them.

@@ -405,6 +405,18 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .practice-making { border-left: 4px solid var(--accent); }
 .practice-making.failed { border-left-color: var(--danger, #c0392b); }
 .practice-making-now { display: flex; align-items: center; gap: 10px; font-weight: 600; margin: 0; }
+/* Work under way with no known end: a bar that keeps moving. */
+.progress-running { height: 4px; margin: 12px 0 10px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.progress-running > span { display: block; width: 35%; height: 100%; border-radius: 2px; background: var(--accent); animation: progress-run 1.6s ease-in-out infinite; }
+@keyframes progress-run { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .progress-running > span { animation: none; width: 100%; opacity: 0.5; } }
+/* Where the practice problems will be, while they are made: empty cards. */
+.practice-placeholders { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.practice-placeholder { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border: 1px dashed var(--line); border-radius: var(--radius); }
+.placeholder-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.placeholder-line { height: 10px; border-radius: 5px; background: var(--line); animation: pulse 1.6s infinite; }
+.placeholder-line.short { width: 40%; }
+@media (prefers-reduced-motion: reduce) { .placeholder-line { animation: none; } }
 .spinner { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }

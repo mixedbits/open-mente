@@ -23,10 +23,12 @@ export function practiceStep({ session, phoneButton, status, cost, items, review
   onAsk: (text: string) => void;
   onWrapUp: () => void;
 }) {
+  // The problems have arrived: the "being made" panel and its empty cards go at once, though the status follows a moment later.
+  const arrived = !session.practicePending && (status.kind === "waiting" || status.kind === "making");
   return (
     <>
       <div className="step-tools">{phoneButton}</div>
-      <PracticeBeingMade status={status} cost={cost} onRetry={onRetry} />
+      {!arrived && <PracticeBeingMade status={status} cost={cost} onRetry={onRetry} />}
       {!session.practicePending && items.length === 0 && <p className="muted">No practice problems could be made for this lesson.</p>}
       {items.map((item, i) => (
         <ItemCard key={item.id} item={item} n={i + 1} onUpdate={onItem} onAsk={onAsk} band={session.band ?? null} />
