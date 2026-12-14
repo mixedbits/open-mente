@@ -559,6 +559,8 @@ try {
   if (!(await page.getByRole("heading", { name: "Read first" }).count())) throw new Error("The lesson doesn't show the assigned reading from the library");
   log("lesson is a guide to the assigned reading");
   await shot(page, "05-lesson");
+  // QL1: a lesson is built again from its concept's row on the goal's page, not from the lesson's tools.
+  if (await page.locator(".lesson-rail").getByRole("button", { name: /New lesson/ }).count()) throw new Error("the lesson's tools still offer New lesson");
   // LD1: the lesson is written from the lesson-design brief: it opens with what the learner will be able to do.
   const objectives = await page.locator(".lesson .objectives li").allInnerTexts();
   // (The writer may leave them out: a lesson stands without them.)
@@ -1630,6 +1632,68 @@ try {
     await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().waitFor({ timeout: 60_000 });
     await shot(page, "08a2-study-any-concept");
     log(`studied a concept out of order: "${title}"`);
+
+    // QL1: the lesson page never has a lesson written itself. The lesson it shows goes out of date (seeded here:
+    // what the learner did meanwhile would do it), so Start can't start it: a new one is built through the queue,
+    // at its front, and the page follows that item and opens the lesson when it is built.
+    const { DatabaseSync } = await import("node:sqlite");
+    /** The goal's lesson on this concept that is ready to start. */
+    const readyLesson = () => {
+      const db = new DatabaseSync(join(home, "state", "openmente.sqlite"));
+      const row = db.prepare("SELECT id FROM sessions WHERE status = 'ready' AND shelved = 0 AND json_extract(blueprint, '$.focus.title') = ?").get(title) as { id: string } | undefined;
+      db.close();
+      return row?.id ?? null;
+    };
+    const statusOf = (id: string) => {
+      const db = new DatabaseSync(join(home, "state", "openmente.sqlite"));
+      const row = db.prepare("SELECT status FROM sessions WHERE id = ?").get(id) as { status: string };
+      db.close();
+      return row.status;
+    };
+    const queuedHere = async () => ((await (await fetch(`${url}/api/lesson-queue`)).json()) as { items: { conceptTitle: string }[] }).items.filter((q) => q.conceptTitle === title).length;
+    const outOfDate = readyLesson();
+    if (!outOfDate) throw new Error("the lesson studied out of order isn't the goal's ready lesson");
+    {
+      const db = new DatabaseSync(join(home, "state", "openmente.sqlite"));
+      db.prepare("UPDATE sessions SET inputs_hash = 'changed since' WHERE id = ?").run(outOfDate);
+      db.close();
+    }
+    await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().click();
+    await page.locator(".panel.next.working", { hasText: "Building your lesson" }).waitFor({ timeout: 30_000 });
+    await page.locator(".queue-toast").getByText(/^(Lesson queued|Building a queued lesson)$/).waitFor({ timeout: 15_000 });
+    await shot(page, "08a2d-lesson-page-follows-queue");
+    // Built: the page opens it without another click, and the queue lets the item go.
+    await page.getByRole("button", { name: "Start", exact: true }).waitFor({ timeout: 300_000 });
+    const builtByQueue = readyLesson();
+    if (!builtByQueue || builtByQueue === outOfDate) throw new Error("the lesson page didn't take the lesson the queue built in place of the one out of date");
+    for (let i = 0; i < 25 && (await queuedHere()); i++) await page.waitForTimeout(200);
+    if (await queuedHere()) throw new Error("the lesson the page took stayed in the queue");
+    log("lesson page: an out-of-date lesson was built again through the queue, followed on the page and opened when ready");
+
+    await page.getByRole("button", { name: /^← / }).first().click();
+    await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
+
+    // QL1: a lesson is built again from the menu at the end of its concept's row, not from the lesson page. The new
+    // one is built first; the one there is stays to be started until the new one is.
+    const builtRow = page.locator("ol.concepts > li", { hasText: title }).first();
+    await builtRow.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 15_000 });
+    await builtRow.getByRole("button", { name: /^More for / }).click();
+    await builtRow.getByRole("menuitem", { name: /^Build it again/ }).waitFor({ timeout: 5_000 });
+    await shot(page, "08a2e-row-build-it-again");
+    await builtRow.getByRole("menuitem", { name: /^Build it again/ }).click();
+    const rebuildToast = page.locator(".queue-toast");
+    await rebuildToast.getByText(/^(Lesson queued|Building a queued lesson)$/).waitFor({ timeout: 15_000 });
+    await builtRow.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 5_000 });
+    if (statusOf(builtByQueue) !== "ready") throw new Error("the lesson being built again was thrown away before the new one was started");
+    await rebuildToast.getByText("Your queued lesson is ready").waitFor({ timeout: 300_000 });
+    if (readyLesson() !== builtByQueue) throw new Error("the lesson there was didn't stay the goal's lesson until the new one was started");
+    await rebuildToast.getByRole("button", { name: "Start", exact: true }).click();
+    await page.getByRole("heading", { level: 1, name: title }).waitFor({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Start", exact: true }).or(page.getByRole("button", { name: "Skip the rest" })).first().waitFor({ timeout: 60_000 });
+    const builtAgain = readyLesson();
+    if (!builtAgain || builtAgain === builtByQueue) throw new Error("Build it again didn't open a new lesson");
+    if (statusOf(builtByQueue) !== "discarded") throw new Error("the lesson that was built again wasn't thrown away when the new one was opened");
+    log(`row menu: "${title}" built again through the queue; the old lesson stayed until the new one was opened`);
     await page.getByRole("button", { name: /^← / }).first().click();
     await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
   }

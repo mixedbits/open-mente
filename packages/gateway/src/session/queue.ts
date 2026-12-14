@@ -339,7 +339,7 @@ export class LessonQueue {
     const conceptId = item.conceptId!;
     const store = this.#store;
     const gone = () => !store.queueItemExists(item.id);
-    // A lesson is being prepared for the goal outside the queue (its page's, or the one made ahead of a study time):
+    // A lesson is being prepared for the goal outside the queue (the one made ahead of a study time, or after a lesson):
     // it finishes first, so two aren't written at once, and one on this very concept is found below, not written again.
     await this.#preparedElsewhere(item.goalId, abort.signal);
     if (gone()) return;

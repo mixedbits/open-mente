@@ -99,5 +99,16 @@ export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, o
     setQueueError(null);
     change.then((q) => setQueueItems(q.items)).catch((e: Error) => setQueueError({ id: c.id, message: e.message }));
   };
-  return { queuedLessons, ownLesson, dueByConcept, queueError, setLookAgain, parked, queue, queueChange };
+  /** "Build it again" (QL1): a new lesson in place of the one there is, built first; the queue's toast takes over. */
+  const rebuild = (c: { id: string }) => {
+    setQueueError(null);
+    api
+      .rebuildLesson(goal.slug, c.id)
+      .then((q) => {
+        setQueueItems(q.items);
+        onQueued?.();
+      })
+      .catch((e: Error) => setQueueError({ id: c.id, message: e.message }));
+  };
+  return { queuedLessons, ownLesson, dueByConcept, queueError, setLookAgain, parked, queue, queueChange, rebuild };
 }

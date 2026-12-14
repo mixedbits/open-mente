@@ -3,7 +3,7 @@ import * as api from "../api.ts";
 import type { ConceptView } from "../api.ts";
 import { CostHint, costText } from "../CostEstimate.tsx";
 import { RowMenu } from "../RowMenu.tsx";
-import { ordinal, rowState, type RowState } from "../conceptRow.ts";
+import { canRebuild, ordinal, rowState, type RowState } from "../conceptRow.ts";
 import type { RowTools } from "./rowTools.ts";
 
 /** What a lesson being built in the queue is doing, on its concept's row. */
@@ -25,6 +25,8 @@ interface RowParts {
   readItem: Item[];
   links: Item[];
   removeParked: Item[];
+  /** "Build it again", for a concept with a lesson that is built or under way (QL1). */
+  rebuild: Item[];
 }
 
 /** Giving the concept its own roadmap, or saying it is the same as one in another goal: until it is mastered. */
@@ -59,6 +61,17 @@ function removeParkedItems(c: ConceptView, rows: RowTools): Item[] {
       },
     },
   ];
+}
+
+/**
+ * "Build it again" (QL1): a new lesson on the concept through the queue, built first. The lesson there is (under
+ * way, set aside, or prepared ahead) stays until the new one is started; one the queue built and nobody started
+ * (`queued`) is replaced at once.
+ */
+function rebuildItems(c: ConceptView, rows: RowTools, cost: string, queued: boolean): Item[] {
+  let hint = `A new lesson in place of this one, built first: this one stays until you start the new one${cost}`;
+  if (queued) hint = `A new lesson in place of this one, built first${cost}`;
+  return [{ label: "Build it again", hint, onSelect: () => rows.lessons.rebuild(c) }];
 }
 
 function refresherItem({ c, rows, cost }: RowParts): Item {
@@ -111,12 +124,14 @@ function failedLesson(state: Extract<RowState, { kind: "failed" }>, { c, rows, c
   return { main, items };
 }
 
-function builtLesson(state: Extract<RowState, { kind: "built" }>, { c, rows, cost, study, practice, readItem, links, removeParked }: RowParts): Action {
-  const { goal, onStartQueued, setReviewing } = rows;
-  const { dueByConcept, queueChange } = rows.lessons;
+function builtLesson(state: Extract<RowState, { kind: "built" }>, { c, rows, study, practice, readItem, links, removeParked, rebuild }: RowParts): Action {
+  const { onStartQueued, setReviewing } = rows;
+  const { dueByConcept } = rows.lessons;
   const item = state.item;
+  let title = "Opens the lesson as it was built: nothing is written again";
+  if (item?.rebuild) title = "Opens the new lesson, built again: the one it replaces is thrown away (what you answered in it stays counted)";
   const main = (
-    <button type="button" className="btn small" title="Opens the lesson as it was built: nothing is written again" onClick={() => (item && onStartQueued ? onStartQueued(item) : study())}>
+    <button type="button" className="btn small" title={title} onClick={() => (item && onStartQueued ? onStartQueued(item) : study())}>
       Start lesson
     </button>
   );
@@ -125,7 +140,7 @@ function builtLesson(state: Extract<RowState, { kind: "built" }>, { c, rows, cos
     // A refresher on a mastered concept: its due cards are reviewed from here.
     ...(dueHere ? [{ label: "Review", hint: `${dueHere} card${dueHere === 1 ? "" : "s"} due`, onSelect: () => setReviewing(c.id) }] : []),
     ...practice,
-    ...(item ? [{ label: "Build it again", hint: `A new lesson in place of this one${cost}`, onSelect: () => queueChange(c, api.unqueueLesson(item.id).then(() => api.queueLesson(goal.slug, c.id))) }] : []),
+    ...rebuild,
     ...(item ? [] : removeParked),
     ...readItem,
     ...links,
@@ -133,9 +148,9 @@ function builtLesson(state: Extract<RowState, { kind: "built" }>, { c, rows, cos
   return { main, items };
 }
 
-function openLesson({ study, practice, removeParked, readItem }: RowParts): Action {
+function openLesson({ study, practice, removeParked, readItem, rebuild }: RowParts): Action {
   const main = <button type="button" className="btn small" onClick={study}>Continue lesson</button>;
-  const items: Item[] = [...practice, ...removeParked, ...readItem];
+  const items: Item[] = [...practice, ...rebuild, ...removeParked, ...readItem];
   return { main, items };
 }
 
@@ -237,7 +252,10 @@ export function RowActions({ c, rows }: { c: ConceptView; rows: RowTools }) {
     setTimeout(() => setLookAgain((n) => n + 1), 1000);
   };
   const practice: Item[] = c.practice && state.kind !== "locked" ? [{ label: "Practice", hint: "Problems on this concept, without a lesson", onSelect: () => onPractice(c.id) }] : [];
-  const parts: RowParts = { c, rows, cost, study, practice, readItem, links: linkItems(c, rows), removeParked: removeParkedItems(c, rows) };
+  // (A lesson built again that is ready is in the queue too: asked for once more, it is replaced at once as well.)
+  const queuedLesson = state.kind === "built" && !!state.item;
+  const rebuild = canRebuild(state) ? rebuildItems(c, rows, cost, queuedLesson) : [];
+  const parts: RowParts = { c, rows, cost, study, practice, readItem, links: linkItems(c, rows), removeParked: removeParkedItems(c, rows), rebuild };
   const lesson = lessonAction(state, parts);
   const main = c.status === "mastered" ? reviewButton(state, parts, read) : lesson.main;
   return (

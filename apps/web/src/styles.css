@@ -834,8 +834,6 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 
 /* A focus for a session, in the learner's words (H1) */
 .focus-box { margin-top: 10px; }
-.different-session { margin-top: 12px; }
-.different-session { grid-column: 1 / -1; }
 
 /* Sub-goals (H2) */
 .breadcrumb { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
@@ -878,7 +876,6 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .md-table th { background: var(--surface-2); font-weight: 600; }
 /* In a stacked panel's action row: the secondary action sits at the far end */
 .panel.next.stacked .cta { border-top: 1px solid var(--line); padding-top: 14px; }
-.panel.next.stacked .cta .push-end { margin-left: auto; }
 /* Lists in lessons and worked solutions: one step per item, with room between them */
 .md-list { margin: 8px 0; padding-left: 26px; display: grid; gap: 8px; }
 /* A formula and the punctuation after it, kept on one line. */
@@ -1243,7 +1240,6 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .lesson-rail button:hover { background: var(--line); color: inherit; }
 .lesson-rail button.active { background: var(--surface); box-shadow: var(--shadow); color: inherit; }
 /* What isn't a panel (a new lesson) sits apart, at the foot. */
-.lesson-rail .rail-end { margin-top: auto; }
 .workspace .tutor { top: 0; bottom: 0; right: var(--rail-w); width: min(var(--lesson-panel-w, 420px), calc(100vw - var(--rail-w))); padding: 18px 20px; border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: none; }
 .workspace .tutor .head-row h2 { margin: 0; font-size: 16px; }
 /* The panel's left edge is dragged to resize it. */
@@ -1263,7 +1259,6 @@ html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
 @media (max-width: 899px) { .workspace .tutor { box-shadow: -12px 0 40px rgb(0 0 0 / 0.18); } .panel-resizer { display: none; } }
 @media (max-width: 700px) {
   .lesson-rail { top: auto; left: 0; width: auto; flex-direction: row; justify-content: space-around; padding: 6px 8px; border-left: 0; border-top: 1px solid var(--line); }
-  .lesson-rail .rail-end { margin-top: 0; }
   .workspace { padding-bottom: 96px; }
   .workspace .tutor { left: 0; right: 0; bottom: 78px; width: auto; border-left: 0; }
 }

@@ -192,14 +192,14 @@ export type PrepareEvent =
   | { type: "error"; message: string };
 
 /**
- * Prepare (or with `regenerate`, replace) the goal's session; progress arrives over SSE. With
- * `conceptId`, the session is about that concept (the learner chose to study it).
+ * Take the goal's lesson as it stands; progress arrives over SSE. With `conceptId`, the lesson on that concept.
+ * The lesson page uses it only where no lesson is written (QL1): to take one that is built off the shelf, to join
+ * one already being prepared, and for a session of reviews alone. A lesson to write goes through the queue.
  */
 export async function prepareSession(
   slug: string,
   onEvent: (e: PrepareEvent) => void,
   signal?: AbortSignal,
-  regenerate = false,
   conceptId: string | null = null,
   /** What the learner wants this session to focus on, in their words (H1). */
   context: string | null = null,
@@ -207,7 +207,7 @@ export async function prepareSession(
   const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/session/prepare`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ...(regenerate ? { regenerate: true } : {}), ...(conceptId ? { conceptId } : {}), ...(context ? { context } : {}) }),
+    body: JSON.stringify({ ...(conceptId ? { conceptId } : {}), ...(context ? { context } : {}) }),
     ...(signal ? { signal } : {}),
   });
   await readEvents(res, (name, data) => {

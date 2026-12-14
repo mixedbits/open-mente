@@ -15,8 +15,15 @@ describe("whether the goal's current lesson is the one to open (QS1)", () => {
     expect(currentLessonServes(lesson("ready", "atoms", undefined, false), null, null)).toBe(false);
   });
 
-  it("is when one is under way, whatever was asked: its page decides whether to set it aside for another", () => {
-    expect(currentLessonServes(lesson("active", "bonds"), atoms, "with a focus")).toBe(true);
+  it("is when one is under way, for the next lesson or its own concept: a new focus alone doesn't interrupt it", () => {
+    expect(currentLessonServes(lesson("active", "bonds"), null, null)).toBe(true);
+    expect(currentLessonServes(lesson("active", "bonds"), null, "with a focus")).toBe(true);
+    expect(currentLessonServes(lesson("active", "atoms"), atoms, "with a focus")).toBe(true);
+  });
+
+  it("is not when another concept is asked for while one is under way: that lesson goes through the queue (QL1)", () => {
+    expect(currentLessonServes(lesson("active", "bonds"), atoms, null)).toBe(false);
+    expect(currentLessonServes(lesson("active", "bonds"), atoms, "with a focus")).toBe(false);
   });
 
   it("is when one is ready for what was asked: any for the next lesson, the concept chosen, the focus given", () => {

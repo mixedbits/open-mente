@@ -20,18 +20,19 @@ export async function openSession(app: AppState, actions: AppActions, slug: stri
 /** Is the goal's current lesson one to open for what was asked: ready and up to date for it, or under way? */
 export function currentLessonServes(session: api.SessionState["session"], concept: Concept, context: string | null): boolean {
   if (!session) return false;
-  // With one under way the lesson page is opened, whatever was asked. Asked for another concept, the page prepares
-  // that lesson itself and sets the one under way aside (PK1); a new focus alone doesn't interrupt it.
-  if (session.status === "active") return true;
+  const anotherConcept = !!concept && session.blueprint.focus?.conceptId !== concept.id;
+  // Another concept than the one under way (QL1): its lesson goes through the queue like any other, and the one
+  // under way is set aside when that lesson is started (PK1). A new focus alone doesn't interrupt a lesson under way.
+  if (session.status === "active") return !anotherConcept;
   if (session.status !== "ready" || !session.fresh) return false;
-  if (concept && session.blueprint.focus?.conceptId !== concept.id) return false;
+  if (anotherConcept) return false;
   if (context && session.blueprint.context !== context) return false;
   return true;
 }
 
 /**
- * Is the lesson asked for being prepared already, outside the queue (the one the gateway makes ahead, or the
- * lesson page's)? Then it is joined on its page instead of being built a second time.
+ * Is the lesson asked for being prepared already, outside the queue (the one the gateway makes ahead of a study
+ * time, or after a lesson is finished)? Then it is joined on its page instead of being built a second time.
  */
 export function beingPrepared(state: api.SessionState | null, asked: { id: string }, context: string | null): boolean {
   const session = state?.session;

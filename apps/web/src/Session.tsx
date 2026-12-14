@@ -11,15 +11,17 @@ import { anchorOf, fingerprint, useNoteMarks } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
 import { useActionEstimates } from "./CostEstimate.tsx";
 import { usePracticeQueue } from "./usePracticeQueue.ts";
+import { useQueue } from "./queueContext.ts";
 import type { OfferedWorksheet } from "./suggested.ts";
 import { TutorDrawer } from "./TutorDrawer.tsx";
 import { checkStep } from "./session/checkStep.tsx";
 import { GraphDrawer, NotesDrawer } from "./session/drawers.tsx";
 import { learnStep } from "./session/learnStep.tsx";
+import { LessonBeingBuilt } from "./session/LessonBeingBuilt.tsx";
 import { lessonOverview } from "./session/lessonOverview.tsx";
 import { LessonRail } from "./session/LessonRail.tsx";
-import { NewLessonConfirm } from "./session/NewLessonConfirm.tsx";
 import { NoteAddedToast } from "./session/NoteAddedToast.tsx";
+import { lessonBuildStatus, lessonOpening } from "./session/opening.ts";
 import { freshProblems, withFreshChecks } from "./session/phoneGrades.ts";
 import { practiceStep } from "./session/practiceStep.tsx";
 import { preparingPanel } from "./session/preparingPanel.tsx";
@@ -121,7 +123,6 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [error, setError] = useState<string | null>(null);
   const [cancelled, setCancelled] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [confirmNew, setConfirmNew] = useState(false);
   const [makingSheet, setMakingSheet] = useState(false);
   /** What the tutor offered, when the form was opened from its reply. */
   const [sheetOffer, setSheetOffer] = useState<OfferedWorksheet | null>(null);
@@ -131,10 +132,6 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
 
   function adopt(s: SessionView) {
     setSession(s);
-    if (s.blueprint.chosen && s.blueprint.focus) chosenRef.current = s.blueprint.focus.conceptId;
-    // The session's own focus is the one retries keep (none, if it has none).
-    contextRef.current = s.blueprint.context ?? null;
-    if (s.blueprint.context) setFocusText(s.blueprint.context);
     setItems(s.items);
     setReviewItems(s.reviewItems ?? []);
     if (s.status === "active") {
@@ -144,39 +141,22 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     }
   }
 
-  // The concept this page is about when the learner chose it ("Study"): every retry, "new session"
-  // and regenerate stays on it rather than falling back to the roadmap's next concept.
-  const chosenRef = useRef<string | null>(conceptId);
-  // The focus the learner typed: kept across retries the same way; edited before a new session.
-  const contextRef = useRef<string | null>(context?.trim() || null);
-  const [focusText, setFocusText] = useState(context ?? "");
-  const [different, setDifferent] = useState(false);
   // A focus was typed, but a session is already under way: say so rather than drop it silently.
   const [focusNote, setFocusNote] = useState(false);
-  /** A new session with the focus as typed now. */
-  const remake = () => {
-    contextRef.current = focusText.trim() || null;
-    setDifferent(false);
-    void prepare(true);
-  };
 
-  async function prepare(regenerate = false, chosen: string | null = chosenRef.current) {
+  /**
+   * Take the lesson from the gateway as it stands (QL1): one that is built comes off the shelf, one being prepared
+   * outside the queue is joined, and with nothing new to teach the session is reviews alone. No lesson is written
+   * for this: one that has to be written goes through the queue (`build`).
+   */
+  async function take(concept: string | null, focus: string | null) {
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setPreparing(true);
     setCancelled(false);
-    setConfirmNew(false);
     setError(null);
     setPrep(null);
-    if (regenerate) {
-      // Show the preparing state right away; the old session is replaced on the gateway.
-      setSession(null);
-      setItems([]);
-      setReviewItems([]);
-      setStepState(null);
-      setReached(null);
-    }
     try {
       await api.prepareSession(
         slug,
@@ -187,9 +167,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           else setError(e.message);
         },
         ctrl.signal,
-        regenerate,
-        chosen,
-        contextRef.current,
+        concept,
+        focus,
       );
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError((e as Error).message);
@@ -198,6 +177,56 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       setCancelling(false);
     }
   }
+
+  // The lesson this page asked the queue for (QL1): its item is followed here, as the toast follows it everywhere.
+  const { queue, queueChanged } = useQueue();
+  const [followed, setFollowed] = useState<string | null>(null);
+  const building = lessonBuildStatus(followed, queue);
+  const onItsWay = !!building && building.kind !== "failed" && building.kind !== "stopped";
+
+  /** Have the lesson built through the queue, at its front, and follow its item on this page. */
+  async function build(concept: string, focus: string | null) {
+    const { item, ...view } = await api.queueLessonFirst(slug, concept, focus);
+    queueChanged(view);
+    setFollowed(item.id);
+  }
+
+  /**
+   * Work out what the page shows (when it is opened, and on every "Try again"): the goal's lesson, one taken as it
+   * stands, or one built through the queue. Returns what the gateway said of the goal's lesson, or null if it failed.
+   */
+  async function open(): Promise<api.SessionState | null> {
+    setError(null);
+    setCancelled(false);
+    setFollowed(null);
+    try {
+      const [state, view] = await Promise.all([api.getSession(slug), api.getLessonQueue()]);
+      const opening = lessonOpening(state, view, { slug, conceptId, context: context?.trim() || null, forNote: !!showNote });
+      if (opening.kind === "show") {
+        setFocusNote(opening.focusNotApplied);
+        adopt(opening.session);
+      } else if (opening.kind === "gone") setShowGone(true);
+      else if (opening.kind === "take") void take(opening.conceptId, opening.context);
+      else await build(opening.conceptId, opening.context);
+      return state;
+    } catch (e) {
+      setError((e as Error).message);
+      return null;
+    }
+  }
+
+  // The lesson the queue built is ready: the page takes it off the shelf and shows it, as the learner is here waiting.
+  const takingItem = useRef<string | null>(null);
+  useEffect(() => {
+    if (building?.kind !== "ready" || takingItem.current === building.item.id) return;
+    const item = building.item;
+    takingItem.current = item.id;
+    void take(item.conceptId, item.context).then(() => {
+      setFollowed(null);
+      onQueueChanged?.();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [building?.kind]);
 
   /** Stop preparing: the gateway aborts the model calls and discards the half-made session. */
   async function cancel() {
@@ -217,33 +246,14 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   }
 
   useEffect(() => {
-    api
-      .getSession(slug)
-      .then((st) => {
-        setLoaded(true);
-        setDueCards(st.dueCards);
-        const current = usable(st.session) ? st.session! : null;
-        const focus = current?.blueprint.focus?.conceptId ?? null;
-        const asked = contextRef.current;
-        if ((conceptId && focus !== conceptId) || (asked && current?.blueprint.context !== asked)) {
-          // Another concept: its lesson opens, and the one under way is set aside where it is (PK1).
-          // A new focus alone doesn't interrupt a lesson under way.
-          if (current?.status === "active" && !(conceptId && focus !== conceptId)) {
-            setFocusNote(true);
-            adopt(current);
-          } else void prepare();
-        } else if (current) adopt(current);
-        // Opened to show a note's passage (NB6b): the lesson it was in is gone, so nothing is prepared in its place.
-        else if (showNote) setShowGone(true);
-        else void prepare();
-        // While new material is prepared, the warm-up reviews keep the learner busy. A lesson that is
-        // ready shows what it holds first (the warm-up among it), and starts with the warm-up.
-        if (st.dueCards.length && !usable(st.session)) setStepState("warmup");
-      })
-      .catch((e: Error) => {
-        setLoaded(true);
-        setError(e.message);
-      });
+    void open().then((st) => {
+      setLoaded(true);
+      if (!st) return;
+      setDueCards(st.dueCards);
+      // While new material is prepared, the warm-up reviews keep the learner busy. A lesson that is
+      // ready shows what it holds first (the warm-up among it), and starts with the warm-up.
+      if (st.dueCards.length && !usable(st.session)) setStepState("warmup");
+    });
     return () => abortRef.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
@@ -294,9 +304,12 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       await go(first);
     } catch (e) {
       const msg = (e as Error).message;
-      // Replaced while this page was open (prepared again in the background): show the one there is now.
-      if (/out of date|isn't ready/.test(msg)) void prepare();
-      else setError(msg);
+      // Replaced or gone out of date while this page was open: the one there is now is shown, or a new one is built
+      // through the queue.
+      if (/out of date|isn't ready/.test(msg)) {
+        setSession(null);
+        void open();
+      } else setError(msg);
     } finally {
       setBusy(false);
     }
@@ -469,15 +482,17 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   function stepBody(phoneButton: ReactNode) {
     if (summary) return summaryPanel({ summary, usage, refresh: bp?.refresh, onExit });
     if (step === "warmup" && dueCards.length > 0) {
-      return warmupStep({ slug, cards: dueCards, preparing, prep, cancelling, onDone: warmupDone, onCancel: () => void cancel() });
+      return warmupStep({ slug, cards: dueCards, preparing, prep, cancelling, inQueue: onItsWay, onDone: warmupDone, onCancel: () => void cancel() });
     }
     if (!loaded) return <p className="muted thinking">Loading your lesson</p>;
+    // Its lesson is in the queue (QL1): the page follows the item, and opens the lesson once it is built.
+    if (!usable(session) && building) return <LessonBeingBuilt status={building} taking={preparing} cost={costs?.session} onRetry={() => void open()} />;
     if (!usable(session)) {
-      return preparingPanel({ preparing, cancelling, cancelled, prep, problem: error ?? session?.error ?? "Something went wrong.", cost: costs?.session, onCancel: () => void cancel(), onPrepare: () => void prepare() });
+      return preparingPanel({ preparing, cancelling, cancelled, prep, problem: error ?? session?.error ?? "Something went wrong.", cost: costs?.session, onCancel: () => void cancel(), onPrepare: () => void open() });
     }
     const current = session!;
     if (!active) {
-      return lessonOverview({ session: current, dueCards, items, reviewItems, busy, different, focusText, cost: costs?.session, onStart: () => void start(steps[0] ?? "wrapup"), onDifferent: () => setDifferent(!different), onFocusText: setFocusText, onRemake: remake });
+      return lessonOverview({ session: current, dueCards, items, reviewItems, busy, onStart: () => void start(steps[0] ?? "wrapup") });
     }
     if (step === "learn" && current.lesson) {
       const practiceNext = nextAfter("learn") === "practice" && current.practicePending;
@@ -530,7 +545,6 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             onNotes={panels.toggleNotes}
             onGraph={panels.toggleGraph}
             onWorksheet={() => { setSheetOffer(null); setMakingSheet(true); }}
-            onNewLesson={() => setConfirmNew(true)}
           />
         )}
         <h1>{lessonHeading(bp, summary)}</h1>
@@ -545,14 +559,13 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       {showMissed && <p className="alert muted-alert" role="status">That passage isn't in this explanation any more. The note is kept in your notebook.</p>}
       {focusNote && active && !summary && (
         <p className="alert muted-alert" role="status">
-          You're partway through this lesson, so your focus wasn't applied. Use "New lesson…" to start one with it.
+          You're partway through this lesson, so your focus wasn't applied. Finish it, and the next lesson you start can take a focus.
         </p>
       )}
 
       {makingSheet && bp?.focus && (
         <WorksheetMaker slug={slug} concepts={[{ id: bp.focus.conceptId, title: bp.focus.title }]} stay preset={sheetOffer} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} />
       )}
-      {confirmNew && active && !summary && <NewLessonConfirm focusText={focusText} cost={costs?.session} onFocusText={setFocusText} onRemake={remake} onKeep={() => setConfirmNew(false)} />}
 
       {stepBody(phoneButton)}
 

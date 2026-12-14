@@ -25,6 +25,8 @@ export interface QueueItem {
   message: string | null;
   /** When it was put in the queue. */
   createdAt?: string;
+  /** A lesson built again (QL1), in place of the lesson there is on its concept: that one goes when this is opened. */
+  rebuild?: boolean;
 }
 export interface LessonQueueView {
   items: QueueItem[];
@@ -39,6 +41,11 @@ export const queueLesson = (goal: string, conceptId: string, context: string | n
  */
 export const queueLessonFirst = (goal: string, conceptId: string, context: string | null) =>
   sendAs<LessonQueueView & { item: QueueItem }>("POST", "/api/lesson-queue", { goal, conceptId, context, front: true });
+/**
+ * "Build it again" (QL1): a new lesson on the concept, built first, in place of the one there is (ready, under way
+ * or set aside). That one stays until the new one is opened.
+ */
+export const rebuildLesson = (goal: string, conceptId: string) => sendAs<LessonQueueView>("POST", "/api/lesson-queue", { goal, conceptId, context: null, front: true, rebuild: true });
 /** Have the practice problems of a lesson under way made, through the queue (PQ1). */
 export const queuePractice = (sessionId: string) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/practice", { sessionId });
 /** Have a goal's roadmap built through the queue (QP1). `feedback`: what to change in the draft there is. */

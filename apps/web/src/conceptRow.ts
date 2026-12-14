@@ -7,6 +7,9 @@ import type { ConceptView, QueueItem, SessionView } from "./api.ts";
  * - `queued` / `building` / `failed`: in the lesson queue. No button while it waits; Try again once it failed.
  * - `built`: a lesson is ready for it (on the queue's shelf, set aside, or the goal's lesson prepared ahead). Main: Start lesson.
  * - `open`: a lesson on it is under way (or was, and was set aside when another was opened). Main: Continue lesson.
+ *
+ * A lesson being built again (QL1, "Build it again" in the menu of `built` and `open`) leaves the row to the lesson
+ * it replaces while it waits and is built; once it is ready the row is `built`, with the new lesson to start.
  * - `due`: mastered, with flashcards due. Main: Review.
  * - `mastered`: Main: Read lesson, when there is one to read.
  * - `locked`: waiting for a checkpoint (strict mode). No button.
@@ -38,8 +41,14 @@ export function rowState(c: Pick<ConceptView, "id" | "status">, f: RowFacts): Ro
   if (c.status === "locked" && !f.relaxed) return { kind: "locked" };
   const own = f.session?.focusId === c.id ? f.session : null;
   const parked = f.parked.filter((p) => p.conceptId === c.id);
+  const onConcept = f.queue.filter((i) => i.conceptId === c.id);
+  // Built again and ready: the new lesson is the one to start, in place of the one under way or built before.
+  const rebuilt = onConcept.find((i) => i.rebuild && i.state === "ready");
+  if (rebuilt) return { kind: "built", item: rebuilt };
   if (own?.status === "active" || parked.some((p) => p.status === "active")) return { kind: "open" };
-  const items = f.queue.filter((i) => i.conceptId === c.id);
+  // A lesson there is, built and not started, keeps its row while a new one is built in its place.
+  const stands = (own?.status === "ready" && own.fresh) || parked.length > 0;
+  const items = onConcept.filter((i) => !(i.rebuild && stands));
   const find = (state: QueueItem["state"]) => items.find((i) => i.state === state);
   const waiting = find("waiting");
   if (waiting) return { kind: "queued", item: waiting, position: f.queue.filter((i) => i.state === "waiting").indexOf(waiting) + 1 };
@@ -49,12 +58,20 @@ export function rowState(c: Pick<ConceptView, "id" | "status">, f: RowFacts): Ro
   if (ready) return { kind: "built", item: ready };
   // A lesson set aside before it was started (PK1) is started from its row, like the goal's own ready lesson: on a
   // mastered concept it is a refresher the learner asked for.
-  if ((own?.status === "ready" && own.fresh) || parked.length) return { kind: "built", item: null };
+  if (stands) return { kind: "built", item: null };
   // A failed build matters only while nothing better stands: a lesson ready to start, or the concept mastered.
   if (c.status === "mastered") return f.dueCards > 0 ? { kind: "due", cards: f.dueCards } : { kind: "mastered" };
   const failed = find("failed");
   if (failed) return { kind: "failed", item: failed };
   return { kind: "new" };
+}
+
+/**
+ * Does the row's menu offer "Build it again" (QL1)? Where the concept has a lesson to build again: one that is built
+ * and not started, or one under way (the goal's own, or set aside).
+ */
+export function canRebuild(state: RowState): boolean {
+  return state.kind === "built" || state.kind === "open";
 }
 
 /** "1st", "2nd", "3rd", "4th"… */
