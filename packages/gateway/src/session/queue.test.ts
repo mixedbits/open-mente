@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context, Model, SimpleStreamOptions } from "@openclaw/ai";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
 import { CancelledError, type StreamEvent, type Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
@@ -113,7 +113,20 @@ beforeAll(async () => {
   server = createGateway({ home, store, streamer, preparer, lessonQueue: queue });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
+/** The queues a test made besides the one above. They share its store, so each is stopped when its test ends. */
+let others: LessonQueue[] = [];
+const anotherQueue = (opts: { now?: () => number; gapMs?: number } = {}) => {
+  const other = new LessonQueue(store, preparer, { ...queueOpts(), ...opts });
+  others.push(other);
+  return other;
+};
+afterEach(() => {
+  // Left running, one would build what a later test queues (after its rest, say).
+  for (const other of others) other.stop();
+  others = [];
+});
 afterAll(async () => {
+  queue.stop();
   await new Promise((r) => server.close(r));
   store.close();
   await rm(home, { recursive: true, force: true });
@@ -138,6 +151,21 @@ const add = (title: string) => call("POST", "/api/lesson-queue", { goal: slug, c
 const list = async () => (await call("GET", "/api/lesson-queue")).body;
 const until = async (ok: () => boolean | Promise<boolean>) => {
   for (let i = 0; i < 200 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 10));
+};
+
+/** A second queue on a clock the test sets (QD1): `at(seconds)` sets the time, `iso(seconds)` is that time as kept. */
+const timedQueue = () => {
+  const START = Date.UTC(2026, 11, 13, 9, 0, 0);
+  let clock = START;
+  const timed = anotherQueue({ now: () => clock });
+  const at = (seconds: number) => void (clock = START + seconds * 1000);
+  const iso = (seconds: number) => new Date(START + seconds * 1000).toISOString();
+  return { timed, at, iso };
+};
+/** When the item's build started and ended, as the store has them. */
+const times = (id: string) => {
+  const row = store.queueItem(id);
+  return [row.state, row.startedAt, row.endedAt];
 };
 
 describe("the lesson queue", () => {
@@ -266,7 +294,7 @@ describe("the lesson queue", () => {
     await queue.settled();
     const last = store.lessonQueue().find((q) => q.conceptTitle === "Photosynthesis")!;
     store.updateQueueItem(last.id, { state: "building", sessionId: null });
-    const again = new LessonQueue(store, preparer, queueOpts());
+    const again = anotherQueue();
     again.start();
     await again.settled();
     expect(store.queueItem(last.id).state).toBe("ready");
@@ -401,17 +429,112 @@ describe("the lesson queue", () => {
     expect((await list()).items).toHaveLength(5);
   });
 
+  it("stopped, starts nothing more: not after its rest, nor when asked; what it was building is cancelled and left to the next start", async () => {
+    queue.hold(true);
+    mode = "hang";
+    const first = store.enqueueLesson(goalId, concept["Photosynthesis"]!, null);
+    const second = store.enqueueLesson(goalId, concept["Respiration"]!, null);
+    const stopping = anotherQueue({ gapMs: 20 });
+    stopping.start();
+    await until(() => store.queueItem(first.id).state === "building");
+    stopping.stop();
+    await stopping.settled();
+    mode = "answer";
+    stopping.retry(second.id);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(store.lessonQueue().map((q) => q.state)).toEqual(["building", "waiting"]);
+    expect(written).toEqual([]);
+    // The next start picks both up.
+    const next = anotherQueue();
+    next.start();
+    await next.settled();
+    expect(store.lessonQueue().map((q) => q.state)).toEqual(["ready", "ready"]);
+  });
+
   it("rests between one lesson and the next", async () => {
     queue.hold(true);
     store.enqueueLesson(goalId, concept["Photosynthesis"]!, null);
     store.enqueueLesson(goalId, concept["Respiration"]!, null);
-    const resting = new LessonQueue(store, preparer, { ...queueOpts(), gapMs: 300 });
+    const resting = anotherQueue({ gapMs: 300 });
     resting.start();
     await resting.settled();
     expect(store.lessonQueue().map((q) => q.state)).toEqual(["ready", "waiting"]);
     await until(() => store.lessonQueue()[1]!.state !== "waiting");
     await resting.settled();
     expect(store.lessonQueue().map((q) => q.state)).toEqual(["ready", "ready"]);
+  });
+
+  it("keeps when a lesson's build started and ended: the wait for its turn isn't counted (QD1)", async () => {
+    queue.hold(true);
+    const { timed, at, iso } = timedQueue();
+    mode = "held";
+    const item = store.enqueueLesson(goalId, concept["Photosynthesis"]!, null);
+    expect(times(item.id)).toEqual(["waiting", null, null]);
+    at(30);
+    timed.start();
+    await until(() => store.queueItem(item.id).state === "building");
+    expect(times(item.id)).toEqual(["building", iso(30), null]);
+    await until(() => holding);
+    at(72);
+    release();
+    await timed.settled();
+    expect(times(item.id)).toEqual(["ready", iso(30), iso(72)]);
+  });
+
+  it("times each attempt from its own start: a failure is timed; tried again, or cancelled by a change of models, it starts anew (QD1)", async () => {
+    queue.hold(true);
+    const { timed, at, iso } = timedQueue();
+    mode = "fail";
+    const item = store.enqueueLesson(goalId, concept["Photosynthesis"]!, null);
+    at(10);
+    timed.start();
+    await timed.settled();
+    const [state, startedAt, endedAt] = times(item.id);
+    expect([state, startedAt]).toEqual(["failed", iso(10)]);
+    expect(endedAt).toBe(iso(10));
+    // Tried again: it waits with no times, and is timed from when it is built again.
+    mode = "hang";
+    at(100);
+    expect(timed.retry(item.id)).toMatchObject({ state: "waiting", startedAt: null, endedAt: null });
+    await until(() => store.queueItem(item.id).state === "building");
+    expect(times(item.id)).toEqual(["building", iso(100), null]);
+    // The models change: back to waiting, with no times.
+    timed.hold(true);
+    timed.modelsChanged();
+    await until(() => store.queueItem(item.id).state === "waiting");
+    expect(times(item.id)).toEqual(["waiting", null, null]);
+    mode = "answer";
+    at(200);
+    timed.hold(false);
+    await timed.settled();
+    expect(times(item.id)).toEqual(["ready", iso(200), iso(200)]);
+  });
+
+  it("forgets the start of a build the app stopped in the middle of (QD1)", async () => {
+    queue.hold(true);
+    const item = store.enqueueLesson(goalId, concept["Photosynthesis"]!, null);
+    store.updateQueueItem(item.id, { state: "building", startedAt: "2026-12-13T09:00:00.000Z" });
+    store.tidyLessonQueue(true);
+    expect(times(item.id)).toEqual(["waiting", null, null]);
+  });
+
+  it("doesn't count the wait for a lesson being prepared outside the queue as build time (QD1)", async () => {
+    queue.hold(true);
+    const { timed, at, iso } = timedQueue();
+    mode = "held";
+    const outside = preparer.ensure(goalId, undefined, false, concept["Respiration"]!);
+    await until(() => holding);
+    const item = store.enqueueLesson(goalId, concept["Photosynthesis"]!, null);
+    at(5);
+    timed.start();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(times(item.id)).toEqual(["waiting", null, null]);
+    at(60);
+    mode = "answer";
+    release();
+    await outside;
+    await timed.settled();
+    expect(times(item.id)).toEqual(["ready", iso(60), iso(60)]);
   });
 });
 
@@ -696,6 +819,17 @@ describe("a lesson's practice in the queue (PQ1)", () => {
     stopping.mockRestore();
   });
 
+  it("keeps when making them started and ended (QD1)", async () => {
+    const sessionId = await lessonOwingPractice("Photosynthesis");
+    queue.hold(true);
+    const { timed, at, iso } = timedQueue();
+    const item = store.enqueuePractice(goalId, concept["Photosynthesis"]!, sessionId);
+    at(15);
+    timed.start();
+    await timed.settled();
+    expect(times(item.id)).toEqual(["ready", iso(15), iso(15)]);
+  });
+
   it("is refused for a lesson that isn't under way", async () => {
     const lesson = await preparer.ensure(goalId, undefined, false, concept["Osmosis"]!);
     expect((await practice(lesson.id)).status).toBe(409);
@@ -811,12 +945,45 @@ describe("a goal's roadmap in the queue (QP1)", () => {
     expect(planned).toHaveLength(2);
   });
 
+  it("keeps when its build started and ended, ready or failed; back to waiting, it has no times (QD1)", async () => {
+    queue.hold(true);
+    const { timed, at, iso } = timedQueue();
+    const built = store.enqueuePlan(newGoal().id, null);
+    at(20);
+    timed.start();
+    await timed.settled();
+    expect(times(built.id)).toEqual(["ready", iso(20), iso(20)]);
+
+    planMode = "fail";
+    const failed = store.enqueuePlan(newGoal().id, null);
+    at(40);
+    timed.retry(failed.id);
+    await timed.settled();
+    expect(times(failed.id)).toEqual(["failed", iso(40), iso(40)]);
+
+    // Tried again: it is timed from this start, not the first.
+    planMode = "hang";
+    at(50);
+    timed.retry(failed.id);
+    await until(() => store.queueItem(failed.id).state === "building");
+    expect(times(failed.id)).toEqual(["building", iso(50), null]);
+    timed.hold(true);
+    planMode = "done";
+    timed.modelsChanged();
+    await until(() => store.queueItem(failed.id).state === "waiting");
+    expect(times(failed.id)).toEqual(["waiting", null, null]);
+    at(90);
+    timed.hold(false);
+    await timed.settled();
+    expect(times(failed.id)).toEqual(["ready", iso(90), iso(90)]);
+  });
+
   it("is built again when the app starts, if it was being built when the app stopped", async () => {
     const goal = newGoal();
     queue.hold(true);
     const { body } = await plan(goal.slug);
     store.updateQueueItem(body.items[0]!.id, { state: "building", stage: JSON.stringify({ stage: "thinking" }) });
-    const again = new LessonQueue(store, preparer, queueOpts());
+    const again = anotherQueue();
     again.start();
     await again.settled();
     expect(store.queueItem(body.items[0]!.id)).toMatchObject({ state: "ready", stage: null });

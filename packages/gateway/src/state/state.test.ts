@@ -632,6 +632,30 @@ describe("migration 51: the queue holds roadmaps too (QP1)", () => {
   });
 });
 
+describe("migration 53: the queue keeps when each build started and ended (QD1)", () => {
+  it("keeps the items already queued, with no times", () => {
+    const path = join(dir, "before-build-times.sqlite");
+    const raw = new DatabaseSync(path);
+    raw.exec("PRAGMA foreign_keys = ON;");
+    for (const sql of MIGRATIONS.slice(0, 52)) raw.exec(sql);
+    raw.exec(`PRAGMA user_version = 52;
+      INSERT INTO learners (id, name, language, timezone, current, created_at, updated_at) VALUES ('l1', 'Ada', 'en', 'UTC', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+      INSERT INTO goals (id, slug, kind, statement, weekly_hours, target_level, mode, language, learner_id, created_at, updated_at)
+        VALUES ('g1', 'biology', 'competence', 'Biology', 3, 'working', 'relaxed', 'en', 'l1', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+      INSERT INTO concepts (id, goal_id, title, pack, mastery_criteria, position) VALUES ('c1', 'g1', 'Osmosis', 'general', 'x', 0);
+      INSERT INTO lesson_queue (id, kind, goal_id, concept_id, position, state, created_at) VALUES ('q1', 'lesson', 'g1', 'c1', 1, 'ready', '2026-12-01T00:00:01Z');`);
+    raw.close();
+    const old = new Store(path, () => clock);
+    try {
+      expect(old.queueItem("q1")).toMatchObject({ state: "ready", startedAt: null, endedAt: null });
+      old.updateQueueItem("q1", { state: "building", startedAt: "2026-12-01T00:01:00.000Z", endedAt: null });
+      expect(old.queueItem("q1")).toMatchObject({ startedAt: "2026-12-01T00:01:00.000Z", endedAt: null });
+    } finally {
+      old.close();
+    }
+  });
+});
+
 describe("workspace", () => {
   it("renders GOAL, PLAN, LEARNER and journal files", async () => {
     const g = store.createGoal({ ...GOAL, kind: "course", deadline: "2027-05-10", integrity: "no_outside_help" });

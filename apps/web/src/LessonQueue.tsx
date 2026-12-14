@@ -2,24 +2,15 @@ import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { LearnerRef, LessonQueueView, QueueItem } from "./api.ts";
 import { ActionCost, useActionEstimates, type ActionEstimates } from "./CostEstimate.tsx";
-import { planStageText } from "./PlanBuilder.tsx";
-import { isLesson, isPlan } from "./queueItems.ts";
-import { prepText } from "./Session.tsx";
+import { QueueProgress } from "./QueueProgress.tsx";
+import { OPEN_LABEL, isPlan, isPractice, itemActions, itemProgress, queueTitle } from "./queueItems.ts";
 
-/** Is this queue item the practice problems of a lesson under way (PQ1), not a lesson to build? */
-const isPractice = (item: QueueItem) => item.kind === "practice";
+export { queueTitle } from "./queueItems.ts";
 
 /** What a queue item is about: its concept, or, for a roadmap (QP1), its goal. */
 function aboutWhat(item: QueueItem): string {
   if (isPlan(item) || item.conceptTitle === null) return item.goalStatement;
   return item.conceptTitle;
-}
-
-/** What the Queue page calls an item. */
-function rowTitle(item: QueueItem): string {
-  if (isPlan(item)) return "Roadmap";
-  if (isPractice(item)) return `Practice problems: ${aboutWhat(item)}`;
-  return aboutWhat(item);
 }
 
 /** What building the item again costs: a roadmap, practice problems, or a lesson. */
@@ -29,44 +20,9 @@ function retryEstimate(item: QueueItem, costs: ActionEstimates | null) {
   return costs?.session;
 }
 
-/** What the button that opens a ready item says: a lesson is started, anything else is opened. */
-function openLabel(item: QueueItem): string {
-  if (isLesson(item)) return "Start";
-  return "Open";
-}
-
 /** For a lesson built again that is ready (QL1): what starting it does to the lesson it replaces. */
 const REBUILT_READY = "Built again: the lesson it replaces is thrown away when you start this one.";
 const rebuiltReady = (item: QueueItem) => !!item.rebuild && item.state === "ready";
-
-/** What the toast calls a queue item, by what it is and where it stands. */
-export function toastTitle(item: QueueItem): string {
-  if (isPlan(item)) {
-    if (item.state === "building") return "Building your roadmap";
-    if (item.state === "ready") return "Your roadmap is ready";
-    if (item.state === "failed") return "Your roadmap couldn't be built";
-    return "Roadmap queued";
-  }
-  if (isPractice(item)) {
-    if (item.state === "building") return "Making your practice problems";
-    if (item.state === "ready") return "Your practice problems are ready";
-    if (item.state === "failed") return "Couldn't make your practice problems";
-    return "Practice problems queued";
-  }
-  if (item.state === "building") return "Building a queued lesson";
-  if (item.state === "ready") return "Your queued lesson is ready";
-  if (item.state === "failed") return "Couldn't build a queued lesson";
-  return "Lesson queued";
-}
-
-/** What a queued lesson is doing, in words. `ahead`: how many lessons are built before it. */
-function stateText(item: QueueItem, ahead: number): string {
-  if (item.state === "building" && isPlan(item)) return planStageText(item.stage);
-  if (item.state === "building") return prepText(item.stage ? ({ stage: item.stage } as never) : null);
-  if (item.state === "ready") return "Ready";
-  if (item.state === "failed") return item.message ?? "Couldn't be built.";
-  return ahead === 0 ? "Next" : `Waiting: ${ahead} before it`;
-}
 
 /**
  * The lesson queue (QU1): lessons asked for ahead, built one after another on this computer whatever page is
@@ -118,13 +74,11 @@ export function LessonQueue({
       (e: Error) => setError(e.message),
     );
 
-  // Lessons built before each waiting one: the one being built, and those waiting ahead of it.
-  let ahead = view?.items.some((i) => i.state === "building") ? 1 : 0;
   return (
     <section className="lesson-queue">
       <h1>Queue</h1>
       <p className="muted">
-        Lessons built ahead, one after another, while you do anything else. Add one with <strong>Queue</strong> beside a concept on a goal&rsquo;s page.
+        Lessons, practice problems and roadmaps being built for you, one after another, while you do anything else. Add a lesson with <strong>Build lesson</strong> beside a concept on a goal&rsquo;s page.
       </p>
       {view?.held && (
         <p className="queue-held" role="status">
@@ -136,14 +90,15 @@ export function LessonQueue({
       {view && view.items.length > 0 && (
         <ol className="queue-list" role="list">
           {view.items.map((item, k) => {
-            const before = ahead;
-            if (item.state === "waiting") ahead++;
             const mine = item.learnerId === shown;
+            const actions = itemActions(item);
             return (
               <li key={item.id} className={`queue-item ${item.state}`} data-state={item.state}>
                 <div className="queue-what">
-                  <strong>{rowTitle(item)}</strong>
+                  <strong>{queueTitle(item)}</strong>
                   <span className="muted">
+                    {!isPlan(item) && <span className="queue-about">{aboutWhat(item)}</span>}
+                    {!isPlan(item) && " · "}
                     <button type="button" className="link" disabled={!mine} onClick={() => onOpenGoal(item.goalSlug)}>
                       {item.goalStatement}
                     </button>
@@ -151,18 +106,18 @@ export function LessonQueue({
                   </span>
                   {item.context && <span className="hint">{isPlan(item) ? "Changes asked for" : "Focus"}: {item.context}</span>}
                   {rebuiltReady(item) && <span className="hint">{REBUILT_READY}</span>}
-                  <span className={item.state === "failed" ? "error-text" : item.state === "building" ? "muted thinking" : "muted"}>{stateText(item, before)}</span>
+                  <QueueProgress {...itemProgress(view, item)} />
                 </div>
                 <div className="queue-actions">
-                  {item.state === "ready" &&
+                  {actions.open &&
                     (mine ? (
                       <button type="button" className="btn small" onClick={() => onStart(item)}>
-                        {openLabel(item)}
+                        {OPEN_LABEL}
                       </button>
                     ) : (
-                      <span className="hint">Show {nameOf(item)} to {openLabel(item).toLowerCase()} it</span>
+                      <span className="hint">Show {nameOf(item)} to {OPEN_LABEL.toLowerCase()} it</span>
                     ))}
-                  {item.state === "failed" && (
+                  {actions.retry && (
                     <>
                       <button type="button" className="btn secondary small" onClick={() => act(api.retryQueuedLesson(item.id))}>
                         Try again
@@ -170,18 +125,18 @@ export function LessonQueue({
                       <ActionCost estimate={retryEstimate(item, costs)} />
                     </>
                   )}
-                  {item.state === "waiting" && isLesson(item) && (
+                  {actions.move && (
                     <>
-                      <button type="button" className="btn ghost small" aria-label={`Build ${aboutWhat(item)} sooner`} title="Sooner" disabled={k === 0} onClick={() => act(api.moveQueuedLesson(item.id, -1))}>
+                      <button type="button" className="btn ghost small" aria-label={`Move ${aboutWhat(item)} sooner`} title="Sooner" disabled={k === 0} onClick={() => act(api.moveQueuedLesson(item.id, -1))}>
                         ↑
                       </button>
-                      <button type="button" className="btn ghost small" aria-label={`Build ${aboutWhat(item)} later`} title="Later" disabled={k === view.items.length - 1} onClick={() => act(api.moveQueuedLesson(item.id, 1))}>
+                      <button type="button" className="btn ghost small" aria-label={`Move ${aboutWhat(item)} later`} title="Later" disabled={k === view.items.length - 1} onClick={() => act(api.moveQueuedLesson(item.id, 1))}>
                         ↓
                       </button>
                     </>
                   )}
                   <button type="button" className="btn ghost small" onClick={() => act(api.unqueueLesson(item.id))}>
-                    {item.state === "building" ? "Cancel" : "Remove"}
+                    {actions.takeOut}
                   </button>
                 </div>
               </li>
@@ -281,8 +236,8 @@ export function QueueToast({
     );
   const mine = item.learnerId === (learners.find((l) => l.current)?.id ?? null);
   const others = view.items.filter((i) => i.id !== item.id && i.state !== "failed").length;
-  const ahead = item.state === "waiting" ? view.items.filter((i) => i.state === "building").length + view.items.slice(0, view.items.indexOf(item)).filter((i) => i.state === "waiting").length : 0;
-  const title = toastTitle(item);
+  const title = queueTitle(item);
+  const actions = itemActions(item);
   return (
     <div className={`toast queue-toast${item.state === "failed" ? " failed" : ""}`} role="status">
       <div className="toast-text">
@@ -291,19 +246,19 @@ export function QueueToast({
           {aboutWhat(item)}
           {learners.length > 1 && ` · for ${item.learnerName ?? "you"}`}
         </span>
-        {item.state !== "ready" && <span className={item.state === "failed" ? "error-text toast-error" : item.state === "building" ? "muted thinking" : "muted"} {...(item.state === "failed" ? { title: stateText(item, ahead) } : {})}>{view.held && item.state !== "failed" ? "Paused while you change models" : stateText(item, ahead)}</span>}
+        <QueueProgress {...itemProgress(view, item)} />
         {rebuiltReady(item) && mine && <span className="hint">{REBUILT_READY}</span>}
-        {item.state === "ready" && !mine && <span className="hint">Show {item.learnerName ?? "that learner"} to {openLabel(item).toLowerCase()} it.</span>}
+        {item.state === "ready" && !mine && <span className="hint">Show {item.learnerName ?? "that learner"} to {OPEN_LABEL.toLowerCase()} it.</span>}
         {others > 0 && <span className="hint">{others} more in the queue</span>}
         {error && <span className="error-text">{error}</span>}
       </div>
       <div className="toast-actions">
-        {item.state === "ready" && mine && (
+        {actions.open && mine && (
           <button type="button" className="btn small" onClick={() => onStart(item)}>
-            {openLabel(item)}
+            {OPEN_LABEL}
           </button>
         )}
-        {item.state === "failed" && (
+        {actions.retry && (
           <>
             <button type="button" className="btn secondary small" onClick={() => act(api.retryQueuedLesson(item.id))}>
               Try again
@@ -311,9 +266,9 @@ export function QueueToast({
             <ActionCost estimate={retryEstimate(item, costs)} />
           </>
         )}
-        {(item.state === "building" || item.state === "waiting") && (
+        {actions.takeOut === "Cancel" && (
           <button type="button" className="btn ghost small" onClick={() => act(api.unqueueLesson(item.id))}>
-            Cancel
+            {actions.takeOut}
           </button>
         )}
         <button type="button" className="btn ghost small" onClick={onOpenQueue}>

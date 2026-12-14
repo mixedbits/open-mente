@@ -5,7 +5,9 @@ import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { useQueue } from "./queueContext.ts";
-import { draftIsOf, planBuildStatus, planItem, type PlanBuildStatus } from "./queueItems.ts";
+import { BeingMadePanel } from "./BeingMadePanel.tsx";
+import { QueueProgress } from "./QueueProgress.tsx";
+import { draftIsOf, itemProgress, planBuildStatus, planItem, queueTitle } from "./queueItems.ts";
 import type { Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
 import { InlineText } from "./MathText.tsx";
 
@@ -21,36 +23,7 @@ const PACK_LABEL: Record<string, string> = {
 
 const formatDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
 
-export function progressText(p: PlanProgress | null): string {
-  if (!p) return "Starting…";
-  switch (p.stage) {
-    case "thinking":
-      return "Thinking about your goal…";
-    case "writing":
-      return `Writing your roadmap… (${p.chars.toLocaleString()} characters)`;
-    case "checking":
-      return "Checking the plan…";
-    case "repairing":
-      return `Fixing ${p.problems.length} problem${p.problems.length === 1 ? "" : "s"} in the draft (try ${p.attempt + 1})…`;
-  }
-}
-
-/** How far a roadmap in the queue is (QP1): the queue item's `stage` holds the planner's progress as JSON. */
-export function planStageText(stage: string | null): string {
-  if (!stage) return progressText(null);
-  try {
-    return progressText(JSON.parse(stage) as PlanProgress);
-  } catch {
-    return progressText(null);
-  }
-}
-
-/** What the goal's page says while its roadmap is in the queue and not built yet. */
-function buildingText(build: PlanBuildStatus): string {
-  if (build.kind === "building") return planStageText(build.stage);
-  if (build.kind === "ready") return "Opening your draft…";
-  return "Waiting its turn in the queue…";
-}
+export { planStageText, progressText } from "./planProgress.ts";
 
 /** Matches the gateway's PRACTICE_OVERHEAD: study hours × 1.25 = total hours. */
 const PRACTICE_OVERHEAD = 1.25;
@@ -314,14 +287,20 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
   }
 
   if (build && build.kind !== "failed") {
+    let title = "Building your roadmap";
+    if (goal.space) title = "Planning your path through the material";
+    if (plan) title = "Redoing your roadmap";
+    // Waiting its turn, it is titled as the toast and the Queue page title it.
+    if (item?.state === "waiting") title = queueTitle(item);
+    // What is happening now: the queue's line about the item, until the draft is built and being opened.
+    let now = <span className="thinking">Opening your draft</span>;
+    if (build.kind !== "ready" && queue && item) now = <QueueProgress {...itemProgress(queue, item)} />;
     return (
-      <div className="panel next working" aria-live="polite">
-        <div>
-          <h2>{plan ? "Redoing your roadmap" : goal.space ? "Planning your path through the material" : "Building your roadmap"}</h2>
-          <p className="muted thinking">{buildingText(build)}</p>
-          <p className="hint">It's being built in the background: you can keep using the app, and the draft will be here when it's ready. Cancel it from the note in the corner, or on the Queue page.</p>
-        </div>
-      </div>
+      <BeingMadePanel
+        title={title}
+        now={now}
+        hint="This runs in the background. You can go on to anything else: the note at the bottom of the window follows you and says when it&rsquo;s ready. Stay here, and the draft opens by itself."
+      />
     );
   }
 

@@ -2,7 +2,7 @@ import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { friendlyModelError } from "../api/setup.ts";
 import { planBuildsFor, type BuildEnd, type BuildEvent } from "../planner/builds.ts";
 import type { PlanBuilder } from "../planner/run-build.ts";
-import { StateError, type QueueRow, type Store } from "../state/store.ts";
+import { StateError, type QueueRow, type QueueState, type Store } from "../state/store.ts";
 import type { Blueprint } from "./blueprint.ts";
 import type { PrepareProgress, SessionAssets, SessionPreparer } from "./prepare.ts";
 
@@ -47,6 +47,8 @@ export class LessonQueue {
   #rest: ReturnType<typeof setTimeout> | null = null;
   #idle: Promise<void> = Promise.resolve();
   #now: () => number;
+  /** Stopped for good (`stop`): it starts nothing more, and what it was building no longer writes anything. */
+  #stopped = false;
 
   constructor(store: Store, preparer: SessionPreparer, opts: { studyable: Studyable; buildPlan: PlanBuilder; now?: () => number; gapMs?: number }) {
     this.#store = store;
@@ -61,6 +63,20 @@ export class LessonQueue {
   start(): void {
     this.#store.tidyLessonQueue(true);
     this.#kick();
+  }
+
+  /**
+   * Stop for good (the app is shutting down; a test is done with it): its timers are cleared, what it is building
+   * is cancelled, and it starts nothing more. An item it was building stays as it is in the database: it is built
+   * again when the app next starts.
+   */
+  stop(): void {
+    this.#stopped = true;
+    if (this.#wake) clearTimeout(this.#wake);
+    this.#wake = null;
+    if (this.#rest) clearTimeout(this.#rest);
+    this.#rest = null;
+    this.#running?.abort.abort();
   }
 
   view(): LessonQueueView {
@@ -107,7 +123,7 @@ export class LessonQueue {
       if (atFront) this.#store.queueItemToFront(same.id);
       return this.retry(same.id);
     }
-    if (!atFront && lessons.length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: start or remove one first.`);
+    if (!atFront && lessons.length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: open or remove one first.`);
     const row = this.#store.enqueueLesson(goalId, conceptId, context, atFront, rebuild);
     this.#kick();
     return row;
@@ -198,7 +214,7 @@ export class LessonQueue {
 
   retry(id: string): QueueRow {
     const row = this.#store.queueItem(id);
-    if (row.state === "failed") this.#store.updateQueueItem(id, { state: "waiting", message: null, stage: null });
+    if (row.state === "failed") this.#setState(id, "waiting", { message: null, stage: null });
     this.#kick();
     return this.#store.queueItem(id);
   }
@@ -247,7 +263,7 @@ export class LessonQueue {
 
   /** Build the next lesson that is waiting, unless one is being built, the queue is resting or it is held. */
   #kick(): void {
-    if (this.#running || this.held()) return;
+    if (this.#stopped || this.#running || this.held()) return;
     // Never longer than the gap, even if the clock was set back during it.
     const rest = Math.min(this.#restUntil - this.#now(), this.#gapMs);
     if (rest > 0) {
@@ -265,11 +281,33 @@ export class LessonQueue {
     if (!next) return;
     const abort = new AbortController();
     this.#running = { id: next.id, abort, why: null };
-    this.#idle = this.#build(next, abort).finally(() => {
-      this.#running = null;
-      this.#restUntil = this.#now() + this.#gapMs;
-      this.#kick();
-    });
+    this.#idle = this.#build(next, abort)
+      .catch((err: unknown) => {
+        // A build cut short by `stop` may find the database closed under it: there is nothing left to say.
+        if (!this.#stopped) throw err;
+      })
+      .finally(() => {
+        this.#running = null;
+        this.#restUntil = this.#now() + this.#gapMs;
+        this.#kick();
+      });
+  }
+
+  /**
+   * Move an item to a state, keeping the times of its build (QD1). It starts when the item goes to "building" and
+   * ends when it is ready or has failed. Back to waiting (the models changed, it is tried again), it has no times:
+   * the next attempt is timed from its own start, and the wait for its turn is never counted.
+   */
+  #setState(id: string, state: QueueState, patch: Partial<{ stage: string | null; message: string | null; sessionId: string | null }>): void {
+    const now = new Date(this.#now()).toISOString();
+    if (state === "building") this.#store.updateQueueItem(id, { ...patch, state, startedAt: now, endedAt: null });
+    else if (state === "waiting") this.#store.updateQueueItem(id, { ...patch, state, startedAt: null, endedAt: null });
+    else this.#store.updateQueueItem(id, { ...patch, state, endedAt: now });
+  }
+
+  /** Is there nothing left to do for this item: it was taken out of the queue, or the queue was stopped? */
+  #gone(id: string): boolean {
+    return this.#stopped || !this.#store.queueItemExists(id);
   }
 
   /** What to tell the learner when a model call failed. */
@@ -282,21 +320,21 @@ export class LessonQueue {
   async #buildPractice(item: QueueRow, abort: AbortController): Promise<void> {
     const store = this.#store;
     const sessionId = item.sessionId;
-    const gone = () => !store.queueItemExists(item.id);
+    const gone = () => this.#gone(item.id);
     // The lesson was finished, or its practice made another way, while this waited: nothing to make.
     if (!sessionId || !this.#owesPractice(sessionId)) return void store.dequeueLesson(item.id);
 
-    store.updateQueueItem(item.id, { state: "building", stage: "practice", message: null });
+    this.#setState(item.id, "building", { stage: "practice", message: null });
     abort.signal.addEventListener("abort", () => this.#preparer.stopPractice(sessionId));
     try {
       await this.#preparer.practice(sessionId);
-      if (!gone()) store.updateQueueItem(item.id, { state: "ready", stage: null });
+      if (!gone()) this.#setState(item.id, "ready", { stage: null });
     } catch (err) {
       if (gone()) return;
       const stopped = err instanceof CancelledError || abort.signal.aborted;
-      if (!stopped) return void store.updateQueueItem(item.id, { state: "failed", stage: null, message: this.#failureMessage(err) });
+      if (!stopped) return void this.#setState(item.id, "failed", { stage: null, message: this.#failureMessage(err) });
       // Stopped because the models changed: made again with the new ones. Stopped because the lesson ended: dropped.
-      if (this.#owesPractice(sessionId)) store.updateQueueItem(item.id, { state: "waiting", stage: null });
+      if (this.#owesPractice(sessionId)) this.#setState(item.id, "waiting", { stage: null });
       else store.dequeueLesson(item.id);
     }
   }
@@ -314,11 +352,12 @@ export class LessonQueue {
   async #buildRoadmap(item: QueueRow, abort: AbortController): Promise<void> {
     const store = this.#store;
     const builds = planBuildsFor(store);
-    const gone = () => !store.queueItemExists(item.id);
+    const gone = () => this.#gone(item.id);
     const goal = store.getGoal(item.goalId);
-    store.updateQueueItem(item.id, { state: "building", stage: null, message: null });
-    // A build of it that was just cancelled is let finish first, so this never joins a dying one.
+    // A build of it that was just cancelled is let finish first, so this never joins a dying one. (That wait isn't
+    // build time, QD1: the item is "building" from when its own build can start.)
     if (builds.isStopping(goal.id)) await builds.settled(goal.id);
+    this.#setState(item.id, "building", { stage: null, message: null });
     let end = { type: "cancelled" } as BuildEnd;
     const listener = (e: BuildEvent) => {
       if (e.type !== "progress") end = e;
@@ -330,10 +369,10 @@ export class LessonQueue {
     if (!abort.signal.aborted) await builds.build(goal.id, listener, (signal, onProgress) => this.#buildPlan(goal, item.context, signal, onProgress));
 
     if (gone()) return;
-    if (end.type === "done") return void store.updateQueueItem(item.id, { state: "ready", stage: null });
-    if (end.type === "error") return void store.updateQueueItem(item.id, { state: "failed", stage: null, message: this.#planFailure(end) });
+    if (end.type === "done") return void this.#setState(item.id, "ready", { stage: null });
+    if (end.type === "error") return void this.#setState(item.id, "failed", { stage: null, message: this.#planFailure(end) });
     // Stopped because the models changed: built again with the new ones. Stopped any other way (Cancel): dropped.
-    if (this.#running?.why === "models") store.updateQueueItem(item.id, { state: "waiting", stage: null });
+    if (this.#running?.why === "models") this.#setState(item.id, "waiting", { stage: null });
     else store.dequeueLesson(item.id);
   }
 
@@ -351,7 +390,7 @@ export class LessonQueue {
     // (A lesson is about a concept: only a roadmap has none.)
     const conceptId = item.conceptId!;
     const store = this.#store;
-    const gone = () => !store.queueItemExists(item.id);
+    const gone = () => this.#gone(item.id);
     // A lesson is being prepared for the goal outside the queue (the one made ahead of a study time, or after a lesson):
     // it finishes first, so two aren't written at once, and one on this very concept is found below, not written again.
     await this.#preparedElsewhere(item.goalId, abort.signal);
@@ -364,8 +403,8 @@ export class LessonQueue {
     const rebuild = store.queueItem(item.id).rebuild;
     const already = rebuild ? null : this.#alreadyThere(item.goalId, conceptId, item.context);
     const why = this.#studyable(item.goalId, conceptId) ?? already;
-    if (why) return void store.updateQueueItem(item.id, { state: "failed", stage: null, message: why });
-    store.updateQueueItem(item.id, { state: "building", stage: "planning", message: null });
+    if (why) return void this.#setState(item.id, "failed", { stage: null, message: why });
+    this.#setState(item.id, "building", { stage: "planning", message: null });
     try {
       const session = await this.#preparer.build(item.goalId, conceptId, item.context, (p: PrepareProgress) => !gone() && store.updateQueueItem(item.id, { stage: p.stage }), abort.signal);
       if (gone()) {
@@ -375,17 +414,17 @@ export class LessonQueue {
       }
       if ((session.blueprint as Blueprint).focus?.conceptId !== conceptId) {
         store.updateSession(session.id, { status: "discarded" });
-        return void store.updateQueueItem(item.id, { state: "failed", stage: null, message: "A lesson can't be made about this concept now." });
+        return void this.#setState(item.id, "failed", { stage: null, message: "A lesson can't be made about this concept now." });
       }
-      store.updateQueueItem(item.id, { state: "ready", stage: null, sessionId: session.id });
+      this.#setState(item.id, "ready", { stage: null, sessionId: session.id });
     } catch (err) {
       if (gone()) return;
       if (err instanceof CancelledError || abort.signal.aborted) {
         // Stopped because the models changed: built again, from the start, with the new ones.
-        store.updateQueueItem(item.id, { state: "waiting", stage: null });
+        this.#setState(item.id, "waiting", { stage: null });
         return;
       }
-      store.updateQueueItem(item.id, { state: "failed", stage: null, message: this.#failureMessage(err) });
+      this.#setState(item.id, "failed", { stage: null, message: this.#failureMessage(err) });
     }
   }
 }

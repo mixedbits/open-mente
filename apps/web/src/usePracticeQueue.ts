@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { LessonQueueView, QueueItem } from "./api.ts";
+import { itemProgress, type ItemProgress } from "./queueItems.ts";
 
 /** Where a lesson's practice problems stand while they are made through the queue (PQ1). */
 export type PracticeStatus =
   | { kind: "idle" }
-  /** In the queue, behind something else. */
-  | { kind: "waiting" }
-  | { kind: "making" }
+  /** In the queue, behind something else. `progress`: its item, for the line the queue shows about it. */
+  | { kind: "waiting"; progress: ItemProgress }
+  | { kind: "making"; progress: ItemProgress }
   /** Taken out of the queue before they were made (cancelled from the toast or the Queue page). */
   | { kind: "stopped" }
   | { kind: "failed"; message: string };
@@ -19,10 +20,11 @@ const POLL_MS = 2000;
 const practiceItem = (view: LessonQueueView, sessionId: string): QueueItem | undefined =>
   view.items.find((item) => item.kind === "practice" && item.sessionId === sessionId);
 
-function statusOf(item: QueueItem): PracticeStatus {
+function statusOf(view: LessonQueueView, item: QueueItem): PracticeStatus {
   if (item.state === "failed") return { kind: "failed", message: item.message ?? "The practice problems couldn't be made." };
-  if (item.state === "building") return { kind: "making" };
-  return { kind: "waiting" };
+  const progress = itemProgress(view, item);
+  if (item.state === "building") return { kind: "making", progress };
+  return { kind: "waiting", progress };
 }
 
 /**
@@ -72,7 +74,7 @@ export function usePracticeQueue(opts: {
       const view = await api.queuePractice(sessionId!);
       latest.current.onChanged?.();
       const item = practiceItem(view, sessionId!);
-      if (live && item) setStatus(statusOf(item));
+      if (live && item) setStatus(statusOf(view, item));
     }
 
     async function look() {
@@ -85,7 +87,7 @@ export function usePracticeQueue(opts: {
         if (!item) clearInterval(timer);
         return setStatus(IDLE);
       }
-      if (item) return setStatus(statusOf(item));
+      if (item) return setStatus(statusOf(view, item));
       if (asked) return setStatus({ kind: "stopped" });
       return ask();
     }

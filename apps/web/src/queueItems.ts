@@ -10,6 +10,86 @@ export function isPlan(item: QueueItem): boolean {
   return item.kind === "plan";
 }
 
+/** Is this queue item the practice problems of a lesson under way (PQ1), not a lesson to build? */
+export function isPractice(item: QueueItem): boolean {
+  return item.kind === "practice";
+}
+
+/** A number in two digits: 5 is "05". */
+function twoDigits(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/** How long something took, as a clock (QD1): "0:05", "1:42", "1:02:05" past an hour. Never negative. */
+export function durationText(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}:${twoDigits(seconds % 60)}`;
+  return `${Math.floor(minutes / 60)}:${twoDigits(minutes % 60)}:${twoDigits(seconds % 60)}`;
+}
+
+/**
+ * What the queue says about how long an item's build has run or took (QD1): the running time while it is being
+ * built (`now` is the page's clock), "Built in…" or "Made in…" once it is ready, "Failed after…" if it failed.
+ * Null when there is no build to time: it waits its turn, or its times aren't known.
+ */
+export function buildTimeText(item: QueueItem, now: number): string | null {
+  if (!item.startedAt) return null;
+  const started = Date.parse(item.startedAt);
+  if (Number.isNaN(started)) return null;
+  if (item.state === "building") return durationText(now - started);
+  if (!item.endedAt) return null;
+  const ended = Date.parse(item.endedAt);
+  if (Number.isNaN(ended)) return null;
+  const took = durationText(ended - started);
+  if (item.state === "failed") return `Failed after ${took}`;
+  if (item.state !== "ready") return null;
+  if (isPractice(item)) return `Made in ${took}`;
+  return `Built in ${took}`;
+}
+
+/** How many items are built before this one: the one being built, and those waiting ahead of it. None once it is being built. */
+export function aheadOf(view: LessonQueueView, item: QueueItem): number {
+  if (item.state !== "waiting") return 0;
+  const at = view.items.findIndex((i) => i.id === item.id);
+  const building = view.items.filter((i) => i.state === "building").length;
+  const waitingBefore = view.items.slice(0, at).filter((i) => i.state === "waiting").length;
+  return building + waitingBefore;
+}
+
+/** A queue item with what the line about it needs (QD1): how many are built before it, and whether the queue is paused. */
+export interface ItemProgress {
+  item: QueueItem;
+  ahead: number;
+  held: boolean;
+}
+
+export function itemProgress(view: LessonQueueView, item: QueueItem): ItemProgress {
+  return { item, ahead: aheadOf(view, item), held: view.held };
+}
+
+/** What the button that opens a ready item says, whatever it is (a lesson is then started on its own page). */
+export const OPEN_LABEL = "Open";
+
+/** What can be done with a queue item, by where it stands. The same for a lesson, practice problems and a roadmap. */
+export interface ItemActions {
+  /** Ready: it can be opened. */
+  open: boolean;
+  /** Failed: it can be tried again (the button shows what that takes). */
+  retry: boolean;
+  /** Waiting: it can be moved sooner or later. */
+  move: boolean;
+  /** The word for taking it out of the queue: cancelled while it waits or is built, removed once that is over. */
+  takeOut: "Cancel" | "Remove";
+}
+
+export function itemActions(item: QueueItem): ItemActions {
+  const underWay = item.state === "waiting" || item.state === "building";
+  let takeOut: ItemActions["takeOut"] = "Remove";
+  if (underWay) takeOut = "Cancel";
+  return { open: item.state === "ready", retry: item.state === "failed", move: item.state === "waiting", takeOut };
+}
+
 /** The queue's item for this goal's roadmap, if it has one. */
 export function planItem(view: LessonQueueView | null, goalSlug: string): QueueItem | null {
   return view?.items.find((item) => isPlan(item) && item.goalSlug === goalSlug) ?? null;
@@ -42,4 +122,27 @@ export function draftIsOf(item: QueueItem, draft: PlanView | null | undefined): 
   if (!draft || draft.status !== "draft") return false;
   if (!item.createdAt) return true;
   return draft.createdAt >= item.createdAt;
+}
+
+/**
+ * What a queue item is called, by what it is and where it stands: the same words in the toast, on the Queue page
+ * and on the page that waits for it.
+ */
+export function queueTitle(item: QueueItem): string {
+  if (isPlan(item)) {
+    if (item.state === "building") return "Building your roadmap";
+    if (item.state === "ready") return "Your roadmap is ready";
+    if (item.state === "failed") return "Your roadmap couldn't be built";
+    return "Roadmap queued";
+  }
+  if (isPractice(item)) {
+    if (item.state === "building") return "Making your practice problems";
+    if (item.state === "ready") return "Your practice problems are ready";
+    if (item.state === "failed") return "Your practice problems couldn't be made";
+    return "Practice problems queued";
+  }
+  if (item.state === "building") return "Building your lesson";
+  if (item.state === "ready") return "Your lesson is ready";
+  if (item.state === "failed") return "Your lesson couldn't be built";
+  return "Lesson queued";
 }

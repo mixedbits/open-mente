@@ -13,6 +13,8 @@ export type QueueDbRow = {
   message: string | null;
   session_id: string | null;
   created_at: string;
+  started_at: string | null;
+  ended_at: string | null;
   rebuild: number;
   slug: string;
   statement: string;
@@ -38,6 +40,8 @@ export const toQueueRow = (r: QueueDbRow): QueueRow => ({
   message: r.message,
   sessionId: r.session_id,
   createdAt: r.created_at,
+  startedAt: r.started_at,
+  endedAt: r.ended_at,
   rebuild: r.rebuild === 1,
 });
 

@@ -643,7 +643,7 @@ export class Store {
     return queue.enqueuePlan(this.#ctx, goalId, feedback);
   }
 
-  updateQueueItem(id: string, patch: Partial<{ state: QueueState; stage: string | null; message: string | null; sessionId: string | null }>): void {
+  updateQueueItem(id: string, patch: Partial<{ state: QueueState; stage: string | null; message: string | null; sessionId: string | null; startedAt: string | null; endedAt: string | null }>): void {
     queue.updateQueueItem(this.#ctx, id, patch);
   }
 

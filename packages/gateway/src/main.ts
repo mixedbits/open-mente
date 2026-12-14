@@ -117,6 +117,7 @@ function shutdown(reason: string): void {
   phone.shutdown();
   server.close(() => {
     scheduler.stop();
+    lessonQueue.stop();
     reminders.stop();
     void verifier.close();
     void ledger.flush().finally(() => {
