@@ -41,6 +41,7 @@ function beingBuilt(status: LessonBuildStatus, taking: boolean, progress: ItemPr
       title={progress ? queueTitle(progress.item) : "Building your lesson"}
       now={happeningNow(status, taking, progress)}
       hint={waitHint("lesson")}
+      item={progress?.item ?? null}
     />
   );
 }

@@ -24,7 +24,7 @@ export function PracticeBeingMade({ status, cost, onRetry }: { status: PracticeS
   if (status.kind === "ready") now = <span className="thinking">{openingText("practice")}</span>;
   return (
     <>
-      <BeingMadePanel title={queueTitle(status.progress.item)} now={now} hint={waitHint("practice")} />
+      <BeingMadePanel title={queueTitle(status.progress.item)} now={now} hint={waitHint("practice")} item={status.progress.item} />
       <PracticePlaceholders />
     </>
   );

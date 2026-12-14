@@ -1464,6 +1464,25 @@ try {
       // QC1: the panel says the problems open by themselves, as the lesson page and the roadmap panel say of theirs.
       await page.locator(".panel.next.working").getByText(/Stay here, and the problems open by themselves\.$/).waitFor({ timeout: 5_000 });
       await shot(page, "07-practice-being-made");
+      // QO2: an icon on the panel opens what the model writes for the problems, live. The problems may be made
+      // before it shows anything: the panel is then gone, and there is nothing to check.
+      const outputIcon = page.locator(".panel.next.working").getByRole("button", { name: "Model output" });
+      const opened = await outputIcon.click({ timeout: 5_000 }).then(() => true, () => false);
+      if (opened) {
+        const dialog = page.getByRole("dialog", { name: /^Model output: / });
+        // A call's heading shows, or the panel goes (the problems were made): whichever comes first.
+        const heading = dialog.locator(".queue-output-head").first();
+        await heading.or(page.locator(".practice-placeholder").first()).waitFor({ state: "attached", timeout: 60_000 }).catch(() => {});
+        await page.waitForFunction(() => document.querySelector("dialog .queue-output-head") || !document.querySelector(".panel.next.working"), undefined, { timeout: 60_000 }).catch(() => {});
+        const wrote = await heading.isVisible();
+        if (wrote) await shot(page, "07-practice-model-output");
+        // Gone with the panel when the problems were made meanwhile.
+        await dialog.getByRole("button", { name: "Close" }).click({ timeout: 5_000 }).catch(() => {});
+        // Never left open: an open dialog makes the rest of the page inert for the steps after this one.
+        if (await dialog.isVisible()) await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached", timeout: 5_000 });
+        if (wrote) log("practice: the panel's icon opened the model output as it was written");
+      }
       // PQ1: the problems are made through the queue, so they go on being made when the lesson is left: the
       // queue's toast follows to another page, says when they're ready, and opens the lesson on them.
       await page.locator("nav").getByRole("button", { name: "Home", exact: true }).click();
