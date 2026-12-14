@@ -562,6 +562,8 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .price-input { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
 .price-input input { width: 80px; height: 32px; padding: 0 6px; }
 .usage-inline { margin-top: -6px; }
+/* Why the goal's estimates are in tokens (a model with no price set): said once, under the Cost row's line. */
+.cost-no-price { display: block; margin-top: 2px; }
 details.panel > summary { cursor: pointer; font-weight: 600; }
 @media (max-width: 760px) {
   .usage-table.calls thead { display: none; }
