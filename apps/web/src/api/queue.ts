@@ -1,4 +1,4 @@
-import { call, sendAs } from "./http.ts";
+import { call, readEvents, sendAs } from "./http.ts";
 
 // ---------- the lesson queue (QU1) ----------
 
@@ -65,3 +65,32 @@ export interface InProgressItem {
   what: string;
 }
 export const getInProgress = () => call<{ items: InProgressItem[] }>("/api/in-progress").then((r) => r.items);
+
+// ---------- what a queue item's model calls write (QO1), for debugging ----------
+
+/** One model call of an item's build, as the gateway keeps it. */
+export interface OutputCall {
+  id: number;
+  /** What the call is for ("lesson", "checks", "plan"…), when it was said. */
+  purpose: string | null;
+  /** provider/model */
+  model: string;
+  startedAt: string;
+  /** What the model wrote while thinking, when it is sent as text. */
+  thinking: string;
+  text: string;
+  state: "writing" | "done" | "failed" | "cancelled";
+  message: string | null;
+}
+/** What is kept of an item's build. `trimmed`: earlier text was let go of. `ended`: the build is over. */
+export interface OutputRecord {
+  calls: OutputCall[];
+  trimmed: boolean;
+  ended: boolean;
+}
+
+/** Follow a queue item's model output: everything kept so far, then each piece as it is written, until its build ends. */
+export async function followQueueOutput(id: string, onEvent: (name: string, data: unknown) => void, signal: AbortSignal): Promise<void> {
+  const res = await fetch(`/api/lesson-queue/${encodeURIComponent(id)}/output`, { signal });
+  await readEvents(res, onEvent);
+}

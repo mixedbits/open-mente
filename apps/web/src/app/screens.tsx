@@ -84,10 +84,12 @@ function profileScreen(app: AppState, actions: AppActions) {
 }
 
 function queueScreen(app: AppState, actions: AppActions) {
-  const { learners, readQueue } = app;
+  const { learners, readQueue, outputsOpen, toggleOutput } = app;
   return (
     <LessonQueue
       learners={learners}
+      outputsOpen={outputsOpen}
+      onToggleOutput={toggleOutput}
       onChanged={() => void readQueue()}
       onOpenGoal={(slug) => void actions.openGoal(slug)}
       // The lesson is ready: its page takes it off the shelf (asking first if another lesson is under way).

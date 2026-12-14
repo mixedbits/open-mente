@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { LearnerRef, LessonQueueView, QueueItem } from "./api.ts";
 import { ActionCost, useActionEstimates, type ActionEstimates } from "./CostEstimate.tsx";
+import { QueueOutput } from "./QueueOutput.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
+import { hasOutput } from "./queueOutput.ts";
 import { OPEN_LABEL, canMove, forWhom, isPlan, isPractice, itemActions, itemProgress, queueTitle, showToOpen } from "./queueItems.ts";
 
 export { queueTitle } from "./queueItems.ts";
@@ -34,11 +36,16 @@ const rebuiltReady = (item: QueueItem, mine: boolean) => !!item.rebuild && item.
  */
 export function LessonQueue({
   learners,
+  outputsOpen,
+  onToggleOutput,
   onStart,
   onOpenGoal,
   onChanged,
 }: {
   learners: LearnerRef[];
+  /** The items whose model output is shown under them (QO1). */
+  outputsOpen: ReadonlySet<string>;
+  onToggleOutput: (id: string) => void;
   /** Open a ready lesson (it belongs to the learner shown). */
   onStart: (item: QueueItem) => void;
   onOpenGoal: (slug: string) => void;
@@ -94,8 +101,9 @@ export function LessonQueue({
           {view.items.map((item) => {
             const mine = item.learnerId === shown;
             const actions = itemActions(item);
+            const outputOpen = outputsOpen.has(item.id);
             return (
-              <li key={item.id} className={`queue-item ${item.state}`} data-state={item.state}>
+              <li key={item.id} className={`queue-item ${item.state}${outputOpen ? " with-output" : ""}`} data-state={item.state}>
                 <div className="queue-what">
                   <strong>{queueTitle(item)}</strong>
                   <span className="muted">
@@ -109,6 +117,11 @@ export function LessonQueue({
                   {item.context && <span className="hint">{isPlan(item) ? "Changes asked for" : "Focus"}: {item.context}</span>}
                   {rebuiltReady(item, mine) && <span className="hint">{REBUILT_READY}</span>}
                   <QueueProgress {...itemProgress(view, item)} />
+                  {(hasOutput(item) || outputOpen) && (
+                    <button type="button" className="link queue-output-toggle" aria-expanded={outputOpen} onClick={() => onToggleOutput(item.id)}>
+                      {outputOpen ? "Hide model output" : "Model output"}
+                    </button>
+                  )}
                 </div>
                 <div className="queue-actions">
                   {actions.open &&
@@ -141,6 +154,7 @@ export function LessonQueue({
                     {actions.takeOut}
                   </button>
                 </div>
+                {outputOpen && <QueueOutput item={item} />}
               </li>
             );
           })}
@@ -214,6 +228,7 @@ export function QueueToast({
   learners,
   onStart,
   onOpenQueue,
+  onShowOutput,
   onDismiss,
   onChanged,
 }: {
@@ -222,6 +237,8 @@ export function QueueToast({
   learners: LearnerRef[];
   onStart: (item: QueueItem) => void;
   onOpenQueue: () => void;
+  /** Show the item's model output, on the Queue page (QO1). */
+  onShowOutput: () => void;
   onDismiss: (item: QueueItem) => void;
   /** The queue changed from here. */
   onChanged: (view: LessonQueueView) => void;
@@ -252,6 +269,11 @@ export function QueueToast({
         {rebuiltReady(item, mine) && <span className="hint">{REBUILT_READY}</span>}
         {item.state === "ready" && !mine && <span className="hint">{showToOpen(item)}</span>}
         {others > 0 && <span className="hint">{others} more in the queue</span>}
+        {hasOutput(item) && (
+          <button type="button" className="link queue-output-toggle" onClick={onShowOutput}>
+            Model output
+          </button>
+        )}
         {error && <span className="error-text">{error}</span>}
       </div>
       <div className="toast-actions">

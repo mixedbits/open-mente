@@ -42,7 +42,17 @@ export function useLessonQueue(loading: boolean) {
   }, [loading, queueBusy]);
   // On every page, the queue's own included, and for every learner: it follows the learner (QU2).
   const queueToast = toastItem(queue, queueDismissed);
-  return { queue, queued, dismissQueued, showQueued, readQueue, queueChanged, queueToast };
+  // The items whose model output is open on the Queue page (QO1), for debugging.
+  const [outputsOpen, setOutputsOpen] = useState<ReadonlySet<string>>(new Set());
+  const toggleOutput = (id: string) =>
+    setOutputsOpen((open) => {
+      const next = new Set(open);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const showOutput = (id: string) => setOutputsOpen((open) => new Set(open).add(id));
+  return { queue, queued, dismissQueued, showQueued, readQueue, queueChanged, queueToast, outputsOpen, toggleOutput, showOutput };
 }
 
 export type LessonQueueState = ReturnType<typeof useLessonQueue>;
