@@ -1,7 +1,5 @@
-import type { DueCard, Estimate, PracticeItem, SessionView } from "../api.ts";
-import { ActionCost } from "../CostEstimate.tsx";
+import type { DueCard, PracticeItem, SessionView } from "../api.ts";
 import { standing } from "../GoalHome.tsx";
-import { FocusBox } from "./FocusBox.tsx";
 import { mixUp } from "./steps.ts";
 
 /** What the lesson holds, one line for each part. */
@@ -22,22 +20,14 @@ function lessonContents({ session, dueCards, items, reviewItems }: { session: Se
   );
 }
 
-/** A lesson that is ready and not started: what it holds, Start, and the way to have a different one made. */
-export function lessonOverview({ session, dueCards, items, reviewItems, busy, different, focusText, cost, onStart, onDifferent, onFocusText, onRemake }: {
+/** A lesson that is ready and not started: what it holds, and Start. */
+export function lessonOverview({ session, dueCards, items, reviewItems, busy, onStart }: {
   session: SessionView;
   dueCards: DueCard[];
   items: PracticeItem[];
   reviewItems: PracticeItem[];
   busy: boolean;
-  /** "Make a different lesson…" is open. */
-  different: boolean;
-  focusText: string;
-  /** What preparing a lesson takes. */
-  cost: Estimate | undefined;
   onStart: () => void;
-  onDifferent: () => void;
-  onFocusText: (text: string) => void;
-  onRemake: () => void;
 }) {
   const bp = session.blueprint;
   return (
@@ -57,19 +47,7 @@ export function lessonOverview({ session, dueCards, items, reviewItems, busy, di
         <button type="button" className="btn" disabled={busy} onClick={onStart}>
           {busy ? "Starting…" : "Start"}
         </button>
-        <button type="button" className="link push-end" disabled={busy} onClick={onDifferent}>
-          Make a different lesson…
-        </button>
       </div>
-      {different && (
-        <div className="different-session">
-          {bp.focus && <FocusBox value={focusText} onChange={onFocusText} />}
-          <div className="actions">
-            <button type="button" className="btn secondary small" disabled={busy} onClick={onRemake}>Make it</button>
-            <ActionCost estimate={cost} />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

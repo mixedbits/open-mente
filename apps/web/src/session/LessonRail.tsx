@@ -1,7 +1,7 @@
-import { LuChartSpline, LuClipboardList, LuFilePlus2, LuMessageCircleQuestion, LuNotebookPen } from "react-icons/lu";
+import { LuChartSpline, LuClipboardList, LuMessageCircleQuestion, LuNotebookPen } from "react-icons/lu";
 
 /** The lesson's tools, in a strip down the side: each with its icon and name. */
-export function LessonRail({ tools, notebookId, worksheet, tutorOpen, notesOpen, graphOpen, onTutor, onNotes, onGraph, onWorksheet, onNewLesson }: {
+export function LessonRail({ tools, notebookId, worksheet, tutorOpen, notesOpen, graphOpen, onTutor, onNotes, onGraph, onWorksheet }: {
   /** The lesson is under way and not finished: every tool is offered, not the notes alone. */
   tools: boolean;
   /** The goal's notebook, once it is read. */
@@ -15,7 +15,6 @@ export function LessonRail({ tools, notebookId, worksheet, tutorOpen, notesOpen,
   onNotes: () => void;
   onGraph: () => void;
   onWorksheet: () => void;
-  onNewLesson: () => void;
 }) {
   return (
     <nav className="lesson-rail" aria-label="Lesson tools">
@@ -52,10 +51,6 @@ export function LessonRail({ tools, notebookId, worksheet, tutorOpen, notesOpen,
       {tools && worksheet && <button type="button" onClick={onWorksheet}>
         <LuClipboardList aria-hidden="true" />
         <span>Worksheet</span>
-      </button>}
-      {tools && <button type="button" className="rail-end" onClick={onNewLesson}>
-        <LuFilePlus2 aria-hidden="true" />
-        <span>New lesson…</span>
       </button>}
     </nav>
   );

@@ -41,17 +41,18 @@ function positionAtTheEnd(ctx: StoreContext): number {
   return last + 1;
 }
 
-export function enqueueLesson(ctx: StoreContext, goalId: string, conceptId: string, context: string | null, atFront: boolean): QueueRow {
+export function enqueueLesson(ctx: StoreContext, goalId: string, conceptId: string, context: string | null, atFront: boolean, rebuild: boolean): QueueRow {
   const id = randomUUID();
   const position = atFront ? positionAheadOfWaiting(ctx) : positionAtTheEnd(ctx);
   ctx.db.run(
-    "INSERT INTO lesson_queue (id, goal_id, concept_id, context, position, state, created_at) VALUES (?, ?, ?, ?, ?, 'waiting', ?)",
+    "INSERT INTO lesson_queue (id, goal_id, concept_id, context, position, state, created_at, rebuild) VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?)",
     id,
     goalId,
     conceptId,
     context,
     position,
     ctx.iso(),
+    rebuild ? 1 : 0,
   );
   return ctx.store.queueItem(id);
 }
@@ -93,9 +94,14 @@ export function updateQueueItem(ctx: StoreContext, id: string, patch: Partial<{ 
   if (sets.length) ctx.db.run(`UPDATE lesson_queue SET ${sets.join(", ")} WHERE id = ?`, ...values, id);
 }
 
+export function markRebuild(ctx: StoreContext, id: string): void {
+  ctx.db.run("UPDATE lesson_queue SET rebuild = 1 WHERE id = ?", id);
+}
+
 export function dequeueLesson(ctx: StoreContext, id: string): void {
-  const row = ctx.db.get<{ session_id: string | null }>("SELECT session_id FROM lesson_queue WHERE id = ? AND kind = 'lesson'", id);
-  if (row?.session_id) ctx.db.run("UPDATE sessions SET status = 'discarded' WHERE id = ? AND shelved = 1 AND status IN ('ready','preparing','failed')", row.session_id);
+  const row = ctx.db.get<{ session_id: string | null; rebuild: number }>("SELECT session_id, rebuild FROM lesson_queue WHERE id = ? AND kind = 'lesson'", id);
+  // (A lesson built again stays in the queue after it is opened, until it is started, QL1: it goes with its item too.)
+  if (row?.session_id) ctx.db.run("UPDATE sessions SET status = 'discarded' WHERE id = ? AND (shelved = 1 OR ? = 1) AND status IN ('ready','preparing','failed')", row.session_id, row.rebuild);
   ctx.db.run("DELETE FROM lesson_queue WHERE id = ?", id);
 }
 
@@ -120,17 +126,21 @@ export function queueItemToFront(ctx: StoreContext, id: string): void {
 
 export function tidyLessonQueue(ctx: StoreContext, restarting = false): void {
   // A queued lesson made unneeded by a lesson on the same concept started after it was built (studied another
-  // way): thrown away, and out of the queue.
+  // way): thrown away, and out of the queue. Not one built again (QL1): it was asked for in place of that lesson,
+  // which may be gone on with until this one is opened.
   const superseded = `SELECT q.id FROM lesson_queue q JOIN sessions s ON s.id = q.session_id
-     WHERE q.kind = 'lesson' AND q.state = 'ready' AND s.shelved = 1 AND EXISTS (
+     WHERE q.kind = 'lesson' AND q.state = 'ready' AND q.rebuild = 0 AND s.shelved = 1 AND EXISTS (
        SELECT 1 FROM sessions o WHERE o.goal_id = q.goal_id AND o.id != q.session_id AND o.started_at IS NOT NULL
          AND json_extract(o.blueprint, '$.focus.conceptId') = q.concept_id AND o.started_at > q.created_at
          AND coalesce(json_extract(o.blueprint, '$.context'), '') = coalesce(q.context, ''))`;
   ctx.db.run(`UPDATE sessions SET status = 'discarded' WHERE id IN (SELECT session_id FROM lesson_queue WHERE id IN (${superseded}))`);
   ctx.db.run(`DELETE FROM lesson_queue WHERE id IN (${superseded})`);
+  // A lesson that was started (or is gone) leaves the queue. One built again (QL1) stays through being opened, until
+  // it is started: taken out before that, it is thrown away and the lesson it was to replace is the one there is.
   ctx.db.run(
     `DELETE FROM lesson_queue WHERE kind = 'lesson' AND state = 'ready'
-       AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = lesson_queue.session_id AND s.shelved = 1 AND s.status = 'ready'))`,
+       AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = lesson_queue.session_id AND s.status = 'ready'
+         AND (s.shelved = 1 OR lesson_queue.rebuild = 1)))`,
   );
   // Practice (PQ1) belongs to a lesson under way: once that lesson is finished or thrown away, it leaves the queue.
   ctx.db.run(

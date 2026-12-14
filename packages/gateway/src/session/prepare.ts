@@ -9,7 +9,7 @@ import { CancelledError, type ModelTarget, type Streamer } from "../models/runti
 import { generateItems } from "../packs/generate.ts";
 import { hasProgramming } from "../packs/math/pack.ts";
 import { packFor } from "../packs/registry.ts";
-import type { ConceptView, SessionRow, Store } from "../state/store.ts";
+import { StateError, type ConceptView, type SessionRow, type Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
@@ -110,6 +110,8 @@ export class SessionPreparer {
     const prepared = session.blueprint as Blueprint;
     // A lesson the learner queued (QU1) was asked for ahead: what they did meanwhile doesn't make it out of date.
     if (prepared.queued) return true;
+    // So is one built again (QL1) that was opened: it keeps its place in the queue, as built, until it is started.
+    if (prepared.replaces) return true;
     const bp = buildBlueprint(this.#deps.store, session.goalId, this.#now(), prepared.chosen ? prepared.focus?.conceptId : null, prepared.context ?? null);
     // The estimate may have moved since, a little: flashcards rated before the lesson is started
     // (while it was being written, say) are evidence for the very concept it is about, and must not
@@ -123,6 +125,9 @@ export class SessionPreparer {
   /**
    * Return a fresh ready/active session, preparing (or re-preparing a stale one) if needed.
    * With `regenerate`, throw away the current unfinished session (even an active one) and make a new one.
+   * With `takeOnly` (the lesson page, QL1) no lesson is written from here: a lesson that is built is handed over, a
+   * preparation in flight is joined and a session of reviews alone is made; where a lesson would have to be written,
+   * it is refused as not ready, and the page has it built through the queue.
    */
   async ensure(
     goalId: string,
@@ -130,29 +135,45 @@ export class SessionPreparer {
     regenerate = false,
     chosenId: string | null = null,
     context: string | null = null,
+    takeOnly = false,
   ): Promise<SessionRow> {
     const current = this.#deps.store.currentSession(goalId);
+    const notReady = () => new StateError("conflict", "This lesson isn't ready: it is built through the queue.");
+    /** Asked only to take: a lesson would have to be written for this. (Checked before anything is cancelled or set aside.) */
+    const wouldWrite = (chosen: string | null, focus: string | null) => takeOnly && this.#wouldWriteLesson(goalId, chosen, focus);
+    /** Join the preparation in flight, or start one: never one that writes a lesson when asked only to take. */
+    const prepare = (chosen: string | null = null, focus: string | null = null): Promise<SessionRow> => {
+      const joins = this.#inflight.has(goalId);
+      if (!joins && wouldWrite(chosen, focus)) throw notReady();
+      return this.prepare(goalId, onProgress, chosen, focus);
+    };
     // What was asked for: a concept ("Study"), a focus in the learner's words (H1), or both. A part
     // left out matches anything, so "Study X" keeps a session on X that was given a focus.
     const asked = (bp: Blueprint | undefined) => (!chosenId || bp?.focus?.conceptId === chosenId) && (!context || bp?.context === context);
     // A lesson the queue built for this concept (QU1) is taken off the shelf, unless the current lesson is already
     // about it (then "regenerate" means a different one): what was asked for was made ahead, so it isn't remade.
-    const shelved = chosenId ? this.#shelf(goalId, chosenId, context) : undefined;
+    // One built again (QL1) comes first: it was asked for in place of the lesson there is on the concept. That one
+    // is set aside as this one is taken, and thrown away only when this one is started.
+    const rebuilt = chosenId ? this.#deps.store.rebuiltSession(goalId, chosenId, context) : undefined;
+    const shelved = rebuilt ?? (chosenId ? this.#shelf(goalId, chosenId, context) : undefined);
     if (shelved && !(current && current.status !== "done" && asked(current.blueprint as Blueprint) && regenerate)) {
       // What was asked for is the current lesson already: under way, or ready and up to date.
-      if (current && asked(current.blueprint as Blueprint) && !regenerate && (current.status === "active" || (current.status === "ready" && this.isFresh(current)))) return current;
+      if (!rebuilt && current && asked(current.blueprint as Blueprint) && !regenerate && (current.status === "active" || (current.status === "ready" && this.isFresh(current)))) return current;
       if (this.#inflight.has(goalId)) this.cancel(goalId);
       await this.#inflight.get(goalId)?.promise.catch(() => {});
       // Removed from the shelf meanwhile (PK2, or taken out of the queue): asked for again, as things now stand.
-      if (this.#shelf(goalId, chosenId!, context)?.id !== shelved.id) return this.ensure(goalId, onProgress, regenerate, chosenId, context);
+      const still = this.#deps.store.rebuiltSession(goalId, chosenId!, context) ?? this.#shelf(goalId, chosenId!, context);
+      if (still?.id !== shelved.id) return this.ensure(goalId, onProgress, regenerate, chosenId, context, takeOnly);
       this.#setAside(this.#deps.store.currentSession(goalId));
+      if (rebuilt) this.#deps.store.markReplacement(shelved.id);
       return this.#handOver(shelved);
     }
     if ((chosenId || context) && !regenerate) {
       if (current && asked(current.blueprint as Blueprint) && (current.status === "active" || (current.status === "ready" && this.isFresh(current)))) return current;
       // Already being made for this request (a second click, a remount): join it, with progress.
       const running = this.#inflight.get(goalId);
-      if (running && (!chosenId || running.chosenId === chosenId) && (!context || running.context === context)) return this.prepare(goalId, onProgress, running.chosenId, running.context);
+      if (running && (!chosenId || running.chosenId === chosenId) && (!context || running.context === context)) return prepare(running.chosenId, running.context);
+      if (wouldWrite(chosenId, context)) throw notReady();
       if (running) this.cancel(goalId);
       await this.#inflight.get(goalId)?.promise.catch(() => {});
       const now = this.#deps.store.currentSession(goalId);
@@ -160,9 +181,10 @@ export class SessionPreparer {
       // A focus alone never interrupts a session in progress; only "Study" (confirmed in the app) or a new session does.
       if (now?.status === "active" && !chosenId) return now;
       this.#setAside(now);
-      return this.prepare(goalId, onProgress, chosenId, context);
+      return prepare(chosenId, context);
     }
     if (regenerate) {
+      if (wouldWrite(chosenId, context)) throw notReady();
       if (this.#inflight.has(goalId)) this.cancel(goalId);
       // Let a cancelled run record its "discarded" status before replacing it.
       await this.#inflight.get(goalId)?.promise.catch(() => {});
@@ -170,7 +192,7 @@ export class SessionPreparer {
         this.stopPractice(current.id);
         this.#deps.store.updateSession(current.id, { status: "discarded" });
       }
-      return this.prepare(goalId, onProgress, chosenId, context);
+      return prepare(chosenId, context);
     }
     if (current?.status === "active") return current;
     if (current?.status === "ready" && this.isFresh(current)) return current;
@@ -183,11 +205,11 @@ export class SessionPreparer {
       this.#deps.store.discardUnstartedSessions(goalId);
       return this.#handOver(queued);
     }
-    const prepared = await this.prepare(goalId, onProgress);
+    const prepared = await prepare();
     // Joining a preparation that started earlier (e.g. the background scheduler's) can return a
     // session that went out of date while it was being made (the learner answered something
     // meanwhile). Make a fresh one rather than hand back a session that can't be started.
-    if (prepared.status === "ready" && !this.isFresh(prepared)) return this.prepare(goalId, onProgress);
+    if (prepared.status === "ready" && !this.isFresh(prepared)) return prepare();
     return prepared;
   }
 
@@ -211,6 +233,19 @@ export class SessionPreparer {
     else {
       this.stopPractice(session.id);
       this.#deps.store.updateSession(session.id, { status: "discarded" });
+    }
+  }
+
+  /**
+   * A lesson built again was started (QL1): the lessons it was asked for in place of, set aside on its concept when
+   * it was taken, are thrown away. What was answered in them stays counted.
+   */
+  discardReplaced(goalId: string, conceptId: string): void {
+    const store = this.#deps.store;
+    for (const lesson of store.parkedLessons(goalId)) {
+      if ((lesson.blueprint as Blueprint).focus?.conceptId !== conceptId) continue;
+      this.stopPractice(lesson.id);
+      store.updateSession(lesson.id, { status: "discarded" });
     }
   }
 
@@ -366,20 +401,34 @@ export class SessionPreparer {
     await this.#inflight.get(goalId)?.promise.catch(() => {});
   }
 
+  /**
+   * What a new preparation is for. Re-preparing a session that went out of date keeps what the learner asked of
+   * it: the concept they chose and the focus they typed.
+   */
+  #askedOf(goalId: string, chosenId: string | null, context: string | null): { chosenId: string | null; context: string | null } {
+    if (chosenId || context) return { chosenId, context };
+    const stale = this.#deps.store.currentSession(goalId);
+    const bp = stale?.status === "ready" ? (stale.blueprint as Blueprint | undefined) : undefined;
+    if (bp?.chosen && bp.focus) chosenId = bp.focus.conceptId;
+    if (bp?.context) context = bp.context;
+    return { chosenId, context };
+  }
+
+  /** Would a preparation started now write a lesson (it has a concept to teach), not a session of reviews alone? */
+  #wouldWriteLesson(goalId: string, chosenId: string | null, context: string | null): boolean {
+    const asked = this.#askedOf(goalId, chosenId, context);
+    return !!buildBlueprint(this.#deps.store, goalId, this.#now(), asked.chosenId, asked.context).focus;
+  }
+
   prepare(goalId: string, onProgress?: (p: PrepareProgress) => void, chosenId: string | null = null, context: string | null = null): Promise<SessionRow> {
     const running = this.#inflight.get(goalId);
     if (running) {
       if (onProgress) running.listeners.add(onProgress);
       return running.promise;
     }
-    // Re-preparing a session that went out of date keeps what the learner asked of it: the concept
-    // they chose and the focus they typed.
-    if (!chosenId && !context) {
-      const stale = this.#deps.store.currentSession(goalId);
-      const bp = stale?.status === "ready" ? (stale.blueprint as Blueprint | undefined) : undefined;
-      if (bp?.chosen && bp.focus) chosenId = bp.focus.conceptId;
-      if (bp?.context) context = bp.context;
-    }
+    const asked = this.#askedOf(goalId, chosenId, context);
+    chosenId = asked.chosenId;
+    context = asked.context;
     const listeners = new Set<(p: PrepareProgress) => void>(onProgress ? [onProgress] : []);
     const emit = (p: PrepareProgress) => listeners.forEach((l) => l(p));
     const abort = new AbortController();

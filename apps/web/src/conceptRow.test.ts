@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QueueItem } from "./api.ts";
-import { ordinal, rowState, upNext, type RowFacts } from "./conceptRow.ts";
+import { canRebuild, ordinal, rowState, upNext, type RowFacts, type RowState } from "./conceptRow.ts";
 
 const item = (conceptId: string, state: QueueItem["state"]): QueueItem => ({
   id: `q-${conceptId}`,
@@ -68,6 +68,41 @@ describe("a concept row's state (T4)", () => {
 
   it("counts places in the queue", () => {
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal)).toEqual(["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd"]);
+  });
+});
+
+describe("a concept row while its lesson is built again (QL1)", () => {
+  const c = { id: "a", status: "in_progress" as const };
+  const again = (state: QueueItem["state"]): QueueItem => ({ ...item("a", state), rebuild: true });
+
+  it("stays with the lesson there is while the new one waits and is built", () => {
+    const underWay = { status: "active" as const, fresh: true, focusId: "a" };
+    const preparedAhead = { status: "ready" as const, fresh: true, focusId: "a" };
+    expect(rowState(c, facts({ session: underWay, queue: [again("waiting")] })).kind).toBe("open");
+    expect(rowState(c, facts({ session: underWay, queue: [again("building")] })).kind).toBe("open");
+    expect(rowState(c, facts({ session: preparedAhead, queue: [again("waiting")] }))).toEqual({ kind: "built", item: null });
+    expect(rowState(c, facts({ parked: [{ conceptId: "a", status: "ready" }], queue: [again("building")] }))).toEqual({ kind: "built", item: null });
+    expect(rowState(c, facts({ parked: [{ conceptId: "a", status: "active" }], queue: [again("failed")] })).kind).toBe("open");
+  });
+
+  it("offers the new lesson once it is ready, in place of one under way, set aside or prepared ahead", () => {
+    const ready = again("ready");
+    expect(rowState(c, facts({ session: { status: "active", fresh: true, focusId: "a" }, queue: [ready] }))).toEqual({ kind: "built", item: ready });
+    expect(rowState(c, facts({ parked: [{ conceptId: "a", status: "active" }], queue: [ready] }))).toEqual({ kind: "built", item: ready });
+    expect(rowState(c, facts({ session: { status: "ready", fresh: true, focusId: "a" }, queue: [ready] }))).toEqual({ kind: "built", item: ready });
+  });
+
+  it("is offered where there is a lesson to build again: built and not started, or under way; nowhere else", () => {
+    const queued = item("a", "ready");
+    const offered: RowState[] = [{ kind: "built", item: null }, { kind: "built", item: queued }, { kind: "open" }];
+    const notOffered: RowState[] = [{ kind: "new" }, { kind: "queued", item: queued, position: 1 }, { kind: "building", item: queued }, { kind: "failed", item: queued }, { kind: "due", cards: 2 }, { kind: "mastered" }, { kind: "locked" }];
+    expect(offered.map(canRebuild)).toEqual([true, true, true]);
+    expect(notOffered.map(canRebuild)).toEqual(notOffered.map(() => false));
+  });
+
+  it("follows the queue like any lesson when the one it was to replace is gone", () => {
+    expect(rowState(c, facts({ queue: [again("waiting")] })).kind).toBe("queued");
+    expect(rowState(c, facts({ queue: [again("building")] })).kind).toBe("building");
   });
 });
 

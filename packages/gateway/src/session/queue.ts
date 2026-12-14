@@ -76,26 +76,39 @@ export class LessonQueue {
    * Have a lesson built. `atFront`: it is wanted now ("Start lesson", "Study": QS1), so it goes ahead of everything
    * that is waiting (what is being built finishes first), and, like practice and a roadmap, it isn't held to the
    * most the queue holds.
+   *
+   * `rebuild` ("Build it again", QL1): a new lesson is wanted in place of the one there is on the concept (ready,
+   * under way or set aside), whatever focus that one was built with. Only this gets past "a lesson on it is ready
+   * already". The lesson there is stays, to be gone on with, until the new one is started (`rebuiltStarted`). One
+   * the queue built that was never started is in the queue itself: the new one takes its place at once.
    */
-  add(goalId: string, conceptId: string, context: string | null, atFront = false): QueueRow {
+  add(goalId: string, conceptId: string, context: string | null, atFront = false, rebuild = false): QueueRow {
     this.#store.tidyLessonQueue();
     // The same lesson asked for twice is one lesson (one that failed is tried again). It stays where it is, unless
     // it is wanted now and still has to wait: then it goes to the front.
     const lessons = this.#store.lessonQueue().filter((q) => q.kind === "lesson");
-    const same = lessons.find((q) => q.goalId === goalId && q.conceptId === conceptId && (q.context ?? null) === context);
+    const onConcept = lessons.filter((q) => q.goalId === goalId && q.conceptId === conceptId);
+    let same = onConcept.find((q) => (q.context ?? null) === context);
+    if (rebuild) {
+      // Built and never started, with any focus: replaced at once.
+      for (const built of onConcept.filter((q) => q.state === "ready")) this.remove(built.id);
+      // One asked for before, that waits, is being built or failed: it is the one built again.
+      same = onConcept.find((q) => q.state !== "ready");
+      if (same) this.#store.markRebuild(same.id);
+    }
     if (same && same.state !== "failed") {
       if (atFront && same.state === "waiting") this.#store.queueItemToFront(same.id);
       return this.#store.queueItem(same.id);
     }
-    // A lesson on it is ready (or under way) already: that one is what to open.
-    const already = this.#alreadyThere(goalId, conceptId, context);
+    // A lesson on it is ready (or under way) already: that one is what to open, unless it is to be built again.
+    const already = rebuild ? null : this.#alreadyThere(goalId, conceptId, context);
     if (already) throw new StateError("conflict", already);
     if (same) {
       if (atFront) this.#store.queueItemToFront(same.id);
       return this.retry(same.id);
     }
     if (!atFront && lessons.length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: start or remove one first.`);
-    const row = this.#store.enqueueLesson(goalId, conceptId, context, atFront);
+    const row = this.#store.enqueueLesson(goalId, conceptId, context, atFront, rebuild);
     this.#kick();
     return row;
   }
@@ -133,6 +146,17 @@ export class LessonQueue {
     const row = this.#store.enqueuePlan(goalId, feedback);
     this.#kick();
     return row;
+  }
+
+  /**
+   * A lesson built again was started (QL1): it is the lesson on its concept now. The one it replaces is thrown away
+   * (what was answered in it stays counted), and the queue lets go of its item and of any other lesson it holds
+   * ready on the concept.
+   */
+  rebuiltStarted(goalId: string, conceptId: string): void {
+    this.#preparer.discardReplaced(goalId, conceptId);
+    const ready = this.#store.lessonQueue().filter((q) => q.kind === "lesson" && q.goalId === goalId && q.conceptId === conceptId && q.state === "ready");
+    for (const item of ready) this.remove(item.id);
   }
 
   /** The lesson was finished or thrown away: its practice, waiting or being made, is no longer wanted. */
@@ -328,7 +352,7 @@ export class LessonQueue {
     const conceptId = item.conceptId!;
     const store = this.#store;
     const gone = () => !store.queueItemExists(item.id);
-    // A lesson is being prepared for the goal outside the queue (its page's, or the one made ahead of a study time):
+    // A lesson is being prepared for the goal outside the queue (the one made ahead of a study time, or after a lesson):
     // it finishes first, so two aren't written at once, and one on this very concept is found below, not written again.
     await this.#preparedElsewhere(item.goalId, abort.signal);
     if (gone()) return;
@@ -336,7 +360,10 @@ export class LessonQueue {
     if (abort.signal.aborted) return;
     // Still something a lesson can be made about: it may have become a big topic, been broken down or linked since.
     // (Or studied another way since it was queued: then there is nothing to build.)
-    const why = this.#studyable(item.goalId, conceptId) ?? this.#alreadyThere(item.goalId, conceptId, item.context);
+    // (One built again, QL1, is built though a lesson on its concept is there: read now, it may have been marked since.)
+    const rebuild = store.queueItem(item.id).rebuild;
+    const already = rebuild ? null : this.#alreadyThere(item.goalId, conceptId, item.context);
+    const why = this.#studyable(item.goalId, conceptId) ?? already;
     if (why) return void store.updateQueueItem(item.id, { state: "failed", stage: null, message: why });
     store.updateQueueItem(item.id, { state: "building", stage: "planning", message: null });
     try {

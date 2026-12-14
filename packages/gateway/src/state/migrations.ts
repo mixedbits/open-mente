@@ -932,4 +932,9 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE lesson_queue_next RENAME TO lesson_queue;
   CREATE INDEX lesson_queue_order ON lesson_queue (position);
   `,
+  // 52 — a lesson built again (QL1): asked for from its concept's row, in place of a lesson there is on the concept
+  // (ready, under way or set aside). That lesson stays until the new one is opened.
+  `
+  ALTER TABLE lesson_queue ADD COLUMN rebuild INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

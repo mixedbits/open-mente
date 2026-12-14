@@ -24,6 +24,11 @@ export interface Blueprint {
   context?: string;
   /** Built ahead by the lesson queue (QU1): the learner asked for it, so it stays as built until it is started. */
   queued?: boolean;
+  /**
+   * Built again (QL1) and taken off the shelf: starting it throws away the lesson it was asked for in place of,
+   * which is set aside until then.
+   */
+  replaces?: boolean;
   mode: Goal["mode"];
   nextSlot: { start: string; minutes: number } | null;
 }

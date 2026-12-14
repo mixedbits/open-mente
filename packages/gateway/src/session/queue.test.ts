@@ -870,3 +870,322 @@ describe("a goal's roadmap in the queue (QP1)", () => {
     listening.abort();
   });
 });
+
+describe("a lesson built again (QL1)", () => {
+  const rebuild = (title: string) => call("POST", "/api/lesson-queue", { goal: slug, conceptId: concept[title], front: true, rebuild: true });
+  const study = (title: string) => call("POST", "/api/lesson-queue", { goal: slug, conceptId: concept[title], front: true });
+  const titles = async () => (await list()).items.map((i) => i.conceptTitle);
+  const status = (id: string) => store.session(id).status;
+  /** A lesson on the concept, ready as the goal's current one: or, when one is built for it, that one opened. */
+  const lessonOn = (title: string) => preparer.ensure(goalId, undefined, false, concept[title]!, null);
+  const underWay = (id: string) => store.updateSession(id, { status: "active", startedAt: true, progress: { step: "check" } });
+  /** Press Start in a lesson that was opened. */
+  const start = (id: string) => fetch(`${base}/api/sessions/${id}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  const setAside = () => store.parkedLessons(goalId).map((p) => p.id);
+
+  it("gets past 'ready already' only when asked to; it goes to the front; the lesson there is goes only when the new one is started", async () => {
+    const old = await lessonOn("Photosynthesis");
+    expect(JSON.stringify((await study("Photosynthesis")).body)).toContain("ready already");
+    expect(JSON.stringify((await add("Photosynthesis")).body)).toContain("ready already");
+    queue.hold(true);
+    await add("Respiration");
+    await add("Osmosis");
+    expect((await rebuild("Photosynthesis")).status).toBe(200);
+    expect(await titles()).toEqual(["Photosynthesis", "Respiration", "Osmosis"]);
+    // Asked for twice, it is one lesson.
+    await rebuild("Photosynthesis");
+    expect(await titles()).toEqual(["Photosynthesis", "Respiration", "Osmosis"]);
+    queue.hold(false);
+    await queue.settled();
+    const item = (await list()).items.find((i) => i.conceptTitle === "Photosynthesis")!;
+    expect(item.state).toBe("ready");
+    expect(item.sessionId).not.toBe(old.id);
+    // The one there was is still the goal's lesson, as it was.
+    expect(status(old.id)).toBe("ready");
+    expect(store.currentSession(goalId)?.id).toBe(old.id);
+    // Opened, the new one is the goal's lesson; the old one is set aside, and the new one's item stays in the queue.
+    const opened = await lessonOn("Photosynthesis");
+    expect(opened.id).toBe(item.sessionId);
+    expect(store.currentSession(goalId)?.id).toBe(opened.id);
+    expect(status(old.id)).toBe("ready");
+    expect(setAside()).toEqual([old.id]);
+    expect(await titles()).toEqual(["Photosynthesis", "Respiration", "Osmosis"]);
+    // Opened again before it is started, it is the same lesson: asked for, it stays as built, like one still in the queue.
+    store.db.run("UPDATE sessions SET inputs_hash = 'changed since' WHERE id = ?", opened.id);
+    expect(preparer.isFresh(store.session(opened.id))).toBe(true);
+    expect((await lessonOn("Photosynthesis")).id).toBe(opened.id);
+    // Started, it takes the old one's place: that one is thrown away, and the queue lets the item go.
+    expect((await start(opened.id)).status).toBe(200);
+    expect(status(old.id)).toBe("discarded");
+    expect(await titles()).toEqual(["Respiration", "Osmosis"]);
+    expect(written.filter((t) => t === "Photosynthesis")).toHaveLength(2);
+  });
+
+  it("leaves a lesson under way to be gone on with, even started after it was asked for; opened and not started, the old one is back when the new one is removed", async () => {
+    const old = await lessonOn("Photosynthesis");
+    await rebuild("Photosynthesis");
+    await queue.settled();
+    // Started after the new one was asked for: the new one isn't taken for a lesson made unneeded (as one only queued is).
+    underWay(old.id);
+    store.db.run("UPDATE sessions SET started_at = '2999-01-01T00:00:00Z' WHERE id = ?", old.id);
+    const [item] = (await list()).items;
+    expect(item).toMatchObject({ conceptTitle: "Photosynthesis", state: "ready" });
+    // "The next lesson", with no concept named, is still the one under way.
+    expect((await preparer.ensure(goalId)).id).toBe(old.id);
+    expect(status(old.id)).toBe("active");
+    // The new one is opened, and not started: the one under way is set aside with where the learner was.
+    const opened = await lessonOn("Photosynthesis");
+    expect(opened.id).toBe(item!.sessionId);
+    expect(opened.status).toBe("ready");
+    expect(store.session(old.id)).toMatchObject({ status: "active", progress: { step: "check" } });
+    expect(setAside()).toEqual([old.id]);
+    // Taken out of the queue instead of started: the new one is thrown away, and the old one is the lesson on the concept again.
+    expect((await call("DELETE", `/api/lesson-queue/${item!.id}`)).body.items).toEqual([]);
+    expect(status(opened.id)).toBe("discarded");
+    const back = await lessonOn("Photosynthesis");
+    expect(back).toMatchObject({ id: old.id, status: "active", progress: { step: "check" } });
+  });
+
+  it("removed before it is opened, leaves the lesson there is as it is", async () => {
+    const old = await lessonOn("Photosynthesis");
+    underWay(old.id);
+    await rebuild("Photosynthesis");
+    await queue.settled();
+    const [item] = (await list()).items;
+    await call("DELETE", `/api/lesson-queue/${item!.id}`);
+    expect(status(item!.sessionId!)).toBe("discarded");
+    expect((await lessonOn("Photosynthesis")).id).toBe(old.id);
+  });
+
+  it("started, throws away the lesson set aside on its concept and nothing else: not another concept's, another goal's, nor a finished one", async () => {
+    const finished = await lessonOn("Photosynthesis");
+    store.updateSession(finished.id, { status: "done", endedAt: true });
+    const old = await lessonOn("Photosynthesis");
+    underWay(old.id);
+    const other = await study("Respiration").then(() => queue.settled()).then(() => lessonOn("Respiration"));
+    expect(setAside()).toEqual([old.id]);
+    expect(JSON.stringify((await study("Photosynthesis")).body)).toContain("under way already");
+    // Another goal, with a lesson set aside on a concept of the same name.
+    const elsewhere = store.createGoal({ kind: "competence", statement: "Botany", weeklyHours: 1, targetLevel: "working", mode: "relaxed", language: "en" });
+    const twin = store.addConcept(elsewhere.id, { title: "Photosynthesis", pack: "general", masteryCriteria: "Explain Photosynthesis" });
+    const theirs = await preparer.ensure(elsewhere.id, undefined, false, twin, null);
+    underWay(theirs.id);
+    store.parkSession(theirs.id);
+
+    await rebuild("Photosynthesis");
+    await queue.settled();
+    const opened = await lessonOn("Photosynthesis");
+    expect(opened.id).not.toBe(old.id);
+    // Opened: the goal's lesson on another concept is set aside as usual, and the old one stays set aside.
+    expect(setAside()).toEqual([old.id, other.id]);
+    await start(opened.id);
+    expect(status(old.id)).toBe("discarded");
+    expect(setAside()).toEqual([other.id]);
+    expect(status(other.id)).toBe("ready");
+    expect(status(finished.id)).toBe("done");
+    expect(status(theirs.id)).toBe("active");
+    store.deleteGoal(elsewhere.id);
+  });
+
+  it("still arrives, as a new lesson on the concept, when the old one is finished while it waits", async () => {
+    const old = await lessonOn("Photosynthesis");
+    underWay(old.id);
+    queue.hold(true);
+    await rebuild("Photosynthesis");
+    store.updateSession(old.id, { status: "done", endedAt: true });
+    queue.hold(false);
+    await queue.settled();
+    const [item] = (await list()).items;
+    expect(item).toMatchObject({ conceptTitle: "Photosynthesis", state: "ready" });
+    const opened = await lessonOn("Photosynthesis");
+    expect(opened.id).toBe(item!.sessionId);
+    await start(opened.id);
+    expect(status(old.id)).toBe("done");
+    expect(status(opened.id)).toBe("active");
+    expect((await list()).items).toEqual([]);
+  });
+
+  it("asked for again once it is ready, or opened and not started, is built once more; the lesson it replaces is still there", async () => {
+    const old = await lessonOn("Photosynthesis");
+    underWay(old.id);
+    await rebuild("Photosynthesis");
+    await queue.settled();
+    const first = (await list()).items[0]!.sessionId!;
+    await rebuild("Photosynthesis");
+    await queue.settled();
+    const second = (await list()).items;
+    expect(second).toHaveLength(1);
+    expect(second[0]!.sessionId).not.toBe(first);
+    expect(status(first)).toBe("discarded");
+    expect(status(old.id)).toBe("active");
+    // Opened, then asked for once more instead of started.
+    expect((await lessonOn("Photosynthesis")).id).toBe(second[0]!.sessionId);
+    await rebuild("Photosynthesis");
+    await queue.settled();
+    const third = (await list()).items;
+    expect(third).toHaveLength(1);
+    expect(status(second[0]!.sessionId!)).toBe("discarded");
+    expect(store.session(old.id)).toMatchObject({ status: "active", progress: { step: "check" } });
+    expect((await lessonOn("Photosynthesis")).id).toBe(third[0]!.sessionId);
+  });
+
+  it("takes the place, at once, of a lesson the queue built that was never started, whatever focus it was built with", async () => {
+    await add("Osmosis");
+    await call("POST", "/api/lesson-queue", { goal: slug, conceptId: concept.Osmosis, context: "only water potential" });
+    await queue.settled();
+    const built = (await list()).items.map((i) => i.sessionId!);
+    expect(built).toHaveLength(2);
+    queue.hold(true);
+    await add("Respiration");
+    await rebuild("Osmosis");
+    expect(built.map(status)).toEqual(["discarded", "discarded"]);
+    expect((await list()).items.map((i) => [i.conceptTitle, i.state])).toEqual([
+      ["Osmosis", "waiting"],
+      ["Respiration", "waiting"],
+    ]);
+    queue.hold(false);
+    await queue.settled();
+    expect(built).not.toContain((await lessonOn("Osmosis")).id);
+  });
+
+  it("started, leaves no other lesson ready in the queue on its concept", async () => {
+    const old = await lessonOn("Photosynthesis");
+    queue.hold(true);
+    await rebuild("Photosynthesis");
+    // Asked for with a focus as well, after the rebuild: another lesson on the concept, built beside it.
+    await call("POST", "/api/lesson-queue", { goal: slug, conceptId: concept.Photosynthesis, context: "only the light reactions" });
+    queue.hold(false);
+    await queue.settled();
+    const items = (await list()).items;
+    expect(items.map((i) => i.state)).toEqual(["ready", "ready"]);
+    const opened = await lessonOn("Photosynthesis");
+    const focused = items.find((i) => i.sessionId !== opened.id)!;
+    await start(opened.id);
+    expect((await list()).items).toEqual([]);
+    expect(status(focused.sessionId!)).toBe("discarded");
+    expect(status(old.id)).toBe("discarded");
+    expect(status(opened.id)).toBe("active");
+  });
+
+  it("makes a lesson that was already waiting the one built again, instead of failing it as ready already", async () => {
+    queue.hold(true);
+    await add("Photosynthesis");
+    // A lesson on it came to be another way while it waited.
+    const old = await lessonOn("Photosynthesis");
+    await rebuild("Photosynthesis");
+    queue.hold(false);
+    await queue.settled();
+    const { items } = await list();
+    expect(items.map((i) => [i.conceptTitle, i.state])).toEqual([["Photosynthesis", "ready"]]);
+    expect(items[0]!.sessionId).not.toBe(old.id);
+    expect(status(old.id)).toBe("ready");
+  });
+
+  it("is still one built again after it failed and is tried again, after the models change, and after a restart", async () => {
+    const old = await lessonOn("Photosynthesis");
+    const state = () => store.lessonQueue().map((q) => [q.state, q.rebuild]);
+    mode = "fail";
+    await rebuild("Photosynthesis");
+    await queue.settled();
+    expect(state()).toEqual([["failed", true]]);
+    // Tried again (from the toast or the Queue page): built, not refused as ready already.
+    mode = "hang";
+    await call("POST", `/api/lesson-queue/${store.lessonQueue()[0]!.id}/retry`, {});
+    await until(() => store.lessonQueue()[0]?.state === "building");
+    // The models change while it is built: it waits, and is built again with the new ones.
+    queue.hold(true);
+    queue.modelsChanged();
+    await queue.settled();
+    expect(state()).toEqual([["waiting", true]]);
+    // The app stops and starts again.
+    store.tidyLessonQueue(true);
+    expect(state()).toEqual([["waiting", true]]);
+    mode = "answer";
+    queue.hold(false);
+    await queue.settled();
+    expect(state()).toEqual([["ready", true]]);
+    expect(status(old.id)).toBe("ready");
+  });
+});
+
+describe("the lesson page takes a lesson and writes none (takeOnly, QL1)", () => {
+  const take = (chosen: string | null, context: string | null = null) => preparer.ensure(goalId, undefined, false, chosen, context, true);
+
+  it("hands over what is built: the goal's lesson, one from the queue, one set aside", async () => {
+    await add("Osmosis");
+    await queue.settled();
+    const built = (await list()).items[0]!.sessionId;
+    expect((await take(concept.Osmosis!)).id).toBe(built);
+    expect((await take(concept.Osmosis!)).id).toBe(built);
+    expect((await take(null)).id).toBe(built);
+    expect(written).toEqual(["Osmosis"]);
+  });
+
+  it("refuses, as not ready, where a lesson would have to be written: nothing is written, cancelled or set aside", async () => {
+    await expect(take(concept.Osmosis!)).rejects.toThrow("isn't ready");
+    await expect(take(null)).rejects.toThrow("isn't ready");
+    await expect(take(null, "with a focus")).rejects.toThrow("isn't ready");
+    // With a lesson under way on another concept: it stays the goal's lesson.
+    const first = await preparer.ensure(goalId, undefined, false, concept.Photosynthesis!, null);
+    store.updateSession(first.id, { status: "active", startedAt: true });
+    written = [];
+    await expect(take(concept.Osmosis!)).rejects.toThrow("isn't ready");
+    expect(store.currentSession(goalId)?.id).toBe(first.id);
+    expect(store.parkedLessons(goalId)).toEqual([]);
+    expect(written).toEqual([]);
+    // Over the route, the page is told so in words it knows.
+    const res = await fetch(`${base}/api/goals/${slug}/session/prepare`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conceptId: concept.Osmosis, takeOnly: true }) });
+    expect(await res.text()).toMatch(/event: error[\s\S]*isn't ready/);
+    expect(written).toEqual([]);
+  });
+
+  it("joins a preparation in flight; if that lesson comes out of date, it isn't written again from here", async () => {
+    mode = "held";
+    const ahead = preparer.prepare(goalId);
+    await until(() => holding);
+    const joined = take(null);
+    mode = "answer";
+    release();
+    expect((await joined).id).toBe((await ahead).id);
+    expect(written).toHaveLength(1);
+
+    // Again, and this time the lesson is out of date as it finishes.
+    store.db.run("UPDATE sessions SET status = 'discarded' WHERE goal_id = ? AND status = 'ready'", goalId);
+    mode = "held";
+    const second = preparer.prepare(goalId);
+    await until(() => holding);
+    const fresh = vi.spyOn(preparer, "isFresh").mockReturnValue(false);
+    const refused = expect(take(null)).rejects.toThrow("isn't ready");
+    mode = "answer";
+    release();
+    await second;
+    await refused;
+    fresh.mockRestore();
+    expect(written).toHaveLength(2);
+  });
+
+  it("makes the session of reviews alone, when there is nothing new to teach", async () => {
+    const empty = store.createGoal({ kind: "competence", statement: "Nothing to teach", weeklyHours: 1, targetLevel: "working", mode: "relaxed", language: "en" });
+    const session = await preparer.ensure(empty.id, undefined, false, null, null, true);
+    expect(session.status).toBe("ready");
+    expect((session.blueprint as { focus?: unknown }).focus ?? null).toBeNull();
+    expect(written).toEqual([]);
+    store.deleteGoal(empty.id);
+  });
+});
+
+describe("Study on another concept while a lesson is under way (QL1)", () => {
+  it("is built through the queue with the lesson under way untouched; started, it sets that lesson aside", async () => {
+    const first = await preparer.ensure(goalId, undefined, false, concept.Photosynthesis!, null);
+    store.updateSession(first.id, { status: "active", startedAt: true, progress: { step: "check" } });
+    const asked = await call("POST", "/api/lesson-queue", { goal: slug, conceptId: concept.Respiration, front: true });
+    expect(asked.status).toBe(200);
+    await queue.settled();
+    expect((await list()).items.map((i) => [i.conceptTitle, i.state])).toEqual([["Respiration", "ready"]]);
+    expect(store.currentSession(goalId)).toMatchObject({ id: first.id, status: "active" });
+    const second = await preparer.ensure(goalId, undefined, false, concept.Respiration!, null);
+    expect(store.currentSession(goalId)?.id).toBe(second.id);
+    expect(store.parkedLessons(goalId).map((p) => [p.id, p.status, p.progress])).toEqual([[first.id, "active", { step: "check" }]]);
+    expect(written).toEqual(["Photosynthesis", "Respiration"]);
+  });
+});

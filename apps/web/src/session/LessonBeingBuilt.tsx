@@ -1,0 +1,64 @@
+import type { Estimate } from "../api.ts";
+import { BeingMadePanel } from "../BeingMadePanel.tsx";
+import { ActionCost } from "../CostEstimate.tsx";
+import type { LessonBuildStatus } from "./opening.ts";
+
+/** What the queue is doing with the lesson now. */
+function happeningNow(status: LessonBuildStatus, taking: boolean): string {
+  if (taking || status.kind === "ready") return "Opening your lesson";
+  if (status.kind !== "building") return "Waiting its turn in the queue";
+  if (status.stage === "lesson") return "Writing the explanation";
+  return "Choosing what to cover";
+}
+
+/**
+ * The lesson page while its lesson is built through the queue (QL1): what is happening, that it goes on in the
+ * background, and a way to try again when it failed or was taken out of the queue.
+ */
+export function LessonBeingBuilt({ status, taking, cost, onRetry }: {
+  status: LessonBuildStatus;
+  /** The built lesson is being taken off the shelf now (its item leaves the queue as it is). */
+  taking: boolean;
+  /** What building a lesson takes. */
+  cost: Estimate | null | undefined;
+  onRetry: () => void;
+}) {
+  if (taking) return beingBuilt(status, taking);
+  if (status.kind === "failed") {
+    return (
+      <div className="panel practice-making failed" role="alert">
+        <h2>Your lesson couldn&rsquo;t be built</h2>
+        <p className="error-text">{status.message}</p>
+        <div className="actions">
+          <button type="button" className="btn secondary" onClick={onRetry}>Try again</button>
+          <ActionCost estimate={cost} />
+        </div>
+      </div>
+    );
+  }
+
+  if (status.kind === "stopped") {
+    return (
+      <div className="panel practice-making" role="status">
+        <h2>Your lesson isn&rsquo;t being built</h2>
+        <p className="muted">It was taken out of the queue before it was ready.</p>
+        <div className="actions">
+          <button type="button" className="btn secondary" onClick={onRetry}>Build it</button>
+          <ActionCost estimate={cost} />
+        </div>
+      </div>
+    );
+  }
+
+  return beingBuilt(status, taking);
+}
+
+function beingBuilt(status: LessonBuildStatus, taking: boolean) {
+  return (
+    <BeingMadePanel
+      title="Building your lesson"
+      now={happeningNow(status, taking)}
+      hint="This runs in the background, ahead of the lessons that are waiting. You can go on to anything else: the note at the bottom of the window follows you and says when it’s ready. Stay here, and the lesson opens by itself."
+    />
+  );
+}

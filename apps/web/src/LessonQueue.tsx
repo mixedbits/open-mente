@@ -35,6 +35,10 @@ function openLabel(item: QueueItem): string {
   return "Open";
 }
 
+/** For a lesson built again that is ready (QL1): what starting it does to the lesson it replaces. */
+const REBUILT_READY = "Built again: the lesson it replaces is thrown away when you start this one.";
+const rebuiltReady = (item: QueueItem) => !!item.rebuild && item.state === "ready";
+
 /** What the toast calls a queue item, by what it is and where it stands. */
 export function toastTitle(item: QueueItem): string {
   if (isPlan(item)) {
@@ -146,6 +150,7 @@ export function LessonQueue({
                     {learners.length > 1 && <> · for {nameOf(item)}</>}
                   </span>
                   {item.context && <span className="hint">{isPlan(item) ? "Changes asked for" : "Focus"}: {item.context}</span>}
+                  {rebuiltReady(item) && <span className="hint">{REBUILT_READY}</span>}
                   <span className={item.state === "failed" ? "error-text" : item.state === "building" ? "muted thinking" : "muted"}>{stateText(item, before)}</span>
                 </div>
                 <div className="queue-actions">
@@ -287,6 +292,7 @@ export function QueueToast({
           {learners.length > 1 && ` · for ${item.learnerName ?? "you"}`}
         </span>
         {item.state !== "ready" && <span className={item.state === "failed" ? "error-text toast-error" : item.state === "building" ? "muted thinking" : "muted"} {...(item.state === "failed" ? { title: stateText(item, ahead) } : {})}>{view.held && item.state !== "failed" ? "Paused while you change models" : stateText(item, ahead)}</span>}
+        {rebuiltReady(item) && mine && <span className="hint">{REBUILT_READY}</span>}
         {item.state === "ready" && !mine && <span className="hint">Show {item.learnerName ?? "that learner"} to {openLabel(item).toLowerCase()} it.</span>}
         {others > 0 && <span className="hint">{others} more in the queue</span>}
         {error && <span className="error-text">{error}</span>}
