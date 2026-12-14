@@ -242,6 +242,18 @@ try {
   await page.locator("textarea").first().fill(GOAL.why);
   await page.getByText("Rusty", { exact: true }).click();
   await page.locator('input[type="number"]').fill("2");
+  // GD1: what was typed is kept as a draft: a reload of the window finds the form as it was left.
+  await page.reload();
+  await page.getByText("Your draft from before, as you left it.").waitFor({ timeout: 15_000 });
+  const keptStatement = await page.locator('input[required][maxlength="200"]').inputValue();
+  const keptWhy = await page.locator("textarea").first().inputValue();
+  const keptHours = await page.locator('input[type="number"]').inputValue();
+  const keptRusty = await page.getByRole("radio", { name: "Rusty", exact: true }).isChecked();
+  if (keptStatement !== GOAL.statement || keptWhy !== GOAL.why || keptHours !== "2" || !keptRusty) {
+    throw new Error(`the new-goal form's draft wasn't restored: ${JSON.stringify({ keptStatement, keptWhy, keptHours, keptRusty })}`);
+  }
+  await shot(page, "01a-goal-form-draft");
+  log("goal form: the draft typed is kept across a reload");
   // Start from a document: a PDF read in the browser fills the field the planner reads.
   if (!(science || programming || history || writing || artGoal || skill)) {
     const pdf = makePdf(["My reading list", "1. Limits and continuity", "2. The derivative as a rate of change", "3. The chain rule"], "Figure 1: A secant line through two points of a curve, approaching the tangent as a limit.");

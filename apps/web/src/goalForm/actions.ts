@@ -1,5 +1,6 @@
 import * as api from "../api.ts";
 import type { GoalInput, GoalSummary } from "../api.ts";
+import { browserStorage, clearDraft } from "./draft.ts";
 import type { GoalFormState } from "./state.ts";
 
 /** What saving an edited goal sends: its scope only while the roadmap isn't started, and a rebuild when the scope changed. */
@@ -65,7 +66,7 @@ async function keepDocument(form: GoalFormState, created: GoalSummary, pdf: File
 
 /** What the goal form's buttons do: save it (create or update) and delete it. */
 export function goalFormActions(form: GoalFormState) {
-  const { editing, wholePdf, pdf, sourceText, setBusy, setError, setReading, onCreated, onDeleted } = form;
+  const { editing, learnerId, wholePdf, pdf, sourceText, setBusy, setError, setReading, onCreated, onDeleted } = form;
 
   async function remove() {
     if (!editing) return;
@@ -90,6 +91,7 @@ export function goalFormActions(form: GoalFormState) {
         return;
       }
       const created = await api.createGoal(newGoal(form));
+      clearDraft(browserStorage(), learnerId);
       if (wholePdf && pdf && sourceText.trim()) {
         await keepDocument(form, created, pdf);
         return;

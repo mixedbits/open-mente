@@ -18,14 +18,21 @@ function pageLede({ editing, started }: GoalFormState): string {
   return "Changes apply right away. If you have a roadmap, its time estimate updates to match.";
 }
 
-/** The page's title and the line under it. */
+/** The page's title and the line under it, and a draft from before, if one was restored. */
 export function pageHead(form: GoalFormState) {
+  const { draftShown, clearForm } = form;
   return (
     <div className="page-head">
       <h1>{pageTitle(form)}</h1>
       <p className="lede">
         {pageLede(form)}
       </p>
+      {draftShown && (
+        <p className="alert muted-alert" role="status">
+          Your draft from before, as you left it.{" "}
+          <button type="button" className="link" onClick={clearForm}>Clear form</button>
+        </p>
+      )}
     </div>
   );
 }
@@ -80,7 +87,14 @@ function documentLabel({ kind, dated }: GoalFormState): string {
 
 /** A new goal's document: a syllabus or an exam outline, or material to learn from. */
 export function documentSection(form: GoalFormState) {
-  const { dated, wholePdf, pdf, setPdf, sourceText, setSourceText } = form;
+  const { dated, wholePdf, pdf, setPdf, pdfLost, setPdfLost, sourceText, setSourceText } = form;
+
+  /** A file chosen: what it read goes in the box, and a PDF lost since the app closed is no longer missed. */
+  function chooseFile(text: string) {
+    setSourceText(text);
+    setPdfLost(false);
+  }
+
   return (
     <div className="section">
       <h2>{documentHeading(form)}</h2>
@@ -90,7 +104,7 @@ export function documentSection(form: GoalFormState) {
           <em>{dated ? "optional, but your roadmap follows it exactly" : "optional: your roadmap is built around what it covers"}</em>
         </span>
         {/* (A syllabus or an exam outline says what a course covers: it isn't what is taught from, so it stays text.) */}
-        <FileTextButton maxChars={60000} onText={(text) => setSourceText(text)} {...(wholePdf ? { onPdf: setPdf } : {})} />
+        <FileTextButton maxChars={60000} onText={chooseFile} {...(wholePdf ? { onPdf: setPdf } : {})} />
         {wholePdf && pdf && (
           <span className="hint">
             The whole of <strong>{pdf.name}</strong> is kept with this goal, with its figures: your roadmap is planned from all of it, and lessons teach from the pages about each concept and show
@@ -98,6 +112,7 @@ export function documentSection(form: GoalFormState) {
             <button type="button" className="link" onClick={() => setPdf(null)}>Use only the text below</button>
           </span>
         )}
+        {wholePdf && !pdf && pdfLost && <span className="hint">Choose the PDF again: files aren't kept after the app closes.</span>}
         <textarea
           rows={5}
           value={sourceText}
