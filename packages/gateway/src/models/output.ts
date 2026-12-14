@@ -1,12 +1,30 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { Context } from "@openclaw/ai";
 import { currentUsageScope } from "../usage/scope.ts";
 
 /**
  * What a queue item's model calls wrote, as they wrote it (QO1): kept in memory for the debugging view on the Queue
- * page, never saved. Past this many characters an item's record lets go of its oldest calls first, then of the start
- * of the call being written.
+ * page, never saved. Past this many characters (the prompts counted too) an item's record lets go of its oldest calls
+ * first, then of the start of the call being written.
  */
 export const OUTPUT_CAP = 200_000;
+
+/** The most of one call's prompt that is kept (QO3): past it, the middle is left out, its start and end kept. */
+export const PROMPT_CAP = 50_000;
+
+/** One message a call was sent: who it is from ("user", "assistant"…) and its text, an image as "[image]". */
+export interface OutputMessage {
+  role: string;
+  text: string;
+}
+
+/** What a call was sent (QO3): the system prompt and the messages. */
+export interface OutputPrompt {
+  system: string;
+  messages: OutputMessage[];
+}
+
+const NO_PROMPT: OutputPrompt = { system: "", messages: [] };
 
 export type OutputCallState = "writing" | "done" | "failed" | "cancelled";
 
@@ -19,6 +37,8 @@ export interface OutputCall {
   /** The model, as provider/model. */
   model: string;
   startedAt: string;
+  /** What it was sent. */
+  prompt: OutputPrompt;
   /** What the model wrote while thinking, when it is sent as text. */
   thinking: string;
   text: string;
@@ -43,9 +63,66 @@ export type OutputEvent =
 
 export type OutputListener = (e: OutputEvent) => void;
 
-/** The size of a call's text, thinking included. */
+/** The size of a prompt's text: the system prompt and every message's. */
+function promptSize(prompt: OutputPrompt): number {
+  let size = prompt.system.length;
+  for (const m of prompt.messages) size += m.text.length;
+  return size;
+}
+
+/** The size of a call's text, its prompt and thinking included. */
 function sizeOf(call: OutputCall): number {
-  return call.thinking.length + call.text.length;
+  return promptSize(call.prompt) + call.thinking.length + call.text.length;
+}
+
+/**
+ * A prompt kept to PROMPT_CAP. Its text is read as one (the system prompt, then each message in turn) and the middle
+ * of that is left out, with a marker saying how much where the cut starts; a message left out whole is dropped.
+ */
+function cutPrompt(prompt: OutputPrompt): OutputPrompt {
+  const size = promptSize(prompt);
+  if (size <= PROMPT_CAP) return prompt;
+  const leftOut = size - PROMPT_CAP;
+  const from = Math.floor(PROMPT_CAP / 2);
+  const to = from + leftOut;
+  const marker = `\n… ${leftOut} characters left out …\n`;
+  let at = 0;
+  let marked = false;
+  /** What is kept of the next piece of text, at `at` in the prompt. */
+  const keep = (text: string): string => {
+    const start = at;
+    at += text.length;
+    if (at <= from || start >= to) return text;
+    const head = text.slice(0, Math.max(0, from - start));
+    const tail = text.slice(Math.min(text.length, to - start));
+    if (marked) return head + tail;
+    marked = true;
+    return head + marker + tail;
+  };
+  const system = keep(prompt.system);
+  const messages: OutputMessage[] = [];
+  for (const m of prompt.messages) {
+    const text = keep(m.text);
+    if (text) messages.push({ role: m.role, text });
+  }
+  return { system, messages };
+}
+
+/** A message's content as text: each text part, an image as "[image]"; anything else (thinking, tool calls) left out. */
+function messageText(content: Context["messages"][number]["content"]): string {
+  if (typeof content === "string") return content;
+  const parts: string[] = [];
+  for (const part of content) {
+    if (part.type === "text") parts.push(part.text);
+    else if (part.type === "image") parts.push("[image]");
+  }
+  return parts.join("\n");
+}
+
+/** What a call is sent, as the record keeps it. */
+function promptOf(context: Context): OutputPrompt {
+  const messages = context.messages.map((m) => ({ role: m.role, text: messageText(m.content) }));
+  return cutPrompt({ system: context.systemPrompt ?? "", messages });
 }
 
 /** What one queue item's build wrote, call by call. */
@@ -72,10 +149,12 @@ export class OutputRecord {
   }
 
   /** A model call starts. Returns its id, or null when the build is over (nothing more is kept). */
-  startCall(purpose: string | null, model: string): number | null {
+  startCall(purpose: string | null, model: string, prompt: OutputPrompt = NO_PROMPT): number | null {
     if (this.#ended) return null;
-    const call: OutputCall = { id: this.#nextId++, purpose, model, startedAt: new Date().toISOString(), thinking: "", text: "", state: "writing", message: null };
+    const call: OutputCall = { id: this.#nextId++, purpose, model, startedAt: new Date().toISOString(), prompt, thinking: "", text: "", state: "writing", message: null };
     this.#calls.push(call);
+    this.#size += promptSize(prompt);
+    this.#trim();
     this.#emit({ type: "call", call: { ...call } });
     return call.id;
   }
@@ -110,7 +189,10 @@ export class OutputRecord {
     return this.#calls.find((c) => c.id === id);
   }
 
-  /** Keep to the cap: the oldest calls go first; then the start of the last one, its thinking before its text. */
+  /**
+   * Keep to the cap: the oldest calls go first; then the start of the last one, its thinking before its text. Its
+   * prompt stays: it is kept to PROMPT_CAP, well under the cap.
+   */
   #trim(): void {
     while (this.#size > OUTPUT_CAP && this.#calls.length > 1) {
       const oldest = this.#calls.shift()!;
@@ -174,12 +256,12 @@ function safely(step: () => void): void {
 }
 
 /** Where the model call starting now writes its output, or null when it is made outside a queue item's build. */
-export function outputFor(model: string): CallOutput | null {
+export function outputFor(model: string, context: Context): CallOutput | null {
   const record = storage.getStore();
   if (!record) return null;
   let id: number | null = null;
   safely(() => {
-    id = record.startCall(currentUsageScope().purpose ?? null, model);
+    id = record.startCall(currentUsageScope().purpose ?? null, model, promptOf(context));
   });
   if (id === null) return null;
   const callId: number = id;

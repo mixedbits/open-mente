@@ -133,7 +133,7 @@ export async function streamText(
   let failure: string | null = null;
   const started = performance.now();
   // Inside a queue item's build, what the model writes is kept for the Queue page to show (QO1).
-  const output = outputFor(ref);
+  const output = outputFor(ref, context);
   try {
     const model = buildModel(target, options.images ?? false, options.maxTokens);
     for await (const event of streamer.streamSimple(model, context, {
