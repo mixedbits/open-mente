@@ -713,6 +713,8 @@ try {
   const shown = drawer.locator(".tutor-artwork").last();
   const named = await shown.locator("img, .find-link").first().waitFor({ timeout: 120_000 }).then(() => true, () => false);
   if (await drawer.getByText(/ARTWORK:/).count()) throw new Error("the tutor's ARTWORK line should be a picture, not text");
+  // The tutor named a work, but the app never showed it or a link to find it: the app's fault, not the model's.
+  if (!named && (await shown.count())) throw new Error(`the tutor named a work of art, but neither the picture nor a link to find it was shown: ${(await shown.innerText()).slice(0, 200)}`);
   if (!named) {
     modelMiss(`asked to see a work of art, the tutor named none: ${(await drawer.locator(".bubble.assistant").last().innerText()).slice(0, 200)}`);
   } else {
@@ -2610,10 +2612,12 @@ try {
     const offered = tutor.locator(".tutor-goals li:not(.hint)");
     // The goal started from the tutor's suggestion; none when the tutor suggested none (a miss, below).
     let goalName = "none: the tutor suggested no goals";
+    let startedFromTutor = false;
     if (!(await offered.count())) {
       modelMiss(`asked for learning goals, the tutor suggested none to start: ${(await tutor.locator(".tutor-reply").last().innerText()).slice(0, 200)}`);
     } else {
       goalName = await offered.first().locator("strong").innerText();
+      startedFromTutor = true;
       await offered.first().getByRole("button", { name: "Start goal" }).click();
       await offered.first().getByRole("button", { name: "Open goal" }).waitFor({ timeout: 15_000 });
       // It is listed with the goals, not under Research, and you're still in the space.
@@ -2672,7 +2676,8 @@ try {
     // The Goals tab (RN3b): what was started from the space, and goals recommended for the document when asked (the button says what it costs).
     await room.locator(".lesson-rail").getByRole("button", { name: "Goals" }).click();
     const goalsTab = room.locator(".space-goals");
-    await goalsTab.getByRole("list", { name: "Goals started from this space" }).locator("li").first().waitFor({ timeout: 10_000 });
+    // The goal started from the tutor's suggestion is listed (none when the tutor suggested none: a miss, above).
+    if (startedFromTutor) await goalsTab.getByRole("list", { name: "Goals started from this space" }).locator("li").first().waitFor({ timeout: 10_000 });
     await goalsTab.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
     await goalsTab.getByRole("button", { name: "Recommend goals" }).click();
     await goalsTab.getByRole("button", { name: "Recommend again" }).waitFor({ timeout: 120_000 });
