@@ -11,6 +11,14 @@ import { StateError, type Store } from "../state/store.ts";
  * by the codes it gave; the learner decides whether to use one. One or two tutor calls, kept with the topic.
  */
 
+/**
+ * Room for the two answers (T20). Current Claude models think before they answer, and the thinking counts against the
+ * limit: at 400 tokens the short list of names was cut off before it ended, and the check failed. Only the tokens used
+ * are paid for, so the room costs nothing unless it is used.
+ */
+const NAMES_MAX_TOKENS = 4_000;
+const VERDICTS_MAX_TOKENS = 6_000;
+
 /** How many goals are put to the tutor, and how many of each one's concepts. */
 const GOALS = 12;
 const CONCEPTS = 40;
@@ -74,7 +82,7 @@ export async function judgeTopicFit(deps: LlmDeps, store: Store, conceptId: stri
   const byCode = (code: string) => (/^g(\d+)$/i.exec(code) ? candidates[Number(/^g(\d+)$/i.exec(code)![1]) - 1] : undefined);
 
   // First the names alone.
-  const first = await jsonCall(deps, "tutor", "goals", NAMES_SYSTEM, [...about, "The learner's other goals, by name:", ...candidates.map((g, i) => `G${i + 1}: ${flat(g.statement.slice(0, 200))}`)].join("\n"), NamesSchema, { maxTokens: 400 });
+  const first = await jsonCall(deps, "tutor", "goals", NAMES_SYSTEM, [...about, "The learner's other goals, by name:", ...candidates.map((g, i) => `G${i + 1}: ${flat(g.statement.slice(0, 200))}`)].join("\n"), NamesSchema, { maxTokens: NAMES_MAX_TOKENS });
   let model = first.model;
   const possible = [...new Set(first.value.possible.map(byCode).filter((g) => !!g))];
   const verdicts: TopicFit["verdicts"] = [];
@@ -94,7 +102,7 @@ export async function judgeTopicFit(deps: LlmDeps, store: Store, conceptId: stri
         }),
       ].join("\n"),
       Schema,
-      { maxTokens: 1500 },
+      { maxTokens: VERDICTS_MAX_TOKENS },
     );
     model = second.model;
     for (const v of second.value.goals) {
