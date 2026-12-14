@@ -1470,10 +1470,17 @@ try {
       const opened = await outputIcon.click({ timeout: 5_000 }).then(() => true, () => false);
       if (opened) {
         const dialog = page.getByRole("dialog", { name: /^Model output: / });
-        const wrote = await dialog.locator(".queue-output-head").first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        // A call's heading shows, or the panel goes (the problems were made): whichever comes first.
+        const heading = dialog.locator(".queue-output-head").first();
+        await heading.or(page.locator(".practice-placeholder").first()).waitFor({ state: "attached", timeout: 60_000 }).catch(() => {});
+        await page.waitForFunction(() => document.querySelector("dialog .queue-output-head") || !document.querySelector(".panel.next.working"), undefined, { timeout: 60_000 }).catch(() => {});
+        const wrote = await heading.isVisible();
         if (wrote) await shot(page, "07-practice-model-output");
         // Gone with the panel when the problems were made meanwhile.
         await dialog.getByRole("button", { name: "Close" }).click({ timeout: 5_000 }).catch(() => {});
+        // Never left open: an open dialog makes the rest of the page inert for the steps after this one.
+        if (await dialog.isVisible()) await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached", timeout: 5_000 });
         if (wrote) log("practice: the panel's icon opened the model output as it was written");
       }
       // PQ1: the problems are made through the queue, so they go on being made when the lesson is left: the
