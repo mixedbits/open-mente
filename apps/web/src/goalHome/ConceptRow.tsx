@@ -2,7 +2,7 @@ import type { ConceptView } from "../api.ts";
 import { Reviews } from "../Reviews.tsx";
 import { conceptLabel, conceptProgress, MASTERED_AT } from "./conceptText.ts";
 import { RowActions } from "./rowActions.tsx";
-import { BreakDownPanel, LinkingPanel } from "./rowPanels.tsx";
+import { BreakDownPanel, BuildAgainPanel, LinkingPanel } from "./rowPanels.tsx";
 import type { RowTools } from "./rowTools.ts";
 
 /** What has been done on the concept so far, under its title. */
@@ -31,6 +31,7 @@ export function ConceptRow({ c, index, rows }: { c: ConceptView; index: number |
   const { goal, next, byId, reviewing, setReviewing, onOpenGoal, onChanged } = rows;
   const { breaking, setBreaking } = rows.breakDown;
   const { linking, rowError } = rows.sameAs;
+  const { again } = rows.buildAgain;
   const { queueError, dueByConcept } = rows.lessons;
   return (
     <li className={`${c.status} goal-row`}>
@@ -73,6 +74,7 @@ export function ConceptRow({ c, index, rows }: { c: ConceptView; index: number |
       )}
       {linking?.id === c.id && <LinkingPanel c={c} linking={linking} sameAs={rows.sameAs} />}
       {breaking?.id === c.id && <BreakDownPanel c={c} breaking={breaking} breakDown={rows.breakDown} asOneConcept={rows.asOneConcept} />}
+      {again?.id === c.id && <BuildAgainPanel c={c} again={again} rows={rows} />}
     </li>
   );
 }

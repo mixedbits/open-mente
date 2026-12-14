@@ -2,6 +2,14 @@ import type { ConceptView, GoalEstimate, GoalSummary, QueueItem } from "../api.t
 import type { useBreakDown, useSameAs } from "./conceptChanges.ts";
 import type { useLessonRows } from "./useLessonRows.ts";
 
+/** "Build it again" (QF1): the concept whose lesson is to be built again, and the focus typed for the new one. */
+export interface BuildAgain {
+  id: string;
+  focus: string;
+  /** The lesson there is was built by the queue and never started: the new one takes its place at once. */
+  replacedAtOnce: boolean;
+}
+
 /** What a concept's row reads and can do: the page's state for the rows, and the ways out of the page. */
 export interface RowTools {
   goal: GoalSummary["goal"];
@@ -14,6 +22,7 @@ export interface RowTools {
   lessons: ReturnType<typeof useLessonRows>;
   breakDown: ReturnType<typeof useBreakDown>;
   sameAs: ReturnType<typeof useSameAs>;
+  buildAgain: { again: BuildAgain | null; setAgain: (again: BuildAgain | null) => void };
   /** Returns whether it worked. */
   asOneConcept: (conceptId: string) => Promise<boolean>;
   ownRoadmap: (id: string) => Promise<void>;

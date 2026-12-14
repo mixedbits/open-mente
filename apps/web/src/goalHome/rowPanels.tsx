@@ -1,5 +1,7 @@
 import type { ConceptView } from "../api.ts";
-import type { RowTools } from "./rowTools.ts";
+import { ActionCost } from "../CostEstimate.tsx";
+import type { BuildAgain, RowTools } from "./rowTools.ts";
+import { FOCUS_PLACEHOLDER } from "./UpNext.tsx";
 
 type SameAs = RowTools["sameAs"];
 type BreakDown = RowTools["breakDown"];
@@ -84,6 +86,50 @@ export function BreakDownPanel({ c, breaking, breakDown: { setBreaking, breakDow
             Study it as one concept instead
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Under a concept's row: "Build it again" (QL1), with what the new lesson should focus on (QF1). Left empty, the
+ * lesson is built with no focus.
+ */
+export function BuildAgainPanel({ c, again, rows }: { c: ConceptView; again: BuildAgain; rows: RowTools }) {
+  const { setAgain } = rows.buildAgain;
+  const close = () => setAgain(null);
+  const build = () => {
+    rows.lessons.rebuild(c, again.focus.trim() || null);
+    close();
+  };
+  let whatHappens = "gets a new lesson in place of this one, built first: this one stays until you start the new one.";
+  if (again.replacedAtOnce) whatHappens = "gets a new lesson in place of this one, built first.";
+  return (
+    <div
+      className="break-down"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") close();
+      }}
+    >
+      <p className="muted">
+        <strong>{c.title}</strong> {whatHappens}
+      </p>
+      <label className="field">
+        <span>What should it focus on? <em>optional</em></span>
+        <textarea
+          rows={2}
+          value={again.focus}
+          maxLength={1000}
+          placeholder={FOCUS_PLACEHOLDER}
+          // Opened from the row's menu: the keyboard goes where the next thing to do is.
+          autoFocus
+          onChange={(e) => setAgain({ ...again, focus: e.target.value })}
+        />
+      </label>
+      <div className="actions">
+        <button type="button" className="btn secondary small" onClick={build}>Build it again</button>
+        <ActionCost estimate={rows.estimate?.session} per="a lesson" />
+        <button type="button" className="btn ghost small" onClick={close}>Cancel</button>
       </div>
     </div>
   );

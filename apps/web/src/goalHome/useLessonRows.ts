@@ -101,11 +101,14 @@ export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, o
     setQueueError(null);
     change.then(setQueueView).catch((e: Error) => setQueueError({ id: c.id, message: e.message }));
   };
-  /** "Build it again" (QL1): a new lesson in place of the one there is, built first; the queue's toast takes over. */
-  const rebuild = (c: { id: string }) => {
+  /**
+   * "Build it again" (QL1): a new lesson in place of the one there is, built first; the queue's toast takes over.
+   * `context`: what the learner asked it to focus on (QF1).
+   */
+  const rebuild = (c: { id: string }, context: string | null) => {
     setQueueError(null);
     api
-      .rebuildLesson(goal.slug, c.id)
+      .rebuildLesson(goal.slug, c.id, context)
       .then((q) => {
         setQueueView(q);
         onQueued?.();

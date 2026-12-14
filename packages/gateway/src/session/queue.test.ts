@@ -1290,6 +1290,74 @@ describe("a lesson built again (QL1)", () => {
   });
 });
 
+describe("a lesson built again with a focus (QF1)", () => {
+  const rebuild = (title: string, context: string | null) => call("POST", "/api/lesson-queue", { goal: slug, conceptId: concept[title], context, front: true, rebuild: true });
+  const withFocus = (title: string, context: string) => call("POST", "/api/lesson-queue", { goal: slug, conceptId: concept[title], context });
+  /** Each item's focus, and whether it is one built again. */
+  const focuses = () => store.lessonQueue().map((q) => [q.context, q.rebuild]);
+  const focusOf = (sessionId: string) => (store.session(sessionId).blueprint as { context?: string | null }).context ?? null;
+
+  it("builds the new lesson with the focus asked for; the lesson there is stays as it was", async () => {
+    const old = await preparer.ensure(goalId, undefined, false, concept.Photosynthesis!, null);
+    expect((await rebuild("Photosynthesis", "  more word problems ")).status).toBe(200);
+    await queue.settled();
+    const { items } = await list();
+    expect(items.map((i) => i.state)).toEqual(["ready"]);
+    expect(focuses()).toEqual([["more word problems", true]]);
+    expect(focusOf(items[0]!.sessionId!)).toBe("more word problems");
+    expect(store.session(old.id).status).toBe("ready");
+    // Opened with its focus (as its row, the toast and the Queue page open it): it is the new lesson.
+    expect((await preparer.ensure(goalId, undefined, false, concept.Photosynthesis!, "more word problems")).id).toBe(items[0]!.sessionId);
+  });
+
+  it("gives a lesson that was waiting the focus now asked for, or none", async () => {
+    queue.hold(true);
+    await withFocus("Photosynthesis", "only the light reactions");
+    await rebuild("Photosynthesis", "more word problems");
+    expect(focuses()).toEqual([["more word problems", true]]);
+    await rebuild("Photosynthesis", null);
+    expect(focuses()).toEqual([[null, true]]);
+    await rebuild("Photosynthesis", "with diagrams");
+    queue.hold(false);
+    await queue.settled();
+    const { items } = await list();
+    expect(items.map((i) => i.state)).toEqual(["ready"]);
+    expect(focusOf(items[0]!.sessionId!)).toBe("with diagrams");
+  });
+
+  it("gives a lesson that failed the focus now asked for, or none, and tries it again", async () => {
+    mode = "fail";
+    await withFocus("Photosynthesis", "only the light reactions");
+    await queue.settled();
+    expect(store.lessonQueue().map((q) => q.state)).toEqual(["failed"]);
+    await rebuild("Photosynthesis", "more word problems");
+    await queue.settled();
+    expect(store.lessonQueue().map((q) => q.state)).toEqual(["failed"]);
+    expect(focuses()).toEqual([["more word problems", true]]);
+    mode = "answer";
+    await rebuild("Photosynthesis", null);
+    await queue.settled();
+    const { items } = await list();
+    expect(items.map((i) => i.state)).toEqual(["ready"]);
+    expect(focuses()).toEqual([[null, true]]);
+    expect(focusOf(items[0]!.sessionId!)).toBeNull();
+  });
+
+  it("leaves a lesson that is being built with the focus it has", async () => {
+    mode = "held";
+    await withFocus("Photosynthesis", "only the light reactions");
+    await until(() => holding);
+    expect(store.lessonQueue().map((q) => q.state)).toEqual(["building"]);
+    await rebuild("Photosynthesis", "more word problems");
+    expect(focuses()).toEqual([["only the light reactions", true]]);
+    release();
+    await queue.settled();
+    const { items } = await list();
+    expect(items.map((i) => i.state)).toEqual(["ready"]);
+    expect(focusOf(items[0]!.sessionId!)).toBe("only the light reactions");
+  });
+});
+
 describe("the lesson page takes a lesson and writes none (takeOnly, QL1)", () => {
   const take = (chosen: string | null, context: string | null = null) => preparer.ensure(goalId, undefined, false, chosen, context, true);
 

@@ -20,6 +20,9 @@ interface Props {
   onSession: (context?: string) => void;
 }
 
+/** The example in the box for a lesson's focus: the same wherever a lesson is given one. */
+export const FOCUS_PLACEHOLDER = "e.g. constrained optimization; I know single-variable calculus; use NumPy";
+
 // Each of these draws the same "Up next" panel for one kind of next concept. They are plain functions, not
 // components, so the panel stays the one element whichever of them drew it.
 
@@ -103,7 +106,7 @@ function nextLesson(next: ConceptView, { lessonsDone, dueCards, estimate, focus,
         {focusOpen ? (
           <label className="field focus-box">
             <span>What should it focus on? <em>optional</em></span>
-            <textarea rows={2} value={focus} maxLength={1000} placeholder="e.g. constrained optimization; I know single-variable calculus; use NumPy" onChange={(e) => setFocus(e.target.value)} />
+            <textarea rows={2} value={focus} maxLength={1000} placeholder={FOCUS_PLACEHOLDER} onChange={(e) => setFocus(e.target.value)} />
           </label>
         ) : (
           <button type="button" className="link" onClick={() => setFocusOpen(true)}>Add a focus for this lesson…</button>

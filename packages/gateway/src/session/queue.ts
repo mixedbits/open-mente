@@ -94,8 +94,8 @@ export class LessonQueue {
    * most the queue holds.
    *
    * `rebuild` ("Build it again", QL1): a new lesson is wanted in place of the one there is on the concept (ready,
-   * under way or set aside), whatever focus that one was built with. Only this gets past "a lesson on it is ready
-   * already". The lesson there is stays, to be gone on with, until the new one is started (`rebuiltStarted`). One
+   * under way or set aside), whatever focus that one was built with; `context` is the focus of the new one (QF1).
+   * Only this gets past "a lesson on it is ready already". The lesson there is stays, to be gone on with, until the new one is started (`rebuiltStarted`). One
    * the queue built that was never started is in the queue itself: the new one takes its place at once.
    */
   add(goalId: string, conceptId: string, context: string | null, atFront = false, rebuild = false): QueueRow {
@@ -110,7 +110,11 @@ export class LessonQueue {
       for (const built of onConcept.filter((q) => q.state === "ready")) this.remove(built.id);
       // One asked for before, that waits, is being built or failed: it is the one built again.
       same = onConcept.find((q) => q.state !== "ready");
-      if (same) this.#store.markRebuild(same.id);
+      if (same) {
+        this.#store.markRebuild(same.id);
+        // It takes the focus asked for now (none clears it), unless it is being built: that one keeps its own (QF1).
+        if (same.state !== "building") this.#store.setQueueItemFocus(same.id, context);
+      }
     }
     if (same && same.state !== "failed") {
       if (atFront && same.state === "waiting") this.#store.queueItemToFront(same.id);
@@ -400,13 +404,14 @@ export class LessonQueue {
     // Still something a lesson can be made about: it may have become a big topic, been broken down or linked since.
     // (Or studied another way since it was queued: then there is nothing to build.)
     // (One built again, QL1, is built though a lesson on its concept is there: read now, it may have been marked since.)
-    const rebuild = store.queueItem(item.id).rebuild;
-    const already = rebuild ? null : this.#alreadyThere(item.goalId, conceptId, item.context);
+    // (So is its focus, QF1: asked to be built again with another one while it waited, it is built with that one.)
+    const { rebuild, context } = store.queueItem(item.id);
+    const already = rebuild ? null : this.#alreadyThere(item.goalId, conceptId, context);
     const why = this.#studyable(item.goalId, conceptId) ?? already;
     if (why) return void this.#setState(item.id, "failed", { stage: null, message: why });
     this.#setState(item.id, "building", { stage: "planning", message: null });
     try {
-      const session = await this.#preparer.build(item.goalId, conceptId, item.context, (p: PrepareProgress) => !gone() && store.updateQueueItem(item.id, { stage: p.stage }), abort.signal);
+      const session = await this.#preparer.build(item.goalId, conceptId, context, (p: PrepareProgress) => !gone() && store.updateQueueItem(item.id, { stage: p.stage }), abort.signal);
       if (gone()) {
         // Taken out of the queue just as it was finished: the lesson goes with it.
         store.updateSession(session.id, { status: "discarded" });

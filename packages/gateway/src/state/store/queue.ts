@@ -100,6 +100,10 @@ export function markRebuild(ctx: StoreContext, id: string): void {
   ctx.db.run("UPDATE lesson_queue SET rebuild = 1 WHERE id = ?", id);
 }
 
+export function setQueueItemFocus(ctx: StoreContext, id: string, context: string | null): void {
+  ctx.db.run("UPDATE lesson_queue SET context = ? WHERE id = ?", context, id);
+}
+
 export function dequeueLesson(ctx: StoreContext, id: string): void {
   const row = ctx.db.get<{ session_id: string | null; rebuild: number }>("SELECT session_id, rebuild FROM lesson_queue WHERE id = ? AND kind = 'lesson'", id);
   // (A lesson built again stays in the queue after it is opened, until it is started, QL1: it goes with its item too.)
