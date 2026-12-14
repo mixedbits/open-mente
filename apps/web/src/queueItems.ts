@@ -36,9 +36,12 @@ export function durationText(ms: number): string {
 export function buildTimeText(item: QueueItem, now: number): string | null {
   if (!item.startedAt) return null;
   const started = Date.parse(item.startedAt);
+  if (Number.isNaN(started)) return null;
   if (item.state === "building") return durationText(now - started);
   if (!item.endedAt) return null;
-  const took = durationText(Date.parse(item.endedAt) - started);
+  const ended = Date.parse(item.endedAt);
+  if (Number.isNaN(ended)) return null;
+  const took = durationText(ended - started);
   if (item.state === "failed") return `Failed after ${took}`;
   if (item.state !== "ready") return null;
   if (isPractice(item)) return `Made in ${took}`;
@@ -119,4 +122,27 @@ export function draftIsOf(item: QueueItem, draft: PlanView | null | undefined): 
   if (!draft || draft.status !== "draft") return false;
   if (!item.createdAt) return true;
   return draft.createdAt >= item.createdAt;
+}
+
+/**
+ * What a queue item is called, by what it is and where it stands: the same words in the toast, on the Queue page
+ * and on the page that waits for it.
+ */
+export function queueTitle(item: QueueItem): string {
+  if (isPlan(item)) {
+    if (item.state === "building") return "Building your roadmap";
+    if (item.state === "ready") return "Your roadmap is ready";
+    if (item.state === "failed") return "Your roadmap couldn't be built";
+    return "Roadmap queued";
+  }
+  if (isPractice(item)) {
+    if (item.state === "building") return "Making your practice problems";
+    if (item.state === "ready") return "Your practice problems are ready";
+    if (item.state === "failed") return "Your practice problems couldn't be made";
+    return "Practice problems queued";
+  }
+  if (item.state === "building") return "Building your lesson";
+  if (item.state === "ready") return "Your lesson is ready";
+  if (item.state === "failed") return "Your lesson couldn't be built";
+  return "Lesson queued";
 }

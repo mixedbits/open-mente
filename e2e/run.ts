@@ -1425,7 +1425,7 @@ try {
     await shot(page, "06d-continue-to-practice");
     await page.getByRole("button", { name: "Continue" }).click();
     if (pending) {
-      await page.getByRole("heading", { name: "Making your practice problems" }).waitFor({ timeout: 15_000 });
+      await page.getByRole("heading", { name: /^(Making your practice problems|Practice problems queued)$/ }).waitFor({ timeout: 15_000 });
       // PM1: empty cards stand where the problems will be, so the page shows what is on its way.
       if ((await page.locator(".practice-placeholder").count()) !== 3) throw new Error("the Practice step should show three empty cards while its problems are made");
       await shot(page, "07-practice-being-made");
@@ -1676,7 +1676,7 @@ try {
     // The warm-up, when it shows, comes before the lesson's own Start: skipped, it goes on to start the lesson by
     // itself if the lesson is on the page by then; otherwise the lesson's Start is pressed.
     const lessonStart = page.getByRole("button", { name: "Start", exact: true });
-    const followsQueue = page.locator(".panel.next.working", { hasText: "Building your lesson" });
+    const followsQueue = page.locator(".panel.next.working", { hasText: /Building your lesson|Lesson queued/ });
     const skipWarmup = page.getByRole("button", { name: "Skip the rest" });
     if (await skipWarmup.count()) await skipWarmup.click();
     await lessonStart.or(followsQueue).first().waitFor({ timeout: 30_000 });

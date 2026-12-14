@@ -123,7 +123,7 @@ export class LessonQueue {
       if (atFront) this.#store.queueItemToFront(same.id);
       return this.retry(same.id);
     }
-    if (!atFront && lessons.length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: start or remove one first.`);
+    if (!atFront && lessons.length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: open or remove one first.`);
     const row = this.#store.enqueueLesson(goalId, conceptId, context, atFront, rebuild);
     this.#kick();
     return row;

@@ -3,7 +3,9 @@ import * as api from "./api.ts";
 import type { LearnerRef, LessonQueueView, QueueItem } from "./api.ts";
 import { ActionCost, useActionEstimates, type ActionEstimates } from "./CostEstimate.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
-import { OPEN_LABEL, isPlan, isPractice, itemActions, itemProgress } from "./queueItems.ts";
+import { OPEN_LABEL, isPlan, isPractice, itemActions, itemProgress, queueTitle } from "./queueItems.ts";
+
+export { queueTitle } from "./queueItems.ts";
 
 /** What a queue item is about: its concept, or, for a roadmap (QP1), its goal. */
 function aboutWhat(item: QueueItem): string {
@@ -21,29 +23,6 @@ function retryEstimate(item: QueueItem, costs: ActionEstimates | null) {
 /** For a lesson built again that is ready (QL1): what starting it does to the lesson it replaces. */
 const REBUILT_READY = "Built again: the lesson it replaces is thrown away when you start this one.";
 const rebuiltReady = (item: QueueItem) => !!item.rebuild && item.state === "ready";
-
-/**
- * What a queue item is called, by what it is and where it stands: the same words in the toast, on the Queue page
- * and on the page that waits for it.
- */
-export function queueTitle(item: QueueItem): string {
-  if (isPlan(item)) {
-    if (item.state === "building") return "Building your roadmap";
-    if (item.state === "ready") return "Your roadmap is ready";
-    if (item.state === "failed") return "Your roadmap couldn't be built";
-    return "Roadmap queued";
-  }
-  if (isPractice(item)) {
-    if (item.state === "building") return "Making your practice problems";
-    if (item.state === "ready") return "Your practice problems are ready";
-    if (item.state === "failed") return "Your practice problems couldn't be made";
-    return "Practice problems queued";
-  }
-  if (item.state === "building") return "Building your lesson";
-  if (item.state === "ready") return "Your lesson is ready";
-  if (item.state === "failed") return "Your lesson couldn't be built";
-  return "Lesson queued";
-}
 
 /**
  * The lesson queue (QU1): lessons asked for ahead, built one after another on this computer whatever page is

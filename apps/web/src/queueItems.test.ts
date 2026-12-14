@@ -177,12 +177,48 @@ describe("the same for a lesson, practice problems and a roadmap (QD1)", () => {
     expect(now({ ...of("plan", "building"), stage: '{"stage":"checking"}' })).toBe("Checking the plan");
   });
 
-  it("says why it failed; says nothing of its own once it is ready; says the queue is paused while it is", () => {
+  it("says why it failed; says nothing of its own once it is ready; says the queue is paused while it is, for an item that waits", () => {
     for (const kind of KINDS) {
       expect(doingText({ item: { ...of(kind, "failed"), message: "The model is out of service." }, ahead: 0, held: true })).toBe("The model is out of service.");
       expect(doingText({ item: of(kind, "ready"), ahead: 0, held: true })).toBeNull();
       expect(doingText({ item: of(kind, "waiting"), ahead: 1, held: true })).toBe("Paused while you change models");
-      expect(doingText({ item: of(kind, "building"), ahead: 0, held: true })).toBe("Paused while you change models");
+      // What is being built goes on while models are changed: it says what it is doing, as when nothing is paused.
+      expect(doingText({ item: of(kind, "building"), ahead: 0, held: true })).toBe(doingText({ item: of(kind, "building"), ahead: 0, held: false }));
     }
   });
 });
+
+describe("what the queue's line does with what it can't read (QD1)", () => {
+  const building = (extra: Partial<QueueItem>): QueueItem => ({
+    id: "a",
+    goalSlug: "g",
+    goalStatement: "G",
+    learnerId: "l",
+    learnerName: null,
+    conceptId: "c",
+    conceptTitle: "C",
+    context: null,
+    state: "building",
+    stage: null,
+    message: null,
+    ...extra,
+  });
+
+  it("says only that a roadmap is under way when its stage is one this page doesn't know", () => {
+    expect(planStageText(JSON.stringify({ stage: "a-new-stage" }))).toBe("Starting…");
+    expect(planStageText("{}")).toBe("Starting…");
+    expect(planStageText("not json")).toBe("Starting…");
+  });
+
+  it("shows no time when a start or an end can't be read as a date", () => {
+    expect(buildTimeText(building({ startedAt: "soon" }), Date.now())).toBeNull();
+    expect(buildTimeText(building({ state: "ready", startedAt: "2026-01-01T00:00:00.000Z", endedAt: "later" }), Date.now())).toBeNull();
+  });
+
+  it("says what an item being built is doing while models are changed: only what waits is paused", () => {
+    const item = building({ stage: "lesson" });
+    expect(doingText({ item, ahead: 0, held: true })).not.toBe("Paused while you change models");
+    expect(doingText({ item: building({ state: "waiting" }), ahead: 1, held: true })).toBe("Paused while you change models");
+  });
+});
+

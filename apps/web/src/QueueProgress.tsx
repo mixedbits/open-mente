@@ -16,9 +16,10 @@ function withoutDots(text: string): string {
 export function doingText({ item, ahead, held }: ItemProgress): string | null {
   if (item.state === "ready") return null;
   if (item.state === "failed") return item.message ?? "Couldn't be built.";
-  if (held) return "Paused while you change models";
   if (item.state === "building" && isPlan(item)) return withoutDots(planStageText(item.stage));
   if (item.state === "building") return withoutDots(prepText(item.stage ? ({ stage: item.stage } as never) : null));
+  // Waiting, and nothing new starts while models are changed. (What is being built goes on.)
+  if (held) return "Paused while you change models";
   if (ahead === 0) return "Next in the queue";
   return `Waiting its turn: ${ahead} before it`;
 }

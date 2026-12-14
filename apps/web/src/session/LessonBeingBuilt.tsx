@@ -3,7 +3,7 @@ import type { Estimate } from "../api.ts";
 import { BeingMadePanel } from "../BeingMadePanel.tsx";
 import { ActionCost } from "../CostEstimate.tsx";
 import { QueueProgress } from "../QueueProgress.tsx";
-import type { ItemProgress } from "../queueItems.ts";
+import { queueTitle, type ItemProgress } from "../queueItems.ts";
 import type { LessonBuildStatus } from "./opening.ts";
 
 /** What is happening with the lesson now: the queue's line about its item, until it is built and being opened. */
@@ -59,7 +59,7 @@ export function LessonBeingBuilt({ status, progress, taking, cost, onRetry }: {
 function beingBuilt(status: LessonBuildStatus, taking: boolean, progress: ItemProgress | null) {
   return (
     <BeingMadePanel
-      title="Building your lesson"
+      title={progress ? queueTitle(progress.item) : "Building your lesson"}
       now={happeningNow(status, taking, progress)}
       hint="This runs in the background, ahead of the lessons that are waiting. You can go on to anything else: the note at the bottom of the window follows you and says when it’s ready. Stay here, and the lesson opens by itself."
     />

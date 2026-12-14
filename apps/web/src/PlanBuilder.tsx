@@ -7,7 +7,7 @@ import { FileTextButton } from "./FileTextButton.tsx";
 import { useQueue } from "./queueContext.ts";
 import { BeingMadePanel } from "./BeingMadePanel.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
-import { draftIsOf, itemProgress, planBuildStatus, planItem } from "./queueItems.ts";
+import { draftIsOf, itemProgress, planBuildStatus, planItem, queueTitle } from "./queueItems.ts";
 import type { Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
 import { InlineText } from "./MathText.tsx";
 
@@ -290,6 +290,8 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
     let title = "Building your roadmap";
     if (goal.space) title = "Planning your path through the material";
     if (plan) title = "Redoing your roadmap";
+    // Waiting its turn, it is titled as the toast and the Queue page title it.
+    if (item?.state === "waiting") title = queueTitle(item);
     // What is happening now: the queue's line about the item, until the draft is built and being opened.
     let now = <span className="thinking">Opening your draft</span>;
     if (build.kind !== "ready" && queue && item) now = <QueueProgress {...itemProgress(queue, item)} />;
