@@ -1134,6 +1134,35 @@ try {
     await graphBox.fill(before);
     await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 10_000 });
   }
+  // GC2: the key points are marked and listed; choosing one reads it off; the keys trace along the curve and zoom.
+  {
+    const before = await graphBox.inputValue();
+    const graphPanel = page.locator(".graph-drawer");
+    await graphBox.fill("y = x^2 - 2");
+    const points = graphPanel.getByRole("list", { name: "Key points" });
+    await points.getByRole("button", { name: "A zero (−1.4142, 0)" }).waitFor({ timeout: 10_000 });
+    await points.getByRole("button", { name: "A minimum (0, −2)" }).click();
+    const readout = graphPanel.locator(".graph-reading [aria-live]");
+    await readout.filter({ hasText: "x = 0, y = −2, a minimum" }).waitFor({ timeout: 5_000 });
+    await page.locator(".graph-plot .annotation").first().waitFor({ timeout: 5_000 });
+    await page.locator(".graph-plot").focus();
+    await page.keyboard.press("ArrowRight");
+    await readout.filter({ hasText: "x = 0.2, y = −1.96" }).waitFor({ timeout: 5_000 });
+    const width = () => page.locator(".graph-plot").evaluate((el) => {
+      const r = (el as unknown as { layout: { xaxis: { range: number[] } } }).layout.xaxis.range;
+      return Number(r[1]) - Number(r[0]);
+    });
+    const wide = await width();
+    await page.keyboard.press("+");
+    await page.waitForTimeout(500);
+    const narrow = await width();
+    if (!(narrow < wide * 0.6)) throw new Error(`+ on the graph didn't zoom in: ${wide} wide, then ${narrow}`);
+    await shot(page, "05g4-graph-key-points");
+    await page.keyboard.press("0");
+    log("graph tab: zeros and the minimum marked and listed; one chosen is read off; the keys trace and zoom");
+    await graphBox.fill(before);
+    await graphPanel.getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 10_000 });
+  }
   // In the dark, the graph's numbers and lines are light: it is drawn again in the theme's colours when the theme changes.
   {
     await page.emulateMedia({ colorScheme: "dark" });
