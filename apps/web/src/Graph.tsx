@@ -108,7 +108,7 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
   /** What was last drawn, before the marks for reading it: kept to draw again when only the marks change (GC2). */
   const shown = useRef<{ data: unknown[]; layout: Record<string, unknown>; plane: boolean } | null>(null);
   /** The curves that can be traced and their key points (GC2). */
-  const [reading, setReading] = useState<{ curves: Traceable[]; points: KeyPoint[] }>({ curves: [], points: [] });
+  const [reading, setReading] = useState<{ curves: Traceable[]; points: KeyPoint[]; pointsRead: boolean }>({ curves: [], points: [], pointsRead: true });
   const [cursor, setCursor] = useState<Cursor | null>(null);
   /** A view set with the keys, until what is drawn changes. */
   const [zoom, setZoom] = useState<View | null>(null);
@@ -124,6 +124,8 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     setZoom(null);
   }, [text, range.min, range.max]);
 
+  /** The graph in words (GC8): worked out when what is drawn changes, not at every key pressed. */
+  const description = useMemo(() => describeGraph(parsed, several, reading, range), [parsed, several, reading, range]);
   // A formula chosen in the lesson replaces what is here.
   useEffect(() => {
     if (start) setText(start);
@@ -216,9 +218,10 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     // The key points under a stop-watch of their own: past it, none (the drawing still stands).
     const clock = budget(POINTS_MS);
     let points = curves.length > 0 ? keyPoints(curves.map((c) => clock.timed(c.f)), range) : [];
-    if (clock.state.over) points = [];
-    latest.current.reading = { curves, points };
-    setReading({ curves, points });
+    const pointsRead = !clock.state.over;
+    if (!pointsRead) points = [];
+    latest.current.reading = { curves, points, pointsRead };
+    setReading({ curves, points, pointsRead });
     const chosen = latest.current.cursor;
     if (chosen && chosen.curve >= curves.length) setCursor(null);
     else if (chosen?.point) setCursor({ curve: chosen.curve, x: chosen.point.x });
@@ -469,10 +472,10 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
         role="group"
         aria-roledescription="graph"
         aria-label="The graph. Left and right arrows trace along a curve, Page Down and Page Up go from one key point to the next, up and down arrows change curve; plus and minus zoom, and 0 puts the view back."
-        aria-describedby={error ? undefined : "graph-description"}
+        aria-describedby={!error && description.length > 0 ? "graph-description" : undefined}
         onKeyDown={onGraphKey}
       />
-      {!error && <GraphDescription parsed={parsed} several={several} curves={reading.curves} points={reading.points} range={range} />}
+      {!error && <GraphDescription paragraphs={description} />}
       {!error && <GraphReading curves={reading.curves} points={reading.points} cursor={cursor} onChoose={setCursor} />}
       <p className="hint">Drawn on this computer: write powers with ^ (x^2), give other letters a value on a line of their own (a = 2) or drag their sliders, and put several functions on one graph one a line (up to 10). A limit is written lim x-&gt;2, then the expression. Drag a 3D graph to turn it. Scroll or pinch over a graph to zoom; click a marked point or a curve to read it off, or click the graph and trace with ← →, change curve with ↑ ↓, zoom with + and −, and put the view back with 0.</p>
     </div>
@@ -526,15 +529,21 @@ function tableTraces(table: { xs: number[]; ys: number[] }, fit: Fit | string | 
 }
 
 /**
+ * What the graph's description says (GC8): each curve y = f(x) in words, then, for the others, what is drawn, as said
+ * above the graph.
+ */
+function describeGraph(parsed: Parsed | null, several: { text: string; parsed: Parsed }[] | null, reading: { curves: Traceable[]; points: KeyPoint[]; pointsRead: boolean }, range: Range): string[] {
+  const curves = describeCurves(reading.curves, reading.points, range, reading.pointsRead);
+  const items = several ?? (parsed ? [{ text: "", parsed }] : []);
+  const others = items.filter(({ parsed: p }) => p.graph.kind !== "curve" || p.graph.swap || p.graph.limit).map(({ parsed: p }) => p.says);
+  return [...curves, ...others];
+}
+
+/**
  * The graph in words (GC8), for a screen reader (the graph points to it) and for anyone who opens it: each curve y = f(x)
  * as it runs, with its key points and values; for other graphs, what is drawn.
  */
-function GraphDescription({ parsed, several, curves, points, range }: { parsed: Parsed | null; several: { text: string; parsed: Parsed }[] | null; curves: Traceable[]; points: KeyPoint[]; range: Range }) {
-  let paragraphs = describeCurves(curves, points, range);
-  // The ones that aren't curves y = f(x): what is drawn, as said above the graph.
-  const items = several ?? (parsed ? [{ text: "", parsed }] : []);
-  const others = items.filter(({ parsed: p }) => p.graph.kind !== "curve" || p.graph.swap || p.graph.limit).map(({ parsed: p }) => p.says);
-  paragraphs = [...paragraphs, ...others];
+function GraphDescription({ paragraphs }: { paragraphs: string[] }) {
   if (paragraphs.length === 0) return null;
   return (
     <details className="graph-description">

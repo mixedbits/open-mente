@@ -29,6 +29,19 @@ describe("a graph in words, and stepping through it with the keys (GC8)", () => 
     expect(describeCurves(...Object.values(graphOf(["$y = 3$", () => 3])) as [Traceable[], never], range)[0]).toContain("it is level. It doesn't cross zero. Its value is 3.");
   });
 
+  it("says steps, turns across a gap, a curve on the x-axis, and nothing of turns it couldn't read in time", () => {
+    const steps = graphOf(["$y = floor(x)$", Math.floor]);
+    expect(describeCurves(steps.curves, steps.points, range)[0]).toContain("it rises in steps");
+    const tan = graphOf(["$y = tan(x)$", Math.tan]);
+    expect(describeCurves(tan.curves, tan.points, range)[0]).not.toContain("falls to a minimum at (1.5");
+    const zero = graphOf(["$y = 0$", () => 0]);
+    expect(describeCurves(zero.curves, zero.points, range)[0]).toContain("It lies on the x-axis.");
+    const late = graphOf(["$y = x^2$", (x) => x * x]);
+    const words = describeCurves(late.curves, [], range, false)[0]!;
+    expect(words).not.toContain("cross zero");
+    expect(words).toContain("rises and falls");
+  });
+
   it("goes from one key point to the next with Page Down and Page Up, and to the view's ends with Home and End", () => {
     const { curves, points } = graphOf(["$y = x^2 - 4$", (x) => x * x - 4]);
     const first = keyOnGraph("PageDown", false, curves, null, view, points);
