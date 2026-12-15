@@ -1,4 +1,5 @@
-import { derivative, parse, type MathNode } from "mathjs";
+import { derivative, type MathNode } from "mathjs";
+import { parseInert } from "./graphSafe.ts";
 import { asMath } from "./graphTex.ts";
 
 /**
@@ -39,7 +40,7 @@ export function withDefinitions(lines: string[]): string[] {
     const m = DEFINITION.exec(written);
     if (m && !/^[xyzrt]$/i.test(m[1]!)) {
       try {
-        defined.set(m[1]!, parse(asMath(m[2]!)));
+        defined.set(m[1]!, parseInert(asMath(m[2]!)));
       } catch {
         // Not a formula that can be read: the reader says so when it reads the line.
       }
@@ -115,7 +116,7 @@ function formulaAt(node: MathNode, at: string): string {
   if (at.trim() === "" || at.trim() === "x") return node.toString();
   const value = at;
   const replaced = node.transform((n) => {
-    if (n.type === "SymbolNode" && (n as unknown as { name: string }).name === "x") return parse(`(${asMath(value)})`);
+    if (n.type === "SymbolNode" && (n as unknown as { name: string }).name === "x") return parseInert(`(${asMath(value)})`);
     return n;
   });
   return replaced.toString();

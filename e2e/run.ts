@@ -1382,6 +1382,10 @@ try {
     await graphBox.waitFor({ timeout: 10_000 });
     if ((await graphBox.inputValue()) !== "y = x^2\ny = 2x - 1") throw new Error("the graph asked about wasn't kept to come back to");
   }
+  // GC7: something heavy stops at once with a message (it used to run for minutes).
+  await graphBox.fill("y = range(0, 1e9)");
+  await page.locator(".graph-drawer [role=alert]").filter({ hasText: "isn't a function the graph knows" }).waitFor({ timeout: 5_000 });
+  log("graph: y = range(0, 1e9) stops at once with a message");
   await graphBox.fill("y = x +");
   await page.locator(".graph-drawer [role=alert]").waitFor({ timeout: 5_000 });
   await page.locator(".graph-drawer").getByRole("button", { name: "Close" }).click();
