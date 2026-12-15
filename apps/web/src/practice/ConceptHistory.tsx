@@ -5,8 +5,8 @@ type Change = ConceptHistory["changes"][number];
 
 /** The chart's drawing box; it scales to the page's width. */
 const WIDTH = 560;
-const HEIGHT = 150;
-const PAD = { left: 34, right: 12, top: 22, bottom: 22 };
+const HEIGHT = 170;
+const PAD = { left: 34, right: 12, top: 46, bottom: 22 };
 /** The mark proficiency takes (D126). */
 const MARK = 0.8;
 
@@ -51,16 +51,24 @@ function scorePath(points: ConceptHistory["points"]): string {
     .join(" ");
 }
 
-/** Labels too close to the one before go a line lower, so two changes close together don't write over each other. */
-function labelRows<M extends { x: number }>(marks: M[]): (M & { row: number })[] {
-  const placed: (M & { row: number })[] = [];
-  for (const m of marks) {
-    const before = placed.at(-1);
-    let row = 0;
-    if (before && m.x - before.x < 110 && before.row === 0) row = 1;
-    placed.push({ ...m, row });
-  }
-  return placed;
+/** Where a change's label sits across the chart: it ends at its line past three quarters of the width, else starts there. */
+function labelSpan(x: number, label: string): { from: number; to: number } {
+  // About 6.5 units a character at the label's size.
+  const width = label.length * 6.5;
+  if (x > WIDTH * 0.75) return { from: x - width, to: x };
+  return { from: x, to: x + width };
+}
+
+/** Each label goes on the first of three lines where it doesn't run into the last label there. */
+function labelRows<M extends { x: number; label: string }>(marks: M[]): (M & { row: number })[] {
+  const lastEnd = [-Infinity, -Infinity, -Infinity];
+  return marks.map((m) => {
+    const span = labelSpan(m.x, m.label);
+    let row = lastEnd.findIndex((end) => span.from > end + 6);
+    if (row < 0) row = lastEnd.indexOf(Math.min(...lastEnd));
+    lastEnd[row] = span.to;
+    return { ...m, row };
+  });
 }
 
 /**
@@ -76,9 +84,10 @@ export function ConceptHistoryChart({ history }: { history: ConceptHistory }) {
   // Changes of level within the moments shown, at their place on the line.
   const marks = labelRows(history.changes.flatMap((c) => {
     const i = points.findIndex((p) => p.ts === c.ts);
-    return i < 0 ? [] : [{ c, x: xOf(i, n) }];
+    return i < 0 ? [] : [{ c, x: xOf(i, n), label: changeLabel(c) }];
   }));
-  const summary = changesText(history.changes);
+  // Only the changes within the moments shown, as the chart starts at the first of them.
+  const summary = changesText(marks.map((m) => m.c));
   return (
     <figure className="concept-history">
       <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`Your score over time, from ${shortDay(shownFrom)}${summary ? `. ${summary}` : ""}`}>
@@ -86,10 +95,10 @@ export function ConceptHistoryChart({ history }: { history: ConceptHistory }) {
         <line className="mark" x1={PAD.left} x2={WIDTH - PAD.right} y1={yOf(MARK)} y2={yOf(MARK)} />
         <text className="tick" x={PAD.left - 6} y={yOf(MARK) + 4} textAnchor="end">80%</text>
         <text className="tick" x={PAD.left - 6} y={yOf(0) + 4} textAnchor="end">0</text>
-        {marks.map(({ c, x, row }, k) => (
+        {marks.map(({ c, x, label, row }, k) => (
           <g key={k} className={isDrop(c) ? "level-change drop" : "level-change"}>
             <line x1={x} x2={x} y1={PAD.top - 4} y2={yOf(0)} />
-            <text x={x} y={PAD.top - 8 + row * 12} textAnchor={x > WIDTH * 0.75 ? "end" : "start"}>{changeLabel(c)}</text>
+            <text x={x} y={PAD.top - 8 - row * 12} textAnchor={x > WIDTH * 0.75 ? "end" : "start"}>{label}</text>
           </g>
         ))}
         {points.flatMap((p, i) => p.scores.map((s, k) => <circle key={`${i}-${k}`} className="answer" cx={xOf(i, n)} cy={yOf(s)} r={3} />))}
