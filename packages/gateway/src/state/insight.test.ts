@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANSWERS_SHOWN, nextStep, recallFrom, scoreWorking, type InsightEvidence } from "./insight.ts";
+import { ANSWERS_SHOWN, nextStep, recallFrom, recurringMixUps, scoreWorking, type InsightEvidence } from "./insight.ts";
 import { computeMastery, conceptLevel, type Grader } from "./mastery.ts";
 
 const DAY0 = new Date("2026-12-01T12:00:00Z").getTime();
@@ -90,5 +90,34 @@ describe("what is left to the next level (GI2, D126)", () => {
     const from = recallFrom(new Date(DAY0 + 2 * MINUTE).toISOString()).getTime();
     const done = [...passed, practice(1, DAY0 + 60 * MINUTE), answer(0.9, from + 60 * MINUTE), answer(1, from + 61 * MINUTE)];
     expect(stepOf(done, from + DAY)).toEqual({ to: null, since: new Date(from + 61 * MINUTE).toISOString() });
+  });
+});
+
+describe("mix-ups that come back across concepts (GI4)", () => {
+  const row = (description: string, conceptId: string) => ({ description, conceptId, concept: `Concept ${conceptId}`, goal: "Calculus", goalSlug: "calculus" });
+
+  it("groups mix-ups worded alike on two or more concepts; one concept's alone isn't recurring", () => {
+    const groups = recurringMixUps([
+      row("forgets to multiply by the inner derivative", "a"),
+      row("thinks a limit is the value at the point", "a"),
+      row("Forgets to multiply by the derivative of the inner function", "b"),
+      row("treats the limit as the value at the point", "c"),
+      row("drops units in the answer", "c"),
+      row("forgets to multiply by the inner derivative again", "a"),
+    ]);
+    expect(groups.map((g) => g.concepts.map((c) => c.id))).toEqual([["a", "b"], ["a", "c"]]);
+    expect(groups[0]!.description).toBe("forgets to multiply by the inner derivative");
+    expect(groups[1]!.concepts[1]!.description).toBe("treats the limit as the value at the point");
+  });
+
+  it("doesn't group mix-ups that share only a word or two of many", () => {
+    expect(recurringMixUps([row("confuses the mean with the median of a skewed sample", "a"), row("confuses velocity with acceleration on a graph", "b")])).toEqual([]);
+  });
+});
+
+describe("mix-ups worded the same (GI4)", () => {
+  it("group even when short", () => {
+    const row = (description: string, conceptId: string) => ({ description, conceptId, concept: conceptId, goal: "g", goalSlug: "g" });
+    expect(recurringMixUps([row("Sign errors", "a"), row("sign errors", "b")]).map((g) => g.concepts.length)).toEqual([2]);
   });
 });

@@ -2,7 +2,7 @@
 // Each exported function is the body of the `Store` method of the same name, which is where it is documented.
 import { StateError } from "../errors.ts";
 import { computeMastery, conceptLevel, type Grader, type Level, type LevelEvidence, type MasteryEstimate } from "../mastery.ts";
-import { nextStep as nextStepOf, scoreWorking as workingOf, type InsightEvidence, type NextStep, type ScoreWorking } from "../insight.ts";
+import { nextStep as nextStepOf, recurringMixUps as recurringOf, scoreWorking as workingOf, type InsightEvidence, type MixUpGroup, type MixUpRow, type NextStep, type ScoreWorking } from "../insight.ts";
 import type { StoreContext } from "./context.ts";
 
 export function recordEvidence(ctx: StoreContext, asked: string, e: { kind: string; score: number; grader: Grader; note?: string; artifactRef?: string; /** Default 1; a multiple-choice answer counts half (`itemWeight`). */ weight?: number }): MasteryEstimate {
@@ -156,6 +156,39 @@ function openCheckSizes(ctx: StoreContext, evidence: readonly LevelEvidence[]): 
     if (row?.status !== "active") sizes.delete(session);
   }
   return sizes;
+}
+
+/** The open mix-ups that come back across this learner's concepts (GI4). */
+export function recurringMixUps(ctx: StoreContext, learnerId: string): MixUpGroup[] {
+  const rows = ctx.db.all<MixUpRow>(
+    `SELECT mi.description, c.id AS conceptId, c.title AS concept, g.statement AS goal, g.slug AS goalSlug
+     FROM misconceptions mi JOIN concepts c ON c.id = mi.concept_id JOIN goals g ON g.id = c.goal_id
+     WHERE mi.status = 'open' AND g.learner_id = ? ORDER BY mi.created_at, mi.id`,
+    learnerId,
+  );
+  return recurringOf(rows);
+}
+
+/** How many of a concept's latest finished lessons its slips are counted over. */
+export const SLIP_LESSONS = 3;
+
+/** The slips in the steps (GI4) found in the latest finished lessons on each concept of a goal, by concept. */
+export function recentSlips(ctx: StoreContext, goalId: string): Map<string, string[]> {
+  const rows = ctx.db.all<{ concept: string; slips: string | null }>(
+    `SELECT json_extract(blueprint, '$.focus.conceptId') AS concept, json_extract(summary, '$.slips') AS slips FROM sessions
+     WHERE goal_id = ? AND status = 'done' AND json_extract(blueprint, '$.focus.conceptId') IS NOT NULL ORDER BY ended_at DESC`,
+    goalId,
+  );
+  const lessons = new Map<string, number>();
+  const slips = new Map<string, string[]>();
+  for (const r of rows) {
+    const seen = lessons.get(r.concept) ?? 0;
+    if (seen >= SLIP_LESSONS) continue;
+    lessons.set(r.concept, seen + 1);
+    const found = r.slips ? (JSON.parse(r.slips) as string[]) : [];
+    if (found.length) slips.set(r.concept, [...(slips.get(r.concept) ?? []), ...found]);
+  }
+  return slips;
 }
 
 export function addMisconception(ctx: StoreContext, conceptId: string, description: string): number {

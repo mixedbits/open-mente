@@ -8,6 +8,7 @@ import { usePracticeTutor } from "./PracticeTutor.tsx";
 import { label } from "./practice/ArtImage.tsx";
 import { ItemCard } from "./practice/ItemCard.tsx";
 import { ScoreWorkingPanel } from "./practice/ScoreWorking.tsx";
+import { Mistakes } from "./practice/Mistakes.tsx";
 import { pageNextStep } from "./goalHome/nextStep.ts";
 import { ObjectiveResults, objectiveResults, objectivesHeadline } from "./session/objectiveResults.tsx";
 
@@ -153,6 +154,8 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
           </div>
         )}
         {state.working && <ScoreWorkingPanel working={state.working} />}
+        {/* Its open mix-ups and recent slips, apart, with what to do about each (GI4). */}
+        <Mistakes mixUps={concept.openMisconceptions ?? []} slips={state.slips ?? []} />
         {phoneButton && <div className="step-tools">{phoneButton}</div>}
       </div>
 

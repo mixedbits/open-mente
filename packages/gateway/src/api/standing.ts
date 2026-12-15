@@ -168,11 +168,14 @@ async function standingBody(ctx: StandingContext) {
   const { store, fields, exams } = ctx;
   const view = standingView(store);
   const all = exams.list();
+  const learner = store.currentLearner();
   return {
     /** Tokens and cost of the standing features so far, by feature (U2). */
     usage: featureUsage(store.db, STANDING_FEATURES),
     estimates: await standingEstimates(ctx, view),
     fields: view,
+    /** Open mix-ups that come back across concepts, grouped (GI4). */
+    mixUps: learner ? store.recurringMixUps(learner.id) : [],
     text: view.map(fieldText).filter(Boolean),
     pending: fields.pending(),
     prepare: fields.state,

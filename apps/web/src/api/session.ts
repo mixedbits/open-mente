@@ -116,6 +116,8 @@ export interface SessionSummary {
   check: number | null;
   reviews: number;
   newMisconceptions: string[];
+  /** Slips in the steps found in its practice, apart from trouble with the idea (GI4). Absent on lessons finished before. */
+  slips?: string[];
   cardsAdded: number;
   reflection: string | null;
   minutes: number | null;
