@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ANSWERS_SHOWN, scoreWorking, type InsightEvidence } from "./insight.ts";
-import { computeMastery, type Grader } from "./mastery.ts";
+import { ANSWERS_SHOWN, nextStep, recallFrom, scoreWorking, type InsightEvidence } from "./insight.ts";
+import { computeMastery, conceptLevel, type Grader } from "./mastery.ts";
 
 const DAY0 = new Date("2026-12-01T12:00:00Z").getTime();
 const MINUTE = 60_000;
@@ -39,5 +39,52 @@ describe("why a concept's score is what it is (GI1)", () => {
     expect(w.rest.share).toBeGreaterThan(0);
     expect(w.rest.share).toBeLessThan(0.05);
     expect(w.answers.reduce((s, a) => s + a.share, 0) + w.rest.share).toBeCloseTo(1, 10);
+  });
+});
+
+describe("what is left to the next level (GI2, D126)", () => {
+  const DAY = 24 * 60 * MINUTE;
+  const check = (session: string, scores: number[], at = DAY0): InsightEvidence[] =>
+    scores.map((score, i) => answer(score, at + i * MINUTE, "llm", { kind: "explain", artifactRef: `check:${session}:${i}` }));
+  const practice = (score: number, at: number) => answer(score, at, "deterministic", { artifactRef: `item:p${at}` });
+  const sizes = new Map([["s1", 3]]);
+  const stepOf = (evidence: InsightEvidence[], now: number) => nextStep(evidence, conceptLevel(evidence, { checkSizes: sizes }), sizes, new Date(now));
+
+  it("to Proficient: the score, whether there is enough work behind it, and a lesson's check begun and not finished", () => {
+    expect(stepOf([], DAY0)).toBeNull();
+    const begun = check("s1", [0.9, 0.5]);
+    expect(stepOf(begun, DAY0 + DAY)).toMatchObject({ to: "proficient", enoughEvidence: false, openCheck: { answered: 2, total: 3 } });
+    // Finished under 80%: no check left open; the score falls short.
+    const low = check("s1", [0.9, 0.5, 0.6]);
+    const step = stepOf(low, DAY0 + DAY);
+    expect(step).toMatchObject({ to: "proficient", openCheck: null });
+    expect(step!.to === "proficient" && step!.estimate).toBeLessThan(0.8);
+  });
+
+  it("to Mastered: practise it, then two good answers from the second calendar day after it became proficient", () => {
+    const passed = check("s1", [0.9, 0.9, 0.9]);
+    const proficientAt = new Date(DAY0 + 2 * MINUTE).toISOString();
+    expect(stepOf(passed, DAY0 + DAY)).toEqual({ to: "mastered", since: proficientAt, practised: false, recallFrom: recallFrom(proficientAt).toISOString(), laterAnswers: 0, laterAverage: null });
+    // Two calendar days later, at local midnight.
+    const from = recallFrom(proficientAt);
+    expect(from.getHours()).toBe(0);
+    expect(Math.round((from.getTime() - new Date(new Date(proficientAt).setHours(0, 0, 0, 0)).getTime()) / DAY)).toBe(2);
+    const practised = [...passed, practice(1, DAY0 + 60 * MINUTE)];
+    expect(stepOf(practised, DAY0 + DAY)).toMatchObject({ practised: true, laterAnswers: 0 });
+    // One answer since that day, then a second that falls short: the latest two's average says how far.
+    const one = [...practised, practice(0.9, from.getTime() + 60 * MINUTE)];
+    expect(stepOf(one, from.getTime() + DAY)).toMatchObject({ practised: true, laterAnswers: 1, laterAverage: 0.9 });
+    const short = [...one, answer(0.5, from.getTime() + 2 * 60 * MINUTE, "llm")];
+    expect(stepOf(short, from.getTime() + DAY)).toMatchObject({ laterAnswers: 2, laterAverage: 0.7 });
+    // Self-rated flashcards and reveals don't count as later recall.
+    const cards = [...practised, answer(1, from.getTime() + MINUTE, "self", { kind: "review" }), answer(0, from.getTime() + 2 * MINUTE, "deterministic", { kind: "revealed", artifactRef: "item:r" })];
+    expect(stepOf(cards, from.getTime() + DAY)).toMatchObject({ laterAnswers: 0 });
+  });
+
+  it("mastered: nothing left", () => {
+    const passed = check("s1", [0.9, 0.9, 0.9]);
+    const from = recallFrom(new Date(DAY0 + 2 * MINUTE).toISOString()).getTime();
+    const done = [...passed, practice(1, DAY0 + 60 * MINUTE), answer(0.9, from + 60 * MINUTE), answer(1, from + 61 * MINUTE)];
+    expect(stepOf(done, from + DAY)).toEqual({ to: null, since: new Date(from + 61 * MINUTE).toISOString() });
   });
 });

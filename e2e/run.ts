@@ -265,6 +265,12 @@ async function whyThisScore(page: Page) {
   const studying = rows.filter({ has: page.locator(".concept-progress", { hasText: /1 lesson done/ }) });
   const earned = rows.filter({ has: page.locator(".concept-label:not([title*='starting-point check'])", { hasText: /^(Proficient|Mastered)$/ }) });
   const row = (await studying.count()) ? studying.first() : earned.first();
+  // GI2: the row says what is left to its next level, for this concept.
+  const next = row.locator(".concept-progress");
+  if (!(await next.count()) || !/Your score is|To master it|Practised/.test(await next.innerText())) throw new Error(`the studied concept's row doesn't say what is left to its next level: ${(await next.count()) ? await next.innerText() : "(no line)"}`);
+  await row.scrollIntoViewIfNeeded();
+  await shot(page, "08a0a0-next-step-on-row");
+  log(`next step on the row: ${(await next.innerText()).replace(/\s+/g, " ")}`);
   const more = row.getByRole("button", { name: /^More for / });
   if (!(await more.count())) return log("why this score: the studied concept's row has no menu");
   await more.click();
@@ -274,6 +280,8 @@ async function whyThisScore(page: Page) {
     return log("why this score: the studied concept has no practice page");
   }
   await item.click();
+  // GI2: and so does its page.
+  await page.locator("p.next-step").waitFor({ timeout: 30_000 });
   const why = page.locator("details.score-working");
   await why.waitFor({ timeout: 30_000 });
   await why.locator("summary").click();

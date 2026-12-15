@@ -1,4 +1,5 @@
 import { atLeastProficient, type ConceptView } from "../api.ts";
+import { nextStepText } from "./nextStep.ts";
 
 /** What the two levels mean (D126), in plain words. */
 export const LEVELS_HINT = "Proficient: you passed its check. Mastered: you practised it and it held up on a later day.";
@@ -44,9 +45,10 @@ export function conceptLabel(
 export const MASTERED_AT = 80;
 
 /**
- * What has been done on a concept that isn't proficient yet, in a line: lessons finished and the
- * work so far against what proficiency takes. Null when there is nothing to show (not started, or
- * proficient or mastered, where the label says it all).
+ * What has been done on a concept, in a line: for one that isn't proficient yet, lessons finished and
+ * what is left to proficient (GI2), or the work so far against what proficiency takes; for a proficient
+ * one, what is left to master it. Null when there is nothing to show (not started, or mastered, where
+ * the label says it all).
  */
 export function conceptProgress(c: ConceptView): { text: string; percent: number | null } | null {
   // Studied in another goal (D93): where it stands there, since that is where it stands here.
@@ -54,12 +56,23 @@ export function conceptProgress(c: ConceptView): { text: string; percent: number
     const where = `Studied in "${c.sameAs.goalStatement.length > 46 ? `${c.sameAs.goalStatement.slice(0, 45)}…` : c.sameAs.goalStatement}"`;
     return c.mastery.estimate === null ? { text: `${where}: not started there yet`, percent: null } : { text: `${where}: ${standing(c.mastery.estimate, false)}`, percent: Math.round(c.mastery.estimate * 100) };
   }
+  // Proficient: what is left to master it (GI2).
+  if (c.status === "proficient" && !c.subgoal) return toMaster(c);
   if (atLeastProficient(c.status) || c.subgoal || (!c.lessons && !c.mastery.evidenceCount)) return null;
   const percent = c.mastery.estimate === null ? null : Math.round(c.mastery.estimate * 100);
   const lessons = c.lessons ? `${c.lessons} lesson${c.lessons === 1 ? "" : "s"} done` : null;
   if (percent === null) return lessons ? { text: lessons, percent } : null;
+  // What is left to proficient, said for this concept (GI2).
+  const next = c.nextStep?.to === "proficient" ? nextStepText(c.nextStep) : null;
+  if (next) return { text: lessons ? `${lessons} · ${next}` : next, percent };
   // Graded work without a lesson: practice, or a question of a check.
   return { text: `${lessons ? `${lessons} · your work so far` : "Your graded work so far"}: ${standing(c.mastery.estimate!, false)}`, percent };
+}
+
+/** A proficient concept's line: what is left to master it, or nothing to show. */
+function toMaster(c: ConceptView): { text: string; percent: null } | null {
+  const text = c.nextStep?.to === "mastered" ? nextStepText(c.nextStep) : null;
+  return text ? { text, percent: null } : null;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { ApiError, call, readEvents, send } from "./http.ts";
 import type { ArtworkLabel } from "./art.ts";
-import type { ConceptView } from "./goals.ts";
+import type { ConceptView, NextStep } from "./goals.ts";
 import type { Band } from "./session.ts";
 import type { Estimate } from "./usage.ts";
 
@@ -97,6 +97,8 @@ export interface PracticeState {
   trend?: { score: number; kind: string; ts: string }[];
   /** What the concept's score is made of (GI1). */
   working?: ScoreWorking;
+  /** What is left to its next level (GI2). */
+  nextStep?: NextStep | null;
   /** What "5 more problems" would take with the drill model; null when it couldn't be worked out quickly. */
   estimate?: Estimate | null;
 }
