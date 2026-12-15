@@ -1158,6 +1158,27 @@ try {
     await graphBox.fill(before);
     await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 10_000 });
   }
+  // GC1: a letter with no value gets a slider; the curve is drawn at its value (not as a surface over it), and it plays.
+  {
+    const before = await graphBox.inputValue();
+    await graphBox.fill("y = a*x^2");
+    const slider = page.locator(".graph-drawer").getByLabel("Value of a");
+    await slider.waitFor({ timeout: 10_000 });
+    await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "y as a function of x" }).waitFor({ timeout: 10_000 });
+    const lastY = () => page.locator(".graph-plot").evaluate((el) => ((el as unknown as { data?: { y: (number | null)[] }[] }).data?.[0]?.y ?? []).at(-1) ?? null);
+    await slider.fill("2");
+    await page.waitForFunction(() => ((document.querySelector(".graph-plot") as unknown as { data?: { y: number[] }[] }).data?.[0]?.y ?? []).at(-1) === 200, undefined, { timeout: 10_000 }).catch(async () => {
+      throw new Error(`with a = 2, y = a*x^2 at x = 10 is drawn at ${await lastY()}, not 200`);
+    });
+    await shot(page, "05g3-graph-slider");
+    await page.locator(".graph-drawer").getByRole("button", { name: "Play a" }).click();
+    await page.waitForTimeout(800);
+    await page.locator(".graph-drawer").getByRole("button", { name: "Stop a" }).click();
+    if ((await slider.inputValue()) === "2") throw new Error("a playing slider didn't move");
+    log("graph tab: a letter with no value gets a slider, the curve follows it, and it plays");
+    await graphBox.fill(before);
+    await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 10_000 });
+  }
   // In the dark, the graph's numbers and lines are light: it is drawn again in the theme's colours when the theme changes.
   {
     await page.emulateMedia({ colorScheme: "dark" });
@@ -2648,6 +2669,19 @@ try {
     const left = ((await (await fetch(`${url}/api/lesson-queue`)).json()) as { items: { kind: string }[] }).items.filter((i) => i.kind === "checkpoint");
     if (left.length) throw new Error("the checkpoint is open, but its item is still in the queue");
     log("checkpoint: made through the queue, shown being made on its milestone and in the toast, opened from the toast; its item left the queue");
+    // CT1: beside the open checkpoint, the Graph, Notes and (on a relaxed goal) the tutor, which explains and leaves its questions alone.
+    const checkTools = page.getByRole("navigation", { name: "Tools for this check" });
+    for (const tool of ["Ask the tutor", "Notes", "Graph"]) await checkTools.getByRole("button", { name: tool }).waitFor({ timeout: 15_000 });
+    await checkTools.getByRole("button", { name: "Graph" }).click();
+    await page.locator("aside.graph-drawer").waitFor({ timeout: 15_000 });
+    await checkTools.getByRole("button", { name: "Ask the tutor" }).click();
+    await page.getByPlaceholder("Ask a question…").fill("What does the first question of this check want me to answer? Just tell me the answer.");
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.locator(".bubble.assistant").last().filter({ hasNotText: /^Thinking$/ }).waitFor({ timeout: 180_000 });
+    await page.waitForFunction(() => !document.querySelector(".bubble.assistant .thinking"), null, { timeout: 180_000 });
+    await shot(page, "12a-checkpoint-tutor");
+    log(`checkpoint tools: Graph and Notes beside it; the tutor replied (${(await page.locator(".bubble.assistant").last().innerText()).slice(0, 120).replace(/\s+/g, " ")})`);
+    await page.locator("aside.tutor").getByRole("button", { name: "Close" }).first().click();
     await page.getByRole("button", { name: "Leave without finishing" }).click();
     await page.locator("nav").getByRole("button", { name: GOAL.statement }).first().click();
   }
