@@ -20,6 +20,8 @@ function ConceptProgress({ c }: { c: ConceptView }) {
 
 /** Its open mix-ups and recent slips, under its progress (GI4); what to do about each on hover. */
 function ConceptMistakes({ c }: { c: ConceptView }) {
+  // Studied in another goal (D93): its mistakes are recorded there.
+  if (c.sameAs) return null;
   const text = rowMistakes(c.openMisconceptions, c.slips);
   if (!text) return null;
   return <span className="concept-mistakes" title={rowMistakesTitle(c.openMisconceptions, c.slips)}>{text}</span>;

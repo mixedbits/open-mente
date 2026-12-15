@@ -114,3 +114,10 @@ describe("mix-ups that come back across concepts (GI4)", () => {
     expect(recurringMixUps([row("confuses the mean with the median of a skewed sample", "a"), row("confuses velocity with acceleration on a graph", "b")])).toEqual([]);
   });
 });
+
+describe("mix-ups worded the same (GI4)", () => {
+  it("group even when short", () => {
+    const row = (description: string, conceptId: string) => ({ description, conceptId, concept: conceptId, goal: "g", goalSlug: "g" });
+    expect(recurringMixUps([row("Sign errors", "a"), row("sign errors", "b")]).map((g) => g.concepts.length)).toEqual([2]);
+  });
+});

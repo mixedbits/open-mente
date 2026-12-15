@@ -7,7 +7,7 @@ export const MIX_UP_ADVICE = "Trouble with the idea itself: your next lesson on 
 export const SLIP_ADVICE = "Slips in the steps, not in the idea: slow down, write each step, and check it against the one before. Practice catches them.";
 
 /** What to do about a mix-up that comes back in several concepts. */
-export const RECURRING_ADVICE = "The same mix-up in several concepts is one idea behind them: ask the tutor about it in a lesson on any of them, and clearing it there helps the others.";
+export const RECURRING_ADVICE = "The same mix-up in several concepts is often one idea behind them: ask the tutor about it in a lesson on any of them. Each clears on its own concept as your answers there improve.";
 
 /**
  * A concept's open mix-ups and slips on its row, in a line (GI4): "Mix-up: the idea that a limit is the value at the

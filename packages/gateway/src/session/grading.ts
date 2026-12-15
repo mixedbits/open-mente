@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Goal } from "../state/store.ts";
-import { atMost, optionalText, text } from "../lenient.ts";
+import { atMost, optionalText, text, validItems } from "../lenient.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { DRAW_GRAPH_RULE, DRAW_VECTORS_RULE, MAKE_WORKSHEET_RULE, onTopicRule, SHOW_ARTWORKS_RULE, SUGGEST_GOALS_RULE } from "./suggested.ts";
 import { audienceLines, bandOf } from "../learner/band.ts";
@@ -104,7 +104,7 @@ export async function gradeOriginalWork(deps: LlmDeps, goal: Goal, q: { problem:
 }
 
 // Slips are kept apart from misconceptions (GI4): let go rather than failing the diagnosis.
-const DiagnosisSchema = z.object({ misconceptions: atMost(3, text(300, 3)), slips: atMost(3, text(300, 3)).catch([]).default([]) });
+const DiagnosisSchema = z.object({ misconceptions: atMost(3, text(300, 3)), slips: validItems(3, text(300, 3)).catch([]).default([]) });
 
 const DIAGNOSE_SYSTEM = `You look at a learner's wrong answers to practice problems and name the misconceptions behind them, and apart from them the slips.
 Return ONLY JSON in a \`\`\`json code block: { "misconceptions": ["..."], "slips": ["..."] }

@@ -158,8 +158,9 @@ function wordsOf(description: string): Set<string> {
   return new Set(words.filter((w) => w.length > 2 && !COMMON_WORDS.has(w)));
 }
 
-/** Two mix-ups are alike when they share at least two words and half of all their words. */
+/** Two mix-ups are alike when they share at least two words and half of all their words (or are worded the same). */
 function alike(a: Set<string>, b: Set<string>): boolean {
+  if (a.size > 0 && a.size === b.size && [...a].every((w) => b.has(w))) return true;
   const shared = [...a].filter((w) => b.has(w)).length;
   const all = new Set([...a, ...b]).size;
   return shared >= 2 && shared / all >= 0.5;
