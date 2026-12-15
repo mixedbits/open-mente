@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { TEST_MESSAGE } from "../usage/estimate.ts";
 import { ConfigError, ConfigSchema, loadConfig, openmenteHome, ROLES, saveConfig, type Config } from "../config.ts";
 import { LOCAL_KEY, resolveApiKey, storeApiKey } from "../models/credentials.ts";
 import { detectExistingAccess } from "../models/detect.ts";
@@ -312,7 +313,7 @@ async function testModel({ deps, home, req, res }: SetupContext): Promise<void> 
       { systemPrompt: TEST_PROMPT.systemPrompt, messages: [{ role: "user", content: TEST_PROMPT.question, timestamp: Date.now() }] },
       (delta) => send("delta", { text: delta }),
       // Room for thinking: current Claude models always reason before the visible reply.
-      { maxTokens: 4096, signal: abort.signal, onThinking: () => send("thinking", {}) },
+      { maxTokens: TEST_MESSAGE.maxOutput, signal: abort.signal, onThinking: () => send("thinking", {}) },
     ));
     if (!result.text.trim()) {
       send("error", { message: emptyReplyMessage(result.stopReason) });
