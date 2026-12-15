@@ -1021,6 +1021,11 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .graph-examples .link { font-family: var(--mono, ui-monospace, monospace); }
 .graph-range { display: flex; align-items: center; gap: 8px; }
 .graph-range input { width: 80px; }
+.graph-sliders { display: grid; gap: 6px; }
+.graph-slider { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.graph-slider-name { min-width: 72px; font-variant-numeric: tabular-nums; }
+.graph-slider input[type="range"] { flex: 1; min-width: 80px; accent-color: var(--accent); }
+.graph-slider .graph-slider-bound { width: 68px; padding: 4px 6px; font-size: 13px; }
 .graph-plot { width: 100%; height: 380px; border: 1px solid var(--line); border-radius: 10px; }
 .toast.note-added { bottom: 84px; }
 

@@ -30,26 +30,10 @@ export function readGraphs(input: string): { text: string; parsed: Parsed }[] {
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
-  let first: Error;
-  try {
-    return [{ text: lines.at(-1) ?? input, parsed: readGraph(input) }];
-  } catch (e) {
-    first = e as Error;
-  }
-  const words = (t: string): string[] => t.match(/\b[A-Za-z]\w*/g) ?? [];
-  const named = (l: string) => /^([A-Za-z]\w*)\s*=\s*(.+)$/.exec(l);
-  // r or t used as a number by another line (not as that line's own name): then a value, not an axis.
-  const usedElsewhere = (letter: string, self: string) =>
-    lines.some((l) => l !== self && words(named(l) && /^[rt]$/.test(named(l)![1]!) ? named(l)![2]! : l).includes(letter));
-  const isAxis = (w: string, line: string) => /^(?:[xyz]|theta)$/.test(w) || (/^[rt]$/.test(w) && !usedElsewhere(w, line));
-  const isValue = (l: string) => {
-    const m = named(l);
-    return !!m && !isAxis(m[1]!, l) && !words(m[2]!).some((w) => /^(?:[xyz]|theta)$/.test(w) || (/^[rt]$/.test(w) && isAxis(w, l)));
-  };
-  const values = lines.filter(isValue);
-  const functions = lines.filter((l) => !isValue(l));
-  // Not several: what readGraph said is why it can't be drawn.
-  if (functions.length <= 1) throw first;
+  const { values, functions } = valuesAndFunctions(lines);
+  // One function: read as readGraph reads it, and what it says is why it can't be drawn. (Two lines that are both
+  // functions are never one: "y = 2" before "y = x" is a line of its own, not a value for y.)
+  if (functions.length <= 1) return [{ text: lines.at(-1) ?? input, parsed: readGraph(input) }];
   if (functions.length > GRAPHS_MAX) throw new Error(`Up to ${GRAPHS_MAX} functions on one graph.`);
   if (functions.some((f) => limitOf(f))) throw new Error("A limit is graphed on its own: one line for it, and nothing else.");
   const read = functions.map((f) => {
@@ -71,6 +55,25 @@ export function readGraphs(input: string): { text: string; parsed: Parsed }[] {
   if (new Set(kinds).size > 1) throw new Error("Functions on one graph are all of one kind: curves (y = …, or an equation in x and y), polar curves (r = …), or surfaces (z = …).");
   if (read.filter(({ parsed: p }) => p.graph.kind === "implicit3").length > 2) throw new Error("At most two equations in x, y and z on one graph.");
   return read;
+}
+
+/**
+ * Which lines are values and which are functions, when several are typed (GR5): a value is a name that isn't an
+ * axis, given something with no axis in it. x, y, z and theta are axes; r and t are too, unless another line uses
+ * them as numbers.
+ */
+export function valuesAndFunctions(lines: string[]): { values: string[]; functions: string[] } {
+  const words = (t: string): string[] => t.match(/\b[A-Za-z]\w*/g) ?? [];
+  const named = (l: string) => /^([A-Za-z]\w*)\s*=\s*(.+)$/.exec(l);
+  // r or t used as a number by another line (not as that line's own name): then a value, not an axis.
+  const usedElsewhere = (letter: string, self: string) =>
+    lines.some((l) => l !== self && words(named(l) && /^[rt]$/.test(named(l)![1]!) ? named(l)![2]! : l).includes(letter));
+  const isAxis = (w: string, line: string) => /^(?:[xyz]|theta)$/.test(w) || (/^[rt]$/.test(w) && !usedElsewhere(w, line));
+  const isValue = (l: string) => {
+    const m = named(l);
+    return !!m && !isAxis(m[1]!, l) && !words(m[2]!).some((w) => /^(?:[xyz]|theta)$/.test(w) || (/^[rt]$/.test(w) && isAxis(w, l)));
+  };
+  return { values: lines.filter(isValue), functions: lines.filter((l) => !isValue(l)) };
 }
 
 /** Read what was typed (one or more lines; values first) as a graph. Throws with a plain reason when it can't be drawn. */
