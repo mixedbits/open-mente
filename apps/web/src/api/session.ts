@@ -38,7 +38,7 @@ export interface Lesson {
   commonMistakes: string[];
   cards: { front: string; back: string }[];
   /** A check question; "problem": worked out by hand (math and the sciences). Its rubric and answer come once it is answered. */
-  checkQuestions: { /** Asked for while checking: practice only, not one of the lesson's own. */ extra?: boolean; question: string; kind?: "problem" | "explain" | "choice"; rubric?: string[]; answer?: string | null; /** Multiple choice: the options, and the key once answered. */ options?: string[]; correctIndex?: number }[];
+  checkQuestions: { /** Asked for while checking: practice only, not one of the lesson's own. */ extra?: boolean; question: string; kind?: "problem" | "explain" | "choice"; rubric?: string[]; answer?: string | null; /** Multiple choice: the options, and the key once answered. */ options?: string[]; correctIndex?: number; /** The objective it serves (LQ1): "O1" for the lesson's first. */ objective?: string }[];
 }
 
 export interface CheckResult {
@@ -116,6 +116,8 @@ export interface SessionSummary {
   check: number | null;
   reviews: number;
   newMisconceptions: string[];
+  /** Slips in the steps found in its practice, apart from trouble with the idea (GI4). Absent on lessons finished before. */
+  slips?: string[];
   cardsAdded: number;
   reflection: string | null;
   minutes: number | null;
@@ -224,6 +226,13 @@ export const removeParkedLesson = (slug: string, conceptId: string) => send<{ re
 /** Stop an in-flight preparation (its model calls are aborted on the gateway). */
 export const cancelPreparation = (slug: string) => send<{ cancelled: boolean }>("POST", `/api/goals/${encodeURIComponent(slug)}/session/cancel`, {});
 
+/** What a quote is, for the tutor: a problem, a graph, or (said by nothing) a passage. */
+function aboutOf(problem: boolean, graph: boolean): { about?: "problem" | "graph" } {
+  if (problem) return { about: "problem" };
+  if (graph) return { about: "graph" };
+  return {};
+}
+
 /** `graded`: the question is about graded work; the reply is checked before it's shown (DESIGN §11). */
 export async function askTutor(
   sessionId: string,
@@ -236,11 +245,13 @@ export async function askTutor(
   quote: string | null = null,
   /** The quote is a problem being worked on, not a passage: the tutor hints, and doesn't answer it. */
   problem = false,
+  /** The quote is a graph drawn in the Graph tab, as a graph block (GC6). */
+  graph = false,
 ): Promise<void> {
   const res = await fetch(`/api/sessions/${sessionId}/ask`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ question, ...(quote ? { quote, ...(problem ? { about: "problem" } : {}) } : {}), ...(graded ? { graded: true } : {}) }),
+    body: JSON.stringify({ question, ...(quote ? { quote, ...aboutOf(problem, graph) } : {}), ...(graded ? { graded: true } : {}) }),
     ...(signal ? { signal } : {}),
   });
   let error: string | null = null;

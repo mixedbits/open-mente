@@ -4,6 +4,9 @@ import { range3, readGraphs, sampleCurve, sampleGrid, sampleVolume, withEquation
 import { areaTrace, COLOURS, figure, implicitTrace, parametricTrace, pointsTrace, regionTraces, statsTrace } from "./graphPlot.ts";
 import { GraphSliders } from "./GraphSliders.tsx";
 import { GraphTable } from "./GraphTable.tsx";
+import { GraphKeep } from "./GraphKeep.tsx";
+import { graphBlockOf } from "./graphSaved.ts";
+import type { SavedGraph } from "./api/graphs.ts";
 import { fitTable, readTable, type Fit, type FitKind } from "./graphFit.ts";
 import { SLIDER, sliderLetters, withSliders, type Slider } from "./graphSliders.ts";
 import { keyPoints, type KeyPoint } from "./graphPoints.ts";
@@ -58,6 +61,18 @@ function swappedView(s: { low: number; high: number; v: (number | null)[] }, ran
   return inside ? [range.min, range.max] : [s.low, s.high];
 }
 
+/** The view around an area's ends: half as wide again on each side. */
+function aroundArea(area: { from: number; to: number }): Range {
+  const margin = (area.to - area.from) / 2;
+  return { min: area.from - margin, max: area.to + margin };
+}
+
+/** A y range that, for an area, takes in the x-axis it is shaded down to. */
+function withZero(low: number, high: number, area: boolean): [number, number] {
+  if (!area) return [low, high];
+  return [Math.min(low, 0), Math.max(high, 0)];
+}
+
 const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
 /**
@@ -66,11 +81,22 @@ const css = (name: string, fallback: string) => getComputedStyle(document.docume
  * holds. Drawn on this computer from what is typed; no model is called and nothing is sent. Up to ten functions,
  * one a line, share one graph, each in its own colour (GR5).
  */
-export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to start from (one selected in the lesson). */ start?: string; /** Changes each time one is chosen, even the same one again. */ startSeq?: number }) {
+export function GraphPanel({ start = "", startSeq = 0, startView, keep, onAsk }: {
+  /** A formula to start from (one selected in the lesson). */
+  start?: string;
+  /** Changes each time one is chosen, even the same one again. */
+  startSeq?: number;
+  /** Where graphs are saved and listed (GC6): the goal, and the lesson the panel is beside. */
+  keep?: { slug: string; sessionId: string | null };
+  /** The range and sliders to start from (a graph asked about, come back to, GC6). */
+  startView?: { range: Range; sliders: Record<string, Slider> };
+  /** Ask the tutor about this graph (GC6): the graph as a graph block, and what is graphed. */
+  onAsk?: (block: string, now: { text: string; range: Range; sliders: Record<string, Slider> }) => void;
+}) {
   const [text, setText] = useState(start || EXAMPLES[0]!);
-  const [range, setRange] = useState<Range>({ min: -10, max: 10 });
+  const [range, setRange] = useState<Range>(startView?.range ?? { min: -10, max: 10 });
   /** A slider for each letter with no value (GC1), kept while the letter is there to come back to. */
-  const [sliders, setSliders] = useState<Record<string, Slider>>({});
+  const [sliders, setSliders] = useState<Record<string, Slider>>(startView?.sliders ?? {});
   const letters = useMemo(() => sliderLetters(text), [text]);
   const changeSlider = useCallback((letter: string, update: (s: Slider) => Slider) => {
     setSliders((all) => ({ ...all, [letter]: update(all[letter] ?? SLIDER) }));
@@ -126,6 +152,18 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
 
   /** The graph in words (GC8): worked out when what is drawn changes, not at every key pressed. */
   const description = useMemo(() => describeGraph(parsed, several, reading, range), [parsed, several, reading, range]);
+
+  /** The sliders of the letters there now, to keep or to quote (GC6): not those of letters typed and gone since. */
+  const slidersNow = Object.fromEntries(letters.map((l) => [l, sliders[l] ?? SLIDER]));
+  const valuesNow = Object.fromEntries(letters.map((l) => [l, (sliders[l] ?? SLIDER).value]));
+
+  /** A saved graph opened again (GC6): what was typed, its range and its sliders, as they were. */
+  function openSaved(g: SavedGraph) {
+    setText(g.text);
+    setRange(g.range);
+    setSliders((all) => ({ ...all, ...g.sliders }));
+  }
+
   // A formula chosen in the lesson replaces what is here.
   useEffect(() => {
     if (start) setText(start);
@@ -357,12 +395,14 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       const high = Math.max(s.high, ...ends.map((y) => y + 1));
       layout = { ...base, xaxis: axis(g.x, [window.min, window.max]), yaxis: axis(g.y, [low, high]), shapes };
     } else if (g.kind === "curve") {
-      const s = sampleCurve(timed(g.f), range);
+      // An area (GC5) is drawn around its ends, so it fills the view; any other curve over the range set.
+      const view = g.area ? aroundArea(g.area) : range;
+      const s = sampleCurve(timed(g.f), view);
       data = [{ type: "scatter", mode: "lines", x: g.swap ? s.v : s.t, y: g.swap ? s.t : s.v, line: { color: line, width: 2.5 }, connectgaps: false }];
       // The area under it, shaded (GC5): after the curve, which stays the first trace (the one traced).
       const area = areaTrace(g, line, timed);
       if (area) data.push(area);
-      layout = { ...base, xaxis: axis(g.swap ? g.y : g.x, g.swap ? swappedView(s, range) : undefined), yaxis: axis(g.swap ? g.x : g.y, g.swap ? undefined : [s.low, s.high]) };
+      layout = { ...base, xaxis: axis(g.swap ? g.y : g.x, g.swap ? swappedView(s, range) : undefined), yaxis: axis(g.swap ? g.x : g.y, g.swap ? undefined : withZero(s.low, s.high, !!g.area)) };
     } else if (g.kind === "polar") {
       const s = sampleCurve(timed(g.f), { min: 0, max: 2 * Math.PI }, 720);
       data = [{ type: "scatterpolar", mode: "lines", theta: s.t.map((t) => (t * 180) / Math.PI), r: s.v, line: { color: line, width: 2.5 } }];
@@ -477,6 +517,13 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       />
       {!error && <GraphDescription paragraphs={description} />}
       {!error && <GraphReading curves={reading.curves} points={reading.points} cursor={cursor} onChoose={setCursor} />}
+      {onAsk && (
+        <div className="worked-tools">
+          <button type="button" className="btn secondary small" disabled={!text.trim()} onClick={() => onAsk(graphBlockOf(text, range, valuesNow), { text, range, sliders: slidersNow })}>Ask the tutor about this graph</button>
+          <span className="hint">Opens the tutor with the graph quoted; you write the question.</span>
+        </div>
+      )}
+      {keep && <GraphKeep slug={keep.slug} sessionId={keep.sessionId} now={{ text, range, sliders: slidersNow }} onOpen={openSaved} />}
       <p className="hint">Drawn on this computer: write powers with ^ (x^2), give other letters a value on a line of their own (a = 2) or drag their sliders, and put several functions on one graph one a line (up to 10). A limit is written lim x-&gt;2, then the expression. Drag a 3D graph to turn it. Scroll or pinch over a graph to zoom; click a marked point or a curve to read it off, or click the graph and trace with ← →, change curve with ↑ ↓, zoom with + and −, and put the view back with 0.</p>
     </div>
   );

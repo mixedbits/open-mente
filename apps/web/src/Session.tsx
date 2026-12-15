@@ -32,7 +32,7 @@ import { laterStep, lessonSteps, usable, writesFormulas } from "./session/steps.
 import { summaryPanel } from "./session/summaryPanel.tsx";
 import { useGoalNotes } from "./session/useGoalNotes.ts";
 import { useHighlight, type Picked } from "./session/useHighlight.ts";
-import { useSidePanels } from "./session/useSidePanels.ts";
+import { useSidePanels, type GraphPanelState } from "./session/useSidePanels.ts";
 import { warmupStep } from "./session/warmupStep.tsx";
 import { wrapUpStep } from "./session/wrapUpStep.tsx";
 
@@ -118,6 +118,16 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     // (As long as the tutor's request takes; a longer problem is put to it from its start.)
     setQuoteText(text.slice(0, 6000));
     setQuoteIsProblem(true);
+    panels.showTutor();
+  };
+  /**
+   * A graph's Ask the tutor (GC6): the tutor opens with the graph quoted. What was typed, its range and its sliders
+   * stay the graph's, to come back to when the graph is opened again.
+   */
+  const askAboutGraph = (block: string, now: NonNullable<GraphPanelState["view"]> & { text: string }) => {
+    setGraph((g) => ({ ...g, start: now.text, seq: g.seq + 1, view: { range: now.range, sliders: now.sliders } }));
+    setQuoteText(block.slice(0, 6000));
+    setQuoteIsProblem(false);
     panels.showTutor();
   };
   const [busy, setBusy] = useState(false);
@@ -461,7 +471,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   }
   /** Graph the selection, a formula. */
   function graphPicked(picked: Picked) {
-    setGraph((g) => ({ open: true, start: picked.text, seq: g.seq + 1 }));
+    setGraph((g) => ({ open: true, start: picked.text, seq: g.seq + 1, view: undefined }));
     setPick(null);
     setTutorOpen(false);
     setNotes((n) => ({ ...n, open: false }));
@@ -486,7 +496,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
 
   /** The middle of the page: the step the lesson is at, or what stands in for it while there is none. */
   function stepBody(phoneButton: ReactNode) {
-    if (summary) return summaryPanel({ summary, usage, refresh: bp?.refresh, onExit });
+    if (summary) return summaryPanel({ summary, usage, refresh: bp?.refresh, session: session ?? null, onExit });
     if (step === "warmup" && dueCards.length > 0) {
       return warmupStep({ slug, cards: dueCards, preparing, prep, cancelling, inQueue: onItsWay, onDone: warmupDone, onCancel: () => void cancel() });
     }
@@ -615,12 +625,14 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       {session && notebookId && notes.open && (
         <NotesDrawer notebookId={notebookId} notes={notes} notFound={marks.missing} onClose={() => setNotes((n) => ({ ...n, open: false }))} onChanged={() => setSavedSeq((n) => n + 1)} onShow={showPassage} />
       )}
-      {session && active && !summary && graph.open && <GraphDrawer graph={graph} onClose={() => setGraph((g) => ({ ...g, open: false }))} />}
+      {session && active && !summary && graph.open && (
+        <GraphDrawer graph={graph} onClose={() => setGraph((g) => ({ ...g, open: false }))} keep={{ slug, sessionId: session.id }} onAsk={askAboutGraph} />
+      )}
       {session && active && (
         <TutorDrawer
           formulas={writesFormulas(session)}
           initial={session.messages}
-          send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, undefined, o.graded, o.onChecking, o.quote, o.problem)}
+          send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, undefined, o.graded, o.onChecking, o.quote, o.problem, o.graph)}
           concept={bp?.focus?.title ?? null}
           slug={slug}
           onGoalStarted={onGoalStarted}

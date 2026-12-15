@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Goal } from "../state/store.ts";
-import { atMost, optionalText, text } from "../lenient.ts";
+import { atMost, optionalText, text, validItems } from "../lenient.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { DRAW_GRAPH_RULE, DRAW_VECTORS_RULE, MAKE_WORKSHEET_RULE, onTopicRule, SHOW_ARTWORKS_RULE, SUGGEST_GOALS_RULE } from "./suggested.ts";
 import { audienceLines, bandOf } from "../learner/band.ts";
@@ -103,13 +103,15 @@ export async function gradeOriginalWork(deps: LlmDeps, goal: Goal, q: { problem:
   return { ...value, model };
 }
 
-const DiagnosisSchema = z.object({ misconceptions: atMost(3, text(300, 3)) });
+// Slips are kept apart from misconceptions (GI4): let go rather than failing the diagnosis.
+const DiagnosisSchema = z.object({ misconceptions: atMost(3, text(300, 3)), slips: validItems(3, text(300, 3)).catch([]).default([]) });
 
-const DIAGNOSE_SYSTEM = `You look at a learner's wrong answers to practice problems and name the misconceptions behind them.
-Return ONLY JSON in a \`\`\`json code block: { "misconceptions": ["..."] }
-- Each is a specific wrong belief in under 15 words, e.g. "forgets to multiply by the inner derivative".
-- Only include a misconception the evidence clearly shows; slips and typos are not misconceptions. An empty list is fine.
-- Don't repeat ones already known. Write in the learner's language.`;
+const DIAGNOSE_SYSTEM = `You look at a learner's wrong answers to practice problems and name the misconceptions behind them, and apart from them the slips.
+Return ONLY JSON in a \`\`\`json code block: { "misconceptions": ["..."], "slips": ["..."] }
+- A misconception is a specific wrong belief about the idea, in under 15 words, e.g. "forgets to multiply by the inner derivative".
+- A slip is an error in carrying out a step by a learner who has the idea (an arithmetic error, a dropped sign, a value copied wrong, a typo), in under 15 words, e.g. "dropped the minus sign when expanding the bracket". Never a misconception.
+- Only include what the evidence clearly shows. Empty lists are fine.
+- Don't repeat misconceptions already known. Write in the learner's language.`;
 
 export async function diagnoseMistakes(
   deps: LlmDeps,
@@ -117,8 +119,8 @@ export async function diagnoseMistakes(
   concept: string,
   wrong: { prompt: string; expected: string; response: string }[],
   known: string[],
-): Promise<string[]> {
-  if (wrong.length === 0) return [];
+): Promise<{ misconceptions: string[]; slips: string[] }> {
+  if (wrong.length === 0) return { misconceptions: [], slips: [] };
   const user = [
     `Learner's language: ${goal.language}`,
     ...audienceLines(goal),
@@ -132,7 +134,7 @@ export async function diagnoseMistakes(
   const { value } = await jsonCall(deps, "grader", "diagnose", DIAGNOSE_SYSTEM, user, DiagnosisSchema, { maxTokens: 3000 });
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const seen = new Set(known.map(norm));
-  return value.misconceptions.filter((m) => !seen.has(norm(m)));
+  return { misconceptions: value.misconceptions.filter((m) => !seen.has(norm(m))), slips: value.slips };
 }
 
 /** System prompt for "Ask the tutor" inside a session. */

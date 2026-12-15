@@ -63,6 +63,8 @@ const ITEMS = [1, 2, 3, 4, 5, 6, 7].map((k) => ({
 }));
 
 const calls: string[] = [];
+/** What each model call was sent, as JSON. */
+const messagesSeen: string[] = [];
 function reply(ctx: Context): string {
   const sys = ctx.systemPrompt ?? "";
   if (sys.includes("writing the explanation for one lesson")) return "```json\n" + JSON.stringify(LESSON) + "\n```";
@@ -73,13 +75,14 @@ function reply(ctx: Context): string {
     return JSON.stringify({ score: 0.5, feedback: "Good start — what happens to the inner function's rate?", misconception: "thinks the inner function's rate doesn't matter" });
   }
   if (sys.includes("taking a quiz")) return JSON.stringify({ answers: [0] });
-  if (sys.includes("name the misconceptions")) return JSON.stringify({ misconceptions: ["forgets to multiply by the inner derivative"] });
+  if (sys.includes("name the misconceptions")) return JSON.stringify({ misconceptions: ["forgets to multiply by the inner derivative"], slips: ["copied 3 as 8 in the last step"] });
   return "Think of it as rates multiplying: if $g$ changes 3× as fast, so does $f(g)$.";
 }
 const streamer: Streamer = {
   streamSimple: (_m: Model, ctx: Context) =>
     (async function* (): AsyncGenerator<StreamEvent> {
       calls.push((ctx.systemPrompt ?? "").slice(0, 40));
+      messagesSeen.push(JSON.stringify(ctx.messages));
       yield { type: "text_delta", delta: reply(ctx) };
       yield { type: "done", reason: "stop" };
     })(),
@@ -240,6 +243,9 @@ describe("a study session", { timeout: 180_000 }, () => {
     // Asking about a highlighted passage: it's kept with the question, as a quote.
     await (await post(`/api/sessions/${sessionId}/ask`, { question: "Can you explain this?", quote: "the inner function\nscales things" })).text();
     expect(store.tutorMessages(sessionId).at(-2)!.text).toBe("Can you explain this?\n\n> the inner function\n> scales things");
+    // Asking about a graph from the Graph tab (GC6): the tutor is told the quote is a graph the learner drew.
+    await (await post(`/api/sessions/${sessionId}/ask`, { question: "Why do they meet once?", quote: "```graph\ny = x^2\ny = 2x - 1\nfrom -3 to 3\n```", about: "graph" })).text();
+    expect(messagesSeen.at(-1)).toContain("a graph the learner drew in the Graph tab");
 
     // The tutor beside practice, outside a lesson (PT2): streamed the same way; nothing is kept; a concept of another goal is refused.
     const keptBefore = store.tutorMessages(sessionId).length;
@@ -258,6 +264,9 @@ describe("a study session", { timeout: 180_000 }, () => {
     const r = await (await post(`/api/sessions/${sessionId}/complete`, { reflection: "Rates multiply." })).json();
     expect(r.summary).toMatchObject({ concept: "The chain rule", cardsAdded: 2, check: 67 }); // two written answers at 50%, and the multiple-choice one as last answered
     expect(r.summary.newMisconceptions).toEqual(["forgets to multiply by the inner derivative"]);
+    // Slips in the steps are kept apart, with the lesson, and are not misconceptions (GI4).
+    expect(r.summary.slips).toEqual(["copied 3 as 8 in the last step"]);
+    expect(store.recentSlips(store.getGoal(goalSlug).id).get(chain)).toEqual(["copied 3 as 8 in the last step"]);
     // Where the concept stands afterwards, so the page can say whether the roadmap moves on; and the lesson counts on the roadmap.
     const stands = store.concepts(store.getGoal(goalSlug).id).find((c) => c.id === chain)!;
     expect(r.summary.standing).toEqual({ estimate: stands.mastery.estimate, mastered: stands.status === "mastered", proficient: stands.status === "proficient" });

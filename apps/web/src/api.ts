@@ -17,6 +17,7 @@ export * from "./api/connections.ts";
 export * from "./api/map.ts";
 export * from "./api/teach.ts";
 export * from "./api/notes.ts";
+export * from "./api/graphs.ts";
 export * from "./api/space.ts";
 export * from "./api/goalTutor.ts";
 export * from "./api/advisor.ts";

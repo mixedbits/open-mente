@@ -160,6 +160,37 @@ describe("the computer's side of answering from a phone", () => {
     expect((await fetch(`${base}/api/worksheets/nope/phone`)).status).toBe(404);
   });
 
+  it("opens a link on an open checkpoint: each question answered once, how it went held back until it is finished (PH11)", async () => {
+    const goal = store.createGoal({ kind: "competence", statement: "French Revolution", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    const conceptId = store.addConcept(goal.id, { title: "Causes", pack: "history", masteryCriteria: "Explain the causes" });
+    store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES (?, ?, 'Causes', 'Explain the causes', 0)", `m-${goal.id}`, goal.id);
+    const assessmentId = `a-${goal.id}`;
+    store.db.run("INSERT INTO assessments (id, goal_id, kind, milestone_id, status, concept_ids, created_at) VALUES (?, ?, 'checkpoint', ?, 'open', '[]', ?)", assessmentId, goal.id, `m-${goal.id}`, new Date().toISOString());
+    const choice = { type: "choice", prompt: "Which year did the Estates-General meet?", options: ["1789", "1799", "1815"], correct: 0, mistakes: [null, "Napoleon's coup.", "Waterloo."], solution: "May 1789.", hints: [], difficulty: 1 };
+    const itemId = store.addItem(conceptId, "history", "choice", choice, 1, null);
+    store.db.run("UPDATE items SET assessment_id = ? WHERE id = ?", assessmentId, itemId);
+
+    const key = `assessment:${assessmentId}`;
+    const asked = phoneQuestions(store, key)!;
+    expect(asked.title).toBe("Checkpoint: Causes");
+    expect(asked.questions).toMatchObject([{ key: `item:${itemId}`, answer: "choice", options: ["1789", "1799", "1815"], gradable: true, exam: true, answered: false, result: null }]);
+    // Nothing that gives the answer away.
+    expect(JSON.stringify(asked)).not.toContain("Napoleon");
+    expect(JSON.stringify(asked)).not.toContain("correct\":");
+
+    // Answered from the phone: kept, with its grade held back; then it can't be answered again.
+    const answered = await phoneGrading(() => base).submit(key, asked.questions[0]!, "0");
+    expect(answered).toEqual({ score: 0, correct: null, feedback: null, recorded: true });
+    expect(phoneQuestions(store, key)!.questions).toMatchObject([{ gradable: false, answered: true, result: null }]);
+
+    // The route opens a link on it; once it is finished (or left), there is nothing to answer and the link ends.
+    const link = await (await fetch(`${base}/api/assessments/${assessmentId}/phone`, { method: "POST", headers: json, body: "{}" })).json();
+    expect(link.url).toMatch(/\/p\/[\w-]+#[\w-]+$/);
+    store.db.run("UPDATE assessments SET status = 'done' WHERE id = ?", assessmentId);
+    expect(phoneQuestions(store, key)).toBeNull();
+    expect((await fetch(`${base}/api/assessments/nope/phone`)).status).toBe(404);
+  });
+
   it("names the lesson's questions without what would give the answers away", () => {
     const q = lessonQuestions(store, sessionId)!;
     expect(q).toEqual({

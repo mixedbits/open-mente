@@ -47,10 +47,19 @@ export interface PhoneQuestion {
    * to the phone only when the grading model can see pictures.
    */
   photo?: boolean;
+  /**
+   * A question of a checkpoint or starting-point check that is open (PH11): answered once, and how it went is shown only
+   * when it is finished on the computer. `answered`: it has been.
+   */
+  exam?: boolean;
+  answered?: boolean;
 }
 
-/** Grading an answer sent from the phone, as Submit on the computer would (PH4). */
-export type PhoneSubmit = (sessionId: string, question: PhoneQuestion, text: string, /** Graded from this photo instead of `text` (PH9). */ photo?: Buffer) => Promise<{ score: number; correct: boolean | null; feedback: string | null }>;
+/**
+ * Grading an answer sent from the phone, as Submit on the computer would (PH4). `recorded`: an exam's answer, kept
+ * with its grade held back until the exam is finished (PH11).
+ */
+export type PhoneSubmit = (sessionId: string, question: PhoneQuestion, text: string, /** Graded from this photo instead of `text` (PH9). */ photo?: Buffer) => Promise<{ score: number; correct: boolean | null; feedback: string | null; recorded?: boolean }>;
 
 /** Reading a question's photo into text, as Read my handwriting on the computer would (PH5): what was read, and which photo it was. */
 export type PhoneRead = (sessionId: string, key: string) => Promise<{ text: string; at: string | null }>;
