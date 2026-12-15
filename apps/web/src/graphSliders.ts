@@ -59,7 +59,8 @@ function freeIn(line: string): string[] {
     const pairs = pairsOf(restriction.body);
     if (pairs) {
       const letters = pairs.flatMap((pair) => pair.flatMap((c) => variables(parse(piecewise(c)), {})));
-      return [...new Set(letters)].filter((v) => v !== "t");
+      if (restriction.condition) letters.push(...variables(parse(piecewise(restriction.condition)), {}));
+      return [...new Set(letters)].filter((v) => v !== "t" && !AXES.includes(v));
     }
     const compared = inequalityOf(restriction.body);
     inequality = compared !== null;
