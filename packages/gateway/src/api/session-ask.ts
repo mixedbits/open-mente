@@ -14,13 +14,14 @@ const AskSchema = z.strictObject({
   question: z.string().trim().min(1).max(4000),
   /** A passage the learner highlighted in the session and is asking about, or a problem of the lesson put to the tutor from its card. */
   quote: z.string().trim().max(6000).optional().nullable(),
-  /** The quote is a problem the learner is working on, not a passage of the lesson. */
-  about: z.enum(["problem"]).optional(),
+  /** The quote is a problem the learner is working on, or a graph they drew (GC6), not a passage of the lesson. */
+  about: z.enum(["problem", "graph"]).optional(),
   /** The learner says this is about graded work (DESIGN §11). */
   graded: z.boolean().optional(),
 });
 
 const PROBLEM_NOTE = "\n\n(The lines starting with > just above are a problem of this lesson that the learner is working on and may not have answered yet; this question is about it. Help with a hint or a guiding question; don't work it out for them or give its answer.)";
+const GRAPH_NOTE = "\n\n(The lines starting with > just above are a graph the learner drew in the Graph tab, as a graph block: its functions one a line, and the range of x. This question is about it. You may draw it, or a graph that helps, in a graph block of your own.)";
 const PASSAGE_NOTE = "\n\n(The lines starting with > just above are a passage the learner highlighted in this lesson; this question is about it.)";
 
 /** One question put to the tutor: what the model is told, and where its words go. */
@@ -45,9 +46,10 @@ function withQuote(asked: string, quote: string | null | undefined): string {
 }
 
 /** What the tutor is told the quoted lines are. */
-function quoteNoteFor(quote: string | null | undefined, about: "problem" | undefined): string {
+function quoteNoteFor(quote: string | null | undefined, about: "problem" | "graph" | undefined): string {
   if (!quote) return "";
   if (about === "problem") return PROBLEM_NOTE;
+  if (about === "graph") return GRAPH_NOTE;
   return PASSAGE_NOTE;
 }
 
