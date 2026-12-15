@@ -292,7 +292,7 @@ async function whyThisScore(page: Page) {
   await history.scrollIntoViewIfNeeded();
   await shot(page, "08a0a2-concept-history");
   log(`concept history: ${(await history.locator("figcaption").innerText()).trim()}`);
-  const why = page.locator("details.score-working");
+  const why = page.locator("details.score-working:not(.mistakes)");
   await why.waitFor({ timeout: 30_000 });
   await why.locator("summary").click();
   if (!(await why.locator(".working-list li").count())) throw new Error("the concept's score lists none of the answers it is made of");
