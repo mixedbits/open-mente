@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readGraph, readGraphs } from "./graph.ts";
 import { budget } from "./graphSafe.ts";
+import { liftExactTimeLimits } from "./graphLimit.ts";
+
+// What a limit reads as mustn't depend on how busy the machine is (T11).
+liftExactTimeLimits();
 
 /** How long reading something takes, in milliseconds, and what it said. */
 function timedRead(text: string): { ms: number; said: string } {

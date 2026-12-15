@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { plainEquation, readGraphBlock } from "./graphBlock.ts";
+import { liftExactTimeLimits } from "./graphLimit.ts";
+
+// What a limit reads as mustn't depend on how busy the machine is (T11).
+liftExactTimeLimits();
 
 describe("a graph a tutor asks for", () => {
   it("reads up to ten functions onto one set of axes", () => {

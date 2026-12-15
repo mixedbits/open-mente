@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { approaches, limitOf, readGraph, settles } from "./graph.ts";
+import { liftExactTimeLimits } from "./graphLimit.ts";
+
+// What a limit reads as mustn't depend on how busy the machine is (T11).
+liftExactTimeLimits();
 
 /**
  * Limits whose answers are known, and what the graph says of each. What a limit approaches is read

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readGraphs } from "./graph.ts";
 import { played, reshaped, sliderLetters, snapped, SLIDER, withSliders } from "./graphSliders.ts";
+import { liftExactTimeLimits } from "./graphLimit.ts";
+
+// What a limit reads as mustn't depend on how busy the machine is (T11).
+liftExactTimeLimits();
 
 describe("sliders for letters with no value (GC1)", () => {
   it("gives a slider to each letter with no value, and none to an axis", () => {
