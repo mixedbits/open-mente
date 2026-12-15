@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANSWERS_SHOWN, nextStep, recallFrom, recurringMixUps, scoreWorking, type InsightEvidence } from "./insight.ts";
+import { ANSWERS_SHOWN, conceptHistory, nextStep, recallFrom, recurringMixUps, scoreWorking, type InsightEvidence } from "./insight.ts";
 import { computeMastery, conceptLevel, type Grader } from "./mastery.ts";
 
 const DAY0 = new Date("2026-12-01T12:00:00Z").getTime();
@@ -119,5 +119,38 @@ describe("mix-ups worded the same (GI4)", () => {
   it("group even when short", () => {
     const row = (description: string, conceptId: string) => ({ description, conceptId, concept: conceptId, goal: "g", goalSlug: "g" });
     expect(recurringMixUps([row("Sign errors", "a"), row("sign errors", "b")]).map((g) => g.concepts.length)).toEqual([2]);
+  });
+});
+
+describe("a concept's history (GI5)", () => {
+  const DAY = 24 * 60 * MINUTE;
+  const check = (scores: number[], at: number): InsightEvidence[] => scores.map((score, i) => answer(score, at + i * MINUTE, "llm", { kind: "explain", artifactRef: `check:s1:${i}` }));
+  const practice = (score: number, at: number) => answer(score, at, "deterministic", { artifactRef: `item:p${at}` });
+  const sizes = { checkSizes: new Map([["s1", 2]]) };
+
+  it("gives its score at each moment and the moments it became Proficient, Mastered, and dropped a level", () => {
+    const from = recallFrom(new Date(DAY0 + MINUTE).toISOString()).getTime();
+    const evidence = [
+      ...check([0.9, 0.9], DAY0),
+      practice(1, DAY0 + 60 * MINUTE),
+      answer(0.9, from + 60 * MINUTE, "deterministic"),
+      answer(1, from + 61 * MINUTE, "deterministic"),
+      // Then it falls apart: checked problems wrong, again and again.
+      ...[1, 2, 3, 4, 5, 6, 7, 8].map((k) => answer(0, from + DAY + k * MINUTE, "deterministic")),
+    ];
+    const h = conceptHistory(evidence, sizes);
+    expect(h.points.length).toBe(evidence.length);
+    expect(h.points[0]).toMatchObject({ estimate: expect.closeTo(0.9, 10), level: null, scores: [0.9] });
+    expect(h.changes.map((c) => [c.from, c.to])).toEqual([[null, "proficient"], ["proficient", "mastered"], ["mastered", "proficient"], ["proficient", null]]);
+    expect(h.changes[0]!.ts).toBe(new Date(DAY0 + MINUTE).toISOString());
+    // The level at the end is the one the concept has.
+    expect(h.points.at(-1)!.level).toBe(conceptLevel(evidence, sizes).level);
+  });
+
+  it("marks a placement by the starting-point check, a moment with no answer", () => {
+    const placedAt = new Date(DAY0).toISOString();
+    const h = conceptHistory([answer(1, DAY0 + DAY)], { placedAt });
+    expect(h.points[0]).toMatchObject({ ts: placedAt, estimate: null, level: "proficient", scores: [] });
+    expect(h.changes).toEqual([{ ts: placedAt, from: null, to: "proficient" }]);
   });
 });

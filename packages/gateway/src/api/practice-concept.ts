@@ -82,6 +82,8 @@ export async function sendConceptPractice(ctx: PracticeContext, conceptId: strin
       trend: store.evidenceTrend(c.id),
       // What the score is made of: the answers, how much each counts, and the one that moved it last (GI1).
       working: store.scoreWorking(c.id),
+      // Its score over time, with the moments its level changed (GI5).
+      history: store.conceptHistory(c.id),
       // What is left to its next level (GI2).
       nextStep: store.nextStep(c.id),
       // Which objectives the latest lesson's check showed (GI3).
