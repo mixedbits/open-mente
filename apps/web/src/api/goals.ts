@@ -74,6 +74,10 @@ export interface ConceptView {
   lessons: number;
   /** What is left to its next level (GI2); null or absent with no work on it. */
   nextStep?: NextStep | null;
+  /** Its mix-ups still open (misconceptions its answers showed and later work hasn't cleared). */
+  openMisconceptions?: string[];
+  /** Slips in the steps in its latest lessons, apart from its mix-ups (GI4). */
+  slips?: string[];
 }
 
 /** Proficient or Mastered: what unlocks what comes after a concept, and counts toward a goal's progress (D126). */

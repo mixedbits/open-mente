@@ -2,6 +2,7 @@ import * as api from "../api.ts";
 import type { SessionSummary } from "../api.ts";
 import { standing } from "../GoalHome.tsx";
 import { mixUp } from "./steps.ts";
+import { SLIP_ADVICE } from "../goalHome/mistakes.ts";
 import { ObjectiveResults, objectiveResults } from "./objectiveResults.tsx";
 
 // The lesson's steps (this file and the others named for a step or a panel of the page's middle) are plain
@@ -37,6 +38,8 @@ export function summaryPanel({ summary, usage, refresh, session, onExit }: {
         {summary.reviews > 0 && <li>{summary.reviews} flashcards reviewed</li>}
         {summary.cardsAdded > 0 && <li>{summary.cardsAdded} new flashcards for future warm-ups</li>}
         {summary.newMisconceptions.map((m) => <li key={m}>To work on next time: {mixUp(m)}</li>)}
+        {/* Slips in the steps, apart from trouble with the idea (GI4). */}
+        {(summary.slips?.length ?? 0) > 0 && <li title={SLIP_ADVICE}>Slips in the steps: {summary.slips!.join("; ")}</li>}
       </ul>
       {/* Which objectives the check showed, and which not yet (GI3). */}
       <ObjectiveResults results={byObjective} />

@@ -133,3 +133,60 @@ function openCheck(evidence: readonly InsightEvidence[], openChecks: ReadonlyMap
   const best = ([...answered.values()].reduce((a, b) => a + b, 0) + (total - answered.size)) / total;
   return { answered: answered.size, total, passable: best >= CHECK_PASS };
 }
+
+/** An open mix-up (misconception) on a concept, with where the concept is. */
+export interface MixUpRow {
+  description: string;
+  conceptId: string;
+  concept: string;
+  goal: string;
+  goalSlug: string;
+}
+
+/** A mix-up that comes back across concepts (GI4): one wording for it, and every concept it is open on. */
+export interface MixUpGroup {
+  description: string;
+  concepts: { id: string; title: string; goal: string; goalSlug: string; description: string }[];
+}
+
+/** Words too common to say two mix-ups are alike. */
+const COMMON_WORDS = new Set(["the", "and", "for", "with", "when", "that", "this", "its", "into", "from", "not", "are", "was", "but", "than", "then", "they", "them", "their", "instead", "before", "after", "each", "one", "two", "how", "what", "which", "where", "always", "never"]);
+
+/** The words of a mix-up that say what it is about. */
+function wordsOf(description: string): Set<string> {
+  const words = description.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+  return new Set(words.filter((w) => w.length > 2 && !COMMON_WORDS.has(w)));
+}
+
+/** Two mix-ups are alike when they share at least two words and half of all their words. */
+function alike(a: Set<string>, b: Set<string>): boolean {
+  const shared = [...a].filter((w) => b.has(w)).length;
+  const all = new Set([...a, ...b]).size;
+  return shared >= 2 && shared / all >= 0.5;
+}
+
+/**
+ * The open mix-ups that come back across concepts (GI4): ones worded alike on two or more concepts, grouped, most
+ * concepts first. Read by code from the wording; nothing is asked of a model.
+ */
+export function recurringMixUps(rows: readonly MixUpRow[]): MixUpGroup[] {
+  const words = rows.map((r) => wordsOf(r.description));
+  // Each row joins the group of the first alike row before it (and so that row's group).
+  const groupOf = rows.map((_, i) => i);
+  for (let i = 0; i < rows.length; i++) {
+    for (let j = 0; j < i; j++) {
+      if (!alike(words[i]!, words[j]!)) continue;
+      groupOf[i] = groupOf[j]!;
+      break;
+    }
+  }
+  const groups = new Map<number, MixUpRow[]>();
+  rows.forEach((r, i) => groups.set(groupOf[i]!, [...(groups.get(groupOf[i]!) ?? []), r]));
+  const recurring: MixUpGroup[] = [];
+  for (const members of groups.values()) {
+    const concepts = new Map(members.map((r) => [r.conceptId, { id: r.conceptId, title: r.concept, goal: r.goal, goalSlug: r.goalSlug, description: r.description }]));
+    if (concepts.size < 2) continue;
+    recurring.push({ description: members[0]!.description, concepts: [...concepts.values()] });
+  }
+  return recurring.sort((a, b) => b.concepts.length - a.concepts.length);
+}

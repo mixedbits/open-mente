@@ -86,6 +86,8 @@ export async function sendConceptPractice(ctx: PracticeContext, conceptId: strin
       nextStep: store.nextStep(c.id),
       // Which objectives the latest lesson's check showed (GI3).
       lastCheck: lastObjectiveCheck(store, c.id),
+      // Slips in the steps in its latest lessons, apart from its mix-ups (GI4).
+      slips: store.recentSlips(goal.id).get(c.id) ?? [],
       // Assessment questions stay with their assessment while it's open.
       // (Nor a worksheet's problems: those are answered on the worksheet.)
       // (Nor a programming problem written for a pure-math concept: still kept, not shown.)

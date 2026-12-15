@@ -271,6 +271,10 @@ async function whyThisScore(page: Page) {
   await row.scrollIntoViewIfNeeded();
   await shot(page, "08a0a0-next-step-on-row");
   log(`next step on the row: ${(await next.innerText()).replace(/\s+/g, " ")}`);
+  // GI4: its open mix-ups and slips, when the lesson found any.
+  const mistakes = row.locator(".concept-mistakes");
+  if (await mistakes.count()) log(`mistakes on the row: ${await mistakes.innerText()}`);
+  else log("mistakes on the row: none found in this lesson");
   const more = row.getByRole("button", { name: /^More for / });
   if (!(await more.count())) return log("why this score: the studied concept's row has no menu");
   await more.click();
@@ -288,6 +292,12 @@ async function whyThisScore(page: Page) {
   if (!(await why.locator(".working-list li").count())) throw new Error("the concept's score lists none of the answers it is made of");
   if (!(await why.getByText(/^(Last moved on|Your first answer)/).count())) throw new Error("the concept's score doesn't say what moved it last");
   await shot(page, "08a0a-why-this-score");
+  const mistakesHere = page.locator("details.mistakes");
+  if (await mistakesHere.count()) {
+    await mistakesHere.locator("summary").click();
+    if (!(await mistakesHere.getByText(/^(Trouble with the idea itself|Slips in the steps, not in the idea)/).count())) throw new Error("the concept's mistakes don't say what to do about them");
+    await shot(page, "08a0a1-mistakes");
+  }
   log(`why this score: ${(await why.locator("summary").innerText()).trim()} · ${(await why.locator(".working-list li").count())} answers listed`);
   await page.getByRole("button", { name: /^← / }).first().click();
   await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
