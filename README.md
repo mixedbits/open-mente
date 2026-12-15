@@ -4,7 +4,7 @@
 
 OpenMente is built around you: part university, part research library, part extension of your own mind.
 
-![An art history lesson: Monet's Impression, Sunrise shown as Figure 1, with what to look for in it, and the lesson's explanation beside a margin note](docs/images/art-lesson.jpg)
+![A math lesson on limits: what you will be able to do by the end, the reading from your textbook, and a first exercise, with the math typeset](docs/images/math-lesson.png)
 
 Name a subject, or hand it a textbook. OpenMente builds the whole course around you: a syllabus in the right order, a lesson for every step, problem sets, exams, and a tutor whose office hours never close. It does this for everyone in your house, from kindergarten to graduate study, and keeps a record of what each of you actually knows.
 
@@ -22,7 +22,7 @@ Tell it what you want to learn, how much time you have and how far you want to g
 
 ## Lessons written for you
 
-![A physics check question on displacement and distance, with the math typeset, a formula editor, and the cost beside Submit](docs/images/science-check.png)
+![An art history lesson: Monet's Impression, Sunrise shown as Figure 1, with what to look for in it, and the lesson's explanation beside a margin note](docs/images/art-lesson.jpg)
 
 Each lesson says what you will be able to do by the end, then explains the idea in words written for you, pitched from where you stand. Questions check that it landed, and practice makes it stick. When reviews are due, a short warm-up comes first.
 
@@ -30,7 +30,7 @@ Lessons can be written ahead in the background while you study, so the next one 
 
 ## A tutor beside every lesson
 
-![The tutor beside a lesson, drawing two vectors and their sum on a grid](docs/images/tutor-drawing.png)
+![In a lesson on limits, the tutor explains a passage the learner highlighted, in two points with the math typeset](docs/images/tutor-highlight.png)
 
 Select any passage and ask about it. The tutor explains with typeset math, and draws graphs and vectors to show what it means. Keep any reply as a note.
 
@@ -45,7 +45,7 @@ Select any passage and ask about it. The tutor explains with typeset math, and d
 
 Problem sets and exams cover math, science, Python programming, history, writing and art, with rubric-graded tasks for practical skills.
 
-![An art history practice question on why the Paris Salon turned away avant-garde paintings: the right answer marked, and feedback on the mistake](docs/images/art-practice.png)
+![A physics check question on displacement and distance, with the math typeset, a formula editor, and the cost beside Submit](docs/images/science-check.png)
 
 <br clear="right">
 
