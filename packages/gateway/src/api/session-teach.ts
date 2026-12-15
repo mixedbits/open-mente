@@ -4,6 +4,7 @@ import { gradeSimplify, gradeTeachBack, keepExplanation, sentenceCount, studentQ
 import type { SessionRow } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
+import { offersTeachBack } from "../learner/band.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { secondOpinionConfig } from "./practice.ts";
 import { graderError, teachOf, type LessonContext, type TeachAttempt, type TeachSimplify } from "./session-context.ts";
@@ -67,6 +68,7 @@ export async function teach(ctx: LessonContext): Promise<void> {
   let s = ctx.session;
   const { explanation } = TeachSchema.parse(await readJsonBody(ctx.req));
   if (!assets.lesson || !bp.focus) throw new HttpError(404, "not_found", "This lesson has nothing to teach back.");
+  if (!offersTeachBack(goal)) throw new HttpError(409, "conflict", "A student in kindergarten to grade 2 isn't asked for a teach-back.");
   // The first attempt is the one that counts, so it can't be reworked after seeing the student's
   // questions: answer them first. Later attempts (shown, not counted) can be replaced freely.
   if (teachOf(s).some((a) => !a.result) && !teachOf(s).some((a) => a.result)) {

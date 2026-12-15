@@ -112,6 +112,24 @@ export function youngChecksLine(goal: { audienceGrade?: SchoolGrade | null | und
   );
 }
 
+/** Whether a lesson asks for a teach-back: not of a student in kindergarten to grade 2, who can't yet write out an explanation (LR5). */
+export function offersTeachBack(goal: { audienceGrade?: SchoolGrade | null | undefined }): boolean {
+  return bandOf(goal.audienceGrade)?.id !== "k2";
+}
+
+/**
+ * How practice is asked of a student in kindergarten to grade 2 (LR5), as `youngChecksLine` does for check questions:
+ * answers are a number, a word or two, or a pick. A writing exercise needs some writing, so it asks for one short
+ * sentence. Null for older students.
+ */
+export function youngPracticeLine(goal: { audienceGrade?: SchoolGrade | null | undefined }, writing = false): string | null {
+  if (bandOf(goal.audienceGrade)?.id !== "k2") return null;
+  if (writing) {
+    return 'Exercises for this young student (this takes the place of the general rules about length): an "essay" asks for one short sentence, with "minWords": 1 and "maxWords": 12; no "revise" exercises; options of a multiple-choice question are short, simple sentences.';
+  }
+  return 'Problems for this young student (this takes the place of the general rules about short answers): each is answered with a number or a word or two, or by picking an option; never ask them to explain, to show steps, or to write a sentence. A "short" answer asks only for the word or two, with a rubric of just the correct answer.';
+}
+
 /** How far above the band's top grade a text may read before it is sent back: formulas are rough, and terms of the subject count against it. */
 export const READING_SLACK = 2;
 

@@ -1,4 +1,4 @@
-import { bandOf } from "../learner/band.ts";
+import { bandOf, offersTeachBack } from "../learner/band.ts";
 import type { Blueprint } from "../session/blueprint.ts";
 import type { CheckQuestion, VerifiedLesson } from "../session/lesson.ts";
 import type { SessionAssets } from "../session/prepare.ts";
@@ -62,10 +62,11 @@ function publicItems(store: Store, ids: string[]) {
   });
 }
 
-/** Teach-back (F1): who to explain to, the rubric, and the attempts so far. Only with a lesson. */
+/** Teach-back (F1): who to explain to, the rubric, and the attempts so far. Only with a lesson, and not for a K–2 student. */
 function teachView(store: Store, s: SessionRow, assets: SessionAssets) {
   const focus = (s.blueprint as Blueprint).focus;
   if (!assets.lesson || !focus) return null;
+  if (!offersTeachBack(store.getGoal(s.goalId))) return null;
   return {
     audience: audienceSafe(store, focus.conceptId),
     rubric: TEACH_RUBRIC,

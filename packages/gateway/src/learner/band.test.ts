@@ -10,7 +10,10 @@ import { DRAWINGS_HELP } from "../draw/drawings.ts";
 import { generateLesson } from "../session/lesson.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type ConceptView, type Goal } from "../state/store.ts";
-import { audienceLines, BANDS, bandOf, readingLevel, tooHard, youngChecksLine } from "./band.ts";
+import { historyPack } from "../packs/history/pack.ts";
+import { sciencePack } from "../packs/science/pack.ts";
+import { writingPack, type WritingItem } from "../packs/writing/pack.ts";
+import { audienceLines, BANDS, bandOf, offersTeachBack, readingLevel, tooHard, youngChecksLine, youngPracticeLine } from "./band.ts";
 
 const EASY = "We have a pizza. We cut it in two. Each part is one half. Two halves make one whole. Now cut each half in two. We get four parts. Each part is one quarter. Four quarters make one whole. You can eat one part.";
 const HARD =
@@ -234,5 +237,33 @@ describe("a lesson written for a grade", () => {
     expect(prompts[0]).not.toContain("Who it is for");
     expect(prompts[0]).toContain("about 40 minutes");
     expect(lesson.reading).toBeUndefined();
+  });
+
+  it("asks a K–2 student for a number, a word or a pick in science and history practice, and one short sentence in writing (LR5)", async () => {
+    const goal = (audienceGrade: Goal["audienceGrade"]) => ({ statement: "Nature", targetLevel: "working", language: "en", audienceGrade }) as Goal;
+    const concept = { title: "Living things", masteryCriteria: "Tells living from non-living", openMisconceptions: [] } as unknown as ConceptView;
+    const prompt = (pack: { userPrompt: (a: never) => string }, g: Goal) => pack.userPrompt({ goal: g, concept, count: 3, difficulty: 1, types: ["short"], avoid: [] } as never);
+    for (const pack of [sciencePack, historyPack]) {
+      expect(prompt(pack, goal("1"))).toContain(youngPracticeLine(goal("1"))!);
+      expect(prompt(pack, goal("3"))).not.toContain("young student");
+    }
+    expect(prompt(writingPack, goal("K"))).toContain(youngPracticeLine(goal("K"), true)!);
+    expect(prompt(writingPack, goal(null))).not.toContain("young student");
+    expect(youngPracticeLine(goal("K"))).toContain("never ask them to explain");
+
+    // A young student's writing exercise is one short sentence, and there is no passage to revise.
+    const young = { goal: goal("2") } as never;
+    const older = { goal: goal("6") } as never;
+    const sentence = { type: "essay", prompt: "Write one sentence about your pet.", minWords: 1, maxWords: 12, rubric: ["names the pet", "a full stop"], solution: "My cat is soft.", hints: [], difficulty: 1 } as WritingItem;
+    expect(await writingPack.verify(sentence, young)).toEqual({ item: sentence });
+    expect(await writingPack.verify({ ...sentence, minWords: 40, maxWords: 80 } as WritingItem, young)).toMatchObject({ reason: expect.stringMatching(/one short sentence/) });
+    expect(await writingPack.verify(sentence, older)).toMatchObject({ reason: expect.stringMatching(/too short/) });
+    const revise = { type: "revise", prompt: "Fix it.", passage: "a ".repeat(40), rubric: ["one", "two"], solution: "Fixed.", hints: [], difficulty: 1 } as WritingItem;
+    expect(await writingPack.verify(revise, young)).toMatchObject({ reason: expect.stringMatching(/young student/) });
+    expect(await writingPack.verify(revise, older)).toEqual({ item: revise });
+  });
+
+  it("offers a teach-back from grade 3, or with no grade (LR5)", () => {
+    expect([offersTeachBack({ audienceGrade: "K" }), offersTeachBack({ audienceGrade: "2" }), offersTeachBack({ audienceGrade: "3" }), offersTeachBack({ audienceGrade: null })]).toEqual([false, false, true, true]);
   });
 });

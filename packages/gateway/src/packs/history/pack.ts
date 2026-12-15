@@ -6,7 +6,7 @@ import { jsonCall } from "../../session/llm.ts";
 import { choiceFields, gradeChoice, keyCheckChoices, shuffleChoice, verifyChoice } from "../choice.ts";
 import type { GradeResult, Pack, PackContext } from "../types.ts";
 import { atMost, text as lenientText } from "../../lenient.ts";
-import { audienceLines } from "../../learner/band.ts";
+import { audienceLines, youngPracticeLine } from "../../learner/band.ts";
 
 const common = {
   prompt: z.string().trim().min(5).max(4000),
@@ -142,6 +142,7 @@ export const historyPack: Pack<HistoryItem> = {
       `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
       `Learner's language: ${goal.language}`,
       ...audienceLines(goal),
+      youngPracticeLine(goal),
       `Concept: ${concept.title}`,
       `Mastery means: ${concept.masteryCriteria}`,
       concept.openMisconceptions.length ? `Known misconceptions to target: ${concept.openMisconceptions.join("; ")}` : null,

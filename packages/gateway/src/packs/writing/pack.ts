@@ -3,7 +3,7 @@ import { gradeOpenAnswer } from "../../session/grading.ts";
 import { choiceFields, gradeChoice, keyCheckOnlyChoices, shuffleChoice, verifyChoice } from "../choice.ts";
 import type { GradeResult, Pack, PackContext } from "../types.ts";
 import { atMost, text as lenientText } from "../../lenient.ts";
-import { audienceLines } from "../../learner/band.ts";
+import { audienceLines, youngPracticeLine } from "../../learner/band.ts";
 
 const common = {
   prompt: z.string().trim().min(5).max(4000),
@@ -18,8 +18,9 @@ const EssaySchema = z
   .object({
     type: z.literal("essay"),
     ...common,
-    minWords: z.coerce.number().int().min(20).max(2000),
-    maxWords: z.coerce.number().int().min(30).max(3000),
+    // As low as one word: a young student's piece is one short sentence.
+    minWords: z.coerce.number().int().min(1).max(2000),
+    maxWords: z.coerce.number().int().min(5).max(3000),
   })
   .refine((e) => e.maxWords > e.minWords, { message: "maxWords must be more than minWords" });
 
@@ -92,6 +93,7 @@ export const writingPack: Pack<WritingItem> = {
       `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
       `Learner's language: ${goal.language}`,
       ...audienceLines(goal),
+      youngPracticeLine(goal, true),
       `Concept: ${concept.title}`,
       `Mastery means: ${concept.masteryCriteria}`,
       concept.openMisconceptions.length ? `Known weaknesses to target: ${concept.openMisconceptions.join("; ")}` : null,
@@ -102,12 +104,16 @@ export const writingPack: Pack<WritingItem> = {
       .filter(Boolean)
       .join("\n"),
 
-  async verify(item) {
+  async verify(item, ctx) {
     if (item.type === "choice") {
       const reason = verifyChoice(item);
       return reason ? { reason } : { item: shuffleChoice(item) };
     }
-    if (item.type === "essay" && item.maxWords - item.minWords < 20) return { reason: "the word range is too narrow" };
+    const young = youngPracticeLine(ctx.goal, true) !== null;
+    if (young && item.type === "revise") return { reason: "a passage to revise is too long for a young student" };
+    if (young && item.type === "essay" && item.maxWords > 12) return { reason: "a young student's piece is one short sentence" };
+    if (!young && item.type === "essay" && item.minWords < 20) return { reason: "the piece is too short to practise on" };
+    if (!young && item.type === "essay" && item.maxWords - item.minWords < 20) return { reason: "the word range is too narrow" };
     if (item.type === "revise" && wordCount(item.passage) < 30) return { reason: "the passage is too short to revise" };
     return { item };
   },
