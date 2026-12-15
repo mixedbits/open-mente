@@ -224,9 +224,10 @@ export interface QueueRow {
   id: string;
   /**
    * A lesson to build, the practice problems of the lesson under way in `sessionId` (PQ1), or the goal's roadmap
-   * (QP1: it is about no concept, and `context` is what the learner asked to change).
+   * (QP1: it is about no concept, and `context` is what the learner asked to change), or a milestone's checkpoint
+   * (CQ1: about no concept either; `context` is the milestone's id).
    */
-  kind: "lesson" | "practice" | "plan";
+  kind: "lesson" | "practice" | "plan" | "checkpoint";
   goalId: string;
   goalSlug: string;
   goalStatement: string;
@@ -248,6 +249,10 @@ export interface QueueRow {
   endedAt: string | null;
   /** A lesson built again (QL1), in place of the lesson there is on its concept: that one goes when this is opened. */
   rebuild: boolean;
+  /** A checkpoint's milestone (CQ1), by its title; null for anything else. */
+  milestoneTitle: string | null;
+  /** The checkpoint a ready checkpoint item made (CQ1); null until then, and for anything else. */
+  assessmentId: string | null;
 }
 
 export interface SessionRow {

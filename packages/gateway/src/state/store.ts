@@ -643,6 +643,11 @@ export class Store {
     return queue.enqueuePractice(this.#ctx, goalId, conceptId, sessionId);
   }
 
+  /** Add the making of a milestone's checkpoint to the queue (CQ1), ahead of the lessons that are waiting. */
+  enqueueCheckpoint(goalId: string, milestoneId: string): QueueRow {
+    return queue.enqueueCheckpoint(this.#ctx, goalId, milestoneId);
+  }
+
   /** Add the building of a goal's roadmap to the queue (QP1), ahead of the lessons that are waiting. */
   enqueuePlan(goalId: string, feedback: string | null): QueueRow {
     return queue.enqueuePlan(this.#ctx, goalId, feedback);

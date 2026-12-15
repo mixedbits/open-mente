@@ -3,6 +3,7 @@ import { OutputRecord, withOutput } from "../models/output.ts";
 import { friendlyModelError } from "../api/setup.ts";
 import { planBuildsFor, type BuildEnd, type BuildEvent } from "../planner/builds.ts";
 import type { PlanBuilder } from "../planner/run-build.ts";
+import type { AssessmentProgress, AssessmentRow } from "../assessment/assessments.ts";
 import { StateError, type QueueRow, type QueueState, type Store } from "../state/store.ts";
 import type { Blueprint } from "./blueprint.ts";
 import type { PrepareProgress, SessionAssets, SessionPreparer } from "./prepare.ts";
@@ -26,6 +27,12 @@ function focusTooLate(focus: string | null): string {
   return `A lesson on this is being built ${what} already. Wait for it to be ready, then build it again.`;
 }
 
+/**
+ * Make a milestone's checkpoint (CQ1): the questions are written and the checkpoint opened, reporting its progress.
+ * The learner was asked for a pledge, where one is needed, when it was put in the queue.
+ */
+export type CheckpointBuilder = (goalId: string, milestoneId: string, signal: AbortSignal, onProgress: (p: AssessmentProgress) => void) => Promise<AssessmentRow>;
+
 /** Why a lesson can't be made about this concept now, or null when it can (the checks "Study" makes). */
 export type Studyable = (goalId: string, conceptId: string) => string | null;
 
@@ -45,6 +52,7 @@ export class LessonQueue {
   readonly #preparer: SessionPreparer;
   readonly #studyable: Studyable;
   readonly #buildPlan: PlanBuilder;
+  readonly #makeCheckpoint: CheckpointBuilder;
   #running: { id: string; abort: AbortController; why: "models" | "removed" | null } | null = null;
   #heldUntil = 0;
   #wake: ReturnType<typeof setTimeout> | null = null;
@@ -59,11 +67,16 @@ export class LessonQueue {
   /** What each item's last build wrote, while the item is in the queue (QO1). In memory only. */
   readonly #outputs = new Map<string, OutputRecord>();
 
-  constructor(store: Store, preparer: SessionPreparer, opts: { studyable: Studyable; buildPlan: PlanBuilder; now?: () => number; gapMs?: number }) {
+  constructor(store: Store, preparer: SessionPreparer, opts: { studyable: Studyable; buildPlan: PlanBuilder; buildCheckpoint?: CheckpointBuilder; now?: () => number; gapMs?: number }) {
     this.#store = store;
     this.#preparer = preparer;
     this.#studyable = opts.studyable;
     this.#buildPlan = opts.buildPlan;
+    this.#makeCheckpoint =
+      opts.buildCheckpoint ??
+      (async () => {
+        throw new StateError("conflict", "Checkpoints can't be made here.");
+      });
     this.#now = opts.now ?? Date.now;
     this.#gapMs = opts.gapMs ?? GAP_MS;
   }
@@ -199,6 +212,21 @@ export class LessonQueue {
     if (same && underWay) return same;
     if (same) this.#store.dequeueLesson(same.id);
     const row = this.#store.enqueuePlan(goalId, feedback);
+    this.#kick();
+    return row;
+  }
+
+  /**
+   * Have a milestone's checkpoint made (CQ1). Like practice and a roadmap, it goes ahead of the lessons that are
+   * waiting and doesn't count toward the most the queue holds. One item per milestone: asked for while it waits, is
+   * made or is ready, it is that item; one that failed is tried again. (The route checks first that it can be made.)
+   */
+  addCheckpoint(goalId: string, milestoneId: string): QueueRow {
+    this.#store.tidyLessonQueue();
+    const same = this.#store.lessonQueue().find((q) => q.kind === "checkpoint" && q.goalId === goalId && q.context === milestoneId);
+    if (same?.state === "failed") return this.retry(same.id);
+    if (same) return same;
+    const row = this.#store.enqueueCheckpoint(goalId, milestoneId);
     this.#kick();
     return row;
   }
@@ -344,7 +372,7 @@ export class LessonQueue {
    * ends when it is ready or has failed. Back to waiting (the models changed, it is tried again), it has no times:
    * the next attempt is timed from its own start, and the wait for its turn is never counted.
    */
-  #setState(id: string, state: QueueState, patch: Partial<{ stage: string | null; message: string | null; sessionId: string | null }>): void {
+  #setState(id: string, state: QueueState, patch: Partial<{ stage: string | null; message: string | null; sessionId: string | null; assessmentId: string | null }>): void {
     const now = new Date(this.#now()).toISOString();
     if (state === "building") this.#store.updateQueueItem(id, { ...patch, state, startedAt: now, endedAt: null });
     else if (state === "waiting") this.#store.updateQueueItem(id, { ...patch, state, startedAt: null, endedAt: null });
@@ -422,6 +450,36 @@ export class LessonQueue {
     else store.dequeueLesson(item.id);
   }
 
+  /**
+   * Make a milestone's checkpoint (CQ1). The questions are written one concept at a time, and the item says which;
+   * the checkpoint is opened at the end and waits, ready, to be taken.
+   */
+  async #buildCheckpoint(item: QueueRow, abort: AbortController): Promise<void> {
+    const store = this.#store;
+    const gone = () => this.#gone(item.id);
+    const milestoneId = item.context;
+    this.#setState(item.id, "building", { stage: null, message: null });
+    try {
+      if (!milestoneId) throw new StateError("not_found", "Milestone not found.");
+      const made = await this.#makeCheckpoint(item.goalId, milestoneId, abort.signal, (p) => !gone() && store.updateQueueItem(item.id, { stage: JSON.stringify(p) }));
+      if (gone()) {
+        // Taken out of the queue just as it was finished: the checkpoint goes with it.
+        store.db.run("UPDATE assessments SET status = 'abandoned' WHERE id = ? AND status = 'open'", made.id);
+        return;
+      }
+      this.#setState(item.id, "ready", { stage: null, assessmentId: made.id });
+    } catch (err) {
+      if (gone()) return;
+      if (err instanceof CancelledError || abort.signal.aborted) {
+        // Stopped because the models changed: made again with the new ones. Stopped any other way (Cancel): dropped.
+        if (this.#running?.why === "models") this.#setState(item.id, "waiting", { stage: null });
+        else store.dequeueLesson(item.id);
+        return;
+      }
+      this.#setState(item.id, "failed", { stage: null, message: this.#failureMessage(err) });
+    }
+  }
+
   /** Resolves once no lesson is being prepared for the goal outside the queue, or the item was stopped. */
   async #preparedElsewhere(goalId: string, signal: AbortSignal): Promise<void> {
     const stopped = new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
@@ -433,6 +491,7 @@ export class LessonQueue {
   async #build(item: QueueRow, abort: AbortController): Promise<void> {
     if (item.kind === "practice") return this.#buildPractice(item, abort);
     if (item.kind === "plan") return this.#buildRoadmap(item, abort);
+    if (item.kind === "checkpoint") return this.#buildCheckpoint(item, abort);
     // (A lesson is about a concept: only a roadmap has none.)
     const conceptId = item.conceptId!;
     const store = this.#store;

@@ -69,7 +69,7 @@ export function CouldntBeMadePanel({ title, progress, message, cost, onRetry }: 
 }
 
 /** The panel for something taken out of the queue before it was ready, on the page that waited for it. */
-export function TakenOutPanel({ kind, cost, onPutBack }: { kind: "lesson" | "practice"; cost: Estimate | null | undefined; onPutBack: () => void }) {
+export function TakenOutPanel({ kind, cost, onPutBack }: { kind: "lesson" | "practice" | "checkpoint"; cost: Estimate | null | undefined; onPutBack: () => void }) {
   const { title, why } = takenOutText(kind);
   return (
     <div className="panel practice-making" role="status">

@@ -4,7 +4,7 @@ import { LEVELS } from "../store-types.ts";
 
 export type QueueDbRow = {
   id: string;
-  kind: "lesson" | "practice" | "plan";
+  kind: "lesson" | "practice" | "plan" | "checkpoint";
   goal_id: string;
   concept_id: string | null;
   context: string | null;
@@ -17,6 +17,8 @@ export type QueueDbRow = {
   started_at: string | null;
   ended_at: string | null;
   rebuild: number;
+  assessment_id: string | null;
+  milestone_title: string | null;
   slug: string;
   statement: string;
   learner_id: string;
@@ -44,6 +46,8 @@ export const toQueueRow = (r: QueueDbRow): QueueRow => ({
   startedAt: r.started_at,
   endedAt: r.ended_at,
   rebuild: r.rebuild === 1,
+  milestoneTitle: r.milestone_title,
+  assessmentId: r.assessment_id,
 });
 
 export interface LearnerRow {

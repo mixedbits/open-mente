@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { QueueItem } from "./api.ts";
 import { planStageText } from "./planProgress.ts";
-import { buildTimeText, isPlan, isPractice, type ItemProgress } from "./queueItems.ts";
+import { buildTimeText, checkpointStageText, isCheckpoint, isPlan, isPractice, type ItemProgress } from "./queueItems.ts";
 import { prepText } from "./session/steps.ts";
 
 /** A text without the "…" at its end (the line adds its own, moving, while the item is built). */
@@ -17,6 +17,7 @@ export function doingText({ item, ahead, held }: ItemProgress): string | null {
   if (item.state === "ready") return null;
   if (item.state === "failed") return item.message ?? "Couldn't be built.";
   if (item.state === "building" && isPlan(item)) return withoutDots(planStageText(item.stage));
+  if (item.state === "building" && isCheckpoint(item)) return checkpointStageText(item.stage);
   // (Its title says practice problems are being made: the line says what that is.)
   if (item.state === "building" && isPractice(item)) return "Writing and checking the problems";
   if (item.state === "building") return withoutDots(prepText(item.stage ? ({ stage: item.stage } as never) : null));

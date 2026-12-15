@@ -86,7 +86,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const lessons = useLessonRows(goal, summary, onQueued);
   // A concept whose due cards are being reviewed on its row.
   const [reviewing, setReviewing] = useState<string | null>(null);
-  const assessments = useAssessments(goal, summary, concepts);
+  const assessments = useAssessments(goal, summary, concepts, lessons.queueView.items);
   // The tutor that can be asked about the plan and to change the roadmap (D94): once there is a roadmap, and not in a
   // research space, which has its own beside its document.
   const hasTutor = plan?.status === "approved" && !goal.space && concepts.length > 0;
@@ -171,7 +171,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
           />
 
           {groups.map((g, gi) => (
-            <MilestoneSection key={g.title || gi} g={g} gi={gi} order={order} rows={rows} summary={summary} assessments={assessments} onAssessment={onAssessment} />
+            <MilestoneSection key={g.title || gi} g={g} gi={gi} order={order} rows={rows} summary={summary} assessments={assessments} onAssessment={onAssessment} queue={lessons.queueView.items} />
           ))}
         </>
       )}

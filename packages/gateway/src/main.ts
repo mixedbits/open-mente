@@ -66,9 +66,12 @@ StandingExams.recoverInterrupted(store);
 const preparer = new SessionPreparer({ store, streamer, verifier, art, home });
 // Lessons the learner queued (QU1): built one after another, picked up where they were left.
 // A goal's roadmap is built through it too (QP1).
+const assessments = new Assessments({ store, streamer, verifier, art });
 const lessonQueue = new LessonQueue(store, preparer, {
   studyable: (goalId, conceptId) => whyNotStudyable(store, goalId, conceptId),
   buildPlan: planBuilder({ store, streamer, home }),
+  // The learner gave the pledge, where one is needed, when the checkpoint was put in the queue (CQ1).
+  buildCheckpoint: async (goalId, milestoneId, signal, onProgress) => assessments.create(store.getGoal(goalId), "checkpoint", milestoneId, await loadConfig(home), onProgress, signal, true),
   ...queueGap(),
 });
 /** The queue's rest between builds, when one is set (OPENMENTE_QUEUE_GAP_MS); otherwise its own. */
@@ -99,7 +102,7 @@ const phone = new PhoneLinks({
   questions: (id) => phoneQuestions(store, id),
   // Whether a photo can be read or graded here (PH9): by a model that can see it.
   sees: async (role) => (await visionChain(await loadConfig(home), role, { openrouter: openrouterPrices })).length > 0, ...(process.env.OPENMENTE_PHONE_HOST ? { address: () => process.env.OPENMENTE_PHONE_HOST ?? null } : {}) });
-const server = createGateway({ phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments: new Assessments({ store, streamer, verifier, art }), ...(webDir ? { webDir } : {}) });
+const server = createGateway({ phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 self = `http://127.0.0.1:${bound}`;
 

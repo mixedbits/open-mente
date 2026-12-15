@@ -133,6 +133,21 @@ export class Assessments {
     return goal.mode === "relaxed" || concepts.every((c) => atLeastProficient(c.status));
   }
 
+  /**
+   * Why an assessment can't be made now (a pledge missing, a checkpoint not open yet, nothing to ask), as the
+   * error `create` throws; nothing when it can. The queue checks this when a checkpoint is asked for (CQ1), so the
+   * learner is told then, not after waiting.
+   */
+  check(goal: Goal, kind: AssessmentKind, milestoneId: string | null, pledged: boolean): ConceptView[] {
+    if (needsPledge(goal) && !pledged) throw new StateError("conflict", "Confirm you'll answer on your own before starting.");
+    if (kind === "checkpoint" && (!milestoneId || !this.checkpointReady(goal, milestoneId))) {
+      throw new StateError("conflict", "In strict mode, a checkpoint opens once every concept in its milestone is proficient.");
+    }
+    const concepts = this.pick(goal, kind, milestoneId);
+    if (concepts.length === 0) throw new StateError("conflict", kind === "diagnostic" ? "There's nothing left to place out of." : "This milestone has nothing that can be tested yet.");
+    return concepts;
+  }
+
   /** Write the questions (one model call per concept) and open the assessment. */
   async create(
     goal: Goal,
@@ -144,12 +159,7 @@ export class Assessments {
     pledged = false,
   ): Promise<AssessmentRow> {
     const { store } = this.#d;
-    if (needsPledge(goal) && !pledged) throw new StateError("conflict", "Confirm you'll answer on your own before starting.");
-    if (kind === "checkpoint" && (!milestoneId || !this.checkpointReady(goal, milestoneId))) {
-      throw new StateError("conflict", "In strict mode, a checkpoint opens once every concept in its milestone is proficient.");
-    }
-    const concepts = this.pick(goal, kind, milestoneId);
-    if (concepts.length === 0) throw new StateError("conflict", kind === "diagnostic" ? "There's nothing left to place out of." : "This milestone has nothing that can be tested yet.");
+    const concepts = this.check(goal, kind, milestoneId, pledged);
 
     const id = randomUUID();
     store.db.run(

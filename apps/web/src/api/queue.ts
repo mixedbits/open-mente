@@ -6,9 +6,10 @@ export interface QueueItem {
   id: string;
   /**
    * A lesson to build (also when left out), the practice problems of the lesson under way in `sessionId` (PQ1), or
-   * the goal's roadmap (QP1: it is about no concept, and `context` is what the learner asked to change).
+   * the goal's roadmap (QP1: it is about no concept, and `context` is what the learner asked to change), or a
+   * milestone's checkpoint (CQ1: about no concept either; `context` is the milestone's id).
    */
-  kind?: "lesson" | "practice" | "plan";
+  kind?: "lesson" | "practice" | "plan" | "checkpoint";
   sessionId?: string | null;
   goalSlug: string;
   goalStatement: string;
@@ -31,6 +32,10 @@ export interface QueueItem {
   endedAt?: string | null;
   /** A lesson built again (QL1), in place of the lesson there is on its concept: that one goes when this is opened. */
   rebuild?: boolean;
+  /** A checkpoint's milestone, by its title (CQ1). */
+  milestoneTitle?: string | null;
+  /** The checkpoint a ready checkpoint item made (CQ1). */
+  assessmentId?: string | null;
 }
 export interface LessonQueueView {
   items: QueueItem[];
@@ -54,6 +59,9 @@ export const rebuildLesson = (goal: string, conceptId: string, context: string |
 export const queuePractice = (sessionId: string) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/practice", { sessionId });
 /** Have a goal's roadmap built through the queue (QP1). `feedback`: what to change in the draft there is. */
 export const queuePlan = (goal: string, feedback: string | null = null) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/plan", { goal, feedback });
+/** Have a milestone's checkpoint made through the queue (CQ1). `pledge`: "I'll answer on my own", where one is needed. */
+export const queueCheckpoint = (goal: string, milestoneId: string, pledge: boolean) =>
+  sendAs<LessonQueueView & { item: QueueItem }>("POST", "/api/lesson-queue/checkpoint", { goal, milestoneId, pledge });
 export const unqueueLesson = (id: string) => sendAs<LessonQueueView>("DELETE", `/api/lesson-queue/${encodeURIComponent(id)}`, {});
 export const retryQueuedLesson = (id: string) => sendAs<LessonQueueView>("POST", `/api/lesson-queue/${encodeURIComponent(id)}/retry`, {});
 export const moveQueuedLesson = (id: string, by: -1 | 1) => sendAs<LessonQueueView>("POST", `/api/lesson-queue/${encodeURIComponent(id)}/move`, { by });
@@ -61,7 +69,7 @@ export const moveQueuedLesson = (id: string, by: -1 | 1) => sendAs<LessonQueueVi
 export const holdLessonQueue = (held: boolean) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/hold", { held });
 /** Something being created with the models now: changing them cancels it (D107). */
 export interface InProgressItem {
-  kind: "roadmap" | "lesson" | "queued";
+  kind: "roadmap" | "lesson" | "queued" | "checkpoint";
   what: string;
 }
 export const getInProgress = () => call<{ items: InProgressItem[] }>("/api/in-progress").then((r) => r.items);

@@ -2,8 +2,12 @@ import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { InProgressItem } from "./api.ts";
 
-const said = (i: InProgressItem) =>
-  i.kind === "roadmap" ? `the roadmap for “${i.what}”` : i.kind === "lesson" ? `a lesson being prepared for “${i.what}”` : `the queued lesson on “${i.what}”`;
+const said = (i: InProgressItem) => {
+  if (i.kind === "roadmap") return `the roadmap for “${i.what}”`;
+  if (i.kind === "lesson") return `a lesson being prepared for “${i.what}”`;
+  if (i.kind === "checkpoint") return `the checkpoint for “${i.what}”`;
+  return `the queued lesson on “${i.what}”`;
+};
 
 /**
  * On the model pages (D107): what is being created with the current models now, and that changing them cancels it.
@@ -27,14 +31,14 @@ export function InProgressWarning() {
   }, []);
   if (!items.length) return null;
   const them = items.length > 1 ? "them" : "it";
-  const queued = items.some((i) => i.kind === "queued");
+  const queued = items.some((i) => i.kind === "queued" || i.kind === "checkpoint");
   const roadmap = items.some((i) => i.kind === "roadmap");
   const lesson = items.some((i) => i.kind === "lesson");
   return (
     <p className="alert in-progress-warning" role="alert">
       <strong>Being created now: </strong>
       {items.map(said).join("; ")}. Changing the model cancels {them}.
-      {queued && " A queued lesson is built again with the new model."}
+      {queued && " A queued lesson or checkpoint is built again with the new model."}
       {roadmap && " A roadmap has to be asked for again."}
       {lesson && " A lesson being prepared is made again with the new model when it's next wanted."}
     </p>
