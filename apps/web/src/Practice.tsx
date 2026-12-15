@@ -8,6 +8,7 @@ import { usePracticeTutor } from "./PracticeTutor.tsx";
 import { label } from "./practice/ArtImage.tsx";
 import { ItemCard } from "./practice/ItemCard.tsx";
 import { ScoreWorkingPanel } from "./practice/ScoreWorking.tsx";
+import { pageNextStep } from "./goalHome/nextStep.ts";
 
 export { ItemCard };
 
@@ -115,6 +116,7 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
   const tutor = usePracticeTutor({ slug: state?.goal.slug ?? "", conceptId, concept: state?.concept.title ?? null, formulas: ["math", "science"].includes(state?.concept.pack ?? ""), onOpenGoal });
   if (!state) return <section className="page">{error ? <p className="alert error">{error}</p> : <p className="muted thinking">Loading</p>}</section>;
   const { concept } = state;
+  const nextStep = pageNextStep(state.nextStep);
   const answered = state.items.filter((i) => i.firstScore !== null);
   const score = answered.length ? Math.round((answered.reduce((s, i) => s + (i.firstScore ?? 0), 0) / answered.length) * 100) : null;
 
@@ -134,6 +136,8 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
         </div>
         <h1>{concept.title}</h1>
         <p className="lede"><InlineText text={concept.masteryCriteria} /></p>
+        {/* What is left to its next level (GI2). */}
+        {nextStep && <p className="next-step">{nextStep}</p>}
         {state.trend && state.trend.length >= 2 && (
           <div className="trend" aria-label="Recent scores, oldest first">
             <span className="hint">Recent scores</span>

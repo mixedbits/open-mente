@@ -1,8 +1,8 @@
 // Evidence and the mastery computed from it, and misconceptions.
 // Each exported function is the body of the `Store` method of the same name, which is where it is documented.
 import { StateError } from "../errors.ts";
-import { computeMastery, conceptLevel, type Grader, type LevelEvidence, type MasteryEstimate } from "../mastery.ts";
-import { scoreWorking as workingOf, type InsightEvidence, type ScoreWorking } from "../insight.ts";
+import { computeMastery, conceptLevel, type Grader, type Level, type LevelEvidence, type MasteryEstimate } from "../mastery.ts";
+import { nextStep as nextStepOf, scoreWorking as workingOf, type InsightEvidence, type NextStep, type ScoreWorking } from "../insight.ts";
 import type { StoreContext } from "./context.ts";
 
 export function recordEvidence(ctx: StoreContext, asked: string, e: { kind: string; score: number; grader: Grader; note?: string; artifactRef?: string; /** Default 1; a multiple-choice answer counts half (`itemWeight`). */ weight?: number }): MasteryEstimate {
@@ -131,6 +131,31 @@ function conceptEvidence(ctx: StoreContext, conceptId: string): InsightEvidence[
 
 export function scoreWorking(ctx: StoreContext, conceptId: string): ScoreWorking {
   return workingOf(conceptEvidence(ctx, conceptId), ctx.now());
+}
+
+export function nextStep(ctx: StoreContext, conceptId: string): NextStep | null {
+  const evidence = conceptEvidence(ctx, conceptId);
+  if (!evidence.length) return null;
+  // Its level as the store remembers it (`recomputeMastery`): since when it is proficient, and mastered.
+  const row = ctx.db.get<{ proficient_at: string | null; mastered_at: string | null }>("SELECT proficient_at, mastered_at FROM mastery WHERE concept_id = ?", ctx.store.studiedAs(conceptId));
+  const proficientAt = row?.proficient_at ?? null;
+  const masteredAt = row?.mastered_at ?? null;
+  let level: Level | null = null;
+  if (proficientAt) level = "proficient";
+  if (masteredAt) level = "mastered";
+  // A check still to finish matters only on the way to proficient, and only in a lesson still open.
+  const openChecks = level ? new Map<string, number>() : openCheckSizes(ctx, evidence);
+  return nextStepOf(evidence, { level, proficientAt, masteredAt }, openChecks, ctx.now());
+}
+
+/** How many own check questions each lesson in this evidence has, for the lessons still open (active): a finished one can't be answered in. */
+function openCheckSizes(ctx: StoreContext, evidence: readonly LevelEvidence[]): Map<string, number> {
+  const sizes = checkSizesOf(ctx, evidence);
+  for (const session of [...sizes.keys()]) {
+    const row = ctx.db.get<{ status: string }>("SELECT status FROM sessions WHERE id = ?", session);
+    if (row?.status !== "active") sizes.delete(session);
+  }
+  return sizes;
 }
 
 export function addMisconception(ctx: StoreContext, conceptId: string, description: string): number {

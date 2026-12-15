@@ -186,10 +186,10 @@ export interface ConceptLevel {
 
 /** A practice item's answer (practice sets, interleaved problems, worksheets), not an exam's or a revealed one. */
 const PRACTICE_KINDS = new Set(["problem", "code", "explain", "writing"]);
-const isPractice = (e: LevelEvidence): boolean => !!e.artifactRef?.startsWith("item:") && PRACTICE_KINDS.has(e.kind);
+export const isPractice = (e: LevelEvidence): boolean => !!e.artifactRef?.startsWith("item:") && PRACTICE_KINDS.has(e.kind);
 
 /** Graded work: not a self-rated flashcard, and not an answer that was revealed. */
-const isGraded = (e: LevelEvidence): boolean => e.grader !== "self" && e.kind !== "revealed";
+export const isGraded = (e: LevelEvidence): boolean => e.grader !== "self" && e.kind !== "revealed";
 
 const average = (scores: readonly number[]): number => scores.reduce((a, b) => a + b, 0) / scores.length;
 
