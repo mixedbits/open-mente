@@ -92,12 +92,42 @@ export function cursorSaid(curves: Traceable[], cursor: Cursor | null): string |
 /** What a key does to the graph: a new chosen point, a new view, the view as it was drawn, or nothing. */
 export type KeyResult = { cursor: Cursor | null } | { view: View } | { reset: true } | null;
 
+/** The key points of one curve in order along x, for stepping through them with the keys (GC8). */
+function pointsAlong(points: KeyPoint[], curve: number): KeyPoint[] {
+  return points.filter((p) => p.curves.includes(curve)).sort((a, b) => a.x - b.x);
+}
+
+/** The next key point along the curve past x (or the one before it), if there is one. */
+function nextPoint(points: KeyPoint[], curve: number, x: number, forward: boolean): KeyPoint | null {
+  const along = pointsAlong(points, curve);
+  // (A key point at the chosen point itself isn't the next one.)
+  const near = Number.isFinite(x) ? 1e-9 * (1 + Math.abs(x)) : 0;
+  if (forward) return along.find((p) => p.x > x + near) ?? null;
+  return along.filter((p) => p.x < x - near).at(-1) ?? null;
+}
+
 /**
- * A key pressed on the graph: ← and → trace along the curve (Shift: further), ↑ and ↓ go to the next or the previous
- * curve, + and − zoom in and out (about the chosen point, if there is one), 0 puts the view back, and Esc lets the point go.
+ * A key pressed on the graph: ← and → trace along the curve (Shift: further), Page Down and Page Up go to the next or
+ * the previous key point on it (GC8), Home and End to the ends of the view, ↑ and ↓ to the next or the previous curve,
+ * + and − zoom in and out (about the chosen point, if there is one), 0 puts the view back, and Esc lets the point go.
  */
-export function keyOnGraph(key: string, shift: boolean, curves: Traceable[], cursor: Cursor | null, view: View): KeyResult {
+export function keyOnGraph(key: string, shift: boolean, curves: Traceable[], cursor: Cursor | null, view: View, points: KeyPoint[] = []): KeyResult {
   const middle = (view.x[0] + view.x[1]) / 2;
+  if (key === "PageDown" || key === "PageUp") {
+    if (curves.length === 0) return null;
+    const curve = cursor?.curve ?? 0;
+    const forward = key === "PageDown";
+    let from = forward ? -Infinity : Infinity;
+    if (cursor) from = cursor.point ? cursor.point.x : cursor.x;
+    const point = nextPoint(points, curve, from, forward);
+    if (!point) return null;
+    return { cursor: { curve, x: point.x, point } };
+  }
+  if (key === "Home" || key === "End") {
+    if (curves.length === 0) return null;
+    const x = key === "Home" ? view.x[0] : view.x[1];
+    return { cursor: { curve: cursor?.curve ?? 0, x } };
+  }
   if (key === "ArrowLeft" || key === "ArrowRight") {
     if (curves.length === 0) return null;
     const direction = key === "ArrowRight" ? 1 : -1;

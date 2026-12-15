@@ -12,6 +12,7 @@ import { SLIDER, sliderLetters, withSliders, type Slider } from "./graphSliders.
 import { keyPoints, type KeyPoint } from "./graphPoints.ts";
 import { budget } from "./graphSafe.ts";
 import { cursorSaid, keyOnGraph, marks, pointSaid, type Cursor, type Traceable, type View } from "./graphReadOff.ts";
+import { describeCurves } from "./graphDescribe.ts";
 import { InlineText, MathText } from "./MathText.tsx";
 
 /** A few to start from. */
@@ -133,7 +134,7 @@ export function GraphPanel({ start = "", startSeq = 0, startView, keep, onAsk }:
   /** What was last drawn, before the marks for reading it: kept to draw again when only the marks change (GC2). */
   const shown = useRef<{ data: unknown[]; layout: Record<string, unknown>; plane: boolean } | null>(null);
   /** The curves that can be traced and their key points (GC2). */
-  const [reading, setReading] = useState<{ curves: Traceable[]; points: KeyPoint[] }>({ curves: [], points: [] });
+  const [reading, setReading] = useState<{ curves: Traceable[]; points: KeyPoint[]; pointsRead: boolean }>({ curves: [], points: [], pointsRead: true });
   const [cursor, setCursor] = useState<Cursor | null>(null);
   /** A view set with the keys, until what is drawn changes. */
   const [zoom, setZoom] = useState<View | null>(null);
@@ -148,6 +149,9 @@ export function GraphPanel({ start = "", startSeq = 0, startView, keep, onAsk }:
     setCursor(null);
     setZoom(null);
   }, [text, range.min, range.max]);
+
+  /** The graph in words (GC8): worked out when what is drawn changes, not at every key pressed. */
+  const description = useMemo(() => describeGraph(parsed, several, reading, range), [parsed, several, reading, range]);
 
   /** The sliders of the letters there now, to keep or to quote (GC6): not those of letters typed and gone since. */
   const slidersNow = Object.fromEntries(letters.map((l) => [l, sliders[l] ?? SLIDER]));
@@ -252,9 +256,10 @@ export function GraphPanel({ start = "", startSeq = 0, startView, keep, onAsk }:
     // The key points under a stop-watch of their own: past it, none (the drawing still stands).
     const clock = budget(POINTS_MS);
     let points = curves.length > 0 ? keyPoints(curves.map((c) => clock.timed(c.f)), range) : [];
-    if (clock.state.over) points = [];
-    latest.current.reading = { curves, points };
-    setReading({ curves, points });
+    const pointsRead = !clock.state.over;
+    if (!pointsRead) points = [];
+    latest.current.reading = { curves, points, pointsRead };
+    setReading({ curves, points, pointsRead });
     const chosen = latest.current.cursor;
     if (chosen && chosen.curve >= curves.length) setCursor(null);
     else if (chosen?.point) setCursor({ curve: chosen.curve, x: chosen.point.x });
@@ -336,7 +341,7 @@ export function GraphPanel({ start = "", startSeq = 0, startView, keep, onAsk }:
     const x = el.layout?.xaxis?.range;
     const y = el.layout?.yaxis?.range;
     if (!x || !y) return;
-    const result = keyOnGraph(e.key, e.shiftKey, reading.curves, cursor, { x: [Number(x[0]), Number(x[1])], y: [Number(y[0]), Number(y[1])] });
+    const result = keyOnGraph(e.key, e.shiftKey, reading.curves, cursor, { x: [Number(x[0]), Number(x[1])], y: [Number(y[0]), Number(y[1])] }, reading.points);
     if (!result) return;
     e.preventDefault();
     if ("cursor" in result) setCursor(result.cursor);
@@ -504,9 +509,13 @@ export function GraphPanel({ start = "", startSeq = 0, startView, keep, onAsk }:
         className="graph-plot"
         hidden={!!error}
         tabIndex={0}
-        aria-label="The graph. Arrow keys trace along a curve; plus and minus zoom; 0 puts the view back."
+        role="group"
+        aria-roledescription="graph"
+        aria-label="The graph. Left and right arrows trace along a curve, Page Down and Page Up go from one key point to the next, up and down arrows change curve; plus and minus zoom, and 0 puts the view back."
+        aria-describedby={!error && description.length > 0 ? "graph-description" : undefined}
         onKeyDown={onGraphKey}
       />
+      {!error && <GraphDescription paragraphs={description} />}
       {!error && <GraphReading curves={reading.curves} points={reading.points} cursor={cursor} onChoose={setCursor} />}
       {onAsk && (
         <div className="worked-tools">
@@ -564,6 +573,37 @@ function tableTraces(table: { xs: number[]; ys: number[] }, fit: Fit | string | 
   });
   traces.push({ type: "scatter", mode: "lines", x: xs, y: ys, line: { color: ink, width: 1.5, dash: "dot" }, hoverinfo: "x+y", showlegend: false });
   return traces;
+}
+
+/**
+ * What the graph's description says (GC8): each curve y = f(x) in words, then, for the others, what is drawn, as said
+ * above the graph.
+ */
+function describeGraph(parsed: Parsed | null, several: { text: string; parsed: Parsed }[] | null, reading: { curves: Traceable[]; points: KeyPoint[]; pointsRead: boolean }, range: Range): string[] {
+  const curves = describeCurves(reading.curves, reading.points, range, reading.pointsRead);
+  const items = several ?? (parsed ? [{ text: "", parsed }] : []);
+  const others = items.filter(({ parsed: p }) => p.graph.kind !== "curve" || p.graph.swap || p.graph.limit).map(({ parsed: p }) => p.says);
+  return [...curves, ...others];
+}
+
+/**
+ * The graph in words (GC8), for a screen reader (the graph points to it) and for anyone who opens it: each curve y = f(x)
+ * as it runs, with its key points and values; for other graphs, what is drawn.
+ */
+function GraphDescription({ paragraphs }: { paragraphs: string[] }) {
+  if (paragraphs.length === 0) return null;
+  return (
+    <details className="graph-description">
+      <summary>Describe the graph</summary>
+      <div id="graph-description">
+        {paragraphs.map((p, k) => (
+          <p key={k}>
+            <InlineText text={p} />
+          </p>
+        ))}
+      </div>
+    </details>
+  );
 }
 
 /** Under the graph (GC2): where the chosen point is, then the key points, each to click and choose. */
