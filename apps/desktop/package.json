@@ -2,6 +2,7 @@
   "name": "@openmente/desktop",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "prepare-bundle": "pnpm --filter @openmente/web build && node scripts/stage-pyodide.mjs && node scripts/build-sidecar.mjs",
