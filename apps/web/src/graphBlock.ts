@@ -22,9 +22,14 @@ import { limitOf, readGraph, type Parsed, type Range } from "./graph.ts";
 export const FUNCTIONS_MAX = 10;
 /** Where an equation in x, y and z holds: each is a whole volume worked out, so only a few. */
 const IMPLICIT3_MAX = 2;
-/** The most lines tried as functions (some may not be readable), and how long reading a block may take. */
+/** The most lines tried as functions (some may not be readable), and how long reading a block may take, in ms. */
 const TRIED_MAX = 14;
-const READ_MS = 250;
+const READ_LIMIT = { ms: 250 };
+
+/** For tests only: no time limit on reading a block, so which lines are read doesn't depend on the machine's load. */
+export function liftBlockReadLimit(): void {
+  READ_LIMIT.ms = Infinity;
+}
 
 /** A calculator's functions, and the two names that are numbers or variables. */
 const FUNCTIONS = ["sin", "cos", "tan", "sec", "csc", "cot", "asin", "acos", "atan", "sinh", "cosh", "tanh", "exp", "log", "ln", "sqrt", "abs", "floor", "ceil", "round", "sign"];
@@ -165,7 +170,7 @@ export function readGraphBlock(src: string): GraphBlock | null {
       closed.set(l, v);
     }
     const usable = closed !== null && !(polar && letters.some((l) => /^[xyz]$/.test(l)));
-    if (usable && items.length < FUNCTIONS_MAX && tried < TRIED_MAX && performance.now() - started < READ_MS && plainEquation(line) && !limitOf(line)) {
+    if (usable && items.length < FUNCTIONS_MAX && tried < TRIED_MAX && performance.now() - started < READ_LIMIT.ms && plainEquation(line) && !limitOf(line)) {
       tried++;
       try {
         // Each letter's value written out in numbers: what a value is built on is taken where that value was written.

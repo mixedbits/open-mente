@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { problemText } from "./ProblemTools.tsx";
-import { liftExactTimeLimits } from "./graphLimit.ts";
-
-// What a limit reads as mustn't depend on how busy the machine is (T11).
-liftExactTimeLimits();
 
 describe("a problem as text (copy, ask the tutor)", () => {
   it("keeps the formulas as written", () => {

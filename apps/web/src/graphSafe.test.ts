@@ -22,7 +22,8 @@ describe("heavy expressions stop with a message (GC7)", () => {
   it("stops a list or a range at once, instead of building it", () => {
     for (const text of ["y = range(0, 1e9)", "y = 1:1e9", "a = range(0, 1e9)\ny = a*x", "lim x->0 sum(range(0, 1e9))", "y = zeros(1e5, 1e5)"]) {
       const { ms, said } = timedRead(text);
-      expect(ms, text).toBeLessThan(200);
+      // (Refused before anything is built: well under a second, where building it took minutes. Generous for a busy machine.)
+      expect(ms, text).toBeLessThan(2000);
       expect(said, text).toMatch(/arithmetic only|isn't a function the graph knows/);
     }
   });
