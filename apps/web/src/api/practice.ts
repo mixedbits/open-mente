@@ -75,6 +75,14 @@ export interface CountedAnswer {
   share: number;
 }
 
+/** A concept's score over time and the moments its level changed (GI5). */
+export interface ConceptHistory {
+  /** The latest moments, oldest first: the score and level just after, and the graded answers given then. */
+  points: { ts: string; estimate: number | null; level: "proficient" | "mastered" | null; scores: number[] }[];
+  /** Every change of level, oldest first. */
+  changes: { ts: string; from: "proficient" | "mastered" | null; to: "proficient" | "mastered" | null }[];
+}
+
 /** What a concept's score is made of (GI1). */
 export interface ScoreWorking {
   estimate: number | null;
@@ -97,6 +105,8 @@ export interface PracticeState {
   trend?: { score: number; kind: string; ts: string }[];
   /** What the concept's score is made of (GI1). */
   working?: ScoreWorking;
+  /** Its score over time, with the moments its level changed (GI5). */
+  history?: ConceptHistory;
   /** What is left to its next level (GI2). */
   nextStep?: NextStep | null;
   /** Slips in the steps in its latest lessons, apart from its mix-ups (GI4). */
