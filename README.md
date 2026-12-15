@@ -90,11 +90,21 @@ Open a paper, an article or a document in a research space and read it beside a 
 
 Highlight and take notes in lessons and in what you read; your notebooks collect them for each goal.
 
+## The AI you choose
+
+![The Models page: the main model, a model for each job (planner, tutor, grader, drills), and what a roadmap and a lesson cost with the models chosen](docs/images/models.png)
+
+Use Claude, OpenAI, Gemini or OpenRouter, or run local models through Ollama, LM Studio or oMLX. Give each job its own model: a strong one to plan your roadmap, a cheap or local one for drills. The page shows what a roadmap and a lesson will cost with your choices.
+
 ## Know the cost before you click
 
 ![A roadmap in dark mode: the cost beside each Build lesson button, and a lesson queued to be written in the background](docs/images/queue-dark.png)
 
-Use Claude, OpenAI, Gemini or OpenRouter, or run local models through Ollama, LM Studio or oMLX. Every button that calls a model shows what the click will cost, in tokens for local models. The Usage page shows what each goal has cost, and you can set a monthly budget.
+Every button that calls a model shows what the click will cost, in tokens for local models.
+
+![The Usage page: this month's cost, tokens and model calls, the monthly budget with how much is used, and the cost of each day](docs/images/usage.png)
+
+The Usage page shows what you've spent by day, goal, learner, job and model. Set a monthly budget: when it's reached, lessons stop being prepared ahead of time, and anything you start yourself keeps working.
 
 ## Your data stays with you
 
