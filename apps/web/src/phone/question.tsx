@@ -15,8 +15,12 @@ function answerArea(q: Question, phone: PhoneState) {
   return <p className="hint">{q.result ? "Answered on your computer. Try it again there if you like." : "This one is answered on your computer."}</p>;
 }
 
+/** An exam's question that has been answered (PH11): kept, and how it went is shown on the computer once the exam is finished. */
+const EXAM_ANSWERED = "Answered. You’ll see how it went when you finish on your computer.";
+
 /** One question: what it asks, where it is answered, and how it went. */
 export function questionCard(q: Question, phone: PhoneState) {
+  if (q.exam) return examCard(q, phone);
   return (
     <article key={q.key} className="panel phone-question">
       <MathText text={q.prompt} />
@@ -28,6 +32,17 @@ export function questionCard(q: Question, phone: PhoneState) {
           {q.key.startsWith("item:") ? "You can answer again. Your first answer is the one that counts toward mastery." : "You can answer again; your latest answer is the one that counts."}
         </p>
       )}
+    </article>
+  );
+}
+
+/** A question of an open exam (PH11): answered once, and nothing of how it went until it is finished on the computer. */
+function examCard(q: Question, phone: PhoneState) {
+  const answered = q.answered || !!q.result?.recorded;
+  return (
+    <article key={q.key} className="panel phone-question">
+      <MathText text={q.prompt} />
+      {answered ? <p className="hint">{EXAM_ANSWERED}</p> : answerArea(q, phone)}
     </article>
   );
 }

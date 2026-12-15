@@ -1014,10 +1014,10 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .graph-table textarea { font-family: var(--mono, ui-monospace, monospace); font-size: 13px; }
 .graph-table-fit { display: flex; align-items: center; gap: 10px; }
 .graph-table p { margin: 0; }
-.graph-slider { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.graph-slider { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
 .graph-slider-name { min-width: 72px; font-variant-numeric: tabular-nums; }
 .graph-slider input[type="range"] { flex: 1; min-width: 80px; accent-color: var(--accent); }
-.graph-slider-bound { width: 52px; }
+.graph-slider .graph-slider-bound { width: 68px; padding: 4px 6px; font-size: 13px; }
 .graph-plot { width: 100%; height: 380px; border: 1px solid var(--line); border-radius: 10px; }
 .graph-plot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .graph-reading { display: grid; gap: 4px; }
