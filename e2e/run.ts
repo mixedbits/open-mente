@@ -50,19 +50,87 @@ const connections = args.includes("--connections");
 const keep = args.includes("--keep-home");
 const CHROME = process.env.E2E_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
+// Each goal comes with the first chapter of its course textbook (assigned as a reading) and what the learner says
+// about that book when assessing it, so a lesson's "from your reading" fits the goal.
 const GOAL = skill
-  ? { statement: "Speak confidently in team meetings", why: "Getting my ideas heard" }
+  ? {
+      statement: "Speak confidently in team meetings",
+      explain: "Say your one main point first, in a single sentence, then give two short reasons and stop. People remember the first thing you say, so leading with the point keeps the meeting on it.",
+      warmUp: "Warm-up: listening for the main point",
+      written: ["One point first", "then 2 reasons", "then stop and ask"],
+      readBack: [/point/i, /2/],
+      why: "Getting my ideas heard",
+      chapter: "Chapter 1. Before you speak in a meeting, decide the one point you want people to remember, and say it first in a single sentence.\n",
+      book: "It's the communication handbook my company's training uses, written by a coach who has run workshops for years. It gives concrete exercises and examples from real meetings. It's light on research, so I'll treat its advice as practice tips rather than proven rules.",
+    }
   : artGoal
-  ? { statement: "Recognize the major Impressionist painters and describe their styles", why: "Museum visits mean more" }
+  ? {
+      statement: "Recognize the major Impressionist painters and describe their styles",
+      explain: "Impressionism began when painters the Salon kept out showed their own work in 1874. They painted outdoors in quick, visible strokes of colour to catch changing light, and a critic mocking Monet's Impression, Sunrise gave the movement its name.",
+      warmUp: "Warm-up: looking closely at a painting",
+      written: ["Monet painted outdoors", "quick strokes of colour", "their own show in 1874"],
+      readBack: [/Monet/i, /1874/],
+      why: "Museum visits mean more",
+      chapter: "Chapter 1. In 1874 a group of painters refused by the official Paris Salon showed their work on their own. A critic mocked Monet's Impression, Sunrise, and the name Impressionism stuck. They painted outdoors, in quick visible strokes, to catch changing light.\n",
+      book: "It's the art history textbook my course follows, written by a museum curator and used in many introductory courses. It has good colour plates and dates for each work. It's light on the painters' own letters, so I'll check those in a biography.",
+    }
   : history
-  ? { statement: "Understand the French Revolution and Napoleon", why: "A trip to Paris next spring" }
+  ? {
+      statement: "Understand the French Revolution and Napoleon",
+      explain: "By 1789 France was nearly bankrupt, so the king called the Estates-General for the first time since 1614. The Third Estate, the commoners, declared itself the National Assembly, which began the Revolution.",
+      warmUp: "Warm-up: reading a timeline",
+      written: ["France was bankrupt in 1789", "the king called the Estates-General", "the Third Estate broke away"],
+      readBack: [/1789/, /Estate/i],
+      why: "A trip to Paris next spring",
+      chapter: "Chapter 1. In 1789 France was nearly bankrupt. The king called the Estates-General for the first time since 1614, and the Third Estate declared itself the National Assembly.\n",
+      book: "It's the history textbook my course follows, written by a university historian and widely used. It cites its sources and gives dates for every event. It's light on daily life outside Paris, so I'll read a second book for that.",
+    }
   : writing
-  ? { statement: "Write clearer, more persuasive emails and short reports at work", why: "Getting my proposals approved" }
+  ? {
+      statement: "Write clearer, more persuasive emails and short reports at work",
+      explain: "Put the request or conclusion in the first sentence, so a reader who stops there still knows what you want. Then give the reasons, and end with what happens next.",
+      warmUp: "Warm-up: reading a short email closely",
+      written: ["Ask in the first line", "give 2 reasons", "say what happens next"],
+      readBack: [/first/i, /2/],
+      why: "Getting my proposals approved",
+      chapter: "Chapter 1. Put the request or the conclusion in the first sentence. A reader who stops after one line should still know what you want and why.\n",
+      book: "It's the writing guide my team uses, written by an editor who trains business writers. It shows before-and-after versions of real emails. It's light on long reports, so I'll use it for emails and short memos.",
+    }
   : programming
-  ? { statement: "Learn Python basics: functions, loops and lists", why: "Automating small tasks at work" }
+  ? {
+      statement: "Learn Python basics: functions, loops and lists",
+      explain: "A function is a named block of code: you define it with def, give it inputs, and it returns a result. You call it by its name with the inputs in brackets, so the same steps can run again on new values.",
+      warmUp: "Warm-up: reading a short program",
+      written: ["def add(a, b):", "return a + b", "add(2, 4) gives 6"],
+      readBack: [/def/, /4/],
+      why: "Automating small tasks at work",
+      chapter: "Chapter 1. A function is a named block of code that takes inputs and returns a result. You define one with def, and call it by its name with the inputs in brackets.\n",
+      book: "It's the Python book my course follows, written by a teacher who has taught programming for years. Every example runs, and each chapter ends with exercises. It's light on newer features of the language, so I'll check those in the official documentation.",
+    }
   : science
-  ? { statement: "Understand motion in one dimension (intro kinematics)", why: "Refreshing physics" }
-  : { statement: "Understand derivatives and the chain rule", why: "Refreshing calculus for data science" };
+  ? {
+      statement: "Understand motion in one dimension (intro kinematics)",
+      explain: "Displacement is the change in position with a direction, while distance is the total path travelled. Velocity is displacement divided by the time taken, so it has a direction too.",
+      warmUp: "Warm-up: reading a graph",
+      written: ["displacement = 40 m east", "time = 4 s", "velocity = 10 m/s east"],
+      readBack: [/40/, /10/],
+      why: "Refreshing physics",
+      chapter: "Chapter 1. Displacement is the change in position, with a direction; distance is how far you travelled in total. Velocity is displacement per unit of time.\n",
+      book: "It's the physics textbook my course is built around, written by a university physics professor and used widely. It derives its equations and gives worked examples. It's light on everyday applications, so I'll check those against lecture videos.",
+    }
+  : {
+      statement: "Understand derivatives and the chain rule",
+      // An explanation of the goal's first idea, written from memory for "Explain it again".
+      explain: "A limit describes what value a function approaches as the input gets close to some point, whether or not the function is defined there. You find it by looking at nearby inputs on both sides and seeing what the outputs settle towards.",
+      // The short concept the goal's tutor is asked to add at the start of the roadmap.
+      warmUp: "Warm-up: reading a graph",
+      // A page of handwritten work for the phone-photo steps, as HTML lines, and what reading it back must find.
+      written: ["x&sup2; &minus; 4 = (x &minus; 2)(x + 2)", "so the fraction is x + 2 near 2", "limit = 4"],
+      readBack: [/x/, /4/],
+      why: "Refreshing calculus for data science",
+      chapter: "Chapter 1. A limit describes the value a function approaches as its input approaches a point.\n",
+      book: "It's the textbook my course is built around, written by a university mathematics professor and used widely, so I trust its definitions and theorems. It proves its results and gives worked examples. It's light on applications and data-science uses, so I'll check those against lecture videos, and I'll use it for the core theory.",
+    };
 
 // ---------- key (in memory only) ----------
 function apiKey(): string {
@@ -407,14 +475,14 @@ try {
   await firstConcept.locator('input[type="checkbox"]').first().check();
   await firstConcept.locator(".locator").fill("chapter 1");
   // A text file fills "Text from it".
-  await page.locator(".source-form .file-text input[type=file]").setInputFiles({ name: "chapter-1.txt", mimeType: "text/plain", buffer: Buffer.from("Chapter 1. A limit describes the value a function approaches as its input approaches a point.\n") });
+  await page.locator(".source-form .file-text input[type=file]").setInputFiles({ name: "chapter-1.txt", mimeType: "text/plain", buffer: Buffer.from(GOAL.chapter) });
   await page.getByText(/Read \d+ characters of chapter-1\.txt/).waitFor({ timeout: 10_000 });
   await firstConcept.getByLabel("Assign as my reading").check();
   await page.getByRole("button", { name: "Add resource" }).click();
   await page.getByText(/assigned reading/i).waitFor({ timeout: 15_000 });
   // Vetting (N4): an assigned reading that hasn't been assessed is flagged; assess it and get it graded.
   await page.locator(".vet-nudge").getByRole("button", { name: "Assess it" }).click();
-  await page.locator(".vetting textarea").fill("It's the textbook my course is built around, written by a university mathematics professor and used widely, so I trust its definitions and theorems. It proves its results and gives worked examples. It's light on applications and data-science uses, so I'll check those against lecture videos, and I'll use it for the core theory.");
+  await page.locator(".vetting textarea").fill(GOAL.book);
   await page.locator(".vetting").getByRole("button", { name: "Submit assessment" }).click();
   await page.locator(".vetting .badge").waitFor({ timeout: 120_000 });
   log(`source assessed: ${await page.locator(".vetting .badge").innerText()}`);
@@ -1299,7 +1367,7 @@ try {
     const paper = await browser.newPage({ viewport: { width: 900, height: 520 } });
     await paper.setContent(
       `<body style="margin:0;background:#fdfcf7;font:italic 44px 'Bradley Hand','Comic Sans MS',cursive;color:#1b2a6b;padding:40px;line-height:1.7">
-        <div>x&sup2; &minus; 4 = (x &minus; 2)(x + 2)</div><div>so the fraction is x + 2 near 2</div><div>limit = 4</div></body>`,
+        ${GOAL.written.map((line) => `<div>${line}</div>`).join("")}</body>`,
     );
     const photoFile = join(out, "handwritten.png");
     await paper.screenshot({ path: photoFile });
@@ -1312,7 +1380,7 @@ try {
     await photoBox.getByRole("button", { name: "Read my handwriting" }).click();
     await photoBox.locator("textarea").waitFor({ timeout: 120_000 });
     const readText = await photoBox.locator("textarea").inputValue();
-    if (!/x/.test(readText) || !/4/.test(readText)) throw new Error(`the handwriting wasn't read: ${readText}`);
+    if (!GOAL.readBack.every((re) => re.test(readText))) throw new Error(`the handwriting wasn't read: ${readText}`);
     await photoBox.scrollIntoViewIfNeeded();
     await shot(page, "06d-phone-photo-read");
     await photoBox.getByRole("button", { name: "Use this as my answer" }).click();
@@ -1335,7 +1403,7 @@ try {
     await readHere.click();
     await photoQuestion.locator(".phone-read img").waitFor({ timeout: 120_000 });
     const readOnPhone = await photoQuestion.locator("textarea").inputValue();
-    if (!/x/.test(readOnPhone) || !/4/.test(readOnPhone)) throw new Error(`the handwriting wasn't read on the phone: ${readOnPhone}`);
+    if (!GOAL.readBack.every((re) => re.test(readOnPhone))) throw new Error(`the handwriting wasn't read on the phone: ${readOnPhone}`);
     await photoQuestion.scrollIntoViewIfNeeded();
     await shot(phonePage, "06e-phone-photo-read-here");
     await photoQuestion.getByRole("button", { name: /^Submit( again)?$/ }).click();
@@ -1619,9 +1687,24 @@ try {
     await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
     const { goals } = (await (await fetch(`${url}/api/goals`)).json()) as { goals: { slug: string }[] };
     const summary = (await (await fetch(`${url}/api/goals/${encodeURIComponent(goals[0]!.slug)}`)).json()) as { concepts: { title: string; pack: string }[] };
-    const art = summary.concepts.find((c) => c.pack === "visual-art");
-    if (!art) throw new Error("the roadmap has no visual-art concept");
-    await page.locator("li", { hasText: art.title }).getByRole("button", { name: "Practice" }).click();
+    const artConcepts = summary.concepts.filter((c) => c.pack === "visual-art");
+    if (!artConcepts.length) throw new Error("the roadmap has no visual-art concept");
+    // Practice is in a row's menu (T4); a locked concept doesn't offer it.
+    let art: (typeof artConcepts)[number] | null = null;
+    for (const c of artConcepts) {
+      const row = page.locator("ol.concepts > li", { hasText: c.title }).first();
+      const more = row.getByRole("button", { name: /^More for / });
+      if (!(await more.count())) continue;
+      await more.click();
+      const item = row.getByRole("menuitem", { name: /^Practice/ });
+      if (await item.count()) {
+        await item.click();
+        art = c;
+        break;
+      }
+      await page.keyboard.press("Escape");
+    }
+    if (!art) throw new Error("no visual-art concept on the roadmap offers Practice");
     await page.getByRole("button", { name: "Make 5 problems" }).click();
     const item = page.locator("article.item").first();
     await item.waitFor({ timeout: 300_000 });
@@ -2042,7 +2125,7 @@ try {
     const goalTutor = page.locator("aside.tutor .goal-tutor");
     await goalTutor.locator("input").waitFor({ timeout: 10_000 });
     const rowsBefore = await page.locator("ol.concepts > li").count();
-    await goalTutor.locator("input").fill('Please add one short concept called "Warm-up: reading a graph" at the very start of the first milestone. Change nothing else.');
+    await goalTutor.locator("input").fill(`Please add one short concept called "${GOAL.warmUp}" at the very start of the first milestone. Change nothing else.`);
     await goalTutor.locator(".hint", { hasText: /≈|~/ }).first().waitFor({ timeout: 15_000 }).catch(() => {
       throw new Error("the goal tutor's Ask button shows no estimate");
     });
@@ -2168,7 +2251,7 @@ try {
   await keptPanel.waitFor({ timeout: 15_000 }).catch(() => {}); // it loads after the page
   if (await keptPanel.count()) {
     await keptPanel.getByRole("button", { name: "Explain it again" }).first().click();
-    await keptPanel.locator(".reexplain textarea").fill("A limit describes what value a function approaches as the input gets close to some point, whether or not the function is defined there. You find it by looking at nearby inputs on both sides and seeing what the outputs settle towards.");
+    await keptPanel.locator(".reexplain textarea").fill(GOAL.explain);
     await keptPanel.getByRole("button", { name: "Check my explanation" }).click();
     await keptPanel.locator(".reexplain .badge").first().waitFor({ timeout: 180_000 });
     log(`re-explained from memory: ${await keptPanel.locator(".reexplain .badge").first().innerText()}`);
