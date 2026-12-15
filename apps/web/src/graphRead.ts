@@ -30,15 +30,10 @@ export function readGraphs(input: string): { text: string; parsed: Parsed }[] {
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
-  let first: Error;
-  try {
-    return [{ text: lines.at(-1) ?? input, parsed: readGraph(input) }];
-  } catch (e) {
-    first = e as Error;
-  }
   const { values, functions } = valuesAndFunctions(lines);
-  // Not several: what readGraph said is why it can't be drawn.
-  if (functions.length <= 1) throw first;
+  // One function: read as readGraph reads it, and what it says is why it can't be drawn. (Two lines that are both
+  // functions are never one: "y = 2" before "y = x" is a line of its own, not a value for y.)
+  if (functions.length <= 1) return [{ text: lines.at(-1) ?? input, parsed: readGraph(input) }];
   if (functions.length > GRAPHS_MAX) throw new Error(`Up to ${GRAPHS_MAX} functions on one graph.`);
   if (functions.some((f) => limitOf(f))) throw new Error("A limit is graphed on its own: one line for it, and nothing else.");
   const read = functions.map((f) => {

@@ -11,6 +11,8 @@ describe("sliders for letters with no value (GC1)", () => {
     expect(sliderLetters("r = a*theta")).toEqual(["a"]);
     expect(sliderLetters("f(x) = m*x")).toEqual(["m"]);
     expect(sliderLetters("$y = \\frac{a}{x}$")).toEqual(["a"]);
+    // The name solved for is drawn, not given a value.
+    expect(sliderLetters("P = k*x")).toEqual(["k"]);
   });
 
   it("gives none to a letter with a value, or to a curve's own variable", () => {
@@ -36,6 +38,9 @@ describe("sliders for letters with no value (GC1)", () => {
     // Several, each with the sliders' values; a slider never given a value starts at 1.
     const two = readGraphs(withSliders("y = a*x\ny = x + c", ["a", "c"], { a: { ...SLIDER, value: 3 } })).map((p) => p.parsed.graph);
     expect(two.map((g) => (g.kind === "curve" ? g.f(2) : NaN))).toEqual([6, 3]);
+    // A horizontal line beside another curve stays a line of its own, not a value for y.
+    const flat = readGraphs(withSliders("y = c\ny = x^2", ["c"], { c: { ...SLIDER, value: 2 } }));
+    expect(flat.map((p) => p.text)).toEqual(["y = c", "y = x^2"]);
   });
 
   it("keeps a value on its slider's steps and between its ends", () => {

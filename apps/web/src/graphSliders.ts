@@ -65,7 +65,10 @@ function freeIn(line: string): string[] {
   }
   // What the curve is drawn over: the right side of y = …, or every letter of an equation or an expression.
   const right = variables(nodes.at(-1)!, {});
-  const over = name && !right.includes(name) ? right : all;
+  const solved = name !== null && !right.includes(name);
+  // The name solved for (P in P = k*x) is drawn against the others, never given a value.
+  if (solved) own.add(name);
+  const over = solved ? right : all;
   // A curve in t (y = sin(t)): t is its variable, not a letter to give a value.
   if (!over.some((v) => own.has(v)) && over.includes("t")) own.add("t");
   return all.filter((v) => !own.has(v));
