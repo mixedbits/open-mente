@@ -5,8 +5,8 @@ type Change = ConceptHistory["changes"][number];
 
 /** The chart's drawing box; it scales to the page's width. */
 const WIDTH = 560;
-const HEIGHT = 170;
-const PAD = { left: 34, right: 12, top: 46, bottom: 22 };
+const HEIGHT = 130;
+const PAD = { left: 34, right: 12, top: 22, bottom: 22 };
 /** The mark proficiency takes (D126). */
 const MARK = 0.8;
 
@@ -86,11 +86,13 @@ export function ConceptHistoryChart({ history }: { history: ConceptHistory }) {
     const i = points.findIndex((p) => p.ts === c.ts);
     return i < 0 ? [] : [{ c, x: xOf(i, n), label: changeLabel(c) }];
   }));
+  // Labels on a second or third line go above the box: it grows upward to hold them.
+  const above = Math.max(0, ...marks.map((m) => m.row)) * 12;
   // Only the changes within the moments shown, as the chart starts at the first of them.
   const summary = changesText(marks.map((m) => m.c));
   return (
     <figure className="concept-history">
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`Your score over time, from ${shortDay(shownFrom)}${summary ? `. ${summary}` : ""}`}>
+      <svg viewBox={`0 ${-above} ${WIDTH} ${HEIGHT + above}`} role="img" aria-label={`Your score over time, from ${shortDay(shownFrom)}${summary ? `. ${summary}` : ""}`}>
         <line className="axis" x1={PAD.left} x2={WIDTH - PAD.right} y1={yOf(0)} y2={yOf(0)} />
         <line className="mark" x1={PAD.left} x2={WIDTH - PAD.right} y1={yOf(MARK)} y2={yOf(MARK)} />
         <text className="tick" x={PAD.left - 6} y={yOf(MARK) + 4} textAnchor="end">80%</text>
