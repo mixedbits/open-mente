@@ -20,6 +20,12 @@ export type Graph =
   | { kind: "curve"; x: string; y: string; f: (v: number) => number; swap: boolean; limit?: Limit }
   | { kind: "polar"; f: (theta: number) => number }
   | { kind: "implicit2"; x: string; y: string; f: (x: number, y: number) => number }
+  /** Where an inequality holds (GC3): f(x, y) below zero (`below`) or above it; its edge is part of it unless `strict`. */
+  | { kind: "region"; x: string; y: string; f: (x: number, y: number) => number; below: boolean; strict: boolean }
+  /** A curve traced by t (GC3): x and y as functions of t, over a range of t. */
+  | { kind: "parametric"; fx: (t: number) => number; fy: (t: number) => number; t: { min: number; max: number } }
+  /** A point, or a list of points (GC3). */
+  | { kind: "points"; xs: number[]; ys: number[] }
   | { kind: "surface"; x: string; y: string; z: string; f: (x: number, y: number) => number }
   | { kind: "implicit3"; x: string; y: string; z: string; f: (x: number, y: number, z: number) => number };
 
