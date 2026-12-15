@@ -260,7 +260,11 @@ function makePdf(lines: string[], figure?: string): Buffer {
 
 /** GI1: open the practice page of the concept just studied (from its row's menu) and read why its score is what it is; back to the goal. */
 async function whyThisScore(page: Page) {
-  const row = page.locator("ol.concepts > li").filter({ has: page.locator(".concept-progress, .concept-label", { hasText: /1 lesson done|^Proficient$|^Mastered$/ }) }).first();
+  // The row of the lesson just done; if it is proficient now, the first proficient or mastered row not placed by the starting-point check.
+  const rows = page.locator("ol.concepts > li");
+  const studying = rows.filter({ has: page.locator(".concept-progress", { hasText: /1 lesson done/ }) });
+  const earned = rows.filter({ has: page.locator(".concept-label:not([title*='starting-point check'])", { hasText: /^(Proficient|Mastered)$/ }) });
+  const row = (await studying.count()) ? studying.first() : earned.first();
   const more = row.getByRole("button", { name: /^More for / });
   if (!(await more.count())) return log("why this score: the studied concept's row has no menu");
   await more.click();
