@@ -244,4 +244,4 @@ each reminder, which the shell shows as a notification.
 
 ## License
 
-OpenMente is licensed under the [Apache License 2.0](LICENSE).
+Copyright 2026 MixedBits, LLC. OpenMente is licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE).
