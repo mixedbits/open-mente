@@ -1178,6 +1178,16 @@ try {
     await page.waitForTimeout(500);
     await shot(page, "05g5-graph-inequality-piecewise");
     log("graph tab: an inequality is shaded; a piecewise curve is drawn only where its restriction holds");
+    // Points, and a curve traced by t, on one graph.
+    await graphBox.fill("(1, 2), (3, 4), (-2, 1)\n(3cos(t), 2sin(t))");
+    await graphPanel.getByRole("status").filter({ hasText: "2 functions on one graph" }).waitFor({ timeout: 10_000 });
+    await page.waitForFunction(() => {
+      const data = (document.querySelector(".graph-plot") as unknown as { data?: { mode?: string; x?: unknown[] }[] }).data ?? [];
+      return data[0]?.mode === "markers" && data[0]?.x?.length === 3 && (data[1]?.x?.length ?? 0) > 500;
+    }, undefined, { timeout: 10_000 });
+    await page.waitForTimeout(500);
+    await shot(page, "05g6-graph-points-parametric");
+    log("graph tab: a list of points and a curve traced by t drawn on one graph");
     await graphBox.fill(before);
     await graphPanel.getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 10_000 });
   }
