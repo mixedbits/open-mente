@@ -175,7 +175,7 @@ export async function generatePractice(
 /** Ask the tutor beside practice, outside a lesson (PT2): streamed; the conversation is the page's. `signal` stops it (the page was left). */
 export async function askPracticeTutor(
   slug: string,
-  body: { question: string; quote: string | null; problem: boolean; conceptId: string | null; history: { role: "user" | "assistant"; text: string }[] },
+  body: { question: string; quote: string | null; problem: boolean; conceptId: string | null; history: { role: "user" | "assistant"; text: string }[]; /** Asked beside an open check (CT1). */ assessmentId?: string | null },
   onDelta: (t: string) => void,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -183,7 +183,7 @@ export async function askPracticeTutor(
     method: "POST",
     headers: { "content-type": "application/json" },
     ...(signal ? { signal } : {}),
-    body: JSON.stringify({ question: body.question, ...(body.quote ? { quote: body.quote, ...(body.problem ? { about: "problem" } : {}) } : {}), ...(body.conceptId ? { conceptId: body.conceptId } : {}), history: body.history }),
+    body: JSON.stringify({ question: body.question, ...(body.quote ? { quote: body.quote, ...(body.problem ? { about: "problem" } : {}) } : {}), ...(body.conceptId ? { conceptId: body.conceptId } : {}), ...(body.assessmentId ? { assessmentId: body.assessmentId } : {}), history: body.history }),
   });
   if (!res.ok) throw new ApiError(((await res.json().catch(() => ({}))) as { message?: string }).message ?? `The tutor couldn't answer (${res.status}).`);
   let error: string | null = null;
