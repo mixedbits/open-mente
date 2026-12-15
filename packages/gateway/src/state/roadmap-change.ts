@@ -2,6 +2,7 @@ import { DraftSchema, validateDraft, type Draft } from "../planner/draft.ts";
 import { applyChange } from "./roadmap-change-ops.ts";
 import { mTitle, q, readState, RoadmapChangeError, titleOf, type Fail, type RoadmapChange, type RoadmapState } from "./roadmap-change-state.ts";
 import type { Store } from "./store.ts";
+import { atLeastProficient } from "./mastery.ts";
 
 export { RoadmapChangeError, type RoadmapChange } from "./roadmap-change-state.ts";
 
@@ -142,7 +143,7 @@ function invalidDraftMessage(issue: { path: PropertyKey[]; message: string }): s
 }
 
 /**
- * Marked as known: a milestone whose every required concept is now mastered or placed counts as passed,
+ * Marked as known: a milestone whose every required concept is now proficient, mastered or placed counts as passed,
  * as after the starting-point check, so what comes after it isn't held behind a checkpoint with nothing to test.
  */
 function passMilestonesNowKnown(state: RoadmapState): void {
@@ -150,7 +151,7 @@ function passMilestonesNowKnown(state: RoadmapState): void {
   const after = new Map(store.concepts(goalId).map((c) => [c.id, c]));
   for (const m of store.milestones(goalId)) {
     const required = m.conceptIds.filter((c) => !after.get(c)?.optional);
-    if (!m.passedAt && required.length && required.every((c) => after.get(c)?.status === "mastered")) db.run("UPDATE milestones SET passed_at = ? WHERE id = ?", now, m.id);
+    if (!m.passedAt && required.length && required.every((c) => atLeastProficient(after.get(c)?.status ?? "locked"))) db.run("UPDATE milestones SET passed_at = ? WHERE id = ?", now, m.id);
   }
 }
 

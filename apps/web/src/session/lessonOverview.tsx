@@ -14,7 +14,7 @@ function lessonContents({ session, dueCards, items, reviewItems }: { session: Se
       {items.length === 0 && session.practicePending && <li>Practice: about {bp.practiceCount} checked problems, made when you get to them</li>}
       {reviewItems.length > 0 && <li>Review: {reviewItems.length} problems from {session.reviewConcept?.title}</li>}
       {bp.remediation.length > 0 && <li>Goes back over: {bp.remediation.map(mixUp).join("; ")}</li>}
-      {!bp.focus && <li>Everything on your roadmap is mastered. This lesson is reviews only.</li>}
+      {!bp.focus && <li>Everything on your roadmap is proficient or mastered. This lesson is reviews only.</li>}
       {bp.context && <li>Your focus: {bp.context}</li>}
     </ul>
   );

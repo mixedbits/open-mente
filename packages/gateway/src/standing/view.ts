@@ -1,4 +1,4 @@
-import { computeMastery, conceptStatus, type Grader } from "../state/mastery.ts";
+import { atLeastProficient, computeMastery, conceptStatus, type Grader } from "../state/mastery.ts";
 import type { Store } from "../state/store.ts";
 import { FIELDS, ladder } from "./ladders.ts";
 
@@ -79,8 +79,8 @@ export function provisionalRung(rungs: readonly { met: boolean }[]): number {
  * Records a newly reached rung (its only write).
  */
 /**
- * Whether a concept is mastered by graded evidence as of `now` (standing's rule: placement doesn't
- * count). A concept broken down into a sub-goal (H2) is proven when every required concept of that
+ * Whether a concept is proven by graded evidence as of `now`: proficient (or mastered) by its estimate
+ * and confidence alone (standing's rule, D126: placement and a passed lesson check don't count). A concept broken down into a sub-goal (H2) is proven when every required concept of that
  * roadmap is, at any depth: the evidence lives there.
  */
 export function evidenceMastery(store: Store, now: Date): (conceptId: string) => boolean {
@@ -105,7 +105,7 @@ export function evidenceMastery(store: Store, now: Date): (conceptId: string) =>
     if (known !== undefined) return known;
     const required = (kids.get(id) ?? []).filter((k) => !k.optional);
     // A concept studied in another goal (D93) is proven by that goal's concept: the evidence is there.
-    const own = conceptStatus(computeMastery(evidence.get(studiedAs.get(id) ?? id) ?? [], now), true, false) === "mastered";
+    const own = atLeastProficient(conceptStatus(computeMastery(evidence.get(studiedAs.get(id) ?? id) ?? [], now), true, false));
     const value = required.length > 0 && depth < 6 ? required.every((k) => mastered(k.id, depth + 1)) : own;
     memo.set(id, value);
     return value;

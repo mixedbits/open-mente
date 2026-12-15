@@ -83,7 +83,7 @@ export interface SessionView {
     plan: { reviewsMin: number; learnMin: number; checkMin: number; practiceMin: number };
     practiceCount: number;
     nextSlot: { start: string; minutes: number } | null;
-    /** A refresher for something learned before (maintenance goals, or everything mastered). */
+    /** A refresher for something learned before (maintenance goals, or everything proficient or mastered). */
     refresh?: boolean;
   };
   lesson: Lesson | null;
@@ -120,7 +120,7 @@ export interface SessionSummary {
   reflection: string | null;
   minutes: number | null;
   /** Where the lesson's concept stands after it (0–1), and whether that masters it. Absent on lessons finished before this was recorded. */
-  standing?: { estimate: number | null; mastered: boolean } | null;
+  standing?: { estimate: number | null; mastered: boolean; /** Absent on lessons finished before Proficient was a level (D126). */ proficient?: boolean } | null;
 }
 
 export interface DueCard {

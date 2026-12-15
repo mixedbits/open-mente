@@ -81,7 +81,7 @@ describe("changing an approved roadmap (D94)", () => {
     expect(shape()).toEqual(["Foundations: Vectors", "Spectral: Eigenvalues, The SVD"]);
     const eigen = store.concepts(goal.id).find((c) => c.title === "Eigenvalues")!;
     expect(eigen.prereqs).toEqual([id("Vectors")]);
-    expect(store.concepts(goal.id).find((c) => c.title === "Vectors")!.status).toBe("mastered");
+    expect(store.concepts(goal.id).find((c) => c.title === "Vectors")!.status).toBe("proficient");
     expect(eigen.status).toBe("ready");
     expect(planned().concepts.map((c) => c.key)).toEqual(["vectors", "eigen", "svd"]);
     // A milestone left with nothing in it goes with its last concept.

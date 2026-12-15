@@ -105,7 +105,7 @@ export function LearningMap() {
       {map && g && !empty && (
         <>
           <p className="muted map-legend">
-            <span className="dot mastered" /> mastered <span className="dot" /> not yet · solid line: covers the whole entry · dashed: part of it · <span className="swatch link" /> a link you've proven · “+n more”:
+            <span className="dot mastered" /> proficient <span className="dot" /> not yet · solid line: covers the whole entry · dashed: part of it · <span className="swatch link" /> a link you've proven · “+n more”:
             syllabus entries none of your goals cover yet · point at anything to trace its connections.
             {map.sources.length === 0 && " Add resources on a goal's page to see them here."}
             {map.links.length === 0 && " Answer a connection question on the Standing page to draw your first link."}
@@ -149,7 +149,7 @@ export function LearningMap() {
                   onBlur={() => setHover(null)}
                   tabIndex={0}
                   role="img"
-                  aria-label={`${n.col === "source" ? "Resource" : n.col === "concept" ? "Concept" : "Syllabus entry"}: ${n.title}${n.col !== "source" ? (n.mastered ? ", mastered" : ", not yet mastered") : ""}`}
+                  aria-label={`${n.col === "source" ? "Resource" : n.col === "concept" ? "Concept" : "Syllabus entry"}: ${n.title}${n.col !== "source" ? (n.mastered ? ", proficient" : ", not yet proficient") : ""}`}
                 >
                   <title>{n.title}</title>
                   <rect width={COL[n.col].w - 8} height={ROW - 6} rx={6} />

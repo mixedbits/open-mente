@@ -1,4 +1,4 @@
-import type { ConceptView } from "../api.ts";
+import { atLeastProficient, type ConceptView } from "../api.ts";
 import { Reviews } from "../Reviews.tsx";
 import { conceptLabel, conceptProgress, MASTERED_AT } from "./conceptText.ts";
 import { RowActions } from "./rowActions.tsx";
@@ -11,7 +11,7 @@ function ConceptProgress({ c }: { c: ConceptView }) {
   if (!p) return null;
   return (
     <span className="concept-progress">
-      {p.percent !== null && <span className="mini-bar mastery" role="img" aria-label={`${p.percent}% of the way; ${MASTERED_AT}% masters it`}><span style={{ width: `${Math.min(100, p.percent)}%` }} /></span>}
+      {p.percent !== null && <span className="mini-bar mastery" role="img" aria-label={`${p.percent}% of the way; ${MASTERED_AT}% for proficient`}><span style={{ width: `${Math.min(100, p.percent)}%` }} /></span>}
       <span>{p.text}</span>
     </span>
   );
@@ -44,13 +44,13 @@ export function ConceptRow({ c, index, rows }: { c: ConceptView; index: number |
       <span className="row-end">
         <ConceptBadge c={c} rows={rows} />
         {c.subgoal && (
-          <button type="button" className="btn secondary small" {...(c.subgoal.shared ? { title: `Covered by your goal "${c.subgoal.statement}"` } : {})} onClick={() => onOpenGoal(c.subgoal!.slug)}>{c.status === "mastered" ? "Review" : c.subgoal.shared ? "Open that goal" : "Open roadmap"}</button>
+          <button type="button" className="btn secondary small" {...(c.subgoal.shared ? { title: `Covered by your goal "${c.subgoal.statement}"` } : {})} onClick={() => onOpenGoal(c.subgoal!.slug)}>{atLeastProficient(c.status) ? "Review" : c.subgoal.shared ? "Open that goal" : "Open roadmap"}</button>
         )}
         {c.sameAs && (
-          <button type="button" className="btn secondary small" title={`"${c.sameAs.title}" in "${c.sameAs.goalStatement}"`} onClick={() => onOpenGoal(c.sameAs!.goalSlug)}>{c.status === "mastered" ? "Review" : "Open that goal"}</button>
+          <button type="button" className="btn secondary small" title={`"${c.sameAs.title}" in "${c.sameAs.goalStatement}"`} onClick={() => onOpenGoal(c.sameAs!.goalSlug)}>{atLeastProficient(c.status) ? "Review" : "Open that goal"}</button>
         )}
         {/* A big topic's roadmap is its next step, so that stays on the row; breaking an ordinary concept down is in the menu at the end. */}
-        {!c.subgoal && c.big && c.status !== "mastered" && (
+        {!c.subgoal && c.big && !atLeastProficient(c.status) && (
           <button type="button" className="btn secondary small" title="Plan this topic's own roadmap" onClick={() => setBreaking(breaking?.id === c.id ? null : { id: c.id, context: "", busy: false, error: null })}>
             Plan this topic
           </button>

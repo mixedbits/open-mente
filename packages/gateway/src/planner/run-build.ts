@@ -132,6 +132,7 @@ function othersFor(store: Store, goal: Goal): OtherConcept[] {
 /** Where the learner stands on a concept of another goal, in a few words for the planner. */
 function standingOf(concept: { status: string; estimate: number | null }): string {
   if (concept.status === "mastered") return "mastered";
+  if (concept.status === "proficient") return "proficient";
   if (concept.estimate === null) return "not started";
   return `in progress, ${Math.round(concept.estimate * 100)}%`;
 }

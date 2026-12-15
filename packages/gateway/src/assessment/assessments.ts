@@ -5,7 +5,7 @@ import type { Config } from "../config.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
 import { packFor } from "../packs/registry.ts";
-import { itemWeight } from "../state/mastery.ts";
+import { atLeastProficient, itemWeight } from "../state/mastery.ts";
 import { StateError, type ConceptView, type Goal, type Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -108,7 +108,7 @@ export class Assessments {
   }
 
   /**
-   * Which concepts to test. Diagnostic: up to 6 not-yet-mastered concepts spread over the roadmap
+   * Which concepts to test. Diagnostic: up to 6 not-yet-proficient concepts spread over the roadmap
    * (in learning order), so passing a later one places you past everything before it. Checkpoint:
    * the milestone's concepts. Only concepts with a practice pack can be tested.
    */
@@ -116,13 +116,13 @@ export class Assessments {
     // Optional concepts (beyond a lowered target) aren't tested.
     // Nor are concepts with their own roadmap (H2): they're assessed there.
     const concepts = this.#d.store.concepts(goal.id).filter((c) => packFor(c) && !c.optional && !c.subgoal && !c.big && !c.sameAs);
-    if (kind === "diagnostic") return spread(concepts.filter((c) => c.status !== "mastered"), MAX_CONCEPTS);
+    if (kind === "diagnostic") return spread(concepts.filter((c) => !atLeastProficient(c.status)), MAX_CONCEPTS);
     const m = this.#d.store.milestones(goal.id).find((x) => x.id === milestoneId);
     if (!m) throw new StateError("not_found", "Milestone not found.");
     return spread(concepts.filter((c) => m.conceptIds.includes(c.id)), MAX_CONCEPTS);
   }
 
-  /** Strict mode: a checkpoint is taken once its concepts are mastered. Relaxed: any time. */
+  /** Strict mode: a checkpoint is taken once its concepts are proficient (or mastered). Relaxed: any time. */
   checkpointReady(goal: Goal, milestoneId: string): boolean {
     const m = this.#d.store.milestones(goal.id).find((x) => x.id === milestoneId);
     if (!m) return false;
@@ -130,7 +130,7 @@ export class Assessments {
     const concepts = this.#d.store.concepts(goal.id).filter((c) => m.conceptIds.includes(c.id) && packFor(c) && !c.optional);
     // Topics with their own roadmap aren't asked about here; with nothing else to ask, there's no checkpoint.
     if (concepts.every((c) => c.subgoal || c.big || c.sameAs)) return false;
-    return goal.mode === "relaxed" || concepts.every((c) => c.status === "mastered");
+    return goal.mode === "relaxed" || concepts.every((c) => atLeastProficient(c.status));
   }
 
   /** Write the questions (one model call per concept) and open the assessment. */
@@ -146,7 +146,7 @@ export class Assessments {
     const { store } = this.#d;
     if (needsPledge(goal) && !pledged) throw new StateError("conflict", "Confirm you'll answer on your own before starting.");
     if (kind === "checkpoint" && (!milestoneId || !this.checkpointReady(goal, milestoneId))) {
-      throw new StateError("conflict", "In strict mode, a checkpoint opens once every concept in its milestone is mastered.");
+      throw new StateError("conflict", "In strict mode, a checkpoint opens once every concept in its milestone is proficient.");
     }
     const concepts = this.pick(goal, kind, milestoneId);
     if (concepts.length === 0) throw new StateError("conflict", kind === "diagnostic" ? "There's nothing left to place out of." : "This milestone has nothing that can be tested yet.");
@@ -256,12 +256,12 @@ export class Assessments {
         };
         for (const r of results) if (r.answered === r.total && r.score >= PASS) addWithPrereqs(r.conceptId);
         for (const cid of placed) store.db.run("UPDATE concepts SET placed_at = COALESCE(placed_at, ?) WHERE id = ?", now, cid);
-        // A milestone whose every concept is placed or mastered counts as passed (skipping ahead, §10).
+        // A milestone whose every concept is placed, proficient or mastered counts as passed (skipping ahead, §10).
         const after = new Map(store.concepts(goal.id).map((c) => [c.id, c]));
         for (const m of store.milestones(goal.id)) {
           // Optional concepts don't hold a milestone back, but one needs something required to pass.
           const required = m.conceptIds.filter((c) => !after.get(c)?.optional);
-          if (!m.passedAt && required.length && required.every((c) => after.get(c)?.status === "mastered")) {
+          if (!m.passedAt && required.length && required.every((c) => atLeastProficient(after.get(c)?.status ?? "locked"))) {
             store.db.run("UPDATE milestones SET passed_at = ? WHERE id = ?", now, m.id);
           }
         }

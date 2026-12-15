@@ -1,7 +1,7 @@
 // Evidence and the mastery computed from it, and misconceptions.
 // Each exported function is the body of the `Store` method of the same name, which is where it is documented.
 import { StateError } from "../errors.ts";
-import { computeMastery, MASTERED, stillHeld, type Grader, type MasteryEstimate } from "../mastery.ts";
+import { computeMastery, conceptLevel, type Grader, type LevelEvidence, type MasteryEstimate } from "../mastery.ts";
 import type { StoreContext } from "./context.ts";
 
 export function recordEvidence(ctx: StoreContext, asked: string, e: { kind: string; score: number; grader: Grader; note?: string; artifactRef?: string; /** Default 1; a multiple-choice answer counts half (`itemWeight`). */ weight?: number }): MasteryEstimate {
@@ -70,28 +70,43 @@ export function recomputeAllMastery(ctx: StoreContext): void {
   });
 }
 
+/** How many of its own check questions (not extra ones asked for while checking) each lesson in this evidence has, by session id. */
+function checkSizesOf(ctx: StoreContext, evidence: readonly LevelEvidence[]): Map<string, number> {
+  const sizes = new Map<string, number>();
+  for (const e of evidence) {
+    const session = /^check:(.+):\d+$/.exec(e.artifactRef ?? "")?.[1];
+    if (!session || sizes.has(session)) continue;
+    const row = ctx.db.get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM sessions s, json_each(s.assets, '$.lesson.checkQuestions') q WHERE s.id = ? AND COALESCE(json_extract(q.value, '$.extra'), 0) = 0",
+      session,
+    );
+    sizes.set(session, row?.n ?? 0);
+  }
+  return sizes;
+}
+
 export function recomputeMastery(ctx: StoreContext, conceptId: string): MasteryEstimate {
-  const evidence = ctx.db.all<{ score: number; grader: Grader; ts: string; weight: number }>(
-    "SELECT score, grader, ts, weight FROM evidence WHERE concept_id = ? ORDER BY ts, id",
+  const evidence = ctx.db.all<LevelEvidence & { score: number; grader: Grader; ts: string; weight: number }>(
+    "SELECT score, grader, ts, weight, kind, artifact_ref AS artifactRef FROM evidence WHERE concept_id = ? ORDER BY ts, id",
     conceptId,
   );
   const m = computeMastery(evidence, ctx.now());
-  // Mastered once, a concept is held as mastered through a slip, until recent work really falls away (D92): remembered here.
-  const was = ctx.db.get<{ mastered_at: string | null }>("SELECT mastered_at FROM mastery WHERE concept_id = ?", conceptId)?.mastered_at ?? null;
-  const reached = m.estimate !== null && m.estimate >= MASTERED.estimate && m.confidence >= MASTERED.confidence;
-  const masteredAt = reached ? (was ?? ctx.iso()) : was && stillHeld(m, evidence) ? was : null;
+  // Its level (D126), read from the whole history and remembered here: since when it is proficient, and mastered.
+  const placedAt = ctx.db.get<{ placed_at: string | null }>("SELECT placed_at FROM concepts WHERE id = ?", conceptId)?.placed_at ?? null;
+  const lvl = conceptLevel(evidence, { checkSizes: checkSizesOf(ctx, evidence), placedAt });
   ctx.db.run(
-    `INSERT INTO mastery (concept_id, estimate, confidence, evidence_count, updated_at, mastered_at) VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO mastery (concept_id, estimate, confidence, evidence_count, updated_at, proficient_at, mastered_at) VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (concept_id) DO UPDATE SET estimate = excluded.estimate, confidence = excluded.confidence,
-       evidence_count = excluded.evidence_count, updated_at = excluded.updated_at, mastered_at = excluded.mastered_at`,
+       evidence_count = excluded.evidence_count, updated_at = excluded.updated_at, proficient_at = excluded.proficient_at, mastered_at = excluded.mastered_at`,
     conceptId,
     m.estimate,
     m.confidence,
     m.evidenceCount,
     ctx.iso(),
-    masteredAt,
+    lvl.proficientAt,
+    lvl.masteredAt,
   );
-  return masteredAt ? { ...m, held: true } : m;
+  return { ...m, level: lvl.level };
 }
 
 export function evidenceTrend(ctx: StoreContext, conceptId: string, limit = 12): { score: number; kind: string; ts: string }[] {

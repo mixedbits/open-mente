@@ -107,7 +107,7 @@ export function extendUserPrompt(
     `Learner's language: ${goal.language}`,
     ...audienceLines(goal),
     "",
-    "The roadmap so far (key: title — mastery criteria; * = already mastered; (optional) = set aside when the target was lowered, and required again at the new level, so don't add it again):",
+    "The roadmap so far (key: title — mastery criteria; * = already proficient or mastered; (optional) = set aside when the target was lowered, and required again at the new level, so don't add it again):",
     // In a research space each step reads sections of the material: saying which shows what's left to cover.
     ...base.concepts.map(
       (c) => `- ${c.key}: ${c.title}${mastered.has(c.title) ? " *" : ""}${optional.has(c.title) ? " (optional)" : ""} — ${c.masteryCriteria}${material && c.sections?.length ? ` [reads: ${c.sections.join("; ")}]` : ""}`,
@@ -146,7 +146,7 @@ export interface ExtendOptions {
   base: Draft;
   target: Goal["targetLevel"];
   targetNote: string | null;
-  /** Titles of concepts already mastered, so the planner knows where the learner is. */
+  /** Titles of concepts already proficient or mastered, so the planner knows where the learner is. */
   mastered: Set<string>;
   /** Titles of optional concepts: they become required again with the higher target. */
   optional?: Set<string>;

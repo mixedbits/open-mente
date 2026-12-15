@@ -135,7 +135,7 @@ describe("starting-point check", () => {
     expect(done.status).toBe("done");
     expect(new Set(done.result.placed)).toEqual(new Set([b, a])); // B passed; A is its prerequisite
     const concepts = store.concepts(goal.id);
-    expect(concepts.find((x) => x.id === a)).toMatchObject({ placed: true, status: "mastered" });
+    expect(concepts.find((x) => x.id === a)).toMatchObject({ placed: true, status: "proficient" });
     expect(concepts.find((x) => x.id === c)?.placed).toBe(false);
     expect(store.milestones(goal.id).find((m) => m.id === m1)?.passedAt).toBeTruthy(); // every concept placed
     expect(done.items.find((i: { id: string }) => i.id === cItem.id).attempts[0].feedback).toMatch(/answer is: right/); // feedback after finishing

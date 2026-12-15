@@ -5,6 +5,7 @@ import { type Goal, MAX_SUBGOAL_DEPTH } from "../store-types.ts";
 import type { StoreContext } from "./context.ts";
 import { GOALS, toGoal, type GoalRow } from "./rows.ts";
 import { notShared, family } from "./same-as.ts";
+import { atLeastProficient } from "../mastery.ts";
 
 export function hasOwnRoadmap(ctx: StoreContext, conceptId: string): boolean {
   return !!ctx.db.get("SELECT 1 FROM goals WHERE parent_concept_id = ? UNION ALL SELECT 1 FROM concepts WHERE id = ? AND covered_by IS NOT NULL", conceptId, conceptId);
@@ -60,7 +61,7 @@ export function coverCandidates(ctx: StoreContext, conceptId: string): { slug: s
     const hit = [...topic].filter((w) => inside.has(w)).length;
     const overlap = topic.size ? hit / topic.size : 0;
     const fit = sameName || (called.size > 0 && [...called].every((w) => inside.has(w))) || (hit >= 2 && overlap >= 0.5);
-    out.push({ slug: g.slug, statement: g.statement, mastered: required.filter((x) => x.status === "mastered").length, total: required.length, fit, matches: shared.sort((a, b) => b.n - a.n).slice(0, 3).map((x) => x.title), score: (sameName ? 1 : 0) + overlap });
+    out.push({ slug: g.slug, statement: g.statement, mastered: required.filter((x) => atLeastProficient(x.status)).length, total: required.length, fit, matches: shared.sort((a, b) => b.n - a.n).slice(0, 3).map((x) => x.title), score: (sameName ? 1 : 0) + overlap });
   }
   return out.sort((a, b) => Number(b.fit) - Number(a.fit) || b.score - a.score).map(({ score: _score, ...g }) => g);
 }
@@ -75,7 +76,7 @@ export function coverWith(ctx: StoreContext, conceptId: string, goalSlug: string
     }
     if (c.same_as) throw new StateError("conflict", "This concept is studied in another goal already.");
     // (Work recorded on the topic itself stays with it, as when a topic is given a roadmap of its own.)
-    if (ctx.store.concepts(c.goal_id).find((x) => x.id === c.id)?.status === "mastered") throw new StateError("conflict", "You've already mastered this topic here.");
+    if (atLeastProficient(ctx.store.concepts(c.goal_id).find((x) => x.id === c.id)?.status ?? "locked")) throw new StateError("conflict", "You're already proficient in this topic here.");
     const sub = ctx.db.get<{ id: string }>("SELECT id FROM goals WHERE parent_concept_id = ?", c.id);
     let removed: Goal | null = null;
     if (sub) {
@@ -83,7 +84,7 @@ export function coverWith(ctx: StoreContext, conceptId: string, goalSlug: string
       removed = ctx.store.deleteGoal(sub.id);
     }
     ctx.db.run("UPDATE concepts SET covered_by = ? WHERE id = ?", target.id, c.id);
-    ctx.store.addJournal(c.goal_id, "plan", `"${c.title}" is covered by your goal "${target.statement}": it is studied there, and counts here when that roadmap is mastered.`);
+    ctx.store.addJournal(c.goal_id, "plan", `"${c.title}" is covered by your goal "${target.statement}": it is studied there, and counts here when that roadmap is done.`);
     ctx.store.addJournal(target.id, "plan", `This goal now also covers "${c.title}" in "${ctx.store.getGoal(c.goal_id).statement}".`);
     return { goalId: c.goal_id, removed };
   });
@@ -130,7 +131,7 @@ export function createSubgoal(ctx: StoreContext, conceptId: string, context: str
     if (ctx.store.hasOwnRoadmap(conceptId)) throw new StateError("conflict", "This concept already has its own roadmap.");
     notShared(ctx, conceptId, "get its own roadmap");
     // Its progress would be replaced by an empty roadmap's, and what builds on it would lock again.
-    if (concept.status === "mastered") throw new StateError("conflict", "You've mastered this concept: it doesn't need its own roadmap.");
+    if (atLeastProficient(concept.status)) throw new StateError("conflict", "You're proficient in this concept: it doesn't need its own roadmap.");
     if (ctx.store.ancestors(parent.id).length + 1 > MAX_SUBGOAL_DEPTH) {
       throw new StateError("conflict", `Roadmaps nest ${MAX_SUBGOAL_DEPTH} levels deep at most. Study this one in lessons.`);
     }

@@ -45,7 +45,7 @@ export interface ConceptView {
   /** What the learner can do once it is mastered (math in $...$). */
   masteryCriteria: string;
   pack?: string;
-  /** Ids of concepts that must be mastered first. */
+  /** Ids of concepts that must be proficient (or mastered) first. */
   prereqs: string[];
   /** Its pack has verified practice (math, science, programming, …). */
   practice?: boolean;
@@ -57,15 +57,19 @@ export interface ConceptView {
   optional?: boolean;
   /** A whole subject in itself (H3): not taught in this goal's sessions until it has its own roadmap. */
   big?: boolean;
-  /** Broken down into its own roadmap (H2): studied there, mastered when that roadmap is. */
+  /** Broken down into its own roadmap (H2): studied there, proficient when that roadmap is done (`mastered` counts its concepts proficient or mastered). */
   subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number; /** A goal of its own that covers this topic (D96), not a sub-goal made for it. */ shared?: boolean } | null;
   /** The same concept as one in another goal (D93): studied there; its status, score and lessons here are that concept's. */
   sameAs?: { conceptId: string; title: string; goalSlug: string; goalStatement: string } | null;
-  status: "mastered" | "in_progress" | "ready" | "locked";
+  /** Proficient: it passed its check. Mastered: practised, and held up on a later day (D126). In progress: Familiar. */
+  status: "mastered" | "proficient" | "in_progress" | "ready" | "locked";
   mastery: { estimate: number | null; confidence: number; evidenceCount: number };
   /** Lessons finished on this concept. */
   lessons: number;
 }
+
+/** Proficient or Mastered: what unlocks what comes after a concept, and counts toward a goal's progress (D126). */
+export const atLeastProficient = (status: ConceptView["status"]): boolean => status === "proficient" || status === "mastered";
 
 export interface GoalSummary {
   goal: Goal;

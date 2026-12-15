@@ -1,5 +1,5 @@
 import type { ConceptView, GoalEstimate, MilestoneView, TimeFit } from "../api.ts";
-import { formatTokens, formatUsd } from "../api.ts";
+import { atLeastProficient, formatTokens, formatUsd } from "../api.ts";
 import { roadmapCostShort } from "../CostEstimate.tsx";
 import { upNext } from "../conceptRow.ts";
 
@@ -11,22 +11,24 @@ export function roadmapGroups(milestones: MilestoneView[], concepts: ConceptView
 
 export type RoadmapGroup = ReturnType<typeof roadmapGroups>[number];
 
-/** Where the goal stands, counted from its concepts: what is mastered, what is under way, and what comes next. */
+/** Where the goal stands, counted from its concepts: what is proficient or mastered, what is under way, and what comes next. */
 export function goalProgress(concepts: ConceptView[]) {
   // Optional concepts (beyond a lowered target) aren't tested, counted or suggested next.
   const required = concepts.filter((c) => !c.optional);
   const optionalCount = concepts.length - required.length;
-  const testable = required.some((c) => c.practice && !c.subgoal && !c.big && !c.sameAs && c.status !== "mastered");
+  const testable = required.some((c) => c.practice && !c.subgoal && !c.big && !c.sameAs && !atLeastProficient(c.status));
+  const proficient = required.filter((c) => c.status === "proficient").length;
   const mastered = required.filter((c) => c.status === "mastered").length;
-  const pct = required.length ? Math.round((mastered / required.length) * 100) : 0;
-  // Work that doesn't show in "mastered" yet: lessons finished, and concepts worked on but not there.
+  // The percentage counts proficient and mastered concepts alike (as Khan Academy's does).
+  const pct = required.length ? Math.round(((proficient + mastered) / required.length) * 100) : 0;
+  // Work that doesn't show as proficient yet: lessons finished, and concepts worked on but not there.
   // (A concept studied in another goal shows that goal's work on it: counted there, not here.)
   const lessonsDone = concepts.reduce((n, c) => n + (c.sameAs ? 0 : (c.lessons ?? 0)), 0);
-  const underway = required.filter((c) => c.status !== "mastered" && !c.subgoal && !c.sameAs && ((c.lessons ?? 0) > 0 || c.mastery.evidenceCount > 0)).length;
+  const underway = required.filter((c) => !atLeastProficient(c.status) && !c.subgoal && !c.sameAs && ((c.lessons ?? 0) > 0 || c.mastery.evidenceCount > 0)).length;
   const next = upNext(required);
   // A concept another goal teaches (D93) that comes next here: a prerequisite, when something still to be learned in this goal needs it.
-  const neededHere = !!next?.sameAs && required.some((c) => c.status !== "mastered" && c.prereqs.includes(next.id));
-  return { required, optionalCount, testable, mastered, pct, lessonsDone, underway, next, neededHere };
+  const neededHere = !!next?.sameAs && required.some((c) => !atLeastProficient(c.status) && c.prereqs.includes(next.id));
+  return { required, optionalCount, testable, proficient, mastered, pct, lessonsDone, underway, next, neededHere };
 }
 
 export type GoalProgress = ReturnType<typeof goalProgress>;

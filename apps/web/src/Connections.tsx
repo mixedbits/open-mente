@@ -17,7 +17,7 @@ function Pair({ c }: { c: LinkQuestion }) {
 }
 
 /**
- * Connection questions (N2): link two things you've mastered. The app picks the pair; the answer
+ * Connection questions (N2): link two things you're proficient in. The app picks the pair; the answer
  * is graded against a rubric and kept as evidence for the link only — it never changes your
  * mastery or standing in either concept.
  */
@@ -67,7 +67,7 @@ export function Connections() {
       <h2>Connections</h2>
       <div className="panel">
         <p className="muted">
-          Learning is also linking what you know. A connection question pairs two concepts you've mastered, from different subfields or goals. Your answer is kept as proof of the link; it
+          Learning is also linking what you know. A connection question pairs two concepts you're proficient in, from different subfields or goals. Your answer is kept as proof of the link; it
           never changes your mastery or standing in either concept.
         </p>
         {error && <p className="error-text" role="alert">{error}</p>}
@@ -93,7 +93,7 @@ export function Connections() {
               <button type="button" className="btn secondary" disabled={!!busy} onClick={() => run("next", api.nextConnection)}>
                 {busy === "next" ? "Writing a question…" : latest ? "Another connection question" : "Ask me a connection question"}
               </button>
-              <span className="muted">{state.available} pair{state.available === 1 ? "" : "s"} of your mastered concepts to connect</span>
+              <span className="muted">{state.available} pair{state.available === 1 ? "" : "s"} of your proficient concepts to connect</span>
               <EstimateNote estimate={estimate} per="a question" />
             </div>
           )

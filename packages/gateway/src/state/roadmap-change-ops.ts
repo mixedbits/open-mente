@@ -140,8 +140,8 @@ function moveConcept(ctx: ChangeContext, change: ChangeOf<"move">): void {
   const from = milestoneOf.get(id);
   if (m && m !== from) {
     setMilestone(ctx, id, m);
-    const mastered = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM concepts WHERE id = ? AND placed_at IS NOT NULL", id)!.n;
-    if (!mastered) db.run("UPDATE milestones SET passed_at = NULL WHERE id = ? AND NOT EXISTS (SELECT 1 FROM mastery WHERE concept_id = ? AND mastered_at IS NOT NULL)", m, id);
+    const placed = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM concepts WHERE id = ? AND placed_at IS NOT NULL", id)!.n;
+    if (!placed) db.run("UPDATE milestones SET passed_at = NULL WHERE id = ? AND NOT EXISTS (SELECT 1 FROM mastery WHERE concept_id = ? AND proficient_at IS NOT NULL)", m, id);
   }
   place(ctx, id, m, after);
   let line = `Move ${q(titleOf(db, id))}`;

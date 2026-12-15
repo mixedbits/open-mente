@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { bandOf } from "../learner/band.ts";
 import { packFor } from "../packs/registry.ts";
 import type { ConceptView, Goal, Profile, Store } from "../state/store.ts";
+import { atLeastProficient } from "../state/mastery.ts";
 
 /**
  * What the next study session covers — decided by code from the learner's state (DESIGN §8.4),
@@ -16,7 +17,7 @@ export interface Blueprint {
   minutes: number;
   plan: { reviewsMin: number; learnMin: number; checkMin: number; practiceMin: number };
   practiceCount: number;
-  /** A refresher for something learned before (maintenance, or everything mastered), not a first lesson. */
+  /** A refresher for something learned before (maintenance, or everything proficient or mastered), not a first lesson. */
   refresh?: boolean;
   /** The learner picked this concept ("Study"), instead of the roadmap's next one. */
   chosen?: boolean;
@@ -67,7 +68,8 @@ export function nextSlot(profile: Profile | null, at: Date): { start: string; mi
 
 /**
  * Focus: the earliest concept in progress, else the earliest ready one (the frontier). Relaxed
- * goals may continue past unmastered prerequisites only when nothing is ready.
+ * goals may continue past prerequisites not yet proficient only when nothing is ready. A proficient
+ * concept isn't a lesson's focus: it moves toward mastery through practice, interleaving and reviews (D126).
  */
 function pickFocus(concepts: ConceptView[], mode: Goal["mode"]): ConceptView | null {
   return (
@@ -79,8 +81,8 @@ function pickFocus(concepts: ConceptView[], mode: Goal["mode"]): ConceptView | n
 
 /**
  * Maintenance (P3): the concept practiced longest ago (never practiced first), so a goal whose
- * point is keeping knowledge fresh cycles through everything. Also used once a goal is fully
- * mastered, instead of having nothing to study.
+ * point is keeping knowledge fresh cycles through everything. Also used once every concept of a goal
+ * is proficient or mastered, instead of having nothing to study.
  */
 function pickStale(store: Store, concepts: ConceptView[]): ConceptView | null {
   if (concepts.length === 0) return null;
@@ -97,8 +99,8 @@ function pickStale(store: Store, concepts: ConceptView[]): ConceptView | null {
 
 /**
  * The session's plan. `chosenId`: the learner picked this concept to study (relaxed mode: any
- * concept, in any order; strict: one that's open) — the session is about it, and a mastered one
- * gets a refresher.
+ * concept, in any order; strict: one that's open) — the session is about it, and a proficient or
+ * mastered one gets a refresher.
  */
 export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId?: string | null, context?: string | null): Blueprint {
   const goal = store.getGoal(goalId);
@@ -117,9 +119,9 @@ export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId
   const open = concepts.some((c) => c.status === "ready" || c.status === "in_progress");
   const frontier = chosen ? null : goal.kind === "maintenance" ? null : insideSubgoal && !open ? null : pickFocus(concepts, goal.mode);
   const refresh = chosen
-    ? chosen.status === "mastered"
-    : // A refresher only once everything required is mastered, topics with their own roadmap included.
-      concepts.length > 0 && (goal.kind === "maintenance" || all.filter((c) => !c.optional).every((c) => c.status === "mastered"));
+    ? atLeastProficient(chosen.status)
+    : // A refresher only once everything required is proficient or mastered, topics with their own roadmap included.
+      concepts.length > 0 && (goal.kind === "maintenance" || all.filter((c) => !c.optional).every((c) => atLeastProficient(c.status)));
   const focus = chosen ?? frontier ?? (refresh ? pickStale(store, concepts) : null);
   const slot = nextSlot(profile, now);
   const minutes = slot?.minutes ?? DEFAULT_MINUTES;

@@ -121,7 +121,7 @@ function standingAfter(ctx: LessonContext) {
   if (!focus) return null;
   const concept = ctx.store.concepts(ctx.goal.id).find((c) => c.id === focus.conceptId);
   if (!concept) return null;
-  return { estimate: concept.mastery.estimate, mastered: concept.status === "mastered" };
+  return { estimate: concept.mastery.estimate, mastered: concept.status === "mastered", proficient: concept.status === "proficient" };
 }
 
 /** What the lesson came to, as kept with it and shown at the end. */

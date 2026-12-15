@@ -496,11 +496,11 @@ describe("plan API and approval", () => {
     // A topic and its roadmap's concepts are one piece of work: standing, exams and connections count them once.
     expect(topicsAbove(store)(subConcepts[0]!.id)).toEqual([of("Matrices").id]);
     expect(topicsAbove(store)(of("Vectors").id)).toEqual([]);
-    expect(of("Matrices")).toMatchObject({ status: "mastered", subgoal: { mastered: 3, total: 3 } });
+    expect(of("Matrices")).toMatchObject({ status: "proficient", subgoal: { mastered: 3, total: 3 } });
     expect(of("Eigenvalues").status).toBe("ready");
 
     // A mastered concept doesn't get a roadmap of its own.
-    expect(() => store.createSubgoal(of("Vectors").id, null)).toThrow(/mastered/);
+    expect(() => store.createSubgoal(of("Vectors").id, null)).toThrow(/proficient/);
     // Nesting stops at three levels below the top goal.
     let at = sub.goal.id;
     let topic = store.addConcept(at, { title: "Level 1 topic", pack: "math", masteryCriteria: "Do it well" });
@@ -546,7 +546,7 @@ describe("plan API and approval", () => {
       const sub = store.createSubgoal(of(title).id, null);
       master(store.addConcept(sub.id, { title: `${title} basics`, pack: "math", masteryCriteria: "Do it well" }));
     }
-    expect(of("Matrices").status).toBe("mastered");
+    expect(of("Matrices").status).toBe("proficient");
     // "Foundations" has nothing its checkpoint could ask: once its topics are mastered, "Spectral" opens.
     expect(of("Eigenvalues")).toMatchObject({ status: "ready", gatedBy: null });
   });
