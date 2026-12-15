@@ -1,5 +1,6 @@
 import { parse, type MathNode } from "mathjs";
 import { equationSides, inequalityOf, pairsOf, piecewise, plainRelations, restrictionOf } from "./graphForms.ts";
+import { integralOf, statsOf, withDefinitions } from "./graphCalculus.ts";
 import { limitOf } from "./graphLimit.ts";
 import { variables } from "./graphMath.ts";
 import { valuesAndFunctions } from "./graphRead.ts";
@@ -49,6 +50,15 @@ function nameOf(node: MathNode): string | null {
 /** The letters of a function's line that aren't its axes: they need a value. */
 function freeIn(line: string): string[] {
   if (limitOf(line)) return [];
+  // An area (GC5): the letters of what is under it, other than its variable, and of its ends.
+  const integral = integralOf(line);
+  if (integral) {
+    const parts = [integral.body, integral.from, integral.to].flatMap((p) => lettersIn(asMath(p)));
+    return [...new Set(parts)].filter((l) => l !== integral.variable && !AXES.includes(l));
+  }
+  // A list for a histogram or a box plot: the letters of its values.
+  const stats = statsOf(line);
+  if (stats) return [...new Set(stats.values.flatMap((v) => lettersIn(asMath(v))))];
   let nodes: MathNode[];
   let condition: MathNode | null = null;
   let inequality = false;
@@ -92,7 +102,14 @@ function freeIn(line: string): string[] {
 
 /** The letters with no value in what was typed, in the order they first appear: each gets a slider. */
 export function sliderLetters(input: string): string[] {
-  const { values, functions } = valuesAndFunctions(linesOf(input));
+  // Functions defined by name are written out first (GC5): f in f'(x) is a function, not a letter to give a value.
+  let lines = linesOf(input);
+  try {
+    lines = withDefinitions(lines);
+  } catch {
+    // The reader says what is wrong with them.
+  }
+  const { values, functions } = valuesAndFunctions(lines);
   const given = new Set(values.map((v) => v.slice(0, v.indexOf("=")).trim()));
   const found = new Set<string>();
   for (const v of values) lettersIn(asMath(v.slice(v.indexOf("=") + 1))).forEach((l) => found.add(l));

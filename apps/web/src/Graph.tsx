@@ -237,7 +237,13 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       layout.annotations = m.annotations;
     }
     // The table's points and the curve fitted to them, last (GC4).
-    if (last.plane) data = [...data, ...tableTraces(latest.current.table, latest.current.fit, range, css("--fg", "#1f1a12"))];
+    // (Not on a histogram or a box plot, whose axes are values and counts.)
+    const table = latest.current.table;
+    if (last.plane && table && drawn.current !== "stats") {
+      const onlyTable = drawn.current === "table";
+      data = [...data, ...tableTraces(table, latest.current.fit, onlyTable ? spanOf(table.xs) : widest(range, table.xs), css("--fg", "#1f1a12"))];
+      layout = withTableInView(layout, table.ys);
+    }
     if (view && last.plane) {
       layout = { ...layout, xaxis: { ...(layout.xaxis as object), range: view.x, autorange: false }, yaxis: { ...(layout.yaxis as object), range: view.y, autorange: false } };
     }
@@ -474,16 +480,37 @@ function fittedTo(kind: FitKind | "", table: { xs: number[]; ys: number[] }): Fi
   return fitTable(kind, table.xs, table.ys);
 }
 
+/** The x values a table spans, with a margin: the fitted curve is drawn across them when nothing else is drawn. */
+function spanOf(xs: number[]): Range {
+  const low = Math.min(...xs);
+  const high = Math.max(...xs);
+  const margin = Math.max((high - low) * 0.1, 0.5);
+  return { min: low - margin, max: high + margin };
+}
+
+/** The range set, widened to take in a table's x values. */
+function widest(range: Range, xs: number[]): Range {
+  return { min: Math.min(range.min, ...xs), max: Math.max(range.max, ...xs) };
+}
+
+/** A layout whose y range, where one is set, is widened to show a table's points. */
+function withTableInView(layout: Record<string, unknown>, ys: number[]): Record<string, unknown> {
+  const yaxis = layout.yaxis as { range?: [number, number] } | undefined;
+  if (!yaxis?.range) return layout;
+  const low = Math.min(yaxis.range[0], ...ys.map((y) => y - 1));
+  const high = Math.max(yaxis.range[1], ...ys.map((y) => y + 1));
+  return { ...layout, yaxis: { ...yaxis, range: [low, high] } };
+}
+
 /** How many values of x the fitted curve is drawn at. */
 const FIT_SAMPLES = 400;
 
 /** A table's points as diamonds, and the curve fitted to them across the points and the range (GC4). */
-function tableTraces(table: { xs: number[]; ys: number[] } | null, fit: Fit | string | null, range: Range, ink: string): unknown[] {
-  if (!table) return [];
+function tableTraces(table: { xs: number[]; ys: number[] }, fit: Fit | string | null, across: Range, ink: string): unknown[] {
   const traces: unknown[] = [{ type: "scatter", mode: "markers", x: table.xs, y: table.ys, marker: { symbol: "diamond", size: 9, color: ink }, hoverinfo: "x+y", showlegend: false }];
   if (!fit || typeof fit === "string") return traces;
-  const low = Math.min(range.min, ...table.xs);
-  const high = Math.max(range.max, ...table.xs);
+  const low = across.min;
+  const high = across.max;
   const xs = Array.from({ length: FIT_SAMPLES + 1 }, (_, i) => low + ((high - low) * i) / FIT_SAMPLES);
   const ys = xs.map((x) => {
     const y = fit.f(x);
