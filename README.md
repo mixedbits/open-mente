@@ -4,7 +4,7 @@
 
 OpenMente is built around you: part university, part research library, part extension of your own mind.
 
-![A math lesson on limits: what you will be able to do by the end, the reading from your textbook, and a first exercise, with the math typeset](docs/images/math-lesson.png)
+![A lesson on gradients, Jacobians and Hessians for a goal of becoming an AI researcher: the math typeset, what you will be able to do by the end, and a first exercise on a loss function](docs/images/ai-lesson.png)
 
 Name a subject, or hand it a textbook. OpenMente builds the whole course around you: a syllabus in the right order, a lesson for every step, problem sets, exams, and a tutor whose office hours never close. It does this for everyone in your house, from kindergarten to graduate study, and keeps a record of what each of you actually knows.
 
@@ -18,9 +18,11 @@ Tell it what you want to learn, how much time you have and how far you want to g
 - **Skip what you know.** A short starting-point check places you past it.
 - **Big topics get their own roadmap.** A concept two goals share is studied once.
 
-![A goal's page: the lesson up next, the time to finish, what it has cost so far, and the start of the roadmap](docs/images/roadmap.png)
+![The roadmap for becoming a junior quant: milestones from a math refresher to calculus and linear algebra and on to probability, with the lesson up next and a checkpoint after each milestone](docs/images/quant-roadmap.png)
 
 ## Lessons written for you
+
+![A quantum mechanics lesson on the wavefunction: a graph of the amplitude and the probability density of a particle in a box, the key idea, and a margin note on a common slip](docs/images/quantum-lesson.png)
 
 ![An art history lesson: Monet's Impression, Sunrise shown as Figure 1, with what to look for in it, and the lesson's explanation beside a margin note](docs/images/art-lesson.jpg)
 
