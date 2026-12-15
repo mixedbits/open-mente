@@ -53,10 +53,15 @@ export function equationSides(text: string): string[] {
 
 /** Where a brace group that starts at `open` closes, or -1. */
 function closing(text: string, open: number): number {
-  let depth = 0;
+  // The closing brackets awaited, innermost last: one of another kind ("(0 < x}") closes nothing.
+  const awaited: string[] = [];
   for (let i = open; i < text.length; i++) {
-    if (OPEN.includes(text[i]!)) depth++;
-    else if (CLOSE.includes(text[i]!) && --depth === 0) return i;
+    const c = text[i]!;
+    if (OPEN.includes(c)) awaited.push(CLOSE[OPEN.indexOf(c)]!);
+    else if (CLOSE.includes(c)) {
+      if (awaited.pop() !== c) return -1;
+      if (awaited.length === 0) return i;
+    }
   }
   return -1;
 }
@@ -89,10 +94,14 @@ export function restrictionOf(line: string): { body: string; condition: string |
 
 /** Where the brace group that closes at `close` opens, or -1. */
 function openingOf(text: string, close: number): number {
-  let depth = 0;
+  const awaited: string[] = [];
   for (let i = close; i >= 0; i--) {
-    if (CLOSE.includes(text[i]!)) depth++;
-    else if (OPEN.includes(text[i]!) && --depth === 0) return i;
+    const c = text[i]!;
+    if (CLOSE.includes(c)) awaited.push(OPEN[CLOSE.indexOf(c)]!);
+    else if (OPEN.includes(c)) {
+      if (awaited.pop() !== c) return -1;
+      if (awaited.length === 0) return i;
+    }
   }
   return -1;
 }
@@ -143,8 +152,10 @@ export type Relation = "<" | ">" | "<=" | ">=";
 
 /** An inequality, split at its one comparison outside brackets: `y < x^2` is y, <, x^2. Null when the line is none. */
 export function inequalityOf(text: string): { lhs: string; op: Relation; rhs: string } | null {
-  const places = topLevel(text, (i) => (text[i] === "<" || text[i] === ">") && text[i - 1] !== "<" && text[i - 1] !== ">");
-  if (places.length === 0) return null;
+  // (Not a shift, x << 1, and not a line with an equals sign: y = x > 0 ? x : -x is an equation.)
+  const shift = (i: number) => text[i - 1] === text[i] || text[i + 1] === text[i];
+  const places = topLevel(text, (i) => (text[i] === "<" || text[i] === ">") && !shift(i));
+  if (places.length === 0 || equationSides(text).length > 1) return null;
   if (places.length > 1) throw new Error("Write one inequality (y < x^2); a range of values goes in braces at the end: y = x^2 {0 < x < 2}.");
   const at = places[0]!;
   const withEquals = text[at + 1] === "=";
@@ -152,7 +163,6 @@ export function inequalityOf(text: string): { lhs: string; op: Relation; rhs: st
   const lhs = text.slice(0, at).trim();
   const rhs = text.slice(at + (withEquals ? 2 : 1)).trim();
   if (!lhs || !rhs) throw new Error("An inequality has something on each side: y < x^2.");
-  if (equationSides(text).length > 1) throw new Error("Write an inequality or an equation, not both in one line.");
   return { lhs, op, rhs };
 }
 
