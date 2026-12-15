@@ -30,6 +30,17 @@ Each lesson says what you will be able to do by the end, then explains the idea 
 
 Lessons can be written ahead in the background while you study, so the next one is ready when you are. Art lessons show the works they discuss.
 
+## How it teaches
+
+OpenMente is built on what learning research says works, not on rereading and highlighting.
+
+- **Lessons planned like a teacher would.** Each starts from a few objectives you can be tested on, then follows a proven structure: a hook, a problem to try before the explanation, worked examples, a check, practice, and a stretch task.
+- **Effortful practice.** You recall, solve and explain instead of reading again. Flashcards come back on a spaced-repetition schedule, and due reviews open the next lesson.
+- **Mixed practice.** Problems on earlier concepts are mixed into new practice, so you learn to tell which idea a problem needs.
+- **Mastery before moving on.** Up next is always a concept whose prerequisites you have mastered, and mix-ups found in your answers come back until your work shows they're fixed.
+- **Teach it to learn it.** Explain a concept to a simulated student who asks questions back, and see where your explanation has gaps.
+- **Met where you are.** Each lesson is pitched to your level and age, and starts from what you already know.
+
 ## A tutor beside every lesson
 
 ![In a lesson on limits, the tutor explains a passage the learner highlighted, in two points with the math typeset](docs/images/tutor-highlight.png)
