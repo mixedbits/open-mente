@@ -22,7 +22,12 @@ const concept = (status: ConceptView["status"], nextStep: NextStep | null, more:
 
 describe("what is left to the next level (GI2)", () => {
   it("to Proficient: finish the lesson's check, raise the score, or back it with more graded work", () => {
-    expect(nextStepText({ to: "proficient", estimate: 0.71, enoughEvidence: false, openCheck: { answered: 2, total: 3 } })).toBe("Your score is 71%: finish this lesson's check (2 of 3 answered) at 80% or more");
+    const open = { answered: 2, total: 3, passable: true };
+    expect(nextStepText({ to: "proficient", estimate: 0.84, enoughEvidence: false, openCheck: open })).toBe("Your score is 84%: finish this lesson's check (2 of 3 answered) at 80% or more");
+    expect(nextStepText({ to: "proficient", estimate: 0.71, enoughEvidence: false, openCheck: open })).toBe("Your score is 71% (80% for proficient): finish this lesson's check (2 of 3 answered), answering well");
+    // A check that can't reach 80% any more isn't offered as the way.
+    expect(nextStepText({ to: "proficient", estimate: 0.71, enoughEvidence: false, openCheck: { ...open, passable: false } })).toBe("Your score is 71% (80% for proficient): answer well in a lesson's check or in practice");
+    expect(nextStepText({ to: "proficient", estimate: 0.84, enoughEvidence: true, openCheck: null })).toBe("Your score is 84%: one more good answer makes it proficient");
     expect(nextStepText({ to: "proficient", estimate: 0.71, enoughEvidence: false, openCheck: null })).toBe("Your score is 71% (80% for proficient): answer well in a lesson's check or in practice");
     expect(nextStepText({ to: "proficient", estimate: 0.84, enoughEvidence: false, openCheck: null })).toBe("Your score is 84% on little graded work: finish a lesson's check at 80% or more, or keep practising");
   });
@@ -45,8 +50,8 @@ describe("what is left to the next level (GI2)", () => {
   });
 
   it("says it on the concept's row in place of the same sentence for every concept", () => {
-    const begun = concept("in_progress", { to: "proficient", estimate: 0.71, enoughEvidence: false, openCheck: { answered: 2, total: 3 } });
-    expect(conceptProgress(begun)).toEqual({ text: "1 lesson done · Your score is 71%: finish this lesson's check (2 of 3 answered) at 80% or more", percent: 71 });
+    const begun = concept("in_progress", { to: "proficient", estimate: 0.71, enoughEvidence: false, openCheck: { answered: 2, total: 3, passable: true } });
+    expect(conceptProgress(begun)).toEqual({ text: "1 lesson done · Your score is 71% (80% for proficient): finish this lesson's check (2 of 3 answered), answering well", percent: 71 });
     // Without a next step, as before.
     expect(conceptProgress(concept("in_progress", null))!.text).toBe("1 lesson done · your work so far: 71% (80% for proficient)");
     // A proficient row says what is left to master it; a mastered row says nothing (its label does).

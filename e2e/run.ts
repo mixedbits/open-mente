@@ -260,10 +260,10 @@ function makePdf(lines: string[], figure?: string): Buffer {
 
 /** GI1: open the practice page of the concept just studied (from its row's menu) and read why its score is what it is; back to the goal. */
 async function whyThisScore(page: Page) {
-  // The row of the lesson just done; if it is proficient now, the first proficient or mastered row not placed by the starting-point check.
+  // The row of the lesson just done; if it is proficient now, the first proficient row not placed by the starting-point check.
   const rows = page.locator("ol.concepts > li");
   const studying = rows.filter({ has: page.locator(".concept-progress", { hasText: /1 lesson done/ }) });
-  const earned = rows.filter({ has: page.locator(".concept-label:not([title*='starting-point check'])", { hasText: /^(Proficient|Mastered)$/ }) });
+  const earned = rows.filter({ has: page.locator(".concept-label:not([title*='starting-point check'])", { hasText: /^Proficient$/ }) });
   const row = (await studying.count()) ? studying.first() : earned.first();
   // GI2: the row says what is left to its next level, for this concept.
   const next = row.locator(".concept-progress");

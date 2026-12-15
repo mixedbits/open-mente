@@ -52,8 +52,12 @@ describe("what is left to the next level (GI2, D126)", () => {
 
   it("to Proficient: the score, whether there is enough work behind it, and a lesson's check begun and not finished", () => {
     expect(stepOf([], DAY0)).toBeNull();
-    const begun = check("s1", [0.9, 0.5]);
-    expect(stepOf(begun, DAY0 + DAY)).toMatchObject({ to: "proficient", enoughEvidence: false, openCheck: { answered: 2, total: 3 } });
+    const begun = check("s1", [0.9, 0.6]);
+    expect(stepOf(begun, DAY0 + DAY)).toMatchObject({ to: "proficient", enoughEvidence: false, openCheck: { answered: 2, total: 3, passable: true } });
+    // Answers so far that keep a finished check under 80% whatever comes next.
+    expect(stepOf(check("s1", [0.3, 0.3]), DAY0 + DAY)).toMatchObject({ openCheck: { answered: 2, passable: false } });
+    // A lesson no longer open (not among the open checks) has no check to finish.
+    expect(nextStep(begun, conceptLevel(begun), new Map(), new Date(DAY0 + DAY))).toMatchObject({ openCheck: null });
     // Finished under 80%: no check left open; the score falls short.
     const low = check("s1", [0.9, 0.5, 0.6]);
     const step = stepOf(low, DAY0 + DAY);

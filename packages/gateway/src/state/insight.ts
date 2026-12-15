@@ -2,7 +2,7 @@
  * A grade that explains itself (grading insights track): what a concept's score is made of, read
  * from its evidence by the same rules that compute it (mastery.ts). Nothing here changes a score.
  */
-import { computeMastery, isGraded, isPractice, LATER_RECALL_ANSWERS, LATER_RECALL_DAYS, PROFICIENT, weighEvidence, type ConceptLevel, type LevelEvidence } from "./mastery.ts";
+import { CHECK_PASS, computeMastery, isGraded, isPractice, LATER_RECALL_ANSWERS, LATER_RECALL_DAYS, PROFICIENT, weighEvidence, type ConceptLevel, type LevelEvidence } from "./mastery.ts";
 
 export interface InsightEvidence extends LevelEvidence {
   /** What the answer was to (a check question's wording), or how it was given ("teach-back", "marked by hand"). */
@@ -66,23 +66,32 @@ function lastMove(evidence: readonly InsightEvidence[], now: Date, after: number
 
 /**
  * What is left to the next level (GI2, by the rules of D126):
- * - to Proficient: the score, whether there is enough graded work behind it, and a lesson's check begun and not finished;
+ * - to Proficient: the score, whether there is enough graded work behind it, and a lesson's check begun and not finished
+ *   (in a lesson still open), with whether 80% on it can still be reached;
  * - to Mastered: whether it was practised since it became proficient, the day from which later recall counts, and the
  *   graded answers since that day (how many, and the latest two's average);
  * - mastered: nothing left (`to` is null).
  * Null when there is no work on the concept yet.
  */
 export type NextStep =
-  | { to: "proficient"; estimate: number; enoughEvidence: boolean; openCheck: { answered: number; total: number } | null }
+  | { to: "proficient"; estimate: number; enoughEvidence: boolean; openCheck: OpenCheck | null }
   | { to: "mastered"; since: string; practised: boolean; recallFrom: string; laterAnswers: number; laterAverage: number | null }
   | { to: null; since: string };
 
-export function nextStep(evidence: readonly InsightEvidence[], level: ConceptLevel, checkSizes: ReadonlyMap<string, number>, now: Date = new Date()): NextStep | null {
+/** A lesson's check begun and not finished: its own questions answered, of how many, and whether a finished check can still average `CHECK_PASS`. */
+export interface OpenCheck {
+  answered: number;
+  total: number;
+  passable: boolean;
+}
+
+/** `openChecks`: how many own check questions each lesson still open has, by session id (lessons done can't be answered in any more). */
+export function nextStep(evidence: readonly InsightEvidence[], level: ConceptLevel, openChecks: ReadonlyMap<string, number>, now: Date = new Date()): NextStep | null {
   if (level.level === "mastered" && level.masteredAt) return { to: null, since: level.masteredAt };
   if (level.level === "proficient" && level.proficientAt) return toMastered(evidence, level.proficientAt);
   const m = computeMastery(evidence, now);
   if (m.estimate === null) return null;
-  return { to: "proficient", estimate: m.estimate, enoughEvidence: m.confidence >= PROFICIENT.confidence, openCheck: openCheck(evidence, checkSizes) };
+  return { to: "proficient", estimate: m.estimate, enoughEvidence: m.confidence >= PROFICIENT.confidence, openCheck: openCheck(evidence, openChecks) };
 }
 
 /** The local midnight starting the day later recall counts from: `LATER_RECALL_DAYS` calendar days after it became proficient. */
@@ -104,20 +113,23 @@ function toMastered(evidence: readonly InsightEvidence[], proficientAt: string):
   return { to: "mastered", since: proficientAt, practised, recallFrom: from.toISOString(), laterAnswers: later.length, laterAverage };
 }
 
-/** The latest lesson check begun and not finished: how many of its own questions are answered, of how many. */
-function openCheck(evidence: readonly InsightEvidence[], checkSizes: ReadonlyMap<string, number>): { answered: number; total: number } | null {
-  const answered = new Map<string, Set<string>>();
+/** The latest lesson check begun and not finished, in a lesson still open: how far it is, and whether it can still pass. */
+function openCheck(evidence: readonly InsightEvidence[], openChecks: ReadonlyMap<string, number>): OpenCheck | null {
+  const scores = new Map<string, Map<string, number>>();
   const latestOf = new Map<string, number>();
   for (const e of evidence) {
     const session = /^check:(.+):\d+$/.exec(e.artifactRef ?? "")?.[1];
-    if (!session) continue;
-    answered.set(session, (answered.get(session) ?? new Set()).add(e.artifactRef!));
+    if (!session || !openChecks.has(session)) continue;
+    scores.set(session, (scores.get(session) ?? new Map()).set(e.artifactRef!, e.score));
     latestOf.set(session, Math.max(latestOf.get(session) ?? 0, timeOf(e.ts)));
   }
-  const open = [...answered.entries()]
-    .filter(([session, refs]) => refs.size < (checkSizes.get(session) ?? 0))
+  const open = [...scores.entries()]
+    .filter(([session, answered]) => answered.size < openChecks.get(session)!)
     .sort(([a], [b]) => latestOf.get(b)! - latestOf.get(a)!);
   if (!open.length) return null;
-  const [session, refs] = open[0]!;
-  return { answered: refs.size, total: checkSizes.get(session)! };
+  const [session, answered] = open[0]!;
+  const total = openChecks.get(session)!;
+  // At best, every question still to answer is answered in full.
+  const best = ([...answered.values()].reduce((a, b) => a + b, 0) + (total - answered.size)) / total;
+  return { answered: answered.size, total, passable: best >= CHECK_PASS };
 }
