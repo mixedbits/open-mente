@@ -55,7 +55,9 @@ function zerosOf(h: Curve, xs: number[]): number[] {
   for (let i = 0; i < xs.length && found.length < EACH_MAX; i++) {
     const a = hs[i]!;
     if (a === 0) {
-      found.push(xs[i]!);
+      // A zero on its own; a flat run of zeros (floor(x) between 0 and 1) is no single point.
+      const flat = hs[i - 1] === 0 || hs[i + 1] === 0;
+      if (!flat) found.push(xs[i]!);
       continue;
     }
     const b = hs[i + 1];
@@ -93,13 +95,22 @@ function turnsOf(f: Curve, xs: number[]): { kind: "maximum" | "minimum"; x: numb
     const [before, here, after] = [ys[i - 1]!, ys[i]!, ys[i + 1]!];
     if (![before, here, after].every(Number.isFinite)) continue;
     let sign: 1 | -1;
-    if (here > before && here >= after) sign = 1;
-    else if (here < before && here <= after) sign = -1;
+    // Above (or below) both neighbours: a flat step (floor(x)) is neither.
+    if (here > before && here > after) sign = 1;
+    else if (here < before && here < after) sign = -1;
     else continue;
-    const x = narrow(f, xs[i - 1]!, xs[i + 1]!, sign);
-    const y = f(x);
     const rise = Math.abs(here - before) + Math.abs(after - here);
+    // Rounding (sin(x)^2 + cos(x)^2 is 1 give or take 1e-16) isn't a turn.
+    if (rise < 1e-12 * (1 + Math.abs(here))) continue;
+    // Narrowing in gets only so close where the values near a turn are equal to the last figure: a turn found at a
+    // value read is kept there, exactly (x = 0, not x = −1e-8).
+    let x = narrow(f, xs[i - 1]!, xs[i + 1]!, sign);
+    if (sign * f(xs[i]!) >= sign * f(x)) x = xs[i]!;
+    const y = f(x);
     if (!Number.isFinite(y) || sign * (y - here) < -1e-12 || Math.abs(y - here) > rise) continue;
+    // A jump stands above its neighbours too: just either side of a turn the values are close to it.
+    const near = (xs[1]! - xs[0]!) * 1e-4;
+    if (Math.abs(f(x - near) - y) + Math.abs(f(x + near) - y) > rise / 2) continue;
     found.push({ kind: sign === 1 ? "maximum" : "minimum", x, y });
   }
   return found;
@@ -134,7 +145,14 @@ export function keyPoints(curves: Curve[], range: Range): KeyPoint[] {
     for (let b = a + 1; b < curves.length; b++) {
       const f = curves[a]!;
       const g = curves[b]!;
-      for (const x of meetsOf((v) => f(v) - g(v), xs, width)) points.push({ kind: "intersection", x: tidy(x, width), y: f(x), curves: [a, b] });
+      // The difference, with what is only rounding taken as zero: two curves that are one curve meet everywhere.
+      const apart = (v: number) => {
+        const p = f(v);
+        const q = g(v);
+        const d = p - q;
+        return Math.abs(d) <= 1e-12 * (1 + Math.abs(p) + Math.abs(q)) ? 0 : d;
+      };
+      for (const x of meetsOf(apart, xs, width)) points.push({ kind: "intersection", x: tidy(x, width), y: f(x), curves: [a, b] });
     }
   return points;
 }

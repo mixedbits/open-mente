@@ -19,7 +19,7 @@ type PlotlyLib = {
 type PlotClick = { points?: { curveNumber: number; pointNumber: number; x: number }[] };
 /** The plot's element as Plotly leaves it: its events, and the layout as drawn (the ranges shown, after zooming). */
 type PlotElement = HTMLDivElement & {
-  on?: (event: string, handler: (e: PlotClick) => void) => void;
+  on?: (event: string, handler: (e: PlotClick & Record<string, unknown>) => void) => void;
   removeAllListeners?: (event: string) => void;
   layout?: { xaxis?: { range?: [number, number] }; yaxis?: { range?: [number, number] } };
 };
@@ -190,8 +190,25 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     listen(el as PlotElement, last.data.length);
   }
 
-  /** A click on a key point chooses it; a click on a curve chooses the point of it there. */
+  /**
+   * A click on a key point chooses it; a click on a curve chooses the point of it there. A zoom made with the mouse or
+   * the trackpad is kept as the view, so a slider moved after it doesn't put back half of it (the y range drawn).
+   */
   function listen(el: PlotElement, marksAt: number) {
+    el.removeAllListeners?.("plotly_relayout");
+    el.on?.("plotly_relayout", (e) => {
+      if (!shown.current?.plane) return;
+      if (e["xaxis.autorange"] || e["yaxis.autorange"]) return setZoom(null);
+      const zoomedByHand = Object.keys(e).some((k) => k.startsWith("xaxis.range") || k.startsWith("yaxis.range"));
+      const x = el.layout?.xaxis?.range;
+      const y = el.layout?.yaxis?.range;
+      if (!zoomedByHand || !x || !y) return;
+      const view: View = { x: [Number(x[0]), Number(x[1])], y: [Number(y[0]), Number(y[1])] };
+      // (The view already kept isn't set again: that would draw again, for nothing.)
+      const kept = latest.current.zoom;
+      const same = kept !== null && [...kept.x, ...kept.y].every((v, i) => v === [...view.x, ...view.y][i]);
+      if (!same) setZoom(view);
+    });
     el.removeAllListeners?.("plotly_click");
     el.on?.("plotly_click", (e) => {
       const hit = e.points?.[0];
