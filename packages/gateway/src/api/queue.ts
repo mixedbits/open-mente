@@ -62,12 +62,13 @@ export async function handleQueue(deps: SessionDeps & AssessmentDeps, req: Incom
         return null;
       }
     };
-    const items: { kind: "roadmap" | "lesson" | "queued"; what: string }[] = [];
+    const items: { kind: "roadmap" | "lesson" | "queued" | "checkpoint"; what: string }[] = [];
     for (const id of planBuildsFor(store).building()) items.push({ kind: "roadmap", what: name(id) ?? "a goal" });
     for (const id of deps.preparer?.preparing() ?? []) items.push({ kind: "lesson", what: name(id) ?? "a goal" });
     const queued = deps.lessonQueue?.building();
     // (A roadmap the queue is building is among the roadmaps above.)
-    if (queued && queued.kind !== "plan") items.push({ kind: "queued", what: queued.conceptTitle ?? (queued.kind === "checkpoint" ? "a checkpoint" : "a lesson") });
+    if (queued?.kind === "checkpoint") items.push({ kind: "checkpoint", what: queued.milestoneTitle ?? "a milestone" });
+    else if (queued && queued.kind !== "plan") items.push({ kind: "queued", what: queued.conceptTitle ?? "a lesson" });
     sendJson(res, 200, { items });
     return true;
   }

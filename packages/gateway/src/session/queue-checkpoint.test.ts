@@ -130,7 +130,7 @@ describe("a checkpoint in the queue (CQ1)", () => {
     const [item] = await list();
     expect(JSON.parse(item!.stage!)).toEqual({ stage: "writing", concept: "Old Regime", done: 0, total: 2 });
     const inProgress = (await (await fetch(`${base}/api/in-progress`)).json()) as { items: unknown[] };
-    expect(inProgress.items).toEqual([{ kind: "queued", what: "a checkpoint" }]);
+    expect(inProgress.items).toEqual([{ kind: "checkpoint", what: "Causes" }]);
     expect((await call("DELETE", `/api/lesson-queue/${item!.id}`)).body.items).toEqual([]);
     await queue.settled();
     expect(await list()).toEqual([]);

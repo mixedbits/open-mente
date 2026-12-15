@@ -69,7 +69,7 @@ export const moveQueuedLesson = (id: string, by: -1 | 1) => sendAs<LessonQueueVi
 export const holdLessonQueue = (held: boolean) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/hold", { held });
 /** Something being created with the models now: changing them cancels it (D107). */
 export interface InProgressItem {
-  kind: "roadmap" | "lesson" | "queued";
+  kind: "roadmap" | "lesson" | "queued" | "checkpoint";
   what: string;
 }
 export const getInProgress = () => call<{ items: InProgressItem[] }>("/api/in-progress").then((r) => r.items);

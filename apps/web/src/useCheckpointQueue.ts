@@ -60,7 +60,10 @@ export function useCheckpointQueue(opts: {
       // Taken: the item leaves the queue (the checkpoint stays open, to be taken).
       await api.unqueueLesson(item.id);
       latest.current.onChanged?.();
-      if (live) latest.current.onReady(assessment);
+      if (live) {
+        clearInterval(timer);
+        latest.current.onReady(assessment);
+      }
     }
 
     async function ask() {
@@ -77,7 +80,7 @@ export function useCheckpointQueue(opts: {
       const item = checkpointItem(view.items, slug, milestoneId!);
       if (item?.state === "ready" && item.assessmentId) {
         setStatus(statusOf(view, item));
-        clearInterval(timer);
+        // (If taking it fails, the next look takes it again.)
         return take(item);
       }
       if (item) return setStatus(statusOf(view, item));
