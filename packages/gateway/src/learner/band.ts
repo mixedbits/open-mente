@@ -127,7 +127,7 @@ export function youngPracticeLine(goal: { audienceGrade?: SchoolGrade | null | u
   if (writing) {
     return 'Exercises for this young student (this takes the place of the general rules about length): an "essay" asks for one short sentence, with "minWords": 1 and "maxWords": 12; no "revise" exercises; options of a multiple-choice question are short, simple sentences.';
   }
-  return 'Problems for this young student (this takes the place of the general rules about short answers): each is answered with a number or a word or two, or by picking an option; never ask them to explain, to show steps, or to write a sentence. A "short" answer asks only for the word or two, with a rubric of just the correct answer.';
+  return 'Problems for this young student (this takes the place of the general rules about short answers): each is answered with a number or a word or two, or by picking an option; never ask them to explain, to show steps, or to write a sentence. A "short" answer asks only for the word or two; its rubric is two lines, "Answer: " and the correct answer, then "Also right: " and other ways a young child may write it; its solution says the answer in a short sentence ("The answer is 8.").';
 }
 
 /** How far above the band's top grade a text may read before it is sent back: formulas are rough, and terms of the subject count against it. */

@@ -250,6 +250,10 @@ describe("a lesson written for a grade", () => {
     expect(prompt(writingPack, goal("K"))).toContain(youngPracticeLine(goal("K"), true)!);
     expect(prompt(writingPack, goal(null))).not.toContain("young student");
     expect(youngPracticeLine(goal("K"))).toContain("never ask them to explain");
+    // The rubric and solution it asks for pass each pack's schema (two rubric lines; a solution of five characters or more).
+    const short = { type: "short", prompt: "What comes after 7?", rubric: ["Answer: 8", "Also right: eight"], solution: "The answer is 8.", hints: [], difficulty: 1 };
+    expect(sciencePack.schema.safeParse(short).success).toBe(true);
+    expect(historyPack.schema.safeParse(short).success).toBe(true);
 
     // A young student's writing exercise is one short sentence, and there is no passage to revise.
     const young = { goal: goal("2") } as never;
