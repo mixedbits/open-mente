@@ -720,6 +720,16 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .trend { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .trend-bars { display: inline-flex; align-items: flex-end; gap: 3px; height: 26px; }
 .trend-bars span { width: 6px; background: var(--accent); border-radius: 2px 2px 0 0; }
+/* Why a concept's score is what it is (GI1) */
+.score-working { margin-top: 8px; font-size: 14px; }
+.score-working summary { cursor: pointer; font-size: 13px; color: var(--muted); width: fit-content; }
+.score-working[open] summary { margin-bottom: 6px; }
+.score-working .hint, .score-working .last-move { margin: 4px 0; }
+.working-list { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.working-list li { display: grid; grid-template-columns: 4.5em minmax(0, 1fr) 3.5em 7.5em; gap: 10px; align-items: baseline; }
+.working-list li.moved .what { font-weight: 600; }
+.working-list .num { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.working-list .share { text-align: right; }
 
 /* --- assessments (M6) --- */
 .checkpoint-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

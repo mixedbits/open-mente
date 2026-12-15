@@ -2,6 +2,7 @@
 // Each exported function is the body of the `Store` method of the same name, which is where it is documented.
 import { StateError } from "../errors.ts";
 import { computeMastery, conceptLevel, type Grader, type LevelEvidence, type MasteryEstimate } from "../mastery.ts";
+import { scoreWorking as workingOf, type InsightEvidence, type ScoreWorking } from "../insight.ts";
 import type { StoreContext } from "./context.ts";
 
 export function recordEvidence(ctx: StoreContext, asked: string, e: { kind: string; score: number; grader: Grader; note?: string; artifactRef?: string; /** Default 1; a multiple-choice answer counts half (`itemWeight`). */ weight?: number }): MasteryEstimate {
@@ -118,6 +119,18 @@ export function evidenceTrend(ctx: StoreContext, conceptId: string, limit = 12):
       limit,
     )
     .reverse();
+}
+
+/** Everything recorded for a concept (or the concept it is studied as, D93), oldest first, with what each answer was to. */
+function conceptEvidence(ctx: StoreContext, conceptId: string): InsightEvidence[] {
+  return ctx.db.all<InsightEvidence & { score: number; grader: Grader; ts: string }>(
+    "SELECT score, grader, ts, weight, kind, artifact_ref AS artifactRef, note FROM evidence WHERE concept_id = ? ORDER BY ts, id",
+    ctx.store.studiedAs(conceptId),
+  );
+}
+
+export function scoreWorking(ctx: StoreContext, conceptId: string): ScoreWorking {
+  return workingOf(conceptEvidence(ctx, conceptId), ctx.now());
 }
 
 export function addMisconception(ctx: StoreContext, conceptId: string, description: string): number {
