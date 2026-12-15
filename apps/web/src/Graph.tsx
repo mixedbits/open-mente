@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormulaEditor } from "./FormulaEditor.tsx";
 import { range3, readGraphs, sampleCurve, sampleGrid, sampleVolume, withEquation, type Parsed, type Range } from "./graph.ts";
 import { COLOURS, figure } from "./graphPlot.ts";
+import { GraphSliders } from "./GraphSliders.tsx";
+import { SLIDER, sliderLetters, withSliders, type Slider } from "./graphSliders.ts";
 import { InlineText, MathText } from "./MathText.tsx";
 
 /** A few to start from. */
-const EXAMPLES = ["y = x^2 - 3x + 1", "y = x^2\ny = 2x - 1", "y = sin(x) / x", "lim x->2 (x^2 - 4)/(x - 2)", "x^2 + y^2 = 9", "r = 1 + cos(theta)", "z = sin(x) * cos(y)", "x^2 + y^2 + z^2 = 4", "a = 2\ny = a * exp(-x^2)"];
+const EXAMPLES = ["y = x^2 - 3x + 1", "y = x^2\ny = 2x - 1", "y = sin(x) / x", "lim x->2 (x^2 - 4)/(x - 2)", "x^2 + y^2 = 9", "r = 1 + cos(theta)", "z = sin(x) * cos(y)", "x^2 + y^2 + z^2 = 4", "a = 2\ny = a * exp(-x^2)", "y = a*sin(b*x)"];
 
 type PlotlyLib = {
   react: (el: HTMLElement, data: unknown[], layout: Record<string, unknown>, config: Record<string, unknown>) => Promise<unknown>;
@@ -34,6 +36,16 @@ const css = (name: string, fallback: string) => getComputedStyle(document.docume
 export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to start from (one selected in the lesson). */ start?: string; /** Changes each time one is chosen, even the same one again. */ startSeq?: number }) {
   const [text, setText] = useState(start || EXAMPLES[0]!);
   const [range, setRange] = useState<Range>({ min: -10, max: 10 });
+  /** A slider for each letter with no value (GC1), kept while the letter is there to come back to. */
+  const [sliders, setSliders] = useState<Record<string, Slider>>({});
+  const letters = useMemo(() => sliderLetters(text), [text]);
+  const changeSlider = useCallback((letter: string, update: (s: Slider) => Slider) => {
+    setSliders((all) => ({ ...all, [letter]: update(all[letter] ?? SLIDER) }));
+  }, []);
+  /** What is read: the sliders' values, then what was typed. */
+  const read = withSliders(text, letters, sliders);
+  /** What was typed when it was last read: a slider moved is drawn at once, what is being typed after a pause. */
+  const lastText = useRef(text);
   const [parsed, setParsed] = useState<Parsed | null>(null);
   /** Several functions on one graph (GR5): each with the line it was read from. Null for one. */
   const [several, setSeveral] = useState<{ text: string; parsed: Parsed }[] | null>(null);
@@ -61,9 +73,11 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
 
   useEffect(() => {
     let live = true;
+    const wait = lastText.current === text ? 0 : 300;
+    lastText.current = text;
     const t = setTimeout(() => {
       try {
-        const all = readGraphs(text);
+        const all = readGraphs(read);
         const p = all[0]!.parsed;
         const many = all.length > 1 ? all : null;
         setParsed(p);
@@ -77,12 +91,12 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
         setSeveral(null);
         setError((e as Error).message);
       }
-    }, 300);
+    }, wait);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [text, range.min, range.max, dark]);
+  }, [read, range.min, range.max, dark]);
 
   // The plot's WebGL context and listeners are let go when the panel closes (the element, read now: React clears the ref first).
   useEffect(() => {
@@ -203,6 +217,7 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
           <button key={ex} type="button" className="link" onClick={() => setText(ex)}>{ex.replace("\n", "; ")}</button>
         ))}
       </div>
+      <GraphSliders letters={letters} sliders={sliders} onChange={changeSlider} />
       <div className="graph-range">
         <span className="hint">From</span>
         <input type="number" value={range.min} step={1} aria-label="From" onChange={(e) => Number.isFinite(e.target.valueAsNumber) && e.target.valueAsNumber < range.max && setRange((r) => ({ ...r, min: e.target.valueAsNumber }))} />
@@ -232,7 +247,7 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       {!error && !several && parsed?.basis && <p className="hint graph-basis">{parsed.basis}</p>}
       {/* Kept (not removed) while there's an error, so it can be drawn again; hidden, so an old graph isn't shown beside it. */}
       <div ref={plot} className="graph-plot" hidden={!!error} />
-      <p className="hint">Drawn on this computer: write powers with ^ (x^2), give other letters a value on a line of their own (a = 2), and put several functions on one graph one a line (up to 10). A limit is written lim x-&gt;2, then the expression. Drag a 3D graph to turn it.</p>
+      <p className="hint">Drawn on this computer: write powers with ^ (x^2), give other letters a value on a line of their own (a = 2) or drag their sliders, and put several functions on one graph one a line (up to 10). A limit is written lim x-&gt;2, then the expression. Drag a 3D graph to turn it.</p>
     </div>
   );
 }
