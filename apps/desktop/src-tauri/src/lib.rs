@@ -33,6 +33,8 @@ const AUTOSTART_MARKER: &str = "autostart-initialized";
 struct GatewayState {
     child: Mutex<Option<CommandChild>>,
     quitting: AtomicBool,
+    /// The address of the app's page, once the gateway has said where it listens.
+    page: Mutex<Option<Url>>,
 }
 
 #[derive(Deserialize)]
@@ -64,6 +66,12 @@ pub fn is_external(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https") && !matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]") | None)
 }
 
+/// The splash page the window starts on (the shell's own page, not the app's): `tauri://localhost` on macOS and
+/// Linux, `http(s)://tauri.localhost` on Windows.
+pub fn is_splash(url: &Url) -> bool {
+    url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
+}
+
 /// The main window, made here (not from the config alone) so that a link meant for a new window
 /// ("Open the original", a resource's page, where to get an API key) opens in the learner's
 /// browser. The web view opens no windows of its own, so without this such a link does nothing.
@@ -72,7 +80,21 @@ pub fn is_external(url: &Url) -> bool {
 fn build_main_window(app: &AppHandle) -> tauri::Result<()> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").expect("the main window is configured");
     let opener = app.clone();
+    let returner = app.clone();
     WebviewWindowBuilder::from_config(app, config)?
+        // Once the app's page is up, the window never stays on the splash: if it lands there again (for whatever
+        // reason), it goes back to the app. Every page the window loads is written to the log, to find out why.
+        .on_page_load(move |window, payload| {
+            eprintln!("[desktop] page {:?}: {}", payload.event(), payload.url());
+            if !is_splash(payload.url()) {
+                return;
+            }
+            let page = returner.state::<GatewayState>().page.lock().unwrap().clone();
+            if let Some(page) = page {
+                eprintln!("[desktop] the window is on the splash again: back to {page}");
+                let _ = window.navigate(page);
+            }
+        })
         .on_new_window(move |url, _features| {
             if is_external(&url) {
                 #[allow(deprecated)] // the shell plugin's opener; it's the plugin this app already ships
@@ -120,6 +142,7 @@ fn spawn_gateway(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     for line in String::from_utf8_lossy(&bytes).lines() {
                         if let Some(port) = parse_ready_line(line) {
                             let url = Url::parse(&format!("http://127.0.0.1:{port}/")).expect("valid URL");
+                            *app.state::<GatewayState>().page.lock().unwrap() = Some(url.clone());
                             if let Some(window) = app.get_webview_window("main") {
                                 let _ = window.navigate(url);
                             }
@@ -264,8 +287,19 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_external, parse_notify_line, parse_ready_line, Notify};
+    use super::{is_external, is_splash, parse_notify_line, parse_ready_line, Notify};
     use tauri::Url;
+
+    #[test]
+    fn the_splash_is_the_shells_own_page_and_the_app_is_not() {
+        let splash = |s: &str| is_splash(&Url::parse(s).unwrap());
+        assert!(splash("tauri://localhost/"));
+        assert!(splash("http://tauri.localhost/"));
+        assert!(splash("https://tauri.localhost/index.html"));
+        assert!(!splash("http://127.0.0.1:54766/"));
+        assert!(!splash("http://localhost:54766/"));
+        assert!(!splash("https://arxiv.org/abs/1706.03762"));
+    }
 
     #[test]
     fn only_web_addresses_elsewhere_go_to_the_browser() {
