@@ -140,6 +140,13 @@ async function gradeAnswer(ctx: PracticeContext, problem: Problem, body: unknown
   return { response, working: answer.working, feedback };
 }
 
+/** After grading an exam's answer: the exam is still open, and the question still unanswered; otherwise the answer is refused. */
+function checkExamStillTakes(store: PracticeContext["store"], itemId: string): void {
+  const now = store.item(itemId);
+  if (!now.examOpen) throw new HttpError(409, "exam", "This check was finished before this answer was in, so it isn't counted.");
+  checkExamAllows(store, now, false);
+}
+
 /** `POST /api/items/:id/attempt` and `…/reveal`: an answer to a problem, graded and recorded; or its solution shown. */
 export async function answerOrReveal(ctx: PracticeContext, itemId: string, reveal: boolean): Promise<void> {
   const { store, home, req, res } = ctx;
@@ -159,6 +166,9 @@ export async function answerOrReveal(ctx: PracticeContext, itemId: string, revea
       graded = await gradeAnswer(ctx, { row, pack, item, goal }, body);
     }
     const { response, working, feedback } = graded;
+    // Grading takes a while: an exam finished meanwhile, or this question answered meanwhile on another device
+    // (the phone, PH11), takes no answer for it. (Checked and recorded with no wait in between.)
+    if (row.examOpen) checkExamStillTakes(store, row.id);
     const { counted, mastery } = store.recordAttempt(row.id, {
       kind: reveal ? "reveal" : "answer",
       response,

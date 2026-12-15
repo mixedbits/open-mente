@@ -9,7 +9,8 @@ export interface Question {
   typed: boolean;
   answer?: "text" | "choice" | "order";
   options?: string[];
-  result?: { score: number; correct: boolean | null; feedback?: string | null } | null;
+  /** `recorded`: an exam's answer, kept with its grade held back (PH11). */
+  result?: { score: number; correct: boolean | null; feedback?: string | null; recorded?: boolean } | null;
   /** Submit here grades it at once (PH4); otherwise what is sent is a draft for the computer. */
   gradable?: boolean;
   /** Graded by a model: it costs a call (shown by Submit). */
@@ -18,6 +19,10 @@ export interface Question {
   worked?: boolean;
   /** Its photo can be submitted as it is, graded from the picture (PH9): sent only when the grading model can see it. */
   photo?: boolean;
+  /** A question of an open checkpoint or starting-point check (PH11): answered once, how it went shown on the computer when it is finished. */
+  exam?: boolean;
+  /** An exam's question that has been answered. */
+  answered?: boolean;
 }
 
 export interface Draft {

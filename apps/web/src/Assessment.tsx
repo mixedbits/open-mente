@@ -5,6 +5,7 @@ import { BeingMadePanel, CouldntBeMadePanel, TakenOutPanel } from "./BeingMadePa
 import { CostHint } from "./CostEstimate.tsx";
 import type { Estimate } from "./api.ts";
 import { ItemCard } from "./Practice.tsx";
+import { PhoneAnswers } from "./PhoneLink.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
 import { openingText, queueTitle, waitHint } from "./queueItems.ts";
 import { useCheckpointQueue } from "./useCheckpointQueue.ts";
@@ -96,6 +97,9 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
   }
 
   return (
+    // Answer on my phone (PH11): an open checkpoint's questions, each once; one answered there is read again here.
+    <PhoneAnswers target={a?.status === "open" ? `/api/assessments/${a.id}` : null} onGraded={() => a && void api.getAssessment(a.id).then(setA).catch(() => {})}>
+    {(phoneButton) => (
     <section className={`page assessment workspace ${tools.open ? "with-tutor" : ""}`}>
       {tools.node}
       <div className="page-head">
@@ -125,6 +129,8 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
           </p>
         )}
       </div>
+
+      {phoneButton && <div className="step-tools">{phoneButton}</div>}
 
       {error && <p className="alert error" role="alert">{error}</p>}
 
@@ -208,6 +214,8 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
         </div>
       )}
     </section>
+    )}
+    </PhoneAnswers>
   );
 }
 
