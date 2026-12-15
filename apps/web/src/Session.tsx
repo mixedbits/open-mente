@@ -120,6 +120,16 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     setQuoteIsProblem(true);
     panels.showTutor();
   };
+  /**
+   * A graph's Ask the tutor (GC6): the tutor opens with the graph quoted. What was typed stays the graph's, to come
+   * back to when the graph is opened again.
+   */
+  const askAboutGraph = (block: string, text: string) => {
+    setGraph((g) => ({ ...g, start: text, seq: g.seq + 1 }));
+    setQuoteText(block.slice(0, 6000));
+    setQuoteIsProblem(false);
+    panels.showTutor();
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cancelled, setCancelled] = useState(false);
@@ -615,12 +625,14 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       {session && notebookId && notes.open && (
         <NotesDrawer notebookId={notebookId} notes={notes} notFound={marks.missing} onClose={() => setNotes((n) => ({ ...n, open: false }))} onChanged={() => setSavedSeq((n) => n + 1)} onShow={showPassage} />
       )}
-      {session && active && !summary && graph.open && <GraphDrawer graph={graph} onClose={() => setGraph((g) => ({ ...g, open: false }))} />}
+      {session && active && !summary && graph.open && (
+        <GraphDrawer graph={graph} onClose={() => setGraph((g) => ({ ...g, open: false }))} keep={{ slug, sessionId: session.id }} onAsk={askAboutGraph} />
+      )}
       {session && active && (
         <TutorDrawer
           formulas={writesFormulas(session)}
           initial={session.messages}
-          send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, undefined, o.graded, o.onChecking, o.quote, o.problem)}
+          send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, undefined, o.graded, o.onChecking, o.quote, o.problem, o.graph)}
           concept={bp?.focus?.title ?? null}
           slug={slug}
           onGoalStarted={onGoalStarted}

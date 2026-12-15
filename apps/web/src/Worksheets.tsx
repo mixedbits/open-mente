@@ -5,6 +5,7 @@ import { ConfirmButton } from "./Confirm.tsx";
 import { ActionCost } from "./CostEstimate.tsx";
 import { Modal } from "./Modal.tsx";
 import { ItemCard } from "./Practice.tsx";
+import { WorksheetGraphs } from "./WorksheetGraphs.tsx";
 import { PhoneAnswers } from "./PhoneLink.tsx";
 import { usePracticeTutor } from "./PracticeTutor.tsx";
 
@@ -377,6 +378,9 @@ export function WorksheetPage({ id, onBack, onOpenGoal }: { id: string; onBack: 
           </div>
         </form>
       )}
+
+      {/* Saved graphs put on the worksheet (GC6), above its problems. */}
+      <WorksheetGraphs worksheetId={sheet.id} slug={sheet.goal.slug} />
 
       {sheet.items.map((item, i) => (
         <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(next) => setSheet((s) => (s ? { ...s, items: s.items.map((x) => (x.id === next.id ? { ...x, ...next } : x)) } : s))} onAsk={tutor.askAbout} band={sheet.band ?? null} />
