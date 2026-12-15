@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ConceptView, Goal } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
-import { bandOf, gradeLabel, readingLevel, tooHard } from "../learner/band.ts";
+import { bandOf, gradeLabel, readingLevel, schoolGrade, tooHard } from "../learner/band.ts";
 import { ASKS_FOR_CODE, LESSON_SYSTEM, lessonRequest, MORE_SYSTEM, moreChecksRequest, noCodeHere, type LessonOptions } from "./lesson-prompt.ts";
 import { proveChecks, proveWorkedExamples, withoutEssays } from "./lesson-prove.ts";
 import { LessonSchema, type CheckQuestion, type Lesson, type LessonFigure, type LessonReading, type VerifiedLesson } from "./lesson-schema.ts";
@@ -42,7 +42,7 @@ export async function generateLesson(deps: LlmDeps & { verifier?: Verifier }, go
 async function writeLesson(deps: LlmDeps, goal: Goal, user: string): Promise<WrittenLesson> {
   const first = await jsonCall(deps, "tutor", "lesson", LESSON_SYSTEM, user, LessonSchema, LESSON_CALL);
   const band = bandOf(goal.audienceGrade);
-  const grade = goal.audienceGrade;
+  const grade = schoolGrade(goal.audienceGrade);
   if (!band || !grade) return { value: first.value, model: first.model, reading: undefined };
   const level = readingLevel(lessonProse(first.value), goal.language);
   if (!level) return { value: first.value, model: first.model, reading: undefined };

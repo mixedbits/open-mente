@@ -1,9 +1,10 @@
 import { DRAW_GRAPH_RULE, DRAW_VECTORS_RULE } from "./suggested.ts";
 import type { ConceptView, Goal } from "../state/store.ts";
-import { audienceLines, bandOf, youngChecksLine, type Band } from "../learner/band.ts";
+import { adultLevel, audienceLines, bandOf, youngChecksLine, type Band } from "../learner/band.ts";
 import { DRAWINGS_HELP } from "../draw/drawings.ts";
 import { LESSON_BRIEF } from "./lesson-brief.ts";
 import { mathPedagogy } from "./math-pedagogy.ts";
+import { adultPedagogy, adultSubjectPedagogy } from "./adult-pedagogy.ts";
 import { elaPedagogy } from "./ela-pedagogy.ts";
 import { socialStudiesPedagogy } from "./social-studies-pedagogy.ts";
 import { sciencePedagogy } from "./science-pedagogy.ts";
@@ -189,9 +190,24 @@ function timeLine(minutes: number, band: Band | null): string {
   return `Time for the lesson: about ${band ? Math.min(minutes, band.lessonMinutes) : minutes} minutes of reading and thinking.`;
 }
 
-/** How the subject is taught at the student's age (a grade is set): one line per subject the concept may be. */
+/**
+ * How a subject is taught past school (D127): to a college or graduate student or an adult, and to a learner with no
+ * grade, who is taught as an adult. A general concept that is social science gets that part, as at school.
+ */
+function adultPedagogyLines(goal: Goal, concept: ConceptView): Line[] {
+  const level = adultLevel(goal.audienceGrade) ?? "adult";
+  const words = `${goal.statement} ${concept.title} ${concept.masteryCriteria}`;
+  return [
+    `\n${adultPedagogy(level, concept.pack)}`,
+    concept.pack === "general" && SOCIAL_STUDIES.test(words)
+      ? `\nIf this concept is history or a social science (geography, politics, economics, sociology…), teach it as follows as well; if it is another subject, leave this aside.\n${adultSubjectPedagogy("history")}`
+      : null,
+  ];
+}
+
+/** How the subject is taught at the student's age (a grade is set), or past school: one line per subject the concept may be. */
 function pedagogyLines(goal: Goal, concept: ConceptView, band: Band | null): Line[] {
-  if (!band) return [];
+  if (!band) return adultPedagogyLines(goal, concept);
   const words = `${goal.statement} ${concept.title} ${concept.masteryCriteria}`;
   return [
     // A math lesson for a school student: how mathematics is taught at that age (MP1).

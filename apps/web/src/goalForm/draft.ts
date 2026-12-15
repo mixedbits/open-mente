@@ -1,4 +1,4 @@
-import { GRADES, type GoalInput, type GoalKind, type SchoolGrade } from "../api.ts";
+import { ALL_GRADES, type GoalInput, type GoalKind, type Grade } from "../api.ts";
 import { KINDS, STARTS, TARGETS } from "./options.ts";
 
 /** What has been typed in the new-goal form, kept per learner so leaving the page (or the app) doesn't lose it. */
@@ -12,7 +12,7 @@ export interface GoalDraft {
   startNote: string;
   target: GoalInput["targetLevel"];
   targetNote: string;
-  grade: SchoolGrade | "";
+  grade: Grade | "";
   gradeTouched: boolean;
   mode: GoalInput["mode"];
   noOutsideHelp: boolean;
@@ -74,7 +74,7 @@ function isDraft(value: unknown): value is GoalDraft {
   if (!isOneOf(d.kind, KINDS.map((k) => k.value))) return false;
   if (!isOneOf(d.start, STARTS.map((s) => s.value))) return false;
   if (!isOneOf(d.target, TARGETS.map((t) => t.value))) return false;
-  if (!isOneOf(d.grade, ["", ...GRADES])) return false;
+  if (!isOneOf(d.grade, ["", ...ALL_GRADES])) return false;
   return isOneOf(d.mode, ["relaxed", "strict"]);
 }
 

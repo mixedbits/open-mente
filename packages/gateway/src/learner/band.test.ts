@@ -13,7 +13,7 @@ import { Store, type ConceptView, type Goal } from "../state/store.ts";
 import { historyPack } from "../packs/history/pack.ts";
 import { sciencePack } from "../packs/science/pack.ts";
 import { writingPack, type WritingItem } from "../packs/writing/pack.ts";
-import { audienceLines, BANDS, bandOf, offersTeachBack, readingLevel, tooHard, youngChecksLine, youngPracticeLine } from "./band.ts";
+import { audienceLines, BANDS, bandOf, gradeLabel, offersTeachBack, readingLevel, tooHard, youngChecksLine, youngPracticeLine } from "./band.ts";
 
 const EASY = "We have a pizza. We cut it in two. Each part is one half. Two halves make one whole. Now cut each half in two. We get four parts. Each part is one quarter. Four quarters make one whole. You can eat one part.";
 const HARD =
@@ -105,6 +105,29 @@ describe("a goal's grade", () => {
     // No grade anywhere: nothing is said, as before.
     store.saveProfile({ name: "Maya", language: "en", timezone: "UTC", slots: [], grade: null });
     expect(store.getGoal(hers.id).audienceGrade).toBeNull();
+  });
+
+  it("can be a level past school, kept beside the grade: a college, graduate or adult learner has no age band (D127)", () => {
+    const maya = store.saveProfile({ name: "Maya", language: "en", timezone: "UTC", slots: [], grade: "graduate" });
+    expect(maya.grade).toBe("graduate");
+    const hers = store.createGoal(input);
+    expect([hers.grade, hers.audienceGrade]).toEqual([null, "graduate"]);
+    // A goal's own grade or level comes first, either way round.
+    expect(store.createGoal({ ...input, statement: "Algebra", grade: "9" }).audienceGrade).toBe("9");
+    const course = store.createGoal({ ...input, statement: "Real analysis", grade: "college" });
+    expect([course.grade, course.audienceGrade]).toEqual(["college", "college"]);
+    // Changing it from a level to a grade and back clears the other.
+    expect(store.updateGoal(course.id, { grade: "11" }).grade).toBe("11");
+    expect(store.updateGoal(course.id, { grade: "adult" }).grade).toBe("adult");
+    expect(store.updateGoal(course.id, { grade: null }).audienceGrade).toBe("graduate");
+    store.saveProfile({ name: "Maya", language: "en", timezone: "UTC", slots: [], grade: "4" });
+    expect(store.getGoal(hers.id).audienceGrade).toBe("4");
+    // A level has no band: everything banded is written as for no grade; it is said who the lesson is for.
+    expect([bandOf("college"), bandOf("graduate"), bandOf("adult")]).toEqual([null, null, null]);
+    expect([gradeLabel("college"), gradeLabel("graduate"), gradeLabel("adult"), gradeLabel("7")]).toEqual(["college", "graduate school", "adult learning", "grade 7"]);
+    expect(audienceLines({ audienceGrade: "college" })).toEqual(["Who it is for: a college (undergraduate) student."]);
+    expect(youngChecksLine({ audienceGrade: "adult" })).toBeNull();
+    expect(offersTeachBack({ audienceGrade: "graduate" })).toBe(true);
   });
 
   it("reaches the problem writers and the tutor", () => {

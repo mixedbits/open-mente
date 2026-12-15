@@ -950,4 +950,10 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE mastery ADD COLUMN proficient_at TEXT;
   UPDATE mastery SET mastered_at = NULL;
   `,
+  // 55 — levels past school (D127): a college or graduate student, or an adult. Chosen where a grade is, and kept
+  // beside it, since the grade columns allow only kindergarten to 12; one of the two is set, or neither.
+  `
+  ALTER TABLE learners ADD COLUMN level TEXT CHECK (level IS NULL OR level IN ('college','graduate','adult'));
+  ALTER TABLE goals ADD COLUMN level TEXT CHECK (level IS NULL OR level IN ('college','graduate','adult'));
+  `,
 ];

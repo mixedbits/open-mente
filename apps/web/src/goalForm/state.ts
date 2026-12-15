@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ExtensionView, Goal, GoalInput, GoalKind, GoalSummary, SchoolGrade } from "../api.ts";
+import type { ExtensionView, Goal, GoalInput, GoalKind, GoalSummary, Grade } from "../api.ts";
 import { gradeInText } from "../gradeInText.ts";
 import { blankDraft, browserStorage, clearDraft, isBlank, keepPdf, keptPdf, readDraft, writeDraft, type GoalDraft } from "./draft.ts";
 
@@ -9,7 +9,7 @@ export interface GoalFormProps {
   /** The learner a new goal is for: their draft of it is kept until it is created or cleared. */
   learnerId?: string;
   /** The grade of the learner the goal is for, if they have one: what "the learner's grade" means in the grade menu. */
-  learnerGrade?: SchoolGrade | null;
+  learnerGrade?: Grade | null;
   /** Edit an existing goal instead of creating one. */
   editing?: Goal;
   /** The editing goal's roadmap: none approved yet, approved but unstarted (can be rebuilt), or started. */
@@ -48,11 +48,11 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
   const [startNote, setStartNote] = useState(editing?.selfEstimateNote ?? opening.startNote);
   const [target, setTarget] = useState<GoalInput["targetLevel"]>(editing?.targetLevel ?? opening.target);
   const [targetNote, setTargetNote] = useState(editing?.targetNote ?? opening.targetNote);
-  const [chosenGrade, setGrade] = useState<SchoolGrade | "">(editing?.grade ?? opening.grade);
+  const [chosenGrade, setGrade] = useState<Grade | "">(editing?.grade ?? opening.grade);
   // A new goal that names a grade ("a 7th grade math course for my 7th grader") is for that grade, until the menu says otherwise.
   const [gradeTouched, setGradeTouched] = useState(opening.gradeTouched);
   const namedGrade = editing || gradeTouched ? null : gradeInText(statement);
-  const grade: SchoolGrade | "" = namedGrade ?? chosenGrade;
+  const grade: Grade | "" = namedGrade ?? chosenGrade;
   const [mode, setMode] = useState<GoalInput["mode"]>(editing?.mode ?? opening.mode);
   const [noOutsideHelp, setNoOutsideHelp] = useState(editing?.integrity === "no_outside_help" || opening.noOutsideHelp);
   const [sourceText, setSourceText] = useState(opening.sourceText);

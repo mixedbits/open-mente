@@ -1,4 +1,4 @@
-import type { SchoolGrade } from "../state/store.ts";
+import { GRADES, type AdultLevel, type Grade, type SchoolGrade } from "../state/store-types.ts";
 
 /**
  * Age bands (D100): a learner's school grade (or a goal's own) sets the band, and the band sets how
@@ -75,12 +75,33 @@ const bandOfGrade = (n: number): BandId => (n <= 2 ? "k2" : n <= 5 ? "35" : n <=
 /** A grade as a number: kindergarten is 0. */
 export const gradeNumber = (grade: SchoolGrade): number => (grade === "K" ? 0 : Number(grade));
 
-export function bandOf(grade: SchoolGrade | null | undefined): Band | null {
-  return grade ? BANDS[bandOfGrade(gradeNumber(grade))] : null;
+/** The school grade of a grade or level, or null for a level past school (D127) or none. */
+export const schoolGrade = (grade: Grade | null | undefined): SchoolGrade | null => (grade && (GRADES as readonly string[]).includes(grade) ? (grade as SchoolGrade) : null);
+
+/** The level past school (D127) of a grade or level, or null for a school grade or none. */
+export const adultLevel = (grade: Grade | null | undefined): AdultLevel | null => (grade && !schoolGrade(grade) ? (grade as AdultLevel) : null);
+
+/** The age band of a school grade. None past school: what is written for an adult is not held to a band. */
+export function bandOf(grade: Grade | null | undefined): Band | null {
+  const school = schoolGrade(grade);
+  return school ? BANDS[bandOfGrade(gradeNumber(school))] : null;
 }
 
 /** "kindergarten", "grade 4". */
-export const gradeLabel = (grade: SchoolGrade): string => (grade === "K" ? "kindergarten" : `grade ${grade}`);
+const LEVEL_LABELS: Record<AdultLevel, string> = { college: "college", graduate: "graduate school", adult: "adult learning" };
+
+export function gradeLabel(grade: Grade): string {
+  const level = adultLevel(grade);
+  if (level) return LEVEL_LABELS[level];
+  return grade === "K" ? "kindergarten" : `grade ${grade}`;
+}
+
+/** Who a lesson is for, past school (D127). */
+const LEVEL_AUDIENCE: Record<AdultLevel, string> = {
+  college: "a college (undergraduate) student",
+  graduate: "a graduate student (a master's or doctoral student)",
+  adult: "an adult learning for work or for themselves",
+};
 
 /** About how old a student of a grade is. */
 const agesOf = (grade: SchoolGrade): string => `${gradeNumber(grade) + 5}–${gradeNumber(grade) + 6}`;
@@ -89,8 +110,10 @@ const agesOf = (grade: SchoolGrade): string => `${gradeNumber(grade) + 5}–${gr
  * What every writer and grader is told about who will read their words, for a goal with a grade
  * (its own, else its learner's). Empty without one, so prompts read as they did.
  */
-export function audienceLines(goal: { audienceGrade?: SchoolGrade | null | undefined }): string[] {
-  const grade = goal.audienceGrade;
+export function audienceLines(goal: { audienceGrade?: Grade | null | undefined }): string[] {
+  const level = adultLevel(goal.audienceGrade);
+  if (level) return [`Who it is for: ${LEVEL_AUDIENCE[level]}.`];
+  const grade = schoolGrade(goal.audienceGrade);
   const band = bandOf(grade);
   if (!grade || !band) return [];
   return [
@@ -102,7 +125,7 @@ export function audienceLines(goal: { audienceGrade?: SchoolGrade | null | undef
  * How a student in kindergarten to grade 2 is asked a check question (LR5): they can't yet write out steps or an
  * explanation, so each question is answered with a number, a word or two, or a pick. Null for older students.
  */
-export function youngChecksLine(goal: { audienceGrade?: SchoolGrade | null | undefined }, /** Whether multiple choice can be written here. */ choice = true): string | null {
+export function youngChecksLine(goal: { audienceGrade?: Grade | null | undefined }, /** Whether multiple choice can be written here. */ choice = true): string | null {
   if (bandOf(goal.audienceGrade)?.id !== "k2") return null;
   return (
     `Check questions for this young student (this takes the place of the general rules about check questions): each is answered with a number or a word or two${choice ? ", or by picking an option" : ""}; never ask them to show steps, to explain, or to write a sentence. ` +
@@ -113,7 +136,7 @@ export function youngChecksLine(goal: { audienceGrade?: SchoolGrade | null | und
 }
 
 /** Whether a lesson asks for a teach-back: not of a student in kindergarten to grade 2, who can't yet write out an explanation (LR5). */
-export function offersTeachBack(goal: { audienceGrade?: SchoolGrade | null | undefined }): boolean {
+export function offersTeachBack(goal: { audienceGrade?: Grade | null | undefined }): boolean {
   return bandOf(goal.audienceGrade)?.id !== "k2";
 }
 
@@ -122,7 +145,7 @@ export function offersTeachBack(goal: { audienceGrade?: SchoolGrade | null | und
  * answers are a number, a word or two, or a pick. A writing exercise needs some writing, so it asks for one short
  * sentence. Null for older students.
  */
-export function youngPracticeLine(goal: { audienceGrade?: SchoolGrade | null | undefined }, writing = false): string | null {
+export function youngPracticeLine(goal: { audienceGrade?: Grade | null | undefined }, writing = false): string | null {
   if (bandOf(goal.audienceGrade)?.id !== "k2") return null;
   if (writing) {
     return 'Exercises for this young student (this takes the place of the general rules about length): an "essay" asks for one short sentence, with "minWords": 1 and "maxWords": 12; no "revise" exercises; options of a multiple-choice question are short, simple sentences.';

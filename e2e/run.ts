@@ -2835,7 +2835,7 @@ try {
     await learner.selectOption("+");
     await page.getByRole("heading", { name: "Add a learner" }).waitFor({ timeout: 10_000 });
     await page.getByLabel("Their name").fill("Maya");
-    await page.getByLabel(/School grade/).selectOption("4");
+    await page.getByLabel(/^Grade/).selectOption("4");
     await shot(page, "13-add-learner");
     await page.getByRole("button", { name: "Add learner" }).click();
     await page.getByRole("heading", { name: "New goal" }).waitFor({ timeout: 15_000 });

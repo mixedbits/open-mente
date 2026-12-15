@@ -1,5 +1,6 @@
 // Rows as the database holds them, and how they become the views in `store-types.ts`.
-import type { Goal, GoalKind, QueueRow, QueueState, SchoolGrade, SelfEstimate, TargetLevel } from "../store-types.ts";
+import type { Goal, GoalKind, QueueRow, QueueState, AdultLevel, Grade, SchoolGrade, SelfEstimate, TargetLevel } from "../store-types.ts";
+import { LEVELS } from "../store-types.ts";
 
 export type QueueDbRow = {
   id: string;
@@ -51,17 +52,32 @@ export interface LearnerRow {
   language: string;
   timezone: string;
   grade: SchoolGrade | null;
+  level: AdultLevel | null;
   current: number;
 }
 
-/** Goals with the grade they are taught at (their own, else their learner's). */
-export const GOALS = "SELECT g.*, COALESCE(g.grade, l.grade) AS audience_grade FROM goals g JOIN learners l ON l.id = g.learner_id";
+/**
+ * Goals with the grade they are taught at (their own, else their learner's). A level past school (D127) is kept in
+ * a column of its own beside the school grade, and stands where a grade would: one of the two is set, or neither.
+ */
+export const GOALS = "SELECT g.*, COALESCE(g.grade, g.level, l.grade, l.level) AS audience_grade FROM goals g JOIN learners l ON l.id = g.learner_id";
+
+/** The grade or level that is set of the two columns, or null. */
+export const gradeOf = (r: { grade: SchoolGrade | null; level: AdultLevel | null }): Grade | null => r.grade ?? r.level;
+
+/** A grade or level as it is stored: a school grade in `grade`, a level past school in `level`. */
+export function gradeColumns(g: Grade | null | undefined): [SchoolGrade | null, AdultLevel | null] {
+  if (!g) return [null, null];
+  if ((LEVELS as readonly string[]).includes(g)) return [null, g as AdultLevel];
+  return [g as SchoolGrade, null];
+}
 
 export interface GoalRow {
   id: string;
   learner_id: string;
   grade: SchoolGrade | null;
-  audience_grade: SchoolGrade | null;
+  level: AdultLevel | null;
+  audience_grade: Grade | null;
   slug: string;
   kind: GoalKind;
   statement: string;
@@ -88,7 +104,7 @@ export interface GoalRow {
 export const toGoal = (r: GoalRow): Goal => ({
   id: r.id,
   learnerId: r.learner_id,
-  grade: r.grade,
+  grade: gradeOf(r),
   audienceGrade: r.audience_grade,
   slug: r.slug,
   kind: r.kind,

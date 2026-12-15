@@ -1,5 +1,5 @@
 import { ApiError, call, send, sendAs } from "./http.ts";
-import type { SchoolGrade } from "./learners.ts";
+import type { Grade } from "./learners.ts";
 import type { ExtensionView, PlanView } from "./plan.ts";
 import type { Estimate } from "./usage.ts";
 
@@ -19,13 +19,13 @@ export interface GoalInput {
   integrity?: "feedback" | "no_outside_help";
   sourceText?: string | null;
   /** The grade this goal is taught at, when it isn't the learner's (D100). Null: the learner's. */
-  grade?: SchoolGrade | null;
+  grade?: Grade | null;
 }
 
 export interface Goal extends Required<Omit<GoalInput, "grade">> {
-  grade?: SchoolGrade | null;
+  grade?: Grade | null;
   /** The grade it is taught at: its own, else its learner's. */
-  audienceGrade?: SchoolGrade | null;
+  audienceGrade?: Grade | null;
   id: string;
   slug: string;
   /** A topic's own goal (H2): the concept of the goal above that it expands. */

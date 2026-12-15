@@ -1,11 +1,12 @@
-import { GRADES, gradeLabel, type SchoolGrade } from "../api.ts";
+import { gradeLabel, type Grade } from "../api.ts";
+import { GradeOptions } from "../GradeOptions.tsx";
 import { InlineText } from "../MathText.tsx";
 import { RaiseTarget } from "../RaiseTarget.tsx";
 import { Options } from "./Options.tsx";
 import { STARTS, TARGETS } from "./options.ts";
 import type { GoalFormState } from "./state.ts";
 
-/** "Grade": the school grade the goal is taught at. */
+/** "Grade": the school grade, or the level past school (D127), the goal is taught at. */
 export function gradeSection(form: GoalFormState) {
   const { learnerGrade, grade, setGrade, setGradeTouched } = form;
   return (
@@ -13,14 +14,12 @@ export function gradeSection(form: GoalFormState) {
       <h2>Grade</h2>
       <label className="field">
         <span>Teach this at <em>optional</em></span>
-        <select value={grade} onChange={(e) => (setGradeTouched(true), setGrade(e.target.value as SchoolGrade | ""))}>
+        <select value={grade} onChange={(e) => (setGradeTouched(true), setGrade(e.target.value as Grade | ""))}>
           <option value="">{learnerGrade ? `The learner's grade (${gradeLabel(learnerGrade)})` : "No particular grade"}</option>
-          {GRADES.map((g) => (
-            <option key={g} value={g}>{g === "K" ? "Kindergarten" : `Grade ${g}`}</option>
-          ))}
+          <GradeOptions />
         </select>
       </label>
-      <p className="hint">Lessons, problems and feedback are written for a student of that age. It applies to lessons made from now on.</p>
+      <p className="hint">Lessons, problems and feedback are written for a student at that grade, or in college, graduate school or adult learning. It applies to lessons made from now on.</p>
     </div>
   );
 }
