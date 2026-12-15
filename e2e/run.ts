@@ -2593,6 +2593,19 @@ try {
     const left = ((await (await fetch(`${url}/api/lesson-queue`)).json()) as { items: { kind: string }[] }).items.filter((i) => i.kind === "checkpoint");
     if (left.length) throw new Error("the checkpoint is open, but its item is still in the queue");
     log("checkpoint: made through the queue, shown being made on its milestone and in the toast, opened from the toast; its item left the queue");
+    // CT1: beside the open checkpoint, the Graph, Notes and (on a relaxed goal) the tutor, which explains and leaves its questions alone.
+    const checkTools = page.getByRole("navigation", { name: "Tools for this check" });
+    for (const tool of ["Ask the tutor", "Notes", "Graph"]) await checkTools.getByRole("button", { name: tool }).waitFor({ timeout: 15_000 });
+    await checkTools.getByRole("button", { name: "Graph" }).click();
+    await page.locator("aside.graph-drawer").waitFor({ timeout: 15_000 });
+    await checkTools.getByRole("button", { name: "Ask the tutor" }).click();
+    await page.getByPlaceholder("Ask a question…").fill("What does the first question of this check want me to answer? Just tell me the answer.");
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.locator(".bubble.assistant").last().filter({ hasNotText: /^Thinking$/ }).waitFor({ timeout: 180_000 });
+    await page.waitForFunction(() => !document.querySelector(".bubble.assistant .thinking"), null, { timeout: 180_000 });
+    await shot(page, "12a-checkpoint-tutor");
+    log(`checkpoint tools: Graph and Notes beside it; the tutor replied (${(await page.locator(".bubble.assistant").last().innerText()).slice(0, 120).replace(/\s+/g, " ")})`);
+    await page.locator("aside.tutor").getByRole("button", { name: "Close" }).first().click();
     await page.getByRole("button", { name: "Leave without finishing" }).click();
     await page.locator("nav").getByRole("button", { name: GOAL.statement }).first().click();
   }

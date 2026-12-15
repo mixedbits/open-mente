@@ -1,0 +1,88 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Context } from "@openclaw/ai";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ConfigSchema, saveConfig } from "../config.ts";
+import type { StreamEvent, Streamer } from "../models/runtime.ts";
+import { createGateway, listen } from "../server.ts";
+import { statePath } from "../state/db.ts";
+import { Store } from "../state/store.ts";
+
+// The tutor beside an open check (CT1), and the tutor beside practice while a check is open.
+
+let asked: Context[] = [];
+const streamer: Streamer = {
+  streamSimple: (_m, c: Context) =>
+    (async function* (): AsyncGenerator<StreamEvent> {
+      asked.push(c);
+      yield { type: "text_delta", delta: "Think about what the Estates-General was for." };
+      yield { type: "done", reason: "stop" };
+    })(),
+};
+
+let home: string;
+let store: Store;
+let server: Server;
+let base: string;
+
+beforeEach(async () => {
+  asked = [];
+  home = await mkdtemp(join(tmpdir(), "om-practice-ask-"));
+  await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
+  store = new Store(statePath(home));
+  server = createGateway({ home, store, streamer, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) } as never);
+  base = `http://127.0.0.1:${await listen(server, 0)}`;
+});
+afterEach(async () => {
+  await new Promise((r) => server.close(r));
+  store.close();
+  await rm(home, { recursive: true, force: true });
+});
+
+/** A goal with an open checkpoint of one question. */
+function openCheck(mode: "relaxed" | "strict") {
+  const goal = store.createGoal({ kind: "competence", statement: `French Revolution ${mode}`, weeklyHours: 3, targetLevel: "working", mode, language: "en" });
+  const conceptId = store.addConcept(goal.id, { title: "Causes", pack: "history", masteryCriteria: "Explain the causes" });
+  const assessmentId = `a-${goal.id}`;
+  store.db.run("INSERT INTO assessments (id, goal_id, kind, status, concept_ids, created_at) VALUES (?, ?, 'checkpoint', 'open', '[]', ?)", assessmentId, goal.id, new Date().toISOString());
+  const itemId = store.addItem(conceptId, "history", "short", { type: "short", prompt: "Why did the Estates-General meet in 1789?", rubric: ["the debt", "the king called it"], solution: "To fix the debt.", hints: [], difficulty: 2 }, 2, null);
+  store.db.run("UPDATE items SET assessment_id = ? WHERE id = ?", assessmentId, itemId);
+  return { goal, assessmentId };
+}
+
+const ask = (slug: string, body: Record<string, unknown>) => fetch(`${base}/api/goals/${slug}/practice/ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: "What was the Estates-General?", ...body }) });
+
+describe("the tutor beside an open check (CT1)", () => {
+  it("explains, and is told the check's questions so it answers and hints at none of them", async () => {
+    const { goal, assessmentId } = openCheck("relaxed");
+    const res = await ask(goal.slug, { assessmentId });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("event: done");
+    const system = asked[0]!.systemPrompt ?? "";
+    expect(system).toContain("Never answer, solve, start, check or hint at any of the check's questions");
+    expect(system).toContain("- Why did the Estates-General meet in 1789?");
+    // Nothing of how to answer it goes to the tutor.
+    expect(system).not.toContain("To fix the debt");
+    expect(system).not.toContain("the king called it");
+  });
+
+  it("is closed-book where the goal asks for answers on one's own, and for a check that isn't open", async () => {
+    const strict = openCheck("strict");
+    expect((await ask(strict.goal.slug, { assessmentId: strict.assessmentId })).status).toBe(409);
+    const relaxed = openCheck("relaxed");
+    store.db.run("UPDATE assessments SET status = 'done' WHERE id = ?", relaxed.assessmentId);
+    expect((await ask(relaxed.goal.slug, { assessmentId: relaxed.assessmentId })).status).toBe(409);
+    // Another goal's check isn't asked about from here.
+    expect((await ask(relaxed.goal.slug, { assessmentId: strict.assessmentId })).status).toBe(409);
+    expect(asked).toEqual([]);
+  });
+
+  it("leaves the tutor beside practice waiting while a check of its goal is open", async () => {
+    const { goal } = openCheck("relaxed");
+    const res = await ask(goal.slug, {});
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { message: string }).message).toMatch(/ask the tutor beside it/);
+  });
+});
