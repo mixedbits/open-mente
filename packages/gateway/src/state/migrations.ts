@@ -1008,4 +1008,10 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (worksheet_id, graph_id)
   );
   `,
+  // 58 — a worksheet's header (WH1): what it says besides its title (an instructions line, who it is from, the blanks to
+  // fill in, whether the grade note shows), as JSON; and the one a goal's new worksheets start with.
+  `
+  ALTER TABLE worksheets ADD COLUMN header TEXT;
+  ALTER TABLE goals ADD COLUMN worksheet_header TEXT;
+  `,
 ];

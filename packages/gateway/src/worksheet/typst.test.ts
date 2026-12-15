@@ -92,6 +92,17 @@ describe("text into Typst (D103, WS2)", () => {
     // No band: the app's own ink, the smallest type.
     expect(sheetToTypst({ ...SHEET, band: null, gradeLabel: null })).toContain("size: 11.5pt");
     expect(sheetToTypst({ ...SHEET, band: null, gradeLabel: null })).not.toContain("Written for");
+    // The header as set for it (WH1): who it is from, the blanks asked for, the instructions under the rule; the grade note left off.
+    const headed = sheetToTypst({ ...SHEET, header: { instructions: 'Show your "work".', byline: "Ms. Rivera · Period 3", fields: ["Class", "Score: ___"], showGrade: false } });
+    expect(headed).toContain('#text(size: 0.9em, "Ms. Rivera · Period 3")');
+    expect(headed).toContain('#"Class" #om-blank(5cm)');
+    expect(headed).toContain('#"Score: ___" #om-blank(5cm)');
+    expect(headed).not.toContain('#"Name"');
+    expect(headed).not.toContain("Written for");
+    expect(headed).toContain('#text(style: "italic", "Show your \\"work\\".")');
+    // Left out, the header is the one every sheet had: a name and a date, and the grade note.
+    expect(sheetToTypst(SHEET)).toContain('#"Name" #om-blank(5cm)');
+    expect(sheetToTypst(SHEET)).toContain("Written for grade 4");
     // A language the compiler has no code for is typeset as English, not refused.
     expect(sheetToTypst({ ...SHEET, language: "english" })).toContain('lang: "en"');
     expect(sheetToTypst({ ...SHEET, language: "pt-BR" })).toContain('lang: "pt"');

@@ -2713,6 +2713,25 @@ try {
       const worded = await sheet.locator(".item", { hasText: /\b(Ana|Kofi|Mei|Accra)\b/ }).count();
       log(`worksheet wording: ${worded} of ${problems} problem(s) use the names or place asked for`);
       await shot(page, "16b-worksheet");
+      // WH1: the header changed on the worksheet's page, the printed top shown as it will look; its PDF made with it.
+      await sheet.getByRole("button", { name: "Edit header" }).click();
+      const headerForm = sheet.locator("form.sheet-header");
+      await headerForm.getByLabel(/^Instructions/).fill("Show your work. No calculators.");
+      await headerForm.getByLabel(/^From/).fill("Ms. Rivera · Period 3");
+      await headerForm.getByLabel("A blank to add").fill("Class");
+      await headerForm.getByRole("button", { name: "Add", exact: true }).click();
+      await headerForm.getByRole("button", { name: "Take off Date" }).click();
+      await shot(page, "16b2-worksheet-header-editing");
+      await headerForm.getByRole("button", { name: "Save header" }).click();
+      const headerShown = sheet.locator(".sheet-header-preview").first();
+      await headerShown.getByText("Show your work. No calculators.").waitFor({ timeout: 15_000 });
+      for (const part of ["Ms. Rivera · Period 3", "Class"]) await headerShown.getByText(part).first().waitFor({ timeout: 5_000 });
+      if (await headerShown.getByText("Date", { exact: true }).count()) throw new Error("a blank taken off the header is still shown");
+      const headedPdf = Buffer.from(await (await page.request.get(`${opened.url()}/pdf`)).body());
+      if (headedPdf.subarray(0, 5).toString() !== "%PDF-") throw new Error("the worksheet's PDF isn't made with the changed header");
+      writeFileSync(join(out, "16c2-worksheet-header.pdf"), headedPdf);
+      await shot(page, "16b3-worksheet-header");
+      log("worksheet header: instructions, who it is from and a Class blank set on its page, Date taken off; shown as it prints, and its PDF made with it");
       // GC6: a graph saved in the lesson put on the worksheet, drawn above its problems.
       const pick = sheet.getByLabel("A saved graph to put on the worksheet");
       // (Shown once the worksheet's graphs and the goal's are read; a graph was saved for this goal in its lesson.)

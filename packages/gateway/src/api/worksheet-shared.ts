@@ -1,4 +1,4 @@
-import { bandOf } from "../learner/band.ts";
+import { bandOf, gradeLabel } from "../learner/band.ts";
 import { StateError, type Store, type WorksheetRow } from "../state/store.ts";
 import { HttpError } from "./http.ts";
 import { publicItem } from "./practice.ts";
@@ -24,6 +24,9 @@ export function view(store: Store, w: WorksheetRow) {
     id: w.id,
     code: w.code,
     title: w.title,
+    /** What its header says besides the title (WH1), and the grade note it can show. */
+    header: w.header,
+    gradeNote: gradeNote(goal),
     /** How many problems were asked for, when the checker let fewer through. */
     ...(w.asked && w.asked > w.itemIds.length ? { asked: w.asked } : {}),
     createdAt: w.createdAt,
@@ -35,6 +38,13 @@ export function view(store: Store, w: WorksheetRow) {
     // By first answers: the ones that count. A solution looked at before answering counts as not right.
     result: { problems: rows.length, answered: first.filter(Boolean).length, right: first.filter((a) => a?.kind === "answer" && a.correct).length },
   };
+}
+
+/** The note a worksheet's header can carry of whom it is written for: "Written for grade 4 (ages 9–10)"; null without a grade. */
+export function gradeNote(goal: { audienceGrade?: Parameters<typeof gradeLabel>[0] | null }): string | null {
+  if (!goal.audienceGrade) return null;
+  const band = bandOf(goal.audienceGrade);
+  return `Written for ${gradeLabel(goal.audienceGrade)}${band ? ` (ages ${band.ages})` : ""}`;
 }
 
 /** `count` problems over the concepts, as evenly as they go: the first concepts get the extra ones. */
