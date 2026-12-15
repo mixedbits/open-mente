@@ -59,6 +59,35 @@ const css = (name: string, fallback: string) => getComputedStyle(document.docume
  * in space (a surface can be turned). Drawn on this computer from the block's lines, each read by the Graph tool's
  * reader after `plainEquation` has let it through; no model is called. A block with nothing to draw is shown as written.
  */
+/** The title, the key of each curve and what was left out, under a graph. The title may hold math. */
+export function GraphCaption({ spec }: { spec: GraphBlock }) {
+  return (
+    <figcaption>
+      {spec.title && <strong><InlineText text={spec.title} /></strong>}
+      <ul role="list">
+        {spec.items.map((i, k) => (
+          <li key={k}>
+            <span className="swatch" style={{ background: COLOURS[k] }} aria-hidden="true" />
+            <InlineText text={i.parsed.tex ? `$${i.parsed.tex}$` : i.text} />
+          </li>
+        ))}
+      </ul>
+      {spec.kind === "space" && <span className="hint">Drag the picture to turn it.</span>}
+      {spec.left.length > 0 && (
+        <span className="hint">
+          Not drawn:{" "}
+          {spec.left.map((l, k) => (
+            <Fragment key={k}>
+              {k > 0 && ", "}
+              <code>{l}</code>
+            </Fragment>
+          ))}
+        </span>
+      )}
+    </figcaption>
+  );
+}
+
 export default function GraphFigure({ block }: { block: string }) {
   const plot = useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = useState(false);
@@ -159,31 +188,7 @@ export default function GraphFigure({ block }: { block: string }) {
   return (
     <figure className="graph-figure" data-kind={spec?.kind ?? "plane"}>
       <div ref={plot} className="graph-figure-plot" role="img" aria-label={spec ? `Graph of ${spec.items.map((i) => i.text).join("; ")}` : "Graph"} />
-      {spec && (
-      <figcaption>
-        {spec.title && <strong>{spec.title}</strong>}
-        <ul role="list">
-          {spec.items.map((i, k) => (
-            <li key={k}>
-              <span className="swatch" style={{ background: COLOURS[k] }} aria-hidden="true" />
-              <InlineText text={i.parsed.tex ? `$${i.parsed.tex}$` : i.text} />
-            </li>
-          ))}
-        </ul>
-        {spec.kind === "space" && <span className="hint">Drag the picture to turn it.</span>}
-        {spec.left.length > 0 && (
-          <span className="hint">
-            Not drawn:{" "}
-            {spec.left.map((l, k) => (
-              <Fragment key={k}>
-                {k > 0 && ", "}
-                <code>{l}</code>
-              </Fragment>
-            ))}
-          </span>
-        )}
-      </figcaption>
-      )}
+      {spec && <GraphCaption spec={spec} />}
     </figure>
   );
 }

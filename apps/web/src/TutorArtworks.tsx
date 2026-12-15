@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { InlineText } from "./MathText.tsx";
 import * as api from "./api.ts";
 import { ResourceTitle } from "./ResourceTitle.tsx";
 import type { NamedWork } from "./suggested.ts";
@@ -63,7 +64,7 @@ function TutorArtwork({ work, figure }: { work: NamedWork; figure?: number }) {
       <p className="tutor-artwork">
         {figure ? <strong>Figure {figure}. </strong> : null}
         <ResourceTitle title={asked} search />
-        {work.caption ? <span className="hint"> {work.caption}</span> : null}
+        {work.caption ? <span className="hint"> <InlineText text={work.caption} /></span> : null}
       </p>
     );
   }
@@ -77,7 +78,7 @@ function TutorArtwork({ work, figure }: { work: NamedWork; figure?: number }) {
           {/* (And a Wikipedia title's note of which work it is, "The Birth of Venus (Cabanel)", isn't part of the title.) */}
           {[found.artist ? found.title : found.title.replace(/\s*\([^()]*\)$/, ""), found.artist ?? work.artist, found.dateText].filter(Boolean).join(", ")}
         </span>
-        {work.caption ? <span className="figure-text">{work.caption}</span> : null}
+        {work.caption ? <span className="figure-text"><InlineText text={work.caption} /></span> : null}
         <span className="hint figure-source">
           {found.credit}
           {found.pageUrl ? <> · <a href={found.pageUrl} target="_blank" rel="noreferrer noopener">{pageName(found)}</a></> : null}
