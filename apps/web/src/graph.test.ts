@@ -67,7 +67,7 @@ describe("reading what is typed as a graph", () => {
 describe("what a lesson writes, and what goes wrong (review of #141)", () => {
   const at = (input: string, ...v: number[]) => {
     const g = readGraph(input).graph;
-    return (g.f as (...a: number[]) => number)(...v);
+    return ((g as unknown as { f: (...a: number[]) => number }).f)(...v);
   };
 
   it("says why when a formula gives no number anywhere, instead of drawing nothing", () => {
