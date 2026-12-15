@@ -491,3 +491,60 @@ describe("a science lesson for a school student (SE1, D121)", () => {
     }
   });
 });
+
+describe("a lesson past school (D127)", () => {
+  const write = (grade: string | null, pack: string, title = "Halves") =>
+    generateLesson(
+      { streamer, config: ConfigSchema.parse({ models: { primary: "a/b" } }), resolve: async () => ({ provider: {} as never, modelId: "m", apiKey: "k" }) },
+      { statement: "Learn it", targetLevel: "working", targetNote: null, language: "en", audienceGrade: grade } as unknown as Goal,
+      { title, pack, masteryCriteria: "Explain it", prereqs: [], mastery: { estimate: null, confidence: 0, evidenceCount: 0 }, lessons: 0 } as unknown as ConceptView,
+      { minutes: 20, remediation: [], prereqTitles: [] },
+    );
+  const CORE = "Teaching an adult (a college or graduate student, or an adult learning for work or for themselves)";
+  const LEVELS = { college: "For a college (undergraduate) student", graduate: "For a graduate student", adult: "For an adult learning for work or for themselves" };
+  const SUBJECTS = {
+    math: "Mathematics past school",
+    science: "Science and engineering past school",
+    history: "History and the social sciences past school",
+    writing: "Writing past school",
+    programming: "Programming past school",
+    "visual-art": "Visual art past school",
+    skill: "A practical skill past school",
+  };
+
+  it("is told how adults are taught, with the part for the learner's level and no other; no grade is taught as an adult", { timeout: 180_000 }, async () => {
+    reply = { ...lesson, workedExamples: [] };
+    for (const [grade, level] of [["college", "college"], ["graduate", "graduate"], ["adult", "adult"], [null, "adult"]] as const) {
+      await write(grade, "math");
+      expect(seen).toContain(CORE);
+      for (const [id, head] of Object.entries(LEVELS)) expect(seen.includes(head), `${head} for ${grade}`).toBe(id === level);
+      expect(seen).toContain(SUBJECTS.math);
+      expect(seen).not.toContain("Teaching mathematics to a school student");
+    }
+    // Who the lesson is for is said, and no age band or reading level is applied.
+    await write("graduate", "math");
+    expect(seen).toContain("Who it is for: a graduate student");
+    expect(seen).not.toContain("years old");
+  });
+
+  it("gets the part for its subject; a general concept only the core, or the social-science part when its words say so", { timeout: 180_000 }, async () => {
+    reply = { ...lesson, workedExamples: [] };
+    for (const [pack, head] of Object.entries(SUBJECTS)) {
+      await write("college", pack);
+      for (const other of Object.values(SUBJECTS)) expect(seen.includes(other), `${other} for ${pack}`).toBe(other === head);
+    }
+    await write("college", "general", "Public speaking");
+    expect(seen).toContain(CORE);
+    for (const head of Object.values(SUBJECTS)) expect(seen).not.toContain(head);
+    await write("college", "general", "Inflation and interest rates");
+    expect(seen).toContain("If this concept is history or a social science");
+    expect(seen).toContain(SUBJECTS.history);
+  });
+
+  it("isn't told it for a school grade", { timeout: 180_000 }, async () => {
+    reply = { ...lesson, workedExamples: [] };
+    await write("7", "math");
+    expect(seen).not.toContain(CORE);
+    expect(seen).toContain("Teaching mathematics to a school student");
+  });
+});

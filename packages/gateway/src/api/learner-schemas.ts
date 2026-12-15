@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { GRADES } from "../state/store.ts";
+import { ALL_GRADES } from "../state/store.ts";
 
 const isTimeZone = (tz: string) => {
   try {
@@ -23,8 +23,8 @@ const optionalText = (max: number) =>
 
 export const ProfileSchema = z.strictObject({
   name: optionalText(80),
-  /** A school grade (D100); null: none. Left out when saving a profile: kept as it is. */
-  grade: z.enum(GRADES).nullish(),
+  /** A school grade (D100), or a level past school (D127); null: none. Left out when saving a profile: kept as it is. */
+  grade: z.enum(ALL_GRADES).nullish(),
   language: z.string().refine(isLanguageTag, "Unknown language code."),
   timezone: z.string().refine(isTimeZone, "Unknown time zone."),
   slots: z
@@ -51,7 +51,7 @@ const GoalFields = {
     mode: z.enum(["relaxed", "strict"]),
     integrity: z.enum(["feedback", "no_outside_help"]).optional(),
     /** The grade this goal is taught at, when it isn't the learner's (D100); null: the learner's. */
-    grade: z.enum(GRADES).nullish(),
+    grade: z.enum(ALL_GRADES).nullish(),
     language: z.string().refine(isLanguageTag, "Unknown language code.").optional(),
     /** Course syllabus or exam spec, pasted as text. */
     sourceText: z.string().trim().max(60_000).optional().nullable(),

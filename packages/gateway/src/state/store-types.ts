@@ -22,6 +22,12 @@ export const SHOWN_CONCEPTS = `(SELECT c.id FROM concepts c JOIN goals g ON g.id
 /** A school grade, kindergarten to 12 (D100). Null: no grade (an adult, or not said). */
 export const GRADES = ["K", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"] as const;
 export type SchoolGrade = (typeof GRADES)[number];
+/** Past school (D127): a college or graduate student, or an adult learning for work or for themselves. Chosen where a grade is. */
+export const LEVELS = ["college", "graduate", "adult"] as const;
+export type AdultLevel = (typeof LEVELS)[number];
+/** What the Grade menus offer: a school grade, or a level past school. */
+export const ALL_GRADES = [...GRADES, ...LEVELS] as const;
+export type Grade = SchoolGrade | AdultLevel;
 
 /** What a learner tells the app about themselves: who they are and when they can study. */
 export interface Profile {
@@ -29,13 +35,13 @@ export interface Profile {
   language: string;
   timezone: string;
   slots: Slot[];
-  grade?: SchoolGrade | null | undefined;
+  grade?: Grade | null | undefined;
 }
 
 /** One of the people who learn with this app (D99): its owner, or a student they added. */
 export interface Learner extends Profile {
   id: string;
-  grade: SchoolGrade | null;
+  grade: Grade | null;
   /** The learner the app is showing. */
   current: boolean;
 }
@@ -56,7 +62,7 @@ export interface GoalInput {
   /** Whose goal it is (D99). Left out: the learner being shown. */
   learnerId?: string | undefined;
   /** The grade this goal is taught at, when it isn't its learner's (D100). Null or left out: the learner's. */
-  grade?: SchoolGrade | null | undefined;
+  grade?: Grade | null | undefined;
 }
 
 /** Fields a learner can change after creating a goal. Kind is fixed: it changes what the goal means. */
@@ -65,9 +71,9 @@ export type GoalPatch = Partial<Omit<GoalInput, "kind" | "language" | "learnerId
 
 export interface Goal extends Required<Omit<GoalInput, "integrity" | "grade">> {
   /** The goal's own grade, if it has one (D100). */
-  grade?: SchoolGrade | null;
+  grade?: Grade | null;
   /** The grade it is taught at: its own, else its learner's; null when neither has one. Read by everything that writes for the learner. */
-  audienceGrade?: SchoolGrade | null;
+  audienceGrade?: Grade | null;
   id: string;
   slug: string;
   integrity: "feedback" | "no_outside_help";

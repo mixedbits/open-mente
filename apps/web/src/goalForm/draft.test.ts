@@ -35,6 +35,9 @@ describe("the new-goal form's draft", () => {
     writeDraft(storage, "a", typed);
     expect(readDraft(storage, "a")).toEqual(typed);
     expect(readDraft(storage, "b")).toBeNull();
+    // A level past school is a grade like any other (D127).
+    writeDraft(storage, "a", { ...typed, grade: "graduate" });
+    expect(readDraft(storage, "a")?.grade).toBe("graduate");
   });
 
   it("is gone once cleared, with its PDF", () => {

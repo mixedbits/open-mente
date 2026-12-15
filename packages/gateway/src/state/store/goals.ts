@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { StateError } from "../errors.ts";
 import { type TargetLevel, type GoalInput, type GoalPatch, type Goal, slugify } from "../store-types.ts";
 import type { StoreContext } from "./context.ts";
-import { GOALS, toGoal, type GoalRow } from "./rows.ts";
+import { GOALS, gradeColumns, toGoal, type GoalRow } from "./rows.ts";
 import { firstLearnerId } from "./learners.ts";
 import { releaseSameAs } from "./same-as.ts";
 
@@ -48,8 +48,8 @@ export function createGoal(ctx: StoreContext, input: GoalInput): Goal {
     const now = ctx.iso();
     ctx.db.run(
       `INSERT INTO goals (id, learner_id, slug, kind, statement, why, deadline, weekly_hours, self_estimate, self_estimate_note,
-         target_level, target_note, mode, integrity, language, created_at, updated_at, grade)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         target_level, target_note, mode, integrity, language, created_at, updated_at, grade, level)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       // The learner it is for: named (a goal made from another goal is that goal's learner's), else the one being shown.
       input.learnerId ?? firstLearnerId(ctx, input.language),
@@ -68,7 +68,7 @@ export function createGoal(ctx: StoreContext, input: GoalInput): Goal {
       input.language,
       now,
       now,
-      input.grade ?? null,
+      ...gradeColumns(input.grade),
     );
     ctx.store.addJournal(id, "goal", `Goal set: ${input.statement}`);
     return ctx.store.getGoal(id);
@@ -98,13 +98,14 @@ export function updateGoal(ctx: StoreContext, id: string, patch: GoalPatch, opts
     if (rescoped && !opts.rebuild) {
       throw new StateError("conflict", "This roadmap was planned for the goal as it is: changing the goal, target or starting point means rebuilding it.");
     }
-    const sets = changed.map((k) => `${PATCH_COLUMNS[k]} = ?`).join(", ");
-    const values = changed.map((k) => (patch[k] ?? null) as string | number | null);
+    // A grade is two columns: a school grade, or a level past school (D127).
+    const sets = changed.map((k) => (k === "grade" ? "grade = ?, level = ?" : `${PATCH_COLUMNS[k]} = ?`)).join(", ");
+    const values = changed.flatMap((k) => (k === "grade" ? gradeColumns(patch.grade) : [(patch[k] ?? null) as string | number | null]));
     ctx.db.run(`UPDATE goals SET ${sets}, updated_at = ? WHERE id = ?`, ...values, ctx.iso(), before.id);
     // The roadmaps made from this goal are taught at its grade (D100): they follow a change, unless one was given a grade of its own since.
     if (changed.includes("grade")) {
       for (const g of ctx.store.descendants(before.id)) {
-        if ((g.grade ?? null) === (before.grade ?? null)) ctx.db.run("UPDATE goals SET grade = ?, updated_at = ? WHERE id = ?", patch.grade ?? null, ctx.iso(), g.id);
+        if ((g.grade ?? null) === (before.grade ?? null)) ctx.db.run("UPDATE goals SET grade = ?, level = ?, updated_at = ? WHERE id = ?", ...gradeColumns(patch.grade), ctx.iso(), g.id);
       }
     }
     const after = ctx.store.getGoal(before.id);

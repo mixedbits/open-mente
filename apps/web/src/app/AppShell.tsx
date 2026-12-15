@@ -53,11 +53,10 @@ function nested<G extends { slug: string; parentSlug?: string | null }>(goals: G
 /** A space is named for its material: "Understand "X"" reads as X here. */
 const navName = (g: Goal) => (g.space ? g.statement.replace(/^Understand "(.*)"$/, "$1") : g.statement);
 
-/** A learner's school grade as the switch says it after their name ("" for none). */
+/** A learner's grade or level as the switch says it after their name ("" for none). */
 function gradeText(l: api.LearnerRef): string {
   if (!l.grade) return "";
-  if (l.grade === "K") return " · kindergarten";
-  return ` · grade ${l.grade}`;
+  return ` · ${api.gradeLabel(l.grade)}`;
 }
 
 /** Whose goals, standing, notebooks and study times the page shows; adding a learner starts here. */

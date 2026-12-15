@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as api from "./api.ts";
-import { GRADES, type Profile, type SchoolGrade, type Slot } from "./api.ts";
+import { type Grade, type Profile, type Slot } from "./api.ts";
+import { GradeOptions } from "./GradeOptions.tsx";
 
 // Monday-first for display; values are JS weekdays (0 = Sunday).
 const DAYS = [
@@ -51,7 +52,7 @@ export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Prop
   const [name, setName] = useState(initial?.name ?? "");
   const [language, setLanguage] = useState(initial?.language ?? (LANGUAGES.some(([c]) => c === browserLang) ? browserLang : "en"));
   const [timezone, setTimezone] = useState(initial?.timezone ?? browserZone);
-  const [grade, setGrade] = useState<SchoolGrade | "">(initial?.grade ?? "");
+  const [grade, setGrade] = useState<Grade | "">(initial?.grade ?? "");
   const [slots, setSlots] = useState<Slot[]>(
     initial?.slots.length ? initial.slots : [{ weekday: 2, start: "19:00", minutes: 60 }, { weekday: 4, start: "19:00", minutes: 60 }],
   );
@@ -106,12 +107,10 @@ export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Prop
           </label>
         </div>
         <label className="field">
-          <span>School grade <em>optional</em></span>
-          <select value={grade} onChange={(e) => setGrade(e.target.value as SchoolGrade | "")}>
+          <span>Grade <em>optional</em></span>
+          <select value={grade} onChange={(e) => setGrade(e.target.value as Grade | "")}>
             <option value="">No grade</option>
-            {GRADES.map((g) => (
-              <option key={g} value={g}>{g === "K" ? "Kindergarten" : `Grade ${g}`}</option>
-            ))}
+            <GradeOptions />
           </select>
         </label>
         <label className="field">

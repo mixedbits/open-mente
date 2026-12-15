@@ -82,7 +82,7 @@ Ask the tutor on a goal's page why the plan is ordered as it is, or to change it
 
 Add a learner for each person: you, your kids, anyone you teach. Each has their own goals, level, standing, reviews and notebooks; switch between them in the sidebar. There is no sign-in.
 
-Set a learner's school grade and everything is written for that age: lessons, problems, the tutor and the feedback. Younger learners get larger type, shorter lines and more colour, and the youngest answer with a number, a word or a pick. A 7th grader studying for the state math exam gets fraction bars and a classmate's mistake to find, with examples from recipes and sports; an adult on a quant roadmap gets the theory. Each lesson notes the grade it was written for and the grade it reads at. With no grade set, lessons go as deep as your goal asks, up to a college or graduate course.
+Set a learner's school grade and everything is written for that age: lessons, problems, the tutor and the feedback. Younger learners get larger type, shorter lines and more colour, and the youngest answer with a number, a word or a pick. A 7th grader studying for the state math exam gets fraction bars and a classmate's mistake to find, with examples from recipes and sports; an adult on a quant roadmap gets the theory. Each lesson notes the grade it was written for and the grade it reads at. Past school, choose College, Graduate school or Adult, and lessons are taught the way that level learns best, in every subject.
 
 ## Read with a tutor
 

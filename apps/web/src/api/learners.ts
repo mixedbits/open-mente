@@ -11,27 +11,44 @@ export interface Slot {
 /** School grades, kindergarten to 12 (D100). */
 export const GRADES = ["K", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"] as const;
 export type SchoolGrade = (typeof GRADES)[number];
+/** Past school (D127): a college or graduate student, or an adult. Chosen where a grade is. */
+export const LEVELS = ["college", "graduate", "adult"] as const;
+export type AdultLevel = (typeof LEVELS)[number];
+/** What a Grade menu offers: a school grade, or a level past school. */
+export const ALL_GRADES = [...GRADES, ...LEVELS] as const;
+export type Grade = SchoolGrade | AdultLevel;
 
 export interface Profile {
   name: string | null;
   language: string;
   timezone: string;
   slots: Slot[];
-  /** A school grade, or none. */
-  grade?: SchoolGrade | null;
+  /** A school grade or a level past school, or none. */
+  grade?: Grade | null;
 }
 
 /** One of the people who learn with this app (D99); `current` is the one it is showing. */
 export interface LearnerRef {
   id: string;
   name: string | null;
-  grade: SchoolGrade | null;
+  grade: Grade | null;
   current: boolean;
 }
 /** How a learner is named on the page: the one who hasn't given a name is "You". */
 export const learnerName = (l: { name: string | null }) => l.name?.trim() || "You";
-/** "kindergarten", "grade 4". */
-export const gradeLabel = (g: SchoolGrade) => (g === "K" ? "kindergarten" : `grade ${g}`);
+const LEVEL_LABELS: Record<AdultLevel, string> = { college: "college", graduate: "graduate school", adult: "adult learning" };
+
+/** "kindergarten", "grade 4", "graduate school". */
+export function gradeLabel(g: Grade): string {
+  if (g in LEVEL_LABELS) return LEVEL_LABELS[g as AdultLevel];
+  return g === "K" ? "kindergarten" : `grade ${g}`;
+}
+
+/** As a Grade menu names it: "Kindergarten", "Grade 4", "Graduate school". */
+export function gradeOptionLabel(g: Grade): string {
+  const label = gradeLabel(g);
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
 
 export const getProfile = () => call<{ profile: Profile | null }>("/api/profile").then((r) => r.profile);
 export interface ReminderSettings {
