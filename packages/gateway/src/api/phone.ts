@@ -75,6 +75,34 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
   return { title: focus ?? assets.lesson?.title ?? "Your lesson", questions };
 }
 
+/**
+ * The questions of a checkpoint or starting-point check (PH11), while it is open; null once it is finished or left,
+ * which also ends a link to it. Each is answered once, in the exam's rules: nothing of how it went is shown here.
+ */
+function assessmentQuestions(store: Store, id: string): { title: string; questions: PhoneQuestion[] } | null {
+  const row = store.db.get<{ kind: string; status: string; milestone_id: string | null; goal_id: string }>("SELECT kind, status, milestone_id, goal_id FROM assessments WHERE id = ?", id);
+  if (!row || row.status !== "open") return null;
+  const ids = store.db.all<{ id: string }>("SELECT id FROM items WHERE assessment_id = ? AND retired_at IS NULL ORDER BY created_at, rowid", id).map((r) => r.id);
+  const questions = ids.flatMap((itemId) => examQuestion(store, itemId) ?? []);
+  if (!questions.length) return null;
+  return { title: assessmentTitle(store, row), questions };
+}
+
+/** "Checkpoint: Causes", or "Find your starting point", as the computer names it. */
+function assessmentTitle(store: Store, row: { kind: string; milestone_id: string | null; goal_id: string }): string {
+  if (row.kind !== "checkpoint") return "Find your starting point";
+  const milestone = store.milestones(row.goal_id).find((m) => m.id === row.milestone_id);
+  return milestone ? `Checkpoint: ${milestone.title}` : "Checkpoint";
+}
+
+/** A question of an open exam as the phone shows it: gradable until it is answered, and never with its result. */
+function examQuestion(store: Store, id: string): PhoneQuestion | null {
+  const q = itemQuestion(store, id, "Questions");
+  if (!q) return null;
+  const answered = store.item(id).attempts.some((a) => a.kind === "answer");
+  return { ...q, result: null, gradable: !answered, exam: true, answered };
+}
+
 /** A practice problem as the phone shows it, in `group`; null when it is gone. */
 function itemQuestion(store: Store, id: string, group: string): PhoneQuestion | null {
   try {
@@ -100,8 +128,9 @@ function itemQuestion(store: Store, id: string, group: string): PhoneQuestion | 
   }
 }
 
-/** Where a link's own routes are, from its key (a lesson's id, `practice:<concept>` or `worksheet:<id>`). */
+/** Where a link's own routes are, from its key (a lesson's id, `practice:<concept>`, `worksheet:<id>` or `assessment:<id>`). */
 function phoneRoute(key: string): string {
+  if (key.startsWith("assessment:")) return `/api/assessments/${encodeURIComponent(key.slice(11))}/phone`;
   if (key.startsWith("practice:")) return `/api/concepts/${encodeURIComponent(key.slice(9))}/practice/phone`;
   if (key.startsWith("worksheet:")) return `/api/worksheets/${encodeURIComponent(key.slice(10))}/phone`;
   return `/api/sessions/${encodeURIComponent(key)}/phone`;
@@ -121,6 +150,7 @@ export function phoneQuestions(store: Store, key: string): { title: string; ques
       return null;
     }
   }
+  if (key.startsWith("assessment:")) return assessmentQuestions(store, key.slice("assessment:".length));
   if (key.startsWith("worksheet:")) {
     try {
       const sheet = store.worksheet(key.slice("worksheet:".length));
@@ -157,7 +187,9 @@ export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCo
         return { score: r.result.score, correct: question.answer === "choice" ? r.result.score >= 1 : null, feedback: r.result.feedback };
       }
       if (question.key.startsWith("item:")) {
-        const r = await local<{ score: number; correct: boolean; feedback?: string | null }>(`/api/items/${encodeURIComponent(question.key.slice(5))}/attempt`, { response: sent ? "" : text, ...(question.worked ? { worked: true } : {}), ...(sent ?? {}) });
+        const r = await local<{ score: number; correct: boolean; feedback?: string | null; recorded?: boolean }>(`/api/items/${encodeURIComponent(question.key.slice(5))}/attempt`, { response: sent ? "" : text, ...(question.worked ? { worked: true } : {}), ...(sent ?? {}) });
+        // An exam's answer is kept, and its grade held back until the exam is finished (PH11).
+        if (r.recorded) return { score: 0, correct: null, feedback: null, recorded: true };
         // A worked answer has a score, as a check-in's does: shown as a percentage, not right or wrong.
         return { score: r.score, correct: question.worked ? null : r.correct, feedback: r.feedback ?? null };
       }
@@ -202,12 +234,12 @@ interface PhoneContext {
  */
 export async function handlePhone(deps: PhoneDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   // …/phone/photo/<question> is the photo sent for a question (GET shows it, DELETE forgets it); …/phone/read/<question> has it read.
-  const match = /^\/api\/(?:sessions\/([A-Za-z0-9-]+)|concepts\/([A-Za-z0-9-]+)\/practice|worksheets\/([A-Za-z0-9-]+))\/phone(?:\/(photo|read|submit)\/([A-Za-z0-9:_%-]{1,160}))?$/.exec(path);
+  const match = /^\/api\/(?:sessions\/([A-Za-z0-9-]+)|concepts\/([A-Za-z0-9-]+)\/practice|worksheets\/([A-Za-z0-9-]+)|assessments\/([A-Za-z0-9-]+))\/phone(?:\/(photo|read|submit)\/([A-Za-z0-9:_%-]{1,160}))?$/.exec(path);
   if (!match) return false;
   const { store, phone } = deps;
   if (!store || !phone) throw new HttpError(503, "unavailable", "Answering from a phone isn't available.");
-  const [, lessonId, conceptId, worksheetId, action, question] = match;
-  const { sessionId, goalId } = linkTarget(store, lessonId, conceptId, worksheetId);
+  const [, lessonId, conceptId, worksheetId, assessmentId, action, question] = match;
+  const { sessionId, goalId } = linkTarget(store, { lessonId, conceptId, worksheetId, assessmentId });
   const ctx: PhoneContext = { deps, phone, req, res, sessionId, goalId, isLesson: !!lessonId };
   if (action) {
     await handleQuestionPhoto(ctx, action, question!);
@@ -220,8 +252,21 @@ export async function handlePhone(deps: PhoneDeps, req: IncomingMessage, res: Se
   return true;
 }
 
-/** The link's key (a lesson's id, `practice:<concept>` or `worksheet:<id>`), and the goal a reading is billed to. */
-function linkTarget(store: Store, lessonId: string | undefined, conceptId: string | undefined, worksheetId: string | undefined): { sessionId: string; goalId: string } {
+/** What a phone route is about: one of these is set. */
+interface LinkIds {
+  lessonId: string | undefined;
+  conceptId: string | undefined;
+  worksheetId: string | undefined;
+  assessmentId: string | undefined;
+}
+
+/** The link's key (a lesson's id, `practice:<concept>`, `worksheet:<id>` or `assessment:<id>`), and the goal a reading is billed to. */
+function linkTarget(store: Store, { lessonId, conceptId, worksheetId, assessmentId }: LinkIds): { sessionId: string; goalId: string } {
+  if (assessmentId) {
+    const row = store.db.get<{ goal_id: string }>("SELECT goal_id FROM assessments WHERE id = ?", assessmentId);
+    if (!row) throw new HttpError(404, "not_found", "Assessment not found.");
+    return { sessionId: `assessment:${assessmentId}`, goalId: row.goal_id };
+  }
   try {
     if (lessonId) return { sessionId: lessonId, goalId: store.session(lessonId).goalId };
     if (conceptId) return { sessionId: `practice:${conceptId}`, goalId: store.conceptWithGoal(conceptId).goal.id };

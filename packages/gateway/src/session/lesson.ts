@@ -5,7 +5,7 @@ import { jsonCall, type LlmDeps } from "./llm.ts";
 import { bandOf, gradeLabel, readingLevel, schoolGrade, tooHard } from "../learner/band.ts";
 import { ASKS_FOR_CODE, LESSON_SYSTEM, lessonRequest, MORE_SYSTEM, moreChecksRequest, noCodeHere, type LessonOptions } from "./lesson-prompt.ts";
 import { proveChecks, proveWorkedExamples, withoutEssays } from "./lesson-prove.ts";
-import { LessonSchema, type CheckQuestion, type Lesson, type LessonFigure, type LessonReading, type VerifiedLesson } from "./lesson-schema.ts";
+import { LessonSchema, objectiveId, type CheckQuestion, type Lesson, type LessonFigure, type LessonReading, type VerifiedLesson } from "./lesson-schema.ts";
 
 export { LessonSchema, MAX_CHECKS } from "./lesson-schema.ts";
 export type { CheckQuestion, Lesson, LessonFigure, LessonReading, VerifiedLesson, WorkedExample } from "./lesson-schema.ts";
@@ -29,10 +29,51 @@ interface WrittenLesson {
 export async function generateLesson(deps: LlmDeps & { verifier?: Verifier }, goal: Goal, concept: ConceptView, opts: LessonOptions): Promise<{ lesson: VerifiedLesson; model: string }> {
   const { value, model, reading } = await writeLesson(deps, goal, lessonRequest(goal, concept, opts));
   const workedExamples = await proveWorkedExamples(deps.verifier, concept, value.workedExamples);
-  const checkQuestions = await checksToAsk(deps, goal, concept, value.checkQuestions, opts.programming);
+  const asked = await checksToAsk(deps, goal, concept, value.checkQuestions, opts.programming);
   const sections = placeFigures(value.sections, opts.figures);
   const standard = opts.standard?.trim();
-  return { lesson: { ...value, sections, workedExamples, checkQuestions, ...(reading ? { reading } : {}), ...(standard ? { standard } : {}) }, model };
+  const written: VerifiedLesson = { ...value, sections, workedExamples, checkQuestions: asked, ...(reading ? { reading } : {}), ...(standard ? { standard } : {}) };
+  const checkQuestions = await coverObjectives(deps, goal, concept, written, opts.programming);
+  return { lesson: { ...written, checkQuestions }, model };
+}
+
+/** The lesson's objectives that no check question serves (LQ1), with their ids. */
+export function uncoveredObjectives(objectives: readonly string[] | undefined, checks: readonly { objective?: string | undefined }[]): { id: string; text: string }[] {
+  const served = new Set(checks.map((q) => q.objective));
+  return (objectives ?? []).map((text, i) => ({ id: objectiveId(i), text })).filter((o) => !served.has(o.id));
+}
+
+/**
+ * Every objective has a check (LQ1): one that has none after the questions are proved (the writer left it out, or its
+ * question failed its proof) gets one more-checks call aimed at it, once. What that call can't cover stays uncovered.
+ */
+async function coverObjectives(deps: LlmDeps & { verifier?: Verifier }, goal: Goal, concept: ConceptView, lesson: VerifiedLesson, programming: boolean | undefined): Promise<CheckQuestion[]> {
+  const missing = uncoveredObjectives(lesson.objectives, lesson.checkQuestions);
+  if (!missing.length) return lesson.checkQuestions;
+  let added: CheckQuestion[];
+  try {
+    added = (await moreChecks(deps, goal, concept, lesson, missing.length, !!programming, missing)).checks;
+  } catch (err) {
+    // The lesson stands with the questions it has.
+    if (deps.signal?.aborted) throw err;
+    return lesson.checkQuestions;
+  }
+  const aimed = added.filter((q) => servesMissing(q, missing)).map((q) => ownCheck(q, missing));
+  // Written answers first, then the pick, as the lesson's own questions are ordered.
+  const choices = lesson.checkQuestions.filter((q) => q.kind === "choice");
+  return [...lesson.checkQuestions.filter((q) => q.kind !== "choice"), ...aimed, ...choices];
+}
+
+/** Whether a question written for the uncovered objectives serves one: it names one, or names none when only one was asked for. */
+function servesMissing(q: CheckQuestion, missing: readonly { id: string }[]): boolean {
+  if (q.objective) return missing.some((o) => o.id === q.objective);
+  return missing.length === 1;
+}
+
+/** A question written to cover an objective, as one of the lesson's own: part of its check, not an extra question. */
+function ownCheck(q: CheckQuestion, missing: readonly { id: string }[]): CheckQuestion {
+  const { extra: _extra, ...own } = q;
+  return { ...own, objective: q.objective ?? missing[0]!.id };
 }
 
 /**
@@ -102,8 +143,10 @@ export async function moreChecks(
   count: number,
   /** The concept is about programming (CK9): only then may a math check ask for code. */
   programming = false,
+  /** Objectives no check question serves yet (LQ1), to aim the questions at. */
+  aim: readonly { id: string; text: string }[] = [],
 ): Promise<{ checks: CheckQuestion[]; model: string }> {
-  const user = moreChecksRequest(goal, concept, lesson, count, programming);
+  const user = moreChecksRequest(goal, concept, lesson, count, programming, aim);
   const { value, model } = await jsonCall(deps, "tutor", "checks", MORE_SYSTEM, user, MoreSchema, { maxTokens: 6000 });
   const proved = withoutEssays(goal, await proveChecks(deps.verifier, concept, value.checkQuestions.slice(0, count)));
   // Not asked twice, nor twice in this reply.
