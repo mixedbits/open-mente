@@ -46,10 +46,12 @@ export function readTable(text: string): { xs: number[]; ys: number[]; unread: s
 function solve(m: number[][], v: number[]): number[] | null {
   const n = v.length;
   const a = m.map((row, i) => [...row, v[i]!]);
+  // "Nearly zero" by the size of the numbers: x values near 123456 make every sum large.
+  const scale = Math.max(...m.flat().map(Math.abs), 1e-300);
   for (let c = 0; c < n; c++) {
     let pivot = c;
     for (let r = c + 1; r < n; r++) if (Math.abs(a[r]![c]!) > Math.abs(a[pivot]![c]!)) pivot = r;
-    if (Math.abs(a[pivot]![c]!) < 1e-12) return null;
+    if (Math.abs(a[pivot]![c]!) < 1e-12 * scale) return null;
     [a[c], a[pivot]] = [a[pivot]!, a[c]!];
     for (let r = 0; r < n; r++) {
       if (r === c) continue;
