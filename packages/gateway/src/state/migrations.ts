@@ -984,4 +984,28 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE lesson_queue_next RENAME TO lesson_queue;
   CREATE INDEX lesson_queue_order ON lesson_queue (position);
   `,
+  // 57 — saved graphs (GC6): a graph from the Graph tab kept with a lesson, the goal's notebook or the goal (what was
+  // typed, the range of x, the sliders' values), and the saved graphs put on a worksheet.
+  `
+  CREATE TABLE saved_graphs (
+    id          INTEGER PRIMARY KEY,
+    goal_id     TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    place       TEXT NOT NULL CHECK (place IN ('lesson','notebook','goal')),
+    session_id  TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    notebook_id INTEGER REFERENCES notebooks(id) ON DELETE SET NULL,
+    title       TEXT NOT NULL,
+    text        TEXT NOT NULL,
+    range_min   REAL NOT NULL,
+    range_max   REAL NOT NULL,
+    sliders     TEXT NOT NULL DEFAULT '{}',
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX saved_graphs_by_goal ON saved_graphs (goal_id, id);
+  CREATE TABLE worksheet_graphs (
+    worksheet_id TEXT NOT NULL REFERENCES worksheets(id) ON DELETE CASCADE,
+    graph_id     INTEGER NOT NULL REFERENCES saved_graphs(id) ON DELETE CASCADE,
+    position     INTEGER NOT NULL,
+    PRIMARY KEY (worksheet_id, graph_id)
+  );
+  `,
 ];

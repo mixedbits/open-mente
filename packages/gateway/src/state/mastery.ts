@@ -80,12 +80,12 @@ const validTime = (ts: string | Date): number => {
 
 const DAY_MS = 86_400_000;
 
-export function computeMastery(evidence: readonly EvidenceInput[], now: Date = new Date()): MasteryEstimate {
-  // How much evidence there is (for confidence): every piece at its weight, faded only by age.
-  let backing = 0;
-  // The estimate: newest first, each piece also faded by the graded work that followed it.
-  let weightSum = 0;
-  let scoreSum = 0;
+/** A piece of evidence with what it counts for: `backing` toward confidence (its weight, faded by age), `counts` toward the estimate (faded too by the graded work after it, D92). */
+export type Weighed<E extends EvidenceInput> = E & { at: number; backing: number; counts: number };
+
+/** Each piece of evidence with what it counts for (D92), newest first. */
+export function weighEvidence<E extends EvidenceInput>(evidence: readonly E[], now: Date = new Date()): Weighed<E>[] {
+  const weighed: Weighed<E>[] = [];
   // What has come after a piece of evidence, in model-graded answers' worth: graded work, which fades
   // everything before it, and self-reports, which fade only the self-reports before them.
   let gradedSince = 0;
@@ -97,11 +97,9 @@ export function computeMastery(evidence: readonly EvidenceInput[], now: Date = n
     while (j < newestFirst.length && newestFirst[j]!.at === newestFirst[i]!.at) j++;
     const together = newestFirst.slice(i, j);
     for (const e of together) {
-      const aged = GRADER_WEIGHT[e.grader] * (e.weight ?? 1) * Math.pow(0.5, Math.max(0, (now.getTime() - e.at) / DAY_MS) / HALF_LIFE_DAYS);
-      backing += aged;
-      const w = aged * Math.pow(FOLLOWED, (gradedSince + (e.grader === "self" ? selfSince : 0)) / GRADER_WEIGHT.llm);
-      weightSum += w;
-      scoreSum += w * Math.min(1, Math.max(0, e.score));
+      const backing = GRADER_WEIGHT[e.grader] * (e.weight ?? 1) * Math.pow(0.5, Math.max(0, (now.getTime() - e.at) / DAY_MS) / HALF_LIFE_DAYS);
+      const counts = backing * Math.pow(FOLLOWED, (gradedSince + (e.grader === "self" ? selfSince : 0)) / GRADER_WEIGHT.llm);
+      weighed.push({ ...e, backing, counts });
     }
     for (const e of together) {
       // A self-report counts as a whole answer among self-reports: the last few ratings are what they say.
@@ -109,6 +107,20 @@ export function computeMastery(evidence: readonly EvidenceInput[], now: Date = n
       else gradedSince += GRADER_WEIGHT[e.grader] * (e.weight ?? 1);
     }
     i = j;
+  }
+  return weighed;
+}
+
+export function computeMastery(evidence: readonly EvidenceInput[], now: Date = new Date()): MasteryEstimate {
+  // How much evidence there is (for confidence): every piece at its weight, faded only by age.
+  let backing = 0;
+  // The estimate: newest first, each piece also faded by the graded work that followed it.
+  let weightSum = 0;
+  let scoreSum = 0;
+  for (const e of weighEvidence(evidence, now)) {
+    backing += e.backing;
+    weightSum += e.counts;
+    scoreSum += e.counts * Math.min(1, Math.max(0, e.score));
   }
   if (weightSum === 0) return { estimate: null, confidence: 0, evidenceCount: evidence.length };
   return {
@@ -174,10 +186,10 @@ export interface ConceptLevel {
 
 /** A practice item's answer (practice sets, interleaved problems, worksheets), not an exam's or a revealed one. */
 const PRACTICE_KINDS = new Set(["problem", "code", "explain", "writing"]);
-const isPractice = (e: LevelEvidence): boolean => !!e.artifactRef?.startsWith("item:") && PRACTICE_KINDS.has(e.kind);
+export const isPractice = (e: LevelEvidence): boolean => !!e.artifactRef?.startsWith("item:") && PRACTICE_KINDS.has(e.kind);
 
 /** Graded work: not a self-rated flashcard, and not an answer that was revealed. */
-const isGraded = (e: LevelEvidence): boolean => e.grader !== "self" && e.kind !== "revealed";
+export const isGraded = (e: LevelEvidence): boolean => e.grader !== "self" && e.kind !== "revealed";
 
 const average = (scores: readonly number[]): number => scores.reduce((a, b) => a + b, 0) / scores.length;
 
@@ -224,6 +236,19 @@ function reachesMastered(evidence: readonly (LevelEvidence & { at: number })[], 
 
 const isoOf = (at: number | null): string | null => (at === null ? null : new Date(at).toISOString());
 
+/** Whether a level is kept at a moment: a placement not overruled by confident evidence, and held since it last changed (`stillHeld`). */
+function keepsLevel(m: MasteryEstimate, sofar: readonly (LevelEvidence & { at: number })[], changedAt: number, byPlacement: boolean): boolean {
+  if (byPlacement && confidentlyBelow(m)) return false;
+  return stillHeld(m, sofar.filter((e) => e.at > changedAt));
+}
+
+/** Where a concept stood at one moment of its history (GI5): its estimate and its level just after that moment's evidence. */
+export interface LevelMoment {
+  at: number;
+  estimate: number | null;
+  level: Level | null;
+}
+
 /**
  * A concept's level, from its evidence history (D126): the evidence replayed in time order.
  * - Proficient: the estimate reaches 0.8 with confidence 0.6, or with a finished lesson check
@@ -234,7 +259,7 @@ const isoOf = (at: number | null): string | null => (at === null ? null : new Da
  *   estimate under `HELD` (`stillHeld`): mastered drops to proficient (and has to be practised and
  *   recalled again), proficient to none.
  */
-export function conceptLevel(evidence: readonly LevelEvidence[], history: LevelHistory = {}): ConceptLevel {
+export function conceptLevel(evidence: readonly LevelEvidence[], history: LevelHistory = {}, visit?: (moment: LevelMoment) => void): ConceptLevel {
   const checkSizes = history.checkSizes ?? new Map<string, number>();
   const dated = evidence.map((e) => ({ ...e, at: validTime(e.ts) })).sort((a, b) => a.at - b.at);
   const placedAt = history.placedAt ? validTime(history.placedAt) : null;
@@ -267,22 +292,21 @@ export function conceptLevel(evidence: readonly LevelEvidence[], history: LevelH
     }
     if (level !== before) {
       changedAt = at;
-      continue;
+    } else if (level !== null && !keepsLevel(m, sofar, changedAt, byPlacement)) {
+      // Drops a level.
+      byPlacement = false;
+      changedAt = at;
+      if (level === "mastered") {
+        level = "proficient";
+        proficientAt = at;
+        masteredAt = null;
+      } else {
+        level = null;
+        proficientAt = null;
+      }
     }
-    if (level === null) continue;
-    const placementOverruled = byPlacement && confidentlyBelow(m);
-    if (!placementOverruled && stillHeld(m, sofar.filter((e) => e.at > changedAt))) continue;
-    // Drops a level.
-    byPlacement = false;
-    changedAt = at;
-    if (level === "mastered") {
-      level = "proficient";
-      proficientAt = at;
-      masteredAt = null;
-    } else {
-      level = null;
-      proficientAt = null;
-    }
+    // Where it stood after this moment (GI5).
+    visit?.({ at, estimate: m.estimate, level });
   }
   return { level, proficientAt: isoOf(proficientAt), masteredAt: isoOf(masteredAt) };
 }

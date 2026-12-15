@@ -1,6 +1,12 @@
 import { useState } from "react";
 
-export interface GraphPanelState { open: boolean; start: string; seq: number }
+export interface GraphPanelState {
+  open: boolean;
+  start: string;
+  seq: number;
+  /** The range and sliders to start from with it (a graph asked about, to come back to, GC6). */
+  view?: { range: { min: number; max: number }; sliders: Record<string, { value: number; min: number; max: number; step: number }> };
+}
 export interface NotesPanelState { open: boolean; noteId: number | null; openSeq: number; refresh: number }
 
 /** The panels docked beside the lesson (the tutor, the graph, the notes), one at a time. */

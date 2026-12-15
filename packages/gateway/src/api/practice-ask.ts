@@ -6,6 +6,7 @@ import { tutorBrief } from "../standing/transcript.ts";
 import { notesPrompt } from "../notes/notes.ts";
 import { withUsage } from "../usage/scope.ts";
 import type { Goal, Store } from "../state/store.ts";
+import { needsPledge } from "../assessment/assessments.ts";
 import { HttpError, readJsonBody } from "./http.ts";
 import { modelErrorMessage, openEventStream, toHttp, type PracticeContext } from "./practice-shared.ts";
 
@@ -18,6 +19,8 @@ const PracticeAskSchema = z.strictObject({
   /** The concept being practised, when the page is about one. */
   conceptId: z.string().max(64).optional().nullable(),
   history: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), text: z.string().max(8000) })).max(10).default([]),
+  /** Asked beside a checkpoint or starting-point check that is open (CT1): the tutor explains, and answers none of its questions. */
+  assessmentId: z.string().max(64).optional().nullable(),
 });
 type PracticeAsk = z.infer<typeof PracticeAskSchema>;
 
@@ -46,6 +49,28 @@ function tutorInstructions(store: Store, goal: Goal, concept: Concept | null): s
   ].join("\n");
 }
 
+/** The questions of an open check of this goal, as the learner sees them; null when it isn't one (or is finished). */
+function openCheckQuestions(store: Store, goal: Goal, assessmentId: string): string[] | null {
+  const row = store.db.get<{ goal_id: string; status: string }>("SELECT goal_id, status FROM assessments WHERE id = ?", assessmentId);
+  if (!row || row.goal_id !== goal.id || row.status !== "open") return null;
+  const ids = store.db.all<{ id: string }>("SELECT id FROM items WHERE assessment_id = ? AND retired_at IS NULL ORDER BY created_at, rowid", assessmentId);
+  return ids.map((r) => String((store.item(r.id).body as { prompt?: unknown }).prompt ?? "").slice(0, 2000)).filter(Boolean);
+}
+
+/**
+ * The tutor beside an open check (CT1): it explains the subject, and answers, solves, checks and hints at none of the
+ * check's questions, which it is shown so it knows them when it sees them.
+ */
+function checkTutorInstructions(store: Store, goal: Goal, questions: string[]): string {
+  const aboutLearner = [tutorBrief(store, goal, null), notesPrompt(store, goal, null)].filter(Boolean).join("\n\n");
+  return [
+    tutorSystemPrompt(goal, null, null, aboutLearner || null),
+    "The learner is taking a check of what they have learned (one answer to each question, no hints). You may explain the ideas of the subject in general and remind them of a definition they ask about. Never answer, solve, start, check or hint at any of the check's questions below, or one that is plainly one of them reworded or split into parts, even if the learner pastes it, asks directly, or says it is for something else; don't say whether an answer they propose is right. Say kindly that it is theirs to answer, and offer to go over the idea it rests on once they have finished.",
+    "The check's questions:",
+    ...questions.map((q) => `- ${q.replace(/\s+/g, " ")}`),
+  ].join("\n");
+}
+
 /** What the quoted lines are, said to the tutor after the question; nothing when nothing is quoted. */
 function quoteNote(body: PracticeAsk): string {
   if (!body.quote) return "";
@@ -68,6 +93,22 @@ function tutorMessage(body: PracticeAsk): string {
 }
 
 /**
+ * The tutor's instructions for this question, or why it can't be asked. Beside an open check (CT1) it is the check's
+ * tutor, except where the goal asks the learner to answer on their own (strict, or no outside help): a check there is
+ * closed-book. Anywhere else, while a check of this goal is open, the tutor waits.
+ */
+function instructionsFor(store: Store, goal: Goal, concept: Concept | null, body: PracticeAsk): string {
+  if (body.assessmentId) {
+    if (needsPledge(goal)) throw new HttpError(409, "exam_open", "This goal asks you to answer on your own, so checks are closed-book: the tutor is here again once it is finished.");
+    const questions = openCheckQuestions(store, goal, body.assessmentId);
+    if (!questions) throw new HttpError(409, "exam_closed", "This check isn't open.");
+    return checkTutorInstructions(store, goal, questions);
+  }
+  if (store.db.get("SELECT 1 AS open FROM assessments WHERE goal_id = ? AND status = 'open'", goal.id)) throw new HttpError(409, "exam_open", "A check of this goal is open: ask the tutor beside it. This one is here again once it is finished.");
+  return tutorInstructions(store, goal, concept);
+}
+
+/**
  * The tutor beside practice, outside a lesson (PT2): `POST /api/goals/:slug/practice/ask`, streamed
  * as the lesson's tutor is. The same tutor (the goal, the concept, what it knows of the learner),
  * with no lesson behind it; the conversation is the page's and is not kept.
@@ -75,13 +116,11 @@ function tutorMessage(body: PracticeAsk): string {
 export async function askPracticeTutor({ deps, store, home, req, res }: PracticeContext, slug: string): Promise<void> {
   const body = PracticeAskSchema.parse(await readJsonBody(req, 200_000));
   const { goal, concept } = goalAndConcept(store, slug, body.conceptId);
-  // A starting-point check or a checkpoint is closed-book: while one of this goal is open, this tutor waits.
-  if (store.db.get("SELECT 1 AS open FROM assessments WHERE goal_id = ? AND status = 'open'", goal.id)) throw new HttpError(409, "exam_open", "A check of this goal is open, and it is closed-book: the tutor is here again once it is finished.");
+  const systemPrompt = instructionsFor(store, goal, concept, body);
   const config = await loadConfig(home);
   if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
   const { send, abort } = openEventStream(res);
   try {
-    const systemPrompt = tutorInstructions(store, goal, concept);
     const content = tutorMessage(body);
     await withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id }, () =>
       streamWithFallback(

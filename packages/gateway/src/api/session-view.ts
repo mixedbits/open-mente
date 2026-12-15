@@ -16,6 +16,8 @@ interface ShownCheckQuestion {
   answer?: string | null;
   options?: string[];
   correctIndex?: number;
+  /** The objective it serves (LQ1), for the check's results by objective (GI3). */
+  objective?: string;
 }
 type ShownLesson = Omit<VerifiedLesson, "checkQuestions"> & { checkQuestions: ShownCheckQuestion[] };
 
@@ -37,7 +39,7 @@ function priorOf(store: Store, s: SessionRow): { lessons: number; estimate: numb
 
 /** Before it is answered: the question, its kind and a choice's options only (not the rubric, a problem's answer or the key). After: those too. */
 function shownCheckQuestion(q: CheckQuestion, answered: boolean): ShownCheckQuestion {
-  const shown = { question: q.question, kind: q.kind ?? "explain", ...(q.kind === "choice" ? { options: q.options ?? [] } : {}), ...(q.extra ? { extra: true } : {}) };
+  const shown = { question: q.question, kind: q.kind ?? "explain", ...(q.kind === "choice" ? { options: q.options ?? [] } : {}), ...(q.extra ? { extra: true } : {}), ...(q.objective ? { objective: q.objective } : {}) };
   if (!answered) return shown;
   return { ...shown, rubric: q.rubric, answer: q.answer ?? null, ...(q.kind === "choice" ? { correctIndex: q.correct ?? 0 } : {}) };
 }

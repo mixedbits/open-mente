@@ -42,7 +42,7 @@ export function NotesDrawer({ notebookId, notes, notFound, onClose, onChanged, o
 }
 
 /** The graph, docked beside the lesson. */
-export function GraphDrawer({ graph, onClose }: { graph: GraphPanelState; onClose: () => void }) {
+export function GraphDrawer({ graph, onClose, keep, onAsk }: { graph: GraphPanelState; onClose: () => void; keep?: { slug: string; sessionId: string | null }; onAsk?: (block: string, now: NonNullable<GraphPanelState["view"]> & { text: string }) => void }) {
   return (
     <aside className="tutor graph-drawer" aria-label="Graph">
       <div className="head-row">
@@ -50,7 +50,7 @@ export function GraphDrawer({ graph, onClose }: { graph: GraphPanelState; onClos
         <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
       </div>
       <Suspense fallback={<p className="hint">Loading…</p>}>
-        <GraphPanel start={graph.start} startSeq={graph.seq} />
+        <GraphPanel start={graph.start} startSeq={graph.seq} {...(graph.view ? { startView: graph.view } : {})} {...(keep ? { keep } : {})} {...(onAsk ? { onAsk } : {})} />
       </Suspense>
     </aside>
   );

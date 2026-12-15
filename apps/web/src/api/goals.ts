@@ -39,6 +39,12 @@ export interface Goal extends Required<Omit<GoalInput, "grade">> {
   createdAt: string;
 }
 
+/** What is left to a concept's next level, by the rules of D126 and what has been done (GI2). */
+export type NextStep =
+  | { to: "proficient"; estimate: number; enoughEvidence: boolean; /** A lesson's check begun and not finished, in a lesson still open; `passable`: 80% on it can still be reached. */ openCheck: { answered: number; total: number; passable: boolean } | null }
+  | { to: "mastered"; since: string; practised: boolean; /** The day (local midnight) from which later recall counts. */ recallFrom: string; laterAnswers: number; laterAverage: number | null }
+  | { to: null; since: string };
+
 export interface ConceptView {
   id: string;
   title: string;
@@ -66,6 +72,12 @@ export interface ConceptView {
   mastery: { estimate: number | null; confidence: number; evidenceCount: number };
   /** Lessons finished on this concept. */
   lessons: number;
+  /** What is left to its next level (GI2); null or absent with no work on it. */
+  nextStep?: NextStep | null;
+  /** Its mix-ups still open (misconceptions its answers showed and later work hasn't cleared). */
+  openMisconceptions?: string[];
+  /** Slips in the steps in its latest lessons, apart from its mix-ups (GI4). */
+  slips?: string[];
 }
 
 /** Proficient or Mastered: what unlocks what comes after a concept, and counts toward a goal's progress (D126). */
