@@ -31,9 +31,32 @@ const PURPOSE_LABEL: Record<string, string> = {
 };
 const SOURCE_LABEL: Record<string, string> = { builtin: "list price", openrouter: "OpenRouter, live", custom: "your price", local: "on this computer" };
 
-function cost(g: { costUsd: number; unpricedCalls: number; calls: number }): string {
-  if (g.unpricedCalls === g.calls && g.calls > 0) return "price unknown";
-  return formatUsd(g.costUsd) + (g.unpricedCalls > 0 ? " +?" : "");
+type Costed = { costUsd: number; unpricedCalls: number; calls: number };
+
+function allUnpriced(g: Costed): boolean {
+  return g.calls > 0 && g.unpricedCalls === g.calls;
+}
+
+/** What the priced calls cost. A "+" marks a sum that leaves out calls to a model with no price set. */
+export function cost(g: Costed): string {
+  if (allUnpriced(g)) return "price unknown";
+  if (g.unpricedCalls > 0) return `${formatUsd(g.costUsd)}+`;
+  return formatUsd(g.costUsd);
+}
+
+/** The hover beside a cost: which calls it leaves out, and how to count them. Null when it leaves out none. */
+export function unpricedNote(g: Costed): string | null {
+  if (g.unpricedCalls === 0) return null;
+  const calls = g.unpricedCalls === 1 ? "1 call" : `${g.unpricedCalls} calls`;
+  // A price applies to new calls only (the Prices panel says so): the note never promises to count these.
+  if (allUnpriced(g)) return `No price set for the model behind ${g.unpricedCalls === 1 ? "this call" : `these ${calls}`}. Set one under Prices below to count calls from now on.`;
+  return `Plus ${calls} to a model with no price set. Set its price under Prices below to count calls from now on.`;
+}
+
+function dayTitle(d: Costed & { key: string; tokens: number }): string {
+  const line = `${d.key}: ${formatTokens(d.tokens)} tokens, ${cost(d)}`;
+  const note = unpricedNote(d);
+  return note ? `${line}. ${note}` : line;
 }
 
 function Breakdown({ title, groups, label }: { title: string; groups: UsageGroup[]; label: (g: UsageGroup) => string }) {
@@ -55,7 +78,7 @@ function Breakdown({ title, groups, label }: { title: string; groups: UsageGroup
                   <span className="usage-bar" aria-hidden="true"><span style={{ width: `${Math.max(2, share * 100)}%` }} /></span>
                 </th>
                 <td className="num">{formatTokens(g.tokens)} tokens</td>
-                <td className="num strong">{cost(g)}</td>
+                <td className="num strong" title={unpricedNote(g) ?? undefined}>{cost(g)}</td>
               </tr>
             );
           })}
@@ -75,7 +98,7 @@ function Daily({ days }: { days: UsageGroup[] }) {
       <h2>By day</h2>
       <div className="usage-days" role="list">
         {days.map((d) => (
-          <div key={d.key} className="usage-day" role="listitem" title={`${d.key}: ${formatTokens(d.tokens)} tokens, ${cost(d)}`}>
+          <div key={d.key} className="usage-day" role="listitem" title={dayTitle(d)}>
             <span className="bar" style={{ height: `${Math.max(3, (value(d) / max) * 100)}%` }} />
             <span className="day-label">{new Date(d.key + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
           </div>
