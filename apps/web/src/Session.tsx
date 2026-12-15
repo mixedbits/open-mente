@@ -496,7 +496,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
 
   /** The middle of the page: the step the lesson is at, or what stands in for it while there is none. */
   function stepBody(phoneButton: ReactNode) {
-    if (summary) return summaryPanel({ summary, usage, refresh: bp?.refresh, onExit });
+    if (summary) return summaryPanel({ summary, usage, refresh: bp?.refresh, session: session ?? null, onExit });
     if (step === "warmup" && dueCards.length > 0) {
       return warmupStep({ slug, cards: dueCards, preparing, prep, cancelling, inQueue: onItsWay, onDone: warmupDone, onCancel: () => void cancel() });
     }

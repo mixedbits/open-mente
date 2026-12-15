@@ -311,7 +311,8 @@ describe("a lesson designed from the brief (LD1, D117)", () => {
     generateLesson({ streamer, config: ConfigSchema.parse({ models: { primary: "a/b" } }), resolve: async () => ({ provider: {} as never, modelId: "m", apiKey: "k" }) }, goal, c, { minutes: 20, remediation: [], prereqTitles: [], ...(standard !== undefined ? { standard } : {}) });
 
   it("is told the brief, where the learner stands, why they are learning and their syllabus entry, and keeps objectives, structure and a stretch task", { timeout: 180_000 }, async () => {
-    reply = { ...lesson, workedExamples: [], objectives: ["You will be able to compute a current from a voltage and a resistance.", " "], structure: "gradual-release", stretch: "Find a resistor at home and predict its current on a 9 V battery." };
+    // (Its check serves its objective (LQ1): no call is made to cover it.)
+    reply = { ...lesson, workedExamples: [], checkQuestions: [{ ...lesson.checkQuestions[0]!, objective: "O1" }], objectives: ["You will be able to compute a current from a voltage and a resistance.", " "], structure: "gradual-release", stretch: "Find a resistor at home and predict its current on a 9 V battery." };
     const { lesson: out } = await write(concept({ estimate: 0.62, confidence: 0.5, evidenceCount: 5 }, 1), " 4.2.1 Current, potential difference and resistance ");
     // The brief: the objective first, a named structure, Tomlinson's differentiation for the one learner, nothing invented.
     for (const part of ["Start from the objective", "Choose a structure", "Differentiate it (Tomlinson)", "readiness, interests and learning profile", "Never invent what has to be true"]) expect(seen).toContain(part);

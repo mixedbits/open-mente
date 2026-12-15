@@ -10,6 +10,7 @@ import { bandOf } from "../learner/band.ts";
 import { VerifierError } from "../verify/verifier.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { estimatePractice, quickEstimate } from "../usage/features.ts";
+import { assetsOf, checksOf } from "./session-context.ts";
 import { modelErrorMessage, openEventStream, practiceItems, publicItem, toHttp, type EventStream, type PracticeContext } from "./practice-shared.ts";
 
 const GenerateSchema = z.strictObject({
@@ -34,6 +35,36 @@ async function moreProblemsEstimate({ deps, store, home }: PracticeContext, conc
   });
 }
 
+/**
+ * The check of the latest lesson on this concept whose questions name its objectives (LQ1), with what was answered:
+ * for its results by objective (GI3). Null when no such lesson has an answer yet (lessons written before LQ1 name none).
+ */
+export function lastObjectiveCheck(store: Store, conceptId: string) {
+  // A concept studied in another goal (D93): its lessons are that concept's, as its score is.
+  const recent = store.db.all<{ id: string }>(
+    "SELECT id FROM sessions WHERE started_at IS NOT NULL AND json_extract(blueprint, '$.focus.conceptId') = ? ORDER BY started_at DESC LIMIT 10",
+    store.studiedAs(conceptId),
+  );
+  for (const { id } of recent) {
+    const s = store.session(id);
+    const lesson = assetsOf(s).lesson;
+    const checks = checksOf(s);
+    // One with an answer to a question of its own that names an objective it has.
+    const named = (index: number) => {
+      const q = lesson?.checkQuestions[index];
+      return !!q?.objective && !q.extra;
+    };
+    if (!lesson?.objectives?.length || !checks.some((c) => named(c.index))) continue;
+    return {
+      at: s.endedAt ?? s.startedAt,
+      objectives: lesson.objectives ?? [],
+      questions: lesson.checkQuestions.map((q) => ({ ...(q.objective ? { objective: q.objective } : {}), ...(q.extra ? { extra: true } : {}) })),
+      checks: checks.map((c) => ({ index: c.index, score: c.score })),
+    };
+  }
+  return null;
+}
+
 /** `GET /api/concepts/:id/practice`: the concept's practice page. */
 export async function sendConceptPractice(ctx: PracticeContext, conceptId: string): Promise<void> {
   const { store, res } = ctx;
@@ -49,6 +80,14 @@ export async function sendConceptPractice(ctx: PracticeContext, conceptId: strin
       supported: !!packFor(c),
       // Skills improve gradually: show the recent scores, not just the mastery estimate.
       trend: store.evidenceTrend(c.id),
+      // What the score is made of: the answers, how much each counts, and the one that moved it last (GI1).
+      working: store.scoreWorking(c.id),
+      // What is left to its next level (GI2).
+      nextStep: store.nextStep(c.id),
+      // Which objectives the latest lesson's check showed (GI3).
+      lastCheck: lastObjectiveCheck(store, c.id),
+      // Slips in the steps in its latest lessons, apart from its mix-ups (GI4).
+      slips: store.recentSlips(goal.id).get(c.id) ?? [],
       // Assessment questions stay with their assessment while it's open.
       // (Nor a worksheet's problems: those are answered on the worksheet.)
       // (Nor a programming problem written for a pure-math concept: still kept, not shown.)

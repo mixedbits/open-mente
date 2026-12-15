@@ -75,7 +75,7 @@ function reply(ctx: Context): string {
     return JSON.stringify({ score: 0.5, feedback: "Good start — what happens to the inner function's rate?", misconception: "thinks the inner function's rate doesn't matter" });
   }
   if (sys.includes("taking a quiz")) return JSON.stringify({ answers: [0] });
-  if (sys.includes("name the misconceptions")) return JSON.stringify({ misconceptions: ["forgets to multiply by the inner derivative"] });
+  if (sys.includes("name the misconceptions")) return JSON.stringify({ misconceptions: ["forgets to multiply by the inner derivative"], slips: ["copied 3 as 8 in the last step"] });
   return "Think of it as rates multiplying: if $g$ changes 3× as fast, so does $f(g)$.";
 }
 const streamer: Streamer = {
@@ -264,6 +264,9 @@ describe("a study session", { timeout: 180_000 }, () => {
     const r = await (await post(`/api/sessions/${sessionId}/complete`, { reflection: "Rates multiply." })).json();
     expect(r.summary).toMatchObject({ concept: "The chain rule", cardsAdded: 2, check: 67 }); // two written answers at 50%, and the multiple-choice one as last answered
     expect(r.summary.newMisconceptions).toEqual(["forgets to multiply by the inner derivative"]);
+    // Slips in the steps are kept apart, with the lesson, and are not misconceptions (GI4).
+    expect(r.summary.slips).toEqual(["copied 3 as 8 in the last step"]);
+    expect(store.recentSlips(store.getGoal(goalSlug).id).get(chain)).toEqual(["copied 3 as 8 in the last step"]);
     // Where the concept stands afterwards, so the page can say whether the roadmap moves on; and the lesson counts on the roadmap.
     const stands = store.concepts(store.getGoal(goalSlug).id).find((c) => c.id === chain)!;
     expect(r.summary.standing).toEqual({ estimate: stands.mastery.estimate, mastered: stands.status === "mastered", proficient: stands.status === "proficient" });

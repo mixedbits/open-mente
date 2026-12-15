@@ -4,6 +4,7 @@ import type { Extension } from "../planner/extend.ts";
 import { Db } from "./db.ts";
 import { StateError } from "./errors.ts";
 import type { ConceptStatus, Grader, MasteryEstimate } from "./mastery.ts";
+import type { MixUpGroup, NextStep, ScoreWorking } from "./insight.ts";
 import { changeRoadmap, type RoadmapChange } from "./roadmap-change.ts";
 import type { CardView, ConceptInput, ConceptView, ExtensionView, Goal, GoalInput, GoalPatch, ItemRow, JournalEntry, Learner, MilestoneView, PlanView, Profile, QueueRow, QueueState, SessionRow, SessionStatus, SourceView, TargetLevel, WorksheetRow } from "./store-types.ts";
 import type { StoreContext } from "./store/context.ts";
@@ -322,6 +323,26 @@ export class Store {
   /** The concept's graded evidence over time, oldest first (the last `limit`): a skill's rubric trend (P3). */
   evidenceTrend(conceptId: string, limit = 12): { score: number; kind: string; ts: string }[] {
     return evidence.evidenceTrend(this.#ctx, conceptId, limit);
+  }
+
+  /** What the concept's score is made of: its newest answers, each with how much it counts, and the one that moved it last (GI1). */
+  scoreWorking(conceptId: string): ScoreWorking {
+    return evidence.scoreWorking(this.#ctx, conceptId);
+  }
+
+  /** What is left to the concept's next level, by the rules of D126 and what has been done (GI2); null with no work on it. */
+  nextStep(conceptId: string): NextStep | null {
+    return evidence.nextStep(this.#ctx, conceptId);
+  }
+
+  /** The open mix-ups that come back across this learner's concepts, grouped (GI4). */
+  recurringMixUps(learnerId: string): MixUpGroup[] {
+    return evidence.recurringMixUps(this.#ctx, learnerId);
+  }
+
+  /** The slips in the steps found in the latest finished lessons on each concept of a goal, by concept (GI4). */
+  recentSlips(goalId: string): Map<string, string[]> {
+    return evidence.recentSlips(this.#ctx, goalId);
   }
 
   addMisconception(conceptId: string, description: string): number {

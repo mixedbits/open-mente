@@ -1,6 +1,7 @@
 import { atLeastProficient, type ConceptView } from "../api.ts";
 import { Reviews } from "../Reviews.tsx";
 import { conceptLabel, conceptProgress, MASTERED_AT } from "./conceptText.ts";
+import { rowMistakes, rowMistakesTitle } from "./mistakes.ts";
 import { RowActions } from "./rowActions.tsx";
 import { BreakDownPanel, BuildAgainPanel, LinkingPanel } from "./rowPanels.tsx";
 import type { RowTools } from "./rowTools.ts";
@@ -15,6 +16,15 @@ function ConceptProgress({ c }: { c: ConceptView }) {
       <span>{p.text}</span>
     </span>
   );
+}
+
+/** Its open mix-ups and recent slips, under its progress (GI4); what to do about each on hover. */
+function ConceptMistakes({ c }: { c: ConceptView }) {
+  // Studied in another goal (D93): its mistakes are recorded there.
+  if (c.sameAs) return null;
+  const text = rowMistakes(c.openMisconceptions, c.slips);
+  if (!text) return null;
+  return <span className="concept-mistakes" title={rowMistakesTitle(c.openMisconceptions, c.slips)}>{text}</span>;
 }
 
 /** The concept's label at the end of its row. */
@@ -40,6 +50,7 @@ export function ConceptRow({ c, index, rows }: { c: ConceptView; index: number |
         {c.id === next?.id && conceptLabel(c, next, byId, goal.mode)?.label === "Up next" && <span className="concept-label up-next">Up next</span>}
         {c.title}
         <ConceptProgress c={c} />
+        <ConceptMistakes c={c} />
       </span>
       <span className="row-end">
         <ConceptBadge c={c} rows={rows} />
