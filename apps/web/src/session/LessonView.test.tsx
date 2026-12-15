@@ -22,3 +22,14 @@ describe("a lesson section's heading", () => {
     expect(html).toContain("<h2>Normalization: the particle is somewhere</h2>");
   });
 });
+
+describe("a figure from the learner's document", () => {
+  it("draws a formula in its caption instead of showing its TeX", () => {
+    const lesson = { intro: "An intro.", sections: [{ heading: "H", body: "A body.", figures: [{ id: "f1", caption: "The plot of $y = x^2$", page: 4 }] }], workedExamples: [], keyIdeas: [], commonMistakes: [] } as unknown as Lesson;
+    const html = renderToStaticMarkup(<LessonView lesson={lesson} />);
+    const caption = html.match(/<span class="figure-text">(.*?)<\/span><span class="hint figure-source">/s)?.[1] ?? "";
+    expect(caption).toContain("katex");
+    expect(caption).not.toContain("$y");
+    expect(caption).toContain("The plot of ");
+  });
+});
