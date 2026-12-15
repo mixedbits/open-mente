@@ -163,7 +163,10 @@ export function figure(
         high = Math.max(high, spec.range.max);
       }
     });
-    const y = Number.isFinite(low) && Number.isFinite(high) ? ([low, high] as [number, number]) : undefined;
+    let y = Number.isFinite(low) && Number.isFinite(high) ? ([low, high] as [number, number]) : undefined;
+    // Where an equation holds, or a region, is worked out over the range both ways: the view is that square, at one
+    // scale (a curve beside it that runs further, y = x^2, leaves it at the edge rather than squeezing it).
+    if (square) y = [spec.range.min, spec.range.max];
     layout = { ...base, xaxis: axis(names[0], [spec.range.min, spec.range.max]), yaxis: { ...axis(names[1], y), ...(square ? { scaleanchor: "x" } : {}) } };
   } else {
     const r3 = range3(spec.range);

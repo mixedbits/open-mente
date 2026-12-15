@@ -4,6 +4,7 @@ import type { CheckResult, Estimate, SessionView } from "../api.ts";
 import { ActionCost } from "../CostEstimate.tsx";
 import { TeachBack } from "../TeachBack.tsx";
 import { CheckQuestion } from "./CheckQuestion.tsx";
+import { ObjectiveResults, objectiveResults } from "./objectiveResults.tsx";
 import { writesFormulas } from "./steps.ts";
 
 type Lesson = NonNullable<SessionView["lesson"]>;
@@ -56,6 +57,8 @@ export function checkStep({ session, lesson, phoneButton, moreBusy, moreError, m
       {lesson.checkQuestions.map((q, i) => (
         <CheckQuestion key={i} sessionId={session.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session.progress.checks.find((c) => c.index === i)} band={session.band ?? null} onAsk={onAsk} formulas={writesFormulas(session)} onAnswered={onAnswered} />
       ))}
+      {/* Which objectives the answers so far have shown (GI3). */}
+      <ObjectiveResults results={objectiveResults(lesson.objectives, lesson.checkQuestions, session.progress.checks)} />
       {/* More to practise on, while checking: written now (math problems are proved first), added below. */}
       {lesson.checkQuestions.length < 12 && moreChecks({ lesson, busy: moreBusy, error: moreError, cost: moreCost, onMore })}
       {session.teach && <TeachBack sessionId={session.id} concept={session.blueprint.focus?.title ?? lesson.title} initial={session.teach} />}

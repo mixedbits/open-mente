@@ -65,6 +65,8 @@ export const DEFAULT_SESSION_CALLS: Partial<Record<Purpose, [number, number]>> =
   grade: [2, 3],
   diagnose: [0, 1],
   answer_check: [0, 1],
+  // A lesson may ask for a check question for an objective it left without one (LQ1).
+  checks: [0, 1],
   tutor: [0, 2],
   transcript: [1, 1],
 };

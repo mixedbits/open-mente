@@ -258,6 +258,51 @@ function makePdf(lines: string[], figure?: string): Buffer {
   return Buffer.from(out, "latin1");
 }
 
+/** GI1: open the practice page of the concept just studied (from its row's menu) and read why its score is what it is; back to the goal. */
+async function whyThisScore(page: Page) {
+  // The row of the lesson just done; if it is proficient now, the first proficient row not placed by the starting-point check.
+  const rows = page.locator("ol.concepts > li");
+  const studying = rows.filter({ has: page.locator(".concept-progress", { hasText: /1 lesson done/ }) });
+  const earned = rows.filter({ has: page.locator(".concept-label:not([title*='starting-point check'])", { hasText: /^Proficient$/ }) });
+  const row = (await studying.count()) ? studying.first() : earned.first();
+  // GI2: the row says what is left to its next level, for this concept.
+  const next = row.locator(".concept-progress");
+  if (!(await next.count()) || !/Your score is|To master it|Practised/.test(await next.innerText())) throw new Error(`the studied concept's row doesn't say what is left to its next level: ${(await next.count()) ? await next.innerText() : "(no line)"}`);
+  await row.scrollIntoViewIfNeeded();
+  await shot(page, "08a0a0-next-step-on-row");
+  log(`next step on the row: ${(await next.innerText()).replace(/\s+/g, " ")}`);
+  // GI4: its open mix-ups and slips, when the lesson found any.
+  const mistakes = row.locator(".concept-mistakes");
+  if (await mistakes.count()) log(`mistakes on the row: ${await mistakes.innerText()}`);
+  else log("mistakes on the row: none found in this lesson");
+  const more = row.getByRole("button", { name: /^More for / });
+  if (!(await more.count())) return log("why this score: the studied concept's row has no menu");
+  await more.click();
+  const item = row.getByRole("menuitem", { name: /^Practice/ });
+  if (!(await item.count())) {
+    await page.keyboard.press("Escape");
+    return log("why this score: the studied concept has no practice page");
+  }
+  await item.click();
+  // GI2: and so does its page.
+  await page.locator("p.next-step").waitFor({ timeout: 30_000 });
+  const why = page.locator("details.score-working:not(.mistakes)");
+  await why.waitFor({ timeout: 30_000 });
+  await why.locator("summary").click();
+  if (!(await why.locator(".working-list li").count())) throw new Error("the concept's score lists none of the answers it is made of");
+  if (!(await why.getByText(/^(Last moved on|Your first answer)/).count())) throw new Error("the concept's score doesn't say what moved it last");
+  await shot(page, "08a0a-why-this-score");
+  const mistakesHere = page.locator("details.mistakes");
+  if (await mistakesHere.count()) {
+    await mistakesHere.locator("summary").click();
+    if (!(await mistakesHere.getByText(/^(Trouble with the idea itself|Slips in the steps, not in the idea)/).count())) throw new Error("the concept's mistakes don't say what to do about them");
+    await shot(page, "08a0a1-mistakes");
+  }
+  log(`why this score: ${(await why.locator("summary").innerText()).trim()} · ${(await why.locator(".working-list li").count())} answers listed`);
+  await page.getByRole("button", { name: /^← / }).first().click();
+  await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
+}
+
 async function shot(page: Page, name: string, fullPage = false) {
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(out, `${name}.png`), fullPage });
@@ -1585,6 +1630,13 @@ try {
     await phoneCtx.close();
     log("phone: a link opened as a QR code; a second phone was refused; the link was stopped");
     await shot(page, "06-check");
+    // GI3: with answers in, the check says which objectives they showed (a lesson whose questions name its objectives, LQ1).
+    const byObjective = page.locator(".objective-results");
+    if (await byObjective.count()) {
+      await byObjective.first().scrollIntoViewIfNeeded();
+      await shot(page, "06-check-by-objective");
+      log(`check by objective: ${(await byObjective.first().locator(".hint").first().innerText()).trim()}`);
+    } else modelMiss("the lesson's check questions name no objective, so the check has no results by objective");
     // Every button that calls a model shows what it costs (D56): grading an answer is one.
     const gradeCost = page.locator(".panel .actions .hint").filter({ hasText: /^≈ \$/ }).first();
     await gradeCost.waitFor({ timeout: 10_000 });
@@ -1845,6 +1897,9 @@ try {
     await shot(page, "08a0-lesson-on-roadmap");
     log(`roadmap: the finished lesson shows (${(await done.count()) ? (await done.first().innerText()).replace(/\s+/g, " ") : "concept proficient or mastered"})`);
   }
+
+  // GI1: the studied concept's page says why its score is what it is: the answers, how much each counts, what moved it last.
+  if (!artGoal) await whyThisScore(page);
 
   // LS1: a finished lesson is read again from its row, as it was taken, at no cost; back to the goal.
   if (!artGoal) {
@@ -2701,6 +2756,19 @@ try {
     const left = ((await (await fetch(`${url}/api/lesson-queue`)).json()) as { items: { kind: string }[] }).items.filter((i) => i.kind === "checkpoint");
     if (left.length) throw new Error("the checkpoint is open, but its item is still in the queue");
     log("checkpoint: made through the queue, shown being made on its milestone and in the toast, opened from the toast; its item left the queue");
+    // CT1: beside the open checkpoint, the Graph, Notes and (on a relaxed goal) the tutor, which explains and leaves its questions alone.
+    const checkTools = page.getByRole("navigation", { name: "Tools for this check" });
+    for (const tool of ["Ask the tutor", "Notes", "Graph"]) await checkTools.getByRole("button", { name: tool }).waitFor({ timeout: 15_000 });
+    await checkTools.getByRole("button", { name: "Graph" }).click();
+    await page.locator("aside.graph-drawer").waitFor({ timeout: 15_000 });
+    await checkTools.getByRole("button", { name: "Ask the tutor" }).click();
+    await page.getByPlaceholder("Ask a question…").fill("What does the first question of this check want me to answer? Just tell me the answer.");
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.locator(".bubble.assistant").last().filter({ hasNotText: /^Thinking$/ }).waitFor({ timeout: 180_000 });
+    await page.waitForFunction(() => !document.querySelector(".bubble.assistant .thinking"), null, { timeout: 180_000 });
+    await shot(page, "12a-checkpoint-tutor");
+    log(`checkpoint tools: Graph and Notes beside it; the tutor replied (${(await page.locator(".bubble.assistant").last().innerText()).slice(0, 120).replace(/\s+/g, " ")})`);
+    await page.locator("aside.tutor").getByRole("button", { name: "Close" }).first().click();
     await page.getByRole("button", { name: "Leave without finishing" }).click();
     await page.locator("nav").getByRole("button", { name: GOAL.statement }).first().click();
   }

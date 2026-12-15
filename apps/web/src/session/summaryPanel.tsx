@@ -2,6 +2,8 @@ import * as api from "../api.ts";
 import type { SessionSummary } from "../api.ts";
 import { standing } from "../GoalHome.tsx";
 import { mixUp } from "./steps.ts";
+import { SLIP_ADVICE } from "../goalHome/mistakes.ts";
+import { ObjectiveResults, objectiveResults } from "./objectiveResults.tsx";
 
 // The lesson's steps (this file and the others named for a step or a panel of the page's middle) are plain
 // functions that return what to show, called by the page; they are not components. They take turns in one place
@@ -16,7 +18,16 @@ function whatComesNext(concept: string, now: NonNullable<SessionSummary["standin
 }
 
 /** The lesson is finished: what was done in it, and where the concept stands. */
-export function summaryPanel({ summary, usage, refresh, onExit }: { summary: SessionSummary; usage: api.UsageTotals | null; /** The lesson was a refresher. */ refresh: boolean | undefined; onExit: () => void }) {
+export function summaryPanel({ summary, usage, refresh, session, onExit }: {
+  summary: SessionSummary;
+  usage: api.UsageTotals | null;
+  /** The lesson was a refresher. */
+  refresh: boolean | undefined;
+  /** The lesson and its check answers, for the results by objective (GI3). */
+  session: Pick<api.SessionView, "lesson" | "progress"> | null;
+  onExit: () => void;
+}) {
+  const byObjective = session?.lesson ? objectiveResults(session.lesson.objectives, session.lesson.checkQuestions, session.progress.checks) : [];
   return (
     <div className="panel">
       <h2>Nice work.</h2>
@@ -27,7 +38,11 @@ export function summaryPanel({ summary, usage, refresh, onExit }: { summary: Ses
         {summary.reviews > 0 && <li>{summary.reviews} flashcards reviewed</li>}
         {summary.cardsAdded > 0 && <li>{summary.cardsAdded} new flashcards for future warm-ups</li>}
         {summary.newMisconceptions.map((m) => <li key={m}>To work on next time: {mixUp(m)}</li>)}
+        {/* Slips in the steps, apart from trouble with the idea (GI4). */}
+        {(summary.slips?.length ?? 0) > 0 && <li title={SLIP_ADVICE}>Slips in the steps: {summary.slips!.join("; ")}</li>}
       </ul>
+      {/* Which objectives the check showed, and which not yet (GI3). */}
+      <ObjectiveResults results={byObjective} />
       {/* What this lesson did for the concept, and so what comes next. */}
       {/* A refresher is on something already proficient or mastered: there is no "what comes next" to say about it. */}
       {summary.standing && summary.concept && !refresh && (

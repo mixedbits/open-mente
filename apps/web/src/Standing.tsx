@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { TranscriptFact } from "./api.ts";
+import type { MixUpGroup, TranscriptFact } from "./api.ts";
+import { RECURRING_ADVICE } from "./goalHome/mistakes.ts";
+import { mixUp } from "./session/steps.ts";
 import type { StandingDiversity, StandingGap } from "./api.ts";
 import type { ExamReady, StandingEntry, StandingExamView, StandingRung, StandingState, StandingSubfield } from "./api.ts";
 import type { StandingExamStart } from "./StandingExam.tsx";
@@ -165,6 +167,37 @@ function Subfield({ s, ready, latest, gap, diversity, examEstimate, onExam, onGo
   );
 }
 
+/** Mix-ups that come back across concepts (GI4), grouped from what your answers showed, with the concepts each is open on. */
+function MixUpsPanel({ groups, onGoal }: { groups: readonly MixUpGroup[]; onGoal: (slug: string) => void }) {
+  if (groups.length === 0) return null;
+  return (
+    <details className="panel transcript mixups-panel">
+      <summary>
+        <strong>Mix-ups that come back</strong> <span className="muted">{groups.length} across your concepts</span>
+      </summary>
+      <p className="hint">{RECURRING_ADVICE}</p>
+      <ul>
+        {groups.map((g) => (
+          <li key={g.description}>
+            <span>
+              {mixUp(g.description)}
+              <span className="muted">
+                {" "}in{" "}
+                {g.concepts.map((c, i) => (
+                  <span key={c.id}>
+                    {i > 0 && ", "}
+                    <button type="button" className="link" title={`In “${c.goal}”: ${mixUp(c.description)}`} onClick={() => onGoal(c.goalSlug)}>{c.title}</button>
+                  </span>
+                ))}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 const FACT_KIND: Record<TranscriptFact["kind"], string> = { mistake: "Recurring mistake", works: "What works", prefers: "Prefers", note: "Note" };
 
 /** What a field's tutor has noted about you (K4): every note with its source, and a way to delete it. */
@@ -295,6 +328,7 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
           <TranscriptPanel title={`What your ${f.field} tutor has noted about you`} facts={facts.filter((x) => x.field === f.field)} onDelete={removeFact} />
         </div>
       ))}
+      <MixUpsPanel groups={state?.mixUps ?? []} onGoal={onGoal} />
       <Connections />
       <FeatureUsageLine what="standing, exams, connections and your tutors' notes" usage={state?.usage} />
 

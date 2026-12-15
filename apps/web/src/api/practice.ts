@@ -1,6 +1,6 @@
 import { ApiError, call, readEvents, send } from "./http.ts";
 import type { ArtworkLabel } from "./art.ts";
-import type { ConceptView } from "./goals.ts";
+import type { ConceptView, NextStep } from "./goals.ts";
 import type { Band } from "./session.ts";
 import type { Estimate } from "./usage.ts";
 
@@ -62,6 +62,30 @@ export interface PracticeItem {
   answer?: string;
 }
 
+/** An answer as part of a concept's score (GI1): what it was, its grade, and its share of the estimate. */
+export interface CountedAnswer {
+  ts: string;
+  kind: string;
+  score: number;
+  grader: "deterministic" | "llm" | "self";
+  artifactRef: string | null;
+  /** What the answer was to (a check question's wording), or how it was given ("teach-back", "marked by hand"). */
+  note: string | null;
+  /** How much of the estimate it carries, 0..1. */
+  share: number;
+}
+
+/** What a concept's score is made of (GI1). */
+export interface ScoreWorking {
+  estimate: number | null;
+  /** The newest answers, newest first. */
+  answers: CountedAnswer[];
+  /** The older answers not listed: how many, and what they carry together. */
+  rest: { count: number; share: number };
+  /** The last time work was recorded: the estimate before and after it. */
+  lastMove: { ts: string; before: number | null; after: number } | null;
+}
+
 export interface PracticeState {
   goal: { slug: string; statement: string; mode: string };
   /** The age band of the goal's grade (PW1: the youngest get no formula box). */
@@ -71,6 +95,14 @@ export interface PracticeState {
   items: PracticeItem[];
   /** Recent graded scores for the concept, oldest first: a skill's rubric trend. */
   trend?: { score: number; kind: string; ts: string }[];
+  /** What the concept's score is made of (GI1). */
+  working?: ScoreWorking;
+  /** What is left to its next level (GI2). */
+  nextStep?: NextStep | null;
+  /** Slips in the steps in its latest lessons, apart from its mix-ups (GI4). */
+  slips?: string[];
+  /** The check of the latest lesson on it whose questions name its objectives, with what was answered (GI3). */
+  lastCheck?: { at: string | null; objectives: string[]; questions: { objective?: string; extra?: boolean }[]; checks: { index: number; score: number }[] } | null;
   /** What "5 more problems" would take with the drill model; null when it couldn't be worked out quickly. */
   estimate?: Estimate | null;
 }
@@ -133,7 +165,7 @@ export async function generatePractice(
 /** Ask the tutor beside practice, outside a lesson (PT2): streamed; the conversation is the page's. `signal` stops it (the page was left). */
 export async function askPracticeTutor(
   slug: string,
-  body: { question: string; quote: string | null; problem: boolean; conceptId: string | null; history: { role: "user" | "assistant"; text: string }[] },
+  body: { question: string; quote: string | null; problem: boolean; conceptId: string | null; history: { role: "user" | "assistant"; text: string }[]; /** Asked beside an open check (CT1). */ assessmentId?: string | null },
   onDelta: (t: string) => void,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -141,7 +173,7 @@ export async function askPracticeTutor(
     method: "POST",
     headers: { "content-type": "application/json" },
     ...(signal ? { signal } : {}),
-    body: JSON.stringify({ question: body.question, ...(body.quote ? { quote: body.quote, ...(body.problem ? { about: "problem" } : {}) } : {}), ...(body.conceptId ? { conceptId: body.conceptId } : {}), history: body.history }),
+    body: JSON.stringify({ question: body.question, ...(body.quote ? { quote: body.quote, ...(body.problem ? { about: "problem" } : {}) } : {}), ...(body.conceptId ? { conceptId: body.conceptId } : {}), ...(body.assessmentId ? { assessmentId: body.assessmentId } : {}), history: body.history }),
   });
   if (!res.ok) throw new ApiError(((await res.json().catch(() => ({}))) as { message?: string }).message ?? `The tutor couldn't answer (${res.status}).`);
   let error: string | null = null;
