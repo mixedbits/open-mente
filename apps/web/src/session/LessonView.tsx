@@ -1,6 +1,6 @@
 import * as api from "../api.ts";
 import type { SessionView } from "../api.ts";
-import { MathText } from "../MathText.tsx";
+import { InlineText, MathText } from "../MathText.tsx";
 import { ResourceTitle } from "../ResourceTitle.tsx";
 import { TutorArtworks } from "../TutorArtworks.tsx";
 
@@ -126,7 +126,8 @@ function DocFigures({ figures }: { figures: NonNullable<Section["figures"]> }) {
 function LessonSection({ section: s, figureFrom }: { section: Section; figureFrom: number }) {
   return (
     <section className="lesson-section">
-      <h2>{s.heading}</h2>
+      {/* A heading may hold a formula ("The Born rule: $|\Psi|^2$ …"): drawn like the text below it. */}
+      <h2><InlineText text={s.heading} /></h2>
       {/* As in a textbook: a figure above the text that discusses it, numbered through the lesson, with a caption. */}
       <TutorArtworks works={s.artworks ?? []} figureFrom={figureFrom} />
       {/* Figures from the learner's own course document (D97): above the text written around them, with caption and page. */}
