@@ -73,10 +73,6 @@ function inline(text: string, opts: TypstOptions): string {
   return out.join("");
 }
 
-/**
- * Markdown with LaTeX (as lessons and problems are written) as Typst markup: paragraphs, lists,
- * fenced code, display and inline math, bold, italic and inline code. Anything else stays as text.
- */
 /** A paragraph's lines as the sheet sets them: a bulleted or numbered list, or running text (a heading's marks dropped). */
 function paragraphToTypst(lines: string[], opts: TypstOptions): string {
   const bullet = /^[-*+]\s+/;
@@ -117,26 +113,37 @@ function tableRuns(lines: string[]): { table: boolean; lines: string[] }[] {
   return runs;
 }
 
-/** A table row's cells: split at its bars, but not at a bar inside a formula ($|x|$) or one written as \|. */
+/**
+ * A table row's cells: split at its bars, but not at a bar inside a formula ($|x|$) or one written as \|. Which "$"
+ * opens a formula and which is a price ($3) is `mathEnd`'s to say, as for the rest of the text.
+ */
 export function tableCells(row: string): string[] {
   const inner = row.trim().replace(/^\|/, "").replace(/\|$/, "");
   const cells: string[] = [];
   let cell = "";
-  let inMath = false;
-  for (let i = 0; i < inner.length; i++) {
+  let i = 0;
+  while (i < inner.length) {
     const c = inner[i]!;
     if (c === "\\" && inner[i + 1] === "|") {
       cell += "|";
+      i += 2;
+      continue;
+    }
+    // A formula is taken whole, bars and all.
+    const end = c === "$" ? mathEnd(inner, i) : -1;
+    if (end > i) {
+      cell += inner.slice(i, end + 1);
+      i = end + 1;
+      continue;
+    }
+    if (c === "|") {
+      cells.push(cell.trim());
+      cell = "";
       i++;
       continue;
     }
-    if (c === "$") inMath = !inMath;
-    if (c === "|" && !inMath) {
-      cells.push(cell.trim());
-      cell = "";
-      continue;
-    }
     cell += c;
+    i++;
   }
   cells.push(cell.trim());
   return cells;
@@ -163,6 +170,10 @@ function tableToTypst(rows: string[], opts: TypstOptions): string {
   return `#table(columns: ${columns}, align: ${align}, stroke: 0.5pt + luma(150), inset: 5pt, table.header(${fit(head).map((c) => `[#strong(${c})]`).join(", ")}), ${body.join(", ")})`;
 }
 
+/**
+ * Markdown with LaTeX (as lessons and problems are written) as Typst markup: paragraphs, lists,
+ * fenced code, display and inline math, bold, italic and inline code, and tables (T32). Anything else stays as text.
+ */
 export function markdownToTypst(text: string, opts: TypstOptions = {}): string {
   const blocks: string[] = [];
   // Fenced code first: nothing inside it is Markdown.

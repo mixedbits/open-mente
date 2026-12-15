@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { cleanSvg, drawAll, loadMath, SHEET_FORMULAS, type DrawMath } from "./math.ts";
 import { compileTypst, worksheetPdf } from "./pdf.ts";
-import { markdownToTypst, sheetToTypst, typstString, type Sheet } from "./typst.ts";
+import { markdownToTypst, sheetToTypst, tableCells, typstString, type Sheet } from "./typst.ts";
 
 const SHEET: Sheet = {
   title: 'Fractions: "Friday" review',
@@ -73,6 +73,10 @@ describe("text into Typst (D103, WS2)", () => {
     expect(out.match(/\[\]/g)?.length).toBe(1);
     // Right after a line of text, in the same paragraph, it is still a table.
     expect(markdownToTypst("Values:\n| x | y |\n|---|---|\n| 1 | 2 |")).toContain("#table(columns: 2");
+    // A price is not a formula: its bar still splits the cells (and an escaped dollar too).
+    expect(tableCells("| Pen | $3 | 2 |")).toEqual(["Pen", "$3", "2"]);
+    expect(tableCells("| \\$5 | x |")).toEqual(["\\$5", "x"]);
+    expect(tableCells("| $|x|$ | $3 |")).toEqual(["$|x|$", "$3"]);
     // Bars with no rule line under the first row are text.
     expect(markdownToTypst("| a | b |\n| c | d |")).not.toContain("#table(");
     // Whatever a cell holds, it is a string value.
