@@ -333,12 +333,12 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 
 **Graphing track** (2026-12-15): the Graph tab (GR1–GR5) grows into a full graphing calculator, on a par with the best web graphing calculators, built here and drawn on this computer. In order of return:
 - **GC1 Sliders:** a letter with no value gets a slider (range and step editable, play to animate), so a family of curves can be explored by dragging.
-- **GC2 Read the graph:** trace a curve with its coordinates; zeros, extrema and intersections marked and clickable; zoom and pan by mouse, trackpad and keys, with a zoom-to-fit.
+- **GC2 Read the graph:** zeros, extrema and intersections marked and clickable, with their coordinates; trace along a curve with the keys; zoom with the trackpad and keys (mouse zoom, pan, reset and hover coordinates are there already).
 - **GC3 More kinds of expression:** inequalities with shaded regions; parametric curves; domain restrictions (`y = x^2 {0 < x < 2}`) and piecewise functions; points and lists of points; vertical lines and implicit curves at full quality.
 - **GC4 Tables and data:** a table of x and y values (typed or pasted), plotted as points, with regression (linear, quadratic, exponential, power) showing its equation and r².
 - **GC5 Statistics and calculus helpers:** derivatives drawn from a function (`f'(x)`), the area under a curve shaded with its value, sums and lists; a histogram or box plot of a list.
-- **GC6 A graph to keep:** save a graph with a lesson, a notebook or a goal, open it again later, and put one in a tutor answer or a worksheet; export as a picture.
-- **GC7 Speed and limits:** heavy expressions (T10's `range(0, 1e9)`) stop with a message instead of freezing; many curves and fine detail stay smooth.
+- **GC6 A graph to keep:** save a graph from the Graph tab with a lesson, a notebook or a goal, open it again later, and put a saved graph on a worksheet or in a question to the tutor (saving a picture is there already).
+- **GC7 Speed and limits:** heavy expressions stop with a message instead of running on (reading `y = range(0, 1e9)` takes minutes today); many curves and fine detail stay smooth.
 - **GC8 Accessible graphs:** a described graph for screen readers (what each curve does, its key points) and keyboard tracing.
 
 **Second-brain track** (Joel, 2026-12-11; positioning in [`docs/POSITIONING.md`](docs/POSITIONING.md), headline "Your personal university.": courses, research, an extension of your mind). Not a note app: each step turns something you saved into something you know. In order of return:
