@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Estimate, SessionView } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
+import { isGraphBlock } from "./graphSaved.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
 import { replyParts, type OfferedWorksheet } from "./suggested.ts";
@@ -18,9 +19,16 @@ export type TutorMessage = SessionView["messages"][number];
 export type TutorSend = (
   question: string,
   onDelta: (text: string) => void,
-  opts: { graded: boolean; onChecking: () => void; quote: string | null; /** The quote is a problem being worked on. */ problem: boolean; /** The conversation before this question. */ history: TutorMessage[] },
+  opts: { graded: boolean; onChecking: () => void; quote: string | null; /** The quote is a problem being worked on. */ problem: boolean; /** The quote is a graph from the Graph tab (GC6). */ graph: boolean; /** The conversation before this question. */ history: TutorMessage[] },
 ) => Promise<void>;
 
+
+/** What is asked when a quote is sent with an empty box. */
+function askedOf(problem: boolean, graph: boolean): string {
+  if (problem) return "Can you help me get started on this problem?";
+  if (graph) return "Can you explain this graph?";
+  return "Can you explain this?";
+}
 
 /** A user message that ends with a blank line and quoted lines ("> …"): the question, then the highlighted passage. */
 function quoted(text: string): { quote: string | null; rest: string } {
@@ -139,7 +147,8 @@ export function TutorDrawer({
 
   async function ask() {
     // With a highlighted passage, an empty box means "explain this".
-    const q = question.trim() || (quote ? (quoteIsProblem ? "Can you help me get started on this problem?" : "Can you explain this?") : "");
+    const aboutGraph = isGraphBlock(quote) && !quoteIsProblem;
+    const q = question.trim() || (quote ? askedOf(quoteIsProblem, aboutGraph) : "");
     const aboutProblem = !!quote && quoteIsProblem;
     if (!q) return;
     const about = quote;
@@ -160,7 +169,7 @@ export function TutorDrawer({
           text += d;
           setMessages([...base, { role: "assistant", text, ts: "" }]);
         },
-        { graded, onChecking: () => setChecking(true), quote: about, problem: aboutProblem, history: messages },
+        { graded, onChecking: () => setChecking(true), quote: about, problem: aboutProblem, graph: aboutGraph, history: messages },
       );
     } catch (e) {
       setError((e as Error).message);

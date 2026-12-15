@@ -1048,6 +1048,13 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .graph-range { display: flex; align-items: center; gap: 8px; }
 .graph-range input { width: 80px; }
 .graph-sliders { display: grid; gap: 6px; }
+.graph-keep { display: grid; gap: 6px; }
+.graph-save { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.graph-save input[type="text"] { flex: 1; min-width: 160px; }
+.graph-saved ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.graph-saved li { display: flex; align-items: center; gap: 6px; }
+.worksheet-graphs { display: grid; gap: 12px; margin: 12px 0; }
+.worksheet-graph { display: grid; gap: 4px; justify-items: start; }
 .graph-table { display: grid; gap: 6px; }
 .graph-table textarea { font-family: var(--mono, ui-monospace, monospace); font-size: 13px; }
 .graph-table-fit { display: flex; align-items: center; gap: 10px; }

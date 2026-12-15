@@ -4,6 +4,9 @@ import { range3, readGraphs, sampleCurve, sampleGrid, sampleVolume, withEquation
 import { areaTrace, COLOURS, figure, implicitTrace, parametricTrace, pointsTrace, regionTraces, statsTrace } from "./graphPlot.ts";
 import { GraphSliders } from "./GraphSliders.tsx";
 import { GraphTable } from "./GraphTable.tsx";
+import { GraphKeep } from "./GraphKeep.tsx";
+import { graphBlockOf } from "./graphSaved.ts";
+import type { SavedGraph } from "./api/graphs.ts";
 import { fitTable, readTable, type Fit, type FitKind } from "./graphFit.ts";
 import { SLIDER, sliderLetters, withSliders, type Slider } from "./graphSliders.ts";
 import { keyPoints, type KeyPoint } from "./graphPoints.ts";
@@ -71,11 +74,22 @@ const css = (name: string, fallback: string) => getComputedStyle(document.docume
  * holds. Drawn on this computer from what is typed; no model is called and nothing is sent. Up to ten functions,
  * one a line, share one graph, each in its own colour (GR5).
  */
-export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to start from (one selected in the lesson). */ start?: string; /** Changes each time one is chosen, even the same one again. */ startSeq?: number }) {
+export function GraphPanel({ start = "", startSeq = 0, startView, keep, onAsk }: {
+  /** A formula to start from (one selected in the lesson). */
+  start?: string;
+  /** Changes each time one is chosen, even the same one again. */
+  startSeq?: number;
+  /** Where graphs are saved and listed (GC6): the goal, and the lesson the panel is beside. */
+  keep?: { slug: string; sessionId: string | null };
+  /** The range and sliders to start from (a graph asked about, come back to, GC6). */
+  startView?: { range: Range; sliders: Record<string, Slider> };
+  /** Ask the tutor about this graph (GC6): the graph as a graph block, and what is graphed. */
+  onAsk?: (block: string, now: { text: string; range: Range; sliders: Record<string, Slider> }) => void;
+}) {
   const [text, setText] = useState(start || EXAMPLES[0]!);
-  const [range, setRange] = useState<Range>({ min: -10, max: 10 });
+  const [range, setRange] = useState<Range>(startView?.range ?? { min: -10, max: 10 });
   /** A slider for each letter with no value (GC1), kept while the letter is there to come back to. */
-  const [sliders, setSliders] = useState<Record<string, Slider>>({});
+  const [sliders, setSliders] = useState<Record<string, Slider>>(startView?.sliders ?? {});
   const letters = useMemo(() => sliderLetters(text), [text]);
   const changeSlider = useCallback((letter: string, update: (s: Slider) => Slider) => {
     setSliders((all) => ({ ...all, [letter]: update(all[letter] ?? SLIDER) }));
@@ -128,6 +142,17 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     setCursor(null);
     setZoom(null);
   }, [text, range.min, range.max]);
+
+  /** The sliders of the letters there now, to keep or to quote (GC6): not those of letters typed and gone since. */
+  const slidersNow = Object.fromEntries(letters.map((l) => [l, sliders[l] ?? SLIDER]));
+  const valuesNow = Object.fromEntries(letters.map((l) => [l, (sliders[l] ?? SLIDER).value]));
+
+  /** A saved graph opened again (GC6): what was typed, its range and its sliders, as they were. */
+  function openSaved(g: SavedGraph) {
+    setText(g.text);
+    setRange(g.range);
+    setSliders((all) => ({ ...all, ...g.sliders }));
+  }
 
   // A formula chosen in the lesson replaces what is here.
   useEffect(() => {
@@ -470,6 +495,13 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
         onKeyDown={onGraphKey}
       />
       {!error && <GraphReading curves={reading.curves} points={reading.points} cursor={cursor} onChoose={setCursor} />}
+      {onAsk && (
+        <div className="worked-tools">
+          <button type="button" className="btn secondary small" disabled={!text.trim()} onClick={() => onAsk(graphBlockOf(text, range, valuesNow), { text, range, sliders: slidersNow })}>Ask the tutor about this graph</button>
+          <span className="hint">Opens the tutor with the graph quoted; you write the question.</span>
+        </div>
+      )}
+      {keep && <GraphKeep slug={keep.slug} sessionId={keep.sessionId} now={{ text, range, sliders: slidersNow }} onOpen={openSaved} />}
       <p className="hint">Drawn on this computer: write powers with ^ (x^2), give other letters a value on a line of their own (a = 2) or drag their sliders, and put several functions on one graph one a line (up to 10). A limit is written lim x-&gt;2, then the expression. Drag a 3D graph to turn it. Scroll or pinch over a graph to zoom; click a marked point or a curve to read it off, or click the graph and trace with ← →, change curve with ↑ ↓, zoom with + and −, and put the view back with 0.</p>
     </div>
   );

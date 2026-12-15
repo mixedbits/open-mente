@@ -1355,6 +1355,33 @@ try {
     await graphPanel.getByRole("status").filter({ hasText: "the two sides differ, so there is no limit" }).waitFor({ timeout: 5_000 });
     log("graph: a limit is drawn with the point approached marked; a limit whose sides differ says so");
   }
+  // GC6: a graph saved with the lesson, opened again from the list, and quoted to the tutor (not sent: no model is called here).
+  {
+    const graphPanel = page.locator(".graph-drawer");
+    await graphBox.fill("y = x^2\ny = 2x - 1");
+    await graphPanel.getByRole("status").filter({ hasText: "2 functions on one graph" }).waitFor({ timeout: 10_000 });
+    await graphPanel.getByRole("button", { name: "Save graph" }).click();
+    await graphPanel.getByLabel("Title of the graph").fill("A parabola and its tangent");
+    await graphPanel.getByLabel("Keep it with").selectOption("lesson");
+    await graphPanel.getByRole("button", { name: "Save", exact: true }).click();
+    await graphPanel.getByRole("status").filter({ hasText: "Saved." }).waitFor({ timeout: 10_000 });
+    await graphPanel.getByText(/^Saved graphs \(\d+\)$/).click();
+    const savedList = graphPanel.getByRole("list", { name: "Saved graphs" });
+    await savedList.locator("li", { hasText: "with this lesson" }).getByRole("button", { name: "A parabola and its tangent", exact: true }).waitFor({ timeout: 5_000 });
+    await graphBox.fill("y = x");
+    await savedList.getByRole("button", { name: "A parabola and its tangent", exact: true }).first().click();
+    if ((await graphBox.inputValue()) !== "y = x^2\ny = 2x - 1") throw new Error(`a saved graph opened again reads ${JSON.stringify(await graphBox.inputValue())}`);
+    await shot(page, "05l-graph-saved");
+    await graphPanel.getByRole("button", { name: "Ask the tutor about this graph" }).click();
+    const tutor = page.locator(".tutor").filter({ has: page.locator(".asking-about") });
+    await tutor.locator(".asking-about .graph-figure .main-svg").first().waitFor({ timeout: 20_000 });
+    await shot(page, "05l2-graph-asked");
+    log("graph: saved with the lesson, opened again from the list, and quoted to the tutor as a graph");
+    await tutor.getByRole("button", { name: "Remove" }).click();
+    await page.locator(".lesson-rail").getByRole("button", { name: "Graph" }).click();
+    await graphBox.waitFor({ timeout: 10_000 });
+    if ((await graphBox.inputValue()) !== "y = x^2\ny = 2x - 1") throw new Error("the graph asked about wasn't kept to come back to");
+  }
   await graphBox.fill("y = x +");
   await page.locator(".graph-drawer [role=alert]").waitFor({ timeout: 5_000 });
   await page.locator(".graph-drawer").getByRole("button", { name: "Close" }).click();
@@ -2671,6 +2698,17 @@ try {
       const worded = await sheet.locator(".item", { hasText: /\b(Ana|Kofi|Mei|Accra)\b/ }).count();
       log(`worksheet wording: ${worded} of ${problems} problem(s) use the names or place asked for`);
       await shot(page, "16b-worksheet");
+      // GC6: a graph saved in the lesson put on the worksheet, drawn above its problems.
+      const pick = sheet.getByLabel("A saved graph to put on the worksheet");
+      // (Shown once the worksheet's graphs and the goal's are read; a graph was saved for this goal in its lesson.)
+      await pick.waitFor({ timeout: 10_000 }).catch(() => {});
+      if (await pick.count()) {
+        await pick.selectOption({ label: "A parabola and its tangent" });
+        await sheet.getByRole("button", { name: "Put on the worksheet" }).click();
+        await sheet.locator(".worksheet-graph .graph-figure .main-svg").first().waitFor({ timeout: 20_000 });
+        await shot(page, "16h-worksheet-graph");
+        log("worksheet: a saved graph put on it, drawn above its problems");
+      }
       // Answer on my phone, on a worksheet too (PH7): a link for the worksheet's own problems, with its code to scan.
       {
         const [linked] = await Promise.all([

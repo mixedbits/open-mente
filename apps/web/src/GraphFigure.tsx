@@ -88,7 +88,11 @@ export function GraphCaption({ spec }: { spec: GraphBlock }) {
   );
 }
 
-export default function GraphFigure({ block }: { block: string }) {
+export default function GraphFigure({ block, read = readGraphBlock }: {
+  block: string;
+  /** How the block is read: a model's graph block by default; a saved graph by the Graph tab's reader (GC6). */
+  read?: (block: string) => GraphBlock | null;
+}) {
   const plot = useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = useState(false);
   // Light or dark: drawn again in the theme's colours when the computer changes over.
@@ -115,7 +119,7 @@ export default function GraphFigure({ block }: { block: string }) {
     if (!seen) return;
     let live = true;
     inTurn(() => {
-      if (live) setSpec(readGraphBlock(block));
+      if (live) setSpec(read(block));
     });
     return () => {
       live = false;
