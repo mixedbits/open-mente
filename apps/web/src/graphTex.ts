@@ -95,6 +95,15 @@ function expand(s: string): string {
 export function fromTex(tex: string): string {
   let s = tex.trim().replace(/(?<!\\)\$/g, "");
   s = s
+    // Braces written as braces (\{ \}: a restriction, a piecewise function, GC3) are kept as braces: others are groups.
+    .replace(/\\left\s*\\\{|\\\{/g, "\u0001")
+    .replace(/\\right\s*\\\}|\\\}/g, "\u0002")
+    // Comparisons by name (GC3): \le, \leq, \ge, \geq, \lt, \gt, \ne.
+    .replace(/\\leq?(?![A-Za-z])/g, " <= ")
+    .replace(/\\geq?(?![A-Za-z])/g, " >= ")
+    .replace(/\\lt(?![A-Za-z])/g, " < ")
+    .replace(/\\gt(?![A-Za-z])/g, " > ")
+    .replace(/\\neq?(?![A-Za-z])/g, " != ")
     .replace(/\\left|\\right/g, "")
     .replace(/\\(lvert|rvert|vert|mid)\b/g, "|")
     .replace(/\\(quad|qquad)\b/g, " ")
@@ -107,7 +116,9 @@ export function fromTex(tex: string): string {
     .replace(/\\([A-Za-z]+)/g, "$1")
     .replace(/\{/g, "(")
     .replace(/\}/g, ")")
-    .replace(/\\/g, "");
+    .replace(/\\/g, "")
+    .replace(/\u0001/g, "{")
+    .replace(/\u0002/g, "}");
   // In typeset math a run of letters is a product (mx is m times x), unless it is a function or a Greek letter.
   s = s.replace(/[A-Za-z][A-Za-z0-9_]*/g, (w) => (w.length > 1 && /^[A-Za-z]+$/.test(w) && !WORDS.has(w) ? w.split("").join("*") : w));
   return s.replace(/\s+/g, " ").trim();
