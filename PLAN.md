@@ -350,6 +350,9 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 
 **Desktop track:** code signing + notarization · auto-update · Windows/Linux builds in CI · background gateway service (launchd/systemd) · OS keychain.
 
+**A smaller app** (2026-12-15): the app is 178 MB installed (80 MB to download). The gateway is 136 MB of it: its JavaScript runtime (Bun, about 80 MB) and Typst (46 MB), which only lays out worksheet PDFs (WS2); the formulas on them are already drawn by MathJax as SVG.
+- **SZ1 Worksheet PDFs without Typst:** lay out the PDF with PDFKit (a JavaScript PDF library, about 2–3 MB) instead: the title, the problems numbered, the answer lines, hints and the "written for" line, with the formulas MathJax already draws placed as SVG (svg-to-pdfkit or the like). About 43 MB smaller, and the PDF is still made by the gateway. PDFKit's built-in fonts cover Western European letters only: a worksheet in another alphabet needs a font bundled for it (a few MB each; about 15 MB for Chinese and Japanese), or is refused with a message until one is. The layout in `worksheet/typst.ts` (about 250 lines) is written again for PDFKit; the PDFs it makes are compared page by page with today's before Typst is removed.
+
 **Product track:** in progress as P1–P3 above. Later: chat-app channels (Telegram first, OpenClaw-style pairing) · email · syllabus import (PDF/photo).
 
 **Lesson quality track** (2026-12-15; from an outside audit of lesson generation, kept to what the code bears out). Already in place and not redone: objectives first and a named structure (LD1), differentiation from the learner's standing, pedagogy by subject, grade band and level loaded only when it applies (MP1, EP1, SE1, SP1, AP1), standards only from the learner's own syllabus, math answers computed and code run where they can be before a lesson is shown (what fails is dropped), one writer and no extra agents. In order of return:
