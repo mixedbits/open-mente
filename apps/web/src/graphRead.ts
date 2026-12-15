@@ -3,7 +3,7 @@ import { limitOf } from "./graphLimit.ts";
 import { CONSTANTS, THETA, axes, drawable, fn, grid2, grid3, span, texOf, variables } from "./graphMath.ts";
 import { limitGraph } from "./graphOfLimit.ts";
 import { asMath, isTex } from "./graphTex.ts";
-import { equationSides, inequalityOf, piecewise, plainRelations, restrictionOf, type Relation } from "./graphForms.ts";
+import { equationSides, inequalityOf, pairsOf, piecewise, plainRelations, restrictionOf, type Relation } from "./graphForms.ts";
 import type { Graph, Parsed } from "./graphTypes.ts";
 
 /** What is typed, with its equation (the last part) replaced: the values given before it stay, one a line, however they were separated. */
@@ -97,12 +97,78 @@ export function readGraph(input: string): Parsed {
   }
   // GC3: a restriction at the end ({0 < x < 2}), an inequality, piecewise functions ({x < 0: -x, x^2}).
   const { body, condition } = restrictionOf(plainRelations(lines.at(-1)!));
-  const inequality = inequalityOf(body);
+  const pairs = pairsOf(body);
+  const inequality = pairs ? null : inequalityOf(body);
   let parsed: Parsed;
-  if (inequality) parsed = regionGraph(inequality, lastTyped, given.scope);
+  if (pairs) parsed = pairsGraph(pairs, given.scope);
+  else if (inequality) parsed = regionGraph(inequality, lastTyped, given.scope);
   else parsed = equationGraph(readEquation(equationSides(body).map(piecewise), lastTyped, given.scope));
   if (condition) return restricted(parsed, condition);
   return parsed;
+}
+
+/** A formula read, or a plain reason it can't be. */
+function parsedOrSaid(text: string): MathNode {
+  try {
+    return parse(piecewise(text));
+  } catch (err) {
+    throw new Error(`That can't be read as math: ${(err as Error).message}`);
+  }
+}
+
+/** A formula as TeX, or as written when it can't be written out. */
+function texOrWritten(node: MathNode, written: string): string {
+  try {
+    return texOf(node);
+  } catch {
+    return written;
+  }
+}
+
+/** The range of t a curve traced by t is drawn over, unless a restriction gives another: once round. */
+const T_RANGE = { min: 0, max: 2 * Math.PI };
+
+/**
+ * Pairs (GC3): a point or a list of points, `(1, 2), (3, 4)`, whose coordinates are numbers (or letters given a
+ * value); or one pair in t, `(cos(t), sin(t))`, a curve traced by t.
+ */
+function pairsGraph(pairs: [string, string][], scope: Record<string, number>): Parsed {
+  const nodes = pairs.map(([a, b]) => [parsedOrSaid(a), parsedOrSaid(b)] as [MathNode, MathNode]);
+  const letters = [...new Set(nodes.flatMap(([a, b]) => [...variables(a, scope), ...variables(b, scope)]))];
+  const tex = nodes.map(([a, b], k) => `\\left(${texOrWritten(a, pairs[k]![0])}, ${texOrWritten(b, pairs[k]![1])}\\right)`).join(", ");
+  if (letters.length === 0) {
+    const xs: number[] = [];
+    const ys: number[] = [];
+    nodes.forEach(([a, b], k) => {
+      const x = valueOf(a, scope);
+      const y = valueOf(b, scope);
+      if (x === null || y === null) throw new Error(`"(${pairs[k]![0]}, ${pairs[k]![1]})" isn't a point: its coordinates are numbers.`);
+      xs.push(x);
+      ys.push(y);
+    });
+    const says = xs.length === 1 ? "A point." : `${xs.length} points.`;
+    return { graph: { kind: "points", xs, ys }, says, tex, scope };
+  }
+  if (pairs.length === 1 && letters.length === 1 && letters[0] === "t") {
+    const [a, b] = nodes[0]!;
+    const fx = fn(a, ["t"], scope);
+    const fy = fn(b, ["t"], scope);
+    const samples = span(24, T_RANGE.min, T_RANGE.max).map((v) => [v]);
+    drawable(fx, samples);
+    drawable(fy, samples);
+    return { graph: { kind: "parametric", fx, fy, t: T_RANGE }, says: "A curve traced by t, from 0 to 2π: x and y as t goes.", tex, scope };
+  }
+  throw new Error(`A point's coordinates are numbers, or letters given a value (${letters.join(", ")} has none). A curve traced by t is one pair in t: (cos(t), sin(t)).`);
+}
+
+/** The value of a formula in numbers and values given, or null when it isn't a real number. */
+function valueOf(node: MathNode, scope: Record<string, number>): number | null {
+  try {
+    const v = node.compile().evaluate({ ...scope }) as unknown;
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 /** How each comparison is typeset. */
@@ -175,14 +241,41 @@ function restricted(p: Parsed, condition: string): Parsed {
     conditionTex = "";
   }
   const where = conditionTex ? `$${conditionTex}$` : condition;
+  // A curve traced by t, restricted to a range of t ({0 < t < pi}): drawn over that range.
+  if (p.graph.kind === "parametric") {
+    const range = tRange(condition, p.scope);
+    if (range) {
+      let tex = p.tex;
+      if (conditionTex && p.tex) tex = `${p.tex} \\quad \\{${conditionTex}\\}`;
+      return { ...p, graph: { ...p.graph, t: range }, says: `A curve traced by t, where ${where}: x and y as t goes.`, tex };
+    }
+  }
   let tex = p.tex;
   if (conditionTex && p.tex) tex = `${p.tex} \\quad \\{${conditionTex}\\}`;
   return { ...p, graph: restrictedGraph(p.graph, holds), says: `${p.says.replace(/\.$/, "")}, where ${where}.`, tex };
 }
 
+/** The range of t a restriction gives, written as a < t < b (or with <=): null when it is something else. */
+function tRange(condition: string, scope: Record<string, number>): { min: number; max: number } | null {
+  const m = /^\(\s*(.+?)\s*<=?\s*t\s*<=?\s*(.+?)\s*\)$/.exec(condition);
+  if (!m) return null;
+  let low: number | null = null;
+  let high: number | null = null;
+  try {
+    low = valueOf(parse(m[1]!), scope);
+    high = valueOf(parse(m[2]!), scope);
+  } catch {
+    return null;
+  }
+  if (low === null || high === null || !(low < high)) return null;
+  return { min: low, max: high };
+}
+
 /** The letters a graph's restriction may use: its axes (a polar curve's angle by any of its names). */
 function restrictionLetters(g: Graph): string[] {
   if (g.kind === "polar") return ["theta", "θ", "t", "r"];
+  if (g.kind === "parametric") return ["t", "x", "y"];
+  if (g.kind === "points") return ["x", "y"];
   if (g.kind === "curve" || g.kind === "implicit2" || g.kind === "region") return [g.x, g.y];
   return [g.x, g.y, g.z];
 }
@@ -195,6 +288,16 @@ function restrictedGraph(g: Graph, holds: (values: Record<string, number>) => bo
       return holds({ [g.x]: v, [g.y]: y }) ? y : NaN;
     };
     return { ...g, f };
+  }
+  if (g.kind === "points") {
+    const kept = g.xs.map((x, k) => holds({ x, y: g.ys[k]! }));
+    return { ...g, xs: g.xs.filter((_, k) => kept[k]), ys: g.ys.filter((_, k) => kept[k]) };
+  }
+  if (g.kind === "parametric") {
+    const inside = (t: number) => holds({ t, x: g.fx(t), y: g.fy(t) });
+    const fx = (t: number) => (inside(t) ? g.fx(t) : NaN);
+    const fy = (t: number) => (inside(t) ? g.fy(t) : NaN);
+    return { ...g, fx, fy };
   }
   if (g.kind === "polar") {
     const f = (a: number) => {

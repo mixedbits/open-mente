@@ -1,5 +1,5 @@
 import { parse, type MathNode } from "mathjs";
-import { equationSides, inequalityOf, piecewise, plainRelations, restrictionOf } from "./graphForms.ts";
+import { equationSides, inequalityOf, pairsOf, piecewise, plainRelations, restrictionOf } from "./graphForms.ts";
 import { limitOf } from "./graphLimit.ts";
 import { variables } from "./graphMath.ts";
 import { valuesAndFunctions } from "./graphRead.ts";
@@ -55,6 +55,12 @@ function freeIn(line: string): string[] {
   try {
     // A restriction at the end, an inequality, piecewise functions (GC3): their letters too.
     const restriction = restrictionOf(plainRelations(asMath(line)));
+    // Points and a curve traced by t, (cos(t), a*sin(t)): the letters of their coordinates, other than t.
+    const pairs = pairsOf(restriction.body);
+    if (pairs) {
+      const letters = pairs.flatMap((pair) => pair.flatMap((c) => variables(parse(piecewise(c)), {})));
+      return [...new Set(letters)].filter((v) => v !== "t");
+    }
     const compared = inequalityOf(restriction.body);
     inequality = compared !== null;
     const sides = compared ? [compared.lhs, compared.rhs] : equationSides(restriction.body);

@@ -1242,7 +1242,7 @@ try {
   // Where an equation holds: a circle (a contour), then a sphere (an isosurface).
   await graphBox.fill("x^2 + y^2 = 9");
   await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "The curve where" }).waitFor({ timeout: 5_000 });
-  await page.locator(".graph-plot .contour").first().waitFor({ timeout: 20_000 });
+  await page.locator(".graph-plot .scatterlayer .trace").first().waitFor({ timeout: 20_000 });
   await graphBox.fill("x^2 + y^2 + z^2 = 4");
   await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "The surface where" }).waitFor({ timeout: 5_000 });
   await page.waitForFunction(() => !document.querySelector(".graph-drawer [role=status]")?.textContent?.includes("Drawing"), undefined, { timeout: 20_000 });

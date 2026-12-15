@@ -1,5 +1,6 @@
 import { range3, sampleCurve, sampleGrid, sampleVolume } from "./graph.ts";
 import type { GraphBlock } from "./graphBlock.ts";
+import { implicitPieces } from "./graphImplicit.ts";
 import type { Graph } from "./graphTypes.ts";
 import type { Range } from "./graphSample.ts";
 
@@ -8,6 +9,37 @@ export const COLOURS = ["#f5a524", "#3b82f6", "#10b981", "#ef4444", "#8b5cf6", "
 
 /** What a function is worked out through (the tutor's graphs put a stop-watch on it). */
 type Timed = <A extends number[]>(f: (...a: A) => number) => (...a: A) => number;
+
+/** How many values of t a curve traced by t is read at. */
+const PARAMETRIC_SAMPLES = 1000;
+
+/** The curve where an equation in x and y holds (GC3: traced finely, `implicitPieces`), as a line in its colour. */
+export function implicitTrace(g: Extract<Graph, { kind: "implicit2" }>, range: Range, colour: string, timed: Timed): unknown {
+  const s = implicitPieces(timed(g.f), range, range);
+  return { type: "scatter", mode: "lines", x: s.x, y: s.y, line: { color: colour, width: 2.5 }, connectgaps: false, hoverinfo: "x+y" };
+}
+
+/** A curve traced by t (GC3): its points over its range of t, with a gap where it has no value. */
+export function parametricTrace(g: Extract<Graph, { kind: "parametric" }>, colour: string, timed: Timed): unknown {
+  const fx = timed(g.fx);
+  const fy = timed(g.fy);
+  const x: (number | null)[] = [];
+  const y: (number | null)[] = [];
+  for (let i = 0; i <= PARAMETRIC_SAMPLES; i++) {
+    const t = g.t.min + ((g.t.max - g.t.min) * i) / PARAMETRIC_SAMPLES;
+    const a = fx(t);
+    const b = fy(t);
+    const both = Number.isFinite(a) && Number.isFinite(b);
+    x.push(both ? a : null);
+    y.push(both ? b : null);
+  }
+  return { type: "scatter", mode: "lines", x, y, line: { color: colour, width: 2.5 }, connectgaps: false, hoverinfo: "x+y" };
+}
+
+/** A point or a list of points (GC3), as dots in its colour. */
+export function pointsTrace(g: Extract<Graph, { kind: "points" }>, colour: string): unknown {
+  return { type: "scatter", mode: "markers", x: g.xs, y: g.ys, marker: { color: colour, size: 9 }, hoverinfo: "x+y" };
+}
 
 /** How fine the grid of a shaded region is. */
 const REGION_MESH = 160;
@@ -53,7 +85,6 @@ export function figure(
   };
   let layout: Record<string, unknown>;
   // Where an equation holds is a whole grid worked out: coarser when there are several.
-  const mesh = spec.items.filter((i) => i.parsed.graph.kind === "implicit2").length > 2 ? 120 : 200;
   if (spec.kind === "polar") {
     spec.items.forEach(({ parsed: { graph: g } }, i) => {
       if (g.kind !== "polar") return;
@@ -77,11 +108,19 @@ export function figure(
           names = [g.x, g.y];
         }
       } else if (g.kind === "implicit2") {
-        const s = sampleGrid(timed(g.f), spec.range, spec.range, mesh);
-        push(i, { type: "contour", x: s.a, y: s.b, z: s.z, contours: { start: 0, end: 0, size: 1, coloring: "lines" }, line: { width: 2.5 }, colorscale: [[0, COLOURS[i]], [1, COLOURS[i]]], showscale: false, hoverinfo: "skip" });
+        push(i, implicitTrace(g, spec.range, COLOURS[i]!, timed));
         square = true;
         low = Math.min(low, spec.range.min);
         high = Math.max(high, spec.range.max);
+      } else if (g.kind === "parametric" || g.kind === "points") {
+        const trace = g.kind === "points" ? pointsTrace(g, COLOURS[i]!) : parametricTrace(g, COLOURS[i]!, timed);
+        push(i, trace);
+        // The view takes in its points (as far as the range of x goes).
+        const ys = ((trace as { y: (number | null)[] }).y).filter((v): v is number => v !== null);
+        if (ys.length > 0) {
+          low = Math.min(low, ...ys.map((v) => v - 1));
+          high = Math.max(high, ...ys.map((v) => v + 1));
+        }
       } else if (g.kind === "region") {
         push(i, ...regionTraces(g, spec.range, COLOURS[i]!, timed));
         square = true;

@@ -155,3 +155,25 @@ export function inequalityOf(text: string): { lhs: string; op: Relation; rhs: st
   if (equationSides(text).length > 1) throw new Error("Write an inequality or an equation, not both in one line.");
   return { lhs, op, rhs };
 }
+
+/**
+ * A point, or a list of points, written as pairs: `(1, 2)`, `(1, 2), (3, 4)`, or in square brackets `[(1, 2), (3, 4)]`.
+ * Each pair's two coordinates as written; null when the line is no such list.
+ */
+export function pairsOf(text: string): [string, string][] | null {
+  let body = text.trim();
+  if (body.startsWith("[") && closing(body, 0) === body.length - 1) body = body.slice(1, -1).trim();
+  if (!body.startsWith("(")) return null;
+  const groups = cutAt(body, topLevel(body, (i) => body[i] === ",")).map((g) => g.trim());
+  const pairs: [string, string][] = [];
+  for (const g of groups) {
+    if (!g.startsWith("(") || closing(g, 0) !== g.length - 1) return null;
+    const inner = g.slice(1, -1);
+    const commas = topLevel(inner, (i) => inner[i] === ",");
+    if (commas.length !== 1) return null;
+    const [a, b] = cutAt(inner, commas).map((c) => c.trim()) as [string, string];
+    if (!a || !b) return null;
+    pairs.push([a, b]);
+  }
+  return pairs.length > 0 ? pairs : null;
+}

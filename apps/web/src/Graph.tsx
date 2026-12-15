@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormulaEditor } from "./FormulaEditor.tsx";
 import { range3, readGraphs, sampleCurve, sampleGrid, sampleVolume, withEquation, type Parsed, type Range } from "./graph.ts";
-import { COLOURS, figure, regionTraces } from "./graphPlot.ts";
+import { COLOURS, figure, implicitTrace, parametricTrace, pointsTrace, regionTraces } from "./graphPlot.ts";
 import { GraphSliders } from "./GraphSliders.tsx";
 import { SLIDER, sliderLetters, withSliders, type Slider } from "./graphSliders.ts";
 import { keyPoints, type KeyPoint } from "./graphPoints.ts";
@@ -38,6 +38,16 @@ const loadPlotly = () =>
       throw err;
     },
   ));
+
+/**
+ * The view across a curve x = f(y): the range set, when the curve lies within it (so x = 3 is a vertical line in
+ * the usual view, not alone in a narrow one, GC3); otherwise the curve's own values.
+ */
+function swappedView(s: { low: number; high: number; v: (number | null)[] }, range: Range): [number, number] {
+  const values = s.v.filter((v): v is number => v !== null);
+  const inside = values.length > 0 && values.every((v) => v >= range.min && v <= range.max);
+  return inside ? [range.min, range.max] : [s.low, s.high];
+}
 
 const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
@@ -293,15 +303,21 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     } else if (g.kind === "curve") {
       const s = sampleCurve(g.f, range);
       data = [{ type: "scatter", mode: "lines", x: g.swap ? s.v : s.t, y: g.swap ? s.t : s.v, line: { color: line, width: 2.5 }, connectgaps: false }];
-      layout = { ...base, xaxis: axis(g.swap ? g.y : g.x, g.swap ? [s.low, s.high] : undefined), yaxis: axis(g.swap ? g.x : g.y, g.swap ? undefined : [s.low, s.high]) };
+      layout = { ...base, xaxis: axis(g.swap ? g.y : g.x, g.swap ? swappedView(s, range) : undefined), yaxis: axis(g.swap ? g.x : g.y, g.swap ? undefined : [s.low, s.high]) };
     } else if (g.kind === "polar") {
       const s = sampleCurve(g.f, { min: 0, max: 2 * Math.PI }, 720);
       data = [{ type: "scatterpolar", mode: "lines", theta: s.t.map((t) => (t * 180) / Math.PI), r: s.v, line: { color: line, width: 2.5 } }];
       layout = { ...base, polar: { bgcolor: "rgba(0,0,0,0)", radialaxis: { color: ink, gridcolor: grid }, angularaxis: { color: ink, gridcolor: grid } } };
     } else if (g.kind === "implicit2") {
-      const s = sampleGrid(g.f, range, range, 240);
-      data = [{ type: "contour", x: s.a, y: s.b, z: s.z, contours: { start: 0, end: 0, size: 1, coloring: "lines" }, line: { width: 2.5 }, colorscale: [[0, line], [1, line]], showscale: false, hoverinfo: "skip" }];
-      layout = { ...base, xaxis: axis(g.x), yaxis: { ...axis(g.y), scaleanchor: "x" } };
+      data = [implicitTrace(g, range, line, (f) => f)];
+      layout = { ...base, xaxis: axis(g.x, [range.min, range.max]), yaxis: { ...axis(g.y, [range.min, range.max]), scaleanchor: "x" } };
+    } else if (g.kind === "parametric") {
+      // Same scale on both axes, so a circle is round.
+      data = [parametricTrace(g, line, (f) => f)];
+      layout = { ...base, xaxis: axis("x"), yaxis: { ...axis("y"), scaleanchor: "x" } };
+    } else if (g.kind === "points") {
+      data = [pointsTrace(g, line)];
+      layout = { ...base, xaxis: axis("x"), yaxis: axis("y") };
     } else if (g.kind === "region") {
       data = regionTraces(g, range, line, (f) => f);
       layout = { ...base, xaxis: axis(g.x), yaxis: { ...axis(g.y), scaleanchor: "x" } };
