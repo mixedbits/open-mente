@@ -68,6 +68,19 @@ describe("levels (D126)", () => {
     expect(conceptLevel(wrong, { placedAt: ts(DAY0) }).level).toBeNull();
   });
 
+  it("doesn't count the practice that made it proficient as the practice mastery needs", () => {
+    const answers = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => practice(1, DAY0 + i * 60_000));
+    const reached = conceptLevel(answers);
+    expect(reached.level).toBe("proficient");
+    // Only the practice up to the answer that made it proficient.
+    const practised = answers.filter((e) => e.ts <= reached.proficientAt!);
+    const recalled = [...practised, answer(1, DAY0 + 3 * DAY), answer(1, DAY0 + 3 * DAY + 60_000)];
+    expect(conceptLevel(recalled).level).toBe("proficient");
+    // Practice after reaching proficient, then later recall, masters it.
+    const more = [...practised, practice(1, DAY0 + HOUR), answer(1, DAY0 + 3 * DAY), answer(1, DAY0 + 3 * DAY + 60_000)];
+    expect(conceptLevel(more).level).toBe("mastered");
+  });
+
   it("drops one level after a run of slips with the estimate falling, and keeps it through a single slip", () => {
     const later = DAY0 + 2 * DAY;
     const mastered = [...check("s1", [1, 1]), ...[1, 2, 3, 4, 5, 6].map((i) => practice(1, DAY0 + i * HOUR)), answer(1, later), answer(1, later + 60_000)];

@@ -215,7 +215,7 @@ function reachesProficient(m: MasteryEstimate, evidence: readonly LevelEvidence[
  * `LATER_RECALL_DAYS` calendar days later whose latest `LATER_RECALL_ANSWERS` answers average at the mark.
  */
 function reachesMastered(evidence: readonly (LevelEvidence & { at: number })[], proficientAt: number): boolean {
-  const practised = evidence.some((e) => isPractice(e) && e.at >= proficientAt);
+  const practised = evidence.some((e) => isPractice(e) && e.at > proficientAt);
   if (!practised) return false;
   const later = evidence.filter((e) => isGraded(e) && calendarDay(e.at) - calendarDay(proficientAt) >= LATER_RECALL_DAYS);
   if (later.length < LATER_RECALL_ANSWERS) return false;
