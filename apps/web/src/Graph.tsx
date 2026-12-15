@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormulaEditor } from "./FormulaEditor.tsx";
 import { range3, readGraphs, sampleCurve, sampleGrid, sampleVolume, withEquation, type Parsed, type Range } from "./graph.ts";
-import { COLOURS, figure, implicitTrace, parametricTrace, pointsTrace, regionTraces } from "./graphPlot.ts";
+import { areaTrace, COLOURS, figure, implicitTrace, parametricTrace, pointsTrace, regionTraces, statsTrace } from "./graphPlot.ts";
 import { GraphSliders } from "./GraphSliders.tsx";
 import { GraphTable } from "./GraphTable.tsx";
 import { fitTable, readTable, type Fit, type FitKind } from "./graphFit.ts";
@@ -337,6 +337,9 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     } else if (g.kind === "curve") {
       const s = sampleCurve(g.f, range);
       data = [{ type: "scatter", mode: "lines", x: g.swap ? s.v : s.t, y: g.swap ? s.t : s.v, line: { color: line, width: 2.5 }, connectgaps: false }];
+      // The area under it, shaded (GC5): after the curve, which stays the first trace (the one traced).
+      const area = areaTrace(g, line, (f) => f);
+      if (area) data.push(area);
       layout = { ...base, xaxis: axis(g.swap ? g.y : g.x, g.swap ? swappedView(s, range) : undefined), yaxis: axis(g.swap ? g.x : g.y, g.swap ? undefined : [s.low, s.high]) };
     } else if (g.kind === "polar") {
       const s = sampleCurve(g.f, { min: 0, max: 2 * Math.PI }, 720);
@@ -349,6 +352,10 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       // Same scale on both axes, so a circle is round.
       data = [parametricTrace(g, line, (f) => f)];
       layout = { ...base, xaxis: axis("x"), yaxis: { ...axis("y"), scaleanchor: "x" } };
+    } else if (g.kind === "stats") {
+      data = [statsTrace(g, line)];
+      const counts = g.plot === "histogram" ? "how many" : "";
+      layout = { ...base, xaxis: axis("value"), yaxis: { ...axis(counts), ...(g.plot === "box" ? { showticklabels: false } : {}) } };
     } else if (g.kind === "points") {
       data = [pointsTrace(g, line)];
       layout = { ...base, xaxis: axis("x"), yaxis: axis("y") };

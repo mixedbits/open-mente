@@ -1,6 +1,7 @@
 import { compile, parse, type MathNode } from "mathjs";
+import { areaUnder, integralOf, statsOf, summary, withDefinitions, type Integral } from "./graphCalculus.ts";
 import { limitOf } from "./graphLimit.ts";
-import { CONSTANTS, THETA, axes, drawable, fn, grid2, grid3, span, texOf, variables } from "./graphMath.ts";
+import { CONSTANTS, THETA, axes, drawable, fn, grid2, grid3, said, span, texOf, variables } from "./graphMath.ts";
 import { limitGraph } from "./graphOfLimit.ts";
 import { asMath, isTex } from "./graphTex.ts";
 import { equationSides, inequalityOf, pairsOf, piecewise, plainRelations, restrictionOf, type Relation } from "./graphForms.ts";
@@ -26,11 +27,27 @@ export const GRAPHS_MAX = 10;
  * r = 3). Several must be of one kind (curves in the plane, polar curves, or surfaces), and a limit is graphed on
  * its own. Each comes with the line it was read from.
  */
-export function readGraphs(input: string): { text: string; parsed: Parsed }[] {
-  const lines = input
+export function readGraphs(typed: string): { text: string; parsed: Parsed }[] {
+  const written = typed
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
+  // Functions defined by name and used by later lines (GC5): f(x) = x^3, then f'(x). Each comes back with the line as typed.
+  const lines = withDefinitions(written);
+  const typedAs = new Map(lines.map((l, k) => [l, written[k]!]));
+  const input = lines.join("\n");
+  return readLines(lines, input).map(({ text, parsed }) => ({ text: typedAs.get(text) ?? text, parsed: named(typedAs.get(text) ?? text, parsed) }));
+}
+
+/** A derivative typed by name (f'(x)) is shown with its name: f'(x) = 3x^2. */
+function named(typed: string, p: Parsed): Parsed {
+  const m = /^([a-wA-W]'{1,3})\s*\(\s*x\s*\)$/.exec(typed);
+  if (!m || !p.tex) return p;
+  return { ...p, tex: `${m[1]}(x) = ${p.tex.replace(/^y = /, "")}` };
+}
+
+/** What readGraphs reads, once functions defined by name are written out. */
+function readLines(lines: string[], input: string): { text: string; parsed: Parsed }[] {
   const { values, functions } = valuesAndFunctions(lines);
   // One function: read as readGraph reads it, and what it says is why it can't be drawn. (Two lines that are both
   // functions are never one: "y = 2" before "y = x" is a line of its own, not a value for y.)
@@ -88,6 +105,11 @@ export function readGraph(input: string): Parsed {
   const lines = typed.map(asMath);
   const given = givenValues(lines.slice(0, -1), typed);
   const lastTyped = typed.at(-1)!;
+  // GC5: a histogram or a box plot of a list; the area under a curve.
+  const stats = statsOf(lastTyped);
+  if (stats) return statsGraph(stats, given.scope);
+  const integral = integralOf(lastTyped);
+  if (integral) return areaGraph(integral, given.scope);
   // A limit: the curve of what is inside it, near the point approached, with what its values approach there.
   const lim = limitOf(lastTyped);
   if (lim) return limitGraph(lim, given.scope, given.written);
@@ -105,6 +127,52 @@ export function readGraph(input: string): Parsed {
   else parsed = equationGraph(readEquation(equationSides(body).map(piecewise), lastTyped, given.scope));
   if (condition) return restricted(parsed, condition);
   return parsed;
+}
+
+/** A list's values for a histogram or a box plot (GC5): numbers, or formulas in values given. */
+function statsGraph(stats: { kind: "histogram" | "box"; values: string[] }, scope: Record<string, number>): Parsed {
+  const values = stats.values.map((v) => {
+    const n = valueOf(parsedOrSaid(asMath(v)), scope);
+    if (n === null) throw new Error(`"${v}" isn't a number: a list is numbers, separated by commas.`);
+    return n;
+  });
+  if (values.length === 0) throw new Error("Give the list's values after it: histogram 1, 2, 2, 3, 5.");
+  const s = summary(values);
+  const n = values.length === 1 ? "1 value" : `${values.length} values`;
+  let says = `A histogram of ${n}: mean ${said(s.mean)}, median ${said(s.median)}.`;
+  if (stats.kind === "box") says = `A box plot of ${n}: least ${said(s.min)}, lower quartile ${said(s.q1)}, median ${said(s.median)}, upper quartile ${said(s.q3)}, greatest ${said(s.max)}.`;
+  return { graph: { kind: "stats", plot: stats.kind, values }, says, tex: "", scope };
+}
+
+/** The area under a curve between two values (GC5): the curve, with the area shaded and its value said. */
+function areaGraph(integral: Integral, scope: Record<string, number>): Parsed {
+  const ends = [integral.from, integral.to].map((e) => valueOf(parsedOrSaid(asMath(e)), scope));
+  const [from, to] = ends;
+  if (from === null || to === null || from === undefined || to === undefined) throw new Error("The ends of an area are numbers: integral x^2 from 0 to 2.");
+  if (!(from < to)) throw new Error("An area goes from the smaller end to the larger: integral x^2 from 0 to 2.");
+  const body = asMath(integral.body);
+  const inner = equationGraph(readEquation([piecewise(body)], integral.body, scope));
+  const g = inner.graph;
+  // A curve in the area's variable (or a constant, drawn as a level line).
+  const inItsVariable = g.kind === "curve" && (g.x === integral.variable || variablesOf(body, scope).length === 0);
+  if (g.kind !== "curve" || g.swap || !inItsVariable) {
+    throw new Error(`The area is under a curve in one variable, ${integral.variable}: integral x^2 from 0 to 2.`);
+  }
+  const value = areaUnder(g.f, from, to);
+  const shown = inner.tex ? `$${inner.tex}$` : integral.body;
+  let says = `The area under ${shown} from ${said(from)} to ${said(to)} can't be worked out: the function has no value somewhere between.`;
+  if (value !== null) says = `The area under ${shown} from ${said(from)} to ${said(to)} is ${said(value)} (above the axis counts, below it takes away).`;
+  const tex = inner.tex ? `\\int_{${said(from).replace("−", "-")}}^{${said(to).replace("−", "-")}} ${inner.tex} \\, d${integral.variable}` : "";
+  return { graph: { ...g, area: { from, to, value } }, says, tex, scope };
+}
+
+/** The letters of a formula that are variables, given the values. */
+function variablesOf(text: string, scope: Record<string, number>): string[] {
+  try {
+    return variables(parse(piecewise(text)), scope);
+  } catch {
+    return [];
+  }
 }
 
 /** A formula read, or a plain reason it can't be. */
@@ -276,6 +344,7 @@ function restrictionLetters(g: Graph): string[] {
   if (g.kind === "polar") return ["theta", "θ", "t", "r"];
   if (g.kind === "parametric") return ["t", "x", "y"];
   if (g.kind === "points") return ["x", "y"];
+  if (g.kind === "stats") return [];
   if (g.kind === "curve" || g.kind === "implicit2" || g.kind === "region") return [g.x, g.y];
   return [g.x, g.y, g.z];
 }
@@ -289,6 +358,7 @@ function restrictedGraph(g: Graph, holds: (values: Record<string, number>) => bo
     };
     return { ...g, f };
   }
+  if (g.kind === "stats") return g;
   if (g.kind === "points") {
     const kept = g.xs.map((x, k) => holds({ x, y: g.ys[k]! }));
     return { ...g, xs: g.xs.filter((_, k) => kept[k]), ys: g.ys.filter((_, k) => kept[k]) };
