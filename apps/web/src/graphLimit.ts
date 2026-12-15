@@ -231,6 +231,18 @@ export function approaches(f: (v: number) => number, at: number): { left: Approa
 class TooSlow extends Error {}
 
 /**
+ * How long reading a limit to a hundred figures may take, in ms: in all, and for any one value. Past either, the
+ * ordinary reading is used. Tests lift them (`liftExactTimeLimits`): on a busy machine they would change the answer.
+ */
+const EXACT_TIME_LIMITS = { whole: 3000, each: 150 };
+
+/** For tests only: no time limit on reading a limit to a hundred figures, so the answer doesn't depend on the machine's load. */
+export function liftExactTimeLimits(): void {
+  EXACT_TIME_LIMITS.whole = Infinity;
+  EXACT_TIME_LIMITS.each = Infinity;
+}
+
+/**
  * What an expression's values approach at a point, worked out to a hundred figures: `text` is the expression as mathjs
  * reads it, in `name`; `given` the values of other letters, each as mathjs reads it, in the order they were written
  * (worked out to a hundred figures too: a = pi is π, not its first sixteen figures); `to` the point, as mathjs reads
@@ -269,7 +281,7 @@ export function approachesExactly(text: string, name: string, given: [string, st
   // The function's value at a point: a number to a hundred figures, or nothing where it has none (or isn't real).
   const f = (x: BigNumber): BigNumber | null => {
     const before = performance.now();
-    if (before - started > 3000) throw new TooSlow();
+    if (before - started > EXACT_TIME_LIMITS.whole) throw new TooSlow();
     if (slowOnHuge && !Number.isFinite(usual(x.toNumber()))) {
       leftOut = true;
       return null;
@@ -281,7 +293,7 @@ export function approachesExactly(text: string, name: string, given: [string, st
     } catch {
       b = null;
     }
-    if (performance.now() - before > 150) throw new TooSlow();
+    if (performance.now() - before > EXACT_TIME_LIMITS.each) throw new TooSlow();
     return exact.isBigNumber(b) && b.isFinite() ? b : null;
   };
   const at = typeof to === "number" ? null : (exact.evaluate(to, { ...scope }) as BigNumber);

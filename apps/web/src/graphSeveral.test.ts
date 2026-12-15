@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { readGraphs } from "./graph.ts";
+import { liftExactTimeLimits } from "./graphLimit.ts";
+
+// What a limit reads as mustn't depend on how busy the machine is (T11).
+liftExactTimeLimits();
 
 describe("several functions on one graph in the Graph tab (GR5)", () => {
   it("reads one as before, and several one a line, with values given anywhere", () => {
