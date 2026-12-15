@@ -258,6 +258,29 @@ function makePdf(lines: string[], figure?: string): Buffer {
   return Buffer.from(out, "latin1");
 }
 
+/** GI1: open the practice page of the concept just studied (from its row's menu) and read why its score is what it is; back to the goal. */
+async function whyThisScore(page: Page) {
+  const row = page.locator("ol.concepts > li").filter({ has: page.locator(".concept-progress, .concept-label", { hasText: /1 lesson done|^Proficient$|^Mastered$/ }) }).first();
+  const more = row.getByRole("button", { name: /^More for / });
+  if (!(await more.count())) return log("why this score: the studied concept's row has no menu");
+  await more.click();
+  const item = row.getByRole("menuitem", { name: /^Practice/ });
+  if (!(await item.count())) {
+    await page.keyboard.press("Escape");
+    return log("why this score: the studied concept has no practice page");
+  }
+  await item.click();
+  const why = page.locator("details.score-working");
+  await why.waitFor({ timeout: 30_000 });
+  await why.locator("summary").click();
+  if (!(await why.locator(".working-list li").count())) throw new Error("the concept's score lists none of the answers it is made of");
+  if (!(await why.getByText(/^(Last moved on|Your first answer)/).count())) throw new Error("the concept's score doesn't say what moved it last");
+  await shot(page, "08a0a-why-this-score");
+  log(`why this score: ${(await why.locator("summary").innerText()).trim()} · ${(await why.locator(".working-list li").count())} answers listed`);
+  await page.getByRole("button", { name: /^← / }).first().click();
+  await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
+}
+
 async function shot(page: Page, name: string, fullPage = false) {
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(out, `${name}.png`), fullPage });
@@ -1737,6 +1760,9 @@ try {
     await shot(page, "08a0-lesson-on-roadmap");
     log(`roadmap: the finished lesson shows (${(await done.count()) ? (await done.first().innerText()).replace(/\s+/g, " ") : "concept proficient or mastered"})`);
   }
+
+  // GI1: the studied concept's page says why its score is what it is: the answers, how much each counts, what moved it last.
+  if (!artGoal) await whyThisScore(page);
 
   // LS1: a finished lesson is read again from its row, as it was taken, at no cost; back to the goal.
   if (!artGoal) {

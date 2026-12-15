@@ -49,6 +49,8 @@ export async function sendConceptPractice(ctx: PracticeContext, conceptId: strin
       supported: !!packFor(c),
       // Skills improve gradually: show the recent scores, not just the mastery estimate.
       trend: store.evidenceTrend(c.id),
+      // What the score is made of: the answers, how much each counts, and the one that moved it last (GI1).
+      working: store.scoreWorking(c.id),
       // Assessment questions stay with their assessment while it's open.
       // (Nor a worksheet's problems: those are answered on the worksheet.)
       // (Nor a programming problem written for a pure-math concept: still kept, not shown.)

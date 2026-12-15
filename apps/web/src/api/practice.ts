@@ -62,6 +62,30 @@ export interface PracticeItem {
   answer?: string;
 }
 
+/** An answer as part of a concept's score (GI1): what it was, its grade, and its share of the estimate. */
+export interface CountedAnswer {
+  ts: string;
+  kind: string;
+  score: number;
+  grader: "deterministic" | "llm" | "self";
+  artifactRef: string | null;
+  /** What the answer was to (a check question's wording), or how it was given ("teach-back", "marked by hand"). */
+  note: string | null;
+  /** How much of the estimate it carries, 0..1. */
+  share: number;
+}
+
+/** What a concept's score is made of (GI1). */
+export interface ScoreWorking {
+  estimate: number | null;
+  /** The newest answers, newest first. */
+  answers: CountedAnswer[];
+  /** The older answers not listed: how many, and what they carry together. */
+  rest: { count: number; share: number };
+  /** The last time work was recorded: the estimate before and after it. */
+  lastMove: { ts: string; before: number | null; after: number } | null;
+}
+
 export interface PracticeState {
   goal: { slug: string; statement: string; mode: string };
   /** The age band of the goal's grade (PW1: the youngest get no formula box). */
@@ -71,6 +95,8 @@ export interface PracticeState {
   items: PracticeItem[];
   /** Recent graded scores for the concept, oldest first: a skill's rubric trend. */
   trend?: { score: number; kind: string; ts: string }[];
+  /** What the concept's score is made of (GI1). */
+  working?: ScoreWorking;
   /** What "5 more problems" would take with the drill model; null when it couldn't be worked out quickly. */
   estimate?: Estimate | null;
 }

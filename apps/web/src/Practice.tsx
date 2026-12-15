@@ -7,6 +7,7 @@ import { InlineText } from "./MathText.tsx";
 import { usePracticeTutor } from "./PracticeTutor.tsx";
 import { label } from "./practice/ArtImage.tsx";
 import { ItemCard } from "./practice/ItemCard.tsx";
+import { ScoreWorkingPanel } from "./practice/ScoreWorking.tsx";
 
 export { ItemCard };
 
@@ -142,6 +143,7 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
             <span className="hint">{state.trend.map((t) => `${Math.round(t.score * 100)}%`).slice(-4).join(" → ")}</span>
           </div>
         )}
+        {state.working && <ScoreWorkingPanel working={state.working} />}
         {phoneButton && <div className="step-tools">{phoneButton}</div>}
       </div>
 
