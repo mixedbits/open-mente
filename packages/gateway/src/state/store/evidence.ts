@@ -2,7 +2,7 @@
 // Each exported function is the body of the `Store` method of the same name, which is where it is documented.
 import { StateError } from "../errors.ts";
 import { computeMastery, conceptLevel, type Grader, type Level, type LevelEvidence, type MasteryEstimate } from "../mastery.ts";
-import { nextStep as nextStepOf, recurringMixUps as recurringOf, scoreWorking as workingOf, type InsightEvidence, type MixUpGroup, type MixUpRow, type NextStep, type ScoreWorking } from "../insight.ts";
+import { conceptHistory as historyOf, nextStep as nextStepOf, recurringMixUps as recurringOf, scoreWorking as workingOf, type ConceptHistory, type InsightEvidence, type MixUpGroup, type MixUpRow, type NextStep, type ScoreWorking } from "../insight.ts";
 import type { StoreContext } from "./context.ts";
 
 export function recordEvidence(ctx: StoreContext, asked: string, e: { kind: string; score: number; grader: Grader; note?: string; artifactRef?: string; /** Default 1; a multiple-choice answer counts half (`itemWeight`). */ weight?: number }): MasteryEstimate {
@@ -156,6 +156,12 @@ function openCheckSizes(ctx: StoreContext, evidence: readonly LevelEvidence[]): 
     if (row?.status !== "active") sizes.delete(session);
   }
   return sizes;
+}
+
+export function conceptHistory(ctx: StoreContext, conceptId: string): ConceptHistory {
+  const evidence = conceptEvidence(ctx, conceptId);
+  const placedAt = ctx.db.get<{ placed_at: string | null }>("SELECT placed_at FROM concepts WHERE id = ?", ctx.store.studiedAs(conceptId))?.placed_at ?? null;
+  return historyOf(evidence, { checkSizes: checkSizesOf(ctx, evidence), placedAt });
 }
 
 /** The open mix-ups that come back across this learner's concepts (GI4). */

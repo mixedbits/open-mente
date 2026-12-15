@@ -236,6 +236,19 @@ function reachesMastered(evidence: readonly (LevelEvidence & { at: number })[], 
 
 const isoOf = (at: number | null): string | null => (at === null ? null : new Date(at).toISOString());
 
+/** Whether a level is kept at a moment: a placement not overruled by confident evidence, and held since it last changed (`stillHeld`). */
+function keepsLevel(m: MasteryEstimate, sofar: readonly (LevelEvidence & { at: number })[], changedAt: number, byPlacement: boolean): boolean {
+  if (byPlacement && confidentlyBelow(m)) return false;
+  return stillHeld(m, sofar.filter((e) => e.at > changedAt));
+}
+
+/** Where a concept stood at one moment of its history (GI5): its estimate and its level just after that moment's evidence. */
+export interface LevelMoment {
+  at: number;
+  estimate: number | null;
+  level: Level | null;
+}
+
 /**
  * A concept's level, from its evidence history (D126): the evidence replayed in time order.
  * - Proficient: the estimate reaches 0.8 with confidence 0.6, or with a finished lesson check
@@ -246,7 +259,7 @@ const isoOf = (at: number | null): string | null => (at === null ? null : new Da
  *   estimate under `HELD` (`stillHeld`): mastered drops to proficient (and has to be practised and
  *   recalled again), proficient to none.
  */
-export function conceptLevel(evidence: readonly LevelEvidence[], history: LevelHistory = {}): ConceptLevel {
+export function conceptLevel(evidence: readonly LevelEvidence[], history: LevelHistory = {}, visit?: (moment: LevelMoment) => void): ConceptLevel {
   const checkSizes = history.checkSizes ?? new Map<string, number>();
   const dated = evidence.map((e) => ({ ...e, at: validTime(e.ts) })).sort((a, b) => a.at - b.at);
   const placedAt = history.placedAt ? validTime(history.placedAt) : null;
@@ -279,22 +292,21 @@ export function conceptLevel(evidence: readonly LevelEvidence[], history: LevelH
     }
     if (level !== before) {
       changedAt = at;
-      continue;
+    } else if (level !== null && !keepsLevel(m, sofar, changedAt, byPlacement)) {
+      // Drops a level.
+      byPlacement = false;
+      changedAt = at;
+      if (level === "mastered") {
+        level = "proficient";
+        proficientAt = at;
+        masteredAt = null;
+      } else {
+        level = null;
+        proficientAt = null;
+      }
     }
-    if (level === null) continue;
-    const placementOverruled = byPlacement && confidentlyBelow(m);
-    if (!placementOverruled && stillHeld(m, sofar.filter((e) => e.at > changedAt))) continue;
-    // Drops a level.
-    byPlacement = false;
-    changedAt = at;
-    if (level === "mastered") {
-      level = "proficient";
-      proficientAt = at;
-      masteredAt = null;
-    } else {
-      level = null;
-      proficientAt = null;
-    }
+    // Where it stood after this moment (GI5).
+    visit?.({ at, estimate: m.estimate, level });
   }
   return { level, proficientAt: isoOf(proficientAt), masteredAt: isoOf(masteredAt) };
 }

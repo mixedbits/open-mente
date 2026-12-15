@@ -2,7 +2,7 @@
  * A grade that explains itself (grading insights track): what a concept's score is made of, read
  * from its evidence by the same rules that compute it (mastery.ts). Nothing here changes a score.
  */
-import { CHECK_PASS, computeMastery, isGraded, isPractice, LATER_RECALL_ANSWERS, LATER_RECALL_DAYS, PROFICIENT, weighEvidence, type ConceptLevel, type LevelEvidence } from "./mastery.ts";
+import { CHECK_PASS, computeMastery, conceptLevel, isGraded, isPractice, LATER_RECALL_ANSWERS, LATER_RECALL_DAYS, PROFICIENT, weighEvidence, type ConceptLevel, type Level, type LevelEvidence, type LevelHistory } from "./mastery.ts";
 
 export interface InsightEvidence extends LevelEvidence {
   /** What the answer was to (a check question's wording), or how it was given ("teach-back", "marked by hand"). */
@@ -190,4 +190,45 @@ export function recurringMixUps(rows: readonly MixUpRow[]): MixUpGroup[] {
     recurring.push({ description: members[0]!.description, concepts: [...concepts.values()] });
   }
   return recurring.sort((a, b) => b.concepts.length - a.concepts.length);
+}
+
+/** One moment of a concept's history (GI5): its score and level just after, and the graded answers given then. */
+export interface HistoryPoint {
+  ts: string;
+  estimate: number | null;
+  level: Level | null;
+  /** The graded answers recorded at that moment (not self-rated flashcards, not reveals). */
+  scores: number[];
+}
+
+/** A moment the level changed: it became Proficient or Mastered, or dropped a level. */
+export interface LevelChange {
+  ts: string;
+  from: Level | null;
+  to: Level | null;
+}
+
+export interface ConceptHistory {
+  /** The latest moments, oldest first. */
+  points: HistoryPoint[];
+  /** Every change of level, oldest first. */
+  changes: LevelChange[];
+}
+
+/** How many of the latest moments the history shows. */
+export const HISTORY_SHOWN = 60;
+
+/** A concept's score over time, and the moments its level changed, read from the evidence as the levels are (GI5). */
+export function conceptHistory(evidence: readonly InsightEvidence[], history: LevelHistory = {}): ConceptHistory {
+  const points: HistoryPoint[] = [];
+  const changes: LevelChange[] = [];
+  let before: Level | null = null;
+  conceptLevel(evidence, history, (moment) => {
+    const ts = new Date(moment.at).toISOString();
+    const scores = evidence.filter((e) => isGraded(e) && timeOf(e.ts) === moment.at).map((e) => e.score);
+    points.push({ ts, estimate: moment.estimate, level: moment.level, scores });
+    if (moment.level !== before) changes.push({ ts, from: before, to: moment.level });
+    before = moment.level;
+  });
+  return { points: points.slice(-HISTORY_SHOWN), changes };
 }

@@ -732,6 +732,21 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .objective-results ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .objective-results li { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .objective-results .badge { flex: none; }
+/* A concept's history (GI5) */
+.concept-history { margin: 8px 0 0; max-width: 620px; }
+.concept-history svg { width: 100%; height: auto; display: block; overflow: visible; }
+.concept-history .axis { stroke: var(--line); stroke-width: 1; }
+.concept-history .mark { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.7; }
+.concept-history .tick { fill: var(--muted); font-size: 11px; }
+.concept-history .score { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.concept-history .answer { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; }
+.concept-history .level-change line { stroke: var(--ok); stroke-width: 1; }
+.concept-history .level-change text { fill: var(--ok); font-size: 11px; font-weight: 600; }
+.concept-history .level-change.drop line { stroke: var(--muted); stroke-dasharray: 2 3; }
+.concept-history .level-change.drop text { fill: var(--muted); }
+.concept-history .hit { fill: transparent; }
+.concept-history .hit:hover { fill: var(--accent-soft); opacity: 0.5; }
+.concept-history figcaption { margin-top: 2px; }
 /* Why a concept's score is what it is (GI1) */
 .score-working { margin-top: 8px; font-size: 14px; }
 .score-working summary { cursor: pointer; font-size: 13px; color: var(--muted); width: fit-content; }

@@ -9,6 +9,7 @@ import { label } from "./practice/ArtImage.tsx";
 import { ItemCard } from "./practice/ItemCard.tsx";
 import { ScoreWorkingPanel } from "./practice/ScoreWorking.tsx";
 import { Mistakes } from "./practice/Mistakes.tsx";
+import { ConceptHistoryChart } from "./practice/ConceptHistory.tsx";
 import { pageNextStep } from "./goalHome/nextStep.ts";
 import { ObjectiveResults, objectiveResults, objectivesHeadline } from "./session/objectiveResults.tsx";
 
@@ -144,14 +145,19 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
         {/* What is left to its next level (GI2). */}
         {nextStep && <p className="next-step">{nextStep}</p>}
         <ObjectiveResults results={byObjective} title={`${objectivesHeadline(byObjective)} in your last lesson's check`} />
-        {state.trend && state.trend.length >= 2 && (
-          <div className="trend" aria-label="Recent scores, oldest first">
-            <span className="hint">Recent scores</span>
-            <span className="trend-bars" aria-hidden="true">
-              {state.trend.map((t, i) => <span key={i} style={{ height: `${Math.max(8, t.score * 100)}%` }} title={`${Math.round(t.score * 100)}%`} />)}
-            </span>
-            <span className="hint">{state.trend.map((t) => `${Math.round(t.score * 100)}%`).slice(-4).join(" → ")}</span>
-          </div>
+        {/* Its history (GI5): the score over time and the moments its level changed; the recent scores as before without it. */}
+        {state.history && state.history.points.length >= 2 ? (
+          <ConceptHistoryChart history={state.history} />
+        ) : (
+          state.trend && state.trend.length >= 2 && (
+            <div className="trend" aria-label="Recent scores, oldest first">
+              <span className="hint">Recent scores</span>
+              <span className="trend-bars" aria-hidden="true">
+                {state.trend.map((t, i) => <span key={i} style={{ height: `${Math.max(8, t.score * 100)}%` }} title={`${Math.round(t.score * 100)}%`} />)}
+              </span>
+              <span className="hint">{state.trend.map((t) => `${Math.round(t.score * 100)}%`).slice(-4).join(" → ")}</span>
+            </div>
+          )
         )}
         {state.working && <ScoreWorkingPanel working={state.working} />}
         {/* Its open mix-ups and recent slips, apart, with what to do about each (GI4). */}

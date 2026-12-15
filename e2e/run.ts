@@ -286,6 +286,12 @@ async function whyThisScore(page: Page) {
   await item.click();
   // GI2: and so does its page.
   await page.locator("p.next-step").waitFor({ timeout: 30_000 });
+  // GI5: its history, the score over time with the moments its level changed (a lesson's check answers are moments enough).
+  const history = page.locator("figure.concept-history");
+  if (!(await history.count())) throw new Error("the concept's page shows no history of its score");
+  await history.scrollIntoViewIfNeeded();
+  await shot(page, "08a0a2-concept-history");
+  log(`concept history: ${(await history.locator("figcaption").innerText()).trim()}`);
   const why = page.locator("details.score-working");
   await why.waitFor({ timeout: 30_000 });
   await why.locator("summary").click();
