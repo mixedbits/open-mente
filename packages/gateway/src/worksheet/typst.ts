@@ -77,6 +77,92 @@ function inline(text: string, opts: TypstOptions): string {
  * Markdown with LaTeX (as lessons and problems are written) as Typst markup: paragraphs, lists,
  * fenced code, display and inline math, bold, italic and inline code. Anything else stays as text.
  */
+/** A paragraph's lines as the sheet sets them: a bulleted or numbered list, or running text (a heading's marks dropped). */
+function paragraphToTypst(lines: string[], opts: TypstOptions): string {
+  const bullet = /^[-*+]\s+/;
+  const numbered = /^\d+[.)]\s+/;
+  if (lines.every((l) => bullet.test(l))) return `#list(${lines.map((l) => `[${inline(l.replace(bullet, ""), opts)}]`).join(", ")})`;
+  if (lines.every((l) => numbered.test(l))) return `#enum(${lines.map((l) => `[${inline(l.replace(numbered, ""), opts)}]`).join(", ")})`;
+  return lines.map((l) => inline(l.replace(/^#{1,6}\s+/, ""), opts)).join(" ");
+}
+
+/** A line of a Markdown table: it starts and ends with a bar. */
+const isTableLine = (line: string): boolean => line.startsWith("|") && line.endsWith("|") && line.length > 1;
+/** The line under a table's first row: only bars, dashes, colons and spaces, with a dash in each cell. */
+const isTableRule = (line: string): boolean => isTableLine(line) && /^\|(\s*:?-+:?\s*\|)+$/.test(line);
+
+/**
+ * A paragraph's lines in runs: a table where a row is followed by its rule line and more rows, the other lines as
+ * they are. (A run of bars with no rule line is text.)
+ */
+function tableRuns(lines: string[]): { table: boolean; lines: string[] }[] {
+  const runs: { table: boolean; lines: string[] }[] = [];
+  let text: string[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const startsTable = isTableLine(lines[i]!) && i + 1 < lines.length && isTableRule(lines[i + 1]!);
+    if (!startsTable) {
+      text.push(lines[i]!);
+      i++;
+      continue;
+    }
+    if (text.length) runs.push({ table: false, lines: text });
+    text = [];
+    const rows = [lines[i]!, lines[i + 1]!];
+    i += 2;
+    while (i < lines.length && isTableLine(lines[i]!)) rows.push(lines[i++]!);
+    runs.push({ table: true, lines: rows });
+  }
+  if (text.length) runs.push({ table: false, lines: text });
+  return runs;
+}
+
+/** A table row's cells: split at its bars, but not at a bar inside a formula ($|x|$) or one written as \|. */
+export function tableCells(row: string): string[] {
+  const inner = row.trim().replace(/^\|/, "").replace(/\|$/, "");
+  const cells: string[] = [];
+  let cell = "";
+  let inMath = false;
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i]!;
+    if (c === "\\" && inner[i + 1] === "|") {
+      cell += "|";
+      i++;
+      continue;
+    }
+    if (c === "$") inMath = !inMath;
+    if (c === "|" && !inMath) {
+      cells.push(cell.trim());
+      cell = "";
+      continue;
+    }
+    cell += c;
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+/** How each column is aligned, from the rule line (":--" left, ":-:" centre, "--:" right; left otherwise). */
+function columnAligns(rule: string): string[] {
+  return tableCells(rule).map((c) => {
+    if (c.startsWith(":") && c.endsWith(":")) return "center";
+    if (c.endsWith(":")) return "right";
+    return "left";
+  });
+}
+
+/** A Markdown table laid out as a table (T32): the first row as its header, every cell's text set as the sheet's text is. */
+function tableToTypst(rows: string[], opts: TypstOptions): string {
+  const head = tableCells(rows[0]!);
+  const aligns = columnAligns(rows[1]!);
+  const columns = Math.max(head.length, 1);
+  const cellOf = (text: string) => `[${inline(text, opts)}]`;
+  const fit = (cells: string[]) => Array.from({ length: columns }, (_, k) => cellOf(cells[k] ?? ""));
+  const body = rows.slice(2).map((r) => fit(tableCells(r)).join(", "));
+  const align = `(${Array.from({ length: columns }, (_, k) => aligns[k] ?? "left").join(", ")},)`;
+  return `#table(columns: ${columns}, align: ${align}, stroke: 0.5pt + luma(150), inset: 5pt, table.header(${fit(head).map((c) => `[#strong(${c})]`).join(", ")}), ${body.join(", ")})`;
+}
+
 export function markdownToTypst(text: string, opts: TypstOptions = {}): string {
   const blocks: string[] = [];
   // Fenced code first: nothing inside it is Markdown.
@@ -92,12 +178,8 @@ export function markdownToTypst(text: string, opts: TypstOptions = {}): string {
       }
       for (const para of piece.split(/\n\s*\n/)) {
         const lines = para.split("\n").map((l) => l.trim()).filter(Boolean);
-        if (!lines.length) continue;
-        const bullet = /^[-*+]\s+/;
-        const numbered = /^\d+[.)]\s+/;
-        if (lines.every((l) => bullet.test(l))) blocks.push(`#list(${lines.map((l) => `[${inline(l.replace(bullet, ""), opts)}]`).join(", ")})`);
-        else if (lines.every((l) => numbered.test(l))) blocks.push(`#enum(${lines.map((l) => `[${inline(l.replace(numbered, ""), opts)}]`).join(", ")})`);
-        else blocks.push(lines.map((l) => inline(l.replace(/^#{1,6}\s+/, ""), opts)).join(" "));
+        // A table (T32) is laid out as one, and the lines around it as the paragraph they are.
+        for (const run of tableRuns(lines)) blocks.push(run.table ? tableToTypst(run.lines, opts) : paragraphToTypst(run.lines, opts));
       }
     }
     // A drawing made by code (LR4): built by the app from a name and numbers, placed as a picture. A block with none is left out.

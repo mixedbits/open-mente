@@ -61,6 +61,25 @@ describe("text into Typst (D103, WS2)", () => {
     expect(markdownToTypst("Half is $\\frac{1}{2}$.", { draw: () => null })).toBe('#"Half is "#raw("\\\\frac{1}{2}")#"."');
   });
 
+  it("lays out a table as a table: its first row as the header, a formula with bars kept whole (T32)", () => {
+    const out = markdownToTypst("Her table:\n\n| $x$ | 1.9 | 2.1 |\n|---|:-:|--:|\n| $|x - 2|$ | 0.1 | 0.1 |\n| a \\| b | 4.9 |", { draw: fake });
+    expect(out).toContain('#"Her table:"');
+    expect(out).toContain("#table(columns: 3, align: (left, center, right,)");
+    expect(out).not.toContain("---");
+    // The bars of |x − 2| are the formula's, not the table's: one cell.
+    expect(out).toContain('data-tex=\\"|x - 2|\\"');
+    // A bar written as \| is text; a short row is filled out with empty cells.
+    expect(out).toContain('#"a | b"');
+    expect(out.match(/\[\]/g)?.length).toBe(1);
+    // Right after a line of text, in the same paragraph, it is still a table.
+    expect(markdownToTypst("Values:\n| x | y |\n|---|---|\n| 1 | 2 |")).toContain("#table(columns: 2");
+    // Bars with no rule line under the first row are text.
+    expect(markdownToTypst("| a | b |\n| c | d |")).not.toContain("#table(");
+    // Whatever a cell holds, it is a string value.
+    const hostile = markdownToTypst('| #let x = 1 | ] [ |\n|---|---|\n| "quote" \\ | #import |');
+    expect(outsideStrings(hostile)).not.toMatch(/#let|#import|\] \[/);
+  });
+
   it("reads underscores and stars as the app does: identifiers keep theirs, a product is not italics", () => {
     for (const text of ["snake_case_name and other_name", "a_1 and b_2", "5 * x_1 + 3 * x_2", "a*b*c", "2 * 3 * 4", "__init__"]) {
       expect(markdownToTypst(text), text).toBe(`#${typstString(text)}`);
@@ -189,6 +208,11 @@ describe("what a model wrote can't become code (reviews of #181)", () => {
     expect(Date.now() - t).toBeLessThan(10_000);
     const plain = await worksheetPdf({ ...SHEET, title: "x", items: items.map((i) => ({ ...i, prompt: "A prompt of ordinary words.", options: ["one"], events: ["one"], passage: "words", key: "words" })) });
     expect(pdf.length).toBeLessThan(plain.pdf.length * 6);
+  });
+
+  it("a sheet with a table is typeset (T32)", async () => {
+    const { pdf } = await worksheetPdf({ ...SHEET, items: [{ type: "numeric", prompt: "Read the table.\n\n| $x$ | 1.9 | 2.1 |\n|---|---|---|\n| $g(x)$ | 4.9 | 5.1 |", key: "5" }] });
+    expect(Buffer.from(pdf).subarray(0, 5).toString()).toBe("%PDF-");
   });
 
   it("and behind that, the compiler is shut in an empty folder", async () => {
