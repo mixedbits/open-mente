@@ -9,6 +9,7 @@ import { PhoneAnswers } from "./PhoneLink.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
 import { openingText, queueTitle, waitHint } from "./queueItems.ts";
 import { useCheckpointQueue } from "./useCheckpointQueue.ts";
+import { useCheckTools } from "./CheckTools.tsx";
 
 export type AssessmentStart = { id: string } | { kind: "diagnostic" } | { kind: "checkpoint"; milestoneId: string };
 
@@ -18,7 +19,7 @@ const pct = (s: number) => `${Math.round(s * 100)}%`;
  * A starting-point check or a checkpoint exam (M6): questions from the concepts' own packs, answered
  * once each with no hints or solutions; results (and every answer's feedback) when it's finished.
  */
-export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged }: { slug: string; goalStatement: string; start: AssessmentStart; onExit: () => void; /** The queue changed from here (a checkpoint was put in it): the toast reads it again. */ onQueueChanged?: () => void }) {
+export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged, onOpenGoal = () => {} }: { slug: string; goalStatement: string; start: AssessmentStart; onExit: () => void; /** The queue changed from here (a checkpoint was put in it): the toast reads it again. */ onQueueChanged?: () => void; /** Open a goal the tutor beside the check suggested. */ onOpenGoal?: (slug: string) => void }) {
   const [a, setA] = useState<AssessmentView | null>(null);
   const [progress, setProgress] = useState<{ concept: string; done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -30,16 +31,16 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged 
   const [pledgeRequired, setPledgeRequired] = useState<boolean | null>(null);
   const [startCost, setStartCost] = useState<Estimate | null>(null);
   const [pledge, setPledge] = useState(false);
+  // Whether the goal asks for answers on one's own: a new check starts with the pledge, and an open one is closed-book (CT1).
   useEffect(() => {
-    if (!("id" in start))
-      api
-        .listAssessments(slug)
-        .then((r) => {
-          setPledgeRequired(r.pledgeRequired);
-          // What writing (and grading) these questions takes, as shown on the goal page.
-          setStartCost((start.kind === "diagnostic" ? r.estimates?.diagnostic : r.estimates?.checkpoints[start.milestoneId]) ?? null);
-        })
-        .catch(() => setPledgeRequired(true)); // unsure: ask, rather than hit the server's refusal
+    api
+      .listAssessments(slug)
+      .then((r) => {
+        setPledgeRequired(r.pledgeRequired);
+        // What writing (and grading) these questions takes, as shown on the goal page.
+        if (!("id" in start)) setStartCost((start.kind === "diagnostic" ? r.estimates?.diagnostic : r.estimates?.checkpoints[start.milestoneId]) ?? null);
+      })
+      .catch(() => setPledgeRequired(true)); // unsure: ask, rather than hit the server's refusal
   }, [slug, start]);
 
   // A checkpoint is made through the queue (CQ1), so it keeps being made whatever page is open; the starting-point
@@ -73,6 +74,9 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- pledge is fixed once started
   }, [slug, start, go, queued]);
 
+  // The Graph, Notes and the tutor beside the check while it is open (CT1); the tutor only where it isn't closed-book.
+  const tools = useCheckTools({ slug, assessmentId: a?.status === "open" ? a.id : null, tutor: pledgeRequired === false, onOpenGoal });
+
   const title = a?.kind === "checkpoint" || ("kind" in start && start.kind === "checkpoint") ? `Checkpoint${a?.milestoneTitle ? `: ${a.milestoneTitle}` : ""}` : "Find your starting point";
   const items = a?.items ?? [];
   const answered = items.filter((i) => i.attempts.some((t) => t.kind === "answer")).length;
@@ -96,7 +100,8 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged 
     // Answer on my phone (PH11): an open checkpoint's questions, each once; one answered there is read again here.
     <PhoneAnswers target={a?.status === "open" ? `/api/assessments/${a.id}` : null} onGraded={() => a && void api.getAssessment(a.id).then(setA).catch(() => {})}>
     {(phoneButton) => (
-    <section className="page assessment">
+    <section className={`page assessment workspace ${tools.open ? "with-tutor" : ""}`}>
+      {tools.node}
       <div className="page-head">
         <div className="head-row">
           <button type="button" className="btn ghost small" onClick={onExit}>← {goalStatement}</button>
