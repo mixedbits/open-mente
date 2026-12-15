@@ -39,5 +39,6 @@ describe("a table and the curve fitted to it (GC4)", () => {
     expect(fitTable("exponential", [1, 2], [1, -2])).toMatch(/every y above 0/);
     expect(fitTable("power", [0, 2], [1, 2])).toMatch(/every x above 0/);
     expect(fitTable("linear", [1, 1, 1], [1, 2, 3])).toMatch(/same/);
+    expect(fitTable("linear", [123456.7, 123456.7, 123456.7], [1, 2, 3])).toMatch(/same/);
   });
 });
