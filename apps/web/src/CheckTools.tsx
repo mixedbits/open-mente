@@ -10,7 +10,8 @@ import { TutorDrawer, type TutorSend } from "./TutorDrawer.tsx";
 /**
  * The tools beside a check that is open (CT1): the Graph and the goal's Notes, as beside a lesson, and the tutor,
  * which explains ideas and answers none of the check's questions. Where the goal asks the learner to answer on their
- * own (`tutor` false), the check is closed-book and the tutor isn't offered.
+ * own (`tutor` false), the check is closed-book: the pledge says "without notes, other people, or other AI tools", so
+ * only the Graph is offered.
  */
 export function useCheckTools({ slug, assessmentId, tutor, onOpenGoal }: {
   slug: string;
@@ -24,7 +25,9 @@ export function useCheckTools({ slug, assessmentId, tutor, onOpenGoal }: {
   const { notebookId, setSavedSeq } = useGoalNotes(slug, notes);
   const shown = assessmentId !== null;
   const tutorShown = shown && tutor && tutorOpen;
-  const open = shown && (tutorShown || graph.open || (notes.open && !!notebookId));
+  // Closed-book: no notes either (the pledge says so).
+  const notebook = tutor ? notebookId : null;
+  const open = shown && (tutorShown || graph.open || (notes.open && !!notebook));
   const panel = useLessonPanel(open);
   // A reply still being written when the page is left is stopped: it would be paid for and thrown away.
   const leaving = useRef(new AbortController());
@@ -56,7 +59,7 @@ export function useCheckTools({ slug, assessmentId, tutor, onOpenGoal }: {
         tools
         tutor={tutor}
         label="Tools for this check"
-        notebookId={notebookId}
+        notebookId={notebook}
         worksheet={false}
         tutorOpen={tutorShown}
         notesOpen={notes.open}
@@ -67,7 +70,7 @@ export function useCheckTools({ slug, assessmentId, tutor, onOpenGoal }: {
         onWorksheet={() => {}}
       />
       {open && <PanelResizer {...panel} />}
-      {notebookId && notes.open && <NotesDrawer notebookId={notebookId} notes={notes} notFound={[]} onClose={() => setNotes((n) => ({ ...n, open: false }))} onChanged={() => setSavedSeq((n) => n + 1)} onShow={() => {}} />}
+      {notebook && notes.open && <NotesDrawer notebookId={notebook} notes={notes} notFound={[]} onClose={() => setNotes((n) => ({ ...n, open: false }))} onChanged={() => setSavedSeq((n) => n + 1)} onShow={() => {}} />}
       {graph.open && <GraphDrawer graph={graph} onClose={() => setGraph((g) => ({ ...g, open: false }))} />}
       {tutor && (
         <TutorDrawer
