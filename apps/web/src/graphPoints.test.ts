@@ -49,6 +49,13 @@ describe("the key points of a graph (GC2)", () => {
     expect(keyPoints([(x) => x, (x) => x], range).filter((p) => p.kind === "intersection")).toEqual([]);
   });
 
+  it("finds a turn read at a value exactly, and none on steps or in rounding", () => {
+    expect(keyPoints([(x) => Math.cos(x)], range).find((p) => p.kind === "maximum" && Math.abs(p.x) < 1)!.x).toBe(0);
+    expect(keyPoints([(x) => Math.floor(x)], range)).toEqual([]);
+    expect(keyPoints([(x) => Math.sign(x)], range).filter((p) => p.kind !== "zero")).toEqual([]);
+    expect(keyPoints([(x) => Math.sin(x) ** 2 + Math.cos(x) ** 2, () => 1], range)).toEqual([]);
+  });
+
   it("keeps a wildly swinging curve to a few points", () => {
     expect(keyPoints([(x) => Math.sin(1 / x)], range).length).toBeLessThanOrEqual(60);
   });
