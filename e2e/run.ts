@@ -1159,6 +1159,17 @@ try {
     if (!(narrow < wide * 0.6)) throw new Error(`+ on the graph didn't zoom in: ${wide} wide, then ${narrow}`);
     await shot(page, "05g4-graph-key-points");
     await page.keyboard.press("0");
+    // GC8: the graph in words, which the graph points to, and stepping from one key point to the next with the keys.
+    await page.keyboard.press("Home");
+    await readout.filter({ hasText: "x = −10, y = 98" }).waitFor({ timeout: 5_000 });
+    await page.keyboard.press("PageDown");
+    await readout.filter({ hasText: "x = −1.4142, y = 0, a zero" }).waitFor({ timeout: 5_000 });
+    if ((await page.locator(".graph-plot").getAttribute("aria-describedby")) !== "graph-description") throw new Error("the graph doesn't point to its description");
+    await graphPanel.getByText("Describe the graph").click();
+    const words = await graphPanel.locator("#graph-description").innerText();
+    if (!words.includes("falls to a minimum at (0, −2), then rises") || !words.includes("crosses zero at x = −1.4142 and 1.4142")) throw new Error(`the graph's description doesn't say how it runs: ${words}`);
+    await shot(page, "05g4b-graph-description");
+    log("graph tab: described in words for a screen reader; Page Down steps to the next key point");
     log("graph tab: zeros and the minimum marked and listed; one chosen is read off; the keys trace and zoom");
     await graphBox.fill(before);
     await graphPanel.getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 10_000 });

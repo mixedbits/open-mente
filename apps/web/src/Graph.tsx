@@ -9,6 +9,7 @@ import { SLIDER, sliderLetters, withSliders, type Slider } from "./graphSliders.
 import { keyPoints, type KeyPoint } from "./graphPoints.ts";
 import { budget } from "./graphSafe.ts";
 import { cursorSaid, keyOnGraph, marks, pointSaid, type Cursor, type Traceable, type View } from "./graphReadOff.ts";
+import { describeCurves } from "./graphDescribe.ts";
 import { InlineText, MathText } from "./MathText.tsx";
 
 /** A few to start from. */
@@ -293,7 +294,7 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     const x = el.layout?.xaxis?.range;
     const y = el.layout?.yaxis?.range;
     if (!x || !y) return;
-    const result = keyOnGraph(e.key, e.shiftKey, reading.curves, cursor, { x: [Number(x[0]), Number(x[1])], y: [Number(y[0]), Number(y[1])] });
+    const result = keyOnGraph(e.key, e.shiftKey, reading.curves, cursor, { x: [Number(x[0]), Number(x[1])], y: [Number(y[0]), Number(y[1])] }, reading.points);
     if (!result) return;
     e.preventDefault();
     if ("cursor" in result) setCursor(result.cursor);
@@ -459,9 +460,13 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
         className="graph-plot"
         hidden={!!error}
         tabIndex={0}
-        aria-label="The graph. Arrow keys trace along a curve; plus and minus zoom; 0 puts the view back."
+        role="group"
+        aria-roledescription="graph"
+        aria-label="The graph. Left and right arrows trace along a curve, Page Down and Page Up go from one key point to the next, up and down arrows change curve; plus and minus zoom, and 0 puts the view back."
+        aria-describedby={error ? undefined : "graph-description"}
         onKeyDown={onGraphKey}
       />
+      {!error && <GraphDescription parsed={parsed} several={several} curves={reading.curves} points={reading.points} range={range} />}
       {!error && <GraphReading curves={reading.curves} points={reading.points} cursor={cursor} onChoose={setCursor} />}
       <p className="hint">Drawn on this computer: write powers with ^ (x^2), give other letters a value on a line of their own (a = 2) or drag their sliders, and put several functions on one graph one a line (up to 10). A limit is written lim x-&gt;2, then the expression. Drag a 3D graph to turn it. Scroll or pinch over a graph to zoom; click a marked point or a curve to read it off, or click the graph and trace with ← →, change curve with ↑ ↓, zoom with + and −, and put the view back with 0.</p>
     </div>
@@ -491,6 +496,31 @@ function tableTraces(table: { xs: number[]; ys: number[] } | null, fit: Fit | st
   });
   traces.push({ type: "scatter", mode: "lines", x: xs, y: ys, line: { color: ink, width: 1.5, dash: "dot" }, hoverinfo: "x+y", showlegend: false });
   return traces;
+}
+
+/**
+ * The graph in words (GC8), for a screen reader (the graph points to it) and for anyone who opens it: each curve y = f(x)
+ * as it runs, with its key points and values; for other graphs, what is drawn.
+ */
+function GraphDescription({ parsed, several, curves, points, range }: { parsed: Parsed | null; several: { text: string; parsed: Parsed }[] | null; curves: Traceable[]; points: KeyPoint[]; range: Range }) {
+  let paragraphs = describeCurves(curves, points, range);
+  // The ones that aren't curves y = f(x): what is drawn, as said above the graph.
+  const items = several ?? (parsed ? [{ text: "", parsed }] : []);
+  const others = items.filter(({ parsed: p }) => p.graph.kind !== "curve" || p.graph.swap || p.graph.limit).map(({ parsed: p }) => p.says);
+  paragraphs = [...paragraphs, ...others];
+  if (paragraphs.length === 0) return null;
+  return (
+    <details className="graph-description">
+      <summary>Describe the graph</summary>
+      <div id="graph-description">
+        {paragraphs.map((p, k) => (
+          <p key={k}>
+            <InlineText text={p} />
+          </p>
+        ))}
+      </div>
+    </details>
+  );
 }
 
 /** Under the graph (GC2): where the chosen point is, then the key points, each to click and choose. */
