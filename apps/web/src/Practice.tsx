@@ -9,6 +9,7 @@ import { label } from "./practice/ArtImage.tsx";
 import { ItemCard } from "./practice/ItemCard.tsx";
 import { ScoreWorkingPanel } from "./practice/ScoreWorking.tsx";
 import { pageNextStep } from "./goalHome/nextStep.ts";
+import { ObjectiveResults, objectiveResults, objectivesHeadline } from "./session/objectiveResults.tsx";
 
 export { ItemCard };
 
@@ -117,6 +118,9 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
   if (!state) return <section className="page">{error ? <p className="alert error">{error}</p> : <p className="muted thinking">Loading</p>}</section>;
   const { concept } = state;
   const nextStep = pageNextStep(state.nextStep);
+  // Which objectives the latest lesson's check showed (GI3).
+  const lastCheck = state.lastCheck;
+  const byObjective = lastCheck ? objectiveResults(lastCheck.objectives, lastCheck.questions, lastCheck.checks) : [];
   const answered = state.items.filter((i) => i.firstScore !== null);
   const score = answered.length ? Math.round((answered.reduce((s, i) => s + (i.firstScore ?? 0), 0) / answered.length) * 100) : null;
 
@@ -138,6 +142,7 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
         <p className="lede"><InlineText text={concept.masteryCriteria} /></p>
         {/* What is left to its next level (GI2). */}
         {nextStep && <p className="next-step">{nextStep}</p>}
+        <ObjectiveResults results={byObjective} title={`${objectivesHeadline(byObjective)} in your last lesson's check`} />
         {state.trend && state.trend.length >= 2 && (
           <div className="trend" aria-label="Recent scores, oldest first">
             <span className="hint">Recent scores</span>

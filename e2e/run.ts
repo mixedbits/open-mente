@@ -1590,6 +1590,13 @@ try {
     await phoneCtx.close();
     log("phone: a link opened as a QR code; a second phone was refused; the link was stopped");
     await shot(page, "06-check");
+    // GI3: with answers in, the check says which objectives they showed (a lesson whose questions name its objectives, LQ1).
+    const byObjective = page.locator(".objective-results");
+    if (await byObjective.count()) {
+      await byObjective.first().scrollIntoViewIfNeeded();
+      await shot(page, "06-check-by-objective");
+      log(`check by objective: ${(await byObjective.first().locator(".hint").first().innerText()).trim()}`);
+    } else modelMiss("the lesson's check questions name no objective, so the check has no results by objective");
     // Every button that calls a model shows what it costs (D56): grading an answer is one.
     const gradeCost = page.locator(".panel .actions .hint").filter({ hasText: /^≈ \$/ }).first();
     await gradeCost.waitFor({ timeout: 10_000 });
