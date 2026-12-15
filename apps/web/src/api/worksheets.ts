@@ -15,7 +15,6 @@ export interface WorksheetSummary {
   answered: number;
   right: number;
 }
-/** A worksheet: a fixed, ordered set of practice problems of one goal. */
 /** What a worksheet's printed header says besides its title (WH1). */
 export interface WorksheetHeader {
   /** A line under the title, of what to do. */
@@ -32,6 +31,7 @@ export const HEADER_FIELDS_MAX = 4;
 export const HEADER_FIELD_CHARS = 24;
 export const HEADER_LINE_CHARS = 200;
 
+/** A worksheet: a fixed, ordered set of practice problems of one goal. */
 export interface Worksheet {
   id: string;
   /** Short, to find it again (printed on the sheet later). */

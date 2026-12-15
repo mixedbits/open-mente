@@ -277,7 +277,6 @@ export interface JournalEntry {
   text: string;
 }
 
-/** A worksheet (D103): a named, ordered set of practice items of one goal. */
 /** What a worksheet's printed header says besides its title (WH1). */
 export interface WorksheetHeader {
   /** A line under the title, of what to do: "Show your work. No calculators." */
@@ -297,6 +296,7 @@ export const HEADER_FIELDS_MAX = 4;
 export const HEADER_FIELD_CHARS = 24;
 export const HEADER_LINE_CHARS = 200;
 
+/** A worksheet (D103): a named, ordered set of practice items of one goal. */
 export interface WorksheetRow {
   id: string;
   goalId: string;
