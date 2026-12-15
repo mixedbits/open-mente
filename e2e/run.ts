@@ -1378,9 +1378,9 @@ try {
     await graphPanel.getByRole("status").filter({ hasText: "Saved." }).waitFor({ timeout: 10_000 });
     await graphPanel.getByText(/^Saved graphs \(\d+\)$/).click();
     const savedList = graphPanel.getByRole("list", { name: "Saved graphs" });
-    await savedList.locator("li", { hasText: "with this lesson" }).getByRole("button", { name: "A parabola and its tangent" }).waitFor({ timeout: 5_000 });
+    await savedList.locator("li", { hasText: "with this lesson" }).getByRole("button", { name: "A parabola and its tangent", exact: true }).waitFor({ timeout: 5_000 });
     await graphBox.fill("y = x");
-    await savedList.getByRole("button", { name: "A parabola and its tangent" }).first().click();
+    await savedList.getByRole("button", { name: "A parabola and its tangent", exact: true }).first().click();
     if ((await graphBox.inputValue()) !== "y = x^2\ny = 2x - 1") throw new Error(`a saved graph opened again reads ${JSON.stringify(await graphBox.inputValue())}`);
     await shot(page, "05l-graph-saved");
     await graphPanel.getByRole("button", { name: "Ask the tutor about this graph" }).click();
