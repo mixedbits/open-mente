@@ -3,6 +3,8 @@ import { FormulaEditor } from "./FormulaEditor.tsx";
 import { range3, readGraphs, sampleCurve, sampleGrid, sampleVolume, withEquation, type Parsed, type Range } from "./graph.ts";
 import { COLOURS, figure, implicitTrace, parametricTrace, pointsTrace, regionTraces } from "./graphPlot.ts";
 import { GraphSliders } from "./GraphSliders.tsx";
+import { GraphTable } from "./GraphTable.tsx";
+import { fitTable, readTable, type Fit, type FitKind } from "./graphFit.ts";
 import { SLIDER, sliderLetters, withSliders, type Slider } from "./graphSliders.ts";
 import { keyPoints, type KeyPoint } from "./graphPoints.ts";
 import { cursorSaid, keyOnGraph, marks, pointSaid, type Cursor, type Traceable, type View } from "./graphReadOff.ts";
@@ -68,6 +70,13 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
   }, []);
   /** What is read: the sliders' values, then what was typed. */
   const read = withSliders(text, letters, sliders);
+  /** A table of x and y values, its points drawn and a curve fitted to them (GC4). */
+  const [tableOpen, setTableOpen] = useState(false);
+  const [tableText, setTableText] = useState("");
+  const [fitKind, setFitKind] = useState<FitKind | "">("");
+  const table = useMemo(() => readTable(tableText), [tableText]);
+  const fit = useMemo(() => fittedTo(fitKind, table), [fitKind, table]);
+  const hasTable = tableOpen && table.xs.length > 0;
   /** What was typed when it was last read: a slider moved is drawn at once, what is being typed after a pause. */
   const lastText = useRef(text);
   const [parsed, setParsed] = useState<Parsed | null>(null);
@@ -99,8 +108,8 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
   /** Times the view was put back with 0: the plot then forgets a zoom made with the mouse too. */
   const [resets, setResets] = useState(0);
   // Read by the drawing, which runs after a pause: the latest of each, not the ones when it was started.
-  const latest = useRef({ reading, cursor, zoom, view: "" });
-  latest.current = { reading, cursor, zoom, view: `${text}|${range.min}|${range.max}|${resets}` };
+  const latest = useRef({ reading, cursor, zoom, view: "", table: hasTable ? table : null, fit });
+  latest.current = { reading, cursor, zoom, view: `${text}|${range.min}|${range.max}|${resets}`, table: hasTable ? table : null, fit };
 
   // Something else typed, or another range: no point chosen, and the view as drawn.
   useEffect(() => {
@@ -118,6 +127,16 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     const wait = lastText.current === text ? 0 : 300;
     lastText.current = text;
     const t = setTimeout(() => {
+      // Only a table (GC4): its points on axes of their own.
+      if (text.trim() === "" && hasTable) {
+        setParsed(null);
+        setSeveral(null);
+        setError(null);
+        void drawTable()
+          .catch((e: Error) => live && setError(e.message))
+          .finally(() => setDrawing(false));
+        return;
+      }
       try {
         const all = readGraphs(read);
         const p = all[0]!.parsed;
@@ -138,7 +157,7 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       live = false;
       clearTimeout(t);
     };
-  }, [read, range.min, range.max, dark]);
+  }, [read, range.min, range.max, dark, hasTable]);
 
   // The plot's WebGL context and listeners are let go when the panel closes (the element, read now: React clears the ref first).
   useEffect(() => {
@@ -162,6 +181,19 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       if (graph.kind === "curve" && !graph.swap) curves.push({ f: graph.f, colour: COLOURS[i]!, trace: owners.indexOf(i), label: tex ? `$${tex}$` : line });
     });
     await show(P, el, `several:${kind}`, data, layout, curves);
+  }
+
+  /** A table with nothing typed (GC4): plain axes, its points and its curve drawn on them as marks. */
+  async function drawTable() {
+    const el = plot.current;
+    if (!el) return;
+    setDrawing(true);
+    const P = await loadPlotly();
+    const ink = css("--fg", "#1f1a12");
+    const grid = css("--line-strong", "#d6cdbf");
+    const axis = (title: string) => ({ title: { text: title }, gridcolor: grid, zerolinecolor: ink, color: ink });
+    const layout = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: ink }, margin: { l: 48, r: 16, t: 16, b: 44 }, showlegend: false, xaxis: axis("x"), yaxis: axis("y") };
+    await show(P, el, "table", [], layout, []);
   }
 
   /**
@@ -193,6 +225,8 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       data = [...data, ...m.data];
       layout.annotations = m.annotations;
     }
+    // The table's points and the curve fitted to them, last (GC4).
+    if (last.plane) data = [...data, ...tableTraces(latest.current.table, latest.current.fit, range, css("--fg", "#1f1a12"))];
     if (view && last.plane) {
       layout = { ...layout, xaxis: { ...(layout.xaxis as object), range: view.x, autorange: false }, yaxis: { ...(layout.yaxis as object), range: view.y, autorange: false } };
     }
@@ -239,7 +273,7 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     const el = plot.current;
     if (!el || !shown.current || !plotly) return;
     void plotly.then((P) => paint(P, el)).catch(() => {});
-  }, [cursor, zoom, resets]);
+  }, [cursor, zoom, resets, hasTable, table, fit]);
 
   /** Keys on the graph: trace along a curve, change curve, zoom, put the view back (`keyOnGraph`). */
   function onGraphKey(e: React.KeyboardEvent<HTMLDivElement>) {
@@ -365,6 +399,13 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
         ))}
       </div>
       <GraphSliders letters={letters} sliders={sliders} onChange={changeSlider} />
+      <div className="worked-tools">
+        <button type="button" className="btn secondary small" aria-expanded={tableOpen} onClick={() => setTableOpen(!tableOpen)}>▦ Table</button>
+        <span className="hint">x and y values, drawn as points, with a curve fitted to them.</span>
+      </div>
+      {tableOpen && (
+        <GraphTable text={tableText} onText={setTableText} points={table.xs.length} unread={table.unread} kind={fitKind} onKind={setFitKind} fit={fit} />
+      )}
       <div className="graph-range">
         <span className="hint">From</span>
         <input type="number" value={range.min} step={1} aria-label="From" onChange={(e) => Number.isFinite(e.target.valueAsNumber) && e.target.valueAsNumber < range.max && setRange((r) => ({ ...r, min: e.target.valueAsNumber }))} />
@@ -405,6 +446,31 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       <p className="hint">Drawn on this computer: write powers with ^ (x^2), give other letters a value on a line of their own (a = 2) or drag their sliders, and put several functions on one graph one a line (up to 10). A limit is written lim x-&gt;2, then the expression. Drag a 3D graph to turn it. Scroll or pinch over a graph to zoom; click a marked point or a curve to read it off, or click the graph and trace with ← →, change curve with ↑ ↓, zoom with + and −, and put the view back with 0.</p>
     </div>
   );
+}
+
+/** The curve of a kind fitted to a table, its reason when it can't be, or null when none is asked for (GC4). */
+function fittedTo(kind: FitKind | "", table: { xs: number[]; ys: number[] }): Fit | string | null {
+  if (!kind || table.xs.length === 0) return null;
+  return fitTable(kind, table.xs, table.ys);
+}
+
+/** How many values of x the fitted curve is drawn at. */
+const FIT_SAMPLES = 400;
+
+/** A table's points as diamonds, and the curve fitted to them across the points and the range (GC4). */
+function tableTraces(table: { xs: number[]; ys: number[] } | null, fit: Fit | string | null, range: Range, ink: string): unknown[] {
+  if (!table) return [];
+  const traces: unknown[] = [{ type: "scatter", mode: "markers", x: table.xs, y: table.ys, marker: { symbol: "diamond", size: 9, color: ink }, hoverinfo: "x+y", showlegend: false }];
+  if (!fit || typeof fit === "string") return traces;
+  const low = Math.min(range.min, ...table.xs);
+  const high = Math.max(range.max, ...table.xs);
+  const xs = Array.from({ length: FIT_SAMPLES + 1 }, (_, i) => low + ((high - low) * i) / FIT_SAMPLES);
+  const ys = xs.map((x) => {
+    const y = fit.f(x);
+    return Number.isFinite(y) ? y : null;
+  });
+  traces.push({ type: "scatter", mode: "lines", x: xs, y: ys, line: { color: ink, width: 1.5, dash: "dot" }, hoverinfo: "x+y", showlegend: false });
+  return traces;
 }
 
 /** Under the graph (GC2): where the chosen point is, then the key points, each to click and choose. */

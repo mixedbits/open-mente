@@ -1188,6 +1188,20 @@ try {
     await page.waitForTimeout(500);
     await shot(page, "05g6-graph-points-parametric");
     log("graph tab: a list of points and a curve traced by t drawn on one graph");
+    // GC4: a table pasted in, drawn as points, with a line fitted to it and its r².
+    await graphBox.fill("y = 2x");
+    await graphPanel.getByRole("button", { name: "▦ Table" }).click();
+    await graphPanel.getByLabel("Table of x and y values").fill("x\ty\n0\t1.1\n1\t2.9\n2\t5.2\n3\t6.8\n4\t9.1");
+    await graphPanel.getByLabel("Fit a curve").selectOption("linear");
+    await page.waitForFunction(() => (document.querySelector(".graph-drawer .graph-fit")?.textContent ?? "").includes("r^2 = 0.99"), undefined, { timeout: 10_000 });
+    await page.waitForFunction(() => {
+      const data = (document.querySelector(".graph-plot") as unknown as { data?: { marker?: { symbol?: string }; line?: { dash?: string } }[] }).data ?? [];
+      return data.some((t) => t.marker?.symbol === "diamond") && data.some((t) => t.line?.dash === "dot");
+    }, undefined, { timeout: 10_000 });
+    await page.waitForTimeout(500);
+    await shot(page, "05g7-graph-table-fit");
+    log(`graph tab: a table drawn as points with a line fitted: ${(await graphPanel.locator(".graph-fit annotation").first().textContent()) ?? ""}`);
+    await graphPanel.getByRole("button", { name: "▦ Table" }).click();
     await graphBox.fill(before);
     await graphPanel.getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 10_000 });
   }

@@ -1010,6 +1010,10 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .graph-range { display: flex; align-items: center; gap: 8px; }
 .graph-range input { width: 80px; }
 .graph-sliders { display: grid; gap: 6px; }
+.graph-table { display: grid; gap: 6px; }
+.graph-table textarea { font-family: var(--mono, ui-monospace, monospace); font-size: 13px; }
+.graph-table-fit { display: flex; align-items: center; gap: 10px; }
+.graph-table p { margin: 0; }
 .graph-slider { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .graph-slider-name { min-width: 72px; font-variant-numeric: tabular-nums; }
 .graph-slider input[type="range"] { flex: 1; min-width: 80px; accent-color: var(--accent); }
