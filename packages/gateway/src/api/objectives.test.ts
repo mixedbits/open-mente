@@ -55,6 +55,8 @@ describe("results by objective (GI3)", () => {
     // A later lesson written before LQ1 (no objectives named), and one not answered yet: passed over.
     lessonOn(g.id, c, false, [{ index: 0, score: 0.2 }]);
     lessonOn(g.id, c, true, []);
+    // Only an extra question answered: passed over too.
+    lessonOn(g.id, c, true, [{ index: 2, score: 1 }]);
     expect(lastObjectiveCheck(store, c)).toMatchObject({
       objectives: ["You will be able to compute a limit.", "You will be able to explain why it exists."],
       questions: [{ objective: "O1" }, { objective: "O2" }, { extra: true }],

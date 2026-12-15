@@ -40,15 +40,21 @@ async function moreProblemsEstimate({ deps, store, home }: PracticeContext, conc
  * for its results by objective (GI3). Null when no such lesson has an answer yet (lessons written before LQ1 name none).
  */
 export function lastObjectiveCheck(store: Store, conceptId: string) {
+  // A concept studied in another goal (D93): its lessons are that concept's, as its score is.
   const recent = store.db.all<{ id: string }>(
     "SELECT id FROM sessions WHERE started_at IS NOT NULL AND json_extract(blueprint, '$.focus.conceptId') = ? ORDER BY started_at DESC LIMIT 10",
-    conceptId,
+    store.studiedAs(conceptId),
   );
   for (const { id } of recent) {
     const s = store.session(id);
     const lesson = assetsOf(s).lesson;
     const checks = checksOf(s);
-    if (!lesson || !checks.length || !lesson.checkQuestions.some((q) => q.objective)) continue;
+    // One with an answer to a question of its own that names an objective it has.
+    const named = (index: number) => {
+      const q = lesson?.checkQuestions[index];
+      return !!q?.objective && !q.extra;
+    };
+    if (!lesson?.objectives?.length || !checks.some((c) => named(c.index))) continue;
     return {
       at: s.endedAt ?? s.startedAt,
       objectives: lesson.objectives ?? [],
