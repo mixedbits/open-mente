@@ -63,8 +63,10 @@ export function ObjectiveResults({ results, title }: { results: readonly Objecti
         {results.map((r, i) => (
           <li key={i} className={r.state}>
             <span className={`badge ${STATE_BADGE[r.state]}`}>{STATE_LABEL[r.state]}</span>
-            <span><InlineText text={r.text} /></span>
-            {r.total > 1 && <span className="muted">({r.answered} of {r.total} questions answered)</span>}
+            <span>
+              <InlineText text={r.text} />
+              {r.total > 1 && <span className="muted"> ({r.answered} of {r.total} questions answered)</span>}
+            </span>
           </li>
         ))}
       </ul>
