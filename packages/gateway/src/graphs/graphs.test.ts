@@ -79,7 +79,16 @@ describe("saved graphs (GC6)", () => {
     const other = goal("Learn statistics");
     const theirs = ((await (await send("POST", `/api/goals/${other.slug}/graphs`, { text: "y = x", range: { min: -2, max: 2 }, place: "goal" })).json()) as { graph: { id: number } }).graph;
     expect((await send("POST", `/api/worksheets/${sheet}/graphs`, { graphId: theirs.id })).status).toBe(400);
-    res = await send("DELETE", `/api/worksheets/${sheet}/graphs/${saved.id}`);
+    // Taken off and others put on: they stay in the order they were put there.
+    const more = async (text: string) => ((await (await send("POST", `/api/goals/${g.slug}/graphs`, { text, range: { min: -2, max: 2 }, place: "goal" })).json()) as { graph: { id: number } }).graph.id;
+    const b = await more("y = 2x");
+    const c = await more("y = 3x");
+    await send("POST", `/api/worksheets/${sheet}/graphs`, { graphId: b });
+    await send("DELETE", `/api/worksheets/${sheet}/graphs/${saved.id}`);
+    res = await send("POST", `/api/worksheets/${sheet}/graphs`, { graphId: c });
+    expect(((await res.json()) as { graphs: { id: number }[] }).graphs.map((x) => x.id)).toEqual([b, c]);
+    res = await send("DELETE", `/api/worksheets/${sheet}/graphs/${b}`);
+    res = await send("DELETE", `/api/worksheets/${sheet}/graphs/${c}`);
     expect(((await res.json()) as { graphs: unknown[] }).graphs).toEqual([]);
     expect((await send("GET", `/api/worksheets/nope/graphs`)).status).toBe(404);
   });

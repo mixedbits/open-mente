@@ -62,20 +62,22 @@ const css = (name: string, fallback: string) => getComputedStyle(document.docume
  * holds. Drawn on this computer from what is typed; no model is called and nothing is sent. Up to ten functions,
  * one a line, share one graph, each in its own colour (GR5).
  */
-export function GraphPanel({ start = "", startSeq = 0, keep, onAsk }: {
+export function GraphPanel({ start = "", startSeq = 0, startView, keep, onAsk }: {
   /** A formula to start from (one selected in the lesson). */
   start?: string;
   /** Changes each time one is chosen, even the same one again. */
   startSeq?: number;
   /** Where graphs are saved and listed (GC6): the goal, and the lesson the panel is beside. */
   keep?: { slug: string; sessionId: string | null };
-  /** Ask the tutor about this graph (GC6): the graph as a graph block, and what was typed. */
-  onAsk?: (block: string, text: string) => void;
+  /** The range and sliders to start from (a graph asked about, come back to, GC6). */
+  startView?: { range: Range; sliders: Record<string, Slider> };
+  /** Ask the tutor about this graph (GC6): the graph as a graph block, and what is graphed. */
+  onAsk?: (block: string, now: { text: string; range: Range; sliders: Record<string, Slider> }) => void;
 }) {
   const [text, setText] = useState(start || EXAMPLES[0]!);
-  const [range, setRange] = useState<Range>({ min: -10, max: 10 });
+  const [range, setRange] = useState<Range>(startView?.range ?? { min: -10, max: 10 });
   /** A slider for each letter with no value (GC1), kept while the letter is there to come back to. */
-  const [sliders, setSliders] = useState<Record<string, Slider>>({});
+  const [sliders, setSliders] = useState<Record<string, Slider>>(startView?.sliders ?? {});
   const letters = useMemo(() => sliderLetters(text), [text]);
   const changeSlider = useCallback((letter: string, update: (s: Slider) => Slider) => {
     setSliders((all) => ({ ...all, [letter]: update(all[letter] ?? SLIDER) }));
@@ -481,7 +483,7 @@ export function GraphPanel({ start = "", startSeq = 0, keep, onAsk }: {
       {!error && <GraphReading curves={reading.curves} points={reading.points} cursor={cursor} onChoose={setCursor} />}
       {onAsk && (
         <div className="worked-tools">
-          <button type="button" className="btn secondary small" disabled={!text.trim()} onClick={() => onAsk(graphBlockOf(text, range, valuesNow), text)}>Ask the tutor about this graph</button>
+          <button type="button" className="btn secondary small" disabled={!text.trim()} onClick={() => onAsk(graphBlockOf(text, range, valuesNow), { text, range, sliders: slidersNow })}>Ask the tutor about this graph</button>
           <span className="hint">Opens the tutor with the graph quoted; you write the question.</span>
         </div>
       )}

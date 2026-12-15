@@ -68,7 +68,7 @@ const COLUMNS = "g.id, g.place, g.session_id, g.title, g.text, g.range_min, g.ra
 /** The most graphs kept for one goal. */
 const PER_GOAL_MAX = 500;
 
-/** A title for a graph saved without one: its first function, as typed. */
+/** A title for a graph saved without one: its last line, as typed. */
 function titleOf(text: string): string {
   const first = text.split("\n").map((l) => l.trim()).filter(Boolean).at(-1) ?? "Graph";
   return first.slice(0, 120);
@@ -138,7 +138,8 @@ export function addWorksheetGraph(store: Store, worksheetId: string, graphId: nu
   const on = worksheetGraphs(store, worksheetId);
   if (on.some((g) => g.id === graphId)) return on;
   if (on.length >= PER_WORKSHEET_MAX) throw new StateError("invalid", `A worksheet holds up to ${PER_WORKSHEET_MAX} graphs.`);
-  store.db.run("INSERT INTO worksheet_graphs (worksheet_id, graph_id, position) VALUES (?, ?, ?)", worksheetId, graphId, on.length);
+  // After the last one (positions aren't renumbered when one is taken off).
+  store.db.run("INSERT INTO worksheet_graphs (worksheet_id, graph_id, position) SELECT ?, ?, COALESCE(MAX(position), -1) + 1 FROM worksheet_graphs WHERE worksheet_id = ?", worksheetId, graphId, worksheetId);
   return worksheetGraphs(store, worksheetId);
 }
 

@@ -28,7 +28,10 @@ function graphBody(text: string, range: Span, values: Record<string, number>, ti
     .filter(Boolean);
   const given = Object.entries(values).map(([letter, value]) => `${letter} = ${value}`);
   const head = title ? [`title: ${title}`] : [];
-  return [...head, ...given, ...lines, `from ${range.min} to ${range.max}`].join("\n");
+  // A polar curve goes once round in the Graph tab, whatever the range: a block's range would draw it over that range.
+  const polar = lines.some((l) => /^r\s*(?:\(\s*theta\s*\))?\s*=/.test(l));
+  const span = polar ? [] : [`from ${range.min} to ${range.max}`];
+  return [...head, ...given, ...lines, ...span].join("\n");
 }
 
 /** Is this quote a graph block (a graph asked about)? */

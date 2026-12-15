@@ -1,13 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { SavedGraph } from "./api/graphs.ts";
-import { savedBody } from "./graphSaved.ts";
-
-const GraphFigure = lazy(() => import("./GraphFigure.tsx"));
+const SavedGraphFigure = lazy(() => import("./SavedGraphFigure.tsx"));
 
 /**
  * Saved graphs on a worksheet (GC6): the goal's saved graphs can be put on it, above its problems, and taken off.
- * Each is drawn as a tutor's graph is, from what was typed (with its sliders at the values it was saved at).
+ * Each is read as the Graph tab reads it and drawn as a tutor's graph is (with its sliders at the values it was saved at).
  */
 export function WorksheetGraphs({ worksheetId, slug }: { worksheetId: string; slug: string }) {
   const [on, setOn] = useState<SavedGraph[] | null>(null);
@@ -49,7 +47,7 @@ export function WorksheetGraphs({ worksheetId, slug }: { worksheetId: string; sl
       {on.map((g) => (
         <div key={g.id} className="worksheet-graph">
           <Suspense fallback={<p className="hint">Drawing…</p>}>
-            <GraphFigure block={savedBody(g)} />
+            <SavedGraphFigure graph={g} />
           </Suspense>
           <button type="button" className="btn ghost small" onClick={() => void api.removeWorksheetGraph(worksheetId, g.id).then(setOn).catch((e: Error) => setError(e.message))}>
             Take off the worksheet

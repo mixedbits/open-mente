@@ -32,7 +32,7 @@ import { laterStep, lessonSteps, usable, writesFormulas } from "./session/steps.
 import { summaryPanel } from "./session/summaryPanel.tsx";
 import { useGoalNotes } from "./session/useGoalNotes.ts";
 import { useHighlight, type Picked } from "./session/useHighlight.ts";
-import { useSidePanels } from "./session/useSidePanels.ts";
+import { useSidePanels, type GraphPanelState } from "./session/useSidePanels.ts";
 import { warmupStep } from "./session/warmupStep.tsx";
 import { wrapUpStep } from "./session/wrapUpStep.tsx";
 
@@ -121,11 +121,11 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     panels.showTutor();
   };
   /**
-   * A graph's Ask the tutor (GC6): the tutor opens with the graph quoted. What was typed stays the graph's, to come
-   * back to when the graph is opened again.
+   * A graph's Ask the tutor (GC6): the tutor opens with the graph quoted. What was typed, its range and its sliders
+   * stay the graph's, to come back to when the graph is opened again.
    */
-  const askAboutGraph = (block: string, text: string) => {
-    setGraph((g) => ({ ...g, start: text, seq: g.seq + 1 }));
+  const askAboutGraph = (block: string, now: NonNullable<GraphPanelState["view"]> & { text: string }) => {
+    setGraph((g) => ({ ...g, start: now.text, seq: g.seq + 1, view: { range: now.range, sliders: now.sliders } }));
     setQuoteText(block.slice(0, 6000));
     setQuoteIsProblem(false);
     panels.showTutor();
@@ -471,7 +471,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   }
   /** Graph the selection, a formula. */
   function graphPicked(picked: Picked) {
-    setGraph((g) => ({ open: true, start: picked.text, seq: g.seq + 1 }));
+    setGraph((g) => ({ open: true, start: picked.text, seq: g.seq + 1, view: undefined }));
     setPick(null);
     setTutorOpen(false);
     setNotes((n) => ({ ...n, open: false }));

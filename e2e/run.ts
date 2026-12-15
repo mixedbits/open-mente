@@ -2639,6 +2639,8 @@ try {
       await shot(page, "16b-worksheet");
       // GC6: a graph saved in the lesson put on the worksheet, drawn above its problems.
       const pick = sheet.getByLabel("A saved graph to put on the worksheet");
+      // (Shown once the worksheet's graphs and the goal's are read; a graph was saved for this goal in its lesson.)
+      await pick.waitFor({ timeout: 10_000 }).catch(() => {});
       if (await pick.count()) {
         await pick.selectOption({ label: "A parabola and its tangent" });
         await sheet.getByRole("button", { name: "Put on the worksheet" }).click();
