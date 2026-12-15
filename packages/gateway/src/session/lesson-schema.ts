@@ -6,6 +6,17 @@ import { atMost, optionalText, text, validItems } from "../lenient.ts";
 
 // A lesson costs real money to write, so its limits are trimmed to, never failed on (lenient.ts).
 // Only what's missing or unusable (no sections, no key ideas) sends the model back to try again.
+
+/** An objective's id is its place in the lesson's objectives (LQ1): "O1" for the first, then "O2" and "O3". */
+export const objectiveId = (index: number): string => `O${index + 1}`;
+
+/** The objective a worked example or check question says it serves, read leniently: "O2", "o2" or 2; anything else is none. */
+const objectiveRef = z.unknown().transform((value): string | undefined => {
+  const n = /^\s*O?([1-3])\s*$/i.exec(String(value ?? ""))?.[1];
+  if (!n) return undefined;
+  return objectiveId(Number(n) - 1);
+});
+
 const WorkedExampleSchema = z.object({
   problem: text(2000, 5),
   steps: text(6000, 5),
@@ -17,6 +28,8 @@ const WorkedExampleSchema = z.object({
   code: z.string().max(6000).nullish(),
   /** Programming: assert statements, one per line, that the example's code must pass. */
   tests: z.string().max(4000).nullish(),
+  /** The objective it serves (LQ1). Lessons written before have none. */
+  objective: objectiveRef.optional(),
 });
 
 /** A figure of the learner's course document placed in a lesson's section (D97). `code` is how the writer named it, until it is resolved. */
@@ -71,6 +84,8 @@ export const LessonSchema = z.object({
       correct: z.coerce.number().int().min(0).nullish().catch(null),
       mistakes: choiceFields.mistakes,
       values: z.array(z.coerce.string().trim().min(1).max(500)).max(6).nullish().catch(null),
+      /** The objective it serves (LQ1). Lessons written before have none. */
+      objective: objectiveRef.optional(),
     }),
   ).refine(
     (a) => a.length >= 1,
