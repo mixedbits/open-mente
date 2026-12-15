@@ -143,7 +143,19 @@ export function nextStep(ctx: StoreContext, conceptId: string): NextStep | null 
   let level: Level | null = null;
   if (proficientAt) level = "proficient";
   if (masteredAt) level = "mastered";
-  return nextStepOf(evidence, { level, proficientAt, masteredAt }, checkSizesOf(ctx, evidence), ctx.now());
+  // A check still to finish matters only on the way to proficient, and only in a lesson still open.
+  const openChecks = level ? new Map<string, number>() : openCheckSizes(ctx, evidence);
+  return nextStepOf(evidence, { level, proficientAt, masteredAt }, openChecks, ctx.now());
+}
+
+/** How many own check questions each lesson in this evidence has, for the lessons still open (active): a finished one can't be answered in. */
+function openCheckSizes(ctx: StoreContext, evidence: readonly LevelEvidence[]): Map<string, number> {
+  const sizes = checkSizesOf(ctx, evidence);
+  for (const session of [...sizes.keys()]) {
+    const row = ctx.db.get<{ status: string }>("SELECT status FROM sessions WHERE id = ?", session);
+    if (row?.status !== "active") sizes.delete(session);
+  }
+  return sizes;
 }
 
 export function addMisconception(ctx: StoreContext, conceptId: string, description: string): number {

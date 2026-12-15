@@ -41,7 +41,7 @@ export interface Goal extends Required<Omit<GoalInput, "grade">> {
 
 /** What is left to a concept's next level, by the rules of D126 and what has been done (GI2). */
 export type NextStep =
-  | { to: "proficient"; estimate: number; enoughEvidence: boolean; /** A lesson's check begun and not finished. */ openCheck: { answered: number; total: number } | null }
+  | { to: "proficient"; estimate: number; enoughEvidence: boolean; /** A lesson's check begun and not finished, in a lesson still open; `passable`: 80% on it can still be reached. */ openCheck: { answered: number; total: number; passable: boolean } | null }
   | { to: "mastered"; since: string; practised: boolean; /** The day (local midnight) from which later recall counts. */ recallFrom: string; laterAnswers: number; laterAverage: number | null }
   | { to: null; since: string };
 

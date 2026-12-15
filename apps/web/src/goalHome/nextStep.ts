@@ -11,8 +11,14 @@ export const dayWithWeekday = (iso: string): string => new Date(iso).toLocaleDat
 /** What a concept that isn't proficient yet still needs. */
 function toProficient(step: Extract<NextStep, { to: "proficient" }>): string {
   const score = `Your score is ${percent(step.estimate)}`;
-  if (step.openCheck) return `${score}: finish this lesson's check (${step.openCheck.answered} of ${step.openCheck.total} answered) at 80% or more`;
-  if (step.estimate < MARK) return `${score} (80% for proficient): answer well in a lesson's check or in practice`;
+  const check = step.openCheck?.passable ? `this lesson's check (${step.openCheck.answered} of ${step.openCheck.total} answered)` : null;
+  if (step.estimate < MARK) {
+    if (check) return `${score} (80% for proficient): finish ${check}, answering well`;
+    return `${score} (80% for proficient): answer well in a lesson's check or in practice`;
+  }
+  if (check) return `${score}: finish ${check} at 80% or more`;
+  // Enough work behind it: its level is worked out again with the next answer.
+  if (step.enoughEvidence) return `${score}: one more good answer makes it proficient`;
   return `${score} on little graded work: finish a lesson's check at 80% or more, or keep practising`;
 }
 
