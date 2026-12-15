@@ -99,6 +99,8 @@ export interface PracticeState {
   working?: ScoreWorking;
   /** What is left to its next level (GI2). */
   nextStep?: NextStep | null;
+  /** The check of the latest lesson on it whose questions name its objectives, with what was answered (GI3). */
+  lastCheck?: { at: string | null; objectives: string[]; questions: { objective?: string; extra?: boolean }[]; checks: { index: number; score: number }[] } | null;
   /** What "5 more problems" would take with the drill model; null when it couldn't be worked out quickly. */
   estimate?: Estimate | null;
 }
