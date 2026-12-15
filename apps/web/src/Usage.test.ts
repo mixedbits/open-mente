@@ -12,13 +12,13 @@ describe("a cost on the Usage page", () => {
     const g = { costUsd: 11.96, unpricedCalls: 3, calls: 90 };
     expect(cost(g)).toBe("$11.96+");
     expect(cost(g)).not.toContain("?");
-    expect(unpricedNote(g)).toBe("Plus 3 calls to a model with no price set. Set its price under Prices below to count them.");
-    expect(unpricedNote({ ...g, unpricedCalls: 1 })).toBe("Plus 1 call to a model with no price set. Set its price under Prices below to count it.");
+    expect(unpricedNote(g)).toBe("Plus 3 calls to a model with no price set. Set its price under Prices below to count calls from now on.");
+    expect(unpricedNote({ ...g, unpricedCalls: 1 })).toBe("Plus 1 call to a model with no price set. Set its price under Prices below to count calls from now on.");
   });
 
   it("says the price is unknown when no call has one", () => {
     const g = { costUsd: 0, unpricedCalls: 2, calls: 2 };
     expect(cost(g)).toBe("price unknown");
-    expect(unpricedNote(g)).toBe("No price set for the model behind these 2 calls. Set one under Prices below.");
+    expect(unpricedNote(g)).toBe("No price set for the model behind these 2 calls. Set one under Prices below to count calls from now on.");
   });
 });

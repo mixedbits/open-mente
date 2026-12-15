@@ -48,8 +48,9 @@ export function cost(g: Costed): string {
 export function unpricedNote(g: Costed): string | null {
   if (g.unpricedCalls === 0) return null;
   const calls = g.unpricedCalls === 1 ? "1 call" : `${g.unpricedCalls} calls`;
-  if (allUnpriced(g)) return `No price set for the model behind ${g.unpricedCalls === 1 ? "this call" : `these ${calls}`}. Set one under Prices below.`;
-  return `Plus ${calls} to a model with no price set. Set its price under Prices below to count ${g.unpricedCalls === 1 ? "it" : "them"}.`;
+  // A price applies to new calls only (the Prices panel says so): the note never promises to count these.
+  if (allUnpriced(g)) return `No price set for the model behind ${g.unpricedCalls === 1 ? "this call" : `these ${calls}`}. Set one under Prices below to count calls from now on.`;
+  return `Plus ${calls} to a model with no price set. Set its price under Prices below to count calls from now on.`;
 }
 
 function dayTitle(d: Costed & { key: string; tokens: number }): string {
