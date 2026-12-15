@@ -1,6 +1,7 @@
 {
   "name": "openmente",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@12.25.1",
   "engines": {

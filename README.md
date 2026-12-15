@@ -241,3 +241,7 @@ each reminder, which the shell shows as a notification.
 ### Unsigned builds on macOS
 
 `pnpm dist` builds are not code-signed yet. The first time you open one, right-click the app → **Open**.
+
+## License
+
+OpenMente is licensed under the [Apache License 2.0](LICENSE).
