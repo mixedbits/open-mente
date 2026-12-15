@@ -16,6 +16,12 @@ const FINE_MAX = 2000;
 
 type F = (x: number, y: number) => number;
 
+/**
+ * Which side of the curve a value is on. Zero counts as above: a corner exactly on the curve (a line through the
+ * grid's corners) is then never two crossings at once, so each square has none, two or four.
+ */
+const above = (v: number) => v >= 0;
+
 /** Pieces of the curve, as one trace's points: each piece two points, then a gap (null). */
 export interface Pieces {
   x: (number | null)[];
@@ -35,7 +41,7 @@ function crossing(f: F, p: [number, number], q: [number, number], a: number, b: 
     const mid: [number, number] = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
     const v = f(mid[0], mid[1]);
     if (!Number.isFinite(v)) return null;
-    if (Math.sign(v) === Math.sign(fLo)) {
+    if (above(v) === above(fLo)) {
       lo = mid;
       fLo = v;
     } else {
@@ -61,7 +67,7 @@ function square(f: F, x0: number, y0: number, w: number, h: number, v: [number, 
   const edges: [number, number][] = [[0, 1], [1, 2], [3, 2], [0, 3]];
   const crossings: ([number, number] | null)[] = [];
   for (const [i, j] of edges) {
-    if (Math.sign(v[i]!) === Math.sign(v[j]!)) continue;
+    if (above(v[i]!) === above(v[j]!)) continue;
     crossings.push(crossing(f, corners[i]!, corners[j]!, v[i]!, v[j]!));
   }
   // A change of sign through an asymptote isn't part of the curve: no piece through it.
@@ -71,7 +77,7 @@ function square(f: F, x0: number, y0: number, w: number, h: number, v: [number, 
   if (found.length === 4) {
     const middle = f(x0 + w / 2, y0 + h / 2);
     // The middle on a's side: a's corner is cut off from the others' along bottom-left, so bottom meets right, top meets left.
-    pairs = Math.sign(middle) === Math.sign(a) ? [[0, 1], [2, 3]] : [[0, 3], [1, 2]];
+    pairs = above(middle) === above(a) ? [[0, 1], [2, 3]] : [[0, 3], [1, 2]];
   }
   for (const [i, j] of pairs) {
     const p = found[i]!;
@@ -97,11 +103,14 @@ function valuesOver(f: F, rx: Range, ry: Range, n: number): number[][] {
 function changes(v: number[]): boolean {
   const finite = v.filter(Number.isFinite);
   if (finite.length < 4) return false;
-  return finite.some((x) => Math.sign(x) !== Math.sign(finite[0]!)) || finite.some((x) => x === 0);
+  return finite.some((x) => above(x) !== above(finite[0]!));
 }
 
-/** The pieces of the curve where F(x, y) = 0 over a view. */
-export function implicitPieces(f: F, rx: Range, ry: Range): Pieces {
+/**
+ * The pieces of the curve where F(x, y) = 0 over a view. `fineMax` is how many squares may be read finely: fewer when
+ * several curves share a graph that must be drawn quickly (the tutor's).
+ */
+export function implicitPieces(f: F, rx: Range, ry: Range, fineMax = FINE_MAX): Pieces {
   const out: Pieces = { x: [], y: [] };
   const coarse = valuesOver(f, rx, ry, COARSE);
   const w = (rx.max - rx.min) / COARSE;
@@ -113,7 +122,7 @@ export function implicitPieces(f: F, rx: Range, ry: Range): Pieces {
       if (!changes(corners)) continue;
       const x0 = rx.min + w * i;
       const y0 = ry.min + h * j;
-      if (fineRead >= FINE_MAX) {
+      if (fineRead >= fineMax) {
         square(f, x0, y0, w, h, corners, out);
         continue;
       }

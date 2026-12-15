@@ -42,12 +42,27 @@ describe("points, curves traced by t, and finer implicit curves (GC3)", () => {
     // Beside curves, on one graph; and its letters with no value get sliders.
     expect(readGraphs("(cos(t), sin(t))\ny = x").map((r) => r.parsed.graph.kind)).toEqual(["parametric", "curve"]);
     expect(sliderLetters("(a*cos(t), sin(t))")).toEqual(["a"]);
+    expect(sliderLetters("(cos(t), sin(t)) {0 < t < k}")).toEqual(["k"]);
+    expect(sliderLetters("(x, x^2)")).toEqual([]);
   });
 
   it("traces the curve where an equation holds finely, on the curve", () => {
     const pts = pointsOf(implicitPieces((x, y) => x * x + y * y - 9, range, range));
     expect(pts.length).toBeGreaterThan(1000);
     for (const [x, y] of pts) expect(Math.abs(Math.hypot(x, y) - 3)).toBeLessThan(0.002);
+  });
+
+  it("draws a line through the grid's corners whole, not dashed", () => {
+    const wide = { min: -15, max: 15 };
+    const p = implicitPieces((x, y) => y + 2 * x - 2, wide, wide);
+    const pts = pointsOf(p);
+    // Every stretch of the line in view is covered: no gap wider than a fine square.
+    const xs = pts.map(([x]) => x).sort((a, b) => a - b);
+    let widest = 0;
+    for (let i = 1; i < xs.length; i++) widest = Math.max(widest, xs[i]! - xs[i - 1]!);
+    expect(widest).toBeLessThan(0.05);
+    expect(xs[0]!).toBeLessThan(-6);
+    expect(xs.at(-1)!).toBeGreaterThan(8);
   });
 
   it("draws no line across an asymptote", () => {

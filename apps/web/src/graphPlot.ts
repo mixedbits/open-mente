@@ -10,12 +10,15 @@ export const COLOURS = ["#f5a524", "#3b82f6", "#10b981", "#ef4444", "#8b5cf6", "
 /** What a function is worked out through (the tutor's graphs put a stop-watch on it). */
 type Timed = <A extends number[]>(f: (...a: A) => number) => (...a: A) => number;
 
+/** How many squares the curves where an equation holds may read finely on one graph of several (GC3). */
+const FINE_SHARED = 600;
+
 /** How many values of t a curve traced by t is read at. */
 const PARAMETRIC_SAMPLES = 1000;
 
 /** The curve where an equation in x and y holds (GC3: traced finely, `implicitPieces`), as a line in its colour. */
-export function implicitTrace(g: Extract<Graph, { kind: "implicit2" }>, range: Range, colour: string, timed: Timed): unknown {
-  const s = implicitPieces(timed(g.f), range, range);
+export function implicitTrace(g: Extract<Graph, { kind: "implicit2" }>, range: Range, colour: string, timed: Timed, fineMax?: number): unknown {
+  const s = implicitPieces(timed(g.f), range, range, fineMax);
   return { type: "scatter", mode: "lines", x: s.x, y: s.y, line: { color: colour, width: 2.5 }, connectgaps: false, hoverinfo: "x+y" };
 }
 
@@ -84,6 +87,9 @@ export function figure(
     }
   };
   let layout: Record<string, unknown>;
+  // Curves where an equation holds are read finely only so far, shared among them; beyond two, at the coarse grid only.
+  const implicit = spec.items.filter((i) => i.parsed.graph.kind === "implicit2").length;
+  const fineShare = implicit > 2 ? 0 : Math.floor(FINE_SHARED / Math.max(1, implicit));
   // Where an equation holds is a whole grid worked out: coarser when there are several.
   if (spec.kind === "polar") {
     spec.items.forEach(({ parsed: { graph: g } }, i) => {
@@ -108,7 +114,7 @@ export function figure(
           names = [g.x, g.y];
         }
       } else if (g.kind === "implicit2") {
-        push(i, implicitTrace(g, spec.range, COLOURS[i]!, timed));
+        push(i, implicitTrace(g, spec.range, COLOURS[i]!, timed, fineShare));
         square = true;
         low = Math.min(low, spec.range.min);
         high = Math.max(high, spec.range.max);
