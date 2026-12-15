@@ -67,9 +67,11 @@ Ask the tutor on a goal's page why the plan is ordered as it is, or to change it
 
 ## One app for the whole house
 
+![A 7th-grade math lesson on adding fractions: bars that show a half and a third, a classmate's mistake to test, larger coloured headings, and a note that it was written for grade 7 and reads at about grade 7](docs/images/grade7-lesson.png)
+
 Add a learner for each person: you, your kids, anyone you teach. Each has their own goals, level, standing, reviews and notebooks; switch between them in the sidebar. There is no sign-in.
 
-Set a learner's school grade and everything is written for that age: lessons, problems, the tutor and the feedback. Younger learners get larger type, shorter lines and more colour, and the youngest answer with a number, a word or a pick. With no grade set, lessons go as deep as your goal asks, up to a college or graduate course.
+Set a learner's school grade and everything is written for that age: lessons, problems, the tutor and the feedback. Younger learners get larger type, shorter lines and more colour, and the youngest answer with a number, a word or a pick. A 7th grader studying for the state math exam gets fraction bars and a classmate's mistake to find, with examples from recipes and sports; an adult on a quant roadmap gets the theory. Each lesson notes the grade it was written for and the grade it reads at. With no grade set, lessons go as deep as your goal asks, up to a college or graduate course.
 
 ## Read with a tutor
 
