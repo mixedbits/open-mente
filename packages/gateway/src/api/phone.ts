@@ -88,9 +88,9 @@ function assessmentQuestions(store: Store, id: string): { title: string; questio
   return { title: assessmentTitle(store, row), questions };
 }
 
-/** "Checkpoint: Causes", or "Your starting point". */
+/** "Checkpoint: Causes", or "Find your starting point", as the computer names it. */
 function assessmentTitle(store: Store, row: { kind: string; milestone_id: string | null; goal_id: string }): string {
-  if (row.kind !== "checkpoint") return "Your starting point";
+  if (row.kind !== "checkpoint") return "Find your starting point";
   const milestone = store.milestones(row.goal_id).find((m) => m.id === row.milestone_id);
   return milestone ? `Checkpoint: ${milestone.title}` : "Checkpoint";
 }
