@@ -27,11 +27,12 @@ describe("heavy expressions stop with a message (GC7)", () => {
     expect(() => readGraph("y = [1, 2]")).toThrow(/a list in square brackets/);
     expect(() => readGraph('y = "x"')).toThrow(/not text in quotes/);
     expect(() => readGraph("y = evaluate(x)")).toThrow(/evaluate isn't a function the graph knows/);
-    expect(() => readGraph(`y = ${Array.from({ length: 300 }, () => "x").join(" + ")}`)).toThrow(/too long/);
+    expect(() => readGraph(`y = ${Array.from({ length: 900 }, () => "x").join(" + ")}`)).toThrow(/too long/);
+    expect(timedRead("y = x > 0 and true").said).not.toMatch(/text in quotes/);
   });
 
   it("keeps reading what a calculator does", () => {
-    for (const text of ["y = sin(x)^2 + log(x, 2) + nthRoot(x, 3)", "y = max(x, 0) + mod(x, 2)", "y = x > 0 ? x : -x", "y = 5!", "x^2 + y^2 = 9", "y = erf(x)"]) expect(timedRead(text).said, text).toBe("read");
+    for (const text of ["f(x) = tanh(x)\ny = f'(x)", "f(x) = x^2*exp(-x)/(1+x)\ny = f'''(x)", "y = sin(x)^2 + log(x, 2) + nthRoot(x, 3)", "y = max(x, 0) + mod(x, 2)", "y = x > 0 ? x : -x", "y = 5!", "x^2 + y^2 = 9", "y = erf(x)"]) expect(timedRead(text).said, text).toBe("read");
   });
 
   it("stops a drawing that runs past its time with every later value NaN", () => {
