@@ -1113,6 +1113,27 @@ try {
     await graphBox.fill(before);
     await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 10_000 });
   }
+  // GC1: a letter with no value gets a slider; the curve is drawn at its value (not as a surface over it), and it plays.
+  {
+    const before = await graphBox.inputValue();
+    await graphBox.fill("y = a*x^2");
+    const slider = page.locator(".graph-drawer").getByLabel("Value of a");
+    await slider.waitFor({ timeout: 10_000 });
+    await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "y as a function of x" }).waitFor({ timeout: 10_000 });
+    const lastY = () => page.locator(".graph-plot").evaluate((el) => ((el as unknown as { data?: { y: (number | null)[] }[] }).data?.[0]?.y ?? []).at(-1) ?? null);
+    await slider.fill("2");
+    await page.waitForFunction(() => ((document.querySelector(".graph-plot") as unknown as { data?: { y: number[] }[] }).data?.[0]?.y ?? []).at(-1) === 200, undefined, { timeout: 10_000 }).catch(async () => {
+      throw new Error(`with a = 2, y = a*x^2 at x = 10 is drawn at ${await lastY()}, not 200`);
+    });
+    await shot(page, "05g3-graph-slider");
+    await page.locator(".graph-drawer").getByRole("button", { name: "Play a" }).click();
+    await page.waitForTimeout(800);
+    await page.locator(".graph-drawer").getByRole("button", { name: "Stop a" }).click();
+    if ((await slider.inputValue()) === "2") throw new Error("a playing slider didn't move");
+    log("graph tab: a letter with no value gets a slider, the curve follows it, and it plays");
+    await graphBox.fill(before);
+    await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 10_000 });
+  }
   // In the dark, the graph's numbers and lines are light: it is drawn again in the theme's colours when the theme changes.
   {
     await page.emulateMedia({ colorScheme: "dark" });
