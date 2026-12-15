@@ -58,10 +58,10 @@ export function areaTrace(g: Extract<Graph, { kind: "curve" }>, colour: string, 
   return { type: "scatter", mode: "lines", x, y, fill: "tozeroy", fillcolor: colour, opacity: 0.3, line: { width: 0, color: colour }, hoverinfo: "skip" };
 }
 
-/** A histogram or a box plot of a list (GC5), in its colour. */
+/** A histogram or a box plot of a list (GC5), in its colour. The box's quartiles are the ones said under it (as a spreadsheet's QUARTILE.INC). */
 export function statsTrace(g: Extract<Graph, { kind: "stats" }>, colour: string): unknown {
   if (g.plot === "histogram") return { type: "histogram", x: g.values, marker: { color: colour, line: { color: colour, width: 1 } }, opacity: 0.75, hoverinfo: "x+y" };
-  return { type: "box", x: g.values, name: "", marker: { color: colour }, line: { color: colour }, boxpoints: "all", jitter: 0.3, pointpos: 0, hoverinfo: "x" };
+  return { type: "box", x: g.values, name: "", marker: { color: colour }, line: { color: colour }, boxpoints: "all", jitter: 0.3, pointpos: 0, hoverinfo: "x", quartilemethod: "inclusive" };
 }
 
 /** A point or a list of points (GC3), as dots in its colour. */

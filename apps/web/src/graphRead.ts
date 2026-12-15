@@ -160,7 +160,7 @@ function areaGraph(integral: Integral, scope: Record<string, number>): Parsed {
   }
   const value = areaUnder(g.f, from, to);
   const shown = inner.tex ? `$${inner.tex}$` : integral.body;
-  let says = `The area under ${shown} from ${said(from)} to ${said(to)} can't be worked out: the function has no value somewhere between.`;
+  let says = `The area under ${shown} from ${said(from)} to ${said(to)} can't be worked out: the function has no value somewhere between, or runs off to an infinity.`;
   if (value !== null) says = `The area under ${shown} from ${said(from)} to ${said(to)} is ${said(value)} (above the axis counts, below it takes away).`;
   const tex = inner.tex ? `\\int_{${said(from).replace("−", "-")}}^{${said(to).replace("−", "-")}} ${inner.tex} \\, d${integral.variable}` : "";
   return { graph: { ...g, area: { from, to, value } }, says, tex, scope };
