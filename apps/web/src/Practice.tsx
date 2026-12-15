@@ -7,6 +7,10 @@ import { InlineText } from "./MathText.tsx";
 import { usePracticeTutor } from "./PracticeTutor.tsx";
 import { label } from "./practice/ArtImage.tsx";
 import { ItemCard } from "./practice/ItemCard.tsx";
+import { ScoreWorkingPanel } from "./practice/ScoreWorking.tsx";
+import { Mistakes } from "./practice/Mistakes.tsx";
+import { pageNextStep } from "./goalHome/nextStep.ts";
+import { ObjectiveResults, objectiveResults, objectivesHeadline } from "./session/objectiveResults.tsx";
 
 export { ItemCard };
 
@@ -114,6 +118,10 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
   const tutor = usePracticeTutor({ slug: state?.goal.slug ?? "", conceptId, concept: state?.concept.title ?? null, formulas: ["math", "science"].includes(state?.concept.pack ?? ""), onOpenGoal });
   if (!state) return <section className="page">{error ? <p className="alert error">{error}</p> : <p className="muted thinking">Loading</p>}</section>;
   const { concept } = state;
+  const nextStep = pageNextStep(state.nextStep);
+  // Which objectives the latest lesson's check showed (GI3).
+  const lastCheck = state.lastCheck;
+  const byObjective = lastCheck ? objectiveResults(lastCheck.objectives, lastCheck.questions, lastCheck.checks) : [];
   const answered = state.items.filter((i) => i.firstScore !== null);
   const score = answered.length ? Math.round((answered.reduce((s, i) => s + (i.firstScore ?? 0), 0) / answered.length) * 100) : null;
 
@@ -133,6 +141,9 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
         </div>
         <h1>{concept.title}</h1>
         <p className="lede"><InlineText text={concept.masteryCriteria} /></p>
+        {/* What is left to its next level (GI2). */}
+        {nextStep && <p className="next-step">{nextStep}</p>}
+        <ObjectiveResults results={byObjective} title={`${objectivesHeadline(byObjective)} in your last lesson's check`} />
         {state.trend && state.trend.length >= 2 && (
           <div className="trend" aria-label="Recent scores, oldest first">
             <span className="hint">Recent scores</span>
@@ -142,6 +153,9 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
             <span className="hint">{state.trend.map((t) => `${Math.round(t.score * 100)}%`).slice(-4).join(" → ")}</span>
           </div>
         )}
+        {state.working && <ScoreWorkingPanel working={state.working} />}
+        {/* Its open mix-ups and recent slips, apart, with what to do about each (GI4). */}
+        <Mistakes mixUps={concept.openMisconceptions ?? []} slips={state.slips ?? []} />
         {phoneButton && <div className="step-tools">{phoneButton}</div>}
       </div>
 

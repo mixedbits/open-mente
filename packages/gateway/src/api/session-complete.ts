@@ -46,21 +46,24 @@ function openMisconceptions(ctx: LessonContext, conceptId: string): string[] {
   return ctx.store.concepts(ctx.goal.id).find((c) => c.id === conceptId)?.openMisconceptions ?? [];
 }
 
-/** What the wrong practice answers show about the lesson's concept: noted on it, and returned. A failed diagnosis is logged, not thrown. */
-async function diagnoseFocus(ctx: LessonContext, items: Item[]): Promise<string[]> {
+/**
+ * What the wrong practice answers show about the lesson's concept: its misconceptions, noted on it, and the slips in
+ * the steps, kept with the lesson's summary (GI4). A failed diagnosis is logged, not thrown.
+ */
+async function diagnoseFocus(ctx: LessonContext, items: Item[]): Promise<{ misconceptions: string[]; slips: string[] }> {
   const { store, goal } = ctx;
   const focus = ctx.bp.focus;
   const wrong = wrongFirstAnswers(items);
-  if (!focus || !wrong.length) return [];
+  if (!focus || !wrong.length) return { misconceptions: [], slips: [] };
   const known = openMisconceptions(ctx, focus.conceptId);
-  let found: string[] = [];
   try {
-    found = await withUsage({ goalId: goal.id, sessionId: ctx.session.id }, () => diagnoseMistakes(ctx.llm, goal, focus.title, wrong, known));
-    for (const m of found) store.addMisconception(focus.conceptId, m);
+    const found = await withUsage({ goalId: goal.id, sessionId: ctx.session.id }, () => diagnoseMistakes(ctx.llm, goal, focus.title, wrong, known));
+    for (const m of found.misconceptions) store.addMisconception(focus.conceptId, m);
+    return found;
   } catch (err) {
     console.error(`[session] diagnosis failed: ${(err as Error).message}`);
+    return { misconceptions: [], slips: [] };
   }
-  return found;
 }
 
 /** Interleaved problems from an earlier concept are diagnosed against that concept. Best-effort, like the focus diagnosis. */
@@ -73,7 +76,7 @@ async function diagnoseReview(ctx: LessonContext, reviewItems: Item[]): Promise<
   const known = openMisconceptions(ctx, reviewConcept.id);
   try {
     const found = await withUsage({ goalId: goal.id, sessionId: ctx.session.id }, () => diagnoseMistakes(ctx.llm, goal, reviewConcept.title, wrong, known));
-    for (const m of found) store.addMisconception(reviewConcept.id, m);
+    for (const m of found.misconceptions) store.addMisconception(reviewConcept.id, m);
   } catch {
     /* best-effort, like the focus diagnosis */
   }
@@ -125,7 +128,7 @@ function standingAfter(ctx: LessonContext) {
 }
 
 /** What the lesson came to, as kept with it and shown at the end. */
-function lessonSummary(ctx: LessonContext, done: { items: Item[]; reviewItems: Item[]; newMisconceptions: string[]; cardsAdded: number; reflection: string | null | undefined }) {
+function lessonSummary(ctx: LessonContext, done: { items: Item[]; reviewItems: Item[]; newMisconceptions: string[]; slips: string[]; cardsAdded: number; reflection: string | null | undefined }) {
   const s = ctx.session;
   const firsts = firstAttempts(done.items);
   return {
@@ -135,6 +138,8 @@ function lessonSummary(ctx: LessonContext, done: { items: Item[]; reviewItems: I
     check: checkScore(ctx),
     reviews: (s.progress.reviews as number | undefined) ?? 0,
     newMisconceptions: done.newMisconceptions,
+    // Slips in the steps, apart from trouble with the idea (GI4).
+    slips: done.slips,
     cardsAdded: done.cardsAdded,
     reflection: done.reflection ?? null,
     minutes: minutesSpent(s.startedAt),
@@ -163,12 +168,12 @@ export async function completeLesson(ctx: LessonContext): Promise<void> {
   deps.lessonQueue?.dropPractice(s.id);
   ctx.preparer.stopPractice(s.id);
   const items = itemsOf(store, assets.itemIds);
-  const newMisconceptions = await diagnoseFocus(ctx, items);
+  const diagnosis = await diagnoseFocus(ctx, items);
   const cardsAdded = addLessonCards(ctx);
   // Interleaved problems from an earlier concept: counted in the summary, and diagnosed against that concept.
   const reviewItems = itemsOf(store, assets.reviewItemIds ?? []);
   await diagnoseReview(ctx, reviewItems);
-  const summary = lessonSummary(ctx, { items, reviewItems, newMisconceptions, cardsAdded, reflection });
+  const summary = lessonSummary(ctx, { items, reviewItems, newMisconceptions: diagnosis.misconceptions, slips: diagnosis.slips, cardsAdded, reflection });
   store.updateSession(s.id, { status: "done", endedAt: true, summary, progress: { ...s.progress, cardsAdded: true } });
   const taught = teachOf(s).find((a) => a.result?.counted);
   store.addJournal(goal.id, "session", journalLine(summary, taught, reflection));

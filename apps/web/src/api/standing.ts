@@ -75,8 +75,16 @@ export interface StandingExamView {
   finishedAt: string | null;
   items: PracticeItem[];
 }
+/** A mix-up that comes back across concepts (GI4): one wording for it, and every concept it is open on. */
+export interface MixUpGroup {
+  description: string;
+  concepts: { id: string; title: string; goal: string; goalSlug: string; description: string }[];
+}
+
 export interface StandingState {
   fields: { field: string; subfields: StandingSubfield[] }[];
+  /** Open mix-ups that come back across concepts, grouped (GI4). */
+  mixUps?: MixUpGroup[];
   text: StandingText[];
   /** Tokens and cost of the standing features so far. */
   usage: FeatureUsage;

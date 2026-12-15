@@ -1,7 +1,8 @@
 // Evidence and the mastery computed from it, and misconceptions.
 // Each exported function is the body of the `Store` method of the same name, which is where it is documented.
 import { StateError } from "../errors.ts";
-import { computeMastery, conceptLevel, type Grader, type LevelEvidence, type MasteryEstimate } from "../mastery.ts";
+import { computeMastery, conceptLevel, type Grader, type Level, type LevelEvidence, type MasteryEstimate } from "../mastery.ts";
+import { nextStep as nextStepOf, recurringMixUps as recurringOf, scoreWorking as workingOf, type InsightEvidence, type MixUpGroup, type MixUpRow, type NextStep, type ScoreWorking } from "../insight.ts";
 import type { StoreContext } from "./context.ts";
 
 export function recordEvidence(ctx: StoreContext, asked: string, e: { kind: string; score: number; grader: Grader; note?: string; artifactRef?: string; /** Default 1; a multiple-choice answer counts half (`itemWeight`). */ weight?: number }): MasteryEstimate {
@@ -118,6 +119,76 @@ export function evidenceTrend(ctx: StoreContext, conceptId: string, limit = 12):
       limit,
     )
     .reverse();
+}
+
+/** Everything recorded for a concept (or the concept it is studied as, D93), oldest first, with what each answer was to. */
+function conceptEvidence(ctx: StoreContext, conceptId: string): InsightEvidence[] {
+  return ctx.db.all<InsightEvidence & { score: number; grader: Grader; ts: string }>(
+    "SELECT score, grader, ts, weight, kind, artifact_ref AS artifactRef, note FROM evidence WHERE concept_id = ? ORDER BY ts, id",
+    ctx.store.studiedAs(conceptId),
+  );
+}
+
+export function scoreWorking(ctx: StoreContext, conceptId: string): ScoreWorking {
+  return workingOf(conceptEvidence(ctx, conceptId), ctx.now());
+}
+
+export function nextStep(ctx: StoreContext, conceptId: string): NextStep | null {
+  const evidence = conceptEvidence(ctx, conceptId);
+  if (!evidence.length) return null;
+  // Its level as the store remembers it (`recomputeMastery`): since when it is proficient, and mastered.
+  const row = ctx.db.get<{ proficient_at: string | null; mastered_at: string | null }>("SELECT proficient_at, mastered_at FROM mastery WHERE concept_id = ?", ctx.store.studiedAs(conceptId));
+  const proficientAt = row?.proficient_at ?? null;
+  const masteredAt = row?.mastered_at ?? null;
+  let level: Level | null = null;
+  if (proficientAt) level = "proficient";
+  if (masteredAt) level = "mastered";
+  // A check still to finish matters only on the way to proficient, and only in a lesson still open.
+  const openChecks = level ? new Map<string, number>() : openCheckSizes(ctx, evidence);
+  return nextStepOf(evidence, { level, proficientAt, masteredAt }, openChecks, ctx.now());
+}
+
+/** How many own check questions each lesson in this evidence has, for the lessons still open (active): a finished one can't be answered in. */
+function openCheckSizes(ctx: StoreContext, evidence: readonly LevelEvidence[]): Map<string, number> {
+  const sizes = checkSizesOf(ctx, evidence);
+  for (const session of [...sizes.keys()]) {
+    const row = ctx.db.get<{ status: string }>("SELECT status FROM sessions WHERE id = ?", session);
+    if (row?.status !== "active") sizes.delete(session);
+  }
+  return sizes;
+}
+
+/** The open mix-ups that come back across this learner's concepts (GI4). */
+export function recurringMixUps(ctx: StoreContext, learnerId: string): MixUpGroup[] {
+  const rows = ctx.db.all<MixUpRow>(
+    `SELECT mi.description, c.id AS conceptId, c.title AS concept, g.statement AS goal, g.slug AS goalSlug
+     FROM misconceptions mi JOIN concepts c ON c.id = mi.concept_id JOIN goals g ON g.id = c.goal_id
+     WHERE mi.status = 'open' AND g.learner_id = ? ORDER BY mi.created_at, mi.id`,
+    learnerId,
+  );
+  return recurringOf(rows);
+}
+
+/** How many of a concept's latest finished lessons its slips are counted over. */
+export const SLIP_LESSONS = 3;
+
+/** The slips in the steps (GI4) found in the latest finished lessons on each concept of a goal, by concept. */
+export function recentSlips(ctx: StoreContext, goalId: string): Map<string, string[]> {
+  const rows = ctx.db.all<{ concept: string; slips: string | null }>(
+    `SELECT json_extract(blueprint, '$.focus.conceptId') AS concept, json_extract(summary, '$.slips') AS slips FROM sessions
+     WHERE goal_id = ? AND status = 'done' AND json_extract(blueprint, '$.focus.conceptId') IS NOT NULL ORDER BY ended_at DESC`,
+    goalId,
+  );
+  const lessons = new Map<string, number>();
+  const slips = new Map<string, string[]>();
+  for (const r of rows) {
+    const seen = lessons.get(r.concept) ?? 0;
+    if (seen >= SLIP_LESSONS) continue;
+    lessons.set(r.concept, seen + 1);
+    const found = r.slips ? (JSON.parse(r.slips) as string[]) : [];
+    if (found.length) slips.set(r.concept, [...(slips.get(r.concept) ?? []), ...found]);
+  }
+  return slips;
 }
 
 export function addMisconception(ctx: StoreContext, conceptId: string, description: string): number {
