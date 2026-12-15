@@ -14,14 +14,14 @@ export class NotArithmetic extends Error {}
 /** A calculator's functions, by mathjs's names. */
 const FUNCTIONS = new Set([
   "sin", "cos", "tan", "sec", "csc", "cot", "asin", "acos", "atan", "atan2", "asec", "acsc", "acot",
-  "sinh", "cosh", "tanh", "asinh", "acosh", "atanh",
+  "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "sech", "csch", "coth",
   "exp", "log", "log10", "log2", "sqrt", "cbrt", "nthRoot", "abs", "floor", "ceil", "round", "sign",
   "min", "max", "mod", "factorial", "gamma", "erf",
 ]);
 
 /** The longest formula read, and the most parts one may have: beyond them it would be slow to work out at every point. */
-const LENGTH_MAX = 1000;
-const PARTS_MAX = 400;
+const LENGTH_MAX = 5000;
+const PARTS_MAX = 800;
 
 /** The kinds of part a formula may be made of. */
 const KINDS = new Set(["OperatorNode", "ParenthesisNode", "ConstantNode", "SymbolNode", "FunctionNode", "ConditionalNode", "RelationalNode"]);
@@ -44,7 +44,7 @@ export function inert(node: MathNode): MathNode {
   node.traverse((n) => {
     parts++;
     if (!KINDS.has(n.type)) throw new NotArithmetic(`The graph reads arithmetic only, not ${KIND_SAID[n.type] ?? "that"}.`);
-    if (n.type === "ConstantNode" && typeof (n as unknown as { value: unknown }).value !== "number") throw new NotArithmetic("The graph reads numbers, not text in quotes.");
+    if (n.type === "ConstantNode" && typeof (n as unknown as { value: unknown }).value === "string") throw new NotArithmetic("The graph reads numbers, not text in quotes.");
     if (n.type === "FunctionNode") {
       const name = (n as unknown as { fn: MathNode }).fn;
       const called = name.type === "SymbolNode" ? (name as unknown as { name: string }).name : "";
