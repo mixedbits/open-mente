@@ -1163,6 +1163,24 @@ try {
     await graphBox.fill(before);
     await graphPanel.getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 10_000 });
   }
+  // GC3: an inequality shaded beside a piecewise curve drawn only where its restriction holds.
+  {
+    const before = await graphBox.inputValue();
+    const graphPanel = page.locator(".graph-drawer");
+    await graphBox.fill("y < x^2 - 4\ny = {x < 0: -x, x^2} {x > -3}");
+    await graphPanel.getByRole("status").filter({ hasText: "2 functions on one graph" }).waitFor({ timeout: 10_000 });
+    await page.waitForFunction(() => {
+      const data = (document.querySelector(".graph-plot") as unknown as { data?: { type: string; x?: (number | null)[]; y?: (number | null)[] }[] }).data ?? [];
+      const curve = data.find((t) => t.type === "scatter" && (t.x?.length ?? 0) > 100);
+      // Shaded, and the curve has no value left of x = −3 (its restriction).
+      return data.some((t) => t.type === "heatmap") && curve !== undefined && curve.y?.[0] === null;
+    }, undefined, { timeout: 10_000 });
+    await page.waitForTimeout(500);
+    await shot(page, "05g5-graph-inequality-piecewise");
+    log("graph tab: an inequality is shaded; a piecewise curve is drawn only where its restriction holds");
+    await graphBox.fill(before);
+    await graphPanel.getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 10_000 });
+  }
   // In the dark, the graph's numbers and lines are light: it is drawn again in the theme's colours when the theme changes.
   {
     await page.emulateMedia({ colorScheme: "dark" });

@@ -20,6 +20,8 @@ export type Graph =
   | { kind: "curve"; x: string; y: string; f: (v: number) => number; swap: boolean; limit?: Limit }
   | { kind: "polar"; f: (theta: number) => number }
   | { kind: "implicit2"; x: string; y: string; f: (x: number, y: number) => number }
+  /** Where an inequality holds (GC3): f(x, y) below zero (`below`) or above it; its edge is part of it unless `strict`. */
+  | { kind: "region"; x: string; y: string; f: (x: number, y: number) => number; below: boolean; strict: boolean }
   | { kind: "surface"; x: string; y: string; z: string; f: (x: number, y: number) => number }
   | { kind: "implicit3"; x: string; y: string; z: string; f: (x: number, y: number, z: number) => number };
 

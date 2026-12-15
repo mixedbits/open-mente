@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormulaEditor } from "./FormulaEditor.tsx";
 import { range3, readGraphs, sampleCurve, sampleGrid, sampleVolume, withEquation, type Parsed, type Range } from "./graph.ts";
-import { COLOURS, figure } from "./graphPlot.ts";
+import { COLOURS, figure, regionTraces } from "./graphPlot.ts";
 import { GraphSliders } from "./GraphSliders.tsx";
 import { SLIDER, sliderLetters, withSliders, type Slider } from "./graphSliders.ts";
 import { keyPoints, type KeyPoint } from "./graphPoints.ts";
@@ -146,10 +146,10 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     const P = await loadPlotly();
     const g = items[0]!.parsed.graph;
     const kind = g.kind === "polar" ? "polar" : g.kind === "surface" || g.kind === "implicit3" ? "space" : "plane";
-    const { data, layout } = figure({ kind, range, ranged: false, items }, (f) => f, { ink: css("--fg", "#1f1a12"), grid: css("--line-strong", "#d6cdbf") }, { margin: { l: 48, r: 16, t: 16, b: 44 } });
+    const { data, layout, owners } = figure({ kind, range, ranged: false, items }, (f) => f, { ink: css("--fg", "#1f1a12"), grid: css("--line-strong", "#d6cdbf") }, { margin: { l: 48, r: 16, t: 16, b: 44 } });
     const curves: Traceable[] = [];
     items.forEach(({ text: line, parsed: { graph, tex } }, i) => {
-      if (graph.kind === "curve" && !graph.swap) curves.push({ f: graph.f, colour: COLOURS[i]!, trace: i, label: tex ? `$${tex}$` : line });
+      if (graph.kind === "curve" && !graph.swap) curves.push({ f: graph.f, colour: COLOURS[i]!, trace: owners.indexOf(i), label: tex ? `$${tex}$` : line });
     });
     await show(P, el, `several:${kind}`, data, layout, curves);
   }
@@ -284,6 +284,9 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     } else if (g.kind === "implicit2") {
       const s = sampleGrid(g.f, range, range, 240);
       data = [{ type: "contour", x: s.a, y: s.b, z: s.z, contours: { start: 0, end: 0, size: 1, coloring: "lines" }, line: { width: 2.5 }, colorscale: [[0, line], [1, line]], showscale: false, hoverinfo: "skip" }];
+      layout = { ...base, xaxis: axis(g.x), yaxis: { ...axis(g.y), scaleanchor: "x" } };
+    } else if (g.kind === "region") {
+      data = regionTraces(g, range, line, (f) => f);
       layout = { ...base, xaxis: axis(g.x), yaxis: { ...axis(g.y), scaleanchor: "x" } };
     } else if (g.kind === "surface") {
       const s = sampleGrid(g.f, r3, r3, 60);

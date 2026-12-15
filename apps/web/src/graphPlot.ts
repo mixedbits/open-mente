@@ -1,11 +1,34 @@
 import { range3, sampleCurve, sampleGrid, sampleVolume } from "./graph.ts";
 import type { GraphBlock } from "./graphBlock.ts";
+import type { Graph } from "./graphTypes.ts";
+import type { Range } from "./graphSample.ts";
 
 /** A colour for each function on a graph: told apart in light and in dark, and by someone who can't tell red from green. */
 export const COLOURS = ["#f5a524", "#3b82f6", "#10b981", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6", "#a16207", "#6366f1", "#64748b"];
 
 /** What a function is worked out through (the tutor's graphs put a stop-watch on it). */
 type Timed = <A extends number[]>(f: (...a: A) => number) => (...a: A) => number;
+
+/** How fine the grid of a shaded region is. */
+const REGION_MESH = 160;
+
+/**
+ * Where an inequality holds (GC3): the region shaded in its colour, then its edge, dashed when the edge isn't part of
+ * it (y < x^2), solid when it is (y <= x^2).
+ */
+export function regionTraces(g: Extract<Graph, { kind: "region" }>, range: Range, colour: string, timed: Timed): unknown[] {
+  const s = sampleGrid(timed(g.f), range, range, REGION_MESH);
+  const inside = s.z.map((row) =>
+    row.map((v) => {
+      if (v === null) return null;
+      const holds = g.below ? v < 0 || (!g.strict && v === 0) : v > 0 || (!g.strict && v === 0);
+      return holds ? 1 : null;
+    }),
+  );
+  const shade = { type: "heatmap", x: s.a, y: s.b, z: inside, colorscale: [[0, colour], [1, colour]], showscale: false, opacity: 0.25, hoverinfo: "skip", zsmooth: false };
+  const edge = { type: "contour", x: s.a, y: s.b, z: s.z, contours: { start: 0, end: 0, size: 1, coloring: "lines" }, line: { width: 2, dash: g.strict ? "dash" : "solid" }, colorscale: [[0, colour], [1, colour]], showscale: false, hoverinfo: "skip" };
+  return [shade, edge];
+}
 
 /**
  * Several functions on one set of axes, as Plotly draws them (the tutor's graphs, X3; the Graph tab, GR5): all
@@ -16,10 +39,18 @@ export function figure(
   timed: Timed,
   { ink, grid }: { ink: string; grid: string },
   { margin }: { margin: Record<string, number> },
-): { data: unknown[]; layout: Record<string, unknown> } {
+): { data: unknown[]; layout: Record<string, unknown>; owners: number[] } {
   const axis = (title: string, r?: [number, number]) => ({ title: { text: title }, gridcolor: grid, zerolinecolor: ink, color: ink, ...(r ? { range: r } : {}) });
   const base = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: ink }, margin, showlegend: false };
   const data: unknown[] = [];
+  /** Which function each trace draws (a region is two traces: its shading and its edge). */
+  const owners: number[] = [];
+  const push = (item: number, ...traces: unknown[]) => {
+    for (const t of traces) {
+      data.push(t);
+      owners.push(item);
+    }
+  };
   let layout: Record<string, unknown>;
   // Where an equation holds is a whole grid worked out: coarser when there are several.
   const mesh = spec.items.filter((i) => i.parsed.graph.kind === "implicit2").length > 2 ? 120 : 200;
@@ -28,7 +59,7 @@ export function figure(
       if (g.kind !== "polar") return;
       // One turn, or the range the block gave ("from 0 to 4pi": two turns of a spiral).
       const s = sampleCurve(timed(g.f), spec.ranged ? spec.range : { min: 0, max: 2 * Math.PI }, 720);
-      data.push({ type: "scatterpolar", mode: "lines", theta: s.t.map((t) => (t * 180) / Math.PI), r: s.v, line: { color: COLOURS[i], width: 2.5 } });
+      push(i, { type: "scatterpolar", mode: "lines", theta: s.t.map((t) => (t * 180) / Math.PI), r: s.v, line: { color: COLOURS[i], width: 2.5 } });
     });
     layout = { ...base, polar: { bgcolor: "rgba(0,0,0,0)", radialaxis: { color: ink, gridcolor: grid }, angularaxis: { color: ink, gridcolor: grid } } };
   } else if (spec.kind === "plane") {
@@ -39,7 +70,7 @@ export function figure(
     spec.items.forEach(({ parsed: { graph: g } }, i) => {
       if (g.kind === "curve") {
         const s = sampleCurve(timed(g.f), spec.range);
-        data.push({ type: "scatter", mode: "lines", x: g.swap ? s.v : s.t, y: g.swap ? s.t : s.v, line: { color: COLOURS[i], width: 2.5 }, connectgaps: false, hoverinfo: "x+y" });
+        push(i, { type: "scatter", mode: "lines", x: g.swap ? s.v : s.t, y: g.swap ? s.t : s.v, line: { color: COLOURS[i], width: 2.5 }, connectgaps: false, hoverinfo: "x+y" });
         if (!g.swap) {
           low = Math.min(low, s.low);
           high = Math.max(high, s.high);
@@ -47,7 +78,12 @@ export function figure(
         }
       } else if (g.kind === "implicit2") {
         const s = sampleGrid(timed(g.f), spec.range, spec.range, mesh);
-        data.push({ type: "contour", x: s.a, y: s.b, z: s.z, contours: { start: 0, end: 0, size: 1, coloring: "lines" }, line: { width: 2.5 }, colorscale: [[0, COLOURS[i]], [1, COLOURS[i]]], showscale: false, hoverinfo: "skip" });
+        push(i, { type: "contour", x: s.a, y: s.b, z: s.z, contours: { start: 0, end: 0, size: 1, coloring: "lines" }, line: { width: 2.5 }, colorscale: [[0, COLOURS[i]], [1, COLOURS[i]]], showscale: false, hoverinfo: "skip" });
+        square = true;
+        low = Math.min(low, spec.range.min);
+        high = Math.max(high, spec.range.max);
+      } else if (g.kind === "region") {
+        push(i, ...regionTraces(g, spec.range, COLOURS[i]!, timed));
         square = true;
         low = Math.min(low, spec.range.min);
         high = Math.max(high, spec.range.max);
@@ -64,14 +100,14 @@ export function figure(
       const colour = [[0, COLOURS[i]], [1, COLOURS[i]]];
       if (g.kind === "surface") {
         const s = sampleGrid(timed(g.f), r3, r3, fine);
-        data.push({ type: "surface", x: s.a, y: s.b, z: s.z, colorscale: colour, showscale: false, opacity: spec.items.length > 1 ? 0.8 : 1, hoverinfo: "x+y+z" });
+        push(i, { type: "surface", x: s.a, y: s.b, z: s.z, colorscale: colour, showscale: false, opacity: spec.items.length > 1 ? 0.8 : 1, hoverinfo: "x+y+z" });
         names = [g.x, g.y, g.z];
       } else if (g.kind === "implicit3") {
         const s = sampleVolume(timed(g.f), r3);
-        data.push({ type: "isosurface", x: s.x, y: s.y, z: s.z, value: s.v, isomin: 0, isomax: 0, surface: { count: 1 }, caps: { x: { show: false }, y: { show: false }, z: { show: false } }, colorscale: colour, showscale: false, opacity: 0.8, hoverinfo: "skip" });
+        push(i, { type: "isosurface", x: s.x, y: s.y, z: s.z, value: s.v, isomin: 0, isomax: 0, surface: { count: 1 }, caps: { x: { show: false }, y: { show: false }, z: { show: false } }, colorscale: colour, showscale: false, opacity: 0.8, hoverinfo: "skip" });
       }
     });
     layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(names[0]), yaxis: axis(names[1]), zaxis: axis(names[2]) } };
   }
-  return { data, layout };
+  return { data, layout, owners };
 }

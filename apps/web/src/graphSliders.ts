@@ -1,4 +1,5 @@
 import { parse, type MathNode } from "mathjs";
+import { equationSides, inequalityOf, piecewise, plainRelations, restrictionOf } from "./graphForms.ts";
 import { limitOf } from "./graphLimit.ts";
 import { variables } from "./graphMath.ts";
 import { valuesAndFunctions } from "./graphRead.ts";
@@ -48,17 +49,24 @@ function nameOf(node: MathNode): string | null {
 /** The letters of a function's line that aren't its axes: they need a value. */
 function freeIn(line: string): string[] {
   if (limitOf(line)) return [];
-  const sides = asMath(line).split("=");
-  if (sides.length > 2) return [];
   let nodes: MathNode[];
+  let condition: MathNode | null = null;
+  let inequality = false;
   try {
-    nodes = sides.map((s) => parse(s));
+    // A restriction at the end, an inequality, piecewise functions (GC3): their letters too.
+    const restriction = restrictionOf(plainRelations(asMath(line)));
+    const compared = inequalityOf(restriction.body);
+    inequality = compared !== null;
+    const sides = compared ? [compared.lhs, compared.rhs] : equationSides(restriction.body);
+    if (sides.length > 2) return [];
+    nodes = sides.map((s) => parse(piecewise(s)));
+    if (restriction.condition) condition = parse(piecewise(restriction.condition));
   } catch {
     return [];
   }
   const all = [...new Set(nodes.flatMap((n) => variables(n, {})))];
   const own = new Set(AXES);
-  const name = sides.length === 2 ? nameOf(nodes[0]!) : null;
+  const name = nodes.length === 2 && !inequality ? nameOf(nodes[0]!) : null;
   if (name === "r") {
     own.add("r");
     own.add("t");
@@ -71,7 +79,8 @@ function freeIn(line: string): string[] {
   const over = solved ? right : all;
   // A curve in t (y = sin(t)): t is its variable, not a letter to give a value.
   if (!over.some((v) => own.has(v)) && over.includes("t")) own.add("t");
-  return all.filter((v) => !own.has(v));
+  const restrictionLetters = condition ? variables(condition, {}) : [];
+  return [...new Set([...all, ...restrictionLetters])].filter((v) => !own.has(v));
 }
 
 /** The letters with no value in what was typed, in the order they first appear: each gets a slider. */
