@@ -1304,6 +1304,10 @@ try {
     await graphPanel.getByRole("status").filter({ hasText: "the two sides differ, so there is no limit" }).waitFor({ timeout: 5_000 });
     log("graph: a limit is drawn with the point approached marked; a limit whose sides differ says so");
   }
+  // GC7: something heavy stops at once with a message (it used to run for minutes).
+  await graphBox.fill("y = range(0, 1e9)");
+  await page.locator(".graph-drawer [role=alert]").filter({ hasText: "isn't a function the graph knows" }).waitFor({ timeout: 5_000 });
+  log("graph: y = range(0, 1e9) stops at once with a message");
   await graphBox.fill("y = x +");
   await page.locator(".graph-drawer [role=alert]").waitFor({ timeout: 5_000 });
   await page.locator(".graph-drawer").getByRole("button", { name: "Close" }).click();

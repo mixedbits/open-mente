@@ -1,4 +1,5 @@
 import { type MathNode } from "mathjs";
+import { inert } from "./graphSafe.ts";
 
 /** Names that are numbers, not variables. Others (phi, tau, i, E) are letters a formula uses as variables. */
 export const CONSTANTS = new Set(["e", "pi", "Infinity", "NaN", "true", "false"]);
@@ -28,7 +29,8 @@ export type Fn = ((...v: number[]) => number) & { why: (...v: number[]) => strin
 
 /** A function of named variables, evaluated with the given values; anything not a real number is NaN. `why` says what went wrong at a point. */
 export function fn(node: MathNode, names: string[], scope: Record<string, number>): Fn {
-  const code = node.compile();
+  // Only arithmetic is ever worked out (GC7), however the formula was read.
+  const code = inert(node).compile();
   const run = (v: number[]) => {
     const s: Record<string, number> = { ...scope };
     names.forEach((n, i) => (s[n] = v[i]!));

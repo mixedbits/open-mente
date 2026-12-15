@@ -71,7 +71,7 @@ describe("what a lesson writes, and what goes wrong (review of #141)", () => {
   };
 
   it("says why when a formula gives no number anywhere, instead of drawing nothing", () => {
-    expect(() => readGraph("y = sinc(x)")).toThrow(/can't be worked out as a number.*sinc/);
+    expect(() => readGraph("y = sinc(x)")).toThrow(/sinc isn't a function the graph knows/);
     expect(at("y = ln(x)", Math.E)).toBeCloseTo(1);
   });
 

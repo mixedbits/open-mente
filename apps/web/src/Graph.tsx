@@ -7,6 +7,7 @@ import { GraphTable } from "./GraphTable.tsx";
 import { fitTable, readTable, type Fit, type FitKind } from "./graphFit.ts";
 import { SLIDER, sliderLetters, withSliders, type Slider } from "./graphSliders.ts";
 import { keyPoints, type KeyPoint } from "./graphPoints.ts";
+import { budget } from "./graphSafe.ts";
 import { cursorSaid, keyOnGraph, marks, pointSaid, type Cursor, type Traceable, type View } from "./graphReadOff.ts";
 import { InlineText, MathText } from "./MathText.tsx";
 
@@ -27,6 +28,11 @@ type PlotElement = HTMLDivElement & {
 };
 /** What the plot is given besides its data and layout. Scrolling (or a trackpad's pinch) zooms (GC2). */
 const CONFIG = { displaylogo: false, responsive: true, scrollZoom: true, modeBarButtonsToRemove: ["sendDataToCloud", "lasso2d", "select2d"] };
+/** How long working out one drawing may take, and reading its key points (GC7): past it, it stops with a message. */
+const DRAW_MS = 3000;
+const POINTS_MS = 1000;
+const TOO_LONG = "This takes too long to work out, so it was stopped. Try a smaller range, fewer functions, or a simpler formula.";
+
 /** The most key points listed under the graph (all are marked on it). */
 const LISTED_MAX = 12;
 let plotly: Promise<PlotlyLib> | null = null;
@@ -175,7 +181,9 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     const P = await loadPlotly();
     const g = items[0]!.parsed.graph;
     const kind = g.kind === "polar" ? "polar" : g.kind === "surface" || g.kind === "implicit3" ? "space" : "plane";
-    const { data, layout, owners } = figure({ kind, range, ranged: false, items }, (f) => f, { ink: css("--fg", "#1f1a12"), grid: css("--line-strong", "#d6cdbf") }, { margin: { l: 48, r: 16, t: 16, b: 44 } });
+    const { state, timed } = budget(DRAW_MS);
+    const { data, layout, owners } = figure({ kind, range, ranged: false, items }, timed, { ink: css("--fg", "#1f1a12"), grid: css("--line-strong", "#d6cdbf") }, { margin: { l: 48, r: 16, t: 16, b: 44 } });
+    if (state.over) throw new Error(TOO_LONG);
     const curves: Traceable[] = [];
     items.forEach(({ text: line, parsed: { graph, tex } }, i) => {
       if (graph.kind === "curve" && !graph.swap) curves.push({ f: graph.f, colour: COLOURS[i]!, trace: owners.indexOf(i), label: tex ? `$${tex}$` : line });
@@ -204,7 +212,10 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     if (drawn.current !== kind) P.purge(el);
     drawn.current = kind;
     shown.current = { data, layout, plane: "xaxis" in layout };
-    const points = curves.length > 0 ? keyPoints(curves.map((c) => c.f), range) : [];
+    // The key points under a stop-watch of their own: past it, none (the drawing still stands).
+    const clock = budget(POINTS_MS);
+    let points = curves.length > 0 ? keyPoints(curves.map((c) => clock.timed(c.f)), range) : [];
+    if (clock.state.over) points = [];
     latest.current.reading = { curves, points };
     setReading({ curves, points });
     const chosen = latest.current.cursor;
@@ -306,6 +317,7 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
     const base = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: ink }, margin: { l: 48, r: 16, t: 16, b: 44 }, showlegend: false };
     const g = p.graph;
     const r3 = range3(range);
+    const { state, timed } = budget(DRAW_MS);
     let data: unknown[];
     let layout: Record<string, unknown>;
     if (g.kind === "curve" && g.limit) {
@@ -320,7 +332,7 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
         : lim.at > range.min && lim.at < range.max
           ? range
           : { min: lim.at - width / 2, max: lim.at + width / 2 };
-      const s = sampleCurve(g.f, window);
+      const s = sampleCurve(timed(g.f), window);
       const ends = [...new Set([lim.side === "+" ? null : lim.left, lim.side === "-" ? null : lim.right])].filter((v): v is number => typeof v === "number" && Number.isFinite(v));
       // Open where the function has no such value at the point (a hole, a jump); filled where it does.
       const here = Number.isFinite(lim.at) ? g.f(lim.at) : NaN;
@@ -335,22 +347,22 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       const high = Math.max(s.high, ...ends.map((y) => y + 1));
       layout = { ...base, xaxis: axis(g.x, [window.min, window.max]), yaxis: axis(g.y, [low, high]), shapes };
     } else if (g.kind === "curve") {
-      const s = sampleCurve(g.f, range);
+      const s = sampleCurve(timed(g.f), range);
       data = [{ type: "scatter", mode: "lines", x: g.swap ? s.v : s.t, y: g.swap ? s.t : s.v, line: { color: line, width: 2.5 }, connectgaps: false }];
       // The area under it, shaded (GC5): after the curve, which stays the first trace (the one traced).
-      const area = areaTrace(g, line, (f) => f);
+      const area = areaTrace(g, line, timed);
       if (area) data.push(area);
       layout = { ...base, xaxis: axis(g.swap ? g.y : g.x, g.swap ? swappedView(s, range) : undefined), yaxis: axis(g.swap ? g.x : g.y, g.swap ? undefined : [s.low, s.high]) };
     } else if (g.kind === "polar") {
-      const s = sampleCurve(g.f, { min: 0, max: 2 * Math.PI }, 720);
+      const s = sampleCurve(timed(g.f), { min: 0, max: 2 * Math.PI }, 720);
       data = [{ type: "scatterpolar", mode: "lines", theta: s.t.map((t) => (t * 180) / Math.PI), r: s.v, line: { color: line, width: 2.5 } }];
       layout = { ...base, polar: { bgcolor: "rgba(0,0,0,0)", radialaxis: { color: ink, gridcolor: grid }, angularaxis: { color: ink, gridcolor: grid } } };
     } else if (g.kind === "implicit2") {
-      data = [implicitTrace(g, range, line, (f) => f)];
+      data = [implicitTrace(g, range, line, timed)];
       layout = { ...base, xaxis: axis(g.x, [range.min, range.max]), yaxis: { ...axis(g.y, [range.min, range.max]), scaleanchor: "x" } };
     } else if (g.kind === "parametric") {
       // Same scale on both axes, so a circle is round.
-      data = [parametricTrace(g, line, (f) => f)];
+      data = [parametricTrace(g, line, timed)];
       layout = { ...base, xaxis: axis("x"), yaxis: { ...axis("y"), scaleanchor: "x" } };
     } else if (g.kind === "stats") {
       data = [statsTrace(g, line)];
@@ -360,18 +372,19 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       data = [pointsTrace(g, line)];
       layout = { ...base, xaxis: axis("x"), yaxis: axis("y") };
     } else if (g.kind === "region") {
-      data = regionTraces(g, range, line, (f) => f);
+      data = regionTraces(g, range, line, timed);
       layout = { ...base, xaxis: axis(g.x), yaxis: { ...axis(g.y), scaleanchor: "x" } };
     } else if (g.kind === "surface") {
-      const s = sampleGrid(g.f, r3, r3, 60);
+      const s = sampleGrid(timed(g.f), r3, r3, 60);
       data = [{ type: "surface", x: s.a, y: s.b, z: s.z, colorscale: "Viridis", showscale: false }];
       layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(g.x), yaxis: axis(g.y), zaxis: axis(g.z) } };
     } else {
       // Where F(x, y, z) = 0: F's values over a box around where it crosses zero, and the surface there.
-      const s = sampleVolume(g.f, r3);
+      const s = sampleVolume(timed(g.f), r3);
       data = [{ type: "isosurface", x: s.x, y: s.y, z: s.z, value: s.v, isomin: 0, isomax: 0, surface: { count: 1 }, caps: { x: { show: false }, y: { show: false }, z: { show: false } }, colorscale: [[0, line], [1, line]], showscale: false }];
       layout = { ...base, margin: { l: 0, r: 0, t: 0, b: 0 }, scene: { xaxis: axis(g.x, [s.box[0].min, s.box[0].max]), yaxis: axis(g.y, [s.box[1].min, s.box[1].max]), zaxis: axis(g.z, [s.box[2].min, s.box[2].max]), aspectmode: "cube" } };
     }
+    if (state.over) throw new Error(TOO_LONG);
     const curves: Traceable[] = [];
     if (g.kind === "curve" && !g.swap && !g.limit) curves.push({ f: g.f, colour: line, trace: 0, label: p.tex ? `$${p.tex}$` : p.says });
     await show(P, el, g.kind, data, layout, curves);

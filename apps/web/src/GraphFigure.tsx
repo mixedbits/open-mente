@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { COLOURS, figure } from "./graphPlot.ts";
 import { readGraphBlock, type GraphBlock } from "./graphBlock.ts";
+import { budget } from "./graphSafe.ts";
 import { InlineText } from "./MathText.tsx";
 
 type PlotlyLib = {
@@ -31,25 +32,6 @@ let queue: Promise<void> = Promise.resolve();
  */
 function inTurn(work: () => void | Promise<void>): void {
   queue = queue.then(() => new Promise<void>((go) => setTimeout(go, 0))).then(work).catch(() => {});
-}
-
-/**
- * A stop-watch over a figure's functions: a block's lines are a model's (or pasted) text, and plain arithmetic can
- * still be slow (a tower of powers at every point of a grid). Once the time is up every further value is NaN at once.
- */
-function budget(ms: number) {
-  const end = performance.now() + ms;
-  let n = 0;
-  const state = { over: false };
-  const timed = <A extends number[]>(f: (...a: A) => number) => (...a: A): number => {
-    if (state.over) return NaN;
-    if ((++n & 127) === 0 && performance.now() > end) {
-      state.over = true;
-      return NaN;
-    }
-    return f(...a);
-  };
-  return { state, timed };
 }
 
 const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;

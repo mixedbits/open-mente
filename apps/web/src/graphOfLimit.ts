@@ -1,7 +1,8 @@
-import { compile, parse, type MathNode } from "mathjs";
+import { type MathNode } from "mathjs";
 import { approaches, approachesExactly, type limitOf } from "./graphLimit.ts";
 import { drawable, fn, said, texOf, variables, type Fn } from "./graphMath.ts";
 import { asMath, isTex } from "./graphTex.ts";
+import { parseInert } from "./graphSafe.ts";
 import type { Approach, Limit, Parsed } from "./graphTypes.ts";
 
 /** A limit as it was written: its letter, what it approaches, the side, and what is inside it. */
@@ -26,7 +27,7 @@ export function limitGraph(lim: WrittenLimit, scope: Record<string, number>, wri
   const v = lim.variable;
   let body: MathNode;
   try {
-    body = parse(asMath(lim.body));
+    body = parseInert(asMath(lim.body));
   } catch (err) {
     throw new Error(`What is inside the limit can't be read as math: ${(err as Error).message}`);
   }
@@ -49,7 +50,7 @@ function pointApproached(lim: WrittenLimit, scope: Record<string, number>): numb
   if (far) return far[1] === "-" ? -Infinity : Infinity;
   let value: unknown;
   try {
-    value = compile(asMath(lim.to)).evaluate({ ...scope }) as unknown;
+    value = parseInert(asMath(lim.to)).compile().evaluate({ ...scope }) as unknown;
   } catch {
     value = null;
   }

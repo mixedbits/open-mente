@@ -1,9 +1,10 @@
-import { compile, parse, type MathNode } from "mathjs";
+import { type MathNode } from "mathjs";
 import { areaUnder, integralOf, statsOf, summary, withDefinitions, type Integral } from "./graphCalculus.ts";
 import { limitOf } from "./graphLimit.ts";
 import { CONSTANTS, THETA, axes, drawable, fn, grid2, grid3, said, span, texOf, variables } from "./graphMath.ts";
 import { limitGraph } from "./graphOfLimit.ts";
 import { asMath, isTex } from "./graphTex.ts";
+import { NotArithmetic, parseInert } from "./graphSafe.ts";
 import { equationSides, inequalityOf, pairsOf, piecewise, plainRelations, restrictionOf, type Relation } from "./graphForms.ts";
 import type { Graph, Parsed } from "./graphTypes.ts";
 
@@ -169,7 +170,7 @@ function areaGraph(integral: Integral, scope: Record<string, number>): Parsed {
 /** The letters of a formula that are variables, given the values. */
 function variablesOf(text: string, scope: Record<string, number>): string[] {
   try {
-    return variables(parse(piecewise(text)), scope);
+    return variables(parseInert(piecewise(text)), scope);
   } catch {
     return [];
   }
@@ -178,7 +179,7 @@ function variablesOf(text: string, scope: Record<string, number>): string[] {
 /** A formula read, or a plain reason it can't be. */
 function parsedOrSaid(text: string): MathNode {
   try {
-    return parse(piecewise(text));
+    return parseInert(piecewise(text));
   } catch (err) {
     throw new Error(`That can't be read as math: ${(err as Error).message}`);
   }
@@ -254,15 +255,15 @@ function regionGraph(inequality: { lhs: string; op: Relation; rhs: string }, las
   let lhs: MathNode;
   let rhs: MathNode;
   try {
-    lhs = parse(left);
-    rhs = parse(right);
+    lhs = parseInert(left);
+    rhs = parseInert(right);
   } catch (err) {
     throw new Error(`That can't be read as math: ${(err as Error).message}`);
   }
   const all = axes([...new Set([...variables(lhs, scope), ...variables(rhs, scope)])]);
   if (all.length > 2) throw new Error(`An inequality is shaded in the plane, in two variables: this one has ${all.length} (${all.join(", ")}). Give values for the others first (${all[2]} = 1).`);
   const [a, b] = planeAxes(all);
-  const f = fn(parse(`(${left}) - (${right})`), [a, b], scope);
+  const f = fn(parseInert(`(${left}) - (${right})`), [a, b], scope);
   drawable(f, grid2);
   const written = lastTyped.replace(/\s+/g, " ");
   let tex = "";
@@ -287,7 +288,7 @@ function regionGraph(inequality: { lhs: string; op: Relation; rhs: string }, las
 function restricted(p: Parsed, condition: string): Parsed {
   let node: MathNode;
   try {
-    node = parse(piecewise(condition));
+    node = parseInert(piecewise(condition));
   } catch (err) {
     throw new Error(`The restriction in braces can't be read: ${(err as Error).message}`);
   }
@@ -330,8 +331,8 @@ function tRange(condition: string, scope: Record<string, number>): { min: number
   let low: number | null = null;
   let high: number | null = null;
   try {
-    low = valueOf(parse(m[1]!), scope);
-    high = valueOf(parse(m[2]!), scope);
+    low = valueOf(parseInert(m[1]!), scope);
+    high = valueOf(parseInert(m[2]!), scope);
   } catch {
     return null;
   }
@@ -408,8 +409,9 @@ function givenValues(lines: string[], typed: string[]): { scope: Record<string, 
     if (!m) throw new Error(`"${typed[i]}" isn't a value: give one as a = 2, on a line before the equation.`);
     let value: unknown;
     try {
-      value = compile(m[2]!).evaluate({ ...scope }) as unknown;
-    } catch {
+      value = parseInert(m[2]!).compile().evaluate({ ...scope }) as unknown;
+    } catch (e) {
+      if (e instanceof NotArithmetic) throw new Error(`"${typed[i]}": ${e.message}`);
       value = null;
     }
     if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`"${typed[i]}" isn't a number. Values (a = 2) go first, and the equation goes on the last line.`);
@@ -447,9 +449,9 @@ function readEquation(sides: string[], lastTyped: string, scope: Record<string, 
   let rhs: MathNode;
   try {
     if (sides.length === 2) {
-      lhs = parse(sides[0]!);
-      rhs = parse(sides[1]!);
-    } else rhs = parse(sides[0]!);
+      lhs = parseInert(sides[0]!);
+      rhs = parseInert(sides[1]!);
+    } else rhs = parseInert(sides[0]!);
   } catch (err) {
     throw new Error(`That can't be read as math: ${(err as Error).message}`);
   }
@@ -515,7 +517,7 @@ function planeAxes(all: string[]): [string, string] {
 /** An equation that isn't solved for one variable: where it holds. */
 function implicitGraph(eq: Equation): Parsed {
   const { sides, all, shown, tex, scope } = eq;
-  const diff = parse(`(${sides[0]}) - (${sides[1]})`);
+  const diff = parseInert(`(${sides[0]}) - (${sides[1]})`);
   if (all.length <= 2) {
     const [a, b] = planeAxes(all);
     const f = fn(diff, [a, b], scope);
