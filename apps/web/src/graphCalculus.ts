@@ -1,4 +1,4 @@
-import { derivative, parse, type MathNode } from "mathjs";
+import { derivative, type MathNode } from "mathjs";
 import { parseInert } from "./graphSafe.ts";
 import { asMath } from "./graphTex.ts";
 
