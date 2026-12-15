@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormulaEditor } from "./FormulaEditor.tsx";
 import { range3, readGraphs, sampleCurve, sampleGrid, sampleVolume, withEquation, type Parsed, type Range } from "./graph.ts";
-import { COLOURS, figure, implicitTrace, parametricTrace, pointsTrace, regionTraces } from "./graphPlot.ts";
+import { areaTrace, COLOURS, figure, implicitTrace, parametricTrace, pointsTrace, regionTraces, statsTrace } from "./graphPlot.ts";
 import { GraphSliders } from "./GraphSliders.tsx";
 import { GraphTable } from "./GraphTable.tsx";
 import { fitTable, readTable, type Fit, type FitKind } from "./graphFit.ts";
@@ -49,6 +49,18 @@ function swappedView(s: { low: number; high: number; v: (number | null)[] }, ran
   const values = s.v.filter((v): v is number => v !== null);
   const inside = values.length > 0 && values.every((v) => v >= range.min && v <= range.max);
   return inside ? [range.min, range.max] : [s.low, s.high];
+}
+
+/** The view around an area's ends: half as wide again on each side. */
+function aroundArea(area: { from: number; to: number }): Range {
+  const margin = (area.to - area.from) / 2;
+  return { min: area.from - margin, max: area.to + margin };
+}
+
+/** A y range that, for an area, takes in the x-axis it is shaded down to. */
+function withZero(low: number, high: number, area: boolean): [number, number] {
+  if (!area) return [low, high];
+  return [Math.min(low, 0), Math.max(high, 0)];
 }
 
 const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
@@ -341,9 +353,14 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       const high = Math.max(s.high, ...ends.map((y) => y + 1));
       layout = { ...base, xaxis: axis(g.x, [window.min, window.max]), yaxis: axis(g.y, [low, high]), shapes };
     } else if (g.kind === "curve") {
-      const s = sampleCurve(g.f, range);
+      // An area (GC5) is drawn around its ends, so it fills the view; any other curve over the range set.
+      const view = g.area ? aroundArea(g.area) : range;
+      const s = sampleCurve(g.f, view);
       data = [{ type: "scatter", mode: "lines", x: g.swap ? s.v : s.t, y: g.swap ? s.t : s.v, line: { color: line, width: 2.5 }, connectgaps: false }];
-      layout = { ...base, xaxis: axis(g.swap ? g.y : g.x, g.swap ? swappedView(s, range) : undefined), yaxis: axis(g.swap ? g.x : g.y, g.swap ? undefined : [s.low, s.high]) };
+      // The area under it, shaded (GC5): after the curve, which stays the first trace (the one traced).
+      const area = areaTrace(g, line, (f) => f);
+      if (area) data.push(area);
+      layout = { ...base, xaxis: axis(g.swap ? g.y : g.x, g.swap ? swappedView(s, range) : undefined), yaxis: axis(g.swap ? g.x : g.y, g.swap ? undefined : withZero(s.low, s.high, !!g.area)) };
     } else if (g.kind === "polar") {
       const s = sampleCurve(g.f, { min: 0, max: 2 * Math.PI }, 720);
       data = [{ type: "scatterpolar", mode: "lines", theta: s.t.map((t) => (t * 180) / Math.PI), r: s.v, line: { color: line, width: 2.5 } }];
@@ -355,6 +372,10 @@ export function GraphPanel({ start = "", startSeq = 0 }: { /** A formula to star
       // Same scale on both axes, so a circle is round.
       data = [parametricTrace(g, line, (f) => f)];
       layout = { ...base, xaxis: axis("x"), yaxis: { ...axis("y"), scaleanchor: "x" } };
+    } else if (g.kind === "stats") {
+      data = [statsTrace(g, line)];
+      const counts = g.plot === "histogram" ? "how many" : "";
+      layout = { ...base, xaxis: axis("value"), yaxis: { ...axis(counts), ...(g.plot === "box" ? { showticklabels: false } : {}) } };
     } else if (g.kind === "points") {
       data = [pointsTrace(g, line)];
       layout = { ...base, xaxis: axis("x"), yaxis: axis("y") };

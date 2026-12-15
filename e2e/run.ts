@@ -1253,6 +1253,22 @@ try {
     await shot(page, "05g7-graph-table-fit");
     log(`graph tab: a table drawn as points with a line fitted: ${(await graphPanel.locator(".graph-fit annotation").first().textContent()) ?? ""}`);
     await graphPanel.getByRole("button", { name: "▦ Table" }).click();
+    // GC5: a function and its derivative; the area under a curve with its value; a histogram of a list.
+    await graphBox.fill("f(x) = x^3 - 3x\nf'(x)");
+    await graphPanel.getByRole("status").filter({ hasText: "2 functions on one graph" }).waitFor({ timeout: 10_000 });
+    await page.waitForFunction(() => (document.querySelector(".graph-drawer .graph-key")?.textContent ?? "").includes("f'(x) = 3"), undefined, { timeout: 10_000 });
+    await shot(page, "05g8-graph-derivative");
+    await graphBox.fill("integral x^2 - 1 from 0 to 2");
+    await graphPanel.getByRole("status").filter({ hasText: "from 0 to 2 is 0.6667" }).waitFor({ timeout: 10_000 });
+    await page.waitForFunction(() => ((document.querySelector(".graph-plot") as unknown as { data?: { fill?: string }[] }).data ?? []).some((t) => t.fill === "tozeroy"), undefined, { timeout: 10_000 });
+    await page.waitForTimeout(500);
+    await shot(page, "05g9-graph-area");
+    await graphBox.fill("histogram 1, 2, 2, 3, 3, 3, 4, 4, 5, 7");
+    await graphPanel.getByRole("status").filter({ hasText: "A histogram of 10 values" }).waitFor({ timeout: 10_000 });
+    await page.waitForFunction(() => ((document.querySelector(".graph-plot") as unknown as { data?: { type?: string }[] }).data ?? []).some((t) => t.type === "histogram"), undefined, { timeout: 10_000 });
+    await page.waitForTimeout(500);
+    await shot(page, "05g10-graph-histogram");
+    log("graph tab: f and f' on one graph; the area under a curve shaded with its value; a histogram of a list");
     await graphBox.fill(before);
     await graphPanel.getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 10_000 });
   }

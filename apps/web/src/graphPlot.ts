@@ -39,6 +39,31 @@ export function parametricTrace(g: Extract<Graph, { kind: "parametric" }>, colou
   return { type: "scatter", mode: "lines", x, y, line: { color: colour, width: 2.5 }, connectgaps: false, hoverinfo: "x+y" };
 }
 
+/** How many values the shaded area under a curve is drawn at. */
+const AREA_SAMPLES = 300;
+
+/** The area under a curve between its ends (GC5), filled down to the x-axis in its colour, lightly. */
+export function areaTrace(g: Extract<Graph, { kind: "curve" }>, colour: string, timed: Timed): unknown | null {
+  if (!g.area) return null;
+  const f = timed(g.f);
+  const { from, to } = g.area;
+  const x: number[] = [];
+  const y: (number | null)[] = [];
+  for (let i = 0; i <= AREA_SAMPLES; i++) {
+    const v = from + ((to - from) * i) / AREA_SAMPLES;
+    const value = f(v);
+    x.push(v);
+    y.push(Number.isFinite(value) ? value : null);
+  }
+  return { type: "scatter", mode: "lines", x, y, fill: "tozeroy", fillcolor: colour, opacity: 0.3, line: { width: 0, color: colour }, hoverinfo: "skip" };
+}
+
+/** A histogram or a box plot of a list (GC5), in its colour. The box's quartiles are the ones said under it (as a spreadsheet's QUARTILE.INC). */
+export function statsTrace(g: Extract<Graph, { kind: "stats" }>, colour: string): unknown {
+  if (g.plot === "histogram") return { type: "histogram", x: g.values, marker: { color: colour, line: { color: colour, width: 1 } }, opacity: 0.75, hoverinfo: "x+y" };
+  return { type: "box", x: g.values, name: "", marker: { color: colour }, line: { color: colour }, boxpoints: "all", jitter: 0.3, pointpos: 0, hoverinfo: "x", quartilemethod: "inclusive" };
+}
+
 /** A point or a list of points (GC3), as dots in its colour. */
 export function pointsTrace(g: Extract<Graph, { kind: "points" }>, colour: string): unknown {
   return { type: "scatter", mode: "markers", x: g.xs, y: g.ys, marker: { color: colour, size: 9 }, hoverinfo: "x+y" };
@@ -107,7 +132,9 @@ export function figure(
     spec.items.forEach(({ parsed: { graph: g } }, i) => {
       if (g.kind === "curve") {
         const s = sampleCurve(timed(g.f), spec.range);
+        const area = areaTrace(g, COLOURS[i]!, timed);
         push(i, { type: "scatter", mode: "lines", x: g.swap ? s.v : s.t, y: g.swap ? s.t : s.v, line: { color: COLOURS[i], width: 2.5 }, connectgaps: false, hoverinfo: "x+y" });
+        if (area) push(i, area);
         if (!g.swap) {
           low = Math.min(low, s.low);
           high = Math.max(high, s.high);
@@ -118,6 +145,8 @@ export function figure(
         square = true;
         low = Math.min(low, spec.range.min);
         high = Math.max(high, spec.range.max);
+      } else if (g.kind === "stats") {
+        push(i, statsTrace(g, COLOURS[i]!));
       } else if (g.kind === "parametric" || g.kind === "points") {
         const trace = g.kind === "points" ? pointsTrace(g, COLOURS[i]!) : parametricTrace(g, COLOURS[i]!, timed);
         push(i, trace);

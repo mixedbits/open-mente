@@ -17,17 +17,26 @@ export interface Limit {
 }
 
 export type Graph =
-  | { kind: "curve"; x: string; y: string; f: (v: number) => number; swap: boolean; limit?: Limit }
+  | { kind: "curve"; x: string; y: string; f: (v: number) => number; swap: boolean; limit?: Limit; area?: Area }
   | { kind: "polar"; f: (theta: number) => number }
   | { kind: "implicit2"; x: string; y: string; f: (x: number, y: number) => number }
   /** Where an inequality holds (GC3): f(x, y) below zero (`below`) or above it; its edge is part of it unless `strict`. */
   | { kind: "region"; x: string; y: string; f: (x: number, y: number) => number; below: boolean; strict: boolean }
   /** A curve traced by t (GC3): x and y as functions of t, over a range of t. */
   | { kind: "parametric"; fx: (t: number) => number; fy: (t: number) => number; t: { min: number; max: number } }
+  /** A histogram or a box plot of a list of values (GC5). */
+  | { kind: "stats"; plot: "histogram" | "box"; values: number[] }
   /** A point, or a list of points (GC3). */
   | { kind: "points"; xs: number[]; ys: number[] }
   | { kind: "surface"; x: string; y: string; z: string; f: (x: number, y: number) => number }
   | { kind: "implicit3"; x: string; y: string; z: string; f: (x: number, y: number, z: number) => number };
+
+/** The area under a curve between two values of x (GC5): above the x-axis counts, below takes away; null when it can't be worked out. */
+export interface Area {
+  from: number;
+  to: number;
+  value: number | null;
+}
 
 export interface Parsed {
   graph: Graph;
