@@ -10,6 +10,11 @@ export function isPlan(item: QueueItem): boolean {
   return item.kind === "plan";
 }
 
+/** Is this queue item a milestone's checkpoint being made (CQ1)? It is about the goal, and no concept. */
+export function isCheckpoint(item: QueueItem): boolean {
+  return item.kind === "checkpoint";
+}
+
 /** Is this queue item the practice problems of a lesson under way (PQ1), not a lesson to build? */
 export function isPractice(item: QueueItem): boolean {
   return item.kind === "practice";
@@ -44,7 +49,7 @@ export function buildTimeText(item: QueueItem, now: number): string | null {
   const took = durationText(ended - started);
   if (item.state === "failed") return `Failed after ${took}`;
   if (item.state !== "ready") return null;
-  if (isPractice(item)) return `Made in ${took}`;
+  if (isPractice(item) || isCheckpoint(item)) return `Made in ${took}`;
   return `Built in ${took}`;
 }
 
@@ -112,7 +117,7 @@ export function showToOpen(item: QueueItem): string {
   return `Show ${item.learnerName ?? "that learner"} to ${OPEN_LABEL.toLowerCase()} it.`;
 }
 
-/** What the page that waits for an item is waiting for: a lesson, a lesson's practice problems, or a roadmap. */
+/** What the page that waits for an item is waiting for: a lesson, a lesson's practice problems, a roadmap or a checkpoint. */
 export type WaitedFor = NonNullable<QueueItem["kind"]>;
 
 /** Under the panel of the page that waits for an item: it goes on in the background, and opens by itself here. */
@@ -120,6 +125,7 @@ export function waitHint(kind: WaitedFor): string {
   const goesOn = "This runs in the background. You can go on to anything else: the note at the bottom of the window follows you and says when";
   if (kind === "practice") return `${goesOn} they’re ready. Stay here, and the problems open by themselves.`;
   if (kind === "plan") return `${goesOn} it’s ready. Stay here, and the draft opens by itself.`;
+  if (kind === "checkpoint") return `${goesOn} it’s ready. Stay here, and the checkpoint opens by itself.`;
   return `${goesOn} it’s ready. Stay here, and the lesson opens by itself.`;
 }
 
@@ -127,6 +133,7 @@ export function waitHint(kind: WaitedFor): string {
 export function openingText(kind: WaitedFor): string {
   if (kind === "practice") return "Opening your practice problems";
   if (kind === "plan") return "Opening your draft";
+  if (kind === "checkpoint") return "Opening your checkpoint";
   return "Opening your lesson";
 }
 
@@ -137,9 +144,26 @@ export const PUT_BACK_LABEL = "Put back in the queue";
  * What the page that waited for an item says once it was taken out of the queue before it was ready. (A roadmap
  * has no such page: its goal's page is back to "Build my roadmap".)
  */
-export function takenOutText(kind: "lesson" | "practice"): { title: string; why: string } {
+export function takenOutText(kind: "lesson" | "practice" | "checkpoint"): { title: string; why: string } {
+  if (kind === "checkpoint") return { title: "Your checkpoint isn’t being made", why: "It was taken out of the queue before it was ready." };
   if (kind === "practice") return { title: "Your practice problems aren’t being made", why: "They were taken out of the queue before they were ready." };
   return { title: "Your lesson isn’t being built", why: "It was taken out of the queue before it was ready." };
+}
+
+/** What a checkpoint's build is doing, from the progress its item holds as JSON: which concept the questions are being written on. */
+export function checkpointStageText(stage: string | null): string {
+  try {
+    const p = JSON.parse(stage ?? "null") as { concept?: string; done?: number; total?: number } | null;
+    if (p?.concept && typeof p.done === "number" && typeof p.total === "number") return `Writing questions on ${p.concept} (${p.done + 1} of ${p.total})`;
+  } catch {
+    // (Not progress: say what it is doing in general.)
+  }
+  return "Choosing what to ask";
+}
+
+/** The queue's item for a milestone's checkpoint, if it has one (CQ1). */
+export function checkpointItem(items: readonly QueueItem[], goalSlug: string, milestoneId: string): QueueItem | null {
+  return items.find((item) => isCheckpoint(item) && item.goalSlug === goalSlug && item.context === milestoneId) ?? null;
 }
 
 /** The queue's item for this goal's roadmap, if it has one. */
@@ -186,6 +210,12 @@ export function queueTitle(item: QueueItem): string {
     if (item.state === "ready") return "Your roadmap is ready";
     if (item.state === "failed") return "Your roadmap couldn't be built";
     return "Roadmap queued";
+  }
+  if (isCheckpoint(item)) {
+    if (item.state === "building") return "Making your checkpoint";
+    if (item.state === "ready") return "Your checkpoint is ready";
+    if (item.state === "failed") return "Your checkpoint couldn’t be made";
+    return "Checkpoint queued";
   }
   if (isPractice(item)) {
     if (item.state === "building") return "Making your practice problems";

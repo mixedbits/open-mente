@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import * as api from "../api.ts";
-import type { ConceptView, GoalSummary } from "../api.ts";
+import type { ConceptView, GoalSummary, QueueItem } from "../api.ts";
+import { isCheckpoint } from "../queueItems.ts";
 
 /** The goal's checks (the starting-point check and the milestones' checkpoints): which are open, ready or done. */
-export function useAssessments(goal: GoalSummary["goal"], summary: GoalSummary, concepts: ConceptView[]) {
+export function useAssessments(goal: GoalSummary["goal"], summary: GoalSummary, concepts: ConceptView[], queue: readonly QueueItem[] = []) {
   const [assess, setAssess] = useState<Awaited<ReturnType<typeof api.listAssessments>> | null>(null);
+  // Read again when a checkpoint of this goal changes in the queue (it is made there, CQ1): once ready, it is open.
+  const checkpoints = queue.filter((i) => isCheckpoint(i) && i.goalSlug === goal.slug).map((i) => `${i.id}:${i.state}`).join(",");
   useEffect(() => {
     if (concepts.length) api.listAssessments(goal.slug).then(setAssess).catch(() => setAssess(null));
-  }, [goal.slug, summary, concepts.length]);
+  }, [goal.slug, summary, concepts.length, checkpoints]);
   const openOf = (kind: "diagnostic" | "checkpoint", milestoneId: string | null = null) =>
     assess?.assessments.find((a) => a.kind === kind && a.status === "open" && (a.milestoneId ?? null) === milestoneId);
   // A check finished without answering anything can be taken again.

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LessonQueueView, PlanView, QueueItem } from "./api.ts";
 import { planStageText } from "./PlanBuilder.tsx";
 import { doingText } from "./QueueProgress.tsx";
-import { aheadOf, buildTimeText, canMove, draftIsOf, durationText, forWhom, isLesson, itemActions, itemProgress, openingText, planBuildStatus, planItem, PUT_BACK_LABEL, queueTitle, showToOpen, takenOutText, waitHint } from "./queueItems.ts";
+import { aheadOf, buildTimeText, canMove, checkpointItem, checkpointStageText, draftIsOf, durationText, forWhom, isLesson, itemActions, itemProgress, openingText, planBuildStatus, planItem, PUT_BACK_LABEL, queueTitle, showToOpen, takenOutText, waitHint } from "./queueItems.ts";
 import { statusOf } from "./usePracticeQueue.ts";
 
 const QUEUED_AT = "2026-01-01T00:00:10.000Z";
@@ -303,3 +303,53 @@ describe("what the queue's line does with what it can't read (QD1)", () => {
   });
 });
 
+/** A milestone's checkpoint in the queue (CQ1). */
+const checkpoint = (goalSlug: string, state: QueueItem["state"], more: Partial<QueueItem> = {}): QueueItem => ({
+  ...lesson(goalSlug),
+  id: `checkpoint-${goalSlug}`,
+  kind: "checkpoint",
+  conceptId: null,
+  conceptTitle: null,
+  context: "m1",
+  milestoneTitle: "Causes",
+  state,
+  ...more,
+});
+
+describe("a milestone's checkpoint among the queue's items (CQ1)", () => {
+  it("is found by its goal and milestone, and never taken for a lesson", () => {
+    const items = [lesson("a"), checkpoint("a", "waiting"), checkpoint("b", "waiting", { context: "m2" })];
+    expect(checkpointItem(items, "a", "m1")?.id).toBe("checkpoint-a");
+    expect(checkpointItem(items, "a", "m2")).toBeNull();
+    expect(checkpointItem(items, "b", "m2")?.id).toBe("checkpoint-b");
+    expect(isLesson(checkpoint("a", "waiting"))).toBe(false);
+  });
+
+  it("is named by where it stands, with the same words in the toast, the queue and its page", () => {
+    expect(["waiting", "building", "ready", "failed"].map((state) => queueTitle(checkpoint("a", state as QueueItem["state"])))).toEqual([
+      "Checkpoint queued",
+      "Making your checkpoint",
+      "Your checkpoint is ready",
+      "Your checkpoint couldn’t be made",
+    ]);
+    expect(waitHint("checkpoint")).toContain("the checkpoint opens by itself");
+    expect(openingText("checkpoint")).toBe("Opening your checkpoint");
+    expect(takenOutText("checkpoint").title).toBe("Your checkpoint isn’t being made");
+  });
+
+  it("says which concept its questions are being written on, from the progress the item holds", () => {
+    const stage = JSON.stringify({ stage: "writing", concept: "Old Regime", done: 0, total: 3 });
+    expect(checkpointStageText(stage)).toBe("Writing questions on Old Regime (1 of 3)");
+    expect(checkpointStageText(null)).toBe("Choosing what to ask");
+    expect(checkpointStageText("not json")).toBe("Choosing what to ask");
+    expect(doingText({ item: checkpoint("a", "building", { stage }), ahead: 0, held: false })).toBe("Writing questions on Old Regime (1 of 3)");
+    expect(doingText({ item: checkpoint("a", "waiting"), ahead: 2, held: false })).toBe("Waiting its turn: 2 before it");
+  });
+
+  it("is timed as made, and can be opened once ready", () => {
+    const item = checkpoint("a", "ready", { startedAt: "2026-01-01T00:00:00.000Z", endedAt: "2026-01-01T00:01:05.000Z", assessmentId: "x" });
+    expect(buildTimeText(item, 0)).toBe("Made in 1:05");
+    expect(itemActions(item)).toMatchObject({ open: true, retry: false, takeOut: "Remove" });
+    expect(itemActions(checkpoint("a", "failed"))).toMatchObject({ retry: true });
+  });
+});

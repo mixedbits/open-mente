@@ -2575,6 +2575,27 @@ try {
   }
 
   await page.locator("nav").getByRole("button", { name: GOAL.statement }).first().click();
+  // CQ1: a milestone's checkpoint is made through the queue. Start it, leave the page, see it being made on the milestone and
+  // in the toast, and open it from the toast once it is ready.
+  const takeCheckpoint = page.getByRole("button", { name: "Take checkpoint" }).first();
+  if (await takeCheckpoint.waitFor({ timeout: 15_000 }).then(() => true, () => false)) {
+    await takeCheckpoint.click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await page.getByRole("heading", { name: /^(Making your checkpoint|Checkpoint queued)$/ }).waitFor({ timeout: 30_000 });
+    await shot(page, "12a-checkpoint-being-made");
+    await page.getByRole("button", { name: new RegExp(`← ${GOAL.statement.slice(0, 20)}`) }).click();
+    await page.locator(".checkpoint-row").getByText("Making the checkpoint…").first().waitFor({ timeout: 30_000 });
+    const checkpointToast = page.locator(".queue-toast").filter({ hasText: /checkpoint/i });
+    await checkpointToast.getByRole("button", { name: "Open", exact: true }).waitFor({ timeout: 600_000 });
+    await shot(page, "12a-checkpoint-ready");
+    await checkpointToast.getByRole("button", { name: "Open", exact: true }).click();
+    await page.getByText(/\d+ of \d+ answered/).first().waitFor({ timeout: 30_000 });
+    const left = ((await (await fetch(`${url}/api/lesson-queue`)).json()) as { items: { kind: string }[] }).items.filter((i) => i.kind === "checkpoint");
+    if (left.length) throw new Error("the checkpoint is open, but its item is still in the queue");
+    log("checkpoint: made through the queue, shown being made on its milestone and in the toast, opened from the toast; its item left the queue");
+    await page.getByRole("button", { name: "Leave without finishing" }).click();
+    await page.locator("nav").getByRole("button", { name: GOAL.statement }).first().click();
+  }
   await page.getByRole("button", { name: "Start the roadmap over…" }).click(); // the refresh icon by "Edit goal"
   const redoPanel = page.getByRole("dialog", { name: "Start the roadmap over?" });
   await redoPanel.getByText(/concepts? (is|are) removed/).waitFor({ timeout: 15_000 });

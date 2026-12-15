@@ -1,5 +1,6 @@
 import type { AssessmentStart } from "../Assessment.tsx";
-import type { GoalSummary } from "../api.ts";
+import type { GoalSummary, QueueItem } from "../api.ts";
+import { checkpointItem } from "../queueItems.ts";
 import { EstimateNote } from "../FeatureUsage.tsx";
 import type { useAssessments } from "./assessments.ts";
 import { ConceptRow } from "./ConceptRow.tsx";
@@ -11,13 +12,19 @@ interface CheckpointProps {
   summary: GoalSummary;
   assessments: ReturnType<typeof useAssessments>;
   onAssessment: (start: AssessmentStart) => void;
+  /** The queue's items: the checkpoint being made there says so beside its milestone (CQ1). */
+  queue?: readonly QueueItem[];
 }
 
 /** Where the milestone's checkpoint stands: passed, ready to take, or what it waits for. */
-function CheckpointStatus({ g, summary, assessments, onAssessment }: CheckpointProps) {
+function CheckpointStatus({ g, summary, assessments, onAssessment, queue = [] }: CheckpointProps) {
   const { goal, milestones } = summary;
   const { assess, openOf } = assessments;
   if (g.id && milestones.find((m) => m.id === g.id)?.passedAt) return <span className="badge ok">Passed</span>;
+  // Being made through the queue (CQ1): said here, and the toast follows it; once ready, it is open and taken from here.
+  const making = g.id ? checkpointItem(queue, goal.slug, g.id) : null;
+  if (making?.state === "waiting" || making?.state === "building") return <span className="badge muted thinking">Making the checkpoint…</span>;
+  if (making?.state === "failed") return <span className="error-text">The checkpoint couldn’t be made: see the queue</span>;
   if (g.id && assess?.checkpointReady[g.id]) {
     return (
       <span className="row-end">
@@ -42,7 +49,7 @@ interface Props extends CheckpointProps {
 }
 
 /** A milestone of the roadmap: its concepts' rows, then its checkpoint. */
-export function MilestoneSection({ g, gi, order, rows, summary, assessments, onAssessment }: Props) {
+export function MilestoneSection({ g, gi, order, rows, summary, assessments, onAssessment, queue }: Props) {
   return (
     <section className="milestone">
       {g.title && (
@@ -59,7 +66,7 @@ export function MilestoneSection({ g, gi, order, rows, summary, assessments, onA
       {g.checkpoint && (
         <div className="checkpoint-row">
           <p className="checkpoint"><strong>Checkpoint:</strong> {g.checkpoint}</p>
-          <CheckpointStatus g={g} summary={summary} assessments={assessments} onAssessment={onAssessment} />
+          <CheckpointStatus g={g} summary={summary} assessments={assessments} onAssessment={onAssessment} {...(queue ? { queue } : {})} />
         </div>
       )}
     </section>

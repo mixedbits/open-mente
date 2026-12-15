@@ -956,4 +956,32 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE learners ADD COLUMN level TEXT CHECK (level IS NULL OR level IN ('college','graduate','adult'));
   ALTER TABLE goals ADD COLUMN level TEXT CHECK (level IS NULL OR level IN ('college','graduate','adult'));
   `,
+  // 56 — a milestone's checkpoint is made through the queue (CQ1): a fourth kind of item, "checkpoint", which is
+  // about a goal and no concept (`context` is the milestone's id, `assessment_id` the checkpoint it made). The table
+  // is made again to widen the kind and the rule about concept_id; every row is kept.
+  `
+  CREATE TABLE lesson_queue_next (
+    id            TEXT PRIMARY KEY,
+    kind          TEXT NOT NULL DEFAULT 'lesson' CHECK (kind IN ('lesson','practice','plan','checkpoint')),
+    goal_id       TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    concept_id    TEXT REFERENCES concepts(id) ON DELETE CASCADE,   -- none for a roadmap or a checkpoint
+    context       TEXT,             -- the focus of a lesson; what a roadmap is to change; a checkpoint's milestone id
+    position      REAL NOT NULL,
+    state         TEXT NOT NULL CHECK (state IN ('waiting','building','ready','failed')),
+    stage         TEXT,             -- while building: planning, lesson, practice; a roadmap's or checkpoint's progress as JSON
+    message       TEXT,
+    session_id    TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    created_at    TEXT NOT NULL,
+    rebuild       INTEGER NOT NULL DEFAULT 0,
+    started_at    TEXT,
+    ended_at      TEXT,
+    assessment_id TEXT,             -- the checkpoint a checkpoint item made
+    CHECK (kind IN ('plan','checkpoint') OR concept_id IS NOT NULL)
+  );
+  INSERT INTO lesson_queue_next (id, kind, goal_id, concept_id, context, position, state, stage, message, session_id, created_at, rebuild, started_at, ended_at)
+    SELECT id, kind, goal_id, concept_id, context, position, state, stage, message, session_id, created_at, rebuild, started_at, ended_at FROM lesson_queue;
+  DROP TABLE lesson_queue;
+  ALTER TABLE lesson_queue_next RENAME TO lesson_queue;
+  CREATE INDEX lesson_queue_order ON lesson_queue (position);
+  `,
 ];

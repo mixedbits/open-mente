@@ -27,6 +27,20 @@ function startQueued(app: AppState, actions: AppActions, item: api.QueueItem): v
   app.dismissQueued(item);
   // A roadmap (QP1) is about no concept: it is opened on its goal's page, which shows the draft and takes the item
   // out of the queue.
+  // A checkpoint (CQ1) is opened on its page, with the goal behind it; the item leaves the queue once it is open.
+  if (item.kind === "checkpoint" && item.assessmentId) {
+    const id = item.assessmentId;
+    void actions
+      .openGoal(item.goalSlug)
+      .then(() => {
+        app.setAssessment({ id });
+        app.setView("assessment");
+        return api.unqueueLesson(item.id);
+      })
+      .catch(() => actions.load())
+      .finally(() => void app.readQueue());
+    return;
+  }
   if (item.conceptId === null || item.conceptTitle === null) return void actions.openGoal(item.goalSlug).catch(() => actions.load());
   void actions.openSession(item.goalSlug, { id: item.conceptId, title: item.conceptTitle }, item.context).finally(() => void app.readQueue());
 }
