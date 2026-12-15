@@ -68,7 +68,7 @@ const GOAL = skill
       statement: "Recognize the major Impressionist painters and describe their styles",
       explain: "Impressionism began when painters the Salon kept out showed their own work in 1874. They painted outdoors in quick, visible strokes of colour to catch changing light, and a critic mocking Monet's Impression, Sunrise gave the movement its name.",
       warmUp: "Warm-up: looking closely at a painting",
-      written: ["Monet painted outdoors", "quick strokes of colour", "the Salon refused them in 1874"],
+      written: ["Monet painted outdoors", "quick strokes of colour", "their own show in 1874"],
       readBack: [/Monet/i, /1874/],
       why: "Museum visits mean more",
       chapter: "Chapter 1. In 1874 a group of painters refused by the official Paris Salon showed their work on their own. A critic mocked Monet's Impression, Sunrise, and the name Impressionism stuck. They painted outdoors, in quick visible strokes, to catch changing light.\n",
@@ -1689,16 +1689,10 @@ try {
     const summary = (await (await fetch(`${url}/api/goals/${encodeURIComponent(goals[0]!.slug)}`)).json()) as { concepts: { title: string; pack: string }[] };
     const artConcepts = summary.concepts.filter((c) => c.pack === "visual-art");
     if (!artConcepts.length) throw new Error("the roadmap has no visual-art concept");
-    // Practice is in a row's menu (T4), or is a mastered row's main button; a locked concept doesn't offer it.
+    // Practice is in a row's menu (T4); a locked concept doesn't offer it.
     let art: (typeof artConcepts)[number] | null = null;
     for (const c of artConcepts) {
       const row = page.locator("ol.concepts > li", { hasText: c.title }).first();
-      const button = row.getByRole("button", { name: "Practice", exact: true });
-      if (await button.count()) {
-        await button.click();
-        art = c;
-        break;
-      }
       const more = row.getByRole("button", { name: /^More for / });
       if (!(await more.count())) continue;
       await more.click();
