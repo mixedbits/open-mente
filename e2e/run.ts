@@ -286,7 +286,7 @@ async function whyThisScore(page: Page) {
   await item.click();
   // GI2: and so does its page.
   await page.locator("p.next-step").waitFor({ timeout: 30_000 });
-  const why = page.locator("details.score-working");
+  const why = page.locator("details.score-working:not(.mistakes)");
   await why.waitFor({ timeout: 30_000 });
   await why.locator("summary").click();
   if (!(await why.locator(".working-list li").count())) throw new Error("the concept's score lists none of the answers it is made of");
