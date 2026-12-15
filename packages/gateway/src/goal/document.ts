@@ -3,6 +3,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SourceView, Store } from "../state/store.ts";
 import { StateError } from "../state/store.ts";
+import { atLeastProficient } from "../state/mastery.ts";
 
 /**
  * A goal's course document (D97): a PDF the learner gave when building the goal. Its text is kept
@@ -133,7 +134,7 @@ export function planningSourcesWithDocument(store: Store, goalId: string): Sourc
  */
 export function lessonDocumentTokens(store: Store, goalId: string): number {
   if (!documentInfo(store, goalId)) return 0;
-  const ahead = store.concepts(goalId).filter((c) => c.status !== "mastered" && !c.sameAs && !c.subgoal).slice(0, 12);
+  const ahead = store.concepts(goalId).filter((c) => !atLeastProficient(c.status) && !c.sameAs && !c.subgoal).slice(0, 12);
   if (!ahead.length) return 0;
   const chars = ahead.reduce((n, c) => n + (documentForConcept(store, goalId, c)?.prompt.length ?? 0), 0);
   return Math.ceil(chars / ahead.length / 4);

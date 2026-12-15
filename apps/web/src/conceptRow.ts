@@ -1,4 +1,4 @@
-import type { ConceptView, LessonQueueView, QueueItem, SessionView } from "./api.ts";
+import { atLeastProficient, type ConceptView, type LessonQueueView, type QueueItem, type SessionView } from "./api.ts";
 import { doingText } from "./QueueProgress.tsx";
 import { itemProgress } from "./queueItems.ts";
 
@@ -13,8 +13,8 @@ import { itemProgress } from "./queueItems.ts";
  *
  * A lesson being built again (QL1, "Build it again" in the menu of `built` and `open`) leaves the row to the lesson
  * it replaces while it waits and is built; once it is ready the row is `built`, with the new lesson to start.
- * - `due`: mastered, with flashcards due. Main: Review.
- * - `mastered`: Main: Read lesson, when there is one to read.
+ * - `due`: proficient or mastered, with flashcards due. Main: Review.
+ * - `mastered`: proficient or mastered. Main: Read lesson, when there is one to read.
  * - `locked`: waiting for a checkpoint (strict mode). No button.
  */
 export type RowState =
@@ -60,10 +60,10 @@ export function rowState(c: Pick<ConceptView, "id" | "status">, f: RowFacts): Ro
   const ready = find("ready");
   if (ready) return { kind: "built", item: ready };
   // A lesson set aside before it was started (PK1) is started from its row, like the goal's own ready lesson: on a
-  // mastered concept it is a refresher the learner asked for.
+  // proficient or mastered concept it is a refresher the learner asked for.
   if (stands) return { kind: "built", item: null };
-  // A failed build matters only while nothing better stands: a lesson ready to start, or the concept mastered.
-  if (c.status === "mastered") return f.dueCards > 0 ? { kind: "due", cards: f.dueCards } : { kind: "mastered" };
+  // A failed build matters only while nothing better stands: a lesson ready to start, or the concept proficient or mastered.
+  if (atLeastProficient(c.status)) return f.dueCards > 0 ? { kind: "due", cards: f.dueCards } : { kind: "mastered" };
   const failed = find("failed");
   if (failed) return { kind: "failed", item: failed };
   return { kind: "new" };
@@ -78,7 +78,7 @@ export function canRebuild(state: RowState): boolean {
 }
 
 /**
- * A refresher lesson in the queue, for the hint of a mastered concept's Review button: what the queue's line says
+ * A refresher lesson in the queue, for the hint of a proficient or mastered concept's Review button: what the queue's line says
  * its item is doing. Null when none waits or is being built.
  */
 export function refresherStatus(state: RowState, view: LessonQueueView): string | null {

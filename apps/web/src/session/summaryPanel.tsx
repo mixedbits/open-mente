@@ -10,6 +10,7 @@ import { mixUp } from "./steps.ts";
 /** What this lesson did for the concept, and so what comes next. */
 function whatComesNext(concept: string, now: NonNullable<SessionSummary["standing"]>) {
   if (now.mastered) return <>You've mastered <strong>{concept}</strong>: your roadmap moves on from it.</>;
+  if (now.proficient) return <>You're proficient in <strong>{concept}</strong>: you've shown you can do it, and your roadmap moves on from it. Practise it, and it is mastered once it holds up on a later day.</>;
   if (now.estimate !== null) return <>Your work on <strong>{concept}</strong> is now at {standing(now.estimate, false)}: that is your recent graded answers on it, the latest counting most. There is more to do on it: another lesson, a new one, goes back over what was shaky.</>;
   return null;
 }
@@ -28,7 +29,7 @@ export function summaryPanel({ summary, usage, refresh, onExit }: { summary: Ses
         {summary.newMisconceptions.map((m) => <li key={m}>To work on next time: {mixUp(m)}</li>)}
       </ul>
       {/* What this lesson did for the concept, and so what comes next. */}
-      {/* A refresher is on something already mastered: there is no "what comes next" to say about it. */}
+      {/* A refresher is on something already proficient or mastered: there is no "what comes next" to say about it. */}
       {summary.standing && summary.concept && !refresh && (
         <p>
           {whatComesNext(summary.concept, summary.standing)}

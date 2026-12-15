@@ -15,6 +15,7 @@ import type { ArtLibrary } from "../art/library.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
 import { generateLesson, type VerifiedLesson } from "./lesson.ts";
 import { withUsage } from "../usage/scope.ts";
+import { atLeastProficient } from "../state/mastery.ts";
 
 export type PrepareProgress =
   | { stage: "planning" }
@@ -60,12 +61,12 @@ export interface PreparerDeps {
 }
 
 /**
- * The concept to interleave: one already studied (mastered or in progress, with evidence), with a
+ * The concept to interleave: one already studied (mastered, proficient or in progress, with evidence), with a
  * practice pack, that isn't today's focus, practiced longest ago.
  */
 export function interleaveCandidate(store: Store, concepts: ConceptView[], focusId: string): ConceptView | null {
   // (Not one studied in another goal, D93: its practice belongs to that goal's lessons.)
-  const studied = concepts.filter((c) => c.id !== focusId && !c.sameAs && c.mastery.evidenceCount > 0 && (c.status === "mastered" || c.status === "in_progress") && packFor(c));
+  const studied = concepts.filter((c) => c.id !== focusId && !c.sameAs && c.mastery.evidenceCount > 0 && (atLeastProficient(c.status) || c.status === "in_progress") && packFor(c));
   if (studied.length === 0) return null;
   const last = new Map(
     store.db

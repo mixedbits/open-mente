@@ -1611,7 +1611,7 @@ try {
   await shot(page, "08-summary"); // viewport only: a full-page shot right before a click drops the click
   if (!(await page.getByText(/Model use for this lesson: .* tokens/).count())) throw new Error("the session summary doesn't show model use");
   // The summary says where the concept stands now, and so whether the roadmap moves on or the next lesson stays on it.
-  if (!(await page.getByText(/Your work on .* is now at \d+%|You've mastered /).count())) throw new Error("the lesson's summary doesn't say where the concept stands");
+  if (!(await page.getByText(/Your work on .* is now at \d+%|You've mastered |You're proficient in /).count())) throw new Error("the lesson's summary doesn't say where the concept stands");
 
   // Visual art (P2b): practice on a visual-art concept, with real museum images served by the gateway.
   if (artGoal) {
@@ -1644,20 +1644,20 @@ try {
   // Cost & token tracking (C1): every call above is in the ledger, priced, and broken down.
   if (!artGoal) await page.getByRole("button", { name: "Back to goal" }).click(); // the art step already went back
   await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
-  // The lesson just finished shows on the roadmap: the concept is mastered, or its row says a lesson is done and how far the work is.
+  // The lesson just finished shows on the roadmap: the concept is proficient or mastered, or its row says a lesson is done and how far the work is.
   if (!artGoal) {
     const done = page.locator(".concept-progress", { hasText: /1 lesson done/ });
-    if (!(await done.count()) && !(await page.locator(".concept-label", { hasText: /^Mastered$/ }).count())) throw new Error("the finished lesson doesn't show on the roadmap");
+    if (!(await done.count()) && !(await page.locator(".concept-label", { hasText: /^(Proficient|Mastered)$/ }).count())) throw new Error("the finished lesson doesn't show on the roadmap");
     if (await done.count()) await done.first().scrollIntoViewIfNeeded();
-    // The headline counts the work too: a lesson done, and a concept under way or mastered.
+    // The headline counts the work too: a lesson done, and a concept under way, proficient or mastered.
     if (!(await page.locator(".stat", { hasText: /^1\s*lesson done$/ }).count())) throw new Error("the goal's headline doesn't count the finished lesson");
     await shot(page, "08a0-lesson-on-roadmap");
-    log(`roadmap: the finished lesson shows (${(await done.count()) ? (await done.first().innerText()).replace(/\s+/g, " ") : "concept mastered"})`);
+    log(`roadmap: the finished lesson shows (${(await done.count()) ? (await done.first().innerText()).replace(/\s+/g, " ") : "concept proficient or mastered"})`);
   }
 
   // LS1: a finished lesson is read again from its row, as it was taken, at no cost; back to the goal.
   if (!artGoal) {
-    // It is in the row's menu (T4); on a mastered concept's row the main button, Review, does the same.
+    // It is in the row's menu (T4); on a proficient or mastered concept's row the main button, Review, does the same.
     // The lessons to read again load after the rows: look again for a while before giving up.
     const rows = page.locator("ol.concepts > li");
     await rows.first().waitFor({ timeout: 15_000 });
@@ -1996,9 +1996,9 @@ try {
     const planned = await page.locator(".concept-row", { hasText: "In another goal" }).count();
     await shot(page, "08a5b-draft-knows-other-goals", true);
     await page.getByRole("button", { name: "Approve roadmap" }).first().click();
-    // (Start lesson, or Open that goal when what comes first is studied in the other goal: Review if it is mastered there.)
+    // (Start lesson, or Open that goal when what comes first is studied in the other goal: Review if it is proficient there.)
     await page.getByRole("button", { name: "Start lesson" }).or(page.getByRole("button", { name: /^(Open that goal|Review)$/ })).first().waitFor({ timeout: 30_000 });
-    // (Counted by the row's button: one already mastered in the other goal is labelled "Mastered", not "In another goal", and its
+    // (Counted by the row's button: one already proficient in the other goal is labelled "Proficient" (or "Mastered"), not "In another goal", and its
     // button says Review. Nothing is studied in this new goal yet, so no Review here is its own.)
     if ((await page.locator("ol.concepts > li", { has: page.getByRole("button", { name: /^(Open that goal|Review)$/ }) }).count()) !== planned) throw new Error("the concepts the draft marked as another goal's aren't linked after approving");
     log(`planner: told of the first goal's concepts, it marked ${planned} of the new roadmap's as the same`);

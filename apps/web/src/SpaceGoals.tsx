@@ -121,7 +121,7 @@ export function SpaceGoals({
               <li key={g.slug}>
                 <span>
                   <strong>{g.title}</strong>
-                  <span className="hint">{g.total > 0 ? `${g.mastered} of ${g.total} concepts mastered` : "Its roadmap isn't built yet"}</span>
+                  <span className="hint">{g.total > 0 ? `${g.mastered} of ${g.total} concepts proficient or mastered` : "Its roadmap isn't built yet"}</span>
                 </span>
                 <button type="button" className="btn ghost small" onClick={() => onOpenGoal(g.slug)}>Open goal</button>
               </li>

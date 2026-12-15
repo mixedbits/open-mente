@@ -103,7 +103,7 @@ describe("the tutor on a goal's page (D94)", () => {
     const applied = (await (await post(`/api/goals/${goal.slug}/tutor/${reply.id}/apply`)).json()).message;
     expect(applied.proposal.status).toBe("applied");
     expect(titles()).toEqual(["Foundations: Vectors, Matrices, Determinants", "Spectral: Eigenvalues"]);
-    expect(store.concepts(goal.id).find((c) => c.title === "Vectors")!.status).toBe("mastered");
+    expect(store.concepts(goal.id).find((c) => c.title === "Vectors")!.status).toBe("proficient");
     expect(await readFile(join(home, "workspace", "goals", goal.slug, "PLAN.md"), "utf8")).toContain("Determinants");
     // Settled once.
     expect((await post(`/api/goals/${goal.slug}/tutor/${reply.id}/apply`)).status).toBe(409);

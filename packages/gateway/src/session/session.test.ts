@@ -260,7 +260,7 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect(r.summary.newMisconceptions).toEqual(["forgets to multiply by the inner derivative"]);
     // Where the concept stands afterwards, so the page can say whether the roadmap moves on; and the lesson counts on the roadmap.
     const stands = store.concepts(store.getGoal(goalSlug).id).find((c) => c.id === chain)!;
-    expect(r.summary.standing).toEqual({ estimate: stands.mastery.estimate, mastered: stands.status === "mastered" });
+    expect(r.summary.standing).toEqual({ estimate: stands.mastery.estimate, mastered: stands.status === "mastered", proficient: stands.status === "proficient" });
     expect(stands.lessons).toBe(1);
     const open = store.concepts(store.getGoal(goalSlug).id).find((c) => c.id === chain)!.openMisconceptions;
     expect(open).toContain("forgets to multiply by the inner derivative");
@@ -329,7 +329,7 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect(await fresh()).toBe(true);
     // A shift that big is another matter: the lesson's practice would be pitched wrong.
     for (let i = 0; i < 80 && Math.abs(fifth() - was) < 3; i++) store.recordEvidence(chain, { kind: "review", score: up ? 1 : 0, grader: "self" });
-    if (Math.abs(fifth() - was) >= 3 && store.concepts(goal.id).find((c) => c.id === chain)!.status !== "mastered") expect(await fresh()).toBe(false);
+    if (Math.abs(fifth() - was) >= 3 && !["proficient", "mastered"].includes(store.concepts(goal.id).find((c) => c.id === chain)!.status)) expect(await fresh()).toBe(false);
   });
 
   it("doesn't hand back a session that went stale while a background preparation was running", async () => {

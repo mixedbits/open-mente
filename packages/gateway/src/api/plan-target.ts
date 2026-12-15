@@ -10,6 +10,7 @@ import { StateError, type Goal, type PlanView, type Store } from "../state/store
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { modelErrorMessage, rethrowStateError, throttleWriting, type PlanContext } from "./plan-context.ts";
+import { atLeastProficient } from "../state/mastery.ts";
 
 const LEVELS = ["familiar", "working", "proficient", "expert"] as const;
 type Level = (typeof LEVELS)[number];
@@ -87,7 +88,7 @@ async function proposeAdditions(
   const { store, goal } = ctx;
   const feedback = body.feedback ?? null;
   const targetNote = body.targetNote ?? null;
-  const mastered = new Set(store.concepts(goal.id).filter((c) => c.status === "mastered").map((c) => c.title));
+  const mastered = new Set(store.concepts(goal.id).filter((c) => atLeastProficient(c.status)).map((c) => c.title));
   const result = await generateExtension({
     streamer: ctx.deps.streamer,
     config,

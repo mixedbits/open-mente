@@ -943,4 +943,11 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE lesson_queue ADD COLUMN started_at TEXT;
   ALTER TABLE lesson_queue ADD COLUMN ended_at TEXT;
   `,
+  // 54 — a concept is Proficient, then Mastered (D126): since when it is proficient. Both columns are read from the
+  // evidence history (mastery.ts `conceptLevel`), which the start-up recomputation fills in; `mastered_at` now means
+  // Mastered by that rule, so what it held before is cleared.
+  `
+  ALTER TABLE mastery ADD COLUMN proficient_at TEXT;
+  UPDATE mastery SET mastered_at = NULL;
+  `,
 ];

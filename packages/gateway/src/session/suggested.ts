@@ -1,4 +1,5 @@
 import type { Goal, Store } from "../state/store.ts";
+import { atLeastProficient } from "../state/mastery.ts";
 
 /**
  * Goals a tutor suggested (D67). Wherever the learner talks to a tutor (a study session, a research
@@ -6,11 +7,11 @@ import type { Goal, Store } from "../state/store.ts";
  * was suggested. Nothing is planned or spent for it until its roadmap is built on its own page.
  */
 
-/** The goals started from a goal's (or space's) tutor, oldest first, each with how far it has got: required concepts mastered, of those on its roadmap (none until it is built). */
+/** The goals started from a goal's (or space's) tutor, oldest first, each with how far it has got: required concepts proficient or mastered, of those on its roadmap (none until it is built). */
 export function startedFrom(store: Store, fromId: string): { title: string; slug: string; mastered: number; total: number }[] {
   return store.db.all<{ id: string; title: string; slug: string }>("SELECT id, statement AS title, slug FROM goals WHERE suggested_from = ? ORDER BY created_at", fromId).map(({ id, ...g }) => {
     const required = store.concepts(id).filter((c) => !c.optional);
-    return { ...g, mastered: required.filter((c) => c.status === "mastered").length, total: required.length };
+    return { ...g, mastered: required.filter((c) => atLeastProficient(c.status)).length, total: required.length };
   });
 }
 

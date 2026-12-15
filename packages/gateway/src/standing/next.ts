@@ -1,6 +1,7 @@
 import { StateError, type Goal, type Store, type TargetLevel } from "../state/store.ts";
 import { level, fieldText } from "./text.ts";
 import { entriesToMeet, entryMastered, standingView, type SubfieldView } from "./view.ts";
+import { atLeastProficient } from "../state/mastery.ts";
 
 /**
  * Next rung (K5, DESIGN §13a): what separates the learner from the rung above the one they hold,
@@ -153,11 +154,11 @@ export function placeProven(store: Store, subfieldId: string, conceptIds: readon
       placed.set(c.goal_id, [...(placed.get(c.goal_id) ?? []), c.title]);
     }
     for (const [goalId, titles] of placed) {
-      // A milestone whose every concept is now placed or mastered counts as passed (as after a starting-point check).
+      // A milestone whose every concept is now placed, proficient or mastered counts as passed (as after a starting-point check).
       const after = new Map(store.concepts(goalId).map((c) => [c.id, c]));
       for (const m of store.milestones(goalId)) {
         const required = m.conceptIds.filter((id) => !after.get(id)?.optional);
-        if (!m.passedAt && required.length && required.every((id) => after.get(id)?.status === "mastered")) {
+        if (!m.passedAt && required.length && required.every((id) => atLeastProficient(after.get(id)?.status ?? "locked"))) {
           db.run("UPDATE milestones SET passed_at = ? WHERE id = ?", now.toISOString(), m.id);
         }
       }

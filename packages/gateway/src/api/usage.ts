@@ -14,6 +14,7 @@ import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { estimateActions, quickEstimate } from "../usage/features.ts";
 import { secondOpinionConfig } from "./practice.ts";
 import { RANGES, rangeBounds } from "../usage/ranges.ts";
+import { atLeastProficient } from "../state/mastery.ts";
 
 export { rangeBounds } from "../usage/ranges.ts";
 
@@ -58,7 +59,7 @@ function sessionMinutes(store: Store, goalId: string): number {
 
 /**
  * Hours left in a goal's current roadmap (draft or approved): its total hours (study, practice and
- * reviews) scaled by the share of concept hours not yet mastered.
+ * reviews) scaled by the share of concept hours not yet proficient.
  */
 function remainingHours(store: Store, goal: Goal): { hours: number; planStatus: "draft" | "approved" } | null {
   const plan = store.currentPlan(goal.id);
@@ -80,7 +81,7 @@ function remainingHours(store: Store, goal: Goal): { hours: number; planStatus: 
       }
       const h = c.estHours ?? 1;
       all += h;
-      if (c.status !== "mastered") left += h;
+      if (!atLeastProficient(c.status)) left += h;
     }
     return { all, left };
   };

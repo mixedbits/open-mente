@@ -105,7 +105,7 @@ export function renderStanding(fields: FieldView[]): string {
     return out.join("\n");
   }
   out.push(
-    "Computed from your mastery, never by a model. *Provisional*: from your practice; *examined*: confirmed by a standing exam. A rung is met when 80% of its syllabus is mastered, with every rung below it met too.",
+    "Computed from your mastery, never by a model. *Provisional*: from your practice; *examined*: confirmed by a standing exam. A rung is met when you are proficient in 80% of its syllabus, by graded work, with every rung below it met too.",
     "",
   );
   for (const f of fields) {
@@ -117,7 +117,7 @@ export function renderStanding(fields: FieldView[]): string {
     out.push("");
     for (const s of f.subfields) {
       if (!s.rungs) continue;
-      out.push(`### ${s.name} (${s.ladder.name} ladder)`, "", "| Rung | Mastered | Met |", "|---|---|---|");
+      out.push(`### ${s.name} (${s.ladder.name} ladder)`, "", "| Rung | Proficient | Met |", "|---|---|---|");
       for (const r of s.rungs) out.push(`| ${r.name} | ${r.masteredCount} of ${r.entries.length} | ${r.met ? "✓" : ""} |`);
       out.push("");
     }

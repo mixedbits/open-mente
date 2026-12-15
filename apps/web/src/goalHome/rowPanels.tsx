@@ -13,7 +13,7 @@ export function LinkingPanel({ c, linking, sameAs }: { c: ConceptView; linking: 
     <div className="break-down">
       <p className="muted">
         If <strong>{c.title}</strong> is the same concept as one in another goal, study it once: it is studied there, and counts here when it is
-        mastered there. What you've done on it here (graded answers, flashcards) goes with it. No model is called.
+        proficient there. What you've done on it here (graded answers, flashcards) goes with it. No model is called.
       </p>
       {linking.candidates === null ? (
         <p className="hint" role="status">Looking at your other goals…</p>
@@ -28,7 +28,7 @@ export function LinkingPanel({ c, linking, sameAs }: { c: ConceptView; linking: 
               <optgroup key={g.goal.slug} label={g.goal.statement.length > 70 ? `${g.goal.statement.slice(0, 69)}…` : g.goal.statement}>
                 {g.concepts.map((o) => (
                   <option key={o.id} value={o.id}>
-                    {o.title} · {o.status === "mastered" ? "mastered" : o.estimate === null ? "not started" : `${Math.round(o.estimate * 100)}%`}
+                    {o.title} · {o.status === "mastered" || o.status === "proficient" ? o.status : o.estimate === null ? "not started" : `${Math.round(o.estimate * 100)}%`}
                   </option>
                 ))}
               </optgroup>
@@ -60,7 +60,7 @@ export function BreakDownPanel({ c, breaking, breakDown: { setBreaking, breakDow
     <div className="break-down">
       <p className="muted">
         <strong>{c.title}</strong> gets its own roadmap: its own concepts, lessons and checkpoints, planned when you open it. It counts
-        here once that roadmap is mastered. Nothing else on this roadmap changes.
+        here once that roadmap is done. Nothing else on this roadmap changes.
       </p>
       <label className="field">
         <span>What should it cover? <em>optional: your planner reads this</em></span>

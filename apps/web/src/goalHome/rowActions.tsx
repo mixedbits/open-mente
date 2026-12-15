@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import * as api from "../api.ts";
-import type { ConceptView } from "../api.ts";
+import { atLeastProficient, type ConceptView } from "../api.ts";
 import { CostHint, costText } from "../CostEstimate.tsx";
 import { QueueProgress } from "../QueueProgress.tsx";
 import { RowMenu } from "../RowMenu.tsx";
@@ -31,12 +31,12 @@ interface RowParts {
   rebuild: Item[];
 }
 
-/** Giving the concept its own roadmap, or saying it is the same as one in another goal: until it is mastered. */
+/** Giving the concept its own roadmap, or saying it is the same as one in another goal: until it is proficient. */
 function linkItems(c: ConceptView, rows: RowTools): Item[] {
   const { setBreaking } = rows.breakDown;
   const { setLinking, openLinking } = rows.sameAs;
   const { setAgain } = rows.buildAgain;
-  if (c.status === "mastered") return [];
+  if (atLeastProficient(c.status)) return [];
   return [
     { label: "Break down", hint: "Too big for a few lessons? Give it its own roadmap", onSelect: () => (setLinking(null), setAgain(null), setBreaking({ id: c.id, context: "", busy: false, error: null })) },
     { label: "Same as a concept in another goal…", hint: "Studying this in another goal too? Study it once: it counts in both", onSelect: () => (setAgain(null), void openLinking(c.id)) },
@@ -89,7 +89,7 @@ function refresherItem({ c, rows, cost }: RowParts): Item {
 function bigTopicActions(c: ConceptView, read: (() => void) | null, readItem: Item[]) {
   return (
     <>
-      {c.status === "mastered" && read && (
+      {atLeastProficient(c.status) && read && (
         <button type="button" className="btn secondary small" title="Read the lesson you took, as it was: free, nothing is written again" onClick={read}>
           Review
         </button>
@@ -145,7 +145,7 @@ function builtLesson(state: Extract<RowState, { kind: "built" }>, { c, rows, stu
   );
   const dueHere = dueByConcept.get(c.id)?.length ?? 0;
   const items: Item[] = [
-    // A refresher on a mastered concept: its due cards are reviewed from here.
+    // A refresher on a proficient or mastered concept: its due cards are reviewed from here.
     ...(dueHere ? [{ label: "Review", hint: `${dueHere} card${dueHere === 1 ? "" : "s"} due`, onSelect: () => setReviewing(c.id) }] : []),
     ...practice,
     ...rebuild,
@@ -188,7 +188,7 @@ function lessonAction(state: RowState, parts: RowParts): Action {
   }
 }
 
-/** What a mastered concept's Review does, and its hint: the first of these that applies. */
+/** What a proficient or mastered concept's Review does, and its hint: the first of these that applies. */
 function reviewAction(state: RowState, parts: RowParts, read: (() => void) | null, due: number): [(() => void) | null, string] {
   const { c, rows, cost, study } = parts;
   const { reviewing, setReviewing, onStartQueued, onPractice } = rows;
@@ -204,7 +204,7 @@ function reviewAction(state: RowState, parts: RowParts, read: (() => void) | nul
 }
 
 /**
- * A mastered lesson always says just "Review" (RV3). What it does: the cards due, else the refresher
+ * A proficient or mastered concept's lesson always says just "Review" (RV3). What it does: the cards due, else the refresher
  * lesson (continued, or started once built), else the lesson taken, else practice, else a refresher
  * built in the background. The rest stays in the menu.
  */
@@ -246,7 +246,7 @@ export function RowActions({ c, rows }: { c: ConceptView; rows: RowTools }) {
   if (c.sameAs) return <RowMenu label={`More for ${c.title}`} items={[{ label: "Study it here instead", hint: "This goal gets its own lessons on it again. What you've done stays with the other goal's concept", onSelect: () => void studyHere(c.id) }]} />;
   // No menu: the same space, so this row's button lines up with the others'.
   if (c.subgoal) return <span className="row-menu-space" aria-hidden="true" />;
-  const readItem: Item[] = read ? [{ label: c.status === "mastered" ? "Read lesson" : "Read last lesson", hint: "The lesson you took, as it was: free, nothing is written again", onSelect: read }] : [];
+  const readItem: Item[] = read ? [{ label: atLeastProficient(c.status) ? "Read lesson" : "Read last lesson", hint: "The lesson you took, as it was: free, nothing is written again", onSelect: read }] : [];
   if (c.big) return bigTopicActions(c, read, readItem);
   const state = rowState(c, { session: ownLesson, parked, queue: queuedLessons, dueCards: dueByConcept.get(c.id)?.length ?? 0, relaxed: goal.mode === "relaxed" });
   const study = () => {
@@ -260,7 +260,7 @@ export function RowActions({ c, rows }: { c: ConceptView; rows: RowTools }) {
   const rebuild = canRebuild(state) ? rebuildItems(c, rows, queuedLesson) : [];
   const parts: RowParts = { c, rows, cost, study, practice, readItem, links: linkItems(c, rows), removeParked: removeParkedItems(c, rows), rebuild };
   const lesson = lessonAction(state, parts);
-  const main = c.status === "mastered" ? reviewButton(state, parts, read) : lesson.main;
+  const main = atLeastProficient(c.status) ? reviewButton(state, parts, read) : lesson.main;
   return (
     <>
       {main}

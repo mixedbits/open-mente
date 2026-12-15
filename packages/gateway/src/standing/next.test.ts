@@ -125,7 +125,7 @@ describe("next rung (K5)", () => {
       ["New #3", false], // nobody has proven entry 3
       ["Started #2", false], // has its own (poor) evidence: leave it to that
     ]);
-    expect(concepts[0]!.status).toBe("mastered"); // for its goal: skipped
+    expect(concepts[0]!.status).toBe("proficient"); // for its goal: skipped (placed out counts as proficient, D126)
 
     // Placement isn't proof: it doesn't add to standing, a goal's own concepts never prove each other
     // (another concept of the first goal on entry 1 stays unplaced), and it can't chain to a third goal.

@@ -7,6 +7,7 @@ import { ExtensionSchema, mergeExtension, type Extension } from "../../planner/e
 import { timeFit } from "../../planner/timefit.ts";
 import type { TargetLevel, ExtensionView } from "../store-types.ts";
 import type { StoreContext } from "./context.ts";
+import { atLeastProficient } from "../mastery.ts";
 
 export function saveExtension(ctx: StoreContext, goalId: string, e: { targetLevel: TargetLevel; targetNote: string | null; extension: Extension; model: string; attempts: number; feedback: string | null }): ExtensionView {
   return ctx.db.tx(() => {
@@ -104,7 +105,7 @@ function appendMilestones(ctx: StoreContext, goalId: string, ext: Extension, idO
 
 /**
  * A higher target needs everything below it: concepts made optional by an earlier lowering are required again.
- * A milestone passed while some of its concepts were optional is open again if one of them isn't mastered yet.
+ * A milestone passed while some of its concepts were optional is open again if one of them isn't proficient yet.
  * How many concepts are required again.
  */
 function requireOptionalAgain(ctx: StoreContext, goalId: string): number {
@@ -113,7 +114,7 @@ function requireOptionalAgain(ctx: StoreContext, goalId: string): number {
   if (wasOptional.length) {
     const status = new Map(ctx.store.concepts(goalId).map((c) => [c.id, c.status]));
     for (const m of ctx.store.milestones(goalId)) {
-      if (m.passedAt && m.conceptIds.some((c) => wasOptional.includes(c) && status.get(c) !== "mastered")) {
+      if (m.passedAt && m.conceptIds.some((c) => wasOptional.includes(c) && !atLeastProficient(status.get(c) ?? "locked"))) {
         ctx.db.run("UPDATE milestones SET passed_at = NULL WHERE id = ?", m.id);
       }
     }

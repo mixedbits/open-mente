@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { renderJournal, renderLearner, renderPlan } from "../workspace/render.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { Db } from "./db.ts";
-import { computeMastery, conceptStatus, MASTERED, stillHeld } from "./mastery.ts";
+import { computeMastery, conceptStatus, PROFICIENT, stillHeld } from "./mastery.ts";
 import { buildBlueprint } from "../session/blueprint.ts";
 import { evidenceMastery } from "../standing/view.ts";
 import { MIGRATIONS } from "./migrations.ts";
@@ -112,7 +112,7 @@ describe("concept graph", () => {
     const status = () => Object.fromEntries(store.concepts(g.id).map((c) => [c.title, c.status]));
     expect(status()).toEqual({ Vectors: "ready", Matrices: "locked" });
     for (let i = 0; i < 4; i++) store.recordEvidence(vec, { kind: "problem", score: 1, grader: "deterministic" });
-    expect(status()).toEqual({ Vectors: "mastered", Matrices: "ready" });
+    expect(status()).toEqual({ Vectors: "proficient", Matrices: "ready" });
   });
 });
 
@@ -155,7 +155,7 @@ describe("a topic covered by a goal the learner already has (D96)", () => {
     // It counts here when that goal's roadmap is mastered.
     expect(at(quant.id, after).status).toBe("locked");
     for (const c of [v, m]) store.db.run("UPDATE concepts SET placed_at = ? WHERE id = ?", clock.toISOString(), c);
-    expect(at(quant.id, topic).status).toBe("mastered");
+    expect(at(quant.id, topic).status).toBe("proficient");
     expect(at(quant.id, after).status).toBe("ready");
   });
 
@@ -238,7 +238,7 @@ describe("a topic covered by a goal the learner already has (D96)", () => {
     store.addConcept(made.id, { title: "Vector spaces", pack: "math", masteryCriteria: "x" });
     expect(() => store.coverWith(topic, la.slug)).toThrow(/already has a roadmap of its own/);
     store.db.run("UPDATE concepts SET placed_at = ? WHERE id = ?", clock.toISOString(), after);
-    expect(() => store.coverWith(after, la.slug)).toThrow(/already mastered/);
+    expect(() => store.coverWith(after, la.slug)).toThrow(/already proficient/);
   });
 });
 
@@ -278,8 +278,8 @@ describe("the same concept in two goals (D93)", () => {
       clock = new Date(clock.getTime() + 60_000);
       store.recordEvidence(vectors, { kind: "explain", score: 1, grader: "llm" });
     }
-    expect(at(a.id, vectors).status).toBe("mastered");
-    expect(at(b.id, again).status).toBe("mastered");
+    expect(at(a.id, vectors).status).toBe("proficient");
+    expect(at(b.id, again).status).toBe("proficient");
     expect(at(b.id, after).status).toBe("ready");
   });
 
@@ -326,7 +326,7 @@ describe("the same concept in two goals (D93)", () => {
     const back = at(b.id, again);
     expect(back.sameAs).toBeUndefined();
     expect(back.mastery.evidenceCount).toBe(7);
-    expect(back.status).toBe("mastered");
+    expect(back.status).toBe("proficient");
     expect(store.db.get<{ concept_id: string }>("SELECT concept_id FROM cards WHERE id = ?", card)!.concept_id).toBe(again);
   });
 
@@ -334,28 +334,28 @@ describe("the same concept in two goals (D93)", () => {
     const { a, b, vectors, again, after } = two();
     const c = store.createGoal({ ...GOAL, statement: "A third goal" });
     const third = store.addConcept(c.id, { title: "Vectors, briefly", pack: "math", masteryCriteria: "w" });
-    // Mastered, then one slip: held as mastered at about 69%.
+    // Proficient, then one slip: held as proficient at about 69%.
     for (let i = 0; i < 8; i++) {
       clock = new Date(clock.getTime() + 60_000);
       store.recordEvidence(vectors, { kind: "explain", score: 1, grader: "llm" });
     }
     clock = new Date(clock.getTime() + 60_000);
     store.recordEvidence(vectors, { kind: "explain", score: 0, grader: "llm" });
-    expect(at(a.id, vectors).status).toBe("mastered");
+    expect(at(a.id, vectors).status).toBe("proficient");
     store.linkSameAs(again, vectors);
     store.linkSameAs(third, vectors);
-    expect(at(b.id, again).status).toBe("mastered");
+    expect(at(b.id, again).status).toBe("proficient");
     expect(at(b.id, after).status).toBe("ready");
     // The first goal's roadmap is started over: the first to have shared it takes the work, and the other follows that one.
     store.redoRoadmap(a.id);
     const heir = at(b.id, again);
     expect(heir.sameAs).toBeUndefined();
     expect(heir.mastery.evidenceCount).toBe(9);
-    // Still held as mastered: what was earned came with the work.
-    expect(heir.status).toBe("mastered");
+    // Still proficient: its level is read again from the work that came with it.
+    expect(heir.status).toBe("proficient");
     expect(at(b.id, after).status).toBe("ready");
     expect(at(c.id, third).sameAs?.conceptId).toBe(again);
-    expect(at(c.id, third).status).toBe("mastered");
+    expect(at(c.id, third).status).toBe("proficient");
   });
 
   it("carries a placement with the work, and never leaves a follower pointing inside its own goal's family", () => {
@@ -364,7 +364,7 @@ describe("the same concept in two goals (D93)", () => {
     store.db.run("UPDATE concepts SET placed_at = ? WHERE id = ?", clock.toISOString(), again);
     store.linkSameAs(again, vectors);
     expect(at(a.id, vectors).placed).toBe(true);
-    expect(at(b.id, again).status).toBe("mastered");
+    expect(at(b.id, again).status).toBe("proficient");
     // b's topic gets its own roadmap, one of whose concepts is studied as a.vectors; then a.vectors is said to be
     // b's own "again" (after undoing that link): the topic's concept would point at its own family, so it is its own again.
     store.unlinkSameAs(again);
@@ -439,14 +439,14 @@ describe("mastery", () => {
     // Two weak lessons, then a strong one: the strong one carries it (an all-time average would say 66%).
     const struggled = answers([0.45, 0.7, 0.3, 0.7, 1, 0.15, 0.6, 0.4, 0.7, 0.5]);
     const then = computeMastery([...struggled, ...answers([0.75, 0.67, 1, 1], "llm", 20)], now);
-    expect(then.estimate).toBeGreaterThan(MASTERED.estimate);
+    expect(then.estimate).toBeGreaterThan(PROFICIENT.estimate);
     expect(then.estimate).toBeLessThan(0.9);
     // The order is what was answered when, not the order the evidence is handed over in.
     expect(computeMastery([...answers([0.75, 0.67, 1, 1], "llm", 20), ...struggled], now).estimate).toBeCloseTo(then.estimate!, 10);
     // It cuts both ways: after mastery, one answer missed outright shows, and a middling one doesn't undo it.
     const mastered = answers(Array(8).fill(1));
-    expect(computeMastery([...mastered, ...answers([0], "llm", 20)], now).estimate).toBeLessThan(MASTERED.estimate);
-    expect(computeMastery([...mastered, ...answers([0.5], "llm", 20)], now).estimate).toBeGreaterThan(MASTERED.estimate);
+    expect(computeMastery([...mastered, ...answers([0], "llm", 20)], now).estimate).toBeLessThan(PROFICIENT.estimate);
+    expect(computeMastery([...mastered, ...answers([0.5], "llm", 20)], now).estimate).toBeGreaterThan(PROFICIENT.estimate);
     // How much evidence there is doesn't shrink because the old part counts for less: confidence is as before.
     expect(then.confidence).toBeCloseTo(1 - Math.exp(-(14 * 0.6 * Math.pow(0.5, 1 / 24 / 45)) / 3), 2);
   });
@@ -485,9 +485,9 @@ describe("mastery", () => {
     // Flashcards rated Again aren't slips: they can't take it away by themselves.
     expect(held([...perfect, ...Array(12).fill([0, "self"])])).toBe(true);
     // The status follows what the store remembered; time passing takes confidence, not mastery.
-    expect(conceptStatus({ estimate: 0.51, confidence: 0.86, evidenceCount: 9, held: true }, true)).toBe("mastered");
+    expect(conceptStatus({ estimate: 0.51, confidence: 0.86, evidenceCount: 9, level: "proficient" }, true)).toBe("proficient");
     expect(conceptStatus({ estimate: 0.51, confidence: 0.86, evidenceCount: 9 }, true)).toBe("in_progress");
-    expect(conceptStatus({ estimate: 0.9, confidence: 0.3, evidenceCount: 8, held: true }, true)).toBe("mastered");
+    expect(conceptStatus({ estimate: 0.9, confidence: 0.3, evidenceCount: 8, level: "proficient" }, true)).toBe("proficient");
   });
 
   it("doesn't hang or misrank on a time it can't read", () => {
@@ -506,10 +506,10 @@ describe("mastery", () => {
       store.recordEvidence(id, { kind: "practice", score, grader });
     };
     for (let i = 0; i < 8; i++) answer(1, "llm");
-    expect(status()).toBe("mastered");
+    expect(status()).toBe("proficient");
     answer(0, "deterministic");
     expect(store.concepts(goal.id).find((c) => c.id === id)!.mastery.estimate).toBeLessThan(0.6);
-    expect(status()).toBe("mastered");
+    expect(status()).toBe("proficient");
     answer(0, "deterministic");
     expect(status()).toBe("in_progress");
     // Not held any more: one right answer doesn't restore it; it has to reach the mark again.
@@ -517,7 +517,7 @@ describe("mastery", () => {
     expect(status()).toBe("in_progress");
     answer(1, "deterministic");
     answer(1, "deterministic");
-    expect(status()).toBe("mastered");
+    expect(status()).toBe("proficient");
   });
 
   it("weights verified results over self-reports", () => {
@@ -534,7 +534,7 @@ describe("mastery", () => {
   it("lets old evidence fade, so confidence drops without practice", () => {
     const fresh = computeMastery([1, 2, 3].map(() => ({ score: 1, grader: "deterministic" as const, ts: at(0) })), now);
     const stale = computeMastery([1, 2, 3].map(() => ({ score: 1, grader: "deterministic" as const, ts: at(180) })), now);
-    expect(fresh.confidence).toBeGreaterThan(MASTERED.confidence);
+    expect(fresh.confidence).toBeGreaterThan(PROFICIENT.confidence);
     expect(stale.confidence).toBeLessThan(0.1);
     expect(conceptStatus(stale, true)).toBe("in_progress");
   });

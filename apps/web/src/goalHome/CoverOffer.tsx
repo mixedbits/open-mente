@@ -86,7 +86,7 @@ function CoverChoice({ f, offer }: { f: api.CoverCandidate; offer: Offer }) {
     <li>
       <span>
         <strong>{f.statement}</strong>
-        <span className="hint"> {f.mastered} of {f.total} concepts mastered{f.fit && !f.tutor ? " · looks like the same subject" : ""}</span>
+        <span className="hint"> {f.mastered} of {f.total} concepts proficient or mastered{f.fit && !f.tutor ? " · looks like the same subject" : ""}</span>
         {/* Why: what in that goal is about this topic. */}
         {f.tutor ? (
           <span className="hint cover-why">
@@ -110,7 +110,7 @@ export function CoverOffer({ summary, offer }: { summary: GoalSummary; offer: Of
       <div>
         <h2>{coverOfferTitle(summary)}</h2>
         <p className="muted">
-          Use a goal you already have for this topic instead of building a new roadmap. It is studied there, as its own goal, and counts here when its roadmap is mastered. One goal can
+          Use a goal you already have for this topic instead of building a new roadmap. It is studied there, as its own goal, and counts here when its roadmap is done. One goal can
           cover topics in several goals.
         </p>
       </div>

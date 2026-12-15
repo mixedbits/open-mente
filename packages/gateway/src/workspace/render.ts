@@ -38,10 +38,14 @@ const MODE_LABEL: Record<Goal["mode"], string> = {
 
 const STATUS_LABEL: Record<ConceptStatus, string> = {
   mastered: "✅ Mastered",
+  proficient: "☑️ Proficient",
   in_progress: "🟡 In progress",
   ready: "⏭️ Ready to learn",
   locked: "🔒 Needs prerequisites",
 };
+
+/** What the two levels mean (D126), in the words the app uses. */
+const LEVELS_LINE = "Proficient: you passed its check. Mastered: you practised it and it held up on a later day.";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -113,9 +117,10 @@ export function renderPlan(goal: Goal, concepts: ConceptView[], plan?: PlanView,
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const titleOf = (id: string) => byId.get(id)?.title ?? "?";
   const required = concepts.filter((c) => !c.optional);
+  const proficient = required.filter((c) => c.status === "proficient").length;
   const mastered = required.filter((c) => c.status === "mastered").length;
   const optionalCount = concepts.length - required.length;
-  out += `**Progress:** ${mastered} of ${required.length} concepts mastered${optionalCount ? ` (plus ${optionalCount} optional, beyond your target)` : ""}.\n\n`;
+  out += `**Progress:** ${proficient} proficient · ${mastered} mastered of ${required.length} concepts${optionalCount ? ` (plus ${optionalCount} optional, beyond your target)` : ""}.\n\n`;
   if (plan?.status === "approved") {
     out += `${plan.plan.draft.summary}\n\n**Time:** ${describeFit(plan.plan.timeFit)}\n\n`;
   }
@@ -142,6 +147,7 @@ export function renderPlan(goal: Goal, concepts: ConceptView[], plan?: PlanView,
     if (assumptions.length) out += `## Assumptions to check\n\n${assumptions.map((a) => `- ${a}`).join("\n")}\n\n`;
   }
   out += "## What \"mastered\" means for each concept\n\n";
+  out += `${LEVELS_LINE}\n\n`;
   for (const c of concepts) out += `- **${c.title}:** ${c.masteryCriteria}\n`;
   return out;
 }

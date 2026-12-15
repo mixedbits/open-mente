@@ -36,7 +36,7 @@ function studiedInAnotherGoal(next: ConceptView, sameAs: NonNullable<ConceptView
         <p className="muted">
           {neededHere ? "A prerequisite for this goal. You're" : "You're"} studying it in <strong>{sameAs.goalStatement}</strong>
           {sameAs.title !== next.title ? `, as "${sameAs.title}"` : ""}
-          {next.mastery.estimate !== null ? `, where your work on it is at ${standing(next.mastery.estimate, false)}` : ""}. It counts here once it is mastered there.
+          {next.mastery.estimate !== null ? `, where your work on it is at ${standing(next.mastery.estimate, false)}` : ""}. It counts here once it is proficient there.
         </p>
       </div>
       <div className="cta">
@@ -53,8 +53,8 @@ function topicWithItsRoadmap(next: ConceptView, subgoal: NonNullable<ConceptView
       <div>
         <h2>Up next: {next.title}</h2>
         <p className="muted">
-          {subgoal.shared ? <>This topic is covered by your goal <strong>{subgoal.statement}</strong></> : "This topic has its own roadmap"}{subgoal.planned ? ` (${subgoal.mastered} of ${subgoal.total} concepts mastered)` : ", which isn't planned yet"}. It's
-          studied there, and counts here once that roadmap is mastered.
+          {subgoal.shared ? <>This topic is covered by your goal <strong>{subgoal.statement}</strong></> : "This topic has its own roadmap"}{subgoal.planned ? ` (${subgoal.mastered} of ${subgoal.total} concepts proficient or mastered)` : ", which isn't planned yet"}. It's
+          studied there, and counts here once that roadmap is done.
         </p>
       </div>
       <div className="cta">
@@ -73,7 +73,7 @@ function bigTopic(next: ConceptView, { topic }: Props) {
         <h2>Up next: {next.title}</h2>
         <p className="muted">
           This is a big topic: a whole subject in itself, too big for a few lessons. It gets its own roadmap, planned now that you've reached it,
-          and counts here once that roadmap is mastered.
+          and counts here once that roadmap is done.
         </p>
         <label className="field focus-box">
           <span>What should it cover? <em>optional: your planner reads this</em></span>
@@ -98,8 +98,8 @@ function nextLesson(next: ConceptView, { lessonsDone, dueCards, estimate, focus,
         <h2>Up next: {next.title}</h2>
         <p className="muted">
           {next.lessons > 0 && next.mastery.estimate !== null
-            ? `You've done ${next.lessons} lesson${next.lessons === 1 ? "" : "s"} on this, and your work on it so far is at ${standing(next.mastery.estimate, false)}. Until it is mastered the next lesson stays on it, as a new lesson that goes back over what was shaky.`
-            : next.status === "in_progress" ? "Keep going where you left off." : "All of its prerequisites are mastered."}{" "}
+            ? `You've done ${next.lessons} lesson${next.lessons === 1 ? "" : "s"} on this, and your work on it so far is at ${standing(next.mastery.estimate, false)}. Until it is proficient the next lesson stays on it, as a new lesson that goes back over what was shaky.`
+            : next.status === "in_progress" ? "Keep going where you left off." : "All of its prerequisites are proficient."}{" "}
           {/* What a lesson is, until the first one is done: after that it is known, and only adds to the card. */}
           {lessonsDone === 0 && "A lesson is a short warm-up, an explanation, a few questions in your own words, and practice."}
         </p>

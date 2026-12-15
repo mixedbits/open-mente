@@ -19,7 +19,7 @@ function Rung({ rung, open }: { rung: StandingRung; open: boolean }) {
         <strong>{rung.name}</strong>
         {rung.met && <span className="badge ok">met</span>}
         <span className="muted">
-          {mastered} of {rung.entries.length} mastered{covered > mastered ? ` · ${covered - mastered} in your goals` : ""}
+          {mastered} of {rung.entries.length} proficient{covered > mastered ? ` · ${covered - mastered} in your goals` : ""}
         </span>
       </summary>
       <p className="muted rung-capability">{rung.capability}</p>
@@ -28,7 +28,7 @@ function Rung({ rung, open }: { rung: StandingRung; open: boolean }) {
           const state = entryMastered(e) ? "mastered" : e.concepts.length ? "planned" : "open";
           return (
             <li key={e.id} className={state}>
-              <span className="entry-mark" aria-label={state === "mastered" ? "Mastered" : state === "planned" ? "In your goals" : "Not yet in your goals"}>
+              <span className="entry-mark" aria-label={state === "mastered" ? "Proficient" : state === "planned" ? "In your goals" : "Not yet in your goals"}>
                 {state === "mastered" ? "✓" : state === "planned" ? "◐" : "·"}
               </span>
               <span>
@@ -232,7 +232,7 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
         <h1>Standing</h1>
         <p className="lede">
           Your level in each field, on a ladder people recognise: from high-school student to researcher, or the scale a field already uses (CEFR for languages, graded
-          exams for music). Each rung's syllabus comes from real curricula; your standing comes from what you've mastered.
+          exams for music). Each rung's syllabus comes from real curricula; your standing comes from what you're proficient in.
         </p>
       </div>
 
@@ -273,8 +273,8 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
             </div>
           ))}
           <p className="muted">
-            Computed from your mastery, never by a model. Provisional: from your practice; examined: confirmed by a standing exam. A rung is met when 80% of its syllabus is
-            mastered and every rung below it is met.
+            Computed from your mastery, never by a model. Provisional: from your practice; examined: confirmed by a standing exam. A rung is met when you are proficient in 80% of its
+            syllabus, by graded work, and every rung below it is met.
             {state.exams.calibration.examined > 0 &&
               ` Standing exams passed: ${state.exams.calibration.passed} of ${state.exams.calibration.examined}${state.exams.calibration.examined >= 3 && state.exams.calibration.passed / state.exams.calibration.examined < 0.7 ? " — provisional standing may be generous for you; keep practising before the next exam." : "."}`}
           </p>
@@ -283,7 +283,7 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
 
       {state && state.fields.length > 0 && (
         <p className="muted">
-          ✓ mastered · ◐ in your goals · “(part)”: the concept covers part of the entry. An entry counts as mastered when a concept covering all of it is mastered, or when two or more
+          ✓ proficient · ◐ in your goals · “(part)”: the concept covers part of the entry. An entry counts when you are proficient in a concept covering all of it, or in two or more
           concepts covering parts of it are.
         </p>
       )}

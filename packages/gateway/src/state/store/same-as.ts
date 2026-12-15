@@ -39,19 +39,10 @@ export function family(ctx: StoreContext, goalId: string): string {
 
 /**
  * Everything recorded on one concept becomes another's: graded work, flashcards, misunderstandings
- * (one noted on both, once), and what was earned by it: a placement out of it, and having been mastered.
+ * (one noted on both, once), and a placement out of it. Its level is read again from the evidence it now has (D126).
  */
 export function moveWork(ctx: StoreContext, from: string, to: string): void {
   ctx.db.run("UPDATE concepts SET placed_at = COALESCE(placed_at, (SELECT placed_at FROM concepts WHERE id = ?)) WHERE id = ?", from, to);
-  const held = ctx.db.get<{ mastered_at: string | null }>("SELECT mastered_at FROM mastery WHERE concept_id = ?", from)?.mastered_at;
-  if (held) {
-    // Kept on the receiving concept's row, so the recomputation that follows still sees it was mastered.
-    ctx.db.run(
-      `INSERT INTO mastery (concept_id, estimate, confidence, evidence_count, updated_at, mastered_at) VALUES (?, NULL, 0, 0, ?, ?)
-       ON CONFLICT (concept_id) DO UPDATE SET mastered_at = COALESCE(mastery.mastered_at, excluded.mastered_at)`,
-      to, ctx.iso(), held,
-    );
-  }
   ctx.db.run("UPDATE evidence SET concept_id = ? WHERE concept_id = ?", to, from);
   ctx.db.run("UPDATE cards SET concept_id = ? WHERE concept_id = ?", to, from);
   ctx.db.run("DELETE FROM misconceptions WHERE concept_id = ? AND status = 'open' AND description IN (SELECT description FROM misconceptions WHERE concept_id = ? AND status = 'open')", from, to);

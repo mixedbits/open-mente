@@ -142,6 +142,8 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13.5px; font-weight: 600; }
 .badge { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 650; letter-spacing: 0.01em; }
 .badge.accent { background: var(--accent); color: var(--accent-fg); }
 .badge.ok { background: var(--ok-soft); color: var(--ok); }
+/* Proficient (D126): the same green as Mastered, on a calmer ground. */
+.badge.proficient { background: var(--surface-2); color: var(--ok); }
 .badge.soft { background: var(--accent-soft); color: var(--accent-text); }
 .badge.muted { background: var(--surface-2); color: var(--muted); }
 .alert { padding: 12px 14px; border-radius: var(--radius); font-size: 14px; }
