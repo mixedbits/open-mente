@@ -405,6 +405,20 @@ button.link.queue-output-toggle { justify-self: start; align-self: flex-start; f
 
 /* ---- Worksheets (D103) ---- */
 .worksheets { display: grid; gap: 14px; }
+/* A worksheet's header (WH1): the top of the printed page, as it will look. */
+.sheet-header { display: grid; gap: 12px; margin: 10px 0 4px; }
+.sheet-header.editing { gap: 14px; }
+.sheet-header-preview { background: #fff; color: #222; border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px 10px; }
+.sheet-header-top { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid var(--accent); padding-bottom: 8px; }
+.sheet-header-preview p { margin: 0; }
+.sheet-header-title { font-size: 20px; font-weight: 700; color: var(--accent); }
+.sheet-header-byline { font-size: 13.5px; }
+.sheet-header-preview .hint { color: #6b6b6b; }
+.sheet-header-fields { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; text-align: right; }
+.sheet-header-blank { display: inline-block; width: 120px; border-bottom: 1px solid #333; vertical-align: baseline; }
+.sheet-header-instructions { font-style: italic; font-size: 13.5px; padding-top: 8px; }
+.sheet-header-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.sheet-header-chips li { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13.5px; }
 .worksheet-maker { display: grid; gap: 14px; padding-top: 4px; }
 .worksheet-concepts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; max-height: 240px; overflow: auto; padding: 2px; }
 .worksheet-concepts .check { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }

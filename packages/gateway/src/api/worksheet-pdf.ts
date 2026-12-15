@@ -57,7 +57,7 @@ function sheetItem(store: Store, id: string): Sheet["items"][number] {
 function sheetOf(store: Store, w: WorksheetRow): Sheet {
   const goal = store.getGoal(w.goalId);
   const items = w.itemIds.map((id) => sheetItem(store, id));
-  return { title: w.title, code: w.code, gradeLabel: goal.audienceGrade ? gradeLabel(goal.audienceGrade) : null, band: bandOf(goal.audienceGrade)?.id ?? null, language: goal.language, items };
+  return { title: w.title, code: w.code, header: w.header, gradeLabel: goal.audienceGrade ? gradeLabel(goal.audienceGrade) : null, band: bandOf(goal.audienceGrade)?.id ?? null, language: goal.language, items };
 }
 
 /** The PDF's file name: "<title>-<code>.pdf". */

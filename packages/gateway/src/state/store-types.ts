@@ -278,12 +278,33 @@ export interface JournalEntry {
 }
 
 /** A worksheet (D103): a named, ordered set of practice items of one goal. */
+/** What a worksheet's printed header says besides its title (WH1). */
+export interface WorksheetHeader {
+  /** A line under the title, of what to do: "Show your work. No calculators." */
+  instructions: string | null;
+  /** Who it is from: a teacher, a class ("Ms. Rivera · Period 3"). */
+  byline: string | null;
+  /** The blanks to fill in, in order (at most four). */
+  fields: string[];
+  /** The "Written for grade 4 (ages 9–10)" note, where the goal has a grade. */
+  showGrade: boolean;
+}
+
+/** A worksheet's header until it is changed: a name and a date to fill in, and the grade note. */
+export const DEFAULT_WORKSHEET_HEADER: WorksheetHeader = { instructions: null, byline: null, fields: ["Name", "Date"], showGrade: true };
+/** The most blanks a header has, and how long each part may be. */
+export const HEADER_FIELDS_MAX = 4;
+export const HEADER_FIELD_CHARS = 24;
+export const HEADER_LINE_CHARS = 200;
+
 export interface WorksheetRow {
   id: string;
   goalId: string;
   /** Short, printed on the sheet. */
   code: string;
   title: string;
+  /** What its header says besides the title (WH1). */
+  header: WorksheetHeader;
   /** How many problems were asked for. */
   asked: number | null;
   createdAt: string;

@@ -6,7 +6,7 @@ import { StateError } from "./errors.ts";
 import type { ConceptStatus, Grader, MasteryEstimate } from "./mastery.ts";
 import type { ConceptHistory, MixUpGroup, NextStep, ScoreWorking } from "./insight.ts";
 import { changeRoadmap, type RoadmapChange } from "./roadmap-change.ts";
-import type { CardView, ConceptInput, ConceptView, ExtensionView, Goal, GoalInput, GoalPatch, ItemRow, JournalEntry, Learner, MilestoneView, PlanView, Profile, QueueRow, QueueState, SessionRow, SessionStatus, SourceView, TargetLevel, WorksheetRow } from "./store-types.ts";
+import type { CardView, ConceptInput, ConceptView, ExtensionView, Goal, GoalInput, GoalPatch, ItemRow, JournalEntry, Learner, MilestoneView, PlanView, Profile, QueueRow, QueueState, SessionRow, SessionStatus, SourceView, TargetLevel, WorksheetRow, WorksheetHeader } from "./store-types.ts";
 import type { StoreContext } from "./store/context.ts";
 import * as learners from "./store/learners.ts";
 import * as sameAs from "./store/same-as.ts";
@@ -509,12 +509,22 @@ export class Store {
     return worksheets.createWorksheet(this.#ctx, goalId, title, itemIds, asked);
   }
 
+  /** Change a worksheet's title and header (WH1); `asDefault`: the goal's new worksheets start with this header. */
+  setWorksheetHeader(id: string, title: string, header: WorksheetHeader, asDefault: boolean): WorksheetRow {
+    return worksheets.setWorksheetHeader(this.#ctx, id, title, header, asDefault);
+  }
+
+  /** The header a goal's new worksheets start with (WH1). */
+  goalWorksheetHeader(goalId: string): WorksheetHeader {
+    return worksheets.goalWorksheetHeader(this.#ctx, goalId);
+  }
+
   worksheet(id: string): WorksheetRow {
     return worksheets.worksheet(this.#ctx, id);
   }
 
   /** A goal's worksheets, newest first, with how far each is done (by first answers, which are the ones that count). */
-  worksheets(goalId: string): (Omit<WorksheetRow, "itemIds" | "asked"> & { problems: number; answered: number; right: number })[] {
+  worksheets(goalId: string): (Omit<WorksheetRow, "itemIds" | "asked" | "header"> & { problems: number; answered: number; right: number })[] {
     return worksheets.worksheets(this.#ctx, goalId);
   }
 

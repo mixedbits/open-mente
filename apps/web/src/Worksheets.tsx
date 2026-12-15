@@ -8,6 +8,7 @@ import { ItemCard } from "./Practice.tsx";
 import { WorksheetGraphs } from "./WorksheetGraphs.tsx";
 import { PhoneAnswers } from "./PhoneLink.tsx";
 import { usePracticeTutor } from "./PracticeTutor.tsx";
+import { WorksheetHeaderCard } from "./WorksheetHeader.tsx";
 
 /** How many problems a worksheet can have, and over how many concepts (the gateway's limits). */
 const COUNTS = [5, 10, 15, 20];
@@ -327,6 +328,8 @@ export function WorksheetPage({ id, onBack, onOpenGoal }: { id: string; onBack: 
           {sheet.concepts.map((c) => c.title).join(" · ")}
           <span className="hint"> · worksheet {sheet.code}</span>
         </p>
+        {/* The top of the printed page (WH1), as it will look, and changed here. */}
+        <WorksheetHeaderCard sheet={sheet} onSaved={setSheet} />
         {/* On paper (WS2): the same problems with room to answer and the answer key on a page of its own. Made by the app; no model is called, so there is no cost to show. */}
         <div className="actions">
           <button type="button" className="btn secondary small" disabled={pdf.busy} onClick={() => void downloadPdf()}>{pdf.busy ? "Making the PDF…" : "Download PDF"}</button>

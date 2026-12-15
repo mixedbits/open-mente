@@ -1,4 +1,5 @@
 import { BANDS, type BandId } from "../learner/band.ts";
+import { DEFAULT_WORKSHEET_HEADER, type WorksheetHeader } from "../state/store-types.ts";
 import { mathEnd, plainDollars } from "./inline-math.ts";
 import type { DrawMath } from "./math.ts";
 import { DRAWINGS_MAX, drawingsIn } from "../draw/drawings.ts";
@@ -135,6 +136,8 @@ export interface SheetItem {
 export interface Sheet {
   title: string;
   code: string;
+  /** What the header says besides the title (WH1); left out, the default (a name and a date, and the grade note). */
+  header?: WorksheetHeader;
   /** "grade 4", or null when the goal has none. */
   gradeLabel: string | null;
   band: BandId | null;
@@ -194,6 +197,25 @@ const typstLang = (language: string): string => {
 };
 
 /**
+ * The sheet's header (WH1): the title, who it is from and the grade note on the left; the blanks to fill in on the
+ * right; then the rule, and the instructions line under it. Every word in it is a string value.
+ */
+function headerTypst(sheet: Sheet, size: number, ages: string | null): string {
+  const header = sheet.header ?? DEFAULT_WORKSHEET_HEADER;
+  const left = [`#text(size: 1.6em, weight: "bold", fill: om-accent, ${typstString(sheet.title)})`];
+  if (header.byline) left.push(`#text(size: 0.9em, ${typstString(header.byline)})`);
+  if (header.showGrade && sheet.gradeLabel) left.push(`#om-hint(${typstString(`Written for ${sheet.gradeLabel}${ages ? ` (ages ${ages})` : ""}`)})`);
+  const right = header.fields.map((f) => `#${typstString(f)} #om-blank(5cm)`).join(` \\ #v(${size * 0.3}pt) `);
+  const instructions = header.instructions ? `#text(style: "italic", ${typstString(header.instructions)})\n#v(2pt)\n` : "";
+  return `#grid(columns: (1fr, auto), align: (left, right), column-gutter: 14pt,
+  [${left.join(" \\ ")}],
+  [${right}])
+#line(length: 100%, stroke: 1.5pt + om-accent)
+#v(4pt)
+${instructions}`;
+}
+
+/**
  * The whole document: a header with the title and lines for a name and a date, the problems in
  * order with room to answer, and the answer key on a page of its own. The sheet's code is at the
  * foot of every page.
@@ -235,11 +257,7 @@ export function sheetToTypst(sheet: Sheet, opts: TypstOptions = {}): string {
 ]
 #let om-keyline(n, answer) = grid(columns: (24pt, 1fr), [#text(weight: "bold", fill: om-main)[#n.]], answer)
 
-#grid(columns: (1fr, auto), align: (left, right), column-gutter: 14pt,
-  [#text(size: 1.6em, weight: "bold", fill: om-accent, ${typstString(sheet.title)}) ${sheet.gradeLabel ? `\\ #om-hint(${typstString(`Written for ${sheet.gradeLabel}${band ? ` (ages ${band.ages})` : ""}`)})` : ""}],
-  [#${typstString("Name")} #om-blank(5cm) \\ #v(${look.size * 0.3}pt) #${typstString("Date")} #om-blank(5cm)])
-#line(length: 100%, stroke: 1.5pt + om-accent)
-#v(4pt)
+${headerTypst(sheet, look.size, band ? band.ages : null)}
 
 ${problems}
 

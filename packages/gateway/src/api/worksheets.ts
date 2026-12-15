@@ -4,7 +4,7 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import { readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { goalDir } from "../workspace/write.ts";
-import type { Goal, WorksheetRow } from "../state/store.ts";
+import { HEADER_FIELD_CHARS, HEADER_FIELDS_MAX, HEADER_LINE_CHARS, type Goal, type WorksheetRow } from "../state/store.ts";
 import { estimateWorksheet, quickEstimate } from "../usage/features.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -92,7 +92,26 @@ async function deleteWorksheet({ store, home, res }: PracticeContext, w: Workshe
   sendJson(res, 200, { ok: true });
 }
 
-/** `GET` or `DELETE /api/worksheets/:id`: one worksheet, shown or deleted. False for any other method. */
+/** What changing a worksheet's header sends (WH1): its title, the header, and whether new worksheets start with it. */
+const HeaderSchema = z.strictObject({
+  title: z.string().trim().min(1).max(120),
+  header: z.strictObject({
+    instructions: z.string().max(HEADER_LINE_CHARS).nullable(),
+    byline: z.string().max(HEADER_LINE_CHARS).nullable(),
+    fields: z.array(z.string().max(HEADER_FIELD_CHARS)).max(HEADER_FIELDS_MAX),
+    showGrade: z.boolean(),
+  }),
+  asDefault: z.boolean().optional(),
+});
+
+/** `PATCH /api/worksheets/:id`: its title and header changed (WH1). Nothing is asked of a model. */
+async function changeHeader(ctx: PracticeContext, w: WorksheetRow): Promise<void> {
+  const body = HeaderSchema.parse(await readJsonBody(ctx.req));
+  const changed = ctx.store.setWorksheetHeader(w.id, body.title, body.header, body.asDefault ?? false);
+  sendJson(ctx.res, 200, { worksheet: view(ctx.store, changed) });
+}
+
+/** `GET`, `PATCH` or `DELETE /api/worksheets/:id`: one worksheet, shown, its header changed, or deleted. False for any other method. */
 async function showOrDeleteWorksheet(ctx: PracticeContext, worksheetId: string, method: string): Promise<boolean> {
   try {
     const w = ctx.store.worksheet(worksheetId);
@@ -102,6 +121,10 @@ async function showOrDeleteWorksheet(ctx: PracticeContext, worksheetId: string, 
     }
     if (method === "DELETE") {
       await deleteWorksheet(ctx, w);
+      return true;
+    }
+    if (method === "PATCH") {
+      await changeHeader(ctx, w);
       return true;
     }
   } catch (err) {

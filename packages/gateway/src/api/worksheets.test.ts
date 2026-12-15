@@ -201,6 +201,31 @@ describe("worksheets (D103, WS1)", { timeout: 180_000 }, () => {
     expect((await send("GET", `/api/worksheets/${w.id}`)).status).toBe(404);
   });
 
+  it("its header is changed on its page, and the goal's new worksheets can start with it; no model is called (WH1)", async () => {
+    const goalId = store.getGoal(slug).id;
+    const item = (n: number) => store.addItem(adding, "math", "numeric", { type: "numeric", prompt: `Compute $${n} + 1$.`, answer: String(n + 1), check: `${n} + 1`, solution: "Add them.", hints: [], difficulty: 1 }, 1, null);
+    const w = store.db.tx(() => store.createWorksheet(goalId, "Plain", [item(3)]));
+    const before = call;
+    // Until it is changed: a name and a date to fill in, and the grade note.
+    expect((await (await send("GET", `/api/worksheets/${w.id}`)).json()).worksheet.header).toEqual({ instructions: null, byline: null, fields: ["Name", "Date"], showGrade: true });
+    const header = { instructions: "  Show your work.   No calculators. ", byline: "Ms. Rivera · Period 3", fields: ["Name", " Class ", "name", "Score: ___"], showGrade: false };
+    const changed = await (await send("PATCH", `/api/worksheets/${w.id}`, { title: " Friday quiz ", header, asDefault: true })).json();
+    // Kept tidy: lines trimmed, each blank once (whatever its case).
+    expect(changed.worksheet).toMatchObject({ title: "Friday quiz", header: { instructions: "Show your work. No calculators.", byline: "Ms. Rivera · Period 3", fields: ["Name", "Class", "Score: ___"], showGrade: false } });
+    // The goal's next worksheet starts with it (its title is its own); one made before keeps its own.
+    const next = store.db.tx(() => store.createWorksheet(goalId, "Next", [item(4)]));
+    expect(store.worksheet(next.id).header).toEqual(changed.worksheet.header);
+    // It is typeset with that header.
+    const pdf = await send("GET", `/api/worksheets/${w.id}/pdf`);
+    expect(pdf.status).toBe(200);
+    expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+    // Too much is refused, and an empty title.
+    expect((await send("PATCH", `/api/worksheets/${w.id}`, { title: "", header })).status).toBe(400);
+    expect((await send("PATCH", `/api/worksheets/${w.id}`, { title: "x", header: { ...header, fields: ["a", "b", "c", "d", "e"] } })).status).toBe(400);
+    expect((await send("PATCH", "/api/worksheets/nope", { title: "x", header })).status).toBe(404);
+    expect(call).toBe(before);
+  });
+
   it("as a PDF: the file itself, or saved in the goal's folder and shown there; no model is called", async () => {
     const [w] = (await (await send("GET", `/api/goals/${slug}/worksheets`)).json()).worksheets;
     const before = call;
