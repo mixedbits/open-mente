@@ -66,6 +66,19 @@ describe("more kinds of expression (GC3)", () => {
     expect(readGraphs("y < x\ny = x^2").map((r) => r.parsed.graph.kind)).toEqual(["region", "curve"]);
   });
 
+  it("reads these forms written as TeX (the formula editor's), and keeps equations with comparisons in them", () => {
+    expect(readGraph("$y \\le x^2$").graph).toMatchObject({ kind: "region", below: true, strict: false });
+    expect(readGraph("$y \\geq 2x$").graph).toMatchObject({ kind: "region", below: false });
+    const f = curveOf("$y = x^2 \\{0<x<2\\}$");
+    expect(f(1)).toBe(1);
+    expect(f(3)).toBeNaN();
+    const g = curveOf("$y=\\left\\{x<0: -x, x^2\\right\\}$");
+    expect([g(-2), g(3)]).toEqual([2, 9]);
+    expect(curveOf("y = x > 0 ? x : -x")(-3)).toBe(3);
+    // Brackets of another kind don't close a brace.
+    expect(restrictionOf("y = x^2 (0 < x}").condition).toBeNull();
+  });
+
   it("gives sliders to the letters of these forms", () => {
     expect(sliderLetters("y < a*x")).toEqual(["a"]);
     expect(sliderLetters("y = x^2 {0 < x < b}")).toEqual(["b"]);
