@@ -11,16 +11,26 @@ import { asMath } from "./graphTex.ts";
 
 /** A function's definition by name: f(x) = …, for a single letter that isn't an axis. */
 const DEFINITION = /^([a-wA-W])\s*\(\s*x\s*\)\s*=\s*(.+)$/;
-/** A use of a defined function: its name, its primes, what is in its brackets (no brackets inside). */
-const USE = /(?<![A-Za-z])([a-wA-W])\s*('{0,3})\s*\(([^()]*)\)/g;
+/** The start of a use of a function by name: its name and its primes, then its opening bracket. */
+const USE = /(?<![A-Za-z])([a-wA-W])\s*('*)\s*\(/g;
 
 /** The most derivatives taken of one function (f''' is the third). */
 const PRIMES_MAX = 3;
+/** The longest a line may grow as its functions are written out, and the most parts a derivative may have. */
+const WRITTEN_MAX = 4000;
+const PARTS_MAX = 600;
+/** A derivative is tidied (3x^2, not 3 * x ^ (3 - 1)) only when what it is taken of is small: tidying a long one is slow. */
+const TIDY_MAX = 25;
+
+/** The names of the functions a line defines and uses, read by `withDefinitions`. */
+export function definedNames(lines: string[]): string[] {
+  return lines.map((l) => DEFINITION.exec(l)?.[1]).filter((n): n is string => !!n && !/^[xyzrt]$/i.test(n));
+}
 
 /**
  * Lines with the functions defined by name written out: `f'(x)` becomes the derivative's formula, `f(2)` the
- * formula at 2. A definition stays a line (it is drawn), written out in the functions defined before it.
- * A function used with primes but never defined says so.
+ * formula at 2, `f(f(x))` f of f. A definition stays a line (it is drawn), written out in the functions defined
+ * before it. A function used with primes but never defined says so.
  */
 export function withDefinitions(lines: string[]): string[] {
   const defined = new Map<string, MathNode>();
@@ -38,33 +48,65 @@ export function withDefinitions(lines: string[]): string[] {
   });
 }
 
-/** A line with every use of a defined function (other than its own definition's name) written out. */
+/** Where the bracket opened at `open` closes, or -1. */
+function closingBracket(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === "(") depth++;
+    else if (text[i] === ")" && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** A line with every use of a defined function (other than its own definition's name) written out, inside out. */
 function expandUses(line: string, defined: Map<string, MathNode>): string {
   const own = DEFINITION.exec(line)?.[1];
   const ownAt = own ? line.indexOf("(") : -1;
-  return line.replace(USE, (whole: string, name: string, primes: string, inside: string, at: number) => {
-    // The name of the definition itself (f in "f(x) = …").
-    if (name === own && at < ownAt) return whole;
+  let out = "";
+  let from = 0;
+  USE.lastIndex = 0;
+  for (let m = USE.exec(line); m; m = USE.exec(line)) {
+    const [whole, name, primes] = m as unknown as [string, string, string];
+    const open = m.index + whole.length - 1;
+    // The name of the definition itself (f in "f(x) = …"), or a letter before brackets that isn't a function defined.
     const node = defined.get(name);
-    if (!node) {
-      if (primes) throw new Error(`${name}${primes}(x) is the derivative of ${name}: define ${name} on a line before it, as ${name}(x) = x^3.`);
-      return whole;
+    if ((name === own && m.index < ownAt) || !node) {
+      if (!node && primes) throw new Error(`${name}${primes}(x) is the derivative of ${name}: define ${name} on a line before it, as ${name}(x) = x^3.`);
+      continue;
     }
-    return `(${formulaAt(differentiated(node, name, primes.length), inside)})`;
-  });
+    const close = closingBracket(line, open);
+    if (close < 0) continue;
+    const inside = expandUses(line.slice(open + 1, close), defined);
+    out += `${line.slice(from, m.index)}(${formulaAt(differentiated(node, name, primes.length), inside)})`;
+    from = close + 1;
+    USE.lastIndex = from;
+    if (out.length > WRITTEN_MAX) throw new Error("Written out, the functions defined by name grow too long to draw.");
+  }
+  return out + line.slice(from);
 }
+
+/** Derivatives already taken, by the formula and how many times: a slider moved reads the lines again. */
+const taken = new Map<string, MathNode>();
+const TAKEN_MAX = 100;
 
 /** A formula differentiated some number of times in x. */
 function differentiated(node: MathNode, name: string, times: number): MathNode {
   if (times > PRIMES_MAX) throw new Error(`Up to ${PRIMES_MAX} primes: ${name}''' is the third derivative.`);
+  const key = `${times}|${node.toString()}`;
+  const known = taken.get(key);
+  if (known) return known;
   let out = node;
   for (let i = 0; i < times; i++) {
+    const small = out.filter(() => true).length <= TIDY_MAX;
     try {
-      out = derivative(out, "x");
+      out = derivative(out, "x", { simplify: small });
     } catch {
       throw new Error(`The derivative of ${name} can't be worked out from its formula (a piecewise function, or floor and the like).`);
     }
+    if (out.filter(() => true).length > PARTS_MAX) throw new Error(`The derivative of ${name} grows too long to draw: try fewer primes, or a simpler formula.`);
   }
+  if (taken.size >= TAKEN_MAX) taken.clear();
+  taken.set(key, out);
   return out;
 }
 
@@ -110,13 +152,24 @@ const AREA_PIECES = 2000;
 
 /** The signed area between f and the x-axis from a to b (above it counts, below takes away), or null where f has no value. */
 export function areaUnder(f: (x: number) => number, a: number, b: number): number | null {
-  const h = (b - a) / AREA_PIECES;
+  const coarse = simpson(f, a, b, AREA_PIECES);
+  const fine = simpson(f, a, b, AREA_PIECES * 2);
+  if (coarse === null || fine === null) return null;
+  // Read twice as finely, an area that is there barely changes; one that runs off to an infinity between the values
+  // read (1/x^2 across 0) changes a lot.
+  if (Math.abs(fine - coarse) > 1e-4 * (1 + Math.abs(fine))) return null;
+  return fine;
+}
+
+/** Simpson's rule in so many pieces (an even number), or null where f has no value. */
+function simpson(f: (x: number) => number, a: number, b: number, pieces: number): number | null {
+  const h = (b - a) / pieces;
   let sum = 0;
-  for (let i = 0; i <= AREA_PIECES; i++) {
+  for (let i = 0; i <= pieces; i++) {
     const y = f(a + h * i);
     if (!Number.isFinite(y)) return null;
     let weight = 2;
-    if (i === 0 || i === AREA_PIECES) weight = 1;
+    if (i === 0 || i === pieces) weight = 1;
     else if (i % 2 === 1) weight = 4;
     sum += weight * y;
   }
@@ -130,7 +183,7 @@ export function statsOf(text: string): { kind: StatsKind; values: string[] } | n
   const m = /^(histogram|box\s*plot|boxplot)\s*(?:of\s+)?\[?(.*?)\]?$/i.exec(text.trim());
   if (!m) return null;
   const kind: StatsKind = m[1]!.toLowerCase().startsWith("hist") ? "histogram" : "box";
-  const values = m[2]!.split(/[,;\s]+/).filter(Boolean);
+  const values = m[2]!.split(/[,\s]+/).filter(Boolean);
   return { kind, values };
 }
 
