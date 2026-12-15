@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
+import { ActionCost } from "./CostEstimate.tsx";
 import { InProgressWarning } from "./InProgressWarning.tsx";
 import type { Detection, ModelOption, ProviderSummary, SetupState } from "./api.ts";
 
@@ -34,9 +35,24 @@ export function ConnectModel({ state, onSaved, onKept, onCancel }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [test, setTest] = useState<TestState>({ kind: "idle" });
   const [kept, setKept] = useState(false);
+  // What the test message will cost on the model picked (every button that calls a model shows its cost).
+  const [testCost, setTestCost] = useState<api.Estimate | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const provider = state.providers.find((p) => p.id === providerId) ?? null;
+
+  useEffect(() => {
+    setTestCost(null);
+    if (!providerId || !model) return;
+    let stale = false;
+    api
+      .testEstimate(providerId, model)
+      .then((r) => !stale && setTestCost(r.estimate))
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [providerId, model]);
   const needsKey = provider?.kind === "api-key" && !provider.hasKey;
 
   useEffect(() => {
@@ -274,6 +290,7 @@ export function ConnectModel({ state, onSaved, onKept, onCancel }: Props) {
                   <button type="button" className="btn secondary" disabled={!model || test.kind === "running"} onClick={() => void runTest()}>
                     {test.kind === "running" ? "Testing…" : test.kind === "idle" ? "Send a test message" : "Test again"}
                   </button>
+                  <ActionCost estimate={testCost} />
                   {test.kind === "idle" && <span className="hint">Checks that the model answers before you save it.</span>}
                 </div>
                 {test.kind !== "idle" && (

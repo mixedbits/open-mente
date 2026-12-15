@@ -7,7 +7,7 @@ import { ConfigSchema, loadConfig, openmenteHome, ROLES, saveConfig, type Config
 import { parseModelRef } from "../models/refs.ts";
 import type { Goal, Store } from "../state/store.ts";
 import { budgetStatus } from "../usage/budget.ts";
-import { estimatePlan, estimateSession, sessionsFor, type Estimate } from "../usage/estimate.ts";
+import { estimatePlan, estimateSession, estimateTestMessage, sessionsFor, type Estimate } from "../usage/estimate.ts";
 import { usageTotals, type UsageLedger } from "../usage/ledger.ts";
 import { BUILTIN_PRICES_AS_OF, resolvePrice, type OpenRouterPrices } from "../usage/prices.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -106,6 +106,7 @@ const ROUTES: Record<string, (ctx: UsageContext) => void | Promise<void>> = {
   "GET /api/usage/actions": sendActionEstimates,
   "GET /api/goals/:id/estimate": sendGoalEstimate,
   "POST /api/usage/estimate": previewEstimate,
+  "POST /api/usage/test-estimate": sendTestEstimate,
   "GET /api/usage/budget": sendBudget,
   "PUT /api/usage/settings": saveSettings,
   "GET /api/usage": sendUsage,
@@ -205,6 +206,16 @@ async function previewEstimate(ctx: UsageContext): Promise<void> {
   const config = ConfigSchema.parse({ ...saved, models: { ...saved.models, roles } });
   const estimates = estimateContext(ctx, config);
   sendJson(ctx.res, 200, { plan: await estimatePlan(estimates), session: await estimateSession(estimates) });
+}
+
+const TestEstimateBody = z.strictObject({ provider: z.string().min(1).max(100), model: z.string().min(1).max(200) });
+
+/** POST /api/usage/test-estimate — what the test message costs on a model being connected (Connect a model). */
+async function sendTestEstimate(ctx: UsageContext): Promise<void> {
+  const body = TestEstimateBody.parse(await readJsonBody(ctx.req));
+  const config = await loadConfig(ctx.home);
+  const estimate = await quickEstimate(() => estimateTestMessage({ config, openrouter: ctx.deps.openrouterPrices }, body.provider, body.model));
+  sendJson(ctx.res, 200, { estimate });
 }
 
 /** GET /api/usage/budget — this month's spending against the budget. */

@@ -10,7 +10,7 @@ import type { SessionPreparer } from "../session/prepare.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { budgetStatus } from "./budget.ts";
-import { DEFAULT_PROFILES, estimatePlan, estimateSession, sessionsFor } from "./estimate.ts";
+import { DEFAULT_PROFILES, estimatePlan, estimateSession, estimateTestMessage, sessionsFor, TEST_MESSAGE } from "./estimate.ts";
 import { UsageLedger } from "./ledger.ts";
 import type { ModelCallRecord } from "./scope.ts";
 
@@ -176,5 +176,35 @@ describe("roadmap estimates", () => {
     const ratio = (e: { tokens: [number, number] }) => e.tokens[1] / e.tokens[0];
     expect(ratio(forty)).toBeLessThan(ratio(one));
     expect(ratio(forty)).toBeCloseTo(1.8 / 0.6, 5); // only the per-call spread remains
+  });
+});
+
+describe("the test message sent when connecting a model (T7)", () => {
+  it("is priced at the model's list price, from a short reply up to the whole budget", async () => {
+    const e = await estimateTestMessage({ config: cfg() }, "anthropic", "claude-opus-5-5");
+    expect(e.tokens).toEqual([TEST_MESSAGE.input + TEST_MESSAGE.shortestReply, TEST_MESSAGE.input + TEST_MESSAGE.maxOutput]);
+    expect(e.costUsd).not.toBeNull();
+    expect(e.costUsd![0]).toBeGreaterThan(0);
+    expect(e.costUsd![1]).toBeGreaterThan(e.costUsd![0]);
+    expect(e.unpriced).toEqual([]);
+    expect(e.free).toEqual([]);
+    expect(e.models).toEqual({ tutor: "anthropic/claude-opus-5-5" });
+  });
+
+  it("costs nothing on a model on this computer, even before it is saved", async () => {
+    const e = await estimateTestMessage({ config: cfg() }, "ollama", "qwen3-vl:8b");
+    expect(e.costUsd).toEqual([0, 0]);
+    expect(e.free).toEqual(["ollama/qwen3-vl:8b"]);
+  });
+
+  it("names a model with no price instead of guessing one", async () => {
+    const e = await estimateTestMessage({ config: cfg() }, "openai", "a-model-with-no-list-price");
+    expect(e.costUsd).toBeNull();
+    expect(e.unpriced).toEqual(["openai/a-model-with-no-list-price"]);
+  });
+
+  it("uses a price the learner set", async () => {
+    const e = await estimateTestMessage({ config: cfg({ usage: { prices: { "openai/a-model-with-no-list-price": { input: 1, output: 2 } } } }) }, "openai", "a-model-with-no-list-price");
+    expect(e.costUsd![1]).toBeCloseTo((TEST_MESSAGE.input * 1 + TEST_MESSAGE.maxOutput * 2) / 1e6);
   });
 });

@@ -193,6 +193,28 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
   };
 }
 
+/**
+ * The test message sent when connecting a model (POST /api/setup/test): a short prompt, and a reply of a sentence or
+ * two that may first use up to its whole budget thinking. `maxOutput` is the budget the request is given.
+ */
+export const TEST_MESSAGE = { input: 60, shortestReply: 30, maxOutput: 4096 } as const;
+
+/** What one test message costs on a model that may not be saved yet (it is being connected). */
+export async function estimateTestMessage(ctx: Pick<EstimateContext, "config" | "openrouter">, provider: string, model: string): Promise<Estimate> {
+  const ref = `${provider}/${model}`;
+  const tokens: [number, number] = [TEST_MESSAGE.input + TEST_MESSAGE.shortestReply, TEST_MESSAGE.input + TEST_MESSAGE.maxOutput];
+  const price = await resolvePrice(provider, model, ctx.config, ctx.openrouter).catch(() => null);
+  const isFree = !!price && !price.input && !price.output;
+  const costUsd: [number, number] | null = price
+    ? [
+        costOf(price, { input: TEST_MESSAGE.input, output: TEST_MESSAGE.shortestReply, cacheRead: 0, cacheWrite: 0 }),
+        costOf(price, { input: TEST_MESSAGE.input, output: TEST_MESSAGE.maxOutput, cacheRead: 0, cacheWrite: 0 }),
+      ]
+    : null;
+  // The test speaks as the tutor (its prompt says so), and naming the model lets the hover say which one is meant.
+  return { tokens, costUsd, unpriced: price ? [] : [ref], free: isFree ? [ref] : [], calibrated: false, models: { tutor: ref } };
+}
+
 /** A one-off action made of known jobs (a standing exam, a connection question, suggesting sources). */
 export function estimateCalls(ctx: EstimateContext, parts: Part[]): Promise<Estimate> {
   return estimateParts(ctx, parts);
