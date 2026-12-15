@@ -14,6 +14,7 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
 import { lessonQuestions, phoneGrading, phoneQuestions } from "./phone.ts";
+import { sessionView } from "./session-view.ts";
 import { SessionPreparer } from "../session/prepare.ts";
 
 let home: string;
@@ -183,6 +184,19 @@ describe("the computer's side of answering from a phone", () => {
     expect(graded.result).toEqual({ score: 0.75, correct: null, feedback: "The rubric says near, not at." });
     store.updateSession(sessionId, { progress: { ...s.progress, checks: [{ index: 0, answer: "x", score: 0.75, feedback: "Close: say what the limit looks at.", misconception: null }] } });
     expect(JSON.stringify(lessonQuestions(store, sessionId))).not.toContain("near, not at");
+  });
+
+  it("leaves out the teach-back for a student in kindergarten to grade 2 (LR5)", async () => {
+    expect(sessionView(store, store.session(sessionId), false).teach).not.toBeNull();
+    const goal = store.createGoal({ kind: "competence", statement: "Counting", weeklyHours: 1, targetLevel: "working", mode: "relaxed", language: "en", grade: "1" });
+    const focus = { conceptId: store.addConcept(goal.id, { title: "Counting to 10", pack: "general", masteryCriteria: "Counts to 10" }), title: "Counting to 10", pack: "general", masteryCriteria: "Counts to 10" };
+    const young = store.createSession(goal.id, "h", { focus });
+    const lesson = { title: "Counting to 10", intro: "x", sections: [], workedExamples: [], keyIdeas: ["k"], commonMistakes: [], cards: [], checkQuestions: [{ kind: "problem", question: "What comes after 7?", rubric: ["8"] }], tooBig: null };
+    store.updateSession(young, { status: "active", assets: { lesson, itemIds: [], models: {}, rejectedPractice: 0 } });
+    expect(sessionView(store, store.session(young), false).teach).toBeNull();
+    expect(lessonQuestions(store, young)!.questions.map((q) => q.key)).toEqual(["check:0"]);
+    const res = await fetch(`${base}/api/sessions/${young}/teach`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ explanation: "You count one, two, three." }) });
+    expect(res.status).toBe(409);
   });
 
   it("opens, reports and closes a link; shows a question's photo, has it read, and forgets it", async () => {

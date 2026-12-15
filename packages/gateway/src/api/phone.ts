@@ -6,6 +6,7 @@ import { ModelCallError, type Streamer } from "../models/runtime.ts";
 import type { PhoneLinks, PhoneQuestion, PhoneRead, PhoneSubmit } from "../phone/phone.ts";
 import { readHandwriting } from "../phone/read.ts";
 import { withUsage } from "../usage/scope.ts";
+import { offersTeachBack } from "../learner/band.ts";
 import { friendlyModelError } from "./setup.ts";
 import type { SessionAssets } from "../session/prepare.ts";
 import { StateError, type Store } from "../state/store.ts";
@@ -52,7 +53,7 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
       result: done ? { score: done.score, correct: choice ? done.score >= 1 : null, feedback: done.feedback ?? null } : null,
     });
   });
-  if (assets.lesson) {
+  if (assets.lesson && offersTeachBack(store.getGoal(s.goalId))) {
     const graded = teach.find((t) => t.result!.counted) ?? teach[0];
     questions.push({
       key: "teach",

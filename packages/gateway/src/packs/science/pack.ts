@@ -2,7 +2,7 @@ import { gradeOpenAnswer } from "../../session/grading.ts";
 import { gradeChoice, keyCheckChoices, shuffleChoice, verifyChoice } from "../choice.ts";
 import type { GradeResult, Pack, PackContext } from "../types.ts";
 import { isTrivialQuantityCheck, ScienceItemSchema, type ScienceItem } from "./items.ts";
-import { audienceLines } from "../../learner/band.ts";
+import { audienceLines, youngPracticeLine } from "../../learner/band.ts";
 
 const SYSTEM = `You write practice problems for OpenMente, a personal science tutor (physics, chemistry, biology, earth science). Every problem is checked before the learner sees it.
 
@@ -60,6 +60,7 @@ export const sciencePack: Pack<ScienceItem> = {
       `Learner's goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
       `Learner's language: ${goal.language}`,
       ...audienceLines(goal),
+      youngPracticeLine(goal),
       `Concept: ${concept.title}`,
       `Mastery means: ${concept.masteryCriteria}`,
       concept.openMisconceptions.length ? `Known misconceptions to target: ${concept.openMisconceptions.join("; ")}` : null,
