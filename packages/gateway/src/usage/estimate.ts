@@ -110,6 +110,8 @@ export interface Part {
    * pages in every lesson, D97): added only until the estimate goes by that history, so it isn't counted twice.
    */
   extraUntilCalibrated?: number;
+  /** All the input tokens of a call that the learner's history says nothing of (one carrying a PDF): used in place of the usual input. */
+  wholeInput?: number;
 }
 
 /** Average tokens per finished call for a job: this model's history, else any model's, else the default. (A call that carried a PDF is left out: the file's pages are counted apart.) */
@@ -162,7 +164,8 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     const ref = role ? chainFor(ctx.config, role)[0] : undefined;
     if (role && ref) models[role] = ref;
     const usual = profileFor(ctx, part.purpose, ref);
-    const profile = { ...usual.profile, input: usual.profile.input + (part.extraInput ?? 0) + (usual.calibrated ? 0 : (part.extraUntilCalibrated ?? 0)) };
+    const usualInput = usual.profile.input + (part.extraInput ?? 0) + (usual.calibrated ? 0 : (part.extraUntilCalibrated ?? 0));
+    const profile = { ...usual.profile, input: part.wholeInput ?? usualInput };
     const c = usual.calibrated;
     calibrated &&= c;
     const spread = c ? SPREAD.calibrated : SPREAD.default;
@@ -228,10 +231,17 @@ export function estimateCalls(ctx: EstimateContext, parts: Part[]): Promise<Esti
  */
 export const PDF_PAGE_TOKENS = 3800;
 
-/** Building a roadmap once from a goal's own document (D133): the PDF itself, by its pages, or its text. */
+/**
+ * Building a roadmap once from a goal's own document (D133): the PDF itself, by its pages, or its text. The learner's
+ * past roadmaps were planned from documents' text too, so their average stands for a call with the text in it; a call
+ * with the PDF is counted as the prompt without a document, and the pages.
+ */
 export function estimatePlanFrom(ctx: EstimateContext, document: { pdfPages: number } | { textChars: number }): Promise<Estimate> {
-  const extraInput = "pdfPages" in document ? document.pdfPages * PDF_PAGE_TOKENS : Math.ceil(document.textChars / 4);
-  return estimateParts(ctx, [{ purpose: "plan", calls: PLAN_CALLS, extraInput }]);
+  const input =
+    "pdfPages" in document
+      ? { wholeInput: DEFAULT_PROFILES.plan.input + document.pdfPages * PDF_PAGE_TOKENS }
+      : { extraUntilCalibrated: Math.ceil(document.textChars / 4) };
+  return estimateParts(ctx, [{ purpose: "plan", calls: PLAN_CALLS, ...input }]);
 }
 
 /** Building (or rebuilding) a roadmap once. `materialChars`: text the planner is given to plan from (a research space's material). */

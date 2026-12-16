@@ -2,6 +2,7 @@ import { mkdir, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { loadConfig } from "../config.ts";
+import { removePdfFile } from "../goal/pdf.ts";
 import { estimateGoalPlan } from "../goal/plan-estimate.ts";
 import type { Goal } from "../state/store.ts";
 import { quickEstimate } from "../usage/features.ts";
@@ -32,6 +33,7 @@ export async function redoPlan(ctx: PlanContext): Promise<void> {
   try {
     const below = store.redoRoadmap(goal.id);
     await moveToTrash(home, below);
+    for (const g of below) await removePdfFile(home, g.id);
     await writeGoalWorkspace(store, home, goal.id);
     // A sub-goal started over: its parent's PLAN.md says so.
     if (goal.parentGoalId) await writeGoalWorkspace(store, home, goal.parentGoalId);

@@ -1,5 +1,5 @@
 import type { Context } from "@openclaw/ai";
-import type { ProviderInfo } from "./providers.ts";
+import { BUILT_IN_PROVIDERS, type ProviderInfo } from "./providers.ts";
 
 /**
  * Sending a PDF itself to a model that can read one (D133). `@openclaw/ai` carries text and images only, so the file
@@ -45,10 +45,19 @@ const PDF_SUPPORT: Record<string, PdfSupport> = {
   anthropic: { maxPages: 100, addTo: addToAnthropic },
 };
 
-/** How a provider takes a PDF of this many pages, or null when it can only be sent the text. */
+/** The provider is asked at its own address, in its own format: not at another one set in the config under its name. */
+function isAsBuiltIn(provider: ProviderInfo): boolean {
+  const builtIn = BUILT_IN_PROVIDERS.find((p) => p.id === provider.id);
+  return provider.baseUrl === builtIn?.baseUrl && provider.api === builtIn.api;
+}
+
+/**
+ * How a provider takes a PDF of this many pages, or null when it can only be sent the text. The learner is told the
+ * file goes to the provider by name, so it goes to no other address.
+ */
 export function pdfSupport(provider: ProviderInfo, pages: number): PdfSupport | null {
   const support = PDF_SUPPORT[provider.id];
-  if (!support || pages > support.maxPages) return null;
+  if (!support || pages > support.maxPages || !isAsBuiltIn(provider)) return null;
   return support;
 }
 

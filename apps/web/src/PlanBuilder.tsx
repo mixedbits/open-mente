@@ -5,7 +5,7 @@ import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { ChosenPdfOptions, chosenPdfCost, KeptPdfOptions, useChosenPdfChoice } from "./PdfOptions.tsx";
-import { keepWithGoal, type ChosenPdf } from "./pdfChoice.ts";
+import { keepShownPick, keepWithGoal, shownPick, type ChosenPdf } from "./pdfChoice.ts";
 import { useQueue } from "./queueContext.ts";
 import { BeingMadePanel, CouldntBeMadePanel } from "./BeingMadePanel.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
@@ -236,6 +236,10 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
   const { queue, queueChanged } = useQueue();
   const item = planItem(queue, goal.slug);
   const build = planBuildStatus(item);
+  /** The choice for the PDF kept with the goal: on this page wherever its roadmap can be built. */
+  const keptPdf = estimate?.pdf;
+  /** What building costs with what is picked there. */
+  const planCost = keptPdf ? keptPdf[shownPick(keptPdf)] : estimate?.plan;
   async function generate(withFeedback: string | null) {
     setError(null);
     const source = anchored && sourceText.trim().length >= 20 ? sourceText.trim() : null;
@@ -243,6 +247,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
       // The syllabus or outline is saved first: the plan follows it.
       if (source) await api.setSource(goal.slug, goal.kind === "exam" ? "exam_spec" : "syllabus", source);
       if (source && pdf) await keepWithGoal(goal.slug, pdf, sourceText, pdfChoice);
+      if (!source) await keepShownPick(goal.slug, keptPdf);
       queueChanged(await api.queuePlan(goal.slug, withFeedback));
     } catch (e) {
       // Not queued: what was typed stays.
@@ -253,8 +258,8 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
       setHasSource(true);
       setSourceText("");
       setPdf(null);
-      sourceChanged();
     }
+    sourceChanged();
   }
 
   // Built: read the goal again for the draft; once the page holds it, the item has done its job and leaves the queue.
@@ -319,13 +324,15 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
   const startAsksMore = anchored && !hasSource;
   const showStart = !plan && !start && (!failed || startAsksMore);
   /** For the PDF kept with the goal: what is sent of it, wherever the roadmap can be built from here. */
-  const keptPdfOptions = <KeptPdfOptions slug={goal.slug} kept={estimate?.pdf} onChanged={sourceChanged} />;
-  const buildCost = chosenPdfCost(pdf, sourceText, pdfChoice) ?? estimate?.plan;
+  const keptPdfOptions = <KeptPdfOptions slug={goal.slug} kept={keptPdf} onChanged={sourceChanged} />;
+  const buildCost = chosenPdfCost(pdf, sourceText, pdfChoice) ?? planCost;
   const buildsAgainElsewhere = !!plan || !!start || startAsksMore;
   function tryAgain() {
     if (!failedItem) return;
     setError(null);
-    api.retryQueuedLesson(failedItem.id).then(queueChanged, (e: Error) => setError({ message: e.message }));
+    keepShownPick(goal.slug, keptPdf)
+      .then(() => api.retryQueuedLesson(failedItem.id))
+      .then(queueChanged, (e: Error) => setError({ message: e.message }));
   }
 
   return (
@@ -374,7 +381,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
           title={queueTitle(failedItem)}
           progress={queue ? itemProgress(queue, failedItem) : null}
           message={failed.message}
-          cost={estimate?.plan}
+          cost={planCost}
           onRetry={buildsAgainElsewhere ? undefined : tryAgain}
         />
       )}
@@ -423,7 +430,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
                 onChanged();
               },
               onNarrow: (feedback) => void generate(feedback),
-              narrowCost: estimate?.plan,
+              narrowCost: planCost,
               onEditStudyTimes,
             }}
           />
@@ -441,7 +448,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
               <button type="button" className="btn secondary" onClick={() => void generate(feedback.trim() || null)}>
                 {feedback.trim() ? "Redo with these changes" : "Try a different draft"}
               </button>
-              {estimate && <CostHint estimate={estimate.plan} />}
+              {planCost && <CostHint estimate={planCost} />}
               <button type="button" className="btn" disabled={approving} onClick={() => void approve()}>
                 {approving ? "Approving…" : "Approve roadmap"}
               </button>

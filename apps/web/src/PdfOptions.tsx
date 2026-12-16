@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import * as api from "./api.ts";
 import type { Estimate, PdfChoice, PlanFrom } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
-import { isCorrected, type ChosenPdf } from "./pdfChoice.ts";
+import { isCorrected, shownPick, type ChosenPdf } from "./pdfChoice.ts";
 
 /** "Send the PDF" or "Send the text only", each with what it costs. The file's reader is named: it leaves this computer. */
 export function PdfOptions({ choice, send, onSend, textHint }: { choice: PdfChoice; send: PlanFrom; onSend: (send: PlanFrom) => void; textHint: string }) {
@@ -87,7 +87,7 @@ export function KeptPdfOptions({ slug, kept, onChanged }: { slug: string; kept: 
   const textHint = kept.corrected ? "The text as you corrected it. The PDF stays on this computer." : "The PDF stays on this computer.";
   return (
     <div className="pdf-options">
-      <PdfOptions choice={kept} send={kept.send} onSend={choose} textHint={textHint} />
+      <PdfOptions choice={kept} send={shownPick(kept)} onSend={choose} textHint={textHint} />
       <p className="hint">Your PDF: {kept.name}</p>
       {error && <p className="error-text" role="alert">{error}</p>}
     </div>

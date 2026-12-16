@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
-import type { PdfChoice } from "./api.ts";
-import { choiceToKeep, isCorrected, pdfTitle, type ChosenPdf } from "./pdfChoice.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { GoalPdfChoice, PdfChoice } from "./api.ts";
+import { choiceToKeep, isCorrected, keepShownPick, pdfTitle, shownPick, type ChosenPdf } from "./pdfChoice.ts";
 
 const pdf: ChosenPdf = { file: new File(["%PDF"], "Linear algebra v1.2.pdf"), pages: 3, encrypted: false, text: "Unit 1\nUnit 2", longer: false, send: "pdf" };
 
@@ -22,5 +22,28 @@ describe("a PDF chosen in a form", () => {
 
   it("is named after its file", () => {
     expect(pdfTitle(pdf)).toBe("Linear algebra v1.2");
+  });
+});
+
+describe("the choice for a PDF kept with a goal, where its roadmap is built", () => {
+  const kept = (more: Partial<GoalPdfChoice>) => ({ name: "a.pdf", corrected: false, send: null, ...more }) as GoalPdfChoice;
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("picks the PDF the first time it is shown, the text if that was corrected, and then what the learner chose", () => {
+    expect(shownPick(kept({}))).toBe("pdf");
+    expect(shownPick(kept({ corrected: true }))).toBe("text");
+    expect(shownPick(kept({ send: "text" }))).toBe("text");
+    expect(shownPick(kept({ corrected: true, send: "pdf" }))).toBe("pdf");
+  });
+
+  it("is kept on building only when it was shown, and not asked of again", async () => {
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => (sent.push(JSON.parse(String(init.body))), Response.json({ pdf: {} })));
+    await keepShownPick("goal", null);
+    await keepShownPick("goal", undefined);
+    await keepShownPick("goal", kept({ send: "text" }));
+    expect(sent).toEqual([]);
+    await keepShownPick("goal", kept({}));
+    expect(sent).toEqual([{ send: "pdf" }]);
   });
 });

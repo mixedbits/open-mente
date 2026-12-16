@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -9,16 +9,20 @@ import { storeApiKey } from "../models/credentials.ts";
 import { OutputRecord, withOutput } from "../models/output.ts";
 import { createStreamer } from "../models/runtime.ts";
 import { planBuilder } from "../planner/run-build.ts";
+import { whyNotStudyable } from "../api/session.ts";
+import { SessionPreparer } from "../session/prepare.ts";
+import { LessonQueue } from "../session/queue.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal, type GoalInput } from "../state/store.ts";
 import { UsageLedger } from "../usage/ledger.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
-import { pdfsDir } from "./pdf.ts";
+import { goalPdf, pdfsDir, savePdf } from "./pdf.ts";
 
 /**
  * A goal's PDF, from its upload to the request the planner's model gets (D133). The real model library is used: the
- * providers are a server on this computer that records each request's body. Nothing goes out to the network.
+ * providers are a server on this computer that records each request's body. Claude is asked at its real address (the PDF
+ * goes nowhere else), and `fetch` takes those requests to that server: nothing goes out to the network.
  */
 
 const PDF = Buffer.from(`%PDF-1.7\n${"the file's own bytes ".repeat(40)}\n%%EOF`);
@@ -75,8 +79,8 @@ function answerAsOther(res: ServerResponse, text: string) {
   res.end(`${chunk({ role: "assistant", content: text }, null)}${chunk({}, "stop")}data: [DONE]\n\n`);
 }
 
-async function useModels(primary: string, fallbacks: string[] = []) {
-  const models = { primary, fallbacks, providers: { anthropic: { baseUrl: providerUrl }, other: { baseUrl: `${providerUrl}/v1` } } };
+async function useModels(primary: string, fallbacks: string[] = [], providers: object = {}) {
+  const models = { primary, fallbacks, providers: { ...providers, other: { baseUrl: `${providerUrl}/v1` } } };
   await saveConfig(ConfigSchema.parse({ models, auth: { anthropic: { apiKey: { source: "store" } }, other: { apiKey: { source: "store" } } } }), home);
 }
 
@@ -101,6 +105,13 @@ beforeEach(async () => {
   });
   await new Promise<void>((r) => provider.listen(0, "127.0.0.1", r));
   providerUrl = `http://127.0.0.1:${(provider.address() as AddressInfo).port}`;
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+    const to = new URL(input instanceof Request ? input.url : input);
+    if (to.hostname === "127.0.0.1") return realFetch(input, init);
+    if (to.origin !== "https://api.anthropic.com") throw new Error(`a test asked ${to.origin}`);
+    return realFetch(new URL(to.pathname, providerUrl), init);
+  });
   await storeApiKey("anthropic", "test-key", home);
   await storeApiKey("other", "test-key", home);
   await useModels("anthropic/claude-opus-5-5");
@@ -119,6 +130,7 @@ afterEach(async () => {
     await new Promise((r) => s.close(r));
   }
   store.close();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   await rm(home, { recursive: true, force: true });
 });
@@ -135,7 +147,7 @@ function makeGoal(kind: GoalInput["kind"] = "competence"): Goal {
   return goal;
 }
 
-const keepPdf = (goal: Goal, more: object = {}) => send("POST", `/api/goals/${goal.slug}/pdf`, { name: "algebra.pdf", pages: 12, data: PDF_BASE64, ...more });
+const keepPdf = (goal: Goal, more: object = {}) => send("POST", `/api/goals/${goal.slug}/pdf`, { name: "algebra.pdf", pages: 12, send: "pdf", data: PDF_BASE64, ...more });
 const keepPages = (goal: Goal) => send("POST", `/api/goals/${goal.slug}/document`, { title: "algebra", pages: ["Chapter 1, read from the whole PDF: vectors.", "Chapter 2, read from the whole PDF: matrices."] });
 
 async function build(goal: Goal) {
@@ -204,6 +216,48 @@ describe("what the planner's model is sent (D133)", () => {
     expect(hasFile(asked[2]!)).toBe(true);
   });
 
+  it("is the text until the learner was shown the choice, whatever the model is changed to", async () => {
+    // Uploaded while the planner is a model that reads text only: there was nothing to choose.
+    await useModels("other/some-model");
+    const goal = makeGoal();
+    await keepPdf(goal, { send: null });
+    const preparer = new SessionPreparer({ store, streamer: createStreamer(), home });
+    const queue = new LessonQueue(store, preparer, { studyable: (g, c) => whyNotStudyable(store, g, c), buildPlan: planBuilder({ store, streamer: createStreamer(), home }), gapMs: 0 });
+    const stateOf = () => store.lessonQueue()[0]?.state;
+    answers = [500];
+    queue.start();
+    const item = queue.addPlan(goal.id, null);
+    await vi.waitFor(() => expect(stateOf()).toBe("failed"));
+    // Then Claude plans, and "Try again" is pressed on the Queue page.
+    await useModels("anthropic/claude-opus-5-5");
+    queue.retry(item.id);
+    await vi.waitFor(() => expect(stateOf()).toBe("ready"));
+    queue.stop();
+    expect(asked.map((a) => [a.body.model, hasFile(a)])).toEqual([["some-model", false], ["claude-opus-5-5", false]]);
+    expect(asked[1]!.raw).not.toContain("application/pdf");
+  });
+
+  it("is the text when the PDF was kept before the choice was known, though Claude plans", async () => {
+    const goal = makeGoal();
+    await keepPdf(goal, { send: null });
+    await build(goal);
+    expect(hasFile(asked[0]!)).toBe(false);
+    const e = (await send("GET", `/api/goals/${goal.slug}/estimate`)).body;
+    expect(e.pdf.send).toBeNull();
+    expect(e.plan).toEqual(e.pdf.text);
+  });
+
+  it("is the text where Claude is asked at another address than its own", async () => {
+    await useModels("anthropic/claude-opus-5-5", [], { anthropic: { baseUrl: providerUrl } });
+    const goal = makeGoal();
+    await keepPdf(goal);
+    await build(goal);
+    expect(asked).toHaveLength(1);
+    expect(hasFile(asked[0]!)).toBe(false);
+    expect((await send("GET", `/api/goals/${goal.slug}/estimate`)).body.pdf).toBeNull();
+    expect((await send("POST", "/api/usage/pdf-choice", { pages: 3, encrypted: false, textChars: 10 })).body.choice).toBeNull();
+  });
+
   it("is the text past 100 pages, for a locked PDF, and where the planner's model isn't Claude", async () => {
     const long = makeGoal();
     await keepPdf(long, { pages: 101 });
@@ -248,7 +302,7 @@ describe("what the planner's model is sent (D133)", () => {
 
   it("is the learner's corrected text, not the PDF or its pages, unless they ask for the PDF after all", async () => {
     const goal = makeGoal();
-    await keepPdf(goal, { corrected: true });
+    await keepPdf(goal, { corrected: true, send: null });
     await keepPages(goal);
     await build(goal);
     expect(hasFile(asked[0]!)).toBe(false);
@@ -274,7 +328,7 @@ describe("what the planner's model is sent (D133)", () => {
 describe("keeping a goal's PDF", () => {
   it("keeps the file under the app's folder, for this computer's user only, and deletes it with the goal", async () => {
     const goal = makeGoal("exam");
-    expect((await keepPdf(goal)).body.pdf).toEqual({ name: "algebra.pdf", pages: 12, bytes: PDF.length, encrypted: false, corrected: false, send: null });
+    expect((await keepPdf(goal)).body.pdf).toEqual({ name: "algebra.pdf", pages: 12, bytes: PDF.length, encrypted: false, corrected: false, send: "pdf" });
     const path = join(pdfsDir(home), `${goal.id}.pdf`);
     expect((await readFile(path)).equals(PDF)).toBe(true);
     expect((await stat(path)).mode & 0o777).toBe(0o600);
@@ -289,6 +343,34 @@ describe("keeping a goal's PDF", () => {
     await send("PUT", `/api/goals/${goal.slug}/sources`, { kind: "syllabus", text: "Another syllabus altogether: Unit 1, tensors." });
     expect(await isMissing(join(pdfsDir(home), `${goal.id}.pdf`))).toBe(true);
     expect((await send("PATCH", `/api/goals/${goal.slug}/pdf`, { send: "pdf" })).status).toBe(404);
+  });
+
+  it("keeps nothing for a goal deleted while its PDF was on the way", async () => {
+    const goal = makeGoal();
+    const saving = savePdf(store, home, goal.id, { name: "a.pdf", pages: 1, encrypted: false, corrected: false, send: null }, PDF, new Date());
+    store.deleteGoal(goal.id);
+    await expect(saving).rejects.toMatchObject({ code: "not_found" });
+    expect(await readdir(pdfsDir(home))).toEqual([]);
+  });
+
+  it("leaves the PDF it had when another can't be kept in its place", async () => {
+    const goal = makeGoal();
+    await keepPdf(goal);
+    store.db.raw.exec("CREATE TRIGGER no_more BEFORE INSERT ON goal_pdfs BEGIN SELECT RAISE(ABORT, 'no room'); END");
+    const another = Buffer.from("%PDF-1.7 another one");
+    await expect(savePdf(store, home, goal.id, { name: "b.pdf", pages: 1, encrypted: false, corrected: false, send: null }, another, new Date())).rejects.toThrow("no room");
+    expect(await readdir(pdfsDir(home))).toEqual([`${goal.id}.pdf`]);
+    expect((await readFile(join(pdfsDir(home), `${goal.id}.pdf`))).equals(PDF)).toBe(true);
+    expect(goalPdf(store, goal.id)).toMatchObject({ name: "algebra.pdf", bytes: PDF.length });
+  });
+
+  it("deletes a sub-goal's when the roadmap above it is started over", async () => {
+    const goal = makeGoal();
+    await keepPdf(goal);
+    const topic = store.createSubgoal(store.addConcept(goal.id, { title: "Vectors", pack: "math", masteryCriteria: "Add vectors" }), null);
+    await keepPdf(topic);
+    expect((await send("POST", `/api/goals/${goal.slug}/plan/redo`, { confirm: true })).status).toBe(200);
+    expect(await readdir(pdfsDir(home))).toEqual([`${goal.id}.pdf`]);
   });
 
   it("refuses what isn't a PDF, or is over 30 MB", async () => {
@@ -360,5 +442,16 @@ describe("what it costs", () => {
     const before = await estimateOf(goal);
     for (let i = 0; i < 4; i++) await ledger.record({ purpose: "plan", provider: "anthropic", model: "claude-opus-5-5", input: 300_000, output: 5000, cacheRead: 0, cacheWrite: 0, durationMs: 1, status: "ok", fallback: false, pdfPages: 80 });
     expect((await estimateOf(goal)).plan).toEqual(before.plan);
+  });
+
+  it("goes by past roadmaps for the text, and counts the PDF's pages without a document's text beside them", async () => {
+    const goal = makeGoal();
+    await keepPdf(goal, { pages: 50 });
+    // (Planned from documents' text: 14,000 tokens in.)
+    for (let i = 0; i < 4; i++) await ledger.record({ purpose: "plan", provider: "anthropic", model: "claude-opus-5-5", input: 14_000, output: 5000, cacheRead: 0, cacheWrite: 0, durationMs: 1, status: "ok", fallback: false });
+    const { pdf } = await estimateOf(goal);
+    // (0.8: the low end of an estimate that goes by history.)
+    expect(pdf.text.tokens[0]).toBe((14_000 + 5000) * 0.8);
+    expect(pdf.pdf.tokens[0]).toBe((2500 + 50 * 3800 + 5000) * 0.8);
   });
 });

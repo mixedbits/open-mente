@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { renameSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Config } from "../config.ts";
@@ -28,7 +30,7 @@ export interface GoalPdf {
   encrypted: boolean;
   /** The learner corrected the text read from it: that text is the document's text from then on. */
   corrected: boolean;
-  /** What the learner chose; null: nothing yet. */
+  /** What the learner chose; null: they were never shown the choice, so only text is sent. */
   send: PlanFrom | null;
 }
 
@@ -49,11 +51,22 @@ export async function savePdf(store: Store, home: string, goalId: string, pdf: O
   if (file.length > MAX_PDF_BYTES) throw new StateError("invalid", "That PDF is over 30 MB.");
   if (!file.subarray(0, 1024).includes("%PDF-")) throw new StateError("invalid", "That file isn't a PDF.");
   await mkdir(pdfsDir(home), { recursive: true, mode: 0o700 });
-  await writeFile(pdfPath(home, goalId), file, { mode: 0o600 });
-  store.db.run(
-    "INSERT OR REPLACE INTO goal_pdfs (goal_id, name, pages, bytes, encrypted, corrected, send, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    goalId, pdf.name, pdf.pages, file.length, pdf.encrypted ? 1 : 0, pdf.corrected ? 1 : 0, pdf.send, now.toISOString(),
-  );
+  // Written beside its place first: the file there now is replaced whole, together with its row, or not at all.
+  const written = `${pdfPath(home, goalId)}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(written, file, { mode: 0o600 });
+    store.db.tx(() => {
+      store.getGoal(goalId); // deleted while the file was on its way: nothing is kept
+      store.db.run(
+        "INSERT OR REPLACE INTO goal_pdfs (goal_id, name, pages, bytes, encrypted, corrected, send, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        goalId, pdf.name, pdf.pages, file.length, pdf.encrypted ? 1 : 0, pdf.corrected ? 1 : 0, pdf.send, now.toISOString(),
+      );
+      renameSync(written, pdfPath(home, goalId));
+    });
+  } catch (err) {
+    await rm(written, { force: true });
+    throw err;
+  }
   return goalPdf(store, goalId)!;
 }
 
@@ -85,17 +98,14 @@ export function pdfReader(config: Config, pdf: Pick<GoalPdf, "pages" | "encrypte
   return provider;
 }
 
-/** The learner's choice, or what stands until they choose: the PDF, unless they corrected its text. */
-export function planFrom(pdf: GoalPdf): PlanFrom {
-  if (pdf.send) return pdf.send;
-  return pdf.corrected ? "text" : "pdf";
-}
-
-/** The goal's PDF when planning its roadmap would send it; null when text is sent. (A research space is planned from its material.) */
+/**
+ * The goal's PDF when planning its roadmap would send it; null when text is sent. It is sent only when the learner chose
+ * that: until they are shown the choice, no file leaves. (A research space is planned from its material.)
+ */
 export function pdfToSend(store: Store, config: Config, goal: Goal): GoalPdf | null {
   if (goal.space) return null;
   const pdf = goalPdf(store, goal.id);
-  if (!pdf || planFrom(pdf) === "text" || !pdfReader(config, pdf)) return null;
+  if (pdf?.send !== "pdf" || !pdfReader(config, pdf)) return null;
   return pdf;
 }
 

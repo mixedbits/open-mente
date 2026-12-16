@@ -1,3 +1,4 @@
+import { removePdfFile } from "../goal/pdf.ts";
 import { z } from "zod";
 import { loadConfig, type Config } from "../config.ts";
 import { judgeTopicFit, topicCandidates } from "../goal/fit.ts";
@@ -122,7 +123,10 @@ async function coverWithGoal(store: Store, home: string, conceptId: string, goal
   const builds = planBuildsFor(store);
   if (sub && builds.cancel(sub.id)) await builds.settled(sub.id);
   const done = store.coverWith(conceptId, goalSlug);
-  if (done.removed) await moveGoalFolderToTrash(home, done.removed.slug, trashStamp());
+  if (done.removed) {
+    await moveGoalFolderToTrash(home, done.removed.slug, trashStamp());
+    await removePdfFile(home, done.removed.id);
+  }
   return done.goalId;
 }
 
