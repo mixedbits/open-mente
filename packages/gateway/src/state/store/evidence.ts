@@ -164,6 +164,24 @@ export function conceptHistory(ctx: StoreContext, conceptId: string): ConceptHis
   return historyOf(evidence, { checkSizes: checkSizesOf(ctx, evidence), placedAt });
 }
 
+/** Where a concept stood at a moment (GI6): its level, score and what was left to the next level, from the work recorded by then. */
+export interface StandingAt {
+  level: Level | null;
+  /** The score (the estimate); null with no graded work by then. */
+  estimate: number | null;
+  next: NextStep | null;
+}
+
+export function standingAt(ctx: StoreContext, conceptId: string, at: string): StandingAt {
+  const when = new Date(at).getTime();
+  const evidence = conceptEvidence(ctx, conceptId).filter((e) => new Date(e.ts).getTime() <= when);
+  const placed = ctx.db.get<{ placed_at: string | null }>("SELECT placed_at FROM concepts WHERE id = ?", ctx.store.studiedAs(conceptId))?.placed_at ?? null;
+  const placedAt = placed && new Date(placed).getTime() <= when ? placed : null;
+  const level = conceptLevel(evidence, { checkSizes: checkSizesOf(ctx, evidence), placedAt });
+  if (!evidence.length) return { level: level.level, estimate: null, next: null };
+  return { level: level.level, estimate: computeMastery(evidence, new Date(at)).estimate, next: nextStepOf(evidence, level, new Map(), new Date(at)) };
+}
+
 /** The open mix-ups that come back across this learner's concepts (GI4). */
 export function recurringMixUps(ctx: StoreContext, learnerId: string): MixUpGroup[] {
   const rows = ctx.db.all<MixUpRow>(

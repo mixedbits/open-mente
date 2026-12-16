@@ -10,6 +10,7 @@ import { QueueProgress } from "./QueueProgress.tsx";
 import { openingText, queueTitle, waitHint } from "./queueItems.ts";
 import { useCheckpointQueue } from "./useCheckpointQueue.ts";
 import { useCheckTools } from "./CheckTools.tsx";
+import { ReportCardButton } from "./reportCard/ReportCardButton.tsx";
 
 /**
  * Which check the page is for: one already made (by its id), or one to make: the starting-point check or a milestone's
@@ -168,7 +169,10 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
                 : "Your next lessons focus on what you missed. Take it again when you're ready."
               : "Your roadmap now starts at your frontier. Answers and solutions are below."}
           </p>
-          <div className="actions"><button type="button" className="btn" onClick={onExit}>Back to goal</button></div>
+          <div className="actions">
+            <button type="button" className="btn" onClick={onExit}>Back to goal</button>
+            {a.kind === "checkpoint" && a.result.passed && a.milestoneId && <ReportCardButton slug={slug} milestoneId={a.milestoneId} />}
+          </div>
         </div>
       )}
 

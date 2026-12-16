@@ -1,5 +1,7 @@
 import type { AssessmentStart } from "../Assessment.tsx";
-import type { GoalSummary, QueueItem } from "../api.ts";
+import { useState } from "react";
+import type { GoalSummary, QueueItem, StoredReportCard } from "../api.ts";
+import { ReportCardDialog } from "../reportCard/ReportCardDialog.tsx";
 import { checkpointItem } from "../queueItems.ts";
 import { EstimateNote } from "../FeatureUsage.tsx";
 import type { useAssessments } from "./assessments.ts";
@@ -14,6 +16,8 @@ interface CheckpointProps {
   onAssessment: (start: AssessmentStart) => void;
   /** The queue's items: the checkpoint being made there says so beside its milestone (CQ1). */
   queue?: readonly QueueItem[];
+  /** This milestone's report cards (GI6), newest first: one for each time it was passed. */
+  cards?: readonly StoredReportCard[];
 }
 
 /** Where the milestone's checkpoint stands: passed, ready to take, or what it waits for. */
@@ -49,7 +53,22 @@ interface Props extends CheckpointProps {
 }
 
 /** A milestone of the roadmap: its concepts' rows, then its checkpoint. */
-export function MilestoneSection({ g, gi, order, rows, summary, assessments, onAssessment, queue }: Props) {
+/** The milestone's report cards (GI6): the current one, and one from before a roadmap change undid its pass. */
+function ReportCardLinks({ cards }: { cards: readonly StoredReportCard[] }) {
+  const [open, setOpen] = useState<StoredReportCard | null>(null);
+  if (!cards.length) return null;
+  const current = cards.find((c) => c.current);
+  const earlier = cards.find((c) => !c.current);
+  return (
+    <span className="report-card-links">
+      {current && <button type="button" className="btn ghost small" onClick={() => setOpen(current)}>Report card</button>}
+      {!current && earlier && <button type="button" className="link" onClick={() => setOpen(earlier)}>Report card from before the roadmap changed</button>}
+      {open && <ReportCardDialog card={open.card} current={open.current} onClose={() => setOpen(null)} />}
+    </span>
+  );
+}
+
+export function MilestoneSection({ g, gi, order, rows, summary, assessments, onAssessment, queue, cards = [] }: Props) {
   return (
     <section className="milestone">
       {g.title && (
@@ -66,7 +85,10 @@ export function MilestoneSection({ g, gi, order, rows, summary, assessments, onA
       {g.checkpoint && (
         <div className="checkpoint-row">
           <p className="checkpoint"><strong>Checkpoint:</strong> {g.checkpoint}</p>
-          <CheckpointStatus g={g} summary={summary} assessments={assessments} onAssessment={onAssessment} {...(queue ? { queue } : {})} />
+          <span className="row-end">
+            <CheckpointStatus g={g} summary={summary} assessments={assessments} onAssessment={onAssessment} {...(queue ? { queue } : {})} />
+            <ReportCardLinks cards={cards} />
+          </span>
         </div>
       )}
     </section>
