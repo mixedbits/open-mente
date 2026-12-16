@@ -806,8 +806,33 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .code-example { margin: 0; padding: 12px 14px; background: var(--surface-2); border-radius: 8px; overflow-x: auto; font-size: 13.5px; line-height: 1.5; }
 
 /* Standing (K1) */
-.standing .subfield-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
-.standing .subfield-head h3 { font-size: 18px; }
+.standing-rows { list-style: none; margin: 0; padding: 0 16px; gap: 0; }
+.standing-row + .standing-row { border-top: 1px solid var(--line); }
+.standing-line { display: grid; grid-template-columns: minmax(0, 1fr) 150px; align-items: center; gap: 16px; padding: 10px 0; }
+.standing-toggle { min-width: 0; display: grid; grid-template-columns: 16px minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(0, 1.3fr); align-items: center; gap: 10px; padding: 6px 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 14.5px; text-align: left; cursor: pointer; }
+.standing-toggle svg { color: var(--faint); transition: transform 0.12s; }
+.standing-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.standing-name { font-weight: 600; overflow-wrap: anywhere; }
+.standing-level { display: flex; flex-wrap: wrap; gap: 6px; }
+.standing-progress { display: grid; gap: 5px; font-size: 13px; }
+.standing-action { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.standing-body { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 4px 0 18px 26px; font-size: 14px; line-height: 1.5; }
+.standing-body .rung { align-self: stretch; }
+.standing-line > .btn { justify-self: end; }
+.standing-body .standing-action { align-items: flex-start; }
+/* (Not the panel's flex column: its gap would show under a closed fold.) */
+.standing details.panel { display: block; }
+.standing details.panel summary { cursor: pointer; }
+.standing details.panel[open] > summary { margin-bottom: 12px; }
+.standing .transcript h3 { margin: 12px 0 6px; font-size: 14px; }
+.connections-body { display: flex; flex-direction: column; gap: 14px; }
+@media (max-width: 900px) {
+  .standing-line { grid-template-columns: 1fr; gap: 8px; }
+  .standing-toggle { grid-template-columns: 16px minmax(0, 1fr) auto; }
+  .standing-progress { grid-column: 2 / -1; }
+  .standing-action { align-items: flex-start; padding-left: 26px; }
+  .standing-line > .btn { justify-self: start; margin-left: 26px; }
+}
 .standing .rung { border-top: 1px solid var(--line); padding-top: 10px; }
 .standing .rung summary { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; cursor: pointer; }
 .standing .rung-capability { margin: 6px 0 4px; }
@@ -815,12 +840,8 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .standing .rung-entries li { display: flex; gap: 8px; line-height: 1.5; }
 .standing .rung-entries li.open { color: var(--muted); }
 .standing .entry-mark { width: 14px; flex: none; text-align: center; color: var(--faint); }
-.standing .rung-entries li.mastered .entry-mark { color: var(--ok); font-weight: 700; }
+.standing .rung-entries li.done .entry-mark { color: var(--ok); font-weight: 700; }
 .standing .rung-entries li.planned .entry-mark { color: var(--accent); }
-.standing .standing-text h2 { font-size: 19px; }
-.standing .standing-text ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 1.5; }
-.standing .standing-text > div + div { border-top: 1px solid var(--line); padding-top: 14px; }
-.standing .exam-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
 .standing .transcript summary { cursor: pointer; display: flex; gap: 10px; align-items: baseline; }
 .standing .transcript ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .standing .transcript li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; line-height: 1.5; }

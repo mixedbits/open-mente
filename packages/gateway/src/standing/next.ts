@@ -49,8 +49,8 @@ export function createNextRungGoal(store: Store, subfieldId: string, now: Date =
   const s = standingView(store, now).flatMap((f) => f.subfields).find((x) => x.id === subfieldId);
   if (!s) throw new StateError("not_found", "Subfield not found.");
   const g = gap(s);
-  if (!g) throw new StateError("conflict", s.rungs && !s.standing?.unwritten ? "You hold the top rung here." : "The syllabus for this subfield isn't written yet.");
-  if (g.entries.length === 0) throw new StateError("conflict", `Nothing is left to study for ${g.rungName}: its syllabus is met.`);
+  if (!g) throw new StateError("conflict", s.rungs && !s.standing?.unwritten ? "You are at the top level here." : "The topics for this subject aren't written yet.");
+  if (g.entries.length === 0) throw new StateError("conflict", `Nothing is left to study for ${g.rungName}: its topics are done.`);
   const profile = store.getProfile();
   const weekly = (profile?.slots ?? []).reduce((m, x) => m + x.minutes, 0) / 60;
   const t = top(s);
@@ -72,7 +72,7 @@ export function createNextRungGoal(store: Store, subfieldId: string, now: Date =
   return store.createGoal({
     kind: s.ladder.id === "practical" ? "skill" : "competence",
     statement,
-    why: `The next rung on my ${s.ladder.name.toLowerCase()} ladder in ${s.name}.`,
+    why: `The next level on my ${s.ladder.name.toLowerCase()} ladder in ${s.name}.`,
     weeklyHours: weekly > 0 ? Math.min(40, Math.max(0.5, Math.round(weekly * 2) / 2)) : 3,
     selfEstimate: t < 0 ? "some" : s.standing!.rusty ? "rusty" : "comfortable",
     selfEstimateNote: clip(t >= 0 ? `Standing: ${level(s, t)} in ${s.name}.` : `Not on the ladder in ${s.name} yet${s.standing!.ahead ? `, but ahead: the ${s.standing!.ahead} syllabus is met` : ""}.`, 500),

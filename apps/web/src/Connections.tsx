@@ -16,6 +16,13 @@ function Pair({ c }: { c: LinkQuestion }) {
   );
 }
 
+/** What the fold says before it is opened. */
+function foldedNote(s: ConnectionsState): string {
+  if (s.open) return "one to answer";
+  if (s.available > 0) return `${s.available} pair${s.available === 1 ? "" : "s"} to connect`;
+  return `${s.answered.length} answered`;
+}
+
 /**
  * Connection questions (N2): link two things you're proficient in. The app picks the pair; the answer
  * is graded against a rubric and kept as evidence for the link only — it never changes your
@@ -29,6 +36,8 @@ export function Connections() {
   const [error, setError] = useState<string | null>(null);
   // The estimate comes with the list only; keep it across answers.
   const [estimate, setEstimate] = useState<Estimate | null>(null);
+  // Folded until opened, or until there is a question to answer.
+  const [unfolded, setUnfolded] = useState(false);
   useEffect(
     () =>
       void api
@@ -36,6 +45,7 @@ export function Connections() {
         .then((s) => {
           setState(s);
           setEstimate(s.estimate ?? null);
+          setUnfolded(!!s.open);
         })
         .catch(() => {}),
     [],
@@ -63,12 +73,14 @@ export function Connections() {
   const latest = state.answered[0];
 
   return (
-    <div className="section connections">
-      <h2>Connections</h2>
-      <div className="panel">
+    <details className="panel connections" open={unfolded} onToggle={(e) => setUnfolded(e.currentTarget.open)}>
+      <summary>
+        <strong>Connection questions</strong> <span className="muted">{foldedNote(state)}</span>
+      </summary>
+      <div className="connections-body">
         <p className="muted">
-          Learning is also linking what you know. A connection question pairs two concepts you're proficient in, from different subfields or goals. Your answer is kept as proof of the link; it
-          never changes your mastery or standing in either concept.
+          Learning is also linking what you know. A connection question pairs two concepts you're proficient in, from different subjects or goals. Your answer is kept as proof of the link; it
+          never changes your level in either concept.
         </p>
         {error && <p className="error-text" role="alert">{error}</p>}
 
@@ -134,6 +146,6 @@ export function Connections() {
           </details>
         )}
       </div>
-    </div>
+    </details>
   );
 }

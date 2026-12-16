@@ -178,13 +178,13 @@ export class StandingExams {
   /** The rung a standing exam would confirm: the one held, if it isn't examined yet and isn't rusty. */
   ready(s: SubfieldView): ExamReady {
     const st = s.standing;
-    if (!st || !s.rungs) return { rung: null, reason: "The syllabus isn't written yet." };
-    if (st.held < 0) return { rung: null, reason: "Reach a rung first: a standing exam confirms one you hold." };
-    if (st.examined !== null && st.examined >= st.held) return { rung: null, reason: "Your rung is examined. Reach the next one to take its exam." };
-    if (st.rusty) return { rung: null, reason: "This rung is rusty: review first, then take its exam." };
+    if (!st || !s.rungs) return { rung: null, reason: "This subject's topics aren't written yet." };
+    if (st.held < 0) return { rung: null, reason: "Reach a level first: a standing exam confirms the one you are at." };
+    if (st.examined !== null && st.examined >= st.held) return { rung: null, reason: "This level is confirmed by exam. Reach the next one to take its exam." };
+    if (st.rusty) return { rung: null, reason: "This level needs review: do that first, then take its exam." };
     if (this.#d.store.db.get("SELECT 1 FROM standing_exams WHERE subfield_id = ? AND status = 'grading' AND learner_id = (SELECT id FROM learners WHERE current = 1)", s.id)) return { rung: null, reason: "An exam in this subfield is being scored." };
     if (originalWorkOnly(s.ladder.id, st.held)) return { rung: st.held, name: rungAt(s.rungs, st.held)!.name, originalWork: true };
-    if (this.#pick(s, st.held).length < MIN_CONCEPTS) return { rung: null, reason: "Not enough testable concepts on this rung yet." };
+    if (this.#pick(s, st.held).length < MIN_CONCEPTS) return { rung: null, reason: "Not enough concepts to test at this level yet." };
     return { rung: st.held, name: rungAt(s.rungs, st.held)!.name, originalWork: false };
   }
 
@@ -231,7 +231,7 @@ export class StandingExams {
     const original = ready.originalWork;
     // Original work hangs on one concept of the rung (items belong to concepts): its first mastered one.
     const anchorId = original ? rungAt(s.rungs, ready.rung)!.entries.flatMap((e) => e.concepts).find((c) => c.mastered && !c.expanded)?.id : undefined;
-    if (original && !anchorId) throw new StateError("conflict", "No mastered concept on this rung to attach the work to.");
+    if (original && !anchorId) throw new StateError("conflict", "No proficient concept at this level to attach the work to.");
     const picks = original ? [store.conceptWithGoal(anchorId!)] : this.#pick(s, ready.rung);
     const minutes = original ? ORIGINAL_WORK_MINUTES : Math.max(10, Math.round(picks.reduce((m, p) => m + (packFor(p.concept)!.minutesPerItem ?? 5), 0) * 1.5));
 
@@ -446,7 +446,7 @@ export class StandingExams {
         confirmed = update.changes > 0;
       }
       let outcome = "not passed yet";
-      if (passed) outcome = confirmed ? "passed; the rung is examined" : "passed; it counts once the rung is reached";
+      if (passed) outcome = confirmed ? "passed; the level is confirmed" : "passed; it counts once the level is reached";
       const goals = new Set(items.map((it) => store.conceptWithGoal(it.conceptId).goal.id));
       for (const g of goals) {
         store.addJournal(g, "assessment", `${exam.kind === "original_work" ? "Original work" : "Standing exam"}, ${exam.subfieldName} — ${exam.rungName}: ${Math.round(score * 100)}% — ${outcome}.`);

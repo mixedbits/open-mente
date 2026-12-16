@@ -1,0 +1,214 @@
+import { useId, useState } from "react";
+import { LuChevronRight } from "react-icons/lu";
+import * as api from "./api.ts";
+import type { Estimate, ExamReady, StandingDiversity, StandingEntry, StandingExamView, StandingGap, StandingRung, StandingSubfield } from "./api.ts";
+import { EstimateNote } from "./FeatureUsage.tsx";
+import type { StandingExamStart } from "./StandingExam.tsx";
+import { isConfirmed, levelName, nextAction, progressOf, reached, type RowAction } from "./standingRows.ts";
+
+interface Props {
+  s: StandingSubfield;
+  ready: ExamReady | undefined;
+  latest: Omit<StandingExamView, "items"> | undefined;
+  gap: StandingGap | undefined;
+  diversity: StandingDiversity | undefined;
+  examEstimate: Estimate | undefined;
+  onExam: (x: StandingExamStart) => void;
+  onGoal: (slug: string) => void;
+}
+
+/** One subject on the Standing page (SN5): its level, how far the next one is and the one thing to do next; opened, everything behind that. */
+export function StandingRow(props: Props) {
+  const { s, ready, latest, gap } = props;
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  const action = nextAction(ready, latest, gap);
+  return (
+    <li className="standing-row">
+      <div className="standing-line">
+        <button type="button" className="standing-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
+          <LuChevronRight aria-hidden="true" />
+          <span className="standing-name">{s.name}</span>
+          <LevelBadges s={s} />
+          <ProgressToNext s={s} />
+        </button>
+        {action && <ActionButton {...props} action={action} />}
+      </div>
+      {open && (
+        <div id={bodyId} className="standing-body">
+          <Details {...props} action={action} />
+        </div>
+      )}
+    </li>
+  );
+}
+
+function LevelBadges({ s }: { s: StandingSubfield }) {
+  const { rusty, ahead } = s.standing ?? {};
+  const confirmed = isConfirmed(s);
+  return (
+    <span className="standing-level">
+      <span className={`badge ${reached(s) >= 0 ? "ok" : "muted"}`}>{levelName(s)}</span>
+      {confirmed && <span className="badge soft">confirmed by exam</span>}
+      {ahead && <span className="badge soft" title={`The ${ahead} topics are done already; a level before it isn't yet.`}>ahead</span>}
+      {rusty && <span className="badge muted" title="Your recent work has slipped below this level. Reviews bring it back.">needs review</span>}
+    </span>
+  );
+}
+
+function ProgressToNext({ s }: { s: StandingSubfield }) {
+  const progress = progressOf(s);
+  if (!progress) return <span className="standing-progress muted">{noProgressText(s)}</span>;
+  return (
+    <span className="standing-progress">
+      <span className="bar" aria-hidden="true"><span style={{ width: `${Math.round(progress.share * 100)}%` }} /></span>
+      <span className="muted">{progress.text}</span>
+    </span>
+  );
+}
+
+function noProgressText(s: StandingSubfield): string {
+  if (!s.standing) return "Topics not written yet";
+  if (s.standing.unwritten) return `${s.standing.unwritten} topics not written yet`;
+  return "Top level reached";
+}
+
+/** The button for what a row offers, with its cost where a model is used. */
+function ActionButton({ s, action, examEstimate, onExam, onGoal }: Props & { action: RowAction }) {
+  if (action.kind === "plan") return <PlanGoal s={s} gap={action.gap} onGoal={onGoal} />;
+  if (action.kind === "continue-exam") {
+    return <button type="button" className="btn small" onClick={() => onExam({ id: action.exam.id })}>{action.exam.kind === "original_work" ? "Continue the work" : "Continue the exam"}</button>;
+  }
+  const { name, originalWork } = action.ready;
+  return (
+    <span className="standing-action">
+      <button type="button" className="btn small" onClick={() => onExam({ subfieldId: s.id, subfieldName: s.name, rungName: name, originalWork, estimate: examEstimate ?? null })}>
+        {originalWork ? "Start the original work" : "Take the exam"}
+      </button>
+      <EstimateNote estimate={examEstimate} />
+    </span>
+  );
+}
+
+/** A goal for the next level, made in one click (K5). */
+function PlanGoal({ s, gap, onGoal }: { s: StandingSubfield; gap: StandingGap; onGoal: (slug: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  function plan() {
+    setBusy(true);
+    setError(null);
+    api.createNextRungGoal(s.id).then((g) => onGoal(g.slug), (e: Error) => {
+      setError(e.message);
+      setBusy(false);
+    });
+  }
+  return (
+    <span className="standing-action">
+      <button type="button" className="btn secondary small" disabled={busy} title={`Makes a goal from the ${gap.rungName} topics still open`} aria-label={`Plan a goal for ${gap.rungName}`} onClick={plan}>
+        {busy ? "Creating…" : "Plan a goal"}
+      </button>
+      {error && <span className="error-text" role="alert">{error}</span>}
+    </span>
+  );
+}
+
+function Details({ s, ready, gap, diversity, action, onGoal }: Props & { action: RowAction | null }) {
+  const uncovered = gap?.entries.filter((e) => !e.inGoals).length ?? 0;
+  return (
+    <>
+      <p className="muted">
+        {s.conceptCount} concept{s.conceptCount === 1 ? "" : "s"} in your goals · {s.ladder.name} levels
+      </p>
+      {gap && gap.entries.length > 0 && (
+        <p className="next-rung">
+          <strong>Next: {gap.rungName}.</strong> {gap.needed} more topic{gap.needed === 1 ? "" : "s"}, out of {gap.entries.length} still open{inGoalsNote(uncovered)}
+        </p>
+      )}
+      <ExamNote s={s} ready={ready} />
+      {/* (The row has room for one button: an exam takes it, and the goal is planned from here.) */}
+      {gap && uncovered > 0 && action?.kind !== "plan" && <PlanGoal s={s} gap={gap} onGoal={onGoal} />}
+      <StudiedFrom d={diversity} />
+      {s.rungs?.map((r) => <Level key={r.rung} level={r} open={r.rung === s.standing?.next?.rung} />)}
+    </>
+  );
+}
+
+function inGoalsNote(uncovered: number): string {
+  if (uncovered === 0) return ", all in your goals already.";
+  return ` (${uncovered} not in any of your goals yet).`;
+}
+
+/** What the exam for the level reached is, or why there isn't one now. Nothing before the first level. */
+function ExamNote({ s, ready }: { s: StandingSubfield; ready: ExamReady | undefined }) {
+  if (!ready || reached(s) < 0) return null;
+  if (ready.rung === null) return <p className="muted">{ready.reason}</p>;
+  return (
+    <p className="muted">
+      {ready.originalWork
+        ? `To confirm ${ready.name}: one open problem that needs original work, with a week to hand it in.`
+        : `To confirm ${ready.name}: a timed, closed-book exam on its topics.`}
+    </p>
+  );
+}
+
+const TRY_ANOTHER_KIND: Record<string, string> = {
+  lesson: "Add a book, paper or video to this goal's resources and assign it as a reading, or answer a connection question.",
+  link: "Study it directly too: a lesson on one of its concepts, or one of your resources.",
+};
+
+/** What you've studied this subject from (N3). One kind of source alone is a weak base. */
+function StudiedFrom({ d }: { d: StandingDiversity | undefined }) {
+  if (!d || d.kinds.length === 0) return null;
+  return (
+    <p className={`studied-from${d.single ? " single" : ""}`}>
+      <span className="muted">Studied from: {d.kinds.map((k) => `${k.label} (${k.count})`).join(", ")}.</span>
+      {d.single && <span> One kind of resource so far. {TRY_ANOTHER_KIND[d.kinds[0]!.kind] ?? "Try a different kind too: another of your resources, or a connection question."}</span>}
+    </p>
+  );
+}
+
+const TOPIC_MARK = { done: { mark: "✓", label: "Proficient" }, planned: { mark: "◐", label: "In your goals" }, open: { mark: "·", label: "Not yet in your goals" } };
+
+function topicState(e: StandingEntry): keyof typeof TOPIC_MARK {
+  if (e.mastered) return "done";
+  return e.concepts.length > 0 ? "planned" : "open";
+}
+
+function Topic({ entry }: { entry: StandingEntry }) {
+  const state = topicState(entry);
+  return (
+    <li className={state}>
+      <span className="entry-mark" aria-label={TOPIC_MARK[state].label}>{TOPIC_MARK[state].mark}</span>
+      <span>
+        {entry.text}
+        {entry.concepts.map((c) => (
+          <span key={c.id} className="tag" title={`From your goal: ${c.goalSlug}${c.coverage === "part" ? " — covers part of this" : ""}`}>
+            {c.mastered ? "✓ " : ""}
+            {c.title}
+            {c.coverage === "part" ? " (part)" : ""}
+          </span>
+        ))}
+      </span>
+    </li>
+  );
+}
+
+/** One level and its topics. */
+function Level({ level, open }: { level: StandingRung; open: boolean }) {
+  const planned = level.entries.filter((e) => topicState(e) === "planned").length;
+  return (
+    <details className="rung" open={open}>
+      <summary>
+        <strong>{level.name}</strong>
+        {level.met && <span className="badge ok">reached</span>}
+        <span className="muted">
+          {level.masteredCount} of {level.entries.length} topics{planned > 0 ? ` · ${planned} in your goals` : ""}
+        </span>
+      </summary>
+      <p className="muted rung-capability">{level.capability}</p>
+      <ul className="rung-entries">
+        {level.entries.map((e) => <Topic key={e.id} entry={e} />)}
+      </ul>
+    </details>
+  );
+}

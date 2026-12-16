@@ -28,13 +28,8 @@ export interface StandingOf {
   next: { rung: number; name: string; entriesLeft: number } | null;
   /** In kindergarten to grade 8: a rung met above the one held, with one in between not met yet. */
   ahead: string | null;
-}
-export interface StandingText {
-  field: string;
-  headline: string;
-  summary: string;
-  rusty: string | null;
-  details: string[];
+  /** The level your ladder starts at, when its topics aren't written yet. */
+  unwritten: string | null;
 }
 export interface StandingSubfield {
   id: string;
@@ -87,7 +82,6 @@ export interface StandingState {
   fields: { field: string; subfields: StandingSubfield[] }[];
   /** Open mix-ups that come back across concepts, grouped (GI4). */
   mixUps?: MixUpGroup[];
-  text: StandingText[];
   /** Tokens and cost of the standing features so far. */
   usage: FeatureUsage;
   /** What the next actions would cost; null without a model. */

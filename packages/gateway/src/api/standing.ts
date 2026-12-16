@@ -5,7 +5,6 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import { CancelledError, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { StandingExams, type ExamRow } from "../standing/exams.ts";
 import { Fields } from "../standing/fields.ts";
-import { fieldText } from "../standing/text.ts";
 import { createNextRungGoal, gap } from "../standing/next.ts";
 import { diversity } from "../standing/diversity.ts";
 import { estimateExam, estimateOriginalWork, estimateSorting, featureUsage, STANDING_FEATURES } from "../usage/features.ts";
@@ -164,7 +163,6 @@ async function standingBody(ctx: StandingContext) {
     fields: view,
     /** Open mix-ups that come back across concepts, grouped (GI4). */
     mixUps: learner ? store.recurringMixUps(learner.id) : [],
-    text: view.map(fieldText).filter(Boolean),
     pending: fields.pending(),
     prepare: fields.state,
     /** Per subfield: which kinds of node it was studied from (N3). Absent until something was studied. */
