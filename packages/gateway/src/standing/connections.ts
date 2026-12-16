@@ -205,7 +205,7 @@ export class Connections {
     return { open: open ? this.#view(open) : null, answered: rows.filter((r) => r.status === "answered").map((r) => this.#view(r)), available: this.candidates().length };
   }
 
-  /** Proven links, for the map (N5) and network diversity (N3). */
+  /** Proven links. */
   proven(): { a: ConceptRef; b: ConceptRef; score: number }[] {
     return this.list()
       .answered.filter((c) => c.proven)

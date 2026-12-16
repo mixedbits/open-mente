@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { AssessmentStart } from "../Assessment.tsx";
 import * as api from "../api.ts";
-import type { ConceptView, GoalEstimate, GoalSummary } from "../api.ts";
+import type { ConceptView, GoalEstimate, GoalSummary, QueueItem } from "../api.ts";
+import { checkpointItem } from "../queueItems.ts";
 import { formatTokens, formatUsd } from "../api.ts";
 import { CostHint, noPriceNote, RoadmapCost } from "../CostEstimate.tsx";
 import { EstimateNote } from "../FeatureUsage.tsx";
@@ -92,18 +93,30 @@ function CostFact({ estimate, costLine, concepts }: { estimate: GoalEstimate | n
   );
 }
 
-function StartingPoint({ assess, openOf, onAssessment }: { assess: NonNullable<Assessments["assess"]>; openOf: Assessments["openOf"]; onAssessment: (start: AssessmentStart) => void }) {
+/** What the Starting point line says: the check to take, the one being made in the queue (PQ2), or the one waiting to be finished. */
+function startingPointText(open: boolean, making: QueueItem | null): string {
+  if (open) return "Your starting-point check is waiting to be finished.";
+  if (making?.state === "failed") return "Your starting-point check couldn’t be made: open it to try again.";
+  if (making) return "Your starting-point check is being made. The note at the bottom of the window says when it’s ready.";
+  return "A 10-minute check: concepts you already know are placed out, and lessons start past them.";
+}
+
+function StartingPoint({ assess, openOf, onAssessment, making }: { assess: NonNullable<Assessments["assess"]>; openOf: Assessments["openOf"]; onAssessment: (start: AssessmentStart) => void; /** Its item in the queue, while it is made there (PQ2). */ making: QueueItem | null }) {
+  const open = openOf("diagnostic");
+  const startOrFollow = () => {
+    if (open) onAssessment({ id: open.id });
+    else onAssessment({ kind: "diagnostic", following: !!making });
+  };
+  let label = "Start the check";
+  if (open) label = "Continue";
+  else if (making) label = "Open";
   return (
     <div className="fact fact-row diagnostic">
       <span className="fact-label">Starting point</span>
-      <span className="fact-value">
-        {openOf("diagnostic") ? "Your starting-point check is waiting to be finished." : "A 10-minute check: concepts you already know are placed out, and lessons start past them."}
-      </span>
+      <span className={`fact-value${making && !open && making.state !== "failed" ? " thinking" : ""}`}>{startingPointText(!!open, making)}</span>
       <span className="fact-cta">
-        {!openOf("diagnostic") && <EstimateNote estimate={assess?.estimates?.diagnostic} />}
-        <button type="button" className="btn secondary small" onClick={() => onAssessment(openOf("diagnostic") ? { id: openOf("diagnostic")!.id } : { kind: "diagnostic" })}>
-          {openOf("diagnostic") ? "Continue" : "Start the check"}
-        </button>
+        {!open && !making && <EstimateNote estimate={assess?.estimates?.diagnostic} />}
+        <button type="button" className="btn secondary small" onClick={startOrFollow}>{label}</button>
       </span>
     </div>
   );
@@ -152,9 +165,11 @@ interface Props extends RebuildFactProps {
   onChanged: () => void;
   onEditStudyTimes: () => void;
   onAssessment: (start: AssessmentStart) => void;
+  /** The queue's items: the starting-point check being made there says so on its line (PQ2). */
+  queue: readonly QueueItem[];
 }
 
-export function PlanFacts({ summary, estimate, assessments, testable, rebuilder, confirmRebuild, setConfirmRebuild, onChanged, onEditStudyTimes, onAssessment }: Props) {
+export function PlanFacts({ summary, estimate, assessments, testable, rebuilder, confirmRebuild, setConfirmRebuild, onChanged, onEditStudyTimes, onAssessment, queue }: Props) {
   const { goal, concepts, plan } = summary;
   const { assess, openOf, diagnosticDone } = assessments;
   // The plan's facts in a line each (the detail opens under it).
@@ -164,7 +179,7 @@ export function PlanFacts({ summary, estimate, assessments, testable, rebuilder,
     <section className="panel plan-facts" aria-label="About this plan">
       {plan?.status === "approved" && <TimeFact goal={goal} plan={plan} fitFlag={fitFlag(tf)} onChanged={onChanged} onEditStudyTimes={onEditStudyTimes} />}
       {(cost || estimate) && <CostFact estimate={estimate} costLine={cost} concepts={concepts} />}
-      {assess && !diagnosticDone && testable && <StartingPoint assess={assess} openOf={openOf} onAssessment={onAssessment} />}
+      {assess && !diagnosticDone && testable && <StartingPoint assess={assess} openOf={openOf} onAssessment={onAssessment} making={checkpointItem(queue, goal.slug, null)} />}
       {summary.canRebuild && <RebuildFact rebuilder={rebuilder} confirmRebuild={confirmRebuild} setConfirmRebuild={setConfirmRebuild} />}
     </section>
   );

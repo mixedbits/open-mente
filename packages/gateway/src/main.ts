@@ -70,8 +70,9 @@ const assessments = new Assessments({ store, streamer, verifier, art });
 const lessonQueue = new LessonQueue(store, preparer, {
   studyable: (goalId, conceptId) => whyNotStudyable(store, goalId, conceptId),
   buildPlan: planBuilder({ store, streamer, home }),
-  // The learner gave the pledge, where one is needed, when the checkpoint was put in the queue (CQ1).
-  buildCheckpoint: async (goalId, milestoneId, signal, onProgress) => assessments.create(store.getGoal(goalId), "checkpoint", milestoneId, await loadConfig(home), onProgress, signal, true),
+  // The learner gave the pledge, where one is needed, when the check was put in the queue (CQ1). No milestone: the
+  // starting-point check (PQ2).
+  buildCheckpoint: async (goalId, milestoneId, signal, onProgress) => assessments.create(store.getGoal(goalId), milestoneId ? "checkpoint" : "diagnostic", milestoneId, await loadConfig(home), onProgress, signal, true),
   ...queueGap(),
 });
 /** The queue's rest between builds, when one is set (OPENMENTE_QUEUE_GAP_MS); otherwise its own. */

@@ -56,7 +56,7 @@ export function costText(e: Estimate, per = ""): string {
 /** Which models an estimate has no price for, as a note; null when every model has one (or costs nothing). */
 export function noPriceNote(e: Estimate): string | null {
   if (!hasNoPrice(e)) return null;
-  return `No price is set for ${list(e.unpriced)}. Set one under Usage & cost to see what things cost.`;
+  return `No price is set for ${list(e.unpriced)}. Set one in Settings, under Usage & cost, to see what things cost.`;
 }
 
 /** The tooltip: tokens when the text shows a cost, and which models the estimate is for. */
@@ -67,7 +67,7 @@ export function modelsText(e: Estimate): string {
   if (part) return `${tokenRange(e.tokens)} ${models}. The price is for ${part.work} (${list(part.refs)}); ${list(e.free)} cost${e.free.length === 1 ? "s" : ""} nothing.`;
   if (priced(e)) return `${tokenRange(e.tokens)} ${models}`.trim();
   // A paid model with no price: the tokens are shown; the hover says why there is no cost, and where to set one.
-  if (hasNoPrice(e)) return `No price set for ${list(e.unpriced)}. Set one under Usage & cost.`;
+  if (hasNoPrice(e)) return `No price set for ${list(e.unpriced)}. Set one in Settings, under Usage & cost.`;
   return models ? `W${models.slice(1)}` : "";
 }
 

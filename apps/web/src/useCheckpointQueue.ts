@@ -3,7 +3,7 @@ import * as api from "./api.ts";
 import type { AssessmentView, LessonQueueView, QueueItem } from "./api.ts";
 import { checkpointItem, itemProgress, type ItemProgress } from "./queueItems.ts";
 
-/** Where a milestone's checkpoint stands while it is made through the queue (CQ1). */
+/** Where a check stands while it is made through the queue: a milestone's checkpoint (CQ1), or the starting-point check (PQ2). */
 export type CheckpointStatus =
   | { kind: "idle" }
   /** In the queue behind something else, or being made. `progress`: its item, for the line the queue shows about it. */
@@ -19,22 +19,24 @@ const POLL_MS = 2000;
 
 function statusOf(view: LessonQueueView, item: QueueItem): CheckpointStatus {
   const progress = itemProgress(view, item);
-  if (item.state === "failed") return { kind: "failed", message: item.message ?? "The checkpoint couldn't be made.", progress };
+  if (item.state === "failed") return { kind: "failed", message: item.message ?? "The check couldn't be made.", progress };
   if (item.state === "ready") return { kind: "ready", progress };
   return { kind: "making", progress };
 }
 
 /**
- * A milestone's checkpoint, made through the lesson queue (CQ1) so it keeps being made whatever page is open.
+ * A check made through the lesson queue, so it keeps being made whatever page is open: a milestone's checkpoint (CQ1),
+ * or with no milestone the goal's starting-point check (PQ2).
  *
- * Once `go` is set (the learner pressed Start, with the pledge where one is needed), the checkpoint is put in the
+ * Once `go` is set (the learner pressed Start, with the pledge where one is needed), the check is put in the
  * queue, once, and every couple of seconds the queue's item for it is looked at:
- * - ready: the page takes the checkpoint (`onReady`), and the item is taken out of the queue;
+ * - ready: the page takes the check (`onReady`), and the item is taken out of the queue;
  * - waiting, being made or failed: the status says so;
  * - gone before it was ready (the learner cancelled it): the status is "stopped", and `retry` puts it in again.
  */
 export function useCheckpointQueue(opts: {
   slug: string;
+  /** The milestone whose checkpoint it is; null for the starting-point check. */
   milestoneId: string | null;
   go: boolean;
   pledge: boolean;
@@ -50,7 +52,7 @@ export function useCheckpointQueue(opts: {
   latest.current = opts;
 
   useEffect(() => {
-    if (!go || !milestoneId) return;
+    if (!go) return;
     let live = true;
     let busy = false;
     let asked = false;
@@ -68,16 +70,16 @@ export function useCheckpointQueue(opts: {
 
     async function ask() {
       asked = true;
-      const view = await api.queueCheckpoint(slug, milestoneId!, latest.current.pledge);
+      const view = await api.queueCheckpoint(slug, milestoneId, latest.current.pledge);
       latest.current.onChanged?.();
-      const item = checkpointItem(view.items, slug, milestoneId!);
+      const item = checkpointItem(view.items, slug, milestoneId);
       if (live && item) setStatus(statusOf(view, item));
     }
 
     async function look() {
       const view = await api.getLessonQueue();
       if (!live) return;
-      const item = checkpointItem(view.items, slug, milestoneId!);
+      const item = checkpointItem(view.items, slug, milestoneId);
       if (item?.state === "ready" && item.assessmentId) {
         setStatus(statusOf(view, item));
         // (If taking it fails, the next look takes it again.)
@@ -109,9 +111,8 @@ export function useCheckpointQueue(opts: {
     };
   }, [slug, milestoneId, go, attempt]);
 
-  /** Put the checkpoint in the queue again (after a failure, or after it was cancelled), and follow it anew. */
+  /** Put the check in the queue again (after a failure, or after it was cancelled), and follow it anew. */
   function retry() {
-    if (!milestoneId) return;
     setStatus({ kind: "idle" });
     void api
       .queueCheckpoint(slug, milestoneId, latest.current.pledge)

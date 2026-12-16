@@ -6,7 +6,7 @@ import { isCheckpoint } from "../queueItems.ts";
 /** The goal's checks (the starting-point check and the milestones' checkpoints): which are open, ready or done. */
 export function useAssessments(goal: GoalSummary["goal"], summary: GoalSummary, concepts: ConceptView[], queue: readonly QueueItem[] = []) {
   const [assess, setAssess] = useState<Awaited<ReturnType<typeof api.listAssessments>> | null>(null);
-  // Read again when a checkpoint of this goal changes in the queue (it is made there, CQ1): once ready, it is open.
+  // Read again when a check of this goal changes in the queue (a checkpoint, CQ1, or the starting-point check, PQ2): once ready, it is open.
   const checkpoints = queue.filter((i) => isCheckpoint(i) && i.goalSlug === goal.slug).map((i) => `${i.id}:${i.state}`).join(",");
   useEffect(() => {
     if (concepts.length) api.listAssessments(goal.slug).then(setAssess).catch(() => setAssess(null));

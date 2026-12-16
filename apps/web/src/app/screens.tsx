@@ -2,7 +2,6 @@ import type { ReactElement } from "react";
 import * as api from "../api.ts";
 import { ConnectModel } from "../ConnectModel.tsx";
 import { Home } from "../Home.tsx";
-import { LearningMap } from "../LearningMap.tsx";
 import { LessonQueue } from "../LessonQueue.tsx";
 import { ModelSettings } from "../ModelSettings.tsx";
 import { ProfileForm } from "../ProfileForm.tsx";
@@ -145,8 +144,6 @@ export function screenFor(app: AppState, actions: AppActions): ReactElement | nu
       return practiceScreen(app, actions);
     case "assessment":
       return assessmentScreen(app, actions);
-    case "map":
-      return <LearningMap />;
     case "queue":
       return queueScreen(app, actions);
     case "reader":
