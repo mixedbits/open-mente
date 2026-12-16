@@ -2616,6 +2616,9 @@ try {
   // Next rung (K5): the gap becomes a goal in one click; its roadmap is reviewed like any other.
   await page.getByRole("button", { name: "Standing", exact: true }).click();
   const planNext = page.getByRole("button", { name: /^Plan a goal for / }).first();
+  await written.first().waitFor({ timeout: 30_000 });
+  // A row that offers an exam has Plan a goal behind it.
+  if (!(await planNext.count())) await page.locator(".standing-toggle").first().click();
   await planNext.waitFor({ timeout: 30_000 });
   log(`next level: ${await planNext.innerText()}`);
   await planNext.click();

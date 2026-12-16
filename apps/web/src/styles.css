@@ -842,7 +842,6 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .standing .entry-mark { width: 14px; flex: none; text-align: center; color: var(--faint); }
 .standing .rung-entries li.done .entry-mark { color: var(--ok); font-weight: 700; }
 .standing .rung-entries li.planned .entry-mark { color: var(--accent); }
-.standing .transcript summary { cursor: pointer; display: flex; gap: 10px; align-items: baseline; }
 .standing .transcript ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .standing .transcript li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; line-height: 1.5; }
 .standing .transcript .tag { margin-left: 0; }
