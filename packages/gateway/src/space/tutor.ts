@@ -12,6 +12,7 @@ import { SentenceScanner } from "./scanner.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { DEPTH_INFO } from "./space.ts";
 import { audienceLines } from "../learner/band.ts";
+import { aboutLearnerLine, optionalLine } from "../learner/about.ts";
 
 /** What the text before a document's first heading is called, as in a space's contents. */
 const OPENING = "Opening";
@@ -204,6 +205,7 @@ export async function askTutor(
   const user = [
     `The document: ${clean(goal.statement)}. The learner wants to understand it at this level: ${level.label} (able to ${level.can}). Pitch the reply to that. Answer in this language: ${goal.language}.`,
     ...audienceLines(goal),
+    ...optionalLine(aboutLearnerLine(goal)),
     // Each turn on one line, and cut: a long reply can't crowd the passages out or pass for another speaker.
     // A reply's suggested goals go along by name, so "why the second one?" has something to refer to.
     ...(before.length ? ["", "The conversation so far:", ...before.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${flat(m.text).slice(0, TURN_CHARS)}${m.quote ? ` (about: "${flat(m.quote).slice(0, 200)}")` : ""}${m.goals.length ? ` (goals suggested: ${m.goals.map((g) => flat(g.title)).join("; ")})` : ""}`)] : []),

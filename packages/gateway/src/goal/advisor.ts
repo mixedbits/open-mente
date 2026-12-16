@@ -1,4 +1,5 @@
 import { audienceLines } from "../learner/band.ts";
+import { aboutLearnerLine, optionalLine } from "../learner/about.ts";
 import { SUGGEST_GOALS_RULE } from "../session/suggested.ts";
 import { StateError, type Goal, type Learner, type Store } from "../state/store.ts";
 
@@ -79,6 +80,7 @@ export function advisorSystemPrompt(store: Store, learner: Learner): string {
     goalsForAdvisor(store, learner.id),
     `Reply in the learner's language (${learner.language}).`,
     ...audienceLines({ audienceGrade: learner.grade }),
+    ...optionalLine(aboutLearnerLine({ learnerAbout: learner.about })),
   ].join("\n");
 }
 
