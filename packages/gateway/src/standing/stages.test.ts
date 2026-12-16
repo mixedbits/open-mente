@@ -258,17 +258,41 @@ describe("a grade that changes", () => {
     expect(brief(w)).toContain("toward High-school student");
   });
 
-  it("moved down: a rung earned stays, and isn't rusty for a stage it was never asked for", () => {
+  it("set late or moved down: a rung earned from a higher start is set aside, and is back when the grade is", () => {
+    learner(null);
+    subfield();
+    const w = work(HIGH_SCHOOL);
+    expect(shown().standing).toMatchObject({ held: HIGH_SCHOOL });
+    store.db.run("UPDATE standing SET examined_rung = held_rung");
+    setGrade("7");
+    expect(shown().standing).toMatchObject({ held: -1, examined: null, rusty: false, ahead: "High-school student", next: { name: "Middle school" } });
+    expect(brief(w)).not.toMatch(/Their standing in Probability: high-school/);
+    setGrade("12");
+    expect(shown().standing).toMatchObject({ held: HIGH_SCHOOL, examined: HIGH_SCHOOL, rusty: false });
+  });
+
+  it("set late: the rung counts once the stage below it is met, and then stays when that fades", () => {
     learner(null);
     subfield();
     work(HIGH_SCHOOL);
     expect(shown().standing).toMatchObject({ held: HIGH_SCHOOL });
     setGrade("7");
+    expect(shown().standing).toMatchObject({ held: -1 });
+    work(MIDDLE);
     expect(shown().standing).toMatchObject({ held: HIGH_SCHOOL, rusty: false });
     const later = new Date(Date.now() + 90 * 86_400_000);
     expect(shown(later).standing).toMatchObject({ held: HIGH_SCHOOL, rusty: true });
-    setGrade("12");
-    expect(shown().standing).toMatchObject({ held: HIGH_SCHOOL, rusty: false });
+  });
+
+  it("a grade cleared for a moment gives no rung", () => {
+    learner("8");
+    subfield();
+    work(HIGH_SCHOOL);
+    expect(shown().standing).toMatchObject({ held: -1 });
+    setGrade(null);
+    expect(shown().standing).toMatchObject({ held: HIGH_SCHOOL });
+    setGrade("8");
+    expect(shown().standing).toMatchObject({ held: -1, ahead: "High-school student" });
   });
 });
 
@@ -401,7 +425,7 @@ describe("two learners of different ages in one subfield", () => {
 });
 
 describe("a database from before the two rungs", () => {
-  const BEFORE = 59;
+  const BEFORE = 60;
   const T = "2026-12-01T00:00:00Z";
 
   /** Ada (no grade) and Maya (grade 7), both high-school students in Probability with a passed exam; Maya has another exam open. */

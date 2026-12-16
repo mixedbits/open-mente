@@ -235,11 +235,14 @@ type StandingRow = { held_rung: number; examined_rung: number | null; earned_fro
 function standingOf(store: Store, learnerId: string, sub: { id: string; ladderId: string; start: number }, rungs: RungView[], row: StandingRow | undefined, now: Date): StandingOf {
   const { start } = sub;
   const provisional = provisionalRung(rungs, start);
-  let held = row?.held_rung ?? -1;
-  let examined = row?.examined_rung ?? null;
-  let earnedFrom = row?.earned_from ?? start;
-  if (provisional > held) {
-    held = provisional;
+  // Earned when the ladder started higher (a grade set late, or wrong before): it counts once the rungs now below it are
+  // met. Until then it is left as it is stored, so it is back if the ladder starts there again.
+  const setAside = !!row && !allMet(rungs, start, row.earned_from);
+  let held = setAside ? provisional : (row?.held_rung ?? -1);
+  let examined = setAside ? null : (row?.examined_rung ?? null);
+  let earnedFrom = setAside ? start : (row?.earned_from ?? start);
+  if (!setAside && (provisional > held || earnedFrom > start)) {
+    held = Math.max(held, provisional);
     earnedFrom = start;
     examined = passedExam(store, learnerId, sub.id, held) ?? examined;
     store.db.run(
@@ -267,6 +270,12 @@ function standingOf(store: Store, learnerId: string, sub: { id: string; ladderId
     ahead: startsBelowHighSchool(sub.ladderId, start) ? aheadRung(rungs, Math.max(start, top)) : null,
     unwritten: startRung ? null : ladder(sub.ladderId).rungs[start]!.name,
   };
+}
+
+/** Whether every rung from one up to another (not itself) is met. */
+function allMet(rungs: RungView[], from: number, until: number): boolean {
+  for (let r = from; r < until; r++) if (!rungAt(rungs, r)?.met) return false;
+  return true;
 }
 
 /** The highest rung up to the one held whose exam was passed. It may have been passed before the rung was held (D132). */

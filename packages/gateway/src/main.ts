@@ -15,6 +15,7 @@ import { planBuilder } from "./planner/run-build.ts";
 import { whyNotStudyable } from "./api/session.ts";
 import { SessionScheduler } from "./session/scheduler.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
+import { worksheetBuilder } from "./api/worksheet-make.ts";
 import { UsageLedger } from "./usage/ledger.ts";
 import { ArtLibrary } from "./art/library.ts";
 import { Assessments } from "./assessment/assessments.ts";
@@ -72,6 +73,8 @@ const lessonQueue = new LessonQueue(store, preparer, {
   buildPlan: planBuilder({ store, streamer, home }),
   // The learner gave the pledge, where one is needed, when the check was put in the queue (CQ1). No milestone: the
   // starting-point check (PQ2).
+  // A worksheet (WQ1), written and proved like practice problems.
+  buildWorksheet: worksheetBuilder({ store, streamer, verifier, art, home }),
   buildCheckpoint: async (goalId, milestoneId, signal, onProgress) => assessments.create(store.getGoal(goalId), milestoneId ? "checkpoint" : "diagnostic", milestoneId, await loadConfig(home), onProgress, signal, true),
   ...queueGap(),
 });

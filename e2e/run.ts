@@ -2713,10 +2713,21 @@ try {
       await panel.getByLabel(/^Wording/).fill("Use the names Ana, Kofi and Mei; set the problems at a market in Accra.");
       await panel.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
       await shot(page, "16-worksheet-maker");
+      // WQ1: made through the queue: the dialog says so, the toast follows it, and Open there takes it once it is ready.
+      await panel.getByRole("button", { name: "Make worksheet" }).click();
+      const beingMade = page.getByRole("dialog", { name: "Your worksheet is being made" });
+      await beingMade.waitFor({ timeout: 15_000 });
+      await shot(page, "16a-worksheet-being-made");
+      await beingMade.getByRole("button", { name: "Close" }).click();
+      const sheetToast = page.locator(".queue-toast").filter({ hasText: /worksheet/i });
+      await sheetToast.getByRole("button", { name: "Open", exact: true }).waitFor({ timeout: 600_000 });
+      // The goal's page lists it as soon as it is made, without being opened again.
+      await page.locator(".panel.worksheets .worksheet-list li").first().waitFor({ timeout: 15_000 });
       const [opened] = await Promise.all([
-        page.waitForResponse((r) => /\/api\/worksheets\/[^/]+$/.test(new URL(r.url()).pathname) && r.request().method() === "GET", { timeout: 240_000 }),
-        panel.getByRole("button", { name: "Make worksheet" }).click(),
+        page.waitForResponse((r) => /\/api\/worksheets\/[^/]+$/.test(new URL(r.url()).pathname) && r.request().method() === "GET", { timeout: 60_000 }),
+        sheetToast.getByRole("button", { name: "Open", exact: true }).click(),
       ]);
+      log("worksheet: made through the queue, the dialog said so and the toast followed it; opened from the toast");
       const sheet = page.locator(".page.worksheet");
       await sheet.waitFor({ timeout: 240_000 });
       // Its PDF (WS2), typeset by the gateway: asked for directly here (the page's button also opens the folder it saves to).

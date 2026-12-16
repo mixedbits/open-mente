@@ -580,7 +580,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       )}
 
       {makingSheet && bp?.focus && (
-        <WorksheetMaker slug={slug} concepts={[{ id: bp.focus.conceptId, title: bp.focus.title }]} stay preset={sheetOffer} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} />
+        <WorksheetMaker slug={slug} concepts={[{ id: bp.focus.conceptId, title: bp.focus.title }]} stay preset={sheetOffer} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} onQueued={onQueueChanged} />
       )}
 
       {stepBody(phoneButton)}
