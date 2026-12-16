@@ -81,6 +81,8 @@ describe("the tutor on a goal's page (D94)", () => {
     // It keeps to the goal's subject: far from it, even another goal's subject, it says so and doesn't answer.
     expect(systems[0]).toContain("Stay on this goal's subject.");
     expect(systems[0]).toContain("the page of the goal it belongs to");
+    // What another field shows of the subject is near it (TU3).
+    expect(systems[0]).toContain("is on topic when the question is about how it shows or uses this subject");
     const view = await (await fetch(`${base}/api/goals/${goal.slug}/tutor`)).json();
     expect(view.messages).toHaveLength(2);
     expect(view.ask.model).toBe("ollama/test");
