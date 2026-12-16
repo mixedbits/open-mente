@@ -120,7 +120,8 @@ export interface MilestoneView {
   passedAt?: string | null;
 }
 
-export const listGoals = () => call<{ goals: (Goal & { parentSlug?: string | null })[] }>("/api/goals").then((r) => r.goals);
+/** The learner's goals, sub-goals with their parent's slug, and each one's progress (the share of its required concepts at least proficient). */
+export const listGoals = () => call<{ goals: (Goal & { parentSlug?: string | null; progress: number })[] }>("/api/goals").then((r) => r.goals);
 /** Whether a concept is a big topic (H3); off, it's studied in ordinary sessions. */
 export const setConceptSize = (conceptId: string, big: boolean) => send<GoalSummary>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/size`, { big });
 /** Break a concept down into its own roadmap (a sub-goal); its roadmap is planned on its page. */

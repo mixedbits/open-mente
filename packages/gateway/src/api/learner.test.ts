@@ -82,6 +82,21 @@ describe("learner API", () => {
     expect((await fetch(`${base}/api/goals/nope`)).status).toBe(404);
   });
 
+  it("lists every goal with its progress, for the sidebar's bars without opening each goal", async () => {
+    await send("PUT", "/api/profile", PROFILE);
+    const { goal } = await (await send("POST", "/api/goals", GOAL)).json();
+    const [proficient, , , optional] = ["Vectors", "Matrices", "Eigenvalues", "SVD"].map((title) => store.addConcept(goal.id, { title, pack: "math", masteryCriteria: `Knows ${title}` }));
+    store.db.run("UPDATE concepts SET optional = 1 WHERE id = ?", optional!);
+    // Proficient in one of the three required concepts (the optional one doesn't count either way).
+    for (const id of [proficient!, optional!]) for (let i = 0; i < 6; i++) store.recordEvidence(id, { kind: "problem", score: 1, grader: "deterministic" });
+    const list = await (await fetch(`${base}/api/goals`)).json();
+    expect(list.goals[0].progress).toBeCloseTo(1 / 3);
+    // A goal with no roadmap yet is at nothing.
+    await send("POST", "/api/goals", { ...GOAL, statement: "Learn topology" });
+    const again = await (await fetch(`${base}/api/goals`)).json();
+    expect(again.goals.find((g: { statement: string }) => g.statement === "Learn topology").progress).toBe(0);
+  });
+
   it("reveals only the goal's own workspace folder", async () => {
     await send("PUT", "/api/profile", PROFILE);
     const { goal, workspace, workspaceDisplay } = await (await send("POST", "/api/goals", GOAL)).json();
