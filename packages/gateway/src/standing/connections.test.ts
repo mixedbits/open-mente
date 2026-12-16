@@ -43,7 +43,7 @@ function model(opts: { question?: (user: string) => unknown; grades?: number[] }
         const lines = (user.split("Concepts:")[1] ?? "").split("\n").filter((l) => /^\d+\. /.test(l));
         let answer: unknown;
         if (system.includes("sort a learner's study concepts")) answer = { concepts: lines.map((l, i) => ({ i: i + 1, field: "Mathematics", subfield: /\. LA/.test(l) ? "Linear algebra" : "Topology" })) };
-        else if (system.includes("rung syllabi")) answer = { rungs: LADDERS.academic.rungs.map((r, i) => ({ rung: i + 1, capability: `Can do it at ${r.name} level`, entries: [`Entry ${2 * i + 1}`, `Entry ${2 * i + 2}`] })) };
+        else if (system.includes("rung syllabi")) answer = { rungs: LADDERS.academic.rungs.slice(2).map((r, i) => ({ rung: i + 1, capability: `Can do it at ${r.name} level`, entries: [`Entry ${2 * i + 1}`, `Entry ${2 * i + 2}`] })) };
         else if (system.includes("match a learner's study concepts")) answer = { matches: lines.map((l, i) => ({ concept: i + 1, full: [Number(/#(\d+)/.exec(l)![1])] })) };
         else if (system.includes("connection question")) {
           prompts.push(user);

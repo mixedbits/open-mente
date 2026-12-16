@@ -4,7 +4,7 @@ import type { ModelTarget, Streamer } from "../models/runtime.ts";
 import { jsonCall } from "../session/llm.ts";
 import type { Goal, Store } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
-import { ladder } from "./ladders.ts";
+import { ladder, startsBelowHighSchool } from "./ladders.ts";
 import { level } from "./text.ts";
 import { standingView, type SubfieldView } from "./view.ts";
 import { text } from "../lenient.ts";
@@ -111,6 +111,22 @@ export function tutorBrief(store: Store, goal: Goal, conceptId: string | null, n
   }
 }
 
+/** The level the tutor speaks at, and the one it teaches toward. */
+function howToSpeak(sub: SubfieldView): string {
+  const t = top(sub);
+  const next = ladder(sub.ladder.id).rungs[Math.max(t + 1, sub.start)];
+  if (!next) return "They hold the top rung: speak as to a peer.";
+  const ahead = sub.standing?.ahead;
+  if (ahead) {
+    return `They are ahead in ${sub.name}: the ${ahead} syllabus is met, and ${next.name} isn't yet. They are still a young school student, so don't speak to them as to someone at the ${ahead} level: use words that suit their age, build on what is proven, and fill in any part of ${next.name} (${next.meaning}) that the concept needs.`;
+  }
+  // Kindergarten to grade 8 with no rung: there is no level to speak at yet, only a young student (D132).
+  if (t < 0 && startsBelowHighSchool(sub.ladder.id, sub.start)) {
+    return `Speak to them as to a young school student who is new to ${sub.name}, not as to a high-school student, and teach toward ${next.name} (${next.meaning}). Use words that suit their age; don't talk down, and don't assume they have met any of it before.`;
+  }
+  return `Speak to them as you would to someone at that level, and teach one rung up: toward ${next.name} (${next.meaning}). Use the vocabulary and rigour that fit; don't talk down, and don't assume what a higher rung would know.`;
+}
+
 function brief(store: Store, goal: Goal, conceptId: string | null, now: Date): string | null {
   if (!conceptId) return null;
   const found = subfieldOf(store, conceptId, now);
@@ -126,14 +142,9 @@ function brief(store: Store, goal: Goal, conceptId: string | null, now: Date): s
     lines.push(
       t >= 0
         ? `Their standing in ${sub.name}: ${level(sub, t)} (${examined ? "confirmed by a standing exam" : "provisional, from their practice"})${sub.standing.rusty ? "; it has gone rusty, so expect gaps in recall" : ""}.`
-        : `Their standing in ${sub.name}: not on the ${l.name.toLowerCase()} ladder yet (first rung: ${l.rungs[0]!.name}).`,
+        : `Their standing in ${sub.name}: not on the ${l.name.toLowerCase()} ladder yet (first rung: ${l.rungs[sub.start]!.name}).`,
     );
-    const next = l.rungs[t + 1];
-    lines.push(
-      next
-        ? `Speak to them as you would to someone at that level, and teach one rung up: toward ${next.name} (${next.meaning}). Use the vocabulary and rigour that fit; don't talk down, and don't assume what a higher rung would know.`
-        : "They hold the top rung: speak as to a peer.",
-    );
+    lines.push(howToSpeak(sub));
     const proven = sub.rungs.flatMap((r) => r.entries.filter((e) => e.mastered).map((e) => e.text));
     if (proven.length) lines.push(`Already proven in ${sub.name} — build on it, don't re-teach it: ${proven.slice(-15).join("; ")}.`);
   }

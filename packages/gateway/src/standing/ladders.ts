@@ -1,3 +1,6 @@
+import { gradeNumber, schoolGrade } from "../learner/band.ts";
+import type { Grade } from "../state/store-types.ts";
+
 /**
  * Fields and ladders (K1, DESIGN §13a). Standing is a rung on a ladder people already recognise,
  * not a score: "a talented high-school student" vs "a PhD". Ladders and fields are fixed here, in
@@ -23,6 +26,8 @@ export interface Rung {
   name: string;
   /** What the rung means in general; the subfield's own capability statement comes from its syllabus. */
   meaning: string;
+  /** Someone on this rung, where its name is a stage and not a person ("middle-school student"). */
+  person?: string;
 }
 
 export interface Ladder {
@@ -36,6 +41,8 @@ export const LADDERS = {
     id: "academic",
     name: "Academic",
     rungs: [
+      { name: "Elementary school", meaning: "has learned what elementary school teaches of it (kindergarten to grade 5)", person: "elementary-school student" },
+      { name: "Middle school", meaning: "has learned what middle school teaches of it (grades 6 to 8)", person: "middle-school student" },
       { name: "High-school student", meaning: "has taken the high-school course" },
       { name: "Talented high-school student", meaning: "AP / olympiad track: beyond the standard course, solves harder problems" },
       { name: "Undergraduate", meaning: "has taken the first university course in it" },
@@ -94,6 +101,28 @@ export type LadderId = keyof typeof LADDERS;
 export function ladder(id: string): Ladder {
   return (LADDERS as Record<string, Ladder>)[id] ?? LADDERS.academic;
 }
+
+/** The academic rungs a learner's grade can start them on (D132), as positions on that ladder. */
+const ELEMENTARY = 0;
+const MIDDLE = 1;
+const HIGH_SCHOOL = 2;
+
+/**
+ * The rung a learner's ladder starts at (D132): their school stage on the academic ladder, the first rung
+ * on any other. It is where they start, never a rung they hold. High school without a grade, or past school.
+ */
+export function ladderStart(ladderId: string, grade: Grade | null | undefined): number {
+  if (ladder(ladderId).id !== "academic") return 0;
+  const school = schoolGrade(grade);
+  if (!school) return HIGH_SCHOOL;
+  const n = gradeNumber(school);
+  if (n <= 5) return ELEMENTARY;
+  if (n <= 8) return MIDDLE;
+  return HIGH_SCHOOL;
+}
+
+/** Whether a ladder starts below high school: its learner is in kindergarten to grade 8, and the ladder is academic. */
+export const startsBelowHighSchool = (ladderId: string, start: number): boolean => ladder(ladderId).id === "academic" && start < HIGH_SCHOOL;
 
 /**
  * Which ladder a new subfield uses: Languages → CEFR, Music → graded exams, Programming →

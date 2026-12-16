@@ -40,7 +40,7 @@ function model(): Streamer {
         const lines = (user.split("Concepts:")[1] ?? "").split("\n").filter((l) => /^\d+\. /.test(l));
         let answer: unknown;
         if (system.includes("sort a learner's study concepts")) answer = { concepts: lines.map((_, i) => ({ i: i + 1, field: "Mathematics", subfield: "Topology" })) };
-        else if (system.includes("rung syllabi")) answer = { rungs: LADDERS.academic.rungs.map((r, i) => ({ rung: i + 1, capability: `Can do topology at ${r.name} level`, entries: [`Entry ${2 * i + 1}`, `Entry ${2 * i + 2}`] })) };
+        else if (system.includes("rung syllabi")) answer = { rungs: LADDERS.academic.rungs.slice(2).map((r, i) => ({ rung: i + 1, capability: `Can do topology at ${r.name} level`, entries: [`Entry ${2 * i + 1}`, `Entry ${2 * i + 2}`] })) };
         else answer = { matches: lines.map((l, i) => ({ concept: i + 1, full: [...l.matchAll(/#(\d+)/g)].map((m) => Number(m[1])), part: [...l.matchAll(/~(\d+)/g)].map((m) => Number(m[1])) })) };
         yield { type: "text_delta", delta: "```json\n" + JSON.stringify(answer) + "\n```" };
         yield { type: "done", reason: "stop" };
@@ -65,7 +65,7 @@ describe("next rung (K5)", () => {
     await fields().prepare();
     ids.slice(0, 2).forEach(master); // rung 1 held
     const g = gap(topo())!;
-    expect(g).toMatchObject({ rung: 1, rungName: "Talented high-school student", needed: 2 });
+    expect(g).toMatchObject({ rung: 3, rungName: "Talented high-school student", needed: 2 });
     expect(g.entries).toEqual([
       { text: "Entry 3", rungName: "Talented high-school student", inGoals: true },
       { text: "Entry 4", rungName: "Talented high-school student", inGoals: false },

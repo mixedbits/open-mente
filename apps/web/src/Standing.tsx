@@ -54,12 +54,12 @@ function Rung({ rung, open }: { rung: StandingRung; open: boolean }) {
 function StandingBadge({ s }: { s: StandingSubfield }) {
   const st = s.standing!;
   const top = Math.max(st.held, st.examined ?? -1);
-  if (top < 0) return <span className="badge muted">no rung yet</span>;
+  if (top < 0) return <span className="badge muted">{st.ahead ? "ahead" : "no rung yet"}</span>;
   const examined = st.examined !== null && st.examined >= st.held;
   return (
     <>
       <span className={`badge ${examined ? "ok" : "soft"}`}>
-        {s.rungs![top]!.name} · {examined ? "examined" : "provisional"}
+        {s.rungs!.find((r) => r.rung === top)!.name} · {examined ? "examined" : "provisional"}
       </span>
       {st.rusty && <span className="badge muted" title="Your practice has faded below this rung. Reviews bring it back.">rusty</span>}
     </>
