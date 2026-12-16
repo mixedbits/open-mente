@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LessonQueueView, PlanView, QueueItem } from "./api.ts";
 import { planStageText } from "./PlanBuilder.tsx";
 import { doingText } from "./QueueProgress.tsx";
-import { worksheetStageText, worksheetTitle } from "./queueItems.ts";
+import { worksheetRequest, worksheetStageText, worksheetTitle } from "./queueItems.ts";
 import { aheadOf, buildTimeText, canMove, checkpointItem, checkpointStageText, draftIsOf, durationText, forWhom, isLesson, itemActions, itemProgress, openingText, planBuildStatus, planItem, PUT_BACK_LABEL, queueTitle, showToOpen, takenOutText, waitHint } from "./queueItems.ts";
 import { statusOf } from "./usePracticeQueue.ts";
 
@@ -397,6 +397,11 @@ describe("a worksheet among the queue's items (WQ1)", () => {
     expect(worksheetTitle(sheet("waiting"))).toBe("Friday review");
     expect(worksheetTitle(sheet("waiting", JSON.stringify({ conceptIds: ["c1"], count: 10, title: null })))).toBeNull();
     expect(worksheetTitle(sheet("waiting", "not json"))).toBeNull();
+  });
+
+  it("reads what was asked for, for the cost of making it again", () => {
+    expect(worksheetRequest(sheet("failed"))).toEqual({ concepts: 1, count: 10 });
+    expect(worksheetRequest(sheet("failed", "not json"))).toBeNull();
   });
 
   it("says how far the writing is, from the progress its item holds", () => {

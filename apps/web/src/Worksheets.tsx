@@ -141,6 +141,7 @@ export function WorksheetMaker({
       <Modal title="Your worksheet is being made" onClose={onClose}>
         <p>Its problems are being written and checked. This goes on in the background: carry on with anything else.</p>
         <p className="hint">The note at the bottom of the window says when it’s ready, with Open. It is kept on the goal’s page too.</p>
+        {stay && <p className="hint">Opening it leaves this lesson, which you can come back to from the goal’s page: finish what you were answering first.</p>}
         <div className="actions">
           <button type="button" className="btn" onClick={onClose}>{stay ? "Back to the lesson" : "Close"}</button>
         </div>

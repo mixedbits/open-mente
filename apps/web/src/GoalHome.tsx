@@ -84,6 +84,13 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   // What each concept row shows (T4): the lesson queue (QU1), the goal's own lesson (under way or prepared ahead),
   // and the flashcards due on each concept. Looked at again every few seconds while a lesson of this goal is being built.
   const lessons = useLessonRows(goal, summary, onQueued);
+  // A worksheet made through the queue (WQ1): the page's own copy of the queue follows it while it is made, and the
+  // list of worksheets is read again once it is.
+  const worksheetQueued = () => {
+    onQueued?.();
+    lessons.setLookAgain((n) => n + 1);
+  };
+  const madeWorksheets = lessons.queueView.items.filter((i) => i.kind === "worksheet" && i.goalSlug === goal.slug && i.state === "ready").map((i) => i.id).join(",");
   // A concept whose due cards are being reviewed on its row.
   const [reviewing, setReviewing] = useState<string | null>(null);
   const assessments = useAssessments(goal, summary, concepts, lessons.queueView.items);
@@ -126,7 +133,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   return (
     <section className={`page ${hasTutor ? `workspace ${tools.tutorOpen || tools.notesShown ? "with-tutor" : ""}` : ""}`}>
       {/* The goal's tutor is where every tutor is (D88): a tool in the strip down the right edge, its conversation in the panel docked beside it. */}
-      {hasTutor && <GoalTools goal={goal} tools={tools} sheetConcepts={sheetConcepts} onWorksheet={onWorksheet} onChanged={onChanged} onQueued={onQueued} />}
+      {hasTutor && <GoalTools goal={goal} tools={tools} sheetConcepts={sheetConcepts} onWorksheet={onWorksheet} onChanged={onChanged} onQueued={worksheetQueued} />}
       <GoalHeader summary={summary} onEdit={onEdit} onOpenGoal={onOpenGoal} openRedo={roadmapRedo.openRedo} />
       {summary.extension && <ExtensionPanel goal={goal} extension={summary.extension} onEdit={onEdit} />}
 
@@ -185,7 +192,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       {plan?.status === "approved" && concepts.length > 0 && <Library slug={goal.slug} concepts={concepts.map((c) => ({ id: c.id, title: c.title }))} onRead={onRead} />}
 
       {/* Worksheets (D103) made for this goal; one is made from the strip at the right. */}
-      {plan?.status === "approved" && !goal.space && <WorksheetsPanel key={tools.sheetsRead} slug={goal.slug} onOpen={onWorksheet} />}
+      {plan?.status === "approved" && !goal.space && <WorksheetsPanel key={`${tools.sheetsRead}:${madeWorksheets}`} slug={goal.slug} onOpen={onWorksheet} />}
 
       <FilesPanel summary={summary} files={files} />
     </section>

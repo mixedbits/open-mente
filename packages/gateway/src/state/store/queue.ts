@@ -211,14 +211,16 @@ export function tidyLessonQueue(ctx: StoreContext, restarting = false): void {
          OR (context IS NOT NULL AND NOT EXISTS (SELECT 1 FROM milestones m WHERE m.id = lesson_queue.context)))`,
   );
   // A worksheet (WQ1) is ready while the worksheet it made is there to open; deleted, its item leaves the queue. One not
-  // yet made whose goal lost its roadmap has nothing to be made from.
+  // yet made whose goal lost its roadmap, or one of whose concepts is gone, has nothing to be made from.
   ctx.db.run(
     `DELETE FROM lesson_queue WHERE kind = 'worksheet' AND state = 'ready'
        AND (worksheet_id IS NULL OR NOT EXISTS (SELECT 1 FROM worksheets w WHERE w.id = lesson_queue.worksheet_id))`,
   );
   ctx.db.run(
     `DELETE FROM lesson_queue WHERE kind = 'worksheet' AND state IN ('waiting', 'failed')
-       AND NOT EXISTS (SELECT 1 FROM concepts c WHERE c.goal_id = lesson_queue.goal_id)`,
+       AND (NOT EXISTS (SELECT 1 FROM concepts c WHERE c.goal_id = lesson_queue.goal_id)
+         OR EXISTS (SELECT 1 FROM json_each(lesson_queue.context, '$.conceptIds') j
+           WHERE NOT EXISTS (SELECT 1 FROM concepts c WHERE c.id = j.value AND c.goal_id = lesson_queue.goal_id)))`,
   );
   if (restarting) ctx.db.run("UPDATE lesson_queue SET state = 'waiting', stage = NULL, started_at = NULL, ended_at = NULL WHERE state = 'building'");
   // A queued lesson whose place in the queue is gone (its concept was removed with a roadmap change, say), or one

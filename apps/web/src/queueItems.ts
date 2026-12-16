@@ -23,6 +23,17 @@ export function isWorksheet(item: QueueItem): boolean {
   return item.kind === "worksheet";
 }
 
+/** What a worksheet item asked for (WQ1): how many concepts, how many problems; null when it can't be read. */
+export function worksheetRequest(item: QueueItem): { concepts: number; count: number } | null {
+  try {
+    const asked = JSON.parse(item.context ?? "null") as { conceptIds?: unknown; count?: unknown } | null;
+    if (!Array.isArray(asked?.conceptIds) || typeof asked.count !== "number") return null;
+    return { concepts: asked.conceptIds.length, count: asked.count };
+  } catch {
+    return null;
+  }
+}
+
 /** A worksheet item's title, as it was asked for; null when none was given (the concepts name it once it is made). */
 export function worksheetTitle(item: QueueItem): string | null {
   try {

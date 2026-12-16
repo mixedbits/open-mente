@@ -156,4 +156,11 @@ describe("a worksheet in the queue (WQ1)", () => {
     store.db.run("DELETE FROM concepts WHERE goal_id = ?", goal.id);
     expect(await list()).toEqual([]);
   });
+
+  it("leaves the queue when one of its concepts is gone (review of WQ1)", async () => {
+    queue.hold(true);
+    await ask();
+    store.db.run("DELETE FROM concepts WHERE id = ?", concepts[1]!);
+    expect(await list()).toEqual([]);
+  });
 });

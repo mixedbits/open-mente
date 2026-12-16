@@ -7,7 +7,8 @@ export interface QueueItem {
   /**
    * A lesson to build (also when left out), the practice problems of the lesson under way in `sessionId` (PQ1), or
    * the goal's roadmap (QP1: it is about no concept, and `context` is what the learner asked to change), or a
-   * milestone's checkpoint (CQ1: about no concept either; `context` is the milestone's id).
+   * check: a milestone's checkpoint (CQ1: about no concept either; `context` is the milestone's id) or the
+   * starting-point check (PQ2: `context` is null), or a worksheet (WQ1: `context` is what was asked for, as JSON).
    */
   kind?: "lesson" | "practice" | "plan" | "checkpoint" | "worksheet";
   sessionId?: string | null;

@@ -632,6 +632,42 @@ describe("migration 51: the queue holds roadmaps too (QP1)", () => {
   });
 });
 
+describe("migration 60: the queue makes worksheets too (WQ1)", () => {
+  it("keeps every item of every kind already queued, with all it held, and takes a worksheet, which is about no concept", () => {
+    const path = join(dir, "before-worksheets.sqlite");
+    const raw = new DatabaseSync(path);
+    raw.exec("PRAGMA foreign_keys = ON;");
+    for (const sql of MIGRATIONS.slice(0, 59)) raw.exec(sql);
+    raw.exec(`PRAGMA user_version = 59;
+      INSERT INTO learners (id, name, language, timezone, current, created_at, updated_at) VALUES ('l1', 'Ada', 'en', 'UTC', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+      INSERT INTO goals (id, slug, kind, statement, weekly_hours, target_level, mode, language, learner_id, created_at, updated_at)
+        VALUES ('g1', 'biology', 'competence', 'Biology', 3, 'working', 'relaxed', 'en', 'l1', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+      INSERT INTO concepts (id, goal_id, title, pack, mastery_criteria, position) VALUES ('c1', 'g1', 'Osmosis', 'general', 'x', 0);
+      INSERT INTO sessions (id, goal_id, status, inputs_hash, blueprint, created_at) VALUES ('s1', 'g1', 'active', 'h', '{}', '2026-12-01T00:00:00Z');
+      INSERT INTO lesson_queue (id, kind, goal_id, concept_id, context, position, state, stage, message, session_id, created_at, rebuild, started_at, ended_at, assessment_id) VALUES
+        ('q1', 'lesson', 'g1', 'c1', 'only water potential', 3, 'failed', NULL, 'The model is out of service.', NULL, '2026-12-01T00:00:01Z', 1, '2026-12-01T00:01:00Z', '2026-12-01T00:02:00Z', NULL),
+        ('q2', 'practice', 'g1', 'c1', NULL, 1, 'building', 'practice', NULL, 's1', '2026-12-01T00:00:02Z', 0, '2026-12-01T00:03:00Z', NULL, NULL),
+        ('q3', 'plan', 'g1', NULL, 'Fewer concepts', 2, 'waiting', NULL, NULL, NULL, '2026-12-01T00:00:03Z', 0, NULL, NULL, NULL),
+        ('q4', 'checkpoint', 'g1', NULL, NULL, 0, 'ready', NULL, NULL, NULL, '2026-12-01T00:00:04Z', 0, '2026-12-01T00:04:00Z', '2026-12-01T00:05:00Z', 'a1');`);
+    raw.close();
+    const columns = "id, kind, goal_id, concept_id, context, position, state, stage, message, session_id, created_at, rebuild, started_at, ended_at, assessment_id";
+    const before = new DatabaseSync(path);
+    const rows = before.prepare(`SELECT ${columns} FROM lesson_queue ORDER BY id`).all();
+    before.close();
+    const old = new Store(path, () => clock);
+    try {
+      expect(old.db.all(`SELECT ${columns}, worksheet_id FROM lesson_queue ORDER BY id`)).toEqual(rows.map((r) => ({ ...r, worksheet_id: null })));
+      expect(old.db.get("SELECT name FROM sqlite_master WHERE name = 'lesson_queue_order'")).toBeDefined();
+      const sheet = old.enqueueWorksheet("g1", JSON.stringify({ conceptIds: ["c1"], count: 5 }));
+      expect(sheet).toMatchObject({ kind: "worksheet", conceptId: null, goalSlug: "biology", state: "waiting", worksheetId: null });
+      // A lesson is still about a concept.
+      expect(() => old.db.run("INSERT INTO lesson_queue (id, kind, goal_id, position, state, created_at) VALUES ('q9', 'lesson', 'g1', 5, 'waiting', 'now')")).toThrow();
+    } finally {
+      old.close();
+    }
+  });
+});
+
 describe("migration 53: the queue keeps when each build started and ended (QD1)", () => {
   it("keeps the items already queued, with no times", () => {
     const path = join(dir, "before-build-times.sqlite");

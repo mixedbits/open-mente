@@ -2713,6 +2713,8 @@ try {
       await beingMade.getByRole("button", { name: "Close" }).click();
       const sheetToast = page.locator(".queue-toast").filter({ hasText: /worksheet/i });
       await sheetToast.getByRole("button", { name: "Open", exact: true }).waitFor({ timeout: 600_000 });
+      // The goal's page lists it as soon as it is made, without being opened again.
+      await page.locator(".panel.worksheets .worksheet-list li").first().waitFor({ timeout: 15_000 });
       const [opened] = await Promise.all([
         page.waitForResponse((r) => /\/api\/worksheets\/[^/]+$/.test(new URL(r.url()).pathname) && r.request().method() === "GET", { timeout: 60_000 }),
         sheetToast.getByRole("button", { name: "Open", exact: true }).click(),
