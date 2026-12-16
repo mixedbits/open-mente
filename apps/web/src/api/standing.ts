@@ -71,7 +71,7 @@ export interface StandingExamView {
   minutes: number;
   openedAt: string | null;
   deadline: string | null;
-  result: { concepts: { conceptId: string; title: string; score: number; answered: boolean }[]; passed: boolean; late: number; secondOpinions: number } | null;
+  result: { concepts: { conceptId: string; title: string; score: number; answered: boolean }[]; passed: boolean; confirmed?: boolean; late: number; secondOpinions: number } | null;
   score: number | null;
   createdAt: string;
   finishedAt: string | null;

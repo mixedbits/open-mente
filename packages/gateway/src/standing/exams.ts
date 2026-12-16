@@ -54,6 +54,8 @@ export interface ExamConceptResult {
 export interface ExamResult {
   concepts: ExamConceptResult[];
   passed: boolean;
+  /** Passed, and the rung is held, so standing now says it is examined. Missing in results from before D132: it always was. */
+  confirmed?: boolean;
   /** Answers given after the deadline (counted as unanswered). */
   late: number;
   /** Model-graded answers that got the automatic second opinion. */
@@ -428,9 +430,10 @@ export class StandingExams {
       for (const { it, score: sc } of exam.kind === "original_work" ? [] : scores) {
         if (sc !== null) store.recordEvidence(it.conceptId, { kind: "standing_exam", score: sc, grader: it.attempts[0]!.model ? "llm" : "deterministic", artifactRef: `item:${it.id}`, weight: itemWeight(it.type) });
       }
+      let confirmed = false;
       if (passed) {
         // It confirms a rung that is held. If it no longer is (D132's migration), the pass counts once it is reached.
-        store.db.run(
+        const update = store.db.run(
           `UPDATE standing SET examined_rung = ?, examined_at = ?
            WHERE learner_id = (SELECT learner_id FROM standing_exams WHERE id = ?) AND subfield_id = ? AND held_rung >= ? AND COALESCE(examined_rung, -1) < ?`,
           exam.rung,
@@ -440,12 +443,15 @@ export class StandingExams {
           exam.rung,
           exam.rung,
         );
+        confirmed = update.changes > 0;
       }
+      let outcome = "not passed yet";
+      if (passed) outcome = confirmed ? "passed; the rung is examined" : "passed; it counts once the rung is reached";
       const goals = new Set(items.map((it) => store.conceptWithGoal(it.conceptId).goal.id));
       for (const g of goals) {
-        store.addJournal(g, "assessment", `${exam.kind === "original_work" ? "Original work" : "Standing exam"}, ${exam.subfieldName} — ${exam.rungName}: ${Math.round(score * 100)}% — ${passed ? "passed; the rung is examined" : "not passed yet"}.`);
+        store.addJournal(g, "assessment", `${exam.kind === "original_work" ? "Original work" : "Standing exam"}, ${exam.subfieldName} — ${exam.rungName}: ${Math.round(score * 100)}% — ${outcome}.`);
       }
-      const result: ExamResult = { concepts: results, passed, late, secondOpinions };
+      const result: ExamResult = { concepts: results, passed, confirmed, late, secondOpinions };
       store.db.run("UPDATE standing_exams SET status = 'done', result = ?, score = ?, finished_at = ? WHERE id = ?", JSON.stringify(result), score, now, id);
       return this.get(id);
     });

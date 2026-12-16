@@ -1,4 +1,4 @@
-import type { Field } from "./ladders.ts";
+import { ladder, type Field } from "./ladders.ts";
 import { rungAt, type FieldView, type SubfieldView } from "./view.ts";
 
 /**
@@ -36,8 +36,9 @@ export interface FieldText {
 
 const top = (s: SubfieldView) => Math.max(s.standing!.held, s.standing!.examined ?? -1);
 
+/** From the ladder itself: a subfield's own list leaves out rungs that aren't on its learner's ladder (D132). */
 function rungName(s: SubfieldView, rung: number): string {
-  return rungAt(s.rungs, rung)?.name ?? `rung ${rung + 1}`;
+  return ladder(s.ladder.id).rungs[rung]?.name ?? `rung ${rung + 1}`;
 }
 
 /** "undergraduate major level" / "B1 Intermediate" / "Grade 5". */

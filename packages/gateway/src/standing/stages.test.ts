@@ -237,6 +237,16 @@ describe("a grade that changes", () => {
     expect(exams().questions(shown())).toBe(PER_RUNG);
   });
 
+  it("the headline names the rung even when the first subfield's list doesn't have it", () => {
+    subfield();
+    learner("8");
+    work(MIDDLE);
+    const held = shown();
+    const higher = { ...held, name: "Algebra", rungs: held.rungs!.filter((r) => r.rung >= HIGH_SCHOOL), standing: { ...held.standing!, held: HIGH_SCHOOL } };
+    const text = fieldText({ field: "Mathematics", subfields: [higher, { ...held, name: "Geometry" }, held] })!;
+    expect(text.headline).toBe("Mathematician — middle school level (Algebra, Geometry, Probability).");
+  });
+
   it("moved up two stages: the next rung is high school, not the stage skipped", () => {
     learner("5");
     subfield();
@@ -452,7 +462,8 @@ describe("a database from before the two rungs", () => {
     const old = new Store(oldDatabase());
     try {
       const of = () => standingView(old, new Date(), "maya").find((f) => f.field === "Mathematics")!.subfields[0]!;
-      await new StandingExams({ store: old, streamer: noModel }).finish("open", config);
+      const exam = await new StandingExams({ store: old, streamer: noModel }).finish("open", config);
+      expect(exam.result).toMatchObject({ passed: true, confirmed: false });
       expect(of().standing).toMatchObject({ held: -1, examined: null });
 
       old.db.run("INSERT INTO rungs (subfield_id, rung, capability) VALUES ('prob', 1, 'Middle')");
