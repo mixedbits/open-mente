@@ -51,7 +51,7 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
   const costs = useActionEstimates();
 
   useEffect(() => {
-    api.getEstimate(goal.slug).then((e) => setEstimate(e.plan)).catch(() => setEstimate(null));
+    api.getEstimate(goal.slug).then((e) => setEstimate(e.extend)).catch(() => setEstimate(null));
     return () => abortRef.current?.abort();
   }, [goal.slug]);
 

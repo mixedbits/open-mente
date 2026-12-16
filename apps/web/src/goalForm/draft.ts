@@ -1,4 +1,5 @@
 import { ALL_GRADES, type GoalInput, type GoalKind, type Grade } from "../api.ts";
+import type { ChosenPdf } from "../pdfChoice.ts";
 import { KINDS, STARTS, TARGETS } from "./options.ts";
 
 /** What has been typed in the new-goal form, kept per learner so leaving the page (or the app) doesn't lose it. */
@@ -106,13 +107,13 @@ export function clearDraft(storage: DraftStorage | null, learnerId: string): voi
 }
 
 /** The PDF chosen in each learner's draft, for as long as the app is open: a file can't be stored as text. */
-const pdfs = new Map<string, File>();
+const pdfs = new Map<string, ChosenPdf>();
 
-export function keptPdf(learnerId: string): File | null {
+export function keptPdf(learnerId: string): ChosenPdf | null {
   return pdfs.get(learnerId) ?? null;
 }
 
-export function keepPdf(learnerId: string, pdf: File | null): void {
+export function keepPdf(learnerId: string, pdf: ChosenPdf | null): void {
   if (pdf) pdfs.set(learnerId, pdf);
   else pdfs.delete(learnerId);
 }

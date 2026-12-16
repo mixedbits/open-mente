@@ -84,8 +84,31 @@ export interface Estimate {
   models: Partial<Record<Role, string>>;
 }
 
+/** What a roadmap is planned from where there is a PDF (D133): the file itself, or text only. */
+export type PlanFrom = "pdf" | "text";
+
+/** The two ways to plan from a PDF, each with what it costs, and the provider the file would go to. */
+export interface PdfChoice {
+  provider: string;
+  pdf: Estimate;
+  text: Estimate;
+}
+
+/** The same for the PDF kept with a goal, with what stands now. */
+export interface GoalPdfChoice extends PdfChoice {
+  name: string;
+  /** The learner corrected the text read from it. */
+  corrected: boolean;
+  send: PlanFrom;
+}
+
 export interface GoalEstimate {
+  /** Building its roadmap, with the PDF's pages counted where the PDF is sent. */
   plan: Estimate;
+  /** Proposing additions for a higher target: never sends the PDF. */
+  extend: Estimate;
+  /** The choice for the goal's PDF; null without one, or when only its text can be sent. */
+  pdf: GoalPdfChoice | null;
   session: Estimate;
   /** Finishing the current roadmap (draft or approved); null without one. */
   roadmap: (Estimate & { sessions: [number, number]; hours: number; planStatus: "draft" | "approved" }) | null;
@@ -107,6 +130,8 @@ export interface BudgetStatus {
 export const getActionEstimates = () =>
   call<{ actions: import("../CostEstimate.tsx").ActionEstimates | null }>("/api/usage/actions").then((r) => r.actions);
 export const getEstimate = (slug: string) => call<GoalEstimate>(`/api/goals/${encodeURIComponent(slug)}/estimate`);
+/** For a PDF chosen but not kept yet: null when only its text can be sent. */
+export const getPdfChoice = (pdf: { pages: number; encrypted: boolean; textChars: number }) => call<{ choice: PdfChoice | null }>("/api/usage/pdf-choice", pdf).then((r) => r.choice);
 export const previewEstimate = (roles: Partial<Record<Role, string | null>>) => call<{ plan: Estimate; session: Estimate }>("/api/usage/estimate", { roles });
 /** What the test message costs on a model being connected (it may not be saved yet). */
 export const testEstimate = (provider: string, model: string) => call<{ estimate: Estimate | null }>("/api/usage/test-estimate", { provider, model });

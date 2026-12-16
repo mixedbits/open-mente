@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { LearnerRef, LessonQueueView, QueueItem } from "./api.ts";
-import { ActionCost, useActionEstimates, type ActionEstimates } from "./CostEstimate.tsx";
+import { ActionCost, useActionEstimates, useGoalEstimate, type ActionEstimates } from "./CostEstimate.tsx";
 import { QueueOutput } from "./QueueOutput.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
 import { hasOutput } from "./queueOutput.ts";
@@ -16,9 +16,17 @@ function aboutWhat(item: QueueItem): string {
   return item.conceptTitle;
 }
 
-/** What building the item again costs: a roadmap, practice problems, or a lesson. */
+/** What building the item again costs: a roadmap (its goal's own estimate: it may send a PDF, D133), practice problems, or a lesson. */
+function RetryCost({ item, costs }: { item: QueueItem; costs: ActionEstimates | null }) {
+  if (isPlan(item)) return <PlanCost slug={item.goalSlug} />;
+  return <ActionCost estimate={retryEstimate(item, costs)} />;
+}
+
+function PlanCost({ slug }: { slug: string }) {
+  return <ActionCost estimate={useGoalEstimate(slug, null)?.plan} />;
+}
+
 function retryEstimate(item: QueueItem, costs: ActionEstimates | null) {
-  if (isPlan(item)) return costs?.plan;
   if (isPractice(item)) return costs?.practice;
   // (A checkpoint's cost is shown where it is started, on its page.)
   if (isCheckpoint(item)) return undefined;
@@ -140,7 +148,7 @@ export function LessonQueue({
                       <button type="button" className="btn secondary small" onClick={() => act(api.retryQueuedLesson(item.id))}>
                         Try again
                       </button>
-                      <ActionCost estimate={retryEstimate(item, costs)} />
+                      <RetryCost item={item} costs={costs} />
                     </>
                   )}
                   {actions.move && (
@@ -290,7 +298,7 @@ export function QueueToast({
             <button type="button" className="btn secondary small" onClick={() => act(api.retryQueuedLesson(item.id))}>
               Try again
             </button>
-            <ActionCost estimate={retryEstimate(item, costs)} />
+            <RetryCost item={item} costs={costs} />
           </>
         )}
         {actions.takeOut === "Cancel" && (

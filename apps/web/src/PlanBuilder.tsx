@@ -4,11 +4,13 @@ import * as api from "./api.ts";
 import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
+import { ChosenPdfOptions, chosenPdfCost, KeptPdfOptions, useChosenPdfChoice } from "./PdfOptions.tsx";
+import { keepWithGoal, type ChosenPdf } from "./pdfChoice.ts";
 import { useQueue } from "./queueContext.ts";
 import { BeingMadePanel, CouldntBeMadePanel } from "./BeingMadePanel.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
 import { draftIsOf, itemProgress, openingText, planBuildStatus, planItem, queueTitle, waitHint } from "./queueItems.ts";
-import type { Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
+import type { Estimate, Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
 import { InlineText } from "./MathText.tsx";
 
 const PACK_LABEL: Record<string, string> = {
@@ -34,6 +36,8 @@ export interface FitActionsProps {
   onApply: (patch: Partial<Pick<Goal, "weeklyHours" | "deadline">>) => Promise<void>;
   /** Regenerate the draft with this instruction (drafts only). */
   onNarrow?: (feedback: string) => void;
+  /** What building the draft again costs. */
+  narrowCost?: Estimate | undefined;
   onEditStudyTimes: () => void;
 }
 
@@ -48,7 +52,6 @@ export const fitHeadline = (tf: TimeFit): string =>
 
 /** Plain-language verdict on whether the roadmap fits, with one-click fixes. */
 export function FitBanner({ tf, approved = false, actions, bare = false }: { tf: TimeFit; approved?: boolean; actions?: FitActionsProps; /** Under a line that already says the headline (the goal page's plan facts): the detail and the actions only. */ bare?: boolean }) {
-  const costs = useActionEstimates();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const tone = tf.fit === "infeasible" ? "error" : tf.fit === "tight" ? "warn" : "ok";
@@ -114,7 +117,7 @@ export function FitBanner({ tf, approved = false, actions, bare = false }: { tf:
               <button type="button" className="btn secondary small" disabled={busy !== null} onClick={() => void run(b.label, b.run)}>
                 {busy === b.label ? "Applying…" : b.label}
               </button>
-              {b.cost && <ActionCost estimate={costs?.plan} />}
+              {b.cost && <ActionCost estimate={actions?.narrowCost} />}
             </span>
           ))}
         </div>
@@ -213,12 +216,18 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
     setPlan(summary.plan);
   }, [summary.plan]);
   const [error, setError] = useState<{ message: string; problems?: string[] } | null>(null);
-  const estimate = useGoalEstimate(goal.slug, `${plan?.id}:${summary.plan?.plan.timeFit.totalHours}`);
+  /** Counts the changes to what the roadmap is planned from, which its estimate follows. */
+  const [sourceChanges, setSourceChanges] = useState(0);
+  const sourceChanged = () => setSourceChanges((n) => n + 1);
+  const estimate = useGoalEstimate(goal.slug, `${plan?.id}:${summary.plan?.plan.timeFit.totalHours}:${sourceChanges}`);
   const costs = useActionEstimates();
   const [feedback, setFeedback] = useState("");
   const [rejecting, setRejecting] = useState(false);
   const [approving, setApproving] = useState(false);
   const [sourceText, setSourceText] = useState("");
+  /** The syllabus or outline was read from this PDF: it is kept with the goal when the roadmap is built. */
+  const [pdf, setPdf] = useState<ChosenPdf | null>(null);
+  const pdfChoice = useChosenPdfChoice(pdf);
   const [hasSource, setHasSource] = useState(summary.sources.length > 0);
   const anchored = goal.kind === "course" || goal.kind === "exam";
 
@@ -233,6 +242,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
     try {
       // The syllabus or outline is saved first: the plan follows it.
       if (source) await api.setSource(goal.slug, goal.kind === "exam" ? "exam_spec" : "syllabus", source);
+      if (source && pdf) await keepWithGoal(goal.slug, pdf, sourceText, pdfChoice);
       queueChanged(await api.queuePlan(goal.slug, withFeedback));
     } catch (e) {
       // Not queued: what was typed stays.
@@ -242,6 +252,8 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
     if (source) {
       setHasSource(true);
       setSourceText("");
+      setPdf(null);
+      sourceChanged();
     }
   }
 
@@ -306,6 +318,9 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
   const failed = build?.kind === "failed" ? build : null;
   const startAsksMore = anchored && !hasSource;
   const showStart = !plan && !start && (!failed || startAsksMore);
+  /** For the PDF kept with the goal: what is sent of it, wherever the roadmap can be built from here. */
+  const keptPdfOptions = <KeptPdfOptions slug={goal.slug} kept={estimate?.pdf} onChanged={sourceChanged} />;
+  const buildCost = chosenPdfCost(pdf, sourceText, pdfChoice) ?? estimate?.plan;
   const buildsAgainElsewhere = !!plan || !!start || startAsksMore;
   function tryAgain() {
     if (!failedItem) return;
@@ -329,15 +344,27 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
                 <span>
                   {goal.kind === "exam" ? "Upload or paste the exam outline" : "Upload or paste your syllabus"} <em>strongly recommended: the plan follows it exactly</em>
                 </span>
-                <FileTextButton maxChars={60000} onText={(text) => setSourceText(text)} />
+                <FileTextButton maxChars={60000} onText={(text) => setSourceText(text)} onPdf={setPdf} />
+                {pdf && (
+                  <span className="hint">
+                    <strong>{pdf.file.name}</strong> is kept with this goal on this computer.{" "}
+                    <button type="button" className="link" onClick={() => setPdf(null)}>Use only the text below</button>
+                  </span>
+                )}
                 <textarea rows={5} value={sourceText} maxLength={60000} placeholder="Weeks, units, readings, exam dates…" onChange={(e) => setSourceText(e.target.value)} />
               </label>
             )}
+            {pdf && (
+              <div className="pdf-options">
+                <ChosenPdfOptions pdf={pdf} box={sourceText} choice={pdfChoice} onChange={setPdf} />
+              </div>
+            )}
             {anchored && hasSource && <p className="hint" style={{ marginTop: 8 }}>✓ Using your {goal.kind === "exam" ? "exam outline" : "syllabus"}.</p>}
+            {!pdf && keptPdfOptions}
           </div>
           <div className="cta">
             <button type="button" className="btn" onClick={() => void generate(null)}>Build my roadmap</button>
-            {estimate && <CostHint estimate={estimate.plan} />}
+            {buildCost && <CostHint estimate={buildCost} />}
           </div>
         </div>
       )}
@@ -347,10 +374,11 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
           title={queueTitle(failedItem)}
           progress={queue ? itemProgress(queue, failedItem) : null}
           message={failed.message}
-          cost={costs?.plan}
+          cost={estimate?.plan}
           onRetry={buildsAgainElsewhere ? undefined : tryAgain}
         />
       )}
+      {failed && !buildsAgainElsewhere && keptPdfOptions}
 
       {error && (
         <div className="alert error" role="alert">
@@ -395,6 +423,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
                 onChanged();
               },
               onNarrow: (feedback) => void generate(feedback),
+              narrowCost: estimate?.plan,
               onEditStudyTimes,
             }}
           />
@@ -407,6 +436,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
               placeholder="e.g. Fewer concepts and more practice. Skip proofs. Spend more time on SVD."
               onChange={(e) => setFeedback(e.target.value)}
             />
+            {keptPdfOptions}
             <div className="actions">
               <button type="button" className="btn secondary" onClick={() => void generate(feedback.trim() || null)}>
                 {feedback.trim() ? "Redo with these changes" : "Try a different draft"}

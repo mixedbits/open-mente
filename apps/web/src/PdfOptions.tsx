@@ -1,0 +1,95 @@
+import { useEffect, useId, useState } from "react";
+import * as api from "./api.ts";
+import type { Estimate, PdfChoice, PlanFrom } from "./api.ts";
+import { CostHint } from "./CostEstimate.tsx";
+import { isCorrected, type ChosenPdf } from "./pdfChoice.ts";
+
+/** "Send the PDF" or "Send the text only", each with what it costs. The file's reader is named: it leaves this computer. */
+export function PdfOptions({ choice, send, onSend, textHint }: { choice: PdfChoice; send: PlanFrom; onSend: (send: PlanFrom) => void; textHint: string }) {
+  const name = useId();
+  return (
+    <fieldset>
+      <legend>What your roadmap is planned from</legend>
+      <div className="options" role="radiogroup">
+        <label className={`option ${send === "pdf" ? "selected" : ""}`}>
+          <input type="radio" name={name} checked={send === "pdf"} onChange={() => onSend("pdf")} />
+          <span className="dot" aria-hidden="true" />
+          <span className="option-label">Send the PDF <CostHint estimate={choice.pdf} /></span>
+          <span className="option-hint">Its tables, figures and layout count. The file itself goes to {choice.provider} each time the roadmap is built.</span>
+        </label>
+        <label className={`option ${send === "text" ? "selected" : ""}`}>
+          <input type="radio" name={name} checked={send === "text"} onChange={() => onSend("text")} />
+          <span className="dot" aria-hidden="true" />
+          <span className="option-label">Send the text only <CostHint estimate={choice.text} /></span>
+          <span className="option-hint">{textHint}</span>
+        </label>
+      </div>
+    </fieldset>
+  );
+}
+
+/** The choice for a PDF that isn't kept yet; null when only its text can be sent (or that isn't known yet). */
+export function useChosenPdfChoice(pdf: ChosenPdf | null): PdfChoice | null {
+  const [known, setKnown] = useState<{ file: File; choice: PdfChoice | null } | null>(null);
+  const file = pdf?.file ?? null;
+  useEffect(() => {
+    if (!pdf) return;
+    let live = true;
+    api
+      .getPdfChoice({ pages: pdf.pages, encrypted: pdf.encrypted, textChars: pdf.text.length })
+      .then((choice) => live && setKnown({ file: pdf.file, choice }))
+      .catch(() => live && setKnown(null));
+    return () => {
+      live = false;
+    };
+    // (Asked once a file: what it costs doesn't change with what is picked.)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file]);
+  return known && known.file === file ? known.choice : null;
+}
+
+/** What building from a chosen PDF costs as things are set; null when there is no choice to go by. */
+export function chosenPdfCost(pdf: ChosenPdf | null, box: string, choice: PdfChoice | null): Estimate | null {
+  if (!pdf || !choice) return null;
+  if (isCorrected(pdf, box)) return choice.text;
+  return choice[pdf.send];
+}
+
+/** Under an uploaded PDF: what is sent, or, once its text has been changed, that the text is what is planned from. */
+export function ChosenPdfOptions({ pdf, box, choice, onChange }: { pdf: ChosenPdf; box: string; choice: PdfChoice | null; onChange: (pdf: ChosenPdf) => void }) {
+  if (isCorrected(pdf, box)) {
+    return (
+      <p className="hint" role="status">
+        You changed the text, so your roadmap is planned from the text in the box, not from the PDF.
+        {pdf.longer && " The PDF is longer than the box: the rest of it is left out."}
+      </p>
+    );
+  }
+  return (
+    <>
+      {choice && <PdfOptions choice={choice} send={pdf.send} onSend={(send) => onChange({ ...pdf, send })} textHint="The PDF stays on this computer." />}
+      <p className="hint">
+        If you change the text in the box, your roadmap is planned from that text instead.
+        {pdf.longer && " The PDF is longer than the box, so the rest of it would then be left out."}
+      </p>
+    </>
+  );
+}
+
+/** Where a roadmap is built again: the same choice for the PDF kept with the goal. Nothing when only text can be sent. */
+export function KeptPdfOptions({ slug, kept, onChanged }: { slug: string; kept: api.GoalPdfChoice | null | undefined; onChanged: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  if (!kept) return null;
+  function choose(send: PlanFrom) {
+    setError(null);
+    api.choosePlanFrom(slug, send).then(onChanged, (e: Error) => setError(e.message));
+  }
+  const textHint = kept.corrected ? "The text as you corrected it. The PDF stays on this computer." : "The PDF stays on this computer.";
+  return (
+    <div className="pdf-options">
+      <PdfOptions choice={kept} send={kept.send} onSend={choose} textHint={textHint} />
+      <p className="hint">Your PDF: {kept.name}</p>
+      {error && <p className="error-text" role="alert">{error}</p>}
+    </div>
+  );
+}

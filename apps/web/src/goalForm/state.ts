@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { ExtensionView, Goal, GoalInput, GoalKind, GoalSummary, Grade } from "../api.ts";
 import { gradeInText } from "../gradeInText.ts";
+import type { ChosenPdf } from "../pdfChoice.ts";
+import { useChosenPdfChoice } from "../PdfOptions.tsx";
 import { blankDraft, browserStorage, clearDraft, isBlank, keepPdf, keptPdf, readDraft, writeDraft, type GoalDraft } from "./draft.ts";
 
 export interface GoalFormProps {
@@ -57,8 +59,8 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
   const [noOutsideHelp, setNoOutsideHelp] = useState(editing?.integrity === "no_outside_help" || opening.noOutsideHelp);
   const [sourceText, setSourceText] = useState(opening.sourceText);
   const [busy, setBusy] = useState(false);
-  /** A PDF chosen as the goal's document: read whole (every page, and its figures) once the goal exists (D97). */
-  const [pdf, setPdf] = useState<File | null>(() => (restored ? keptPdf(learnerId) : null));
+  /** A PDF chosen as the goal's document: kept with the goal once it exists, for planning (D133) and, read whole, for lessons (D97). */
+  const [pdf, setPdf] = useState<ChosenPdf | null>(() => (restored ? keptPdf(learnerId) : null));
   /** The restored draft had a PDF, but the app was closed since: it has to be chosen again. */
   const [pdfLost, setPdfLost] = useState(() => !!restored?.hadPdf && !keptPdf(learnerId));
   /** The "draft from before" line is shown, until the form is cleared. */
@@ -109,8 +111,9 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
     setDraftShown(false);
   }
 
+  const pdfChoice = useChosenPdfChoice(pdf);
   const dated = kind === "course" || kind === "exam";
-  /** The document is material to learn from (kept whole, with its figures, D97), not a syllabus or an exam outline. */
+  /** The document is material to learn from (its pages and figures are kept for lessons, D97), not a syllabus or an exam outline. */
   const wholePdf = !dated;
   // The goal, target and starting point are what the roadmap was planned from (DESIGN D44).
   const started = !!editing && roadmap === "started";
@@ -136,7 +139,7 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
     kind, setKind, statement, setStatement, why, setWhy, deadline, setDeadline, hours, setHours,
     start, setStart, startNote, setStartNote, target, setTarget, targetNote, setTargetNote,
     setGrade, setGradeTouched, namedGrade, grade, mode, setMode, noOutsideHelp, setNoOutsideHelp,
-    sourceText, setSourceText, busy, setBusy, pdf, setPdf, reading, setReading, docProblem, setDocProblem,
+    sourceText, setSourceText, busy, setBusy, pdf, setPdf, pdfChoice, reading, setReading, docProblem, setDocProblem,
     confirmDelete, setConfirmDelete, error, setError, pdfLost, setPdfLost, draftShown, clearForm,
     dated, wholePdf, started, scope, rescoped, today,
   };

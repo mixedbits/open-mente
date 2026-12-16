@@ -112,14 +112,14 @@ export interface Part {
   extraUntilCalibrated?: number;
 }
 
-/** Average tokens per finished call for a job: this model's history, else any model's, else the default. */
+/** Average tokens per finished call for a job: this model's history, else any model's, else the default. (A call that carried a PDF is left out: the file's pages are counted apart.) */
 function profileFor(ctx: EstimateContext, purpose: Exclude<Purpose, "test">, ref: string | undefined): { profile: TokenProfile; calibrated: boolean } {
   const since = ctx.since ?? new Date(Date.now() - 90 * 86_400_000).toISOString();
   const parsed = ref ? parseModelRef(ref) : null;
   const avg = (byModel: boolean) =>
     ctx.db.get<{ n: number; input: number; output: number; cacheRead: number }>(
       `SELECT COUNT(*) AS n, AVG(input + cache_write) AS input, AVG(output) AS output, AVG(cache_read) AS cacheRead
-       FROM model_calls WHERE purpose = ? AND status = 'ok' AND ts >= ? ${byModel ? "AND provider = ? AND model = ?" : ""}`,
+       FROM model_calls WHERE purpose = ? AND status = 'ok' AND pdf_pages IS NULL AND ts >= ? ${byModel ? "AND provider = ? AND model = ?" : ""}`,
       ...(byModel && parsed ? [purpose, since, parsed.provider, parsed.model] : [purpose, since]),
     );
   for (const row of [parsed ? avg(true) : undefined, avg(false)]) {
@@ -220,6 +220,18 @@ export async function estimateTestMessage(ctx: Pick<EstimateContext, "config" | 
 /** A one-off action made of known jobs (a standing exam, a connection question, suggesting sources). */
 export function estimateCalls(ctx: EstimateContext, parts: Part[]): Promise<Estimate> {
   return estimateParts(ctx, parts);
+}
+
+/**
+ * Tokens of one PDF page sent to Claude: 1,500 to 3,000 of text and at most 1,568 for the page as a picture (Anthropic's
+ * PDF support page, 2026-12-16). The middle of that range; an estimate's own spread covers the rest.
+ */
+export const PDF_PAGE_TOKENS = 3800;
+
+/** Building a roadmap once from a goal's own document (D133): the PDF itself, by its pages, or its text. */
+export function estimatePlanFrom(ctx: EstimateContext, document: { pdfPages: number } | { textChars: number }): Promise<Estimate> {
+  const extraInput = "pdfPages" in document ? document.pdfPages * PDF_PAGE_TOKENS : Math.ceil(document.textChars / 4);
+  return estimateParts(ctx, [{ purpose: "plan", calls: PLAN_CALLS, extraInput }]);
 }
 
 /** Building (or rebuilding) a roadmap once. `materialChars`: text the planner is given to plan from (a research space's material). */

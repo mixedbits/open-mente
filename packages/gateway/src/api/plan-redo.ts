@@ -2,9 +2,8 @@ import { mkdir, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { loadConfig } from "../config.ts";
-import { planningChars } from "../space/space.ts";
+import { estimateGoalPlan } from "../goal/plan-estimate.ts";
 import type { Goal } from "../state/store.ts";
-import { estimatePlan } from "../usage/estimate.ts";
 import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { goalDir, writeGoalWorkspace } from "../workspace/write.ts";
@@ -19,8 +18,7 @@ export async function redoPreview(ctx: PlanContext): Promise<void> {
   if (config.models.primary) {
     estimate = await quickEstimate(() => {
       const openrouter = (ctx.deps as { openrouterPrices?: OpenRouterPrices }).openrouterPrices;
-      const materialChars = goal.space ? planningChars(store, goal) : 0;
-      return estimatePlan({ db: store.db, config, openrouter }, materialChars);
+      return estimateGoalPlan(store, { db: store.db, config, openrouter }, goal);
     });
   }
   sendJson(ctx.res, 200, { impact: store.redoImpact(goal.id), estimate });

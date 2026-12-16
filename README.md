@@ -110,7 +110,7 @@ The Usage page shows what you've spent by day, goal, learner, job and model. Set
 
 Your study lives on your machine: a SQLite database with readable Markdown files beside it, holding your goals, plans, progress and a daily journal. No account, no telemetry, no update check.
 
-What goes out: your prompts (and a photo of handwritten work, if you send one) to the model provider you picked; the names of artworks a lesson shows, looked up at Wikipedia, Wikimedia Commons, the Art Institute of Chicago and the Met; the pages you ask it to save from a link; and, if you use OpenRouter or OpenAI, a download of OpenRouter's public model list. When every model you use runs on your computer, no prompt leaves it.
+What goes out: your prompts (and a photo of handwritten work, or the PDF a goal is built from, if you send one) to the model provider you picked; the names of artworks a lesson shows, looked up at Wikipedia, Wikimedia Commons, the Art Institute of Chicago and the Met; the pages you ask it to save from a link; and, if you use OpenRouter or OpenAI, a download of OpenRouter's public model list. When every model you use runs on your computer, no prompt leaves it.
 
 **Any subject. Any age. Your computer, with the AI you choose.**
 

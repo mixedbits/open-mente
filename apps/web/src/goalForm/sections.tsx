@@ -1,5 +1,6 @@
 import { gradeLabel } from "../api.ts";
 import { FileTextButton } from "../FileTextButton.tsx";
+import { ChosenPdfOptions } from "../PdfOptions.tsx";
 import { Options } from "./Options.tsx";
 import { KINDS, PLACEHOLDER } from "./options.ts";
 import type { GoalFormState } from "./state.ts";
@@ -87,7 +88,7 @@ function documentLabel({ kind, dated }: GoalFormState): string {
 
 /** A new goal's document: a syllabus or an exam outline, or material to learn from. */
 export function documentSection(form: GoalFormState) {
-  const { dated, wholePdf, pdf, setPdf, pdfLost, setPdfLost, sourceText, setSourceText } = form;
+  const { dated, wholePdf, pdf, setPdf, pdfChoice, pdfLost, setPdfLost, sourceText, setSourceText } = form;
 
   /** A file chosen: what it read goes in the box, and a PDF lost since the app closed is no longer missed. */
   function chooseFile(text: string) {
@@ -103,16 +104,16 @@ export function documentSection(form: GoalFormState) {
           {documentLabel(form)}{" "}
           <em>{dated ? "optional, but your roadmap follows it exactly" : "optional: your roadmap is built around what it covers"}</em>
         </span>
-        {/* (A syllabus or an exam outline says what a course covers: it isn't what is taught from, so it stays text.) */}
-        <FileTextButton maxChars={60000} onText={chooseFile} {...(wholePdf ? { onPdf: setPdf } : {})} />
-        {wholePdf && pdf && (
+        <FileTextButton maxChars={60000} onText={chooseFile} onPdf={setPdf} />
+        {pdf && (
           <span className="hint">
-            The whole of <strong>{pdf.name}</strong> is kept with this goal, with its figures: your roadmap is planned from all of it, and lessons teach from the pages about each concept and show
-            its figures. The box below shows the first part; what is used is the PDF itself, whatever you change there.{" "}
+            <strong>{pdf.file.name}</strong> is kept with this goal on this computer.
+            {/* (A syllabus or an exam outline says what a course covers: it isn't what is taught from.) */}
+            {wholePdf && " Lessons teach from its pages about each concept and show its figures."}{" "}
             <button type="button" className="link" onClick={() => setPdf(null)}>Use only the text below</button>
           </span>
         )}
-        {wholePdf && !pdf && pdfLost && <span className="hint">Choose the PDF again: files aren't kept after the app closes.</span>}
+        {!pdf && pdfLost && <span className="hint">Choose the PDF again: files aren't kept after the app closes.</span>}
         <textarea
           rows={5}
           value={sourceText}
@@ -121,6 +122,7 @@ export function documentSection(form: GoalFormState) {
           onChange={(e) => setSourceText(e.target.value)}
         />
       </label>
+      {pdf && <ChosenPdfOptions pdf={pdf} box={sourceText} choice={pdfChoice} onChange={setPdf} />}
     </div>
   );
 }

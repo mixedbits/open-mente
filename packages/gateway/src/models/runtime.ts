@@ -5,6 +5,7 @@ import { resolveApiKey } from "./credentials.ts";
 import { keepAliveValue, resolveProvider, type ProviderInfo } from "./providers.ts";
 import { parseModelRef } from "./refs.ts";
 import { heldBack, streamAnthropic } from "./live.ts";
+import { isPdfRefusal, pdfSupport, type AttachedPdf } from "./pdf.ts";
 import { currentUsageScope, recordModelCall } from "../usage/scope.ts";
 import { outputFor } from "./output.ts";
 
@@ -26,7 +27,7 @@ export type StreamEvent =
   | { type: "text_delta"; delta: string }
   | { type: "thinking_delta"; delta: string }
   | { type: "done"; reason: string; message?: { usage?: EventUsage } }
-  | { type: "error"; reason: string; error: { errorMessage?: string; usage?: EventUsage } }
+  | { type: "error"; reason: string; error: { errorMessage?: string; errorCode?: string; usage?: EventUsage } }
   | { type: string };
 
 export function createStreamer(): Streamer {
@@ -79,9 +80,12 @@ export class CancelledError extends Error {
 
 export class ModelCallError extends Error {
   readonly ref: string;
-  constructor(ref: string, message: string) {
+  /** The provider's code for it, when it gave one ("400", "429"). */
+  readonly code: string | undefined;
+  constructor(ref: string, message: string, code?: string) {
     super(message);
     this.ref = ref;
+    this.code = code;
   }
 }
 
@@ -103,11 +107,28 @@ export interface StreamOptions {
   images?: boolean;
   /** An earlier model in the chain failed (recorded in the usage ledger). */
   fallback?: boolean;
+  /** A PDF to send with the request, where the model can read it (D133). Never kept: not in the ledger, nor with the call's output. */
+  pdf?: AttachedPdf;
   /**
    * Think briefly: Claude 5 models always think, and thinking spends the output limit. Sent to
    * those only: on any other model asking for an effort can turn thinking on.
    */
   effort?: "low";
+}
+
+/** What is changed in the request the library has made, just before it goes out; null: nothing. */
+function payloadChange(provider: ProviderInfo, pdf: AttachedPdf | undefined): ((payload: unknown) => object) | null {
+  const support = pdf ? pdfSupport(provider, pdf.pages) : null;
+  if (!provider.keepAlive && provider.thinking !== false && !support) return null;
+  return (payload) => {
+    const changed = {
+      ...(payload as object),
+      // Ollama's own field, beside the OpenAI ones its /v1 endpoint reads; "none" is how that endpoint is told not to think.
+      ...(provider.keepAlive ? { keep_alive: keepAliveValue(provider.keepAlive) } : {}),
+      ...(provider.thinking === false ? { reasoning_effort: "none" } : {}),
+    };
+    return pdf && support ? support.addTo(changed, pdf.data) : changed;
+  };
 }
 
 const finite = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0);
@@ -136,22 +157,14 @@ export async function streamText(
   const output = outputFor(ref, context);
   try {
     const model = buildModel(target, options.images ?? false, options.maxTokens);
+    const onPayload = payloadChange(target.provider, options.pdf);
     for await (const event of streamer.streamSimple(model, context, {
       apiKey: target.apiKey,
       ...(options.maxTokens ? { maxTokens: options.maxTokens } : {}),
       ...(options.effort && heldBack(model) ? { reasoning: options.effort } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.live ? { live: true } : {}),
-      // Ollama's own field, beside the OpenAI ones its /v1 endpoint reads; "none" is how that endpoint is told not to think.
-      ...(target.provider.keepAlive || target.provider.thinking === false
-        ? {
-            onPayload: (payload: unknown) => ({
-              ...(payload as object),
-              ...(target.provider.keepAlive ? { keep_alive: keepAliveValue(target.provider.keepAlive) } : {}),
-              ...(target.provider.thinking === false ? { reasoning_effort: "none" } : {}),
-            }),
-          }
-        : {}),
+      ...(onPayload ? { onPayload } : {}),
     })) {
       if (event.type.startsWith("thinking") && !thinkingSeen) {
         // Current Claude models always think before answering; let the UI say so.
@@ -165,7 +178,7 @@ export async function streamText(
         onDelta(event.delta);
       } else if (event.type === "error" && "error" in event) {
         reported = event.error.usage;
-        throw new ModelCallError(ref, event.error.errorMessage || "The model returned an error.");
+        throw new ModelCallError(ref, event.error.errorMessage || "The model returned an error.", event.error.errorCode);
       } else if (event.type === "done" && "reason" in event) {
         stopReason = event.reason;
         if ("message" in event && event.message?.usage) {
@@ -193,6 +206,7 @@ export async function streamText(
       durationMs: performance.now() - started,
       status,
       fallback: options.fallback ?? false,
+      ...(options.pdf ? { pdfPages: options.pdf.pages } : {}),
     });
   }
   return { ref, text, stopReason, usage };
@@ -213,6 +227,9 @@ export async function resolveTarget(ref: string, config: Config): Promise<ModelT
  * Failover (OpenClaw semantics): try the chain in order, but only fall back when a model
  * failed before producing any text. Once text has streamed, a failure is surfaced, not
  * silently retried on another model.
+ *
+ * With `options.pdf`, each model that can read the PDF is sent it; one that can't, or that refuses
+ * it, is asked with the ordinary context, which holds the text instead.
  */
 export async function streamWithFallback(
   streamer: Streamer,
@@ -222,25 +239,38 @@ export async function streamWithFallback(
   onDelta: (text: string) => void,
   resolve: (ref: string, config: Config) => Promise<ModelTarget> = resolveTarget,
   options: Omit<StreamOptions, "fallback"> = {},
-): Promise<StreamResult & { failures: ModelCallError[] }> {
+): Promise<StreamResult & { failures: ModelCallError[]; sentPdf: boolean }> {
   if (chain.length === 0) throw new ModelCallError("", "No model is configured yet.");
   const failures: ModelCallError[] = [];
+  const { pdf: givenPdf, ...plainOptions } = options;
+  let pdf = givenPdf;
   for (const ref of chain) {
     if (options.signal?.aborted) throw new CancelledError();
     let emitted = false;
     try {
       const target = await resolve(ref, config);
-      const result = await streamText(
-        streamer,
-        target,
-        context,
-        (d) => {
-          emitted = true;
-          onDelta(d);
-        },
-        { ...options, fallback: failures.length > 0 },
-      );
-      return { ...result, failures };
+      const ask = (attached: AttachedPdf | undefined) =>
+        streamText(
+          streamer,
+          target,
+          attached?.context ?? context,
+          (d) => {
+            emitted = true;
+            onDelta(d);
+          },
+          { ...plainOptions, fallback: failures.length > 0, ...(attached ? { pdf: attached } : {}) },
+        );
+      if (pdf && pdfSupport(target.provider, pdf.pages)) {
+        try {
+          return { ...(await ask(pdf)), failures, sentPdf: true };
+        } catch (err) {
+          const refused = !emitted && !options.signal?.aborted && err instanceof ModelCallError && isPdfRefusal(err.code);
+          if (!refused) throw err;
+          // Not sent to anyone again: this model is asked with the text, and so is whichever comes after it.
+          pdf = undefined;
+        }
+      }
+      return { ...(await ask(undefined)), failures, sentPdf: false };
     } catch (err) {
       // A cancelled call isn't a model failure: don't fall back to the next model.
       if (options.signal?.aborted) throw new CancelledError();
