@@ -13,20 +13,33 @@ export interface ItemCardProps {
   onAsk?: ((text: string) => void) | undefined;
   /** The age band the page is laid out for: the youngest give a number or a word, with no formula box. */
   band?: api.Band | null;
+  /** Told when an answer starts being graded and when it is done (a check waits for it before it is finished). */
+  onGrading?: ((grading: boolean) => void) | undefined;
+}
+
+/**
+ * What the answer box holds to begin with: a code problem's starter, a passage to revise, or, in an open exam, the
+ * answer already given (it can't be changed, and is shown as it was written).
+ */
+function firstResponse(item: PracticeItem): string {
+  if (item.type === "code") return item.starter ?? "";
+  if (item.type === "revise") return item.passage ?? "";
+  if (item.exam) return [...item.attempts].reverse().find((a) => a.kind === "answer")?.response ?? "";
+  return "";
 }
 
 /** Everything a problem's card holds: the answer being written, how the last one was graded, and what Submit and Show solution do. */
-export function useItemCard({ item, n, onUpdate, onAsk, band = null }: ItemCardProps) {
+export function useItemCard({ item, n, onUpdate, onAsk, band = null, onGrading }: ItemCardProps) {
   const costs = useActionEstimates();
   // Math and science (not for the youngest): the check-in's answer box, with the formula editor and symbols (PW1).
   // For an answer checked by code, it holds the working, above the answer line; for a written one, the answer itself.
   const formulas = (item.pack === "math" || item.pack === "science") && band !== "k2";
-  // Steps and answer in one box, graded as a check-in problem is (PW2), outside an exam; in an exam, the working
-  // above the answer line (PW1), checked by code when the exam is finished.
-  const worked = formulas && ANSWER_LINE.has(item.type) && !item.exam;
-  const withWorking = formulas && ANSWER_LINE.has(item.type) && !!item.exam;
+  // Steps and answer in one box, graded as a check-in problem is (PW2), in practice and in a check (PW3); in a
+  // standing exam, the working above the answer line (PW1), checked by code.
+  const worked = formulas && ANSWER_LINE.has(item.type) && !item.standingExam;
+  const withWorking = formulas && ANSWER_LINE.has(item.type) && !!item.standingExam;
   const [working, setWorking] = useState(() => [...item.attempts].reverse().find((a) => a.kind === "answer")?.working ?? "");
-  const [response, setResponse] = useState(item.type === "code" ? (item.starter ?? "") : item.type === "revise" ? (item.passage ?? "") : "");
+  const [response, setResponse] = useState(() => firstResponse(item));
   const [order, setOrder] = useState<number[]>(() => (item.events ?? []).map((_, i) => i));
   const [artistGuess, setArtistGuess] = useState("");
   const [yearGuess, setYearGuess] = useState("");
@@ -52,6 +65,7 @@ export function useItemCard({ item, n, onUpdate, onAsk, band = null }: ItemCardP
   async function check() {
     setBusy(true);
     setError(null);
+    onGrading?.(true);
     try {
       const answer = answerText();
       const r = await api.attempt(item.id, answer, withWorking ? working : undefined, worked);
@@ -63,6 +77,7 @@ export function useItemCard({ item, n, onUpdate, onAsk, band = null }: ItemCardP
       setError((e as Error).message);
     } finally {
       setBusy(false);
+      onGrading?.(false);
     }
   }
 

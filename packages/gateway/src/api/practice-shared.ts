@@ -88,12 +88,13 @@ export function secondOpinionConfig(config: Config, originalModel: string | null
 /**
  * Problems answered as a lesson's check-in problem is (PW2, D110): in math and science, the steps and the answer in
  * one box, graded by a model on the working and on reaching the answer the checker proved. Those checked by code
- * from one line (a number, a formula, a quantity); not in an exam while it is open, and not for the youngest, who
+ * from one line (a number, a formula, a quantity), in practice and in a checkpoint or starting-point check alike (PW3);
+ * not in a standing exam while it is open (its second opinions grade the answer line), and not for the youngest, who
  * give the answer only. A model-graded answer to one of them is always a worked answer: code grades carry no model.
  */
 export const WORKED_TYPES = new Set(["numeric", "expression", "quantity"]);
-export function workedItem(row: Pick<ItemRow, "pack" | "type" | "examOpen">, goal: Pick<Goal, "audienceGrade">): boolean {
-  return (row.pack === "math" || row.pack === "science") && WORKED_TYPES.has(row.type) && !row.examOpen && bandOf(goal.audienceGrade)?.id !== "k2";
+export function workedItem(row: Pick<ItemRow, "pack" | "type" | "standingExam">, goal: Pick<Goal, "audienceGrade">): boolean {
+  return (row.pack === "math" || row.pack === "science") && WORKED_TYPES.has(row.type) && !row.standingExam && bandOf(goal.audienceGrade)?.id !== "k2";
 }
 
 /** What of a problem a worked answer is graded against. */
@@ -168,6 +169,7 @@ export function publicItem(row: ItemRow) {
     ...(pack ? pack.publicView(item) : { type: item.type, prompt: item.prompt, hints: item.hints, difficulty: item.difficulty }),
     attempts: publicAttempts(row),
     exam: row.examOpen,
+    standingExam: row.standingExam,
     appealable: secondOpinionOffered(row, pack, item),
     firstScore: first ? first.score : null,
     ...(solutionShown ? { solution: item.solution, ...(pack ? pack.revealView(item) : {}) } : {}),

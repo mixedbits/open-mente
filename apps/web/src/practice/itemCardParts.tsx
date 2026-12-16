@@ -66,7 +66,7 @@ export function cardActions(card: ItemCardState) {
         {submitLabel(card)}
       </button>}
       {item.type === "choice" && !item.exam && <span className="hint">Checked against the answer key. It counts half as much as a worked answer.</span>}
-      {!item.exam && (MODEL_GRADED.has(item.type) || worked) && (
+      {(MODEL_GRADED.has(item.type) || worked) && !(item.exam && attempted) && (
         <>
           {worked && <span className="hint">Graded on your steps and on reaching the right answer.</span>}
           <ActionCost estimate={costs?.grade} />

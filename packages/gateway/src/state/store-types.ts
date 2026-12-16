@@ -202,6 +202,8 @@ export interface ItemRow {
   assessmentId: string | null;
   /** That assessment is still open: exam rules apply (one answer, no feedback or solution yet). */
   examOpen: boolean;
+  /** That assessment is a standing exam not yet scored: its math answers keep the answer line, checked by code. */
+  standingExam: boolean;
 }
 
 export interface AttemptRow {

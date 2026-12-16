@@ -20,6 +20,13 @@ export type AssessmentStart = { id: string } | { kind: "diagnostic"; following?:
 
 const pct = (s: number) => `${Math.round(s * 100)}%`;
 
+/** What Finish says: scoring, waiting for an answer still being graded, or ready. */
+function finishLabel(busy: boolean, grading: number): string {
+  if (busy) return "Scoring…";
+  if (grading > 0) return "Grading your answer…";
+  return "Finish";
+}
+
 /**
  * A starting-point check or a checkpoint exam (M6): questions from the concepts' own packs, answered
  * once each with no hints or solutions; results (and every answer's feedback) when it's finished.
@@ -68,6 +75,8 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
   const title = a?.kind === "checkpoint" || ("kind" in start && start.kind === "checkpoint") ? `Checkpoint${a?.milestoneTitle ? `: ${a.milestoneTitle}` : ""}` : "Find your starting point";
   const items = a?.items ?? [];
   const answered = items.filter((i) => i.attempts.some((t) => t.kind === "answer")).length;
+  // Answers being graded now: the check isn't finished under them, or they would come back too late to count.
+  const [grading, setGrading] = useState(0);
 
   async function finish() {
     if (!a) return;
@@ -178,7 +187,7 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
 
       {a?.status === "done" && items.length > 0 && <h2 className="section-title">Your answers</h2>}
       {items.map((item: PracticeItem, i) => (
-        <ItemCard key={`${item.id}-${a?.status}`} item={item} n={i + 1} onUpdate={(u) => setA((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} band={a?.band ?? null} />
+        <ItemCard key={`${item.id}-${a?.status}`} item={item} n={i + 1} onUpdate={(u) => setA((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} band={a?.band ?? null} onGrading={(on) => setGrading((n) => n + (on ? 1 : -1))} />
       ))}
 
       {a?.status === "open" && (
@@ -189,7 +198,7 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
           </div>
           {confirm || answered === items.length ? (
             <div className="cta">
-              <button type="button" className="btn" disabled={busy} onClick={() => void finish()}>{busy ? "Scoring…" : "Finish"}</button>
+              <button type="button" className="btn" disabled={busy || grading > 0} onClick={() => void finish()}>{finishLabel(busy, grading)}</button>
               {answered < items.length && <button type="button" className="btn ghost small" onClick={() => setConfirm(false)}>Keep answering</button>}
             </div>
           ) : (
