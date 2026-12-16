@@ -64,11 +64,11 @@ Problem sets and exams cover math, science, Python programming, history, writing
 
 ## Know what you know
 
-![The Standing page: your level in calculus on a ladder from high-school student to researcher, with the syllabus of each rung](docs/images/standing.png)
+![The Standing page: your level in each subject, how far the next one is, and what to do to get there](docs/images/standing.png)
 
 - **A mastery score for every concept,** computed by code from your graded answers and weighted toward your recent work. A model grades an answer; it never sets your score.
 - **What you learn stays learned.** Mix-ups come back in the next lesson on that concept, flashcards follow spaced repetition, and earlier concepts return in later practice.
-- **Standing** shows your level in each field on a ladder people recognise, from high-school student to researcher. Take an exam to back it up. A level shows as rusty when it goes too long without review.
+- **Standing** shows your level in each field on a ladder people recognise, from elementary school to researcher. Take an exam to back it up. A level is marked “needs review” when it goes too long without review.
 
 ## A plan that listens
 

@@ -293,7 +293,7 @@ describe("standing (K2)", () => {
   it("holds the highest rung reached and shows it as rusty once mastery decays", async () => {
     const { ids } = await topology(4);
     let topo = standingView(store)[0]!.subfields[0]!;
-    expect(topo.standing).toMatchObject({ provisional: -1, held: -1, rusty: false, next: { name: "High-school student", entriesLeft: 2 } });
+    expect(topo.standing).toMatchObject({ provisional: -1, held: -1, rusty: false, next: { name: "High school", entriesLeft: 2 } });
 
     ids.slice(0, 4).forEach(master);
     topo = standingView(store)[0]!.subfields[0]!;
@@ -305,19 +305,19 @@ describe("standing (K2)", () => {
     topo = standingView(store, later)[0]!.subfields[0]!;
     expect(topo.standing).toMatchObject({ provisional: -1, held: 3, rusty: true });
     const t = fieldText(standingView(store, later)[0]!)!;
-    expect(t.rusty).toMatch(/^Rusty: Topology/);
+    expect(t.rusty).toMatch(/^Needs review: Topology/);
   });
 
   it("writes the text from facts only", async () => {
     const { ids } = await topology(2);
     ids.forEach(master);
     const t = fieldText(standingView(store)[0]!)!;
-    expect(t.headline).toBe("Mathematician — high-school student level (Topology).");
-    expect(t.summary).toBe("High-school student level in Topology (provisional).");
-    expect(t.details[0]).toMatch(/^At High-school student in Topology: At High-school student level in Topology, could do things To reach Talented high-school student: 2 syllabus entries to master\.$/);
+    expect(t.headline).toBe("Mathematician — high school level (Topology).");
+    expect(t.summary).toBe("High school level in Topology (from practice).");
+    expect(t.details[0]).toMatch(/^At High school in Topology: At High school level in Topology, could do things To reach Advanced high school: 2 topics to go\.$/);
     const md = renderStanding(standingView(store));
-    expect(md).toContain("## Mathematician — high-school student level (Topology).");
-    expect(md).toContain("| High-school student | 2 of 2 | ✓ |");
+    expect(md).toContain("## Mathematician — high school level (Topology).");
+    expect(md).toContain("| High school | 2 of 2 | ✓ |");
   });
 
   it("puts the headline at the highest rung held in at least two subfields", () => {
@@ -334,12 +334,12 @@ describe("standing (K2)", () => {
     const t = fieldText({ field: "Mathematics", subfields: [sub("Linear algebra", 5), sub("Calculus", 4), sub("Topology", 2)] })!;
     expect(t.headline).toBe("Mathematician — undergraduate level (Linear algebra, Calculus).");
     expect(t.summary).toBe(
-      "Undergraduate major level in Linear algebra (provisional), undergraduate level in Calculus (provisional) and high-school student level in Topology (provisional).",
+      "Undergraduate major level in Linear algebra (from practice), undergraduate level in Calculus (from practice) and high school level in Topology (from practice).",
     );
-    expect(fieldText({ field: "Mathematics", subfields: [sub("Topology", -1)] })!.headline).toBe("Mathematician — starting out: no rung reached yet.");
+    expect(fieldText({ field: "Mathematics", subfields: [sub("Topology", -1)] })!.headline).toBe("Mathematician — starting out: no level reached yet.");
     // Only one subfield has a rung: the headline names it instead of saying "starting out".
     expect(fieldText({ field: "Mathematics", subfields: [sub("Calculus", 3), sub("Topology", -1)] })!.headline).toBe(
-      "Mathematician — talented high-school student level (Calculus).",
+      "Mathematician — advanced high school level (Calculus).",
     );
   });
 
@@ -347,6 +347,6 @@ describe("standing (K2)", () => {
     const { ids } = await topology(2);
     ids.forEach(master);
     await writeStandingFile(store, home);
-    expect(await readFile(join(home, "workspace", "STANDING.md"), "utf8")).toContain("Mathematician — high-school student level");
+    expect(await readFile(join(home, "workspace", "STANDING.md"), "utf8")).toContain("Mathematician — high school level");
   });
 });

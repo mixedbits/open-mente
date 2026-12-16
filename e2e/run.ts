@@ -2511,17 +2511,22 @@ try {
   await page.getByRole("heading", { name: "Standing", exact: true }).waitFor({ timeout: 30_000 });
   // Either it's already sorted, still sorting (the page polls), or waiting for "Sort them now".
   const sortNow = page.getByRole("button", { name: /Sort them now|Try again/ });
-  await page.locator(".rung").or(sortNow).or(page.getByText(/Sorting your concepts/)).first().waitFor({ timeout: 30_000 });
+  // (A row with a bar has its topics written.)
+  const written = page.locator(".standing-row .bar");
+  await written.or(sortNow).or(page.getByText(/Sorting your concepts/)).first().waitFor({ timeout: 30_000 });
   if (await sortNow.isVisible()) {
     log(`standing: not sorted yet (${(await page.locator(".standing .alert, .standing .panel p").first().innerText()).slice(0, 200)}); sorting now`);
     await sortNow.click();
   }
-  await page.locator(".rung").first().waitFor({ timeout: 240_000 }).catch(() => {});
+  await written.first().waitFor({ timeout: 240_000 }).catch(() => {});
   await page.getByText(/Sorting your concepts/).waitFor({ state: "hidden", timeout: 240_000 }).catch(() => {});
-  if (!(await page.locator(".rung").count())) throw new Error("Standing page never showed a rung syllabus");
-  log(`standing: ${await page.locator(".subfield h3").allInnerTexts()}`);
-  await page.locator(".standing-text h2").first().waitFor({ timeout: 10_000 });
-  log(`standing text: ${await page.locator(".standing-text h2").first().innerText()}`);
+  if (!(await written.count())) throw new Error("Standing page never showed a subject with its topics");
+  log(`standing: ${(await page.locator(".standing-toggle").allInnerTexts()).map((r) => r.replace(/\s+/g, " ")).join(" | ")}`);
+  // SN5: a row a subject, closed; opened, its levels with the next one unfolded.
+  if (await page.locator(".rung").count()) throw new Error("a subject's levels should be behind its row");
+  await shot(page, "08b3-standing-rows");
+  await page.locator(".standing-toggle").first().click();
+  await page.locator(".standing-body .rung[open] .rung-entries li").first().waitFor({ timeout: 5_000 });
   await page.locator(".standing .feature-usage").waitFor({ timeout: 10_000 });
   log(`standing usage: ${(await page.locator(".standing .feature-usage").innerText()).slice(0, 160)}`);
   // The tutors' transcript (K4): notes from the session just finished, if it showed anything worth noting.
@@ -2531,7 +2536,7 @@ try {
     for (let i = 0; i < 20 && !(await hasTranscript()); i++) await page.waitForTimeout(500);
     await openUsage(page);
     await page.getByRole("button", { name: "Standing", exact: true }).click();
-    await page.locator(".rung").first().waitFor({ timeout: 30_000 });
+    await written.first().waitFor({ timeout: 30_000 });
   }
   for (const d of await page.locator(".transcript").all()) await d.locator("summary").click();
   log(`transcript: ${await page.locator(".transcript li").count()} note(s) from the session`);
@@ -2551,7 +2556,7 @@ try {
     db.close();
     await openUsage(page);
     await page.getByRole("button", { name: "Standing", exact: true }).click();
-    await page.getByRole("button", { name: "Take the standing exam" }).first().click({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Take the exam", exact: true }).first().click({ timeout: 30_000 });
     await page.getByLabel(/I'll answer on my own/).check();
     await page.getByRole("button", { name: "Start", exact: true }).click();
     await page.getByRole("timer").waitFor({ timeout: 300_000 });
@@ -2587,7 +2592,8 @@ try {
     db.close();
     await openUsage(page);
     await page.getByRole("button", { name: "Standing", exact: true }).click();
-    await page.locator(".rung").first().waitFor({ timeout: 30_000 });
+    await written.first().waitFor({ timeout: 30_000 });
+    await page.locator(".connections > summary").click();
     const ask = page.getByRole("button", { name: "Ask me a connection question" });
     // The seeding guarantees a pair, so the button must be there: no silent pass.
     await ask.waitFor({ timeout: 30_000 });
@@ -2610,8 +2616,11 @@ try {
   // Next rung (K5): the gap becomes a goal in one click; its roadmap is reviewed like any other.
   await page.getByRole("button", { name: "Standing", exact: true }).click();
   const planNext = page.getByRole("button", { name: /^Plan a goal for / }).first();
+  await written.first().waitFor({ timeout: 30_000 });
+  // A row that offers an exam has Plan a goal behind it.
+  if (!(await planNext.count())) await page.locator(".standing-toggle").first().click();
   await planNext.waitFor({ timeout: 30_000 });
-  log(`next rung: ${await page.locator(".next-rung").first().innerText()}`);
+  log(`next level: ${await planNext.innerText()}`);
   await planNext.click();
   await page.getByRole("heading", { name: /^Reach .+ in / }).first().waitFor({ timeout: 30_000 });
   log(`next-rung goal created: ${await page.getByRole("heading", { name: /^Reach .+ in / }).first().innerText()}`);
@@ -2647,7 +2656,7 @@ try {
   // U2: the standing and connected-learning features are broken out by feature, with tokens and cost.
   await page.getByRole("heading", { name: "By feature" }).waitFor({ timeout: 10_000 });
   const byFeature = page.locator(".usage-breakdown", { has: page.getByRole("heading", { name: "By feature" }) });
-  for (const feature of ["Sorting concepts and writing syllabi", "Tutor's notes", "Suggesting resources", "Assessing resources"]) {
+  for (const feature of ["Sorting concepts and writing topics", "Tutor's notes", "Suggesting resources", "Assessing resources"]) {
     if (!(await byFeature.getByText(feature, { exact: true }).count())) throw new Error(`"By feature" is missing "${feature}"`);
   }
   log("usage page breaks the features out");

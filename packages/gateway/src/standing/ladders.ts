@@ -43,8 +43,8 @@ export const LADDERS = {
     rungs: [
       { name: "Elementary school", meaning: "has learned what elementary school teaches of it (kindergarten to grade 5)", person: "elementary-school student" },
       { name: "Middle school", meaning: "has learned what middle school teaches of it (grades 6 to 8)", person: "middle-school student" },
-      { name: "High-school student", meaning: "has taken the high-school course" },
-      { name: "Talented high-school student", meaning: "AP / olympiad track: beyond the standard course, solves harder problems" },
+      { name: "High school", meaning: "has taken the high-school course", person: "high-school student" },
+      { name: "Advanced high school", meaning: "AP / olympiad track: beyond the standard course, solves harder problems", person: "talented high-school student" },
       { name: "Undergraduate", meaning: "has taken the first university course in it" },
       { name: "Undergraduate major", meaning: "what a graduating major in the field knows and can do" },
       { name: "Graduate student", meaning: "past the qualifying exams: graduate courses, reads current literature with effort" },

@@ -86,15 +86,15 @@ describe("the field tutor's brief (K4)", () => {
 
     const topo = tutorBrief(store, t.topo, t.topoIds[0]!)!;
     expect(topo).toMatch(/expert in Mathematics, and this learner's tutor for Topology/);
-    expect(topo).toMatch(/not on the academic ladder yet \(first rung: High-school student\)/);
-    expect(topo).toMatch(/teach one rung up: toward High-school student/);
-    expect(topo).toMatch(/stronger ground elsewhere in Mathematics: Linear algebra \(talented high-school student level\)/);
+    expect(topo).toMatch(/not on the academic ladder yet \(first rung: High school\)/);
+    expect(topo).toMatch(/teach one rung up: toward High school/);
+    expect(topo).toMatch(/stronger ground elsewhere in Mathematics: Linear algebra \(advanced high school level\)/);
     expect(topo).toContain("What works: Geometric pictures land better");
     expect(topo).toContain("Prefers: Likes short sessions");
     expect(topo).not.toContain("Only for physics");
 
     const la = tutorBrief(store, t.la, t.laIds[0]!)!;
-    expect(la).toMatch(/standing in Linear algebra: talented high-school student level \(provisional/);
+    expect(la).toMatch(/standing in Linear algebra: advanced high school level \(provisional/);
     expect(la).toMatch(/toward Undergraduate/);
     expect(la).toMatch(/Already proven in Linear algebra — build on it, don't re-teach it: Linear algebra entry 1; .*entry 4/);
     expect(la).not.toMatch(/stronger ground elsewhere/); // Topology has no rung

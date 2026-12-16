@@ -139,12 +139,12 @@ describe("grade 9 and up, past school, and no grade: as before", () => {
       const w = work(HIGH_SCHOOL);
       const s = shown();
       expect(s.rungs!.map((r) => r.rung)).toEqual([2, 3, 4, 5, 6, 7]);
-      expect(s.standing).toMatchObject({ held: HIGH_SCHOOL, next: { name: "Talented high-school student", entriesLeft: PER_RUNG }, ahead: null, unwritten: null });
-      expect(gap(s)!.entries.map((e) => e.rungName)).toEqual(Array(PER_RUNG).fill("Talented high-school student"));
+      expect(s.standing).toMatchObject({ held: HIGH_SCHOOL, next: { name: "Advanced high school", entriesLeft: PER_RUNG }, ahead: null, unwritten: null });
+      expect(gap(s)!.entries.map((e) => e.rungName)).toEqual(Array(PER_RUNG).fill("Advanced high school"));
       expect(exams().questions(s)).toBe(PER_RUNG);
-      expect(createNextRungGoal(store, "prob")).toMatchObject({ statement: "Reach talented high-school student level in Probability", targetLevel: "working" });
+      expect(createNextRungGoal(store, "prob")).toMatchObject({ statement: "Reach advanced high school level in Probability", targetLevel: "working" });
       const said = brief(w) + standingFile();
-      expect(said).toContain("High-school student level in Probability");
+      expect(said).toContain("High school level in Probability");
       expect(said).not.toMatch(/elementary|middle[ -]school/i);
       expect(new Fields({ store, streamer: noModel, config: async () => config }).pending()).toEqual({ untagged: 0, noSyllabus: 0, unmapped: 0 });
     }
@@ -157,7 +157,7 @@ describe("kindergarten to grade 8", () => {
     subfield();
     const b = brief(untouched());
     expect(b).toContain("a young school student who is new to Probability, not as to a high-school student");
-    expect(b).not.toContain("toward High-school student");
+    expect(b).not.toContain("toward High school");
     expect(b).not.toMatch(/someone at that level/);
   });
 
@@ -166,16 +166,16 @@ describe("kindergarten to grade 8", () => {
     subfield();
     const w = work(HIGH_SCHOOL);
     let s = shown();
-    expect(s.standing).toMatchObject({ held: -1, ahead: "High-school student", next: { name: "Middle school", entriesLeft: PER_RUNG } });
+    expect(s.standing).toMatchObject({ held: -1, ahead: "High school", next: { name: "Middle school", entriesLeft: PER_RUNG } });
     const t = fieldText(standingView(store)[0]!)!;
     expect(t.headline).toBe("Mathematician — ahead in Probability.");
     expect(t.summary).toBe("Ahead in Probability.");
     expect(brief(w)).toContain("They are ahead in Probability");
-    expect(brief(w)).toContain("don't speak to them as to someone at the High-school student level");
+    expect(brief(w)).toContain("don't speak to them as to someone at the High school level");
     expect(audienceFor(store, w.ids[0]!).label).toBe("a curious friend who hasn't studied this");
     expect(exams().ready(s).rung).toBeNull();
     expect(gap(s)!.entries.map((e) => e.rungName)).toEqual(Array(PER_RUNG).fill("Middle school"));
-    expect(createNextRungGoal(store, "prob")).toMatchObject({ statement: "Reach middle school level in Probability", targetLevel: "familiar", selfEstimateNote: "Not on the ladder in Probability yet, but ahead: the High-school student syllabus is met." });
+    expect(createNextRungGoal(store, "prob")).toMatchObject({ statement: "Reach middle school level in Probability", targetLevel: "familiar", selfEstimateNote: "Not on the ladder in Probability yet, but ahead: the High school syllabus is met." });
     await writeStandingFile(store, home);
     expect(await readFile(join(home, "workspace", "STANDING.md"), "utf8")).toContain("ahead in Probability");
 
@@ -183,7 +183,7 @@ describe("kindergarten to grade 8", () => {
     s = shown();
     expect(s.standing).toMatchObject({ held: HIGH_SCHOOL, ahead: null, rusty: false });
     expect(exams().ready(s)).toMatchObject({ rung: HIGH_SCHOOL });
-    expect(brief(w)).toContain("high-school student level");
+    expect(brief(w)).toContain("high school level");
     expect(audienceFor(store, w.ids[0]!).label).toBe("a middle-school student");
   });
 
@@ -211,10 +211,10 @@ describe("kindergarten to grade 8", () => {
     learner("7");
     subfield("academic", HIGH_SCHOOL);
     work(HIGH_SCHOOL);
-    expect(shown().standing).toMatchObject({ held: -1, ahead: "High-school student", next: null, unwritten: "Middle school" });
+    expect(shown().standing).toMatchObject({ held: -1, ahead: "High school", next: null, unwritten: "Middle school" });
     expect(gap(shown())).toBeNull();
-    expect(standingFile()).toContain("The Middle school syllabus isn't written yet.");
-    expect(() => createNextRungGoal(store, "prob")).toThrow(/isn't written yet/);
+    expect(standingFile()).toContain("The Middle school topics aren't written yet.");
+    expect(() => createNextRungGoal(store, "prob")).toThrow(/aren't written yet/);
   });
 });
 
@@ -227,8 +227,8 @@ describe("a grade that changes", () => {
     setGrade("9");
     const s = shown();
     expect(s.rungs!.map((r) => r.rung)).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(s.standing).toMatchObject({ held: MIDDLE, rusty: false, next: { name: "High-school student", entriesLeft: PER_RUNG } });
-    expect(brief(w)).toMatch(/middle school level .*\n.*toward High-school student/);
+    expect(s.standing).toMatchObject({ held: MIDDLE, rusty: false, next: { name: "High school", entriesLeft: PER_RUNG } });
+    expect(brief(w)).toMatch(/middle school level .*\n.*toward High school/);
     // From high school on, middle school no longer counts: faded, it doesn't hold the next rung back.
     store.db.run("DELETE FROM evidence");
     expect(shown().standing).toMatchObject({ held: MIDDLE, rusty: true });
@@ -254,8 +254,8 @@ describe("a grade that changes", () => {
     expect(shown().standing).toMatchObject({ held: ELEMENTARY });
     setGrade("10");
     expect(shown().rungs!.map((r) => r.rung)).toEqual([0, 2, 3, 4, 5, 6, 7]);
-    expect(shown().standing).toMatchObject({ held: ELEMENTARY, rusty: false, next: { name: "High-school student" } });
-    expect(brief(w)).toContain("toward High-school student");
+    expect(shown().standing).toMatchObject({ held: ELEMENTARY, rusty: false, next: { name: "High school" } });
+    expect(brief(w)).toContain("toward High school");
   });
 
   it("set late or moved down: a rung earned from a higher start is set aside, and is back when the grade is", () => {
@@ -265,7 +265,7 @@ describe("a grade that changes", () => {
     expect(shown().standing).toMatchObject({ held: HIGH_SCHOOL });
     store.db.run("UPDATE standing SET examined_rung = held_rung");
     setGrade("7");
-    expect(shown().standing).toMatchObject({ held: -1, examined: null, rusty: false, ahead: "High-school student", next: { name: "Middle school" } });
+    expect(shown().standing).toMatchObject({ held: -1, examined: null, rusty: false, ahead: "High school", next: { name: "Middle school" } });
     expect(brief(w)).not.toMatch(/Their standing in Probability: high-school/);
     setGrade("12");
     expect(shown().standing).toMatchObject({ held: HIGH_SCHOOL, examined: HIGH_SCHOOL, rusty: false });
@@ -292,7 +292,7 @@ describe("a grade that changes", () => {
     setGrade(null);
     expect(shown().standing).toMatchObject({ held: HIGH_SCHOOL });
     setGrade("8");
-    expect(shown().standing).toMatchObject({ held: -1, ahead: "High-school student" });
+    expect(shown().standing).toMatchObject({ held: -1, ahead: "High school" });
   });
 });
 
@@ -384,7 +384,7 @@ describe("the new rungs' syllabi", () => {
     }
     expect(m.fields.state.error).toBeNull();
     expect(m.kinds()).toEqual(["syllabus", "match"]);
-    expect(m.calls[1]!.user).not.toContain("[High-school student]"); // matched to the new entries only
+    expect(m.calls[1]!.user).not.toContain("[High school]"); // matched to the new entries only
     expect(matches()).toBe(PER_RUNG);
     expect(m.fields.pending()).toEqual({ untagged: 0, noSyllabus: 0, unmapped: 0 });
     expect(store.db.get("SELECT COUNT(*) AS n FROM concepts WHERE placed_at IS NOT NULL")).toEqual({ n: 0 });
@@ -412,8 +412,8 @@ describe("two learners of different ages in one subfield", () => {
     expect(fields.pending().noSyllabus).toBe(1);
     const of = (id: string) => standingView(store, new Date(), id)[0]!.subfields[0]!;
     expect(of(ada.id).standing).toMatchObject({ held: HIGH_SCHOOL, ahead: null });
-    expect(of(maya.id).standing).toMatchObject({ held: -1, ahead: "High-school student" });
-    expect(brief(hers)).toContain("high-school student level");
+    expect(of(maya.id).standing).toMatchObject({ held: -1, ahead: "High school" });
+    expect(brief(hers)).toContain("high school level");
     expect(brief(mayas)).toContain("They are ahead in Probability");
 
     store.switchLearner(ada.id);
@@ -467,7 +467,7 @@ describe("a database from before the two rungs", () => {
       expect(rungs("syllabus_entries", "prob")).toEqual([2, 3, 4, 5, 6, 7]);
       expect(rungs("rungs", "es")).toEqual([0, 1, 2, 3, 4, 5]);
       expect(rungs("standing_exams", "prob")).toEqual([2, 2, 2]);
-      expect(new StandingExams({ store: old, streamer: noModel }).get("e-ada").rungName).toBe("High-school student");
+      expect(new StandingExams({ store: old, streamer: noModel }).get("e-ada").rungName).toBe("High school");
 
       // Ada: as before. Maya: no longer a high-school student, with middle school to write and match.
       const of = (who: string) => standingView(old, new Date(), who).find((f) => f.field === "Mathematics")!.subfields[0]!;

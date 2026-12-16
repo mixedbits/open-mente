@@ -65,10 +65,10 @@ describe("next rung (K5)", () => {
     await fields().prepare();
     ids.slice(0, 2).forEach(master); // rung 1 held
     const g = gap(topo())!;
-    expect(g).toMatchObject({ rung: 3, rungName: "Talented high-school student", needed: 2 });
+    expect(g).toMatchObject({ rung: 3, rungName: "Advanced high school", needed: 2 });
     expect(g.entries).toEqual([
-      { text: "Entry 3", rungName: "Talented high-school student", inGoals: true },
-      { text: "Entry 4", rungName: "Talented high-school student", inGoals: false },
+      { text: "Entry 3", rungName: "Advanced high school", inGoals: true },
+      { text: "Entry 4", rungName: "Advanced high school", inGoals: false },
     ]);
   });
 
@@ -79,12 +79,12 @@ describe("next rung (K5)", () => {
     const goal = createNextRungGoal(store, topo().id);
     expect(goal).toMatchObject({
       kind: "competence",
-      statement: "Reach talented high-school student level in Topology",
+      statement: "Reach advanced high school level in Topology",
       weeklyHours: 3, // from the study times in the profile
       selfEstimate: "comfortable",
-      selfEstimateNote: "Standing: high-school student level in Topology.",
+      selfEstimateNote: "Standing: high school level in Topology.",
       targetLevel: "working",
-      targetNote: "Talented high-school student. Syllabus still to cover: Entry 4; Entry 3",
+      targetNote: "Advanced high school. Topics still to cover: Entry 4; Entry 3",
     });
     // Asked again before its roadmap is built: the same goal, not a second one.
     expect(createNextRungGoal(store, topo().id).id).toBe(goal.id);
@@ -99,7 +99,7 @@ describe("next rung (K5)", () => {
     expect(plannerKnown(store)).toBeNull(); // nothing proven yet
     ids.forEach(master);
     const known = plannerKnown(store)!;
-    expect(known).toContain("Mathematics — High-school student level in Topology (provisional).");
+    expect(known).toContain("Mathematics — High school level in Topology (from practice).");
     expect(known).toContain("  - Topology: Entry 1");
     expect(known).toMatch(/Don't plan concepts that only re-teach these/);
     // Rebuilding the goal that proved it: nothing to skip.
@@ -156,11 +156,11 @@ describe("/api/standing/next-goal", () => {
     server = createGateway({ home, store, streamer: model(), fields: f });
     const base = `http://127.0.0.1:${await listen(server, 0)}`;
     const standing = (await (await fetch(`${base}/api/standing`)).json()) as { gaps: Record<string, { rungName: string; needed: number }> };
-    expect(Object.values(standing.gaps)[0]).toMatchObject({ rungName: "Talented high-school student", needed: 2 });
+    expect(Object.values(standing.gaps)[0]).toMatchObject({ rungName: "Advanced high school", needed: 2 });
     const post = (body: unknown) => fetch(`${base}/api/standing/next-goal`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const made = await post({ subfieldId: topo().id });
     expect(made.status).toBe(201);
-    expect(((await made.json()) as { goal: { statement: string } }).goal.statement).toBe("Reach talented high-school student level in Topology");
+    expect(((await made.json()) as { goal: { statement: string } }).goal.statement).toBe("Reach advanced high school level in Topology");
     expect((await post({ subfieldId: "nope" })).status).toBe(404);
   });
 });

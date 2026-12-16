@@ -34,7 +34,7 @@ function Countdown({ deadline, onExpired }: { deadline: string; onExpired: () =>
 
 /** What passing did. A rung no longer held (D132) is confirmed only once it is reached again. */
 const passedNote = (result: { confirmed?: boolean }) =>
-  result.confirmed === false ? "It counts once you reach this rung." : "Your standing now says “examined” for this rung.";
+  result.confirmed === false ? "It counts once you reach this level." : "Standing now says this level is confirmed by exam.";
 
 /**
  * A standing exam (K3): confirms a rung. Mixed across your goals in the subfield, timed and
@@ -113,8 +113,8 @@ export function StandingExam({ start, onExit }: { start: StandingExamStart; onEx
         {exam?.status !== "done" && (
           <p className="lede">
             {original
-              ? `The ${rung} rung is confirmed only by original work: one open problem in ${subfield} that can't be looked up. You have a week; hand in your own work once. It is read twice (by a second model when you have one connected), and the lower grade stands: 80% confirms the rung.`
-              : `Questions from across your goals in ${subfield}, mostly at this rung. Timed and closed-book: one answer each, no hints. Pass with 80% and the rung is examined. Answers graded by a model get a second opinion when you finish.`}
+              ? `The ${rung} level is confirmed only by original work: one open problem in ${subfield} that can't be looked up. You have a week; hand in your own work once. It is read twice (by a second model when you have one connected), and the lower grade stands: 80% confirms the level.`
+              : `Questions from across your goals in ${subfield}, mostly at this level. Timed and closed-book: one answer each, no hints. Pass with 80% and the level is confirmed. Answers graded by a model get a second opinion when you finish.`}
           </p>
         )}
       </div>
@@ -146,7 +146,7 @@ export function StandingExam({ start, onExit }: { start: StandingExamStart; onEx
 
       {exam?.status === "done" && exam.result && (
         <div className="panel result">
-          <h2>{exam.result.passed ? `Passed with ${pct(exam.score ?? 0)}: ${rung} in ${subfield}${exam.result.confirmed === false ? "" : " is examined"}.` : `${pct(exam.score ?? 0)}: not passed yet.`}</h2>
+          <h2>{exam.result.passed ? `Passed with ${pct(exam.score ?? 0)}: ${rung} in ${subfield}${exam.result.confirmed === false ? "" : " is confirmed"}.` : `${pct(exam.score ?? 0)}: not passed yet.`}</h2>
           <ul className="result-bars">
             {exam.result.concepts.map((c) => (
               <li key={c.conceptId}>

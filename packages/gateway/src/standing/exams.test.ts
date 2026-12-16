@@ -114,8 +114,8 @@ describe("standing exams (K3)", () => {
 
     const sub = t.sub();
     expect(sub.standing).toMatchObject({ held: 1, examined: 1 });
-    expect(fieldText(standingView(store, clock)[0]!)!.summary).toMatch(/practitioner level in Public speaking \(examined\)/i);
-    expect(t.exams.ready(sub)).toMatchObject({ rung: null, reason: expect.stringMatching(/examined/) });
+    expect(fieldText(standingView(store, clock)[0]!)!.summary).toMatch(/practitioner level in Public speaking \(confirmed by exam\)/i);
+    expect(t.exams.ready(sub)).toMatchObject({ rung: null, reason: expect.stringMatching(/confirmed by exam/) });
     expect(t.exams.calibration()).toEqual({ examined: 1, passed: 1 });
     await expect(t.exams.finish(exam.id, config)).rejects.toThrow(/isn't open/);
   });
