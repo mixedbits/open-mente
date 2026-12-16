@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { AssessmentView, PracticeItem } from "./api.ts";
 import { BeingMadePanel, CouldntBeMadePanel, TakenOutPanel } from "./BeingMadePanel.tsx";
@@ -11,7 +11,11 @@ import { openingText, queueTitle, waitHint } from "./queueItems.ts";
 import { useCheckpointQueue } from "./useCheckpointQueue.ts";
 import { useCheckTools } from "./CheckTools.tsx";
 
-export type AssessmentStart = { id: string } | { kind: "diagnostic" } | { kind: "checkpoint"; milestoneId: string };
+/**
+ * Which check the page is for: one already made (by its id), or one to make: the starting-point check or a milestone's
+ * checkpoint. `following`: it is already in the queue, so the page follows it rather than offering Start (PQ2).
+ */
+export type AssessmentStart = { id: string } | { kind: "diagnostic"; following?: boolean } | { kind: "checkpoint"; milestoneId: string };
 
 const pct = (s: number) => `${Math.round(s * 100)}%`;
 
@@ -19,15 +23,13 @@ const pct = (s: number) => `${Math.round(s * 100)}%`;
  * A starting-point check or a checkpoint exam (M6): questions from the concepts' own packs, answered
  * once each with no hints or solutions; results (and every answer's feedback) when it's finished.
  */
-export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged, onOpenGoal = () => {} }: { slug: string; goalStatement: string; start: AssessmentStart; onExit: () => void; /** The queue changed from here (a checkpoint was put in it): the toast reads it again. */ onQueueChanged?: () => void; /** Open a goal the tutor beside the check suggested. */ onOpenGoal?: (slug: string) => void }) {
+export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged, onOpenGoal = () => {} }: { slug: string; goalStatement: string; start: AssessmentStart; onExit: () => void; /** The queue changed from here (a check was put in it): the toast reads it again. */ onQueueChanged?: () => void; /** Open a goal the tutor beside the check suggested. */ onOpenGoal?: (slug: string) => void }) {
   const [a, setA] = useState<AssessmentView | null>(null);
-  const [progress, setProgress] = useState<{ concept: string; done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
   // A new assessment starts only when the learner says so (with a pledge where required, M6b).
-  const [go, setGo] = useState("id" in start);
+  const [go, setGo] = useState("id" in start || ("following" in start && !!start.following));
   const [pledgeRequired, setPledgeRequired] = useState<boolean | null>(null);
   const [startCost, setStartCost] = useState<Estimate | null>(null);
   const [pledge, setPledge] = useState(false);
@@ -43,36 +45,21 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
       .catch(() => setPledgeRequired(true)); // unsure: ask, rather than hit the server's refusal
   }, [slug, start]);
 
-  // A checkpoint is made through the queue (CQ1), so it keeps being made whatever page is open; the starting-point
-  // check is written here, while the learner waits.
-  const queued = !("id" in start) && start.kind === "checkpoint";
+  // A new check is made through the queue, so it keeps being made whatever page is open: a checkpoint (CQ1) and the
+  // starting-point check (PQ2) alike. One already made is read as it is.
+  const isNew = !("id" in start);
+  const kind = "kind" in start ? start.kind : null;
   const { status, retry } = useCheckpointQueue({
     slug,
-    milestoneId: queued ? start.milestoneId : null,
-    go: go && queued,
+    milestoneId: "milestoneId" in start ? start.milestoneId : null,
+    go: go && isNew,
     pledge,
     onReady: setA,
     onChanged: onQueueChanged,
   });
   useEffect(() => {
-    if ("id" in start) {
-      api.getAssessment(start.id).then(setA).catch((e: Error) => setError(e.message));
-      return;
-    }
-    if (!go || queued) return;
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    void api
-      .createAssessment(slug, { ...(start.kind === "checkpoint" ? { kind: "checkpoint", milestoneId: start.milestoneId } : { kind: "diagnostic" }), pledge }, (e) => {
-        if (e.type === "progress") setProgress(e);
-        else if (e.type === "done") setA(e.assessment);
-        else if (e.type === "error") setError(e.message);
-        else if (e.type === "cancelled") setError("This assessment was replaced by a newer one. Go back to the goal to continue that one.");
-      }, ctrl.signal)
-      .catch((e: Error) => e.name !== "AbortError" && setError(e.message));
-    return () => ctrl.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- pledge is fixed once started
-  }, [slug, start, go, queued]);
+    if ("id" in start) api.getAssessment(start.id).then(setA).catch((e: Error) => setError(e.message));
+  }, [start]);
 
   // The Graph, Notes and the tutor beside the check while it is open (CT1); the tutor only where it isn't closed-book.
   const tools = useCheckTools({ slug, assessmentId: a?.status === "open" ? a.id : null, tutor: pledgeRequired === false, onOpenGoal });
@@ -152,14 +139,7 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
         </div>
       )}
 
-      {go && !a && !error && !queued && (
-        <div className="panel" aria-live="polite">
-          <p className="muted thinking">{progress ? `Writing questions on ${progress.concept} (${progress.done + 1} of ${progress.total})` : "Choosing what to ask"}</p>
-          <p className="hint">Every question is checked before you see it.</p>
-        </div>
-      )}
-
-      {go && !a && !error && queued && <CheckpointBeingMade status={status} onRetry={retry} />}
+      {go && !a && !error && isNew && kind && <CheckBeingMade kind={kind} status={status} onRetry={retry} />}
 
       {a?.status === "done" && a.result && (
         <div className="panel result">
@@ -220,15 +200,15 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
 }
 
 /**
- * A checkpoint while it is made through the queue (CQ1): what is happening, that it goes on in the background, and a
- * way to try again when it failed or was taken out of the queue.
+ * A check while it is made through the queue (a checkpoint, CQ1; the starting-point check, PQ2): what is happening,
+ * that it goes on in the background, and a way to try again when it failed or was taken out of the queue.
  */
-function CheckpointBeingMade({ status, onRetry }: { status: ReturnType<typeof useCheckpointQueue>["status"]; onRetry: () => void }) {
+function CheckBeingMade({ kind, status, onRetry }: { kind: "diagnostic" | "checkpoint"; status: ReturnType<typeof useCheckpointQueue>["status"]; onRetry: () => void }) {
   if (status.kind === "failed") {
-    const title = status.progress ? queueTitle(status.progress.item) : "Your checkpoint couldn’t be made";
+    const title = status.progress ? queueTitle(status.progress.item) : `Your ${kind === "diagnostic" ? "starting-point check" : "checkpoint"} couldn’t be made`;
     return <CouldntBeMadePanel title={title} progress={status.progress} message={status.message} cost={undefined} onRetry={onRetry} />;
   }
-  if (status.kind === "stopped") return <TakenOutPanel kind="checkpoint" cost={undefined} onPutBack={onRetry} />;
+  if (status.kind === "stopped") return <TakenOutPanel kind={kind} cost={undefined} onPutBack={onRetry} />;
   if (status.kind === "idle") {
     return (
       <div className="panel" aria-live="polite">
@@ -237,10 +217,10 @@ function CheckpointBeingMade({ status, onRetry }: { status: ReturnType<typeof us
       </div>
     );
   }
-  const now = status.kind === "ready" ? <span className="thinking">{openingText("checkpoint")}</span> : <QueueProgress {...status.progress} />;
+  const now = status.kind === "ready" ? <span className="thinking">{openingText(kind)}</span> : <QueueProgress {...status.progress} />;
   return (
     <>
-      <BeingMadePanel title={queueTitle(status.progress.item)} now={now} hint={waitHint("checkpoint")} item={status.progress.item} />
+      <BeingMadePanel title={queueTitle(status.progress.item)} now={now} hint={waitHint(kind)} item={status.progress.item} />
       <p className="hint">Every question is checked before you see it.</p>
     </>
   );

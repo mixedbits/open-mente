@@ -15,7 +15,7 @@ import { LessonQueue, type CheckpointBuilder } from "./queue.ts";
 import { whyNotStudyable } from "../api/session.ts";
 import { planBuilder } from "../planner/run-build.ts";
 
-// A milestone's checkpoint made through the queue (CQ1). The questions themselves are written by
+// A milestone's checkpoint made through the queue (CQ1), and the starting-point check (PQ2). The questions themselves are written by
 // `Assessments.create` (assessments.test.ts); here the queue is given a builder that stands in for it.
 
 const streamer: Streamer = { streamSimple: () => (async function* () {})() };
@@ -30,7 +30,7 @@ let goal: ReturnType<Store["createGoal"]>;
 let m1: string;
 /** "hang": the questions aren't finished until the build is stopped. "fail": the model gives up. */
 let mode: "done" | "hang" | "fail" = "done";
-let built: string[] = [];
+let built: (string | null)[] = [];
 
 /** What `Assessments.create` leaves: a checkpoint that is open, with a record of how far the writing got. */
 const buildCheckpoint: CheckpointBuilder = async (goalId, milestoneId, signal, onProgress) => {
@@ -43,9 +43,10 @@ const buildCheckpoint: CheckpointBuilder = async (goalId, milestoneId, signal, o
   if (mode === "fail") throw new Error("Couldn't write enough questions for this assessment. Try again in a moment.");
   const id = randomUUID();
   store.db.run(
-    "INSERT INTO assessments (id, goal_id, kind, milestone_id, status, concept_ids, created_at) VALUES (?, ?, 'checkpoint', ?, 'open', '[]', ?)",
+    "INSERT INTO assessments (id, goal_id, kind, milestone_id, status, concept_ids, created_at) VALUES (?, ?, ?, ?, 'open', '[]', ?)",
     id,
     goalId,
+    milestoneId ? "checkpoint" : "diagnostic",
     milestoneId,
     new Date().toISOString(),
   );
@@ -87,6 +88,8 @@ const call = async (method: string, path: string, body?: unknown) => {
   return { status: res.status, body: (await res.json()) as { items: ReturnType<Store["lessonQueue"]>; held: boolean; message?: string } };
 };
 const ask = (extra: Record<string, unknown> = {}) => call("POST", "/api/lesson-queue/checkpoint", { goal: goal.slug, milestoneId: m1, ...extra });
+/** The starting-point check: a check with no milestone. */
+const askStart = (extra: Record<string, unknown> = {}) => call("POST", "/api/lesson-queue/checkpoint", { goal: goal.slug, ...extra });
 const list = async () => (await call("GET", "/api/lesson-queue")).body.items;
 const until = async (ok: () => boolean | Promise<boolean>) => {
   for (let i = 0; i < 200 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 10));
@@ -210,5 +213,63 @@ describe("a checkpoint in the queue (CQ1)", () => {
     await start("relaxed");
     const none = await ask();
     expect(none.status).toBe(409);
+  });
+});
+
+describe("the starting-point check in the queue (PQ2)", () => {
+  it("is made through the queue as a check with no milestone, and waits there, ready, until it is taken", async () => {
+    queue.hold(true);
+    expect((await askStart()).status).toBe(200);
+    // Asked for twice, it is one item; a milestone's checkpoint is another.
+    await askStart();
+    await ask();
+    // (Each goes ahead of what waits: the later one first.)
+    expect((await list()).map((i) => [i.kind, i.context, i.milestoneTitle])).toEqual([
+      ["checkpoint", m1, "Causes"],
+      ["checkpoint", null, null],
+    ]);
+    queue.hold(false);
+    await queue.settled();
+    expect(built).toEqual([m1, null]);
+    const start = (await list()).find((i) => i.context === null);
+    expect(assessments.get(start!.assessmentId!)).toMatchObject({ kind: "diagnostic", milestoneId: null, status: "open" });
+    // Once it is finished or left, its item leaves the queue.
+    assessments.abandon(start!.assessmentId!);
+    expect((await list()).map((i) => i.context)).toEqual([m1]);
+  });
+
+  it("is named by no milestone while it is made: the page says it is the starting-point check", async () => {
+    mode = "hang";
+    await askStart();
+    await until(async () => (await list())[0]?.state === "building");
+    const inProgress = (await (await fetch(`${base}/api/in-progress`)).json()) as { items: unknown[] };
+    expect(inProgress.items).toEqual([{ kind: "checkpoint", what: "" }]);
+    const [item] = await list();
+    await call("DELETE", `/api/lesson-queue/${item!.id}`);
+    await queue.settled();
+    expect(assessments.list(goal.id).filter((a) => a.status === "open")).toEqual([]);
+  });
+
+  it("is refused when it is asked for, not after the wait: no pledge in strict mode, nothing left to place out of", async () => {
+    await start("strict");
+    expect((await askStart()).status).toBe(409);
+    expect(await list()).toEqual([]);
+    expect((await askStart({ pledge: true })).status).toBe(200);
+    // Every concept already proficient: nothing to ask.
+    await start("relaxed");
+    for (const c of store.concepts(goal.id)) for (let i = 0; i < 6; i++) store.recordEvidence(c.id, { kind: "problem", score: 1, grader: "deterministic" });
+    const nothing = await askStart();
+    expect(nothing.status).toBe(409);
+    expect(nothing.body.message).toMatch(/nothing left to place out of/);
+  });
+
+  it("leaves the queue when the roadmap it was for is gone, or its milestone is (review of PQ2)", async () => {
+    queue.hold(true);
+    await askStart();
+    await ask();
+    // The roadmap reopened: concepts and milestones go.
+    store.db.run("DELETE FROM milestones WHERE goal_id = ?", goal.id);
+    store.db.run("DELETE FROM concepts WHERE goal_id = ?", goal.id);
+    expect(await list()).toEqual([]);
   });
 });

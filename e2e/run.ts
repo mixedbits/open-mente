@@ -661,14 +661,22 @@ try {
   if (assess) {
     await page.getByRole("button", { name: "Start the check" }).click();
     await page.getByRole("button", { name: "Start", exact: true }).click(); // relaxed goal: no pledge needed
+    // PQ2: made through the queue, as checkpoints are: the page says so while its questions are written, and opens by itself.
     const firstQ = page.locator("article.item").first();
+    const making = page.getByText(/^(Starting-point check queued|Making your starting-point check)$/).first();
+    await Promise.race([making.waitFor({ timeout: 30_000 }), firstQ.waitFor({ timeout: 30_000 })]).catch(() => {});
+    if (await making.isVisible()) {
+      await shot(page, "02a-starting-point-being-made");
+      log("starting-point check: made through the queue, the page says so while it waits");
+    }
     await firstQ.waitFor({ timeout: 600_000 });
     log("starting-point check ready");
     // Math answers load the visual editor on demand.
     await firstQ.locator('math-field, input[aria-label="Your answer"], textarea[aria-label="Your answer"], .option').first().waitFor({ timeout: 15_000 }).catch(() => {});
     const input = firstQ.locator('input[aria-label="Your answer"], textarea[aria-label="Your answer"]');
-    if (await typeMath(page, firstQ, "2x")) log("starting-point check answered in the math editor");
-    else if (await input.count()) await input.first().fill("2x");
+    // (A number reads as an answer to any problem; "2x" doesn't where the problem has no x.)
+    if (await typeMath(page, firstQ, "1")) log("starting-point check answered in the math editor");
+    else if (await input.count()) await input.first().fill("1");
     else if (await firstQ.locator(".option").count()) await firstQ.locator(".option").first().click();
     await firstQ.getByRole("button", { name: "Submit answer" }).click();
     await firstQ.getByText(/Answer recorded/).first().waitFor({ timeout: 120_000 });
@@ -1732,11 +1740,15 @@ try {
     await teach.locator(".teach-simplify").scrollIntoViewIfNeeded();
     await shot(page, "06c-simplify");
     if (assess) {
-      // A second opinion on an explanation (S1).
-      await page.getByRole("button", { name: "This grade looks wrong" }).first().click();
-      await page.getByRole("button", { name: "Get a second opinion" }).click();
-      await page.getByText(/^Second opinion: \d+%/).first().waitFor({ timeout: 180_000 });
-      log("second opinion on an explanation");
+      // A second opinion on a check answer graded by a model (S1). (The check's "explain" question may be multiple
+      // choice instead, LQ5: then no check answer can be appealed, and the teach-back's own button isn't this one.)
+      const checkAppeal = page.locator("button.appeal", { hasText: "This grade looks wrong" });
+      if (await checkAppeal.count()) {
+        await checkAppeal.first().click();
+        await page.getByRole("button", { name: "Get a second opinion" }).click();
+        await page.getByText(/^Second opinion: \d+%/).first().waitFor({ timeout: 180_000 });
+        log("second opinion on an explanation");
+      } else log("second opinion: this lesson's check had no answer graded by a model to appeal");
     }
     // PD1: the practice isn't written with the lesson. Continue says the problems are made next (with what that takes),
     // and they are made on getting to Practice.

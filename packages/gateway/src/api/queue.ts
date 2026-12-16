@@ -28,7 +28,8 @@ const PlanSchema = z.strictObject({
 });
 const CheckpointSchema = z.strictObject({
   goal: z.string().min(1).max(100),
-  milestoneId: z.string().min(1).max(80),
+  /** The milestone whose checkpoint to make; none for the starting-point check (PQ2). */
+  milestoneId: z.string().min(1).max(80).nullish(),
   /** "I'll answer on my own": required in strict mode and for "no outside help" courses. */
   pledge: z.boolean().optional(),
 });
@@ -43,7 +44,8 @@ const HoldSchema = z.strictObject({ held: z.boolean() });
  *                                         a lesson on the concept is there already, in its place
  * POST   /api/lesson-queue/practice     — { sessionId } have the practice problems of a lesson under way made (PQ1)
  * POST   /api/lesson-queue/plan         — { goal, feedback? } have the goal's roadmap built (QP1)
- * POST   /api/lesson-queue/checkpoint   — { goal, milestoneId, pledge? } have a milestone's checkpoint made (CQ1)
+ * POST   /api/lesson-queue/checkpoint   — { goal, milestoneId?, pledge? } have a milestone's checkpoint made (CQ1), or with no
+ *                                         milestone the starting-point check (PQ2)
  * DELETE /api/lesson-queue/:id          — take it out (a lesson it built and nobody started goes with it)
  * POST   /api/lesson-queue/:id/retry    — build a lesson that failed again
  * POST   /api/lesson-queue/:id/move     — { by: -1 | 1 } earlier or later
@@ -67,7 +69,8 @@ export async function handleQueue(deps: SessionDeps & AssessmentDeps, req: Incom
     for (const id of deps.preparer?.preparing() ?? []) items.push({ kind: "lesson", what: name(id) ?? "a goal" });
     const queued = deps.lessonQueue?.building();
     // (A roadmap the queue is building is among the roadmaps above.)
-    if (queued?.kind === "checkpoint") items.push({ kind: "checkpoint", what: queued.milestoneTitle ?? "a milestone" });
+    // (A check with no milestone is the starting-point check: it is named so on the page, from an empty "what".)
+    if (queued?.kind === "checkpoint") items.push({ kind: "checkpoint", what: queued.context ? (queued.milestoneTitle ?? "a milestone") : "" });
     else if (queued && queued.kind !== "plan") items.push({ kind: "queued", what: queued.conceptTitle ?? "a lesson" });
     sendJson(res, 200, { items });
     return true;
@@ -104,10 +107,10 @@ export async function handleQueue(deps: SessionDeps & AssessmentDeps, req: Incom
       const goal = store.getGoal(ref);
       // Told now, not after the wait: a pledge missing, a checkpoint not open yet, nothing to ask.
       const assessments = deps.assessments;
-      if (!assessments) throw new HttpError(503, "state_unavailable", "Checkpoints aren't available.");
+      if (!assessments) throw new HttpError(503, "state_unavailable", "Checks aren't available.");
       if (!(await loadConfig(deps.home ?? openmenteHome())).models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-      assessments.check(goal, "checkpoint", milestoneId, pledge ?? false);
-      const item = queue.addCheckpoint(goal.id, milestoneId);
+      assessments.check(goal, milestoneId ? "checkpoint" : "diagnostic", milestoneId ?? null, pledge ?? false);
+      const item = queue.addCheckpoint(goal.id, milestoneId ?? null);
       return void sendJson(res, 200, { item, ...queue.view() }), true;
     }
     if (path === "/api/lesson-queue/hold" && method === "POST") {

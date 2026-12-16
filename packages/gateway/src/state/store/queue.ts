@@ -85,7 +85,7 @@ export function enqueuePlan(ctx: StoreContext, goalId: string, feedback: string 
   return ctx.store.queueItem(id);
 }
 
-export function enqueueCheckpoint(ctx: StoreContext, goalId: string, milestoneId: string): QueueRow {
+export function enqueueCheckpoint(ctx: StoreContext, goalId: string, milestoneId: string | null): QueueRow {
   const id = randomUUID();
   ctx.db.run(
     "INSERT INTO lesson_queue (id, kind, goal_id, context, position, state, created_at) VALUES (?, 'checkpoint', ?, ?, ?, 'waiting', ?)",
@@ -188,6 +188,13 @@ export function tidyLessonQueue(ctx: StoreContext, restarting = false): void {
   ctx.db.run(
     `DELETE FROM lesson_queue WHERE kind = 'checkpoint' AND state = 'ready'
        AND (assessment_id IS NULL OR NOT EXISTS (SELECT 1 FROM assessments a WHERE a.id = lesson_queue.assessment_id AND a.status = 'open'))`,
+  );
+  // A check not yet made (CQ1, PQ2) whose goal lost its roadmap (reopened or rebuilt), or whose milestone is gone,
+  // has nothing left to be made for: it leaves the queue rather than fail later, or be made for another roadmap.
+  ctx.db.run(
+    `DELETE FROM lesson_queue WHERE kind = 'checkpoint' AND state IN ('waiting', 'failed')
+       AND (NOT EXISTS (SELECT 1 FROM concepts c WHERE c.goal_id = lesson_queue.goal_id)
+         OR (context IS NOT NULL AND NOT EXISTS (SELECT 1 FROM milestones m WHERE m.id = lesson_queue.context)))`,
   );
   if (restarting) ctx.db.run("UPDATE lesson_queue SET state = 'waiting', stage = NULL, started_at = NULL, ended_at = NULL WHERE state = 'building'");
   // A queued lesson whose place in the queue is gone (its concept was removed with a roadmap change, say), or one
