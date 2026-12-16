@@ -191,6 +191,36 @@ describe("the computer's side of answering from a phone", () => {
     expect((await fetch(`${base}/api/assessments/nope/phone`)).status).toBe(404);
   });
 
+  it("answers a check's math problem as practice's is, working and answer in one box graded by a model; a standing exam keeps the answer line (PW3)", async () => {
+    const goal = store.createGoal({ kind: "competence", statement: "Calculus", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    const conceptId = store.addConcept(goal.id, { title: "Limits at infinity", pack: "math", masteryCriteria: "Evaluates them" });
+    const problem = { type: "numeric", prompt: "Evaluate $\\lim_{x\\to\\infty} \\ln(6x^2+1) - 2\\ln(x+3)$.", answer: "ln(6)", check: "log(6)", solution: "ln 6.", hints: [], difficulty: 2 };
+    const assessmentId = `a-${goal.id}`;
+    store.db.run("INSERT INTO assessments (id, goal_id, kind, status, concept_ids, created_at) VALUES (?, ?, 'diagnostic', 'open', '[]', ?)", assessmentId, goal.id, new Date().toISOString());
+    const inCheck = store.addItem(conceptId, "math", "numeric", problem, 2, null);
+    store.db.run("UPDATE items SET assessment_id = ? WHERE id = ?", assessmentId, inCheck);
+
+    // On the phone: the working and the answer, from a photo too, as in practice; nothing of how it went.
+    const key = `assessment:${assessmentId}`;
+    const asked = phoneQuestions(store, key)!;
+    expect(asked.questions).toMatchObject([{ key: `item:${inCheck}`, typed: true, worked: true, photo: true, exam: true, gradable: true }]);
+    const working = "$\\ln\\frac{6x^2+1}{(x+3)^2}$\n$\\to \\ln 6$";
+    expect(await phoneGrading(() => base).submit(key, asked.questions[0]!, working)).toEqual({ score: 0, correct: null, feedback: null, recorded: true });
+    // Graded by a model, kept with the check for when it is finished.
+    const first = store.item(inCheck).attempts[0]!;
+    expect([first.response, first.score, first.model !== null]).toEqual([working, 0.9, true]);
+
+    // A standing exam's problem stays on the answer line: its second opinions grade that line.
+    const learnerId = store.db.get<{ learner_id: string }>("SELECT learner_id FROM goals WHERE id = ?", goal.id)!.learner_id;
+    const now = new Date().toISOString();
+    store.db.run("INSERT INTO subfields (id, field, name, ladder, created_at) VALUES ('calc', 'Mathematics', 'Calculus', 'academic', ?)", now);
+    store.db.run("INSERT INTO standing_exams (id, learner_id, subfield_id, rung, status, concept_ids, minutes, pledged_at, created_at) VALUES ('e-1', ?, 'calc', 0, 'open', '[]', 10, ?, ?)", learnerId, now, now);
+    const inExam = store.addItem(conceptId, "math", "numeric", problem, 2, null);
+    store.db.run("UPDATE items SET assessment_id = 'e-1' WHERE id = ?", inExam);
+    const refused = await fetch(`${base}/api/items/${inExam}/attempt`, { method: "POST", headers: json, body: JSON.stringify({ response: working, worked: true }) });
+    expect([refused.status, (await refused.json()).error]).toEqual([409, "not_worked"]);
+  });
+
   it("names the lesson's questions without what would give the answers away", () => {
     const q = lessonQuestions(store, sessionId)!;
     expect(q).toEqual({
