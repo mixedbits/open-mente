@@ -174,6 +174,8 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D125 | 2026-12-13 | The lesson page writes no lesson itself; a lesson is built again from its row's menu, through the queue (QL1) | Asked whether the lesson page's own builds should go through the queue, and what **New lesson…** should become: "yes and i should have the ability to rebuild a lesson, but that in the kebob menu". After QS1 the page still called `POST /session/prepare` to write a lesson (nothing ready, out of date, Try again, New lesson…, Study on another concept with one under way), with no toast once the page was left and beside whatever the queue was building. The page now decides with one pure function (`session/opening.ts`): show the goal's lesson; take one as it stands; or build. `POST /session/prepare` is kept for taking only, and the page always sends `takeOnly`, with which `ensure` refuses ("isn't ready") wherever it would start a preparation that writes a lesson, before it cancels or sets anything aside; the page then decides again, once, and goes to the queue. What is left are the cases where the gateway writes nothing: a lesson on the shelf (ready in the queue, set aside), a preparation in flight outside the queue that is joined, and the session of reviews alone when nothing new is next. Everything else is `POST /api/lesson-queue` with `front`, and the page follows the item it gets back (`lessonBuildStatus`) and takes the lesson when it is ready. A lesson that went out of date keeps what was asked of it (the concept chosen, the focus), as the gateway's own re-preparing did. **Rebuilding** is `rebuild: true` on the same request (migration 52, `lesson_queue.rebuild`), the only way past "a lesson on it is ready already", in `add` and again when the item's turn comes. The lesson it replaces is not touched while the new one waits and is written: discarding it at once would take a lesson under way from under the learner, and would leave nothing to study if the build failed. A rebuilt lesson that is ready is the lesson for its concept wherever the concept is asked for by name (its row, the toast, the Queue page: `SessionPreparer.ensure` looks for it first); asked for with no concept ("the next lesson", Continue on Home) before it is opened, the lesson under way is still the one opened. The old lesson goes when the new one is **started**, not when it is opened: opening shows the overview, and a learner who backs out there must not have lost a half-done lesson. So taking the rebuilt lesson sets the old one aside as any lesson is (with its progress), marks the new one (`blueprint.replaces`) and leaves its item in the queue, ready; such a lesson counts as up to date until started, like one still on the shelf. `POST /sessions/:id/start` on it then throws away the lessons set aside on its concept and takes every ready item on the concept out of the queue (`LessonQueue.rebuiltStarted`); finished lessons, other concepts and other goals are never touched. Until Start, the rule is: the row, the toast and the Queue page open the new lesson; taking its item out of the queue (Remove on the Queue page, **Don't use the new lesson** in the row's menu) throws the new one away, and the old one is its row's lesson again. A rebuilt lesson isn't dropped as "studied another way" when the old one is started after it was asked for. Where the lesson to replace is itself a queue item nobody started, the new item takes its place at once, whatever focus that one was built with (what **Build it again** did before, now at the front). Asked for twice it is one item; a waiting or failed item on the concept becomes the rebuild. The row keeps showing the lesson there is until the new one is ready (`rowState`), then offers the new one. Not done: a focus for the rebuilt lesson, and a mark on the row while the rebuild waits (the toast and the Queue page show it). Still outside the queue: the scheduler preparing ahead, and joining it (a joined lesson that comes out of date is no longer prepared again for the page) |
 | D126 | 2026-12-14 | Proficient, then Mastered (PM2) | Mastered (D16, held by D92) could be reached within one lesson: a few good answers and the check, with no practice after it and nothing to show it lasted; and finishing a lesson's check earned no named level. The model now follows standards-based grading and Khan Academy's levels. **This replaces the mastered rule of D16 and D92 for status; the estimate and confidence are unchanged.** **Familiar** (shown as in progress): graded evidence, not yet proficient. **Proficient:** the estimate is at least 80% and either confidence is at least 0.6 or the concept has a finished lesson check (every one of the lesson's own check questions answered, `check:<session>:<index>`; extra questions asked for while checking aren't the check) whose answers average at least 80% (`CHECK_PASS`). The second way is what lets a lesson's 2–4 model-graded check answers reach it: three of them give confidence about 0.45. Placed out by the starting-point check (M6) is proficient, until confident evidence under the mark says otherwise, as before. **Mastered:** proficient, then (1) a practice answer recorded after the moment it became proficient (the answer that made it proficient doesn't count) (a practice item's answer: practice sets, interleaved problems, worksheets; `item:` evidence, not an exam's, not revealed), and (2) later recall: graded work (not self-rated flashcards, not reveals) at least `LATER_RECALL_DAYS` = 2 calendar days (local time) after it became proficient, with at least `LATER_RECALL_ANSWERS` = 2 such answers, the latest two averaging at least 80%. **Dropping a level:** in the spirit of `stillHeld`, counted from the moment the level last changed: one slip keeps it; two graded answers short of 80% in a row with the estimate under 60% (`HELD`) drop mastered to proficient (which then has to be practised and recalled again) and proficient to familiar. **Read from the evidence:** `conceptLevel` replays a concept's evidence in time order (and the placement) to find when it became proficient and whether it became mastered since; the store keeps the result (`mastery.proficient_at`, `mastered_at`, migration 54) as a cache, recomputed whenever evidence changes and for everything at start-up, so existing learners need no data migration: what was mastered before is mostly proficient now, as intended. **Proficient or mastered** unlocks dependents, moves "up next" on, opens a strict checkpoint and passes a milestone of placed concepts; a proficient concept is no longer a lesson's focus (it moves toward mastery through practice, interleaving, reviews and refreshers), and interleaving draws from proficient and mastered concepts too. A topic with its own roadmap is proficient when every required concept there is proficient or mastered. The goal's headline counts both ("6 proficient · 2 mastered of 25 concepts"; the percentage is both together). **Standing counts Proficient,** by graded evidence alone (estimate and confidence, no placement and no passed check, as before K2): a rung is about what the learner knows, and Mastered needs a history Standing doesn't replay, so Standing's results are unchanged and only its words say proficient. In the app: "Proficient: you passed its check. Mastered: you practised it and it held up on a later day." Code: `state/mastery.ts` (`conceptLevel`, `conceptStatus`, `atLeastProficient`). |
 | D127 | 2026-12-15 | Teaching past school | A grade (D100) and the K–12 pedagogy for math, language arts, science and social studies (MP1, EP1, SE1, SP1) reached only school students; a learner with no grade got the general lesson design alone. Asked for "college and graduate classes / adult classes for all subjects". **Levels:** College, Graduate school and Adult are chosen in the same Grade menus as kindergarten to 12, for a learner or a goal (asked: "add to grade picker"). They are stored in a `level` column beside `grade` on learners and goals (migration 55), because the grade columns' CHECK allows only K–12 and rebuilding `goals` would cascade; one of the two is set, or neither, and the goal's own comes before the learner's (`COALESCE(g.grade, g.level, l.grade, l.level)`). A level has no age band: everything banded (reading checks, layout, the K–2 rules, lesson length) treats it as no grade; the writers are told who it is for ("a graduate student"). **The pedagogy** (`session/adult-pedagogy.ts`), given to the lesson writer for a level, and for no grade at all (taught as an adult): a core for every subject (start from why it matters to the learner and what they bring; organise knowledge as experts do; lead with a problem; worked examples for a newcomer, fading as expertise grows; active work in every section; practise the hard parts, then the whole; checking as experts do; no padding; exact terms and conditions; nothing invented); a part per level (college: a university course's standard, shaky prerequisites, from intuition to the formal statement and exam-style problems; graduate: advanced texts, the field as researchers see it, open tasks with hints not steps, independence; adult: the goal sets the depth, plain reasons then the precise form, no assumed recent schooling); and a part per pack (math, science and engineering, history and the social sciences, writing, programming, visual art, practical skills). A general concept gets the core and level only, or the social-science part when its words say so (as SP1). Drawn from adult-learning research (Knowles), How Learning Works (Ambrose et al.), active learning, the expertise-reversal effect and each discipline's practices. Like the K–12 parts it goes to the lesson writer only. Code: `session/adult-pedagogy.ts`, `session/lesson-prompt.ts` (`adultPedagogyLines`), `learner/band.ts` (`schoolGrade`, `adultLevel`). |
+| D128 | 2026-12-15 | Interactive diagrams are named kinds with numbers; code draws, proves and grades them (planned) | Asked for: math and science diagrams a learner can work with, in lessons, in questions and in chat. A model writes the kind's name and its numbers, as it does for a drawing (D101), never code or a web page. *Explore* (no right answer) in lessons and chat; *answer* in practice and checks, only for tasks whose key code can compute; the key stays on the gateway. Every kind also gives a still picture and words, and works from the keyboard. Writers are told only of the kinds that fit the concept. §13i. |
+| D129 | 2026-12-15 | Plugins: a small contract, built in first, in repositories of their own from chemistry on (planned) | Asked for: a plugin infrastructure, because the main project is growing. A plugin adds interactive kinds through `packages/plugin-sdk`, and is given data and a place to draw: not the store, models, disk or network. First stage: pinned, reviewed versions compiled into the app. Installing a stranger's plugin waits for CX2 and a sandbox. The contract, the host and the math and physics kinds stay here while the contract settles; chemistry is the first outside repository, biology the second. This keeps the repository from growing; it doesn't make the app smaller (SZ1 does). §13i. |
 
 ## 4. Architecture
 
@@ -1371,6 +1373,134 @@ place to work out what to learn.
 - Whether a started goal should go on to draft its roadmap straight away (a model call, with its
   cost shown on the button) instead of waiting on its page.
 - Whether the advisor should also look at standing and fields (§13a) to suggest the next rung.
+
+## 13i. Interactive diagrams and plugins (planned; D128, D129)
+
+**Why.** A diagram in a lesson, a problem or a tutor's reply is a picture to look at. Asked for: diagrams to work
+with, in math, physics, chemistry and biology, in lessons, in questions and in chat where they fit; and a way for
+such things to live outside this repository, which is growing. Nothing here is built yet.
+
+### What is there today
+
+- Three fenced blocks, written by a model and drawn by code (`MathText`): `graph`, `vectors`, `draw`. A vector
+  diagram or a surface in space can be turned; nothing else can be changed, and nothing is an answer.
+- Who can write them: lessons (all three); math practice (`vectors`, `draw`); the tutor in a lesson and in practice
+  (`graph`, `vectors`); a research space's tutor (`vectors`). Science practice, a goal's tutor and the advisor: none.
+- Packs (§9) are already a contract with a registry on the gateway's side. On the page's side there is none: each
+  kind of problem is named by hand in the answer inputs, the phone and the worksheet PDF.
+
+### An interactive kind
+
+One kind is one thing a learner can work with: a force diagram, a circuit, a Punnett square. The model names the
+kind and gives its numbers, as it does for a drawing (D101); code does the rest.
+
+    ```interactive
+    kind: incline
+    title: A block on a ramp
+    angle = 30 [0 to 60]
+    mass = 2 kg
+    friction = 0.2
+    ```
+
+A number with a range is a control the learner moves; one without is fixed. Each kind is five things:
+
+| Part | What it does | Runs |
+|---|---|---|
+| **help** | What it shows, when it fits, how to write one: the only words of it a model sees | Gateway |
+| **read** | The block's text to a checked description, or a reason it can't be drawn | Both |
+| **show** | Draws it into a place it is given, takes the learner's changes, reports the state | Page |
+| **still** | The same as an SVG picture and in words: for screen readers, the phone and paper | Both |
+| **tasks** | What can be asked of it. For each: the key, worked out by code, and the grade of a state | Gateway |
+
+Rules:
+
+1. **Data only.** Nothing in a block is run, and none of its text reaches the picture as markup. It is the rule of D98 and D101.
+2. **Two uses.** *Explore* has no right answer: lessons and chat. *Answer* is graded: practice and a lesson's check.
+3. **Code works out the key.** The model picks a task and says what it thinks the answer is; the kind computes it
+   from the numbers, and the question is dropped when the two differ. A kind whose key can't be computed is
+   explore-only.
+4. **The key stays on the gateway.** A question's public view has the diagram and the task, never the key. A
+   control must not read out the quantity asked for.
+5. **Graded by code**, with a tolerance each task states (a dragged point is never exact), and counted as any problem
+   graded by code.
+6. **Every control works from the keyboard** and has a name and a value a screen reader says. Dragging is never the only way.
+7. **Only when it fits.** A writer is told about the kinds that match the concept's subject and level, a few at most,
+   not all of them: every lesson pays for what its prompt holds (as LQ5).
+8. **A block that can't be read is left out of a lesson before it is shown** (as LQ6), and shown as written in chat.
+
+**Not this way:** a model writing a small web page for each diagram, as some chat apps do. It can show anything, but
+nothing could prove it right, grade it, print it or describe it to a screen reader; it costs many times the tokens;
+and it is model-written code running beside the learner's data.
+
+### First kinds
+
+| Where | Kinds | Can be asked |
+|---|---|---|
+| Math | Graph with sliders (the Graph tab's reader) · points and lines on a plane · the unit circle · area under a normal curve | Plot the point, draw the line, mark the angle, shade the interval |
+| Physics | Forces on a body, flat or on a ramp · a projectile · a circuit of resistors in series and parallel · a thin lens | Draw the missing force, set the angle that reaches a distance, set the resistor for a current, place the image |
+| Chemistry | Counting atoms on both sides of an equation · the shape of a molecule, turned in space · a titration curve · an energy profile | Balance it, choose the shape, mark the equivalence point, mark the activation energy |
+| Biology | A Punnett square · population growth, with a limit and with a predator · DNA to RNA to protein · a labelled diagram, from a set drawn here | Fill the square, mark the limit, write the strand, place the labels |
+
+A molecule's shape is computed from a formula only where the simple rules (VSEPR) hold; the rest come from a checked
+table or aren't drawn. Labelled diagrams are drawn for the app and reviewed: a model can't be trusted to place a label
+on a cell.
+
+### What a plugin is
+
+A plugin is a package that adds to the app through a published contract, kept in `packages/plugin-sdk` in this
+repository. The contract starts with one thing a plugin can add, **interactive kinds**. Subject packs come second,
+once a first plugin has lived outside for a while. Never: database tables, pages, routes, the learner's record, keys.
+
+- **What it is given:** the block's text, the numbers, a place to draw, the app's colours and sizes. Not the store,
+  the model, the disk or the network. Its functions take data and return data.
+- **No framework in the contract.** `show` gets an element and returns how to update and remove it. A plugin doesn't
+  need the app's version of React, and the same plugin could later run inside a sealed frame.
+- **Its manifest** names it, its version, the contract version it was written for, its kinds, subjects and levels.
+  Two plugins can't own the same kind; a kind's full name carries its plugin's.
+- **A lesson outlives its plugin.** The description and the still picture are saved with the lesson or problem, so
+  old work can be read when the plugin is off or gone. Its questions then can't be answered; their evidence stays.
+- **The SDK has the tests** every kind must pass: random and hostile text in `read`, a still and words for every
+  description, the key graded right, a wrong state graded wrong, the key absent from the public view.
+
+### Two stages, and why
+
+| | Built in (first) | Installed by the user (later) |
+|---|---|---|
+| How it arrives | A pinned version in this app's build | A file or a repository, from Settings |
+| Who wrote it | Us, reviewed | Anyone |
+| What holds it | Review, and the contract | A sealed frame on the page, and no gateway code outside a sandbox |
+| Makes the repository smaller | Yes | Yes |
+| Makes the app smaller | No | Yes, for what is not installed |
+| Needs first | Nothing | CX2 (the app has no content security policy today) and a sandbox for a plugin's code |
+
+The first stage gives separate repositories with little risk. The second runs strangers' code beside the API keys, so
+it waits for a reason (someone else wanting to write one) and for that work.
+
+**What this does for size.** The app's 178 MB is Bun (about 80) and Typst (46): no plugin changes that, SZ1 does. The
+repository is another matter: about 30,000 lines in the web app, 4,300 of them the graph tool. Plugins keep the next
+subjects from adding to it; moving out what is there is PG5, and only if it pays.
+
+### Where each part lives
+
+- **This repository:** the contract and its tests, the host (page and gateway), the math and physics kinds. They are
+  small, need no library of their own beyond the graph tool's, and the contract will change while they are written: in
+  one repository that is one PR, across two it is three.
+- **`openmente-plugin-chemistry`:** the first outside plugin, the proof that the contract is enough. It has its own
+  data (elements, shapes) and perhaps a library.
+- **`openmente-plugin-biology`:** the second, with its drawings.
+- If math or physics outgrows this, it moves by the same road.
+
+Each plugin repository has the same shape (kinds, tests from the SDK, a page to try each kind by hand) and the same
+licence (Apache 2.0). A release is a built package attached to a GitHub release; this repository names its address,
+and the lockfile holds its hash. Built, because the gateway runs TypeScript directly in development and Node refuses
+to do that for installed packages. Updating a plugin is a PR here, with the e2e run.
+
+### Open
+
+- Does the first stage (built in, reviewed) do for now? Recommended: yes.
+- Are the plugin repositories public from the start, under the same owner as this one? Recommended: yes.
+- On the phone and on paper: the still picture with a typed answer where the task has one (the angle, the current), and
+  the question left out where it has none. Dragging on the phone later. Recommended.
 
 ## 14. Open questions
 
