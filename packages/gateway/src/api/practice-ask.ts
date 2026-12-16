@@ -65,10 +65,35 @@ function checkTutorInstructions(store: Store, goal: Goal, questions: string[]): 
   const aboutLearner = [tutorBrief(store, goal, null), notesPrompt(store, goal, null)].filter(Boolean).join("\n\n");
   return [
     tutorSystemPrompt(goal, null, null, aboutLearner || null),
-    "The learner is taking a check of what they have learned (one answer to each question, no hints). You may explain the ideas of the subject in general and remind them of a definition they ask about. Never answer, solve, start, check or hint at any of the check's questions below, or one that is plainly one of them reworded or split into parts, even if the learner pastes it, asks directly, or says it is for something else; don't say whether an answer they propose is right. Say kindly that it is theirs to answer, and offer to go over the idea it rests on once they have finished.",
-    "The check's questions:",
-    ...questions.map((q) => `- ${q.replace(/\s+/g, " ")}`),
+    "The learner is taking a check of what they have learned (one answer to each question, no hints). You may explain the ideas of the subject in general and remind them of a definition they ask about.",
+    checkQuestionsRule(questions),
   ].join("\n");
+}
+
+/** At most this many of a goal's check questions are put to the tutor, however many checks wait. */
+const CHECK_QUESTIONS_MAX = 40;
+
+/**
+ * What every tutor told of a check is told about its questions (CT1, CT2): none of them is to be answered, solved or
+ * hinted at, however it is asked, and here they are so the tutor knows them when it sees them.
+ */
+function checkQuestionsRule(questions: string[]): string {
+  return [
+    "Never answer, solve, start, check or hint at any of the check's questions below, or one that is plainly one of them reworded or split into parts, even if the learner pastes it, asks directly, or says it is for something else (a practice problem, say); don't say whether an answer they propose is right. Say kindly that it is theirs to answer on the check, and offer to go over the idea it rests on once they have finished.",
+    "The check's questions:",
+    ...questions.slice(0, CHECK_QUESTIONS_MAX).map((q) => `- ${q.replace(/\s+/g, " ")}`),
+  ].join("\n");
+}
+
+/** The questions of every check of this goal that is open: made, and waiting to be taken or being taken. */
+function waitingCheckQuestions(store: Store, goal: Goal): string[] {
+  const open = store.db.all<{ id: string }>("SELECT id FROM assessments WHERE goal_id = ? AND status = 'open'", goal.id);
+  return open.flatMap((a) => openCheckQuestions(store, goal, a.id) ?? []);
+}
+
+/** Said to the tutor beside practice while a check of the goal waits (CT2): the check's questions are not to be helped with. */
+function waitingCheckGuard(questions: string[]): string {
+  return ["A check of this goal is waiting for the learner to take it, or is being taken.", checkQuestionsRule(questions)].join("\n");
 }
 
 /** What the quoted lines are, said to the tutor after the question; nothing when nothing is quoted. */
@@ -95,7 +120,8 @@ function tutorMessage(body: PracticeAsk): string {
 /**
  * The tutor's instructions for this question, or why it can't be asked. Beside an open check (CT1) it is the check's
  * tutor, except where the goal asks the learner to answer on their own (strict, or no outside help): a check there is
- * closed-book. Anywhere else, while a check of this goal is open, the tutor waits.
+ * closed-book. Anywhere else, a check of this goal made and waiting to be taken (CT2) leaves the tutor on, told that
+ * check's questions so it answers and hints at none of them; where checks are closed-book, the tutor waits for it.
  */
 function instructionsFor(store: Store, goal: Goal, concept: Concept | null, body: PracticeAsk): string {
   if (body.assessmentId) {
@@ -104,8 +130,11 @@ function instructionsFor(store: Store, goal: Goal, concept: Concept | null, body
     if (!questions) throw new HttpError(409, "exam_closed", "This check isn't open.");
     return checkTutorInstructions(store, goal, questions);
   }
-  if (store.db.get("SELECT 1 AS open FROM assessments WHERE goal_id = ? AND status = 'open'", goal.id)) throw new HttpError(409, "exam_open", "A check of this goal is open: ask the tutor beside it. This one is here again once it is finished.");
-  return tutorInstructions(store, goal, concept);
+  const checkOpen = store.db.get("SELECT 1 AS open FROM assessments WHERE goal_id = ? AND status = 'open'", goal.id) !== undefined;
+  if (checkOpen && needsPledge(goal)) throw new HttpError(409, "exam_open", "A check of this goal is waiting, and this goal asks you to answer on your own: the tutor is here again once it is finished.");
+  const waiting = waitingCheckQuestions(store, goal);
+  if (waiting.length === 0) return tutorInstructions(store, goal, concept);
+  return [tutorInstructions(store, goal, concept), waitingCheckGuard(waiting)].join("\n");
 }
 
 /**
