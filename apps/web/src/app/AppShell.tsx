@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { LuPlus } from "react-icons/lu";
+import { LuPlus, LuSettings } from "react-icons/lu";
 import * as api from "../api.ts";
 import type { Goal } from "../api.ts";
 import { inSpace } from "../Home.tsx";
@@ -20,7 +20,9 @@ export interface ShellProps {
   onModel: () => void;
   /** The profile of the learner shown: name, grade, about them, study times. */
   onProfile: () => void;
-  onUsage: () => void;
+  /** The settings (SN2), and whether one of their pages is shown. */
+  onSettings: () => void;
+  settings: boolean;
   onStanding: () => void;
   onMap: () => void;
   onNotebooks: () => void;
@@ -137,8 +139,11 @@ function SidebarNav({ goals, progress, activeSlug, onOpenGoal, onNewGoal, onNewS
   );
 }
 
-/** The links under the lists: the learner's other pages, and the model in use. */
-function SidebarFoot({ primary, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, onQueue, queued }: Pick<ShellProps, "primary" | "onModel" | "onProfile" | "onUsage" | "onStanding" | "onMap" | "onNotebooks" | "onQueue" | "queued">) {
+/** A model's name without its provider: "anthropic/claude-opus-5-5" reads as claude-opus-5-5. */
+const modelName = (ref: string) => ref.slice(ref.indexOf("/") + 1);
+
+/** The links under the lists: the learner's other pages, then the settings and the model in use on one row. */
+function SidebarFoot({ primary, onModel, onSettings, settings, onStanding, onMap, onNotebooks, onQueue, queued }: Pick<ShellProps, "primary" | "onModel" | "onSettings" | "settings" | "onStanding" | "onMap" | "onNotebooks" | "onQueue" | "queued">) {
   return (
     <div className="sidebar-foot">
       <button type="button" className="btn ghost small" onClick={onStanding}>Standing</button>
@@ -147,24 +152,24 @@ function SidebarFoot({ primary, onModel, onProfile, onUsage, onStanding, onMap, 
       <button type="button" className="btn ghost small" onClick={onQueue}>
         Queue{queued > 0 && <span className="nav-count" title={`${queued} in the queue`}>{queued}</span>}
       </button>
-      <button type="button" className="btn ghost small" onClick={onProfile}>Profile & study times</button>
-      <button type="button" className="btn ghost small" onClick={onUsage}>Usage & cost</button>
-      <button type="button" className="model-chip" onClick={onModel} title="Change model">
-        <span>Model</span>
-        <code>{primary ?? "not set"}</code>
-      </button>
+      <div className="settings-row">
+        <button type="button" className={`settings-gear${settings ? " active" : ""}`} aria-label="Settings" title="Settings" onClick={onSettings}><LuSettings aria-hidden="true" /></button>
+        <button type="button" className="model-chip" onClick={onModel} aria-label={primary ? `Change model: ${modelName(primary)}` : "Change model"} title={primary ? `Change model (${primary})` : "Change model"}>
+          <code>{primary ? modelName(primary) : "No model set"}</code>
+        </button>
+      </div>
     </div>
   );
 }
 
-export function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, onQueue, onHome, home, queued, children }: ShellProps) {
+export function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onSettings, settings, onStanding, onMap, onNotebooks, onQueue, onHome, home, queued, children }: ShellProps) {
   return (
     <div className="app">
       <aside className="sidebar">
         <Brand />
         <LearnerSwitch learners={learners} onShowLearner={onShowLearner} onAddLearner={onAddLearner} onProfile={onProfile} />
         <SidebarNav goals={goals} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} onNewGoal={onNewGoal} onNewSpace={onNewSpace} onHome={onHome} home={home} />
-        <SidebarFoot primary={primary} onModel={onModel} onProfile={onProfile} onUsage={onUsage} onStanding={onStanding} onMap={onMap} onNotebooks={onNotebooks} onQueue={onQueue} queued={queued} />
+        <SidebarFoot primary={primary} onModel={onModel} onSettings={onSettings} settings={settings} onStanding={onStanding} onMap={onMap} onNotebooks={onNotebooks} onQueue={onQueue} queued={queued} />
       </aside>
       <main className="main">{children}</main>
     </div>
