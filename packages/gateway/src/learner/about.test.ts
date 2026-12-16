@@ -8,6 +8,9 @@ import { generateItems } from "../packs/generate.ts";
 import { historyPack } from "../packs/history/pack.ts";
 import { plannerUserPrompt } from "../planner/prompt.ts";
 import { lessonRequest } from "../session/lesson-prompt.ts";
+import { tutorSystemPrompt } from "../session/grading.ts";
+import { advisorSystemPrompt } from "../goal/advisor.ts";
+import { askGoalTutor } from "../goal/tutor.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Profile } from "../state/store.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -86,5 +89,32 @@ describe("what is written about a learner (their profile's About)", () => {
     await writeGoalWorkspace(store, home, goal.id);
     const learnerFile = await readFile(join(home, "workspace", "goals", goal.slug, "LEARNER.md"), "utf8");
     expect(learnerFile).toContain("- **About:** Loves football and drawing");
+  });
+
+  it("is told to the tutors and the advisor too, but not to graders", async () => {
+    const maya = store.addLearner(MAYA);
+    const goal = goalFor();
+    const quoted = JSON.stringify(ABOUT);
+    // The tutor in a lesson and beside practice.
+    expect(tutorSystemPrompt(goal, "Equivalent fractions", null)).toContain(quoted);
+    // The advisor, for the learner shown.
+    expect(advisorSystemPrompt(store, maya)).toContain(quoted);
+    // The goal's tutor: what its model is sent.
+    const sent: string[] = [];
+    const streamer: Streamer = {
+      streamSimple: (_m, c) =>
+        (async function* (): AsyncGenerator<StreamEvent> {
+          sent.push(`${c.systemPrompt ?? ""}\n${c.messages.map((m) => String(m.content)).join("\n")}`);
+          yield { type: "text_delta", delta: "Fine." };
+          yield { type: "done", reason: "stop" };
+        })(),
+    };
+    const config = ConfigSchema.parse({ models: { primary: "ollama/test" } });
+    const resolve = async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" });
+    await askGoalTutor({ streamer, config, resolve }, store, goal, "What should I do first?").catch(() => {});
+    expect(sent.some((p) => p.includes(quoted))).toBe(true);
+    // Not a learner with nothing written.
+    store.updateLearner(maya.id, { ...MAYA, about: null });
+    expect(tutorSystemPrompt(store.getGoal(goal.id), "Equivalent fractions", null)).not.toContain("About the learner");
   });
 });
