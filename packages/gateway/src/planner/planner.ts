@@ -114,7 +114,7 @@ async function planWithRepairs(opts: PlanOptions): Promise<PlanResult> {
         maxTokens: PLANNER_MAX_TOKENS,
         onThinking: () => progress({ stage: "thinking" }),
         ...(opts.signal ? { signal: opts.signal } : {}),
-        ...(pdf ? { pdf: { data: pdf.data, pages: pdf.pages, only: pdf.only, context: requestFor({ ...opts, sources: pdf.sources }, repair) } } : {}),
+        ...(pdf ? { pdf: { name: pdf.name, data: pdf.data, pages: pdf.pages, readers: pdf.readers, only: pdf.only, context: requestFor({ ...opts, sources: pdf.sources }, repair) } } : {}),
       },
     );
     // Refused, or answered by a model that can't read it: a repair doesn't send it again.

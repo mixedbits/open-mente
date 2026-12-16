@@ -90,6 +90,8 @@ export type PlanFrom = "pdf" | "text";
 /** The two ways to plan from a PDF, each with what it costs, and the provider the file would go to. */
 export interface PdfChoice {
   provider: string;
+  /** Kept with the choice: agreeing to one provider isn't agreeing to another. */
+  providerId: string;
   pdf: Estimate;
   text: Estimate;
 }
@@ -133,8 +135,11 @@ export interface BudgetStatus {
 export const getActionEstimates = () =>
   call<{ actions: import("../CostEstimate.tsx").ActionEstimates | null }>("/api/usage/actions").then((r) => r.actions);
 export const getEstimate = (slug: string) => call<GoalEstimate>(`/api/goals/${encodeURIComponent(slug)}/estimate`);
-/** For a PDF chosen but not kept yet: null when only its text can be sent. */
-export const getPdfChoice = (pdf: { pages: number; encrypted: boolean; textChars: number }) => call<{ choice: PdfChoice | null }>("/api/usage/pdf-choice", pdf).then((r) => r.choice);
+/** For a PDF chosen but not kept yet: null when only its text can be sent. Fails while that can't be told. */
+export const getPdfChoice = (pdf: { pages: number; encrypted: boolean; textChars: number }) => call<{ choice: PdfChoice | null; known: boolean }>("/api/usage/pdf-choice", pdf).then((r) => {
+    if (!r.known) throw new Error("Whether the planning model reads PDFs isn't known yet.");
+    return r.choice;
+  });
 export const previewEstimate = (roles: Partial<Record<Role, string | null>>) => call<{ plan: Estimate; session: Estimate }>("/api/usage/estimate", { roles });
 /** What the test message costs on a model being connected (it may not be saved yet). */
 export const testEstimate = (provider: string, model: string) => call<{ estimate: Estimate | null }>("/api/usage/test-estimate", { provider, model });

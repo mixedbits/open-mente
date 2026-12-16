@@ -110,12 +110,18 @@ function builtin(provider: string, model: string): Price | null {
   return base ? table[base]! : null;
 }
 
+/** How long after a failure OpenRouter's list is asked for again. */
+const RETRY_MS = 60_000;
+
 /** OpenRouter publishes per-token prices for every model it routes; read them once a day. */
 export class OpenRouterPrices {
   #prices = new Map<string, Price>();
   /** The models that take a picture as input (PH9), from the same list. */
   #images = new Set<string>();
+  /** Every model in the list, and whether it reads files itself (PF2). */
+  #files = new Map<string, boolean>();
   #fetchedAt = 0;
+  #failedAt = 0;
   #inflight: Promise<void> | null = null;
   readonly #fetch: typeof fetch;
   readonly #ttlMs: number;
@@ -130,14 +136,33 @@ export class OpenRouterPrices {
   }
 
   async get(model: string): Promise<Price | null> {
-    if (Date.now() - this.#fetchedAt > this.#ttlMs) await this.refresh().catch(() => {});
+    await this.#upToDate();
     return this.#prices.get(model) ?? null;
   }
 
   /** Whether a model (OpenRouter's id, e.g. "openai/gpt-5") takes pictures; null when the list can't be had. */
   async seesImages(model: string): Promise<boolean | null> {
-    if (Date.now() - this.#fetchedAt > this.#ttlMs) await this.refresh().catch(() => {});
+    await this.#upToDate();
     return this.#fetchedAt ? this.#images.has(model) : null;
+  }
+
+  /** Whether a model reads files, PDFs among them, itself; null when the list can't be had. */
+  async readsFiles(model: string): Promise<boolean | null> {
+    await this.#upToDate();
+    if (!this.#fetchedAt) return null;
+    // A dated snapshot ("gpt-5-2025-08-07") or a way to run a model (":nitro") that isn't listed is the model it is of.
+    const base = model.replace(/:[\w-]+$/, "").replace(/-\d{4}-\d{2}-\d{2}$/, "");
+    return this.#files.get(model) ?? this.#files.get(base) ?? false;
+  }
+
+  /** The list, read again once it is old. An old one serves meanwhile, and after a failure it isn't asked for again for a while. */
+  async #upToDate(): Promise<void> {
+    const now = Date.now();
+    if (now - this.#fetchedAt <= this.#ttlMs || now - this.#failedAt < RETRY_MS) return;
+    const read = this.refresh().catch(() => {
+      this.#failedAt = Date.now();
+    });
+    if (!this.#fetchedAt) await read;
   }
 
   refresh(): Promise<void> {
@@ -152,8 +177,10 @@ export class OpenRouterPrices {
     const perM = (v: string | undefined) => (v && Number.isFinite(Number(v)) && Number(v) >= 0 ? round(Number(v) * 1e6) : 0);
     const next = new Map<string, Price>();
     const images = new Set<string>();
+    const files = new Map<string, boolean>();
     for (const m of body.data ?? []) {
       if (m.architecture?.input_modalities?.includes("image")) images.add(m.id);
+      files.set(m.id, !!m.architecture?.input_modalities?.includes("file"));
       if (!m.pricing) continue;
       next.set(m.id, {
         input: perM(m.pricing.prompt),
@@ -164,6 +191,7 @@ export class OpenRouterPrices {
     }
     this.#prices = next;
     this.#images = images;
+    this.#files = files;
     this.#fetchedAt = Date.now();
   }
 }

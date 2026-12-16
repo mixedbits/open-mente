@@ -1,3 +1,4 @@
+import type { OpenRouterPrices } from "../usage/prices.ts";
 import type { ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, type Config } from "../config.ts";
@@ -40,7 +41,7 @@ export async function buildDraft(ctx: PlanContext): Promise<void> {
     return;
   }
   const feedback = body.feedback ?? null;
-  await builds.build(goal.id, listener, (signal, onProgress) => runPlanBuild({ store, streamer: ctx.deps.streamer, home: ctx.home }, config, goal, feedback, signal, onProgress));
+  await builds.build(goal.id, listener, (signal, onProgress) => runPlanBuild({ store, streamer: ctx.deps.streamer, home: ctx.home, openrouterPrices: (ctx.deps as { openrouterPrices?: OpenRouterPrices }).openrouterPrices }, config, goal, feedback, signal, onProgress));
   if (!res.writableEnded && !res.destroyed) res.end();
 }
 

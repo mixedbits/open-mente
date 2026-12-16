@@ -99,9 +99,10 @@ export function ChosenPdfOptions({ pdf, box, choice, onChange }: { pdf: ChosenPd
 export function KeptPdfOptions({ slug, kept, onChanged }: { slug: string; kept: api.GoalPdfChoice | null | undefined; onChanged: () => void }) {
   const [error, setError] = useState<string | null>(null);
   if (!kept) return null;
+  const { providerId } = kept;
   function choose(send: PlanFrom) {
     setError(null);
-    api.choosePlanFrom(slug, send).then(onChanged, (e: Error) => setError(e.message));
+    api.choosePlanFrom(slug, send, providerId).then(onChanged, (e: Error) => setError(e.message));
   }
   if (kept.scan) {
     return (

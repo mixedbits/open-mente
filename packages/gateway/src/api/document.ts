@@ -20,10 +20,12 @@ const PdfSchema = z.object({
   /** The learner changed the text read from it: that text is what is planned from (D133). */
   corrected: z.boolean().default(false),
   send: z.enum(["pdf", "text"]).nullable().default(null),
+  /** The provider the learner was told the PDF goes to. */
+  sendTo: z.string().max(100).nullable().default(null),
   /** The file, base64. */
   data: z.string().min(1).max(Math.ceil(MAX_PDF_BYTES * 1.4)),
 });
-const PlanFromSchema = z.strictObject({ send: z.enum(["pdf", "text"]) });
+const PlanFromSchema = z.strictObject({ send: z.enum(["pdf", "text"]), sendTo: z.string().max(100).nullable().default(null) });
 const FigureSchema = z.object({
   page: z.number().int().min(1).max(100_000),
   caption: z.string().max(600).default(""),
@@ -38,7 +40,7 @@ const FigureSchema = z.object({
  * A goal's course document (D97). `POST /api/goals/:id/document` { title, pages }: its text, page by
  * page (the PDF is read in the browser). `POST /api/goals/:id/figures`: one figure cut from it.
  * `GET /api/goals/:id/document`: what is kept. `GET /api/figures/:id/image`.
- * `POST /api/goals/:id/pdf`: the PDF itself, kept for the planner (D133); `PATCH /api/goals/:id/pdf` { send }: whether
+ * `POST /api/goals/:id/pdf`: the PDF itself, kept for the planner (D133); `PATCH /api/goals/:id/pdf` { send, sendTo }: whether
  * the planner is sent it or its text. No model is called.
  */
 export async function handleDocument(deps: DocumentDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
@@ -77,7 +79,8 @@ export async function handleDocument(deps: DocumentDeps, req: IncomingMessage, r
         return true;
       }
       if (doc[2] === "pdf" && method === "PATCH") {
-        choosePlanFrom(store, goal.id, PlanFromSchema.parse(await readJsonBody(req)).send);
+        const { send, sendTo } = PlanFromSchema.parse(await readJsonBody(req));
+        choosePlanFrom(store, goal.id, send, sendTo);
         sendJson(res, 200, { pdf: goalPdf(store, goal.id) });
         return true;
       }

@@ -232,14 +232,20 @@ export function estimateCalls(ctx: EstimateContext, parts: Part[]): Promise<Esti
 export const PDF_PAGE_TOKENS = 3800;
 
 /**
+ * Gemini's: 560 a page for its picture, and the text in it isn't charged (Google's document processing page, 2026-12-16).
+ * OpenAI publishes no figure for a page: it, and others through OpenRouter, are counted as Claude's.
+ */
+const PAGE_TOKENS: Record<string, number> = { google: 560, "openrouter/google": 560 };
+
+/**
  * Building a roadmap once from a goal's own document (D133): the PDF itself, by its pages, or its text. The learner's
  * past roadmaps were planned from documents' text too, so their average stands for a call with the text in it; a call
  * with the PDF is counted as the prompt without a document, and the pages.
  */
-export function estimatePlanFrom(ctx: EstimateContext, document: { pdfPages: number } | { textChars: number }): Promise<Estimate> {
+export function estimatePlanFrom(ctx: EstimateContext, document: { pdfPages: number; provider: string } | { textChars: number }): Promise<Estimate> {
   const input =
     "pdfPages" in document
-      ? { wholeInput: DEFAULT_PROFILES.plan.input + document.pdfPages * PDF_PAGE_TOKENS }
+      ? { wholeInput: DEFAULT_PROFILES.plan.input + document.pdfPages * (PAGE_TOKENS[document.provider] ?? PDF_PAGE_TOKENS) }
       : { extraUntilCalibrated: Math.ceil(document.textChars / 4) };
   return estimateParts(ctx, [{ purpose: "plan", calls: PLAN_CALLS, ...input }]);
 }

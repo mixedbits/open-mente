@@ -16,6 +16,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal, type GoalInput } from "../state/store.ts";
 import { UsageLedger } from "../usage/ledger.ts";
+import { OpenRouterPrices } from "../usage/prices.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
 import { goalPdf, hasOutline, pdfsDir, savePdf } from "./pdf.ts";
 
@@ -54,6 +55,13 @@ let base: string;
 let providerUrl: string;
 /** Every request the models were sent, in order. */
 let asked: Asked[];
+/** Where those to a provider's own address were going. */
+let toHosts: string[];
+const OWN_ADDRESSES = ["https://api.anthropic.com", "https://api.openai.com", "https://generativelanguage.googleapis.com", "https://openrouter.ai"];
+/** OpenRouter's list: what says which of its models, and of OpenAI's, read PDFs. */
+let models: OpenRouterPrices;
+const listed = (id: string, ...reads: string[]) => ({ id, architecture: { input_modalities: ["text", ...reads] } });
+const OPENROUTER_MODELS = [listed("openai/gpt-6.3-astra", "image", "file"), listed("openai/gpt-oss-120b"), listed("google/gemini-4-neon", "image", "file"), listed("meta/llama-5", "image"), listed("x-ai/grok-6", "image", "file"), listed("openrouter/auto", "image", "file")];
 /** What the next requests are answered with: a status to fail with, or a reply's text. With none left: the roadmap. */
 let answers: (number | string)[];
 
@@ -73,22 +81,45 @@ function answerAsClaude(res: ServerResponse, text: string) {
   ]);
 }
 
+function answerAsOpenAI(res: ServerResponse, text: string) {
+  const part = { type: "output_text", text, annotations: [] };
+  const item = { type: "message", id: "msg", role: "assistant", status: "completed", content: [part] };
+  const response = { id: "r", object: "response", status: "completed", model: "gpt", output: [item], usage: { input_tokens: 9000, output_tokens: 300, total_tokens: 9300 } };
+  sendEvents(res, [
+    ["response.created", { response: { ...response, status: "in_progress", output: [] } }],
+    ["response.output_item.added", { output_index: 0, item: { ...item, status: "in_progress", content: [] } }],
+    ["response.content_part.added", { item_id: "msg", output_index: 0, content_index: 0, part: { ...part, text: "" } }],
+    ["response.output_text.delta", { item_id: "msg", output_index: 0, content_index: 0, delta: text }],
+    ["response.output_item.done", { output_index: 0, item }],
+    ["response.completed", { response }],
+  ]);
+}
+
+function answerAsGemini(res: ServerResponse, text: string) {
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  res.end(`data: ${JSON.stringify({ candidates: [{ index: 0, content: { role: "model", parts: [{ text }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 9000, candidatesTokenCount: 300, totalTokenCount: 9300 } })}\n\n`);
+}
+
 function answerAsOther(res: ServerResponse, text: string) {
   const chunk = (delta: object, finish: string | null) => `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: "m", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
   res.writeHead(200, { "content-type": "text/event-stream" });
   res.end(`${chunk({ role: "assistant", content: text }, null)}${chunk({}, "stop")}data: [DONE]\n\n`);
 }
 
+const KEYED = ["anthropic", "openai", "google", "openrouter", "other"];
+
 async function useModels(primary: string, fallbacks: string[] = [], providers: object = {}) {
   const models = { primary, fallbacks, providers: { ...providers, other: { baseUrl: `${providerUrl}/v1` } } };
-  await saveConfig(ConfigSchema.parse({ models, auth: { anthropic: { apiKey: { source: "store" } }, other: { apiKey: { source: "store" } } } }), home);
+  await saveConfig(ConfigSchema.parse({ models, auth: Object.fromEntries(KEYED.map((id) => [id, { apiKey: { source: "store" } }])) }), home);
 }
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "om-pdf-"));
   vi.stubEnv("OPENMENTE_HOME", home);
   asked = [];
+  toHosts = [];
   answers = [];
+  models = new OpenRouterPrices(async () => Response.json({ data: OPENROUTER_MODELS }));
   provider = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => chunks.push(c));
@@ -98,8 +129,12 @@ beforeEach(async () => {
       const answer = answers.shift() ?? ROADMAP;
       if (typeof answer === "number") {
         res.writeHead(answer, { "content-type": "application/json" });
-        res.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "Not this one." } }));
+        // (OpenAI names the error too, and the library passes that on in place of the status.)
+        const code = req.url?.includes("/responses") ? { code: answer === 429 ? "rate_limit_exceeded" : "context_length_exceeded" } : {};
+        res.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "Not this one.", ...code } }));
       } else if (req.url?.includes("/messages")) answerAsClaude(res, answer);
+      else if (req.url?.includes("/responses")) answerAsOpenAI(res, answer);
+      else if (req.url?.includes("streamGenerateContent")) answerAsGemini(res, answer);
       else answerAsOther(res, answer);
     });
   });
@@ -109,16 +144,16 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
     const to = new URL(input instanceof Request ? input.url : input);
     if (to.hostname === "127.0.0.1") return realFetch(input, init);
-    if (to.origin !== "https://api.anthropic.com") throw new Error(`a test asked ${to.origin}`);
-    return realFetch(new URL(to.pathname, providerUrl), init);
+    if (!OWN_ADDRESSES.includes(to.origin)) throw new Error(`a test asked ${to.origin}`);
+    toHosts.push(to.hostname);
+    return realFetch(new URL(to.pathname + to.search, providerUrl), init);
   });
-  await storeApiKey("anthropic", "test-key", home);
-  await storeApiKey("other", "test-key", home);
+  for (const id of KEYED) await storeApiKey(id, "test-key", home);
   await useModels("anthropic/claude-opus-5-5");
   store = new Store(statePath(home));
   ledger = new UsageLedger(store.db, { config: () => loadConfig(home) });
   setUsageRecorder(ledger.recorder);
-  gateway = createGateway({ home, store, ledger, streamer: createStreamer() });
+  gateway = createGateway({ home, store, ledger, streamer: createStreamer(), openrouterPrices: models });
   base = `http://127.0.0.1:${await listen(gateway, 0)}`;
 });
 
@@ -147,11 +182,11 @@ function makeGoal(kind: GoalInput["kind"] = "competence"): Goal {
   return goal;
 }
 
-const keepPdf = (goal: Goal, more: object = {}) => send("POST", `/api/goals/${goal.slug}/pdf`, { name: "algebra.pdf", pages: 12, send: "pdf", data: PDF_BASE64, ...more });
+const keepPdf = (goal: Goal, more: object = {}) => send("POST", `/api/goals/${goal.slug}/pdf`, { name: "algebra.pdf", pages: 12, send: "pdf", sendTo: "anthropic", data: PDF_BASE64, ...more });
 const keepPages = (goal: Goal) => send("POST", `/api/goals/${goal.slug}/document`, { title: "algebra", pages: ["Chapter 1, read from the whole PDF: vectors.", "Chapter 2, read from the whole PDF: matrices."] });
 
 async function build(goal: Goal) {
-  const end = await planBuilder({ store, streamer: createStreamer(), home })(goal, null, new AbortController().signal, () => {});
+  const end = await planBuilder({ store, streamer: createStreamer(), home, openrouterPrices: models })(goal, null, new AbortController().signal, () => {});
   expect(end, JSON.stringify(end).slice(0, 600)).toMatchObject({ type: "done" });
 }
 
@@ -211,7 +246,7 @@ describe("what the planner's model is sent (D133)", () => {
     expect(asked.some((a) => a.raw.includes('"document"'))).toBe(false);
     expect(textOf(asked[0]!)).toContain("Chapter 2, read from the whole PDF");
     // Changed before building again.
-    expect((await send("PATCH", `/api/goals/${goal.slug}/pdf`, { send: "pdf" })).body.pdf.send).toBe("pdf");
+    expect((await send("PATCH", `/api/goals/${goal.slug}/pdf`, { send: "pdf", sendTo: "anthropic" })).body.pdf.send).toBe("pdf");
     await build(goal);
     expect(hasFile(asked[2]!)).toBe(true);
   });
@@ -222,7 +257,7 @@ describe("what the planner's model is sent (D133)", () => {
     const goal = makeGoal();
     await keepPdf(goal, { send: null });
     const preparer = new SessionPreparer({ store, streamer: createStreamer(), home });
-    const queue = new LessonQueue(store, preparer, { studyable: (g, c) => whyNotStudyable(store, g, c), buildPlan: planBuilder({ store, streamer: createStreamer(), home }), gapMs: 0 });
+    const queue = new LessonQueue(store, preparer, { studyable: (g, c) => whyNotStudyable(store, g, c), buildPlan: planBuilder({ store, streamer: createStreamer(), home, openrouterPrices: models }), gapMs: 0 });
     const stateOf = () => store.lessonQueue()[0]?.state;
     answers = [500];
     queue.start();
@@ -308,7 +343,7 @@ describe("what the planner's model is sent (D133)", () => {
     expect(hasFile(asked[0]!)).toBe(false);
     expect(textOf(asked[0]!)).toContain("The text in the box: vectors, matrices.");
     expect(textOf(asked[0]!)).not.toContain("read from the whole PDF");
-    await send("PATCH", `/api/goals/${goal.slug}/pdf`, { send: "pdf" });
+    await send("PATCH", `/api/goals/${goal.slug}/pdf`, { send: "pdf", sendTo: "anthropic" });
     await build(goal);
     expect(hasFile(asked[1]!)).toBe(true);
   });
@@ -325,13 +360,158 @@ describe("what the planner's model is sent (D133)", () => {
   });
 });
 
+describe("OpenAI, Gemini and OpenRouter (PF2)", () => {
+  const goalFor = async (sendTo: string, more: object = {}) => {
+    const goal = makeGoal();
+    await keepPdf(goal, { sendTo, ...more });
+    return goal;
+  };
+  const DATA_URL = `data:application/pdf;base64,${PDF_BASE64}`;
+  const attached = expect.stringContaining("This is the PDF attached to this message");
+  /** The whole body of a request, in its provider's own shape. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const bodyOf = (a: Asked) => a.body as any;
+  const READERS = [["openai", "openai/gpt-6.3-astra"], ["google", "google/gemini-4-neon"], ["openrouter/google", "openrouter/google/gemini-4-neon"]] as const;
+
+  it("OpenAI is sent it as an input file, before the text", async () => {
+    await useModels("openai/gpt-6.3-astra");
+    await build(await goalFor("openai"));
+    expect(toHosts).toEqual(["api.openai.com"]);
+    const message = bodyOf(asked[0]!).input.find((m: { role: string }) => m.role === "user");
+    expect(message.content).toEqual([{ type: "input_file", filename: "algebra.pdf", file_data: DATA_URL }, { type: "input_text", text: attached }]);
+  });
+
+  it("Gemini is sent it as inline data, before the text", async () => {
+    await useModels("google/gemini-4-neon");
+    await build(await goalFor("google"));
+    expect(toHosts).toEqual(["generativelanguage.googleapis.com"]);
+    expect(bodyOf(asked[0]!).contents).toEqual([{ role: "user", parts: [{ inlineData: { mimeType: "application/pdf", data: PDF_BASE64 } }, { text: attached }] }]);
+  });
+
+  it("OpenRouter is sent it for the model to read itself, never for another company to", async () => {
+    await useModels("openrouter/google/gemini-4-neon");
+    await build(await goalFor("openrouter/google"));
+    expect(toHosts).toEqual(["openrouter.ai"]);
+    const body = bodyOf(asked[0]!);
+    const message = body.messages.find((m: { role: string }) => m.role === "user");
+    expect(message.content).toEqual([{ type: "file", file: { filename: "algebra.pdf", file_data: DATA_URL } }, { type: "text", text: attached }]);
+    expect(body.plugins).toEqual([{ id: "file-parser", pdf: { engine: "native" } }]);
+  });
+
+  it.each([413, 429])("OpenAI's own name for an error (%i) is still a refusal", async (status) => {
+    await useModels("openai/gpt-6.3-astra");
+    answers = [status];
+    await build(await goalFor("openai"));
+    expect(asked.map(hasFile)).toEqual([true, false]);
+  });
+
+  it("a dated snapshot, or a way to run a model, reads what its model reads", async () => {
+    for (const [provider, model] of [["openai", "openai/gpt-6.3-astra-2026-11-03"], ["openrouter/google", "openrouter/google/gemini-4-neon:nitro"]] as const) {
+      await useModels(model);
+      await build(await goalFor(provider));
+    }
+    expect(asked.map(hasFile)).toEqual([true, true]);
+  });
+
+  it("through OpenRouter, another company's model asks again, and isn't sent it as a stand-in", async () => {
+    const goal = await goalFor("openrouter/google");
+    await useModels("openrouter/x-ai/grok-6");
+    await build(goal);
+    await useModels("openrouter/google/gemini-4-neon", ["openrouter/x-ai/grok-6"]);
+    answers = [500];
+    await build(goal);
+    expect(asked.map(hasFile)).toEqual([false, true, false]);
+  });
+
+  it("says so, and asks again, while OpenRouter's list can't be had", async () => {
+    let tries = 0;
+    models = new OpenRouterPrices(async () => {
+      tries++;
+      throw new Error("offline");
+    });
+    await useModels("openai/gpt-6.3-astra");
+    const scan = store.createGoal({ kind: "course", statement: "Scanned", weeklyHours: 4, targetLevel: "working", mode: "relaxed", language: "en" });
+    await keepPdf(scan, { sendTo: "openai" });
+    const end = await planBuilder({ store, streamer: createStreamer(), home, openrouterPrices: models })(scan, null, new AbortController().signal, () => {});
+    expect(end).toMatchObject({ type: "error", message: expect.stringMatching(/couldn't be checked/) });
+    expect(asked).toEqual([]);
+    // A failure is remembered for a while: the pages that ask don't each wait for it.
+    expect(tries).toBe(1);
+  });
+
+  it.each(READERS)("%s: a refusal goes on with the text, and for a scan ends the build", async (provider, model) => {
+    await useModels(model);
+    answers = [400];
+    await build(await goalFor(provider));
+    expect(asked.map(hasFile)).toEqual([true, false]);
+    const scan = store.createGoal({ kind: "course", statement: "Scanned", weeklyHours: 4, targetLevel: "working", mode: "relaxed", language: "en" });
+    await keepPdf(scan, { sendTo: provider });
+    answers = [400];
+    const end = await planBuilder({ store, streamer: createStreamer(), home, openrouterPrices: models })(scan, null, new AbortController().signal, () => {});
+    expect(end.type).toBe("error");
+    expect(asked.map(hasFile)).toEqual([true, false, true]);
+  });
+
+  it("only models that read files are sent it: the text where OpenRouter's list says no, or can't be had", async () => {
+    for (const [provider, model] of [["openai", "openai/gpt-oss-120b"], ["openai", "openai/unheard-of"], ["openrouter/meta", "openrouter/meta/llama-5"], ["openrouter/openrouter", "openrouter/openrouter/auto"]] as const) {
+      await useModels(model);
+      await build(await goalFor(provider));
+    }
+    models = new OpenRouterPrices(async () => {
+      throw new Error("offline");
+    });
+    await useModels("openai/gpt-6.3-astra");
+    await build(await goalFor("openai"));
+    expect(asked).toHaveLength(5);
+    expect(asked.some(hasFile)).toBe(false);
+  });
+
+  it("agreeing to one provider isn't agreeing to another: the text, until the learner is asked again", async () => {
+    const goal = await goalFor("anthropic");
+    await useModels("openai/gpt-6.3-astra");
+    await build(goal);
+    expect(hasFile(asked[0]!)).toBe(false);
+    const { pdf } = (await send("GET", `/api/goals/${goal.slug}/estimate`)).body;
+    expect(pdf).toMatchObject({ provider: "OpenAI", providerId: "openai", send: null });
+    await send("PATCH", `/api/goals/${goal.slug}/pdf`, { send: "pdf", sendTo: pdf.providerId });
+    await build(goal);
+    expect(hasFile(asked[1]!)).toBe(true);
+  });
+
+  it("a model of another provider that stands in is sent the text, though it reads PDFs; the same provider's is sent the PDF", async () => {
+    await useModels("anthropic/claude-opus-5-5", ["openai/gpt-6.3-astra"]);
+    const goal = await goalFor("anthropic");
+    answers = [500];
+    await build(goal);
+    expect(toHosts).toEqual(["api.anthropic.com", "api.openai.com"]);
+    expect(asked.map(hasFile)).toEqual([true, false]);
+    await useModels("anthropic/claude-opus-5-5", ["anthropic/claude-haiku-5-5"]);
+    answers = [500];
+    await build(goal);
+    expect(asked.slice(2).map(hasFile)).toEqual([true, true]);
+  });
+
+  it("the form is told who it goes to, up to the pages each takes, and what a page costs there", async () => {
+    const ask = async (pages: number) => (await send("POST", "/api/usage/pdf-choice", { pages, encrypted: false, textChars: 8000 })).body.choice;
+    await useModels("google/gemini-4-neon");
+    expect(await ask(1000)).toMatchObject({ provider: "Google (Gemini)", providerId: "google" });
+    expect(await ask(1001)).toBeNull();
+    const gemini = await ask(100);
+    await useModels("openrouter/google/gemini-4-neon");
+    expect(await ask(100)).toMatchObject({ provider: "OpenRouter, and whoever runs google/gemini-4-neon for it,", providerId: "openrouter/google", pdf: { tokens: gemini.pdf.tokens } });
+    expect(await ask(101)).toBeNull();
+    await useModels("openai/gpt-6.3-astra");
+    expect((await ask(100)).pdf.tokens[0]).toBeGreaterThan(gemini.pdf.tokens[0]);
+  });
+});
+
 describe("a scan: a PDF with no text in it (PF3)", () => {
   const scanned = async (kind: GoalInput["kind"] = "competence") => {
     const goal = store.createGoal({ kind, statement: `Linear algebra (${kind})`, weeklyHours: 4, targetLevel: "working", mode: "relaxed", language: "en" });
     await keepPdf(goal);
     return goal;
   };
-  const buildEnd = (goal: Goal) => planBuilder({ store, streamer: createStreamer(), home })(goal, null, new AbortController().signal, () => {});
+  const buildEnd = (goal: Goal) => planBuilder({ store, streamer: createStreamer(), home, openrouterPrices: models })(goal, null, new AbortController().signal, () => {});
 
   it("is sent itself, named as the document it is", async () => {
     await build(await scanned());
@@ -349,7 +529,7 @@ describe("a scan: a PDF with no text in it (PF3)", () => {
     expect(await buildEnd(goal)).toMatchObject({ type: "error", message: expect.stringMatching(/is a scan/) });
     await useModels("anthropic/claude-opus-5-5");
     await keepPdf(goal, { pages: 101 });
-    expect(await buildEnd(goal)).toMatchObject({ type: "error", message: expect.stringMatching(/at most 100 pages/) });
+    expect(await buildEnd(goal)).toMatchObject({ type: "error", message: expect.stringMatching(/too long: 100 pages/) });
     await keepPdf(goal);
     await rm(pdfsDir(home), { recursive: true });
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -386,7 +566,7 @@ describe("a scan: a PDF with no text in it (PF3)", () => {
 describe("keeping a goal's PDF", () => {
   it("keeps the file under the app's folder, for this computer's user only, and deletes it with the goal", async () => {
     const goal = makeGoal("exam");
-    expect((await keepPdf(goal)).body.pdf).toEqual({ name: "algebra.pdf", pages: 12, bytes: PDF.length, encrypted: false, corrected: false, send: "pdf" });
+    expect((await keepPdf(goal)).body.pdf).toEqual({ name: "algebra.pdf", pages: 12, bytes: PDF.length, encrypted: false, corrected: false, send: "pdf", sendTo: "anthropic" });
     const path = join(pdfsDir(home), `${goal.id}.pdf`);
     expect((await readFile(path)).equals(PDF)).toBe(true);
     expect((await stat(path)).mode & 0o777).toBe(0o600);
@@ -400,12 +580,12 @@ describe("keeping a goal's PDF", () => {
     await keepPdf(goal);
     await send("PUT", `/api/goals/${goal.slug}/sources`, { kind: "syllabus", text: "Another syllabus altogether: Unit 1, tensors." });
     expect(await isMissing(join(pdfsDir(home), `${goal.id}.pdf`))).toBe(true);
-    expect((await send("PATCH", `/api/goals/${goal.slug}/pdf`, { send: "pdf" })).status).toBe(404);
+    expect((await send("PATCH", `/api/goals/${goal.slug}/pdf`, { send: "pdf", sendTo: "anthropic" })).status).toBe(404);
   });
 
   it("keeps nothing for a goal deleted while its PDF was on the way", async () => {
     const goal = makeGoal();
-    const saving = savePdf(store, home, goal.id, { name: "a.pdf", pages: 1, encrypted: false, corrected: false, send: null }, PDF, new Date());
+    const saving = savePdf(store, home, goal.id, { name: "a.pdf", pages: 1, encrypted: false, corrected: false, send: null, sendTo: null }, PDF, new Date());
     store.deleteGoal(goal.id);
     await expect(saving).rejects.toMatchObject({ code: "not_found" });
     expect(await readdir(pdfsDir(home))).toEqual([]);
@@ -416,7 +596,7 @@ describe("keeping a goal's PDF", () => {
     await keepPdf(goal);
     store.db.raw.exec("CREATE TRIGGER no_more BEFORE INSERT ON goal_pdfs BEGIN SELECT RAISE(ABORT, 'no room'); END");
     const another = Buffer.from("%PDF-1.7 another one");
-    await expect(savePdf(store, home, goal.id, { name: "b.pdf", pages: 1, encrypted: false, corrected: false, send: null }, another, new Date())).rejects.toThrow("no room");
+    await expect(savePdf(store, home, goal.id, { name: "b.pdf", pages: 1, encrypted: false, corrected: false, send: null, sendTo: null }, another, new Date())).rejects.toThrow("no room");
     expect(await readdir(pdfsDir(home))).toEqual([`${goal.id}.pdf`]);
     expect((await readFile(join(pdfsDir(home), `${goal.id}.pdf`))).equals(PDF)).toBe(true);
     expect(goalPdf(store, goal.id)).toMatchObject({ name: "algebra.pdf", bytes: PDF.length });

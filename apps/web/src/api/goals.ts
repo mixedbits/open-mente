@@ -176,9 +176,9 @@ export interface LessonFigure {
 export const figureImage = (id: string) => `/api/figures/${encodeURIComponent(id)}/image`;
 export const saveDocument = (slug: string, title: string, pages: string[]) => send<{ document: DocumentInfo }>("POST", `/api/goals/${encodeURIComponent(slug)}/document`, { title, pages });
 /** Keep the PDF itself with the goal, on this computer, for planning its roadmap (D133). */
-export const savePdf = (slug: string, pdf: { name: string; pages: number; encrypted: boolean; corrected: boolean; send: PlanFrom | null; data: string }) =>
+export const savePdf = (slug: string, pdf: { name: string; pages: number; encrypted: boolean; corrected: boolean; send: PlanFrom | null; sendTo: string | null; data: string }) =>
   send<{ pdf: unknown }>("POST", `/api/goals/${encodeURIComponent(slug)}/pdf`, pdf);
-export const choosePlanFrom = (slug: string, from: PlanFrom) => sendAs<{ pdf: unknown }>("PATCH", `/api/goals/${encodeURIComponent(slug)}/pdf`, { send: from });
+export const choosePlanFrom = (slug: string, from: PlanFrom, sendTo: string) => sendAs<{ pdf: unknown }>("PATCH", `/api/goals/${encodeURIComponent(slug)}/pdf`, { send: from, sendTo });
 export const addFigure = (slug: string, figure: { page: number; caption: string; width: number; height: number; contentType: string; data: string }) =>
   send<{ figure: { id: string } }>("POST", `/api/goals/${encodeURIComponent(slug)}/figures`, figure);
 export const getGoal = (idOrSlug: string) => call<GoalSummary>(`/api/goals/${encodeURIComponent(idOrSlug)}`);

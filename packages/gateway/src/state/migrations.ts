@@ -1096,4 +1096,9 @@ export const MIGRATIONS: readonly string[] = [
     UNIQUE (milestone_id, passed_at)
   );
   `,
+  // 64 — the provider a goal's PDF was agreed to be sent to (PF2): more than one can be. Until now it was Claude's alone.
+  `
+  ALTER TABLE goal_pdfs ADD COLUMN send_to TEXT;
+  UPDATE goal_pdfs SET send_to = 'anthropic' WHERE send = 'pdf';
+  `,
 ];
