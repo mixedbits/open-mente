@@ -70,7 +70,7 @@ function essayInput({ item, response, setResponse, words, unchanged }: ItemCardS
   );
 }
 
-function workedInput({ item, response, setResponse }: ItemCardState) {
+function workedInput({ item, response, setResponse, busy, attempted }: ItemCardState) {
   return (
     // As a check-in's problem (PW2): the steps and the answer in one box, graded on both.
     <WorkedAnswer
@@ -80,7 +80,8 @@ function workedInput({ item, response, setResponse }: ItemCardState) {
       onChange={setResponse}
       placeholder="Work it out: show your steps, then your answer"
       label="Your working and answer"
-      above={<PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} photoGradable />}
+      disabled={busy || (!!item.exam && attempted)}
+      above={!item.exam && <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} photoGradable />}
     />
   );
 }

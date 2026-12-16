@@ -57,6 +57,8 @@ export interface PracticeItem {
   appealable?: boolean;
   /** Part of an open assessment: one answer, no hints or solutions, no grade until it's finished. */
   exam?: boolean;
+  /** Part of a standing exam not yet scored: a number, formula or quantity goes on the answer line, checked by code. */
+  standingExam?: boolean;
   firstScore: number | null;
   solution?: string;
   answer?: string;
