@@ -684,6 +684,11 @@ export class Store {
     return queue.enqueueCheckpoint(this.#ctx, goalId, milestoneId);
   }
 
+  /** Add the making of a worksheet to the queue (WQ1), ahead of the lessons that are waiting. `request`: what was asked for, as JSON. */
+  enqueueWorksheet(goalId: string, request: string): QueueRow {
+    return queue.enqueueWorksheet(this.#ctx, goalId, request);
+  }
+
   /** Add the building of a goal's roadmap to the queue (QP1), ahead of the lessons that are waiting. */
   enqueuePlan(goalId: string, feedback: string | null): QueueRow {
     return queue.enqueuePlan(this.#ctx, goalId, feedback);

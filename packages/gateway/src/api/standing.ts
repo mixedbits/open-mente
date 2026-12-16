@@ -142,7 +142,7 @@ async function computeEstimates({ deps, store, fields, exams, home }: StandingCo
   });
   const p = fields.pending();
   const unsortedGoals = store.db.get<{ n: number }>(`SELECT COUNT(DISTINCT goal_id) AS n FROM concepts WHERE subfield_id IS NULL AND id IN ${SHOWN_CONCEPTS}`)!.n;
-  const jobs = unsortedGoals + p.noSyllabus + (p.unmapped > 0 ? 1 : 0);
+  const jobs = unsortedGoals + p.noSyllabus + fields.matchingCalls();
   // Together, not one after another: a slow price lookup is paid once.
   const [examList, sorting] = await Promise.all([
     Promise.all(ready.map(({ s, r }) => (r.originalWork ? estimateOriginalWork(ctx) : estimateExam(ctx, exams.questions(s))))),
@@ -206,7 +206,7 @@ async function startNextRungGoal({ store, home, req, res }: StandingContext): Pr
 async function prepareStanding(ctx: StandingContext): Promise<void> {
   const config = await loadConfig(ctx.home);
   if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-  void ctx.fields.prepare();
+  void ctx.fields.prepare(ctx.store.currentLearner()?.id);
   sendJson(ctx.res, 202, await standingBody(ctx));
 }
 

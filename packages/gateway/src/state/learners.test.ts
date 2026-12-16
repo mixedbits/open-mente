@@ -223,7 +223,7 @@ describe("a database from before learners", () => {
       for (const table of ["standing", "transcript_facts", "notebooks", "model_calls", "slots"]) {
         expect(old.db.all(`SELECT DISTINCT learner_id FROM ${table}`), table).toEqual([{ learner_id: ada!.id }]);
       }
-      expect(old.db.get("SELECT held_rung, examined_rung FROM standing")).toEqual({ held_rung: 2, examined_rung: 1 });
+      expect(old.db.get("SELECT held_rung, examined_rung FROM standing")).toEqual({ held_rung: 4, examined_rung: 3 }); // two rungs were added below (D132)
       expect(old.db.get("SELECT name FROM sqlite_master WHERE name = 'profile'")).toBeUndefined();
       // The kept notebook still shows, and a second general notebook is made only for a second learner.
       old.addLearner(MAYA);

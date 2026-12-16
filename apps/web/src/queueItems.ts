@@ -18,6 +18,48 @@ export function isCheckpoint(item: QueueItem): boolean {
   return item.kind === "checkpoint";
 }
 
+/** Is this queue item a worksheet being made (WQ1)? It is about the goal, and no concept. */
+export function isWorksheet(item: QueueItem): boolean {
+  return item.kind === "worksheet";
+}
+
+/** What a worksheet item asked for (WQ1): how many concepts, how many problems; null when it can't be read. */
+export function worksheetRequest(item: QueueItem): { concepts: number; count: number } | null {
+  try {
+    const asked = JSON.parse(item.context ?? "null") as { conceptIds?: unknown; count?: unknown } | null;
+    if (!Array.isArray(asked?.conceptIds) || typeof asked.count !== "number") return null;
+    return { concepts: asked.conceptIds.length, count: asked.count };
+  } catch {
+    return null;
+  }
+}
+
+/** A worksheet item's title, as it was asked for; null when none was given (the concepts name it once it is made). */
+export function worksheetTitle(item: QueueItem): string | null {
+  try {
+    const asked = JSON.parse(item.context ?? "null") as { title?: unknown } | null;
+    return typeof asked?.title === "string" && asked.title.trim() ? asked.title.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What a worksheet's build is doing, from the progress its item holds as JSON (WQ1). */
+export function worksheetStageText(stage: string | null): string {
+  let p: { stage?: string; concept?: string; done?: number; total?: number; round?: number; checked?: number } | null = null;
+  try {
+    p = JSON.parse(stage ?? "null");
+  } catch {
+    // (Not progress: say what it is doing in general.)
+  }
+  if (!p) return "Starting";
+  const about = p.concept ? ` for “${p.concept}”` : "";
+  if (p.stage === "concept" && typeof p.done === "number" && typeof p.total === "number") return `Writing problems${about} (${p.done + 1} of ${p.total})`;
+  if (p.stage === "generating") return p.round === 1 ? `Writing problems${about}` : `Writing a few more${about}`;
+  if (p.stage === "verifying") return `Checking each answer${about} (${p.checked} of ${p.total})`;
+  return "Dropped a problem that failed its check";
+}
+
 /** Is this queue item the starting-point check (PQ2): a check that names no milestone? */
 export function isStartingPoint(item: QueueItem): boolean {
   return isCheckpoint(item) && !item.context;
@@ -57,7 +99,7 @@ export function buildTimeText(item: QueueItem, now: number): string | null {
   const took = durationText(ended - started);
   if (item.state === "failed") return `Failed after ${took}`;
   if (item.state !== "ready") return null;
-  if (isPractice(item) || isCheckpoint(item)) return `Made in ${took}`;
+  if (isPractice(item) || isCheckpoint(item) || isWorksheet(item)) return `Made in ${took}`;
   return `Built in ${took}`;
 }
 
@@ -221,6 +263,12 @@ export function queueTitle(item: QueueItem): string {
     if (item.state === "ready") return "Your roadmap is ready";
     if (item.state === "failed") return "Your roadmap couldn't be built";
     return "Roadmap queued";
+  }
+  if (isWorksheet(item)) {
+    if (item.state === "building") return "Making your worksheet";
+    if (item.state === "ready") return "Your worksheet is ready";
+    if (item.state === "failed") return "Your worksheet couldn’t be made";
+    return "Worksheet queued";
   }
   if (isCheckpoint(item)) {
     const check = isStartingPoint(item) ? "starting-point check" : "checkpoint";

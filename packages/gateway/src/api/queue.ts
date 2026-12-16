@@ -5,6 +5,7 @@ import { StateError } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { checkStudyable, type SessionDeps } from "./session.ts";
 import type { AssessmentDeps } from "./assessments.ts";
+import { conceptsForWorksheet, MakeSchema } from "./worksheet-make.ts";
 import { planBuildsFor } from "../planner/builds.ts";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { checkCanBuild } from "./plan-build.ts";
@@ -33,6 +34,8 @@ const CheckpointSchema = z.strictObject({
   /** "I'll answer on my own": required in strict mode and for "no outside help" courses. */
   pledge: z.boolean().optional(),
 });
+/** A worksheet to make (WQ1): the goal, and what the worksheet form asks for. */
+const WorksheetSchema = MakeSchema.extend({ goal: z.string().min(1).max(100) });
 const MoveSchema = z.strictObject({ by: z.union([z.literal(-1), z.literal(1)]) });
 const HoldSchema = z.strictObject({ held: z.boolean() });
 
@@ -46,6 +49,7 @@ const HoldSchema = z.strictObject({ held: z.boolean() });
  * POST   /api/lesson-queue/plan         — { goal, feedback? } have the goal's roadmap built (QP1)
  * POST   /api/lesson-queue/checkpoint   — { goal, milestoneId?, pledge? } have a milestone's checkpoint made (CQ1), or with no
  *                                         milestone the starting-point check (PQ2)
+ * POST   /api/lesson-queue/worksheet    — { goal, conceptIds, count, title?, wording? } have a worksheet made (WQ1)
  * DELETE /api/lesson-queue/:id          — take it out (a lesson it built and nobody started goes with it)
  * POST   /api/lesson-queue/:id/retry    — build a lesson that failed again
  * POST   /api/lesson-queue/:id/move     — { by: -1 | 1 } earlier or later
@@ -64,13 +68,14 @@ export async function handleQueue(deps: SessionDeps & AssessmentDeps, req: Incom
         return null;
       }
     };
-    const items: { kind: "roadmap" | "lesson" | "queued" | "checkpoint"; what: string }[] = [];
+    const items: { kind: "roadmap" | "lesson" | "queued" | "checkpoint" | "worksheet"; what: string }[] = [];
     for (const id of planBuildsFor(store).building()) items.push({ kind: "roadmap", what: name(id) ?? "a goal" });
     for (const id of deps.preparer?.preparing() ?? []) items.push({ kind: "lesson", what: name(id) ?? "a goal" });
     const queued = deps.lessonQueue?.building();
     // (A roadmap the queue is building is among the roadmaps above.)
     // (A check with no milestone is the starting-point check: it is named so on the page, from an empty "what".)
     if (queued?.kind === "checkpoint") items.push({ kind: "checkpoint", what: queued.context ? (queued.milestoneTitle ?? "a milestone") : "" });
+    else if (queued?.kind === "worksheet") items.push({ kind: "worksheet", what: queued.goalStatement });
     else if (queued && queued.kind !== "plan") items.push({ kind: "queued", what: queued.conceptTitle ?? "a lesson" });
     sendJson(res, 200, { items });
     return true;
@@ -111,6 +116,15 @@ export async function handleQueue(deps: SessionDeps & AssessmentDeps, req: Incom
       if (!(await loadConfig(deps.home ?? openmenteHome())).models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
       assessments.check(goal, milestoneId ? "checkpoint" : "diagnostic", milestoneId ?? null, pledge ?? false);
       const item = queue.addCheckpoint(goal.id, milestoneId ?? null);
+      return void sendJson(res, 200, { item, ...queue.view() }), true;
+    }
+    if (path === "/api/lesson-queue/worksheet" && method === "POST") {
+      const { goal: ref, ...request } = WorksheetSchema.parse(await readJsonBody(req));
+      const goal = store.getGoal(ref);
+      // Told now, not after the wait: a concept not here or studied elsewhere, no practice for it, too few problems.
+      if (!(await loadConfig(deps.home ?? openmenteHome())).models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+      conceptsForWorksheet({ store, verifier: deps.verifier }, goal, request);
+      const item = queue.addWorksheet(goal.id, JSON.stringify(request));
       return void sendJson(res, 200, { item, ...queue.view() }), true;
     }
     if (path === "/api/lesson-queue/hold" && method === "POST") {

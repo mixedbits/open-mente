@@ -51,7 +51,7 @@ function goalWith(statement: string, titles: string[], kind: "knowledge" | "skil
 }
 
 const academicRungs = (topic: string) => ({
-  rungs: LADDERS.academic.rungs.map((r, i) => ({ rung: i + 1, capability: `At ${r.name} level in ${topic}, could do things`, entries: [`${topic} entry ${i + 1}a`, `${topic} entry ${i + 1}b${i === 0 ? " with a description far longer than a syllabus line should be".repeat(4) : ""}`] })),
+  rungs: LADDERS.academic.rungs.slice(2).map((r, i) => ({ rung: i + 1, capability: `At ${r.name} level in ${topic}, could do things`, entries: [`${topic} entry ${i + 1}a`, `${topic} entry ${i + 1}b${i === 0 ? " with a description far longer than a syllabus line should be".repeat(4) : ""}`] })),
 });
 
 function mathModel() {
@@ -283,9 +283,11 @@ describe("standing (K2)", () => {
   });
 
   it("computes the provisional rung from the syllabus: every rung up to it met", () => {
-    expect(provisionalRung([{ met: true }, { met: true }, { met: false }, { met: true }])).toBe(1);
-    expect(provisionalRung([{ met: false }, { met: true }])).toBe(-1);
-    expect(provisionalRung([])).toBe(-1);
+    const rungs = (...met: boolean[]) => met.map((m, rung) => ({ rung, met: m }));
+    expect(provisionalRung(rungs(true, true, false, true), 0)).toBe(1);
+    expect(provisionalRung(rungs(false, true), 0)).toBe(-1);
+    expect(provisionalRung(rungs(false, true), 1)).toBe(1);
+    expect(provisionalRung([], 0)).toBe(-1);
   });
 
   it("holds the highest rung reached and shows it as rusty once mastery decays", async () => {
@@ -296,12 +298,12 @@ describe("standing (K2)", () => {
     ids.slice(0, 4).forEach(master);
     topo = standingView(store)[0]!.subfields[0]!;
     expect(topo.rungs!.slice(0, 3).map((r) => r.met)).toEqual([true, true, false]);
-    expect(topo.standing).toMatchObject({ provisional: 1, held: 1, rusty: false, next: { name: "Undergraduate", entriesLeft: 2 } });
+    expect(topo.standing).toMatchObject({ provisional: 3, held: 3, rusty: false, next: { name: "Undergraduate", entriesLeft: 2 } });
 
     // 90 days without practice: confidence fades below the mastered line; the rung is kept, rusty.
     const later = new Date(Date.now() + 90 * 86_400_000);
     topo = standingView(store, later)[0]!.subfields[0]!;
-    expect(topo.standing).toMatchObject({ provisional: -1, held: 1, rusty: true });
+    expect(topo.standing).toMatchObject({ provisional: -1, held: 3, rusty: true });
     const t = fieldText(standingView(store, later)[0]!)!;
     expect(t.rusty).toMatch(/^Rusty: Topology/);
   });
@@ -329,14 +331,14 @@ describe("standing (K2)", () => {
         rungs: LADDERS.academic.rungs.map((r, i) => ({ rung: i, name: r.name, capability: "c", entries: [], masteredCount: 0, met: false })),
         standing: { provisional: held, held, examined: null, rusty: false, next: null },
       }) as never;
-    const t = fieldText({ field: "Mathematics", subfields: [sub("Linear algebra", 3), sub("Calculus", 2), sub("Topology", 0)] })!;
+    const t = fieldText({ field: "Mathematics", subfields: [sub("Linear algebra", 5), sub("Calculus", 4), sub("Topology", 2)] })!;
     expect(t.headline).toBe("Mathematician — undergraduate level (Linear algebra, Calculus).");
     expect(t.summary).toBe(
       "Undergraduate major level in Linear algebra (provisional), undergraduate level in Calculus (provisional) and high-school student level in Topology (provisional).",
     );
     expect(fieldText({ field: "Mathematics", subfields: [sub("Topology", -1)] })!.headline).toBe("Mathematician — starting out: no rung reached yet.");
     // Only one subfield has a rung: the headline names it instead of saying "starting out".
-    expect(fieldText({ field: "Mathematics", subfields: [sub("Calculus", 1), sub("Topology", -1)] })!.headline).toBe(
+    expect(fieldText({ field: "Mathematics", subfields: [sub("Calculus", 3), sub("Topology", -1)] })!.headline).toBe(
       "Mathematician — talented high-school student level (Calculus).",
     );
   });

@@ -8,6 +8,7 @@ import type { Store } from "../state/store.ts";
 import { SHOWN_CONCEPTS } from "../state/store.ts";
 import { FIELDS, ladder, ladderFor, type Field } from "./ladders.ts";
 import { placeProven } from "./next.ts";
+import { groupBy, lowestWritten, needsRematch, sortedConcepts, toWrite, type SortedConcept } from "./stages.ts";
 import { text as lenientText } from "../lenient.ts";
 
 /**
@@ -111,16 +112,12 @@ Match on what the concept teaches, at any rung; most concepts teach at least one
 
 Return ONLY a JSON object in a \`\`\`json code block: { "matches": [ { "concept": 1, "full": [3], "part": [7, 8] }, ... ] }, one object per concept (lists may be empty).`;
 
-/** Subfields still in use (a goal may have been deleted since) with no syllabus yet. */
-const NEEDS_SYLLABUS =
-  "WHERE NOT EXISTS (SELECT 1 FROM rungs r WHERE r.subfield_id = s.id) AND EXISTS (SELECT 1 FROM concepts c WHERE c.subfield_id = s.id)";
-
 export interface Pending {
   /** Concepts of approved roadmaps with no subfield yet. */
   untagged: number;
-  /** Subfields with no syllabus yet. */
+  /** Subfields with no syllabus yet, or none yet for where the learner's ladder starts (D132). */
   noSyllabus: number;
-  /** Tagged concepts not yet matched to their subfield's syllabus. */
+  /** Tagged concepts not yet matched to their subfield's syllabus, or not to where the learner's ladder starts. */
   unmapped: number;
 }
 
@@ -135,6 +132,8 @@ export class Fields {
   #running: Promise<void> | null = null;
   /** Set when prepare() is called during a run: the run goes round again for what arrived since. */
   #again = false;
+  /** Learners who asked for their sorting to be finished: see `prepare`. */
+  readonly #asked = new Set<string>();
   #state: PrepareState = { running: false, error: null, finishedAt: null };
 
   constructor(deps: FieldsDeps) {
@@ -148,15 +147,35 @@ export class Fields {
   /** What is still to sort for the learner being shown (the sorting itself runs for everyone: ladders are shared). */
   pending(): Pending {
     const db = this.#deps.store.db;
+    const shown = this.#shownConcepts();
     return {
       untagged: db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM concepts WHERE subfield_id IS NULL AND id IN ${SHOWN_CONCEPTS}`)!.n,
-      noSyllabus: db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM subfields s WHERE NOT EXISTS (SELECT 1 FROM rungs r WHERE r.subfield_id = s.id) AND EXISTS (SELECT 1 FROM concepts c WHERE c.subfield_id = s.id AND c.id IN ${SHOWN_CONCEPTS})`)!.n,
-      unmapped: db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM concepts WHERE subfield_id IS NOT NULL AND syllabus_mapped_at IS NULL AND id IN ${SHOWN_CONCEPTS}`)!.n,
+      noSyllabus: toWrite(shown, lowestWritten(db)).size,
+      unmapped: shown.filter((c) => c.matchedFrom === null || needsRematch(c)).length,
     };
   }
 
-  /** Run every pending job once (one at a time); joins a run already in progress. */
-  prepare(): Promise<void> {
+  /** How many model calls matching the shown learner's concepts takes (for the estimate): one for new ones, one per goal and subfield matched again. */
+  matchingCalls(): number {
+    const shown = this.#shownConcepts();
+    const again = new Set(shown.filter(needsRematch).map((c) => `${c.goalId} ${c.subfieldId}`));
+    const firstTime = shown.some((c) => c.matchedFrom === null) ? 1 : 0;
+    return firstTime + again.size;
+  }
+
+  #shownConcepts(): SortedConcept[] {
+    const { store } = this.#deps;
+    const shown = store.currentLearner()?.id;
+    return sortedConcepts(store.db).filter((c) => c.learnerId === shown);
+  }
+
+  /**
+   * Run every pending job once (one at a time); joins a run already in progress. `askedBy`: the learner who
+   * pressed "Sort them now", whose earlier subfields are also brought down to where their ladder starts
+   * (D132). A run nobody asked for (after a roadmap is approved) leaves those, as its cost wasn't shown.
+   */
+  prepare(askedBy?: string): Promise<void> {
+    if (askedBy) this.#asked.add(askedBy);
     if (this.#running) {
       this.#again = true;
       return this.#running;
@@ -172,6 +191,7 @@ export class Fields {
         this.#state = { running: false, error: null, finishedAt: new Date().toISOString() };
       })
       .catch((err: unknown) => {
+        this.#asked.clear(); // the learner is shown the error and can ask again
         this.#deps.log?.(`standing: sorting stopped: ${(err as Error).message}`);
         this.#state = { running: false, error: (err as Error).message, finishedAt: new Date().toISOString() };
       })
@@ -184,20 +204,19 @@ export class Fields {
   }
 
   async #prepare(): Promise<void> {
-    const db = this.#deps.store.db;
+    const { store } = this.#deps;
+    const db = store.db;
+    const asked = new Set(this.#asked);
+    this.#asked.clear();
     const goals = db.all<{ goal_id: string }>("SELECT DISTINCT goal_id FROM concepts WHERE subfield_id IS NULL ORDER BY goal_id");
     for (const g of goals) await this.classifyGoal(g.goal_id);
-    for (const s of db.all<{ id: string }>(`SELECT id FROM subfields s ${NEEDS_SYLLABUS} ORDER BY created_at`)) {
-      await this.writeSyllabus(s.id);
-    }
-    const toMap = db.all<{ subfield_id: string }>(
-      `SELECT DISTINCT c.subfield_id FROM concepts c WHERE c.subfield_id IS NOT NULL AND c.syllabus_mapped_at IS NULL
-       AND EXISTS (SELECT 1 FROM rungs r WHERE r.subfield_id = c.subfield_id)`,
-    );
-    for (const s of toMap) {
-      const mapped = await this.mapConcepts(s.subfield_id);
+    // New concepts of every learner; those matched before, only of a learner who asked.
+    const due = () => sortedConcepts(db).filter((c) => c.matchedFrom === null || (needsRematch(c) && asked.has(c.learnerId)));
+    for (const [subfieldId, from] of toWrite(due(), lowestWritten(db))) await this.writeSyllabus(subfieldId, from);
+    for (const [subfieldId, concepts] of groupBy(due(), (c) => c.subfieldId)) {
+      const mapped = await this.mapConcepts(subfieldId, concepts);
       // Now that they're on the syllabus: newly mapped concepts that other goals have already proven are placed out (K5).
-      placeProven(this.#deps.store, s.subfield_id, mapped);
+      placeProven(store, subfieldId, mapped);
     }
   }
 
@@ -270,59 +289,68 @@ export class Fields {
     return id;
   }
 
-  /** Job 2: a new subfield's rung syllabi, written once. */
-  async writeSyllabus(subfieldId: string): Promise<void> {
+  /** Job 2: a subfield's rung syllabi, each written once: from rung `from` up to the first one already written (all of them, in a new subfield). */
+  async writeSyllabus(subfieldId: string, from: number): Promise<void> {
     const db = this.#deps.store.db;
     const s = db.get<{ field: string; name: string; ladder: string }>("SELECT field, name, ladder FROM subfields WHERE id = ?", subfieldId);
-    if (!s || db.get("SELECT 1 FROM rungs WHERE subfield_id = ?", subfieldId)) return;
+    if (!s) return;
     const l = ladder(s.ladder);
+    const written = lowestWritten(db).get(subfieldId);
+    const rungs = l.rungs.slice(from, written);
+    if (!rungs.length) return;
+    const above = db.all<{ text: string }>("SELECT text FROM syllabus_entries WHERE subfield_id = ? AND rung = ? ORDER BY position", subfieldId, written ?? -1);
     const user = [
       `Field: ${s.field}`,
       `Subfield: ${s.name}`,
-      `Ladder (${l.name}), lowest rung first:\n${l.rungs.map((r, i) => `${i + 1}. ${r.name} — ${r.meaning}`).join("\n")}`,
-      `Write ${l.rungs.length} rungs. Reply with the JSON only.`,
+      `Ladder (${l.name}), lowest rung first:\n${rungs.map((r, i) => `${i + 1}. ${r.name} — ${r.meaning}`).join("\n")}`,
+      ...(written === undefined ? [] : [`The rungs above these are written already and stay as they are. The next one up, ${l.rungs[written]!.name}, lists the following; don't repeat any of it:\n${above.map((e) => `- ${e.text}`).join("\n")}`]),
+      `Write ${rungs.length} rungs. Reply with the JSON only.`,
     ].join("\n\n");
     const { value, model } = await this.#call("planner", SYLLABUS_SYSTEM, user, SyllabusSchema, null, (v) =>
-      v.rungs.length === l.rungs.length && v.rungs.every((r, i) => r.rung === i + 1)
+      v.rungs.length === rungs.length && v.rungs.every((r, i) => r.rung === i + 1)
         ? null
-        : `Give exactly ${l.rungs.length} rungs, numbered 1 to ${l.rungs.length} in order.`,
+        : `Give exactly ${rungs.length} rungs, numbered 1 to ${rungs.length} in order.`,
     );
     db.tx(() => {
-      if (db.get("SELECT 1 FROM rungs WHERE subfield_id = ?", subfieldId)) return;
+      if (lowestWritten(db).get(subfieldId) !== written) return;
       value.rungs.forEach((r, i) => {
-        db.run("INSERT INTO rungs (subfield_id, rung, capability, model) VALUES (?, ?, ?, ?)", subfieldId, i, r.capability, model);
+        const rung = from + i;
+        db.run("INSERT INTO rungs (subfield_id, rung, capability, model) VALUES (?, ?, ?, ?)", subfieldId, rung, r.capability, model);
         r.entries.forEach((text, p) =>
-          db.run("INSERT INTO syllabus_entries (subfield_id, rung, position, text) VALUES (?, ?, ?, ?)", subfieldId, i, p, text),
+          db.run("INSERT INTO syllabus_entries (subfield_id, rung, position, text) VALUES (?, ?, ?, ?)", subfieldId, rung, p, text),
         );
       });
-      // Any earlier matches were against nothing; every concept of the subfield gets mapped.
-      db.run("UPDATE concepts SET syllabus_mapped_at = NULL WHERE subfield_id = ?", subfieldId);
+      // In a new subfield, any earlier matches were against nothing: every concept gets mapped.
+      if (written === undefined) db.run("UPDATE concepts SET syllabus_mapped_at = NULL WHERE subfield_id = ?", subfieldId);
     });
   }
 
-  /** Job 3: match the subfield's unmapped concepts to its syllabus entries. */
-  async mapConcepts(subfieldId: string): Promise<string[]> {
+  /**
+   * Job 3: match concepts of the subfield to its syllabus entries, from where each one's learner starts. One
+   * matched before keeps its matches, and is matched only to the rungs below them (D132).
+   * Returns the concepts matched for the first time.
+   */
+  async mapConcepts(subfieldId: string, due: readonly SortedConcept[]): Promise<string[]> {
     const db = this.#deps.store.db;
     const s = db.get<{ field: string; name: string; ladder: string }>("SELECT field, name, ladder FROM subfields WHERE id = ?", subfieldId);
     if (!s) return [];
-    const entries = db.all<{ id: number; rung: number; text: string }>(
+    const syllabus = db.all<{ id: number; rung: number; text: string }>(
       "SELECT id, rung, text FROM syllabus_entries WHERE subfield_id = ? ORDER BY rung, position",
       subfieldId,
     );
-    const concepts = db.all<ConceptRow>(
-      "SELECT id, goal_id, title, kind, mastery_criteria FROM concepts WHERE subfield_id = ? AND syllabus_mapped_at IS NULL ORDER BY goal_id, position",
-      subfieldId,
-    );
-    if (!entries.length || !concepts.length) return [];
+    if (!syllabus.length) return [];
     const l = ladder(s.ladder);
-    // Batches never span goals, so each call is charged to the goal it served.
-    const batches: ConceptRow[][] = [];
-    for (const c of concepts) {
-      const last = batches.at(-1);
-      if (last && last.length < 30 && last[0]!.goal_id === c.goal_id) last.push(c);
-      else batches.push([c]);
+    // Batches never span goals, so each call is charged to the goal it served. (A goal has one learner, so one start.)
+    const batches: SortedConcept[][] = [];
+    for (const group of groupBy(due, (c) => `${c.goalId} ${c.matchedFrom}`).values()) {
+      for (let i = 0; i < group.length; i += 30) batches.push(group.slice(i, i + 30));
     }
-    for (const batch of batches) {
+    const firstMatched: string[] = [];
+    for (const group of batches) {
+      const { start, matchedFrom } = group[0]!;
+      const entries = syllabus.filter((e) => e.rung >= start && (matchedFrom === null || e.rung < matchedFrom));
+      const batch = group.flatMap((c) => db.get<ConceptRow>("SELECT id, goal_id, title, kind, mastery_criteria FROM concepts WHERE id = ? AND subfield_id = ?", c.id, subfieldId) ?? []);
+      if (!entries.length || !batch.length) continue;
       const user = [
         `Subfield: ${s.field} → ${s.name}`,
         `Syllabus entries:\n${entries.map((e, i) => `${i + 1}. [${l.rungs[e.rung]?.name ?? e.rung}] ${e.text}`).join("\n")}`,
@@ -332,7 +360,9 @@ export class Fields {
       const { value } = await this.#call("planner", MAP_SYSTEM, user, MapSchema, batch[0]!.goal_id);
       const now = new Date().toISOString();
       db.tx(() => {
-        for (const c of batch) db.run("DELETE FROM syllabus_matches WHERE concept_id = ?", c.id);
+        if (matchedFrom === null) {
+          for (const c of batch) db.run("DELETE FROM syllabus_matches WHERE concept_id = ?", c.id);
+        }
         for (const m of value.matches) {
           const c = batch[m.concept - 1];
           if (!c) continue;
@@ -352,10 +382,11 @@ export class Fields {
             }
           }
         }
-        for (const c of batch) db.run("UPDATE concepts SET syllabus_mapped_at = ? WHERE id = ?", now, c.id);
+        for (const c of batch) db.run("UPDATE concepts SET syllabus_mapped_at = ?, syllabus_mapped_from = ? WHERE id = ?", now, Math.max(start, syllabus[0]!.rung), c.id);
       });
+      if (matchedFrom === null) firstMatched.push(...batch.map((c) => c.id));
     }
-    return concepts.map((c) => c.id);
+    return firstMatched;
   }
 
   async #call<S extends z.ZodType>(

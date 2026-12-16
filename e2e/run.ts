@@ -387,6 +387,13 @@ try {
     const docText = await page.getByPlaceholder("Or paste it here").inputValue();
     if (!docText.includes("3. The chain rule")) throw new Error(`the PDF's text didn't reach the field: ${JSON.stringify(docText)}`);
     log("goal starts from a PDF read in the browser");
+    // PF1: Claude can be sent the PDF itself: the choice is shown, on the PDF, with a cost for each.
+    const sendPdf = page.locator(".option", { hasText: "Send the PDF" });
+    await sendPdf.waitFor({ timeout: 10_000 });
+    if (!(await sendPdf.locator("input").isChecked())) throw new Error("Send the PDF should be picked to start with");
+    if ((await page.locator(".option", { hasText: /Send the (PDF|text only).*\$/s }).count()) !== 2) throw new Error("each way to send the document should show its cost");
+    await sendPdf.scrollIntoViewIfNeeded();
+    await shot(page, "01b-send-the-pdf");
   }
   // A deadline can be set and cleared again; empty, the form says the finish date is worked out.
   await page.locator("#goal-deadline").fill("2030-06-01");
@@ -450,6 +457,15 @@ try {
   await page.getByRole("button", { name: "Approve roadmap" }).first().click();
   await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
   log("roadmap approved");
+  if (docFigure) {
+    // PF1: the model took the PDF itself; a refusal would have gone on quietly with its text.
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(join(home, "state", "openmente.sqlite"), { readOnly: true });
+    const calls = db.prepare("SELECT status, pdf_pages AS pages, input, model FROM model_calls WHERE pdf_pages IS NOT NULL ORDER BY id").all() as { status: string; pages: number; input: number; model: string }[];
+    db.close();
+    if (!calls.some((c) => c.status === "ok" && c.pages === 1)) throw new Error(`the roadmap wasn't planned from the PDF itself: ${JSON.stringify(calls)}`);
+    log(`roadmap planned from the PDF itself: ${calls.map((c) => `${c.model} ${c.status}, ${c.input} tokens in`).join("; ")}`);
+  }
   await page.getByText(/a lesson$/).first().waitFor({ timeout: 10_000 });
   // R1 labels: exactly one "Up next"; others Ready / Not yet (relaxed mode).
   if ((await page.locator(".concept-label", { hasText: /^Up next$/ }).count()) !== 1) throw new Error('expected exactly one "Up next" concept');
@@ -2529,7 +2545,7 @@ try {
     const db = new DatabaseSync(join(home, "state", "openmente.sqlite"));
     const sub = db.prepare("SELECT s.id FROM subfields s JOIN rungs r ON r.subfield_id = s.id GROUP BY s.id ORDER BY s.name LIMIT 1").get() as { id: string };
     const concepts = (db.prepare("SELECT id FROM concepts WHERE subfield_id = ? ORDER BY position").all(sub.id) as { id: string }[]).map((c) => c.id);
-    const entries = db.prepare("SELECT id FROM syllabus_entries WHERE subfield_id = ? AND rung = 0").all(sub.id) as { id: number }[];
+    const entries = db.prepare("SELECT id FROM syllabus_entries WHERE subfield_id = ? AND rung = (SELECT MIN(rung) FROM rungs WHERE subfield_id = ?)").all(sub.id, sub.id) as { id: number }[];
     entries.forEach((e, i) => db.prepare("INSERT OR IGNORE INTO syllabus_matches (entry_id, concept_id, coverage) VALUES (?, ?, 'full')").run(e.id, concepts[i % concepts.length]!));
     for (const c of concepts) for (let k = 0; k < 3; k++) db.prepare("INSERT INTO evidence (concept_id, kind, score, grader, ts) VALUES (?, 'seeded', 1, 'deterministic', ?)").run(c, new Date().toISOString());
     db.close();
@@ -2559,10 +2575,10 @@ try {
     // concept into a second, seeded subfield with a one-entry syllabus.
     const withMatches = (db.prepare("SELECT COUNT(DISTINCT c.subfield_id) AS n FROM concepts c JOIN syllabus_matches m ON m.concept_id = c.id").get() as { n: number }).n;
     if (withMatches < 2 && ids.length >= 2) {
-      const first = db.prepare("SELECT field, ladder FROM subfields LIMIT 1").get() as { field: string; ladder: string };
+      const first = db.prepare("SELECT s.field, s.ladder, MIN(r.rung) AS rung FROM subfields s JOIN rungs r ON r.subfield_id = s.id GROUP BY s.id LIMIT 1").get() as { field: string; ladder: string; rung: number };
       db.prepare("INSERT INTO subfields (id, field, name, ladder, created_at) VALUES ('e2e-second', ?, 'Applied calculus', ?, ?)").run(first.field, first.ladder, new Date().toISOString());
-      db.prepare("INSERT INTO rungs (subfield_id, rung, capability) VALUES ('e2e-second', 0, 'Can apply the basics (seeded for the test).')").run();
-      const entry = db.prepare("INSERT INTO syllabus_entries (subfield_id, rung, position, text) VALUES ('e2e-second', 0, 0, 'Applying derivatives (seeded for the test)')").run().lastInsertRowid;
+      db.prepare("INSERT INTO rungs (subfield_id, rung, capability) VALUES ('e2e-second', ?, 'Can apply the basics (seeded for the test).')").run(first.rung);
+      const entry = db.prepare("INSERT INTO syllabus_entries (subfield_id, rung, position, text) VALUES ('e2e-second', ?, 0, 'Applying derivatives (seeded for the test)')").run(first.rung).lastInsertRowid;
       const moved = ids.at(-1)!;
       db.prepare("DELETE FROM syllabus_matches WHERE concept_id = ?").run(moved);
       db.prepare("UPDATE concepts SET subfield_id = 'e2e-second' WHERE id = ?").run(moved);
@@ -2713,10 +2729,21 @@ try {
       await panel.getByLabel(/^Wording/).fill("Use the names Ana, Kofi and Mei; set the problems at a market in Accra.");
       await panel.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
       await shot(page, "16-worksheet-maker");
+      // WQ1: made through the queue: the dialog says so, the toast follows it, and Open there takes it once it is ready.
+      await panel.getByRole("button", { name: "Make worksheet" }).click();
+      const beingMade = page.getByRole("dialog", { name: "Your worksheet is being made" });
+      await beingMade.waitFor({ timeout: 15_000 });
+      await shot(page, "16a-worksheet-being-made");
+      await beingMade.getByRole("button", { name: "Close" }).click();
+      const sheetToast = page.locator(".queue-toast").filter({ hasText: /worksheet/i });
+      await sheetToast.getByRole("button", { name: "Open", exact: true }).waitFor({ timeout: 600_000 });
+      // The goal's page lists it as soon as it is made, without being opened again.
+      await page.locator(".panel.worksheets .worksheet-list li").first().waitFor({ timeout: 15_000 });
       const [opened] = await Promise.all([
-        page.waitForResponse((r) => /\/api\/worksheets\/[^/]+$/.test(new URL(r.url()).pathname) && r.request().method() === "GET", { timeout: 240_000 }),
-        panel.getByRole("button", { name: "Make worksheet" }).click(),
+        page.waitForResponse((r) => /\/api\/worksheets\/[^/]+$/.test(new URL(r.url()).pathname) && r.request().method() === "GET", { timeout: 60_000 }),
+        sheetToast.getByRole("button", { name: "Open", exact: true }).click(),
       ]);
+      log("worksheet: made through the queue, the dialog said so and the toast followed it; opened from the toast");
       const sheet = page.locator(".page.worksheet");
       await sheet.waitFor({ timeout: 240_000 });
       // Its PDF (WS2), typeset by the gateway: asked for directly here (the page's button also opens the folder it saves to).
