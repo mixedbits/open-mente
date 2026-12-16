@@ -267,7 +267,8 @@ button.link.queue-output-toggle { justify-self: start; align-self: flex-start; f
 .sidebar-foot .settings-row { display: flex; align-items: center; gap: 4px; }
 .settings-gear, .model-chip { border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
 .settings-gear:hover, .model-chip:hover, .settings-gear.active { background: var(--line); color: var(--fg); }
-.sidebar-foot .settings-gear { display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; }
+/* (As wide as puts the gear over the links' first letters.) */
+.sidebar-foot .settings-gear { display: grid; place-content: center; flex: none; width: 42px; height: 34px; padding: 0; }
 .settings-gear svg { width: 17px; height: 17px; }
 .sidebar-foot .model-chip { flex: 1; width: auto; min-width: 0; height: 34px; padding: 0 8px; text-align: left; }
 .model-chip code { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
