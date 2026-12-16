@@ -222,9 +222,9 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .sidebar > nav > * { flex: none; }
 .sidebar .nav-head + .nav { flex: 0 1 auto; overflow-y: auto; margin: 2px -4px 0; padding: 4px; }
 .sidebar .nav-head + .nav:not(:empty) { min-height: 60px; }
-.sidebar .nav-section + .nav { flex-shrink: 0; max-height: 24vh; }
+.sidebar .nav-section + .nav { flex-shrink: 0; max-height: 18vh; }
 /* A shadow at an edge with more beyond it: the first two layers move with the list and cover the shadows at its ends. */
-.sidebar .nav-head + .nav {
+.sidebar > nav, .sidebar .nav-head + .nav {
   background:
     linear-gradient(var(--surface-2) 40%, transparent) top / 100% 32px no-repeat local,
     linear-gradient(transparent, var(--surface-2) 60%) bottom / 100% 32px no-repeat local,
