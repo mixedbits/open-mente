@@ -9,8 +9,85 @@ import { elaPedagogy } from "./ela-pedagogy.ts";
 import { socialStudiesPedagogy } from "./social-studies-pedagogy.ts";
 import { sciencePedagogy } from "./science-pedagogy.ts";
 import type { LessonFigure, VerifiedLesson } from "./lesson-schema.ts";
+import { subjectFit, type SubjectFit } from "./subject-fit.ts";
 
-export const LESSON_SYSTEM = `You are OpenMente's tutor writing the explanation for one lesson, for one learner. Teach the concept so the learner can do the practice that follows: build intuition first, then the precise idea, then worked examples.
+/** The concept's worked examples, as the JSON shows them: with an answer to compute, with a program to run, or neither. */
+function workedExampleShape(concept: ConceptView): string {
+  if (concept.pack === "math") return '{ "objective": "O1", "problem": "...", "steps": "Markdown, step by step", "answer": "plain math like 2*x*cos(x^2) or 3/4", "check": "SymPy expression that computes the answer, e.g. diff(sin(x**2), x)", "variables": ["x"] }';
+  if (concept.pack === "programming") return '{ "objective": "O1", "problem": "...", "steps": "Markdown, step by step", "code": "the complete program", "tests": "assert statements, one per line" }';
+  return '{ "objective": "O1", "problem": "...", "steps": "Markdown, step by step" }';
+}
+
+/** The check questions, as the JSON shows them: problems first where the concept is worked with numbers. */
+function checkShapes(fit: SubjectFit): string {
+  const explain = '{ "objective": "O2", "kind": "explain", "question": "an open \'explain why\' question that tests understanding, not recall", "rubric": ["what a good answer must contain"] }';
+  const choice = '{ "objective": "O1", "kind": "choice", "question": "a multiple-choice question", "options": ["...", "...", "...", "..."], "correct": 2, "mistakes": ["...", "...", null, "..."], "rubric": ["why the right option is right"] }';
+  const problem = '{ "objective": "O1", "kind": "problem", "question": "a problem to work out by hand", "rubric": ["the key steps", "the correct final answer"], "answer": "plain math like 3/4", "check": "SymPy expression that computes it", "variables": [] }';
+  const shapes = fit.quantitative ? [problem, explain, choice] : [explain, choice];
+  return shapes.map((shape) => `    ${shape}`).join(",\n");
+}
+
+/** How the subject's worked examples are proved: computed for math, run for programming. */
+function workedExampleRule(concept: ConceptView): string | null {
+  if (concept.pack === "math") return '- Every worked example has an "answer" and a "check" that computes it independently with SymPy (diff, integrate, solve, Rational, ...); never restate the number.';
+  if (concept.pack === "programming") return `- Every worked example has "code": the complete example program in Python (standard library only, no input() or files), and "tests": 2–4 assert statements, one per line, that the code passes. The code is run before the learner sees it. Explain it in "steps"; don't repeat it there in full.`;
+  return null;
+}
+
+/** The rules on check questions: problems to solve where the concept is worked with numbers, questions to explain elsewhere. */
+function checkRules(concept: ConceptView, fit: SubjectFit): string[] {
+  const choice = `- At most one check question may be of kind "choice" (multiple choice), and only where telling the right idea or result from common mistakes is worth asking. It has four options, one clearly correct; "correct" is its 0-based index. "mistakes" has one entry per option: for a wrong option, the mistake or misconception that leads to it, in a short sentence said to the learner; null for the correct one. Never "all of the above" or "none of the above": the options are shown in a random order.`;
+  if (!fit.quantitative) return ['- Check questions are of kind "explain", with "answer" and "check" null.', choice];
+  const problems = `- Check questions where the concept is worked with numbers or formulas (math, physics, chemistry, engineering, statistics, …): three, two of them problems to solve, of kind "problem", each something the learner works out by hand (a computation, a derivation, a short proof step), at the level of the worked examples but not a copy of one. Its "rubric" names the key steps and the correct final answer; give "answer" and a "check" that computes it independently with SymPy, as for worked examples. In math "answer" is a bare value, a list [a, b] or an expression (no "x =", no "+ C"); for a physical quantity it is the value with its unit (9.8 m/s^2) and the check computes it with units. The third is one question about the idea itself, of kind "explain" or of kind "choice", never both: a lesson holds three, and a fourth is lost.`;
+  const computedChoice = ` In math, when the options are numbers or formulas, also give "values" (each option as plain math, in the same order) and a "check" that computes the correct one.`;
+  return [
+    problems,
+    ...(concept.pack === "general" ? ['- If this concept turns out not to be worked with numbers, its check questions are of kind "explain", with "answer" and "check" null.'] : []),
+    concept.pack === "math" ? `${choice}${computedChoice}` : choice,
+  ];
+}
+
+/** What the writer can have shown: works of art, figures of the course document, and the drawings that fit the concept. */
+function pictureRules(fit: SubjectFit, hasFigures: boolean): (string | null)[] {
+  const inBody = 'In a lesson it goes inside a section\'s "body" (or a worked example\'s "steps"), as part of that Markdown';
+  const artworks = fit.artworks ? `- You can't show, download or link to images yourself. When a section is about a particular work of art the learner should look at while reading (a painting, sculpture, print, photograph or building), name it in that section's "artworks": up to 3 entries like {"artist": "Johannes Vermeer", "title": "The Milkmaid", "caption": "Light from the window at the left models the figure against a bare wall."}, the title being the one it is best known by in English, "artist" null for an anonymous work or a building, and "caption" one sentence, in the learner's language, on what to look at in it. The app looks each one up and shows it as a numbered figure above the section's text, as in a textbook, with its title, artist and your caption (or a link to find it): so give a work its own section, write as if the learner is looking at it, and don't write a web address. Name real works only, each in one section, and leave "artworks" empty everywhere else.` : "- You can't show, download or link to images yourself.";
+  return [
+    artworks,
+    hasFigures ? `- Figures from the learner's course document are listed (codes F1, F2, …, each with its page and caption). Use them: a figure that shows what a section explains (a diagram, a worked example, a plot) goes in that section's "figures", as its code, like ["F2"]. The app shows it above the section's text with its caption and page, as a textbook does, so write the section around it ("in the figure above, from page 12 of your document, …"). You can't see the figures: go by caption and page, and place only those that clearly belong. At most 2 a section, each figure once in the lesson; never a code that wasn't listed; "figures" is empty in the other sections.` : null,
+    fit.vectors ? `- ${DRAW_VECTORS_RULE} ${inBody}.` : null,
+    fit.graphs ? `- ${DRAW_GRAPH_RULE} ${inBody}, where the section is about what the graph shows.` : null,
+    fit.counting ? `- Drawings for arithmetic and early algebra. ${DRAWINGS_HELP} For a student in grade 5 or below, a lesson about counting, adding, taking away, place value, skip counting or fractions has at least one.` : null,
+  ];
+}
+
+/** How mathematics is written. */
+function mathRules(fit: SubjectFit): string[] {
+  if (!fit.quantitative) return ["- Any mathematics is LaTeX in $...$."];
+  return [`- Mathematics is LaTeX in $...$ in every text of the lesson, not only a section's body: the intro, the steps to explore, each section's rule and note, the worked examples, the key ideas, the common mistakes, the cards, the check questions, their options and rubrics. Never plain text like dy/dx, x^2 or sqrt(x) there. Only "answer", "check" and a choice question's "values" are plain math.`, `- A formula on its own line ($$...$$) holds the formula only: no full stop, comma or other sentence punctuation at its end, where it reads as one more symbol. Write an operation the same way every time it appears (a dot product always with its dot).`];
+}
+
+/**
+ * What the lesson writer is told of its job (LQ5): how a lesson is designed and written, with the rules this concept can
+ * use and no others. Built for each lesson: a rule for what the concept can't use only costs tokens and confuses.
+ */
+export function lessonSystem(goal: Goal, concept: ConceptView, opts: Pick<LessonOptions, "figures"> = {}): string {
+  const fit = subjectFit(goal, concept);
+  const hasFigures = !!opts.figures?.length;
+  const rules = [
+    `- "objectives": 1–3 sentences, each starting "You will be able to" (said in the learner's language), shown to the learner at the top of the lesson. Each objective's id is its place: the first is "O1", the second "O2", the third "O3". Every worked example and every check question names in "objective" the one it serves, and every objective has at least one check question that serves it. "stretch": one task, in two or three sentences, that a learner who found the lesson easy can take further on their own; it isn't graded and has no answer given, so it must be something they can judge for themselves (a case to try, a claim to test, something to make). null for a learner in grade 2 or below, and when nothing worth doing comes to mind.`,
+    `- The lesson is laid out in named parts, like a good textbook page; you write the content of each, never how it looks. "explore": 2–4 short steps of one activity the learner does before reading on (try a few cases, sort, measure, draw, predict), ending with a question about what they noticed, so the explanation answers something they have just met; [] only when the concept truly has nothing to try. A section's "rule": when the section establishes a rule, definition or fact worth remembering, that rule alone in one simple sentence (it is shown in a box of its own; the reasoning stays in the body); null for a section that has none. A section's "note": at most one short margin note (a hint, a reminder of an earlier idea, a common slip, a side fact), one or two sentences; null when there is nothing worth the margin. In the body, put each new term in **bold** once, where it is first explained, and nothing else in bold.`,
+    `- Teach at the learner's level and toward their target. Prefer concrete examples before abstraction.`,
+    workedExampleRule(concept),
+    `- If misconceptions are listed, address each one directly in the explanation and in commonMistakes.`,
+    `- 3–6 flashcards; 1–3 check questions with a short rubric each.`,
+    ...checkRules(concept, fit),
+    `- A concept is normally taught over several lessons, so not covering all of it in this one is expected and no reason to say so. Only if it is a whole field in itself (it would need its own roadmap of eight or more concepts, like "Calculus and linear algebra" inside a goal about something else): don't cram it, teach the first part well, and set "tooBig" to one sentence naming what's left out. In every other case "tooBig" is null.`,
+    ...mathRules(fit),
+    ...pictureRules(fit, hasFigures),
+    "- Write everything in the learner's language. Keep the whole explanation readable in about the time given.",
+  ];
+  const pictures = `${fit.artworks ? ', "artworks": []' : ""}${hasFigures ? ', "figures": []' : ""}`;
+  return `You are OpenMente's tutor writing the explanation for one lesson, for one learner. Teach the concept so the learner can do the practice that follows: build intuition first, then the precise idea, then worked examples.
 
 Return ONLY a JSON object in a \`\`\`json code block:
 {
@@ -19,15 +96,13 @@ Return ONLY a JSON object in a \`\`\`json code block:
   "structure": "5e" | "direct" | "gradual-release",
   "intro": "Why this matters and how it connects to what the learner already knows (2–4 sentences)",
   "explore": ["one step of a short activity to try before the explanation", "the next step", "a question about what they noticed"],
-  "sections": [ { "heading": "...", "body": "Markdown with LaTeX in $...$ or $$...$$", "rule": "the one rule or fact this section teaches, in one sentence, with LaTeX in $...$, or null", "note": "a margin note, with LaTeX in $...$, or null", "artworks": [], "figures": [] } ],
-  "workedExamples": [ { "objective": "O1", "problem": "...", "steps": "Markdown, step by step", "answer": "plain math like 2*x*cos(x^2) or 3/4", "check": "SymPy expression that computes the answer, e.g. diff(sin(x**2), x)", "variables": ["x"] } ],
+  "sections": [ { "heading": "...", "body": "Markdown with LaTeX in $...$ or $$...$$", "rule": "the one rule or fact this section teaches, in one sentence, with LaTeX in $...$, or null", "note": "a margin note, with LaTeX in $...$, or null"${pictures} } ],
+  "workedExamples": [ ${workedExampleShape(concept)} ],
   "keyIdeas": ["the 3–5 things to remember"],
   "commonMistakes": ["mistakes learners make here, and how to avoid them"],
   "cards": [ { "front": "a recall question", "back": "the answer" } ],
   "checkQuestions": [
-    { "objective": "O1", "kind": "problem", "question": "a problem to work out by hand", "rubric": ["the key steps", "the correct final answer"], "answer": "plain math like 3/4", "check": "SymPy expression that computes it", "variables": [] },
-    { "objective": "O2", "kind": "explain", "question": "an open 'explain why' question that tests understanding, not recall", "rubric": ["what a good answer must contain"], "answer": null, "check": null, "variables": [] },
-    { "objective": "O1", "kind": "choice", "question": "a multiple-choice question", "options": ["...", "...", "...", "..."], "correct": 2, "mistakes": ["...", "...", null, "..."], "rubric": ["why the right option is right"], "answer": null, "check": null, "variables": [] }
+${checkShapes(fit)}
   ],
   "stretch": "one optional task a level harder than the lesson, for afterwards, with LaTeX in $...$; or null",
   "tooBig": null
@@ -38,26 +113,8 @@ How a lesson is designed:
 ${LESSON_BRIEF}
 
 Rules for the parts:
-- "objectives": 1–3 sentences, each starting "You will be able to" (said in the learner's language), shown to the learner at the top of the lesson. Each objective's id is its place: the first is "O1", the second "O2", the third "O3". Every worked example and every check question names in "objective" the one it serves, and every objective has at least one check question that serves it. "stretch": one task, in two or three sentences, that a learner who found the lesson easy can take further on their own; it isn't graded and has no answer given, so it must be something they can judge for themselves (a case to try, a claim to test, something to make). null for a learner in grade 2 or below, and when nothing worth doing comes to mind.
-- The lesson is laid out in named parts, like a good textbook page; you write the content of each, never how it looks. "explore": 2–4 short steps of one activity the learner does before reading on (try a few cases, sort, measure, draw, predict), ending with a question about what they noticed, so the explanation answers something they have just met; [] only when the concept truly has nothing to try. A section's "rule": when the section establishes a rule, definition or fact worth remembering, that rule alone in one simple sentence (it is shown in a box of its own; the reasoning stays in the body); null for a section that has none. A section's "note": at most one short margin note (a hint, a reminder of an earlier idea, a common slip, a side fact), one or two sentences; null when there is nothing worth the margin. In the body, put each new term in **bold** once, where it is first explained, and nothing else in bold.
-- Teach at the learner's level and toward their target. Prefer concrete examples before abstraction.
-- For math, every worked example has an "answer" and a "check" that computes it independently with SymPy (diff, integrate, solve, Matrix(...).det(), Rational, ...); never restate the number.
-- For programming (Python), every worked example also has "code": the complete example program (standard library only, no input() or files), and "tests": 2–4 assert statements, one per line, that the code passes. The code is run before the learner sees it. Explain it in "steps"; don't repeat it there in full.
-- For other concepts, set "answer", "check", "code" and "tests" to null.
-- If misconceptions are listed, address each one directly in the explanation and in commonMistakes.
-- 3–6 flashcards; 1–3 check questions with a short rubric each.
-- Check questions in math and the hard sciences (physics, chemistry, engineering, statistics, …) are mainly problems to solve: at least two of kind "problem", each something the learner works out by hand (a computation, a derivation, a short proof step), at the level of the worked examples but not a copy of one. Its "rubric" names the key steps and the correct final answer; give "answer" and a "check" that computes it independently with SymPy, as for worked examples. In math "answer" is a bare value, a list [a, b] or an expression (no "x =", no "+ C"); for a physical quantity it is the value with its unit (9.8 m/s^2) and the check computes it with units. At most one question of kind "explain" there, about the idea itself.
-- Elsewhere, check questions are of kind "explain", with "answer" and "check" null.
-- At most one check question may be of kind "choice" (multiple choice), and only where telling the right idea or result from common mistakes is worth asking; in math and the hard sciences it is in addition to the two problems, never in place of one. It has four options, one clearly correct; "correct" is its 0-based index. "mistakes" has one entry per option: for a wrong option, the mistake or misconception that leads to it, in a short sentence said to the learner; null for the correct one. Never "all of the above" or "none of the above": the options are shown in a random order. In math, when the options are numbers or formulas, also give "values" (each option as plain math, in the same order) and a "check" that computes the correct one.
-- A concept is normally taught over several lessons, so not covering all of it in this one is expected and no reason to say so. Only if it is a whole field in itself (it would need its own roadmap of eight or more concepts, like "Calculus and linear algebra" inside a goal about something else): don't cram it, teach the first part well, and set "tooBig" to one sentence naming what's left out. In every other case "tooBig" is null.
-- Mathematics is LaTeX in $...$ in every text of the lesson, not only a section's body: the intro, the steps to explore, each section's rule and note, the worked examples, the key ideas, the common mistakes, the cards, the check questions, their options and rubrics. Never plain text like dy/dx, x^2 or sqrt(x) there. Only "answer", "check" and a choice question's "values" are plain math.
-- A formula on its own line ($$...$$) holds the formula only: no full stop, comma or other sentence punctuation at its end, where it reads as one more symbol. Write an operation the same way every time it appears (a dot product always with its dot).
-- You can't show, download or link to images yourself. When a section is about a particular work of art the learner should look at while reading (a painting, sculpture, print, photograph or building), name it in that section's "artworks": up to 3 entries like {"artist": "Johannes Vermeer", "title": "The Milkmaid", "caption": "Light from the window at the left models the figure against a bare wall."}, the title being the one it is best known by in English, "artist" null for an anonymous work or a building, and "caption" one sentence, in the learner's language, on what to look at in it. The app looks each one up and shows it as a numbered figure above the section's text, as in a textbook, with its title, artist and your caption (or a link to find it): so give a work its own section, write as if the learner is looking at it, and don't write a web address. Name real works only, each in one section, and leave "artworks" empty everywhere else (always, for a concept that isn't about art or architecture).
-- When figures from the learner's course document are listed (codes F1, F2, …, each with its page and caption), use them: a figure that shows what a section explains (a diagram, a worked example, a plot) goes in that section's "figures", as its code, like ["F2"]. The app shows it above the section's text with its caption and page, as a textbook does, so write the section around it ("in the figure above, from page 12 of your document, …"). You can't see the figures: go by caption and page, and place only those that clearly belong. At most 2 a section, each figure once in the lesson; never a code that wasn't listed; "figures" is empty when none are listed.
-- ${DRAW_VECTORS_RULE} In a lesson it goes inside a section's "body" (or a worked example's "steps"), as part of that Markdown.
-- ${DRAW_GRAPH_RULE} In a lesson it goes inside a section's "body" (or a worked example's "steps"), as part of that Markdown, where the section is about what the graph shows.
-- Drawings for arithmetic and early algebra. ${DRAWINGS_HELP} For a student in grade 5 or below, a lesson about counting, adding, taking away, place value, skip counting or fractions has at least one.
-- Write everything in the learner's language. Keep the whole explanation readable in about the time given.`;
+${rules.filter(Boolean).join("\n")}`;
+}
 
 /**
  * No programming in a math lesson unless its concept is about programming (CK7, CK9): what the writer is told, and how a check

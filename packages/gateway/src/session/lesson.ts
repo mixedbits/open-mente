@@ -3,7 +3,7 @@ import type { ConceptView, Goal } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { bandOf, gradeLabel, readingLevel, schoolGrade, tooHard } from "../learner/band.ts";
-import { ASKS_FOR_CODE, LESSON_SYSTEM, lessonRequest, MORE_SYSTEM, moreChecksRequest, noCodeHere, type LessonOptions } from "./lesson-prompt.ts";
+import { ASKS_FOR_CODE, lessonRequest, lessonSystem, MORE_SYSTEM, moreChecksRequest, noCodeHere, type LessonOptions } from "./lesson-prompt.ts";
 import { proveChecks, proveWorkedExamples, withoutEssays } from "./lesson-prove.ts";
 import { LessonSchema, objectiveId, type CheckQuestion, type Lesson, type LessonFigure, type LessonReading, type VerifiedLesson } from "./lesson-schema.ts";
 
@@ -27,7 +27,7 @@ interface WrittenLesson {
 }
 
 export async function generateLesson(deps: LlmDeps & { verifier?: Verifier }, goal: Goal, concept: ConceptView, opts: LessonOptions): Promise<{ lesson: VerifiedLesson; model: string }> {
-  const { value, model, reading } = await writeLesson(deps, goal, lessonRequest(goal, concept, opts));
+  const { value, model, reading } = await writeLesson(deps, goal, lessonSystem(goal, concept, opts), lessonRequest(goal, concept, opts));
   const workedExamples = await proveWorkedExamples(deps.verifier, concept, value.workedExamples);
   const asked = await checksToAsk(deps, goal, concept, value.checkQuestions, opts.programming);
   const sections = placeFigures(value.sections, opts.figures);
@@ -80,8 +80,8 @@ function ownCheck(q: CheckQuestion, missing: readonly { id: string }[]): CheckQu
  * The lesson as the model writes it. Written for a grade (D100): how hard it reads is measured by code, and a lesson
  * that reads above the grade's band is asked for once more, simpler. The second is kept either way; what it measures is shown.
  */
-async function writeLesson(deps: LlmDeps, goal: Goal, user: string): Promise<WrittenLesson> {
-  const first = await jsonCall(deps, "tutor", "lesson", LESSON_SYSTEM, user, LessonSchema, LESSON_CALL);
+async function writeLesson(deps: LlmDeps, goal: Goal, system: string, user: string): Promise<WrittenLesson> {
+  const first = await jsonCall(deps, "tutor", "lesson", system, user, LessonSchema, LESSON_CALL);
   const band = bandOf(goal.audienceGrade);
   const grade = schoolGrade(goal.audienceGrade);
   if (!band || !grade) return { value: first.value, model: first.model, reading: undefined };
@@ -93,7 +93,7 @@ async function writeLesson(deps: LlmDeps, goal: Goal, user: string): Promise<Wri
     let measured = `with sentences of about ${Math.round(level.sentenceWords)} words`;
     if (level.grade !== null) measured = `at about grade ${Math.round(level.grade)}`;
     const simpler = `${user}\n\nA first version of this lesson read ${measured}: too hard for ${gradeLabel(grade)}. Write the lesson with shorter sentences (about ${band.sentenceWords} words at most) and plainer words; say each needed term in everyday words when it first appears. JSON only.`;
-    const again = await jsonCall(deps, "tutor", "lesson", LESSON_SYSTEM, simpler, LessonSchema, LESSON_CALL);
+    const again = await jsonCall(deps, "tutor", "lesson", system, simpler, LessonSchema, LESSON_CALL);
     kept = { ...kept, value: again.value, model: again.model };
     // (One too short to measure says nothing about how it reads, rather than the first one's number.)
     const second = readingLevel(lessonProse(again.value), goal.language);
