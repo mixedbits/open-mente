@@ -5,12 +5,13 @@ import { ActionCost, useActionEstimates, type ActionEstimates } from "./CostEsti
 import { QueueOutput } from "./QueueOutput.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
 import { hasOutput } from "./queueOutput.ts";
-import { OPEN_LABEL, canMove, forWhom, isCheckpoint, isPlan, isPractice, itemActions, itemProgress, queueTitle, showToOpen } from "./queueItems.ts";
+import { OPEN_LABEL, canMove, forWhom, isCheckpoint, isPlan, isPractice, isStartingPoint, itemActions, itemProgress, queueTitle, showToOpen } from "./queueItems.ts";
 
 export { queueTitle } from "./queueItems.ts";
 
-/** What a queue item is about: its concept, or, for a roadmap (QP1), its goal. */
+/** What a queue item is about: its concept, or its goal (a roadmap, QP1; the starting-point check, PQ2), or its milestone (a checkpoint, CQ1). */
 function aboutWhat(item: QueueItem): string {
+  if (isStartingPoint(item)) return item.goalStatement;
   if (isCheckpoint(item)) return item.milestoneTitle ?? "a checkpoint";
   if (isPlan(item) || item.conceptTitle === null) return item.goalStatement;
   return item.conceptTitle;

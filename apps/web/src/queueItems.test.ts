@@ -353,3 +353,27 @@ describe("a milestone's checkpoint among the queue's items (CQ1)", () => {
     expect(itemActions(checkpoint("a", "failed"))).toMatchObject({ retry: true });
   });
 });
+
+describe("the starting-point check among the queue's items (PQ2)", () => {
+  const start = (goalSlug: string, state: QueueItem["state"]) => checkpoint(goalSlug, state, { id: `start-${goalSlug}`, context: null, milestoneTitle: null });
+
+  it("is the check with no milestone: found apart from the goal's checkpoints", () => {
+    const items = [checkpoint("a", "waiting"), start("a", "waiting"), start("b", "ready")];
+    expect(checkpointItem(items, "a", null)?.id).toBe("start-a");
+    expect(checkpointItem(items, "a", "m1")?.id).toBe("checkpoint-a");
+    expect(checkpointItem(items, "b", null)?.id).toBe("start-b");
+    expect(isLesson(start("a", "waiting"))).toBe(false);
+  });
+
+  it("is named the starting-point check in the toast, the queue and its page", () => {
+    expect(["waiting", "building", "ready", "failed"].map((state) => queueTitle(start("a", state as QueueItem["state"])))).toEqual([
+      "Starting-point check queued",
+      "Making your starting-point check",
+      "Your starting-point check is ready",
+      "Your starting-point check couldn’t be made",
+    ]);
+    expect(waitHint("diagnostic")).toContain("the check opens by itself");
+    expect(openingText("diagnostic")).toBe("Opening your starting-point check");
+    expect(takenOutText("diagnostic").title).toBe("Your starting-point check isn’t being made");
+  });
+});

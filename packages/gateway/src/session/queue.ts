@@ -28,10 +28,11 @@ function focusTooLate(focus: string | null): string {
 }
 
 /**
- * Make a milestone's checkpoint (CQ1): the questions are written and the checkpoint opened, reporting its progress.
- * The learner was asked for a pledge, where one is needed, when it was put in the queue.
+ * Make a milestone's checkpoint (CQ1), or with no milestone the goal's starting-point check (PQ2): the questions are
+ * written and the check opened, reporting its progress. The learner was asked for a pledge, where one is needed, when
+ * it was put in the queue.
  */
-export type CheckpointBuilder = (goalId: string, milestoneId: string, signal: AbortSignal, onProgress: (p: AssessmentProgress) => void) => Promise<AssessmentRow>;
+export type CheckpointBuilder = (goalId: string, milestoneId: string | null, signal: AbortSignal, onProgress: (p: AssessmentProgress) => void) => Promise<AssessmentRow>;
 
 /** Why a lesson can't be made about this concept now, or null when it can (the checks "Study" makes). */
 export type Studyable = (goalId: string, conceptId: string) => string | null;
@@ -217,11 +218,12 @@ export class LessonQueue {
   }
 
   /**
-   * Have a milestone's checkpoint made (CQ1). Like practice and a roadmap, it goes ahead of the lessons that are
-   * waiting and doesn't count toward the most the queue holds. One item per milestone: asked for while it waits, is
-   * made or is ready, it is that item; one that failed is tried again. (The route checks first that it can be made.)
+   * Have a milestone's checkpoint made (CQ1), or with no milestone the goal's starting-point check (PQ2). Like
+   * practice and a roadmap, it goes ahead of the lessons that are waiting and doesn't count toward the most the queue
+   * holds. One item per check: asked for while it waits, is made or is ready, it is that item; one that failed is tried
+   * again. (The route checks first that it can be made.)
    */
-  addCheckpoint(goalId: string, milestoneId: string): QueueRow {
+  addCheckpoint(goalId: string, milestoneId: string | null): QueueRow {
     this.#store.tidyLessonQueue();
     const same = this.#store.lessonQueue().find((q) => q.kind === "checkpoint" && q.goalId === goalId && q.context === milestoneId);
     if (same?.state === "failed") return this.retry(same.id);
@@ -451,8 +453,9 @@ export class LessonQueue {
   }
 
   /**
-   * Make a milestone's checkpoint (CQ1). The questions are written one concept at a time, and the item says which;
-   * the checkpoint is opened at the end and waits, ready, to be taken.
+   * Make a milestone's checkpoint (CQ1), or the starting-point check when the item names no milestone (PQ2). The
+   * questions are written one concept at a time, and the item says which; the check is opened at the end and waits,
+   * ready, to be taken.
    */
   async #buildCheckpoint(item: QueueRow, abort: AbortController): Promise<void> {
     const store = this.#store;
@@ -460,7 +463,6 @@ export class LessonQueue {
     const milestoneId = item.context;
     this.#setState(item.id, "building", { stage: null, message: null });
     try {
-      if (!milestoneId) throw new StateError("not_found", "Milestone not found.");
       const made = await this.#makeCheckpoint(item.goalId, milestoneId, abort.signal, (p) => !gone() && store.updateQueueItem(item.id, { stage: JSON.stringify(p) }));
       if (gone()) {
         // Taken out of the queue just as it was finished: the checkpoint goes with it.

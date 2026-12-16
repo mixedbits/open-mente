@@ -85,7 +85,7 @@ export function enqueuePlan(ctx: StoreContext, goalId: string, feedback: string 
   return ctx.store.queueItem(id);
 }
 
-export function enqueueCheckpoint(ctx: StoreContext, goalId: string, milestoneId: string): QueueRow {
+export function enqueueCheckpoint(ctx: StoreContext, goalId: string, milestoneId: string | null): QueueRow {
   const id = randomUUID();
   ctx.db.run(
     "INSERT INTO lesson_queue (id, kind, goal_id, context, position, state, created_at) VALUES (?, 'checkpoint', ?, ?, ?, 'waiting', ?)",

@@ -655,7 +655,14 @@ try {
   if (assess) {
     await page.getByRole("button", { name: "Start the check" }).click();
     await page.getByRole("button", { name: "Start", exact: true }).click(); // relaxed goal: no pledge needed
+    // PQ2: made through the queue, as checkpoints are: the page says so while its questions are written, and opens by itself.
     const firstQ = page.locator("article.item").first();
+    const making = page.getByText(/^(Starting-point check queued|Making your starting-point check)$/).first();
+    await Promise.race([making.waitFor({ timeout: 30_000 }), firstQ.waitFor({ timeout: 30_000 })]).catch(() => {});
+    if (await making.isVisible()) {
+      await shot(page, "02a-starting-point-being-made");
+      log("starting-point check: made through the queue, the page says so while it waits");
+    }
     await firstQ.waitFor({ timeout: 600_000 });
     log("starting-point check ready");
     // Math answers load the visual editor on demand.
