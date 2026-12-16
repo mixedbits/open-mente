@@ -71,6 +71,21 @@ function checkTutorInstructions(store: Store, goal: Goal, questions: string[]): 
   ].join("\n");
 }
 
+/** The questions of every check of this goal that is open: made, and waiting to be taken or being taken. */
+function waitingCheckQuestions(store: Store, goal: Goal): string[] {
+  const open = store.db.all<{ id: string }>("SELECT id FROM assessments WHERE goal_id = ? AND status = 'open'", goal.id);
+  return open.flatMap((a) => openCheckQuestions(store, goal, a.id) ?? []);
+}
+
+/** Said to the tutor beside practice while a check of the goal waits (CT2): the check's questions are not to be helped with. */
+function waitingCheckGuard(questions: string[]): string {
+  return [
+    "A check of this goal is waiting for the learner to take it. Never answer, solve, start, check or hint at any of its questions, even when they are asked as a practice problem; say it is on the check and help with the ideas behind it in general instead.",
+    "The check's questions:",
+    ...questions.map((q) => `- ${q.replace(/\s+/g, " ")}`),
+  ].join("\n");
+}
+
 /** What the quoted lines are, said to the tutor after the question; nothing when nothing is quoted. */
 function quoteNote(body: PracticeAsk): string {
   if (!body.quote) return "";
@@ -95,7 +110,8 @@ function tutorMessage(body: PracticeAsk): string {
 /**
  * The tutor's instructions for this question, or why it can't be asked. Beside an open check (CT1) it is the check's
  * tutor, except where the goal asks the learner to answer on their own (strict, or no outside help): a check there is
- * closed-book. Anywhere else, while a check of this goal is open, the tutor waits.
+ * closed-book. Anywhere else, a check of this goal made and waiting to be taken (CT2) leaves the tutor on, told that
+ * check's questions so it answers and hints at none of them; where checks are closed-book, the tutor waits for it.
  */
 function instructionsFor(store: Store, goal: Goal, concept: Concept | null, body: PracticeAsk): string {
   if (body.assessmentId) {
@@ -104,8 +120,10 @@ function instructionsFor(store: Store, goal: Goal, concept: Concept | null, body
     if (!questions) throw new HttpError(409, "exam_closed", "This check isn't open.");
     return checkTutorInstructions(store, goal, questions);
   }
-  if (store.db.get("SELECT 1 AS open FROM assessments WHERE goal_id = ? AND status = 'open'", goal.id)) throw new HttpError(409, "exam_open", "A check of this goal is open: ask the tutor beside it. This one is here again once it is finished.");
-  return tutorInstructions(store, goal, concept);
+  const waiting = waitingCheckQuestions(store, goal);
+  if (waiting.length === 0) return tutorInstructions(store, goal, concept);
+  if (needsPledge(goal)) throw new HttpError(409, "exam_open", "A check of this goal is waiting, and this goal asks you to answer on your own: the tutor is here again once it is finished.");
+  return [tutorInstructions(store, goal, concept), waitingCheckGuard(waiting)].join("\n");
 }
 
 /**

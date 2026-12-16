@@ -79,10 +79,29 @@ describe("the tutor beside an open check (CT1)", () => {
     expect(asked).toEqual([]);
   });
 
-  it("leaves the tutor beside practice waiting while a check of its goal is open", async () => {
+  it("keeps the tutor beside practice on while a check waits, told the check's questions to stay clear of (CT2)", async () => {
     const { goal } = openCheck("relaxed");
     const res = await ask(goal.slug, {});
+    expect(res.status).toBe(200);
+    const system = asked[0]!.systemPrompt ?? "";
+    expect(system).toContain("The learner is practising problems");
+    expect(system).toContain("A check of this goal is waiting");
+    expect(system).toContain("- Why did the Estates-General meet in 1789?");
+    expect(system).not.toContain("To fix the debt");
+  });
+
+  it("tells the tutor beside practice of no check once none is open", async () => {
+    const { goal, assessmentId } = openCheck("relaxed");
+    store.db.run("UPDATE assessments SET status = 'done' WHERE id = ?", assessmentId);
+    expect((await ask(goal.slug, {})).status).toBe(200);
+    expect(asked[0]!.systemPrompt ?? "").not.toContain("A check of this goal is waiting");
+  });
+
+  it("leaves the tutor beside practice waiting while a check waits where checks are closed-book", async () => {
+    const { goal } = openCheck("strict");
+    const res = await ask(goal.slug, {});
     expect(res.status).toBe(409);
-    expect(((await res.json()) as { message: string }).message).toMatch(/ask the tutor beside it/);
+    expect(((await res.json()) as { message: string }).message).toMatch(/answer on your own/);
+    expect(asked).toEqual([]);
   });
 });
