@@ -41,11 +41,25 @@ const LANGUAGES = [
 /** The longest note about a learner (as the gateway takes it). */
 const ABOUT_MAX = 1000;
 
-/** The form's heading: adding someone, setting up, or the profile of the learner shown. */
-function formTitle(initial: Profile | null, adding: boolean): string {
-  if (adding) return "Add a learner";
-  if (!initial) return "Tell us about you";
-  return initial.name?.trim() ? `${initial.name.trim()}'s profile` : "Your profile";
+/** What the form says: setting yourself up, adding someone you teach, or editing the learner shown (who may be you or a student). */
+function wordsFor(initial: Profile | null, adding: boolean) {
+  if (adding) {
+    return {
+      title: "Add a learner",
+      lede: "Someone you teach: a child, a student. They get their own goals, progress, notebooks and study times; you switch between learners at the top of the sidebar.",
+      who: "The learner",
+      name: "Their name",
+      times: "When they can study",
+    };
+  }
+  if (!initial) return { title: "Tell us about you", lede: "Your tutor plans lessons around the times you can actually study.", who: "You", name: "What should we call you?", times: "When you can study" };
+  return {
+    title: initial.name?.trim() ? `${initial.name.trim()}'s profile` : "Your profile",
+    lede: "Lessons are planned around these study times.",
+    who: "Learner",
+    name: "Name",
+    times: "Study times",
+  };
 }
 
 interface Props {
@@ -67,6 +81,7 @@ export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Prop
   const [slots, setSlots] = useState<Slot[]>(
     initial?.slots.length ? initial.slots : [{ weekday: 2, start: "19:00", minutes: 60 }, { weekday: 4, start: "19:00", minutes: 60 }],
   );
+  const words = wordsFor(initial, adding);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -93,19 +108,15 @@ export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Prop
   return (
     <form className="page" onSubmit={(e) => void submit(e)}>
       <div className="page-head">
-        <h1>{formTitle(initial, adding)}</h1>
-        <p className="lede">
-          {adding
-            ? "Someone you teach: a child, a student. They get their own goals, progress, notebooks and study times; you switch between learners at the top of the sidebar."
-            : "Your tutor plans lessons around the times you can actually study."}
-        </p>
+        <h1>{words.title}</h1>
+        <p className="lede">{words.lede}</p>
       </div>
 
       <div className="section">
-        <h2>{adding ? "The learner" : "You"}</h2>
+        <h2>{words.who}</h2>
         <div className="grid-2">
           <label className="field">
-            <span>{adding ? "Their name" : <>What should we call you? <em>optional</em></>}</span>
+            <span>{words.name} {!adding && <em>optional</em>}</span>
             <input value={name} maxLength={80} required={adding} onChange={(e) => setName(e.target.value)} autoComplete={adding ? "off" : "given-name"} />
           </label>
           <label className="field">
@@ -146,7 +157,7 @@ export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Prop
       </div>
 
       <div className="section">
-        <h2>{adding ? "When they can study" : "When you can study"}</h2>
+        <h2>{words.times}</h2>
         <ul className="slots" role="list">
           {slots.map((s, i) => (
             <li key={i}>
