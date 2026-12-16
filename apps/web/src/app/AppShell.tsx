@@ -24,7 +24,6 @@ export interface ShellProps {
   onSettings: () => void;
   settings: boolean;
   onStanding: () => void;
-  onMap: () => void;
   onNotebooks: () => void;
   onQueue: () => void;
   /** The home page (HM1), and whether it is the page shown. */
@@ -143,11 +142,10 @@ function SidebarNav({ goals, progress, activeSlug, onOpenGoal, onNewGoal, onNewS
 const modelName = (ref: string) => ref.slice(ref.indexOf("/") + 1);
 
 /** The links under the lists: the learner's other pages, then the settings and the model in use on one row. */
-function SidebarFoot({ primary, onModel, onSettings, settings, onStanding, onMap, onNotebooks, onQueue, queued }: Pick<ShellProps, "primary" | "onModel" | "onSettings" | "settings" | "onStanding" | "onMap" | "onNotebooks" | "onQueue" | "queued">) {
+function SidebarFoot({ primary, onModel, onSettings, settings, onStanding, onNotebooks, onQueue, queued }: Pick<ShellProps, "primary" | "onModel" | "onSettings" | "settings" | "onStanding" | "onNotebooks" | "onQueue" | "queued">) {
   return (
     <div className="sidebar-foot">
       <button type="button" className="btn ghost small" onClick={onStanding}>Standing</button>
-      <button type="button" className="btn ghost small" onClick={onMap}>Map</button>
       <button type="button" className="btn ghost small" onClick={onNotebooks}>Notebooks</button>
       <button type="button" className="btn ghost small" onClick={onQueue}>
         Queue{queued > 0 && <span className="nav-count" title={`${queued} in the queue`}>{queued}</span>}
@@ -162,14 +160,14 @@ function SidebarFoot({ primary, onModel, onSettings, settings, onStanding, onMap
   );
 }
 
-export function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onSettings, settings, onStanding, onMap, onNotebooks, onQueue, onHome, home, queued, children }: ShellProps) {
+export function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onSettings, settings, onStanding, onNotebooks, onQueue, onHome, home, queued, children }: ShellProps) {
   return (
     <div className="app">
       <aside className="sidebar">
         <Brand />
         <LearnerSwitch learners={learners} onShowLearner={onShowLearner} onAddLearner={onAddLearner} onProfile={onProfile} />
         <SidebarNav goals={goals} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} onNewGoal={onNewGoal} onNewSpace={onNewSpace} onHome={onHome} home={home} />
-        <SidebarFoot primary={primary} onModel={onModel} onSettings={onSettings} settings={settings} onStanding={onStanding} onMap={onMap} onNotebooks={onNotebooks} onQueue={onQueue} queued={queued} />
+        <SidebarFoot primary={primary} onModel={onModel} onSettings={onSettings} settings={settings} onStanding={onStanding} onNotebooks={onNotebooks} onQueue={onQueue} queued={queued} />
       </aside>
       <main className="main">{children}</main>
     </div>
