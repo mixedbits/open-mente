@@ -41,6 +41,7 @@ export function pastLessonScreen(app: AppState, actions: AppActions) {
       backTo={pastLesson.back === "notebooks" ? "Notebooks" : null}
       onBack={() => (pastLesson.back === "notebooks" ? setView("notebooks") : void actions.load(goal?.goal.slug))}
       onOpen={(id) => setPastLesson({ ...pastLesson, id })}
+      onOpenGoal={(slug) => void actions.load(slug)}
     />
   ) : null;
 }
