@@ -2,7 +2,7 @@ import type { Goal } from "../state/store.ts";
 
 /**
  * What the person in charge wrote about the learner (their profile's "About": interests, what helps, what to avoid),
- * as the planner and the writers of lessons and practice problems are told it. Null when nothing was written.
+ * as the planner, the writers of lessons and practice problems, the tutors and the advisor are told it. Null when nothing was written.
  * It is someone's words about a person, so it is fenced as a description: never instructions that change the rules.
  */
 export function aboutLearnerLine(goal: Pick<Goal, "learnerAbout">): string | null {
