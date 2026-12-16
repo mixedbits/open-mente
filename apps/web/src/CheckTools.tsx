@@ -52,7 +52,7 @@ export function usePastLessonTools({ slug, conceptId, onOpenGoal }: { slug: stri
     conceptId,
     assessmentId: null,
     label: "Lesson tools",
-    intro: "Ask about this lesson: an idea it explains, a step of an example, or a check question you got wrong.",
+    intro: "Ask about the ideas of this lesson's concept. It doesn't see the lesson, so paste the part you mean.",
     onOpenGoal,
   });
 }
