@@ -1,6 +1,6 @@
 import * as api from "../api.ts";
 import type { GoalInput, GoalSummary } from "../api.ts";
-import { isScan, keepWithGoal, pdfTitle, scanProblem, type ChosenPdf } from "../pdfChoice.ts";
+import { isScan, keepWithGoal, pdfProblem, pdfTitle, type ChosenPdf } from "../pdfChoice.ts";
 import { browserStorage, clearDraft } from "./draft.ts";
 import type { GoalFormState } from "./state.ts";
 
@@ -38,6 +38,9 @@ function newGoal(form: GoalFormState): GoalInput {
     ...(dated ? { integrity: noOutsideHelp ? "no_outside_help" : "feedback" } : {}),
   };
 }
+
+/** A draft's scan has to be chosen again after a restart: without it, and with no text, the goal would have no document. */
+const PDF_LOST = "The PDF of this draft has to be chosen again, above. Or press Go on without it.";
 
 /** What the goal is left with when its PDF couldn't be kept. */
 function withoutThePdf({ sourceText, wholePdf }: GoalFormState): string {
@@ -90,7 +93,7 @@ async function keepPagesAndFigures(form: GoalFormState, created: GoalSummary, pd
 
 /** What the goal form's buttons do: save it (create or update) and delete it. */
 export function goalFormActions(form: GoalFormState) {
-  const { editing, learnerId, pdf, pdfChoice, sourceText, setBusy, setError, setReading, onCreated, onDeleted } = form;
+  const { editing, learnerId, pdf, pdfChoice, pdfLost, sourceText, setBusy, setError, setReading, onCreated, onDeleted } = form;
 
   async function remove() {
     if (!editing) return;
@@ -107,7 +110,7 @@ export function goalFormActions(form: GoalFormState) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const problem = scanProblem(pdf, sourceText, pdfChoice);
+    const problem = pdfLost && !sourceText.trim() ? PDF_LOST : pdfProblem(pdf, sourceText, pdfChoice);
     if (problem) {
       setError(problem);
       return;

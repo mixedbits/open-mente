@@ -1,5 +1,6 @@
 import * as api from "./api.ts";
 import type { GoalPdfChoice, PdfChoice, PlanFrom } from "./api.ts";
+import { MIN_TEXT } from "./fileText.ts";
 import { base64 } from "./phone/encoding.ts";
 
 /** A PDF chosen in a form, before it is kept with a goal. */
@@ -23,10 +24,18 @@ export const isScan = (pdf: ChosenPdf): boolean => !pdf.text.trim();
 export const SCAN_NEEDS =
   "Your planning model can't read this scan. That takes Claude (Settings, Model), and a PDF of at most 100 pages that isn't locked. Or paste the text in the box.";
 
-/** What stops a form from going on with this PDF, or null: a scan no model can be sent, with no text typed in its place. `choice`: undefined while it isn't known yet. */
-export function scanProblem(pdf: ChosenPdf | null, box: string, choice: PdfChoice | null | undefined): string | null {
-  if (!pdf || !isScan(pdf) || box.trim() || choice) return null;
-  return choice === undefined ? "Still checking whether your planning model can read this scan. Try again in a moment." : SCAN_NEEDS;
+/** Why the text in the box can't be planned from, with a PDF chosen. */
+export const TEXT_TOO_SHORT = "The text in the box is too short to plan your roadmap from: add more. Or choose the PDF again to use it as it was.";
+
+/**
+ * What stops a form from going on with this PDF, or null: too little text in the box in its place, or a scan that no
+ * model can be sent. `choice`: undefined while it isn't known yet.
+ */
+export function pdfProblem(pdf: ChosenPdf | null, box: string, choice: PdfChoice | null | undefined): string | null {
+  if (!pdf || box.trim().length >= MIN_TEXT) return null;
+  if (box.trim() || !isScan(pdf)) return TEXT_TOO_SHORT;
+  if (choice === undefined) return "Still checking whether your planning model can read this scan. Try again in a moment.";
+  return choice ? null : SCAN_NEEDS;
 }
 
 /** The learner changed the text read from the PDF: the box is then what is planned from. */
@@ -48,13 +57,15 @@ export function choiceToKeep(pdf: ChosenPdf, box: string, choice: PdfChoice | nu
 
 /** What is picked when the choice for a kept PDF is shown: the learner's own, or, the first time, the PDF (the text, if they corrected it). */
 export function shownPick(kept: GoalPdfChoice): PlanFrom {
+  // (A scan has no text to send.)
+  if (kept.scan) return "pdf";
   if (kept.send) return kept.send;
   return kept.corrected ? "text" : "pdf";
 }
 
 /** Building with the choice on the page and nothing changed in it: what was picked there is the learner's choice from now on. */
 export async function keepShownPick(slug: string, kept: GoalPdfChoice | null | undefined): Promise<void> {
-  if (!kept || kept.send) return;
+  if (!kept || kept.send === shownPick(kept)) return;
   await api.choosePlanFrom(slug, shownPick(kept));
 }
 

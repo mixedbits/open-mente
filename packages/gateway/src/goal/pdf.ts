@@ -115,9 +115,18 @@ export function isScan(store: Store, goal: Goal): boolean {
   return !goal.space && !!goalPdf(store, goal.id) && store.sources(goal.id).every((s) => !s.text.trim());
 }
 
+/** The goal has a syllabus or an exam outline of the learner's own: as text, or as a scan. */
+export function hasOutline(store: Store, goal: Goal): boolean {
+  if (store.sources(goal.id).some((s) => s.kind === "syllabus" || s.kind === "exam_spec")) return true;
+  return (goal.kind === "course" || goal.kind === "exam") && isScan(store, goal);
+}
+
 /** Why a scan's goal can't be planned as things are. */
 export const SCAN_NOT_READ =
   "This goal's document is a scan, with no text in it, so it has to be sent as a PDF. That takes Claude as the planning model (Settings, Model), and a PDF of at most 100 pages that isn't locked. Or make the goal again with the text pasted in.";
+
+/** The scan was to be sent, but its file is gone from this computer. */
+export const SCAN_LOST = "The scan this goal is planned from couldn't be read from this computer. Make the goal again with it.";
 
 /** What the planner is given with the PDF: the file, and the goal's sources with the file named in place of the document's text. */
 export interface PlanPdf {

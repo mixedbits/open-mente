@@ -120,7 +120,12 @@ export function documentSection(form: GoalFormState) {
             <button type="button" className="link" onClick={() => setPdf(null)}>Use only the text below</button>
           </span>
         )}
-        {!pdf && pdfLost && <span className="hint">Choose the PDF again: files aren't kept after the app closes.</span>}
+        {!pdf && pdfLost && (
+          <span className="hint">
+            Choose the PDF again: files aren't kept after the app closes.{" "}
+            <button type="button" className="link" onClick={() => setPdfLost(false)}>Go on without it</button>
+          </span>
+        )}
         <textarea
           rows={5}
           value={sourceText}

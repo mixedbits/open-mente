@@ -2,7 +2,8 @@ import { useEffect, useId, useState } from "react";
 import * as api from "./api.ts";
 import type { Estimate, PdfChoice, PlanFrom } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
-import { isCorrected, isScan, SCAN_NEEDS, shownPick, type ChosenPdf } from "./pdfChoice.ts";
+import { MIN_TEXT } from "./fileText.ts";
+import { isCorrected, isScan, SCAN_NEEDS, shownPick, TEXT_TOO_SHORT, type ChosenPdf } from "./pdfChoice.ts";
 
 /** "Send the PDF" or "Send the text only", each with what it costs. The file's reader is named: it leaves this computer. */
 export function PdfOptions({ choice, send, onSend, textHint }: { choice: PdfChoice; send: PlanFrom; onSend: (send: PlanFrom) => void; textHint: string }) {
@@ -35,12 +36,19 @@ export function useChosenPdfChoice(pdf: ChosenPdf | null): PdfChoice | null | un
   useEffect(() => {
     if (!pdf) return;
     let live = true;
-    api
-      .getPdfChoice({ pages: pdf.pages, encrypted: pdf.encrypted, textChars: pdf.text.length })
-      .then((choice) => live && setKnown({ file: pdf.file, choice }))
-      .catch(() => live && setKnown({ file: pdf.file, choice: null }));
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const ask = () =>
+      api
+        .getPdfChoice({ pages: pdf.pages, encrypted: pdf.encrypted, textChars: pdf.text.length })
+        .then((choice) => live && setKnown({ file: pdf.file, choice }))
+        // Not answered isn't "no": a scan waits for this.
+        .catch(() => {
+          if (live) again = setTimeout(ask, 3000);
+        });
+    void ask();
     return () => {
       live = false;
+      clearTimeout(again);
     };
     // (Asked once a file: what it costs doesn't change with what is picked.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -67,6 +75,7 @@ export function ChosenPdfOptions({ pdf, box, choice, onChange }: { pdf: ChosenPd
     }
     return choice === null ? <p className="error-text" role="alert">{SCAN_NEEDS}</p> : null;
   }
+  if (box.trim().length < MIN_TEXT) return <p className="hint" role="status">{TEXT_TOO_SHORT}</p>;
   if (isCorrected(pdf, box)) {
     return (
       <p className="hint" role="status">

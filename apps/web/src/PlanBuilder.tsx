@@ -5,7 +5,7 @@ import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { ChosenPdfOptions, chosenPdfCost, KeptPdfOptions, useChosenPdfChoice } from "./PdfOptions.tsx";
-import { isScan, keepShownPick, keepWithGoal, scanProblem, shownPick, type ChosenPdf } from "./pdfChoice.ts";
+import { isScan, keepShownPick, keepWithGoal, pdfProblem, shownPick, type ChosenPdf } from "./pdfChoice.ts";
 import { useQueue } from "./queueContext.ts";
 import { BeingMadePanel, CouldntBeMadePanel } from "./BeingMadePanel.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
@@ -241,7 +241,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
   /** What building costs with what is picked there. */
   const planCost = keptPdf ? keptPdf[shownPick(keptPdf)] : estimate?.plan;
   async function generate(withFeedback: string | null) {
-    const problem = scanProblem(pdf, sourceText, pdfChoice);
+    const problem = pdfProblem(pdf, sourceText, pdfChoice);
     if (problem) {
       setError({ message: problem });
       return;

@@ -17,7 +17,7 @@ import { statePath } from "../state/db.ts";
 import { Store, type Goal, type GoalInput } from "../state/store.ts";
 import { UsageLedger } from "../usage/ledger.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
-import { goalPdf, pdfsDir, savePdf } from "./pdf.ts";
+import { goalPdf, hasOutline, pdfsDir, savePdf } from "./pdf.ts";
 
 /**
  * A goal's PDF, from its upload to the request the planner's model gets (D133). The real model library is used: the
@@ -350,6 +350,11 @@ describe("a scan: a PDF with no text in it (PF3)", () => {
     await useModels("anthropic/claude-opus-5-5");
     await keepPdf(goal, { pages: 101 });
     expect(await buildEnd(goal)).toMatchObject({ type: "error", message: expect.stringMatching(/at most 100 pages/) });
+    await keepPdf(goal);
+    await rm(pdfsDir(home), { recursive: true });
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await buildEnd(goal)).toMatchObject({ type: "error", message: expect.stringMatching(/couldn't be read from this computer/) });
+    said.mockRestore();
     expect(asked).toEqual([]);
   });
 
@@ -359,6 +364,13 @@ describe("a scan: a PDF with no text in it (PF3)", () => {
     answers = [400];
     expect(await buildEnd(goal)).toMatchObject({ type: "error", message: expect.stringContaining("Not this one.") });
     expect(asked.map(hasFile)).toEqual([true]);
+  });
+
+  it("is a course's syllabus, whose units its lessons are told, and only a document to learn from elsewhere", async () => {
+    expect(hasOutline(store, await scanned("course"))).toBe(true);
+    expect(hasOutline(store, await scanned("exam"))).toBe(true);
+    expect(hasOutline(store, await scanned())).toBe(false);
+    expect(hasOutline(store, makeGoal("course"))).toBe(true);
   });
 
   it("is an ordinary document once text is typed for it", async () => {
