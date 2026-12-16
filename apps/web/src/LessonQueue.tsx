@@ -1,29 +1,51 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { LearnerRef, LessonQueueView, QueueItem } from "./api.ts";
+import type { Estimate, LearnerRef, LessonQueueView, QueueItem } from "./api.ts";
 import { ActionCost, useActionEstimates, type ActionEstimates } from "./CostEstimate.tsx";
 import { QueueOutput } from "./QueueOutput.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
 import { hasOutput } from "./queueOutput.ts";
-import { OPEN_LABEL, canMove, forWhom, isCheckpoint, isPlan, isPractice, isStartingPoint, itemActions, itemProgress, queueTitle, showToOpen } from "./queueItems.ts";
+import { OPEN_LABEL, canMove, forWhom, isCheckpoint, isPlan, isPractice, isStartingPoint, isWorksheet, itemActions, itemProgress, queueTitle, showToOpen, worksheetRequest, worksheetTitle } from "./queueItems.ts";
 
 export { queueTitle } from "./queueItems.ts";
 
-/** What a queue item is about: its concept, or its goal (a roadmap, QP1; the starting-point check, PQ2), or its milestone (a checkpoint, CQ1). */
+/** What a queue item is about: its concept, or its goal (a roadmap, QP1; the starting-point check, PQ2), or its milestone (a checkpoint, CQ1), or a worksheet's title (WQ1). */
 function aboutWhat(item: QueueItem): string {
   if (isStartingPoint(item)) return item.goalStatement;
+  if (isWorksheet(item)) return worksheetTitle(item) ?? "A worksheet";
   if (isCheckpoint(item)) return item.milestoneTitle ?? "a checkpoint";
   if (isPlan(item) || item.conceptTitle === null) return item.goalStatement;
   return item.conceptTitle;
 }
 
-/** What building the item again costs: a roadmap, practice problems, or a lesson. */
+/** What building the item again costs: a roadmap, practice problems, or a lesson. (A worksheet's: `WorksheetRetryCost`.) */
 function retryEstimate(item: QueueItem, costs: ActionEstimates | null) {
   if (isPlan(item)) return costs?.plan;
   if (isPractice(item)) return costs?.practice;
-  // (A checkpoint's cost is shown where it is started, on its page.)
+  // (A check's cost is shown where it is started, on its page.)
   if (isCheckpoint(item)) return undefined;
   return costs?.session;
+}
+
+/** What making a worksheet again costs (WQ1), from what was asked for: how many concepts, how many problems. */
+function WorksheetRetryCost({ item }: { item: QueueItem }) {
+  const [estimate, setEstimate] = useState<Estimate | null>(null);
+  useEffect(() => {
+    const asked = worksheetRequest(item);
+    if (!asked) return;
+    let live = true;
+    api.worksheetEstimate(item.goalSlug, asked.concepts, asked.count).then((e) => live && setEstimate(e)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [item]);
+  return <ActionCost estimate={estimate} />;
+}
+
+/** The cost beside Try again: a worksheet's is worked out from its request, the others are known already. */
+function RetryCost({ item, costs }: { item: QueueItem; costs: ActionEstimates | null }) {
+  if (isWorksheet(item)) return <WorksheetRetryCost item={item} />;
+  return <ActionCost estimate={retryEstimate(item, costs)} />;
 }
 
 /**
@@ -118,7 +140,7 @@ export function LessonQueue({
                     </button>
                     {learners.length > 1 && <> · for {forWhom(item)}</>}
                   </span>
-                  {item.context && !isCheckpoint(item) && <span className="hint">{isPlan(item) ? "Changes asked for" : "Focus"}: {item.context}</span>}
+                  {item.context && !isCheckpoint(item) && !isWorksheet(item) && <span className="hint">{isPlan(item) ? "Changes asked for" : "Focus"}: {item.context}</span>}
                   {rebuiltReady(item, mine) && <span className="hint">{REBUILT_READY}</span>}
                   <QueueProgress {...itemProgress(view, item)} />
                   {(hasOutput(item) || outputOpen) && (
@@ -141,7 +163,7 @@ export function LessonQueue({
                       <button type="button" className="btn secondary small" onClick={() => act(api.retryQueuedLesson(item.id))}>
                         Try again
                       </button>
-                      <ActionCost estimate={retryEstimate(item, costs)} />
+                      <RetryCost item={item} costs={costs} />
                     </>
                   )}
                   {actions.move && (
@@ -291,7 +313,7 @@ export function QueueToast({
             <button type="button" className="btn secondary small" onClick={() => act(api.retryQueuedLesson(item.id))}>
               Try again
             </button>
-            <ActionCost estimate={retryEstimate(item, costs)} />
+            <RetryCost item={item} costs={costs} />
           </>
         )}
         {actions.takeOut === "Cancel" && (

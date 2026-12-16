@@ -28,6 +28,20 @@ function startQueued(app: AppState, actions: AppActions, item: api.QueueItem): v
   // A roadmap (QP1) is about no concept: it is opened on its goal's page, which shows the draft and takes the item
   // out of the queue.
   // A check (a checkpoint, CQ1; the starting-point check, PQ2) is opened on its page, with the goal behind it; the item leaves the queue once it is open.
+  // A worksheet (WQ1) is opened on its page, with its goal behind it; the item leaves the queue once it is open.
+  if (item.kind === "worksheet" && item.worksheetId) {
+    const id = item.worksheetId;
+    void actions
+      .openGoal(item.goalSlug)
+      .then(() => {
+        app.setWorksheetId(id);
+        app.setView("worksheet");
+        return api.unqueueLesson(item.id);
+      })
+      .catch(() => actions.load())
+      .finally(() => void app.readQueue());
+    return;
+  }
   if (item.kind === "checkpoint" && item.assessmentId) {
     const id = item.assessmentId;
     void actions

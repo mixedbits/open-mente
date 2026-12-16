@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LessonQueueView, PlanView, QueueItem } from "./api.ts";
 import { planStageText } from "./PlanBuilder.tsx";
 import { doingText } from "./QueueProgress.tsx";
+import { worksheetRequest, worksheetStageText, worksheetTitle } from "./queueItems.ts";
 import { aheadOf, buildTimeText, canMove, checkpointItem, checkpointStageText, draftIsOf, durationText, forWhom, isLesson, itemActions, itemProgress, openingText, planBuildStatus, planItem, PUT_BACK_LABEL, queueTitle, showToOpen, takenOutText, waitHint } from "./queueItems.ts";
 import { statusOf } from "./usePracticeQueue.ts";
 
@@ -375,5 +376,37 @@ describe("the starting-point check among the queue's items (PQ2)", () => {
     expect(waitHint("diagnostic")).toContain("the check opens by itself");
     expect(openingText("diagnostic")).toBe("Opening your starting-point check");
     expect(takenOutText("diagnostic").title).toBe("Your starting-point check isn’t being made");
+  });
+});
+
+describe("a worksheet among the queue's items (WQ1)", () => {
+  const sheet = (state: QueueItem["state"], context: string | null = JSON.stringify({ conceptIds: ["c1"], count: 10, title: "Friday review" })): QueueItem =>
+    checkpoint("a", state, { id: "sheet-a", kind: "worksheet", context, milestoneTitle: null });
+
+  it("is named by where it stands, in the toast, the queue and the dialog", () => {
+    expect(["waiting", "building", "ready", "failed"].map((state) => queueTitle(sheet(state as QueueItem["state"])))).toEqual([
+      "Worksheet queued",
+      "Making your worksheet",
+      "Your worksheet is ready",
+      "Your worksheet couldn’t be made",
+    ]);
+    expect(isLesson(sheet("waiting"))).toBe(false);
+  });
+
+  it("is called by the title it was asked for, or by nothing when none was given", () => {
+    expect(worksheetTitle(sheet("waiting"))).toBe("Friday review");
+    expect(worksheetTitle(sheet("waiting", JSON.stringify({ conceptIds: ["c1"], count: 10, title: null })))).toBeNull();
+    expect(worksheetTitle(sheet("waiting", "not json"))).toBeNull();
+  });
+
+  it("reads what was asked for, for the cost of making it again", () => {
+    expect(worksheetRequest(sheet("failed"))).toEqual({ concepts: 1, count: 10 });
+    expect(worksheetRequest(sheet("failed", "not json"))).toBeNull();
+  });
+
+  it("says how far the writing is, from the progress its item holds", () => {
+    expect(worksheetStageText(JSON.stringify({ stage: "concept", concept: "Limits", done: 0, total: 2 }))).toBe("Writing problems for “Limits” (1 of 2)");
+    expect(worksheetStageText(JSON.stringify({ stage: "verifying", concept: "Limits", checked: 3, total: 8 }))).toBe("Checking each answer for “Limits” (3 of 8)");
+    expect(worksheetStageText(null)).toBe("Starting");
   });
 });
