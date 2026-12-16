@@ -18,7 +18,7 @@ const isLanguageTag = (tag: string) => {
 };
 
 /** The longest note about a learner: a paragraph or two. */
-export const ABOUT_MAX = 1000;
+const ABOUT_MAX = 1000;
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const optionalText = (max: number) =>

@@ -10,8 +10,6 @@ export interface ShellProps {
   learners: api.LearnerRef[];
   onShowLearner: (id: string) => void;
   onAddLearner: () => void;
-  /** The profile of the learner shown: name, grade, about them, study times. */
-  onEditLearner: () => void;
   goals: Goal[];
   progress: Record<string, number>;
   activeSlug: string | null;
@@ -20,6 +18,7 @@ export interface ShellProps {
   onNewGoal: () => void;
   onNewSpace: () => void;
   onModel: () => void;
+  /** The profile of the learner shown: name, grade, about them, study times. */
   onProfile: () => void;
   onUsage: () => void;
   onStanding: () => void;
@@ -62,21 +61,21 @@ function gradeText(l: api.LearnerRef): string {
 }
 
 /** What choosing an entry of the learner switch does: show that learner, edit the one shown, or add one. */
-function chooseLearner(value: string, { onShowLearner, onAddLearner, onEditLearner }: Pick<ShellProps, "onShowLearner" | "onAddLearner" | "onEditLearner">): void {
+function chooseLearner(value: string, { onShowLearner, onAddLearner, onProfile }: Pick<ShellProps, "onShowLearner" | "onAddLearner" | "onProfile">): void {
   if (value === "+") onAddLearner();
-  else if (value === "edit") onEditLearner();
+  else if (value === "edit") onProfile();
   else onShowLearner(value);
 }
 
 /** Whose goals, standing, notebooks and study times the page shows; editing the one shown, and adding one, start here. */
-function LearnerSwitch({ learners, onShowLearner, onAddLearner, onEditLearner }: Pick<ShellProps, "learners" | "onShowLearner" | "onAddLearner" | "onEditLearner">) {
+function LearnerSwitch({ learners, onShowLearner, onAddLearner, onProfile }: Pick<ShellProps, "learners" | "onShowLearner" | "onAddLearner" | "onProfile">) {
   const shown = learners.find((l) => l.current);
   return (
     <label className="learner-switch">
       <span>Learner</span>
       <select
         value={shown?.id ?? ""}
-        onChange={(e) => chooseLearner(e.target.value, { onShowLearner, onAddLearner, onEditLearner })}
+        onChange={(e) => chooseLearner(e.target.value, { onShowLearner, onAddLearner, onProfile })}
       >
         {learners.map((l) => (
           <option key={l.id} value={l.id}>
@@ -158,12 +157,12 @@ function SidebarFoot({ primary, onModel, onProfile, onUsage, onStanding, onMap, 
   );
 }
 
-export function AppShell({ learners, onShowLearner, onAddLearner, onEditLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, onQueue, onHome, home, queued, children }: ShellProps) {
+export function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onUsage, onStanding, onMap, onNotebooks, onQueue, onHome, home, queued, children }: ShellProps) {
   return (
     <div className="app">
       <aside className="sidebar">
         <Brand />
-        <LearnerSwitch learners={learners} onShowLearner={onShowLearner} onAddLearner={onAddLearner} onEditLearner={onEditLearner} />
+        <LearnerSwitch learners={learners} onShowLearner={onShowLearner} onAddLearner={onAddLearner} onProfile={onProfile} />
         <SidebarNav goals={goals} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} onNewGoal={onNewGoal} onNewSpace={onNewSpace} onHome={onHome} home={home} />
         <SidebarFoot primary={primary} onModel={onModel} onProfile={onProfile} onUsage={onUsage} onStanding={onStanding} onMap={onMap} onNotebooks={onNotebooks} onQueue={onQueue} queued={queued} />
       </aside>

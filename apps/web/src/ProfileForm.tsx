@@ -125,7 +125,7 @@ export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Prop
           </select>
         </label>
         <label className="field">
-          <span>{adding ? "About them" : "About you"} <em>optional</em></span>
+          <span>About <em>optional</em></span>
           <textarea
             value={about}
             maxLength={ABOUT_MAX}

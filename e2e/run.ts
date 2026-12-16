@@ -3128,12 +3128,14 @@ try {
     const about = "Loves football and drawing; reads above grade level; gets anxious with timed work.";
     await learner.selectOption("edit");
     await page.getByRole("heading", { name: "Maya's profile" }).waitFor({ timeout: 10_000 });
-    await page.getByLabel(/^About them/).fill(about);
+    await page.getByLabel(/^About/).fill(about);
     await shot(page, "13d-edit-learner");
     await page.getByRole("button", { name: "Save", exact: true }).click();
+    // (Saved, the app goes on to her first goal; opened again, the form reads what was kept.)
+    await page.getByRole("heading", { name: "New goal" }).waitFor({ timeout: 15_000 });
     await learner.selectOption("edit");
     await page.getByRole("heading", { name: "Maya's profile" }).waitFor({ timeout: 10_000 });
-    if ((await page.getByLabel(/^About them/).inputValue()) !== about) throw new Error("what was written about a learner wasn't kept");
+    if ((await page.getByLabel(/^About/).inputValue()) !== about) throw new Error("what was written about a learner wasn't kept");
     const first = (await learner.locator("option").first().getAttribute("value"))!;
     await learner.selectOption(first);
     await page.waitForFunction((n) => document.querySelectorAll(".sidebar ul.nav:not(.home-nav) .nav-title").length === n, mine, { timeout: 15_000 });
