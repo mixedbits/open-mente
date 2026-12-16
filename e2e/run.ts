@@ -690,8 +690,11 @@ try {
     // Math answers load the visual editor on demand.
     await firstQ.locator('math-field, input[aria-label="Your answer"], textarea[aria-label="Your answer"], .option').first().waitFor({ timeout: 15_000 }).catch(() => {});
     const input = firstQ.locator('input[aria-label="Your answer"], textarea[aria-label="Your answer"]');
+    // PW3: a math problem is worked, steps and answer in one box, as in practice.
+    const workedBox = firstQ.getByRole("textbox", { name: "Your working and answer" });
     // (A number reads as an answer to any problem; "2x" doesn't where the problem has no x.)
-    if (await typeMath(page, firstQ, "1")) log("starting-point check answered in the math editor");
+    if (await workedBox.count()) await workedBox.fill("Working it through, the answer is $1$.");
+    else if (await typeMath(page, firstQ, "1")) log("starting-point check answered in the math editor");
     else if (await input.count()) await input.first().fill("1");
     else if (await firstQ.locator(".option").count()) await firstQ.locator(".option").first().click();
     await firstQ.getByRole("button", { name: "Submit answer" }).click();
@@ -2902,6 +2905,20 @@ try {
     await shot(page, "12a-checkpoint-tutor");
     log(`checkpoint tools: Graph and Notes beside it; the tutor replied (${(await page.locator(".bubble.assistant").last().innerText()).slice(0, 120).replace(/\s+/g, " ")})`);
     await page.locator("aside.tutor").getByRole("button", { name: "Close" }).first().click();
+    // PW3: a math problem of the checkpoint is answered as in practice: steps and answer in one box, its grading's cost
+    // by Submit, the grade kept back until it is finished.
+    const worked = page.locator("article.item").filter({ has: page.getByRole("textbox", { name: "Your working and answer" }) }).first();
+    if (await worked.count()) {
+      if (!(await worked.locator(".actions").getByText(/^≈ /).count())) throw new Error("a checkpoint's worked answer shows no cost by Submit");
+      await worked.getByRole("textbox", { name: "Your working and answer" }).fill("Working it through, the answer is $1$.");
+      await worked.getByRole("button", { name: "Submit answer" }).click();
+      await worked.getByText(/Answer recorded/).first().waitFor({ timeout: 120_000 });
+      if (await worked.locator(".fit").count()) throw new Error("a grade was shown during the checkpoint");
+      await shot(page, "12a-checkpoint-worked");
+      log("checkpoint: a math problem answered with its working in one box, the cost by Submit; recorded, its grade kept back");
+    } else {
+      log("checkpoint: no problem answered with working here (none checked by code)");
+    }
     await page.getByRole("button", { name: "Leave without finishing" }).click();
     await page.locator("nav").getByRole("button", { name: GOAL.statement }).first().click();
   }

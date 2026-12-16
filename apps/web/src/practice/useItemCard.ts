@@ -21,10 +21,10 @@ export function useItemCard({ item, n, onUpdate, onAsk, band = null }: ItemCardP
   // Math and science (not for the youngest): the check-in's answer box, with the formula editor and symbols (PW1).
   // For an answer checked by code, it holds the working, above the answer line; for a written one, the answer itself.
   const formulas = (item.pack === "math" || item.pack === "science") && band !== "k2";
-  // Steps and answer in one box, graded as a check-in problem is (PW2), outside an exam; in an exam, the working
-  // above the answer line (PW1), checked by code when the exam is finished.
-  const worked = formulas && ANSWER_LINE.has(item.type) && !item.exam;
-  const withWorking = formulas && ANSWER_LINE.has(item.type) && !!item.exam;
+  // Steps and answer in one box, graded as a check-in problem is (PW2), in practice and in a check (PW3); in a
+  // standing exam, the working above the answer line (PW1), checked by code.
+  const worked = formulas && ANSWER_LINE.has(item.type) && !item.standingExam;
+  const withWorking = formulas && ANSWER_LINE.has(item.type) && !!item.standingExam;
   const [working, setWorking] = useState(() => [...item.attempts].reverse().find((a) => a.kind === "answer")?.working ?? "");
   const [response, setResponse] = useState(item.type === "code" ? (item.starter ?? "") : item.type === "revise" ? (item.passage ?? "") : "");
   const [order, setOrder] = useState<number[]>(() => (item.events ?? []).map((_, i) => i));
