@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { mathUserPrompt } from "../packs/math/prompt.ts";
+import { lessonSystem } from "./lesson-prompt.ts";
+import { subjectFit } from "./subject-fit.ts";
+import type { ConceptView, Goal, Grade } from "../state/store.ts";
+
+const goal = (statement: string, audienceGrade: Grade | null = null, language = "en") => ({ statement, language, audienceGrade, targetLevel: "proficient", targetNote: null }) as unknown as Goal;
+const concept = (pack: string, title: string) => ({ pack, title, masteryCriteria: "Can do it.", openMisconceptions: [] }) as unknown as ConceptView;
+
+const VECTORS = "You can draw vectors";
+const GRAPHS = "You can graph functions";
+const COUNTING = "ten-frame";
+const SYMPY = "SymPy";
+const ARTWORKS = '"artworks"';
+const PROGRAMS = '"code": the complete example program';
+const FIGURES = "Figures from the learner's course document";
+
+/** Which rules a lesson's writer is told, of those that only some lessons can use. */
+function rulesFor(g: Goal, c: ConceptView, figures = false): string[] {
+  const system = lessonSystem(g, c, figures ? { figures: [{ id: "f", code: "F1", caption: "A figure", page: 3 }] } : {});
+  return [VECTORS, GRAPHS, COUNTING, SYMPY, ARTWORKS, PROGRAMS, FIGURES].filter((rule) => system.includes(rule));
+}
+
+describe("the lesson writer is told only the rules its concept can use (LQ5)", () => {
+  it("gives each subject its own rules, and no other's", () => {
+    expect(rulesFor(goal("Learn to add", "1"), concept("math", "Adding within 10"))).toEqual([COUNTING, SYMPY]);
+    expect(rulesFor(goal("Become competent at linear algebra"), concept("math", "Eigenvalues and eigenvectors"))).toEqual([VECTORS, GRAPHS, SYMPY]);
+    expect(rulesFor(goal("Learn calculus"), concept("math", "Limits"))).toEqual([GRAPHS, SYMPY]);
+    expect(rulesFor(goal("Learn mechanics"), concept("science", "Newton's second law"))).toEqual([VECTORS, GRAPHS, SYMPY]);
+    expect(rulesFor(goal("Learn the French Revolution"), concept("history", "The Estates-General"))).toEqual([]);
+    expect(rulesFor(goal("Pass art history"), concept("visual-art", "Impressionism"))).toEqual([ARTWORKS]);
+    expect(rulesFor(goal("Learn Python"), concept("programming", "Loops"))).toEqual([PROGRAMS]);
+    // Figures of the course document only when there are some to place.
+    expect(rulesFor(goal("Learn the French Revolution"), concept("history", "The Estates-General"), true)).toEqual([FIGURES]);
+  });
+
+  it("a history lesson about a painting or a building still gets its artworks", () => {
+    expect(rulesFor(goal("Learn the French Revolution"), concept("history", "Painting the Revolution: David"))).toEqual([ARTWORKS]);
+    expect(rulesFor(goal("Learn medieval history"), concept("history", "Gothic cathedrals"))).toEqual([ARTWORKS]);
+  });
+
+  it("a concept worked with numbers but planned as general still gets graphs, and vectors where it is about them (review of LQ5)", () => {
+    expect(rulesFor(goal("Learn physics"), concept("general", "Projectile motion"))).toEqual([VECTORS, GRAPHS, SYMPY]);
+    expect(rulesFor(goal("Learn economics", "11"), concept("general", "Supply and demand"))).toEqual([GRAPHS, SYMPY]);
+    expect(rulesFor(goal("Learn AP Physics 1"), concept("science", "Kinematics in two dimensions"))).toEqual([VECTORS, GRAPHS, SYMPY]);
+  });
+
+  it("a grade-5 lesson on the coordinate plane can graph and mark points; a grade-1 lesson can't", () => {
+    expect(rulesFor(goal("Learn math", "5"), concept("math", "Graphing points on the coordinate plane"))).toEqual([VECTORS, GRAPHS, COUNTING, SYMPY]);
+    expect(rulesFor(goal("Learn math", "1"), concept("math", "Adding within 10"))).toEqual([COUNTING, SYMPY]);
+  });
+
+  it("a lesson on matrices is told it can check with Matrix(...); one on limits isn't", () => {
+    expect(lessonSystem(goal("Become competent at linear algebra"), concept("math", "Eigenvalues"))).toContain("Matrix(...).det()");
+    expect(lessonSystem(goal("Learn calculus"), concept("math", "Limits"))).not.toContain("Matrix(");
+  });
+
+  it("in another language, where the words can't be read, sends what the subject may need", () => {
+    expect(rulesFor(goal("Aprender álgebra", null, "es"), concept("math", "Ecuaciones"))).toEqual([VECTORS, GRAPHS, COUNTING, SYMPY]);
+  });
+
+  it("asks for three check questions where the lesson keeps three: two problems and one more, never a fourth", () => {
+    const math = lessonSystem(goal("Learn calculus"), concept("math", "Limits"));
+    expect(math).toContain("three, two of them problems to solve");
+    expect(math).toContain('of kind "explain" or of kind "choice", never both');
+    expect(math).not.toContain("at least two of kind");
+    const history = lessonSystem(goal("Learn the French Revolution"), concept("history", "The Estates-General"));
+    expect(history).toContain('Check questions are of kind "explain"');
+    expect(history).not.toContain('"kind": "problem"');
+  });
+
+  it("is much shorter for a lesson that needs none of the drawing rules", () => {
+    const longest = lessonSystem(goal("Become competent at linear algebra"), concept("math", "Eigenvalues"));
+    const history = lessonSystem(goal("Learn the French Revolution"), concept("history", "The Estates-General"));
+    expect(history.length).toBeLessThan(longest.length * 0.7);
+  });
+
+  it("math practice gets matrices and vectors only for a concept about them, and counting drawings only where they fit", () => {
+    const prompt = (g: Goal, c: ConceptView) => mathUserPrompt({ goal: g, concept: c, count: 3, difficulty: 2, types: ["numeric"], avoid: [] });
+    const eigen = prompt(goal("Linear algebra"), concept("math", "Eigenvalues"));
+    expect(eigen).toContain("Matrix(...).det()");
+    expect(eigen).toContain(VECTORS);
+    const limits = prompt(goal("Calculus"), concept("math", "Limits"));
+    for (const rule of ["Matrix(", VECTORS, COUNTING]) expect(limits).not.toContain(rule);
+    expect(prompt(goal("Add", "1"), concept("math", "Adding"))).toContain(COUNTING);
+    // Nothing left unfilled.
+    for (const p of [eigen, limits]) expect(p).not.toContain("${");
+  });
+
+  it("reads the subject from the concept's words only in English", () => {
+    expect(subjectFit(goal("Learn physics"), concept("science", "Energy conservation")).vectors).toBe(false);
+    expect(subjectFit(goal("Aprender física", null, "es"), concept("science", "Energía")).vectors).toBe(true);
+    // No vectors or graphs for the youngest, in any language.
+    expect(subjectFit(goal("Aprender", "2", "es"), concept("math", "Sumar"))).toMatchObject({ vectors: false, graphs: false, counting: true });
+    // A Markov chain's answers are matrices.
+    expect(subjectFit(goal("Learn probability"), concept("math", "Markov chains")).vectors).toBe(true);
+  });
+});
