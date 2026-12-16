@@ -41,7 +41,8 @@
     ],
     "resources": {
       "../../web/dist/": "web/",
-      "pyodide/": "pyodide/"
+      "pyodide/": "pyodide/",
+      "../../../packages/gateway/fonts/": "fonts/"
     },
     "macOS": {
       "minimumSystemVersion": "11.0"

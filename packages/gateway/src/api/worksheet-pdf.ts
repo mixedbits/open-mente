@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { bandOf, gradeLabel } from "../learner/band.ts";
 import { worksheetPdf } from "../worksheet/pdf.ts";
-import type { Sheet } from "../worksheet/typst.ts";
+import type { Sheet } from "../worksheet/sheet.ts";
 import { goalDir } from "../workspace/write.ts";
 import { practicePack } from "../packs/registry.ts";
 import type { BaseItem } from "../packs/types.ts";

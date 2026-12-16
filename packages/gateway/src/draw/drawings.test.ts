@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compileTypst } from "../worksheet/pdf.ts";
-import { markdownToTypst } from "../worksheet/typst.ts";
+import { readMarkdown } from "../worksheet/markdown.ts";
 import { drawingSvg, drawingsIn, parseDrawing } from "./drawings.ts";
 
 describe("drawings made by code (LR4, D101)", () => {
@@ -93,23 +92,18 @@ describe("drawings made by code (LR4, D101)", () => {
     expect(drawingsIn("ten-frame 1", 0)).toEqual([]);
   });
 
-  it("on paper a draw block is its pictures, and nothing of the block's text reaches the page", async () => {
-    const typst = markdownToTypst('How many counters?\n\n```draw\nten-frame 7\n#read("/etc/passwd")\n```\n\nWrite the number.');
-    expect(typst).toContain("#image(bytes(");
-    expect(typst).not.toContain("passwd");
-    expect(typst).not.toContain("ten-frame 7");
-    expect((typst.match(/#image\(/g) ?? []).length).toBe(1);
+  it("on paper a draw block is its pictures, and nothing of the block's text reaches the page", () => {
+    const kinds = (text: string) => readMarkdown(text).map((b) => b.kind);
+    const blocks = readMarkdown('How many counters?\n\n```draw\nten-frame 7\n#read("/etc/passwd")\n```\n\nWrite the number.');
+    expect(blocks.map((b) => b.kind)).toEqual(["paragraph", "drawing", "paragraph"]);
+    expect(JSON.stringify(blocks)).not.toMatch(/passwd|ten-frame 7/);
     // A block with no drawing in it is left out, not shown as code.
-    expect(markdownToTypst("Look.\n\n```draw\npie 3\n```\n\nDone.")).not.toMatch(/raw|pie/);
+    expect(kinds("Look.\n\n```draw\npie 3\n```\n\nDone.")).toEqual(["paragraph", "paragraph"]);
     // Spaces after the language, as the screen also reads it.
-    expect(markdownToTypst("```draw  \nten-frame 7\n```")).toMatch(/^#image\(/);
+    expect(kinds("```draw  \nten-frame 7\n```")).toEqual(["drawing"]);
     // A text has at most four drawings, however many blocks it has: the rest are left out.
-    const many = markdownToTypst(Array.from({ length: 300 }, () => "```draw\nhundred-chart 1 2\nhundred-chart 3 4\n```").join("\n"));
-    expect((many.match(/#image\(/g) ?? []).length).toBe(4);
-    expect(many.length).toBeLessThan(150_000);
+    expect(kinds(Array.from({ length: 300 }, () => "```draw\nhundred-chart 1 2\nhundred-chart 3 4\n```").join("\n"))).toEqual(["drawing", "drawing", "drawing", "drawing"]);
     // Other fenced code is still code.
-    expect(markdownToTypst("```python\nprint(1)\n```")).toContain("#raw(");
-    const pdf = await compileTypst(typst);
-    expect(Buffer.from(pdf.subarray(0, 5)).toString()).toBe("%PDF-");
+    expect(kinds("```python\nprint(1)\n```")).toEqual(["code"]);
   });
 });

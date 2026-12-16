@@ -17,16 +17,22 @@
   "dependencies": {
     "@anthropic-ai/sdk": "0.137.0",
     "@mozilla/readability": "^0.6.0",
-    "@myriaddreamin/typst-ts-node-compiler": "0.7.0",
     "@openclaw/ai": "^2026.11.12",
+    "bidi-js": "1.1.0",
     "croner": "^11.0.1",
     "json5": "^2.2.3",
     "linkedom": "^0.18.15",
     "mathjax-full": "3.2.2",
+    "pdfkit": "0.21.0",
     "pyodide": "314.0.8",
     "qrcode-generator": "1.4.4",
+    "svg-to-pdfkit": "0.1.8",
     "ts-fsrs": "^6.0.1",
     "tweetnacl": "1.0.3",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pdfkit": "0.17.7",
+    "pdfjs-dist": "^6.5.438"
   }
 }
