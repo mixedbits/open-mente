@@ -18,6 +18,7 @@ import { handleStanding, type StandingDeps } from "./api/standing.ts";
 import { handleLibrary } from "./api/library.ts";
 import { handleNotes } from "./api/notes.ts";
 import { handleGraphs } from "./api/graphs.ts";
+import { handleReportCards } from "./api/report-cards.ts";
 import { handleSpace } from "./api/space.ts";
 import { handleGoalTutor } from "./api/goal-tutor.ts";
 import { handleAdvisor } from "./api/advisor.ts";
@@ -138,6 +139,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (await handleLibrary(opts, req, res, url.pathname)) return;
     if (await handleNotes(opts, req, res, url)) return;
     if (await handleGraphs(opts, req, res, url.pathname)) return;
+    if (await handleReportCards(opts, req, res, url.pathname)) return;
     if (await handleExplanations(opts, req, res, url.pathname)) return;
     if (await handleConnections(opts, req, res, url.pathname)) return;
     if (await handleLearner(opts, req, res, url.pathname)) return;
