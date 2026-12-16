@@ -86,7 +86,7 @@ describe("standing exams (K3)", () => {
     const t = await setup();
     expect(t.sub().standing).toMatchObject({ held: 1, examined: null });
     expect(t.exams.ready(t.sub())).toEqual({ rung: 1, name: "Practitioner", originalWork: false });
-    expect(originalWorkOnly("academic", 5)).toBe(true);
+    expect(originalWorkOnly("academic", 7)).toBe(true);
     expect(originalWorkOnly("practical", 3)).toBe(false);
   });
 
@@ -171,7 +171,7 @@ describe("the Researcher rung: original work (K3b)", () => {
           const user = String(c.messages[0]!.content);
           let answer: unknown;
           if (system.includes("sort a learner's study concepts")) answer = { concepts: Array.from({ length: 12 }, (_, i) => ({ i: i + 1, field: "Mathematics", subfield: "Topology" })) };
-          else if (system.includes("rung syllabi")) answer = { rungs: LADDERS.academic.rungs.map((r, i) => ({ rung: i + 1, capability: `At ${r.name} level, can do things`, entries: [`Entry ${2 * i + 1}`, `Entry ${2 * i + 2}`] })) };
+          else if (system.includes("rung syllabi")) answer = { rungs: LADDERS.academic.rungs.slice(2).map((r, i) => ({ rung: i + 1, capability: `At ${r.name} level, can do things`, entries: [`Entry ${2 * i + 1}`, `Entry ${2 * i + 2}`] })) };
           else if (system.includes("match a learner's study concepts")) answer = { matches: Array.from({ length: 12 }, (_, i) => ({ concept: i + 1, full: [i + 1] })) };
           else if (system.includes("confirmed only by original work")) {
             expect(user).toContain("Subfield: Topology");
@@ -198,8 +198,8 @@ describe("the Researcher rung: original work (K3b)", () => {
 
   it("offers one open problem with a week to hand it in", async () => {
     const t = await researcher();
-    expect(t.sub().standing).toMatchObject({ held: 5 });
-    expect(t.exams.ready(t.sub())).toEqual({ rung: 5, name: "Researcher", originalWork: true });
+    expect(t.sub().standing).toMatchObject({ held: 7 });
+    expect(t.exams.ready(t.sub())).toEqual({ rung: 7, name: "Researcher", originalWork: true });
     const exam = await t.exams.create(t.sub().id, config, true);
     expect(exam).toMatchObject({ kind: "original_work", status: "open", minutes: 7 * 24 * 60, rungName: "Researcher" });
     const [itemId] = t.exams.itemIds(exam.id);
@@ -223,7 +223,7 @@ describe("the Researcher rung: original work (K3b)", () => {
     const done = await t.exams.finish(exam.id, config);
     expect(done.score).toBeCloseTo(0.85); // min(0.85, 0.9)
     expect(done.result).toMatchObject({ passed: true, secondOpinions: 1 });
-    expect(t.sub().standing).toMatchObject({ examined: 5 });
+    expect(t.sub().standing).toMatchObject({ examined: 7 });
 
     const u = await researcherAgain();
     expect(u.done.score).toBeCloseTo(0.7); // the first grader wasn't convinced; a generous second look doesn't rescue it

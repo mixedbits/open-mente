@@ -15,7 +15,7 @@ import { z } from "zod";
 import { SkillItemSchema, skillPack } from "../packs/skill/pack.ts";
 import { jsonCall } from "../session/llm.ts";
 import { ladder } from "./ladders.ts";
-import { standingView, type SubfieldView } from "./view.ts";
+import { rungAt, standingView, type EntryView, type SubfieldView } from "./view.ts";
 import { audienceLines } from "../learner/band.ts";
 
 /**
@@ -181,9 +181,9 @@ export class StandingExams {
     if (st.examined !== null && st.examined >= st.held) return { rung: null, reason: "Your rung is examined. Reach the next one to take its exam." };
     if (st.rusty) return { rung: null, reason: "This rung is rusty: review first, then take its exam." };
     if (this.#d.store.db.get("SELECT 1 FROM standing_exams WHERE subfield_id = ? AND status = 'grading' AND learner_id = (SELECT id FROM learners WHERE current = 1)", s.id)) return { rung: null, reason: "An exam in this subfield is being scored." };
-    if (originalWorkOnly(s.ladder.id, st.held)) return { rung: st.held, name: s.rungs[st.held]!.name, originalWork: true };
+    if (originalWorkOnly(s.ladder.id, st.held)) return { rung: st.held, name: rungAt(s.rungs, st.held)!.name, originalWork: true };
     if (this.#pick(s, st.held).length < MIN_CONCEPTS) return { rung: null, reason: "Not enough testable concepts on this rung yet." };
-    return { rung: st.held, name: s.rungs[st.held]!.name, originalWork: false };
+    return { rung: st.held, name: rungAt(s.rungs, st.held)!.name, originalWork: false };
   }
 
   /** How many questions the exam for a ready subfield would have (for its cost estimate). */
@@ -202,9 +202,9 @@ export class StandingExams {
       views.set(id, { goal, concept });
       return views.get(id);
     };
-    const covering = (r: number) => [
+    const covering = (entries: EntryView[]) => [
       // A topic with its own roadmap is examined through that roadmap's concepts, not itself.
-      ...new Set(s.rungs![r]!.entries.flatMap((e) => e.concepts.filter((c) => c.mastered && !c.expanded).map((c) => c.id))),
+      ...new Set(entries.flatMap((e) => e.concepts.filter((c) => c.mastered && !c.expanded).map((c) => c.id))),
     ];
     // Only what can be tested here: a pack, and the checker when the pack needs it.
     const testable = (ids: string[]) =>
@@ -212,8 +212,9 @@ export class StandingExams {
         const pack = x ? packFor(x.concept) : undefined;
         return !!pack && (!pack.needsVerifier || !!this.#d.verifier);
       });
-    const atRung = testable(covering(rung));
-    const below = testable([...new Set(Array.from({ length: rung }, (_, r) => covering(r)).flat())].filter((id) => !atRung.some((x) => x.concept.id === id)));
+    const atRung = testable(covering(rungAt(s.rungs, rung)!.entries));
+    const lower = s.rungs!.filter((r) => r.rung >= s.start && r.rung < rung);
+    const below = testable(covering(lower.flatMap((r) => r.entries)).filter((id) => !atRung.some((x) => x.concept.id === id)));
     return [...spread(atRung, FROM_RUNG), ...spread(below, FROM_BELOW)];
   }
 
@@ -227,7 +228,7 @@ export class StandingExams {
     if (ready.rung === null) throw new StateError("conflict", ready.reason);
     const original = ready.originalWork;
     // Original work hangs on one concept of the rung (items belong to concepts): its first mastered one.
-    const anchorId = original ? s.rungs![ready.rung]!.entries.flatMap((e) => e.concepts).find((c) => c.mastered && !c.expanded)?.id : undefined;
+    const anchorId = original ? rungAt(s.rungs, ready.rung)!.entries.flatMap((e) => e.concepts).find((c) => c.mastered && !c.expanded)?.id : undefined;
     if (original && !anchorId) throw new StateError("conflict", "No mastered concept on this rung to attach the work to.");
     const picks = original ? [store.conceptWithGoal(anchorId!)] : this.#pick(s, ready.rung);
     const minutes = original ? ORIGINAL_WORK_MINUTES : Math.max(10, Math.round(picks.reduce((m, p) => m + (packFor(p.concept)!.minutesPerItem ?? 5), 0) * 1.5));
@@ -428,17 +429,16 @@ export class StandingExams {
         if (sc !== null) store.recordEvidence(it.conceptId, { kind: "standing_exam", score: sc, grader: it.attempts[0]!.model ? "llm" : "deterministic", artifactRef: `item:${it.id}`, weight: itemWeight(it.type) });
       }
       if (passed) {
+        // It confirms a rung that is held. If it no longer is (D132's migration), the pass counts once it is reached.
         store.db.run(
-          `INSERT INTO standing (learner_id, subfield_id, held_rung, reached_at, examined_rung, examined_at) VALUES ((SELECT learner_id FROM standing_exams WHERE id = ?), ?, ?, ?, ?, ?)
-           ON CONFLICT (learner_id, subfield_id) DO UPDATE SET
-             examined_at = CASE WHEN excluded.examined_rung > COALESCE(examined_rung, -1) THEN excluded.examined_at ELSE examined_at END,
-             examined_rung = MAX(COALESCE(examined_rung, -1), excluded.examined_rung)`,
+          `UPDATE standing SET examined_rung = ?, examined_at = ?
+           WHERE learner_id = (SELECT learner_id FROM standing_exams WHERE id = ?) AND subfield_id = ? AND held_rung >= ? AND COALESCE(examined_rung, -1) < ?`,
+          exam.rung,
+          now,
           id,
           exam.subfieldId,
           exam.rung,
-          now,
           exam.rung,
-          now,
         );
       }
       const goals = new Set(items.map((it) => store.conceptWithGoal(it.conceptId).goal.id));

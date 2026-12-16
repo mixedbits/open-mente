@@ -26,6 +26,8 @@ export interface StandingOf {
   examined: number | null;
   rusty: boolean;
   next: { rung: number; name: string; entriesLeft: number } | null;
+  /** In kindergarten to grade 8: a rung met above the one held, with one in between not met yet. */
+  ahead: string | null;
 }
 export interface StandingText {
   field: string;

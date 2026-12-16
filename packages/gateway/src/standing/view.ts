@@ -1,6 +1,6 @@
 import { atLeastProficient, computeMastery, conceptStatus, type Grader } from "../state/mastery.ts";
 import type { Store } from "../state/store.ts";
-import { FIELDS, ladder } from "./ladders.ts";
+import { FIELDS, ladder, ladderStart, startsBelowHighSchool } from "./ladders.ts";
 
 export interface EntryView {
   id: number;
@@ -32,7 +32,8 @@ export interface RungView {
 
 /**
  * Standing in a subfield (K2), computed by code. Rungs are 0-based; -1 = not on the ladder yet.
- * - provisional: highest rung whose syllabus is met, with every rung below it met too (today's mastery);
+ * - provisional: highest rung whose syllabus is met, with every rung below it met too, down to where the
+ *   learner's ladder starts (today's mastery);
  * - held: the highest rung ever reached; kept when mastery decays (then `rusty`), never silently lowered;
  * - examined: confirmed by a standing exam (K3), null until then.
  */
@@ -43,6 +44,10 @@ export interface StandingOf {
   rusty: boolean;
   /** The rung above the one held, and how many entries (at or below it) are still to master. */
   next: { rung: number; name: string; entriesLeft: number } | null;
+  /** In kindergarten to grade 8 (D132): the highest rung met above the one held, with one in between not met yet. Not held. */
+  ahead: string | null;
+  /** The rung the learner's ladder starts at, when its syllabus isn't written yet. */
+  unwritten: string | null;
 }
 
 export interface SubfieldView {
@@ -51,7 +56,9 @@ export interface SubfieldView {
   field: string;
   ladder: { id: string; name: string };
   conceptCount: number;
-  /** null until the syllabus is written. */
+  /** The rung this learner's ladder starts at (D132). The rungs below it never count. */
+  start: number;
+  /** From `start` up (a rung below it only if the learner has work on it or holds it). null until the syllabus is written. */
   rungs: RungView[] | null;
   standing: StandingOf | null;
 }
@@ -66,11 +73,14 @@ export function entriesToMeet(r: { entries: readonly unknown[]; masteredCount: n
   return Math.max(0, Math.ceil(RUNG_MET * r.entries.length - 1e-9) - r.masteredCount);
 }
 
-/** Highest rung r with rungs 0..r all met; -1 when the first isn't. */
-export function provisionalRung(rungs: readonly { met: boolean }[]): number {
-  let r = -1;
-  while (r + 1 < rungs.length && rungs[r + 1]!.met) r++;
-  return r;
+/** A rung by its position on the ladder: a learner's list needn't start at the ladder's first rung. */
+export const rungAt = <R extends { rung: number }>(rungs: readonly R[] | null, rung: number): R | undefined => rungs?.find((r) => r.rung === rung);
+
+/** Highest rung r with rungs start..r all met; -1 when the first isn't. */
+export function provisionalRung(rungs: readonly { rung: number; met: boolean }[], start: number): number {
+  let r = start;
+  while (rungAt(rungs, r)?.met) r++;
+  return r > start ? r - 1 : -1;
 }
 
 /**
@@ -142,6 +152,7 @@ export function standingView(store: Store, now: Date = new Date(), learnerId: st
      JOIN concepts c ON c.subfield_id = s.id JOIN goals g ON g.id = c.goal_id WHERE g.learner_id = ? GROUP BY s.id ORDER BY s.field, s.name`,
     learnerId,
   );
+  const grade = store.listLearners().find((l) => l.id === learnerId)?.grade;
   const concepts = db.all<{ id: string; title: string; slug: string; placed_at: string | null }>(
     "SELECT c.id, c.title, g.slug, c.placed_at FROM concepts c JOIN goals g ON g.id = c.goal_id WHERE c.subfield_id IS NOT NULL AND g.learner_id = ?",
     learnerId,
@@ -169,6 +180,7 @@ export function standingView(store: Store, now: Date = new Date(), learnerId: st
   const out = new Map<string, FieldView>();
   for (const s of subfields) {
     const l = ladder(s.ladder);
+    const start = ladderStart(l.id, grade);
     const rungRows = db.all<{ rung: number; capability: string }>("SELECT rung, capability FROM rungs WHERE subfield_id = ? ORDER BY rung", s.id);
     let rungs: RungView[] | null = null;
     let standing: StandingOf | null = null;
@@ -180,6 +192,9 @@ export function standingView(store: Store, now: Date = new Date(), learnerId: st
         s.id,
         learnerId,
       );
+      const row = db.get<StandingRow>("SELECT held_rung, examined_rung, earned_from FROM standing WHERE learner_id = ? AND subfield_id = ?", learnerId, s.id);
+      const earned = Math.max(row?.held_rung ?? -1, row?.examined_rung ?? -1);
+      const onLadder = (r: RungView) => r.rung >= start || r.rung === earned || r.entries.some((e) => e.concepts.length > 0);
       rungs = rungRows.map((r) => {
         const rungEntries = entries
           .filter((e) => e.rung === r.rung)
@@ -203,44 +218,82 @@ export function standingView(store: Store, now: Date = new Date(), learnerId: st
           masteredCount,
           met: rungEntries.length > 0 && masteredCount / rungEntries.length >= RUNG_MET,
         };
-      });
-      standing = standingOf(store, learnerId, s.id, rungs, now);
+      }).filter(onLadder);
+      standing = standingOf(store, learnerId, { id: s.id, ladderId: l.id, start }, rungs, row, now);
     }
     const f = out.get(s.field) ?? { field: s.field, subfields: [] };
-    f.subfields.push({ id: s.id, name: s.name, field: s.field, ladder: { id: l.id, name: l.name }, conceptCount: s.n, rungs, standing });
+    f.subfields.push({ id: s.id, name: s.name, field: s.field, ladder: { id: l.id, name: l.name }, conceptCount: s.n, start, rungs, standing });
     out.set(s.field, f);
   }
   const order = (f: string) => (FIELDS as readonly string[]).indexOf(f);
   return [...out.values()].sort((a, b) => order(a.field) - order(b.field));
 }
 
-function standingOf(store: Store, learnerId: string, subfieldId: string, rungs: RungView[], now: Date): StandingOf {
-  const db = store.db;
-  const provisional = provisionalRung(rungs);
-  const row = db.get<{ held_rung: number; examined_rung: number | null }>("SELECT held_rung, examined_rung FROM standing WHERE learner_id = ? AND subfield_id = ?", learnerId, subfieldId);
+/** `earned_from`: where the learner's ladder started when the rung was reached (a grade may have changed since). */
+type StandingRow = { held_rung: number; examined_rung: number | null; earned_from: number };
+
+function standingOf(store: Store, learnerId: string, sub: { id: string; ladderId: string; start: number }, rungs: RungView[], row: StandingRow | undefined, now: Date): StandingOf {
+  const { start } = sub;
+  const provisional = provisionalRung(rungs, start);
   let held = row?.held_rung ?? -1;
+  let examined = row?.examined_rung ?? null;
+  let earnedFrom = row?.earned_from ?? start;
   if (provisional > held) {
     held = provisional;
-    db.run(
-      `INSERT INTO standing (learner_id, subfield_id, held_rung, reached_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT (learner_id, subfield_id) DO UPDATE SET held_rung = excluded.held_rung, reached_at = excluded.reached_at`,
+    earnedFrom = start;
+    examined = passedExam(store, learnerId, sub.id, held) ?? examined;
+    store.db.run(
+      `INSERT INTO standing (learner_id, subfield_id, held_rung, reached_at, examined_rung, earned_from) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (learner_id, subfield_id) DO UPDATE SET
+         held_rung = excluded.held_rung, reached_at = excluded.reached_at, examined_rung = excluded.examined_rung, earned_from = excluded.earned_from`,
       learnerId,
-      subfieldId,
+      sub.id,
       held,
       now.toISOString(),
+      examined,
+      earnedFrom,
     );
   }
-  const examined = row?.examined_rung ?? null;
   const top = Math.max(held, examined ?? -1);
-  const nextRung = rungs[top + 1];
+  // What must still be met to hold it: the rungs it was earned by, less those a higher grade has left behind.
+  const heldFrom = Math.min(top, Math.max(start, earnedFrom));
+  const startRung = rungAt(rungs, start);
   return {
     provisional,
     held,
     examined,
-    rusty: top >= 0 && provisional < top,
-    // Entries still needed to meet every rung up to the next one (a rung is met at 80%, not 100%).
-    next: nextRung
-      ? { rung: nextRung.rung, name: nextRung.name, entriesLeft: rungs.slice(0, top + 2).reduce((n, r) => n + (r.met ? 0 : entriesToMeet(r)), 0) }
-      : null,
+    rusty: top >= 0 && provisionalRung(rungs, heldFrom) < top,
+    next: startRung ? nextRung(rungs, start, top) : null,
+    ahead: startsBelowHighSchool(sub.ladderId, start) ? aheadRung(rungs, Math.max(start, top)) : null,
+    unwritten: startRung ? null : ladder(sub.ladderId).rungs[start]!.name,
   };
+}
+
+/** The highest rung up to the one held whose exam was passed. It may have been passed before the rung was held (D132). */
+function passedExam(store: Store, learnerId: string, subfieldId: string, held: number): number | null {
+  const row = store.db.get<{ rung: number | null }>(
+    "SELECT MAX(rung) AS rung FROM standing_exams WHERE learner_id = ? AND subfield_id = ? AND status = 'done' AND json_extract(result, '$.passed') = 1 AND rung <= ?",
+    learnerId,
+    subfieldId,
+    held,
+  );
+  return row?.rung ?? null;
+}
+
+function nextRung(rungs: RungView[], start: number, top: number): StandingOf["next"] {
+  const next = rungAt(rungs, Math.max(top + 1, start));
+  if (!next) return null;
+  // Entries still needed to meet every rung up to the next one (a rung is met at 80%, not 100%).
+  const entriesLeft = unmetUpTo(rungs, start, next.rung).reduce((n, r) => n + entriesToMeet(r), 0);
+  return { rung: next.rung, name: next.name, entriesLeft };
+}
+
+/** The rungs still to meet on the way to one, from where the learner's ladder starts. */
+export function unmetUpTo(rungs: readonly RungView[], start: number, rung: number): RungView[] {
+  return rungs.filter((r) => r.rung >= start && r.rung <= rung && !r.met);
+}
+
+/** The highest rung met above the given one, by name. */
+function aheadRung(rungs: RungView[], above: number): string | null {
+  return rungs.findLast((r) => r.met && r.rung > above)?.name ?? null;
 }

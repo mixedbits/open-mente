@@ -1019,4 +1019,24 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE learners ADD COLUMN about TEXT;
   `,
+  // 60 — two rungs below high school on the academic ladder (SN4, D132): rungs are stored by position, so every saved
+  // academic one moves up by two. A learner in kindergarten to grade 8 now starts below high school, so what they hold
+  // there is worked out again from their graded work the next time it is read (the one exception to D30); their exams
+  // are kept, and one passed counts again once its rung is reached. `earned_from`: where the ladder started when the
+  // rung was reached. `syllabus_mapped_from`: the lowest rung a concept was matched from.
+  `
+  ALTER TABLE standing ADD COLUMN earned_from INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE concepts ADD COLUMN syllabus_mapped_from INTEGER;
+  DELETE FROM standing WHERE subfield_id IN (SELECT id FROM subfields WHERE ladder = 'academic')
+    AND learner_id IN (SELECT id FROM learners WHERE grade IN ('K','1','2','3','4','5','6','7','8'));
+  UPDATE standing SET held_rung = held_rung + 2, examined_rung = examined_rung + 2, earned_from = 2
+    WHERE subfield_id IN (SELECT id FROM subfields WHERE ladder = 'academic');
+  UPDATE standing_exams SET rung = rung + 2 WHERE subfield_id IN (SELECT id FROM subfields WHERE ladder = 'academic');
+  UPDATE syllabus_entries SET rung = rung + 2 WHERE subfield_id IN (SELECT id FROM subfields WHERE ladder = 'academic');
+  -- In two steps, through negative numbers: a subfield's rungs are unique at every moment.
+  UPDATE rungs SET rung = -1 - rung WHERE subfield_id IN (SELECT id FROM subfields WHERE ladder = 'academic');
+  UPDATE rungs SET rung = 1 - rung WHERE rung < 0;
+  UPDATE concepts SET syllabus_mapped_from = CASE WHEN subfield_id IN (SELECT id FROM subfields WHERE ladder = 'academic') THEN 2 ELSE 0 END
+    WHERE syllabus_mapped_at IS NOT NULL;
+  `,
 ];

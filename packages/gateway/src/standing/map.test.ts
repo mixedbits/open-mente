@@ -25,8 +25,8 @@ function setup() {
   const now = new Date().toISOString();
   const g = store.createGoal({ kind: "competence", statement: "Topology", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
   store.db.run("INSERT INTO subfields (id, field, name, ladder, created_at) VALUES ('topo', 'Mathematics', 'Topology', 'academic', ?)", now);
-  store.db.run("INSERT INTO rungs (subfield_id, rung, capability) VALUES ('topo', 0, 'Can do it')");
-  const entry = (text: string, position: number) => Number(store.db.run("INSERT INTO syllabus_entries (subfield_id, rung, position, text) VALUES ('topo', 0, ?, ?)", position, text).lastInsertRowid);
+  store.db.run("INSERT INTO rungs (subfield_id, rung, capability) VALUES ('topo', 2, 'Can do it')");
+  const entry = (text: string, position: number) => Number(store.db.run("INSERT INTO syllabus_entries (subfield_id, rung, position, text) VALUES ('topo', 2, ?, ?)", position, text).lastInsertRowid);
   const e1 = entry("Open and closed sets", 0);
   const e2 = entry("Compactness", 1);
   entry("Connectedness", 2); // no concept covers it

@@ -28,7 +28,8 @@ const NEWCOMER: Audience = { label: "a curious friend who hasn't studied this", 
 
 /**
  * Who the learner explains to: one rung below the rung they hold in the concept's subfield. With
- * no rung yet (or on the first), or before the concept is sorted into a field: a curious newcomer.
+ * no rung yet (or on the first of their own ladder, D132), or before the concept is sorted into a field: a
+ * curious newcomer.
  */
 export function audienceFor(store: Store, conceptId: string, now: Date = new Date()): Audience {
   const row = store.db.get<{ subfield_id: string | null }>("SELECT subfield_id FROM concepts WHERE id = ?", conceptId);
@@ -38,12 +39,13 @@ export function audienceFor(store: Store, conceptId: string, now: Date = new Dat
     .find((s) => s.id === row.subfield_id);
   if (!sub?.standing) return NEWCOMER;
   const top = Math.max(sub.standing.held, sub.standing.examined ?? -1);
-  if (top < 1) return NEWCOMER;
+  if (top <= sub.start) return NEWCOMER;
   const l = ladder(sub.ladder.id);
   const rung = l.rungs[top - 1]!;
-  const article = /^[aeiou]/i.test(rung.name) ? "an" : "a";
+  const person = rung.person ?? rung.name.toLowerCase();
+  const article = /^[aeiou]/i.test(person) ? "an" : "a";
   return {
-    label: ROLE_LADDERS.has(l.id) ? `${article} ${rung.name.toLowerCase()}` : `someone at ${rung.name} level`,
+    label: ROLE_LADDERS.has(l.id) ? `${article} ${person}` : `someone at ${rung.name} level`,
     knows: `${rung.meaning} (in ${sub.name})`,
   };
 }

@@ -57,11 +57,11 @@ function setup() {
   return { goal, concept };
 }
 
-/** Put the concept in an academic subfield where the learner holds `rung` (0-based). */
+/** Put the concept in an academic subfield where the learner holds `rung` (0-based; high school is 2). */
 function hold(conceptId: string, rung: number) {
   const now = new Date().toISOString();
   store.db.run("INSERT INTO subfields (id, field, name, ladder, created_at) VALUES ('topo', 'Mathematics', 'Topology', 'academic', ?)", now);
-  for (let r = 0; r < 6; r++) store.db.run("INSERT INTO rungs (subfield_id, rung, capability) VALUES ('topo', ?, 'Can do it')", r);
+  for (let r = 2; r < 8; r++) store.db.run("INSERT INTO rungs (subfield_id, rung, capability) VALUES ('topo', ?, 'Can do it')", r);
   store.db.run("UPDATE concepts SET subfield_id = 'topo' WHERE id = ?", conceptId);
   store.db.run("INSERT INTO standing (learner_id, subfield_id, held_rung, reached_at) VALUES (?, 'topo', ?, ?)", store.currentLearnerId(), rung, now);
 }
@@ -70,11 +70,11 @@ describe("teach-back: who you explain to", () => {
   it("is a newcomer until the learner holds a second rung, then one rung below theirs", () => {
     const t = setup();
     expect(audienceFor(store, t.concept).label).toBe("a curious friend who hasn't studied this"); // not sorted yet
-    hold(t.concept, 0);
+    hold(t.concept, 2);
     expect(audienceFor(store, t.concept).label).toBe("a curious friend who hasn't studied this"); // first rung: nobody below
-    store.db.run("UPDATE standing SET held_rung = 3");
+    store.db.run("UPDATE standing SET held_rung = 5");
     expect(audienceFor(store, t.concept)).toEqual({ label: "an undergraduate", knows: "has taken the first university course in it (in Topology)" });
-    store.db.run("UPDATE standing SET held_rung = 2, examined_rung = 5");
+    store.db.run("UPDATE standing SET held_rung = 4, examined_rung = 7");
     expect(audienceFor(store, t.concept).label).toBe("a graduate student"); // the examined rung counts
   });
 });

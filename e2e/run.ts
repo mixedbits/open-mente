@@ -2511,7 +2511,7 @@ try {
     const db = new DatabaseSync(join(home, "state", "openmente.sqlite"));
     const sub = db.prepare("SELECT s.id FROM subfields s JOIN rungs r ON r.subfield_id = s.id GROUP BY s.id ORDER BY s.name LIMIT 1").get() as { id: string };
     const concepts = (db.prepare("SELECT id FROM concepts WHERE subfield_id = ? ORDER BY position").all(sub.id) as { id: string }[]).map((c) => c.id);
-    const entries = db.prepare("SELECT id FROM syllabus_entries WHERE subfield_id = ? AND rung = 0").all(sub.id) as { id: number }[];
+    const entries = db.prepare("SELECT id FROM syllabus_entries WHERE subfield_id = ? AND rung = (SELECT MIN(rung) FROM rungs WHERE subfield_id = ?)").all(sub.id, sub.id) as { id: number }[];
     entries.forEach((e, i) => db.prepare("INSERT OR IGNORE INTO syllabus_matches (entry_id, concept_id, coverage) VALUES (?, ?, 'full')").run(e.id, concepts[i % concepts.length]!));
     for (const c of concepts) for (let k = 0; k < 3; k++) db.prepare("INSERT INTO evidence (concept_id, kind, score, grader, ts) VALUES (?, 'seeded', 1, 'deterministic', ?)").run(c, new Date().toISOString());
     db.close();
@@ -2541,10 +2541,10 @@ try {
     // concept into a second, seeded subfield with a one-entry syllabus.
     const withMatches = (db.prepare("SELECT COUNT(DISTINCT c.subfield_id) AS n FROM concepts c JOIN syllabus_matches m ON m.concept_id = c.id").get() as { n: number }).n;
     if (withMatches < 2 && ids.length >= 2) {
-      const first = db.prepare("SELECT field, ladder FROM subfields LIMIT 1").get() as { field: string; ladder: string };
+      const first = db.prepare("SELECT s.field, s.ladder, MIN(r.rung) AS rung FROM subfields s JOIN rungs r ON r.subfield_id = s.id GROUP BY s.id LIMIT 1").get() as { field: string; ladder: string; rung: number };
       db.prepare("INSERT INTO subfields (id, field, name, ladder, created_at) VALUES ('e2e-second', ?, 'Applied calculus', ?, ?)").run(first.field, first.ladder, new Date().toISOString());
-      db.prepare("INSERT INTO rungs (subfield_id, rung, capability) VALUES ('e2e-second', 0, 'Can apply the basics (seeded for the test).')").run();
-      const entry = db.prepare("INSERT INTO syllabus_entries (subfield_id, rung, position, text) VALUES ('e2e-second', 0, 0, 'Applying derivatives (seeded for the test)')").run().lastInsertRowid;
+      db.prepare("INSERT INTO rungs (subfield_id, rung, capability) VALUES ('e2e-second', ?, 'Can apply the basics (seeded for the test).')").run(first.rung);
+      const entry = db.prepare("INSERT INTO syllabus_entries (subfield_id, rung, position, text) VALUES ('e2e-second', ?, 0, 'Applying derivatives (seeded for the test)')").run(first.rung).lastInsertRowid;
       const moved = ids.at(-1)!;
       db.prepare("DELETE FROM syllabus_matches WHERE concept_id = ?").run(moved);
       db.prepare("UPDATE concepts SET subfield_id = 'e2e-second' WHERE id = ?").run(moved);

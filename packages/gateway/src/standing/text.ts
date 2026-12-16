@@ -1,5 +1,5 @@
 import type { Field } from "./ladders.ts";
-import type { FieldView, SubfieldView } from "./view.ts";
+import { rungAt, type FieldView, type SubfieldView } from "./view.ts";
 
 /**
  * The standing text (K2): a template filled from computed facts, so it needs no model and can't
@@ -37,7 +37,7 @@ export interface FieldText {
 const top = (s: SubfieldView) => Math.max(s.standing!.held, s.standing!.examined ?? -1);
 
 function rungName(s: SubfieldView, rung: number): string {
-  return s.rungs?.[rung]?.name ?? `rung ${rung + 1}`;
+  return rungAt(s.rungs, rung)?.name ?? `rung ${rung + 1}`;
 }
 
 /** "undergraduate major level" / "B1 Intermediate" / "Grade 5". */
@@ -49,6 +49,29 @@ export function level(s: SubfieldView, rung: number): string {
 function examinedNote(s: SubfieldView): string {
   const st = s.standing!;
   return st.examined !== null && st.examined >= st.held ? "examined" : "provisional";
+}
+
+/** "undergraduate level in Calculus (provisional)", "ahead in Probability", "not yet on the ladder in Topology". */
+function standingPart(s: SubfieldView): string {
+  const { ahead } = s.standing!;
+  if (top(s) >= 0) return `${level(s, top(s))} in ${s.name} (${examinedNote(s)}${ahead ? ", and ahead" : ""})`;
+  return ahead ? `ahead in ${s.name}` : `not yet on the ladder in ${s.name}`;
+}
+
+/** What the rung held means, and what separates the learner from the next one. */
+function detail(s: SubfieldView): string {
+  const st = s.standing!;
+  const t = top(s);
+  const held = t >= 0 ? `At ${rungName(s, t)} in ${s.name}: ${rungAt(s.rungs, t)!.capability}` : `${s.name}: no rung reached yet.`;
+  const ahead = st.ahead ? ` Ahead: the ${st.ahead} syllabus is met already.` : "";
+  return held + ahead + nextStep(s);
+}
+
+function nextStep(s: SubfieldView): string {
+  const st = s.standing!;
+  if (st.next) return ` To reach ${st.next.name}: ${st.next.entriesLeft} syllabus ${st.next.entriesLeft === 1 ? "entry" : "entries"} to master.`;
+  if (st.unwritten) return ` The ${st.unwritten} syllabus isn't written yet.`;
+  return ` That's the top of the ${s.ladder.name.toLowerCase()} ladder.`;
 }
 
 const capitalise = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -68,31 +91,21 @@ export function fieldText(f: FieldView): FieldText | null {
   // With only one subfield on a rung, the headline names that one rather than saying "starting out".
   const headRung = main.length === 1 || tops[1]! < 0 ? tops[0]! : tops[1]!;
   const named = main.filter((s) => top(s) >= headRung && headRung >= 0).map((s) => s.name);
-  const headline =
-    headRung >= 0 ? `${persona} — ${level(main[0]!, headRung)} (${named.join(", ")}).` : `${persona} — starting out: no rung reached yet.`;
+  const ahead = subs.filter((s) => s.standing!.ahead).map((s) => s.name);
+  let headline = `${persona} — starting out: no rung reached yet.`;
+  if (headRung >= 0) headline = `${persona} — ${level(main[0]!, headRung)} (${named.join(", ")}).`;
+  else if (ahead.length) headline = `${persona} — ahead in ${list(ahead)}.`;
 
   const ordered = [...subs].sort((a, b) => top(b) - top(a) || a.name.localeCompare(b.name));
-  const parts = ordered.map((s) =>
-    top(s) >= 0 ? `${level(s, top(s))} in ${s.name} (${examinedNote(s)})` : `not yet on the ladder in ${s.name}`,
-  );
+  const parts = ordered.map(standingPart);
   const rusty = ordered.filter((s) => s.standing!.rusty).map((s) => s.name);
-
-  const details = ordered.map((s) => {
-    const st = s.standing!;
-    const t = top(s);
-    const held = t >= 0 ? `At ${rungName(s, t)} in ${s.name}: ${s.rungs![t]!.capability}` : `${s.name}: no rung reached yet.`;
-    const next = st.next
-      ? ` To reach ${st.next.name}: ${st.next.entriesLeft} syllabus ${st.next.entriesLeft === 1 ? "entry" : "entries"} to master.`
-      : ` That's the top of the ${s.ladder.name.toLowerCase()} ladder.`;
-    return held + next;
-  });
 
   return {
     field: f.field,
     headline,
     summary: `${capitalise(list(parts))}.`,
     rusty: rusty.length ? `Rusty: ${rusty.join(", ")}. Reviews bring it back.` : null,
-    details,
+    details: ordered.map(detail),
   };
 }
 
