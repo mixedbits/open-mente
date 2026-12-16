@@ -86,7 +86,7 @@ describe("standing exams (K3)", () => {
     const t = await setup();
     expect(t.sub().standing).toMatchObject({ held: 1, examined: null });
     expect(t.exams.ready(t.sub())).toEqual({ rung: 1, name: "Practitioner", originalWork: false });
-    expect(originalWorkOnly("academic", 5)).toBe(true);
+    expect(originalWorkOnly("academic", 7)).toBe(true);
     expect(originalWorkOnly("practical", 3)).toBe(false);
   });
 
@@ -108,7 +108,7 @@ describe("standing exams (K3)", () => {
     for (const id of items) expect(answer(id).counted).toBe(false); // held back while it's open
     const done = await t.exams.finish(exam.id, config);
     expect(t.m.grades()).toBe(4); // every model-graded answer got a second look, after closing
-    expect(done.result).toMatchObject({ passed: true, late: 0, secondOpinions: 4 });
+    expect(done.result).toMatchObject({ passed: true, confirmed: true, late: 0, secondOpinions: 4 });
     expect(done.score).toBeCloseTo(0.9);
     expect(store.item(items[0]!).attempts[0]!.appeal?.reason).toMatch(/Automatic second opinion/);
 
@@ -118,6 +118,15 @@ describe("standing exams (K3)", () => {
     expect(t.exams.ready(sub)).toMatchObject({ rung: null, reason: expect.stringMatching(/examined/) });
     expect(t.exams.calibration()).toEqual({ examined: 1, passed: 1 });
     await expect(t.exams.finish(exam.id, config)).rejects.toThrow(/isn't open/);
+  });
+
+  it("says a pass counts later when the rung is no longer held", async () => {
+    const t = await setup();
+    const exam = await openExam(t);
+    for (const id of t.exams.itemIds(exam.id)) answer(id);
+    store.db.run("DELETE FROM standing"); // as the migration of D132 does for a learner in kindergarten to grade 8
+    const done = await t.exams.finish(exam.id, config);
+    expect(done.result).toMatchObject({ passed: true, confirmed: false });
   });
 
   it("counts answers after the deadline as unanswered", async () => {
@@ -171,7 +180,7 @@ describe("the Researcher rung: original work (K3b)", () => {
           const user = String(c.messages[0]!.content);
           let answer: unknown;
           if (system.includes("sort a learner's study concepts")) answer = { concepts: Array.from({ length: 12 }, (_, i) => ({ i: i + 1, field: "Mathematics", subfield: "Topology" })) };
-          else if (system.includes("rung syllabi")) answer = { rungs: LADDERS.academic.rungs.map((r, i) => ({ rung: i + 1, capability: `At ${r.name} level, can do things`, entries: [`Entry ${2 * i + 1}`, `Entry ${2 * i + 2}`] })) };
+          else if (system.includes("rung syllabi")) answer = { rungs: LADDERS.academic.rungs.slice(2).map((r, i) => ({ rung: i + 1, capability: `At ${r.name} level, can do things`, entries: [`Entry ${2 * i + 1}`, `Entry ${2 * i + 2}`] })) };
           else if (system.includes("match a learner's study concepts")) answer = { matches: Array.from({ length: 12 }, (_, i) => ({ concept: i + 1, full: [i + 1] })) };
           else if (system.includes("confirmed only by original work")) {
             expect(user).toContain("Subfield: Topology");
@@ -198,8 +207,8 @@ describe("the Researcher rung: original work (K3b)", () => {
 
   it("offers one open problem with a week to hand it in", async () => {
     const t = await researcher();
-    expect(t.sub().standing).toMatchObject({ held: 5 });
-    expect(t.exams.ready(t.sub())).toEqual({ rung: 5, name: "Researcher", originalWork: true });
+    expect(t.sub().standing).toMatchObject({ held: 7 });
+    expect(t.exams.ready(t.sub())).toEqual({ rung: 7, name: "Researcher", originalWork: true });
     const exam = await t.exams.create(t.sub().id, config, true);
     expect(exam).toMatchObject({ kind: "original_work", status: "open", minutes: 7 * 24 * 60, rungName: "Researcher" });
     const [itemId] = t.exams.itemIds(exam.id);
@@ -223,7 +232,7 @@ describe("the Researcher rung: original work (K3b)", () => {
     const done = await t.exams.finish(exam.id, config);
     expect(done.score).toBeCloseTo(0.85); // min(0.85, 0.9)
     expect(done.result).toMatchObject({ passed: true, secondOpinions: 1 });
-    expect(t.sub().standing).toMatchObject({ examined: 5 });
+    expect(t.sub().standing).toMatchObject({ examined: 7 });
 
     const u = await researcherAgain();
     expect(u.done.score).toBeCloseTo(0.7); // the first grader wasn't convinced; a generous second look doesn't rescue it

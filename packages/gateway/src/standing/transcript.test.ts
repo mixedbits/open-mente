@@ -43,7 +43,7 @@ function model(extract: unknown = { facts: [] }) {
           answer = { concepts: lines.map((l, i) => ({ i: i + 1, field: "Mathematics", subfield: /\. LA/.test(l) ? "Linear algebra" : "Topology" })) };
         } else if (system.includes("rung syllabi")) {
           const name = /Subfield: (.+)/.exec(user)![1];
-          answer = { rungs: LADDERS.academic.rungs.map((r, i) => ({ rung: i + 1, capability: `Can do ${name} at ${r.name} level`, entries: [`${name} entry ${2 * i + 1}`, `${name} entry ${2 * i + 2}`] })) };
+          answer = { rungs: LADDERS.academic.rungs.slice(2).map((r, i) => ({ rung: i + 1, capability: `Can do ${name} at ${r.name} level`, entries: [`${name} entry ${2 * i + 1}`, `${name} entry ${2 * i + 2}`] })) };
         } else if (system.includes("match a learner's study concepts")) {
           const lines = user.split("Concepts:")[1]!.split("\n").filter((l) => /^\d+\. /.test(l));
           answer = { matches: lines.map((l, i) => ({ concept: i + 1, full: [Number(/#(\d+)/.exec(l)![1])] })) };

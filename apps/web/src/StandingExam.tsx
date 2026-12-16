@@ -32,6 +32,10 @@ function Countdown({ deadline, onExpired }: { deadline: string; onExpired: () =>
   );
 }
 
+/** What passing did. A rung no longer held (D132) is confirmed only once it is reached again. */
+const passedNote = (result: { confirmed?: boolean }) =>
+  result.confirmed === false ? "It counts once you reach this rung." : "Your standing now says “examined” for this rung.";
+
 /**
  * A standing exam (K3): confirms a rung. Mixed across your goals in the subfield, timed and
  * closed-book; one answer each, no hints. Open answers get a second opinion once it's finished.
@@ -142,7 +146,7 @@ export function StandingExam({ start, onExit }: { start: StandingExamStart; onEx
 
       {exam?.status === "done" && exam.result && (
         <div className="panel result">
-          <h2>{exam.result.passed ? `Passed with ${pct(exam.score ?? 0)}: ${rung} in ${subfield} is examined.` : `${pct(exam.score ?? 0)}: not passed yet.`}</h2>
+          <h2>{exam.result.passed ? `Passed with ${pct(exam.score ?? 0)}: ${rung} in ${subfield}${exam.result.confirmed === false ? "" : " is examined"}.` : `${pct(exam.score ?? 0)}: not passed yet.`}</h2>
           <ul className="result-bars">
             {exam.result.concepts.map((c) => (
               <li key={c.conceptId}>
@@ -155,7 +159,7 @@ export function StandingExam({ start, onExit }: { start: StandingExamStart; onEx
           <p className="muted">
             {exam.result.secondOpinions > 0 && `${exam.result.secondOpinions} answer${exam.result.secondOpinions === 1 ? "" : "s"} got a second opinion. `}
             {exam.result.late > 0 && `${exam.result.late} answer${exam.result.late === 1 ? " was" : "s were"} after the time limit and didn't count. `}
-            {exam.result.passed ? "Your standing now says “examined” for this rung." : original ? "The readers' notes are below. You can start a new problem when you're ready." : "Review what you missed, then take it again."}
+            {exam.result.passed ? passedNote(exam.result) : original ? "The readers' notes are below. You can start a new problem when you're ready." : "Review what you missed, then take it again."}
           </p>
           <div className="actions"><button type="button" className="btn" onClick={onExit}>Back to Standing</button></div>
         </div>

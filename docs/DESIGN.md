@@ -178,7 +178,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D129 | 2026-12-15 | Plugins: a small contract, built in first, in repositories of their own from chemistry on (planned) | Asked for: a plugin infrastructure, because the main project is growing. A plugin adds interactive kinds through `packages/plugin-sdk`, and is given data and a place to draw: not the store, models, disk or network. First stage: pinned, reviewed versions compiled into the app. Installing a stranger's plugin waits for CX2 and a sandbox. Subject packs need a wider contract and aren't plugins yet. The contract, the host and the math and physics kinds stay here while the contract settles; chemistry is the first outside repository, biology the second. This keeps the repository from growing; it doesn't make the app smaller (SZ1 does). §13i. |
 | D130 | 2026-12-15 | Worksheet PDFs are laid out by the gateway and written with PDFKit; Typst is gone (SZ1; replaces D103's typesetter) | Typst was 46 MB of the app and its only native module, for one feature. PDFKit (MIT) draws text, shapes and fonts but knows nothing of formulas in a line, fallback fonts or problems kept whole, so the gateway does that: `worksheet/markdown.ts` reads the text into plain data, `fonts.ts` picks a font for each character, `lines.ts` breaks lines and orders right-to-left text (`bidi-js`), `page.ts` places rows on pages, `layout.ts` is the sheet, `pdf.ts` the document. Formulas are still drawn by MathJax in a worker with limits (`math.ts`) and placed with `svg-to-pdfkit`. **Nothing is code any more:** D103's first wall, a model's words only as string values in Typst source, isn't needed, because there is no source: text is drawn as text. **Fonts.** Libertinus Serif and DejaVu Sans Mono ship with the app (what Typst carried), so Latin, Greek, Cyrillic and math signs print the same anywhere; other scripts, emoji and the rounder face for grades up to 5 come from macOS, by path. **PDFKit's standalone build** is imported by its path: its other builds read Unicode tables from files that aren't in the single-file gateway. The PDF is tagged for screen readers, as Typst's was. Tests read the PDF back (text, places, tags) instead of checking generated source. Given up: coloured code. |
 | D131 | 2026-12-15 | The Map is deleted (SN3; replaces D40) | It draws every concept of every goal as a row, with no search, folding or filter: twelve goals make a drawing about ten screens tall, and what a concept connects to is often screens away. Standing already says which syllabus entries are covered and by what. What only the Map drew, resources and proven links, is kept and shown on a goal's page and on Standing. Considered: a link to it from Standing; a map of one goal, to build if it is missed. |
-| D132 | 2026-12-15 | Standing starts at the learner's school stage (planned, SN4; extends D29, with a one-time exception to D30) | The lowest academic rung is "High-school student" and standing never reads the grade, so anyone from kindergarten to grade 8 is either on no rung or in high school; the lesson writer, the tutors, teach-back and standing exams take that level too. Added below it: Elementary school (K–5) and Middle school (6–8). **The grade sets where the ladder starts, never a rung held:** rungs are still earned by graded work. Grades 9–12, levels past school (D127) and no grade start at high school, as now. Work above the grade reads as "ahead in Probability"; the high-school rung is earned once middle school is met. Changing the grade moves the start and keeps what was earned. Rungs are stored by position, so a migration shifts saved rungs and exams and works out K–8 learners' standing again (the one time a held rung can be lowered, D30). The new rungs' syllabi are written only for learners who need them, with the cost on the button. The other ladders don't name a school stage and stay. Considered: a rung for each grade; more exact, but a syllabus for every grade in every subfield. |
+| D132 | 2026-12-15 | Standing starts at the learner's school stage (SN4; extends D29, with a one-time exception to D30) | The lowest academic rung is "High-school student" and standing never reads the grade, so anyone from kindergarten to grade 8 is either on no rung or in high school; the lesson writer, the tutors, teach-back and standing exams take that level too. Added below it: Elementary school (K–5) and Middle school (6–8). **The grade sets where the ladder starts, never a rung held:** rungs are still earned by graded work. Grades 9–12, levels past school (D127) and no grade start at high school, as now. Work above the grade reads as "ahead in Probability"; the high-school rung is earned once middle school is met. Changing the grade moves the start. Moved up, what was earned is kept. A rung earned when the ladder started higher (a grade set late, or cleared for a moment) counts once the stages now below it are met; until then it is kept aside, and is back if the ladder starts there again. Rungs are stored by position, so a migration shifts saved rungs and exams and works out K–8 learners' standing again (the one time a held rung can be lowered, D30). The new rungs' syllabi are written only for learners who need them, with the cost on the button. The other ladders don't name a school stage and stay. As built (migration 61): "ahead" needs a whole higher rung met (80%), not one entry; a passed exam of a rung no longer held is kept and counts once the rung is reached; the new rungs are written, and concepts studied before matched to them, only for the learner who presses Sort them now, since a run after a roadmap is approved doesn't show that cost. Considered: a rung for each grade; more exact, but a syllabus for every grade in every subfield. |
 | D133 | 2026-12-15 | The planner is sent the PDF itself where the model can read it (planned, PF1–PF3; changes D50 and D97) | Asked for: send the file to providers that support it. Text alone loses tables, figures and layout, and a scan has none. Text stays the way for models that can't read PDFs, for a file past the provider's limits (Claude: 100 pages a request, 600 with a 1M-token window) and as the fallback when the file is refused. **The learner chooses:** the PDF or the text only, because the file costs far more (Claude counts about 3,000 to 4,600 tokens a page, against about 15,000 at most for the whole text). If they correct the text in the box, the box's text is what is planned from (today such edits are ignored while a PDF is kept); for a PDF longer than the box, the form says the rest is then left out. Courses and exams are included: D97 kept their syllabus as text only, and it stays out of lessons. The form says the file goes to the provider; it is kept on this computer and deleted with the goal. Only planning: lessons keep reading the pages about their concept as text, with the figures. |
 
 ## 4. Architecture
@@ -499,11 +499,23 @@ Art, Writing and General use the academic ladder; Languages, Music and Programmi
 
 | Field kind | Ladder |
 |---|---|
-| Academic (default) | High-school student → Talented high-school student (AP / olympiad track) → Undergraduate (has taken the university course) → Undergraduate major (graduating) → Graduate student (past qualifying exams) → Researcher (PhD level) |
+| Academic (default) | Elementary school (K–5) → Middle school (6–8) → High-school student → Talented high-school student (AP / olympiad track) → Undergraduate (has taken the university course) → Undergraduate major (graduating) → Graduate student (past qualifying exams) → Researcher (PhD level) |
 | Languages | CEFR A1 → C2 (an existing standard) |
 | Music (an instrument) | Graded exams 1 → 8 → Diploma |
 | Programming | Learner → Intern → Junior → Mid-level → Senior engineer |
 | Practical skills (goals of the skill pack, in any field) | Beginner → Practitioner → Professional → Master |
+
+**Where the academic ladder starts (SN4, D132).** At the learner's own school stage: elementary school for
+kindergarten to grade 5, middle school for grades 6 to 8, and high school for grades 9 to 12, levels past
+school and no grade. (A goal's own grade doesn't move it: standing is the learner's.) The grade is a start,
+never a rung held. The rungs below the start don't count in anything: not in the level, the gap, the exams or
+the next goal. They show only where the learner has work on them, as after moving up a grade.
+- **Ahead.** A learner in kindergarten to grade 8 who has met a higher rung while one in between isn't met
+  reads as "ahead in Probability"; the higher rung is held once those below it, from their start, are met.
+- **A grade that changes** moves the start. A rung held stays when it moves up; one earned from a higher start counts once the stages now below it are met (D132). A rung is rusty only when the rungs it was
+  earned by have faded, so a lower grade doesn't make it rusty for a stage it was never asked for.
+- **No rung yet, in kindergarten to grade 8:** the tutor and the lesson writer are told this is a young school
+  student new to the subfield, not a high-school student.
 
 **Rung syllabi.** Each (subfield, rung) has a syllabus: the concepts and capabilities that rung
 means, anchored to real curricula ("undergraduate major in topology ≈ point-set topology through
@@ -512,9 +524,16 @@ first time the learner studies that subfield. It is stored and can be viewed. Co
 learner's goals map onto syllabus entries. An entry no learner concept maps to counts as not mastered;
 it appears in the gap list (K5).
 
+Subfields and syllabi are shared by all learners, so the two rungs below high school are written only when a
+learner who starts there needs them: with a new subfield, when their new goal reaches one written without them,
+or, for what they studied before, when they press **Sort them now**, whose estimate includes it. The rungs
+already written stay as they are. That learner's concepts are then matched to the new entries only, and keep
+the matches they have.
+
 ### Standing (K2, K3)
 - **Provisional standing** is computed by code from mastery, like everything else (§2). It is the
-  highest rung whose syllabus is ≥ 80% mastered, and the rungs below it must be met too. Only graded
+  highest rung whose syllabus is ≥ 80% mastered, and the rungs below it, down to where the learner's ladder
+  starts, must be met too. Only graded
   evidence counts: a concept placed out (D25, or past material other goals proved, D34) lets its goal skip
   it but is not proof for standing, so it can't hold a rung up once the real evidence fades. No model
   decides a level.
@@ -678,7 +697,7 @@ follow-up questions; feedback that says *where* to re-read; and the loop.
 
 ### Teach-back with an audience (F1, built)
 - In a session's check step the learner can explain today's concept to a listener **one rung
-  below the rung they hold** in the concept's subfield (§13a). With no rung yet, or on the first,
+  below the rung they hold** in the concept's subfield (§13a). With no rung yet, or on the first of their own ladder,
   the listener is a curious friend who hasn't studied it. Code picks the audience.
 - A model plays a student at that level and asks up to three questions about whatever is vague,
   skipped or unexplained. It only asks: it never explains, corrects or hints. A clear explanation

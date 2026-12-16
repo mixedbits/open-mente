@@ -1,6 +1,7 @@
 import { StateError, type Goal, type Store, type TargetLevel } from "../state/store.ts";
 import { level, fieldText } from "./text.ts";
-import { entriesToMeet, entryMastered, standingView, type SubfieldView } from "./view.ts";
+import { ladder, ladderStart } from "./ladders.ts";
+import { entriesToMeet, entryMastered, standingView, unmetUpTo, type SubfieldView } from "./view.ts";
 import { atLeastProficient } from "../state/mastery.ts";
 
 /**
@@ -22,7 +23,7 @@ const top = (s: SubfieldView) => (s.standing ? Math.max(s.standing.held, s.stand
 
 export function gap(s: SubfieldView): Gap | null {
   if (!s.rungs || !s.standing?.next) return null;
-  const upTo = s.rungs.slice(0, s.standing.next.rung + 1).filter((r) => !r.met);
+  const upTo = unmetUpTo(s.rungs, s.start, s.standing.next.rung);
   return {
     rung: s.standing.next.rung,
     rungName: s.standing.next.name,
@@ -31,9 +32,10 @@ export function gap(s: SubfieldView): Gap | null {
   };
 }
 
-/** How far up its ladder a rung is → the goal's target level. */
+/** How far up its ladder a rung is → the goal's target level. Measured from high school on the academic ladder, whatever the learner's grade. */
 function targetFor(s: SubfieldView, rung: number): TargetLevel {
-  const f = s.rungs && s.rungs.length > 1 ? rung / (s.rungs.length - 1) : 0;
+  const first = ladderStart(s.ladder.id, null);
+  const f = (rung - first) / (ladder(s.ladder.id).rungs.length - 1 - first);
   return f >= 0.8 ? "expert" : f >= 0.5 ? "proficient" : f >= 0.2 ? "working" : "familiar";
 }
 
@@ -47,7 +49,7 @@ export function createNextRungGoal(store: Store, subfieldId: string, now: Date =
   const s = standingView(store, now).flatMap((f) => f.subfields).find((x) => x.id === subfieldId);
   if (!s) throw new StateError("not_found", "Subfield not found.");
   const g = gap(s);
-  if (!g) throw new StateError("conflict", s.rungs ? "You hold the top rung here." : "The syllabus for this subfield isn't written yet.");
+  if (!g) throw new StateError("conflict", s.rungs && !s.standing?.unwritten ? "You hold the top rung here." : "The syllabus for this subfield isn't written yet.");
   if (g.entries.length === 0) throw new StateError("conflict", `Nothing is left to study for ${g.rungName}: its syllabus is met.`);
   const profile = store.getProfile();
   const weekly = (profile?.slots ?? []).reduce((m, x) => m + x.minutes, 0) / 60;
@@ -73,7 +75,7 @@ export function createNextRungGoal(store: Store, subfieldId: string, now: Date =
     why: `The next rung on my ${s.ladder.name.toLowerCase()} ladder in ${s.name}.`,
     weeklyHours: weekly > 0 ? Math.min(40, Math.max(0.5, Math.round(weekly * 2) / 2)) : 3,
     selfEstimate: t < 0 ? "some" : s.standing!.rusty ? "rusty" : "comfortable",
-    selfEstimateNote: clip(t >= 0 ? `Standing: ${level(s, t)} in ${s.name}.` : `Not on the ladder in ${s.name} yet.`, 500),
+    selfEstimateNote: clip(t >= 0 ? `Standing: ${level(s, t)} in ${s.name}.` : `Not on the ladder in ${s.name} yet${s.standing!.ahead ? `, but ahead: the ${s.standing!.ahead} syllabus is met` : ""}.`, 500),
     targetLevel: targetFor(s, g.rung),
     targetNote: clip(note, 500),
     mode: "relaxed",

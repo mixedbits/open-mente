@@ -26,6 +26,8 @@ export interface StandingOf {
   examined: number | null;
   rusty: boolean;
   next: { rung: number; name: string; entriesLeft: number } | null;
+  /** In kindergarten to grade 8: a rung met above the one held, with one in between not met yet. */
+  ahead: string | null;
 }
 export interface StandingText {
   field: string;
@@ -69,7 +71,7 @@ export interface StandingExamView {
   minutes: number;
   openedAt: string | null;
   deadline: string | null;
-  result: { concepts: { conceptId: string; title: string; score: number; answered: boolean }[]; passed: boolean; late: number; secondOpinions: number } | null;
+  result: { concepts: { conceptId: string; title: string; score: number; answered: boolean }[]; passed: boolean; confirmed?: boolean; late: number; secondOpinions: number } | null;
   score: number | null;
   createdAt: string;
   finishedAt: string | null;
