@@ -1,7 +1,7 @@
 // Evidence and the mastery computed from it, and misconceptions.
 // Each exported function is the body of the `Store` method of the same name, which is where it is documented.
 import { StateError } from "../errors.ts";
-import { computeMastery, conceptLevel, type Grader, type Level, type LevelEvidence, type MasteryEstimate } from "../mastery.ts";
+import { computeMastery, conceptLevel, isGraded, type Grader, type Level, type LevelEvidence, type MasteryEstimate } from "../mastery.ts";
 import { conceptHistory as historyOf, nextStep as nextStepOf, recurringMixUps as recurringOf, scoreWorking as workingOf, type ConceptHistory, type InsightEvidence, type MixUpGroup, type MixUpRow, type NextStep, type ScoreWorking } from "../insight.ts";
 import type { StoreContext } from "./context.ts";
 
@@ -162,6 +162,29 @@ export function conceptHistory(ctx: StoreContext, conceptId: string): ConceptHis
   const evidence = conceptEvidence(ctx, conceptId);
   const placedAt = ctx.db.get<{ placed_at: string | null }>("SELECT placed_at FROM concepts WHERE id = ?", ctx.store.studiedAs(conceptId))?.placed_at ?? null;
   return historyOf(evidence, { checkSizes: checkSizesOf(ctx, evidence), placedAt });
+}
+
+/** Where a concept stood at a moment (GI6): its level, score and what was left to the next level, from the work recorded by then. */
+export interface StandingAt {
+  level: Level | null;
+  /** The score (the estimate); null with no evidence by then. */
+  estimate: number | null;
+  next: NextStep | null;
+  /** Placed out of by the starting-point check by then, with no graded work on it after that. */
+  placed: boolean;
+}
+
+export function standingAt(ctx: StoreContext, conceptId: string, at: string): StandingAt {
+  const when = new Date(at).getTime();
+  const evidence = conceptEvidence(ctx, conceptId).filter((e) => new Date(e.ts).getTime() <= when);
+  const placedOn = ctx.db.get<{ placed_at: string | null }>("SELECT placed_at FROM concepts WHERE id = ?", ctx.store.studiedAs(conceptId))?.placed_at ?? null;
+  const placedAt = placedOn && new Date(placedOn).getTime() <= when ? placedOn : null;
+  const level = conceptLevel(evidence, { checkSizes: checkSizesOf(ctx, evidence), placedAt });
+  // (The starting-point check's own answers are recorded with the placement: only work after it counts against it.)
+  const workSince = placedAt !== null && evidence.some((e) => isGraded(e) && new Date(e.ts).getTime() > new Date(placedAt).getTime());
+  const placed = placedAt !== null && level.level === "proficient" && !workSince;
+  if (!evidence.length) return { level: level.level, estimate: null, next: null, placed };
+  return { level: level.level, estimate: computeMastery(evidence, new Date(at)).estimate, next: nextStepOf(evidence, level, new Map(), new Date(at)), placed };
 }
 
 /** The open mix-ups that come back across this learner's concepts (GI4). */

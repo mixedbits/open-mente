@@ -335,6 +335,11 @@ export class Store {
     return evidence.nextStep(this.#ctx, conceptId);
   }
 
+  /** Where a concept stood at a moment (GI6): its level, score and next step, from the work recorded by then. */
+  standingAt(conceptId: string, at: string): evidence.StandingAt {
+    return evidence.standingAt(this.#ctx, conceptId, at);
+  }
+
   /** The concept's score over time and the moments its level changed, read from the evidence as the levels are (GI5). */
   conceptHistory(conceptId: string): ConceptHistory {
     return evidence.conceptHistory(this.#ctx, conceptId);

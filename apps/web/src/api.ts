@@ -21,3 +21,4 @@ export * from "./api/space.ts";
 export * from "./api/goalTutor.ts";
 export * from "./api/advisor.ts";
 export * from "./api/queue.ts";
+export * from "./api/reportCards.ts";

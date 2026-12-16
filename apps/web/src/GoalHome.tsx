@@ -23,6 +23,7 @@ import { PlanFacts, useRebuild } from "./goalHome/PlanFacts.tsx";
 import { RedoDialog, useRoadmapRedo } from "./goalHome/RedoDialog.tsx";
 import type { BuildAgain, RowTools } from "./goalHome/rowTools.ts";
 import { UpNext } from "./goalHome/UpNext.tsx";
+import { useReportCards } from "./reportCard/useReportCards.ts";
 import { useLastLessons, useLessonRows } from "./goalHome/useLessonRows.ts";
 
 export { conceptLabel, conceptProgress, MASTERED_AT, standing } from "./goalHome/conceptText.ts";
@@ -93,6 +94,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const madeWorksheets = lessons.queueView.items.filter((i) => i.kind === "worksheet" && i.goalSlug === goal.slug && i.state === "ready").map((i) => i.id).join(",");
   // A concept whose due cards are being reviewed on its row.
   const [reviewing, setReviewing] = useState<string | null>(null);
+  const reportCards = useReportCards(goal.slug, summary);
   const assessments = useAssessments(goal, summary, concepts, lessons.queueView.items);
   // The tutor that can be asked about the plan and to change the roadmap (D94): once there is a roadmap, and not in a
   // research space, which has its own beside its document.
@@ -179,7 +181,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
           />
 
           {groups.map((g, gi) => (
-            <MilestoneSection key={g.title || gi} g={g} gi={gi} order={order} rows={rows} summary={summary} assessments={assessments} onAssessment={onAssessment} queue={lessons.queueView.items} />
+            <MilestoneSection key={g.title || gi} g={g} gi={gi} order={order} rows={rows} summary={summary} assessments={assessments} onAssessment={onAssessment} queue={lessons.queueView.items} cards={reportCards.filter((c) => c.milestoneId === g.id)} />
           ))}
         </>
       )}

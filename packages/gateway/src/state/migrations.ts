@@ -1084,4 +1084,16 @@ export const MIGRATIONS: readonly string[] = [
   );
   ALTER TABLE model_calls ADD COLUMN pdf_pages INTEGER;
   `,
+  // 63 — a milestone's report card (GI6), kept as it was when the milestone was passed: one for each pass, so a pass
+  // undone (the roadmap changed) keeps its card, and the next pass gets a new one. `card` is what it says, as JSON.
+  `
+  CREATE TABLE milestone_reports (
+    id            INTEGER PRIMARY KEY,
+    milestone_id  TEXT NOT NULL REFERENCES milestones(id) ON DELETE CASCADE,
+    passed_at     TEXT NOT NULL,
+    card          TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    UNIQUE (milestone_id, passed_at)
+  );
+  `,
 ];
