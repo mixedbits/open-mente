@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import type { FinishedLesson, PastLessonView } from "./api.ts";
 import { InlineText, MathText } from "./MathText.tsx";
 import { LessonView, StretchTask } from "./Session.tsx";
+import { usePastLessonTools } from "./CheckTools.tsx";
 
 const dayOf = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "");
 /** The day and time: two lessons finished on one day are told apart. */
@@ -12,8 +13,10 @@ const whenOf = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undef
  * A finished lesson, read again as it was taken (LS1): its explanation and worked examples, and the check
  * questions with the answers given. Nothing is written again and no model is asked: reading it is free.
  */
-export function PastLesson({ sessionId, backTo = null, onBack, onOpen }: { sessionId: string; /** Where Back goes, when not the lesson's goal. */ backTo?: string | null; onBack: () => void; /** Another lesson on the same concept. */ onOpen: (sessionId: string) => void }) {
+export function PastLesson({ sessionId, backTo = null, onBack, onOpen, onOpenGoal = () => {} }: { sessionId: string; /** Where Back goes, when not the lesson's goal. */ backTo?: string | null; onBack: () => void; /** Another lesson on the same concept. */ onOpen: (sessionId: string) => void; /** Open a goal the tutor suggested. */ onOpenGoal?: (slug: string) => void }) {
   const [view, setView] = useState<PastLessonView | null>(null);
+  // The tutor on the lesson's concept, the goal's Notes and the Graph, beside it as beside a lesson under way.
+  const tools = usePastLessonTools({ slug: view?.goal.slug ?? "", conceptId: view?.session.blueprint.focus?.conceptId ?? null, onOpenGoal });
   const [others, setOthers] = useState<FinishedLesson[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -50,7 +53,8 @@ export function PastLesson({ sessionId, backTo = null, onBack, onOpen }: { sessi
   // The answer that counts for each question: the latest one given.
   const answered = new Map(s.progress.checks.map((c) => [c.index, c]));
   return (
-    <section className="past-lesson">
+    <section className={`past-lesson workspace ${tools.open ? "with-tutor" : ""}`}>
+      {tools.node}
       <button type="button" className="link back" onClick={onBack}>← {backTo ?? view.goal.statement}</button>
       <h1>{s.blueprint.focus?.title ?? lesson.title}</h1>
       <p className="muted past-lesson-meta">

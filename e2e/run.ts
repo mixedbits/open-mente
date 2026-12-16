@@ -2007,6 +2007,9 @@ try {
     await page.getByText(/^The lesson you took on .*, as it was\./).waitFor({ timeout: 15_000 });
     await page.locator(".past-lesson .page.lesson").waitFor({ timeout: 10_000 });
     await page.locator(".past-check .past-answer").first().waitFor({ timeout: 10_000 });
+    // T41: the tools beside it, as beside a lesson under way: the tutor, Notes and the Graph.
+    const pastRail = page.locator(".past-lesson nav.lesson-rail");
+    for (const tool of ["Ask the tutor", "Notes", "Graph"]) await pastRail.getByRole("button", { name: tool }).waitFor({ timeout: 10_000 });
     await shot(page, "08a0b-read-lesson");
     await page.locator(".past-lesson").getByRole("button", { name: /^← / }).click();
     await page.locator(".plan-facts").waitFor({ timeout: 30_000 });

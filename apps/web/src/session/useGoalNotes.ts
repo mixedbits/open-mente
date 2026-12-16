@@ -15,6 +15,8 @@ export function useGoalNotes(slug: string, notes: NotesPanelState) {
   const [savedSeq, setSavedSeq] = useState(0);
   const [added, setAdded] = useState<AddedNote | null>(null);
   useEffect(() => {
+    // (No goal yet: the page is still reading what it shows.)
+    if (!slug) return;
     let live = true;
     api
       .getGoalNotebook(slug)
