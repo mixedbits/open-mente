@@ -74,7 +74,6 @@ export function App() {
         onSettings={() => setView("profile")}
         settings={isSettings(view)}
         onStanding={() => setView("standing")}
-        onMap={() => setView("map")}
         onNotebooks={() => setView("notebooks")}
         onQueue={() => setView("queue")}
         onHome={() => setView("home")}
