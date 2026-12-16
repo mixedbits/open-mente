@@ -57,6 +57,7 @@ export interface LearnerRow {
   timezone: string;
   grade: SchoolGrade | null;
   level: AdultLevel | null;
+  about: string | null;
   current: number;
 }
 
@@ -64,7 +65,7 @@ export interface LearnerRow {
  * Goals with the grade they are taught at (their own, else their learner's). A level past school (D127) is kept in
  * a column of its own beside the school grade, and stands where a grade would: one of the two is set, or neither.
  */
-export const GOALS = "SELECT g.*, COALESCE(g.grade, g.level, l.grade, l.level) AS audience_grade FROM goals g JOIN learners l ON l.id = g.learner_id";
+export const GOALS = "SELECT g.*, COALESCE(g.grade, g.level, l.grade, l.level) AS audience_grade, l.about AS learner_about FROM goals g JOIN learners l ON l.id = g.learner_id";
 
 /** The grade or level that is set of the two columns, or null. */
 export const gradeOf = (r: { grade: SchoolGrade | null; level: AdultLevel | null }): Grade | null => r.grade ?? r.level;
@@ -82,6 +83,7 @@ export interface GoalRow {
   grade: SchoolGrade | null;
   level: AdultLevel | null;
   audience_grade: Grade | null;
+  learner_about: string | null;
   slug: string;
   kind: GoalKind;
   statement: string;
@@ -110,6 +112,7 @@ export const toGoal = (r: GoalRow): Goal => ({
   learnerId: r.learner_id,
   grade: gradeOf(r),
   audienceGrade: r.audience_grade,
+  learnerAbout: r.learner_about,
   slug: r.slug,
   kind: r.kind,
   statement: r.statement,

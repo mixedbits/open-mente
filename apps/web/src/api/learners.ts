@@ -25,6 +25,8 @@ export interface Profile {
   slots: Slot[];
   /** A school grade or a level past school, or none. */
   grade?: Grade | null;
+  /** What the planner and the writers of lessons and problems are told about this learner (their interests, what helps). */
+  about?: string | null;
 }
 
 /** One of the people who learn with this app (D99); `current` is the one it is showing. */

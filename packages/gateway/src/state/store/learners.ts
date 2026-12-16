@@ -8,7 +8,7 @@ import { gradeColumns, gradeOf, type LearnerRow } from "./rows.ts";
 
 export function toLearner(ctx: StoreContext, row: LearnerRow): Learner {
   const slots = ctx.db.all<Slot>("SELECT weekday, start, minutes FROM slots WHERE learner_id = ? ORDER BY weekday, start", row.id);
-  return { id: row.id, name: row.name, language: row.language, timezone: row.timezone, grade: gradeOf(row), current: row.current === 1, slots };
+  return { id: row.id, name: row.name, language: row.language, timezone: row.timezone, grade: gradeOf(row), about: row.about, current: row.current === 1, slots };
 }
 
 export function listLearners(ctx: StoreContext): Learner[] {
@@ -60,7 +60,7 @@ export function addLearner(ctx: StoreContext, p: Profile): Learner {
     const id = randomUUID();
     const now = ctx.iso();
     ctx.db.run("UPDATE learners SET current = 0 WHERE current = 1");
-    ctx.db.run("INSERT INTO learners (id, name, language, timezone, grade, level, current, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)", id, p.name, p.language, p.timezone, ...gradeColumns(p.grade), now, now);
+    ctx.db.run("INSERT INTO learners (id, name, language, timezone, grade, level, about, current, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)", id, p.name, p.language, p.timezone, ...gradeColumns(p.grade), p.about ?? null, now, now);
     for (const s of p.slots) ctx.db.run("INSERT INTO slots (learner_id, weekday, start, minutes) VALUES (?, ?, ?, ?)", id, s.weekday, s.start, s.minutes);
     return ctx.store.getLearner(id);
   });
@@ -69,11 +69,10 @@ export function addLearner(ctx: StoreContext, p: Profile): Learner {
 export function updateLearner(ctx: StoreContext, id: string, p: Profile): Learner {
   return ctx.db.tx(() => {
     ctx.store.getLearner(id);
-    // The grade is kept when the caller doesn't speak of it (the study-times form before LR2, tests).
-    ctx.db.run(
-      `UPDATE learners SET name = ?, language = ?, timezone = ?, ${p.grade === undefined ? "" : "grade = ?, level = ?, "}updated_at = ? WHERE id = ?`,
-      ...[p.name, p.language, p.timezone, ...(p.grade === undefined ? [] : gradeColumns(p.grade)), ctx.iso(), id],
-    );
+    ctx.db.run("UPDATE learners SET name = ?, language = ?, timezone = ?, updated_at = ? WHERE id = ?", p.name, p.language, p.timezone, ctx.iso(), id);
+    // The grade and the note about them are kept when the caller doesn't speak of them (the study-times form before LR2, tests).
+    if (p.grade !== undefined) ctx.db.run("UPDATE learners SET grade = ?, level = ? WHERE id = ?", ...gradeColumns(p.grade), id);
+    if (p.about !== undefined) ctx.db.run("UPDATE learners SET about = ? WHERE id = ?", p.about, id);
     ctx.db.run("DELETE FROM slots WHERE learner_id = ?", id);
     for (const s of p.slots) ctx.db.run("INSERT INTO slots (learner_id, weekday, start, minutes) VALUES (?, ?, ?, ?)", id, s.weekday, s.start, s.minutes);
     return ctx.store.getLearner(id);
