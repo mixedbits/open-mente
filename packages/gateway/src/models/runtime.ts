@@ -266,7 +266,7 @@ export async function streamWithFallback(
         try {
           return { ...(await ask(pdf)), failures, sentPdf: true };
         } catch (err) {
-          const refused = !emitted && !options.signal?.aborted && err instanceof ModelCallError && isPdfRefusal(err.code);
+          const refused = !emitted && !options.signal?.aborted && err instanceof ModelCallError && isPdfRefusal(err.code, err.message);
           if (!refused || pdf.only) throw err;
           // Not sent to anyone again: this model is asked with the text, and so is whichever comes after it.
           pdf = undefined;

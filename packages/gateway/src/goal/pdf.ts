@@ -34,7 +34,7 @@ export interface GoalPdf {
   corrected: boolean;
   /** What the learner chose; null: they were never shown the choice, so only text is sent. */
   send: PlanFrom | null;
-  /** The provider they were told the PDF goes to, by id. Another one is sent text until they are asked again. */
+  /** Who they were told the PDF goes to (`PdfReader.id`). Another one is sent text until they are asked again. */
   sendTo: string | null;
 }
 
@@ -97,34 +97,58 @@ export interface ReaderContext {
   openrouter?: OpenRouterPrices | undefined;
 }
 
-/** Who a PDF would be sent to: one provider, and those of the planner's models that are its own and read PDFs. */
+/** Who a PDF would be sent to, and those of the planner's models that are theirs and read PDFs. */
 export interface PdfReader {
-  provider: ProviderInfo;
+  /** The provider's id; through OpenRouter, with the company whose model it is ("openrouter/google"). */
+  id: string;
+  /** As the learner is told. */
+  label: string;
   models: string[];
+}
+
+type ModelRef = NonNullable<ReturnType<typeof parseModelRef>>;
+
+function readerId({ provider, model }: ModelRef): string {
+  return provider === "openrouter" ? `openrouter/${model.split("/")[0]!.replace(/^~/, "")}` : provider;
+}
+
+function readerLabel({ model }: ModelRef, provider: ProviderInfo): string {
+  return provider.id === "openrouter" ? `OpenRouter, and whoever runs ${model} for it,` : provider.label;
+}
+
+/** The planner's first model. */
+function firstPlanner(config: Config): ModelRef | null {
+  const ref = chainFor(config, "planner")[0];
+  return ref ? parseModelRef(ref) : null;
+}
+
+/** Whether it is known if the planner's model reads PDFs: for OpenAI's and OpenRouter's, OpenRouter's list says, and it can be out of reach. */
+export async function readerIsKnown({ config, openrouter }: ReaderContext): Promise<boolean> {
+  const first = firstPlanner(config);
+  return !first || (await readsPdfs(first.provider, first.model, openrouter)) !== null;
 }
 
 /**
  * Who would be sent the PDF: the provider of the planner's model, when that model can take this file; else null, and
- * only text can be sent. The planner's first model decides: its provider is the one the learner is told. A model that
- * stands in for it is sent the file only where it is the same provider's.
+ * only text can be sent. The planner's first model decides: the learner is told who it belongs to. A model that stands
+ * in for it is sent the file only where it belongs to the same.
  */
 export async function pdfReader({ config, openrouter }: ReaderContext, pdf: Pick<GoalPdf, "pages" | "encrypted">): Promise<PdfReader | null> {
-  const chain = chainFor(config, "planner");
-  const first = chain[0] ? parseModelRef(chain[0]) : null;
+  const first = firstPlanner(config);
   const provider = first ? resolveProvider(first.provider, config.models.providers) : undefined;
   if (!first || !provider || pdf.encrypted || !pdfSupport(provider, pdf.pages)) return null;
   if (!(await readsPdfs(first.provider, first.model, openrouter))) return null;
   const models = [];
-  for (const ref of chain) {
+  for (const ref of chainFor(config, "planner")) {
     const parsed = parseModelRef(ref);
-    if (parsed?.provider === first.provider && (await readsPdfs(parsed.provider, parsed.model, openrouter))) models.push(ref);
+    if (parsed && readerId(parsed) === readerId(first) && (await readsPdfs(parsed.provider, parsed.model, openrouter))) models.push(ref);
   }
-  return { provider, models };
+  return { id: readerId(first), label: readerLabel(first, provider), models };
 }
 
-/** What the learner chose, as it stands for this provider: agreeing to send the PDF to one isn't agreeing to send it to another. */
-export function choiceFor(pdf: GoalPdf, provider: ProviderInfo): PlanFrom | null {
-  if (pdf.send === "pdf" && pdf.sendTo !== provider.id) return null;
+/** What the learner chose, as it stands for this reader: agreeing to send the PDF to one isn't agreeing to send it to another. */
+export function choiceFor(pdf: GoalPdf, reader: PdfReader): PlanFrom | null {
+  if (pdf.send === "pdf" && pdf.sendTo !== reader.id) return null;
   return pdf.send;
 }
 
@@ -135,7 +159,7 @@ export function choiceFor(pdf: GoalPdf, provider: ProviderInfo): PlanFrom | null
 export async function pdfToSend(store: Store, ctx: ReaderContext, goal: Goal): Promise<{ pdf: GoalPdf; reader: PdfReader } | null> {
   const pdf = goal.space ? null : goalPdf(store, goal.id);
   const reader = pdf && (await pdfReader(ctx, pdf));
-  if (!reader || choiceFor(pdf, reader.provider) !== "pdf") return null;
+  if (!reader || choiceFor(pdf, reader) !== "pdf") return null;
   return { pdf, reader };
 }
 
@@ -153,6 +177,9 @@ export function hasOutline(store: Store, goal: Goal): boolean {
 /** Why a scan's goal can't be planned as things are. */
 export const SCAN_NOT_READ =
   "This goal's document is a scan, with no text in it, so it has to be sent as a PDF. That takes a planning model that reads PDFs (Claude, Gemini and most GPT models do; Settings, Model), and a PDF that isn't locked or too long: 100 pages, or 1,000 for Gemini. If the model was changed, build the roadmap from the goal's page: it says who the scan goes to now.";
+
+/** A scan's goal, while it can't be known whether the planner's model reads PDFs. */
+export const SCAN_UNSURE = "This goal's document is a scan, and whether your planning model can read it couldn't be checked: OpenRouter's list of models can't be reached. Try again in a few minutes.";
 
 /** The scan was to be sent, but its file is gone from this computer. */
 export const SCAN_LOST = "The scan this goal is planned from couldn't be read from this computer. Make the goal again with it.";

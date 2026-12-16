@@ -1,3 +1,4 @@
+import { readerIsKnown } from "../goal/pdf.ts";
 import { planningChars } from "../space/space.ts";
 import { lessonDocumentTokens } from "../goal/document.ts";
 import { estimateGoalPlan, goalPdfChoice, pdfChoice } from "../goal/plan-estimate.ts";
@@ -219,7 +220,9 @@ const PdfChoiceBody = z.strictObject({ pages: z.number().int().min(1).max(100_00
 async function sendPdfChoice(ctx: UsageContext): Promise<void> {
   const body = PdfChoiceBody.parse(await readJsonBody(ctx.req));
   const config = await loadConfig(ctx.home);
-  sendJson(ctx.res, 200, { choice: await pdfChoice(estimateContext(ctx, config), body, body.textChars) });
+  const readers = estimateContext(ctx, config);
+  // `known`: false when it couldn't be found out whether the model reads PDFs, so the form asks again.
+  sendJson(ctx.res, 200, { choice: await pdfChoice(readers, body, body.textChars), known: await readerIsKnown(readers) });
 }
 
 const TestEstimateBody = z.strictObject({ provider: z.string().min(1).max(100), model: z.string().min(1).max(200) });

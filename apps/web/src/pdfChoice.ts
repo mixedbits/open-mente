@@ -34,7 +34,7 @@ export const TEXT_TOO_SHORT = "The text in the box is too short to plan your roa
 export function pdfProblem(pdf: ChosenPdf | null, box: string, choice: PdfChoice | null | undefined): string | null {
   if (!pdf || box.trim().length >= MIN_TEXT) return null;
   if (box.trim() || !isScan(pdf)) return TEXT_TOO_SHORT;
-  if (choice === undefined) return "Still checking whether your planning model can read this scan. Try again in a moment.";
+  if (choice === undefined) return "Still checking whether your planning model can read this scan. Try again in a moment, or paste the text in the box.";
   return choice ? null : SCAN_NEEDS;
 }
 

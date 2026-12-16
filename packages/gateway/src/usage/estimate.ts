@@ -233,9 +233,9 @@ export const PDF_PAGE_TOKENS = 3800;
 
 /**
  * Gemini's: 560 a page for its picture, and the text in it isn't charged (Google's document processing page, 2026-12-16).
- * OpenAI publishes no figure for a page, and OpenRouter's depends on the model: they are counted as Claude's.
+ * OpenAI publishes no figure for a page: it, and others through OpenRouter, are counted as Claude's.
  */
-const PAGE_TOKENS: Record<string, number> = { google: 560 };
+const PAGE_TOKENS: Record<string, number> = { google: 560, "openrouter/google": 560 };
 
 /**
  * Building a roadmap once from a goal's own document (D133): the PDF itself, by its pages, or its text. The learner's

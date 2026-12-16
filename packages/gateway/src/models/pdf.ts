@@ -89,13 +89,14 @@ const PDF_SUPPORT: Record<string, PdfSupport> = {
 
 /**
  * Whether a model reads PDFs. Claude's and Gemini's do; for OpenRouter's, and for OpenAI's by their OpenRouter names, its
- * list of models says. A model nothing is known about doesn't.
+ * list of models says (null while that can't be had). A model nothing is known about doesn't.
  */
-export async function readsPdfs(provider: string, model: string, openrouter: OpenRouterPrices | undefined): Promise<boolean> {
+export async function readsPdfs(provider: string, model: string, openrouter: OpenRouterPrices | undefined): Promise<boolean | null> {
   if (provider === "anthropic") return /claude/i.test(model);
   if (provider === "google") return /gemini/i.test(model);
-  if (provider === "openrouter") return (await openrouter?.readsFiles(model)) ?? false;
-  if (provider === "openai") return (await openrouter?.readsFiles(`openai/${model}`)) ?? false;
+  // (Its own routers, like openrouter/auto, can pick any company's model: none could be named.)
+  if (provider === "openrouter") return model.startsWith("openrouter/") ? false : ((await openrouter?.readsFiles(model)) ?? null);
+  if (provider === "openai") return (await openrouter?.readsFiles(`openai/${model}`)) ?? null;
   return false;
 }
 
@@ -119,8 +120,9 @@ export function pdfSupport(provider: ProviderInfo, pages: number): PdfSupport | 
  * Errors after which the same model is asked again without the file: the request wasn't accepted (400), was too big
  * (413), or was over the account's tokens a minute (429), which a long PDF can be by itself where its text is not.
  */
-const REFUSED = new Set(["400", "413", "429"]);
+const REFUSED = ["400", "413", "429"];
 
-export function isPdfRefusal(code: string | undefined): boolean {
-  return code !== undefined && REFUSED.has(code);
+/** `code` is the status, or OpenAI's own word for the error ("context_length_exceeded"); then the status starts the message. */
+export function isPdfRefusal(code: string | undefined, message: string): boolean {
+  return REFUSED.some((status) => code === status || message.startsWith(`${status} `));
 }

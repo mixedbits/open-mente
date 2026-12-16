@@ -61,7 +61,7 @@ const OWN_ADDRESSES = ["https://api.anthropic.com", "https://api.openai.com", "h
 /** OpenRouter's list: what says which of its models, and of OpenAI's, read PDFs. */
 let models: OpenRouterPrices;
 const listed = (id: string, ...reads: string[]) => ({ id, architecture: { input_modalities: ["text", ...reads] } });
-const OPENROUTER_MODELS = [listed("openai/gpt-6.3-astra", "image", "file"), listed("openai/gpt-oss-120b"), listed("google/gemini-4-neon", "image", "file"), listed("meta/llama-5", "image")];
+const OPENROUTER_MODELS = [listed("openai/gpt-6.3-astra", "image", "file"), listed("openai/gpt-oss-120b"), listed("google/gemini-4-neon", "image", "file"), listed("meta/llama-5", "image"), listed("x-ai/grok-6", "image", "file"), listed("openrouter/auto", "image", "file")];
 /** What the next requests are answered with: a status to fail with, or a reply's text. With none left: the roadmap. */
 let answers: (number | string)[];
 
@@ -129,7 +129,9 @@ beforeEach(async () => {
       const answer = answers.shift() ?? ROADMAP;
       if (typeof answer === "number") {
         res.writeHead(answer, { "content-type": "application/json" });
-        res.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "Not this one." } }));
+        // (OpenAI names the error too, and the library passes that on in place of the status.)
+        const code = req.url?.includes("/responses") ? { code: answer === 429 ? "rate_limit_exceeded" : "context_length_exceeded" } : {};
+        res.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "Not this one.", ...code } }));
       } else if (req.url?.includes("/messages")) answerAsClaude(res, answer);
       else if (req.url?.includes("/responses")) answerAsOpenAI(res, answer);
       else if (req.url?.includes("streamGenerateContent")) answerAsGemini(res, answer);
@@ -369,7 +371,7 @@ describe("OpenAI, Gemini and OpenRouter (PF2)", () => {
   /** The whole body of a request, in its provider's own shape. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const bodyOf = (a: Asked) => a.body as any;
-  const READERS = [["openai", "openai/gpt-6.3-astra"], ["google", "google/gemini-4-neon"], ["openrouter", "openrouter/google/gemini-4-neon"]] as const;
+  const READERS = [["openai", "openai/gpt-6.3-astra"], ["google", "google/gemini-4-neon"], ["openrouter/google", "openrouter/google/gemini-4-neon"]] as const;
 
   it("OpenAI is sent it as an input file, before the text", async () => {
     await useModels("openai/gpt-6.3-astra");
@@ -388,12 +390,53 @@ describe("OpenAI, Gemini and OpenRouter (PF2)", () => {
 
   it("OpenRouter is sent it for the model to read itself, never for another company to", async () => {
     await useModels("openrouter/google/gemini-4-neon");
-    await build(await goalFor("openrouter"));
+    await build(await goalFor("openrouter/google"));
     expect(toHosts).toEqual(["openrouter.ai"]);
     const body = bodyOf(asked[0]!);
     const message = body.messages.find((m: { role: string }) => m.role === "user");
     expect(message.content).toEqual([{ type: "file", file: { filename: "algebra.pdf", file_data: DATA_URL } }, { type: "text", text: attached }]);
     expect(body.plugins).toEqual([{ id: "file-parser", pdf: { engine: "native" } }]);
+  });
+
+  it.each([413, 429])("OpenAI's own name for an error (%i) is still a refusal", async (status) => {
+    await useModels("openai/gpt-6.3-astra");
+    answers = [status];
+    await build(await goalFor("openai"));
+    expect(asked.map(hasFile)).toEqual([true, false]);
+  });
+
+  it("a dated snapshot, or a way to run a model, reads what its model reads", async () => {
+    for (const [provider, model] of [["openai", "openai/gpt-6.3-astra-2026-11-03"], ["openrouter/google", "openrouter/google/gemini-4-neon:nitro"]] as const) {
+      await useModels(model);
+      await build(await goalFor(provider));
+    }
+    expect(asked.map(hasFile)).toEqual([true, true]);
+  });
+
+  it("through OpenRouter, another company's model asks again, and isn't sent it as a stand-in", async () => {
+    const goal = await goalFor("openrouter/google");
+    await useModels("openrouter/x-ai/grok-6");
+    await build(goal);
+    await useModels("openrouter/google/gemini-4-neon", ["openrouter/x-ai/grok-6"]);
+    answers = [500];
+    await build(goal);
+    expect(asked.map(hasFile)).toEqual([false, true, false]);
+  });
+
+  it("says so, and asks again, while OpenRouter's list can't be had", async () => {
+    let tries = 0;
+    models = new OpenRouterPrices(async () => {
+      tries++;
+      throw new Error("offline");
+    });
+    await useModels("openai/gpt-6.3-astra");
+    const scan = store.createGoal({ kind: "course", statement: "Scanned", weeklyHours: 4, targetLevel: "working", mode: "relaxed", language: "en" });
+    await keepPdf(scan, { sendTo: "openai" });
+    const end = await planBuilder({ store, streamer: createStreamer(), home, openrouterPrices: models })(scan, null, new AbortController().signal, () => {});
+    expect(end).toMatchObject({ type: "error", message: expect.stringMatching(/couldn't be checked/) });
+    expect(asked).toEqual([]);
+    // A failure is remembered for a while: the pages that ask don't each wait for it.
+    expect(tries).toBe(1);
   });
 
   it.each(READERS)("%s: a refusal goes on with the text, and for a scan ends the build", async (provider, model) => {
@@ -410,7 +453,7 @@ describe("OpenAI, Gemini and OpenRouter (PF2)", () => {
   });
 
   it("only models that read files are sent it: the text where OpenRouter's list says no, or can't be had", async () => {
-    for (const [provider, model] of [["openai", "openai/gpt-oss-120b"], ["openai", "openai/unheard-of"], ["openrouter", "openrouter/meta/llama-5"]] as const) {
+    for (const [provider, model] of [["openai", "openai/gpt-oss-120b"], ["openai", "openai/unheard-of"], ["openrouter/meta", "openrouter/meta/llama-5"], ["openrouter/openrouter", "openrouter/openrouter/auto"]] as const) {
       await useModels(model);
       await build(await goalFor(provider));
     }
@@ -419,7 +462,7 @@ describe("OpenAI, Gemini and OpenRouter (PF2)", () => {
     });
     await useModels("openai/gpt-6.3-astra");
     await build(await goalFor("openai"));
-    expect(asked).toHaveLength(4);
+    expect(asked).toHaveLength(5);
     expect(asked.some(hasFile)).toBe(false);
   });
 
@@ -455,7 +498,7 @@ describe("OpenAI, Gemini and OpenRouter (PF2)", () => {
     expect(await ask(1001)).toBeNull();
     const gemini = await ask(100);
     await useModels("openrouter/google/gemini-4-neon");
-    expect(await ask(100)).toMatchObject({ provider: "OpenRouter and the company that runs the model", providerId: "openrouter" });
+    expect(await ask(100)).toMatchObject({ provider: "OpenRouter, and whoever runs google/gemini-4-neon for it,", providerId: "openrouter/google", pdf: { tokens: gemini.pdf.tokens } });
     expect(await ask(101)).toBeNull();
     await useModels("openai/gpt-6.3-astra");
     expect((await ask(100)).pdf.tokens[0]).toBeGreaterThan(gemini.pdf.tokens[0]);

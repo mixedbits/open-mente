@@ -1,7 +1,7 @@
 import { loadConfig, type Config } from "../config.ts";
 import { modelErrorMessage, throttleWriting } from "../api/plan-context.ts";
 import { planningSourcesWithDocument } from "../goal/document.ts";
-import { isScan, pdfToSend, planningPdf, SCAN_LOST, SCAN_NOT_READ } from "../goal/pdf.ts";
+import { isScan, pdfToSend, planningPdf, readerIsKnown, SCAN_LOST, SCAN_NOT_READ, SCAN_UNSURE, type ReaderContext } from "../goal/pdf.ts";
 import { CancelledError, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { checkPath, planningRules, planningSources } from "../space/space.ts";
 import { plannerKnown } from "../standing/next.ts";
@@ -47,7 +47,7 @@ export async function runPlanBuild(
     const readers = { config, openrouter: deps.openrouterPrices };
     const pdf = await planningPdf(store, deps.home, readers, goal);
     // Nothing to read: planned without its document, the roadmap would only look as if it followed it.
-    if (!pdf && isScan(store, goal)) return { type: "error", message: (await pdfToSend(store, readers, goal)) ? SCAN_LOST : SCAN_NOT_READ };
+    if (!pdf && isScan(store, goal)) return { type: "error", message: await whyNotSent(store, readers, goal) };
     const { sentPdf, ...result } = await generatePlan({
       streamer: deps.streamer,
       config,
@@ -80,6 +80,12 @@ export async function runPlanBuild(
     console.error("[gateway] planning failed", err);
     return { type: "error", message: "Planning failed unexpectedly." };
   }
+}
+
+/** Why a goal's scan isn't being sent. */
+async function whyNotSent(store: Store, readers: ReaderContext, goal: Goal): Promise<string> {
+  if (await pdfToSend(store, readers, goal)) return SCAN_LOST;
+  return (await readerIsKnown(readers)) ? SCAN_NOT_READ : SCAN_UNSURE;
 }
 
 /** For the journal: whether the model was sent the goal's PDF, when it was to be (D133). */
