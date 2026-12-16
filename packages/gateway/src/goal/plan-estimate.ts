@@ -2,7 +2,7 @@ import { planningChars } from "../space/space.ts";
 import type { Goal, Store } from "../state/store.ts";
 import { estimatePlan, estimatePlanFrom, type Estimate, type EstimateContext } from "../usage/estimate.ts";
 import { planningTextChars } from "./document.ts";
-import { goalPdf, pdfReader, pdfToSend, type GoalPdf, type PlanFrom } from "./pdf.ts";
+import { goalPdf, isScan, pdfReader, pdfToSend, type GoalPdf, type PlanFrom } from "./pdf.ts";
 
 /** What building this goal's roadmap costs as things are set: the PDF's pages where the PDF is sent, else the text it is planned from. */
 export function estimateGoalPlan(store: Store, ctx: EstimateContext, goal: Goal): Promise<Estimate> {
@@ -32,9 +32,9 @@ export async function pdfChoice(ctx: EstimateContext, pdf: Pick<GoalPdf, "pages"
 }
 
 /** The choice for the PDF kept with a goal, and what the learner chose (null: not asked yet). */
-export async function goalPdfChoice(store: Store, ctx: EstimateContext, goal: Goal): Promise<(PdfChoice & { name: string; corrected: boolean; send: PlanFrom | null }) | null> {
+export async function goalPdfChoice(store: Store, ctx: EstimateContext, goal: Goal): Promise<(PdfChoice & { name: string; corrected: boolean; scan: boolean; send: PlanFrom | null }) | null> {
   const pdf = goal.space ? null : goalPdf(store, goal.id);
   if (!pdf) return null;
   const choice = await pdfChoice(ctx, pdf, planningTextChars(store, goal.id));
-  return choice && { ...choice, name: pdf.name, corrected: pdf.corrected, send: pdf.send };
+  return choice && { ...choice, name: pdf.name, corrected: pdf.corrected, scan: isScan(store, goal), send: pdf.send };
 }

@@ -17,7 +17,7 @@ import { statePath } from "../state/db.ts";
 import { Store, type Goal, type GoalInput } from "../state/store.ts";
 import { UsageLedger } from "../usage/ledger.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
-import { goalPdf, pdfsDir, savePdf } from "./pdf.ts";
+import { goalPdf, hasOutline, pdfsDir, savePdf } from "./pdf.ts";
 
 /**
  * A goal's PDF, from its upload to the request the planner's model gets (D133). The real model library is used: the
@@ -322,6 +322,64 @@ describe("what the planner's model is sent (D133)", () => {
     expect(hasFile(asked[0]!)).toBe(false);
     expect(said).toHaveBeenCalledOnce();
     said.mockRestore();
+  });
+});
+
+describe("a scan: a PDF with no text in it (PF3)", () => {
+  const scanned = async (kind: GoalInput["kind"] = "competence") => {
+    const goal = store.createGoal({ kind, statement: `Linear algebra (${kind})`, weeklyHours: 4, targetLevel: "working", mode: "relaxed", language: "en" });
+    await keepPdf(goal);
+    return goal;
+  };
+  const buildEnd = (goal: Goal) => planBuilder({ store, streamer: createStreamer(), home })(goal, null, new AbortController().signal, () => {});
+
+  it("is sent itself, named as the document it is", async () => {
+    await build(await scanned());
+    const course = await scanned("course");
+    await build(course);
+    expect(asked.map(hasFile)).toEqual([true, true]);
+    expect(textOf(asked[0]!)).toContain("--- Your document (notes) ---");
+    expect(textOf(asked[1]!)).toContain("--- Course syllabus (syllabus) ---");
+    expect((await send("GET", `/api/goals/${course.slug}/estimate`)).body.pdf).toMatchObject({ scan: true, send: "pdf" });
+  });
+
+  it("is never planned without: no model is asked where none can read it", async () => {
+    const goal = await scanned();
+    await useModels("other/some-model", ["anthropic/claude-opus-5-5"]);
+    expect(await buildEnd(goal)).toMatchObject({ type: "error", message: expect.stringMatching(/is a scan/) });
+    await useModels("anthropic/claude-opus-5-5");
+    await keepPdf(goal, { pages: 101 });
+    expect(await buildEnd(goal)).toMatchObject({ type: "error", message: expect.stringMatching(/at most 100 pages/) });
+    await keepPdf(goal);
+    await rm(pdfsDir(home), { recursive: true });
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await buildEnd(goal)).toMatchObject({ type: "error", message: expect.stringMatching(/couldn't be read from this computer/) });
+    said.mockRestore();
+    expect(asked).toEqual([]);
+  });
+
+  it("ends the build when it is refused: not asked again without it, nor of a model that can't read it", async () => {
+    await useModels("anthropic/claude-opus-5-5", ["other/some-model"]);
+    const goal = await scanned();
+    answers = [400];
+    expect(await buildEnd(goal)).toMatchObject({ type: "error", message: expect.stringContaining("Not this one.") });
+    expect(asked.map(hasFile)).toEqual([true]);
+  });
+
+  it("is a course's syllabus, whose units its lessons are told, and only a document to learn from elsewhere", async () => {
+    expect(hasOutline(store, await scanned("course"))).toBe(true);
+    expect(hasOutline(store, await scanned("exam"))).toBe(true);
+    expect(hasOutline(store, await scanned())).toBe(false);
+    expect(hasOutline(store, makeGoal("course"))).toBe(true);
+  });
+
+  it("is an ordinary document once text is typed for it", async () => {
+    const goal = makeGoal();
+    await keepPdf(goal, { corrected: true, send: null });
+    await build(goal);
+    expect(hasFile(asked[0]!)).toBe(false);
+    expect(textOf(asked[0]!)).toContain("The text in the box");
+    expect((await send("GET", `/api/goals/${goal.slug}/estimate`)).body.pdf.scan).toBe(false);
   });
 });
 

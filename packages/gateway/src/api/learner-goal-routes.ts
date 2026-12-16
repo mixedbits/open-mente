@@ -2,6 +2,7 @@ import { removeFigureFiles } from "../goal/document.ts";
 import { removePdfFile } from "../goal/pdf.ts";
 import { planBuildsFor } from "../planner/builds.ts";
 import { atLeastProficient } from "../state/mastery.ts";
+import { documentSourceFor } from "../goal/source.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -73,13 +74,6 @@ function progressOf(store: Store, goal: Goal): number {
   return required.filter((c) => atLeastProficient(c.status)).length / required.length;
 }
 
-/** How a document pasted with a new goal is kept. Courses and exams: the syllabus or spec. Other goals: the learner's own document to build from. */
-function pastedSourceFor(goal: Goal) {
-  if (goal.kind === "exam") return { kind: "exam_spec", title: "Exam specification" } as const;
-  if (goal.kind === "course") return { kind: "syllabus", title: "Course syllabus" } as const;
-  return { kind: "notes", title: "Your document" } as const;
-}
-
 /** POST /api/goals */
 async function createGoal({ req, res, home }: RouteContext, store: Store): Promise<void> {
   const body = GoalSchema.parse(await readJsonBody(req));
@@ -88,7 +82,7 @@ async function createGoal({ req, res, home }: RouteContext, store: Store): Promi
   const { sourceText, ...goalInput } = body;
   const goal = store.createGoal({ ...goalInput, language: body.language ?? profile.language });
   if (sourceText && sourceText.length >= 20) {
-    const source = pastedSourceFor(goal);
+    const source = documentSourceFor(goal);
     store.setSource(goal.id, source.kind, source.title, sourceText);
   }
   const workspace = await writeGoalWorkspace(store, home, goal.id);

@@ -1,5 +1,6 @@
 import { sourcesFor, sourcesPrompt, sourceTextsFor, type LessonSource } from "../library/library.ts";
 import { documentForConcept } from "../goal/document.ts";
+import { hasOutline } from "../goal/pdf.ts";
 import type { LessonReport } from "./correct.ts";
 import { tutorBrief } from "../standing/transcript.ts";
 import { notesPrompt } from "../notes/notes.ts";
@@ -492,7 +493,7 @@ export class SessionPreparer {
           ...(fromDocument?.figures.length ? { figures: fromDocument.figures } : {}),
           // The syllabus unit or exam area the planner tied this concept to: only for a goal that has a syllabus or
           // exam specification of the learner's own (without one, the planner's units are its own invention).
-          standard: store.sources(goal.id).some((s) => s.kind === "syllabus" || s.kind === "exam_spec")
+          standard: hasOutline(store, goal)
             ? (store.db.get<{ anchor_ref: string | null }>("SELECT anchor_ref FROM concepts WHERE id = ?", concept.id)?.anchor_ref ?? null)
             : null,
         });

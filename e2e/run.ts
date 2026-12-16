@@ -381,6 +381,14 @@ try {
   log("goal form: the draft typed is kept across a reload");
   // Start from a document: a PDF read in the browser fills the field the planner reads.
   if (!(science || programming || history || writing || artGoal || skill)) {
+    // PF3: a scan (a page with a picture and no text) is taken too: there is only the PDF to send, and no text to choose.
+    const fileInput = page.locator(".file-text input[type=file]").first();
+    await fileInput.setInputFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: makePdf([], " ") });
+    await page.getByText(/scan\.pdf is a scan: 1 page with no text in it/).waitFor({ timeout: 20_000 });
+    await page.getByText(/Your roadmap is planned from the scan itself/).waitFor({ timeout: 10_000 });
+    if (await page.locator(".option", { hasText: "Send the text only" }).count()) throw new Error("a scan has no text to send instead");
+    await shot(page, "01a2-scan");
+    log("a scan is taken, to be sent itself");
     const pdf = makePdf(["My reading list", "1. Limits and continuity", "2. The derivative as a rate of change", "3. The chain rule"], "Figure 1: A secant line through two points of a curve, approaching the tangent as a limit.");
     await page.locator(".file-text input[type=file]").first().setInputFiles({ name: "reading-list.pdf", mimeType: "application/pdf", buffer: pdf });
     await page.getByText(/Read \d+ characters from 1 page of reading-list\.pdf/).waitFor({ timeout: 20_000 });
