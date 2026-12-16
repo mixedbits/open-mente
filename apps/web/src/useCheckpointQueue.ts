@@ -28,9 +28,9 @@ function statusOf(view: LessonQueueView, item: QueueItem): CheckpointStatus {
  * A check made through the lesson queue, so it keeps being made whatever page is open: a milestone's checkpoint (CQ1),
  * or with no milestone the goal's starting-point check (PQ2).
  *
- * Once `go` is set (the learner pressed Start, with the pledge where one is needed), the checkpoint is put in the
+ * Once `go` is set (the learner pressed Start, with the pledge where one is needed), the check is put in the
  * queue, once, and every couple of seconds the queue's item for it is looked at:
- * - ready: the page takes the checkpoint (`onReady`), and the item is taken out of the queue;
+ * - ready: the page takes the check (`onReady`), and the item is taken out of the queue;
  * - waiting, being made or failed: the status says so;
  * - gone before it was ready (the learner cancelled it): the status is "stopped", and `retry` puts it in again.
  */

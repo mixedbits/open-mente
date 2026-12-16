@@ -668,8 +668,9 @@ try {
     // Math answers load the visual editor on demand.
     await firstQ.locator('math-field, input[aria-label="Your answer"], textarea[aria-label="Your answer"], .option').first().waitFor({ timeout: 15_000 }).catch(() => {});
     const input = firstQ.locator('input[aria-label="Your answer"], textarea[aria-label="Your answer"]');
-    if (await typeMath(page, firstQ, "2x")) log("starting-point check answered in the math editor");
-    else if (await input.count()) await input.first().fill("2x");
+    // (A number reads as an answer to any problem; "2x" doesn't where the problem has no x.)
+    if (await typeMath(page, firstQ, "1")) log("starting-point check answered in the math editor");
+    else if (await input.count()) await input.first().fill("1");
     else if (await firstQ.locator(".option").count()) await firstQ.locator(".option").first().click();
     await firstQ.getByRole("button", { name: "Submit answer" }).click();
     await firstQ.getByText(/Answer recorded/).first().waitFor({ timeout: 120_000 });

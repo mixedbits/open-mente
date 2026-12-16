@@ -103,7 +103,10 @@ function startingPointText(open: boolean, making: QueueItem | null): string {
 
 function StartingPoint({ assess, openOf, onAssessment, making }: { assess: NonNullable<Assessments["assess"]>; openOf: Assessments["openOf"]; onAssessment: (start: AssessmentStart) => void; /** Its item in the queue, while it is made there (PQ2). */ making: QueueItem | null }) {
   const open = openOf("diagnostic");
-  const startOrFollow = () => onAssessment(open ? { id: open.id } : { kind: "diagnostic" });
+  const startOrFollow = () => {
+    if (open) onAssessment({ id: open.id });
+    else onAssessment({ kind: "diagnostic", following: !!making });
+  };
   let label = "Start the check";
   if (open) label = "Continue";
   else if (making) label = "Open";

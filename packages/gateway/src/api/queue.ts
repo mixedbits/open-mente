@@ -70,7 +70,7 @@ export async function handleQueue(deps: SessionDeps & AssessmentDeps, req: Incom
     const queued = deps.lessonQueue?.building();
     // (A roadmap the queue is building is among the roadmaps above.)
     // (A check with no milestone is the starting-point check: it is named so on the page, from an empty "what".)
-    if (queued?.kind === "checkpoint") items.push({ kind: "checkpoint", what: queued.milestoneTitle ?? "" });
+    if (queued?.kind === "checkpoint") items.push({ kind: "checkpoint", what: queued.context ? (queued.milestoneTitle ?? "a milestone") : "" });
     else if (queued && queued.kind !== "plan") items.push({ kind: "queued", what: queued.conceptTitle ?? "a lesson" });
     sendJson(res, 200, { items });
     return true;

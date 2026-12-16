@@ -262,4 +262,14 @@ describe("the starting-point check in the queue (PQ2)", () => {
     expect(nothing.status).toBe(409);
     expect(nothing.body.message).toMatch(/nothing left to place out of/);
   });
+
+  it("leaves the queue when the roadmap it was for is gone, or its milestone is (review of PQ2)", async () => {
+    queue.hold(true);
+    await askStart();
+    await ask();
+    // The roadmap reopened: concepts and milestones go.
+    store.db.run("DELETE FROM milestones WHERE goal_id = ?", goal.id);
+    store.db.run("DELETE FROM concepts WHERE goal_id = ?", goal.id);
+    expect(await list()).toEqual([]);
+  });
 });

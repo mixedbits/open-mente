@@ -11,7 +11,11 @@ import { openingText, queueTitle, waitHint } from "./queueItems.ts";
 import { useCheckpointQueue } from "./useCheckpointQueue.ts";
 import { useCheckTools } from "./CheckTools.tsx";
 
-export type AssessmentStart = { id: string } | { kind: "diagnostic" } | { kind: "checkpoint"; milestoneId: string };
+/**
+ * Which check the page is for: one already made (by its id), or one to make: the starting-point check or a milestone's
+ * checkpoint. `following`: it is already in the queue, so the page follows it rather than offering Start (PQ2).
+ */
+export type AssessmentStart = { id: string } | { kind: "diagnostic"; following?: boolean } | { kind: "checkpoint"; milestoneId: string };
 
 const pct = (s: number) => `${Math.round(s * 100)}%`;
 
@@ -25,7 +29,7 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   // A new assessment starts only when the learner says so (with a pledge where required, M6b).
-  const [go, setGo] = useState("id" in start);
+  const [go, setGo] = useState("id" in start || ("following" in start && !!start.following));
   const [pledgeRequired, setPledgeRequired] = useState<boolean | null>(null);
   const [startCost, setStartCost] = useState<Estimate | null>(null);
   const [pledge, setPledge] = useState(false);
