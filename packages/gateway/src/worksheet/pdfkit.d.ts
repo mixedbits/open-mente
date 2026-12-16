@@ -14,7 +14,6 @@ declare module "bidi-js" {
   interface Bidi {
     getEmbeddingLevels(text: string, direction?: "ltr" | "rtl"): Levels;
     getMirroredCharacter(char: string): string | null;
-    getBidiCharTypeName(char: string): string;
   }
   const bidiFactory: () => Bidi;
   export default bidiFactory;

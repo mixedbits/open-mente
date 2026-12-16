@@ -1,4 +1,4 @@
-import type { Face, Fonts, TextStyle } from "./fonts.ts";
+import type { Face, Fonts, Picture, TextStyle } from "./fonts.ts";
 
 /** US Letter, in points, with the margins of every sheet. */
 const CM = 72 / 2.54;
@@ -94,8 +94,8 @@ export class Page {
     this.doc.moveTo(left, y).lineTo(left + width, y).lineWidth(thickness).undash().stroke(color);
   }
 
-  picture(png: Buffer, x: number, y: number, side: number): void {
-    this.doc.image(png, x, y, { fit: [side, side] });
+  picture(picture: Picture, x: number, y: number, side: number): void {
+    this.doc.image(picture, x, y, { fit: [side, side] });
   }
 
   /** Put rows on the page, one after the other. What is kept together starts a new page rather than be split, if a page can hold it. */

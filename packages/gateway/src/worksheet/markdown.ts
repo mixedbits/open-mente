@@ -151,6 +151,10 @@ function columnAligns(rule: string): Align[] {
   });
 }
 
+/** A table of more cells than this is no table a worksheet has: it is shown as the text it is. */
+const TABLE_CELLS = 600;
+const isSmallTable = (rows: string[]): boolean => tableCells(rows[0]!).length * rows.length <= TABLE_CELLS;
+
 /** A Markdown table (T32): the first row as its header; a short row is filled out with empty cells, a long one cut to the header's width. */
 function readTable(rows: string[], draw: DrawMath): Block {
   const head = tableCells(rows[0]!);
@@ -171,7 +175,7 @@ function readProse(prose: string, draw: DrawMath): Block[] {
     for (const para of piece.split(/\n\s*\n/)) {
       const lines = para.split("\n").map((l) => l.trim()).filter(Boolean);
       // A table (T32) is laid out as one, and the lines around it as the paragraph they are.
-      for (const run of tableRuns(lines)) blocks.push(run.table ? readTable(run.lines, draw) : readParagraph(run.lines, draw));
+      for (const run of tableRuns(lines)) blocks.push(run.table && isSmallTable(run.lines) ? readTable(run.lines, draw) : readParagraph(run.lines, draw));
     }
   }
   return blocks;

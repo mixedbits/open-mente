@@ -16,26 +16,35 @@ const languageOf = (language: string): string => {
   const primary = language.split("-")[0] ?? "";
   return /^[a-z]{2,3}$/i.test(primary) ? primary.toLowerCase() : "en";
 };
-const RIGHT_TO_LEFT = new Set(["ar", "he", "fa", "ur", "ps", "yi", "dv", "syr", "ckb"]);
+const RIGHT_TO_LEFT = new Set(["ar", "he", "fa", "ur", "ps", "yi", "dv", "syr", "ckb", "sd", "ug", "ks"]);
 
 async function pdfOf(read: ReadSheet): Promise<Buffer> {
   const PDFDocument = await loadPdfKit();
+  const chunks: Uint8Array[] = [];
+  let finish = () => {};
+  const done = new Promise<void>((resolve) => (finish = resolve));
+  // What is written is taken as it comes. (Left in the library's own queue while a sheet is laid out, it takes time that grows with the square of its length.)
+  class Collected extends PDFDocument {
+    push(chunk: Uint8Array | null): boolean {
+      if (chunk) chunks.push(chunk);
+      else finish();
+      return true;
+    }
+  }
   const { sheet } = read;
   const lang = languageOf(sheet.language);
   // Pages are kept until the end, for their footers. No font to start with: the sheet brings its own.
-  const doc = new PDFDocument({ size: "LETTER", margin: 0, bufferPages: true, pdfVersion: "1.7", tagged: true, lang, displayTitle: true, font: null as unknown as string, info: { Title: sheet.title, Creator: "OpenMente", Producer: "OpenMente" } });
-  const chunks: Uint8Array[] = [];
-  const done = new Promise<void>((resolve, reject) => {
-    doc.on("data", (chunk: Uint8Array) => chunks.push(chunk));
-    doc.on("end", resolve);
-    doc.on("error", reject);
-  });
+  const doc = new Collected({ size: "LETTER", margin: 0, bufferPages: true, pdfVersion: "1.7", tagged: true, lang, displayTitle: true, font: null as unknown as string, info: { Title: sheet.title, Creator: "OpenMente", Producer: "OpenMente" } });
   const fonts = new Fonts(doc, { rounded: lookOf(sheet).rounded, language: lang });
   layOut(new Page(doc, fonts, RIGHT_TO_LEFT.has(lang)), read);
   doc.end();
   await done;
   return Buffer.concat(chunks);
 }
+
+/** How much drawing a sheet may hold, counting a formula each time it stands there: past it, formulas are shown as typed. */
+const SHEET_USES = 2500;
+const SHEET_DRAWN = 6_000_000;
 
 const keyOf = (tex: string, display: boolean): string => `${display ? "D" : "I"}${tex}`;
 
@@ -56,7 +65,15 @@ export async function worksheetPdf(sheet: Sheet, draw: (requests: readonly MathR
   };
   const plain = readSheet(sheet, collect);
   const drawn = await draw(asked);
-  const lookup: DrawMath = (tex, display) => drawn[index.get(keyOf(tex, display)) ?? -1] ?? null;
+  let uses = 0;
+  let size = 0;
+  const lookup: DrawMath = (tex, display) => {
+    const found = drawn[index.get(keyOf(tex, display)) ?? -1];
+    if (!found || uses >= SHEET_USES || size + found.svg.length > SHEET_DRAWN) return null;
+    uses += 1;
+    size += found.svg.length;
+    return found;
+  };
   try {
     return { pdf: await pdfOf(readSheet(sheet, lookup)), plainMath: false };
   } catch (err) {

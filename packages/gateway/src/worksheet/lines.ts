@@ -1,5 +1,5 @@
 import bidiFactory from "bidi-js";
-import type { Face, TextStyle } from "./fonts.ts";
+import type { Face, Picture, TextStyle } from "./fonts.ts";
 import type { Page } from "./page.ts";
 
 /**
@@ -56,6 +56,8 @@ const graphemes = new Intl.Segmenter("und", { granularity: "grapheme" });
 const words = new Intl.Segmenter("und", { granularity: "word" });
 const graphemesOf = (text: string): string[] => Array.from(graphemes.segment(text), (s) => s.segment);
 
+/** Characters with no shape that only steer a line's breaks or direction. */
+const UNSEEN = /[\u00ad\u200b\u200e\u200f\u2060\ufeff]/g;
 /** Every kind of space as the plain one, but for the one that doesn't break (code keeps its indent with it). Each stays one character long. */
 const plainSpaces = (text: string): string => text.replace(/[^\S\u00a0]/g, " ");
 
@@ -64,6 +66,8 @@ const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script
 /** Marks that stay with what is before them, and marks that stay with what is after them. */
 const CLOSING = /^[\p{Pe}\p{Pf}\p{Po}\p{M}ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ]/u;
 const OPENING = /[\p{Ps}\p{Pi}]$/u;
+/** Letters and digits of the Arabic script: a font sets them from right to left, its digits too. */
+const ARABIC = /\p{Script_Extensions=Arabic}/u;
 const RIGHT_TO_LEFT = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
 
 /** The places in a text where a new line may start. */
@@ -81,22 +85,28 @@ function breakPlaces(text: string): Set<number> {
   return places;
 }
 
-/** A right-to-left stretch as it is handed to the font: its brackets turned round, and signs with no letters in reading order. */
-function turned(text: string): string {
+/**
+ * A stretch as it is handed to the font, which sets right-to-left letters from the right by itself, and nothing else.
+ * So in a right-to-left stretch brackets are turned round, and signs with no letters put in the order they are seen;
+ * and a number in Arabic digits, which reads from left to right, is turned so that the font turns it back.
+ */
+function forFont({ text, level }: Atom): string {
+  if (level % 2 === 0) return ARABIC.test(text) ? graphemesOf(text).reverse().join("") : text;
   const mirrored = Array.from(text, (c) => bidi.getMirroredCharacter(c) ?? c);
   return RIGHT_TO_LEFT.test(text) ? mirrored.join("") : mirrored.reverse().join("");
 }
 
-function emojiBox(page: Page, picture: Buffer, character: string, size: number): Box {
+function emojiBox(page: Page, picture: Picture, character: string, size: number): Box {
   const side = size * 1.05;
   const down = size * 0.2;
   return { kind: "box", width: side + size * 0.06, up: side - down, down, alt: character, tag: "Figure", draw: (x, baseline) => page.picture(picture, x, baseline + down - side, side) };
 }
 
 /** The spans cut into atoms: at every change of style, font or direction, at spaces, and where a line may break. */
-function atomsOf(page: Page, spans: readonly Span[]): Atom[] {
-  const text = spans.map((s) => (s.kind === "text" ? plainSpaces(s.text) : s.space ? " " : BOX)).join("");
-  const { levels } = bidi.getEmbeddingLevels(text, page.rightToLeft ? "rtl" : undefined);
+function atomsOf(page: Page, given: readonly Span[], rightToLeft: boolean): Atom[] {
+  const spans = given.map((s) => (s.kind === "text" ? { ...s, text: plainSpaces(s.text.replace(UNSEEN, "")) } : s));
+  const text = spans.map((s) => (s.kind === "text" ? s.text : s.space ? " " : BOX)).join("");
+  const { levels } = bidi.getEmbeddingLevels(text, rightToLeft ? "rtl" : undefined);
   const places = breakPlaces(text);
   const atoms: Atom[] = [];
   let at = 0;
@@ -109,7 +119,7 @@ function atomsOf(page: Page, spans: readonly Span[]): Atom[] {
       continue;
     }
     cut = true;
-    for (const character of graphemesOf(plainSpaces(span.text))) {
+    for (const character of graphemesOf(span.text)) {
       const level = levels[at]!;
       const opens = places.has(at);
       const space = character === " ";
@@ -164,6 +174,11 @@ function cutToFit(page: Page, unit: Unit, width: number): Unit[] {
     const parts = atom.face ? graphemesOf(atom.text).map((text) => ({ ...atom, text, width: page.textWidth(text, atom.face!, atom.style!) })) : [atom];
     for (const part of parts) {
       const last = current.at(-1);
+      // (What has no width always fits: nothing to measure.)
+      if (last?.face && part.face && part.width === 0) {
+        last.text += part.text;
+        continue;
+      }
       const grows = !!last?.face && last.face === part.face && last.level === part.level && last.style === part.style;
       // (Letters together may be wider than each alone: measured as they will be drawn.)
       const grown = grows ? page.textWidth(last.text + part.text, last.face!, last.style!) : 0;
@@ -206,7 +221,8 @@ function joined(atoms: Atom[]): Atom[] {
   const out: Atom[] = [];
   for (const atom of atoms) {
     const last = out.at(-1);
-    if (last?.face && last.face === atom.face && last.style === atom.style && last.level % 2 === 0 && last.level === atom.level) {
+    const plain = atom.level % 2 === 0 && !ARABIC.test(atom.text);
+    if (plain && last?.face && last.face === atom.face && last.style === atom.style && last.level === atom.level && !ARABIC.test(last.text)) {
       out[out.length - 1] = { ...last, text: last.text + atom.text, width: last.width + atom.width };
     } else out.push(atom);
   }
@@ -232,8 +248,7 @@ function lineOf(page: Page, atoms: Atom[]): Line {
         const left = x + places.get(atom)!;
         const { box } = atom;
         if (!box) {
-          const text = atom.level % 2 === 1 ? turned(atom.text) : atom.text;
-          page.tagged(paragraph, "Span", () => page.text(text, left, baseline, atom.face!, atom.style!));
+          page.tagged(paragraph, "Span", () => page.text(forFont(atom), left, baseline, atom.face!, atom.style!));
         } else if (box.alt) {
           const element = page.element(box.tag ?? "Figure", paragraph, { alt: box.alt });
           page.tagged(element, "Span", () => box.draw(left, baseline));
@@ -243,8 +258,8 @@ function lineOf(page: Page, atoms: Atom[]): Line {
   };
 }
 
-/** Text and boxes set in lines no wider than `width`. */
-export function setLines(page: Page, spans: readonly Span[], width: number): Line[] {
+/** Text and boxes set in lines no wider than `width`, read from the side the sheet's language is, or as `rightToLeft` says. */
+export function setLines(page: Page, spans: readonly Span[], width: number, rightToLeft = page.rightToLeft): Line[] {
   const lines: Atom[][] = [];
   let line: Atom[] = [];
   let used = 0;
@@ -255,7 +270,7 @@ export function setLines(page: Page, spans: readonly Span[], width: number): Lin
     used = 0;
     space = null;
   };
-  for (const unit of unitsOf(atomsOf(page, spans))) {
+  for (const unit of unitsOf(atomsOf(page, spans, rightToLeft))) {
     if (unit.atoms[0]!.space) {
       space = unit;
       continue;

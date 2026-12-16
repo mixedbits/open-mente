@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { worksheetPdf } from "./pdf.ts";
@@ -22,6 +23,8 @@ const SHEET: Sheet = {
   ],
 };
 const numeric = (prompt: string, key = "1"): SheetItem => ({ type: "numeric", prompt, key });
+/** Other scripts and emoji are set in macOS's own fonts. */
+const onMac = existsSync("/System/Library/Fonts/Supplemental/Arial.ttf");
 const PAGE = { width: 612, height: 792, side: 53 };
 
 interface Piece {
@@ -224,4 +227,49 @@ describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
     expect(pdf.toString("latin1")).not.toMatch(/\/(JS|JavaScript|OpenAction|Launch|URI|EmbeddedFile|AA)\b\s*[<(/\d]/);
     expect(Date.now() - t).toBeLessThan(10_000);
   });
+
+  it.runIf(onMac)("prints a number in Arabic digits the way it reads, in the question and in the key", async () => {
+    const { pages } = await made({ language: "ar", band: null, items: [numeric("ما ناتج ١٢٣ + ٤٥؟", "١٢٣")] });
+    /** A page's pieces in the digits' own order on paper, from left to right. */
+    const seen = (page: Read["pages"][number]) => page.pieces.filter((p) => /[٠-٩]/.test(p.text)).sort((a, b) => b.x - a.x).map((p) => p.text.trim());
+    expect(seen(pages[0]!)).toEqual(["١٢٣", "٤٥"]);
+    expect(seen(pages[1]!)).toEqual(["١٢٣"]);
+  });
+
+  it("sets code from left to right on a right-to-left sheet, its indent kept", async () => {
+    const { pages } = await made({ language: "ar", band: null, items: [{ type: "code", prompt: "x", starter: "def f(n):\n    return n", key: "x" }] });
+    const at = (word: string) => pages[0]!.pieces.find((p) => p.text === word)!;
+    expect(pages[0]!.text).toContain("def f(n):");
+    expect(at("def").x).toBeCloseTo(PAGE.side + 0.86, 0);
+    expect(at("return").x).toBeGreaterThan(at("def").x + 10);
+  });
+
+  it("keeps all of an option longer than a page", async () => {
+    const lines = Array.from({ length: 90 }, (_, i) => `L${i}.`);
+    const { pages } = await made({ band: null, items: [{ type: "choice", prompt: "Pick.", options: [lines.join("\n\n"), "b"], key: "1" }] });
+    expect(pages.flatMap((p) => p.text.match(/L\d+\./g) ?? [])).toEqual(lines);
+    for (const p of pages.flatMap((x) => x.pieces)) expect(p.y).toBeGreaterThan(30);
+  });
+
+  it("makes a sheet of anything in a few seconds, and a small file of many emoji (review of SZ1)", async () => {
+    const times = (n: number, text: string) => Array.from({ length: n }, () => numeric(text));
+    const table = `${"|".repeat(1001)}\n|${"-|".repeat(1000)}\n${"||\n".repeat(300)}`;
+    const heavy: SheetItem[][] = [
+      times(20, `$\\wp ${"8".repeat(40)}$ `.repeat(85)), // one formula, drawn over and over
+      times(20, "- a\n".repeat(1000)),
+      times(1, table),
+      times(1, "x".repeat(200) + "\u200b".repeat(4000)), // what has no width never fills a line
+      times(20, "x".repeat(4000)),
+    ];
+    for (const items of heavy) {
+      const t = Date.now();
+      await worksheetPdf({ ...SHEET, items });
+      expect(Date.now() - t).toBeLessThan(15_000);
+    }
+    // An emoji is in the file once, however often it is drawn.
+    const { pdf } = await worksheetPdf({ ...SHEET, band: "k2", items: times(20, `Count: ${"🍎".repeat(20)}`) });
+    expect(pdf.length).toBeLessThan(1_000_000);
+    // Nothing to ask and nowhere to answer is still a sheet.
+    expect((await made({ items: [{ type: "choice", prompt: "", key: "" }] })).pages).toHaveLength(2);
+  }, 90_000);
 });

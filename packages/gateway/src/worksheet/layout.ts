@@ -177,6 +177,9 @@ function paragraph(page: Page, spans: readonly Span[], width: number, size: numb
   return linesToRows(page, setLines(page, spans, width), width, { gap: options.gap ?? BETWEEN * size, leading: LEADING * size, element, align: options.align ?? "left" });
 }
 
+/** A row with nothing in it. */
+const NOTHING: Row = { gap: 0, height: 0, draw: () => {} };
+
 const movedBy = (rows: readonly Row[], dx: number): Row[] => rows.map((row) => ({ ...row, draw: (x, y, gap) => row.draw(x + dx, y, gap) }));
 
 /** Columns beside each other, as one row; `down`: how much lower a column starts. */
@@ -200,25 +203,25 @@ function listRows(page: Page, list: Extract<Block, { kind: "list" }>, width: num
     const li = page.element("LI", element);
     const mark = paragraph(page, [styled(marks[i]!, style)], markWidth, size, li, { type: "Lbl", align: "right" });
     const lines = paragraph(page, spansOf(page, item, style, width - indent), width - indent, size, li, { type: "LBody" });
-    const [first = { gap: 0, height: 0, draw: () => {} }, ...rest] = movedBy(lines, indent);
+    const [first = NOTHING, ...rest] = movedBy(lines, indent);
     const height = Math.max(first.height, heightOf(mark));
     const withMark: Row = { gap: (i ? LEADING : BETWEEN) * size, height, draw: (x, y, gap) => [drawRows(mark, x, y), first.draw(x, y, gap)] };
     return [withMark, ...rest];
   });
 }
 
-/** Code as it is written: every space kept, a line too long for the page carried on under itself. */
+/** Code as it is written: from left to right in any language, every space kept, a line too long for the page carried on under itself. */
 function codeRows(page: Page, text: string, width: number, style: TextStyle, parent: Element): Row[] {
   const mono: TextStyle = { ...style, size: style.size * CODE_SIZE, mono: true, bold: false, italic: false };
-  const perLine = Math.max(1, Math.floor(width / page.textWidth("0", page.fonts.faceFor("0", mono), mono)));
   const element = page.element("Code", parent);
-  const lines = text.replace(/\t/g, "    ").split("\n").flatMap((line) => line.match(new RegExp(`.{1,${perLine}}`, "gu")) ?? [""]);
-  return lines.map((line, i) => {
-    // (A space is drawn as one that doesn't break, so the indent stays.)
-    const [set] = setLines(page, [styled(line.replace(/ /g, " ") || " ", mono)], Infinity);
-    const height = page.fonts.faceFor("0", mono).capHeight * mono.size;
-    return { gap: i ? LEADING * mono.size : BETWEEN * style.size, height, draw: (x, y) => set?.draw(page.across(x, set.width), y + height, element) };
-  });
+  const height = page.fonts.faceFor("0", mono).capHeight * mono.size;
+  // (A space is kept as one that doesn't break, so the indent stays.)
+  const lines = text.replace(/\t/g, "    ").split("\n").flatMap((line) => setLines(page, [styled(line.replace(/ /g, "\u00a0") || "\u00a0", mono)], width, false));
+  return lines.map((line, i) => ({
+    gap: i ? LEADING * mono.size : BETWEEN * style.size,
+    height: Math.max(height, line.up) + line.down,
+    draw: (x, y) => line.draw(page.across(x, width), y + Math.max(height, line.up), element),
+  }));
 }
 
 const CELL = 5;
@@ -357,16 +360,19 @@ function choiceSpace(space: Space, read: ReadItem): Row[] {
   const { page, look, style, width, parent } = space;
   const gutter = 12;
   // Short options sit two to a row; long ones get a row each.
-  const perRow = (read.item.options ?? []).every((o) => o.length <= 28) ? 2 : 1;
+  const perRow = (read.item.options ?? []).every((o) => o.length <= 28 && !o.includes("\n")) ? 2 : 1;
   const column = (width - gutter * (perRow - 1)) / perRow;
   const cells = read.options.map((option, k) => {
     const lead: Span[] = [bubble(page, look.size), room(5 + look.size * 0.27), styled(`${LETTERS[k] ?? "?"}.`, { ...style, bold: true }), room(3 + look.size * 0.3)];
     return blocksToRows(page, option, column, style, parent, lead);
   });
+  const gapAt = (k: number) => (k ? 0.9 : BETWEEN) * look.size;
+  // One to a row, an option may be longer than a page: its lines stay rows of their own.
+  if (perRow === 1) return cells.flatMap((cell, k) => cell.map((row, i) => (i ? row : { ...row, gap: gapAt(k) })));
   const rows: Row[] = [];
   for (let k = 0; k < cells.length; k += perRow) {
     const beside = cells.slice(k, k + perRow).map((cell, i) => ({ x: i * (column + gutter), rows: cell }));
-    rows.push(sideBySide(beside, (k ? 0.9 : BETWEEN) * look.size));
+    rows.push(sideBySide(beside, gapAt(k)));
   }
   return rows;
 }
@@ -485,16 +491,16 @@ function problemRows(page: Page, read: ReadItem, index: number, look: Look, gap:
   const prompt = blocksToRows(page, read.prompt, width, style, parent);
   const [space, ...more] = answerSpace({ page, look, style, width, parent }, read);
   const rows = movedBy([...prompt, ...(space ? [{ ...space, gap: space.gap + size * 0.5 }] : []), ...more], indent);
-  const [first, ...rest] = rows;
+  const [first = NOTHING, ...rest] = rows;
   const withBadge: Row = {
     gap,
     // (A badge is taller than a line of text: what comes under it doesn't wait for it.)
-    height: rest.length ? first!.height : Math.max(first!.height, badge.height),
+    height: rest.length ? first.height : Math.max(first.height, badge.height),
     draw: (x, y, above) => {
       const left = page.across(x, badge.width);
       page.decoration(() => page.doc.roundedRect(left, y, badge.width, badge.height, 4).fill(look.main));
       label!.draw(left + 5, y + 3 + label!.up, badge.element);
-      first!.draw(x, y, above);
+      first.draw(x, y, above);
     },
   };
   return [withBadge, ...rest];
@@ -520,7 +526,7 @@ function keyRows(page: Page, read: ReadItem, index: number, look: Look): Row[] {
   const size = Math.min(look.size, 12);
   const parent = page.element("Sect");
   const number = paragraph(page, [styled(`${index + 1}.`, { size, color: look.main, bold: true })], 24, size, parent);
-  const [first = { gap: 0, height: 0, draw: () => {} }, ...rest] = movedBy(blocksToRows(page, read.key, TEXT_WIDTH - 24, { size, color: INK }, parent), 24);
+  const [first = NOTHING, ...rest] = movedBy(blocksToRows(page, read.key, TEXT_WIDTH - 24, { size, color: INK }, parent), 24);
   const numbered: Row = { gap: BETWEEN * size, height: Math.max(first.height, heightOf(number)), draw: (x, y, gap) => [drawRows(number, x, y), first.draw(x, y, gap)] };
   return [numbered, ...rest];
 }
