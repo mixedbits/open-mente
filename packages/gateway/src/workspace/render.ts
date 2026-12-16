@@ -156,6 +156,7 @@ export function renderLearner(goal: Goal, profile: Profile, concepts: ConceptVie
   let out = `${HEADER}# Learner: ${goal.statement}\n\n`;
   out += `## You\n\n`;
   if (profile.name) out += `- **Name:** ${profile.name}\n`;
+  if (profile.about) out += `- **About:** ${profile.about.replace(/\s+/g, " ")}\n`;
   out += `- **Language:** ${profile.language}\n- **Time zone:** ${profile.timezone}\n`;
   const weekly = profile.slots.reduce((sum, s) => sum + s.minutes, 0);
   out += `- **Study times:** ${
