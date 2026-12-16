@@ -496,7 +496,7 @@ try {
   await page.getByRole("button", { name: "Save and rebuild roadmap" }).waitFor({ timeout: 10_000 });
   await page.getByText("Saving sends it back to a draft").scrollIntoViewIfNeeded();
   await shot(page, "03d-edit-unstarted");
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
 
   // R1: rebuild the roadmap before any study → back to the draft (no model calls); U11: reject it, build another (one planner call), approve.
@@ -2673,7 +2673,7 @@ try {
   if (!(await think.isChecked())) throw new Error("Ollama's thinking switch should start on");
   await think.uncheck();
   await shot(page, "11b-ollama-thinking");
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   log("Connect a model: Ollama has a switch to turn thinking off");
 
   // D58: start the roadmap over (destructive): the warning lists what goes and what a new one costs.
