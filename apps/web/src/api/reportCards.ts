@@ -7,7 +7,7 @@ export interface ConceptReport {
   id: string;
   title: string;
   level: "proficient" | "mastered" | null;
-  /** The score at the pass, 0 to 1; null with no graded work then. */
+  /** The score at the pass, 0 to 1; null with no evidence then. */
   score: number | null;
   /** What was left to the next level then (GI2), with its dates. */
   next: NextStep | null;

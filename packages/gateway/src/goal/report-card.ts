@@ -19,7 +19,7 @@ export interface ConceptReport {
   id: string;
   title: string;
   level: Level | null;
-  /** The score (estimate) at the pass; null with no graded work then. */
+  /** The score (estimate) at the pass; null with no evidence then. */
   score: number | null;
   /** What was left to the next level then (GI2), with its dates; null when mastered or nothing was recorded. */
   next: NextStep | null;
@@ -121,10 +121,10 @@ function minutesIn(lessons: readonly SessionRow[]): number {
   return Math.round(minutes);
 }
 
-/** Practice answered on the concept by the pass: answers to its problems (not ones only revealed). */
+/** Practice answered on the concept by the pass: answers to its practice problems (not ones only revealed, not a check's or an exam's). */
 function practiceAnswered(store: Store, conceptId: string, at: string): number {
   return store.db.get<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM evidence WHERE concept_id = ? AND artifact_ref LIKE 'item:%' AND kind != 'revealed' AND ts <= ?",
+    "SELECT COUNT(*) AS n FROM evidence WHERE concept_id = ? AND artifact_ref LIKE 'item:%' AND kind IN ('problem', 'code', 'explain', 'writing') AND ts <= ?",
     store.studiedAs(conceptId),
     at,
   )!.n;
@@ -148,14 +148,13 @@ function conceptReport(store: Store, concept: { id: string; title: string }, pas
   const lessons = lessonsOn(store, concept.id, at);
   const practice = practiceAnswered(store, concept.id, passedAt);
   const mixUps = mixUpsBy(store, concept.id, passedAt);
-  const placed = standing.estimate === null && standing.level === "proficient";
   return {
     id: concept.id,
     title: concept.title,
     level: standing.level,
     score: standing.estimate,
     next: standing.next,
-    placed,
+    placed: standing.placed,
     objectives: objectivesAcross(lessons),
     mixUpsFixed: mixUps.fixed,
     mixUpsOpen: mixUps.open,
@@ -166,10 +165,14 @@ function conceptReport(store: Store, concept: { id: string; title: string }, pas
   };
 }
 
-/** The milestone's checkpoint passed by the pass, with what it asked and what was missed; null when passed without one. */
+/**
+ * The checkpoint that passed the milestone, with what it asked and what was missed; null when it was passed without
+ * one. A checkpoint passes its milestone the moment it is finished (`Assessments.finish` writes both at once): one
+ * finished earlier was an earlier pass, undone since.
+ */
 function checkpointReport(store: Store, milestoneId: string, passedAt: string): CheckpointReport | null {
   const row = store.db.get<{ id: string; score: number | null; result: string | null }>(
-    `SELECT id, score, result FROM assessments WHERE kind = 'checkpoint' AND milestone_id = ? AND status = 'done' AND finished_at <= ?
+    `SELECT id, score, result FROM assessments WHERE kind = 'checkpoint' AND milestone_id = ? AND status = 'done' AND finished_at = ?
      ORDER BY finished_at DESC LIMIT 1`,
     milestoneId,
     passedAt,

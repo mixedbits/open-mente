@@ -52,7 +52,6 @@ interface Props extends CheckpointProps {
   rows: RowTools;
 }
 
-/** A milestone of the roadmap: its concepts' rows, then its checkpoint. */
 /** The milestone's report cards (GI6): the current one, and one from before a roadmap change undid its pass. */
 function ReportCardLinks({ cards }: { cards: readonly StoredReportCard[] }) {
   const [open, setOpen] = useState<StoredReportCard | null>(null);
@@ -68,6 +67,7 @@ function ReportCardLinks({ cards }: { cards: readonly StoredReportCard[] }) {
   );
 }
 
+/** A milestone of the roadmap: its concepts' rows, then its checkpoint. */
 export function MilestoneSection({ g, gi, order, rows, summary, assessments, onAssessment, queue, cards = [] }: Props) {
   return (
     <section className="milestone">

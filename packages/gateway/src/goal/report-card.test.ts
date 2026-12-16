@@ -153,7 +153,7 @@ describe("a milestone's report card (GI6)", () => {
     );
     asked(limits, "Find the limit of x^2 at 1.", 1);
     asked(continuity, "Is 1/x continuous at 0?", 0);
-    tick(1);
+    // (A checkpoint passes its milestone the moment it is finished.)
     pass();
     expect(cards(goal.id)[0]!.card).toMatchObject({
       passedBy: "checkpoint",
@@ -165,5 +165,57 @@ describe("a milestone's report card (GI6)", () => {
     const { goal, limits } = goalWithMilestone();
     good(limits, 6);
     expect(cards(goal.id)).toEqual([]);
+  });
+
+  it("says a concept placed out by the starting-point check is placed out, its answers there included (review of GI6a)", () => {
+    const { goal, limits, continuity } = goalWithMilestone();
+    // The starting-point check: its answers recorded with the placement, at the same moment.
+    for (const c of [limits, continuity]) {
+      store.recordEvidence(c, { kind: "assessment", score: 1, grader: "deterministic", artifactRef: `item:dx-${c}` });
+      store.db.run("UPDATE concepts SET placed_at = ? WHERE id = ?", clock.toISOString(), c);
+      store.recomputeMastery(c);
+    }
+    pass();
+    tick(1);
+    // Work after the pass, before the card is first built, doesn't change it.
+    good(continuity, 6);
+    const card = cards(goal.id)[0]!.card;
+    expect(card.concepts.map((c) => [c.title, c.placed, c.practice])).toEqual([
+      ["Limits", true, 0],
+      ["Continuity", true, 0],
+    ]);
+    expect(card.passedBy).toBe("placement");
+  });
+
+  it("a pass after a roadmap change isn't credited to the earlier checkpoint", () => {
+    const { goal, limits, continuity } = goalWithMilestone();
+    good(limits, 6);
+    good(continuity, 6);
+    store.db.run(
+      "INSERT INTO assessments (id, goal_id, kind, milestone_id, status, concept_ids, result, score, created_at, finished_at) VALUES ('a1', ?, 'checkpoint', 'm1', 'done', '[]', ?, 1, ?, ?)",
+      goal.id,
+      JSON.stringify({ passed: true, placed: [], concepts: [] }),
+      clock.toISOString(),
+      clock.toISOString(),
+    );
+    pass();
+    expect(cards(goal.id)[0]!.card.passedBy).toBe("checkpoint");
+    // Undone, then passed again without a checkpoint.
+    store.db.run("UPDATE milestones SET passed_at = NULL WHERE id = 'm1'");
+    tick(30);
+    pass();
+    const [now, before] = cards(goal.id);
+    expect([now!.current, now!.card.passedBy, now!.card.checkpoint]).toEqual([true, "placement", null]);
+    expect([before!.current, before!.card.passedBy]).toEqual([false, "checkpoint"]);
+  });
+
+  it("counts practice answers only, not a check's or an exam's", () => {
+    const { goal, limits, continuity } = goalWithMilestone();
+    good(limits, 6);
+    good(continuity, 6);
+    store.recordEvidence(limits, { kind: "assessment", score: 1, grader: "deterministic", artifactRef: "item:exam-1" });
+    tick(1);
+    pass();
+    expect(cards(goal.id)[0]!.card.concepts.map((c) => c.practice)).toEqual([6, 6]);
   });
 });
