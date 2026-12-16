@@ -90,6 +90,8 @@ export type PlanFrom = "pdf" | "text";
 /** The two ways to plan from a PDF, each with what it costs, and the provider the file would go to. */
 export interface PdfChoice {
   provider: string;
+  /** Kept with the choice: agreeing to one provider isn't agreeing to another. */
+  providerId: string;
   pdf: Estimate;
   text: Estimate;
 }

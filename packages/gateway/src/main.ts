@@ -70,7 +70,7 @@ const preparer = new SessionPreparer({ store, streamer, verifier, art, home });
 const assessments = new Assessments({ store, streamer, verifier, art });
 const lessonQueue = new LessonQueue(store, preparer, {
   studyable: (goalId, conceptId) => whyNotStudyable(store, goalId, conceptId),
-  buildPlan: planBuilder({ store, streamer, home }),
+  buildPlan: planBuilder({ store, streamer, home, openrouterPrices }),
   // The learner gave the pledge, where one is needed, when the check was put in the queue (CQ1). No milestone: the
   // starting-point check (PQ2).
   // A worksheet (WQ1), written and proved like practice problems.

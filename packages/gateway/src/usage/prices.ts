@@ -115,6 +115,8 @@ export class OpenRouterPrices {
   #prices = new Map<string, Price>();
   /** The models that take a picture as input (PH9), from the same list. */
   #images = new Set<string>();
+  /** The models that read a file themselves (PF2), from the same list. */
+  #files = new Set<string>();
   #fetchedAt = 0;
   #inflight: Promise<void> | null = null;
   readonly #fetch: typeof fetch;
@@ -140,6 +142,12 @@ export class OpenRouterPrices {
     return this.#fetchedAt ? this.#images.has(model) : null;
   }
 
+  /** Whether a model reads files, PDFs among them, itself; null when the list can't be had. */
+  async readsFiles(model: string): Promise<boolean | null> {
+    if (Date.now() - this.#fetchedAt > this.#ttlMs) await this.refresh().catch(() => {});
+    return this.#fetchedAt ? this.#files.has(model) : null;
+  }
+
   refresh(): Promise<void> {
     this.#inflight ??= this.#load().finally(() => (this.#inflight = null));
     return this.#inflight;
@@ -152,8 +160,10 @@ export class OpenRouterPrices {
     const perM = (v: string | undefined) => (v && Number.isFinite(Number(v)) && Number(v) >= 0 ? round(Number(v) * 1e6) : 0);
     const next = new Map<string, Price>();
     const images = new Set<string>();
+    const files = new Set<string>();
     for (const m of body.data ?? []) {
       if (m.architecture?.input_modalities?.includes("image")) images.add(m.id);
+      if (m.architecture?.input_modalities?.includes("file")) files.add(m.id);
       if (!m.pricing) continue;
       next.set(m.id, {
         input: perM(m.pricing.prompt),
@@ -164,6 +174,7 @@ export class OpenRouterPrices {
     }
     this.#prices = next;
     this.#images = images;
+    this.#files = files;
     this.#fetchedAt = Date.now();
   }
 }

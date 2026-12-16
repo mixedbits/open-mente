@@ -1,4 +1,5 @@
 import type { Context } from "@openclaw/ai";
+import type { OpenRouterPrices } from "../usage/prices.ts";
 import { BUILT_IN_PROVIDERS, type ProviderInfo } from "./providers.ts";
 
 /**
@@ -6,38 +7,73 @@ import { BUILT_IN_PROVIDERS, type ProviderInfo } from "./providers.ts";
  * is added to the request it has made, just before it goes out (its `onPayload`), in the provider's own format.
  */
 
-/** A PDF to send with a request, and what to ask when it goes with it. A model that can't read PDFs is sent the ordinary context. */
+/** A PDF to send with a request, and what to ask when it goes with it. A model that isn't sent it gets the ordinary context. */
 export interface AttachedPdf {
+  name: string;
   /** The file, base64. */
   data: string;
   pages: number;
-  /** There is nothing to send in its place (a scan): only models that can read the file are asked, and a refusal is an error. */
+  /** The models that may be sent it ("provider/model"): no other is, whatever it can read. */
+  readers: readonly string[];
+  /** There is nothing to send in its place (a scan): only its readers are asked, and a refusal is an error. */
   only?: boolean;
   context: Context;
 }
+
+type PdfFile = Pick<AttachedPdf, "name" | "data">;
 
 /** How one provider takes a PDF. */
 interface PdfSupport {
   /** The most pages a request may hold. */
   maxPages: number;
-  /** The request with the PDF in it. */
-  addTo: (payload: object, data: string) => object;
+  /** The request with the PDF in it, before the text of the user's message. */
+  addTo: (payload: object, pdf: PdfFile) => object;
 }
 
-type AnthropicPayload = { messages: { role: string; content: string | object[] }[] };
+const dataUrl = ({ data }: PdfFile) => `data:application/pdf;base64,${data}`;
 
-/** Claude's own block for a PDF, put before the text of the user's message. */
-function addToAnthropic(payload: object, data: string): object {
-  const { messages } = payload as AnthropicPayload;
-  const block = { type: "document", source: { type: "base64", media_type: "application/pdf", data } };
+/** The user's message (the first one), changed; the others as they are. */
+function changeAsked<M extends { role?: string }>(messages: M[], change: (m: M) => M): M[] {
   const asked = messages.findIndex((m) => m.role === "user");
+  return messages.map((m, i) => (i === asked ? change(m) : m));
+}
+
+type Message = { role: string; content: string | object[] };
+/** A message's parts; words on their own become a part of the kind given. */
+const partsOf = (content: Message["content"], textType: string) => (typeof content === "string" ? [{ type: textType, text: content }] : content);
+
+/** Claude: https://platform.claude.com/docs/en/build-with-claude/pdf-support */
+function addToAnthropic(payload: object, pdf: PdfFile): object {
+  const block = { type: "document", source: { type: "base64", media_type: "application/pdf", data: pdf.data } };
+  const { messages } = payload as { messages: Message[] };
+  return { ...payload, messages: changeAsked(messages, (m) => ({ ...m, content: [block, ...partsOf(m.content, "text")] })) };
+}
+
+/** OpenAI's Responses API: https://developers.openai.com/api/docs/guides/file-inputs */
+function addToOpenAI(payload: object, pdf: PdfFile): object {
+  const file = { type: "input_file", filename: pdf.name, file_data: dataUrl(pdf) };
+  const { input } = payload as { input: Message[] };
+  return { ...payload, input: changeAsked(input, (m) => ({ ...m, content: [file, ...partsOf(m.content, "input_text")] })) };
+}
+
+/** Gemini: https://ai.google.dev/gemini-api/docs/document-processing */
+function addToGoogle(payload: object, pdf: PdfFile): object {
+  const file = { inlineData: { mimeType: "application/pdf", data: pdf.data } };
+  const { contents } = payload as { contents: { role?: string; parts?: object[] }[] };
+  return { ...payload, contents: changeAsked(contents, (m) => ({ ...m, parts: [file, ...(m.parts ?? [])] })) };
+}
+
+/**
+ * OpenRouter: https://openrouter.ai/docs/guides/overview/multimodal/pdfs. "native": the model reads the file itself, or the
+ * request fails. Left to choose, OpenRouter has another company read it, at a price of its own.
+ */
+function addToOpenRouter(payload: object, pdf: PdfFile): object {
+  const file = { type: "file", file: { filename: pdf.name, file_data: dataUrl(pdf) } };
+  const { messages } = payload as { messages: Message[] };
   return {
     ...payload,
-    messages: messages.map((m, i) => {
-      if (i !== asked) return m;
-      const content = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
-      return { ...m, content: [block, ...content] };
-    }),
+    messages: changeAsked(messages, (m) => ({ ...m, content: [file, ...partsOf(m.content, "text")] })),
+    plugins: [{ id: "file-parser", pdf: { engine: "native" } }],
   };
 }
 
@@ -45,7 +81,23 @@ function addToAnthropic(payload: object, data: string): object {
 const PDF_SUPPORT: Record<string, PdfSupport> = {
   // (600 pages for a model with a 1M-token window; which models have one isn't known here, so the lower limit holds for all.)
   anthropic: { maxPages: 100, addTo: addToAnthropic },
+  google: { maxPages: 1000, addTo: addToGoogle },
+  // (Neither publishes a limit in pages: kept to Claude's.)
+  openai: { maxPages: 100, addTo: addToOpenAI },
+  openrouter: { maxPages: 100, addTo: addToOpenRouter },
 };
+
+/**
+ * Whether a model reads PDFs. Claude's and Gemini's do; for OpenRouter's, and for OpenAI's by their OpenRouter names, its
+ * list of models says. A model nothing is known about doesn't.
+ */
+export async function readsPdfs(provider: string, model: string, openrouter: OpenRouterPrices | undefined): Promise<boolean> {
+  if (provider === "anthropic") return /claude/i.test(model);
+  if (provider === "google") return /gemini/i.test(model);
+  if (provider === "openrouter") return (await openrouter?.readsFiles(model)) ?? false;
+  if (provider === "openai") return (await openrouter?.readsFiles(`openai/${model}`)) ?? false;
+  return false;
+}
 
 /** The provider is asked at its own address, in its own format: not at another one set in the config under its name. */
 function isAsBuiltIn(provider: ProviderInfo): boolean {

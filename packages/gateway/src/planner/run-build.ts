@@ -6,6 +6,7 @@ import { CancelledError, ModelCallError, type Streamer } from "../models/runtime
 import { checkPath, planningRules, planningSources } from "../space/space.ts";
 import { plannerKnown } from "../standing/next.ts";
 import type { Goal, Store } from "../state/store.ts";
+import type { OpenRouterPrices } from "../usage/prices.ts";
 import type { BuildEnd } from "./builds.ts";
 import type { OtherConcept } from "./draft.ts";
 import { generatePlan, PlannerError, type PlanProgress } from "./planner.ts";
@@ -16,6 +17,8 @@ export interface PlanBuildDeps {
   store: Store;
   streamer: Streamer;
   home: string;
+  /** OpenRouter's list of models: which of them, and of OpenAI's, read PDFs (PF2). */
+  openrouterPrices?: OpenRouterPrices | undefined;
 }
 
 /** Builds a goal's roadmap draft and says how that ended (it never throws): what the queue is given to build with (QP1). */
@@ -41,9 +44,10 @@ export async function runPlanBuild(
 ): Promise<BuildEnd> {
   const { store } = deps;
   try {
-    const pdf = await planningPdf(store, deps.home, config, goal);
+    const readers = { config, openrouter: deps.openrouterPrices };
+    const pdf = await planningPdf(store, deps.home, readers, goal);
     // Nothing to read: planned without its document, the roadmap would only look as if it followed it.
-    if (!pdf && isScan(store, goal)) return { type: "error", message: pdfToSend(store, config, goal) ? SCAN_LOST : SCAN_NOT_READ };
+    if (!pdf && isScan(store, goal)) return { type: "error", message: (await pdfToSend(store, readers, goal)) ? SCAN_LOST : SCAN_NOT_READ };
     const { sentPdf, ...result } = await generatePlan({
       streamer: deps.streamer,
       config,

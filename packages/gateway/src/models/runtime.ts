@@ -127,7 +127,7 @@ function payloadChange(provider: ProviderInfo, pdf: AttachedPdf | undefined): ((
       ...(provider.keepAlive ? { keep_alive: keepAliveValue(provider.keepAlive) } : {}),
       ...(provider.thinking === false ? { reasoning_effort: "none" } : {}),
     };
-    return pdf && support ? support.addTo(changed, pdf.data) : changed;
+    return pdf && support ? support.addTo(changed, pdf) : changed;
   };
 }
 
@@ -228,7 +228,7 @@ export async function resolveTarget(ref: string, config: Config): Promise<ModelT
  * failed before producing any text. Once text has streamed, a failure is surfaced, not
  * silently retried on another model.
  *
- * With `options.pdf`, each model that can read the PDF is sent it; one that can't, or that refuses
+ * With `options.pdf`, each of its readers is sent the PDF; another model, or one that refuses
  * it, is asked with the ordinary context, which holds the text instead (unless the file is all there is: `only`).
  */
 export async function streamWithFallback(
@@ -260,7 +260,7 @@ export async function streamWithFallback(
           },
           { ...plainOptions, fallback: failures.length > 0, ...(attached ? { pdf: attached } : {}) },
         );
-      const readsPdf = !!pdf && !!pdfSupport(target.provider, pdf.pages);
+      const readsPdf = !!pdf && pdf.readers.includes(ref) && !!pdfSupport(target.provider, pdf.pages);
       if (pdf?.only && !readsPdf) continue;
       if (pdf && readsPdf) {
         try {

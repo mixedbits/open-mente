@@ -22,7 +22,7 @@ export const isScan = (pdf: ChosenPdf): boolean => !pdf.text.trim();
 
 /** Why a goal can't be planned from a scan, for the form that has it. */
 export const SCAN_NEEDS =
-  "Your planning model can't read this scan. That takes Claude (Settings, Model), and a PDF of at most 100 pages that isn't locked. Or paste the text in the box.";
+  "Your planning model can't read this scan. Claude, Gemini and most GPT models can (Settings, Model), if it isn't locked or too long: 100 pages, or 1,000 for Gemini. Or paste the text in the box.";
 
 /** Why the text in the box can't be planned from, with a PDF chosen. */
 export const TEXT_TOO_SHORT = "The text in the box is too short to plan your roadmap from: add more. Or choose the PDF again to use it as it was.";
@@ -66,11 +66,11 @@ export function shownPick(kept: GoalPdfChoice): PlanFrom {
 /** Building with the choice on the page and nothing changed in it: what was picked there is the learner's choice from now on. */
 export async function keepShownPick(slug: string, kept: GoalPdfChoice | null | undefined): Promise<void> {
   if (!kept || kept.send === shownPick(kept)) return;
-  await api.choosePlanFrom(slug, shownPick(kept));
+  await api.choosePlanFrom(slug, shownPick(kept), kept.providerId);
 }
 
 /** Keep a chosen PDF with its goal, on this computer. `box`: the text box as it was saved with the goal. */
 export async function keepWithGoal(slug: string, pdf: ChosenPdf, box: string, choice: PdfChoice | null | undefined): Promise<void> {
   const data = base64(new Uint8Array(await pdf.file.arrayBuffer()));
-  await api.savePdf(slug, { name: pdf.file.name, pages: pdf.pages, encrypted: pdf.encrypted, corrected: isCorrected(pdf, box), send: choiceToKeep(pdf, box, choice), data });
+  await api.savePdf(slug, { name: pdf.file.name, pages: pdf.pages, encrypted: pdf.encrypted, corrected: isCorrected(pdf, box), send: choiceToKeep(pdf, box, choice), sendTo: choice?.providerId ?? null, data });
 }
