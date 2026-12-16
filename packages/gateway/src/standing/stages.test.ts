@@ -462,8 +462,7 @@ describe("a database from before the two rungs", () => {
     const old = new Store(oldDatabase());
     try {
       const of = () => standingView(old, new Date(), "maya").find((f) => f.field === "Mathematics")!.subfields[0]!;
-      const exam = await new StandingExams({ store: old, streamer: noModel }).finish("open", config);
-      expect(exam.result).toMatchObject({ passed: true, confirmed: false });
+      await new StandingExams({ store: old, streamer: noModel }).finish("open", config);
       expect(of().standing).toMatchObject({ held: -1, examined: null });
 
       old.db.run("INSERT INTO rungs (subfield_id, rung, capability) VALUES ('prob', 1, 'Middle')");

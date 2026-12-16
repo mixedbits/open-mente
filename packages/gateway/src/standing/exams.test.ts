@@ -108,7 +108,7 @@ describe("standing exams (K3)", () => {
     for (const id of items) expect(answer(id).counted).toBe(false); // held back while it's open
     const done = await t.exams.finish(exam.id, config);
     expect(t.m.grades()).toBe(4); // every model-graded answer got a second look, after closing
-    expect(done.result).toMatchObject({ passed: true, late: 0, secondOpinions: 4 });
+    expect(done.result).toMatchObject({ passed: true, confirmed: true, late: 0, secondOpinions: 4 });
     expect(done.score).toBeCloseTo(0.9);
     expect(store.item(items[0]!).attempts[0]!.appeal?.reason).toMatch(/Automatic second opinion/);
 
@@ -118,6 +118,15 @@ describe("standing exams (K3)", () => {
     expect(t.exams.ready(sub)).toMatchObject({ rung: null, reason: expect.stringMatching(/examined/) });
     expect(t.exams.calibration()).toEqual({ examined: 1, passed: 1 });
     await expect(t.exams.finish(exam.id, config)).rejects.toThrow(/isn't open/);
+  });
+
+  it("says a pass counts later when the rung is no longer held", async () => {
+    const t = await setup();
+    const exam = await openExam(t);
+    for (const id of t.exams.itemIds(exam.id)) answer(id);
+    store.db.run("DELETE FROM standing"); // as the migration of D132 does for a learner in kindergarten to grade 8
+    const done = await t.exams.finish(exam.id, config);
+    expect(done.result).toMatchObject({ passed: true, confirmed: false });
   });
 
   it("counts answers after the deadline as unanswered", async () => {
