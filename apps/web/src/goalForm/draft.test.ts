@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blankDraft, clearDraft, isBlank, keepPdf, keptPdf, readDraft, writeDraft, type DraftStorage, type GoalDraft } from "./draft.ts";
+import type { ChosenPdf } from "../pdfChoice.ts";
 
 function memoryStorage(): DraftStorage & { items: Map<string, string> } {
   const items = new Map<string, string>();
@@ -29,6 +30,8 @@ const typed: GoalDraft = {
   hadPdf: true,
 };
 
+const chosen: ChosenPdf = { file: new File(["%PDF"], "notes.pdf"), pages: 2, encrypted: false, text: "Week 1: caves", longer: false, send: "text" };
+
 describe("the new-goal form's draft", () => {
   it("keeps every field, per learner", () => {
     const storage = memoryStorage();
@@ -43,16 +46,15 @@ describe("the new-goal form's draft", () => {
   it("is gone once cleared, with its PDF", () => {
     const storage = memoryStorage();
     writeDraft(storage, "a", typed);
-    keepPdf("a", new File(["%PDF"], "notes.pdf"));
+    keepPdf("a", chosen);
     clearDraft(storage, "a");
     expect(readDraft(storage, "a")).toBeNull();
     expect(keptPdf("a")).toBeNull();
   });
 
   it("keeps a chosen PDF in memory for its learner only", () => {
-    const file = new File(["%PDF"], "notes.pdf");
-    keepPdf("a", file);
-    expect(keptPdf("a")).toBe(file);
+    keepPdf("a", chosen);
+    expect(keptPdf("a")).toBe(chosen);
     expect(keptPdf("b")).toBeNull();
     keepPdf("a", null);
     expect(keptPdf("a")).toBeNull();

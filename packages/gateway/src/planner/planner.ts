@@ -1,4 +1,6 @@
+import type { Context } from "@openclaw/ai";
 import type { Config } from "../config.ts";
+import type { PlanPdf } from "../goal/pdf.ts";
 import { chainFor, resolveTarget, streamWithFallback, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import type { Goal, Profile } from "../state/store.ts";
 import { DraftSchema, draftStudyHours, extractJson, resolveSameAs, validateDraft, type Draft, type OtherConcept } from "./draft.ts";
@@ -18,6 +20,8 @@ export interface PlanResult {
   timeFit: TimeFit;
   model: string;
   attempts: number;
+  /** The model was sent the PDF itself (D133), not its text. */
+  sentPdf: boolean;
 }
 
 export class PlannerError extends Error {
@@ -56,6 +60,8 @@ export interface PlanOptions {
   goal: Goal;
   profile: Profile | null;
   sources: Source[];
+  /** The goal's PDF, to send in place of its text where the model can read it (D133). */
+  pdf?: PlanPdf | null;
   feedback?: string | null;
   /** What the learner has already proven, from their standing (K5). */
   known?: string | null;
@@ -79,11 +85,18 @@ export function generatePlan(opts: PlanOptions): Promise<PlanResult> {
   return withUsage({ purpose: "plan", role: "planner", goalId: opts.goal.id }, () => planWithRepairs(opts));
 }
 
+/** One request to the planner's model: the goal and what it is planned from, then what to repair, if anything. */
+function requestFor(opts: PlanOptions, repair: string): Context {
+  return { systemPrompt: PLANNER_SYSTEM, messages: [{ role: "user", content: plannerUserPrompt(opts) + repair, timestamp: Date.now() }] };
+}
+
 async function planWithRepairs(opts: PlanOptions): Promise<PlanResult> {
   const chain = chainFor(opts.config, "planner");
   const progress = opts.onProgress ?? (() => {});
-  let prompt = plannerUserPrompt(opts);
+  // What the last reply has to have fixed, under the same request.
+  let repair = "";
   let lastProblems: string[] = [];
+  let pdf = opts.pdf ?? null;
 
   for (let attempt = 0; attempt <= MAX_REPAIRS; attempt++) {
     let chars = 0;
@@ -91,7 +104,7 @@ async function planWithRepairs(opts: PlanOptions): Promise<PlanResult> {
       opts.streamer,
       chain,
       opts.config,
-      { systemPrompt: PLANNER_SYSTEM, messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
+      requestFor(opts, repair),
       (d) => {
         chars += d.length;
         progress({ stage: "writing", chars });
@@ -101,8 +114,11 @@ async function planWithRepairs(opts: PlanOptions): Promise<PlanResult> {
         maxTokens: PLANNER_MAX_TOKENS,
         onThinking: () => progress({ stage: "thinking" }),
         ...(opts.signal ? { signal: opts.signal } : {}),
+        ...(pdf ? { pdf: { data: pdf.data, pages: pdf.pages, context: requestFor({ ...opts, sources: pdf.sources }, repair) } } : {}),
       },
     );
+    // Refused, or answered by a model that can't read it: a repair doesn't send it again.
+    if (!result.sentPdf) pdf = null;
 
     progress({ stage: "checking" });
     const parsed = parse(result.text, opts.check);
@@ -123,6 +139,7 @@ async function planWithRepairs(opts: PlanOptions): Promise<PlanResult> {
         }),
         model: result.ref,
         attempts: attempt + 1,
+        sentPdf: result.sentPdf,
       };
     }
     if (result.stopReason === "length") {
@@ -131,7 +148,7 @@ async function planWithRepairs(opts: PlanOptions): Promise<PlanResult> {
     lastProblems = problems;
     if (attempt < MAX_REPAIRS) {
       progress({ stage: "repairing", attempt: attempt + 1, problems });
-      prompt = `${plannerUserPrompt(opts)}\n\n${repairPrompt(result.text, problems)}`;
+      repair = `\n\n${repairPrompt(result.text, problems)}`;
     }
   }
   throw new PlannerError(

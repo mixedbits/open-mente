@@ -1,5 +1,6 @@
 import { planningChars } from "../space/space.ts";
 import { lessonDocumentTokens } from "../goal/document.ts";
+import { estimateGoalPlan, goalPdfChoice, pdfChoice } from "../goal/plan-estimate.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { chainFor } from "../models/runtime.ts";
@@ -107,6 +108,7 @@ const ROUTES: Record<string, (ctx: UsageContext) => void | Promise<void>> = {
   "GET /api/usage/actions": sendActionEstimates,
   "GET /api/goals/:id/estimate": sendGoalEstimate,
   "POST /api/usage/estimate": previewEstimate,
+  "POST /api/usage/pdf-choice": sendPdfChoice,
   "POST /api/usage/test-estimate": sendTestEstimate,
   "GET /api/usage/budget": sendBudget,
   "PUT /api/usage/settings": saveSettings,
@@ -187,8 +189,10 @@ async function sendGoalEstimate(ctx: UsageContext): Promise<void> {
     roadmap = { ...estimate, sessions, hours: left.hours, planStatus: left.planStatus };
   }
   sendJson(res, 200, {
-    // Planning a research space (again, or deeper) reads its material: the estimate counts it.
-    plan: await estimatePlan(estimateContext(ctx, config), g.space ? planningChars(store, g) : 0),
+    plan: await estimateGoalPlan(store, estimateContext(ctx, config), g),
+    // Going further with an approved roadmap plans from the roadmap, and a research space's material: never from the PDF (D133).
+    extend: await estimatePlan(estimateContext(ctx, config), g.space ? planningChars(store, g) : 0),
+    pdf: await goalPdfChoice(store, estimateContext(ctx, config), g),
     session: await estimateSession(estimateContext(ctx, config), [1, 1], docTokens),
     roadmap,
     spent: usageTotals(store.db, { goalId: g.id }),
@@ -207,6 +211,15 @@ async function previewEstimate(ctx: UsageContext): Promise<void> {
   const config = ConfigSchema.parse({ ...saved, models: { ...saved.models, roles } });
   const estimates = estimateContext(ctx, config);
   sendJson(ctx.res, 200, { plan: await estimatePlan(estimates), session: await estimateSession(estimates) });
+}
+
+const PdfChoiceBody = z.strictObject({ pages: z.number().int().min(1).max(100_000), encrypted: z.boolean(), textChars: z.number().int().min(0).max(60_000) });
+
+/** POST /api/usage/pdf-choice — for a PDF chosen but not kept yet: whether it can be sent to the planner's model, and what that and its text cost. */
+async function sendPdfChoice(ctx: UsageContext): Promise<void> {
+  const body = PdfChoiceBody.parse(await readJsonBody(ctx.req));
+  const config = await loadConfig(ctx.home);
+  sendJson(ctx.res, 200, { choice: await pdfChoice(estimateContext(ctx, config), body, body.textChars) });
 }
 
 const TestEstimateBody = z.strictObject({ provider: z.string().min(1).max(100), model: z.string().min(1).max(200) });

@@ -36,6 +36,8 @@ export interface ModelCallRecord extends UsageScope {
   status: "ok" | "error" | "cancelled";
   /** Not the first model in the chain: an earlier one failed. */
   fallback: boolean;
+  /** Pages of the PDF sent with it (D133): the count only, never the file. */
+  pdfPages?: number;
 }
 
 export type UsageRecorder = (record: ModelCallRecord) => void;

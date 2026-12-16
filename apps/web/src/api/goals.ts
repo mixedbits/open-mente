@@ -1,7 +1,7 @@
 import { ApiError, call, send, sendAs } from "./http.ts";
 import type { Grade } from "./learners.ts";
 import type { ExtensionView, PlanView } from "./plan.ts";
-import type { Estimate } from "./usage.ts";
+import type { Estimate, PlanFrom } from "./usage.ts";
 
 export type GoalKind = "competence" | "course" | "exam" | "skill" | "maintenance";
 
@@ -175,6 +175,10 @@ export interface LessonFigure {
 }
 export const figureImage = (id: string) => `/api/figures/${encodeURIComponent(id)}/image`;
 export const saveDocument = (slug: string, title: string, pages: string[]) => send<{ document: DocumentInfo }>("POST", `/api/goals/${encodeURIComponent(slug)}/document`, { title, pages });
+/** Keep the PDF itself with the goal, on this computer, for planning its roadmap (D133). */
+export const savePdf = (slug: string, pdf: { name: string; pages: number; encrypted: boolean; corrected: boolean; send: PlanFrom | null; data: string }) =>
+  send<{ pdf: unknown }>("POST", `/api/goals/${encodeURIComponent(slug)}/pdf`, pdf);
+export const choosePlanFrom = (slug: string, from: PlanFrom) => sendAs<{ pdf: unknown }>("PATCH", `/api/goals/${encodeURIComponent(slug)}/pdf`, { send: from });
 export const addFigure = (slug: string, figure: { page: number; caption: string; width: number; height: number; contentType: string; data: string }) =>
   send<{ figure: { id: string } }>("POST", `/api/goals/${encodeURIComponent(slug)}/figures`, figure);
 export const getGoal = (idOrSlug: string) => call<GoalSummary>(`/api/goals/${encodeURIComponent(idOrSlug)}`);

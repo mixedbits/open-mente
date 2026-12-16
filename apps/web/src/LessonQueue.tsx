@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { Estimate, LearnerRef, LessonQueueView, QueueItem } from "./api.ts";
-import { ActionCost, useActionEstimates, type ActionEstimates } from "./CostEstimate.tsx";
+import { ActionCost, useActionEstimates, useGoalEstimate, type ActionEstimates } from "./CostEstimate.tsx";
 import { QueueOutput } from "./QueueOutput.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
 import { hasOutput } from "./queueOutput.ts";
@@ -18,9 +18,13 @@ function aboutWhat(item: QueueItem): string {
   return item.conceptTitle;
 }
 
-/** What building the item again costs: a roadmap, practice problems, or a lesson. (A worksheet's: `WorksheetRetryCost`.) */
+/** What building a roadmap again costs: its goal's own estimate, since it may send a PDF (D133). */
+function PlanCost({ slug }: { slug: string }) {
+  return <ActionCost estimate={useGoalEstimate(slug, null)?.plan} />;
+}
+
+/** What building the item again costs: practice problems, or a lesson. (A roadmap's: `PlanCost`; a worksheet's: `WorksheetRetryCost`.) */
 function retryEstimate(item: QueueItem, costs: ActionEstimates | null) {
-  if (isPlan(item)) return costs?.plan;
   if (isPractice(item)) return costs?.practice;
   // (A check's cost is shown where it is started, on its page.)
   if (isCheckpoint(item)) return undefined;
@@ -42,9 +46,10 @@ function WorksheetRetryCost({ item }: { item: QueueItem }) {
   return <ActionCost estimate={estimate} />;
 }
 
-/** The cost beside Try again: a worksheet's is worked out from its request, the others are known already. */
+/** The cost beside Try again: a worksheet's is worked out from its request, a roadmap's from its goal, the others are known already. */
 function RetryCost({ item, costs }: { item: QueueItem; costs: ActionEstimates | null }) {
   if (isWorksheet(item)) return <WorksheetRetryCost item={item} />;
+  if (isPlan(item)) return <PlanCost slug={item.goalSlug} />;
   return <ActionCost estimate={retryEstimate(item, costs)} />;
 }
 

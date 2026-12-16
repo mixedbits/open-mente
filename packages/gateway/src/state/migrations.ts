@@ -1068,4 +1068,20 @@ export const MIGRATIONS: readonly string[] = [
   UPDATE concepts SET syllabus_mapped_from = CASE WHEN subfield_id IN (SELECT id FROM subfields WHERE ladder = 'academic') THEN 2 ELSE 0 END
     WHERE syllabus_mapped_at IS NOT NULL;
   `,
+  // 62 — the PDF a goal was given, kept as the file itself so the planner can be sent it (D133; the file is under
+  // <home>/documents), what the learner chose to send, and whether they corrected the text read from it. A model call
+  // that carried a PDF is marked with its pages: it says nothing of what a call without one costs.
+  `
+  CREATE TABLE goal_pdfs (
+    goal_id    TEXT PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    pages      INTEGER NOT NULL,
+    bytes      INTEGER NOT NULL,
+    encrypted  INTEGER NOT NULL DEFAULT 0,
+    corrected  INTEGER NOT NULL DEFAULT 0,
+    send       TEXT CHECK (send IN ('pdf','text')),
+    created_at TEXT NOT NULL
+  );
+  ALTER TABLE model_calls ADD COLUMN pdf_pages INTEGER;
+  `,
 ];

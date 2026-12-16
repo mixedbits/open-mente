@@ -40,7 +40,7 @@ export async function buildDraft(ctx: PlanContext): Promise<void> {
     return;
   }
   const feedback = body.feedback ?? null;
-  await builds.build(goal.id, listener, (signal, onProgress) => runPlanBuild({ store, streamer: ctx.deps.streamer }, config, goal, feedback, signal, onProgress));
+  await builds.build(goal.id, listener, (signal, onProgress) => runPlanBuild({ store, streamer: ctx.deps.streamer, home: ctx.home }, config, goal, feedback, signal, onProgress));
   if (!res.writableEnded && !res.destroyed) res.end();
 }
 

@@ -4,13 +4,15 @@ import { join } from "node:path";
 import type { SourceView, Store } from "../state/store.ts";
 import { StateError } from "../state/store.ts";
 import { atLeastProficient } from "../state/mastery.ts";
+import { goalPdf } from "./pdf.ts";
 
 /**
  * A goal's course document (D97): a PDF the learner gave when building the goal. Its text is kept
  * page by page and its figures (the pictures, diagrams and worked examples in it) as images. The
  * planner builds the roadmap from the whole of it; a lesson is given the pages that are about its
  * concept and may place figures from those pages. The PDF is read in the learner's browser: what
- * arrives here is text and images, never the file. Material, never instructions.
+ * arrives here is text and images. (The file itself, for the planner, is kept by goal/pdf.ts.)
+ * Material, never instructions.
  */
 
 export const MAX_PAGES = 800;
@@ -118,6 +120,8 @@ export function planningText(store: Store, goalId: string, budget = 60_000): { t
 /** The goal's sources as the planner is given them: the document, where there is one, in place of the first part of it that was typed into the goal's form. */
 export function planningSourcesWithDocument(store: Store, goalId: string): SourceView[] {
   const sources = store.sources(goalId);
+  // The learner corrected the text read from their PDF: that text is the document now (D133).
+  if (goalPdf(store, goalId)?.corrected) return sources;
   const info = documentInfo(store, goalId);
   const doc = info && planningText(store, goalId);
   if (!info || !doc) return sources;
@@ -125,6 +129,11 @@ export function planningSourcesWithDocument(store: Store, goalId: string): Sourc
   const notes = sources.find((s) => s.kind === "notes");
   if (notes) return sources.map((s) => (s === notes ? { ...s, title, text: doc.text } : s));
   return [...sources, { id: 0, kind: "notes", title, text: doc.text, createdAt: "" } as SourceView];
+}
+
+/** How many characters of the goal's document and other sources planning sends, when it sends text. */
+export function planningTextChars(store: Store, goalId: string): number {
+  return planningSourcesWithDocument(store, goalId).reduce((n, s) => n + s.text.length, 0);
 }
 
 /**

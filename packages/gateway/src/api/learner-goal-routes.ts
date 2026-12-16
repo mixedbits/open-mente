@@ -1,4 +1,5 @@
 import { removeFigureFiles } from "../goal/document.ts";
+import { removePdfFile } from "../goal/pdf.ts";
 import { planBuildsFor } from "../planner/builds.ts";
 import { atLeastProficient } from "../state/mastery.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
@@ -131,6 +132,7 @@ async function deleteGoal({ res, home }: RouteContext, store: Store, goalRef: st
     const figureFiles = figureFilesOf(store, [doomed, ...below]);
     const goal = store.deleteGoal(goalRef);
     await removeFigureFiles(home, figureFiles);
+    for (const g of [goal, ...below]) await removePdfFile(home, g.id);
     let trashedTo: string | null = null;
     const stamp = trashStamp();
     for (const g of [goal, ...below]) {

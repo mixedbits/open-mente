@@ -387,6 +387,13 @@ try {
     const docText = await page.getByPlaceholder("Or paste it here").inputValue();
     if (!docText.includes("3. The chain rule")) throw new Error(`the PDF's text didn't reach the field: ${JSON.stringify(docText)}`);
     log("goal starts from a PDF read in the browser");
+    // PF1: Claude can be sent the PDF itself: the choice is shown, on the PDF, with a cost for each.
+    const sendPdf = page.locator(".option", { hasText: "Send the PDF" });
+    await sendPdf.waitFor({ timeout: 10_000 });
+    if (!(await sendPdf.locator("input").isChecked())) throw new Error("Send the PDF should be picked to start with");
+    if ((await page.locator(".option", { hasText: /Send the (PDF|text only).*\$/s }).count()) !== 2) throw new Error("each way to send the document should show its cost");
+    await sendPdf.scrollIntoViewIfNeeded();
+    await shot(page, "01b-send-the-pdf");
   }
   // A deadline can be set and cleared again; empty, the form says the finish date is worked out.
   await page.locator("#goal-deadline").fill("2030-06-01");
@@ -450,6 +457,15 @@ try {
   await page.getByRole("button", { name: "Approve roadmap" }).first().click();
   await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
   log("roadmap approved");
+  if (docFigure) {
+    // PF1: the model took the PDF itself; a refusal would have gone on quietly with its text.
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(join(home, "state", "openmente.sqlite"), { readOnly: true });
+    const calls = db.prepare("SELECT status, pdf_pages AS pages, input, model FROM model_calls WHERE pdf_pages IS NOT NULL ORDER BY id").all() as { status: string; pages: number; input: number; model: string }[];
+    db.close();
+    if (!calls.some((c) => c.status === "ok" && c.pages === 1)) throw new Error(`the roadmap wasn't planned from the PDF itself: ${JSON.stringify(calls)}`);
+    log(`roadmap planned from the PDF itself: ${calls.map((c) => `${c.model} ${c.status}, ${c.input} tokens in`).join("; ")}`);
+  }
   await page.getByText(/a lesson$/).first().waitFor({ timeout: 10_000 });
   // R1 labels: exactly one "Up next"; others Ready / Not yet (relaxed mode).
   if ((await page.locator(".concept-label", { hasText: /^Up next$/ }).count()) !== 1) throw new Error('expected exactly one "Up next" concept');

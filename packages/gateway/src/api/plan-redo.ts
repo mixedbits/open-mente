@@ -2,9 +2,9 @@ import { mkdir, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { loadConfig } from "../config.ts";
-import { planningChars } from "../space/space.ts";
+import { removePdfFile } from "../goal/pdf.ts";
+import { estimateGoalPlan } from "../goal/plan-estimate.ts";
 import type { Goal } from "../state/store.ts";
-import { estimatePlan } from "../usage/estimate.ts";
 import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { goalDir, writeGoalWorkspace } from "../workspace/write.ts";
@@ -19,8 +19,7 @@ export async function redoPreview(ctx: PlanContext): Promise<void> {
   if (config.models.primary) {
     estimate = await quickEstimate(() => {
       const openrouter = (ctx.deps as { openrouterPrices?: OpenRouterPrices }).openrouterPrices;
-      const materialChars = goal.space ? planningChars(store, goal) : 0;
-      return estimatePlan({ db: store.db, config, openrouter }, materialChars);
+      return estimateGoalPlan(store, { db: store.db, config, openrouter }, goal);
     });
   }
   sendJson(ctx.res, 200, { impact: store.redoImpact(goal.id), estimate });
@@ -34,6 +33,7 @@ export async function redoPlan(ctx: PlanContext): Promise<void> {
   try {
     const below = store.redoRoadmap(goal.id);
     await moveToTrash(home, below);
+    for (const g of below) await removePdfFile(home, g.id);
     await writeGoalWorkspace(store, home, goal.id);
     // A sub-goal started over: its parent's PLAN.md says so.
     if (goal.parentGoalId) await writeGoalWorkspace(store, home, goal.parentGoalId);

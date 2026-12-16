@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { openmenteHome } from "../config.ts";
+import { dropPdf } from "../goal/pdf.ts";
 import { planBuildsFor } from "../planner/builds.ts";
 import { linkSpaceSections } from "../space/recommend.ts";
 import { linkPath } from "../space/space.ts";
@@ -97,6 +98,8 @@ async function saveSource(ctx: PlanContext): Promise<void> {
   const { store, goal } = ctx;
   const body = SourceSchema.parse(await readJsonBody(ctx.req));
   const source = store.setSource(goal.id, body.kind, body.title ?? SOURCE_TITLE[body.kind], body.text);
+  // A PDF kept with the goal was the document this text replaces. (The page sends this one's own PDF after it.)
+  await dropPdf(store, ctx.home, goal.id);
   store.addJournal(goal.id, "source", `${source.title} added (${source.text.length.toLocaleString("en")} characters).`);
   await writeGoalWorkspace(store, ctx.home, goal.id);
   sendJson(ctx.res, 200, { source });

@@ -1,5 +1,6 @@
 import * as api from "../api.ts";
 import type { GoalInput, GoalSummary } from "../api.ts";
+import { keepWithGoal, pdfTitle, type ChosenPdf } from "../pdfChoice.ts";
 import { browserStorage, clearDraft } from "./draft.ts";
 import type { GoalFormState } from "./state.ts";
 
@@ -38,14 +39,32 @@ function newGoal(form: GoalFormState): GoalInput {
   };
 }
 
-/** The course document, whole: its pages, then its figures one by one. The goal stands if this fails; it says so. */
-async function keepDocument(form: GoalFormState, created: GoalSummary, pdf: File) {
+/** The goal's PDF, once the goal exists: the file itself for planning, then, for material to learn from, what lessons use. */
+async function keepDocument(form: GoalFormState, created: GoalSummary, pdf: ChosenPdf) {
+  const { setReading, setDocProblem, onCreated, sourceText, pdfChoice, wholePdf } = form;
+  const { name } = pdf.file;
+  try {
+    setReading(`Keeping ${name}…`);
+    await keepWithGoal(created.goal.slug, pdf, sourceText, pdfChoice);
+  } catch {
+    // The goal stands, with the text in the box: say so before going on to it.
+    const lessons = wholePdf ? ", and lessons won't have its pages or figures" : "";
+    setDocProblem({ goal: created, message: `Your goal is made, but ${name} couldn't be kept. The roadmap will be planned from the text in the box${lessons}.` });
+    return;
+  }
+  if (wholePdf) await keepPagesAndFigures(form, created, pdf);
+  else onCreated(created);
+}
+
+/** What lessons teach from (D97): the document's pages, then its figures one by one. The goal stands if this fails; it says so. */
+async function keepPagesAndFigures(form: GoalFormState, created: GoalSummary, pdf: ChosenPdf) {
   const { setReading, setDocProblem, onCreated } = form;
+  const { name } = pdf.file;
   try {
     const { readCourseDocument } = await import("../pdfFigures.ts");
-    setReading(`Reading ${pdf.name}…`);
-    const doc = await readCourseDocument(await pdf.arrayBuffer(), (page, pages) => setReading(`Reading ${pdf.name}: page ${page} of ${pages}…`));
-    await api.saveDocument(created.goal.slug, pdf.name.replace(/\.[^.]+$/, ""), doc.pages);
+    setReading(`Reading ${name}…`);
+    const doc = await readCourseDocument(await pdf.file.arrayBuffer(), (page, pages) => setReading(`Reading ${name}: page ${page} of ${pages}…`));
+    await api.saveDocument(created.goal.slug, pdfTitle(pdf), doc.pages);
     let lost = 0;
     for (const [i, figure] of doc.figures.entries()) {
       setReading(`Keeping its figures: ${i + 1} of ${doc.figures.length}…`);
@@ -56,17 +75,16 @@ async function keepDocument(form: GoalFormState, created: GoalSummary, pdf: File
       lost ? `${lost} of its ${doc.figures.length} figures couldn't be kept` : null,
       doc.cut ? `its last ${doc.cut} pages are past the ${doc.pages.length} a document keeps` : null,
     ].filter(Boolean);
-    if (notes.length) setDocProblem({ goal, message: `Your goal is made and ${pdf.name} is kept with it, but ${notes.join(", and ")}.` });
+    if (notes.length) setDocProblem({ goal, message: `Your goal is made and ${name} is kept with it, but ${notes.join(", and ")}.` });
     else onCreated(goal);
   } catch {
-    // The goal stands, with the first part of the document as its text: say so before going on to it.
-    setDocProblem({ goal: created, message: `Your goal is made, but ${pdf.name} couldn't be kept whole with its figures. The roadmap will be planned from the text in the box (its first part), and lessons won't have its pages or figures.` });
+    setDocProblem({ goal: created, message: `Your goal is made, but the pages and figures of ${name} couldn't be kept for lessons. If the roadmap is planned from text, that is the text in the box.` });
   }
 }
 
 /** What the goal form's buttons do: save it (create or update) and delete it. */
 export function goalFormActions(form: GoalFormState) {
-  const { editing, learnerId, wholePdf, pdf, sourceText, setBusy, setError, setReading, onCreated, onDeleted } = form;
+  const { editing, learnerId, pdf, sourceText, setBusy, setError, setReading, onCreated, onDeleted } = form;
 
   async function remove() {
     if (!editing) return;
@@ -92,7 +110,7 @@ export function goalFormActions(form: GoalFormState) {
       }
       const created = await api.createGoal(newGoal(form));
       clearDraft(browserStorage(), learnerId);
-      if (wholePdf && pdf && sourceText.trim()) {
+      if (pdf && sourceText.trim()) {
         await keepDocument(form, created, pdf);
         return;
       }
