@@ -87,7 +87,9 @@ describe("the tutor beside an open check (CT1)", () => {
     expect(system).toContain("The learner is practising problems");
     expect(system).toContain("A check of this goal is waiting");
     expect(system).toContain("- Why did the Estates-General meet in 1789?");
+    expect(system).toContain("plainly one of them reworded or split into parts");
     expect(system).not.toContain("To fix the debt");
+    expect(system).not.toContain("the king called it");
   });
 
   it("tells the tutor beside practice of no check once none is open", async () => {
