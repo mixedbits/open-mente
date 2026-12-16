@@ -145,6 +145,8 @@ describe("a goal's grade", () => {
     // A lesson's tutor keeps to the course, and offers what's far from it as a goal of its own.
     expect(tutorSystemPrompt(goal, "Halves", null)).toContain("Stay on this goal's subject.");
     expect(tutorSystemPrompt(goal, "Halves", null)).toContain("offer it as a GOAL line");
+    // What another field shows of the subject is near it (TU3).
+    expect(tutorSystemPrompt(goal, "Halves", null)).toContain("is on topic when the question is about how it shows or uses this subject");
   });
 });
 
