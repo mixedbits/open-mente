@@ -264,10 +264,13 @@ button.link.queue-output-toggle { justify-self: start; align-self: flex-start; f
 .queue-toast .queue-doing.error-text + .queue-time::before { content: none; }
 /* On a page's panel the whole reason shows; a long unbroken one wraps. */
 .practice-making .error-text { overflow-wrap: anywhere; }
-.model-chip { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); text-align: left; color: var(--fg); }
-.model-chip:hover { border-color: var(--accent); }
-.model-chip span { font-size: 11.5px; color: var(--faint); }
-.model-chip code { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-foot .settings-row { display: flex; align-items: center; gap: 4px; }
+.settings-gear, .model-chip { border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.settings-gear:hover, .model-chip:hover, .settings-gear.active { background: var(--line); color: var(--fg); }
+.sidebar-foot .settings-gear { display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; }
+.settings-gear svg { width: 17px; height: 17px; }
+.sidebar-foot .model-chip { flex: 1; width: auto; min-width: 0; height: 34px; padding: 0 8px; text-align: left; }
+.model-chip code { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .main { padding: 40px 48px 64px; }
 .main > * { max-width: 760px; margin: 0 auto; }
 

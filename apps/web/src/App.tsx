@@ -9,6 +9,7 @@ import { AppShell } from "./app/AppShell.tsx";
 import { keepSessionGoal, sessionGoal } from "./app/asked.ts";
 import { Onboarding, onboardingStep } from "./app/Onboarding.tsx";
 import { screenFor } from "./app/screens.tsx";
+import { isSettings, SettingsTabs } from "./app/SettingsTabs.tsx";
 import { onboarded, useLoadedState, useOpenPageState, type AppState } from "./app/state.ts";
 import { toasts } from "./app/toasts.tsx";
 import { useLessonQueue, useLessonQueueHeld } from "./app/useLessonQueue.ts";
@@ -16,7 +17,7 @@ import { useLessonQueue, useLessonQueueHeld } from "./app/useLessonQueue.ts";
 export function App() {
   const loaded = useLoadedState();
   const openPage = useOpenPageState();
-  const { setup, learners, goals, progress, goal, view, setView, setLoadError } = loaded;
+  const { setup, profile, learners, goals, progress, goal, view, setView, setLoadError } = loaded;
   const lessonQueue = useLessonQueue(view === "loading");
   // Changing models pauses the queue: the lesson being built is built again with the new model once that is done.
   const changingModels = view === "models" || view === "connect";
@@ -70,7 +71,8 @@ export function App() {
         onNewSpace={() => setView("space-new")}
         onModel={() => setView("models")}
         onProfile={() => setView("profile")}
-        onUsage={() => setView("usage")}
+        onSettings={() => setView("profile")}
+        settings={isSettings(view)}
         onStanding={() => setView("standing")}
         onMap={() => setView("map")}
         onNotebooks={() => setView("notebooks")}
@@ -82,6 +84,7 @@ export function App() {
         {toasts(app, actions)}
         <div className="page">
           {errors}
+          {isSettings(view) && <SettingsTabs view={view} learner={profile?.name?.trim() || "Your profile"} onView={setView} />}
           {content}
         </div>
       </AppShell>

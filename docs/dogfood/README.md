@@ -10,7 +10,7 @@ week, sessions that drag, grading that feels off, reminders that annoy, costs th
 2. Connect a model. For the planner, use a strong one (Settings → Models).
 3. Create the goal: *Become proficient in linear algebra* (competence, ~5 h/week). Leave the starting
    point empty or pick one honestly; take the **starting-point check**.
-4. Set a monthly budget under Usage & cost, and keep reminders on.
+4. Set a monthly budget in Settings, under Usage & cost, and keep reminders on.
 
 ## Each day you study
 
