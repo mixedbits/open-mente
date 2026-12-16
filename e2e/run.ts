@@ -1734,11 +1734,15 @@ try {
     await teach.locator(".teach-simplify").scrollIntoViewIfNeeded();
     await shot(page, "06c-simplify");
     if (assess) {
-      // A second opinion on an explanation (S1).
-      await page.getByRole("button", { name: "This grade looks wrong" }).first().click();
-      await page.getByRole("button", { name: "Get a second opinion" }).click();
-      await page.getByText(/^Second opinion: \d+%/).first().waitFor({ timeout: 180_000 });
-      log("second opinion on an explanation");
+      // A second opinion on a check answer graded by a model (S1). (The check's "explain" question may be multiple
+      // choice instead, LQ5: then no check answer can be appealed, and the teach-back's own button isn't this one.)
+      const checkAppeal = page.locator("button.appeal", { hasText: "This grade looks wrong" });
+      if (await checkAppeal.count()) {
+        await checkAppeal.first().click();
+        await page.getByRole("button", { name: "Get a second opinion" }).click();
+        await page.getByText(/^Second opinion: \d+%/).first().waitFor({ timeout: 180_000 });
+        log("second opinion on an explanation");
+      } else log("second opinion: this lesson's check had no answer graded by a model to appeal");
     }
     // PD1: the practice isn't written with the lesson. Continue says the problems are made next (with what that takes),
     // and they are made on getting to Practice.
