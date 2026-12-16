@@ -84,7 +84,7 @@ describe("next rung (K5)", () => {
       selfEstimate: "comfortable",
       selfEstimateNote: "Standing: high school level in Topology.",
       targetLevel: "working",
-      targetNote: "Advanced high school. Syllabus still to cover: Entry 4; Entry 3",
+      targetNote: "Advanced high school. Topics still to cover: Entry 4; Entry 3",
     });
     // Asked again before its roadmap is built: the same goal, not a second one.
     expect(createNextRungGoal(store, topo().id).id).toBe(goal.id);

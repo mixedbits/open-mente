@@ -113,7 +113,7 @@ export function StandingExam({ start, onExit }: { start: StandingExamStart; onEx
         {exam?.status !== "done" && (
           <p className="lede">
             {original
-              ? `The ${rung} level is confirmed only by original work: one open problem in ${subfield} that can't be looked up. You have a week; hand in your own work once. It is read twice (by a second model when you have one connected), and the lower grade stands: 80% confirms the rung.`
+              ? `The ${rung} level is confirmed only by original work: one open problem in ${subfield} that can't be looked up. You have a week; hand in your own work once. It is read twice (by a second model when you have one connected), and the lower grade stands: 80% confirms the level.`
               : `Questions from across your goals in ${subfield}, mostly at this level. Timed and closed-book: one answer each, no hints. Pass with 80% and the level is confirmed. Answers graded by a model get a second opinion when you finish.`}
           </p>
         )}

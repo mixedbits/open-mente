@@ -60,7 +60,7 @@ export function createNextRungGoal(store: Store, subfieldId: string, now: Date =
   if (existing) return existing;
   // Entries no goal covers yet come first: they are what this goal is for. Whole entries only.
   const todo = [...g.entries].sort((a, b) => Number(a.inGoals) - Number(b.inGoals)).map((e) => e.text);
-  let note = `${g.rungName}. Syllabus still to cover: `;
+  let note = `${g.rungName}. Topics still to cover: `;
   for (const [i, e] of todo.entries()) {
     const next = `${i ? "; " : ""}${e}`;
     if (note.length + next.length > 480) {

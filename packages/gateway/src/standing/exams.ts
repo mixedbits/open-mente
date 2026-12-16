@@ -182,7 +182,7 @@ export class StandingExams {
     if (st.held < 0) return { rung: null, reason: "Reach a level first: a standing exam confirms the one you are at." };
     if (st.examined !== null && st.examined >= st.held) return { rung: null, reason: "This level is confirmed by exam. Reach the next one to take its exam." };
     if (st.rusty) return { rung: null, reason: "This level needs review: do that first, then take its exam." };
-    if (this.#d.store.db.get("SELECT 1 FROM standing_exams WHERE subfield_id = ? AND status = 'grading' AND learner_id = (SELECT id FROM learners WHERE current = 1)", s.id)) return { rung: null, reason: "An exam in this subfield is being scored." };
+    if (this.#d.store.db.get("SELECT 1 FROM standing_exams WHERE subfield_id = ? AND status = 'grading' AND learner_id = (SELECT id FROM learners WHERE current = 1)", s.id)) return { rung: null, reason: "An exam in this subject is being scored." };
     if (originalWorkOnly(s.ladder.id, st.held)) return { rung: st.held, name: rungAt(s.rungs, st.held)!.name, originalWork: true };
     if (this.#pick(s, st.held).length < MIN_CONCEPTS) return { rung: null, reason: "Not enough concepts to test at this level yet." };
     return { rung: st.held, name: rungAt(s.rungs, st.held)!.name, originalWork: false };

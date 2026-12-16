@@ -546,7 +546,7 @@ the matches they have.
   rubric-graded with a mandatory second opinion. Standing exams are opt-in, and their cost is
   estimated before starting.
 - **Rusty.** Standing keeps the highest rung reached. When decayed mastery falls below the rung's
-  syllabus line, it is shown as "rusty" until reviews restore it. Standing is never silently lowered.
+  syllabus line, it is shown as "needs review" until reviews restore it. Standing is never silently lowered.
 - **The page (SN5)** has one row a subject, the furthest along first: the level, how many topics are left to the next
   one, and one thing to do (the exam under way, an exam to take, or a goal for topics no goal covers). Everything
   else is behind the row or folded below. What is said to the learner uses plain words: a *rung* is a level, a

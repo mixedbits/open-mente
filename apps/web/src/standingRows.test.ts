@@ -27,6 +27,8 @@ describe("a subject's row", () => {
     expect(progressOf(subject({ next: { rung: 1, name: "Middle school", entriesLeft: 3 } }, [0, 1, 0]))).toEqual({ share: 0.25, text: "3 topics to Middle school" });
     expect(progressOf(subject({ next: { rung: 1, name: "Middle school", entriesLeft: 1 } }, [0, 3, 0]))!.text).toBe("1 topic to Middle school");
     expect(progressOf(subject({ next: null }))).toBeNull();
+    // The next level's own topics are done, but two before it have slipped: not full.
+    expect(progressOf(subject({ held: 1, next: { rung: 2, name: "High school", entriesLeft: 2 } }, [0, 2, 4]))!.share).toBeCloseTo(4 / 6);
   });
 
   it("offers one action: the exam under way, then one to take, then a goal for what no goal covers", () => {

@@ -19,12 +19,13 @@ export function isConfirmed(s: StandingSubfield): boolean {
   return examined !== null && examined === reached(s);
 }
 
-/** How far the next level is: the topics it needs (80% of its own), how many are done, and what is left in words. */
+/** How far the next level is: the share done of the topics it takes, and what is left in words. */
 export interface Progress {
   share: number;
   text: string;
 }
 
+/** The share of a level's topics it takes to reach it. */
 const NEEDED = 0.8;
 
 export function progressOf(s: StandingSubfield): Progress | null {
@@ -32,9 +33,11 @@ export function progressOf(s: StandingSubfield): Progress | null {
   if (!next) return null;
   const level = s.rungs?.find((r) => r.rung === next.rung);
   if (!level) return null;
-  const needed = Math.max(1, Math.ceil(NEEDED * level.entries.length - 1e-9));
+  // What is left can include topics of a level before it that have slipped.
+  const done = Math.min(level.masteredCount, Math.ceil(NEEDED * level.entries.length - 1e-9));
+  const all = done + next.entriesLeft;
   const topics = next.entriesLeft === 1 ? "topic" : "topics";
-  return { share: Math.min(1, level.masteredCount / needed), text: `${next.entriesLeft} ${topics} to ${next.name}` };
+  return { share: all > 0 ? done / all : 1, text: `${next.entriesLeft} ${topics} to ${next.name}` };
 }
 
 /** The one thing a row offers to do next; null when there is only studying to go on with. */
