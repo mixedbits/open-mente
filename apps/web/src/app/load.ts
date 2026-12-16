@@ -17,6 +17,8 @@ export async function load(app: AppState, actions: AppActions, preferSlug?: stri
   app.setSetup(s);
   app.setProfile(p);
   app.setGoals(list);
+  // Every goal's bar in the sidebar, not only the ones opened since.
+  app.setProgress(Object.fromEntries(list.map((g) => [g.slug, g.progress ?? 0])));
   app.setLearners(who);
   api.getBudget().then(app.setBudget).catch(() => app.setBudget(null));
   if (!s.configured) return app.setView("welcome");
