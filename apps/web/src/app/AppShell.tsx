@@ -154,7 +154,7 @@ function SidebarFoot({ primary, onModel, onSettings, settings, onStanding, onMap
       </button>
       <div className="settings-row">
         <button type="button" className={`settings-gear${settings ? " active" : ""}`} aria-label="Settings" title="Settings" onClick={onSettings}><LuSettings aria-hidden="true" /></button>
-        <button type="button" className="model-chip" onClick={onModel} title={primary ? `Change model (${primary})` : "Change model"}>
+        <button type="button" className="model-chip" onClick={onModel} aria-label={primary ? `Change model: ${modelName(primary)}` : "Change model"} title={primary ? `Change model (${primary})` : "Change model"}>
           <code>{primary ? modelName(primary) : "No model set"}</code>
         </button>
       </div>

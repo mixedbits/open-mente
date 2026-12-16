@@ -7,7 +7,7 @@ week, sessions that drag, grading that feels off, reminders that annoy, costs th
 ## Setup
 
 1. Build and install the desktop app (`pnpm dist`), or run `pnpm dev`.
-2. Connect a model. For the planner, use a strong one (Settings → Models).
+2. Connect a model. For the planner, use a strong one (Settings → Model).
 3. Create the goal: *Become proficient in linear algebra* (competence, ~5 h/week). Leave the starting
    point empty or pick one honestly; take the **starting-point check**.
 4. Set a monthly budget in Settings, under Usage & cost, and keep reminders on.

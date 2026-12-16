@@ -330,6 +330,7 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 | Worksheet PDFs have no pictures (artworks, figures, drawings), are US Letter only, and always carry the key | An art worksheet on paper lacks what it asks about | Later |
 | Scanned PDFs and photos of a syllabus can't be read (no OCR); PDFs and text files can (N7) | Some syllabi only exist as scans | PF3 (PDFs); photos later |
 | A goal's document (notes, N7) can't be seen or replaced after the goal is created; the roadmap draft only offers a syllabus for courses and exams | Fixing a misread PDF means a new goal | With the next goal-page change |
+| Switching tabs in Settings (SN2) drops profile edits and model choices that weren't saved, without a word, as leaving those pages always did | A long About note can be lost | Ask first, or keep the draft as the new goal form does (GD1) |
 | Programming practice runs Python only (the bundled checker); concepts for other languages get lessons and checks but no exercises | JavaScript, Rust, … learners get no code practice | A sandboxed runner per language, later |
 | Practice exists for every pack except "general" | Concepts in no pack get lessons and checks only | Later |
 | New visual-art practice needs internet (museum APIs); images already downloaded work offline. Museum search quality varies by concept | No new art practice offline; occasional thin results | Learner uploads fill gaps |
