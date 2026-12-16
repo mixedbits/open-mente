@@ -1,4 +1,4 @@
-import { call, readEvents, send } from "./http.ts";
+import { call, send } from "./http.ts";
 import type { PracticeItem } from "./practice.ts";
 import type { Band } from "./session.ts";
 import type { Estimate } from "./usage.ts";
@@ -33,19 +33,3 @@ export const listAssessments = (slug: string) =>
 export const getAssessment = (id: string) => call<{ assessment: AssessmentView }>(`/api/assessments/${id}`).then((r) => r.assessment);
 export const finishAssessment = (id: string) => send<{ assessment: AssessmentView }>("POST", `/api/assessments/${id}/finish`, {}).then((r) => r.assessment);
 export const abandonAssessment = (id: string) => send<{ assessment: AssessmentView }>("POST", `/api/assessments/${id}/abandon`, {}).then((r) => r.assessment);
-
-/** Write the questions for a starting-point check or a checkpoint; progress arrives over SSE. */
-export async function createAssessment(
-  slug: string,
-  body: { kind: "diagnostic" | "checkpoint"; milestoneId?: string; pledge?: boolean },
-  onEvent: (e: { type: "progress"; concept: string; done: number; total: number } | { type: "done"; assessment: AssessmentView } | { type: "error"; message: string } | { type: "cancelled" }) => void,
-  signal?: AbortSignal,
-): Promise<void> {
-  const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/assessments`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
-  await readEvents(res, (name, data) => {
-    if (name === "progress") onEvent({ type: "progress", ...(data as { concept: string; done: number; total: number }) });
-    else if (name === "done") onEvent({ type: "done", assessment: (data as { assessment: AssessmentView }).assessment });
-    else if (name === "cancelled") onEvent({ type: "cancelled" });
-    else if (name === "error") onEvent({ type: "error", message: (data as { message: string }).message });
-  });
-}

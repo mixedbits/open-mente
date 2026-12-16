@@ -10,7 +10,6 @@ import { createNextRungGoal, gap } from "../standing/next.ts";
 import { diversity } from "../standing/diversity.ts";
 import { estimateExam, estimateOriginalWork, estimateSorting, featureUsage, STANDING_FEATURES } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
-import { learningMap } from "../standing/map.ts";
 import { deleteFact, facts, Transcript } from "../standing/transcript.ts";
 import { standingView } from "../standing/view.ts";
 import { StateError, type Store } from "../state/store.ts";
@@ -64,10 +63,6 @@ interface StandingContext {
 export async function handleStanding(deps: StandingDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const examRoute = /^\/api\/standing\/exams(?:\/([A-Za-z0-9-]+)(?:\/(finish|abandon))?)?$/.exec(path);
   const factRoute = /^\/api\/transcript(?:\/(\d+)\/delete)?$/.exec(path);
-  if (path === "/api/map") {
-    sendMap(deps, req, res);
-    return true;
-  }
   if (path !== "/api/standing" && path !== "/api/standing/prepare" && path !== "/api/standing/next-goal" && !examRoute && !factRoute) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Standing isn't available.");
@@ -101,13 +96,6 @@ export async function handleStanding(deps: StandingDeps, req: IncomingMessage, r
     }
   }
   throw new HttpError(405, "method_not_allowed", "Method not allowed.");
-}
-
-/** GET /api/map — the map (N5): sources, concepts, syllabus entries and proven links as one graph. Read-only. */
-function sendMap(deps: StandingDeps, req: IncomingMessage, res: ServerResponse): void {
-  if (!deps.store) throw new HttpError(503, "state_unavailable", "The map isn't available.");
-  if ((req.method ?? "GET") !== "GET") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
-  sendJson(res, 200, learningMap(deps.store));
 }
 
 /**

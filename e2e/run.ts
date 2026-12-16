@@ -309,6 +309,12 @@ async function whyThisScore(page: Page) {
   await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
 }
 
+/** Usage & cost, by the sidebar's gear (SN2). */
+async function openUsage(page: Page) {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Usage & cost", exact: true }).click();
+}
+
 async function shot(page: Page, name: string, fullPage = false) {
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(out, `${name}.png`), fullPage });
@@ -655,14 +661,22 @@ try {
   if (assess) {
     await page.getByRole("button", { name: "Start the check" }).click();
     await page.getByRole("button", { name: "Start", exact: true }).click(); // relaxed goal: no pledge needed
+    // PQ2: made through the queue, as checkpoints are: the page says so while its questions are written, and opens by itself.
     const firstQ = page.locator("article.item").first();
+    const making = page.getByText(/^(Starting-point check queued|Making your starting-point check)$/).first();
+    await Promise.race([making.waitFor({ timeout: 30_000 }), firstQ.waitFor({ timeout: 30_000 })]).catch(() => {});
+    if (await making.isVisible()) {
+      await shot(page, "02a-starting-point-being-made");
+      log("starting-point check: made through the queue, the page says so while it waits");
+    }
     await firstQ.waitFor({ timeout: 600_000 });
     log("starting-point check ready");
     // Math answers load the visual editor on demand.
     await firstQ.locator('math-field, input[aria-label="Your answer"], textarea[aria-label="Your answer"], .option').first().waitFor({ timeout: 15_000 }).catch(() => {});
     const input = firstQ.locator('input[aria-label="Your answer"], textarea[aria-label="Your answer"]');
-    if (await typeMath(page, firstQ, "2x")) log("starting-point check answered in the math editor");
-    else if (await input.count()) await input.first().fill("2x");
+    // (A number reads as an answer to any problem; "2x" doesn't where the problem has no x.)
+    if (await typeMath(page, firstQ, "1")) log("starting-point check answered in the math editor");
+    else if (await input.count()) await input.first().fill("1");
     else if (await firstQ.locator(".option").count()) await firstQ.locator(".option").first().click();
     await firstQ.getByRole("button", { name: "Submit answer" }).click();
     await firstQ.getByText(/Answer recorded/).first().waitFor({ timeout: 120_000 });
@@ -1726,11 +1740,15 @@ try {
     await teach.locator(".teach-simplify").scrollIntoViewIfNeeded();
     await shot(page, "06c-simplify");
     if (assess) {
-      // A second opinion on an explanation (S1).
-      await page.getByRole("button", { name: "This grade looks wrong" }).first().click();
-      await page.getByRole("button", { name: "Get a second opinion" }).click();
-      await page.getByText(/^Second opinion: \d+%/).first().waitFor({ timeout: 180_000 });
-      log("second opinion on an explanation");
+      // A second opinion on a check answer graded by a model (S1). (The check's "explain" question may be multiple
+      // choice instead, LQ5: then no check answer can be appealed, and the teach-back's own button isn't this one.)
+      const checkAppeal = page.locator("button.appeal", { hasText: "This grade looks wrong" });
+      if (await checkAppeal.count()) {
+        await checkAppeal.first().click();
+        await page.getByRole("button", { name: "Get a second opinion" }).click();
+        await page.getByText(/^Second opinion: \d+%/).first().waitFor({ timeout: 180_000 });
+        log("second opinion on an explanation");
+      } else log("second opinion: this lesson's check had no answer graded by a model to appeal");
     }
     // PD1: the practice isn't written with the lesson. Continue says the problems are made next (with what that takes),
     // and they are made on getting to Practice.
@@ -2495,7 +2513,7 @@ try {
   if (!(await page.locator(".transcript").count())) {
     // Up to 10 s, but no longer than it takes: the notes are read off the gateway until there are some.
     for (let i = 0; i < 20 && !(await hasTranscript()); i++) await page.waitForTimeout(500);
-    await page.getByRole("button", { name: "Usage & cost" }).click();
+    await openUsage(page);
     await page.getByRole("button", { name: "Standing", exact: true }).click();
     await page.locator(".rung").first().waitFor({ timeout: 30_000 });
   }
@@ -2515,7 +2533,7 @@ try {
     entries.forEach((e, i) => db.prepare("INSERT OR IGNORE INTO syllabus_matches (entry_id, concept_id, coverage) VALUES (?, ?, 'full')").run(e.id, concepts[i % concepts.length]!));
     for (const c of concepts) for (let k = 0; k < 3; k++) db.prepare("INSERT INTO evidence (concept_id, kind, score, grader, ts) VALUES (?, 'seeded', 1, 'deterministic', ?)").run(c, new Date().toISOString());
     db.close();
-    await page.getByRole("button", { name: "Usage & cost" }).click();
+    await openUsage(page);
     await page.getByRole("button", { name: "Standing", exact: true }).click();
     await page.getByRole("button", { name: "Take the standing exam" }).first().click({ timeout: 30_000 });
     await page.getByLabel(/I'll answer on my own/).check();
@@ -2551,7 +2569,7 @@ try {
       db.prepare("INSERT INTO syllabus_matches (entry_id, concept_id, coverage) VALUES (?, ?, 'full')").run(entry, moved);
     }
     db.close();
-    await page.getByRole("button", { name: "Usage & cost" }).click();
+    await openUsage(page);
     await page.getByRole("button", { name: "Standing", exact: true }).click();
     await page.locator(".rung").first().waitFor({ timeout: 30_000 });
     const ask = page.getByRole("button", { name: "Ask me a connection question" });
@@ -2572,19 +2590,6 @@ try {
       await shot(page, "08h-connection-result");
     }
   }
-
-  // The map (N5): sources, concepts, syllabus entries and proven links as one picture.
-  await page.getByRole("button", { name: "Map", exact: true }).click();
-  await page.locator(".learning-map svg .node").first().waitFor({ timeout: 30_000 });
-  const counts = await page.evaluate(() => ({
-    sources: document.querySelectorAll(".learning-map .node.source").length,
-    concepts: document.querySelectorAll(".learning-map .node.concept").length,
-    entries: document.querySelectorAll(".learning-map .node.entry").length,
-    edges: document.querySelectorAll(".learning-map .edge").length,
-  }));
-  if (!counts.concepts || !counts.entries || !counts.edges) throw new Error(`The map is missing parts: ${JSON.stringify(counts)}`);
-  log(`map: ${counts.sources} sources, ${counts.concepts} concepts, ${counts.entries} entries, ${counts.edges} lines`);
-  await shot(page, "08i-map", true);
 
   // Next rung (K5): the gap becomes a goal in one click; its roadmap is reviewed like any other.
   await page.getByRole("button", { name: "Standing", exact: true }).click();
@@ -2607,7 +2612,18 @@ try {
   await shot(page, "13-notebooks");
   log("notebooks: search found the note; its formatting, formula and quote are there");
 
-  await page.getByRole("button", { name: "Usage & cost" }).click();
+  // Settings (SN2): the gear opens the learner's own page; the tabs above it lead to the app's, and the foot stays in a short window.
+  const window0 = page.viewportSize()!;
+  await page.setViewportSize({ width: window0.width, height: 760 });
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("heading", { name: "Study times" }).waitFor({ timeout: 10_000 });
+  const gear = (await page.locator(".settings-gear").boundingBox())!;
+  if (gear.y + gear.height > 760) throw new Error("the sidebar's settings row is below a 760 px window");
+  await shot(page, "09a-settings-learner");
+  await page.setViewportSize(window0);
+  log("settings: the gear opens the learner's page, and the sidebar's foot fits a 760 px window");
+
+  await openUsage(page);
   await page.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });
   for (const job of ["Building roadmaps", "Writing explanations"]) {
     if (!(await page.getByText(job).count())) throw new Error(`Usage page is missing "${job}"`);
@@ -2629,7 +2645,7 @@ try {
       (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
     });
     await app.goto(url);
-    await app.getByRole("button", { name: "Usage & cost" }).click();
+    await openUsage(app);
     await app.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });
     await app.keyboard.press("ControlOrMeta+f");
     const bar = app.locator(".find-bar");

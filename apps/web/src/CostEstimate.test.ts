@@ -26,8 +26,8 @@ describe("estimate text", () => {
     const unpriced = est(null, ["custom/model"]);
     expect(costText(unpriced)).toBe("~11k–65k tokens");
     expect(costText(unpriced, "a lesson")).toBe("~11k–65k tokens a lesson");
-    expect(modelsText(unpriced)).toBe("No price set for custom/model. Set one under Usage & cost.");
-    expect(noPriceNote(unpriced)).toBe("No price is set for custom/model. Set one under Usage & cost to see what things cost.");
+    expect(modelsText(unpriced)).toBe("No price set for custom/model. Set one in Settings, under Usage & cost.");
+    expect(noPriceNote(unpriced)).toBe("No price is set for custom/model. Set one in Settings, under Usage & cost, to see what things cost.");
     expect(noPriceNote(local)).toBeNull();
     expect(noPriceNote(est([0.04, 0.22]))).toBeNull();
   });

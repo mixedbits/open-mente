@@ -679,8 +679,8 @@ export class Store {
     return queue.enqueuePractice(this.#ctx, goalId, conceptId, sessionId);
   }
 
-  /** Add the making of a milestone's checkpoint to the queue (CQ1), ahead of the lessons that are waiting. */
-  enqueueCheckpoint(goalId: string, milestoneId: string): QueueRow {
+  /** Add the making of a milestone's checkpoint (CQ1), or of the starting-point check (no milestone, PQ2), to the queue, ahead of the lessons that are waiting. */
+  enqueueCheckpoint(goalId: string, milestoneId: string | null): QueueRow {
     return queue.enqueueCheckpoint(this.#ctx, goalId, milestoneId);
   }
 

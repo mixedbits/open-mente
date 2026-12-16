@@ -168,6 +168,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
             onChanged={onChanged}
             onEditStudyTimes={onEditStudyTimes}
             onAssessment={onAssessment}
+            queue={lessons.queueView.items}
           />
 
           {groups.map((g, gi) => (

@@ -59,8 +59,11 @@ export const rebuildLesson = (goal: string, conceptId: string, context: string |
 export const queuePractice = (sessionId: string) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/practice", { sessionId });
 /** Have a goal's roadmap built through the queue (QP1). `feedback`: what to change in the draft there is. */
 export const queuePlan = (goal: string, feedback: string | null = null) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/plan", { goal, feedback });
-/** Have a milestone's checkpoint made through the queue (CQ1). `pledge`: "I'll answer on my own", where one is needed. */
-export const queueCheckpoint = (goal: string, milestoneId: string, pledge: boolean) =>
+/**
+ * Have a milestone's checkpoint made through the queue (CQ1), or with no milestone the starting-point check (PQ2).
+ * `pledge`: "I'll answer on my own", where one is needed.
+ */
+export const queueCheckpoint = (goal: string, milestoneId: string | null, pledge: boolean) =>
   sendAs<LessonQueueView & { item: QueueItem }>("POST", "/api/lesson-queue/checkpoint", { goal, milestoneId, pledge });
 export const unqueueLesson = (id: string) => sendAs<LessonQueueView>("DELETE", `/api/lesson-queue/${encodeURIComponent(id)}`, {});
 export const retryQueuedLesson = (id: string) => sendAs<LessonQueueView>("POST", `/api/lesson-queue/${encodeURIComponent(id)}/retry`, {});

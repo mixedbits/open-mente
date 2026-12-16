@@ -5,7 +5,8 @@ import type { InProgressItem } from "./api.ts";
 const said = (i: InProgressItem) => {
   if (i.kind === "roadmap") return `the roadmap for “${i.what}”`;
   if (i.kind === "lesson") return `a lesson being prepared for “${i.what}”`;
-  if (i.kind === "checkpoint") return `the checkpoint for “${i.what}”`;
+  // (A check that names no milestone is the starting-point check.)
+  if (i.kind === "checkpoint") return i.what ? `the checkpoint for “${i.what}”` : "a starting-point check";
   return `the queued lesson on “${i.what}”`;
 };
 
