@@ -2653,7 +2653,7 @@ try {
   // U2: the standing and connected-learning features are broken out by feature, with tokens and cost.
   await page.getByRole("heading", { name: "By feature" }).waitFor({ timeout: 10_000 });
   const byFeature = page.locator(".usage-breakdown", { has: page.getByRole("heading", { name: "By feature" }) });
-  for (const feature of ["Sorting concepts and writing syllabi", "Tutor's notes", "Suggesting resources", "Assessing resources"]) {
+  for (const feature of ["Sorting concepts and writing topics", "Tutor's notes", "Suggesting resources", "Assessing resources"]) {
     if (!(await byFeature.getByText(feature, { exact: true }).count())) throw new Error(`"By feature" is missing "${feature}"`);
   }
   log("usage page breaks the features out");
