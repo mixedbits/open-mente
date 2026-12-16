@@ -38,6 +38,16 @@ const LANGUAGES = [
   ["ar", "العربية"],
 ] as const;
 
+/** The longest note about a learner (as the gateway takes it). */
+const ABOUT_MAX = 1000;
+
+/** The form's heading: adding someone, setting up, or the profile of the learner shown. */
+function formTitle(initial: Profile | null, adding: boolean): string {
+  if (adding) return "Add a learner";
+  if (!initial) return "Tell us about you";
+  return initial.name?.trim() ? `${initial.name.trim()}'s profile` : "Your profile";
+}
+
 interface Props {
   initial: Profile | null;
   onSaved: (p: Profile) => void;
@@ -53,6 +63,7 @@ export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Prop
   const [language, setLanguage] = useState(initial?.language ?? (LANGUAGES.some(([c]) => c === browserLang) ? browserLang : "en"));
   const [timezone, setTimezone] = useState(initial?.timezone ?? browserZone);
   const [grade, setGrade] = useState<Grade | "">(initial?.grade ?? "");
+  const [about, setAbout] = useState(initial?.about ?? "");
   const [slots, setSlots] = useState<Slot[]>(
     initial?.slots.length ? initial.slots : [{ weekday: 2, start: "19:00", minutes: 60 }, { weekday: 4, start: "19:00", minutes: 60 }],
   );
@@ -67,7 +78,7 @@ export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Prop
     setBusy(true);
     setError(null);
     try {
-      const profile: Profile = { name: name.trim() || null, language, timezone, slots, grade: grade || null };
+      const profile: Profile = { name: name.trim() || null, language, timezone, slots, grade: grade || null, about: about.trim() || null };
       if (adding) {
         await api.addLearner(profile);
         onSaved(profile);
@@ -82,7 +93,7 @@ export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Prop
   return (
     <form className="page" onSubmit={(e) => void submit(e)}>
       <div className="page-head">
-        <h1>{adding ? "Add a learner" : initial ? "Study times & language" : "Tell us about you"}</h1>
+        <h1>{formTitle(initial, adding)}</h1>
         <p className="lede">
           {adding
             ? "Someone you teach: a child, a student. They get their own goals, progress, notebooks and study times; you switch between learners at the top of the sidebar."
@@ -112,6 +123,17 @@ export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Prop
             <option value="">No grade</option>
             <GradeOptions />
           </select>
+        </label>
+        <label className="field">
+          <span>{adding ? "About them" : "About you"} <em>optional</em></span>
+          <textarea
+            value={about}
+            maxLength={ABOUT_MAX}
+            rows={3}
+            placeholder="What they enjoy, what helps them learn, what to avoid. For example: loves football and drawing; reads above grade level; gets anxious with timed work."
+            onChange={(e) => setAbout(e.target.value)}
+          />
+          <span className="hint">Your model reads this when it plans a roadmap and writes lessons and practice problems.</span>
         </label>
         <label className="field">
           <span>Time zone</span>

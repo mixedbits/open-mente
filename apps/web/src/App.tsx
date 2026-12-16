@@ -61,6 +61,7 @@ export function App() {
         learners={learners}
         onShowLearner={actions.showLearner}
         onAddLearner={() => setView("learner-new")}
+        onEditLearner={() => setView("profile")}
         goals={goals}
         progress={progress}
         activeSlug={view === "goal" ? (goal?.goal.slug ?? null) : null}

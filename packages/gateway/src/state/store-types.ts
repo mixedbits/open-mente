@@ -36,12 +36,15 @@ export interface Profile {
   timezone: string;
   slots: Slot[];
   grade?: Grade | null | undefined;
+  /** What the person in charge wrote about this learner, for the planner and the writers. Left out when saving: kept as it is. */
+  about?: string | null | undefined;
 }
 
 /** One of the people who learn with this app (D99): its owner, or a student they added. */
 export interface Learner extends Profile {
   id: string;
   grade: Grade | null;
+  about: string | null;
   /** The learner the app is showing. */
   current: boolean;
 }
@@ -74,6 +77,8 @@ export interface Goal extends Required<Omit<GoalInput, "integrity" | "grade">> {
   grade?: Grade | null;
   /** The grade it is taught at: its own, else its learner's; null when neither has one. Read by everything that writes for the learner. */
   audienceGrade?: Grade | null;
+  /** What was written about its learner (their profile's "About"), for the planner and the writers of lessons and problems. */
+  learnerAbout?: string | null;
   id: string;
   slug: string;
   integrity: "feedback" | "no_outside_help";

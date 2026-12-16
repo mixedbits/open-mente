@@ -3,6 +3,7 @@ import type { ConceptView, Goal } from "../state/store.ts";
 import { adultLevel, audienceLines, bandOf, youngChecksLine, type Band } from "../learner/band.ts";
 import { DRAWINGS_HELP } from "../draw/drawings.ts";
 import { LESSON_BRIEF } from "./lesson-brief.ts";
+import { aboutLearnerLine } from "../learner/about.ts";
 import { mathPedagogy } from "./math-pedagogy.ts";
 import { adultPedagogy, adultSubjectPedagogy } from "./adult-pedagogy.ts";
 import { elaPedagogy } from "./ela-pedagogy.ts";
@@ -140,6 +141,7 @@ function learnerLines(goal: Goal): Line[] {
     goal.selfEstimate ? `Starting point: ${goal.selfEstimate}${goal.selfEstimateNote ? ` — ${goal.selfEstimateNote}` : ""}` : null,
     `Learner's language: ${goal.language}`,
     ...audienceLines(goal),
+    aboutLearnerLine(goal),
   ];
 }
 
