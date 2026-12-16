@@ -34,8 +34,25 @@ describe("the lesson writer is told only the rules its concept can use (LQ5)", (
     expect(rulesFor(goal("Learn the French Revolution"), concept("history", "The Estates-General"), true)).toEqual([FIGURES]);
   });
 
-  it("a history lesson about a painting still gets its artworks", () => {
+  it("a history lesson about a painting or a building still gets its artworks", () => {
     expect(rulesFor(goal("Learn the French Revolution"), concept("history", "Painting the Revolution: David"))).toEqual([ARTWORKS]);
+    expect(rulesFor(goal("Learn medieval history"), concept("history", "Gothic cathedrals"))).toEqual([ARTWORKS]);
+  });
+
+  it("a concept worked with numbers but planned as general still gets graphs, and vectors where it is about them (review of LQ5)", () => {
+    expect(rulesFor(goal("Learn physics"), concept("general", "Projectile motion"))).toEqual([VECTORS, GRAPHS, SYMPY]);
+    expect(rulesFor(goal("Learn economics", "11"), concept("general", "Supply and demand"))).toEqual([GRAPHS, SYMPY]);
+    expect(rulesFor(goal("Learn AP Physics 1"), concept("science", "Kinematics in two dimensions"))).toEqual([VECTORS, GRAPHS, SYMPY]);
+  });
+
+  it("a grade-5 lesson on the coordinate plane can graph and mark points; a grade-1 lesson can't", () => {
+    expect(rulesFor(goal("Learn math", "5"), concept("math", "Graphing points on the coordinate plane"))).toEqual([VECTORS, GRAPHS, COUNTING, SYMPY]);
+    expect(rulesFor(goal("Learn math", "1"), concept("math", "Adding within 10"))).toEqual([COUNTING, SYMPY]);
+  });
+
+  it("a lesson on matrices is told it can check with Matrix(...); one on limits isn't", () => {
+    expect(lessonSystem(goal("Become competent at linear algebra"), concept("math", "Eigenvalues"))).toContain("Matrix(...).det()");
+    expect(lessonSystem(goal("Learn calculus"), concept("math", "Limits"))).not.toContain("Matrix(");
   });
 
   it("in another language, where the words can't be read, sends what the subject may need", () => {
@@ -75,5 +92,7 @@ describe("the lesson writer is told only the rules its concept can use (LQ5)", (
     expect(subjectFit(goal("Aprender física", null, "es"), concept("science", "Energía")).vectors).toBe(true);
     // No vectors or graphs for the youngest, in any language.
     expect(subjectFit(goal("Aprender", "2", "es"), concept("math", "Sumar"))).toMatchObject({ vectors: false, graphs: false, counting: true });
+    // A Markov chain's answers are matrices.
+    expect(subjectFit(goal("Learn probability"), concept("math", "Markov chains")).vectors).toBe(true);
   });
 });

@@ -28,8 +28,9 @@ function checkShapes(fit: SubjectFit): string {
 }
 
 /** How the subject's worked examples are proved: computed for math, run for programming. */
-function workedExampleRule(concept: ConceptView): string | null {
-  if (concept.pack === "math") return '- Every worked example has an "answer" and a "check" that computes it independently with SymPy (diff, integrate, solve, Rational, ...); never restate the number.';
+function workedExampleRule(concept: ConceptView, fit: SubjectFit): string | null {
+  const matrices = fit.vectors ? ", Matrix(...).det(), .eigenvals()" : "";
+  if (concept.pack === "math") return `- Every worked example has an "answer" and a "check" that computes it independently with SymPy (diff, integrate, solve, Rational${matrices}, ...); never restate the number.`;
   if (concept.pack === "programming") return `- Every worked example has "code": the complete example program in Python (standard library only, no input() or files), and "tests": 2–4 assert statements, one per line, that the code passes. The code is run before the learner sees it. Explain it in "steps"; don't repeat it there in full.`;
   return null;
 }
@@ -77,7 +78,7 @@ export function lessonSystem(goal: Goal, concept: ConceptView, opts: Pick<Lesson
     `- "objectives": 1–3 sentences, each starting "You will be able to" (said in the learner's language), shown to the learner at the top of the lesson. Each objective's id is its place: the first is "O1", the second "O2", the third "O3". Every worked example and every check question names in "objective" the one it serves, and every objective has at least one check question that serves it. "stretch": one task, in two or three sentences, that a learner who found the lesson easy can take further on their own; it isn't graded and has no answer given, so it must be something they can judge for themselves (a case to try, a claim to test, something to make). null for a learner in grade 2 or below, and when nothing worth doing comes to mind.`,
     `- The lesson is laid out in named parts, like a good textbook page; you write the content of each, never how it looks. "explore": 2–4 short steps of one activity the learner does before reading on (try a few cases, sort, measure, draw, predict), ending with a question about what they noticed, so the explanation answers something they have just met; [] only when the concept truly has nothing to try. A section's "rule": when the section establishes a rule, definition or fact worth remembering, that rule alone in one simple sentence (it is shown in a box of its own; the reasoning stays in the body); null for a section that has none. A section's "note": at most one short margin note (a hint, a reminder of an earlier idea, a common slip, a side fact), one or two sentences; null when there is nothing worth the margin. In the body, put each new term in **bold** once, where it is first explained, and nothing else in bold.`,
     `- Teach at the learner's level and toward their target. Prefer concrete examples before abstraction.`,
-    workedExampleRule(concept),
+    workedExampleRule(concept, fit),
     `- If misconceptions are listed, address each one directly in the explanation and in commonMistakes.`,
     `- 3–6 flashcards; 1–3 check questions with a short rubric each.`,
     ...checkRules(concept, fit),
