@@ -135,7 +135,7 @@ describe("check questions in math and the sciences are mostly problems to solve"
       ],
     };
     const { lesson: out } = await make("math");
-    expect(seen).toContain('at least two of kind "problem"');
+    expect(seen).toContain("three, two of them problems to solve, of kind \"problem\"");
     // Math is LaTeX everywhere, a section's rule included, so every part of the lesson draws it alike.
     expect(seen).toContain("Mathematics is LaTeX in $...$ in every text of the lesson");
     expect(seen).toContain("This is a math concept");

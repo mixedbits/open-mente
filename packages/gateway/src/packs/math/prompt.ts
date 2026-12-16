@@ -3,6 +3,7 @@ import type { ConceptView, Goal } from "../../state/store.ts";
 import type { MathItemType } from "./items.ts";
 import { audienceLines } from "../../learner/band.ts";
 import { DRAWINGS_HELP } from "../../draw/drawings.ts";
+import { subjectFit } from "../../session/subject-fit.ts";
 
 export const MATH_SYSTEM = `You write practice problems for OpenMente, a personal math tutor. Every problem is checked by a computer before the learner sees it, so each must carry its own proof of correctness.
 
@@ -19,13 +20,11 @@ Return ONLY a JSON object in a \`\`\`json code block: { "items": [ ... ] }. Each
 
 Rules:
 - Multiple choice has four options, one correct; "correct" is its 0-based index. Each wrong option is what a specific, common mistake produces. "mistakes" has one entry per option: for a wrong option, the mistake or misconception that leads to it, in a short sentence said to the learner ("This forgets that ..."); null for the correct option. Never "all of the above" or "none of the above": the options are shown in a random order. When the options are numbers or formulas, "values" gives each one as plain math (like "answer"), in the same order, and "check" computes the correct one; list the symbols used in "variables". When the options are statements, set "values" and "check" to null.
-- "check" is a SymPy expression that COMPUTES the answer independently from the problem's data (integrate, diff, solve, limit, Matrix(...).det(), .eigenvals(), binomial, Rational, summation, ...). Never just restate the answer as a number. Use Rational(1, 3) for exact fractions.
-- "answer" is what a learner would type: plain math like 3/4, 2*sqrt(2), x^2 + 1, or [[1,2],[3,4]] for a matrix. A set of values (e.g. all eigenvalues) may be written as a list: [2, 3].
+- "check" is a SymPy expression that COMPUTES the answer independently from the problem's data (integrate, diff, solve, limit, binomial, Rational, summation, ...). Never just restate the answer as a number. Use Rational(1, 3) for exact fractions.
+- "answer" is what a learner would type: plain math like 3/4, 2*sqrt(2), x^2 + 1. A set of values (e.g. all the solutions) may be written as a list: [2, 3].
 - Numeric answers should be exact when the math is exact. Use "tolerance" (relative, e.g. 0.001) only for answers that are genuinely decimal.
 - Never ask the learner to write a program or a function, in any language, unless "code" is among the allowed types: this is mathematics, answered with a number, an expression or a choice. A computational idea (an algorithm, a recurrence) is practised by carrying it out on given numbers.
 - "prompt" and "solution" are Markdown with LaTeX in $...$ (inline) or $$...$$ (display). The solution is a short worked solution a tutor would write.
-- ${DRAW_VECTORS_RULE} In a problem it goes in "prompt" (the vectors the problem gives) or in "solution" (the result drawn), never the answer in the prompt's picture.
-- Drawings, in a "prompt" or a "solution" only (never in an option, an answer or a hint). ${DRAWINGS_HELP} The drawing can be what the question is about ("How many counters are in the frame?").
 - Problems must practice exactly the concept described, at the requested difficulty (1 = routine, 2 = standard, 3 = challenging). Vary them; don't repeat a problem with new numbers.
 - Write prompts, hints and solutions in the learner's language.`;
 
@@ -33,6 +32,18 @@ Rules:
 const CODE_TYPE = `This concept is about programming, so a problem may also be a Python function to write, where writing it is the point (at most one problem in three):
 { "type": "code", "prompt": "...", "starter": "def det2(m):\\n    # m is a 2x2 list of lists\\n    pass", "reference": "def det2(m):\\n    return m[0][0]*m[1][1] - m[0][1]*m[1][0]", "tests": "assert det2([[1,2],[3,4]]) == -2\\nassert det2([[2,0],[0,3]]) == 6", "solution": "...", "hints": ["..."], "difficulty": 2 }
 "tests" are assert statements, one per line, that the reference passes and the starter fails. Use only the Python standard library (no numpy).`;
+
+/** Matrices, and the drawings that fit the concept: said only where they do (LQ5). */
+function conceptRules(goal: Goal, concept: ConceptView): string[] {
+  const fit = subjectFit(goal, concept);
+  const rules: string[] = [];
+  if (fit.vectors) {
+    rules.push('A matrix as an "answer" is written [[1,2],[3,4]], and its "check" may use Matrix(...).det(), .eigenvals() and the like.');
+    rules.push(`${DRAW_VECTORS_RULE} In a problem it goes in "prompt" (the vectors the problem gives) or in "solution" (the result drawn), never the answer in the prompt's picture.`);
+  }
+  if (fit.counting) rules.push(`Drawings, in a "prompt" or a "solution" only (never in an option, an answer or a hint). ${DRAWINGS_HELP} The drawing can be what the question is about ("How many counters are in the frame?").`);
+  return rules;
+}
 
 export function mathUserPrompt(opts: {
   goal: Goal;
@@ -52,6 +63,7 @@ export function mathUserPrompt(opts: {
     concept.openMisconceptions.length ? `Known misconceptions to target: ${concept.openMisconceptions.join("; ")}` : null,
     `Write ${opts.count} problems at difficulty ${opts.difficulty}. Allowed types: ${opts.types.join(", ")}.`,
     opts.types.includes("code") ? CODE_TYPE : null,
+    ...conceptRules(goal, concept),
     opts.avoid.length ? `Don't repeat these existing problems:\n${opts.avoid.map((p) => `- ${p.slice(0, 160)}`).join("\n")}` : null,
     "Reply with the JSON only.",
   ]
