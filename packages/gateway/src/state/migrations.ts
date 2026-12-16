@@ -1019,4 +1019,33 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE learners ADD COLUMN about TEXT;
   `,
+  // 60 — a worksheet is made through the queue (WQ1): a fifth kind of item, "worksheet", about a goal and no concept
+  // (`context` is what was asked for, as JSON; `worksheet_id` the worksheet it made). The table is made again to widen
+  // the kind and the rule about concept_id; every row is kept.
+  `
+  CREATE TABLE lesson_queue_next (
+    id            TEXT PRIMARY KEY,
+    kind          TEXT NOT NULL DEFAULT 'lesson' CHECK (kind IN ('lesson','practice','plan','checkpoint','worksheet')),
+    goal_id       TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    concept_id    TEXT REFERENCES concepts(id) ON DELETE CASCADE,   -- none for a roadmap, a check or a worksheet
+    context       TEXT,             -- a lesson's focus; what a roadmap is to change; a check's milestone; a worksheet's request (JSON)
+    position      REAL NOT NULL,
+    state         TEXT NOT NULL CHECK (state IN ('waiting','building','ready','failed')),
+    stage         TEXT,             -- while building: planning, lesson, practice; a roadmap's, check's or worksheet's progress as JSON
+    message       TEXT,
+    session_id    TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    created_at    TEXT NOT NULL,
+    rebuild       INTEGER NOT NULL DEFAULT 0,
+    started_at    TEXT,
+    ended_at      TEXT,
+    assessment_id TEXT,             -- the check a check item made
+    worksheet_id  TEXT,             -- the worksheet a worksheet item made
+    CHECK (kind IN ('plan','checkpoint','worksheet') OR concept_id IS NOT NULL)
+  );
+  INSERT INTO lesson_queue_next (id, kind, goal_id, concept_id, context, position, state, stage, message, session_id, created_at, rebuild, started_at, ended_at, assessment_id)
+    SELECT id, kind, goal_id, concept_id, context, position, state, stage, message, session_id, created_at, rebuild, started_at, ended_at, assessment_id FROM lesson_queue;
+  DROP TABLE lesson_queue;
+  ALTER TABLE lesson_queue_next RENAME TO lesson_queue;
+  CREATE INDEX lesson_queue_order ON lesson_queue (position);
+  `,
 ];

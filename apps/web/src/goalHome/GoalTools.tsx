@@ -104,14 +104,16 @@ interface Props {
   sheetConcepts: SheetConcept[];
   onWorksheet: (id: string) => void;
   onChanged: () => void;
+  /** A worksheet was put in the queue (WQ1): the note at the bottom of the window reads it again. */
+  onQueued?: (() => void) | undefined;
 }
 
-export function GoalTools({ goal, tools, sheetConcepts, onWorksheet, onChanged }: Props) {
+export function GoalTools({ goal, tools, sheetConcepts, onWorksheet, onChanged, onQueued }: Props) {
   const { tutorOpen, setTutorOpen, notesShown, tutorPanel, makingSheet, setMakingSheet, setSheetsRead } = tools;
   return (
     <>
       <ToolRail tools={tools} sheetConcepts={sheetConcepts} />
-      {makingSheet && <WorksheetMaker slug={goal.slug} concepts={sheetConcepts} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} onDeleted={() => setSheetsRead((n) => n + 1)} />}
+      {makingSheet && <WorksheetMaker slug={goal.slug} concepts={sheetConcepts} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} onDeleted={() => setSheetsRead((n) => n + 1)} onQueued={onQueued} />}
       {(tutorOpen || notesShown) && <PanelResizer {...tutorPanel} />}
       {notesShown && <NotesDrawer tools={tools} />}
       {/* Hidden, not removed, when closed: a question half typed stays as it was. */}

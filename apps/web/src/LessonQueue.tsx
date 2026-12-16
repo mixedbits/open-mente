@@ -5,13 +5,14 @@ import { ActionCost, useActionEstimates, type ActionEstimates } from "./CostEsti
 import { QueueOutput } from "./QueueOutput.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
 import { hasOutput } from "./queueOutput.ts";
-import { OPEN_LABEL, canMove, forWhom, isCheckpoint, isPlan, isPractice, isStartingPoint, itemActions, itemProgress, queueTitle, showToOpen } from "./queueItems.ts";
+import { OPEN_LABEL, canMove, forWhom, isCheckpoint, isPlan, isPractice, isStartingPoint, isWorksheet, itemActions, itemProgress, queueTitle, showToOpen, worksheetTitle } from "./queueItems.ts";
 
 export { queueTitle } from "./queueItems.ts";
 
 /** What a queue item is about: its concept, or its goal (a roadmap, QP1; the starting-point check, PQ2), or its milestone (a checkpoint, CQ1). */
 function aboutWhat(item: QueueItem): string {
   if (isStartingPoint(item)) return item.goalStatement;
+  if (isWorksheet(item)) return worksheetTitle(item) ?? "A worksheet";
   if (isCheckpoint(item)) return item.milestoneTitle ?? "a checkpoint";
   if (isPlan(item) || item.conceptTitle === null) return item.goalStatement;
   return item.conceptTitle;
@@ -21,8 +22,8 @@ function aboutWhat(item: QueueItem): string {
 function retryEstimate(item: QueueItem, costs: ActionEstimates | null) {
   if (isPlan(item)) return costs?.plan;
   if (isPractice(item)) return costs?.practice;
-  // (A checkpoint's cost is shown where it is started, on its page.)
-  if (isCheckpoint(item)) return undefined;
+  // (A check's or a worksheet's cost is shown where it is asked for.)
+  if (isCheckpoint(item) || isWorksheet(item)) return undefined;
   return costs?.session;
 }
 
@@ -118,7 +119,7 @@ export function LessonQueue({
                     </button>
                     {learners.length > 1 && <> · for {forWhom(item)}</>}
                   </span>
-                  {item.context && !isCheckpoint(item) && <span className="hint">{isPlan(item) ? "Changes asked for" : "Focus"}: {item.context}</span>}
+                  {item.context && !isCheckpoint(item) && !isWorksheet(item) && <span className="hint">{isPlan(item) ? "Changes asked for" : "Focus"}: {item.context}</span>}
                   {rebuiltReady(item, mine) && <span className="hint">{REBUILT_READY}</span>}
                   <QueueProgress {...itemProgress(view, item)} />
                   {(hasOutput(item) || outputOpen) && (

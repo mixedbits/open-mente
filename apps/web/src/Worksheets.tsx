@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { Estimate, PaperMark, Worksheet, WorksheetProgress, WorksheetSummary } from "./api.ts";
+import type { Estimate, PaperMark, Worksheet, WorksheetSummary } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { ActionCost } from "./CostEstimate.tsx";
 import { Modal } from "./Modal.tsx";
@@ -50,19 +50,12 @@ function WorksheetRow({ w, disabled = false, onOpen, onDeleted }: { w: Worksheet
   );
 }
 
-function progressText(p: WorksheetProgress | null): string {
-  if (!p) return "Starting…";
-  const about = p.concept ? ` for “${p.concept}”` : "";
-  if (p.stage === "concept") return `Writing problems${about} (${p.done + 1} of ${p.total})…`;
-  if (p.stage === "generating") return p.round === 1 ? `Writing problems${about}…` : `Writing a few more${about}…`;
-  if (p.stage === "verifying") return `Checking each answer${about} (${p.checked} of ${p.total})…`;
-  return "Dropped a problem that failed its check…";
-}
-
 /**
  * Making a worksheet (D103), in a dialog opened from the strip at the right of a goal's page or of a
  * lesson: choose the concepts and how many problems; they are written and proved like practice
  * problems, then kept together as a set. With one concept to choose from (a lesson's), it is the one.
+ * It is made through the queue (WQ1): it goes on whatever page is open, and the note at the bottom of the window
+ * says when it is ready, with Open.
  */
 export function WorksheetMaker({
   slug,
@@ -72,11 +65,12 @@ export function WorksheetMaker({
   onOpen,
   onClose,
   onDeleted,
+  onQueued,
 }: {
   slug: string;
   /** Concepts that can be on a worksheet (they have practice of their own). */
   concepts: { id: string; title: string }[];
-  /** Made from a lesson: say it is ready and let the learner choose to open it, instead of leaving the lesson at once. */
+  /** Made from a lesson: opening a worksheet from the list leaves the lesson, and the dialog says so. */
   stay?: boolean;
   /** What the tutor offered (WS5): the form starts from it. */
   preset?: { count: number; title: string } | null;
@@ -84,6 +78,8 @@ export function WorksheetMaker({
   onClose: () => void;
   /** A worksheet was deleted here (WS7): lists elsewhere read theirs again. */
   onDeleted?: () => void;
+  /** It was put in the queue (WQ1): the note at the bottom of the window reads the queue again. */
+  onQueued?: () => void;
 }) {
   const only = concepts.length === 1 ? concepts[0]! : null;
   const [picked, setPicked] = useState<string[]>(only ? [only.id] : []);
@@ -93,16 +89,14 @@ export function WorksheetMaker({
   const [wording, setWording] = useState("");
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<WorksheetProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [made, setMade] = useState<Worksheet | null>(null);
-  const abort = useRef<AbortController | null>(null);
+  // Put in the queue (WQ1): the dialog says so, and the note at the bottom of the window follows it.
+  const [queued, setQueued] = useState(false);
   // The goal's worksheets (WS6): opened from the same button that makes one. Not when the tutor offered one: then
   // the form is what was asked for.
   const listed = !preset;
   const [sheets, setSheets] = useState<WorksheetSummary[] | null>(null);
 
-  useEffect(() => () => abort.current?.abort(), []);
   useEffect(() => {
     if (!listed) return;
     let live = true;
@@ -126,24 +120,14 @@ export function WorksheetMaker({
   }, [slug, picked.length, count]);
 
   async function make() {
-    const ctrl = new AbortController();
-    abort.current = ctrl;
     setBusy(true);
     setError(null);
-    setProgress(null);
     try {
-      await api.makeWorksheet(
-        slug,
-        { conceptIds: picked, count: problems, title: title.trim() || null, wording: wording.trim() || null },
-        (e) => {
-          if (e.type === "progress") setProgress(e.progress);
-          else if (e.type === "done") stay ? setMade(e.worksheet) : onOpen(e.worksheet.id);
-          else setError(e.message);
-        },
-        ctrl.signal,
-      );
+      await api.queueWorksheet(slug, { conceptIds: picked, count: problems, title: title.trim() || null, wording: wording.trim() || null });
+      onQueued?.();
+      setQueued(true);
     } catch (e) {
-      if ((e as Error).name !== "AbortError") setError((e as Error).message);
+      setError((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -152,13 +136,13 @@ export function WorksheetMaker({
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < CONCEPTS_MAX ? [...p, id] : p));
   // Each concept chosen gets at least one problem.
   const problems = Math.max(count, COUNTS.find((n) => n >= picked.length) ?? count);
-  if (made)
+  if (queued)
     return (
-      <Modal title="Your worksheet is ready" onClose={onClose}>
-        <p>“{made.title}”: {made.items.length} problem{made.items.length === 1 ? "" : "s"}. It is kept on the goal's page. Opening it leaves this lesson, which you can come back to from the goal's page; finish what you were answering first.</p>
+      <Modal title="Your worksheet is being made" onClose={onClose}>
+        <p>Its problems are being written and checked. This goes on in the background: carry on with anything else.</p>
+        <p className="hint">The note at the bottom of the window says when it’s ready, with Open. It is kept on the goal’s page too.</p>
         <div className="actions">
-          <button type="button" className="btn ghost" onClick={onClose}>Back to the lesson</button>
-          <button type="button" className="btn" onClick={() => onOpen(made.id)}>Open worksheet</button>
+          <button type="button" className="btn" onClick={onClose}>{stay ? "Back to the lesson" : "Close"}</button>
         </div>
       </Modal>
     );
@@ -221,16 +205,11 @@ export function WorksheetMaker({
         </label>
         <p className="hint worksheet-wording-hint">Names, places or what your learners know, to tell the problems with. What each problem asks and how it is checked stay the same. It is sent to your model with the request.</p>
         {picked.length === 0 && <p className="hint">Choose at least one concept.</p>}
-        {busy && <p className="hint" role="status">{progressText(progress)}</p>}
         {error && <p className="alert error">{error}</p>}
         <div className="actions">
-          {busy ? (
-            <button type="button" className="btn ghost" onClick={() => abort.current?.abort()}>Cancel</button>
-          ) : (
-            <button type="button" className="btn ghost" onClick={onClose}>Close</button>
-          )}
-          {!busy && <ActionCost estimate={estimate} />}
-          <button type="button" className="btn" disabled={busy || picked.length === 0} onClick={() => void make()}>{busy ? "Making it…" : "Make worksheet"}</button>
+          <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>Close</button>
+          <ActionCost estimate={estimate} />
+          <button type="button" className="btn" disabled={busy || picked.length === 0} onClick={() => void make()}>Make worksheet</button>
         </div>
       </div>
     </Modal>

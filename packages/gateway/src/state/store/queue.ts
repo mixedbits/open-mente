@@ -98,7 +98,20 @@ export function enqueueCheckpoint(ctx: StoreContext, goalId: string, milestoneId
   return ctx.store.queueItem(id);
 }
 
-export function updateQueueItem(ctx: StoreContext, id: string, patch: Partial<{ state: QueueState; stage: string | null; message: string | null; sessionId: string | null; assessmentId: string | null; startedAt: string | null; endedAt: string | null }>): void {
+export function enqueueWorksheet(ctx: StoreContext, goalId: string, request: string): QueueRow {
+  const id = randomUUID();
+  ctx.db.run(
+    "INSERT INTO lesson_queue (id, kind, goal_id, context, position, state, created_at) VALUES (?, 'worksheet', ?, ?, ?, 'waiting', ?)",
+    id,
+    goalId,
+    request,
+    positionAheadOfWaiting(ctx),
+    ctx.iso(),
+  );
+  return ctx.store.queueItem(id);
+}
+
+export function updateQueueItem(ctx: StoreContext, id: string, patch: Partial<{ state: QueueState; stage: string | null; message: string | null; sessionId: string | null; assessmentId: string | null; worksheetId: string | null; startedAt: string | null; endedAt: string | null }>): void {
   const sets: string[] = [];
   const values: (string | null)[] = [];
   if (patch.state) (sets.push("state = ?"), values.push(patch.state));
@@ -106,6 +119,7 @@ export function updateQueueItem(ctx: StoreContext, id: string, patch: Partial<{ 
   if ("message" in patch) (sets.push("message = ?"), values.push(patch.message ?? null));
   if ("sessionId" in patch) (sets.push("session_id = ?"), values.push(patch.sessionId ?? null));
   if ("assessmentId" in patch) (sets.push("assessment_id = ?"), values.push(patch.assessmentId ?? null));
+  if ("worksheetId" in patch) (sets.push("worksheet_id = ?"), values.push(patch.worksheetId ?? null));
   if ("startedAt" in patch) (sets.push("started_at = ?"), values.push(patch.startedAt ?? null));
   if ("endedAt" in patch) (sets.push("ended_at = ?"), values.push(patch.endedAt ?? null));
   if (sets.length) ctx.db.run(`UPDATE lesson_queue SET ${sets.join(", ")} WHERE id = ?`, ...values, id);
@@ -195,6 +209,16 @@ export function tidyLessonQueue(ctx: StoreContext, restarting = false): void {
     `DELETE FROM lesson_queue WHERE kind = 'checkpoint' AND state IN ('waiting', 'failed')
        AND (NOT EXISTS (SELECT 1 FROM concepts c WHERE c.goal_id = lesson_queue.goal_id)
          OR (context IS NOT NULL AND NOT EXISTS (SELECT 1 FROM milestones m WHERE m.id = lesson_queue.context)))`,
+  );
+  // A worksheet (WQ1) is ready while the worksheet it made is there to open; deleted, its item leaves the queue. One not
+  // yet made whose goal lost its roadmap has nothing to be made from.
+  ctx.db.run(
+    `DELETE FROM lesson_queue WHERE kind = 'worksheet' AND state = 'ready'
+       AND (worksheet_id IS NULL OR NOT EXISTS (SELECT 1 FROM worksheets w WHERE w.id = lesson_queue.worksheet_id))`,
+  );
+  ctx.db.run(
+    `DELETE FROM lesson_queue WHERE kind = 'worksheet' AND state IN ('waiting', 'failed')
+       AND NOT EXISTS (SELECT 1 FROM concepts c WHERE c.goal_id = lesson_queue.goal_id)`,
   );
   if (restarting) ctx.db.run("UPDATE lesson_queue SET state = 'waiting', stage = NULL, started_at = NULL, ended_at = NULL WHERE state = 'building'");
   // A queued lesson whose place in the queue is gone (its concept was removed with a roadmap change, say), or one
