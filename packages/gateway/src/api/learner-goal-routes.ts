@@ -1,5 +1,6 @@
 import { removeFigureFiles } from "../goal/document.ts";
 import { planBuildsFor } from "../planner/builds.ts";
+import { atLeastProficient } from "../state/mastery.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -61,7 +62,14 @@ function listGoals({ res }: RouteContext, store: Store): void {
     if (!g.parentGoalId) return null;
     return slugOf.get(g.parentGoalId) ?? null;
   };
-  sendJson(res, 200, { goals: all.map((g) => ({ ...g, parentSlug: parentSlug(g) })) });
+  sendJson(res, 200, { goals: all.map((g) => ({ ...g, parentSlug: parentSlug(g), progress: progressOf(store, g) })) });
+}
+
+/** How far a goal is, for its bar in the sidebar: the share of its required concepts that are proficient or mastered (0 with none). */
+function progressOf(store: Store, goal: Goal): number {
+  const required = store.concepts(goal.id).filter((c) => !c.optional);
+  if (!required.length) return 0;
+  return required.filter((c) => atLeastProficient(c.status)).length / required.length;
 }
 
 /** How a document pasted with a new goal is kept. Courses and exams: the syllabus or spec. Other goals: the learner's own document to build from. */

@@ -17,6 +17,9 @@ const isLanguageTag = (tag: string) => {
   }
 };
 
+/** The longest note about a learner: a paragraph or two. */
+const ABOUT_MAX = 1000;
+
 const text = (max: number) => z.string().trim().min(1).max(max);
 const optionalText = (max: number) =>
   z.string().trim().max(max).optional().nullable().transform((v) => (v ? v : null));
@@ -25,6 +28,8 @@ export const ProfileSchema = z.strictObject({
   name: optionalText(80),
   /** A school grade (D100), or a level past school (D127); null: none. Left out when saving a profile: kept as it is. */
   grade: z.enum(ALL_GRADES).nullish(),
+  /** What the person in charge wants the planner and the writers to know about this learner; left out: kept as it is. */
+  about: z.string().trim().max(ABOUT_MAX).nullish().transform((v) => (v === undefined ? undefined : v || null)),
   language: z.string().refine(isLanguageTag, "Unknown language code."),
   timezone: z.string().refine(isTimeZone, "Unknown time zone."),
   slots: z

@@ -1014,4 +1014,9 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE worksheets ADD COLUMN header TEXT;
   ALTER TABLE goals ADD COLUMN worksheet_header TEXT;
   `,
+  // 59 — what the person in charge wrote about a learner (their interests, what helps them, what to avoid): given to
+  // the planner and to the writers of lessons and practice problems.
+  `
+  ALTER TABLE learners ADD COLUMN about TEXT;
+  `,
 ];
