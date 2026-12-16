@@ -1,8 +1,8 @@
 import { Worker } from "node:worker_threads";
 
 /**
- * A formula as a drawing (D103, WS2). LaTeX written by a model is never given to the typesetter as
- * its own language (where it could call functions, and did, twice, in review): MathJax, a renderer
+ * A formula as a drawing (D103, WS2). LaTeX written by a model is never turned into another language
+ * (where it could call functions, and did, twice, in review of an earlier design): MathJax, a renderer
  * made for LaTeX on web pages, draws it as vector shapes, and the page gets a picture. The worst a
  * formula can then do is fail to draw, and it is shown as it was typed.
  *
@@ -52,7 +52,7 @@ const X_ARROW = /\\x[A-Za-z]*arrow(?![A-Za-z])/g;
 const X_ARROWS_MAX = 3;
 /** Equation numbers and labels mean nothing on a worksheet: they are left out, and the formula is drawn without them. */
 const UNNUMBER = /\\(notag|nonumber)(?![A-Za-z])|\\(tag|label)\s*\*?\s*\{[^{}]*\}/g;
-/** How deep a drawing may nest (the compiler's own reader fails, hard, on very deep ones). */
+/** How deep a drawing may nest (what reads it goes as deep as it does). */
 const MAX_DEPTH = 200;
 
 /** What a drawing of a formula is made of. Everything else in MathJax's output is left out. */

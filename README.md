@@ -138,7 +138,7 @@ flowchart TB
       session["Sessions<br/>lesson writer, tutor,<br/>grading, scheduler"]
       packs["Subject packs<br/>math, science, programming,<br/>writing, history, art, skill:<br/>write problems, grade answers"]
       library["Library and research spaces<br/>sources, saved pages, papers,<br/>notebooks"]
-      sheets["Worksheets and drawings<br/>PDF typeset with Typst,<br/>formulas drawn by MathJax"]
+      sheets["Worksheets and drawings<br/>PDF laid out with PDFKit,<br/>formulas drawn by MathJax"]
       models["Model layer<br/>providers, roles, fallbacks,<br/>every call priced"]
       verifier["Checker (Pyodide)<br/>Python and SymPy in a sandbox:<br/>proves answers, runs code"]
       state["State<br/>learners, goals, mastery,<br/>evidence, reviews"]
@@ -226,8 +226,7 @@ Learner state lives in `~/.openmente/state/openmente.sqlite`; readable files are
 `~/.openmente/workspace/goals/<slug>/`: `GOAL.md`, `PLAN.md`, `LEARNER.md`, `journal/` and more, such as worksheet PDFs.
 Run from source, the math checker downloads SymPy once, on first use; the desktop app ships it.
 
-The gateway runs on Node in dev and on Bun when shipped, so avoid native Node addons in it. The one
-exception is the Typst compiler that typesets worksheet PDFs, which is loaded only when a PDF is made.
+The gateway runs on Node in dev and on Bun when shipped, so avoid native Node addons in it.
 
 ### Your API key for development (`.env.local`)
 
