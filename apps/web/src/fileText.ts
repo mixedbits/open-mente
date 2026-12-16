@@ -64,7 +64,8 @@ async function pdfText(data: ArrayBuffer, maxChars: number): Promise<{ text: str
   }
 }
 
-export async function readFileText(file: File, maxChars: number): Promise<FileText> {
+/** `scans`: a PDF with no text in it is taken too (its text is then ""): it can be kept whole for a model that reads PDFs (PF3). */
+export async function readFileText(file: File, maxChars: number, scans = false): Promise<FileText> {
   if (file.size > MAX_BYTES) throw new FileTextError("That file is over 30 MB. Try a shorter one, or paste the part you need.");
   const pdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
   let text: string;
@@ -77,7 +78,7 @@ export async function readFileText(file: File, maxChars: number): Promise<FileTe
       if ((err as Error).name === "PasswordException") throw new FileTextError("That PDF is password-protected.");
       throw new FileTextError("That PDF couldn't be read.");
     }
-    if (!text.trim()) throw new FileTextError("That PDF has no text in it: it's probably a scan. Paste the text instead.");
+    if (!text.trim() && !scans) throw new FileTextError("That PDF has no text in it: it's probably a scan. Paste the text instead.");
   } else {
     text = await file.text();
     if (/\u0000/.test(text.slice(0, 2000))) throw new FileTextError("That doesn't look like a text file. Use a PDF or a .txt file.");

@@ -1,6 +1,6 @@
 import * as api from "../api.ts";
 import type { GoalInput, GoalSummary } from "../api.ts";
-import { keepWithGoal, pdfTitle, type ChosenPdf } from "../pdfChoice.ts";
+import { isScan, keepWithGoal, pdfTitle, scanProblem, type ChosenPdf } from "../pdfChoice.ts";
 import { browserStorage, clearDraft } from "./draft.ts";
 import type { GoalFormState } from "./state.ts";
 
@@ -39,6 +39,12 @@ function newGoal(form: GoalFormState): GoalInput {
   };
 }
 
+/** What the goal is left with when its PDF couldn't be kept. */
+function withoutThePdf({ sourceText, wholePdf }: GoalFormState): string {
+  if (!sourceText.trim()) return "Delete the goal and make it again: without the scan, its roadmap has no document to follow.";
+  return `The roadmap will be planned from the text in the box${wholePdf ? ", and lessons won't have its pages or figures" : ""}.`;
+}
+
 /** The goal's PDF, once the goal exists: the file itself for planning, then, for material to learn from, what lessons use. */
 async function keepDocument(form: GoalFormState, created: GoalSummary, pdf: ChosenPdf) {
   const { setReading, setDocProblem, onCreated, sourceText, pdfChoice, wholePdf } = form;
@@ -48,11 +54,11 @@ async function keepDocument(form: GoalFormState, created: GoalSummary, pdf: Chos
     await keepWithGoal(created.goal.slug, pdf, sourceText, pdfChoice);
   } catch {
     // The goal stands, with the text in the box: say so before going on to it.
-    const lessons = wholePdf ? ", and lessons won't have its pages or figures" : "";
-    setDocProblem({ goal: created, message: `Your goal is made, but ${name} couldn't be kept. The roadmap will be planned from the text in the box${lessons}.` });
+    setDocProblem({ goal: created, message: `Your goal is made, but ${name} couldn't be kept. ${withoutThePdf(form)}` });
     return;
   }
-  if (wholePdf) await keepPagesAndFigures(form, created, pdf);
+  // (A scan's pages have nothing for a lesson to find a concept by.)
+  if (wholePdf && !isScan(pdf)) await keepPagesAndFigures(form, created, pdf);
   else onCreated(created);
 }
 
@@ -84,7 +90,7 @@ async function keepPagesAndFigures(form: GoalFormState, created: GoalSummary, pd
 
 /** What the goal form's buttons do: save it (create or update) and delete it. */
 export function goalFormActions(form: GoalFormState) {
-  const { editing, learnerId, pdf, sourceText, setBusy, setError, setReading, onCreated, onDeleted } = form;
+  const { editing, learnerId, pdf, pdfChoice, sourceText, setBusy, setError, setReading, onCreated, onDeleted } = form;
 
   async function remove() {
     if (!editing) return;
@@ -101,6 +107,11 @@ export function goalFormActions(form: GoalFormState) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const problem = scanProblem(pdf, sourceText, pdfChoice);
+    if (problem) {
+      setError(problem);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -110,7 +121,7 @@ export function goalFormActions(form: GoalFormState) {
       }
       const created = await api.createGoal(newGoal(form));
       clearDraft(browserStorage(), learnerId);
-      if (pdf && sourceText.trim()) {
+      if (pdf && (sourceText.trim() || isScan(pdf))) {
         await keepDocument(form, created, pdf);
         return;
       }

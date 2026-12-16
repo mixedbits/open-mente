@@ -99,6 +99,8 @@ export interface GoalPdfChoice extends PdfChoice {
   name: string;
   /** The learner corrected the text read from it. */
   corrected: boolean;
+  /** It has no text, so the PDF is all there is to send (PF3). */
+  scan: boolean;
   /** What the learner chose; null: they haven't been asked, and only text is sent until they are. */
   send: PlanFrom | null;
 }

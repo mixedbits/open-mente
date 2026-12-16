@@ -325,6 +325,52 @@ describe("what the planner's model is sent (D133)", () => {
   });
 });
 
+describe("a scan: a PDF with no text in it (PF3)", () => {
+  const scanned = async (kind: GoalInput["kind"] = "competence") => {
+    const goal = store.createGoal({ kind, statement: `Linear algebra (${kind})`, weeklyHours: 4, targetLevel: "working", mode: "relaxed", language: "en" });
+    await keepPdf(goal);
+    return goal;
+  };
+  const buildEnd = (goal: Goal) => planBuilder({ store, streamer: createStreamer(), home })(goal, null, new AbortController().signal, () => {});
+
+  it("is sent itself, named as the document it is", async () => {
+    await build(await scanned());
+    const course = await scanned("course");
+    await build(course);
+    expect(asked.map(hasFile)).toEqual([true, true]);
+    expect(textOf(asked[0]!)).toContain("--- Your document (notes) ---");
+    expect(textOf(asked[1]!)).toContain("--- Course syllabus (syllabus) ---");
+    expect((await send("GET", `/api/goals/${course.slug}/estimate`)).body.pdf).toMatchObject({ scan: true, send: "pdf" });
+  });
+
+  it("is never planned without: no model is asked where none can read it", async () => {
+    const goal = await scanned();
+    await useModels("other/some-model", ["anthropic/claude-opus-5-5"]);
+    expect(await buildEnd(goal)).toMatchObject({ type: "error", message: expect.stringMatching(/is a scan/) });
+    await useModels("anthropic/claude-opus-5-5");
+    await keepPdf(goal, { pages: 101 });
+    expect(await buildEnd(goal)).toMatchObject({ type: "error", message: expect.stringMatching(/at most 100 pages/) });
+    expect(asked).toEqual([]);
+  });
+
+  it("ends the build when it is refused: not asked again without it, nor of a model that can't read it", async () => {
+    await useModels("anthropic/claude-opus-5-5", ["other/some-model"]);
+    const goal = await scanned();
+    answers = [400];
+    expect(await buildEnd(goal)).toMatchObject({ type: "error", message: expect.stringContaining("Not this one.") });
+    expect(asked.map(hasFile)).toEqual([true]);
+  });
+
+  it("is an ordinary document once text is typed for it", async () => {
+    const goal = makeGoal();
+    await keepPdf(goal, { corrected: true, send: null });
+    await build(goal);
+    expect(hasFile(asked[0]!)).toBe(false);
+    expect(textOf(asked[0]!)).toContain("The text in the box");
+    expect((await send("GET", `/api/goals/${goal.slug}/estimate`)).body.pdf.scan).toBe(false);
+  });
+});
+
 describe("keeping a goal's PDF", () => {
   it("keeps the file under the app's folder, for this computer's user only, and deletes it with the goal", async () => {
     const goal = makeGoal("exam");

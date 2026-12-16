@@ -1,7 +1,7 @@
 import { loadConfig, type Config } from "../config.ts";
 import { modelErrorMessage, throttleWriting } from "../api/plan-context.ts";
 import { planningSourcesWithDocument } from "../goal/document.ts";
-import { planningPdf } from "../goal/pdf.ts";
+import { isScan, planningPdf, SCAN_NOT_READ } from "../goal/pdf.ts";
 import { CancelledError, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { checkPath, planningRules, planningSources } from "../space/space.ts";
 import { plannerKnown } from "../standing/next.ts";
@@ -42,6 +42,8 @@ export async function runPlanBuild(
   const { store } = deps;
   try {
     const pdf = await planningPdf(store, deps.home, config, goal);
+    // Nothing to read: planned without its document, the roadmap would only look as if it followed it.
+    if (!pdf && isScan(store, goal)) return { type: "error", message: SCAN_NOT_READ };
     const { sentPdf, ...result } = await generatePlan({
       streamer: deps.streamer,
       config,

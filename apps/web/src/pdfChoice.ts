@@ -16,6 +16,19 @@ export interface ChosenPdf {
   send: PlanFrom;
 }
 
+/** Pages with no text in them: there is only the file itself to plan from (PF3). */
+export const isScan = (pdf: ChosenPdf): boolean => !pdf.text.trim();
+
+/** Why a goal can't be planned from a scan, for the form that has it. */
+export const SCAN_NEEDS =
+  "Your planning model can't read this scan. That takes Claude (Settings, Model), and a PDF of at most 100 pages that isn't locked. Or paste the text in the box.";
+
+/** What stops a form from going on with this PDF, or null: a scan no model can be sent, with no text typed in its place. `choice`: undefined while it isn't known yet. */
+export function scanProblem(pdf: ChosenPdf | null, box: string, choice: PdfChoice | null | undefined): string | null {
+  if (!pdf || !isScan(pdf) || box.trim() || choice) return null;
+  return choice === undefined ? "Still checking whether your planning model can read this scan. Try again in a moment." : SCAN_NEEDS;
+}
+
 /** The learner changed the text read from the PDF: the box is then what is planned from. */
 export function isCorrected(pdf: ChosenPdf, box: string): boolean {
   return box.trim() !== pdf.text.trim();
@@ -27,7 +40,7 @@ export function pdfTitle(pdf: ChosenPdf): string {
 }
 
 /** What is kept as the learner's choice; null when they weren't shown it, or changed the text: only text is sent until they choose where the roadmap is built. */
-export function choiceToKeep(pdf: ChosenPdf, box: string, choice: PdfChoice | null): PlanFrom | null {
+export function choiceToKeep(pdf: ChosenPdf, box: string, choice: PdfChoice | null | undefined): PlanFrom | null {
   if (pdf.send === "text") return "text";
   if (isCorrected(pdf, box) || !choice) return null;
   return "pdf";
@@ -46,7 +59,7 @@ export async function keepShownPick(slug: string, kept: GoalPdfChoice | null | u
 }
 
 /** Keep a chosen PDF with its goal, on this computer. `box`: the text box as it was saved with the goal. */
-export async function keepWithGoal(slug: string, pdf: ChosenPdf, box: string, choice: PdfChoice | null): Promise<void> {
+export async function keepWithGoal(slug: string, pdf: ChosenPdf, box: string, choice: PdfChoice | null | undefined): Promise<void> {
   const data = base64(new Uint8Array(await pdf.file.arrayBuffer()));
   await api.savePdf(slug, { name: pdf.file.name, pages: pdf.pages, encrypted: pdf.encrypted, corrected: isCorrected(pdf, box), send: choiceToKeep(pdf, box, choice), data });
 }

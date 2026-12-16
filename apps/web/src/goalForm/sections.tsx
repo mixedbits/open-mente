@@ -1,6 +1,7 @@
 import { gradeLabel } from "../api.ts";
 import { FileTextButton } from "../FileTextButton.tsx";
 import { ChosenPdfOptions } from "../PdfOptions.tsx";
+import { isScan, type ChosenPdf } from "../pdfChoice.ts";
 import { Options } from "./Options.tsx";
 import { KINDS, PLACEHOLDER } from "./options.ts";
 import type { GoalFormState } from "./state.ts";
@@ -86,6 +87,12 @@ function documentLabel({ kind, dated }: GoalFormState): string {
   return "Notes, a course outline or a reading list";
 }
 
+/** What lessons do with a PDF to learn from: a scan's pages are pictures, with nothing to look a concept up in. */
+function lessonsUse(pdf: ChosenPdf): string {
+  if (isScan(pdf)) return "It is used to plan your roadmap: lessons can't teach from a scan's pages.";
+  return "Lessons teach from its pages about each concept and show its figures.";
+}
+
 /** A new goal's document: a syllabus or an exam outline, or material to learn from. */
 export function documentSection(form: GoalFormState) {
   const { dated, wholePdf, pdf, setPdf, pdfChoice, pdfLost, setPdfLost, sourceText, setSourceText } = form;
@@ -109,7 +116,7 @@ export function documentSection(form: GoalFormState) {
           <span className="hint">
             <strong>{pdf.file.name}</strong> is kept with this goal on this computer.
             {/* (A syllabus or an exam outline says what a course covers: it isn't what is taught from.) */}
-            {wholePdf && " Lessons teach from its pages about each concept and show its figures."}{" "}
+            {wholePdf && ` ${lessonsUse(pdf)}`}{" "}
             <button type="button" className="link" onClick={() => setPdf(null)}>Use only the text below</button>
           </span>
         )}

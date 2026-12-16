@@ -5,7 +5,7 @@ import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { ChosenPdfOptions, chosenPdfCost, KeptPdfOptions, useChosenPdfChoice } from "./PdfOptions.tsx";
-import { keepShownPick, keepWithGoal, shownPick, type ChosenPdf } from "./pdfChoice.ts";
+import { isScan, keepShownPick, keepWithGoal, scanProblem, shownPick, type ChosenPdf } from "./pdfChoice.ts";
 import { useQueue } from "./queueContext.ts";
 import { BeingMadePanel, CouldntBeMadePanel } from "./BeingMadePanel.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
@@ -241,20 +241,26 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
   /** What building costs with what is picked there. */
   const planCost = keptPdf ? keptPdf[shownPick(keptPdf)] : estimate?.plan;
   async function generate(withFeedback: string | null) {
+    const problem = scanProblem(pdf, sourceText, pdfChoice);
+    if (problem) {
+      setError({ message: problem });
+      return;
+    }
     setError(null);
+    const scan = !!pdf && isScan(pdf) && !sourceText.trim();
     const source = anchored && sourceText.trim().length >= 20 ? sourceText.trim() : null;
     try {
       // The syllabus or outline is saved first: the plan follows it.
       if (source) await api.setSource(goal.slug, goal.kind === "exam" ? "exam_spec" : "syllabus", source);
-      if (source && pdf) await keepWithGoal(goal.slug, pdf, sourceText, pdfChoice);
-      if (!source) await keepShownPick(goal.slug, keptPdf);
+      if ((source || scan) && pdf) await keepWithGoal(goal.slug, pdf, sourceText, pdfChoice);
+      if (!source && !scan) await keepShownPick(goal.slug, keptPdf);
       queueChanged(await api.queuePlan(goal.slug, withFeedback));
     } catch (e) {
       // Not queued: what was typed stays.
       setError({ message: (e as Error).message });
       return;
     }
-    if (source) {
+    if (source || scan) {
       setHasSource(true);
       setSourceText("");
       setPdf(null);
@@ -321,7 +327,9 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
   // draft), that button is the one to build again with: the panel has none, so there aren't two.
   const failedItem = item?.state === "failed" ? item : null;
   const failed = build?.kind === "failed" ? build : null;
-  const startAsksMore = anchored && !hasSource;
+  // (A scan is the document though there is no text of it.)
+  const hasDocument = hasSource || !!keptPdf;
+  const startAsksMore = anchored && !hasDocument;
   const showStart = !plan && !start && (!failed || startAsksMore);
   /** For the PDF kept with the goal: what is sent of it, wherever the roadmap can be built from here. */
   const keptPdfOptions = <KeptPdfOptions slug={goal.slug} kept={keptPdf} onChanged={sourceChanged} />;
@@ -339,14 +347,14 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
     <>
       {!plan && start}
       {showStart && (
-        <div className={`panel next ${anchored && !hasSource ? "stacked" : ""}`}>
+        <div className={`panel next ${startAsksMore ? "stacked" : ""}`}>
           <div>
             <h2>Next: build your roadmap</h2>
             <p className="muted">
               Your tutor breaks the goal into concepts, orders them so each builds on the last, groups them into milestones with
               checkpoints, and checks the whole thing against your time.
             </p>
-            {anchored && !hasSource && (
+            {startAsksMore && (
               <label className="field" style={{ marginTop: 14 }}>
                 <span>
                   {goal.kind === "exam" ? "Upload or paste the exam outline" : "Upload or paste your syllabus"} <em>strongly recommended: the plan follows it exactly</em>
@@ -366,7 +374,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
                 <ChosenPdfOptions pdf={pdf} box={sourceText} choice={pdfChoice} onChange={setPdf} />
               </div>
             )}
-            {anchored && hasSource && <p className="hint" style={{ marginTop: 8 }}>✓ Using your {goal.kind === "exam" ? "exam outline" : "syllabus"}.</p>}
+            {anchored && hasDocument && <p className="hint" style={{ marginTop: 8 }}>✓ Using your {goal.kind === "exam" ? "exam outline" : "syllabus"}.</p>}
             {!pdf && keptPdfOptions}
           </div>
           <div className="cta">

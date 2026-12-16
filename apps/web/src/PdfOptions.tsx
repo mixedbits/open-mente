@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import * as api from "./api.ts";
 import type { Estimate, PdfChoice, PlanFrom } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
-import { isCorrected, shownPick, type ChosenPdf } from "./pdfChoice.ts";
+import { isCorrected, isScan, SCAN_NEEDS, shownPick, type ChosenPdf } from "./pdfChoice.ts";
 
 /** "Send the PDF" or "Send the text only", each with what it costs. The file's reader is named: it leaves this computer. */
 export function PdfOptions({ choice, send, onSend, textHint }: { choice: PdfChoice; send: PlanFrom; onSend: (send: PlanFrom) => void; textHint: string }) {
@@ -28,8 +28,8 @@ export function PdfOptions({ choice, send, onSend, textHint }: { choice: PdfChoi
   );
 }
 
-/** The choice for a PDF that isn't kept yet; null when only its text can be sent (or that isn't known yet). */
-export function useChosenPdfChoice(pdf: ChosenPdf | null): PdfChoice | null {
+/** The choice for a PDF that isn't kept yet; null when only its text can be sent, undefined until that is known. */
+export function useChosenPdfChoice(pdf: ChosenPdf | null): PdfChoice | null | undefined {
   const [known, setKnown] = useState<{ file: File; choice: PdfChoice | null } | null>(null);
   const file = pdf?.file ?? null;
   useEffect(() => {
@@ -38,29 +38,39 @@ export function useChosenPdfChoice(pdf: ChosenPdf | null): PdfChoice | null {
     api
       .getPdfChoice({ pages: pdf.pages, encrypted: pdf.encrypted, textChars: pdf.text.length })
       .then((choice) => live && setKnown({ file: pdf.file, choice }))
-      .catch(() => live && setKnown(null));
+      .catch(() => live && setKnown({ file: pdf.file, choice: null }));
     return () => {
       live = false;
     };
     // (Asked once a file: what it costs doesn't change with what is picked.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file]);
-  return known && known.file === file ? known.choice : null;
+  return known && known.file === file ? known.choice : undefined;
 }
 
 /** What building from a chosen PDF costs as things are set; null when there is no choice to go by. */
-export function chosenPdfCost(pdf: ChosenPdf | null, box: string, choice: PdfChoice | null): Estimate | null {
+export function chosenPdfCost(pdf: ChosenPdf | null, box: string, choice: PdfChoice | null | undefined): Estimate | null {
   if (!pdf || !choice) return null;
   if (isCorrected(pdf, box)) return choice.text;
   return choice[pdf.send];
 }
 
 /** Under an uploaded PDF: what is sent, or, once its text has been changed, that the text is what is planned from. */
-export function ChosenPdfOptions({ pdf, box, choice, onChange }: { pdf: ChosenPdf; box: string; choice: PdfChoice | null; onChange: (pdf: ChosenPdf) => void }) {
+export function ChosenPdfOptions({ pdf, box, choice, onChange }: { pdf: ChosenPdf; box: string; choice: PdfChoice | null | undefined; onChange: (pdf: ChosenPdf) => void }) {
+  if (isScan(pdf) && !box.trim()) {
+    if (choice) {
+      return (
+        <p className="hint" role="status">
+          Your roadmap is planned from the scan itself <CostHint estimate={choice.pdf} />. The file goes to {choice.provider} each time the roadmap is built. If you type text in the box, only that text is sent.
+        </p>
+      );
+    }
+    return choice === null ? <p className="error-text" role="alert">{SCAN_NEEDS}</p> : null;
+  }
   if (isCorrected(pdf, box)) {
     return (
       <p className="hint" role="status">
-        You changed the text, so your roadmap is planned from the text in the box, not from the PDF.
+        {isScan(pdf) ? "You typed the text" : "You changed the text"}, so your roadmap is planned from the text in the box, not from the PDF.
         {pdf.longer && " The PDF is longer than the box: the rest of it is left out."}
       </p>
     );
@@ -83,6 +93,13 @@ export function KeptPdfOptions({ slug, kept, onChanged }: { slug: string; kept: 
   function choose(send: PlanFrom) {
     setError(null);
     api.choosePlanFrom(slug, send).then(onChanged, (e: Error) => setError(e.message));
+  }
+  if (kept.scan) {
+    return (
+      <p className="hint">
+        Planned from your scan, {kept.name}. The file goes to {kept.provider} each time the roadmap is built.
+      </p>
+    );
   }
   const textHint = kept.corrected ? "The text as you corrected it. The PDF stays on this computer." : "The PDF stays on this computer.";
   return (

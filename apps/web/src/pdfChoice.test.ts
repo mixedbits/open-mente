@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GoalPdfChoice, PdfChoice } from "./api.ts";
-import { choiceToKeep, isCorrected, keepShownPick, pdfTitle, shownPick, type ChosenPdf } from "./pdfChoice.ts";
+import { choiceToKeep, isCorrected, isScan, keepShownPick, pdfTitle, SCAN_NEEDS, scanProblem, shownPick, type ChosenPdf } from "./pdfChoice.ts";
 
 const pdf: ChosenPdf = { file: new File(["%PDF"], "Linear algebra v1.2.pdf"), pages: 3, encrypted: false, text: "Unit 1\nUnit 2", longer: false, send: "pdf" };
 
@@ -22,6 +22,27 @@ describe("a PDF chosen in a form", () => {
 
   it("is named after its file", () => {
     expect(pdfTitle(pdf)).toBe("Linear algebra v1.2");
+  });
+});
+
+describe("a scan", () => {
+  const scan: ChosenPdf = { ...pdf, text: "" };
+  const choice = {} as PdfChoice;
+
+  it("is a PDF with no text in it, and is kept to be sent itself", () => {
+    expect(isScan(pdf)).toBe(false);
+    expect(isScan(scan)).toBe(true);
+    expect(choiceToKeep(scan, "", choice)).toBe("pdf");
+  });
+
+  it("stops the form only where nothing can read it and no text was typed instead", () => {
+    expect(scanProblem(scan, "", choice)).toBeNull();
+    expect(scanProblem(scan, "", null)).toBe(SCAN_NEEDS);
+    expect(scanProblem(scan, "", undefined)).toMatch(/Still checking/);
+    expect(scanProblem(scan, "Week 1: vectors", null)).toBeNull();
+    expect(choiceToKeep(scan, "Week 1: vectors", choice)).toBeNull();
+    expect(scanProblem(pdf, pdf.text, null)).toBeNull();
+    expect(scanProblem(null, "", undefined)).toBeNull();
   });
 });
 

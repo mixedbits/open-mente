@@ -229,7 +229,7 @@ export async function resolveTarget(ref: string, config: Config): Promise<ModelT
  * silently retried on another model.
  *
  * With `options.pdf`, each model that can read the PDF is sent it; one that can't, or that refuses
- * it, is asked with the ordinary context, which holds the text instead.
+ * it, is asked with the ordinary context, which holds the text instead (unless the file is all there is: `only`).
  */
 export async function streamWithFallback(
   streamer: Streamer,
@@ -260,12 +260,14 @@ export async function streamWithFallback(
           },
           { ...plainOptions, fallback: failures.length > 0, ...(attached ? { pdf: attached } : {}) },
         );
-      if (pdf && pdfSupport(target.provider, pdf.pages)) {
+      const readsPdf = !!pdf && !!pdfSupport(target.provider, pdf.pages);
+      if (pdf?.only && !readsPdf) continue;
+      if (pdf && readsPdf) {
         try {
           return { ...(await ask(pdf)), failures, sentPdf: true };
         } catch (err) {
           const refused = !emitted && !options.signal?.aborted && err instanceof ModelCallError && isPdfRefusal(err.code);
-          if (!refused) throw err;
+          if (!refused || pdf.only) throw err;
           // Not sent to anyone again: this model is asked with the text, and so is whichever comes after it.
           pdf = undefined;
         }
@@ -279,7 +281,7 @@ export async function streamWithFallback(
       failures.push(failure);
     }
   }
-  throw new ModelCallError(chain.at(-1) ?? "", failures.map((f) => `${f.ref}: ${f.message}`).join("\n"));
+  throw new ModelCallError(failures.at(-1)?.ref ?? chain.at(-1) ?? "", failures.map((f) => `${f.ref}: ${f.message}`).join("\n"));
 }
 
 /** The model chain for a role: role override (if any) first, then primary, then fallbacks. */

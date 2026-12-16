@@ -11,6 +11,8 @@ export interface AttachedPdf {
   /** The file, base64. */
   data: string;
   pages: number;
+  /** There is nothing to send in its place (a scan): only models that can read the file are asked, and a refusal is an error. */
+  only?: boolean;
   context: Context;
 }
 
