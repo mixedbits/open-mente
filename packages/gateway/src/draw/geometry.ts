@@ -546,13 +546,21 @@ interface LabelledLength {
   label: string;
 }
 
-/** A label that is a measurement: a number with an optional unit, maybe named first ("8 cm", "r = 3"). Letters, expressions and "?" aren't. */
+/**
+ * A label that is a measurement: a number with a unit ("8 cm"), or a number named first ("AB = 8", "r = 3 cm"). A bare
+ * number is a name ("side 1"), and a number times one letter is an expression ("2a", "3x"): neither is compared.
+ */
 function measurement(label: string): { value: number; unit: string } | null {
-  const m = /^(?:\p{L}{1,3}\d?\s*=\s*)?(\d{1,6}(?:\.\d{1,4})?)\s*(\p{L}{0,5})$/u.exec(label.trim());
+  const m = /^(\p{L}{1,3}\d?\s*=\s*)?(\d{1,6}(?:\.\d{1,4})?)\s*(\p{L}{0,5})$/u.exec(label.trim());
   if (!m) return null;
-  const value = Number(m[1]);
+  const named = m[1] !== undefined;
+  const value = Number(m[2]);
+  const unit = m[3]!.toLowerCase();
   if (!(value > 0)) return null;
-  return { value, unit: m[2]!.toLowerCase() };
+  if (!unit && !named) return null;
+  // One letter is a unit only for metres.
+  if (unit.length === 1 && unit !== "m") return null;
+  return { value, unit };
 }
 
 /** A label that is an angle in degrees ("60°", "x = 60°"). */
@@ -671,7 +679,7 @@ function markDisagreements(fig: Figure): string[] {
 /**
  * Where a figure's drawing disagrees with what it states (GM3), in plain words: lengths labelled with numbers not drawn
  * in their proportions, a right angle that isn't one, an angle not drawn as labelled, equal marks on sides that aren't,
- * parallel marks on sides that aren't. Labels that aren't numbers ("x", "2a", "?") say nothing to check. A solid's
+ * parallel marks on sides that aren't. Labels that aren't measurements ("x", "2a", "?", a bare "1") say nothing to check. A solid's
  * dimensions are drawn from its own numbers, so it always agrees with them.
  */
 export function figureDisagreements(fig: Figure): string[] {

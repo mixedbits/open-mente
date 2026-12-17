@@ -12,7 +12,7 @@ describe("figures that agree with their words (GM3)", () => {
     // Drawn at another scale than its labels: only proportions count.
     expect(check("A = (0, 0)", "B = (4, 0)", "C = (4, 3)", "polygon A B C", "side A B: 8 m", "side B C: 6 m", "side A C: 10 m", "right angle A B C")).toEqual([]);
     // Rounded labels are close enough: the hypotenuse of a 4 by 4 right triangle is 5.66.
-    expect(check("A = (0, 0)", "B = (4, 0)", "C = (4, 4)", "polygon A B C", "side A B: 4", "side A C: 5.7")).toEqual([]);
+    expect(check("A = (0, 0)", "B = (4, 0)", "C = (4, 4)", "polygon A B C", "side A B: 4 cm", "side A C: 5.7 cm")).toEqual([]);
   });
 
   it("finds sides and heights not drawn in the proportions of their labels", () => {
@@ -20,8 +20,10 @@ describe("figures that agree with their words (GM3)", () => {
     expect(found).toEqual(["side AB is labelled 8 cm and drawn 1× as long as side DC, labelled 4 cm (it should be 2×)"]);
     const height = check(...TRAPEZOID, "side A B: 8 cm", "height D to A B: 6 cm");
     expect(height).toEqual(["side AB is labelled 8 cm and drawn 2× as long as the height from D to AB, labelled 6 cm (it should be 1.33×)"]);
-    // A label named first is still a measurement.
+    // A label named first is a measurement, with a unit or without.
     expect(check(...TRAPEZOID, "side A B: AB = 8 cm", "side D C: 2 cm")).toHaveLength(1);
+    const square = ["A = (0, 0)", "B = (4, 0)", "C = (4, 4)", "D = (0, 4)", "polygon A B C D"];
+    expect(check(...square, "side A B: AB = 8", "side C D: CD = 4")).toEqual(["side AB is labelled AB = 8 and drawn 1× as long as side CD, labelled CD = 4 (it should be 2×)"]);
   });
 
   it("leaves alone labels that aren't measurements, and lengths in different units", () => {
@@ -30,6 +32,11 @@ describe("figures that agree with their words (GM3)", () => {
     // Different units, and a number without a unit beside one with: not compared.
     expect(check(...TRAPEZOID, "side A B: 8 cm", "side D C: 40 mm")).toEqual([]);
     expect(check(...TRAPEZOID, "side A B: 8", "side D C: 40 cm")).toEqual([]);
+    // Sides numbered for a young learner: bare numbers are names, not lengths.
+    const square = ["A = (0, 0)", "B = (4, 0)", "C = (4, 4)", "D = (0, 4)", "polygon A B C D"];
+    expect(check(...square, "side A B: 1", "side B C: 2", "side C D: 3", "side D A: 4")).toEqual([]);
+    // A number times a letter is an expression: "2a" and "4a" aren't compared.
+    expect(check(...square, "side A B: 2a", "side B C: 4a")).toEqual([]);
     // A height without a label, and one labelled with a letter.
     expect(check(...TRAPEZOID, "side A B: 8 cm", "height D to A B", "height C to A B: h")).toEqual([]);
   });

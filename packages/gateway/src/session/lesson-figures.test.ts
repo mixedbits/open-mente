@@ -98,6 +98,43 @@ describe("a lesson's figures agree with what they state (GM3)", () => {
     expect(out.sections[0]!.body).toBe("Look:\n\nIt is 2 cm wide.");
   });
 
+  it("aren't replaced by a fix that drops a mark: it would agree by saying less", async () => {
+    const triangle = ["A = (0, 0)", "B = (4, 0)", "C = (5, 4)", "polygon A B C", "side A B: 4 cm"];
+    const dropped = model([{ figures: [{ figure: 1, block: triangle.join("\n") }] }]);
+    const out = await checkLessonFigures(dropped.deps, lesson([`Look:\n${fence([...triangle, "right angle A B C"])}\nA right triangle.`]));
+    expect(out.sections[0]!.body).toBe("Look:\n\nA right triangle.");
+    // Moving the point, with every statement kept (its spaces aside), is a fix.
+    const moved = model([{ figures: [{ figure: 1, block: ["A = (0, 0)", "B = (4, 0)", "C = (4, 3)", "polygon  A B C", "side A B: 4 cm", "right angle A B C"].join("\n") }] }]);
+    const fixed = await checkLessonFigures(moved.deps, lesson([`Look:\n${fence([...triangle, "right angle A B C"])}\nA right triangle.`]));
+    expect(fixed.sections[0]!.body).toContain("C = (4, 3)");
+  });
+
+  it("taken out drop a part they would leave too short, but never the lesson's last section", async () => {
+    const { deps } = model([{ figures: [] }]);
+    const written = { ...lesson([WRONG, "The area of a rectangle is its length times its width."], WRONG), keyIdeas: ["Area is length times width.", WRONG] };
+    const { value, steps } = await withBuildRecord(() => checkLessonFigures(deps, written));
+    expect(value.sections.map((s) => s.body)).toEqual(["The area of a rectangle is its length times its width."]);
+    expect(value.workedExamples).toEqual([]);
+    expect(value.keyIdeas).toEqual(["Area is length times width."]);
+    expect(steps.filter((s) => s.kind === "code")).toEqual([{ kind: "code", label: "Check the figures", found: "Figures checked: 0 of 1 agreed; 1 taken out." }]);
+    const alone = model([{ figures: [] }]);
+    const { value: kept, steps: keptSteps } = await withBuildRecord(() => checkLessonFigures(alone.deps, lesson([WRONG])));
+    expect(kept.sections[0]!.body).toBe(WRONG);
+    expect(keptSteps.filter((s) => s.kind === "code")).toEqual([{ kind: "code", label: "Check the figures", found: "Figures checked: 0 of 1 agreed; 1 left in, as taking it out would empty the lesson." }]);
+  });
+
+  it("taken out close up only the blank lines where they were", async () => {
+    const { deps } = model([{ figures: [] }]);
+    const out = await checkLessonFigures(deps, lesson([`One.\n\n\n\nTwo.\n${WRONG}\nThree.`]));
+    expect(out.sections[0]!.body).toBe("One.\n\n\n\nTwo.\n\nThree.");
+  });
+
+  it("are fixed by a call of their own, named as such in the record", async () => {
+    const { deps } = model([{ figures: [{ figure: 1, block: FIXED }] }]);
+    const { steps } = await withBuildRecord(() => checkLessonFigures(deps, lesson([`Look:\n${WRONG}\nDone.`])));
+    expect(steps.find((s) => s.kind === "model")).toMatchObject({ label: "Fix the figures", purpose: "figures" });
+  });
+
   it("are checked when a lesson is written, before the rest of it", async () => {
     const written = { ...lesson([`Here:\n${WRONG}\nIts area is 16 cm².`]), workedExamples: [] };
     const { deps, asked } = model([written, { figures: [{ figure: 1, block: FIXED }] }]);
