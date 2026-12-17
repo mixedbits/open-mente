@@ -1,4 +1,5 @@
 import type { Estimate } from "../api.ts";
+import type { GeometryDrawn } from "../MathText.tsx";
 
 /** What the computer sends this page, and what the page sends back. */
 
@@ -23,6 +24,8 @@ export interface Question {
   exam?: boolean;
   /** An exam's question that has been answered. */
   answered?: boolean;
+  /** The geometry figures in its prompt, drawn by the computer (GM2), each with the block's statements it was drawn from. */
+  figures?: (GeometryDrawn & { block: string })[];
 }
 
 export interface Draft {
