@@ -56,6 +56,9 @@ function snapshotOf(record: BuildRecord): OutputSnapshot {
   return { calls, trimmed: false, ended: true };
 }
 
+/** Why a build being made can't take the prompt asked for now (PX3). */
+const BUILDING_NOW = "A build of this is under way: try again when it's done.";
+
 /** Why a lesson being built can't take the focus asked for now (QF1). */
 function focusTooLate(focus: string | null): string {
   const what = focus ? `with the focus "${focus}"` : "with no focus";
@@ -220,6 +223,8 @@ export class LessonQueue {
       same = onConcept.find((q) => q.state !== "ready");
       // Being built with another focus: that can't be changed now, so say so rather than drop the one asked for (QF1).
       if (same?.state === "building" && (same.context ?? null) !== context) throw new StateError("conflict", focusTooLate(same.context ?? null));
+      // Or with another prompt (PX3): the same.
+      if (same?.state === "building") this.#refuseOtherPrompt(same.id, prompt);
       if (same) {
         this.#store.markRebuild(same.id);
         // It takes the focus and the prompt asked for now (none clears them).
@@ -270,13 +275,26 @@ export class LessonQueue {
    * practice, it goes ahead of the lessons that are waiting and doesn't count toward the most the queue holds.
    * One item per goal: asked for again while it waits or is built, it is that item; one that failed, or whose
    * draft is ready, is replaced by what is asked for now. (The route checks first that the goal can be planned.)
-   * `prompt` (PX3): the planner's prompt chosen for it; none, a fresh one.
+   * `prompt` (PX3): the planner's prompt chosen for it; none, a fresh one. With a prompt chosen, an item waiting takes
+   * it and the feedback asked for now, and one being built refuses another prompt.
    */
   addPlan(goalId: string, feedback: string | null, prompt: ChosenPrompt | null = null): QueueRow {
     this.#store.tidyLessonQueue();
     const same = this.#store.lessonQueue().find((q) => q.kind === "plan" && q.goalId === goalId);
-    const underWay = same?.state === "waiting" || same?.state === "building";
-    if (same && underWay) return same;
+    // Being built: a prompt chosen now can't be taken (PX3), and is refused rather than dropped.
+    if (same?.state === "building") {
+      this.#refuseOtherPrompt(same.id, prompt);
+      return same;
+    }
+    // Waiting: what was asked first stands (QP1), unless a prompt is chosen now or was then: it is built with what
+    // is asked for now, prompt and changes (PX3).
+    if (same?.state === "waiting") {
+      const choosing = prompt !== null || this.#store.queueItemPrompt(same.id) !== null;
+      if (!choosing) return same;
+      this.#store.setQueueItemFocus(same.id, feedback);
+      this.#store.setQueueItemPrompt(same.id, prompt);
+      return this.#store.queueItem(same.id);
+    }
     if (same) this.#store.dequeueLesson(same.id);
     const row = this.#store.enqueuePlan(goalId, feedback);
     if (prompt) this.#store.setQueueItemPrompt(row.id, prompt);
@@ -645,6 +663,13 @@ export class LessonQueue {
       }
       this.#setState(item.id, "failed", { stage: null, message: this.#lessonFailure(err, prompt) });
     }
+  }
+
+  /** An item being built keeps its prompt (PX3): another asked for now is refused, not dropped without a word. */
+  #refuseOtherPrompt(id: string, prompt: ChosenPrompt | null): void {
+    const building = this.#store.queueItemPrompt(id);
+    if (JSON.stringify(building) === JSON.stringify(prompt)) return;
+    throw new StateError("conflict", BUILDING_NOW);
   }
 
   /** Why a lesson couldn't be built: after an edit to its prompt, an answer that couldn't be read says the edit may be why (PX3). */

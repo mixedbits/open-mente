@@ -218,16 +218,21 @@ function useStartingPrompt(target: PromptTarget, start: PromptStart) {
   return { opened, setOpened, error };
 }
 
-/** What building with the prompt as it is costs, worked out again a moment after it changes. */
-function usePromptEstimate(target: PromptTarget, opened: { prompt: EditorPrompt; recordId: number | null } | null) {
-  const [cost, setCost] = useState<{ tokens: number; estimate: Estimate | null } | null>(null);
+type OpenedPrompt = { prompt: EditorPrompt; recordId: number | null };
+
+/**
+ * What building with the prompt as it is costs, worked out again a moment after it changes. Until then none is
+ * shown: an estimate is only ever of the prompt it was worked out for.
+ */
+function usePromptEstimate(target: PromptTarget, opened: OpenedPrompt | null) {
+  const [cost, setCost] = useState<{ of: OpenedPrompt; tokens: number; estimate: Estimate | null } | null>(null);
   useEffect(() => {
     if (!opened) return;
     let live = true;
     const timer = setTimeout(() => {
       api
         .estimatePrompt(target, opened.recordId, sentPieces(opened.prompt.system), sentPieces(opened.prompt.user))
-        .then((c) => live && setCost(c))
+        .then((c) => live && setCost({ of: opened, ...c }))
         .catch(() => live && setCost(null));
     }, 400);
     return () => {
@@ -236,7 +241,8 @@ function usePromptEstimate(target: PromptTarget, opened: { prompt: EditorPrompt;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
-  return cost;
+  if (!opened || cost?.of !== opened) return null;
+  return { tokens: cost.tokens, estimate: cost.estimate };
 }
 
 export interface PromptEditorProps {

@@ -30,8 +30,9 @@ export function useRoadmapRedo(goal: GoalSummary["goal"], onChanged: () => void)
     if (!redo || redo.slug !== goal.slug) return null;
     setRedo((r) => (r ? { ...r, busy: true, error: null } : r));
     try {
-      await api.redoRoadmap(redo.slug);
-      if (prompt) queueChanged(await api.queuePlan(redo.slug, null, prompt));
+      // One call: the choice is checked before anything is deleted.
+      const done = await api.redoRoadmap(redo.slug, prompt);
+      if (done.queue) queueChanged(done.queue);
       setRedo(null);
       onChanged();
       return null;

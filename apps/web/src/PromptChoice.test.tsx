@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import type { QueueItem } from "./api.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { redoRoadmap, type QueueItem } from "./api.ts";
 import { howText } from "./howMade.ts";
 import { aboutText, ChangeMarks, offersEditAgain, PromptArea, PromptChoiceControl, PromptFailureActions, startFor, targetOf } from "./PromptChoice.tsx";
 import { aroundChanges, choiceHint, choiceToSend, editorPieces, isChanged, sameState, sentPieces, undone, withMaterialToggled, withText, wordDiff } from "./promptChoice.ts";
@@ -122,5 +122,25 @@ describe("how a version was built, on its page (PX3)", () => {
     expect(howText("same", 2)).toBe("Same as last time");
     expect(howText("edited", 2)).toBe("Edited, from version 2");
     expect(howText("edited", null)).toBe("Edited");
+  });
+});
+
+describe("starting the roadmap over with a prompt chosen (PX3)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is one call: the choice goes with the confirmation, and the queue comes back with the answer", async () => {
+    const sent: { path: string; body: unknown }[] = [];
+    const queue = { items: [], held: false };
+    vi.stubGlobal("fetch", async (path: string, init: RequestInit) => (sent.push({ path, body: JSON.parse(String(init.body)) }), Response.json({ ok: true, removedSubgoals: 0, queue })));
+    const done = await redoRoadmap("stats", { how: "same", fromRecordId: 7 });
+    expect(sent).toEqual([{ path: "/api/goals/stats/plan/redo", body: { confirm: true, prompt: { how: "same", fromRecordId: 7 } } }]);
+    expect(done.queue).toEqual(queue);
+  });
+
+  it("refused, says why, and nothing else is asked", async () => {
+    let calls = 0;
+    vi.stubGlobal("fetch", async () => (calls++, Response.json({ ok: false, error: "pdf_not_sendable", message: "The draft you have was planned from the goal's PDF itself." }, { status: 409 })));
+    await expect(redoRoadmap("stats", { how: "same", fromRecordId: 7 })).rejects.toThrow("planned from the goal's PDF");
+    expect(calls).toBe(1);
   });
 });

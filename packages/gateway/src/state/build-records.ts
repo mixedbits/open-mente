@@ -416,14 +416,13 @@ export function recordById(db: Db, id: number): BuildRecord | null {
 const MAIN_PURPOSE: Partial<Record<RecordKind, string>> = { lesson: "lesson", plan: "plan" };
 
 /**
- * A record's main step's prompt (PX3): its first call for the kind's own purpose (the lesson's writer, the planner),
- * as it was sent. Null when it has none.
+ * A record's main step's prompt (PX3): its first call for the kind's own purpose (the lesson's writer, the planner)
+ * that answered, else its first, as it was sent; `pdf`: a PDF was sent with it. Null when it has none.
  */
-export function mainPromptOf(record: BuildRecord): { system: string; user: string } | null {
+export function mainPromptOf(record: BuildRecord): { system: string; user: string; pdf: boolean } | null {
   const purpose = MAIN_PURPOSE[record.kind];
-  for (const step of record.steps) {
-    if (step.kind !== "model" || step.purpose !== purpose) continue;
-    return { system: step.system, user: step.messages.map((m) => m.text).join("\n\n") };
-  }
-  return null;
+  const calls = record.steps.filter((s): s is ModelStep => s.kind === "model" && s.purpose === purpose);
+  const main = calls.find((s) => s.status === "ok") ?? calls[0];
+  if (!main) return null;
+  return { system: main.system, user: main.messages.map((m) => m.text).join("\n\n"), pdf: !!main.pdf };
 }

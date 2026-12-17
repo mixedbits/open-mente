@@ -100,7 +100,7 @@ export async function handleQueue(deps: SessionDeps & AssessmentDeps, req: Incom
       checkStudyable(store, goal, conceptId);
       if (choice && choice.how !== "fresh" && !rebuild) throw new HttpError(400, "bad_request", "A prompt is chosen only when a lesson is built again.");
       const focus = context?.trim() || null;
-      const prompt = resolvePromptChoice(deps, store, { kind: "lesson", goal, conceptId }, choice, focus);
+      const prompt = await resolvePromptChoice(deps, store, { kind: "lesson", goal, conceptId }, choice, focus);
       const item = queue.add(goal.id, conceptId, focus, front ?? false, rebuild ?? false, prompt);
       return void sendJson(res, 200, { item, ...queue.view() }), true;
     }
@@ -115,7 +115,7 @@ export async function handleQueue(deps: SessionDeps & AssessmentDeps, req: Incom
       // A build of it already running (asked for another way) is the one the queue follows: nothing new is started.
       if (!planBuildsFor(store).isBuilding(goal.id)) checkCanBuild(store, goal, await loadConfig(deps.home ?? openmenteHome()));
       const changes = feedback?.trim() || null;
-      const prompt = resolvePromptChoice(deps, store, { kind: "plan", goal }, choice, changes);
+      const prompt = await resolvePromptChoice(deps, store, { kind: "plan", goal }, choice, changes);
       const item = queue.addPlan(goal.id, changes, prompt);
       return void sendJson(res, 200, { item, ...queue.view() }), true;
     }

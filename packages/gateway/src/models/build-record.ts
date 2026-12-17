@@ -28,6 +28,8 @@ export interface ModelStep {
   reply: string;
   tokens: StepTokens;
   status: "ok" | "error" | "cancelled";
+  /** The PDF sent with it (PX3), by its name and pages; left out when none was. */
+  pdf?: { name: string; pages: number };
 }
 
 /** One check by code (PX1): what it checked and what it found. */
@@ -88,6 +90,8 @@ export interface FinishedCall {
   reply: string;
   tokens: StepTokens;
   status: "ok" | "error" | "cancelled";
+  /** The PDF sent with it, if one was. */
+  pdf?: { name: string; pages: number } | undefined;
 }
 
 /** A model call ends: written into the build being recorded, if any. Never throws: the record can't break a build. */
@@ -107,6 +111,7 @@ export function recordModelStep(call: FinishedCall): void {
       reply: call.reply,
       tokens: call.tokens,
       status: call.status,
+      ...(call.pdf ? { pdf: call.pdf } : {}),
     });
   } catch (err) {
     console.error(`[records] couldn't record a model call: ${(err as Error).message}`);

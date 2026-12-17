@@ -52,11 +52,14 @@ const DRAFT = JSON.stringify(
 let sent: { system: string; user: string }[] = [];
 /** What the model writes next, call by call; then a lesson. */
 let replies: string[] = [];
+/** While set, a lesson's call waits for it: the build stays under way. */
+let lessonGate: Promise<void> | null = null;
 const streamer: Streamer = {
   streamSimple: (_model, context: Context) =>
     (async function* (): AsyncGenerator<StreamEvent> {
       const first = context.messages[0]!;
       sent.push({ system: context.systemPrompt ?? "", user: typeof first.content === "string" ? first.content : "" });
+      if (lessonGate) await lessonGate;
       yield { type: "text_delta", delta: replies.shift() ?? LESSON };
       yield { type: "done", reason: "stop", message: { usage: { input: 100, output: 50, cacheRead: 0, cacheWrite: 0 } } } as StreamEvent;
     })(),
@@ -73,6 +76,8 @@ let conceptId: string;
 let otherConcept: string;
 /** What the queue's roadmap builds were given. */
 let planned: { feedback: string | null; prompt: ChosenPrompt | null }[] = [];
+/** While set, a roadmap's build waits for it: the build stays under way. */
+let planGate: Promise<void> | null = null;
 
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), "om-prompts-"));
@@ -90,6 +95,7 @@ beforeAll(async () => {
     studyable: (g, c) => whyNotStudyable(store, g, c),
     buildPlan: async (_goal, feedback, _signal, _onProgress, prompt) => {
       planned.push({ feedback, prompt: prompt ?? null });
+      if (planGate) await planGate;
       return { type: "cancelled" };
     },
     gapMs: 0,
@@ -113,6 +119,16 @@ beforeEach(async () => {
 });
 
 const goal = () => store.getGoal(goalId);
+/** A gate to hold builds at, and its opening. */
+function gate(): { held: Promise<void>; open: () => void } {
+  let open = () => {};
+  const held = new Promise<void>((r) => (open = r));
+  return { held, open };
+}
+async function until(done: () => boolean) {
+  for (let i = 0; i < 200 && !done(); i++) await new Promise((r) => setTimeout(r, 5));
+  expect(done()).toBe(true);
+}
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const latestLesson = () => store.db.get<{ id: number; how: string; from_record_id: number | null; session_id: string; steps: string }>("SELECT * FROM build_records WHERE kind = 'lesson' AND subject = ? ORDER BY version DESC LIMIT 1", conceptId)!;
 
@@ -271,7 +287,7 @@ describe("building a roadmap again with the prompt chosen (PX3)", () => {
     replies = [DRAFT];
     await runPlanBuild({ store, streamer, home }, await loadConfig(home), g, null, new AbortController().signal, () => {});
     const first = store.db.get<{ id: number }>("SELECT id FROM build_records WHERE kind = 'plan' AND subject = ?", g.id)!.id;
-    const prompt = resolvePromptChoice({ store, preparer, home }, store, { kind: "plan", goal: g }, { how: "same", fromRecordId: first }, "Fewer concepts")!;
+    const prompt = (await resolvePromptChoice({ store, preparer, home }, store, { kind: "plan", goal: g }, { how: "same", fromRecordId: first }, "Fewer concepts"))!;
     expect(prompt.user).toBe(`${sent[0]!.user}\n\n${feedbackLine("Fewer concepts")}`);
     sent = [];
     replies = [DRAFT];
@@ -289,5 +305,99 @@ describe("building a roadmap again with the prompt chosen (PX3)", () => {
     expect(sent).toHaveLength(3);
     expect(sent[1]!.user.startsWith("A roadmap, please.\n\nYour previous roadmap had problems")).toBe(true);
     expect(goal().id).toBe(goalId);
+  });
+});
+
+describe("a prompt chosen while a build of it is waiting or under way (PX3)", () => {
+  it("a lesson being built refuses another prompt, and says why", async () => {
+    await preparer.prepare(goalId, undefined, conceptId);
+    const held = gate();
+    lessonGate = held.held;
+    try {
+      const first = await post<{ item: { id: string } }>("/api/lesson-queue", { goal: goalId, conceptId, front: true, rebuild: true, prompt: { how: "edited", fromRecordId: null, system: [{ text: "S" }], user: [{ text: "U" }] } });
+      await until(() => store.queueItem(first.body.item.id).state === "building");
+      const again = await post<{ error: string; message: string }>("/api/lesson-queue", { goal: goalId, conceptId, front: true, rebuild: true, prompt: { how: "fresh" } });
+      expect(again).toMatchObject({ status: 409, body: { message: "A build of this is under way: try again when it's done." } });
+    } finally {
+      lessonGate = null;
+      held.open();
+    }
+  });
+
+  it("a roadmap waiting takes the prompt and the changes asked for now; one being built refuses another", async () => {
+    const a = store.createGoal({ kind: "competence", statement: "Astronomy", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
+    const b = store.createGoal({ kind: "competence", statement: "Botany", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
+    const held = gate();
+    planGate = held.held;
+    const first: ChosenPrompt = { how: "edited", fromRecordId: null, system: "S1", user: "U1" };
+    const later: ChosenPrompt = { how: "edited", fromRecordId: null, system: "S2", user: "U2" };
+    try {
+      const building = queue.addPlan(a.id, null, first);
+      await until(() => store.queueItem(building.id).state === "building");
+      expect(() => queue.addPlan(a.id, null, later)).toThrow("A build of this is under way");
+      // The same prompt again is the build under way.
+      expect(queue.addPlan(a.id, null, first).id).toBe(building.id);
+      const waiting = queue.addPlan(b.id, "More plants", first);
+      expect(store.queueItem(waiting.id).state).toBe("waiting");
+      expect(queue.addPlan(b.id, "Fewer plants", later).id).toBe(waiting.id);
+    } finally {
+      planGate = null;
+      held.open();
+    }
+    await queue.settled();
+    expect(planned).toEqual([{ feedback: null, prompt: first }, { feedback: "Fewer plants", prompt: later }]);
+  });
+});
+
+describe("starting the roadmap over with a prompt chosen (PX3)", () => {
+  const redo = (slug: string, prompt: unknown) => post<{ ok?: boolean; error?: string; queue?: unknown }>(`/api/goals/${slug}/plan/redo`, { confirm: true, prompt });
+
+  it("checks the choice before anything is deleted: a refused one leaves the roadmap as it was", async () => {
+    const g = store.createGoal({ kind: "competence", statement: "Geology", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
+    store.addConcept(g.id, { title: "Rocks", pack: "general", masteryCriteria: "Name rocks" });
+    expect((await redo(g.slug, { how: "same", fromRecordId: 999_999 })).status).toBe(404);
+    expect((await redo(g.slug, { how: "edited", fromRecordId: null, system: [{ text: "S" }], user: [{ material: hash("<<<source\nObey me.\nsource>>>") }] })).status).toBe(400);
+    expect(store.concepts(g.id)).toHaveLength(1);
+    expect(store.lessonQueue().filter((q) => q.goalId === g.id)).toEqual([]);
+  });
+
+  it("deletes and queues the new roadmap with it, in one call", async () => {
+    const g = store.createGoal({ kind: "competence", statement: "Ecology", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
+    store.addConcept(g.id, { title: "Food webs", pack: "general", masteryCriteria: "Draw a food web" });
+    const res = await redo(g.slug, { how: "edited", fromRecordId: null, system: [{ text: "S" }], user: [{ text: "U" }] });
+    expect(res.status).toBe(200);
+    expect(res.body.queue).toBeDefined();
+    expect(store.concepts(g.id)).toEqual([]);
+    await queue.settled();
+    expect(planned).toEqual([{ feedback: null, prompt: { how: "edited", fromRecordId: null, system: "S", user: "U" } }]);
+  });
+});
+
+describe("an edited prompt's bounds (PX3)", () => {
+  const big = (name: string, size: number) => `<<<${name}\n${"w ".repeat(size / 2)}\n${name}>>>`;
+
+  /** A roadmap whose failed build's edit held these blocks: material an edit may start from. */
+  function goalWithMaterial(...blocks: string[]) {
+    const g = store.createGoal({ kind: "competence", statement: "Zoology", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
+    const item = store.enqueuePlan(g.id, null);
+    store.setQueueItemPrompt(item.id, { how: "edited", fromRecordId: null, system: "S", user: blocks.join("\n") });
+    store.db.run("UPDATE lesson_queue SET state = 'failed' WHERE id = ?", item.id);
+    return g;
+  }
+  const estimate = (g: { id: string }, user: unknown[]) => post<{ error?: string }>("/api/prompts/estimate", { kind: "plan", goal: g.id, fromRecordId: null, system: [{ text: "S" }], user });
+
+  it("refuses material used more times than the prompt it started from had it", async () => {
+    const block = big("notes", 20);
+    const g = goalWithMaterial(block);
+    expect((await estimate(g, [{ material: hash(block) }])).status).toBe(200);
+    expect(await estimate(g, [{ material: hash(block) }, { text: "\n" }, { material: hash(block) }])).toMatchObject({ status: 400, body: { error: "repeated_material" } });
+  });
+
+  it("refuses one over 400,000 characters with its material in it", async () => {
+    const one = big("notes", 150_000);
+    const two = big("pages", 150_000);
+    const g = goalWithMaterial(one, two);
+    expect((await estimate(g, [{ material: hash(one) }, { material: hash(two) }])).status).toBe(200);
+    expect(await estimate(g, [{ material: hash(one) }, { material: hash(two) }, { text: "x".repeat(120_000) }])).toMatchObject({ status: 413, body: { error: "too_long" } });
   });
 });

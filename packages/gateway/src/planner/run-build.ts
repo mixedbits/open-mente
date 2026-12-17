@@ -76,15 +76,18 @@ export async function runPlanBuild(
   feedback: string | null,
   signal: AbortSignal,
   onProgress: (p: PlanProgress) => void,
-  /** The planner's prompt chosen for a build again (PX3): what is sent is exactly it, so the PDF itself isn't. */
+  /**
+   * The planner's prompt chosen for a build again (PX3): sent in place of the fresh one, with the goal's PDF attached
+   * wherever a fresh build would attach it.
+   */
   prompt: ChosenPrompt | null = null,
 ): Promise<BuildEnd> {
   const { store } = deps;
   try {
     const readers = { config, openrouter: deps.openrouterPrices };
-    const pdf = prompt ? null : await planningPdf(store, deps.home, readers, goal);
+    const pdf = await planningPdf(store, deps.home, readers, goal);
     // Nothing to read: planned without its document, the roadmap would only look as if it followed it.
-    if (!prompt && !pdf && isScan(store, goal)) return { type: "error", message: await whyNotSent(store, readers, goal) };
+    if (!pdf && isScan(store, goal)) return { type: "error", message: await whyNotSent(store, readers, goal) };
     // Every step of writing it is recorded (PX1), and kept with the draft once it is saved.
     const built = await withBuildRecord(() => generatePlan({
       ...planInputs(store, goal, feedback),

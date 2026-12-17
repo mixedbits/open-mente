@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
+import { planningPdf } from "../goal/pdf.ts";
 import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 import { freshPlanPrompt } from "../planner/run-build.ts";
 import { feedbackLine } from "../planner/prompt.ts";
@@ -35,6 +36,8 @@ export type PromptPiece = { text: string } | { material: string; label: string; 
 
 /** The most text an edited prompt may have, besides its material (which is the app's, by its hash). */
 export const EDITED_TEXT_MAX = 200_000;
+/** The most an edited prompt may be once put back together, its material in it. */
+export const ASSEMBLED_MAX = 400_000;
 /** The most a request carrying an edited prompt may be. */
 export const PROMPT_BODY_MAX = 1024 * 1024;
 
@@ -54,6 +57,8 @@ type EditedPieces = Extract<PromptChoice, { how: "edited" }>;
 interface PromptText {
   system: string;
   user: string;
+  /** A PDF was sent with it (a roadmap's). */
+  pdf?: boolean;
 }
 
 function subjectOf(target: PromptTarget): string {
@@ -87,6 +92,24 @@ function lastPrompt(store: Store, target: PromptTarget): { prompt: PromptText; r
   const prompt = mainPromptOf(record);
   if (!prompt) return null;
   return { prompt, recordId: record.id, version: record.version };
+}
+
+/** Why **Same as last time** can't be chosen for a roadmap whose PDF was sent with its prompt, and can't be now. */
+const PDF_NOT_SENDABLE =
+  "The draft you have was planned from the goal's PDF itself, which can't be sent now (its file is gone, or the planning model doesn't read PDFs): build it fresh, or edit a fresh prompt.";
+
+/** Can the goal's PDF be sent with the planner's prompt now, as it was with the version's? */
+async function pdfSendable(deps: PromptsDeps, store: Store, goal: Goal): Promise<boolean> {
+  const home = deps.home ?? openmenteHome();
+  const config = await loadConfig(home);
+  return (await planningPdf(store, home, { config, openrouter: deps.openrouterPrices }, goal)) !== null;
+}
+
+/** Why a version's prompt can't be sent again as it was, or null when it can: one sent with a PDF needs the PDF. */
+async function whyNotAgain(deps: PromptsDeps, store: Store, target: PromptTarget, prompt: PromptText): Promise<string | null> {
+  if (!prompt.pdf) return null;
+  if (await pdfSendable(deps, store, target.goal)) return null;
+  return PDF_NOT_SENDABLE;
 }
 
 /** Why **Same as last time** can't be chosen: nothing was kept of how the one there is was made. */
@@ -144,30 +167,50 @@ export function piecesOf(text: string): PromptPiece[] {
   });
 }
 
+/** A block of material an edit may keep, and how many times at most: as often as one prompt it can start from has it. */
+interface AllowedMaterial {
+  text: string;
+  times: number;
+}
+
 /** The material an edit may keep: what the prompts it can start from were sent, by its hash. */
-function materialOf(prompts: readonly PromptText[]): Map<string, string> {
-  const found = new Map<string, string>();
+function materialOf(prompts: readonly PromptText[]): Map<string, AllowedMaterial> {
+  const found = new Map<string, AllowedMaterial>();
   for (const prompt of prompts) {
+    const inThis = new Map<string, AllowedMaterial>();
     for (const text of [prompt.system, prompt.user]) {
       for (const piece of textPieces(text)) {
-        if (piece.material) found.set(hashOf(piece.text), piece.text);
+        if (!piece.material) continue;
+        const hash = hashOf(piece.text);
+        const seen = inThis.get(hash);
+        inThis.set(hash, { text: piece.text, times: (seen?.times ?? 0) + 1 });
       }
+    }
+    for (const [hash, allowed] of inThis) {
+      const before = found.get(hash);
+      if (!before || before.times < allowed.times) found.set(hash, allowed);
     }
   }
   return found;
 }
 
-/** Pieces put back together: text as it is, material as it was sent, fences and all. */
-function assemble(pieces: EditedPieces["system"], material: Map<string, string>): string {
+/**
+ * Pieces put back together: text as it is, material as it was sent, fences and all. `used` counts each block across
+ * the prompt's parts: no more times than a prompt it started from had it.
+ */
+function assemble(pieces: EditedPieces["system"], material: Map<string, AllowedMaterial>, used: Map<string, number>): string {
   let text = "";
   for (const piece of pieces) {
     if ("text" in piece) {
       text += piece.text;
       continue;
     }
-    const block = material.get(piece.material);
-    if (block === undefined) throw new HttpError(400, "unknown_material", "The prompt has material that wasn't in the prompt it started from.");
-    text += block;
+    const allowed = material.get(piece.material);
+    if (!allowed) throw new HttpError(400, "unknown_material", "The prompt has material that wasn't in the prompt it started from.");
+    const times = (used.get(piece.material) ?? 0) + 1;
+    if (times > allowed.times) throw new HttpError(400, "repeated_material", "The prompt has the same material more times than the prompt it started from.");
+    used.set(piece.material, times);
+    text += allowed.text;
   }
   return text;
 }
@@ -189,7 +232,11 @@ function editedPrompt(deps: PromptsDeps, store: Store, target: PromptTarget, edi
   const starts: PromptText[] = [freshPrompt(deps, store, target), ...itemPrompts(store, target).map((i) => i.prompt)];
   if (edit.fromRecordId !== null) starts.push(recordOfTarget(store, target, edit.fromRecordId).prompt);
   const material = materialOf(starts);
-  return { how: "edited", fromRecordId: edit.fromRecordId, system: assemble(edit.system, material), user: assemble(edit.user, material) };
+  const used = new Map<string, number>();
+  const system = assemble(edit.system, material, used);
+  const user = assemble(edit.user, material, used);
+  if (system.length + user.length > ASSEMBLED_MAX) throw new HttpError(413, "too_long", "The edited prompt is too long, with its material in it.");
+  return { how: "edited", fromRecordId: edit.fromRecordId, system, user };
 }
 
 /** The line a fresh build adds for a focus (a lesson) or changes asked for (a roadmap); null when none was typed. */
@@ -198,9 +245,14 @@ function askedLine(target: PromptTarget, asked: string | null): string | null {
   return feedbackLine(asked);
 }
 
-/** The version's prompt as it was sent, with the focus or changes typed now added as a fresh build adds them. */
-function samePrompt(store: Store, target: PromptTarget, fromRecordId: number, asked: string | null): ChosenPrompt {
+/**
+ * The version's prompt as it was sent, with the focus or changes typed now added as a fresh build adds them. One that
+ * was sent with the goal's PDF is refused when the PDF can't be sent now.
+ */
+async function samePrompt(deps: PromptsDeps, store: Store, target: PromptTarget, fromRecordId: number, asked: string | null): Promise<ChosenPrompt> {
   const { prompt } = recordOfTarget(store, target, fromRecordId);
+  const why = await whyNotAgain(deps, store, target, prompt);
+  if (why) throw new HttpError(409, "pdf_not_sendable", why);
   const line = askedLine(target, asked);
   let user = prompt.user;
   if (line && target.kind === "lesson") user = `${user}\n${line}`;
@@ -212,9 +264,9 @@ function samePrompt(store: Store, target: PromptTarget, fromRecordId: number, as
  * The prompt a build again is to send, as the queue keeps it with the item; null for a fresh build. `asked`: the focus
  * (a lesson) or the changes (a roadmap) typed beside the choice, which go with **Same as last time** as with fresh.
  */
-export function resolvePromptChoice(deps: PromptsDeps, store: Store, target: PromptTarget, choice: PromptChoice | undefined, asked: string | null): ChosenPrompt | null {
+export async function resolvePromptChoice(deps: PromptsDeps, store: Store, target: PromptTarget, choice: PromptChoice | undefined, asked: string | null): Promise<ChosenPrompt | null> {
   if (!choice || choice.how === "fresh") return null;
-  if (choice.how === "same") return samePrompt(store, target, choice.fromRecordId, asked);
+  if (choice.how === "same") return samePrompt(deps, store, target, choice.fromRecordId, asked);
   return editedPrompt(deps, store, target, choice);
 }
 
@@ -253,7 +305,7 @@ function versionOf(store: Store, recordId: number | null): number | null {
   return recordOwner(store.db, recordId)?.version ?? null;
 }
 
-function promptToEdit(deps: PromptsDeps, store: Store, target: PromptTarget, start: string, itemId: string | null): PromptToEdit | { available: false; reason: string } {
+async function promptToEdit(deps: PromptsDeps, store: Store, target: PromptTarget, start: string, itemId: string | null): Promise<PromptToEdit | { available: false; reason: string }> {
   if (start === "fresh") return toEdit("fresh", freshPrompt(deps, store, target), null, null);
   if (start === "item") {
     const item = itemPrompts(store, target).find((i) => i.id === itemId);
@@ -262,6 +314,8 @@ function promptToEdit(deps: PromptsDeps, store: Store, target: PromptTarget, sta
   }
   const last = lastPrompt(store, target);
   if (!last) return { available: false, reason: noLastReason(target) };
+  const why = await whyNotAgain(deps, store, target, last.prompt);
+  if (why) return { available: false, reason: why };
   return toEdit("last", last.prompt, last.recordId, last.version);
 }
 
@@ -304,7 +358,7 @@ export async function handlePrompts(deps: PromptsDeps, req: IncomingMessage, res
       const start = url.searchParams.get("start") ?? "last";
       // Whose profile a fresh prompt is made from, for the page to say so.
       const learnerName = store.learnerOf(target.goal.id).name;
-      sendJson(res, 200, { ...promptToEdit(deps, store, target, start, url.searchParams.get("item")), learnerName });
+      sendJson(res, 200, { ...(await promptToEdit(deps, store, target, start, url.searchParams.get("item"))), learnerName });
       return true;
     }
     if (url.pathname === "/api/prompts/estimate" && req.method === "POST") {

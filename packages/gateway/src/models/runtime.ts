@@ -203,6 +203,7 @@ export async function streamText(
       reply: text,
       tokens: { input: finite(reported?.input), output: finite(reported?.output), cacheRead: finite(reported?.cacheRead), cacheWrite: finite(reported?.cacheWrite) },
       status,
+      pdf: options.pdf ? { name: options.pdf.name, pages: options.pdf.pages } : undefined,
     });
     recordModelCall({
       ...currentUsageScope(),

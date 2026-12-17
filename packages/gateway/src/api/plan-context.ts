@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ModelCallError } from "../models/runtime.ts";
 import type { PlanBuilds } from "../planner/builds.ts";
 import type { PlanProgress } from "../planner/planner.ts";
+import type { LessonQueue } from "../session/queue.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
 import type { Fields } from "../standing/fields.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
@@ -9,7 +10,8 @@ import { HttpError } from "./http.ts";
 import type { LearnerDeps } from "./learner.ts";
 import { friendlyModelError, type SetupDeps } from "./setup.ts";
 
-export type PlanDeps = SetupDeps & LearnerDeps & { preparer?: SessionPreparer; fields?: Fields };
+/** `lessonQueue`: where starting the roadmap over with a chosen prompt (PX3) puts its build. */
+export type PlanDeps = SetupDeps & LearnerDeps & { preparer?: SessionPreparer; fields?: Fields; lessonQueue?: LessonQueue };
 
 /** What every plan route works with: resolved once by `handlePlan`, then passed to the route's function. */
 export interface PlanContext {
