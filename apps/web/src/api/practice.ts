@@ -1,6 +1,7 @@
 import { ApiError, call, readEvents, send } from "./http.ts";
 import type { ArtworkLabel } from "./art.ts";
 import type { ConceptView, NextStep } from "./goals.ts";
+import type { PromptChoice } from "./prompts.ts";
 import type { Band } from "./session.ts";
 import type { Estimate } from "./usage.ts";
 
@@ -159,7 +160,8 @@ export const appeal = (itemId: string, reason: string | null) => send<AppealResu
 
 export async function generatePractice(
   conceptId: string,
-  opts: { count: number; difficulty: number },
+  /** `prompt` (PX4): the writer's prompt chosen for "5 more problems"; left out, a fresh one. */
+  opts: { count: number; difficulty: number; prompt?: PromptChoice },
   onEvent: (e: { type: "progress"; progress: PracticeProgress } | { type: "done"; items: PracticeItem[]; rejected: number } | { type: "error"; message: string }) => void,
   signal?: AbortSignal,
 ): Promise<void> {

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { ArtLibrary } from "../art/library.ts";
 import type { Config } from "../config.ts";
 import { withBuildRecord } from "../models/build-record.ts";
+import { conceptPrompt, type ChosenPrompt } from "../models/chosen-prompt.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
 import { packFor } from "../packs/registry.ts";
@@ -84,6 +85,9 @@ export function spread<T>(list: T[], k: number): T[] {
   return [...new Set(Array.from({ length: k }, (_, i) => Math.round((i * (list.length - 1)) / (k - 1))))].map((i) => list[i]!);
 }
 
+/** Why a check made while another was started isn't opened (PX4): the started one is kept, answers and all. */
+export const KEPT_STARTED = "You started answering the check this was replacing, so it was kept.";
+
 export class Assessments {
   readonly #d: AssessmentDeps;
   constructor(deps: AssessmentDeps) {
@@ -150,7 +154,11 @@ export class Assessments {
     return concepts;
   }
 
-  /** Write the questions (one model call per concept) and open the assessment. */
+  /**
+   * Write the questions (one model call per concept) and open the assessment. `prompt` (PX4, **Make a different one**
+   * with **Same as last time**): each concept's problem writer's prompt from the check it replaces; a concept without
+   * one is written fresh. A check's prompts are never edited.
+   */
   async create(
     goal: Goal,
     kind: AssessmentKind,
@@ -159,6 +167,7 @@ export class Assessments {
     onProgress: (p: AssessmentProgress) => void = () => {},
     signal?: AbortSignal,
     pledged = false,
+    prompt: ChosenPrompt | null = null,
   ): Promise<AssessmentRow> {
     const { store } = this.#d;
     const concepts = this.check(goal, kind, milestoneId, pledged);
@@ -185,7 +194,7 @@ export class Assessments {
             generateItems(
               pack,
               { streamer: this.#d.streamer, config, verifier: this.#d.verifier, art: this.#d.art, goal, sourceTexts: sourceTextsFor(store, concept.id), ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
-              { concept, count, difficulty: 2, avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2 },
+              { concept, count, difficulty: 2, avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2, prompt: conceptPrompt(prompt, concept.id) },
             ),
           );
           model ??= r.model;
@@ -201,8 +210,10 @@ export class Assessments {
       const covered = new Set(this.itemIds(id).map((x) => store.item(x).conceptId)).size;
       if (made === 0 || covered * 2 < concepts.length) throw new Error("Couldn't write enough questions for this assessment. Try again in a moment.");
       // One open assessment of a kind (per milestone) at a time. The previous one is replaced only
-      // now that this one is ready, and only if this one wasn't itself replaced meanwhile.
+      // now that this one is ready, and only if this one wasn't itself replaced meanwhile. One that has been
+      // started is never replaced (PX4): its answers count, so it is kept and this one isn't opened.
       store.db.tx(() => {
+        if (this.#startedOther(goal.id, kind, milestoneId, id)) throw new Error(KEPT_STARTED);
         const opened = store.db.run("UPDATE assessments SET status = 'open' WHERE id = ? AND status = 'preparing'", id).changes;
         if (opened === 0) throw new CancelledError("A newer assessment replaced this one.");
         store.db.run(
@@ -210,12 +221,28 @@ export class Assessments {
           goal.id, kind, milestoneId ?? "", id,
         );
       });
-      keepRecord(store.db, { kind: "checkpoint", goalId: goal.id, subject: id, assessmentId: id, model, steps: built.steps });
+      keepRecord(store.db, { kind: "checkpoint", goalId: goal.id, subject: id, assessmentId: id, model, steps: built.steps, how: prompt?.how ?? "fresh", fromRecordId: prompt?.fromRecordId ?? null });
       return this.get(id);
     } catch (err) {
       store.db.run("UPDATE assessments SET status = 'abandoned' WHERE id = ?", id);
       throw err;
     }
+  }
+
+  /** Is another check of this goal, kind and milestone, preparing or open, started: has any of its questions an answer? */
+  #startedOther(goalId: string, kind: AssessmentKind, milestoneId: string | null, id: string): boolean {
+    const row = this.#d.store.db.get(
+      `SELECT 1 FROM attempts WHERE item_id IN (SELECT i.id FROM items i JOIN assessments a ON a.id = i.assessment_id
+         WHERE a.goal_id = ? AND a.kind = ? AND COALESCE(a.milestone_id, '') = ? AND a.status IN ('preparing','open') AND a.id != ?) LIMIT 1`,
+      goalId, kind, milestoneId ?? "", id,
+    );
+    return !!row;
+  }
+
+  /** Has any of its questions an answer (PX4: a check that has been started can't be made again). */
+  answered(id: string): boolean {
+    const row = this.#d.store.db.get("SELECT 1 FROM attempts WHERE item_id IN (SELECT id FROM items WHERE assessment_id = ?) LIMIT 1", id);
+    return !!row;
   }
 
   abandon(id: string): AssessmentRow {

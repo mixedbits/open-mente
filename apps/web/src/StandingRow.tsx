@@ -1,9 +1,10 @@
 import { useId, useState } from "react";
 import { LuChevronRight } from "react-icons/lu";
 import * as api from "./api.ts";
-import type { Estimate, ExamReady, StandingDiversity, StandingEntry, StandingExamView, StandingGap, StandingRung, StandingSubfield } from "./api.ts";
+import type { Estimate, ExamReady, PromptChoice, StandingDiversity, StandingEntry, StandingExamView, StandingGap, StandingRung, StandingSubfield } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
 import { MadeLine } from "./HowMade.tsx";
+import { EditAgainActions, PromptMenu, type KeptEdit } from "./PromptChoice.tsx";
 import type { StandingExamStart } from "./StandingExam.tsx";
 import { canSetUp, isConfirmed, levelName, nextAction, progressOf, reached, type RowAction, type SetUpStatus } from "./standingRows.ts";
 
@@ -17,7 +18,10 @@ interface Props {
   /** Where its setting up stands (SN7); null when there is nothing to do. */
   setUp: SetUpStatus | null;
   setUpEstimate: Estimate | undefined;
-  onSetUp: (id: string) => void;
+  /** Set it up; `prompt` (PX4): its syllabus's prompt chosen on Try again, `kept` an edit, for Edit again if it fails. */
+  onSetUp: (id: string, prompt?: PromptChoice, kept?: KeptEdit) => void;
+  /** The edit its last setting up was tried with, kept for Edit again (PX4). */
+  failedEdit?: KeptEdit | undefined;
   onExam: (x: StandingExamStart) => void;
   onGoal: (slug: string) => void;
 }
@@ -85,8 +89,8 @@ function noProgressText(s: StandingSubfield): string {
 }
 
 /** The button for what a row offers, with its cost where a model is used. */
-function ActionButton({ s, action, examEstimate, setUpEstimate, onSetUp, onExam, onGoal }: Props & { action: RowAction }) {
-  if (action.kind === "set-up") return <SetUpButton s={s} again={action.again} estimate={setUpEstimate} onSetUp={onSetUp} />;
+function ActionButton({ s, action, examEstimate, setUpEstimate, onSetUp, failedEdit, onExam, onGoal }: Props & { action: RowAction }) {
+  if (action.kind === "set-up") return <SetUpButton s={s} again={action.again} estimate={setUpEstimate} onSetUp={onSetUp} failedEdit={failedEdit} />;
   if (action.kind === "plan") return <PlanGoal s={s} gap={action.gap} onGoal={onGoal} />;
   if (action.kind === "continue-exam") {
     return <button type="button" className="btn small" aria-describedby={nameId(s)} onClick={() => onExam({ id: action.exam.id })}>{action.exam.kind === "original_work" ? "Continue the work" : "Continue the exam"}</button>;
@@ -102,15 +106,22 @@ function ActionButton({ s, action, examEstimate, setUpEstimate, onSetUp, onExam,
   );
 }
 
-function SetUpButton({ s, again, estimate, onSetUp }: { s: StandingSubfield; again: boolean; estimate: Estimate | undefined; onSetUp: (id: string) => void }) {
-  function press() {
+function SetUpButton({ s, again, estimate, onSetUp, failedEdit }: { s: StandingSubfield; again: boolean; estimate: Estimate | undefined; onSetUp: Props["onSetUp"]; failedEdit: KeptEdit | undefined }) {
+  function press(prompt?: PromptChoice, kept?: KeptEdit) {
     // The button goes away: the keyboard stays on its row, which says how it goes.
     document.getElementById(nameId(s))?.closest("button")?.focus();
-    onSetUp(s.id);
+    onSetUp(s.id, prompt, kept);
+    return Promise.resolve(null);
   }
+  const target = { kind: "syllabus" as const, subfield: s.id };
+  const about = `the levels of ${s.name}`;
+  // Set up with an edited prompt that failed (PX4): Edit again, or set it up fresh.
+  if (again && failedEdit) return <EditAgainActions target={target} about={about} kept={failedEdit} cost={estimate} onRun={press} />;
   return (
     <span className="standing-action">
-      <button type="button" className="btn secondary small" aria-describedby={nameId(s)} onClick={press}>{again ? "Try again" : "Set up"}</button>
+      <button type="button" className="btn secondary small" aria-describedby={nameId(s)} onClick={() => void press()}>{again ? "Try again" : "Set up"}</button>
+      {/* Try again with its syllabus's prompt chosen (PX4): the ⌄ has the same prompt as last time, or an edit. */}
+      {again && <PromptMenu target={target} what="syllabus" about={about} label={`Prompt for setting up ${s.name}`} onRun={press} />}
       <EstimateNote estimate={estimate} />
     </span>
   );
@@ -138,7 +149,7 @@ function PlanGoal({ s, gap, onGoal }: { s: StandingSubfield; gap: StandingGap; o
   );
 }
 
-function Details({ s, ready, gap, diversity, setUp, setUpEstimate, action, onSetUp, onGoal }: Props & { action: RowAction | null }) {
+function Details({ s, ready, gap, diversity, setUp, setUpEstimate, action, onSetUp, failedEdit, onGoal }: Props & { action: RowAction | null }) {
   const uncovered = gap?.entries.filter((e) => !e.inGoals).length ?? 0;
   return (
     <>
@@ -148,7 +159,7 @@ function Details({ s, ready, gap, diversity, setUp, setUpEstimate, action, onSet
       {setUp?.kind === "needed" && <p>Set it up to write the topics of its levels, or to count your newest concepts on them.</p>}
       {setUp?.kind === "failed" && <p className="error-text">It couldn't be set up: {setUp.message}</p>}
       {/* (The row has room for one button: an exam takes it.) */}
-      {canSetUp(setUp) && action?.kind !== "set-up" && <SetUpButton s={s} again={setUp?.kind === "failed"} estimate={setUpEstimate} onSetUp={onSetUp} />}
+      {canSetUp(setUp) && action?.kind !== "set-up" && <SetUpButton s={s} again={setUp?.kind === "failed"} estimate={setUpEstimate} onSetUp={onSetUp} failedEdit={failedEdit} />}
       {s.standing?.ahead && <p>Ahead: the {s.standing.ahead} topics are done already. That level is yours once the ones before it are reached.</p>}
       {s.standing?.rusty && <p>Needs review: your recent work has slipped below this level. Reviews bring it back.</p>}
       {gap && gap.entries.length > 0 && (

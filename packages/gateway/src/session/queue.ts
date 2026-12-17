@@ -68,15 +68,16 @@ function focusTooLate(focus: string | null): string {
 /**
  * Make a milestone's checkpoint (CQ1), or with no milestone the goal's starting-point check (PQ2): the questions are
  * written and the check opened, reporting its progress. The learner was asked for a pledge, where one is needed, when
- * it was put in the queue.
+ * it was put in the queue. `prompt`: its concepts' prompts from the check it replaces (PX4, **Make a different one**).
  */
-export type CheckpointBuilder = (goalId: string, milestoneId: string | null, signal: AbortSignal, onProgress: (p: AssessmentProgress) => void) => Promise<AssessmentRow>;
+export type CheckpointBuilder = (goalId: string, milestoneId: string | null, signal: AbortSignal, onProgress: (p: AssessmentProgress) => void, prompt?: ChosenPrompt | null) => Promise<AssessmentRow>;
 
 /**
  * Make a worksheet (WQ1) from what was asked for (`request`, as JSON): its problems written and proved like practice
- * problems, then kept as one worksheet. Null when it was stopped part-way (nothing is kept then).
+ * problems, then kept as one worksheet. Null when it was stopped part-way (nothing is kept then). `prompt`: its
+ * concepts' prompts chosen for **Make it again** (PX4).
  */
-export type WorksheetBuilder = (goalId: string, request: string, signal: AbortSignal, onProgress: (p: Record<string, unknown>) => void) => Promise<WorksheetRow | null>;
+export type WorksheetBuilder = (goalId: string, request: string, signal: AbortSignal, onProgress: (p: Record<string, unknown>) => void, prompt?: ChosenPrompt | null) => Promise<WorksheetRow | null>;
 
 /** Why a lesson can't be made about this concept now, or null when it can (the checks "Study" makes). */
 export type Studyable = (goalId: string, conceptId: string) => string | null;
@@ -310,12 +311,41 @@ export class LessonQueue {
    */
   addCheckpoint(goalId: string, milestoneId: string | null): QueueRow {
     this.#store.tidyLessonQueue();
-    const same = this.#store.lessonQueue().find((q) => q.kind === "checkpoint" && q.goalId === goalId && q.context === milestoneId);
+    const same = this.#sameCheckpoint(goalId, milestoneId);
     if (same?.state === "failed") return this.retry(same.id);
     if (same) return same;
     const row = this.#store.enqueueCheckpoint(goalId, milestoneId);
     this.#kick();
     return row;
+  }
+
+  /**
+   * **Make a different one** (PX4): a check not started yet made again, fresh or with the prompts of the one there is
+   * (`prompt`). The route checks first that it hasn't been started. The one ready in the queue is let go (it stays open
+   * until the new one opens in its place); one waiting takes the prompt asked for now; one being made refuses another.
+   */
+  addCheckpointAgain(goalId: string, milestoneId: string | null, assessmentId: string, prompt: ChosenPrompt | null): QueueRow {
+    this.#store.tidyLessonQueue();
+    const same = this.#sameCheckpoint(goalId, milestoneId);
+    if (same?.state === "building") {
+      this.#refuseOtherPrompt(same.id, prompt);
+      return same;
+    }
+    if (same?.state === "waiting" || same?.state === "failed") {
+      this.#store.setQueueItemPrompt(same.id, prompt);
+      this.#store.setQueueItemAgainOf(same.id, assessmentId);
+      return this.retry(same.id);
+    }
+    if (same) this.#store.dequeueLesson(same.id);
+    const row = this.#store.enqueueCheckpoint(goalId, milestoneId);
+    this.#store.setQueueItemAgainOf(row.id, assessmentId);
+    if (prompt) this.#store.setQueueItemPrompt(row.id, prompt);
+    this.#kick();
+    return this.#store.queueItem(row.id);
+  }
+
+  #sameCheckpoint(goalId: string, milestoneId: string | null): QueueRow | undefined {
+    return this.#store.lessonQueue().find((q) => q.kind === "checkpoint" && q.goalId === goalId && q.context === milestoneId);
   }
 
   /**
@@ -328,6 +358,29 @@ export class LessonQueue {
     const row = this.#store.enqueueWorksheet(goalId, request);
     this.#kick();
     return row;
+  }
+
+  /**
+   * **Make it again** (PX4): a worksheet's request made again as a new worksheet (the one there is stays), fresh or
+   * with its prompts chosen (`prompt`). Asked for again while that worksheet's waits or after it failed, that item
+   * takes the prompt asked for now (and is tried again); while it is being made, another prompt is refused.
+   */
+  addWorksheetAgain(goalId: string, worksheetId: string, request: string, prompt: ChosenPrompt | null): QueueRow {
+    this.#store.tidyLessonQueue();
+    const same = this.#store.lessonQueue().find((q) => q.kind === "worksheet" && q.againOf === worksheetId && q.state !== "ready");
+    if (same?.state === "building") {
+      this.#refuseOtherPrompt(same.id, prompt);
+      return same;
+    }
+    if (same) {
+      this.#store.setQueueItemPrompt(same.id, prompt);
+      return this.retry(same.id);
+    }
+    const row = this.#store.enqueueWorksheet(goalId, request);
+    this.#store.setQueueItemAgainOf(row.id, worksheetId);
+    if (prompt) this.#store.setQueueItemPrompt(row.id, prompt);
+    this.#kick();
+    return this.#store.queueItem(row.id);
   }
 
   /**
@@ -561,7 +614,8 @@ export class LessonQueue {
     const milestoneId = item.context;
     this.#setState(item.id, "building", { stage: null, message: null });
     try {
-      const made = await this.#makeCheckpoint(item.goalId, milestoneId, abort.signal, (p) => !gone() && store.updateQueueItem(item.id, { stage: JSON.stringify(p) }));
+      const prompt = store.queueItemPrompt(item.id);
+      const made = await this.#makeCheckpoint(item.goalId, milestoneId, abort.signal, (p) => !gone() && store.updateQueueItem(item.id, { stage: JSON.stringify(p) }), prompt);
       if (gone()) {
         // Taken out of the queue just as it was finished: the checkpoint goes with it.
         store.db.run("UPDATE assessments SET status = 'abandoned' WHERE id = ? AND status = 'open'", made.id);
@@ -589,7 +643,8 @@ export class LessonQueue {
     const gone = () => this.#gone(item.id);
     this.#setState(item.id, "building", { stage: null, message: null });
     try {
-      const made = await this.#makeWorksheet(item.goalId, item.context ?? "{}", abort.signal, (p) => !gone() && store.updateQueueItem(item.id, { stage: JSON.stringify(p) }));
+      const prompt = store.queueItemPrompt(item.id);
+      const made = await this.#makeWorksheet(item.goalId, item.context ?? "{}", abort.signal, (p) => !gone() && store.updateQueueItem(item.id, { stage: JSON.stringify(p) }), prompt);
       if (gone()) {
         // Taken out of the queue just as it was finished: the worksheet goes with it.
         if (made) store.deleteWorksheet(made.id);

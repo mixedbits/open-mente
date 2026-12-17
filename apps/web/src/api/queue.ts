@@ -42,6 +42,8 @@ export interface QueueItem {
   worksheetId?: string | null;
   /** Built again with a chosen prompt (PX3): "same" as last time, or "edited"; null when built fresh. */
   promptHow?: "same" | "edited" | null;
+  /** The worksheet or the check this one makes again (PX4): **Make it again**, **Make a different one**. */
+  againOf?: string | null;
 }
 export interface LessonQueueView {
   items: QueueItem[];
@@ -80,6 +82,12 @@ export const queueCheckpoint = (goal: string, milestoneId: string | null, pledge
 /** Have a worksheet made through the queue (WQ1): its concepts, how many problems, a title and how they are worded. */
 export const queueWorksheet = (goal: string, request: { conceptIds: string[]; count: number; title: string | null; wording: string | null }) =>
   sendAs<LessonQueueView & { item: QueueItem }>("POST", "/api/lesson-queue/worksheet", { goal, ...request });
+/** **Make it again** (PX4): a worksheet's request made again, as a new worksheet, with the prompt chosen; the old one stays. */
+export const worksheetAgain = (worksheet: string, prompt?: PromptChoice) =>
+  sendAs<LessonQueueView & { item: QueueItem }>("POST", "/api/lesson-queue/worksheet/again", { worksheet, ...(prompt ? { prompt } : {}) });
+/** **Make a different one** (PX4): a check not started yet made again, fresh or the same as last time; it replaces the open one. */
+export const checkpointAgain = (assessment: string, prompt?: PromptChoice) =>
+  sendAs<LessonQueueView & { item: QueueItem }>("POST", "/api/lesson-queue/checkpoint/again", { assessment, ...(prompt ? { prompt } : {}) });
 export const unqueueLesson = (id: string) => sendAs<LessonQueueView>("DELETE", `/api/lesson-queue/${encodeURIComponent(id)}`, {});
 export const retryQueuedLesson = (id: string) => sendAs<LessonQueueView>("POST", `/api/lesson-queue/${encodeURIComponent(id)}/retry`, {});
 export const moveQueuedLesson = (id: string, by: -1 | 1) => sendAs<LessonQueueView>("POST", `/api/lesson-queue/${encodeURIComponent(id)}/move`, { by });

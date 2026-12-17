@@ -1,11 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LuEllipsisVertical } from "react-icons/lu";
 
 /**
  * A row's lesser actions, behind a ⋮ at its end: the row keeps what is done often (Study,
  * Practice) and the rest is one click further. Esc or a click elsewhere closes it.
  */
-export function RowMenu({ label, items }: { label: string; items: { label: string; hint?: string; onSelect: () => void }[] }) {
+export function RowMenu({ label, items, icon, disabled = false }: {
+  label: string;
+  /** An item that can't be chosen now says why in its hint. */
+  items: { label: string; hint?: string; disabled?: boolean; onSelect: () => void }[];
+  /** In place of the ⋮: a ⌄ beside a button, for the other ways to do what it does (PX4). */
+  icon?: ReactNode;
+  /** Not to be opened now (what it would start is under way). */
+  disabled?: boolean;
+}) {
   /** Where the open menu sits in the window: under the button, or above it near the bottom. It floats over the list, whose box would cut it off. */
   const [at, setAt] = useState<{ right: number; top?: number; bottom?: number } | null>(null);
   const open = at !== null;
@@ -49,8 +57,8 @@ export function RowMenu({ label, items }: { label: string; items: { label: strin
   };
   return (
     <span className="row-menu">
-      <button ref={button} type="button" className="icon-btn" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <LuEllipsisVertical aria-hidden="true" />
+      <button ref={button} type="button" className="icon-btn" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>
+        {icon ?? <LuEllipsisVertical aria-hidden="true" />}
       </button>
       {open && (
         <>
@@ -62,6 +70,7 @@ export function RowMenu({ label, items }: { label: string; items: { label: strin
                 type="button"
                 role="menuitem"
                 autoFocus={i === 0}
+                disabled={item.disabled}
                 onClick={() => {
                   // Back to the button first: what the item opens may take the keyboard from there.
                   close();

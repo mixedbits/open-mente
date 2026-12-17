@@ -8,15 +8,20 @@ import { isDrawable } from "../library/original.ts";
 import { FRAME_SCRIPT } from "../library/original-script.ts";
 import { addFromHtml, addFromLink, getSnapshot, MAX_PAGE_BYTES, pasteSnapshot, ReaderError, refreshSnapshot, snapshotImage, snapshotInfos, snapshotOriginal, type Fetch } from "../library/reader.ts";
 import { mainModel, withBuildRecord } from "../models/build-record.ts";
+import { UNREADABLE_AFTER_EDIT, type ChosenPrompt } from "../models/chosen-prompt.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
 import { keepBatchRecord } from "../state/build-records.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { estimateSuggestSources, estimateVetting, featureUsage, LIBRARY_FEATURES } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prompts.ts";
+import { UnreadableReplyError } from "../session/llm.ts";
 import { friendlyModelError } from "./setup.ts";
 
 const AssessSchema = z.strictObject({ response: z.string().trim().min(1).max(6000) });
+/** **Suggest resources** with the prompt chosen (PX4): fresh (none), the same as last time, or edited. */
+const SuggestSchema = z.strictObject({ prompt: PromptChoiceSchema.optional() });
 
 export interface LibraryApiDeps {
   openrouterPrices?: OpenRouterPrices;
@@ -42,6 +47,14 @@ function toHttp(err: unknown): never {
 }
 
 /** A model call here can also fail because its reply couldn't be used: say so; anything else is a bug and reaches the log. */
+/** Suggesting failed: after an edit to the prompt, an answer that couldn't be read says the edit may be why (PX4). */
+function suggestFailedWith(prompt: ChosenPrompt | null): (err: unknown) => never {
+  return (err) => {
+    if (prompt?.how === "edited" && err instanceof UnreadableReplyError) throw new HttpError(502, "unreadable_after_edit", UNREADABLE_AFTER_EDIT.suggestions);
+    suggestFailed(err);
+  };
+}
+
 function suggestFailed(err: unknown): never {
   if (err instanceof StateError || err instanceof ModelCallError || err instanceof HttpError) toHttp(err);
   if (err instanceof Error && /reply couldn't be used/.test(err.message)) throw new HttpError(502, "model", `${err.message} Try again.`);
@@ -158,11 +171,14 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
       }
       if (goalRoute[2] === "/suggest" && method === "POST") {
         const home = deps.home ?? openmenteHome();
+        const { prompt: choice } = SuggestSchema.parse(await readJsonBody(req, PROMPT_BODY_MAX));
         if (!(await loadConfig(home)).models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+        const prompt = await resolvePromptChoice({ ...deps, store, home }, store, { kind: "suggestions", goal }, choice, null);
         // How they were suggested is recorded (PX2), and kept with them once they are saved: nothing when none were.
-        const built = await withBuildRecord(() => suggestSources({ store, streamer: deps.streamer, config: () => loadConfig(home) }, goal)).catch(suggestFailed);
+        const built = await withBuildRecord(() => suggestSources({ store, streamer: deps.streamer, config: () => loadConfig(home) }, goal, prompt)).catch(suggestFailedWith(prompt));
         const suggested = built.value;
-        keepBatchRecord(store.db, { kind: "suggestions", goalId: goal.id, model: mainModel(built.steps), steps: built.steps }, suggested.map((s) => s.id));
+        const record = { kind: "suggestions", goalId: goal.id, model: mainModel(built.steps), steps: built.steps, how: prompt?.how ?? "fresh", fromRecordId: prompt?.fromRecordId ?? null } as const;
+        keepBatchRecord(store.db, record, suggested.map((s) => s.id));
         sendJson(res, 200, { ...body(store, goal.id), suggested: suggested.length });
         return true;
       }

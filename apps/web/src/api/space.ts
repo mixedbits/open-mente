@@ -1,5 +1,6 @@
 import { ApiError, call, readEvents, send, sendAs } from "./http.ts";
 import type { Goal } from "./goals.ts";
+import type { PromptChoice } from "./prompts.ts";
 import type { Estimate } from "./usage.ts";
 
 // Research spaces (RS1): a goal that owns its material.
@@ -100,7 +101,8 @@ export interface SpaceGoals {
 }
 const spaceGoalsPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/space/goals`;
 export const getSpaceGoals = (slug: string) => call<SpaceGoals>(spaceGoalsPath(slug));
-export const recommendSpaceGoals = (slug: string) => send<SpaceGoals>("POST", spaceGoalsPath(slug), {});
+/** `prompt` (PX4): the prompt chosen for **Recommend again**; left out, a fresh one. */
+export const recommendSpaceGoals = (slug: string, prompt?: PromptChoice) => send<SpaceGoals>("POST", spaceGoalsPath(slug), prompt ? { prompt } : {});
 const tutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/space/tutor`;
 export const getSpaceTutor = (slug: string) => call<{ messages: SpaceMessage[] }>(tutorPath(slug)).then((r) => r.messages);
 /** Ask the tutor: a question, a selected passage to ask about, or a passage to have explained simply. Returns the two new turns. */

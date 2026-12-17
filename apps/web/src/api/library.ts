@@ -1,4 +1,5 @@
 import { call, send } from "./http.ts";
+import type { PromptChoice } from "./prompts.ts";
 import type { FeatureUsage } from "./standing.ts";
 import type { Estimate } from "./usage.ts";
 
@@ -51,7 +52,9 @@ export const addSource = (slug: string, s: SourceInput) => send<{ sources: Libra
 export const updateSource = (id: number, s: SourceInput) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}`, s).then(lib);
 export const confirmSource = (id: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/confirm`, {}).then(lib);
 export const deleteSource = (id: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${id}/delete`, {}).then(lib);
-export const suggestSources = (slug: string) => send<{ sources: LibrarySource[]; suggested: number }>("POST", `/api/goals/${encodeURIComponent(slug)}/library/suggest`, {});
+/** `prompt` (PX4): the prompt chosen for **Suggest resources**; left out, a fresh one. */
+export const suggestSources = (slug: string, prompt?: PromptChoice) =>
+  send<{ sources: LibrarySource[]; suggested: number }>("POST", `/api/goals/${encodeURIComponent(slug)}/library/suggest`, prompt ? { prompt } : {});
 
 // The reader (RD1): a saved copy of a web article, to read and highlight in.
 export interface SnapshotBlock {

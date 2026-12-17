@@ -400,12 +400,6 @@ export function recordOwner(db: Db, id: number): RecordOwner | null {
   return { id: row.id, kind: row.kind, subject: row.subject, learnerId: row.learner_id, version: row.version };
 }
 
-/** The latest record of a kind about a subject (a lesson's concept, a roadmap's goal), for one learner; null when none was kept. */
-export function latestRecordOf(db: Db, kind: RecordKind, subject: string, learnerId: string): BuildRecord | null {
-  const row = db.get<RecordRow>("SELECT * FROM build_records WHERE kind = ? AND subject = ? AND learner_id = ? ORDER BY version DESC LIMIT 1", kind, subject, learnerId);
-  return row ? readRecord(db, row) : null;
-}
-
 /** A record by its id, with its steps read back; null when it isn't kept. */
 export function recordById(db: Db, id: number): BuildRecord | null {
   const row = db.get<RecordRow>("SELECT * FROM build_records WHERE id = ?", id);
@@ -415,14 +409,75 @@ export function recordById(db: Db, id: number): BuildRecord | null {
 /** The ledger's purpose of a kind's main step: the call that writes what is kept. */
 const MAIN_PURPOSE: Partial<Record<RecordKind, string>> = { lesson: "lesson", plan: "plan" };
 
+function promptOfStep(step: ModelStep): { system: string; user: string; pdf: boolean } {
+  return { system: step.system, user: step.messages.map((m) => m.text).join("\n\n"), pdf: !!step.pdf };
+}
+
+/** The calls marked as a main step's first (PX4), in order. */
+function markedSteps(record: BuildRecord): ModelStep[] {
+  return record.steps.filter((s): s is ModelStep => s.kind === "model" && s.main === true);
+}
+
 /**
- * A record's main step's prompt (PX3): its first call for the kind's own purpose (the lesson's writer, the planner)
- * that answered, else its first, as it was sent; `pdf`: a PDF was sent with it. Null when it has none.
+ * A record's main step's prompt (PX3), as it was sent; `pdf`: a PDF was sent with it. A lesson's or a roadmap's: its
+ * first call for the kind's own purpose (the lesson's writer, the planner) that answered, else its first. Any other
+ * kind's: the call marked as its main step's first (PX4). Null when it has none.
  */
 export function mainPromptOf(record: BuildRecord): { system: string; user: string; pdf: boolean } | null {
   const purpose = MAIN_PURPOSE[record.kind];
+  if (!purpose) {
+    const marked = markedSteps(record)[0];
+    if (!marked) return null;
+    return promptOfStep(marked);
+  }
   const calls = record.steps.filter((s): s is ModelStep => s.kind === "model" && s.purpose === purpose);
   const main = calls.find((s) => s.status === "ok") ?? calls[0];
   if (!main) return null;
-  return { system: main.system, user: main.messages.map((m) => m.text).join("\n\n"), pdf: !!main.pdf };
+  return promptOfStep(main);
+}
+
+/** A worksheet's or a check's main prompts (PX4): each concept's first problem writer's call, by the concept's id. */
+export function mainPromptsByConcept(record: BuildRecord): Map<string, { system: string; user: string }> {
+  const found = new Map<string, { system: string; user: string }>();
+  for (const step of markedSteps(record)) {
+    if (!step.concept || found.has(step.concept)) continue;
+    const { system, user } = promptOfStep(step);
+    found.set(step.concept, { system, user });
+  }
+  return found;
+}
+
+/** The column a record's lookup goes by: what it is about. */
+export type RecordColumn = "subject" | "concept_id" | "goal_id" | "worksheet_id" | "assessment_id";
+
+/**
+ * The records a prompt may be taken from (PX4): of a kind, about one thing, and the learner's; with no learner, every
+ * learner's (a syllabus).
+ */
+export interface RecordScope {
+  kind: RecordKind;
+  column: RecordColumn;
+  value: string;
+  learnerId: string | null;
+}
+
+function scopeWhere(scope: RecordScope): { sql: string; args: (string | null)[] } {
+  const learner = scope.learnerId === null ? "learner_id IS NULL" : "learner_id = ?";
+  const args: (string | null)[] = [scope.kind, scope.value];
+  if (scope.learnerId !== null) args.push(scope.learnerId);
+  return { sql: `kind = ? AND ${scope.column} = ? AND ${learner}`, args };
+}
+
+/** The latest record in a scope; null when none was kept. */
+export function latestRecordIn(db: Db, scope: RecordScope): BuildRecord | null {
+  const where = scopeWhere(scope);
+  const row = db.get<RecordRow>(`SELECT * FROM build_records WHERE ${where.sql} ORDER BY id DESC LIMIT 1`, ...where.args);
+  return row ? readRecord(db, row) : null;
+}
+
+/** A record by its id, if it is in the scope; null when it isn't (or isn't kept). */
+export function recordIn(db: Db, scope: RecordScope, id: number): BuildRecord | null {
+  const where = scopeWhere(scope);
+  const row = db.get<RecordRow>(`SELECT * FROM build_records WHERE id = ? AND ${where.sql}`, id, ...where.args);
+  return row ? readRecord(db, row) : null;
 }

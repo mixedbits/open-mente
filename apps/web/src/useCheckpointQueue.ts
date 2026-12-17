@@ -17,6 +17,16 @@ export type CheckpointStatus =
 
 const POLL_MS = 2000;
 
+/**
+ * How a check is put in the queue again: a failed item is tried again as it is (with the pledge it was asked for
+ * with, and the prompt chosen for it: a check made again, PX4); one taken out is asked for anew.
+ */
+export function askAgain(status: CheckpointStatus, slug: string, milestoneId: string | null, pledge: boolean): Promise<LessonQueueView> {
+  const failed = status.kind === "failed" ? status.progress?.item : undefined;
+  if (failed) return api.retryQueuedLesson(failed.id);
+  return api.queueCheckpoint(slug, milestoneId, pledge);
+}
+
 function statusOf(view: LessonQueueView, item: QueueItem): CheckpointStatus {
   const progress = itemProgress(view, item);
   if (item.state === "failed") return { kind: "failed", message: item.message ?? "The check couldn't be made.", progress };
@@ -43,9 +53,11 @@ export function useCheckpointQueue(opts: {
   onReady: (assessment: AssessmentView) => void;
   /** The queue changed from here: whoever else shows it (the toast) reads it again. */
   onChanged?: (() => void) | undefined;
-}): { status: CheckpointStatus; retry: () => void } {
+}): { status: CheckpointStatus; retry: () => void; retryError: string | null } {
   const { slug, milestoneId, go } = opts;
   const [status, setStatus] = useState<CheckpointStatus>({ kind: "idle" });
+  // Why trying again was refused (a pledge not given, a check started meanwhile): said, not swallowed.
+  const [retryError, setRetryError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   // The latest values, read by the loop below without restarting it when the page renders again.
   const latest = useRef(opts);
@@ -113,15 +125,16 @@ export function useCheckpointQueue(opts: {
 
   /** Put the check in the queue again (after a failure, or after it was cancelled), and follow it anew. */
   function retry() {
-    setStatus({ kind: "idle" });
-    void api
-      .queueCheckpoint(slug, milestoneId, latest.current.pledge)
-      .catch(() => {})
-      .finally(() => {
+    setRetryError(null);
+    askAgain(status, slug, milestoneId, latest.current.pledge).then(
+      () => {
+        setStatus({ kind: "idle" });
         latest.current.onChanged?.();
         setAttempt((n) => n + 1);
-      });
+      },
+      (e: Error) => setRetryError(e.message),
+    );
   }
 
-  return { status, retry };
+  return { status, retry, retryError };
 }

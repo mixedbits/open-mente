@@ -261,6 +261,11 @@ export function estimatePlanPrompt(ctx: EstimateContext, inputTokens: number): P
   return estimateParts(ctx, [{ purpose: "plan", calls: PLAN_CALLS, wholeInput: inputTokens }]);
 }
 
+/** A build whose main calls are sent a prompt of a known length (PX4): `calls` of them, each with that input. */
+export function estimatePromptCalls(ctx: EstimateContext, purpose: Exclude<Purpose, "test">, calls: [number, number], inputTokens: number): Promise<Estimate> {
+  return estimateParts(ctx, [{ purpose, calls, wholeInput: inputTokens }]);
+}
+
 /** A lesson built with a writer's prompt of a known length (PX3): a study session, as `estimateSession`, its lesson's input counted from that length. */
 export function estimateSessionWithLesson(ctx: EstimateContext, lessonInputTokens: number): Promise<Estimate> {
   const { calls, calibrated } = sessionCalls(ctx);

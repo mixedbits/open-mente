@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { recordCodeStep } from "../models/build-record.ts";
+import { recordCodeStep, withMainStep } from "../models/build-record.ts";
+import type { PromptPair } from "../models/chosen-prompt.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
 import type { Goal, Store } from "../state/store.ts";
 import { DEPTH_INFO, offeredSections, resolveSections } from "./space.ts";
@@ -66,14 +67,17 @@ Rules:
 
 const flat = (s: string) => s.replace(/[<>]{3,}/g, "").replace(/\s+/g, " ").trim();
 
-export async function recommendGoals(deps: LlmDeps, store: Store, goal: Goal): Promise<Recommendation> {
-  const all = offeredSections(store, goal.id);
-  if (all.length === 0) throw new Error("This space has no document to recommend goals from.");
+/** The prompt recommending goals for a space sends now (PX4), made from its document's map and the level chosen. */
+export function recommendPrompt(store: Store, goal: Goal): PromptPair {
+  return { system: SYSTEM, user: recommendRequest(goal, offeredSections(store, goal.id)) };
+}
+
+function recommendRequest(goal: Goal, all: ReturnType<typeof offeredSections>): string {
   const depth = goal.depth ? DEPTH_INFO[goal.depth] : null;
   // Every section is named, whatever the document's length: with many sections each shows fewer of its opening words.
   const opening = Math.max(60, Math.min(OPENING_CHARS, Math.floor(MAP_CHARS / all.length) - 110));
   const map = all.map((s) => `<<<section ${flat(s.label)} (${s.words} words)\n${flat(s.text).slice(0, opening)}\nsection>>>`);
-  const user = [
+  return [
     `Reply in: ${goal.language}`,
     ...audienceLines(goal),
     `The level the learner chose: ${depth ? `${depth.label} (able to ${depth.can})` : "not chosen yet: assume a working understanding"}`,
@@ -81,7 +85,17 @@ export async function recommendGoals(deps: LlmDeps, store: Store, goal: Goal): P
     "The document's sections:",
     ...map,
   ].join("\n");
-  const { value, model } = await jsonCall(deps, "tutor", "goals", SYSTEM, user, Schema, { maxTokens: 3000 });
+}
+
+/**
+ * Recommend goals for a space and keep them. `chosen` (PX4): the prompt to send, in place of the one made now; what
+ * comes back is checked as usual (sections the document has, none twice).
+ */
+export async function recommendGoals(deps: LlmDeps, store: Store, goal: Goal, chosen: PromptPair | null = null): Promise<Recommendation> {
+  const all = offeredSections(store, goal.id);
+  if (all.length === 0) throw new Error("This space has no document to recommend goals from.");
+  const prompt = chosen ?? { system: SYSTEM, user: recommendRequest(goal, all) };
+  const { value, model } = await withMainStep(null, () => jsonCall(deps, "tutor", "goals", prompt.system, prompt.user, Schema, { maxTokens: 3000 }));
   const seen = new Set<string>();
   const tidy = (entries: z.infer<typeof Entry>[]): RecommendedGoal[] => {
     const out: RecommendedGoal[] = [];

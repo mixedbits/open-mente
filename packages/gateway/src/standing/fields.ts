@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Config } from "../config.ts";
-import { recordCodeStep, withBuildRecord, withStepLabel } from "../models/build-record.ts";
+import { recordCodeStep, withBuildRecord, withMainStep, withStepLabel } from "../models/build-record.ts";
+import { UNREADABLE_AFTER_EDIT, type ChosenPrompt, type PromptPair } from "../models/chosen-prompt.ts";
 import { ModelCallError, type ModelTarget, type Streamer } from "../models/runtime.ts";
-import { jsonCall } from "../session/llm.ts";
+import { jsonCall, UnreadableReplyError } from "../session/llm.ts";
 import { withUsage } from "../usage/scope.ts";
 import { keepRecord } from "../state/build-records.ts";
-import type { Store } from "../state/store.ts";
+import type { Db } from "../state/db.ts";
+import { StateError, type Store } from "../state/store.ts";
 import { SHOWN_CONCEPTS } from "../state/store.ts";
 import { FIELDS, ladder, ladderFor, type Field } from "./ladders.ts";
 import { placeProven } from "./next.ts";
@@ -155,6 +157,8 @@ interface Job extends Ask {
   name: string;
   /** The learners who see it on their page. */
   learners: ReadonlySet<string>;
+  /** A subject's syllabus prompt chosen by whoever asked for this job (PX4): used by this job only, and gone with it. */
+  prompt?: ChosenPrompt;
 }
 
 interface Failure {
@@ -172,6 +176,47 @@ function isDue(c: SortedConcept, ask: Ask): boolean {
 
 /** Concepts matched to a syllabus in one call, at most. */
 const MATCH_BATCH = 30;
+
+/** The levels a syllabus prompt writes (PX4): from rung `from` up to the first written already (none: to the top). */
+export function rungsKey(from: number, written: number | undefined): string {
+  return `${from}-${written ?? "top"}`;
+}
+
+/** What writing a subject's levels from rung `from` asks for: how many, which, and its request; null when none is left to write. */
+function syllabusRequest(db: Db, subfieldId: string, from: number): { count: number; rungs: string; user: string } | null {
+  const s = db.get<{ field: string; name: string; ladder: string }>("SELECT field, name, ladder FROM subfields WHERE id = ?", subfieldId);
+  if (!s) return null;
+  const l = ladder(s.ladder);
+  const written = lowestWritten(db).get(subfieldId);
+  const rungs = l.rungs.slice(from, written);
+  if (!rungs.length) return null;
+  const above = db.all<{ text: string }>("SELECT text FROM syllabus_entries WHERE subfield_id = ? AND rung = ? ORDER BY position", subfieldId, written ?? -1);
+  const user = [
+    `Field: ${s.field}`,
+    `Subfield: ${s.name}`,
+    `Ladder (${l.name}), lowest rung first:\n${rungs.map((r, i) => `${i + 1}. ${r.name} — ${r.meaning}`).join("\n")}`,
+    ...(written === undefined ? [] : [`The rungs above these are written already and stay as they are. The next one up, ${l.rungs[written]!.name}, lists the following; don't repeat any of it:\n${above.map((e) => `- ${e.text}`).join("\n")}`]),
+    `Write ${rungs.length} rungs. Reply with the JSON only.`,
+  ].join("\n\n");
+  return { count: rungs.length, rungs: rungsKey(from, written), user };
+}
+
+/**
+ * The prompt **Set up** would write a subject's levels with now, for the learner shown (PX4), made without calling a
+ * model, with the levels it writes; null when none of theirs is left to write.
+ */
+export function freshSyllabusPrompt(store: Store, subfieldId: string): { prompt: PromptPair; rungs: string } | null {
+  const shown = store.currentLearner()?.id;
+  const concepts = sortedConcepts(store.db).filter((c) => c.learnerId === shown && c.subfieldId === subfieldId);
+  const from = toWrite(concepts, lowestWritten(store.db)).get(subfieldId);
+  if (from === undefined) return null;
+  const request = syllabusRequest(store.db, subfieldId, from);
+  if (!request) return null;
+  return { prompt: { system: SYLLABUS_SYSTEM, user: request.user }, rungs: request.rungs };
+}
+
+/** Why a prompt chosen for a subject can't be taken: it is being set up now (PX4). */
+const SETTING_UP_NOW = "A build of this is under way: try again when it's done.";
 
 export class Fields {
   readonly #deps: FieldsDeps;
@@ -253,13 +298,21 @@ export class Fields {
    * `pressedBy`: the learner who pressed "Set up all", for everything of theirs, down to where their ladder starts
    * (D132); with `subfieldId`, "Set up" on that one subject, and nothing else is done. Without a learner (after a
    * roadmap is approved), every learner's new concepts are done, and subjects studied before are left as they are.
+   * `prompt` (PX4): that one subject's syllabus prompt chosen, for this job only. A subject being set up now can't
+   * take one: refused (thrown at once), not dropped.
    */
-  prepare(pressedBy?: string, subfieldId?: string): Promise<void> {
+  prepare(pressedBy?: string, subfieldId?: string, prompt: ChosenPrompt | null = null): Promise<void> {
+    if (prompt && subfieldId) this.#refuseWhileSettingUp(subfieldId);
     const ask: Ask = { everyone: !pressedBy, pressedBy: new Set(pressedBy ? [pressedBy] : []) };
     if (!subfieldId) this.#addGoals(ask);
-    this.#addSubjects(ask, (c) => !subfieldId || c.subfieldId === subfieldId);
+    this.#addSubjects(ask, (c) => !subfieldId || c.subfieldId === subfieldId, subfieldId ? prompt : null);
     this.#running ??= this.#run();
     return this.#running;
+  }
+
+  #refuseWhileSettingUp(subfieldId: string): void {
+    const now = this.#now?.job;
+    if (now?.kind === "subject" && now.id === subfieldId) throw new StateError("conflict", SETTING_UP_NOW);
   }
 
   #addGoals(ask: Ask): void {
@@ -271,21 +324,35 @@ export class Fields {
     }
   }
 
-  #addSubjects(ask: Ask, which: (c: SortedConcept) => boolean): void {
+  /** `prompt`: one subject's chosen prompt (PX4), with the job for that subject. */
+  #addSubjects(ask: Ask, which: (c: SortedConcept) => boolean, prompt: ChosenPrompt | null = null): void {
     const db = this.#deps.store.db;
     const due = sortedConcepts(db).filter((c) => which(c) && isDue(c, ask));
     for (const [id, concepts] of groupBy(due, (c) => c.subfieldId)) {
       const { name } = db.get<{ name: string }>("SELECT name FROM subfields WHERE id = ?", id)!;
-      this.#add({ ...ask, kind: "subject", id, name, learners: new Set(concepts.map((c) => c.learnerId)) });
+      const job: Job = { ...ask, kind: "subject", id, name, learners: new Set(concepts.map((c) => c.learnerId)) };
+      if (prompt) job.prompt = prompt;
+      this.#add(job);
     }
   }
 
-  /** Queue a job; one that waits already is done once, for both who asked. */
+  /**
+   * Queue a job; one that waits already is done once, for both who asked. A job with a chosen prompt (PX4) is never
+   * merged: it takes the place of one with a prompt for the same subject that waits, and goes ahead of one without,
+   * so that its levels are written with its prompt and the other's only matches (or writes what is left, fresh).
+   */
   #add(job: Job): void {
     for (const l of job.learners) {
       if (!this.#isIn(l)) this.#finishedBefore.set(l, this.#finished.length);
     }
-    const same = this.#waiting.find((j) => j.id === job.id);
+    if (job.prompt) {
+      this.#waiting = this.#waiting.filter((j) => !(j.id === job.id && j.prompt));
+      const before = this.#waiting.findIndex((j) => j.id === job.id);
+      if (before === -1) this.#waiting.push(job);
+      else this.#waiting.splice(before, 0, job);
+      return;
+    }
+    const same = this.#waiting.find((j) => j.id === job.id && !j.prompt);
     if (!same) {
       this.#waiting.push(job);
       return;
@@ -330,8 +397,10 @@ export class Fields {
 
   /** Asked for again while it was being tried, it has been: those who asked are told how it went. */
   #failed(job: Job, err: Error): void {
-    const again = this.#waiting.filter((j) => j.id === job.id);
-    this.#waiting = this.#waiting.filter((j) => j.id !== job.id);
+    // A job with its own prompt (PX4) is apart: its failure is not another's, nor another's its.
+    const askedAgain = (j: Job) => j.id === job.id && !j.prompt && !job.prompt;
+    const again = this.#waiting.filter(askedAgain);
+    this.#waiting = this.#waiting.filter((j) => !askedAgain(j));
     this.#failures.set(job.id, { message: err.message, learners: again.reduce((all, j) => union(all, j.learners), job.learners) });
     this.#deps.log?.(`standing: setting up a ${job.kind} failed: ${err.message}`);
   }
@@ -357,7 +426,8 @@ export class Fields {
     const from = toWrite(due(), lowestWritten(store.db)).get(job.id);
     if (from !== undefined) {
       this.#now = { job, step: "writing" };
-      await this.writeSyllabus(job.id, from);
+      // A prompt chosen (PX4) is this job's own: it goes when the job does, however that ends.
+      await this.writeSyllabus(job.id, from, job.prompt ?? null);
     }
     this.#now = { job, step: "matching" };
     const mapped = await this.mapConcepts(job.id, due());
@@ -434,34 +504,36 @@ export class Fields {
     return id;
   }
 
-  /** Job 2: a subfield's rung syllabi, each written once: from rung `from` up to the first one already written (all of them, in a new subfield). */
-  async writeSyllabus(subfieldId: string, from: number): Promise<void> {
+  /**
+   * Job 2: a subfield's rung syllabi, each written once: from rung `from` up to the first one already written (all of
+   * them, in a new subfield). `chosen` (PX4): the prompt to write them with, in place of the one made now; only for the
+   * levels it was chosen for. What comes back is checked as usual.
+   */
+  async writeSyllabus(subfieldId: string, from: number, chosen: ChosenPrompt | null = null): Promise<void> {
     const db = this.#deps.store.db;
-    const s = db.get<{ field: string; name: string; ladder: string }>("SELECT field, name, ladder FROM subfields WHERE id = ?", subfieldId);
-    if (!s) return;
-    const l = ladder(s.ladder);
     const written = lowestWritten(db).get(subfieldId);
-    const rungs = l.rungs.slice(from, written);
-    if (!rungs.length) return;
-    const above = db.all<{ text: string }>("SELECT text FROM syllabus_entries WHERE subfield_id = ? AND rung = ? ORDER BY position", subfieldId, written ?? -1);
-    const user = [
-      `Field: ${s.field}`,
-      `Subfield: ${s.name}`,
-      `Ladder (${l.name}), lowest rung first:\n${rungs.map((r, i) => `${i + 1}. ${r.name} — ${r.meaning}`).join("\n")}`,
-      ...(written === undefined ? [] : [`The rungs above these are written already and stay as they are. The next one up, ${l.rungs[written]!.name}, lists the following; don't repeat any of it:\n${above.map((e) => `- ${e.text}`).join("\n")}`]),
-      `Write ${rungs.length} rungs. Reply with the JSON only.`,
-    ].join("\n\n");
+    const request = syllabusRequest(db, subfieldId, from);
+    if (!request) return;
+    if (chosen && chosen.rungs !== request.rungs) throw new Error("The levels to write changed after the prompt was chosen: set it up again.");
+    const prompt = chosen ?? { system: SYLLABUS_SYSTEM, user: request.user };
+    const count = request.count;
     // Every step of writing it is recorded (PX2), and kept with it once it is saved.
     const built = await withBuildRecord(async () => {
       const answer = await withStepLabel("Write the syllabus", () =>
-        this.#call("planner", SYLLABUS_SYSTEM, user, SyllabusSchema, null, (v) =>
-          v.rungs.length === rungs.length && v.rungs.every((r, i) => r.rung === i + 1)
-            ? null
-            : `Give exactly ${rungs.length} rungs, numbered 1 to ${rungs.length} in order.`,
+        withMainStep(null, () =>
+          this.#call("planner", prompt.system, prompt.user, SyllabusSchema, null, (v) =>
+            v.rungs.length === count && v.rungs.every((r, i) => r.rung === i + 1)
+              ? null
+              : `Give exactly ${count} rungs, numbered 1 to ${count} in order.`,
+          ),
         ),
       );
-      recordCodeStep("Check the levels", `${rungs.length} level${rungs.length === 1 ? "" : "s"}, numbered in order, as asked.`);
+      recordCodeStep("Check the levels", `${count} level${count === 1 ? "" : "s"}, numbered in order, as asked.`);
       return answer;
+    }).catch((err: unknown) => {
+      // After an edit to the prompt, an answer that couldn't be read says the edit may be why (PX4).
+      if (chosen?.how === "edited" && err instanceof UnreadableReplyError) throw new Error(UNREADABLE_AFTER_EDIT.syllabus);
+      throw err;
     });
     const { value, model } = built.value;
     const saved = db.tx(() => {
@@ -478,7 +550,7 @@ export class Fields {
       return true;
     });
     // A syllabus is every learner's: its record belongs to no goal.
-    if (saved) keepRecord(db, { kind: "syllabus", goalId: null, subject: subfieldId, subfieldId, model, steps: built.steps });
+    if (saved) keepRecord(db, { kind: "syllabus", goalId: null, subject: subfieldId, subfieldId, model, steps: built.steps, how: chosen?.how ?? "fresh", fromRecordId: chosen?.fromRecordId ?? null });
   }
 
   /**
