@@ -106,7 +106,10 @@ async function goalRoutes(ctx: SessionContext, goalId: string, route: string, me
   return false;
 }
 
-/** The `/api/sessions/:id/…` routes: all POST. "start" and "step" first; the rest need a lesson under way and the configuration. */
+/**
+ * The `/api/sessions/:id/…` routes: all POST. "start" and "step" first; the rest need a lesson under way and the
+ * configuration, except "ask" and "report", which a finished lesson takes too.
+ */
 async function lessonRoutes(ctx: SessionContext, sessionId: string, action: string, method: string): Promise<boolean> {
   const { store } = ctx;
   let s: SessionRow;
@@ -122,7 +125,10 @@ async function lessonRoutes(ctx: SessionContext, sessionId: string, action: stri
     await startLesson(ctx, s);
     return true;
   }
-  if (s.status !== "active") throw new HttpError(409, "not_active", "Start the lesson first.");
+  // A finished lesson read again (LS3) is open-book: its tutor still answers, in the same conversation, and a problem
+  // in its explanation can still be reported (and corrected). Nothing else of it is done again.
+  const openBook = s.status === "done" && (action === "ask" || action === "report");
+  if (s.status !== "active" && !openBook) throw new HttpError(409, "not_active", "Start the lesson first.");
   if (action === "step") {
     await moveToStep(ctx, s);
     return true;

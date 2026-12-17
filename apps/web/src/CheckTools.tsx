@@ -27,52 +27,10 @@ export function useCheckTools({ slug, assessmentId, tutor, onOpenGoal }: {
   tutor: boolean;
   onOpenGoal: (slug: string) => void;
 }): SideTools {
-  return useSideTools({
-    slug,
-    shown: assessmentId !== null,
-    tutor,
-    conceptId: null,
-    assessmentId,
-    label: "Tools for this check",
-    intro: "Ask about the ideas behind this check. The tutor explains, and leaves its questions to you.",
-    onOpenGoal,
-  });
-}
-
-/**
- * The tools beside a finished lesson read again (LS1): the tutor on its concept, the goal's Notes and the Graph, as
- * beside a lesson under way. Reading the lesson is free; a question to the tutor costs what a reply costs.
- */
-export function usePastLessonTools({ slug, conceptId, onOpenGoal }: { slug: string; conceptId: string | null; onOpenGoal: (slug: string) => void }): SideTools {
-  return useSideTools({
-    slug,
-    // (Not until the lesson is read: its goal says whose notebook it is.)
-    shown: slug !== "",
-    tutor: true,
-    conceptId,
-    assessmentId: null,
-    label: "Lesson tools",
-    intro: "Ask about the ideas of this lesson's concept. It doesn't see the lesson, so paste the part you mean.",
-    onOpenGoal,
-  });
-}
-
-/** The strip at the side of a page, and the panels it opens: the tutor, the goal's Notes and the Graph. */
-function useSideTools({ slug, shown, tutor, conceptId, assessmentId, label, intro, onOpenGoal }: {
-  slug: string;
-  shown: boolean;
-  tutor: boolean;
-  /** The concept the tutor is asked about; null for none in particular. */
-  conceptId: string | null;
-  /** A check the tutor is beside (it answers none of its questions); null otherwise. */
-  assessmentId: string | null;
-  label: string;
-  intro: string;
-  onOpenGoal: (slug: string) => void;
-}): SideTools {
   const panels = useSidePanels();
   const { tutorOpen, setTutorOpen, graph, setGraph, notes, setNotes } = panels;
   const { notebookId, setSavedSeq } = useGoalNotes(slug, notes);
+  const shown = assessmentId !== null;
   const tutorShown = shown && tutor && tutorOpen;
   // Closed-book: no notes either (the pledge says so).
   const notebook = tutor ? notebookId : null;
@@ -95,7 +53,7 @@ function useSideTools({ slug, shown, tutor, conceptId, assessmentId, label, intr
         question,
         quote: o.quote,
         problem: false,
-        conceptId,
+        conceptId: null,
         assessmentId,
         history: o.history.filter((m) => m.text.trim()).slice(-10).map((m) => ({ role: m.role, text: m.text.slice(0, 8000) })),
       },
@@ -107,7 +65,7 @@ function useSideTools({ slug, shown, tutor, conceptId, assessmentId, label, intr
       <LessonRail
         tools
         tutor={tutor}
-        label={label}
+        label="Tools for this check"
         notebookId={notebook}
         worksheet={false}
         tutorOpen={tutorShown}
@@ -128,7 +86,7 @@ function useSideTools({ slug, shown, tutor, conceptId, assessmentId, label, intr
           concept={null}
           gradedOption={false}
           formulas
-          intro={intro}
+          intro="Ask about the ideas behind this check. The tutor explains, and leaves its questions to you."
           slug={slug}
           onGoalStarted={() => {}}
           onOpenGoal={onOpenGoal}

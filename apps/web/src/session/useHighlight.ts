@@ -14,7 +14,8 @@ export interface Reporting { text: string; x: number; top: number; bottom: numbe
 
 const inside = (n: Node | null | undefined) => {
   const el = n ? (n.nodeType === 1 ? (n as Element) : n.parentElement) : null;
-  return !!el?.closest(".page.session") && !el.closest("textarea, input, math-field, dialog, .ask-selection, .highlight-note") && (!el.closest(".tutor") || !!reply(el));
+  // A lesson under way, or a finished one read again (LS3).
+  return !!el?.closest(".page.session, .past-lesson") && !el.closest("textarea, input, math-field, dialog, .ask-selection, .highlight-note") && (!el.closest(".tutor") || !!reply(el));
 };
 // The tutor's reply a place is in (what the tutor said; not the learner's own messages, nor the rest of the panel).
 const reply = (n: Node | null) => (n?.nodeType === 1 ? (n as Element) : n?.parentElement)?.closest(".tutor-log .bubble.assistant") ?? null;

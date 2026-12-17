@@ -17,7 +17,7 @@ function missingPassages(count: number) {
 }
 
 /** The problems the learner reported in this explanation, and what the tutor made of each. */
-function reportedProblems(reports: Reports) {
+export function reportedProblems(reports: Reports) {
   return (
     <details className="lesson-reports">
       <summary>
