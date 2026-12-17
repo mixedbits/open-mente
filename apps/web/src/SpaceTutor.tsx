@@ -265,6 +265,7 @@ export function SpaceTutor({
                 {sentences.length > 0 && (
                   <div className="tutor-meta">
                     {cited.length === 0 && !m.term && <span>From the tutor, not the document.</span>}
+                    {cited.length > 0 && !m.term && sentences.some((s) => !s.quote) && <span>Quieter sentences are the tutor's own.</span>}
                     {m.dropped > 0 && <span>{m.dropped === 1 ? "1 sentence left out: its quote isn't in the document." : `${m.dropped} sentences left out: their quotes aren't in the document.`}</span>}
                     {kept.has(m.id) ? <span role="status">Kept in your notebook ✓</span> : <button type="button" className="link" disabled={keeping} onClick={() => void keep(m, messages[i - 1])}>Keep in notebook</button>}
                     {who && checking !== m.id && (

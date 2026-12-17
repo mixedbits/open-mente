@@ -71,7 +71,7 @@ function texOf(math: DomNode): string | null {
     }
     return null;
   };
-  const tex = visibleTex(withoutInvisible(find(math) ?? math.getAttribute?.("alttext") ?? ""))
+  const tex = (visibleTex(withoutInvisible(find(math) ?? math.getAttribute?.("alttext") ?? "")) ?? "")
     // A TeX comment runs to the end of its line: once lines are joined it would swallow the rest.
     .replace(/(^|[^\\])%.*$/gm, "$1")
     .replace(/\s+/g, " ")
@@ -80,6 +80,13 @@ function texOf(math: DomNode): string | null {
     .trim();
   // A formula can't end on a backslash: it would escape the dollar sign that closes it.
   return tex ? (/(^|[^\\])(\\\\)*\\$/.test(tex) ? `${tex} ` : tex) : null;
+}
+
+/** A formula's own characters, as they are drawn: not the notes that go with it (its TeX among them). */
+function drawnText(math: DomNode): string {
+  if (math.nodeType === 3) return math.nodeValue ?? "";
+  if (/^annotation/i.test(math.tagName ?? "")) return "";
+  return Array.from(math.childNodes).map(drawnText).join("");
 }
 
 /**
@@ -129,7 +136,8 @@ function toBlocks(html: string, pageUrl: string): Block[] {
           const tag = (c.tagName ?? "").toLowerCase();
           if (SKIP.has(tag)) continue;
           const tex = tag === "math" ? texOf(c) : null;
-          if (tex) {
+          if (tag === "math" && !tex) text += drawnText(c);
+          else if (tex) {
             text += `$${tex}$`;
             has = true;
           } else go(c);
@@ -151,7 +159,7 @@ function toBlocks(html: string, pageUrl: string): Block[] {
       if (tag === "br") buf += "\n";
       else if (tag === "math") {
         const tex = texOf(child);
-        if (!tex) buf += child.textContent ?? "";
+        if (!tex) buf += drawnText(child);
         else {
           buf += child.getAttribute?.("display") === "block" ? ` $$${tex}$$ ` : `$${tex}$`;
           math = true;
