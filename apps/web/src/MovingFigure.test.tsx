@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GeometryPicture, MathText } from "./MathText.tsx";
+import { GeometryPicture, GivenFigures, MathText } from "./MathText.tsx";
 import { askFigure, figureAt, figureMover, FigureView, nudged, settle, type FigureDrawing, type Movable, type Moves } from "./MovingFigure.tsx";
 
 const DRAWN: FigureDrawing = { svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>', width: 400, height: 300, alt: "A figure: a triangle ABC." };
@@ -158,5 +158,10 @@ describe("a figure to move (GM4)", () => {
     // MathText asks for it only when told to: off by default, so a problem's or a check's figure stays still.
     const block = "Find x.\n\n```geometry\nA = (0, 0)\nB = (4, 0)\nC = (0, 3)\npolygon A B C\n```";
     expect(renderToStaticMarkup(<MathText text={block} />)).not.toContain("figure-handle");
+    // A figure drawn ahead (the phone) is a picture, even where the text could move one.
+    const given = new Map([["A = (0, 0)\nB = (4, 0)\nC = (0, 3)\npolygon A B C", DRAWN]]);
+    const phone = renderToStaticMarkup(<GivenFigures.Provider value={given}><MathText text={block} movable /></GivenFigures.Provider>);
+    expect(phone).toContain('<img class="drawing geometry"');
+    expect(phone).not.toContain("figure-handle");
   });
 });

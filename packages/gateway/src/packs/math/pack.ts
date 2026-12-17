@@ -7,6 +7,7 @@ import { gradeChoice, keyCheckOnlyChoices, shuffleChoice, verifyChoice, type Cho
 import type { GradeResult, Pack } from "../types.ts";
 import { isTrivialCheck, MathItemSchema, publicView, type MathItem, type MathItemType } from "./items.ts";
 import { MATH_SYSTEM, mathUserPrompt } from "./prompt.ts";
+import { figureProblem } from "./figure.ts";
 
 export type { PracticeProgress, Rejection } from "../generate.ts";
 
@@ -99,6 +100,9 @@ export const mathPack: Pack<MathItem> = {
   needsVerifier: true,
   async verify(item, ctx) {
     if (!ctx.verifier) return { reason: "the math checker isn't available" };
+    // A figure in the prompt that can't be drawn, or that shows the answer (GM2).
+    const figure = figureProblem(item);
+    if (figure) return { reason: figure };
     if (item.type === "choice") return verifyMathChoice(ctx.verifier, item);
     const reason = await verifyItem(ctx.verifier, item);
     return reason ? { reason } : { item };

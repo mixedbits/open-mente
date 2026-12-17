@@ -67,6 +67,24 @@ describe("answering a lesson from a phone (PH1)", () => {
     await expect(phone.open("nope")).rejects.toThrow(/no questions/);
   });
 
+  it("sends a question's geometry figures drawn, with the key, so the phone shows a picture (GM2)", async () => {
+    const block = "A = (0, 0)\nB = (8, 0)\nC = (6, 4)\nD = (2, 4)\npolygon A B C D shaded\nside A B: 8 cm\nheight D to A B: 4 cm";
+    lesson!.questions = [
+      { key: "item:geo", group: "Practice", prompt: `Find the area.\n\n\`\`\`geometry\n${block}\n\`\`\`\n\nGive it in cm².`, typed: true },
+      { key: "item:bad", group: "Practice", prompt: "Look:\n\n```geometry\nnothing to <draw>\n```", typed: true },
+    ];
+    const opened = await client((await phone.open("s1")).url).call({ op: "open" });
+    const [figured, broken] = opened.questions as PhoneQuestion[];
+    expect(figured!.figures).toHaveLength(1);
+    const figure = figured!.figures![0]!;
+    expect(figure.block).toBe(block);
+    expect(figure.svg).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    expect(figure.svg).toContain("8 cm");
+    expect(figure.alt).toContain("AB = 8 cm");
+    // A block that can't be drawn goes without a figure: the phone shows it as written.
+    expect(broken!.figures).toBeUndefined();
+  });
+
   it("serves the phone page and its scripts, and nothing else of the app", async () => {
     const { origin, pathname } = client((await phone.open("s1")).url);
     const page = await fetch(`${origin}${pathname}`);

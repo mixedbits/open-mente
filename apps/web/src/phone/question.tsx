@@ -1,4 +1,4 @@
-import { MathText } from "../MathText.tsx";
+import { GivenFigures, MathText, type GeometryDrawn } from "../MathText.tsx";
 import { choiceAnswer } from "./choice.tsx";
 import { orderAnswer } from "./order.tsx";
 import { Result } from "./Result.tsx";
@@ -15,6 +15,17 @@ function answerArea(q: Question, phone: PhoneState) {
   return <p className="hint">{q.result ? "Answered on your computer. Try it again there if you like." : "This one is answered on your computer."}</p>;
 }
 
+/** What a question asks, its geometry figures drawn by the computer (GM2): the phone has no gateway to draw them. */
+function promptText(q: Question) {
+  const figures = new Map<string, GeometryDrawn>();
+  for (const { block, ...drawn } of q.figures ?? []) figures.set(block, drawn);
+  return (
+    <GivenFigures.Provider value={figures}>
+      <MathText text={q.prompt} />
+    </GivenFigures.Provider>
+  );
+}
+
 /** An exam's question that has been answered (PH11): kept, and how it went is shown on the computer once the exam is finished. */
 const EXAM_ANSWERED = "Answered. You’ll see how it went when you finish on your computer.";
 
@@ -23,7 +34,7 @@ export function questionCard(q: Question, phone: PhoneState) {
   if (q.exam) return examCard(q, phone);
   return (
     <article key={q.key} className="panel phone-question">
-      <MathText text={q.prompt} />
+      {promptText(q)}
       {answerArea(q, phone)}
       {q.result && <Result r={q.result} />}
       {/* Answered: tried again here as on the computer, except multiple choice, answered once (its key shows with the grade). */}
@@ -41,7 +52,7 @@ function examCard(q: Question, phone: PhoneState) {
   const answered = q.answered || !!q.result?.recorded;
   return (
     <article key={q.key} className="panel phone-question">
-      <MathText text={q.prompt} />
+      {promptText(q)}
       {answered ? <p className="hint">{EXAM_ANSWERED}</p> : answerArea(q, phone)}
     </article>
   );

@@ -6,6 +6,7 @@ import { extname, join, resolve } from "node:path";
 import qrcode from "qrcode-generator";
 import nacl from "tweetnacl";
 import { resolveStaticPath } from "../server.ts";
+import { phoneFigures, type PhoneFigure } from "./figures.ts";
 
 /**
  * Answering a lesson's questions from a phone (PH1, D78). The gateway itself only listens on this
@@ -53,6 +54,8 @@ export interface PhoneQuestion {
    */
   exam?: boolean;
   answered?: boolean;
+  /** The geometry figures in its prompt, drawn here (GM2): set as it is sent to the phone. */
+  figures?: PhoneFigure[];
 }
 
 /**
@@ -161,6 +164,12 @@ export function qrModules(text: string): boolean[][] {
   qr.make();
   const n = qr.getModuleCount();
   return Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => qr.isDark(r, c)));
+}
+
+/** A question's figures as the phone gets them (GM2): none sent when it has none. */
+function withFigures(prompt: string): { figures?: PhoneFigure[] } {
+  const figures = phoneFigures(prompt);
+  return figures.length ? { figures } : {};
 }
 
 /** Whether an answer from the phone is one the question takes: for a choice, an option's number; for an order, each event's number once. */
@@ -507,7 +516,7 @@ export class PhoneLinks {
       // Submitting the photo itself, graded from it (PH9): for the questions that can be, when the grader can see it.
       const photoGraded = submit && lesson.questions.some((q) => q.photo && q.gradable) && !!(await this.opts.sees?.("grader").catch(() => false));
       const photoCost = photoGraded ? await this.opts.photoCost?.().catch(() => null) : null;
-      return seal({ title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null });
+      return seal({ title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, ...withFigures(q.prompt), gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null });
     }
     // Submit (PH4): graded at once, as on the computer; the phone is told how it went.
     if (request.op === "submit") {

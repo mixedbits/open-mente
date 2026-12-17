@@ -87,6 +87,14 @@ describe("the lesson writer is told only the rules its concept can use (LQ5)", (
     for (const p of [eigen, limits]) expect(p).not.toContain("${");
   });
 
+  it("math practice on geometry may give a figure in a problem, never its answer (GM2); practice on limits isn't told of figures", () => {
+    const prompt = (g: Goal, c: ConceptView) => mathUserPrompt({ goal: g, concept: c, count: 3, difficulty: 2, types: ["numeric"], avoid: [] });
+    const area = prompt(goal("Geometry"), concept("math", "Area of a trapezoid"));
+    expect(area).toContain("```geometry");
+    expect(area).toContain("never with its answer");
+    expect(prompt(goal("Calculus"), concept("math", "Limits"))).not.toContain("geometry");
+  });
+
   it("reads the subject from the concept's words only in English", () => {
     expect(subjectFit(goal("Learn physics"), concept("science", "Energy conservation")).vectors).toBe(false);
     expect(subjectFit(goal("Aprender física", null, "es"), concept("science", "Energía")).vectors).toBe(true);
