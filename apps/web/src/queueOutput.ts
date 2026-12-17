@@ -5,6 +5,7 @@ const CALL_LABEL: Record<string, string> = {
   plan: "Roadmap",
   lesson: "Lesson",
   checks: "Check questions",
+  figures: "Figures",
   practice: "Practice problems",
   answer_check: "Checking answers",
   grade: "Grading",

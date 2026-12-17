@@ -7,6 +7,7 @@ import { recordCodeStep, withTemplate } from "../models/build-record.ts";
 import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 import { templateFor, type ChosenTemplate, type PromptOverrides } from "../prompts/overrides.ts";
 import { ASKS_FOR_CODE, LESSON_TEMPLATE, lessonRequest, lessonSystem, MORE_SYSTEM, moreChecksRequest, noCodeHere, type LessonOptions } from "./lesson-prompt.ts";
+import { checkLessonFigures } from "./lesson-figures.ts";
 import { proveChecks, proveWorkedExamples, withoutEssays } from "./lesson-prove.ts";
 import { LessonSchema, objectiveId, type CheckQuestion, type Lesson, type LessonFigure, type LessonReading, type VerifiedLesson } from "./lesson-schema.ts";
 
@@ -57,7 +58,10 @@ export async function generateLesson(
   const prompt = lessonPrompt(goal, concept, opts, chosen, deps.config.prompts);
   const write = () => writeLesson(deps, goal, prompt.system, prompt.user);
   // A fresh lesson's record says which template its instructions were made from (PX5).
-  const { value, model, reading } = await withTemplate(chosen ? null : lessonTemplate(deps.config.prompts), prompt.system, write);
+  const drafted = await withTemplate(chosen ? null : lessonTemplate(deps.config.prompts), prompt.system, write);
+  const { model, reading } = drafted;
+  // Its figures agree with what they state (GM3), before anything else is checked.
+  const value = await checkLessonFigures(deps, drafted.value);
   const workedExamples = await proveWorkedExamples(deps.verifier, concept, value.workedExamples);
   if (value.workedExamples.length) recordCodeStep("Prove the worked examples", examplesFound(value.workedExamples.length, workedExamples));
   const asked = await checksToAsk(deps, goal, concept, value.checkQuestions, opts.programming);
