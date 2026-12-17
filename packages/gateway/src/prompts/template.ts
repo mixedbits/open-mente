@@ -33,9 +33,15 @@ export function renderTemplate(pieces: readonly TemplatePiece[], slots: SlotValu
   return text;
 }
 
+/** A piece as plain data, the same whatever order its fields were written in. */
+function pieceKey(piece: TemplatePiece): [string, string, boolean] {
+  if ("text" in piece) return ["text", piece.text, !!piece.form];
+  return ["slot", piece.slot, !!piece.form];
+}
+
 /** A template's own hash: of its pieces as they are, slots by name. */
 export function templateHash(pieces: readonly TemplatePiece[]): string {
-  return createHash("sha256").update(JSON.stringify(pieces)).digest("hex");
+  return createHash("sha256").update(JSON.stringify(pieces.map(pieceKey))).digest("hex");
 }
 
 /** All the text of a template, its slots left out. */
