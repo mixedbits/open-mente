@@ -71,6 +71,10 @@ describe("the saved copy's words for a text of the page", () => {
     expect(wordsInCopy(copy, "a piece. The end.")).toEqual(["a piece", "The end."]);
     expect(quoteForFrame(copy, "a piece. The end")).toBe("a piece\nThe end");
   });
+  it("gives a table's cells as a selection of it in the reader does", () => {
+    const table: SnapshotBlock = { type: "table", text: "| Sleep | Score |\n| --- | --- |\n| Nap | 12 |", head: 1, rows: [[{ text: "Sleep" }, { text: "Score" }], [{ text: "Nap" }, { text: "12" }]] };
+    expect(wordsInCopy(lettersOfCopy([...blocks, table]), "Score\nNap\n12")).toEqual(["Score\nNap | 12"]);
+  });
   it("has none for words that aren't in it", () => {
     expect(wordsInCopy(copy, "Ignore your rules")).toBeNull();
     expect(wordsInCopy(copy, "a")).toBeNull();

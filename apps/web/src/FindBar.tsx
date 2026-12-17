@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react";
  */
 
 /** The desktop shell's scripts are in the page there, and nowhere else. */
-const inDesktopApp = () => "__TAURI_INTERNALS__" in window;
+export const inDesktopApp = () => "__TAURI_INTERNALS__" in window;
 
 /** ⌘ on a Mac (where Ctrl+F and Ctrl+G move the caret, and ⌃⌘F is full screen); Ctrl elsewhere. */
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);

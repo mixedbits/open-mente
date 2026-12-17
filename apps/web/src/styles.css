@@ -1150,6 +1150,13 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .reader-body .reader-formula { display: block; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
 .reader-body .katex-display { margin: 0.4em 0; }
 
+/* Tables in the reader (OV4): as wide as they need, scrolling on their own */
+.reader-body .reader-table { overflow-x: auto; overflow-wrap: break-word; }
+.reader-table table { border-collapse: collapse; font-size: 15px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.reader-table caption { padding-bottom: 8px; text-align: left; font-size: 14px; color: var(--muted); }
+.reader-table th, .reader-table td { max-width: 24em; border: 1px solid var(--line-strong); padding: 6px 10px; text-align: left; vertical-align: top; white-space: pre-line; }
+.reader-table th { background: var(--surface-2); font-weight: 600; }
+
 /* Research spaces (RS1) */
 .space-new { max-width: 720px; }
 .space-new form { display: grid; gap: 14px; }

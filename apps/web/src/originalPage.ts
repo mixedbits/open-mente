@@ -80,6 +80,13 @@ export function placeInWindow(rect: FrameRect, frame: FrameRect, windowHeight: n
   return right >= left && bottom >= top ? { x: (left + right) / 2, top, bottom } : null;
 }
 
+/** A block's text in the order it is read. A table's is its caption and cells, as a selection of it in the reader gives them. */
+function textOf(block: SnapshotBlock): string {
+  if (block.type !== "table") return block.text;
+  const rows = (block.rows ?? []).map((cells) => cells.map((cell) => cell.text).join(" | "));
+  return [block.caption, ...rows].filter(Boolean).join("\n");
+}
+
 /** The saved copy's letters and digits in a row, and where each block's begin. */
 export interface CopyLetters {
   blocks: readonly SnapshotBlock[];
@@ -91,7 +98,7 @@ export function lettersOfCopy(blocks: readonly SnapshotBlock[]): CopyLetters {
   const parts: string[] = [];
   let length = 0;
   for (const block of blocks) {
-    const letters = bare(block.text);
+    const letters = bare(textOf(block));
     starts.push(length);
     parts.push(letters);
     length += letters.length;
@@ -107,25 +114,26 @@ const asShown = (block: SnapshotBlock, text: string) => (block.math ? text.repla
 
 /** A block's words from one of its letters to another (not included), whole formulas only. */
 function wordsBetween(block: SnapshotBlock, first: number, end: number): string {
+  const text = textOf(block);
   let from = -1;
   let to = 0;
   let letter = 0;
   let at = 0;
-  for (const char of block.text) {
+  for (const char of text) {
     const inside = letter >= first && letter < end && bare(char) !== "";
     if (inside && from < 0) from = at;
     letter += bare(char).length;
     at += char.length;
     if (inside) to = at;
   }
-  if (!block.math) return block.text.slice(from, to);
-  for (const formula of block.text.matchAll(FORMULA)) {
+  if (!block.math) return text.slice(from, to);
+  for (const formula of text.matchAll(FORMULA)) {
     const formulaEnd = formula.index + formula[0].length;
     if (formula[1] || formulaEnd <= from || formula.index >= to) continue;
     from = Math.min(from, formula.index);
     to = Math.max(to, formulaEnd);
   }
-  return asShown(block, block.text.slice(from, to));
+  return asShown(block, text.slice(from, to));
 }
 
 /** The marks a text opens and closes with: what isn't a letter, a digit or a space. */
@@ -150,7 +158,7 @@ export function wordsInCopy(copy: CopyLetters, text: string): string[] | null {
   });
   // The full stop or the quotation marks that were selected with it.
   const last = pieces.length - 1;
-  const source = copy.blocks.map((b) => asShown(b, b.text));
+  const source = copy.blocks.map((b) => asShown(b, textOf(b)));
   const before = opening(text);
   const after = closing(text);
   if (before && source.some((t) => t.includes(before + pieces[0]!))) pieces[0] = before + pieces[0]!;
@@ -166,8 +174,9 @@ export const quoteForFrame = (copy: CopyLetters, quote: string): string => words
  * may be in the page's menu too), then its heading alone.
  */
 export function sectionQuotes(blocks: readonly SnapshotBlock[], at: number): string[] {
-  const heading = blocks[at]?.text ?? "";
-  const next = blocks[at + 1]?.text.slice(0, 60) ?? "";
+  const [first, second] = blocks.slice(at, at + 2);
+  const heading = first ? textOf(first) : "";
+  const next = second ? textOf(second).slice(0, 60) : "";
   return next ? [`${heading} ${next}`, heading] : [heading];
 }
 

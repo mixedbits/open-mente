@@ -1,4 +1,5 @@
 import type { Block } from "../library/reader.ts";
+import { wordCount } from "../library/tables.ts";
 import type { Draft } from "../planner/draft.ts";
 import type { Source } from "../planner/prompt.ts";
 import { StateError, type Goal, type Store, type TargetLevel } from "../state/store.ts";
@@ -80,8 +81,6 @@ export interface SpaceMaterial {
   sections: SpaceSection[];
 }
 
-const wordsIn = (t: string) => t.match(/\S+/g)?.length ?? 0;
-
 /** A stretch of material without headings is studied in parts of about this size (roughly 900 words). */
 const PART_CHARS = 5500;
 
@@ -103,14 +102,17 @@ export function sectionsOf(blocks: Block[]): { heading: string; text: string; wo
   });
   const withText = out.filter((s) => s.parts.length);
   const named = withText.length > 1 || (withText.length === 1 && withText[0]!.heading !== "Opening");
-  const groups = named ? withText : parts(withText[0]?.parts ?? [], withText[0]?.at ?? []);
-  return groups.map((s) => ({ heading: s.heading, text: s.parts.join("\n"), words: wordsIn(s.parts.join(" ")), block: s.block }));
+  const groups = named ? withText : parts(withText[0]?.parts ?? [], withText[0]?.at ?? [], blocks);
+  return groups.map((s) => ({ heading: s.heading, text: s.parts.join("\n"), words: wordCount(s.parts.join(" ")), block: s.block }));
 }
 
 /** A section being gathered: its paragraphs, the block each came from, and the block the section starts at. */
 type Group = { heading: string; parts: string[]; at: number[]; block: number };
 
-function parts(paragraphs: string[], at: number[]): Group[] {
+/** What a part that starts at this block is named by: a table by its words, without its bars. */
+const openingWords = (block: Block) => (block.type === "table" ? block.text.replace(/\|(---\|)*/g, " ") : block.text).replace(/\s+/g, " ").trim().slice(0, 48).trim();
+
+function parts(paragraphs: string[], at: number[], blocks: Block[]): Group[] {
   const total = paragraphs.reduce((n, p) => n + p.length, 0);
   if (total <= PART_CHARS * 1.5) return paragraphs.length ? [{ heading: "Opening", parts: paragraphs, at, block: at[0]! }] : [];
   const out: Group[] = [];
@@ -118,7 +120,7 @@ function parts(paragraphs: string[], at: number[]): Group[] {
   paragraphs.forEach((p, i) => {
     if (!out.length || size + p.length > PART_CHARS) {
       // Named by how it starts, so the learner can find it: "Part 3: Sleep after learning lets the…"
-      out.push({ heading: `Part ${out.length + 1}: ${p.replace(/\s+/g, " ").slice(0, 48).trim()}…`, parts: [], at: [], block: at[i]! });
+      out.push({ heading: `Part ${out.length + 1}: ${openingWords(blocks[at[i]!]!)}…`, parts: [], at: [], block: at[i]! });
       size = 0;
     }
     out[out.length - 1]!.parts.push(p);

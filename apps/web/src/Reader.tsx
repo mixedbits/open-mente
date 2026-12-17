@@ -9,6 +9,7 @@ import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
 import { OriginalPage, type PageNote } from "./OriginalPage.tsx";
 import { keepOpeningAs, lettersOfCopy, opensAsOriginal, quoteForFrame, sectionQuotes, wordsInCopy, type WindowPlace } from "./originalPage.ts";
+import { blockHolds, blockOfHighlight, ReaderTable, spanInTable } from "./ReaderTable.tsx";
 import type { Note, NoteSummary, Snapshot } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -21,16 +22,27 @@ const published = (p: string | null) => {
 const squash = (t: string) => t.replace(/\s+/g, " ").trim();
 
 /**
- * Where each saved passage is marked: in the first block that contains it, once (a short phrase
- * isn't marked everywhere it occurs). A passage that runs across blocks isn't marked; it is still
- * in the notebook.
+ * Where each saved passage is marked: in the block it was highlighted in, as far as the words around
+ * it tell (a table's "Yes" or "1990" is often elsewhere too), else in the first block that contains
+ * it, once. A passage that runs across blocks isn't marked; it is still in the notebook. A table's
+ * spans are places in its caption and cells, one after the other (`ReaderTable`).
  */
-function placeMarks(blocks: Snapshot["blocks"], quotes: string[]): Map<number, [number, number][]> {
+function placeMarks(blocks: Snapshot["blocks"], highlights: NoteSummary[]): Map<number, [number, number][]> {
   const at = new Map<number, [number, number][]>();
-  for (const q of quotes) {
+  for (const h of highlights) {
+    const q = squash(h.quote ?? "");
     if (q.length < 3) continue;
-    for (let i = 0; i < blocks.length; i++) {
+    const anchor = h.origin?.anchor ?? null;
+    const likely = blockOfHighlight(blocks, q, anchor);
+    const order = blocks.map((_, i) => i);
+    for (const i of likely === null ? order : [likely, ...order]) {
       const block = blocks[i]!;
+      if (block.type === "table") {
+        const span = spanInTable(block, q, anchor);
+        if (!span) continue;
+        at.set(i, [...(at.get(i) ?? []), span]);
+        break;
+      }
       // Beside formulas a plain dollar sign is stored as "\$" and shown (so selected) as "$".
       const stored = block.math ? q.replace(/(^|[^\\$])\$(?=\d)/g, "$1\\$") : q;
       const found = [q, stored].map((t) => ({ t, from: block.text.indexOf(t) })).find((x) => x.from >= 0);
@@ -246,10 +258,10 @@ export function Reader({
     const lines = find.split("\n").filter((l) => l.trim());
     for (const probe of [lines[0]?.slice(0, 200), lines[0]?.slice(0, 60), lines[1]?.slice(0, 200)]) {
       if (!probe || probe.length < 12) continue;
-      const at = data.snapshot.blocks.findIndex((b) => b.text.includes(probe));
+      const at = data.snapshot.blocks.findIndex((b) => blockHolds(b, probe));
       if (at >= 0) return at;
     }
-    return lines[0] ? data.snapshot.blocks.findIndex((b) => b.text.includes(lines[0]!)) : -1;
+    return lines[0] ? data.snapshot.blocks.findIndex((b) => blockHolds(b, lines[0]!)) : -1;
   })();
   const loaded = !!data;
   useEffect(() => {
@@ -352,7 +364,7 @@ export function Reader({
     );
   }
   const { source, snapshot } = data;
-  const marks = placeMarks(snapshot.blocks, highlights.map((h) => squash(h.quote ?? "")));
+  const marks = placeMarks(snapshot.blocks, highlights);
   const when = published(snapshot.published);
   const at = (i: number) => (i === found && !(goto && goto.block !== null) ? "reader-found" : undefined);
   return (
@@ -399,6 +411,7 @@ export function Reader({
       )}
       <div className="panel reader-body" ref={body} hidden={original}>
         {snapshot.blocks.map((b, i) => {
+          if (b.type === "table") return <ReaderTable key={i} className={at(i)} block={b} spans={marks.get(i)} render={(text, spans) => rendered({ ...b, text }, spans)} />;
           const text = rendered(b, marks.get(i));
           if (b.type === "figure") {
             return (

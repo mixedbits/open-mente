@@ -60,12 +60,12 @@ describe("the reader (RD1)", () => {
       { type: "item", text: "Term: explained" },
     ]);
     expect(texts("<blockquote>Bare quote with <em>emphasis</em> and more.<br>Second line <cite>Author</cite></blockquote>")).toEqual([{ type: "quote", text: "Bare quote with emphasis and more. Second line Author" }]);
-    // Code and captions inside figures; table rows as lines; line breaks keep words apart.
+    // Code and captions inside figures; a table as Markdown; line breaks keep words apart.
     expect(texts('<figure class="highlight"><pre><code>x = 1\n  y = 2</code></pre><figcaption>Listing 1</figcaption></figure>')).toEqual([
       { type: "code", text: "x = 1\n  y = 2" },
       { type: "paragraph", text: "Listing 1" },
     ]);
-    expect(texts("<table><thead><tr><th>Name</th><th>Age</th></tr></thead><tbody><tr><td>Bob</td><td>12</td></tr></tbody></table>").map((b) => b.text)).toEqual(["Name | Age", "Bob | 12"]);
+    expect(texts("<table><thead><tr><th>Name</th><th>Age</th></tr></thead><tbody><tr><td>Bob</td><td>12</td></tr></tbody></table>").map((b) => b.text)).toEqual(["| Name | Age |\n|---|---|\n| Bob | 12 |"]);
     expect(texts("<p>Line one<br>Line two</p>").map((b) => b.text)).toEqual(["Line one Line two"]);
     expect(texts("<dl><dt>Term1</dt><dd>Def one</dd></dl>").map((b) => b.text)).toEqual(["Term1", "Def one"]);
   });

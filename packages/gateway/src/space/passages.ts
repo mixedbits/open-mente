@@ -1,4 +1,5 @@
 import type { Block } from "../library/reader.ts";
+import { isTable, tableLines, type TableBlock } from "../library/tables.ts";
 import type { Store } from "../state/store.ts";
 
 /**
@@ -33,6 +34,48 @@ function pieces(text: string): string[] {
   return out;
 }
 
+/** How much of a long table's caption, and of what stands above its rows, is said again in each piece after the first. */
+const CAPTION_AGAIN = 160;
+const OPENING_AGAIN = PASSAGE_CHARS / 2;
+
+/**
+ * A table too long for one passage, cut between its rows, the caption and header again at the top of each piece (its
+ * first row, when the page marks no header: that is usually what it is). Rows that a cell runs down through stay
+ * together where they fit.
+ */
+function tablePieces(table: TableBlock): string[] {
+  const { caption, head, groups } = tableLines(table);
+  const top = head.length ? head : groups[0]!;
+  const shortCaption = caption.map((c) => (c.length > CAPTION_AGAIN ? `${c.slice(0, CAPTION_AGAIN)}…` : c));
+  const opening = [[...shortCaption, ...top], top, []].find((lines) => lines.join("\n").length <= OPENING_AGAIN)!;
+  const out: string[] = [];
+  let piece = [...caption, ...head];
+  if (caption.length && piece.join("\n").length > OPENING_AGAIN) {
+    // A long caption is a passage of its own, so the rows have room under their header.
+    out.push(...pieces(caption.join("\n")));
+    piece = [...head];
+  }
+  let rows = 0;
+  const fits = (lines: string[]) => [...piece, ...lines].join("\n").length <= PASSAGE_CHARS;
+  const close = () => {
+    out.push(...pieces(piece.join("\n")));
+    piece = [...opening];
+    rows = 0;
+  };
+  const take = (lines: string[]) => {
+    if (rows && !fits(lines)) close();
+    piece.push(...lines);
+    rows += lines.length;
+  };
+  for (const group of groups) {
+    const whole = [...opening, ...group].join("\n").length <= PASSAGE_CHARS;
+    if (whole) take(group);
+    else for (const row of group) take([row]);
+  }
+  close();
+  return out;
+}
+
 /** A saved copy as passages: blocks are gathered under their heading until a passage is full. */
 export function snapshotPassages(blocks: Block[]): { heading: string | null; text: string }[] {
   const out: { heading: string | null; text: string }[] = [];
@@ -52,6 +95,10 @@ export function snapshotPassages(blocks: Block[]): { heading: string | null; tex
       continue;
     }
     if (size + b.text.length > PASSAGE_CHARS && size > 0) flush();
+    if (isTable(b) && b.text.length > PASSAGE_CHARS) {
+      for (const text of tablePieces(b)) out.push({ heading, text });
+      continue;
+    }
     buf.push(b.text);
     size += b.text.length + 1;
   }
