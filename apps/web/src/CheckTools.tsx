@@ -39,24 +39,6 @@ export function useCheckTools({ slug, assessmentId, tutor, onOpenGoal }: {
   });
 }
 
-/**
- * The tools beside a finished lesson read again (LS1): the tutor on its concept, the goal's Notes and the Graph, as
- * beside a lesson under way. Reading the lesson is free; a question to the tutor costs what a reply costs.
- */
-export function usePastLessonTools({ slug, conceptId, onOpenGoal }: { slug: string; conceptId: string | null; onOpenGoal: (slug: string) => void }): SideTools {
-  return useSideTools({
-    slug,
-    // (Not until the lesson is read: its goal says whose notebook it is.)
-    shown: slug !== "",
-    tutor: true,
-    conceptId,
-    assessmentId: null,
-    label: "Lesson tools",
-    intro: "Ask about the ideas of this lesson's concept. It doesn't see the lesson, so paste the part you mean.",
-    onOpenGoal,
-  });
-}
-
 /** The strip at the side of a page, and the panels it opens: the tutor, the goal's Notes and the Graph. */
 function useSideTools({ slug, shown, tutor, conceptId, assessmentId, label, intro, onOpenGoal }: {
   slug: string;

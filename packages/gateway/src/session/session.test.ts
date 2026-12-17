@@ -298,6 +298,18 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect((await fetch(`${base}/api/sessions/nope`)).status).toBe(404);
   });
 
+  it("is open-book once finished: its tutor still answers, in the same conversation; nothing else is done again (LS3)", async () => {
+    const before = store.tutorMessages(sessionId).length;
+    const reply = await (await post(`/api/sessions/${sessionId}/ask`, { question: "Why does the inner derivative appear?", quote: "multiply by the inner derivative" })).text();
+    expect(reply).toContain("event: done");
+    expect(store.tutorMessages(sessionId).length).toBe(before + 2);
+    // Read again, the lesson shows the conversation with it.
+    const r = await (await fetch(`${base}/api/sessions/${sessionId}`)).json();
+    expect(r.session.messages.at(-2).text).toContain("Why does the inner derivative appear?");
+    expect((await post(`/api/sessions/${sessionId}/check`, { index: 0, answer: "x" })).status).toBe(409);
+    expect((await post(`/api/sessions/${sessionId}/step`, { step: "learn" })).status).toBe(409);
+  });
+
   it("bills every model call of the session to its goal and session", async () => {
     await ledger.flush();
     const calls = ledger.calls({ sessionId }, 100);
