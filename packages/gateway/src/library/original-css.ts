@@ -54,10 +54,13 @@ const SLOW_FUNCTION = "blur";
 /** The app's own marks on a page: its styles can't ask for them. */
 const OWN_NAME = /^data-om-/;
 /**
- * How often rules inside each other may name the one they are in, the number at each depth times the next: browsers
- * try every combination, and "& &" twenty deep is a million.
+ * Rules inside each other multiply, and browsers try every combination: "& &" twelve deep stops Safari's engine. So the
+ * selectors of each are multiplied with those around it, and how often one selector names the rule it is in. Chrome's
+ * stands still for rules thirty deep, whatever they say; people write them three deep.
  */
-const MAX_NESTING = 5000;
+const MAX_RULE_DEPTH = 10;
+const MAX_NESTED_SELECTORS = 5000;
+const MAX_NESTED_NAMES = 100;
 
 /** At-rules left out whole. */
 const DROPPED_RULE = /^(charset|namespace|(-moz-)?document)$/;
@@ -82,9 +85,15 @@ interface Open {
   picture: boolean;
   /** The files an @font-face names, when this is its block. */
   fonts: FileUse[] | null;
-  /** How many combinations of the rules around it a rule in this block stands for. */
-  nesting: number;
+  nesting: Nesting;
 }
+/** What a rule in a block stands for, with the rules around it. */
+interface Nesting {
+  depth: number;
+  selectors: number;
+  names: number;
+}
+const NOT_NESTED: Nesting = { depth: 0, selectors: 0, names: 0 };
 
 export interface CssOptions {
   /** Leave out what names a part of the page itself: "url(#a)". */
@@ -110,8 +119,9 @@ class CssReader {
   private readonly options: CssOptions;
   /** Reading what is left of an @import, where no other rule can start. */
   private readonly inImport: boolean;
-  /** Of the rule being read: how often it names the one it is in, how many selectors it has, whether it is an at-rule. */
-  private parentNames = 0;
+  /** Of the rule being read: how often a selector names the rule it is in (this one, and the most so far), how many it has, whether it is an at-rule. */
+  private names = 0;
+  private mostNames = 1;
   private selectors = 1;
   private inAtRule = false;
 
@@ -236,17 +246,24 @@ class CssReader {
     if (char === "\\") return;
     this.text += char;
     if (char === "<" && this.css[this.at] !== "=") this.text += " ";
-    if (char === "&") this.parentNames++;
-    if (char === ",") this.selectors++;
+    if (char === "&") this.mostNames = Math.max(this.mostNames, ++this.names);
+    if (char === ",") this.nextSelector();
     if (char === ";") this.ruleStarts();
   }
 
   /** What comes next isn't part of the rule before. */
   private ruleStarts(): void {
     this.fontFaceNext = false;
-    this.parentNames = 0;
+    this.names = 0;
+    this.mostNames = 1;
     this.selectors = 1;
     this.inAtRule = false;
+  }
+
+  private nextSelector(): void {
+    this.selectors++;
+    // In brackets, as in ":is(&, a) &", it is still the same one.
+    if (this.open.at(-1)?.close !== ")") this.names = 0;
   }
 
   /** ":link" in a selector: the page's links have lost the address that makes them one. */
@@ -270,7 +287,7 @@ class CssReader {
   private openFunction(name: string, written: string): void {
     const around = this.open.at(-1);
     this.text += `${written}(`;
-    this.open.push({ close: ")", name, picture: (around?.picture ?? false) || PICTURE_FUNCTION.test(name), fonts: null, nesting: around?.nesting ?? 0 });
+    this.open.push({ close: ")", name, picture: (around?.picture ?? false) || PICTURE_FUNCTION.test(name), fonts: null, nesting: around?.nesting ?? NOT_NESTED });
   }
 
   private openBracket(char: string): void {
@@ -279,18 +296,20 @@ class CssReader {
     const around = this.open.at(-1);
     const isBlock = char === "{";
     const fonts = isBlock && this.fontFaceNext ? [] : null;
-    const nesting = isBlock ? this.nestingInside(around?.nesting ?? 0) : (around?.nesting ?? 0);
+    const outer = around?.nesting ?? NOT_NESTED;
+    const nesting = isBlock ? this.nestingInside(outer) : outer;
     this.open.push({ close: CLOSER[char]!, name: "", picture: around?.picture ?? false, fonts, nesting });
     if (!isBlock) return;
     this.importsAllowed = false;
     this.ruleStarts();
   }
 
-  /** The combinations a rule stands for that is in the block starting here. An at-rule adds none; nor does the outermost rule. */
-  private nestingInside(around: number): number {
+  /** For the block starting here. An at-rule adds nothing; nor does the outermost rule. */
+  private nestingInside(around: Nesting): Nesting {
     if (this.inAtRule) return around;
-    const nesting = around === 0 ? 1 : around * Math.max(this.parentNames, this.selectors);
-    if (nesting > MAX_NESTING) throw new CssTooTangled();
+    if (around.depth === 0) return { depth: 1, selectors: 1, names: 1 };
+    const nesting = { depth: around.depth + 1, selectors: around.selectors * this.selectors, names: around.names * this.mostNames };
+    if (nesting.depth > MAX_RULE_DEPTH || nesting.selectors > MAX_NESTED_SELECTORS || nesting.names > MAX_NESTED_NAMES) throw new CssTooTangled();
     return nesting;
   }
 

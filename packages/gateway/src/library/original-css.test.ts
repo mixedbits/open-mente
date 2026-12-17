@@ -111,7 +111,7 @@ describe("a page's styles, written anew (OV2)", () => {
 
   it("refuses rules inside each other that stand for more than a browser can try", () => {
     const deep = (inside: string, depth: number) => `.a{${inside.repeat(depth)}color:red${"}".repeat(depth + 1)}`;
-    for (const css of [deep("& &{", 22), deep("&,&{", 22), deep(".b,.c{", 22), deep("& + &,& ~ &{", 14), `@media screen{${deep("@media print{& &{", 22)}`]) expect(() => read(css)).toThrow(CssTooTangled);
+    for (const css of [deep("& &{", 22), deep("& &{", 12), deep("& .a ~ .b{", 30), deep(":is(&,b) &{", 12), deep("&,&{", 22), deep(".b,.c{", 22), deep("& + &,& ~ &{", 14), `@media screen{${deep("@media print{& &{", 22)}`]) expect(() => read(css)).toThrow(CssTooTangled);
     const ordinary = "@layer x{@media screen{.a{&:hover{color:red}.b,.c{& > .d{color:red}@media print{color:blue}}}}}";
     expect(read(ordinary)).toBe(ordinary);
     expect(read("a{filter:blur(400px)}")).toBe("a{filter:-om-unknown(400px)}");
