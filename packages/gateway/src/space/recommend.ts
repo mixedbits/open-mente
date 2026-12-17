@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { recordCodeStep, withMainStep } from "../models/build-record.ts";
+import { recordCodeStep, withMainStep, withTemplate } from "../models/build-record.ts";
 import type { PromptPair } from "../models/chosen-prompt.ts";
+import { constantSystem, type PromptOverrides } from "../prompts/overrides.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
 import type { Goal, Store } from "../state/store.ts";
 import { DEPTH_INFO, offeredSections, resolveSections } from "./space.ts";
@@ -47,7 +48,7 @@ const Entry = z.object({
 const Group = z.array(z.unknown()).nullish().transform((a) => (a ?? []).flatMap((e) => { const p = Entry.safeParse(e); return p.success ? [p.data] : []; }));
 const Schema = z.object({ background: Group, ideas: Group });
 
-const SYSTEM = `You help a learner who is reading a document decide what to study so they understand it at the level they chose. You are given the document's sections (name, length, opening words) and that level.
+export const RECOMMEND_SYSTEM = `You help a learner who is reading a document decide what to study so they understand it at the level they chose. You are given the document's sections (name, length, opening words) and that level.
 
 Propose goals, each something to study as a goal of its own, in two groups:
 - "background": what the document assumes its reader already knows, which this learner may need first.
@@ -67,9 +68,17 @@ Rules:
 
 const flat = (s: string) => s.replace(/[<>]{3,}/g, "").replace(/\s+/g, " ").trim();
 
-/** The prompt recommending goals for a space sends now (PX4), made from its document's map and the level chosen. */
-export function recommendPrompt(store: Store, goal: Goal): PromptPair {
-  return { system: SYSTEM, user: recommendRequest(goal, offeredSections(store, goal.id)) };
+/** The instructions a fresh recommendation sends (PX5): the app's, or the ones changed in Settings. */
+function recommendSystem(overrides: PromptOverrides | undefined) {
+  return constantSystem("space_goals", RECOMMEND_SYSTEM, overrides);
+}
+
+/**
+ * The prompt recommending goals for a space sends now (PX4), made from its document's map and the level chosen, its
+ * instructions those in use (`overrides`, PX5).
+ */
+export function recommendPrompt(store: Store, goal: Goal, overrides: PromptOverrides | undefined): PromptPair {
+  return { system: recommendSystem(overrides).system, user: recommendRequest(goal, offeredSections(store, goal.id)) };
 }
 
 function recommendRequest(goal: Goal, all: ReturnType<typeof offeredSections>): string {
@@ -94,8 +103,11 @@ function recommendRequest(goal: Goal, all: ReturnType<typeof offeredSections>): 
 export async function recommendGoals(deps: LlmDeps, store: Store, goal: Goal, chosen: PromptPair | null = null): Promise<Recommendation> {
   const all = offeredSections(store, goal.id);
   if (all.length === 0) throw new Error("This space has no document to recommend goals from.");
-  const prompt = chosen ?? { system: SYSTEM, user: recommendRequest(goal, all) };
-  const { value, model } = await withMainStep(null, () => jsonCall(deps, "tutor", "goals", prompt.system, prompt.user, Schema, { maxTokens: 3000 }));
+  const fresh = recommendSystem(deps.config.prompts);
+  const prompt = chosen ?? { system: fresh.system, user: recommendRequest(goal, all) };
+  const call = () => jsonCall(deps, "tutor", "goals", prompt.system, prompt.user, Schema, { maxTokens: 3000 });
+  // A fresh recommendation's record says which instructions it was made from (PX5).
+  const { value, model } = await withMainStep(null, () => withTemplate(chosen ? null : fresh.template, prompt.system, call));
   const seen = new Set<string>();
   const tidy = (entries: z.infer<typeof Entry>[]): RecommendedGoal[] => {
     const out: RecommendedGoal[] = [];

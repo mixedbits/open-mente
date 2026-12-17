@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Context } from "@openclaw/ai";
 import { currentUsageScope } from "../usage/scope.ts";
+import { KIND_NOUNS } from "../prompts/kind-names.ts";
+import type { ChosenTemplate } from "../prompts/overrides.ts";
 import { messageText } from "./output.ts";
 
 /** The tokens a model call used, as the usage ledger counts them. */
@@ -34,6 +36,16 @@ export interface ModelStep {
   main?: true;
   /** The concept a main step wrote for (PX4): a worksheet's or a check's, one main step for each of its concepts. */
   concept?: string;
+  /** The instructions' template a fresh build sent (PX5): the app's, or one changed in Settings, and when. */
+  template?: StepTemplate;
+}
+
+/** Which template a step's instructions were made from (PX5). `name`: what the kind's prompt is called ("lesson"). */
+export interface StepTemplate {
+  whose: "app" | "yours";
+  kind: string;
+  name: string;
+  changedAt?: string;
 }
 
 /** One check by code (PX1): what it checked and what it found. */
@@ -102,6 +114,34 @@ function mainMarks(): Pick<ModelStep, "main" | "concept"> {
   return { main: true, concept: scope.concept };
 }
 
+/** A fresh build's template, and the instructions made from it: a call that sends them is marked with it. */
+interface TemplateScope {
+  system: string;
+  template: StepTemplate;
+}
+
+const templateScope = new AsyncLocalStorage<TemplateScope>();
+
+/**
+ * Run a fresh build whose instructions were made from a template (PX5): each call inside that sends exactly those
+ * instructions (its main step, its second tries and repairs) is recorded with which template it was, the app's or the
+ * one changed in Settings. Other calls inside (a key check, more check questions) aren't. `chosen` null: none is said.
+ */
+export function withTemplate<T>(chosen: ChosenTemplate | null, system: string, fn: () => Promise<T>): Promise<T> {
+  // (A build with a prompt chosen (PX3, PX4) sends that prompt: no template is said.)
+  if (!chosen) return fn();
+  const template: StepTemplate = { whose: chosen.whose, kind: chosen.kind, name: KIND_NOUNS[chosen.kind] };
+  if (chosen.changedAt) template.changedAt = chosen.changedAt;
+  return templateScope.run({ system, template }, fn);
+}
+
+/** The template mark for a call, when it sends the instructions of the template the build was run with. */
+function templateMarks(system: string): Pick<ModelStep, "template"> {
+  const scope = templateScope.getStore();
+  if (!scope || scope.system !== system) return {};
+  return { template: scope.template };
+}
+
 /**
  * Run a build with every step inside it written down (PX1): each model call (`streamText` adds them) and each check
  * by code (`recordCodeStep`). The steps are given back with what the build made, for the caller to keep with it once
@@ -143,6 +183,7 @@ export function recordModelStep(call: FinishedCall): void {
       status: call.status,
       ...(call.pdf ? { pdf: call.pdf } : {}),
       ...mainMarks(),
+      ...templateMarks(call.context.systemPrompt ?? ""),
     });
   } catch (err) {
     console.error(`[records] couldn't record a model call: ${(err as Error).message}`);

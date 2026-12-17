@@ -12,8 +12,9 @@ import { withBuildRecord } from "../models/build-record.ts";
 import { UNREADABLE_AFTER_EDIT, type ChosenPrompt } from "../models/chosen-prompt.ts";
 import { keepRecord } from "../state/build-records.ts";
 import type { OtherConcept } from "./draft.ts";
-import { generatePlan, PlannerError, type PlanOptions, type PlanProgress } from "./planner.ts";
-import { PLANNER_SYSTEM, plannerUserPrompt, type ParentTopic } from "./prompt.ts";
+import type { PromptOverrides } from "../prompts/overrides.ts";
+import { generatePlan, plannerSystem, PlannerError, type PlanOptions, type PlanProgress } from "./planner.ts";
+import { plannerUserPrompt, type ParentTopic } from "./prompt.ts";
 
 /** What a build works with. */
 export interface PlanBuildDeps {
@@ -61,11 +62,12 @@ function planInputs(store: Store, goal: Goal, feedback: string | null): PlanInpu
 }
 
 /**
- * The prompt a fresh roadmap build would send the planner now (PX3), with `feedback`, without calling it. A goal whose
- * PDF itself is sent to a model that reads it sends this with the document's text left out.
+ * The prompt a fresh roadmap build would send the planner now (PX3), with `feedback`, without calling it, its
+ * instructions those in use (`overrides`, PX5). A goal whose PDF itself is sent to a model that reads it sends this with
+ * the document's text left out.
  */
-export function freshPlanPrompt(store: Store, goal: Goal, feedback: string | null): { system: string; user: string } {
-  return { system: PLANNER_SYSTEM, user: plannerUserPrompt(planInputs(store, goal, feedback)) };
+export function freshPlanPrompt(store: Store, goal: Goal, feedback: string | null, overrides: PromptOverrides | undefined): { system: string; user: string } {
+  return { system: plannerSystem(overrides).system, user: plannerUserPrompt(planInputs(store, goal, feedback)) };
 }
 
 /** The build itself: asks the planner for a draft and saves it, and says how that ended. */

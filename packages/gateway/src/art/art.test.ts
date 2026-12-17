@@ -168,7 +168,7 @@ describe("visual-art generation", () => {
   const run = async (items: unknown[]) => {
     const g = goal();
     const concept = store.concepts(g.id).find(() => true) ?? (store.addConcept(g.id, { title: "Monet's series paintings", pack: "visual-art", masteryCriteria: "Recognize Monet's late style" }), store.concepts(g.id)[0]!);
-    return generateItems(artPack, { streamer: writer(items), config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), art, goal: g, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) }, { concept, count: 2, difficulty: 2, maxRounds: 1 });
+    return generateItems(artPack, { streamer: writer(items), config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), art, goal: g, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) }, { use: "practice", concept, count: 2, difficulty: 2, maxRounds: 1 });
   };
 
   it("writes questions only about works the museums returned, with facts from their records", async () => {

@@ -8,7 +8,8 @@ import { PLANNER_SYSTEM, plannerUserPrompt, repairPrompt, type ParentTopic, type
 import { timeFit, type TimeFit } from "./timefit.ts";
 import { z } from "zod";
 import { withUsage } from "../usage/scope.ts";
-import { recordCodeStep } from "../models/build-record.ts";
+import { recordCodeStep, withTemplate } from "../models/build-record.ts";
+import { constantSystem, type PromptOverrides } from "../prompts/overrides.ts";
 import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 
 export type PlanProgress =
@@ -95,13 +96,20 @@ export interface PlanOptions {
 }
 
 export function generatePlan(opts: PlanOptions): Promise<PlanResult> {
-  return withUsage({ purpose: "plan", role: "planner", goalId: opts.goal.id }, () => planWithRepairs(opts));
+  const fresh = plannerSystem(opts.config.prompts);
+  // A fresh roadmap's record says which instructions it was made from (PX5).
+  return withUsage({ purpose: "plan", role: "planner", goalId: opts.goal.id }, () => withTemplate(opts.prompt ? null : fresh.template, fresh.system, () => planWithRepairs(opts)));
+}
+
+/** The planner's instructions a fresh roadmap sends (PX5): the app's, or the ones changed in Settings. */
+export function plannerSystem(overrides: PromptOverrides | undefined) {
+  return constantSystem("plan", PLANNER_SYSTEM, overrides);
 }
 
 /** One request to the planner's model: the goal and what it is planned from, then what to repair, if anything. */
 function requestFor(opts: PlanOptions, repair: string): Context {
   if (opts.prompt) return { systemPrompt: opts.prompt.system, messages: [{ role: "user", content: opts.prompt.user + repair, timestamp: Date.now() }] };
-  return { systemPrompt: PLANNER_SYSTEM, messages: [{ role: "user", content: plannerUserPrompt(opts) + repair, timestamp: Date.now() }] };
+  return { systemPrompt: plannerSystem(opts.config.prompts).system, messages: [{ role: "user", content: plannerUserPrompt(opts) + repair, timestamp: Date.now() }] };
 }
 
 async function planWithRepairs(opts: PlanOptions): Promise<PlanResult> {

@@ -12,6 +12,7 @@ import { socialStudiesPedagogy } from "./social-studies-pedagogy.ts";
 import { sciencePedagogy } from "./science-pedagogy.ts";
 import type { LessonFigure, VerifiedLesson } from "./lesson-schema.ts";
 import { subjectFit, type SubjectFit } from "./subject-fit.ts";
+import { renderTemplate, type SlotValues, type TemplatePiece } from "../prompts/template.ts";
 
 /** The concept's worked examples, as the JSON shows them: with an answer to compute, with a program to run, or neither. */
 function workedExampleShape(concept: ConceptView): string {
@@ -70,54 +71,119 @@ function mathRules(fit: SubjectFit): string[] {
   return [`- Mathematics is LaTeX in $...$ in every text of the lesson, not only a section's body: the intro, the steps to explore, each section's rule and note, the worked examples, the key ideas, the common mistakes, the cards, the check questions, their options and rubrics. Never plain text like dy/dx, x^2 or sqrt(x) there. Only "answer", "check" and a choice question's "values" are plain math.`, `- A formula on its own line ($$...$$) holds the formula only: no full stop, comma or other sentence punctuation at its end, where it reads as one more symbol. Write an operation the same way every time it appears (a dot product always with its dot).`];
 }
 
-/**
- * What the lesson writer is told of its job (LQ5): how a lesson is designed and written, with the rules this concept can
- * use and no others. Built for each lesson: a rule for what the concept can't use only costs tokens and confuses.
- */
-export function lessonSystem(goal: Goal, concept: ConceptView, opts: Pick<LessonOptions, "figures"> = {}): string {
-  const fit = subjectFit(goal, concept);
-  const hasFigures = !!opts.figures?.length;
-  const rules = [
-    `- "objectives": 1–3 sentences, each starting "You will be able to" (said in the learner's language), shown to the learner at the top of the lesson. Each objective's id is its place: the first is "O1", the second "O2", the third "O3". Every worked example and every check question names in "objective" the one it serves, and every objective has at least one check question that serves it. "stretch": one task, in two or three sentences, that a learner who found the lesson easy can take further on their own; it isn't graded and has no answer given, so it must be something they can judge for themselves (a case to try, a claim to test, something to make). null for a learner in grade 2 or below, and when nothing worth doing comes to mind.`,
-    `- The lesson is laid out in named parts, like a good textbook page; you write the content of each, never how it looks. "explore": 2–4 short steps of one activity the learner does before reading on (try a few cases, sort, measure, draw, predict), ending with a question about what they noticed, so the explanation answers something they have just met; [] only when the concept truly has nothing to try. A section's "rule": when the section establishes a rule, definition or fact worth remembering, that rule alone in one simple sentence (it is shown in a box of its own; the reasoning stays in the body); null for a section that has none. A section's "note": at most one short margin note (a hint, a reminder of an earlier idea, a common slip, a side fact), one or two sentences; null when there is nothing worth the margin. In the body, put each new term in **bold** once, where it is first explained, and nothing else in bold.`,
-    `- Teach at the learner's level and toward their target. Prefer concrete examples before abstraction.`,
-    workedExampleRule(concept, fit),
-    `- If misconceptions are listed, address each one directly in the explanation and in commonMistakes.`,
-    `- 3–6 flashcards; 1–3 check questions with a short rubric each.`,
-    ...checkRules(concept, fit),
-    `- A concept is normally taught over several lessons, so not covering all of it in this one is expected and no reason to say so. Only if it is a whole field in itself (it would need its own roadmap of eight or more concepts, like "Calculus and linear algebra" inside a goal about something else): don't cram it, teach the first part well, and set "tooBig" to one sentence naming what's left out. In every other case "tooBig" is null.`,
-    ...mathRules(fit),
-    ...pictureRules(fit, hasFigures),
-    "- Write everything in the learner's language. Keep the whole explanation readable in about the time given.",
-  ];
-  const pictures = `${fit.artworks ? ', "artworks": []' : ""}${hasFigures ? ', "figures": []' : ""}`;
-  return `You are OpenMente's tutor writing the explanation for one lesson, for one learner. Teach the concept so the learner can do the practice that follows: build intuition first, then the precise idea, then worked examples.
+/** A rule line for each one there is, each on its own line after the rules before it. */
+function linesAfter(lines: readonly (string | null)[]): string {
+  let text = "";
+  for (const line of lines) {
+    if (line) text += `\n${line}`;
+  }
+  return text;
+}
 
-Return ONLY a JSON object in a \`\`\`json code block:
+/** The slots of the lesson writer's instructions (PX5): what the app puts in each, for each lesson. */
+export const LESSON_SLOTS: Readonly<Record<string, string>> = {
+  "picture fields": "The fields for pictures a section can have: works of art, figures of the course document.",
+  "worked example form": "The form of a worked example: with an answer to compute (math), a program to run (programming), or neither.",
+  "check question forms": "The forms of the check questions: problems to work out first, where the concept is worked with numbers.",
+  "worked example rule": "How the subject's worked examples are proved: computed for math, run for programming.",
+  "check rules": "The rules on check questions for the concept's subject.",
+  "math rules": "How mathematics is written in the lesson.",
+  "picture rules": "What can be shown: works of art, the course document's figures, and the drawings that fit the concept (geometry figures, graphs, vectors, ten-frames).",
+};
+
+/**
+ * The lesson writer's instructions as a template (PX5): fixed text, with a slot for each part the app writes for the
+ * concept. With every slot filled, it is the instructions as `lessonSystem` gives them.
+ */
+export const LESSON_TEMPLATE: readonly TemplatePiece[] = [
+  {
+    text: `You are OpenMente's tutor writing the explanation for one lesson, for one learner. Teach the concept so the learner can do the practice that follows: build intuition first, then the precise idea, then worked examples.
+
+`,
+  },
+  {
+    form: true,
+    text: `Return ONLY a JSON object in a \`\`\`json code block:
 {
   "title": "...",
   "objectives": ["You will be able to ... (1–3, each something the learner could be tested on)"],
   "structure": "5e" | "direct" | "gradual-release",
   "intro": "Why this matters and how it connects to what the learner already knows (2–4 sentences)",
   "explore": ["one step of a short activity to try before the explanation", "the next step", "a question about what they noticed"],
-  "sections": [ { "heading": "...", "body": "Markdown with LaTeX in $...$ or $$...$$", "rule": "the one rule or fact this section teaches, in one sentence, with LaTeX in $...$, or null", "note": "a margin note, with LaTeX in $...$, or null"${pictures} } ],
-  "workedExamples": [ ${workedExampleShape(concept)} ],
+  "sections": [ { "heading": "...", "body": "Markdown with LaTeX in $...$ or $$...$$", "rule": "the one rule or fact this section teaches, in one sentence, with LaTeX in $...$, or null", "note": "a margin note, with LaTeX in $...$, or null"`,
+  },
+  { form: true, slot: "picture fields" },
+  { form: true, text: ` } ],
+  "workedExamples": [ ` },
+  { form: true, slot: "worked example form" },
+  {
+    form: true,
+    text: ` ],
   "keyIdeas": ["the 3–5 things to remember"],
   "commonMistakes": ["mistakes learners make here, and how to avoid them"],
   "cards": [ { "front": "a recall question", "back": "the answer" } ],
   "checkQuestions": [
-${checkShapes(fit)}
+`,
+  },
+  { form: true, slot: "check question forms" },
+  {
+    form: true,
+    text: `
   ],
   "stretch": "one optional task a level harder than the lesson, for afterwards, with LaTeX in $...$; or null",
   "tooBig": null
-}
+}`,
+  },
+  {
+    text: `
 
 How a lesson is designed:
 
 ${LESSON_BRIEF}
 
 Rules for the parts:
-${rules.filter(Boolean).join("\n")}`;
+- "objectives": 1–3 sentences, each starting "You will be able to" (said in the learner's language), shown to the learner at the top of the lesson. Each objective's id is its place: the first is "O1", the second "O2", the third "O3". Every worked example and every check question names in "objective" the one it serves, and every objective has at least one check question that serves it. "stretch": one task, in two or three sentences, that a learner who found the lesson easy can take further on their own; it isn't graded and has no answer given, so it must be something they can judge for themselves (a case to try, a claim to test, something to make). null for a learner in grade 2 or below, and when nothing worth doing comes to mind.
+- The lesson is laid out in named parts, like a good textbook page; you write the content of each, never how it looks. "explore": 2–4 short steps of one activity the learner does before reading on (try a few cases, sort, measure, draw, predict), ending with a question about what they noticed, so the explanation answers something they have just met; [] only when the concept truly has nothing to try. A section's "rule": when the section establishes a rule, definition or fact worth remembering, that rule alone in one simple sentence (it is shown in a box of its own; the reasoning stays in the body); null for a section that has none. A section's "note": at most one short margin note (a hint, a reminder of an earlier idea, a common slip, a side fact), one or two sentences; null when there is nothing worth the margin. In the body, put each new term in **bold** once, where it is first explained, and nothing else in bold.
+- Teach at the learner's level and toward their target. Prefer concrete examples before abstraction.`,
+  },
+  { slot: "worked example rule" },
+  {
+    text: `
+- If misconceptions are listed, address each one directly in the explanation and in commonMistakes.
+- 3–6 flashcards; 1–3 check questions with a short rubric each.`,
+  },
+  { slot: "check rules" },
+  {
+    text: `
+- A concept is normally taught over several lessons, so not covering all of it in this one is expected and no reason to say so. Only if it is a whole field in itself (it would need its own roadmap of eight or more concepts, like "Calculus and linear algebra" inside a goal about something else): don't cram it, teach the first part well, and set "tooBig" to one sentence naming what's left out. In every other case "tooBig" is null.`,
+  },
+  { slot: "math rules" },
+  { slot: "picture rules" },
+  { text: "\n- Write everything in the learner's language. Keep the whole explanation readable in about the time given." },
+];
+
+/** What the app puts in the lesson template's slots for this concept (PX5): the rules it can use, and no others. */
+export function lessonSlots(goal: Goal, concept: ConceptView, opts: Pick<LessonOptions, "figures"> = {}): SlotValues {
+  const fit = subjectFit(goal, concept);
+  const hasFigures = !!opts.figures?.length;
+  return {
+    "picture fields": `${fit.artworks ? ', "artworks": []' : ""}${hasFigures ? ', "figures": []' : ""}`,
+    "worked example form": workedExampleShape(concept),
+    "check question forms": checkShapes(fit),
+    "worked example rule": linesAfter([workedExampleRule(concept, fit)]),
+    "check rules": linesAfter(checkRules(concept, fit)),
+    "math rules": linesAfter(mathRules(fit)),
+    "picture rules": linesAfter(pictureRules(fit, hasFigures)),
+  };
+}
+
+/**
+ * What the lesson writer is told of its job (LQ5): how a lesson is designed and written, with the rules this concept can
+ * use and no others. Built for each lesson: a rule for what the concept can't use only costs tokens and confuses.
+ * `template`: the app's (`LESSON_TEMPLATE`), or one changed in Settings (PX5).
+ */
+export function lessonSystem(goal: Goal, concept: ConceptView, opts: Pick<LessonOptions, "figures"> = {}, template: readonly TemplatePiece[] = LESSON_TEMPLATE): string {
+  return renderTemplate(template, lessonSlots(goal, concept, opts));
 }
 
 /**

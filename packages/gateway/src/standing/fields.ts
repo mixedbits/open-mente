@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Config } from "../config.ts";
-import { recordCodeStep, withBuildRecord, withMainStep, withStepLabel } from "../models/build-record.ts";
+import { recordCodeStep, withBuildRecord, withMainStep, withStepLabel, withTemplate } from "../models/build-record.ts";
 import { UNREADABLE_AFTER_EDIT, type ChosenPrompt, type PromptPair } from "../models/chosen-prompt.ts";
 import { ModelCallError, type ModelTarget, type Streamer } from "../models/runtime.ts";
+import { constantSystem, type PromptOverrides } from "../prompts/overrides.ts";
 import { jsonCall, UnreadableReplyError } from "../session/llm.ts";
 import { withUsage } from "../usage/scope.ts";
 import { keepRecord } from "../state/build-records.ts";
@@ -92,7 +93,7 @@ Rules:
 
 Return ONLY a JSON object in a \`\`\`json code block: { "concepts": [ { "i": 1, "field": "Mathematics", "subfield": "Topology" }, ... ] }, one entry per concept.`;
 
-const SYLLABUS_SYSTEM = `You write rung syllabi for OpenMente, a personal tutor that describes a learner's standing in a subfield on a ladder people recognise.
+export const SYLLABUS_SYSTEM = `You write rung syllabi for OpenMente, a personal tutor that describes a learner's standing in a subfield on a ladder people recognise.
 
 For each rung, write:
 - "capability": one sentence on what someone at this rung can do in the subfield, concrete enough to check ("could follow a first graduate course in topology").
@@ -201,18 +202,24 @@ function syllabusRequest(db: Db, subfieldId: string, from: number): { count: num
   return { count: rungs.length, rungs: rungsKey(from, written), user };
 }
 
+/** The instructions a fresh syllabus sends (PX5): the app's, or the ones changed in Settings. */
+function syllabusSystem(overrides: PromptOverrides | undefined) {
+  return constantSystem("syllabus", SYLLABUS_SYSTEM, overrides);
+}
+
 /**
  * The prompt **Set up** would write a subject's levels with now, for the learner shown (PX4), made without calling a
- * model, with the levels it writes; null when none of theirs is left to write.
+ * model, with the levels it writes; null when none of theirs is left to write. Its instructions are those in use
+ * (`overrides`, PX5).
  */
-export function freshSyllabusPrompt(store: Store, subfieldId: string): { prompt: PromptPair; rungs: string } | null {
+export function freshSyllabusPrompt(store: Store, subfieldId: string, overrides: PromptOverrides | undefined): { prompt: PromptPair; rungs: string } | null {
   const shown = store.currentLearner()?.id;
   const concepts = sortedConcepts(store.db).filter((c) => c.learnerId === shown && c.subfieldId === subfieldId);
   const from = toWrite(concepts, lowestWritten(store.db)).get(subfieldId);
   if (from === undefined) return null;
   const request = syllabusRequest(store.db, subfieldId, from);
   if (!request) return null;
-  return { prompt: { system: SYLLABUS_SYSTEM, user: request.user }, rungs: request.rungs };
+  return { prompt: { system: syllabusSystem(overrides).system, user: request.user }, rungs: request.rungs };
 }
 
 /** Why a prompt chosen for a subject can't be taken: it is being set up now (PX4). */
@@ -515,19 +522,17 @@ export class Fields {
     const request = syllabusRequest(db, subfieldId, from);
     if (!request) return;
     if (chosen && chosen.rungs !== request.rungs) throw new Error("The levels to write changed after the prompt was chosen: set it up again.");
-    const prompt = chosen ?? { system: SYLLABUS_SYSTEM, user: request.user };
+    const fresh = syllabusSystem((await this.#deps.config()).prompts);
+    const prompt = chosen ?? { system: fresh.system, user: request.user };
     const count = request.count;
-    // Every step of writing it is recorded (PX2), and kept with it once it is saved.
-    const built = await withBuildRecord(async () => {
-      const answer = await withStepLabel("Write the syllabus", () =>
-        withMainStep(null, () =>
-          this.#call("planner", prompt.system, prompt.user, SyllabusSchema, null, (v) =>
-            v.rungs.length === count && v.rungs.every((r, i) => r.rung === i + 1)
-              ? null
-              : `Give exactly ${count} rungs, numbered 1 to ${count} in order.`,
-          ),
-        ),
+    const call = () =>
+      this.#call("planner", prompt.system, prompt.user, SyllabusSchema, null, (v) =>
+        v.rungs.length === count && v.rungs.every((r, i) => r.rung === i + 1) ? null : `Give exactly ${count} rungs, numbered 1 to ${count} in order.`,
       );
+    // Every step of writing it is recorded (PX2), and kept with it once it is saved; a fresh one says which
+    // instructions it was made from (PX5).
+    const built = await withBuildRecord(async () => {
+      const answer = await withStepLabel("Write the syllabus", () => withMainStep(null, () => withTemplate(chosen ? null : fresh.template, prompt.system, call)));
       recordCodeStep("Check the levels", `${count} level${count === 1 ? "" : "s"}, numbered in order, as asked.`);
       return answer;
     }).catch((err: unknown) => {

@@ -5,6 +5,7 @@ import JSON5 from "json5";
 import { z } from "zod";
 import { parseModelRef } from "./models/refs.ts";
 import { isKeepAlive } from "./models/providers.ts";
+import { TEMPLATE_PIECES_MAX, TemplatePieceSchema } from "./prompts/template.ts";
 
 /** Root for config, credentials and (later) state. `OPENMENTE_HOME` overrides `~/.openmente`. */
 export function openmenteHome(): string {
@@ -89,6 +90,22 @@ export const ConfigSchema = z.strictObject({
       /** Once a day (9:00–21:00 local) when 5 or more flashcards are due. */
       reviews: z.boolean().prefault(true),
     })
+    .prefault({}),
+  /**
+   * Instructions changed in Settings (PX5): by kind, the template every later fresh build of it uses, for every learner,
+   * with when it was changed and the app's template then (`base`, and its hash) to tell when an update changed the
+   * app's. A kind the app no longer has is left alone; a slot it no longer fills adds nothing.
+   */
+  prompts: z
+    .record(
+      z.string().max(64),
+      z.strictObject({
+        pieces: z.array(TemplatePieceSchema).max(TEMPLATE_PIECES_MAX),
+        changedAt: z.string().max(40),
+        baseHash: z.string().max(64),
+        base: z.array(TemplatePieceSchema).max(TEMPLATE_PIECES_MAX),
+      }),
+    )
     .prefault({}),
 });
 

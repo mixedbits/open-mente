@@ -138,6 +138,7 @@ export function generateMathItems(opts: {
       ...(opts.signal ? { signal: opts.signal } : {}),
     },
     {
+      use: "practice",
       concept: opts.concept,
       count: opts.count,
       difficulty: opts.difficulty,

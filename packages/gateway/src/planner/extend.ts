@@ -1,8 +1,9 @@
 import { z } from "zod";
 import type { Config } from "../config.ts";
-import { recordCodeStep, withMainStep, withStepLabel } from "../models/build-record.ts";
+import { recordCodeStep, withMainStep, withStepLabel, withTemplate } from "../models/build-record.ts";
 import type { ChosenPrompt, PromptPair } from "../models/chosen-prompt.ts";
 import { chainFor, resolveTarget, streamWithFallback, type ModelTarget, type Streamer } from "../models/runtime.ts";
+import { constantSystem, type PromptOverrides } from "../prompts/overrides.ts";
 import type { Goal } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
 import { ConceptDraftSchema, DraftSchema, extractJson, MilestoneDraftSchema, PACKS, validateDraft, type Draft } from "./draft.ts";
@@ -176,11 +177,19 @@ export function extensionFeedback(feedback: string | null | undefined, previous:
   return `${earlier}\n\nThe learner reviewed it and asked for these changes: ${feedback.trim()}`;
 }
 
-/** The planner's prompt for the additions (PX4): the one chosen, or the one made from the goal and its roadmap now. */
-export function extensionPrompt(opts: ExtendInputs & { prompt?: ChosenPrompt | null }): PromptPair {
+/** The additions' instructions a fresh proposal sends (PX5): the app's, or the ones changed in Settings. */
+export function extensionSystem(overrides: PromptOverrides | undefined) {
+  return constantSystem("extension", EXTEND_SYSTEM, overrides);
+}
+
+/**
+ * The planner's prompt for the additions (PX4): the one chosen, or the one made from the goal and its roadmap now, its
+ * instructions those in use (`overrides`, PX5).
+ */
+export function extensionPrompt(opts: ExtendInputs & { prompt?: ChosenPrompt | null }, overrides: PromptOverrides | undefined): PromptPair {
   if (opts.prompt) return { system: opts.prompt.system, user: opts.prompt.user };
   const first = extendUserPrompt(opts.goal, opts.base, opts.target, opts.targetNote, opts.mastered, opts.optional, opts.material ?? null);
-  return { system: EXTEND_SYSTEM, user: `${first}${extensionFeedback(opts.feedback, opts.previous)}` };
+  return { system: extensionSystem(overrides).system, user: `${first}${extensionFeedback(opts.feedback, opts.previous)}` };
 }
 
 function parse(base: Draft, text: string, check?: (ext: Extension) => string[]): { extension?: Extension; problems: string[] } {
@@ -205,12 +214,18 @@ function checkFound(read: boolean, problems: readonly string[], canRepair: boole
 }
 
 export function generateExtension(opts: ExtendOptions): Promise<ExtensionResult> {
-  return withUsage({ purpose: "plan", role: "planner", goalId: opts.goal.id }, () => withStepLabel("Propose the additions", () => extendWithRepairs(opts)));
+  return withUsage({ purpose: "plan", role: "planner", goalId: opts.goal.id }, () => withStepLabel("Propose the additions", () => extendFresh(opts)));
+}
+
+/** Proposed with a prompt chosen as it is; fresh, with a record of which instructions it was made from (PX5). */
+function extendFresh(opts: ExtendOptions): Promise<ExtensionResult> {
+  const fresh = extensionSystem(opts.config.prompts);
+  return withTemplate(opts.prompt ? null : fresh.template, fresh.system, () => extendWithRepairs(opts));
 }
 
 async function extendWithRepairs(opts: ExtendOptions): Promise<ExtensionResult> {
   const progress = opts.onProgress ?? (() => {});
-  const { system, user: withFeedback } = extensionPrompt(opts);
+  const { system, user: withFeedback } = extensionPrompt(opts, opts.config.prompts);
   let prompt = withFeedback;
   let lastProblems: string[] = [];
   for (let attempt = 0; attempt <= MAX_REPAIRS; attempt++) {

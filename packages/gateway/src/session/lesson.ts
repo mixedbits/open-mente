@@ -3,9 +3,10 @@ import type { ConceptView, Goal, Grade } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { bandOf, gradeLabel, readingLevel, schoolGrade, tooHard, type ReadingLevel } from "../learner/band.ts";
-import { recordCodeStep } from "../models/build-record.ts";
+import { recordCodeStep, withTemplate } from "../models/build-record.ts";
 import type { ChosenPrompt } from "../models/chosen-prompt.ts";
-import { ASKS_FOR_CODE, lessonRequest, lessonSystem, MORE_SYSTEM, moreChecksRequest, noCodeHere, type LessonOptions } from "./lesson-prompt.ts";
+import { templateFor, type ChosenTemplate, type PromptOverrides } from "../prompts/overrides.ts";
+import { ASKS_FOR_CODE, LESSON_TEMPLATE, lessonRequest, lessonSystem, MORE_SYSTEM, moreChecksRequest, noCodeHere, type LessonOptions } from "./lesson-prompt.ts";
 import { proveChecks, proveWorkedExamples, withoutEssays } from "./lesson-prove.ts";
 import { LessonSchema, objectiveId, type CheckQuestion, type Lesson, type LessonFigure, type LessonReading, type VerifiedLesson } from "./lesson-schema.ts";
 
@@ -28,10 +29,18 @@ interface WrittenLesson {
   reading: LessonReading | undefined;
 }
 
-/** The writer's prompt: the one chosen (PX3), or the one made from the goal, the learner and the concept as they are now. */
-export function lessonPrompt(goal: Goal, concept: ConceptView, opts: LessonOptions, chosen: ChosenPrompt | null = null): { system: string; user: string } {
+/** The lesson writer's template a fresh lesson uses (PX5): the app's, or the one changed in Settings. */
+export function lessonTemplate(overrides: PromptOverrides | undefined): ChosenTemplate {
+  return templateFor("lesson", LESSON_TEMPLATE, overrides);
+}
+
+/**
+ * The writer's prompt: the one chosen (PX3), or the one made from the goal, the learner and the concept as they are now,
+ * its instructions from the lesson template in use (`overrides`, PX5).
+ */
+export function lessonPrompt(goal: Goal, concept: ConceptView, opts: LessonOptions, chosen: ChosenPrompt | null, overrides: PromptOverrides | undefined): { system: string; user: string } {
   if (chosen) return { system: chosen.system, user: chosen.user };
-  return { system: lessonSystem(goal, concept, opts), user: lessonRequest(goal, concept, opts) };
+  return { system: lessonSystem(goal, concept, opts, lessonTemplate(overrides).pieces), user: lessonRequest(goal, concept, opts) };
 }
 
 /**
@@ -45,8 +54,10 @@ export async function generateLesson(
   opts: LessonOptions,
   chosen: ChosenPrompt | null = null,
 ): Promise<{ lesson: VerifiedLesson; model: string }> {
-  const prompt = lessonPrompt(goal, concept, opts, chosen);
-  const { value, model, reading } = await writeLesson(deps, goal, prompt.system, prompt.user);
+  const prompt = lessonPrompt(goal, concept, opts, chosen, deps.config.prompts);
+  const write = () => writeLesson(deps, goal, prompt.system, prompt.user);
+  // A fresh lesson's record says which template its instructions were made from (PX5).
+  const { value, model, reading } = await withTemplate(chosen ? null : lessonTemplate(deps.config.prompts), prompt.system, write);
   const workedExamples = await proveWorkedExamples(deps.verifier, concept, value.workedExamples);
   if (value.workedExamples.length) recordCodeStep("Prove the worked examples", examplesFound(value.workedExamples.length, workedExamples));
   const asked = await checksToAsk(deps, goal, concept, value.checkQuestions, opts.programming);
