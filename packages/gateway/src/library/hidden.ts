@@ -104,7 +104,7 @@ export function removeHidden(page: Page): void {
  * and extra variation characters, in which a whole message can be spelled out unseen. (The two joiners that scripts and
  * emoji are written with stay, and the marks that place a number in right-to-left text.)
  */
-const INVISIBLE = /[­᠎​‪-‮⁠-⁯﻿\u{E0000}-\u{E01EF}]/gu;
+const INVISIBLE = /[\u00AD\u180E\u200B\u202A-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E01EF}]/gu;
 
 /** Parts of a formula that are set as blank space, and its colours, which can be the page's own. */
 const BLANK_TEX = /\\[hv]?phantom\s*\{[^{}]*\}|\\(?:text|page)?color(?:box)?\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}/g;
