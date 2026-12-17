@@ -36,7 +36,7 @@ const EXTRAS_DEADLINE_MS = 30_000;
 const MAX_ATTRIBUTES = 200;
 
 /** How deep a page's tags may nest, and how many it may have. Browsers stop at a depth of 512; few pages pass 40. */
-const MAX_DEPTH = 600;
+const MAX_DEPTH = 700;
 const MAX_TAGS = 400_000;
 /**
  * The most work a page's nesting may make: each tag counts as its depth squared, which is about how the time grows that
@@ -126,6 +126,8 @@ interface PageNode {
   textContent: string | null;
   childNodes: ArrayLike<PageNode>;
   attributes?: ArrayLike<{ name: string; value: string }>;
+  getAttribute(name: string): string | null;
+  querySelectorAll(selector: string): ArrayLike<PageNode>;
 }
 
 type Attributes = Map<string, string>;
@@ -137,6 +139,14 @@ function attributesOf(node: PageNode): Attributes {
     if (!all.has(name.toLowerCase())) all.set(name.toLowerCase(), value ?? "");
   }
   return all;
+}
+
+const MAX_TEX = 4000;
+
+/** A formula's TeX, from the note the reader's copy takes it from (`texOf` in reader.ts); undefined without one. */
+function texNote(math: PageNode): string | undefined {
+  const note = Array.from(math.querySelectorAll("annotation")).find((a) => /tex/i.test(a.getAttribute("encoding") ?? ""));
+  return note?.textContent?.slice(0, MAX_TEX) || undefined;
 }
 
 // --- Pictures ---
@@ -244,6 +254,9 @@ class PageWriter {
       if (tag === "body") this.rebuilt.bodyAttributes.push(...this.attributes(tag, attributes));
       this.collect(tag, attributes, next);
       if (DROPPED.has(tag) || isNeverShown(tag, attributes)) continue;
+      // Its note isn't written: the frame finds the formula by its `alttext`, which has to say what the copy says.
+      const tex = tag === "math" ? texNote(next) : undefined;
+      if (tex) attributes.set("alttext", tex);
       if (tag === "picture") fromPicture = pictureSource(next);
       const written = writtenTag(tag);
       if (!written) {

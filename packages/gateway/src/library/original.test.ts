@@ -160,6 +160,12 @@ describe("a saved page as it looked (OV2)", () => {
     expect(out).toContain('<p id="results">a</p><p>b</p><p>c</p><p data-theme="dark">d</p>');
   });
 
+  it("keeps a formula's TeX, the same the reader's copy has, where the frame looks for it", async () => {
+    const note = (tex: string) => `<semantics><mi>x</mi><annotation encoding="application/x-tex">${tex}</annotation></semantics>`;
+    const out = await original(page(`<math>${note("\\frac{a}{b} &lt; 1")}</math><math alttext="other">${note("d_k")}</math><math alttext="kept"><mi>x</mi></math>`));
+    expect(out).toContain('<math alttext="\\frac{a}{b} &lt; 1"><semantics><mi>x</mi></semantics></math><math alttext="d_k"><semantics><mi>x</mi></semantics></math><math alttext="kept"><mi>x</mi></math>');
+  });
+
   it("finds a picture where the page has put it, and keeps none that isn't one", async () => {
     const pick = async (img: string) => {
       const net = web();
@@ -224,7 +230,7 @@ describe("a saved page as it looked (OV2)", () => {
     const tables = page(`${"<table><tr><td>".repeat(1000)}x${"</td></tr></table>".repeat(1000)}`);
     expect(await timed(() => expect(readPage(tables, URL_, web())).rejects.toThrow(/nested too deep/))).toBeLessThan(1000);
     // As deep as is allowed, it is read.
-    const deepest = page(`${"<div>".repeat(590)}x${"</div>".repeat(590)}`);
+    const deepest = page(`${"<div>".repeat(690)}x${"</div>".repeat(690)}`);
     expect(await timed(async () => expect((await readPage(deepest, URL_, web())).original).toContain("x</div>"))).toBeLessThan(15_000);
   }, 120_000);
 });
