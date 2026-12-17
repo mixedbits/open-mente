@@ -32,7 +32,7 @@ function Prose({ sentences, cited = citedIn(sentences), live = false, onRead }: 
   return (
     <p className={`tutor-prose ${live ? "live" : ""}`}>
       {sentences.map((s, j) => (
-        <span key={j} className="tutor-s">
+        <span key={j} className={s.quote ? "tutor-s" : "tutor-s own"} {...(s.quote ? {} : { title: "The tutor's own words, not the document's" })}>
           {/* A sentence is one run of text: display math is shown in line, and a stray line break is a space. */}
           <InlineText text={s.text.replace(/\$\$/g, "$").replace(/\s*\n+\s*/g, " ")} />
           {s.quote && s.sourceId !== null && (
@@ -249,7 +249,7 @@ export function SpaceTutor({
                     ))}
                   </ol>
                 )}
-                <TutorArtworks works={m.artworks ?? []} />
+                <TutorArtworks works={m.artworks ?? []} onRequest />
                 {/* Vectors the tutor asked to have drawn (X2). */}
                 {m.drawing && parseVectors(m.drawing) && <VectorDiagram spec={parseVectors(m.drawing)!} />}
                 <SuggestedGoals
@@ -265,6 +265,7 @@ export function SpaceTutor({
                 {sentences.length > 0 && (
                   <div className="tutor-meta">
                     {cited.length === 0 && !m.term && <span>From the tutor, not the document.</span>}
+                    {cited.length > 0 && !m.term && sentences.some((s) => !s.quote) && <span>Quieter sentences are the tutor's own.</span>}
                     {m.dropped > 0 && <span>{m.dropped === 1 ? "1 sentence left out: its quote isn't in the document." : `${m.dropped} sentences left out: their quotes aren't in the document.`}</span>}
                     {kept.has(m.id) ? <span role="status">Kept in your notebook ✓</span> : <button type="button" className="link" disabled={keeping} onClick={() => void keep(m, messages[i - 1])}>Keep in notebook</button>}
                     {who && checking !== m.id && (
