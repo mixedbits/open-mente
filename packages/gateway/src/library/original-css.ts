@@ -27,10 +27,12 @@ export type CssPiece = string | FileUse | SheetUse;
 /** A `url()` that shows nothing and asks for nothing. (An empty one can mean the page itself.) */
 export const NO_FILE = "url(data:,)";
 
+const MAX_ADDRESS = 4000;
+
 /** An address in the page as it is fetched: absolute and http(s), or a `data:` URL; null for any other. */
 export function fileAddress(address: string, base: string): { file: string; part: string } | null {
   if (/^\s*data:/i.test(address)) return { file: address.trim(), part: "" };
-  if (!address.trim() || !URL.canParse(address, base)) return null;
+  if (!address.trim() || address.length > MAX_ADDRESS || !URL.canParse(address, base)) return null;
   const url = new URL(address, base);
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   const part = /^#[\w-]+$/.test(url.hash) ? url.hash : "";
@@ -47,6 +49,19 @@ const CLOSER: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
 const PICTURE_FUNCTION = /^(-webkit-)?(image-set|image|cross-fade)$/;
 /** Functions that bring in a value from elsewhere: inside a picture function, it could be an address. */
 const VALUE_FUNCTION = /^(var|attr|env|if|inherit|--.*)$/;
+/** Blurs one over the other take a browser many seconds. Without it, nothing becomes harder to read. */
+const SLOW_FUNCTION = "blur";
+/** The app's own marks on a page: its styles can't ask for them. */
+const OWN_NAME = /^data-om-/;
+/**
+ * Rules inside each other multiply, and browsers try every combination: "& &" twelve deep stops Safari's engine. So the
+ * selectors of each are multiplied with those around it, and how often one selector names the rule it is in. Chrome's
+ * stands still for rules thirty deep, whatever they say; people write them three deep.
+ */
+const MAX_RULE_DEPTH = 10;
+const MAX_NESTED_SELECTORS = 5000;
+const MAX_NESTED_NAMES = 100;
+
 /** At-rules left out whole. */
 const DROPPED_RULE = /^(charset|namespace|(-moz-)?document)$/;
 /** A function no browser knows: the declaration it is in is dropped. */
@@ -70,7 +85,24 @@ interface Open {
   picture: boolean;
   /** The files an @font-face names, when this is its block. */
   fonts: FileUse[] | null;
+  nesting: Nesting;
 }
+/** What a rule in a block stands for, with the rules around it. */
+interface Nesting {
+  depth: number;
+  selectors: number;
+  names: number;
+}
+const NOT_NESTED: Nesting = { depth: 0, selectors: 0, names: 0 };
+
+export interface CssOptions {
+  /** Leave out what names a part of the page itself: "url(#a)". */
+  withoutParts?: boolean;
+  /** Called now and then while reading; it throws to stop it. */
+  check?: () => void;
+}
+/** The styles would take a browser too long. */
+export class CssTooTangled extends Error {}
 
 class CssReader {
   private readonly css: string;
@@ -84,17 +116,27 @@ class CssReader {
   private fontFaceNext = false;
   private importsAllowed = true;
 
+  private readonly options: CssOptions;
   /** Reading what is left of an @import, where no other rule can start. */
   private readonly inImport: boolean;
+  /** Of the rule being read: how often a selector names the rule it is in (this one, and the most so far), how many it has, whether it is an at-rule. */
+  private names = 0;
+  private mostNames = 1;
+  private selectors = 1;
+  private inAtRule = false;
 
-  constructor(css: string, base: string, inImport = false) {
+  constructor(css: string, base: string, options: CssOptions, inImport = false) {
     this.css = css.replaceAll("\0", "\ufffd");
     this.base = base;
+    this.options = options;
     this.inImport = inImport;
   }
 
   read(): CssPiece[] {
-    while (this.at < this.css.length) this.next();
+    for (let parts = 1; this.at < this.css.length; parts++) {
+      this.next();
+      if (parts % 4096 === 0) this.options.check?.();
+    }
     while (this.open.length > 0) this.close();
     this.endText();
     return this.pieces;
@@ -181,18 +223,21 @@ class CssReader {
         continue;
       }
       const escape = this.match(ESCAPE);
-      if (!escape) return { name: name.toLowerCase(), written };
+      if (!escape) break;
       const char = unescaped(escape[1], escape[2]);
       name += char;
       written += hexEscape(char);
     }
+    name = name.toLowerCase();
+    return OWN_NAME.test(name) ? { name: "om-unknown", written: "om-unknown" } : { name, written };
   }
 
   private nameOrCharacter(char: string): void {
+    const start = this.at;
     const { name, written } = this.name();
     if (!written) this.character(char);
     else if (this.css[this.at] === "(") this.functionCall(name, written);
-    else this.text += this.isLinkSelector(name) ? `is([${LINK_ATTRIBUTE}],[href])` : written;
+    else this.text += this.isLinkSelector(name, start) ? `is([${LINK_ATTRIBUTE}],[href])` : written;
   }
 
   private character(char: string): void {
@@ -201,13 +246,31 @@ class CssReader {
     if (char === "\\") return;
     this.text += char;
     if (char === "<" && this.css[this.at] !== "=") this.text += " ";
-    if (char === ";") this.fontFaceNext = false;
+    if (char === "&") this.mostNames = Math.max(this.mostNames, ++this.names);
+    if (char === ",") this.nextSelector();
+    if (char === ";") this.ruleStarts();
+  }
+
+  /** What comes next isn't part of the rule before. */
+  private ruleStarts(): void {
+    this.fontFaceNext = false;
+    this.names = 0;
+    this.mostNames = 1;
+    this.selectors = 1;
+    this.inAtRule = false;
+  }
+
+  private nextSelector(): void {
+    this.selectors++;
+    // In brackets, as in ":is(&, a) &", it is still the same one.
+    if (this.open.at(-1)?.close !== ")") this.names = 0;
   }
 
   /** ":link" in a selector: the page's links have lost the address that makes them one. */
-  private isLinkSelector(name: string): boolean {
+  private isLinkSelector(name: string, start: number): boolean {
     if (name !== "link" && name !== "any-link") return false;
-    return /(^|[^:]):$/.test(this.text.slice(-2)) && /[\s,{:.>+~)[]/.test(this.css[this.at] ?? "");
+    const isPseudoClass = this.css[start - 1] === ":" && this.css[start - 2] !== ":";
+    return isPseudoClass && /[\s,{:.>+~)[]/.test(this.css[this.at] ?? "");
   }
 
   private functionCall(name: string, written: string): void {
@@ -217,22 +280,37 @@ class CssReader {
       return;
     }
     const inPicture = this.open.at(-1)?.picture ?? false;
-    this.openFunction(name, inPicture && VALUE_FUNCTION.test(name) ? UNKNOWN_FUNCTION : written);
+    const isUnknown = name === SLOW_FUNCTION || (inPicture && VALUE_FUNCTION.test(name));
+    this.openFunction(name, isUnknown ? UNKNOWN_FUNCTION : written);
   }
 
   private openFunction(name: string, written: string): void {
-    const inPicture = this.open.at(-1)?.picture ?? false;
+    const around = this.open.at(-1);
     this.text += `${written}(`;
-    this.open.push({ close: ")", name, picture: inPicture || PICTURE_FUNCTION.test(name), fonts: null });
+    this.open.push({ close: ")", name, picture: (around?.picture ?? false) || PICTURE_FUNCTION.test(name), fonts: null, nesting: around?.nesting ?? NOT_NESTED });
   }
 
   private openBracket(char: string): void {
     this.at++;
     this.text += char;
+    const around = this.open.at(-1);
     const isBlock = char === "{";
-    if (isBlock) this.importsAllowed = false;
-    this.open.push({ close: CLOSER[char]!, name: "", picture: this.open.at(-1)?.picture ?? false, fonts: isBlock && this.fontFaceNext ? [] : null });
-    if (isBlock) this.fontFaceNext = false;
+    const fonts = isBlock && this.fontFaceNext ? [] : null;
+    const outer = around?.nesting ?? NOT_NESTED;
+    const nesting = isBlock ? this.nestingInside(outer) : outer;
+    this.open.push({ close: CLOSER[char]!, name: "", picture: around?.picture ?? false, fonts, nesting });
+    if (!isBlock) return;
+    this.importsAllowed = false;
+    this.ruleStarts();
+  }
+
+  /** For the block starting here. An at-rule adds nothing; nor does the outermost rule. */
+  private nestingInside(around: Nesting): Nesting {
+    if (this.inAtRule) return around;
+    if (around.depth === 0) return { depth: 1, selectors: 1, names: 1 };
+    const nesting = { depth: around.depth + 1, selectors: around.selectors * this.selectors, names: around.names * this.mostNames };
+    if (nesting.depth > MAX_RULE_DEPTH || nesting.selectors > MAX_NESTED_SELECTORS || nesting.names > MAX_NESTED_NAMES) throw new CssTooTangled();
+    return nesting;
   }
 
   /** A bracket that closes nothing is left out. */
@@ -244,6 +322,7 @@ class CssReader {
   private close(): void {
     const { close, fonts } = this.open.pop()!;
     this.text += close;
+    if (close === "}") this.ruleStarts();
     if (fonts) keepOneFont(fonts);
   }
 
@@ -279,7 +358,7 @@ class CssReader {
   private file(address: string): void {
     // A part of this same page: an SVG filter or gradient, say.
     if (/^#[\w:.-]+$/.test(address)) {
-      this.text += `url(${address})`;
+      this.text += this.options.withoutParts ? NO_FILE : `url(${address})`;
       return;
     }
     const found = fileAddress(address, this.base);
@@ -302,6 +381,7 @@ class CssReader {
     else {
       this.text += `@${written}`;
       this.fontFaceNext = name === "font-face";
+      this.inAtRule = true;
     }
   }
 
@@ -309,7 +389,7 @@ class CssReader {
   private restOfImport(): CssPiece[] {
     const start = this.at;
     this.at = this.endOfRule();
-    return new CssReader(this.css.slice(start, this.at), this.base, true).read();
+    return new CssReader(this.css.slice(start, this.at), this.base, this.options, true).read();
   }
 
   /** Where the rule that starts here ends: after its ";" or its block, or before the "}" of the block it is in. */
@@ -372,5 +452,5 @@ function importConditions(text: string): string[] {
   return within;
 }
 
-/** Reads a style sheet, or an element's own style. `base` is what its addresses are relative to. */
-export const readCss = (css: string, base: string): CssPiece[] => new CssReader(css, base).read();
+/** Reads a style sheet, or an element's own style. `base` is what its addresses are relative to. Throws `CssTooTangled`. */
+export const readCss = (css: string, base: string, options: CssOptions = {}): CssPiece[] => new CssReader(css, base, options).read();

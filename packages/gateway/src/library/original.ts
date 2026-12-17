@@ -1,8 +1,9 @@
 import { Parser } from "htmlparser2";
 import { parseHTML } from "linkedom";
-import { fileAddress, NO_FILE, readCss, type CssPiece, type FileUse } from "./original-css.ts";
+import { CssTooTangled, fileAddress, NO_FILE, readCss, type CssPiece, type FileUse, type SheetUse } from "./original-css.ts";
 import { LINK_ATTRIBUTE } from "./original-messages.ts";
 import { download, webUrl, type Fetch } from "./safe-fetch.ts";
+import { filePartsByReference, inlinePartsByReference, MAX_PARTS_BY_REFERENCE } from "./svg-parts.ts";
 
 /**
  * A saved page as it looked (OV2, D135). The page can have been written by anyone, so it is never cleaned: a new page
@@ -27,10 +28,18 @@ const MAX_SHEET_BYTES = 2 * MEGABYTE;
 /** Style sheets in one page, imported ones included, and how deep one can import another. */
 const MAX_SHEETS = 60;
 const MAX_IMPORT_DEPTH = 3;
+/** All the page's styles as they are written, a sheet counted each time it is used: their text, and the pieces it is in. */
+const MAX_CSS_CHARACTERS = 10 * MEGABYTE;
+const MAX_CSS_PIECES = 200_000;
 const MAX_FILES = 250;
 const FILES_AT_ONCE = 8;
 /** For everything an original needs from the web, together. */
 const EXTRAS_DEADLINE_MS = 30_000;
+
+/** The app's own work on one original, not the waiting: past it, the page goes without one. */
+const MAX_WORK_MS = 15_000;
+/** The shapes all of a page's SVG pictures draw by reference, a picture counted each time it is shown. */
+const MAX_PICTURE_PARTS = 500_000;
 
 /** Attributes read on one element. */
 const MAX_ATTRIBUTES = 200;
@@ -52,25 +61,49 @@ export function isTooTangled(html: string): boolean {
   let depth = 0;
   let tags = 0;
   let work = 0;
+  // Once so, it stays so: a tag that closes at once takes the depth back under the limit.
+  let tooMuch = false;
   const parser = new Parser({
     onopentag() {
       depth++;
       tags++;
       work += depth * depth;
-      if (tooMuch()) parser.pause();
+      if (depth <= MAX_DEPTH && tags <= MAX_TAGS && work <= MAX_NESTING_WORK) return;
+      tooMuch = true;
+      parser.pause();
     },
     onclosetag() {
       depth--;
     },
   });
-  const tooMuch = () => depth > MAX_DEPTH || tags > MAX_TAGS || work > MAX_NESTING_WORK;
   // In parts: the parser stops between them, not within one.
   const PART = 4096;
-  for (let at = 0; at < html.length; at += PART) {
-    parser.write(html.slice(at, at + PART));
-    if (tooMuch()) return true;
+  for (let at = 0; at < html.length && !tooMuch; at += PART) parser.write(html.slice(at, at + PART));
+  return tooMuch;
+}
+
+/** Measures the work on an original, which stands still while it waits for a download. */
+class WorkClock {
+  private spent = 0;
+  private started: number | null = null;
+
+  during<T>(work: () => T): T {
+    this.started = performance.now();
+    try {
+      const result = work();
+      this.check();
+      return result;
+    } finally {
+      this.spent += performance.now() - this.started;
+      this.started = null;
+    }
   }
-  return false;
+
+  /** Throws once the work took too long. */
+  readonly check = (): void => {
+    const now = this.started === null ? 0 : performance.now() - this.started;
+    if (this.spent + now > MAX_WORK_MS) throw new Error("it takes too long to make");
+  };
 }
 
 // --- What is allowed ---
@@ -195,6 +228,14 @@ function pictureSource(picture: PageNode): string | undefined {
   return undefined;
 }
 
+/** An <object> that only shows a picture, as arXiv's papers have their drawings: its address, or undefined. */
+function objectPicture(object: Attributes): string | undefined {
+  const address = object.get("data");
+  const type = object.get("type");
+  const isPicture = type ? IMAGE_TYPE.test(plainType(type)) : /\.(svg|png|jpe?g|gif|webp)([?#]|$)/i.test(address ?? "");
+  return isPicture ? address : undefined;
+}
+
 // --- The page, written anew ---
 
 /** One of the page's style sheets: its own text, or where it is. */
@@ -222,11 +263,16 @@ function linkedSheet(link: Attributes, base: string): Sheet | null {
 class PageWriter {
   private readonly base: string;
   private readonly page: URL;
+  private readonly clock: WorkClock;
+  /** Whether an SVG's parts can be drawn again by reference. */
+  private readonly references: boolean;
   readonly rebuilt: Rebuilt = { htmlAttributes: [], bodyAttributes: [], title: "", body: [], sheets: [] };
 
-  constructor(base: string, pageUrl: string) {
+  constructor(base: string, pageUrl: string, clock: WorkClock, references: boolean) {
     this.base = base;
     this.page = new URL(pageUrl);
+    this.clock = clock;
+    this.references = references;
   }
 
   /** Writes a node and all in it. Not by calling itself: a page can nest deeper than calls can. */
@@ -239,6 +285,7 @@ class PageWriter {
     };
     let fromPicture: string | undefined;
     for (let next = todo.pop(); next !== undefined; next = todo.pop()) {
+      if (todo.length % 1024 === 0) this.clock.check();
       if (typeof next === "string") {
         body.push(next);
         continue;
@@ -248,8 +295,13 @@ class PageWriter {
       if (next.nodeType === 9) add(children);
       if (next.nodeType !== 1) continue;
 
-      const tag = next.tagName!.toLowerCase();
       const attributes = attributesOf(next);
+      const shown = next.tagName!.toLowerCase() === "object" ? objectPicture(attributes) : undefined;
+      if (shown) {
+        attributes.set("src", shown);
+        attributes.delete("type");
+      }
+      const tag = shown ? "img" : next.tagName!.toLowerCase();
       if (tag === "html") this.rebuilt.htmlAttributes.push(...this.attributes(tag, attributes));
       if (tag === "body") this.rebuilt.bodyAttributes.push(...this.attributes(tag, attributes));
       this.collect(tag, attributes, next);
@@ -311,13 +363,13 @@ class PageWriter {
 
   private ownStyle(value: string): CssPiece[] {
     // An element's own style imports no sheet.
-    const pieces = readCss(value, this.base).filter((piece) => typeof piece === "string" || isFileUse(piece));
+    const pieces = readCss(value, this.base, { withoutParts: !this.references, check: this.clock.check }).filter((piece) => typeof piece === "string" || isFileUse(piece));
     return pieces.map((piece) => (typeof piece === "string" ? escapeHtml(piece) : piece));
   }
 
   private linkAttribute(tag: string, address: string): string {
     // An SVG's `<use>` draws a part of this page; one in another file would be fetched.
-    if (tag === "use") return /^#[\w:.-]+$/.test(address) ? ` href="${address}"` : "";
+    if (tag === "use") return this.references && /^#[\w:.-]+$/.test(address) ? ` href="${address}"` : "";
     if (tag !== "a" || !URL.canParse(address, this.base)) return "";
     const url = new URL(address, this.base);
     if (url.protocol !== "http:" && url.protocol !== "https:") return "";
@@ -367,9 +419,17 @@ function fontType(data: Uint8Array): string | null {
 
 const plainType = (type: string) => type.split(";")[0]!.trim().toLowerCase();
 
+const SVG_TYPE = "image/svg+xml";
+
+/** Whether a picture can be shown: an SVG can be small and still take a browser minutes to draw. */
+export const isDrawable = (type: string, data: Uint8Array): boolean => type !== SVG_TYPE || filePartsByReference(data) <= MAX_PARTS_BY_REFERENCE;
+
 /** The file itself, with a type it can be shown as; null when it is something else. */
 function asFile(kind: FileUse["kind"], type: string, data: Uint8Array): SavedFile | null {
-  if (kind === "image") return IMAGE_TYPE.test(plainType(type)) ? { type: plainType(type), data } : null;
+  if (kind === "image") {
+    const isShown = IMAGE_TYPE.test(plainType(type)) && isDrawable(plainType(type), data);
+    return isShown ? { type: plainType(type), data } : null;
+  }
   const font = fontType(data);
   return font ? { type: font, data } : null;
 }
@@ -407,49 +467,78 @@ export function pagePicture(files: PageFiles, address: string, signal: AbortSign
   return file;
 }
 
-/** Downloads style sheets and the ones they import, each once, up to a number for the whole page. */
+interface ReadSheet {
+  pieces: CssPiece[];
+  characters: number;
+}
+
+/** Downloads style sheets and the ones they import, and reads each once, up to a number and a size for the whole page. */
 class SheetLoader {
-  private readonly known = new Map<string, Promise<{ css: string; url: string } | null>>();
+  private readonly known = new Map<string, Promise<ReadSheet | null>>();
   private readonly signal: AbortSignal;
+  private readonly clock: WorkClock;
   private readonly fetchImpl: Fetch | undefined;
   private used = 0;
+  private charactersLeft = MAX_CSS_CHARACTERS;
+  private piecesLeft = MAX_CSS_PIECES;
 
-  constructor(signal: AbortSignal, fetchImpl: Fetch | undefined) {
+  constructor(signal: AbortSignal, clock: WorkClock, fetchImpl: Fetch | undefined) {
     this.signal = signal;
+    this.clock = clock;
     this.fetchImpl = fetchImpl;
   }
 
-  /** The sheet at an address, with those it imports in their place. */
+  /** The sheet at an address, with those it imports in their place; nothing when there is no room for it. */
   async load(address: string, depth = 0): Promise<CssPiece[]> {
     this.used++;
     if (this.used > MAX_SHEETS || depth > MAX_IMPORT_DEPTH) return [];
     if (!this.known.has(address)) this.known.set(address, this.download(address));
     const sheet = await this.known.get(address)!;
-    return sheet ? this.read(sheet.css, sheet.url, depth) : [];
+    return sheet ? this.write(sheet, depth) : [];
   }
 
-  async read(css: string, base: string, depth = 0): Promise<CssPiece[]> {
-    const pieces: CssPiece[] = [];
-    for (const piece of readCss(css, base)) {
-      if (typeof piece === "string" || "file" in piece) {
-        pieces.push(piece);
-        continue;
-      }
-      const open = piece.within.map((rule) => `${rule}{`).join("");
-      const imported = await this.load(piece.sheet, depth + 1);
-      for (const inner of [open, ...imported, "}".repeat(piece.within.length)]) pieces.push(inner);
-    }
-    return pieces;
+  /** The styles in the page itself. */
+  async own(css: string, base: string): Promise<CssPiece[]> {
+    const sheet = this.read(css, base);
+    return sheet ? this.write(sheet, 0) : [];
   }
 
-  private async download(address: string): Promise<{ css: string; url: string } | null> {
+  /** Null when it is too much for what is left. What is read and not used counts too. */
+  private read(css: string, base: string): ReadSheet | null {
+    if (css.length > this.charactersLeft || this.piecesLeft <= 0) return null;
     try {
-      const wanted = (type: string) => !type || /css|text\/plain/.test(type);
-      const { url, type, bytes } = await download(address, { accept: "text/css", wanted, maxBytes: MAX_SHEET_BYTES, signal: this.signal }, this.fetchImpl);
-      return bytes && { css: new TextDecoder(charsetOf(type)).decode(bytes), url };
-    } catch {
-      return null; // the page does without it
+      const pieces = this.clock.during(() => readCss(css, base, { withoutParts: true, check: this.clock.check }));
+      if (pieces.length <= this.piecesLeft) return { pieces, characters: css.length };
+    } catch (err) {
+      if (!(err instanceof CssTooTangled)) throw err;
     }
+    this.charactersLeft -= css.length;
+    return null;
+  }
+
+  private async write(sheet: ReadSheet, depth: number): Promise<CssPiece[]> {
+    if (sheet.characters > this.charactersLeft || sheet.pieces.length > this.piecesLeft) return [];
+    this.charactersLeft -= sheet.characters;
+    this.piecesLeft -= sheet.pieces.length;
+    const written: CssPiece[] = [];
+    for (const piece of sheet.pieces) {
+      if (typeof piece === "string" || "file" in piece) written.push(piece);
+      else for (const imported of await this.imported(piece, depth)) written.push(imported);
+    }
+    return written;
+  }
+
+  private async imported(use: SheetUse, depth: number): Promise<CssPiece[]> {
+    const pieces = await this.load(use.sheet, depth + 1);
+    return [use.within.map((rule) => `${rule}{`).join(""), ...pieces, "}".repeat(use.within.length)];
+  }
+
+  private async download(address: string): Promise<ReadSheet | null> {
+    const wanted = (type: string) => !type || /css|text\/plain/.test(type);
+    const options = { accept: "text/css", wanted, maxBytes: MAX_SHEET_BYTES, signal: this.signal };
+    // The page does without a sheet that can't be had.
+    const sheet = await download(address, options, this.fetchImpl).catch(() => null);
+    return sheet?.bytes ? this.read(new TextDecoder(charsetOf(sheet.type)).decode(sheet.bytes), sheet.url) : null;
   }
 }
 
@@ -508,18 +597,38 @@ const textBytes = (pieces: CssPiece[]) => pieces.reduce((n, p) => n + (typeof p 
 function assemble(pieces: CssPiece[], uses: FileUse[], saved: Map<string, SavedFile>): string | null {
   let room = MAX_ORIGINAL_BYTES - textBytes(pieces);
   if (room < 0) return null;
+  let partsLeft = MAX_PICTURE_PARTS;
+  const urls = new Map<SavedFile, { url: string; parts: number }>();
   const written = new Map<FileUse, string>();
   for (const use of uses) {
     const file = saved.get(keyOf(use));
     if (!file) continue;
-    const part = file.type === "image/svg+xml" ? use.part : "";
-    const url = `data:${file.type};base64,${Buffer.from(file.data).toString("base64")}${part}`;
+    const isSvg = file.type === SVG_TYPE;
+    // Written out once: a small picture can be used a hundred thousand times.
+    const known = urls.get(file) ?? { url: `data:${file.type};base64,${Buffer.from(file.data).toString("base64")}`, parts: isSvg ? filePartsByReference(file.data) : 0 };
+    urls.set(file, known);
+    const url = `${known.url}${isSvg ? use.part : ""}`;
     const text = use.as === "src" ? ` src="${url}"` : `url(${url})`;
-    if (text.length > room) continue;
+    if (text.length > room || known.parts > partsLeft) continue;
     room -= text.length;
+    partsLeft -= known.parts;
     written.set(use, text);
   }
   return pieces.map((piece) => (isFileUse(piece) ? (written.get(piece) ?? (piece.as === "src" ? "" : NO_FILE)) : String(piece))).join("");
+}
+
+/** The page's own markup, written anew. Without the SVG parts it draws again by reference, when those are too many. */
+function rebuild(html: string, pageUrl: string, clock: WorkClock): { base: string; rebuilt: Rebuilt } {
+  const { document } = parseHTML(html);
+  const base = baseOf(document, pageUrl);
+  const write = (references: boolean) => {
+    const writer = new PageWriter(base, pageUrl, clock, references);
+    writer.write(document as unknown as PageNode);
+    return writer.rebuilt;
+  };
+  const rebuilt = write(true);
+  const body = rebuilt.body.map((piece) => (typeof piece === "string" ? piece : "")).join("");
+  return { base, rebuilt: inlinePartsByReference(body) <= MAX_PARTS_BY_REFERENCE ? rebuilt : write(false) };
 }
 
 /**
@@ -528,26 +637,27 @@ function assemble(pieces: CssPiece[], uses: FileUse[], saved: Map<string, SavedF
  */
 export async function makeOriginal(html: string, pageUrl: string, fetchImpl?: Fetch, files: PageFiles = new Map()): Promise<string | null> {
   const signal = AbortSignal.timeout(EXTRAS_DEADLINE_MS);
+  const clock = new WorkClock();
   try {
-    const { document } = parseHTML(html);
-    const base = baseOf(document, pageUrl);
-    const writer = new PageWriter(base, pageUrl);
-    writer.write(document as unknown as PageNode);
-    const { htmlAttributes, bodyAttributes, title, body, sheets } = writer.rebuilt;
+    const { base, rebuilt } = clock.during(() => rebuild(html, pageUrl, clock));
+    const { htmlAttributes, bodyAttributes, title, body, sheets } = rebuilt;
 
-    const loader = new SheetLoader(signal, fetchImpl);
-    const styles = await Promise.all(sheets.map((sheet) => ("css" in sheet ? loader.read(sheet.css, base) : loader.load(sheet.address))));
+    const loader = new SheetLoader(signal, clock, fetchImpl);
+    const styles = await Promise.all(sheets.map((sheet) => ("css" in sheet ? loader.own(sheet.css, base) : loader.load(sheet.address))));
     const pieces: CssPiece[] = ["<!doctype html><html", ...htmlAttributes, `><head><title>${escapeHtml(title.trim())}</title><style>${FIRST_STYLE}</style>`];
     const add = (more: CssPiece[]) => more.forEach((piece) => pieces.push(piece));
     styles.forEach((style, i) => {
       const media = sheets[i]!.media;
-      add([media ? `<style media="${escapeHtml(media)}">` : "<style>", ...style, "</style>"]);
+      add([media ? `<style media="${escapeHtml(media)}">` : "<style>"]);
+      add(style);
+      add(["</style>"]);
     });
     add([`<style>${LAST_STYLE}</style></head><body`, ...bodyAttributes, ">"]);
     add(body);
 
     const uses = byNeed(pieces.filter(isFileUse));
-    return assemble(pieces, uses, await getFiles(uses, files, signal, fetchImpl));
+    const saved = await getFiles(uses, files, signal, fetchImpl);
+    return clock.during(() => assemble(pieces, uses, saved));
   } catch (err) {
     console.error("[gateway] a page's original couldn't be saved:", err);
     return null;

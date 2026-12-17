@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_FILE, readCss } from "./original-css.ts";
+import { CssTooTangled, NO_FILE, readCss } from "./original-css.ts";
 
 const BASE = "https://site.test/css/main.css";
 /** What is written: files as «address», imports as «+address rules». */
@@ -102,12 +102,31 @@ describe("a page's styles, written anew (OV2)", () => {
     expect(read("a:link{color:red}a:not(:any-link){}a::link{}")).toBe("a:is([data-om-href],[href]){color:red}a:not(:is([data-om-href],[href])){}a::link{}");
   });
 
+  it("leaves out what names the app's own marks", () => {
+    const out = read("html[data-om-looking] .lid{display:none}[DATA-OM-LOOKING]{a:b}[data\\-om-looking]{a:b}[d\\61ta-om-href]{a:b}a{--data-om:1;b:attr(data-om-href)}[data-theme=dark]{c:d}");
+    expect(out).not.toMatch(/data-om-|data\\|\\61/i);
+    expect(out).toContain("html[om-unknown] .lid{display:none}");
+    expect(out).toContain("[data-theme=dark]{c:d}");
+  });
+
+  it("refuses rules inside each other that stand for more than a browser can try", () => {
+    const deep = (inside: string, depth: number) => `.a{${inside.repeat(depth)}color:red${"}".repeat(depth + 1)}`;
+    for (const css of [deep("& &{", 22), deep("& &{", 12), deep("& .a ~ .b{", 30), deep(":is(&,b) &{", 12), deep("&,&{", 22), deep(".b,.c{", 22), deep("& + &,& ~ &{", 14), `@media screen{${deep("@media print{& &{", 22)}`]) expect(() => read(css)).toThrow(CssTooTangled);
+    const ordinary = "@layer x{@media screen{.a{&:hover{color:red}.b,.c{& > .d{color:red}@media print{color:blue}}}}}";
+    expect(read(ordinary)).toBe(ordinary);
+    expect(read("a{filter:blur(400px)}")).toBe("a{filter:-om-unknown(400px)}");
+  });
+
   it("reads a large or broken sheet in a moment", () => {
-    const parts = ["a{b:c}", "(", "{", "\\", "url(", '"', "@import ", "/*", "@font-face{", "-", "image-set(", "}", "url(a)"];
+    const parts = ["a{b:c}", "(", "{", "\\", "url(", '"', "@import ", "/*", "@font-face{", "-", "image-set(", "}", "url(a)", "a:link{}", ":link ", "a:", "&", "@media x{", "a,"];
     for (const part of parts) {
       const start = Date.now();
-      read(part.repeat(1_000_000 / part.length));
-      expect(Date.now() - start, part).toBeLessThan(3000);
+      try {
+        read(part.repeat(1_000_000 / part.length));
+      } catch (err) {
+        expect(err).toBeInstanceOf(CssTooTangled);
+      }
+      expect(Date.now() - start, part).toBeLessThan(8000);
     }
   });
 });

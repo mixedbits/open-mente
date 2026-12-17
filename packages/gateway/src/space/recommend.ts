@@ -165,14 +165,14 @@ export function copySpaceSections(store: Store, spaceId: string, goalId: string,
       kept.join("; "),
     );
     const copy = Number(lastInsertRowid);
-    // The same saved copy, figures included: read here, never fetched again.
+    // The same saved copy, figures included: read here, never fetched again. Without the page as it looked, which can be
+    // 25 MB and is in the space.
     store.db.run(
       "INSERT INTO snapshots (source_id, url, title, byline, site, published, retrieved_at, via, blocks, words) SELECT ?, url, title, byline, site, published, retrieved_at, via, blocks, words FROM snapshots WHERE source_id = ?",
       copy,
       sourceId,
     );
     store.db.run("INSERT INTO snapshot_images (source_id, seq, type, data) SELECT ?, seq, type, data FROM snapshot_images WHERE source_id = ?", copy, sourceId);
-    store.db.run("INSERT INTO snapshot_originals (source_id, html) SELECT ?, html FROM snapshot_originals WHERE source_id = ?", copy, sourceId);
     made++;
   }
   return made;
