@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useRef, type RefObject } from "react";
 import type { SetUpState, StandingState } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
 import { stepText } from "./standingRows.ts";
@@ -6,7 +6,7 @@ import { stepText } from "./standingRows.ts";
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** Setting up the subjects that aren't (SN7): how it goes while it does, what is left to do, or that it is done. `ran`: it was seen running on this page. */
-export function SetUpPanel(props: { state: StandingState; ran: boolean; onSetUpAll: () => void }) {
+export function SetUpPanel(props: { state: StandingState; ran: boolean; onSetUpAll: () => Promise<void> }) {
   return (
     <>
       {/* Always there, and short: a screen reader reads each change, not the panel. */}
@@ -25,18 +25,12 @@ function announcement(state: StandingState, ran: boolean): string {
   return ran && !isLeft(state) ? DONE : "";
 }
 
-function Panel({ state, ran, onSetUpAll }: { state: StandingState; ran: boolean; onSetUpAll: () => void }) {
+function Panel({ state, ran, onSetUpAll }: { state: StandingState; ran: boolean; onSetUpAll: () => Promise<void> }) {
   const { prepare, toSetUp, pending, estimates } = state;
-  const pressed = useRef(false);
   const progress = useRef<HTMLHeadingElement>(null);
-  // The button pressed goes away: the keyboard goes to what takes its place.
-  useEffect(() => {
-    if (prepare.running && pressed.current) progress.current?.focus();
-    pressed.current = false;
-  }, [prepare.running]);
+  // The button pressed goes away: once the answer is shown, the keyboard goes to what took its place (if anything did).
   function setUpAll() {
-    pressed.current = true;
-    onSetUpAll();
+    void onSetUpAll().then(() => requestAnimationFrame(() => progress.current?.focus()));
   }
   if (prepare.running) return <Progress prepare={prepare} headingRef={progress} />;
   if (!isLeft(state)) return ran ? <p className="panel set-up-done">✓ {DONE}</p> : null;

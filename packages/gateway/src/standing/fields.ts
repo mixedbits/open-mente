@@ -178,6 +178,8 @@ export class Fields {
   #now: { job: Job; step: SetUpStep } | null = null;
   /** Done in this run. */
   #finished: Job[] = [];
+  /** For each learner, how many were done in this run before they had something in it (so as not to count those). */
+  readonly #finishedBefore = new Map<string, number>();
   /** The last try of each goal or subject, by id, where it failed. */
   readonly #failures = new Map<string, Failure>();
 
@@ -192,7 +194,7 @@ export class Fields {
     const waiting = this.#waiting.filter(theirs);
     const now = this.#now && theirs(this.#now.job) ? this.#now : null;
     const running = now !== null || waiting.length > 0;
-    const done = running ? this.#finished.filter(theirs).length : 0;
+    const done = running ? this.#finished.slice(this.#finishedBefore.get(learner) ?? 0).filter(theirs).length : 0;
 
     const stillToDo = new Set([...this.toSetUp().keys(), ...this.unplacedGoals()]);
     const failures = [...this.#failures].filter(([id, f]) => theirs(f) && stillToDo.has(id));
@@ -278,6 +280,9 @@ export class Fields {
 
   /** Queue a job; one that waits already is done once, for both who asked. */
   #add(job: Job): void {
+    for (const l of job.learners) {
+      if (!this.#isIn(l)) this.#finishedBefore.set(l, this.#finished.length);
+    }
     const same = this.#waiting.find((j) => j.id === job.id);
     if (!same) {
       this.#waiting.push(job);
@@ -285,6 +290,10 @@ export class Fields {
     }
     const both: Job = { ...same, everyone: same.everyone || job.everyone, pressedBy: union(same.pressedBy, job.pressedBy), learners: union(same.learners, job.learners) };
     this.#waiting = this.#waiting.map((j) => (j === same ? both : j));
+  }
+
+  #isIn(learner: string): boolean {
+    return [...this.#waiting, ...(this.#now ? [this.#now.job] : [])].some((j) => j.learners.has(learner));
   }
 
   /** Goals first: their concepts may belong to subjects that wait. */
@@ -306,20 +315,30 @@ export class Fields {
         failedInARow++;
         this.#failed(job, err as Error);
         // One bad answer doesn't hold up the others; a model that can't be reached, or keeps answering badly, isn't paid to try them all.
-        if (err instanceof ModelCallError || failedInARow >= 2) this.#waiting = [];
+        if (err instanceof ModelCallError || failedInARow >= 2) this.#dropAll(err as Error);
       }
       this.#now = null;
       this.#finished.push(job);
     }
     this.#finished = [];
+    this.#finishedBefore.clear();
     this.#running = null;
     await this.#deps.onDone?.().catch((err: unknown) => this.#deps.log?.(`standing: ${(err as Error).message}`));
   }
 
+  /** Asked for again while it was being tried, it has been: those who asked are told how it went. */
   #failed(job: Job, err: Error): void {
-    this.#failures.set(job.id, { message: err.message, learners: job.learners });
-    this.#waiting = this.#waiting.filter((j) => j.id !== job.id); // asked for again while it was being tried: it has been
+    const again = this.#waiting.filter((j) => j.id === job.id);
+    this.#waiting = this.#waiting.filter((j) => j.id !== job.id);
+    this.#failures.set(job.id, { message: err.message, learners: again.reduce((all, j) => union(all, j.learners), job.learners) });
     this.#deps.log?.(`standing: setting up a ${job.kind} failed: ${err.message}`);
+  }
+
+  /** The run stops: everyone whose work waits is told why. */
+  #dropAll(err: Error): void {
+    const message = `Not tried: ${err.message}`;
+    for (const j of this.#waiting) this.#failures.set(j.id, { message, learners: union(this.#failures.get(j.id)?.learners ?? new Set(), j.learners) });
+    this.#waiting = [];
   }
 
   async #placeGoal(job: Job): Promise<void> {

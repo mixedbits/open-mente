@@ -147,9 +147,7 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
     return () => clearInterval(t);
   }, [running]);
 
-  const setUp = (subfieldId?: string) => {
-    void show(api.setUpSubjects(subfieldId));
-  };
+  const setUp = (subfieldId?: string) => show(api.setUpSubjects(subfieldId));
 
   return (
     <section className="page standing">

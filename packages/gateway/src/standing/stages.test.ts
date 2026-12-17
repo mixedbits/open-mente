@@ -516,12 +516,12 @@ describe("setting up one subject at a time (SN7)", () => {
     await badly.fields.prepare(me);
     expect(badly.calls()).toBe(4); // two subjects, each asked again once
     expect(badly.fields.state).toMatchObject({ running: false, waiting: [] });
-    expect(Object.keys(badly.fields.state.failed)).toHaveLength(2);
+    expect(Object.values(badly.fields.state.failed).map((m) => m.startsWith("Not tried"))).toEqual([false, false, true]); // the third is said to be left
 
     const away: Streamer = { streamSimple: () => { throw new Error("The model is away."); } };
     const fields = new Fields({ store, streamer: away, config: async () => config, resolve });
     await fields.prepare(me);
-    expect(Object.keys(fields.state.failed)).toHaveLength(1);
+    expect(Object.values(fields.state.failed).filter((m) => m.startsWith("Not tried"))).toHaveLength(2);
     expect(fields.state.error).toMatch(/away/);
   });
 
@@ -540,6 +540,32 @@ describe("setting up one subject at a time (SN7)", () => {
     await fields.prepare(ben);
     expect(fields.toSetUp().size).toBe(0);
     expect(store.db.get<{ at: string | null }>("SELECT syllabus_mapped_at AS at FROM concepts WHERE id = ?", bens)!.at).not.toBeNull();
+  });
+
+  it("when the run stops, whoever waited is told why, and the count starts at their own", async () => {
+    const maya = threeSubjects();
+    const ben = learner("9", "Ben").id;
+    const bens = store.addConcept(newGoal().id, { title: "Ben's own", pack: "math", masteryCriteria: "Can do it" });
+    store.db.run("UPDATE concepts SET subfield_id = 'algebra' WHERE id = ?", bens);
+    let call = 0;
+    let seenByBen: PrepareState | null = null;
+    const m = model();
+    const streamer: Streamer = {
+      streamSimple: (model_, context, options) => {
+        call++;
+        if (call === 1) void fields.prepare(ben); // Ben presses Set up all while Maya's first subject is out
+        if (call === 3) seenByBen = fields.state; // Ben is shown: one of his, not Maya's done before
+        if (call === 4) throw new Error("The model is away.");
+        return m.streamer.streamSimple(model_, context, options);
+      },
+    };
+    const fields = new Fields({ store, streamer, config: async () => config, resolve });
+    await fields.prepare(maya);
+    expect(seenByBen).toMatchObject({ running: true, done: 0, total: 1 });
+    expect(fields.state.running).toBe(false);
+    expect(fields.state.error).toMatch(/away/);
+    expect([...fields.toSetUp().keys()]).toEqual(["algebra"]);
+    expect(Object.keys(fields.state.failed)).toEqual(["algebra"]);
   });
 });
 
