@@ -935,7 +935,7 @@ build on these.
   are listed above it (`spaceMaterial`), and picking one opens it. The side panel has two tabs so
   far: Tutor (see RN2a) and Notebook (the
   space's notebook; a highlight appears in it at once). Both stay mounted, so a half-typed question
-  or note survives a look at the other tab. In a narrow window the contents sit above the text.
+  or note survives a look at the other tab. With several materials, they are listed above the text.
 - The level is a select on the page and can be changed at any time; material can be added at any
   time. With several documents the contents list each, and one can be removed.
 - Existing spaces open this way. The session scheduler and reminders skip spaces, so a path left

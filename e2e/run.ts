@@ -3013,8 +3013,6 @@ try {
 
     // The space is the document: its text is there to read, its sections are the contents, and there is no roadmap to build.
     await room.locator(".reader-body p", { hasText: "Abstract. We review" }).waitFor({ timeout: 15_000 });
-    // Its sections aren't listed (RS5).
-    if (await room.locator(".space-contents li").count()) throw new Error("the space still lists its sections");
     if (await page.getByRole("button", { name: /Build my/ }).count()) throw new Error("a space shouldn't offer to build a path");
     if ((await room.locator(".space-level select").inputValue()) !== "working") throw new Error("the space doesn't show the level it was made with");
     const spaceGoals = (await (await fetch(`${url}/api/goals`)).json()) as { goals?: { slug: string; statement: string }[] } | { slug: string; statement: string }[];
