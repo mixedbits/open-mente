@@ -138,7 +138,10 @@ export function removeHidden(page: Page): void {
  */
 const INVISIBLE = /[\u00AD\u180E\u200B\u202A-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E01EF}]/gu;
 
-export const withoutInvisible = (text: string): string => text.replace(INVISIBLE, "");
+/** Marks that pick a form of the character before them. Only those for an emoji or a plain sign stay, one at a time: the others can spell too. */
+const VARIATIONS = /[\uFE00-\uFE0D]|(?<=[\uFE0E\uFE0F])[\uFE0E\uFE0F]/g;
+
+export const withoutInvisible = (text: string): string => text.replace(INVISIBLE, "").replace(VARIATIONS, "");
 
 /** A formula longer than this isn't read: the longest in a paper are far shorter. */
 const MAX_TEX = 6000;
@@ -158,6 +161,25 @@ function closingBrace(tex: string, from: number): number {
   return tex.length;
 }
 
+/** A length given to a command (in its brackets, or after \\kern and the like), and how many em its unit is, about. */
+const LENGTH_TEX = /(?<=[{[]|kern|skip)\s{0,3}(-?)\s{0,3}(\d{0,9}\.?\d{1,9})\s{0,3}(em|ex|mu|pt|px|bp|pc|dd|cc|cm|mm|in|sp)(?![a-z])/g;
+const EM: Record<string, number> = { em: 1, ex: 0.43, mu: 1 / 18, pt: 0.1, px: 0.1, bp: 0.1, pc: 1.2, dd: 0.11, cc: 1.3, cm: 2.85, mm: 0.285, in: 7.2, sp: 0 };
+/** The most a formula moves or stretches anything, in em; and the most it moves things back, all told. */
+const MAX_LENGTH = 12;
+const MAX_BACK = 6;
+
+/** Whether a formula moves what it says out of its place, where it isn't seen or covers something else. */
+function movesAway(tex: string): boolean {
+  // (A thin space back is 3/18 em.)
+  let back = (tex.match(/\\!/g)?.length ?? 0) / 6;
+  for (const [, minus, size, unit] of tex.matchAll(LENGTH_TEX)) {
+    const length = Number(size) * EM[unit!]!;
+    if (length > MAX_LENGTH) return true;
+    if (minus) back += length;
+  }
+  return back > MAX_BACK;
+}
+
 /** A formula's TeX without what is typeset to nothing; null when what it shows can't be told. */
 export function visibleTex(tex: string): string | null {
   if (tex.length > MAX_TEX) return null;
@@ -165,5 +187,5 @@ export function visibleTex(tex: string): string | null {
   // (Taking one out can put another together.)
   for (let m = PHANTOM_TEX.exec(left); m; m = PHANTOM_TEX.exec(left)) left = left.slice(0, m.index) + left.slice(closingBrace(left, m.index + m[0].length) + 1);
   left = left.replace(COLOR_TEX, "");
-  return UNTOLD_TEX.test(left) || PHANTOM_TEX.test(left) ? null : left;
+  return UNTOLD_TEX.test(left) || PHANTOM_TEX.test(left) || movesAway(left) ? null : left;
 }

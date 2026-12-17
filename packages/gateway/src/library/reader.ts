@@ -176,6 +176,12 @@ function toBlocks(html: string, pageUrl: string): Block[] {
     if (!tables.has(node)) tables.set(node, readTable(node, figcaptions.get(node), blocksIn));
     return tables.get(node)!;
   };
+  /** Elements with no text in them, each looked at once however many pictures it holds. */
+  const wordless = new Map<DomNode, boolean>();
+  const isWordless = (node: DomNode) => {
+    if (!wordless.has(node)) wordless.set(node, clean(node.textContent) === "");
+    return wordless.get(node)!;
+  };
   const walk = (node: DomNode, ctx: Ctx) => {
     for (const child of Array.from(node.childNodes)) {
       if (child.nodeType === 3) {
@@ -207,7 +213,7 @@ function toBlocks(html: string, pageUrl: string): Block[] {
         // middle of a sentence (an emoji, an icon, a badge) is part of the sentence: its short alt text
         // stays in place, and it isn't fetched.
         const small = [child.getAttribute?.("width"), child.getAttribute?.("height")].some((v) => v && Number(v) > 0 && Number(v) <= 48);
-        const alone = ctx.figure || clean(node.textContent) === "";
+        const alone = ctx.figure || isWordless(node);
         if (!src || small || !alone) {
           if (alt && alt.length <= 4) buf += alt;
           continue;

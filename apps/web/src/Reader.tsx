@@ -58,10 +58,13 @@ function placeMarks(blocks: Snapshot["blocks"], highlights: NoteSummary[]): Map<
 // An escaped dollar is matched first and left alone, so no lookbehind is needed (older webviews lack it).
 const FORMULA = /(\\\$)|(\$\$[^$]+\$\$|\$(?:\\.|[^$\\\n])+\$)/g;
 
+/** The most a formula from a page may move or stretch a part of itself. */
+const MAX_FORMULA_EM = 12;
+
 function Formula({ tex, display }: { tex: string; display: boolean }) {
   let html = "";
   try {
-    html = katex.renderToString(tex, { throwOnError: false, displayMode: display });
+    html = katex.renderToString(tex, { throwOnError: false, displayMode: display, maxSize: MAX_FORMULA_EM });
   } catch {
     html = "";
   }

@@ -86,6 +86,11 @@ describe("a formula", () => {
     expect(visibleTex("\\lim_{x \\to 0} \\left( \\frac{\\sin x}{x} \\right)")).toContain("\\left(");
   });
 
+  it("isn't read as TeX when it moves its words away, or over something else", () => {
+    for (const tex of [String.raw`\hspace{-999em}\text{${ORDER}}`, String.raw`\kern{-999em}x`, String.raw`\kern-400pt x`, String.raw`\rlap{\raisebox{4em}{\rule{26em}{30em}}}`, String.raw`\hspace{-2em}`.repeat(9), String.raw`\!`.repeat(99)]) expect(visibleTex(tex), tex.slice(0, 40)).toBeNull();
+    for (const tex of [String.raw`\int\!\!\!\int f`, String.raw`a\hspace{1em}b`, String.raw`\\[0.4em] x`, String.raw`\mkern-12mu x`, String.raw`5 in 6`]) expect(visibleTex(tex), tex).toBe(tex);
+  });
+
   it("isn't read as TeX when what it shows can't be told: its drawn characters stand for it", () => {
     for (const tex of [`\\def\\a{\\text{${ORDER}}}x`, `\\newcommand{\\a}{${ORDER}}x`, "\\let\\p\\phantom x", `\\href{${ORDER}}{x}`, `\\mathchoice{x}{${ORDER}}{}{}`, "x".repeat(6001)]) expect(visibleTex(tex), tex.slice(0, 40)).toBeNull();
     const copy = copyOf(page(`<p>So <math><semantics><mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">\\def\\q{${ORDER}} a+b</annotation></semantics></math>.</p>`));
@@ -101,6 +106,11 @@ describe("a page made to be slow", () => {
     return performance.now() - from;
   };
   const parsed = (html: string) => parseHTML(`<html><body>${html}</body></html>`).document as unknown as Page;
+
+  it("looks at a paragraph's words once, however many pictures are in it", () => {
+    const many = `<p>${'word <img src="/x.png"> '.repeat(8000)}</p>`;
+    expect(took(() => extractArticle(page(many), "https://reefs.test/a"))).toBeLessThan(8000);
+  });
 
   it("costs no more than its length", () => {
     expect(took(() => visibleTex("\\color[".repeat(80_000)))).toBeLessThan(50);
@@ -125,6 +135,7 @@ describe("characters that show nothing", () => {
   });
 
   it("the joiners that scripts and emoji are written with stay", () => {
+    expect(withoutInvisible("a\uFE00b\uFE05 ❤\uFE0F\uFE0F\uFE0E")).toBe("ab ❤\uFE0F");
     for (const text of ["می\u200Cخواهم", "क्\u200Dष", "👩\u200D🔬", "شابک \u200E۹۰"]) expect(withoutInvisible(text)).toBe(text);
   });
 });
