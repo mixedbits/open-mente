@@ -10,11 +10,17 @@ const INITIAL = { display: "block", visibility: "visible", opacity: "1", color: 
 const INLINE = /^(A|B|I|SPAN|EM|IMG|MATH|MI)$/i;
 const WINDOW = { innerWidth: 800, innerHeight: 600 };
 
-function open(body: string) {
+/** `tick`: how many milliseconds pass each time the script looks at the clock. */
+function open(body: string, tick = 0) {
   const { document, Document, Element } = parseHTML(`<!doctype html><html><head></head><body>${body}</body></html>`);
   const said: Record<string, unknown>[] = [];
   const heard: Record<string, ((e: unknown) => void)[]> = {};
   const app = { postMessage: (m: Record<string, unknown>) => said.push(m) };
+
+  let stylesRead = 0;
+  let clock = 0;
+  const later: (() => void)[] = [];
+  for (const el of Array.from(document.querySelectorAll("[style]"))) Object.defineProperty(el, "style", { value: { getPropertyPriority: () => "" } });
 
   const styleOf = (el: Element): Record<string, string> => {
     const written: Record<string, string> = {};
@@ -45,17 +51,24 @@ function open(body: string) {
   (Element.prototype as unknown as Record<string, unknown>).getBoundingClientRect = () => line;
 
   const window = {
-    ...WINDOW, parent: app, pageXOffset: 0, pageYOffset: 0, getComputedStyle: styleOf, scrollTo() {}, scrollBy() {},
+    ...WINDOW, parent: app, pageXOffset: 0, pageYOffset: 0, getComputedStyle: (el: Element, pseudo?: string) => (stylesRead++, pseudo ? null : styleOf(el)), scrollTo() {}, scrollBy() {},
     matchMedia: () => ({ matches: false }), getSelection: () => ({ isCollapsed: true }),
     addEventListener: (type: string, listener: (e: unknown) => void) => (heard[type] ??= []).push(listener),
   };
-  new Function("window", "document", "Document", "Element", "requestAnimationFrame", FRAME_SCRIPT)(window, document, Document, Element, (f: () => void) => f());
+  new Function("window", "document", "Document", "Element", "requestAnimationFrame", "performance", "setTimeout", FRAME_SCRIPT)(window, document, Document, Element, (f: () => void) => f(), { now: () => (clock += tick) }, (f: () => void) => later.push(f));
   const tell = (type: string, e: unknown) => heard[type]?.forEach((listener) => listener(e));
   tell("load", {});
   return {
     said,
     tell,
     document,
+    stylesRead: () => stylesRead,
+    /** Runs what the script put off; how many times it had to. */
+    wait() {
+      let turns = 0;
+      for (let next = later.shift(); next && turns < 1000; next = later.shift(), turns++) next();
+      return turns;
+    },
     find(quote: string, source: unknown = app) {
       const before = said.length;
       tell("message", { source, data: { om: 1, type: "find", seq: 1, quote } });
@@ -91,6 +104,39 @@ describe("the script in a saved page's frame (OV3)", () => {
   });
   it("calls light words on a dark ground seen", () => {
     expect(open(`<p style="color:rgb(255, 255, 255);background-color:rgb(10, 20, 30)">Light on dark</p>`).find("Light on dark")).toBe(true);
+  });
+
+  it("reads a formula made to be slow to read at once", () => {
+    const began = Date.now();
+    for (const tex of ["a".repeat(1_000_000), "\\color[".repeat(100_000), " ".repeat(1_000_000), "\\color{" + " ".repeat(500_000)]) {
+      expect(open(`<p>Some words</p><p style="display:none"><math alttext="${tex}"></math></p>`).find("Some words")).toBe(true);
+    }
+    expect(Date.now() - began).toBeLessThan(2000);
+  });
+
+  it("asks for the style of what is around a text once, however many texts it is around", () => {
+    const styles = (texts: number) => {
+      const page = open(`${'<div style="position:relative">'.repeat(40)}${"<p>Some words</p>".repeat(texts)}${"</div>".repeat(40)}`);
+      const before = page.stylesRead();
+      page.find("Not to be found");
+      return page.stylesRead() - before;
+    };
+    const perText = (styles(60) - styles(10)) / 50;
+    expect(perText).toBeLessThan(6);
+  });
+
+  it("works in slices, and gives up as not seen when it takes too long", () => {
+    const page = open(`${"<p>Other words</p>".repeat(300)}<p>Some words</p>`, 10);
+    expect(page.find("Some words")).toBeUndefined();
+    expect(page.wait()).toBeGreaterThan(3);
+    expect(page.said.at(-1)).toEqual({ om: 1, type: "found", seq: 1, seen: false });
+  });
+
+  it("leaves nothing on the page to tell that it is looking", () => {
+    expect(FRAME_SCRIPT).not.toMatch(/data-om-look/);
+    const page = open("<p>Some words</p>");
+    page.find("Some words");
+    expect(page.document.documentElement.attributes.length).toBe(0);
   });
 
   it("listens to its parent alone", () => {
