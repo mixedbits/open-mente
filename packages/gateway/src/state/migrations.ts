@@ -1101,4 +1101,12 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE goal_pdfs ADD COLUMN send_to TEXT;
   UPDATE goal_pdfs SET send_to = 'anthropic' WHERE send = 'pdf';
   `,
+  // 65 — a saved page as it looked (OV2, D135): one HTML document with its styles, pictures and fonts in it and no
+  // script. It belongs to the saved copy, and goes with it.
+  `
+  CREATE TABLE snapshot_originals (
+    source_id  INTEGER PRIMARY KEY REFERENCES snapshots(source_id) ON DELETE CASCADE,
+    html       TEXT NOT NULL
+  );
+  `,
 ];

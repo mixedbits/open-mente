@@ -172,6 +172,7 @@ export function copySpaceSections(store: Store, spaceId: string, goalId: string,
       sourceId,
     );
     store.db.run("INSERT INTO snapshot_images (source_id, seq, type, data) SELECT ?, seq, type, data FROM snapshot_images WHERE source_id = ?", copy, sourceId);
+    store.db.run("INSERT INTO snapshot_originals (source_id, html) SELECT ?, html FROM snapshot_originals WHERE source_id = ?", copy, sourceId);
     made++;
   }
   return made;

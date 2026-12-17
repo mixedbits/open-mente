@@ -3,6 +3,10 @@ import { parseHTML } from "linkedom";
 import { StateError, type Store } from "../state/store.ts";
 import { removeHidden, visibleTex, withoutInvisible, type Page } from "./hidden.ts";
 import { addSource, confirmSource, getSource, SourceInputSchema, type LibrarySource } from "./library.ts";
+import { makeOriginal, isTooTangled, pagePicture, type PageFiles, type SavedFile } from "./original.ts";
+import { download, DownloadError, webUrl, type Download, type Fetch } from "./safe-fetch.ts";
+
+export type { Fetch } from "./safe-fetch.ts";
 
 /**
  * The reader (RD1, DESIGN §13d, D52): a web article is saved as a snapshot — its readable text, when
@@ -23,10 +27,7 @@ export interface Block {
 }
 
 /** An image saved with a copy. */
-export interface SavedImage {
-  type: string;
-  data: Uint8Array;
-}
+export type SavedImage = SavedFile;
 
 export interface Snapshot {
   sourceId: number;
@@ -41,12 +42,14 @@ export interface Snapshot {
   via: "link" | "paste";
   blocks: Block[];
   words: number;
+  /** Whether the page itself is saved too, as it looked (OV2). */
+  original: boolean;
 }
 export type SnapshotInfo = Pick<Snapshot, "site" | "retrievedAt" | "words" | "via">;
 
 export class ReaderError extends Error {}
 
-const MAX_PAGE_BYTES = 6 * 1024 * 1024;
+export const MAX_PAGE_BYTES = 6 * 1024 * 1024;
 const MAX_BLOCKS = 4000;
 const MAX_TEXT = 600_000;
 const clean = (t: string | null | undefined) => withoutInvisible(t ?? "").replace(/\s+/g, " ").trim();
@@ -221,6 +224,7 @@ export interface Article {
 
 /** The readable article in a page's HTML (Readability), or an error the learner can act on. */
 export function extractArticle(html: string, url: string): Article {
+  if (isTooTangled(html)) throw new ReaderError("That page can't be read here: it has too many parts, or they are nested too deep. Open it in your browser and paste its text instead.");
   const { document } = parseHTML(html);
   let host: string | null = null;
   try {
@@ -263,59 +267,19 @@ export function pastedBlocks(text: string): Block[] {
     });
 }
 
-/** A response's body, or null when it is larger than `max` (the rest isn't read). */
-async function readCapped(res: Response, max: number): Promise<Uint8Array | null> {
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  const body = res.body?.getReader();
-  for (;;) {
-    const next = await body?.read();
-    if (!next || next.done) break;
-    size += next.value.length;
-    if (size > max) {
-      await body?.cancel().catch(() => {});
-      return null;
-    }
-    parts.push(next.value);
-  }
-  const bytes = new Uint8Array(size);
-  let at = 0;
-  for (const p of parts) {
-    bytes.set(p, at);
-    at += p.length;
-  }
-  return bytes;
-}
-
 const MAX_IMAGES = 24;
 /** Fetches tried, however many fail, and how long all of them may take together. */
 const MAX_IMAGE_TRIES = 40;
 const IMAGES_DEADLINE_MS = 45_000;
 
-/** A host on this computer or its private network: an article has no business sending the gateway there. */
-function privateHost(host: string): boolean {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, "");
-  return (
-    h === "localhost" ||
-    h.endsWith(".localhost") ||
-    h.endsWith(".local") ||
-    h.endsWith(".internal") ||
-    /^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(h) ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
-    h === "::1" ||
-    /^(fc|fd|fe80)/.test(h)
-  );
-}
-const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 const MAX_IMAGES_BYTES = 20 * 1024 * 1024;
-const IMAGE_TYPES = /^image\/(png|jpeg|gif|webp|svg\+xml)$/;
 
 /**
  * Download an article's figures so the copy is whole: a bounded number and size, images only. Each
  * figure block gets the number of its saved image; one that can't be fetched keeps its place without
  * a picture. The remote address is dropped either way: the reader never loads anything from the web.
  */
-export async function fetchImages(blocks: Block[], pageUrl: string, fetchImpl: Fetch = fetch): Promise<{ blocks: Block[]; images: SavedImage[] }> {
+export async function fetchImages(blocks: Block[], pageUrl: string, fetchImpl?: Fetch, files: PageFiles = new Map()): Promise<{ blocks: Block[]; images: SavedImage[] }> {
   const images: SavedImage[] = [];
   let total = 0;
   let tries = 0;
@@ -342,25 +306,13 @@ export async function fetchImages(blocks: Block[], pageUrl: string, fetchImpl: F
       continue;
     }
     let saved: SavedImage | null = null;
-    let allowed = false;
-    try {
-      // Images come from the web; one on this computer or its network is fetched only when the page itself is there.
-      const u = src ? new URL(src) : null;
-      allowed = !!u && (u.host === pageHost || !privateHost(u.hostname));
-    } catch {
-      allowed = false;
-    }
-    if (src && allowed && images.length < MAX_IMAGES && total < MAX_IMAGES_BYTES && tries < MAX_IMAGE_TRIES && Date.now() < deadline) {
+    if (src && images.length < MAX_IMAGES && total < MAX_IMAGES_BYTES && tries < MAX_IMAGE_TRIES && Date.now() < deadline) {
       tries++;
-      try {
-        const res = await fetchImpl(src, { headers: { "user-agent": "Mozilla/5.0 (compatible; reader)", accept: "image/*" }, signal: AbortSignal.timeout(Math.max(1000, Math.min(15_000, deadline - Date.now()))), redirect: "follow" });
-        const type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-        const data = res.ok && IMAGE_TYPES.test(type) ? await readCapped(res, MAX_IMAGE_BYTES) : null;
-        // Tiny images are icons and spacers, not figures.
-        if (data && data.length >= 400) saved = { type, data };
-      } catch {
-        saved = null;
-      }
+      const signal = AbortSignal.timeout(Math.max(1000, Math.min(15_000, deadline - Date.now())));
+      // Images come from the web; one on this computer or its network is fetched only when the page itself is there.
+      const image = await pagePicture(files, src, signal, fetchImpl, pageHost);
+      // Tiny images are icons and spacers, not figures.
+      if (image && image.data.length >= 400) saved = image;
     }
     if (src) seen.set(src, saved ? images.length : null);
     if (saved) {
@@ -372,26 +324,35 @@ export async function fetchImages(blocks: Block[], pageUrl: string, fetchImpl: F
   return { blocks: out, images };
 }
 
-export type Fetch = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal; redirect?: "follow" }) => Promise<Response>;
-
-/** Download a page: http(s) only, HTML only, bounded in size and time. Nothing about the learner is sent. */
-export async function fetchPage(url: string, fetchImpl: Fetch = fetch): Promise<string> {
-  let u: URL;
-  try {
-    u = new URL(url);
-  } catch {
-    throw new ReaderError("That doesn't look like a link.");
+/** Why a page couldn't be downloaded, and what to do about it. */
+function downloadProblem(err: DownloadError): string {
+  switch (err.problem) {
+    case "link":
+      return "That doesn't look like a link.";
+    case "protocol":
+      return "Links must start with http:// or https://";
+    case "private":
+      return "That link leads to this computer or its own network, which pages aren't saved from. Open it in your browser and paste its text instead.";
+    case "too_large":
+      return "That page is too large to save.";
+    case "stopped":
+      return "The page stopped answering before it was all downloaded. Try again, or paste the article's text instead.";
+    default:
+      return `The page couldn't be downloaded (${err.problem === "timeout" ? "it took too long" : "no answer"}). Check the link, or paste the article's text instead.`;
   }
-  if (u.protocol !== "http:" && u.protocol !== "https:") throw new ReaderError("Links must start with http:// or https://");
-  let res: Response;
+}
+
+const isPageType = (type: string) => !type || (!type.includes("pdf") && /html|text\/plain|xml/.test(type));
+
+/** Download a page: http(s) only, HTML only, bounded in size and time. `url`: where it was in the end, after redirects. */
+async function downloadPage(url: string, fetchImpl?: Fetch): Promise<{ html: string; url: string }> {
+  const accept = "text/html,application/xhtml+xml;q=0.9,text/plain;q=0.5";
+  let res: Download;
   try {
-    res = await fetchImpl(u.toString(), {
-      headers: { "user-agent": "Mozilla/5.0 (compatible; reader)", accept: "text/html,application/xhtml+xml;q=0.9,text/plain;q=0.5" },
-      signal: AbortSignal.timeout(20_000),
-      redirect: "follow",
-    });
+    res = await download(url, { accept, wanted: isPageType, maxBytes: MAX_PAGE_BYTES, signal: AbortSignal.timeout(20_000) }, fetchImpl);
   } catch (err) {
-    throw new ReaderError(`The page couldn't be downloaded (${(err as Error).name === "TimeoutError" ? "it took too long" : "no answer"}). Check the link, or paste the article's text instead.`);
+    if (err instanceof DownloadError) throw new ReaderError(downloadProblem(err));
+    throw err;
   }
   if (!res.ok) {
     throw new ReaderError(
@@ -400,19 +361,15 @@ export async function fetchPage(url: string, fetchImpl: Fetch = fetch): Promise<
         : `The page couldn't be downloaded (it answered ${res.status}). Check the link, or paste the article's text instead.`,
     );
   }
-  const type = (res.headers.get("content-type") ?? "").toLowerCase();
-  if (type.includes("pdf")) throw new ReaderError("That link is a PDF. Download it and upload it as a resource instead.");
-  if (type && !/html|text\/plain|xml/.test(type)) throw new ReaderError("That link isn't a web page with text.");
-  // Read no more than the limit, however much the page sends.
-  let bytes: Uint8Array;
-  try {
-    const got = await readCapped(res, MAX_PAGE_BYTES);
-    if (!got) throw new ReaderError("That page is too large to save.");
-    bytes = got;
-  } catch (err) {
-    if (err instanceof ReaderError) throw err;
-    throw new ReaderError("The page stopped answering before it was all downloaded. Try again, or paste the article's text instead.");
-  }
+  if (res.type.includes("pdf")) throw new ReaderError("That link is a PDF. Download it and upload it as a resource instead.");
+  if (!res.bytes) throw new ReaderError("That link isn't a web page with text.");
+  return { html: pageText(res.type, res.bytes), url: res.url };
+}
+
+export const fetchPage = async (url: string, fetchImpl?: Fetch): Promise<string> => (await downloadPage(url, fetchImpl)).html;
+
+/** A page's bytes as text. */
+function pageText(type: string, bytes: Uint8Array): string {
   // The encoding the server names, else the one the page names in its first lines, else UTF-8.
   const named = (t: string) => /charset\s*=\s*["']?\s*([\w-]+)/i.exec(t)?.[1];
   const charset = named(type) ?? named(new TextDecoder("latin1").decode(bytes.subarray(0, 2048))) ?? "utf-8";
@@ -427,11 +384,34 @@ export async function fetchPage(url: string, fetchImpl: Fetch = fetch): Promise<
   return html;
 }
 
-type Row = { source_id: number; url: string | null; title: string; byline: string | null; site: string | null; published: string | null; retrieved_at: string; via: "link" | "paste"; blocks: string; words: number };
-const toSnapshot = (r: Row): Snapshot => ({ sourceId: r.source_id, url: r.url, title: r.title, byline: r.byline, site: r.site, published: r.published, retrievedAt: r.retrieved_at, via: r.via, blocks: JSON.parse(r.blocks) as Block[], words: r.words });
+/** What is saved of a page: its readable article with the article's figures, and the page itself as it looked (null when that couldn't be made). */
+export interface ReadPage {
+  article: Article;
+  images: SavedImage[];
+  original: string | null;
+}
+
+/** Reads a page that was downloaded from `url`, or handed over by whoever opened it there. */
+export async function readPage(html: string, url: string, fetchImpl?: Fetch): Promise<ReadPage> {
+  if (Buffer.byteLength(html) > MAX_PAGE_BYTES) throw new ReaderError("That page is too large to save.");
+  const article = extractArticle(html, url);
+  // Both show the article's figures: each is downloaded once.
+  const files: PageFiles = new Map();
+  const [{ blocks, images }, original] = await Promise.all([fetchImages(article.blocks, url, fetchImpl, files), makeOriginal(html, url, fetchImpl, files)]);
+  return { article: { ...article, blocks }, images, original };
+}
+
+/** The page at a link, as it is saved. */
+export async function readLink(url: string, fetchImpl?: Fetch): Promise<ReadPage> {
+  const page = await downloadPage(url, fetchImpl);
+  return readPage(page.html, page.url, fetchImpl);
+}
+
+type Row = { source_id: number; url: string | null; title: string; byline: string | null; site: string | null; published: string | null; retrieved_at: string; via: "link" | "paste"; blocks: string; words: number; original: number };
+const toSnapshot = (r: Row): Snapshot => ({ sourceId: r.source_id, url: r.url, title: r.title, byline: r.byline, site: r.site, published: r.published, retrievedAt: r.retrieved_at, via: r.via, blocks: JSON.parse(r.blocks) as Block[], words: r.words, original: r.original === 1 });
 
 export function getSnapshot(store: Store, sourceId: number): Snapshot | null {
-  const r = store.db.get<Row>("SELECT * FROM snapshots WHERE source_id = ?", sourceId);
+  const r = store.db.get<Row>("SELECT *, EXISTS (SELECT 1 FROM snapshot_originals o WHERE o.source_id = snapshots.source_id) AS original FROM snapshots WHERE source_id = ?", sourceId);
   return r ? toSnapshot(r) : null;
 }
 
@@ -448,7 +428,7 @@ export function snapshotInfos(store: Store, goalId: string): Map<number, Snapsho
 }
 
 /** Save (or replace) a source's snapshot. Its text also becomes what facts are checked against (N1b), unless the learner pasted their own passage. */
-export function saveSnapshot(store: Store, sourceId: number, article: Article, via: "link" | "paste", url: string | null, now = new Date(), images: SavedImage[] = []): Snapshot {
+export function saveSnapshot(store: Store, sourceId: number, article: Article, via: "link" | "paste", url: string | null, now = new Date(), images: SavedImage[] = [], original: string | null = null): Snapshot {
   const source = getSource(store, sourceId);
   let size = 0;
   // Stored blocks never name a remote image: only the number of one saved here.
@@ -478,6 +458,9 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
     // Only the images a kept figure shows (a long article's last figures can be cut with its text).
     const shown = new Set(blocks.map((b) => b.image).filter((n) => n !== undefined));
     images.forEach((img, seq) => shown.has(seq) && store.db.run("INSERT INTO snapshot_images (source_id, seq, type, data) VALUES (?, ?, ?, ?)", sourceId, seq, img.type, img.data));
+    // The page as it looked goes with this copy, not with the one before.
+    store.db.run("DELETE FROM snapshot_originals WHERE source_id = ?", sourceId);
+    if (original !== null) store.db.run("INSERT INTO snapshot_originals (source_id, html) VALUES (?, ?)", sourceId, original);
     // The passage facts are checked against follows the snapshot, unless it's text the learner pasted themselves.
     // (Compared trimmed: saving the resource's form trims what it re-sends.)
     const passage = (b: Block[]) => snapshotText(b).slice(0, 60_000).trim();
@@ -489,10 +472,27 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
 
 /** Add a web article to a goal's resources from its link, with its snapshot. The same link again refreshes the copy. */
 export async function addFromLink(store: Store, goalId: string, url: string, fetchImpl?: Fetch, now = new Date()): Promise<{ source: LibrarySource; snapshot: Snapshot }> {
+  return addPage(store, goalId, url, await readLink(url, fetchImpl), now);
+}
+
+/** Add a web article from its HTML, as a browser had it at `url` (OV5): saved as a downloaded page is, and trusted as little. */
+export async function addFromHtml(store: Store, goalId: string, url: string, html: string, fetchImpl?: Fetch, now = new Date()): Promise<{ source: LibrarySource; snapshot: Snapshot }> {
+  return addPage(store, goalId, url, await readHandedPage(html, url, fetchImpl), now);
+}
+
+/** Reads a page whose HTML was handed over with its address. */
+export async function readHandedPage(html: string, url: string, fetchImpl?: Fetch): Promise<ReadPage> {
+  try {
+    webUrl(url);
+  } catch (err) {
+    if (err instanceof DownloadError) throw new ReaderError(downloadProblem(err));
+    throw err;
+  }
+  return readPage(html, url, fetchImpl);
+}
+
+function addPage(store: Store, goalId: string, url: string, { article, images, original }: ReadPage, now: Date): { source: LibrarySource; snapshot: Snapshot } {
   const link = sameLink(url);
-  const read = extractArticle(await fetchPage(url, fetchImpl), url);
-  const { blocks, images } = await fetchImages(read.blocks, url, fetchImpl);
-  const article = { ...read, blocks };
   // Nothing is added unless its copy is saved with it.
   return store.db.tx(() => {
     const existing = store.db.all<{ id: number; url: string; status: string }>("SELECT id, url, status FROM library_sources WHERE goal_id = ? AND url IS NOT NULL", goalId).find((r) => sameLink(r.url) === link);
@@ -500,7 +500,7 @@ export async function addFromLink(store: Store, goalId: string, url: string, fet
     if (existing?.status === "suggested") confirmSource(store, existing.id);
     const title = article.title.length >= 2 ? article.title : `Article: ${article.title}`;
     const id = existing?.id ?? addSource(store, goalId, SourceInputSchema.parse({ kind: "site", title: title.slice(0, 300), url: new URL(url).toString(), concepts: [] }), "active", now).id;
-    const snapshot = saveSnapshot(store, id, article, "link", url, now, images);
+    const snapshot = saveSnapshot(store, id, article, "link", url, now, images, original);
     return { source: getSource(store, id), snapshot };
   });
 }
@@ -521,9 +521,13 @@ export function sameLink(url: string): string {
 export async function refreshSnapshot(store: Store, sourceId: number, fetchImpl?: Fetch, now = new Date()): Promise<Snapshot> {
   const source = getSource(store, sourceId);
   if (!source.url) throw new StateError("invalid", "This resource has no link to read from. Paste its text instead.");
-  const read = extractArticle(await fetchPage(source.url, fetchImpl), source.url);
-  const { blocks, images } = await fetchImages(read.blocks, source.url, fetchImpl);
-  return saveSnapshot(store, sourceId, { ...read, blocks }, "link", source.url, now, images);
+  const { article, images, original } = await readLink(source.url, fetchImpl);
+  return saveSnapshot(store, sourceId, article, "link", source.url, now, images, original);
+}
+
+/** The page itself as it looked, when it was saved with the copy. */
+export function snapshotOriginal(store: Store, sourceId: number): string | null {
+  return store.db.get<{ html: string }>("SELECT html FROM snapshot_originals WHERE source_id = ?", sourceId)?.html ?? null;
 }
 
 /** One of a copy's saved images. */
