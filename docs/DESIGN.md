@@ -824,9 +824,9 @@ are no sessions, inside a space.
 
    The level sets how the tutor talks to you and which goals are recommended. It can be changed
    from the space at any time.
-2. **Read**: the space opens on the document. Its contents (the copy's own sections) are on the
-   left, the text in the middle, and a side panel on the right with three tabs. With several
-   materials, the contents list each one.
+2. **Read**: the space opens on the document: the text in the middle, and a side panel on the
+   right with three tabs. With several materials, they are listed above the text. (The copy's
+   sections were listed too, until RS5: a long document's list filled the page and wasn't used.)
 3. **Tutor tab**: a running conversation about this document. Selecting text offers **Ask the
    tutor** and **Explain simply**, beside the reader's own **Add note** (NB5). The tutor answers from the document: it is
    given the selected passage and the passages that share the question's words (D87), and what it
@@ -931,11 +931,11 @@ build on these.
 ### As built (RN1): the space is the document
 - **New research space** takes the level (four cards, Conversational by default) and the material;
   `POST /api/spaces` accepts `depth` and calls no model.
-- A space's page (`SpaceRoom`) is the reader for its copy, embedded: the contents are the copy's
-  sections (`spaceMaterial`), and picking one scrolls the text to it. The side panel has two tabs so
+- A space's page (`SpaceRoom`) is the reader for its copy, embedded: with several materials, they
+  are listed above it (`spaceMaterial`), and picking one opens it. The side panel has two tabs so
   far: Tutor (see RN2a) and Notebook (the
   space's notebook; a highlight appears in it at once). Both stay mounted, so a half-typed question
-  or note survives a look at the other tab. In a narrow window the contents sit above the text.
+  or note survives a look at the other tab. With several materials, they are listed above the text.
 - The level is a select on the page and can be changed at any time; material can be added at any
   time. With several documents the contents list each, and one can be removed.
 - Existing spaces open this way. The session scheduler and reminders skip spaces, so a path left

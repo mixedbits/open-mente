@@ -16,10 +16,10 @@ import { SpaceGoals } from "./SpaceGoals.tsx";
 const titleOf = (statement: string) => statement.replace(/^Understand "(.*)"$/, "$1");
 
 /**
- * A research space (D66): the document itself, to read, with its contents above it and the tutor,
- * the notebook and its goals beside it. Laid out as a lesson is (D88): the tools are a strip down
- * the right edge and the open one is a panel docked beside it. Nothing here is generated: the
- * contents are the copy's own sections, and a model is called only when you ask the tutor something.
+ * A research space (D66): the document itself, to read, with its materials above it (when there are
+ * several) and the tutor, the notebook and its goals beside it. Laid out as a lesson is (D88): the tools
+ * are a strip down the right edge and the open one is a panel docked beside it. Nothing here is
+ * generated: a model is called only when you ask the tutor something.
  */
 export function SpaceRoom({
   summary,
@@ -43,7 +43,7 @@ export function SpaceRoom({
   const [error, setError] = useState<string | null>(null);
   const [sourceId, setSourceId] = useState<number | null>(null);
   /**
-   * Where to bring the document to: a section picked in the contents (the block it starts at), or
+   * Where to bring the document to: a section picked in the Goals tab (the block it starts at), or
    * the words a tutor answer rests on. One at a time, and each request counts, so asking for the
    * same place twice goes there twice.
    */
@@ -159,32 +159,21 @@ export function SpaceRoom({
         </div>
       )}
       <div className="space-cols">
-        <nav className="space-contents" aria-label="Contents">
-          {view?.material.map((m) => (
-            <div key={m.sourceId}>
-              {several ? (
-                <div className="contents-doc">
+        {/* Left out when it would be empty, so it adds no gap above the text. */}
+        {view && (several || !adding) && (
+          <nav className="space-contents" aria-label="Materials">
+            {several &&
+              view?.material.map((m) => (
+                <div key={m.sourceId} className="contents-doc">
                   <button type="button" className={m.sourceId === sourceId ? "active" : ""} onClick={() => open(m.sourceId)}>{m.title}</button>
                   <ConfirmButton className="link" label={`Remove ${m.title}`} ask={`Remove "${m.title}" from this space? Its saved copy and highlights' marks go with it; your notes stay.`} yes="Remove it" onConfirm={() => void api.deleteSource(m.sourceId).then(load).catch((e: Error) => setError(e.message))}>
                     Remove
                   </ConfirmButton>
                 </div>
-              ) : (
-                <div className="nav-label">Contents</div>
-              )}
-              {m.sourceId === sourceId && (
-                <ul>
-                  {m.sections.map((s, i) => (
-                    <li key={i}>
-                      <button type="button" onClick={() => open(m.sourceId, { block: s.block })}>{s.heading}</button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          ))}
-          {view && !adding && <button type="button" className="btn ghost small" onClick={() => setAdding(true)}>+ Add material</button>}
-        </nav>
+              ))}
+            {!adding && <button type="button" className="btn ghost small" onClick={() => setAdding(true)}>+ Add material</button>}
+          </nav>
+        )}
 
         <div className="space-doc">
           {sourceId !== null ? (
