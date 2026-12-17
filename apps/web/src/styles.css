@@ -1211,6 +1211,8 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .tutor-reply { display: grid; gap: 10px; min-width: 0; }
 .tutor-after { min-width: 0; }
 .tutor-prose { font-size: 15px; line-height: 1.6; }
+/* A sentence of the tutor's own, beside those the document backs. */
+.tutor-s.own { color: var(--muted); }
 .cite { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 3px; padding: 0 4px; border: 0; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); font: inherit; font-size: 11px; font-weight: 650; line-height: 1; vertical-align: 2px; cursor: pointer; }
 button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent); color: var(--accent-fg); }
 .tutor-after { display: grid; gap: 10px; }

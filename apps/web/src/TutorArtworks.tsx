@@ -37,12 +37,24 @@ const pageName = (a: api.FoundArtwork) => (a.source !== "commons" ? "Museum page
  * where it is from, or, when no source has it, a link that searches the web for it. The tutor
  * names the work; it never supplies the picture or an address.
  */
-export function TutorArtworks({ works, figureFrom }: { works: NamedWork[]; /** In a lesson: shown as numbered figures, the first with this number. */ figureFrom?: number }) {
+export function TutorArtworks({ works, figureFrom, onRequest = false }: { works: NamedWork[]; /** In a lesson: shown as numbered figures, the first with this number. */ figureFrom?: number; /** Looked up only when the learner asks: the reply was written beside a page anyone can have written (OV1). */ onRequest?: boolean }) {
   if (!works.length) return null;
   return (
     <div className={figureFrom ? "tutor-artworks lesson-figures" : "tutor-artworks"}>
-      {works.map((w, i) => <TutorArtwork key={`${w.artist}|${w.title}`} work={w} {...(figureFrom ? { figure: figureFrom + i } : {})} />)}
+      {works.map((w, i) => onRequest ? <AskedArtwork key={`${w.artist}|${w.title}`} work={w} /> : <TutorArtwork key={`${w.artist}|${w.title}`} work={w} {...(figureFrom ? { figure: figureFrom + i } : {})} />)}
     </div>
+  );
+}
+
+/** A work with a button to look it up: until it is pressed, nothing of the reply goes to a site. */
+function AskedArtwork({ work }: { work: NamedWork }) {
+  const [asked, setAsked] = useState(false);
+  if (asked) return <TutorArtwork work={work} />;
+  const name = [work.artist, work.title].filter(Boolean).join(", ");
+  return (
+    <p className="tutor-artwork">
+      <button type="button" className="link" title="Looks for it on Wikipedia and in museums' collections" onClick={() => setAsked(true)}>Show {name}</button>
+    </p>
   );
 }
 

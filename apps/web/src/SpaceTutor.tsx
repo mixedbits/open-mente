@@ -32,7 +32,7 @@ function Prose({ sentences, cited = citedIn(sentences), live = false, onRead }: 
   return (
     <p className={`tutor-prose ${live ? "live" : ""}`}>
       {sentences.map((s, j) => (
-        <span key={j} className="tutor-s">
+        <span key={j} className={s.quote ? "tutor-s" : "tutor-s own"} {...(s.quote ? {} : { title: "The tutor's own words, not the document's" })}>
           {/* A sentence is one run of text: display math is shown in line, and a stray line break is a space. */}
           <InlineText text={s.text.replace(/\$\$/g, "$").replace(/\s*\n+\s*/g, " ")} />
           {s.quote && s.sourceId !== null && (
@@ -249,7 +249,7 @@ export function SpaceTutor({
                     ))}
                   </ol>
                 )}
-                <TutorArtworks works={m.artworks ?? []} />
+                <TutorArtworks works={m.artworks ?? []} onRequest />
                 {/* Vectors the tutor asked to have drawn (X2). */}
                 {m.drawing && parseVectors(m.drawing) && <VectorDiagram spec={parseVectors(m.drawing)!} />}
                 <SuggestedGoals

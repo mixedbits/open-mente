@@ -1,6 +1,7 @@
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import { StateError, type Store } from "../state/store.ts";
+import { removeHidden, visibleTex, withoutInvisible, type Page } from "./hidden.ts";
 import { addSource, confirmSource, getSource, SourceInputSchema, type LibrarySource } from "./library.ts";
 
 /**
@@ -48,7 +49,7 @@ export class ReaderError extends Error {}
 const MAX_PAGE_BYTES = 6 * 1024 * 1024;
 const MAX_BLOCKS = 4000;
 const MAX_TEXT = 600_000;
-const clean = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, " ").trim();
+const clean = (t: string | null | undefined) => withoutInvisible(t ?? "").replace(/\s+/g, " ").trim();
 const words = (blocks: Block[]) => blocks.reduce((n, b) => n + (b.text.match(/\S+/g)?.length ?? 0), 0);
 export const snapshotText = (blocks: Block[]) => blocks.filter((b) => b.text).map((b) => b.text).join("\n\n");
 
@@ -70,7 +71,7 @@ function texOf(math: DomNode): string | null {
     }
     return null;
   };
-  const tex = (find(math) ?? math.getAttribute?.("alttext") ?? "")
+  const tex = visibleTex(withoutInvisible(find(math) ?? math.getAttribute?.("alttext") ?? ""))
     // A TeX comment runs to the end of its line: once lines are joined it would swallow the rest.
     .replace(/(^|[^\\])%.*$/gm, "$1")
     .replace(/\s+/g, " ")
@@ -178,7 +179,7 @@ function toBlocks(html: string, pageUrl: string): Block[] {
         push({ type: "figure", text: /^refer to caption$/i.test(alt) ? "" : alt.slice(0, 300), src });
       } else if (tag === "pre") {
         flush(ctx);
-        const code = (child.textContent ?? "").replace(/^\n+|\s+$/g, "");
+        const code = withoutInvisible(child.textContent ?? "").replace(/^\n+|\s+$/g, "");
         if (code) push({ type: "code", text: code });
       } else if (/^h[1-6]$/.test(tag)) {
         flush(ctx);
@@ -221,6 +222,7 @@ export function extractArticle(html: string, url: string): Article {
   }
   let parsed: ReturnType<Readability["parse"]> = null;
   try {
+    removeHidden(document as unknown as Page);
     parsed = new Readability(document as unknown as Document, { charThreshold: 200 }).parse();
   } catch {
     parsed = null; // not a page it can read (an empty reply, say): the message below says what to do
