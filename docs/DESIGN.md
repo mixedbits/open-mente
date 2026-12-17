@@ -1628,7 +1628,7 @@ small menu beside it offers the other two.
   diagnosis, a source's vetting, a topic fit) are shown as steps where they are part of how something was made, and
   aren't built again from here.
 - Checks and exams measure the learner: their prompts are shown; building one again with the same or an edited
-  prompt is allowed only before it is started (open question).
+  prompt is allowed only before it is started, so a check measures the same thing once it is begun.
 
 ## 13k. The research tutor reads the whole copy, and changes it (planned; D138)
 
