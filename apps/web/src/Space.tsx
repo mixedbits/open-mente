@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import type { Estimate, GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
 import { CostHint, costText, modelsText, tokenRange } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
+import { SaveFromWindow, usePageSaved, type SaveTo } from "./SaveFromWindow.tsx";
 import { assumedBackground, backgroundGoal } from "./assumes.ts";
 import { useQueue } from "./queueContext.ts";
 
@@ -15,7 +16,7 @@ type MaterialInput = { url: string } | { title: string; text: string };
  * Something to study, three ways in: a link, a file, or pasted text. Used to start a space and to
  * add more material to one. Each way keeps what was put there, so switching by mistake loses nothing.
  */
-export function MaterialForm({ submit, onSubmit, onCancel }: { /** What the button says. */ submit: string; onSubmit: (input: MaterialInput) => Promise<void>; onCancel: () => void }) {
+export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What the button says. */ submit: string; /** Where a page saved from a window goes. */ saveTo: SaveTo; onSubmit: (input: MaterialInput) => Promise<void>; onCancel: () => void }) {
   const [how, setHow] = useState<"link" | "file" | "text">("link");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<{ title: string; text: string; truncated: number } | null>(null);
@@ -108,6 +109,7 @@ export function MaterialForm({ submit, onSubmit, onCancel }: { /** What the butt
         </label>
       )}
       {error && <p className="error-text" role="alert">{error}</p>}
+      {how === "link" && <SaveFromWindow to={saveTo} url={url} />}
       <p className="hint">Saving it costs nothing: no model is called until you ask the tutor something.</p>
       <div className="actions">
         <button type="submit" className="btn" disabled={!ready || busy}>{busy ? "Reading it…" : submit}</button>
@@ -126,6 +128,9 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
   // The link already has a space: say so and offer it, instead of landing there unexplained.
   const [existing, setExisting] = useState<string | null>(null);
   const [level, setLevel] = useState<SpaceDepth["id"]>("conversational");
+  usePageSaved((saved) => {
+    if (saved.isNew) onCreated(saved.slug);
+  });
   return (
     <section className="page space-new">
       <div className="page-head">
@@ -163,6 +168,7 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
         ) : (
           <MaterialForm
             submit="Open the space"
+            saveTo={{ depth: level }}
             onSubmit={async (input) => {
               const made = await api.createSpace({ ...input, depth: level });
               if (made.existing) setExisting(made.slug);
@@ -237,6 +243,11 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
   const [adding, setAdding] = useState(false);
   const { queueChanged } = useQueue();
   const reload = () => api.getSpace(goal.slug).then(setSpace);
+  usePageSaved((saved) => {
+    if (saved.slug !== goal.slug) return;
+    setAdding(false);
+    void reload().catch((e: Error) => setError(e.message));
+  });
 
   useEffect(() => {
     let live = true;
@@ -319,6 +330,7 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
         {adding ? (
           <MaterialForm
             submit="Add to this space"
+            saveTo={{ goal: goal.slug }}
             onCancel={() => setAdding(false)}
             onSubmit={async (input) => {
               const r = await api.addSpaceMaterial(goal.slug, input);

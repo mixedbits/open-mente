@@ -3,8 +3,9 @@ import { parseHTML } from "linkedom";
 import { StateError, type Store } from "../state/store.ts";
 import { removeHidden, visibleTex, withoutInvisible, type Page } from "./hidden.ts";
 import { addSource, confirmSource, getSource, SourceInputSchema, type LibrarySource } from "./library.ts";
-import { makeOriginal, isTooTangled, pagePicture, type PageFiles, type SavedFile } from "./original.ts";
+import { isTooTangled, makeOriginal, pagePicture, type PageFiles, type SavedFile } from "./original.ts";
 import { download, DownloadError, webUrl, type Download, type Fetch } from "./safe-fetch.ts";
+import { captionedTables, readTable, wordCount, type TableCell } from "./tables.ts";
 
 export type { Fetch } from "./safe-fetch.ts";
 
@@ -16,7 +17,8 @@ export type { Fetch } from "./safe-fetch.ts";
 
 export interface Block {
   /** "figure": an image; its text is how the page describes it (often nothing: the caption is the next block). */
-  type: "heading" | "paragraph" | "quote" | "code" | "item" | "figure";
+  type: "heading" | "paragraph" | "quote" | "code" | "item" | "figure" | "table";
+  /** What it says. A table's is the table in Markdown, under its caption. */
   text: string;
   /** Has formulas, as TeX between `$…$` (or `$$…$$` on their own line). */
   math?: true;
@@ -24,6 +26,10 @@ export interface Block {
   image?: number;
   /** Where a figure's image is on the web. Only while the copy is being made: never stored. */
   src?: string;
+  /** A table's caption, its rows, and how many of them at the top are headers (OV4). */
+  caption?: string;
+  rows?: TableCell[][];
+  head?: number;
 }
 
 /** An image saved with a copy. */
@@ -53,10 +59,10 @@ export const MAX_PAGE_BYTES = 6 * 1024 * 1024;
 const MAX_BLOCKS = 4000;
 const MAX_TEXT = 600_000;
 const clean = (t: string | null | undefined) => withoutInvisible(t ?? "").replace(/\s+/g, " ").trim();
-const words = (blocks: Block[]) => blocks.reduce((n, b) => n + (b.text.match(/\S+/g)?.length ?? 0), 0);
+const words = (blocks: Block[]) => blocks.reduce((n, b) => n + wordCount(b.text), 0);
 export const snapshotText = (blocks: Block[]) => blocks.filter((b) => b.text).map((b) => b.text).join("\n\n");
 
-type DomNode = { nodeType: number; nodeValue?: string | null; tagName?: string; textContent: string | null; childNodes: ArrayLike<DomNode>; getAttribute?: (name: string) => string | null };
+export type DomNode = { nodeType: number; nodeValue?: string | null; tagName?: string; textContent: string | null; childNodes: ArrayLike<DomNode>; getAttribute?: (name: string) => string | null; querySelector?: (selector: string) => unknown };
 
 /** Tags that start a new block of text. */
 const BLOCK = new Set("p div section article main aside header footer ul ol li table thead tbody tfoot tr dl dt dd details summary figure figcaption blockquote address hr center caption".split(" "));
@@ -96,14 +102,16 @@ function drawnText(math: DomNode): string {
  * The article's HTML as plain blocks: no markup is kept, so nothing from the page can run or restyle
  * the app. Every piece of text is kept once, in order: text runs are gathered until a block-level
  * tag starts or ends, wherever in the nesting that happens. Formulas become `$…$` (`$$…$$` when set
- * on their own line) and images become figure blocks that name where the image is.
+ * on their own line) and images become figure blocks that name where the image is. A table of data is
+ * one block; one that lays out the page is read as lines, its cells apart.
  */
 function toBlocks(html: string, pageUrl: string): Block[] {
   const { document } = parseHTML(`<!doctype html><html><body>${html}</body></html>`);
-  const out: Block[] = [];
+  let out: Block[] = [];
   let buf = "";
   let math = false;
   type Ctx = { quote: boolean; item: boolean; figure?: boolean };
+  const top: Ctx = { quote: false, item: false };
   const push = (block: Block) => {
     if (out.length < MAX_BLOCKS) out.push(block);
   };
@@ -149,6 +157,24 @@ function toBlocks(html: string, pageUrl: string): Block[] {
     };
     go(node);
     return { text: dollars(clean(text), has), math: has };
+  };
+  /** A piece of the page as blocks of its own, whatever is being gathered around it. */
+  const blocksIn = (node: DomNode): Block[] => {
+    const around = { out, buf, math };
+    [out, buf, math] = [[], "", false];
+    walk(node, top);
+    flush(top);
+    const inner = out;
+    ({ out, buf, math } = around);
+    return inner;
+  };
+  const figcaptions = captionedTables(document.body as unknown as DomNode);
+  const tableOfCaption = new Map([...figcaptions].map(([table, caption]) => [caption, table]));
+  const tables = new Map<DomNode, ReturnType<typeof readTable>>();
+  /** A table of data, read once; null when it is read as lines. */
+  const tableAt = (node: DomNode) => {
+    if (!tables.has(node)) tables.set(node, readTable(node, figcaptions.get(node), blocksIn));
+    return tables.get(node)!;
   };
   const walk = (node: DomNode, ctx: Ctx) => {
     for (const child of Array.from(node.childNodes)) {
@@ -200,6 +226,12 @@ function toBlocks(html: string, pageUrl: string): Block[] {
         // A table row reads as one line, its cells apart.
         buf += CELL;
         walk(child, ctx);
+      } else if (tag === "table" && tableAt(child)) {
+        flush(ctx);
+        const { block, figures } = tableAt(child)!;
+        [block, ...figures].forEach(push);
+      } else if (tableOfCaption.has(child) && tableAt(tableOfCaption.get(child)!)) {
+        flush(ctx); // the table has it
       } else if (BLOCK.has(tag)) {
         flush(ctx);
         const inner = { quote: ctx.quote || tag === "blockquote", item: tag === "li" ? true : tag === "blockquote" ? false : ctx.item, figure: ctx.figure || tag === "figure" };
@@ -208,7 +240,6 @@ function toBlocks(html: string, pageUrl: string): Block[] {
       } else walk(child, ctx);
     }
   };
-  const top = { quote: false, item: false };
   walk(document.body as unknown as DomNode, top);
   flush(top);
   return out;
@@ -220,6 +251,16 @@ export interface Article {
   site: string | null;
   published: string | null;
   blocks: Block[];
+}
+
+/**
+ * Readability takes an element whose class says "header" for the page's header and drops it. On a table the word is
+ * about its header row ("sticky-header" on Wikipedia, "ltx_guessed_headers" on arXiv), and the table is the article's.
+ */
+function keepTablesWithHeaders(document: Document): void {
+  for (const table of document.querySelectorAll("table[class*=header]")) {
+    table.setAttribute("class", (table.getAttribute("class") ?? "").replace(/\S*header\S*/g, ""));
+  }
 }
 
 /** The readable article in a page's HTML (Readability), or an error the learner can act on. */
@@ -235,6 +276,7 @@ export function extractArticle(html: string, url: string): Article {
   let parsed: ReturnType<Readability["parse"]> = null;
   try {
     removeHidden(document as unknown as Page);
+    keepTablesWithHeaders(document as unknown as Document);
     parsed = new Readability(document as unknown as Document, { charThreshold: 200 }).parse();
   } catch {
     parsed = null; // not a page it can read (an empty reply, say): the message below says what to do

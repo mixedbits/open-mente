@@ -5,6 +5,9 @@
 //! window at the gateway's web UI. Closing the window hides it; the app keeps
 //! running in the tray so the gateway (and later, the scheduler) stays alive.
 
+#[cfg(target_os = "macos")]
+mod capture;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -96,6 +99,11 @@ fn build_main_window(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .on_new_window(move |url, _features| {
+            // The app's page asks for a window to save a page from (OV5).
+            #[cfg(target_os = "macos")]
+            if capture::handle_request(&opener, &url) {
+                return NewWindowResponse::Deny;
+            }
             if is_external(&url) {
                 #[allow(deprecated)] // the shell plugin's opener; it's the plugin this app already ships
                 if let Err(err) = opener.shell().open(url.as_str(), None) {
@@ -273,6 +281,10 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
+                // A window a page was opened in to be saved really closes: its sign-ins go with it.
+                if window.label() != "main" {
+                    return;
+                }
                 api.prevent_close();
                 let _ = window.hide();
             }
