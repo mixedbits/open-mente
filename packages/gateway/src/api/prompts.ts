@@ -286,7 +286,8 @@ function targetFor(store: Store, kind: "lesson" | "plan", goalRef: string, conce
  * GET  /api/prompts/lesson?goal=&concept=&start=last|fresh|item&item= — the lesson writer's prompt to edit, as pieces
  * GET  /api/prompts/plan?goal=&start=last|fresh|item&item=              — the planner's
  *      `last`: the version there is (`available: false` with a reason when none was kept); `fresh`: what a fresh
- *      build would send now; `item`: the edit a queue item was built with (**Edit again**).
+ *      build would send now; `item`: the edit a queue item was built with (**Edit again**). With the name of the
+ *      learner whose profile it is made from.
  * POST /api/prompts/estimate { kind, goal, conceptId?, fromRecordId, system, user } — what building with these pieces
  *      costs, its input counted from their length.
  * No model is called.
@@ -301,7 +302,9 @@ export async function handlePrompts(deps: PromptsDeps, req: IncomingMessage, res
       const q = TargetQuery.parse(Object.fromEntries(url.searchParams));
       const target = targetFor(store, read[1] as "lesson" | "plan", q.goal, q.concept);
       const start = url.searchParams.get("start") ?? "last";
-      sendJson(res, 200, promptToEdit(deps, store, target, start, url.searchParams.get("item")));
+      // Whose profile a fresh prompt is made from, for the page to say so.
+      const learnerName = store.learnerOf(target.goal.id).name;
+      sendJson(res, 200, { ...promptToEdit(deps, store, target, start, url.searchParams.get("item")), learnerName });
       return true;
     }
     if (url.pathname === "/api/prompts/estimate" && req.method === "POST") {

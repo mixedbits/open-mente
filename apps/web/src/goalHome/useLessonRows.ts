@@ -103,12 +103,13 @@ export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, o
   };
   /**
    * "Build it again" (QL1): a new lesson in place of the one there is, built first; the queue's toast takes over.
-   * `context`: what the learner asked it to focus on (QF1). Returns why the queue refused it, or null.
+   * `context`: what the learner asked it to focus on (QF1). `prompt` (PX3): the writer's prompt chosen; none, a fresh
+   * one. Returns why the queue refused it, or null.
    */
-  const rebuild = async (c: { id: string }, context: string | null): Promise<string | null> => {
+  const rebuild = async (c: { id: string }, context: string | null, prompt?: api.PromptChoice): Promise<string | null> => {
     setQueueError(null);
     try {
-      setQueueView(await api.rebuildLesson(goal.slug, c.id, context));
+      setQueueView(await api.rebuildLesson(goal.slug, c.id, context, prompt));
       onQueued?.();
       return null;
     } catch (e) {

@@ -16,8 +16,10 @@ export interface RecordVersion {
   createdAt: string;
   /** The model that wrote the main step, as provider/model. */
   model: string | null;
-  /** How it was built: "fresh" for now. */
+  /** How it was built: "fresh", "same" (as last time) or "edited" (PX3). */
   how: string;
+  /** The version its prompt was taken from, while that one is kept. */
+  fromVersion?: number | null;
 }
 
 export interface StepTokens {

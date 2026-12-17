@@ -57,7 +57,7 @@ async function recordView(record: BuildRecord, config: Config, openrouter: OpenR
     if (step.costUsd === null) costUsd = null;
     else if (costUsd !== null) costUsd += step.costUsd;
   }
-  return { id: record.id, version: record.version, createdAt: record.createdAt, model: record.model, how: record.how, calls, tokens, costUsd, steps };
+  return { id: record.id, version: record.version, createdAt: record.createdAt, model: record.model, how: record.how, fromVersion: record.fromVersion, calls, tokens, costUsd, steps };
 }
 
 /** Kinds whose records are asked for by their goal (its id or its name in the address): the latest one is shown. */

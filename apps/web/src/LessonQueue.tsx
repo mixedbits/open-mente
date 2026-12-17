@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PromptFailureActions } from "./PromptChoice.tsx";
 import * as api from "./api.ts";
 import type { Estimate, LearnerRef, LessonQueueView, QueueItem } from "./api.ts";
 import { ActionCost, useActionEstimates, useGoalEstimate, type ActionEstimates } from "./CostEstimate.tsx";
@@ -29,6 +30,12 @@ function retryEstimate(item: QueueItem, costs: ActionEstimates | null) {
   // (A check's cost is shown where it is started, on its page.)
   if (isCheckpoint(item)) return undefined;
   return costs?.session;
+}
+
+/** What building a lesson or a roadmap fresh costs (PX3). */
+function freshCost(item: QueueItem, costs: ActionEstimates | null) {
+  if (isPlan(item)) return costs?.plan;
+  return retryEstimate(item, costs);
 }
 
 /** What making a worksheet again costs (WQ1), from what was asked for: how many concepts, how many problems. */
@@ -171,6 +178,8 @@ export function LessonQueue({
                       <RetryCost item={item} costs={costs} />
                     </>
                   )}
+                  {/* Built with an edited prompt that failed (PX3): edit it again, or build it fresh. */}
+                  {mine && <PromptFailureActions item={item} cost={freshCost(item, costs)} act={act} />}
                   {actions.move && (
                     <>
                       <button type="button" className="btn ghost small" aria-label={`Move ${aboutWhat(item)} sooner`} title="Sooner" disabled={!canMove(view, item, -1)} onClick={() => act(api.moveQueuedLesson(item.id, -1))}>

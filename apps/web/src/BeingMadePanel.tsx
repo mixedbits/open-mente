@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Estimate, QueueItem } from "./api.ts";
 import { ActionCost } from "./CostEstimate.tsx";
 import { ModelOutputButton } from "./ModelOutputButton.tsx";
+import { offersEditAgain, PromptFailureActions } from "./PromptChoice.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
 import { PUT_BACK_LABEL, takenOutText, type ItemProgress } from "./queueItems.ts";
 
@@ -62,6 +63,12 @@ export function CouldntBeMadePanel({ title, progress, message, cost, onRetry }: 
         <div className="actions">
           <button type="button" className="btn secondary" onClick={onRetry}>Try again</button>
           <ActionCost estimate={cost} />
+        </div>
+      )}
+      {/* Built with an edited prompt (PX3): edit it again, or build it fresh. */}
+      {progress && offersEditAgain(progress.item) && (
+        <div className="actions">
+          <PromptFailureActions item={progress.item} cost={cost} />
         </div>
       )}
     </div>

@@ -23,3 +23,4 @@ export * from "./api/advisor.ts";
 export * from "./api/queue.ts";
 export * from "./api/reportCards.ts";
 export * from "./api/records.ts";
+export * from "./api/prompts.ts";

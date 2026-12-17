@@ -53,6 +53,8 @@ export interface RecordVersion {
   createdAt: string;
   model: string | null;
   how: string;
+  /** The version its prompt was taken from (PX3), while that one is kept. */
+  fromVersion: number | null;
 }
 
 /** One version with its steps, their text read back. */
@@ -100,6 +102,7 @@ interface RecordRow {
   plan_id: number | null;
   version: number;
   how: string;
+  from_record_id: number | null;
   model: string | null;
   steps: string;
   created_at: string;
@@ -329,12 +332,18 @@ export function anyRecordOfSession(db: Db, sessionId: string): BuildRecord | nul
 export function versionsOf(db: Db, record: BuildRecord): RecordVersion[] {
   const subject = db.get<{ subject: string }>("SELECT subject FROM build_records WHERE id = ?", record.id)!.subject;
   return db
-    .all<{ id: number; version: number; created_at: string; model: string | null; how: string }>(
-      "SELECT id, version, created_at, model, how FROM build_records WHERE kind = ? AND subject = ? ORDER BY version DESC",
+    .all<{ id: number; version: number; created_at: string; model: string | null; how: string; from_record_id: number | null }>(
+      "SELECT id, version, created_at, model, how, from_record_id FROM build_records WHERE kind = ? AND subject = ? ORDER BY version DESC",
       record.kind,
       subject,
     )
-    .map((r) => ({ id: r.id, version: r.version, createdAt: r.created_at, model: r.model, how: r.how }));
+    .map((r) => ({ id: r.id, version: r.version, createdAt: r.created_at, model: r.model, how: r.how, fromVersion: versionOfRecord(db, r.from_record_id) }));
+}
+
+/** The version a record is, by its id; null when none is named or it isn't kept any more. */
+function versionOfRecord(db: Db, id: number | null): number | null {
+  if (id === null) return null;
+  return db.get<{ version: number }>("SELECT version FROM build_records WHERE id = ?", id)?.version ?? null;
 }
 
 /** One version of the same subject as `record`, by its number; null when it isn't kept. */
@@ -365,6 +374,7 @@ function readRecord(db: Db, row: RecordRow): BuildRecord {
     planId: row.plan_id,
     version: row.version,
     how: row.how,
+    fromVersion: versionOfRecord(db, row.from_record_id),
     model: row.model,
     createdAt: row.created_at,
     steps,

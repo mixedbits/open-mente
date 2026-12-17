@@ -36,15 +36,18 @@ export function modelName(ref: string | null): string {
   return ref.slice(slash + 1);
 }
 
-/** "Built fresh", as the summary says how a version was made. */
-function howText(how: string): string {
+/** "Built fresh", "Same as last time", "Edited, from version 2", as the summary says how a version was made. */
+export function howText(how: string, fromVersion: number | null | undefined): string {
   if (how === "fresh") return "Built fresh";
+  if (how === "same") return "Same as last time";
+  if (how === "edited" && fromVersion) return `Edited, from version ${fromVersion}`;
+  if (how === "edited") return "Edited";
   return how;
 }
 
 /** The summary under the versions: "Built fresh · claude-haiku-5-5 · 3 calls · $0.04". */
 export function summaryLine(record: BuildRecordView): string {
-  const parts = [howText(record.how), modelName(record.model), `${record.calls} ${record.calls === 1 ? "call" : "calls"}`];
+  const parts = [howText(record.how, record.fromVersion), modelName(record.model), `${record.calls} ${record.calls === 1 ? "call" : "calls"}`];
   if (record.costUsd !== null) parts.push(formatUsd(record.costUsd));
   return parts.join(" · ");
 }

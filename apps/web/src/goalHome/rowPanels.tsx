@@ -1,5 +1,6 @@
-import type { ConceptView } from "../api.ts";
+import type { ConceptView, PromptChoice } from "../api.ts";
 import { ActionCost } from "../CostEstimate.tsx";
+import { PromptChoiceControl, PromptEditorDialog, startFor, usePromptChoice } from "../PromptChoice.tsx";
 import type { BuildAgain, RowTools } from "./rowTools.ts";
 import { FOCUS_PLACEHOLDER } from "./UpNext.tsx";
 
@@ -92,19 +93,27 @@ export function BreakDownPanel({ c, breaking, breakDown: { setBreaking, breakDow
 }
 
 /**
- * Under a concept's row: "Build it again" (QL1), with what the new lesson should focus on (QF1). Left empty, the
- * lesson is built with no focus.
+ * Under a concept's row: "Build it again" (QL1), with what the new lesson should focus on (QF1), and the writer's
+ * prompt (PX3): fresh (as before), the same as last time, or edited. Left empty, the lesson is built with no focus.
  */
 export function BuildAgainPanel({ c, again, rows }: { c: ConceptView; again: BuildAgain; rows: RowTools }) {
   const { setAgain } = rows.buildAgain;
+  const prompts = usePromptChoice({ kind: "lesson", goal: rows.goal.slug, conceptId: c.id });
   const close = () => setAgain(null);
   // Closed once the queue has it; refused, it stays open with what was typed and why.
   const build = async () => {
     setAgain({ ...again, busy: true, error: null });
-    const error = await rows.lessons.rebuild(c, again.focus.trim() || null);
+    const error = await rows.lessons.rebuild(c, again.focus.trim() || null, prompts.choice);
     if (error) setAgain({ ...again, busy: false, error });
     else close();
   };
+  // An edited prompt: the focus box doesn't apply (the edit says what it is to be).
+  const buildEdited = async (choice: PromptChoice) => {
+    const error = await rows.lessons.rebuild(c, null, choice);
+    if (!error) close();
+    return error;
+  };
+
   let whatHappens = "gets a new lesson in place of this one, built first: this one stays until you start the new one.";
   if (again.replacedAtOnce) whatHappens = "gets a new lesson in place of this one, built first.";
   return (
@@ -129,6 +138,17 @@ export function BuildAgainPanel({ c, again, rows }: { c: ConceptView; again: Bui
           onChange={(e) => setAgain({ ...again, focus: e.target.value })}
         />
       </label>
+      <PromptChoiceControl how={prompts.how} onPick={prompts.pick} same={prompts.same} what="lesson" learnerName={prompts.learnerName} />
+      {prompts.editing && (
+        <PromptEditorDialog
+          target={{ kind: "lesson", goal: rows.goal.slug, conceptId: c.id }}
+          about={`a new lesson for "${c.title}"`}
+          start={startFor(prompts.same)}
+          same={prompts.same}
+          onBuild={buildEdited}
+          onClose={() => prompts.setEditing(false)}
+        />
+      )}
       {again.error && <p className="error-text" role="alert">{again.error}</p>}
       <div className="actions">
         <button type="button" className="btn secondary small" disabled={again.busy} onClick={() => void build()}>Build it again</button>

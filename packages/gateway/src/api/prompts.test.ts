@@ -173,6 +173,7 @@ describe("the prompt to edit (PX3)", () => {
     expect(last).toMatchObject({ available: true, recordId: latestLesson().id });
     const chip = last.user.find((p) => "material" in p);
     expect(chip).toMatchObject({ label: "source", words: 11 });
+    expect((last as unknown as { learnerName: string }).learnerName).toBe("Ada");
     expect(last.tokens).toBeGreaterThan(100);
     const fresh = (await getJson<ToEdit>(`/api/prompts/lesson?goal=${goalId}&concept=${conceptId}&start=fresh`)).body;
     expect(fresh).toMatchObject({ available: true, recordId: null, version: null });
@@ -210,6 +211,10 @@ describe("building a lesson again with the prompt chosen (PX3)", () => {
     expect(sent[0]!.user).toContain("<<<source\nWater moves across a membrane toward the side with more solute.\nsource>>>");
     const after = latestLesson();
     expect(after).toMatchObject({ how: "edited", from_record_id: before.id });
+    // Its page says so: edited, from the version it was taken from.
+    const page = (await getJson<{ versions: { how: string; fromVersion: number | null }[] }>(`/api/records/lesson/${after.session_id}?steps=0`)).body;
+    const fromVersion = store.db.get<{ version: number }>("SELECT version FROM build_records WHERE id = ?", before.id)!.version;
+    expect(page.versions[0]).toMatchObject({ how: "edited", fromVersion });
     const labels = (JSON.parse(after.steps) as { kind: string; label: string }[]).filter((s) => s.kind === "code").map((s) => s.label);
     expect(labels).toContain("Prove the check questions");
   });
