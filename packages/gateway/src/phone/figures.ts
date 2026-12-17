@@ -5,18 +5,38 @@ import { geometryBlocks } from "../draw/geometry-blocks.ts";
 /** A geometry figure of a question, drawn for the phone, with the statements it was drawn from (how the page finds it). */
 export type PhoneFigure = Drawn & { block: string };
 
-/**
- * The geometry figures in a question's prompt, drawn here (GM2): the phone page has no gateway to ask, so they go to it
- * with the question, encrypted like the rest of it. A block that can't be drawn is left out, and the phone shows it as
- * written. The SVG is the gateway's own drawing: nothing of the block is in it but cleaned, escaped labels.
- */
-export function phoneFigures(prompt: string): PhoneFigure[] {
+/** The most figures a question sends: a problem gives one; the rest are shown as written. */
+export const FIGURES_MAX = 3;
+/** How many questions' figures are kept drawn: the phone asks for its questions every few seconds. */
+const CACHE_MAX = 50;
+const drawnFor = new Map<string, PhoneFigure[]>();
+
+function drawFigures(prompt: string): PhoneFigure[] {
   const figures: PhoneFigure[] = [];
   for (const written of geometryBlocks(prompt)) {
+    if (figures.length >= FIGURES_MAX) break;
     const block = written.trim();
     if (figures.some((f) => f.block === block)) continue;
     const drawn = geometryIn(block);
     if (drawn) figures.push({ block, ...drawn });
   }
+  return figures;
+}
+
+/**
+ * The geometry figures in a question's prompt, drawn here (GM2): the phone page has no gateway to ask, so they go to it
+ * with the question, encrypted like the rest of it. A block that can't be drawn is left out, and the phone shows it as
+ * written. The SVG is the gateway's own drawing: nothing of the block is in it but cleaned, escaped labels. Kept by
+ * prompt, the oldest forgotten first, so the phone's asking again doesn't draw them again.
+ */
+export function phoneFigures(prompt: string): PhoneFigure[] {
+  const kept = drawnFor.get(prompt);
+  if (kept) return kept;
+  const figures = drawFigures(prompt);
+  if (drawnFor.size >= CACHE_MAX) {
+    const oldest = drawnFor.keys().next().value;
+    if (oldest !== undefined) drawnFor.delete(oldest);
+  }
+  drawnFor.set(prompt, figures);
   return figures;
 }

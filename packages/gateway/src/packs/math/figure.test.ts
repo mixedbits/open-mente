@@ -48,6 +48,65 @@ describe("a problem's figure (GM2)", () => {
     for (const item of leaks) expect(figureProblem(item) ?? "kept", item.prompt).toMatch(/gives the answer away/);
   });
 
+  it("compares numbers by value, however the answer and the label write them", () => {
+    const square = "A = (0, 0)\nB = (4, 0)\nC = (4, 4)\nD = (0, 4)\npolygon A B C D";
+    const shown = (label: string) => `What is it?\n\n${fence(`${square}\ntext (2, 2): ${label}`)}`;
+    const same: [string, string][] = [
+      ["1/2", "0.5 m"],
+      ["15/2", "7.5 cm"],
+      ["0.5", "1/2 m"],
+      ["0.5", ".5 m"],
+      ["3/4", "¾ shaded"],
+      ["2.5", "2,5 cm"],
+    ];
+    for (const [answer, label] of same) expect(figureProblem(numeric(shown(label), answer)) ?? "kept", `${answer} in ${label}`).toMatch(/gives the answer away/);
+    // A number inside a longer one is a different number: kept.
+    const other: [string, string][] = [
+      ["2", "4√2"],
+      ["2", "scale 1/2"],
+      ["3", "π/3"],
+      ["2", "-2"],
+      ["5", "2,5 cm"],
+    ];
+    for (const [answer, label] of other) expect(figureProblem(numeric(shown(label), answer)), `${answer} in ${label}`).toBeNull();
+    // A title's figure number is not a value it gives.
+    expect(figureProblem(numeric(`What is it?\n\n${fence(`title: Figure 1\n${square}`)}`, "1"))).toBeNull();
+  });
+
+  it("finds π, a point's coordinates and a multiple of π with its unit, and reads LaTeX options", () => {
+    const circle = "O = (0, 0)\ncircle O radius 2";
+    expect(figureProblem(numeric(`Find the ratio.\n\n${fence(`${circle}\ntext (0, 1): π`)}`, "pi"))).toMatch(/gives the answer away/);
+    expect(figureProblem(numeric(`Find the midpoint.\n\n${fence("A = (0, 0)\nB = (8, 4)\nsegment A B\ntext (4, 2): M(4, 2)")}`, "(4, 2)"))).toMatch(/gives the answer away/);
+    expect(figureProblem(numeric(`Find the area.\n\n${fence(`${circle}\ntext (0, 1): 4 π cm²`)}`, "4*pi"))).toMatch(/gives the answer away/);
+    // A different multiple of π, or π over something, is kept.
+    expect(figureProblem(numeric(`Find the area.\n\n${fence(`${circle}\ntext (0, 1): 14 π cm²`)}`, "4*pi"))).toBeNull();
+    expect(figureProblem(numeric(`Find the angle.\n\n${fence(`${circle}\ntext (0, 1): π/3`)}`, "pi"))).toBeNull();
+    const half = choice(`Which fraction is shaded?\n\n${fence(`${circle}\ntext (0, 1): 1/2`)}`, ["$\\frac{1}{2}$", "$\\frac{1}{3}$", "$\\frac{1}{4}$", "$\\frac{2}{3}$"], null, 0);
+    expect(figureProblem(half)).toMatch(/gives the answer away/);
+  });
+
+  it("keeps a problem whose given value equals the answer when the figure marks the unknown", () => {
+    const kept = [
+      // An isosceles triangle: one base angle given, the other asked for.
+      numeric(`Find $x$.\n\n${fence("A = (0, 0)\nB = (6, 0)\nC = (3, 3.6)\npolygon A B C\nequal C A, C B\nangle C A B: 50°\nangle A B C: x")}`, "50"),
+      // Equal sides: one given, its equal asked for.
+      numeric(`Find $x$.\n\n${fence("A = (0, 0)\nB = (6, 0)\nC = (3, 4)\npolygon A B C\nequal C A, C B\nside C A: 5 cm\nside C B: x")}`, "5"),
+      // An equilateral triangle's angles.
+      numeric(`Find the marked angle.\n\n${fence("A = (0, 0)\nB = (4, 0)\nC = (2, 3.46)\npolygon A B C\nequal A B, B C, C A\nangle C A B: 60°\nangle A B C: ?")}`, "60"),
+      // Vertical angles.
+      numeric(`Find $θ$.\n\n${fence("A = (-3, -1)\nB = (3, 1)\nC = (-3, 1)\nD = (3, -1)\nO = (0, 0)\nsegment A B\nsegment C D\nangle C O A: 37°\nangle D O B: θ")}`, "37"),
+      // Radii of one circle.
+      numeric(`Find $r$.\n\n${fence("O = (0, 0)\nA = (3, 0)\nB = (0, 3)\ncircle O radius 3\nsegment O A\nsegment O B\nside O A: 3 cm\nside O B: r")}`, "3"),
+    ];
+    for (const item of kept) expect(figureProblem(item), item.prompt).toBeNull();
+    // Still dropped when what the figure says outright holds the answer.
+    const said = numeric(`Find $x$.\n\n${fence("A = (0, 0)\nB = (6, 0)\nC = (3, 3.6)\npolygon A B C\nangle C A B: 50°\nangle A B C: x\ntext (3, 1): x = 50°")}`, "50");
+    expect(figureProblem(said)).toMatch(/gives the answer away/);
+    // With no unknown marked, the same equal value is dropped: the figure may be showing the answer.
+    const unmarked = numeric(`Find the other base angle.\n\n${fence("A = (0, 0)\nB = (6, 0)\nC = (3, 3.6)\npolygon A B C\nangle C A B: 50°\nangle A B C: 50°")}`, "50");
+    expect(figureProblem(unmarked)).toMatch(/gives the answer away/);
+  });
+
   it("drops a multiple-choice problem whose figure shows the correct option or its value", () => {
     const options = ["$24$ cm²", "$32$ cm²", "$48$ cm²", "$12$ cm²"];
     const values = ["24", "32", "48", "12"];
