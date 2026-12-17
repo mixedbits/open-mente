@@ -65,6 +65,8 @@ const ITEMS = [1, 2, 3, 4, 5, 6, 7].map((k) => ({
 const calls: string[] = [];
 /** What each model call was sent, as JSON. */
 const messagesSeen: string[] = [];
+/** The instructions each model call was given. */
+const systemsSeen: string[] = [];
 function reply(ctx: Context): string {
   const sys = ctx.systemPrompt ?? "";
   if (sys.includes("writing the explanation for one lesson")) return "```json\n" + JSON.stringify(LESSON) + "\n```";
@@ -83,6 +85,7 @@ const streamer: Streamer = {
     (async function* (): AsyncGenerator<StreamEvent> {
       calls.push((ctx.systemPrompt ?? "").slice(0, 40));
       messagesSeen.push(JSON.stringify(ctx.messages));
+      systemsSeen.push(ctx.systemPrompt ?? "");
       yield { type: "text_delta", delta: reply(ctx) };
       yield { type: "done", reason: "stop" };
     })(),
@@ -298,7 +301,7 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect((await fetch(`${base}/api/sessions/nope`)).status).toBe(404);
   });
 
-  it("is open-book once finished: its tutor still answers, in the same conversation; nothing else is done again (LS3)", async () => {
+  it("is open-book once finished: its tutor still answers, in the same conversation; a problem can still be reported; its check isn't taken again (LS3)", async () => {
     const before = store.tutorMessages(sessionId).length;
     const reply = await (await post(`/api/sessions/${sessionId}/ask`, { question: "Why does the inner derivative appear?", quote: "multiply by the inner derivative" })).text();
     expect(reply).toContain("event: done");
@@ -306,8 +309,34 @@ describe("a study session", { timeout: 180_000 }, () => {
     // Read again, the lesson shows the conversation with it.
     const r = await (await fetch(`${base}/api/sessions/${sessionId}`)).json();
     expect(r.session.messages.at(-2).text).toContain("Why does the inner derivative appear?");
+    // A problem in its explanation can still be reported: not refused as a lesson not under way.
+    expect((await post(`/api/sessions/${sessionId}/report`, { quote: "x", problem: "y" })).status).not.toBe(409);
     expect((await post(`/api/sessions/${sessionId}/check`, { index: 0, answer: "x" })).status).toBe(409);
     expect((await post(`/api/sessions/${sessionId}/step`, { step: "learn" })).status).toBe(409);
+  });
+
+  it("keeps a check of the goal open meanwhile from a finished lesson's tutor, as from the practice tutor (LS3)", async () => {
+    const goal = store.getGoal(goalSlug)!;
+    const assessmentId = "a-open-book";
+    store.db.run("INSERT INTO assessments (id, goal_id, kind, status, concept_ids, created_at) VALUES (?, ?, 'checkpoint', 'open', '[]', ?)", assessmentId, goal.id, NOW.toISOString());
+    const itemId = store.addItem(chain, "math", "short", { type: "short", prompt: "Differentiate sin(7x) and say why.", rubric: ["7cos(7x)"], solution: "7cos(7x)", hints: [], difficulty: 2 }, 2, null);
+    store.db.run("UPDATE items SET assessment_id = ? WHERE id = ?", assessmentId, itemId);
+    const asked = { question: "How do I differentiate sin(7x)?" };
+    try {
+      // Strict: checks are closed-book, so the tutor waits for it, and nothing is kept.
+      const before = store.tutorMessages(sessionId).length;
+      expect((await post(`/api/sessions/${sessionId}/ask`, asked)).status).toBe(409);
+      expect(store.tutorMessages(sessionId).length).toBe(before);
+      // Relaxed: it answers, told the check's questions so it hints at none of them.
+      store.db.run("UPDATE goals SET mode = 'relaxed' WHERE id = ?", goal.id);
+      systemsSeen.length = 0;
+      expect(await (await post(`/api/sessions/${sessionId}/ask`, asked)).text()).toContain("event: done");
+      expect(systemsSeen.at(-1)).toContain("Differentiate sin(7x) and say why.");
+    } finally {
+      store.db.run("UPDATE goals SET mode = 'strict' WHERE id = ?", goal.id);
+      store.db.run("UPDATE items SET assessment_id = NULL WHERE id = ?", itemId);
+      store.db.run("DELETE FROM assessments WHERE id = ?", assessmentId);
+    }
   });
 
   it("bills every model call of the session to its goal and session", async () => {

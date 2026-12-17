@@ -1,10 +1,12 @@
 import type { ReactNode, RefObject } from "react";
 import * as api from "../api.ts";
-import type { PastLessonView } from "../api.ts";
+import type { PastLessonView, SessionView } from "../api.ts";
+import { useActionEstimates } from "../CostEstimate.tsx";
 import { HighlightNote } from "../HighlightNote.tsx";
 import { PanelResizer, useLessonPanel } from "../LessonPanel.tsx";
 import { anchorOf, useNoteMarks } from "../marks.ts";
 import { NoteChoices } from "../NoteChoices.tsx";
+import { ReportProblem } from "../ReportProblem.tsx";
 import { TutorDrawer } from "../TutorDrawer.tsx";
 import { GraphDrawer, NotesDrawer } from "./drawers.tsx";
 import { LessonRail } from "./LessonRail.tsx";
@@ -25,18 +27,19 @@ interface PastLessonTools {
 
 /**
  * A finished lesson read again is open-book (LS3): as while it was taken, a passage selected in it can be put to the
- * lesson's own tutor (the same conversation, which knows the lesson), noted in the goal's notebook, or graphed, and
- * the passages noted from it are marked in its text. The strip at the side holds the tutor, the Notes and the Graph.
- * Reading it is free; a question to the tutor costs what a reply costs. Nothing of the lesson is done again.
+ * lesson's own tutor (the same conversation, which knows the lesson), noted in the goal's notebook, graphed, or
+ * reported as a problem (and the explanation corrected), and the passages noted from it are marked in its text. The strip at the side holds the tutor, the Notes and the Graph.
+ * Reading it is free; a question to the tutor, or a report, costs what its call costs. Its check isn't taken again.
  */
-export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slug: string) => void): PastLessonTools {
+export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slug: string) => void, onLessonChanged: (session: SessionView) => void): PastLessonTools {
   const session = view?.session ?? null;
   const slug = view?.goal.slug ?? "";
   const focus = session?.blueprint.focus ?? null;
   const panels = useSidePanels();
   const { tutorOpen, setTutorOpen, graph, setGraph, notes, setNotes } = panels;
   const { notebookId, saved, lessonText, setSavedSeq, added, setAdded } = useGoalNotes(slug, notes);
-  const { quote, setQuoteText, setQuote, pick, setPick, noting, setNoting } = useHighlight();
+  const { quote, setQuoteText, setQuote, pick, setPick, noting, setNoting, reporting, setReporting } = useHighlight();
+  const costs = useActionEstimates();
   // Passages noted from this lesson's text (or an earlier lesson on the same concept) are marked in it.
   const here = saved.filter((n) => n.quote && n.origin?.kind === "session" && (n.origin.sessionId === session?.id || (!!focus && n.origin.conceptId === focus.conceptId)));
   const marks = useNoteMarks(
@@ -63,6 +66,11 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
     const root = lessonText.current;
     const inText = !!root && !!sel && sel.rangeCount > 0 && root.contains(sel.anchorNode) && root.contains(sel.focusNode);
     setNoting({ text: picked.text, x: picked.mid, top: picked.top, bottom: picked.bottom, anchor: inText ? anchorOf(root, sel.getRangeAt(0)) : null });
+    setPick(null);
+  }
+  /** Report the selection as wrong. */
+  function reportPicked(picked: Picked) {
+    setReporting({ text: picked.text, x: picked.mid, top: picked.top, bottom: picked.bottom });
     setPick(null);
   }
   /** Graph the selection, a formula. */
@@ -112,7 +120,10 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
         onGraph={panels.toggleGraph}
         onWorksheet={() => {}}
       />
-      {pick && <SelectionButtons pick={pick} notebookId={notebookId} noting={!!noting} canReport={false} onAsk={askPicked} onNote={notePicked} onReport={() => {}} onGraph={graphPicked} />}
+      {pick && <SelectionButtons pick={pick} notebookId={notebookId} noting={!!noting} canReport={pick.lesson && !reporting} onAsk={askPicked} onNote={notePicked} onReport={reportPicked} onGraph={graphPicked} />}
+      {reporting && (
+        <ReportProblem key={reporting.text} sessionId={session.id} quote={reporting.text} at={reporting} estimate={costs?.report} onDone={onLessonChanged} onClose={() => setReporting(null)} />
+      )}
       <NoteChoices at={marks.choices} onOpen={panels.openNote} onClose={marks.closeChoices} />
       {marks.tip && <div className="note-mark-tip" role="tooltip" style={{ left: Math.max(8, Math.min(marks.tip.x + 12, window.innerWidth - 300)), top: Math.min(marks.tip.y + 18, window.innerHeight - 110) }}>{marks.tip.text}</div>}
       {noting && notebookId && (

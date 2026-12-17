@@ -130,11 +130,22 @@ function instructionsFor(store: Store, goal: Goal, concept: Concept | null, body
     if (!questions) throw new HttpError(409, "exam_closed", "This check isn't open.");
     return checkTutorInstructions(store, goal, questions);
   }
+  const guard = openCheckGuard(store, goal);
+  if (!guard) return tutorInstructions(store, goal, concept);
+  return [tutorInstructions(store, goal, concept), guard].join("\n");
+}
+
+/**
+ * What a tutor outside a check is told while a check of this goal is open (CT2): that check's questions, so it answers and
+ * hints at none of them; nothing when no check is open. Where checks are closed-book, the tutor waits for it instead.
+ * The practice tutor and a finished lesson's tutor (LS3) both use it.
+ */
+export function openCheckGuard(store: Store, goal: Goal): string | null {
   const checkOpen = store.db.get("SELECT 1 AS open FROM assessments WHERE goal_id = ? AND status = 'open'", goal.id) !== undefined;
   if (checkOpen && needsPledge(goal)) throw new HttpError(409, "exam_open", "A check of this goal is waiting, and this goal asks you to answer on your own: the tutor is here again once it is finished.");
   const waiting = waitingCheckQuestions(store, goal);
-  if (waiting.length === 0) return tutorInstructions(store, goal, concept);
-  return [tutorInstructions(store, goal, concept), waitingCheckGuard(waiting)].join("\n");
+  if (waiting.length === 0) return null;
+  return waitingCheckGuard(waiting);
 }
 
 /**
