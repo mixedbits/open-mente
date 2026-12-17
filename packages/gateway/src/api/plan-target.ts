@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { loadConfig, type Config } from "../config.ts";
+import { withBuildRecord } from "../models/build-record.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { generateExtension, headroom } from "../planner/extend.ts";
 import { requiredDependents, suggestLowering } from "../planner/lower.ts";
 import { PlannerError } from "../planner/planner.ts";
 import { linkSpaceSections } from "../space/recommend.ts";
 import { checkPath, linkPath, planningChars, planningRules, planningSources } from "../space/space.ts";
+import { keepRecord } from "../state/build-records.ts";
 import { StateError, type Goal, type PlanView, type Store } from "../state/store.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -89,7 +91,8 @@ async function proposeAdditions(
   const feedback = body.feedback ?? null;
   const targetNote = body.targetNote ?? null;
   const mastered = new Set(store.concepts(goal.id).filter((c) => atLeastProficient(c.status)).map((c) => c.title));
-  const result = await generateExtension({
+  // Every step of proposing them is recorded (PX2), and kept with them once they are saved.
+  const built = await withBuildRecord(() => generateExtension({
     streamer: ctx.deps.streamer,
     config,
     goal,
@@ -103,7 +106,8 @@ async function proposeAdditions(
     ...spaceMaterial(store, goal, body.targetLevel),
     signal,
     onProgress: throttleWriting((p) => send("progress", p)),
-  });
+  }));
+  const result = built.value;
   const extension = store.saveExtension(goal.id, {
     targetLevel: body.targetLevel,
     targetNote,
@@ -112,6 +116,7 @@ async function proposeAdditions(
     attempts: result.attempts,
     feedback,
   });
+  keepRecord(store.db, { kind: "extension", goalId: goal.id, subject: goal.id, extensionId: extension.id, model: result.model, steps: built.steps });
   store.addJournal(goal.id, "plan", `Additions for a ${body.targetLevel} target proposed by ${result.model}.`);
   return extension;
 }

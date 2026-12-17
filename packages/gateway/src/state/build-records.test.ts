@@ -1,10 +1,12 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BuildStep } from "../models/build-record.ts";
-import { latestPlanRecord, recordOfPlan, recordOfSession, saveBuildRecord, TEXT_CAP, textPieces, versionOf, versionsOf, VERSIONS_KEPT } from "./build-records.ts";
+import { forgetUnusedTexts, keepPracticeRecord, latestPlanRecord, recordOf, recordOfPlan, recordOfSession, saveBuildRecord, TEXT_CAP, textPieces, versionOf, versionsOf, VERSIONS_KEPT } from "./build-records.ts";
 import { statePath } from "./db.ts";
+import { MIGRATIONS } from "./migrations.ts";
 import { Store } from "./store.ts";
 
 // How a lesson or a roadmap was made (PX1): kept by version, its long text once.
@@ -139,5 +141,65 @@ describe("a build's record (PX1)", () => {
     const other = store.addLearner({ name: "Grace", language: "en", timezone: "UTC", slots: [] });
     store.switchLearner(other.id);
     expect(recordOfSession(store.db, sessionId)).toBeNull();
+  });
+});
+
+describe("records of everything else (PX2)", () => {
+  it("marks a batch's problems with its record, and goes with their concept", () => {
+    const ids = [1, 2].map((k) => store.addItem(conceptId, "history", "short", { prompt: `Q${k}` }, 2, "m/x"));
+    keepPracticeRecord(store.db, { goalId, conceptId, model: "m/x", steps: steps(`Write problems. ${MATERIAL}`) }, ids);
+    const recordId = store.item(ids[0]!).recordId!;
+    expect(store.item(ids[1]!).recordId).toBe(recordId);
+    expect(recordOf(store.db, "practice", String(recordId))).toMatchObject({ kind: "practice", version: 1 });
+    // A batch with no problems keeps nothing.
+    keepPracticeRecord(store.db, { goalId, conceptId, model: "m/x", steps: [] }, []);
+    expect(count("build_records")).toBe(1);
+    store.db.run("DELETE FROM concepts WHERE id = ?", conceptId);
+    expect(count("build_records")).toBe(0);
+  });
+
+  it("keeps a syllabus's record with no goal, readable by every learner", () => {
+    const subfield = "sf1";
+    store.db.run("INSERT INTO subfields (id, field, name, ladder, created_at) VALUES (?, 'Mathematics', 'Topology', 'academic', ?)", subfield, new Date().toISOString());
+    saveBuildRecord(store.db, { kind: "syllabus", goalId: null, subject: subfield, subfieldId: subfield, model: "m/x", steps: steps("Write the syllabus.") });
+    store.switchLearner(store.addLearner({ name: "Grace", language: "en", timezone: "UTC", slots: [] }).id);
+    expect(recordOf(store.db, "syllabus", subfield)).toMatchObject({ goalId: null, version: 1 });
+    store.db.run("DELETE FROM subfields WHERE id = ?", subfield);
+    expect(count("build_records")).toBe(0);
+  });
+});
+
+describe("migration 67: records of everything else (PX2)", () => {
+  it("keeps the records already kept, with their text, and takes the new kinds", () => {
+    const path = join(home, "before-px2.sqlite");
+    const raw = new DatabaseSync(path);
+    raw.exec("PRAGMA foreign_keys = ON;");
+    for (const sql of MIGRATIONS.slice(0, 66)) raw.exec(sql);
+    raw.exec(`PRAGMA user_version = 66;
+      INSERT INTO learners (id, name, language, timezone, current, created_at, updated_at) VALUES ('l1', 'Ada', 'en', 'UTC', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+      INSERT INTO goals (id, slug, kind, statement, weekly_hours, target_level, mode, language, learner_id, created_at, updated_at)
+        VALUES ('g1', 'biology', 'competence', 'Biology', 3, 'working', 'relaxed', 'en', 'l1', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+      INSERT INTO concepts (id, goal_id, title, pack, mastery_criteria, position) VALUES ('c1', 'g1', 'Osmosis', 'general', 'x', 0);
+      INSERT INTO sessions (id, goal_id, status, inputs_hash, blueprint, created_at) VALUES ('s1', 'g1', 'ready', 'h', '{}', '2026-12-01T00:00:00Z');
+      INSERT INTO prompt_texts (hash, text, size) VALUES ('h1', 'The pages.', 10);
+      INSERT INTO build_records (id, learner_id, goal_id, kind, subject, session_id, version, model, steps, created_at)
+        VALUES (1, 'l1', 'g1', 'lesson', 'c1', 's1', 1, 'm/x', '[{"kind":"model","label":"Write the lesson","purpose":"lesson","model":"m/x","system":{"text":"Be brief."},"messages":[{"role":"user","parts":[{"hash":"h1","size":10}]}],"reply":{"text":"{}"},"tokens":{"input":1,"output":1,"cacheRead":0,"cacheWrite":0},"status":"ok"}]', '2026-12-01T00:00:00Z');
+      INSERT INTO build_record_texts (record_id, hash) VALUES (1, 'h1');`);
+    raw.close();
+    const old = new Store(path);
+    try {
+      const record = recordOfSession(old.db, "s1")!;
+      expect(record.steps[0]!.kind === "model" && record.steps[0]!.messages[0]!.text).toBe("The pages.");
+      expect(old.db.all("SELECT record_id, hash FROM build_record_texts")).toEqual([{ record_id: 1, hash: "h1" }]);
+      saveBuildRecord(old.db, { kind: "practice", goalId: "g1", subject: "i1", conceptId: "c1", model: "m/x", steps: [] });
+      expect(old.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM build_records")!.n).toBe(2);
+      expect(old.db.get("SELECT record_id FROM items LIMIT 0")).toBeUndefined();
+      // Text still goes with the last record that uses it.
+      old.db.run("DELETE FROM sessions WHERE id = 's1'");
+      forgetUnusedTexts(old.db);
+      expect(old.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM prompt_texts")!.n).toBe(0);
+    } finally {
+      old.close();
+    }
   });
 });

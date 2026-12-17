@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { PhoneAnswers } from "./PhoneLink.tsx";
 import * as api from "./api.ts";
 import type { PracticeProgress, PracticeState } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
+import { MadeLine } from "./HowMade.tsx";
 import { InlineText } from "./MathText.tsx";
 import { usePracticeTutor } from "./PracticeTutor.tsx";
 import { label } from "./practice/ArtImage.tsx";
@@ -12,6 +13,7 @@ import { Mistakes } from "./practice/Mistakes.tsx";
 import { ConceptHistoryChart } from "./practice/ConceptHistory.tsx";
 import { pageNextStep } from "./goalHome/nextStep.ts";
 import { ObjectiveResults, objectiveResults, objectivesHeadline } from "./session/objectiveResults.tsx";
+import { batchStartingAt } from "./practice/batches.ts";
 
 export { ItemCard };
 
@@ -170,9 +172,16 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
       ) : (
         <>
           {concept.pack === "visual-art" && <ArtUploads slug={state.goal.slug} />}
-          {state.items.map((item, i) => (
-            <ItemCard key={item.id} item={item} n={i + 1} onUpdate={(u) => setState((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} onAsk={tutor.askAbout} band={state.band ?? null} />
-          ))}
+          {state.items.map((item, i) => {
+            // How each batch was made (PX2): one line above its first problem.
+            const batch = batchStartingAt(state.items, i);
+            return (
+              <Fragment key={item.id}>
+                {batch !== null && <MadeLine target={{ kind: "practice", id: batch, what: "problems" }} />}
+                <ItemCard item={item} n={i + 1} onUpdate={(u) => setState((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} onAsk={tutor.askAbout} band={state.band ?? null} />
+              </Fragment>
+            );
+          })}
 
           <div className="panel next">
             {generating ? (

@@ -2,9 +2,11 @@ import { sourceTextsFor } from "../library/library.ts";
 import { randomUUID } from "node:crypto";
 import type { ArtLibrary } from "../art/library.ts";
 import type { Config } from "../config.ts";
+import { withBuildRecord } from "../models/build-record.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
 import { packFor } from "../packs/registry.ts";
+import { keepRecord } from "../state/build-records.ts";
 import { atLeastProficient, itemWeight } from "../state/mastery.ts";
 import { StateError, type ConceptView, type Goal, type Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
@@ -168,27 +170,34 @@ export class Assessments {
     );
 
     try {
-      let made = 0;
-      for (const [i, concept] of concepts.entries()) {
-        if (signal?.aborted) throw new CancelledError();
-        onProgress({ stage: "writing", concept: concept.title, done: i, total: concepts.length });
-        const pack = packFor(concept)!;
-        if (pack.needsVerifier && !this.#d.verifier) continue;
-        // Long items (writing, skill tasks) once; quick ones twice.
-        const count = (pack.minutesPerItem ?? 5) >= 10 ? 1 : 2;
-        const r = await withUsage({ goalId: goal.id }, () =>
-          generateItems(
-            pack,
-            { streamer: this.#d.streamer, config, verifier: this.#d.verifier, art: this.#d.art, goal, sourceTexts: sourceTextsFor(store, concept.id), ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
-            { concept, count, difficulty: 2, avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2 },
-          ),
-        );
-        for (const item of r.items) {
-          const itemId = store.addItem(concept.id, pack.id, item.type, item, item.difficulty, r.model);
-          store.db.run("UPDATE items SET assessment_id = ? WHERE id = ?", id, itemId);
-          made++;
+      // Every step of writing it is recorded (PX2), and kept with it once it is open.
+      const built = await withBuildRecord(async () => {
+        let made = 0;
+        let model: string | null = null;
+        for (const [i, concept] of concepts.entries()) {
+          if (signal?.aborted) throw new CancelledError();
+          onProgress({ stage: "writing", concept: concept.title, done: i, total: concepts.length });
+          const pack = packFor(concept)!;
+          if (pack.needsVerifier && !this.#d.verifier) continue;
+          // Long items (writing, skill tasks) once; quick ones twice.
+          const count = (pack.minutesPerItem ?? 5) >= 10 ? 1 : 2;
+          const r = await withUsage({ goalId: goal.id }, () =>
+            generateItems(
+              pack,
+              { streamer: this.#d.streamer, config, verifier: this.#d.verifier, art: this.#d.art, goal, sourceTexts: sourceTextsFor(store, concept.id), ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
+              { concept, count, difficulty: 2, avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2 },
+            ),
+          );
+          model ??= r.model;
+          for (const item of r.items) {
+            const itemId = store.addItem(concept.id, pack.id, item.type, item, item.difficulty, r.model);
+            store.db.run("UPDATE items SET assessment_id = ? WHERE id = ?", id, itemId);
+            made++;
+          }
         }
-      }
+        return { made, model };
+      });
+      const { made, model } = built.value;
       const covered = new Set(this.itemIds(id).map((x) => store.item(x).conceptId)).size;
       if (made === 0 || covered * 2 < concepts.length) throw new Error("Couldn't write enough questions for this assessment. Try again in a moment.");
       // One open assessment of a kind (per milestone) at a time. The previous one is replaced only
@@ -201,6 +210,7 @@ export class Assessments {
           goal.id, kind, milestoneId ?? "", id,
         );
       });
+      keepRecord(store.db, { kind: "checkpoint", goalId: goal.id, subject: id, assessmentId: id, model, steps: built.steps });
       return this.get(id);
     } catch (err) {
       store.db.run("UPDATE assessments SET status = 'abandoned' WHERE id = ?", id);

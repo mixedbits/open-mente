@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { recordCodeStep } from "../models/build-record.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
 import type { Goal, Store } from "../state/store.ts";
 import { DEPTH_INFO, offeredSections, resolveSections } from "./space.ts";
@@ -97,6 +98,10 @@ export async function recommendGoals(deps: LlmDeps, store: Store, goal: Goal): P
     return out;
   };
   const rec: Recommendation = { background: tidy(value.background), ideas: tidy(value.ideas), depth: goal.depth ?? null, createdAt: new Date().toISOString(), model };
+  // In a build being recorded (PX2): what code kept of what was proposed.
+  const proposed = value.background.length + value.ideas.length;
+  const kept = rec.background.length + rec.ideas.length;
+  recordCodeStep("Keep goals about this document", `${kept} of ${proposed} kept: each names sections the document has, none twice, up to ${PER_GROUP} a group.`);
   store.db.run(
     "INSERT INTO space_recommendations (goal_id, data, created_at) VALUES (?, ?, ?) ON CONFLICT (goal_id) DO UPDATE SET data = excluded.data, created_at = excluded.created_at",
     goal.id,

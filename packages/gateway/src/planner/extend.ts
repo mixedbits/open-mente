@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Config } from "../config.ts";
+import { recordCodeStep, withStepLabel } from "../models/build-record.ts";
 import { chainFor, resolveTarget, streamWithFallback, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import type { Goal } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -174,8 +175,17 @@ function parse(base: Draft, text: string, check?: (ext: Extension) => string[]):
   return { extension: parsed.data, problems: [...validateExtension(base, parsed.data), ...(check?.(parsed.data) ?? [])] };
 }
 
+/** What the check of a reply found, for the build's record (PX2): readable and passing, or its problems. */
+function checkFound(read: boolean, problems: readonly string[], canRepair: boolean): string {
+  if (read && problems.length === 0) return "The additions can be read, and their checks pass.";
+  const shown = problems.slice(0, 3).join("; ");
+  const more = problems.length > 3 ? ` (and ${problems.length - 3} more)` : "";
+  const next = canRepair ? " Asked to repair them." : "";
+  return `${problems.length} problem${problems.length === 1 ? "" : "s"}: ${shown}${more}.${next}`;
+}
+
 export function generateExtension(opts: ExtendOptions): Promise<ExtensionResult> {
-  return withUsage({ purpose: "plan", role: "planner", goalId: opts.goal.id }, () => extendWithRepairs(opts));
+  return withUsage({ purpose: "plan", role: "planner", goalId: opts.goal.id }, () => withStepLabel("Propose the additions", () => extendWithRepairs(opts)));
 }
 
 async function extendWithRepairs(opts: ExtendOptions): Promise<ExtensionResult> {
@@ -201,6 +211,7 @@ async function extendWithRepairs(opts: ExtendOptions): Promise<ExtensionResult> 
     );
     progress({ stage: "checking" });
     const { extension, problems } = parse(opts.base, result.text, opts.check);
+    recordCodeStep("Check the additions", checkFound(!!extension, problems, attempt < MAX_REPAIRS));
     if (extension && problems.length === 0) return { extension, model: result.ref, attempts: attempt + 1 };
     if (result.stopReason === "length") problems.unshift("Your reply was cut off before it finished. Use fewer concepts and shorter text.");
     lastProblems = problems;

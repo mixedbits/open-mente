@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { Estimate, FeatureUsage, LibrarySource, SourceInput, SourceKind } from "./api.ts";
 import { EstimateNote, FeatureUsageLine } from "./FeatureUsage.tsx";
+import { MadeLine } from "./HowMade.tsx";
 import { coversText, ResourceTitle } from "./ResourceTitle.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
@@ -359,6 +360,8 @@ export function Library({ slug, concepts, onRead }: { slug: string; concepts: Co
         <div className="suggested">
           <h3>Suggested by your tutor</h3>
           <p className="muted">Check that each one exists and suits you before keeping it ("find it" searches the web for the title). Nothing here is used until you do.</p>
+          {/* How the latest were suggested (PX2): read again when more are. */}
+          <MadeLine key={suggested.map((s) => s.id).join(",")} target={{ kind: "suggestions", id: slug, what: "resources" }} />
           <ul className="source-list">
             {suggested.map((s) => (
               <li key={s.id}>

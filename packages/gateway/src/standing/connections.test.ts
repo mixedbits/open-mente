@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
+import { recordOf, type BuildRecord } from "../state/build-records.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { Connections } from "./connections.ts";
@@ -161,6 +162,36 @@ describe("connection questions (N2)", () => {
     const t = await learner(model({ question: () => ({ none: true }) }));
     await expect(t.connections.next()).rejects.toThrow(/3 pairs tried had no real connection and were set aside\. Ask again/);
     expect(t.connections.list().available).toBe(5);
+  });
+});
+
+describe("how a syllabus and a connection question were made (PX2)", () => {
+  const labels = (record: BuildRecord | null) => (record?.steps ?? []).map((s) => `${s.kind} ${s.label}`);
+  const otherLearner = () => store.switchLearner(store.addLearner({ name: "Grace", language: "en", timezone: "UTC", slots: [] }).id);
+
+  it("keeps a subject's syllabus record, with its call and its check; every learner can read it", async () => {
+    await learner();
+    const topology = store.db.get<{ id: string }>("SELECT id FROM subfields WHERE name = 'Topology'")!.id;
+    const record = recordOf(store.db, "syllabus", topology);
+    expect(labels(record)).toEqual(["model Write the syllabus", "code Check the levels"]);
+    expect(record!.goalId).toBeNull();
+    otherLearner();
+    expect(recordOf(store.db, "syllabus", topology)).not.toBeNull();
+  });
+
+  it("keeps a question's record, with the pairs set aside on the way; only its learner reads it", async () => {
+    let asked = 0;
+    const t = await learner(model({ question: () => (++asked === 1 ? { none: true } : { question: "How do these two ideas relate to each other?", rubric: ["a point", "b point"], reference: "They relate through a shared structure." }) }));
+    const q = await t.connections.next();
+    expect(labels(recordOf(store.db, "connection", String(q.id)))).toEqual(["model Write the question", "code Set the pair aside", "model Write the question"]);
+    otherLearner();
+    expect(recordOf(store.db, "connection", String(q.id))).toBeNull();
+  });
+
+  it("keeps nothing when no question could be written", async () => {
+    const t = await learner(model({ question: () => ({ none: true }) }));
+    await expect(t.connections.next()).rejects.toThrow();
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM build_records WHERE kind = 'connection'")!.n).toBe(0);
   });
 });
 

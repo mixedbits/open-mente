@@ -45,9 +45,25 @@ const LABELS: Record<string, string> = {
   checks: "Write more check questions",
   answer_check: "Check the answer keys",
   plan: "Write the roadmap",
+  practice: "Write the problems",
+  grade: "Check the answers",
+  sources: "Suggest resources",
+  goals: "Recommend goals",
 };
 
+const named = new AsyncLocalStorage<string>();
+
+/**
+ * What the model calls inside are called on a step, where their purpose doesn't say it ("Propose the additions" for a
+ * call whose purpose is "plan"). Calls inside a nested one are called by it.
+ */
+export function withStepLabel<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  return named.run(label, fn);
+}
+
 function labelFor(purpose: string | null): string {
+  const label = named.getStore();
+  if (label) return label;
   if (purpose && LABELS[purpose]) return LABELS[purpose];
   return purpose ?? "Model call";
 }
@@ -95,6 +111,14 @@ export function recordModelStep(call: FinishedCall): void {
   } catch (err) {
     console.error(`[records] couldn't record a model call: ${(err as Error).message}`);
   }
+}
+
+/** The model that wrote a build's main step: its first call that answered. Null when none did. */
+export function mainModel(steps: readonly BuildStep[]): string | null {
+  for (const step of steps) {
+    if (step.kind === "model" && step.status === "ok") return step.model;
+  }
+  return null;
 }
 
 /** A check by code in the build being recorded, if any: what it checked, and what it found. */

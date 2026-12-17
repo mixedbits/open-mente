@@ -200,6 +200,8 @@ export interface ItemRow {
   attempts: AttemptRow[];
   /** Made for an assessment (M6). */
   assessmentId: string | null;
+  /** The record of the batch of practice problems it was made in (PX2); null when none was kept. */
+  recordId: number | null;
   /** That assessment is still open: exam rules apply (one answer, no feedback or solution yet). */
   examOpen: boolean;
   /** That assessment is a standing exam not yet scored: its math answers keep the answer line, checked by code. */

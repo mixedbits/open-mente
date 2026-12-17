@@ -1,8 +1,14 @@
 import { call } from "./http.ts";
 
-// ---------- how a lesson or a roadmap was made (PX1) ----------
+// ---------- how what a model made was made (PX1, PX2) ----------
 
-export type RecordKind = "lesson" | "plan";
+/**
+ * What a record is about, and what names it in the address: a lesson by its session, a roadmap draft by its plan, a
+ * batch of practice problems by its record, a worksheet, a check, a raised target's additions (`extension`), a syllabus
+ * by its subject and a connection question by their own ids, a space's recommended goals and suggested resources by
+ * their goal.
+ */
+export type RecordKind = "lesson" | "plan" | "practice" | "worksheet" | "checkpoint" | "extension" | "space_goals" | "suggestions" | "syllabus" | "connection";
 
 export interface RecordVersion {
   id: number;
@@ -57,10 +63,10 @@ export interface RecordAnswer {
   record: BuildRecordView | null;
 }
 
-/** The versions kept of how a lesson (by its session) or a roadmap draft (by its plan) was made: no steps. */
+/** The versions kept of how something was made (a lesson by its session, a roadmap draft by its plan…): no steps. */
 export const getRecordVersions = (kind: RecordKind, id: string | number) => call<RecordAnswer>(`/api/records/${kind}/${encodeURIComponent(String(id))}?steps=0`);
 
-/** One version with its steps: the one the lesson or draft is, or `version`. */
+/** One version with its steps: the one shown where the link was, or `version`. */
 export function getRecord(kind: RecordKind, id: string | number, version?: number): Promise<RecordAnswer> {
   const path = `/api/records/${kind}/${encodeURIComponent(String(id))}`;
   if (version === undefined) return call<RecordAnswer>(path);

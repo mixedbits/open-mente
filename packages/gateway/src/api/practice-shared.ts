@@ -172,6 +172,8 @@ export function publicItem(row: ItemRow) {
     standingExam: row.standingExam,
     appealable: secondOpinionOffered(row, pack, item),
     firstScore: first ? first.score : null,
+    // The batch it was made in, for how it was made (PX2).
+    recordId: row.recordId,
     ...(solutionShown ? { solution: item.solution, ...(pack ? pack.revealView(item) : {}) } : {}),
   };
 }

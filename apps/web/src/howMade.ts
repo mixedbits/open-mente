@@ -2,17 +2,17 @@ import { createContext, useContext } from "react";
 import { formatTokens, formatUsd } from "./api.ts";
 import type { BuildRecordView, ModelStep, RecordAnswer, RecordKind, RecordVersion } from "./api.ts";
 
-// How a lesson or a roadmap was made (PX1): what its page and its line show.
+// How what a model made was made (PX1, PX2): what its page and its line show.
 
-/** What the line links to: a lesson (by its session) or a roadmap draft (by its plan). */
+/** What the line links to: a lesson (by its session), a roadmap draft (by its plan), a batch of problems… */
 export interface MadeTarget {
   kind: RecordKind;
   id: string | number;
-  /** What it is, as the page's title says it: "lesson", "draft", "roadmap". */
-  what: "lesson" | "draft" | "roadmap";
+  /** What it is, as the page's title says it: "lesson", "draft", "problems"… */
+  what: "lesson" | "draft" | "roadmap" | "problems" | "worksheet" | "checkpoint" | "check" | "additions" | "goals" | "resources" | "syllabus" | "question";
 }
 
-/** Opens the page for a lesson or a roadmap: given by the app. */
+/** Opens the page of how something was made: given by the app. */
 export const HowMadeContext = createContext<(target: MadeTarget) => void>(() => {});
 export const useOpenHowMade = () => useContext(HowMadeContext);
 

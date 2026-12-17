@@ -1,8 +1,10 @@
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import type { BuildRecordView, ModelStep } from "./api.ts";
+import { describe, expect, it, vi } from "vitest";
+import type { BuildRecordView, ModelStep, PracticeItem } from "./api.ts";
 import { HowMadePanel, MadeLineView, RecordSteps } from "./HowMade.tsx";
-import { currentVersion, LONG_TEXT, madeDate, promptText, shortened, splitMaterial, summaryLine } from "./howMade.ts";
+import { currentVersion, LONG_TEXT, madeDate, promptText, shortened, splitMaterial, summaryLine, type MadeTarget } from "./howMade.ts";
+import { batchStartingAt } from "./practice/batches.ts";
 
 // How a lesson or a roadmap was made (PX1).
 
@@ -97,5 +99,59 @@ describe("a prompt's text (PX1)", () => {
   it("copies the main step's instructions and request as text", () => {
     expect(promptText(main)).toBe(`Instructions:\nYou write lessons.\n\nRequest:\n${main.messages[0]!.text}\n`);
     expect(summaryLine({ ...RECORD, costUsd: null, calls: 1 })).toBe("Built fresh · claude-haiku-5-5 · 1 call");
+  });
+});
+
+/** The first button in what a component returned. */
+function buttonIn(node: ReactNode): ReactElement<{ onClick: () => void }> | null {
+  if (!isValidElement(node)) return null;
+  if (node.type === "button") return node as ReactElement<{ onClick: () => void }>;
+  const children = (node.props as { children?: ReactNode }).children;
+  for (const child of Array.isArray(children) ? children : [children]) {
+    const found = buttonIn(child);
+    if (found) return found;
+  }
+  return null;
+}
+
+describe("the line on everything else a model made (PX2)", () => {
+  it("says these for what is many, this for what is one", () => {
+    for (const what of ["problems", "additions", "goals", "resources"] as const) {
+      expect(renderToStaticMarkup(<MadeLineView version={VERSION} what={what} onOpen={() => {}} />)).toContain("How these were made");
+    }
+    for (const what of ["worksheet", "checkpoint", "check", "syllabus", "question"] as const) {
+      expect(renderToStaticMarkup(<MadeLineView version={VERSION} what={what} onOpen={() => {}} />)).toContain("How this was made");
+    }
+  });
+
+  it("opens the page of how it was made", () => {
+    const onOpen = vi.fn();
+    buttonIn(MadeLineView({ version: VERSION, what: "problems", onOpen }))!.props.onClick();
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
+
+  it("names the page by what it was opened from, and goes back to it", () => {
+    const cases: [MadeTarget, string, string][] = [
+      [{ kind: "practice", id: 7, what: "problems" }, "How these problems were made", "← Back to the problems"],
+      [{ kind: "worksheet", id: "w1", what: "worksheet" }, "How this worksheet was made", "← Back to the worksheet"],
+      [{ kind: "checkpoint", id: "a1", what: "check" }, "How this check was made", "← Back to the check"],
+      [{ kind: "extension", id: 3, what: "additions" }, "How these additions were made", "← Back to the additions"],
+      [{ kind: "space_goals", id: "paper", what: "goals" }, "How these goals were made", "← Back to the goals"],
+      [{ kind: "suggestions", id: "paper", what: "resources" }, "How these resources were made", "← Back to the resources"],
+      [{ kind: "syllabus", id: "sf1", what: "syllabus" }, "How this syllabus was made", "← Back to the syllabus"],
+      [{ kind: "connection", id: 4, what: "question" }, "How this question was made", "← Back to the question"],
+    ];
+    for (const [target, title, back] of cases) {
+      const html = renderToStaticMarkup(<HowMadePanel target={target} onClose={() => {}} />);
+      expect(html).toContain(title);
+      expect(html).toContain(back);
+    }
+  });
+
+  it("puts a batch's line above its first problem only, and none above problems made before records were kept", () => {
+    const item = (id: string, recordId: number | null) => ({ id, recordId }) as PracticeItem;
+    const items = [item("old", null), item("a", 4), item("b", 4), item("c", 9)];
+    expect(items.map((_, i) => batchStartingAt(items, i))).toEqual([null, 4, null, 9]);
+    expect(batchStartingAt([{ id: "x" } as PracticeItem], 0)).toBeNull();
   });
 });

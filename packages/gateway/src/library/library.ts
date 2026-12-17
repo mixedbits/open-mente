@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Config } from "../config.ts";
+import { recordCodeStep } from "../models/build-record.ts";
 import type { ModelTarget, Streamer } from "../models/runtime.ts";
 import { jsonCall } from "../session/llm.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
@@ -357,5 +358,7 @@ export async function suggestSources(deps: LibraryDeps, goal: Goal): Promise<Lib
       ),
     );
   }
+  // In a build being recorded (PX2): what code kept of what was suggested.
+  recordCodeStep("Leave out what you have", `${added.length} of ${value.sources.length} kept: none you have or were suggested already, up to ${MAX_PENDING_SUGGESTIONS} waiting.`);
   return added;
 }

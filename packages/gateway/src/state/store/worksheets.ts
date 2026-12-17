@@ -1,6 +1,7 @@
 // Worksheets (D103): named, ordered sets of practice items.
 // Each exported function is the body of the `Store` method of the same name, which is where it is documented.
 import { randomUUID } from "node:crypto";
+import { forgetUnusedTexts } from "../build-records.ts";
 import { StateError } from "../errors.ts";
 import { DEFAULT_WORKSHEET_HEADER, HEADER_FIELD_CHARS, HEADER_FIELDS_MAX, HEADER_LINE_CHARS, type WorksheetHeader, type WorksheetRow } from "../store-types.ts";
 import type { StoreContext } from "./context.ts";
@@ -81,7 +82,9 @@ export function setWorksheetHeader(ctx: StoreContext, id: string, title: string,
 
 export function worksheets(ctx: StoreContext, goalId: string): (Omit<WorksheetRow, "itemIds" | "asked" | "header"> & { problems: number; answered: number; right: number })[] {
   // One whose problems are all gone (their concepts were removed, or the roadmap was rebuilt) is gone with them.
-  ctx.db.run("DELETE FROM worksheets WHERE goal_id = ? AND NOT EXISTS (SELECT 1 FROM worksheet_items wi WHERE wi.worksheet_id = worksheets.id)", goalId);
+  const gone = ctx.db.run("DELETE FROM worksheets WHERE goal_id = ? AND NOT EXISTS (SELECT 1 FROM worksheet_items wi WHERE wi.worksheet_id = worksheets.id)", goalId).changes;
+  // Its record of how it was made went with it (PX2): so does text no other record uses.
+  if (gone > 0) forgetUnusedTexts(ctx.db);
   return ctx.db
     .all<{ id: string; goal_id: string; code: string; title: string; created_at: string; problems: number; answered: number; right: number }>(
       `SELECT w.*, COUNT(wi.item_id) AS problems,
@@ -116,6 +119,8 @@ export function pruneWorksheets(
 export function deleteWorksheet(ctx: StoreContext, id: string): void {
   const w = ctx.store.worksheet(id);
   ctx.db.run("DELETE FROM worksheets WHERE id = ?", w.id);
+  // Its record of how it was made went with it (PX2): so does text no other record uses.
+  forgetUnusedTexts(ctx.db);
   ctx.store.addJournal(w.goalId, "practice", `Worksheet "${w.title}" deleted; its problems stay as practice.`);
 }
 

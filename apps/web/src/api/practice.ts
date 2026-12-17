@@ -60,6 +60,8 @@ export interface PracticeItem {
   /** Part of a standing exam not yet scored: a number, formula or quantity goes on the answer line, checked by code. */
   standingExam?: boolean;
   firstScore: number | null;
+  /** The record of the batch of practice problems it was made in (PX2); null when none was kept. */
+  recordId?: number | null;
   solution?: string;
   answer?: string;
 }
