@@ -1,4 +1,4 @@
-import { call } from "./http.ts";
+import { call, send } from "./http.ts";
 import type { NextStep } from "./goals.ts";
 
 // ---------- a milestone's report card (GI6) ----------
@@ -42,3 +42,14 @@ export interface StoredReportCard {
 
 /** The goal's report cards: one for each pass of a milestone. No model is called. */
 export const listReportCards = (slug: string) => call<{ cards: StoredReportCard[] }>(`/api/goals/${encodeURIComponent(slug)}/report-cards`).then((r) => r.cards);
+
+/** A part of a report card as it goes on paper (GI6b): its text as the card words it on screen. */
+export type PrintBlock =
+  | { kind: "heading"; text: string }
+  | { kind: "paragraph"; text: string; muted?: boolean }
+  | { kind: "list"; items: string[] }
+  | { kind: "table"; head: string[]; rows: string[][] };
+
+/** The card as a PDF, laid out as worksheets are: saved in the goal's folder, and that folder shown. No model is called. */
+export const saveReportCardPdf = (slug: string, stored: StoredReportCard, blocks: PrintBlock[]) =>
+  send<{ file: string; folder: string; shown: boolean }>("POST", `/api/goals/${encodeURIComponent(slug)}/report-cards/${encodeURIComponent(stored.milestoneId)}/pdf`, { passedAt: stored.card.passedAt, blocks });

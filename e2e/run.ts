@@ -2024,6 +2024,26 @@ try {
     const pastRail = page.locator(".past-lesson nav.lesson-rail");
     for (const tool of ["Ask the tutor", "Notes", "Graph"]) await pastRail.getByRole("button", { name: tool }).waitFor({ timeout: 10_000 });
     await shot(page, "08a0b-read-lesson");
+    // LS3: open-book. A passage of it is noted, and put to the lesson's own tutor, which still answers, in the same conversation.
+    await page.locator(".past-lesson .lesson .lede").first().click({ clickCount: 3 });
+    await page.locator(".ask-selection").getByRole("button", { name: "Add note" }).click();
+    const pastNote = page.locator(".highlight-note");
+    await pastNote.locator(".note-body").click();
+    await page.keyboard.type("Read again: still worth knowing.");
+    await pastNote.getByRole("button", { name: "Save" }).click();
+    await page.getByText("Added to your notebook").waitFor({ timeout: 10_000 });
+    await page.waitForFunction(() => Number(document.querySelector<HTMLElement>(".past-lesson [data-note-marks]")?.dataset.noteMarks ?? 0) >= 1 && CSS.highlights.has("note-passage"), undefined, { timeout: 10_000 });
+    await page.locator(".past-lesson .lesson .lede").first().click({ clickCount: 3 });
+    await page.locator(".ask-selection").getByRole("button", { name: "Ask the tutor" }).click();
+    const pastTutor = page.locator("aside.tutor");
+    // The conversation from when the lesson was taken is there.
+    if (!(await pastTutor.locator(".bubble.assistant").count())) throw new Error("the finished lesson's tutor doesn't show the lesson's conversation");
+    const repliesBefore = await pastTutor.locator(".bubble.assistant").count();
+    await pastTutor.getByRole("button", { name: "Send" }).click();
+    await pastTutor.locator(".bubble.assistant").nth(repliesBefore).locator(".math-text").first().waitFor({ timeout: 120_000 });
+    await shot(page, "08a0c-read-lesson-open-book");
+    log("finished lesson, open-book: a passage noted (marked in the text) and asked about; the lesson's tutor answered");
+    await pastTutor.getByRole("button", { name: "Close" }).first().click();
     await page.locator(".past-lesson").getByRole("button", { name: /^← / }).click();
     await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
     log("read the finished lesson again from its row, with its check answers");

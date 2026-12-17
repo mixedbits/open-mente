@@ -1,5 +1,6 @@
+import { layOutDocument, readDocument, type PrintDocument } from "./document.ts";
 import { Fonts } from "./fonts.ts";
-import { layOut, lookOf, readSheet, type ReadSheet } from "./layout.ts";
+import { layOut, lookOf, lookOfBand, readSheet } from "./layout.ts";
 import { drawAll, type DrawMath, type DrawnMath, type MathRequest } from "./math.ts";
 import { Page } from "./page.ts";
 import type { Sheet } from "./sheet.ts";
@@ -18,7 +19,14 @@ const languageOf = (language: string): string => {
 };
 const RIGHT_TO_LEFT = new Set(["ar", "he", "fa", "ur", "ps", "yi", "dv", "syr", "ckb", "sd", "ug", "ks"]);
 
-async function pdfOf(read: ReadSheet): Promise<Buffer> {
+/** What a PDF is made with besides its pages: its title, its language and whether its type is rounded (the youngest's). */
+interface PdfSetup {
+  title: string;
+  language: string;
+  rounded: boolean;
+}
+
+async function pdfOf(setup: PdfSetup, lay: (page: Page) => void): Promise<Buffer> {
   const PDFDocument = await loadPdfKit();
   const chunks: Uint8Array[] = [];
   let finish = () => {};
@@ -31,12 +39,11 @@ async function pdfOf(read: ReadSheet): Promise<Buffer> {
       return true;
     }
   }
-  const { sheet } = read;
-  const lang = languageOf(sheet.language);
+  const lang = languageOf(setup.language);
   // Pages are kept until the end, for their footers. No font to start with: the sheet brings its own.
-  const doc = new Collected({ size: "LETTER", margin: 0, bufferPages: true, pdfVersion: "1.7", tagged: true, lang, displayTitle: true, font: null as unknown as string, info: { Title: sheet.title, Creator: "OpenMente", Producer: "OpenMente" } });
-  const fonts = new Fonts(doc, { rounded: lookOf(sheet).rounded, language: lang });
-  layOut(new Page(doc, fonts, RIGHT_TO_LEFT.has(lang)), read);
+  const doc = new Collected({ size: "LETTER", margin: 0, bufferPages: true, pdfVersion: "1.7", tagged: true, lang, displayTitle: true, font: null as unknown as string, info: { Title: setup.title, Creator: "OpenMente", Producer: "OpenMente" } });
+  const fonts = new Fonts(doc, { rounded: setup.rounded, language: lang });
+  lay(new Page(doc, fonts, RIGHT_TO_LEFT.has(lang)));
   doc.end();
   await done;
   return Buffer.concat(chunks);
@@ -48,14 +55,15 @@ const SHEET_DRAWN = 6_000_000;
 
 const keyOf = (tex: string, display: boolean): string => `${display ? "D" : "I"}${tex}`;
 
+type Draw = (requests: readonly MathRequest[]) => Promise<(DrawnMath | null)[]>;
+
 /**
- * A worksheet's PDF (D103): the sheet's problems laid out by the app (`layout.ts`), with each formula drawn first (in
- * a worker with a time limit, `math.ts`) and placed as a picture. A formula that couldn't be drawn, or wasn't reached
- * in time, is shown as it was typed. If the sheet can't be made with its drawings, it is made again with every formula
- * as typed, so a worksheet always comes out. `plainMath` says that happened.
+ * A PDF with its formulas drawn: its text is read once to see which formulas it holds (`read`, told of each), they
+ * are drawn together (in a worker with a time limit, `math.ts`), and it is read again with them and made (`make`). A
+ * formula that couldn't be drawn, or wasn't reached in time, is shown as it was typed. If the PDF can't be made with
+ * its drawings, it is made again with every formula as typed, so it always comes out. `plainMath` says that happened.
  */
-export async function worksheetPdf(sheet: Sheet, draw: (requests: readonly MathRequest[]) => Promise<(DrawnMath | null)[]> = drawAll): Promise<{ pdf: Buffer; plainMath: boolean }> {
-  // Read once to see which formulas the sheet holds, then they are drawn together, then it is read again with them.
+async function withFormulas<R>(read: (draw: DrawMath) => R, make: (read: R) => Promise<Buffer>, draw: Draw, what: string): Promise<{ pdf: Buffer; plainMath: boolean }> {
   const asked: MathRequest[] = [];
   const index = new Map<string, number>();
   const collect: DrawMath = (tex, display) => {
@@ -63,7 +71,7 @@ export async function worksheetPdf(sheet: Sheet, draw: (requests: readonly MathR
     if (!index.has(key)) index.set(key, asked.push({ tex, display }) - 1);
     return null;
   };
-  const plain = readSheet(sheet, collect);
+  const plain = read(collect);
   const drawn = await draw(asked);
   let uses = 0;
   let size = 0;
@@ -75,9 +83,21 @@ export async function worksheetPdf(sheet: Sheet, draw: (requests: readonly MathR
     return found;
   };
   try {
-    return { pdf: await pdfOf(readSheet(sheet, lookup)), plainMath: false };
+    return { pdf: await make(read(lookup)), plainMath: false };
   } catch (err) {
-    console.error("[gateway] worksheet PDF: made again with its formulas as typed", err);
-    return { pdf: await pdfOf(plain), plainMath: true };
+    console.error(`[gateway] ${what} PDF: made again with its formulas as typed`, err);
+    return { pdf: await make(plain), plainMath: true };
   }
+}
+
+/** A worksheet's PDF (D103): the sheet's problems laid out by the app (`layout.ts`), its formulas drawn. */
+export function worksheetPdf(sheet: Sheet, draw: Draw = drawAll): Promise<{ pdf: Buffer; plainMath: boolean }> {
+  const setup = { title: sheet.title, language: sheet.language, rounded: lookOf(sheet).rounded };
+  return withFormulas((d) => readSheet(sheet, d), (read) => pdfOf(setup, (page) => layOut(page, read)), draw, "worksheet");
+}
+
+/** A document of the app's own (a milestone's report card, GI6), laid out as a worksheet is (`document.ts`), its formulas drawn. */
+export function documentPdf(document: PrintDocument, draw: Draw = drawAll): Promise<{ pdf: Buffer; plainMath: boolean }> {
+  const setup = { title: document.title, language: document.language, rounded: lookOfBand(document.band).rounded };
+  return withFormulas((d) => readDocument(document, d), (read) => pdfOf(setup, (page) => layOutDocument(page, read)), draw, "document");
 }

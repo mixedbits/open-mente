@@ -5,6 +5,7 @@ import type { SessionRow } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { checkOpen } from "./practice-ask.ts";
 import { assetsOf, graderError, toHttp, type LessonContext } from "./session-context.ts";
 import { sessionView } from "./session-view.ts";
 
@@ -39,6 +40,9 @@ export async function reportProblem(ctx: LessonContext): Promise<void> {
   const body = ReportSchema.parse(await readJsonBody(ctx.req));
   const lesson = assets.lesson;
   if (!lesson) throw new HttpError(404, "not_found", "This lesson has no explanation to correct.");
+  // A finished lesson (LS3) is open outside it: while a check of the goal is open, a report on it waits, since its
+  // judge writes to the learner and into the lesson and could answer the check's questions.
+  if (ctx.session.status === "done" && checkOpen(store, goal)) throw new HttpError(409, "exam_open", "A check of this goal is open: report this once it is finished.");
   if ((assets.reports ?? []).length >= MAX_REPORTS) throw new HttpError(409, "conflict", "This explanation has taken all the reports it can. Prepare the lesson again for a fresh one.");
   const judged = await withUsage({ goalId: goal.id, sessionId: ctx.session.id }, () => judgeReport(ctx.llm, goal, lesson, body)).catch(graderError);
   // The lesson as it is now: a report answered meanwhile may have changed it (or the session is gone).

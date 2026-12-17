@@ -7,6 +7,7 @@ import { WORKSHEET_SKILL_PACKS } from "../session/suggested.ts";
 import { tutorBrief } from "../standing/transcript.ts";
 import { withUsage } from "../usage/scope.ts";
 import { readJsonBody } from "./http.ts";
+import { openCheckGuard } from "./practice-ask.ts";
 import type { LessonContext } from "./session-context.ts";
 import { friendlyModelError } from "./setup.ts";
 
@@ -60,7 +61,16 @@ function tutorSystem(ctx: LessonContext): string {
   const keyIdeas = assets.lesson ? assets.lesson.keyIdeas.join("; ") : null;
   const aboutLearner = [tutorBrief(store, goal, conceptId), notesPrompt(store, goal, conceptId)].filter(Boolean).join("\n\n") || null;
   const worksheet = !!bp.focus && WORKSHEET_SKILL_PACKS.includes(bp.focus.pack);
-  return tutorSystemPrompt(goal, bp.focus?.title ?? null, keyIdeas, aboutLearner, { worksheet });
+  const prompt = tutorSystemPrompt(goal, bp.focus?.title ?? null, keyIdeas, aboutLearner, { worksheet });
+  return withCheckGuard(ctx, prompt);
+}
+
+/** A finished lesson's tutor (LS3) is open outside the lesson, so a check of the goal open meanwhile is kept from it, as from the practice tutor. */
+function withCheckGuard(ctx: LessonContext, prompt: string): string {
+  if (ctx.session.status !== "done") return prompt;
+  const guard = openCheckGuard(ctx.store, ctx.goal);
+  if (!guard) return prompt;
+  return [prompt, guard].join("\n");
 }
 
 /** The message the tutor's model gets: the conversation so far, the question, and the note about its quote. */
@@ -142,6 +152,8 @@ export async function askTutor(ctx: LessonContext): Promise<void> {
   const { store, res } = ctx;
   const sessionId = ctx.session.id;
   const { question: asked, quote, graded, about } = AskSchema.parse(await readJsonBody(ctx.req));
+  // Worked out before anything is kept or streamed: a closed-book check open refuses the question.
+  const system = tutorSystem(ctx);
   // A highlighted passage travels with the question: kept in the conversation as a quote after it,
   // and given to the tutor as the thing being asked about.
   const question = withQuote(asked, quote);
@@ -153,7 +165,7 @@ export async function askTutor(ctx: LessonContext): Promise<void> {
   res.on("close", () => abort.abort());
   try {
     const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
-    const turn: TutorTurn = { ctx, question, quoteNote: quoteNoteFor(quote, about), transcript, system: tutorSystem(ctx), send, abort };
+    const turn: TutorTurn = { ctx, question, quoteNote: quoteNoteFor(quote, about), transcript, system, send, abort };
     const reply = await tutorReply(turn, graded);
     store.addTutorMessage(sessionId, "assistant", reply);
     send("done", {});
