@@ -21,8 +21,8 @@ export type FromFrame = { om: 1 } & (
   | { type: "scrolled" }
   /** A link was clicked. It goes nowhere: the app offers to open it in the browser. */
   | { type: "link"; href: string }
-  /** A mark was clicked or pointed at. */
-  | { type: "mark"; id: number; rect: FrameRect; click: boolean }
+  /** A mark was clicked or pointed at; null when the pointer has left it. */
+  | { type: "mark"; id: number | null; rect: FrameRect | null; click: boolean }
   /** The answer to "find": whether the words are on the page where they can be seen. */
   | { type: "found"; seq: number; seen: boolean }
   /** Keys the app answers to while the frame has the focus. */

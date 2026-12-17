@@ -989,7 +989,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .math-text .md-rule { border: 0; border-top: 1px solid var(--line); margin: 0.2em 0; width: 100%; }
 .md-list li { padding-left: 2px; }
 /* Ask the tutor about a highlight */
-.ask-selection { position: fixed; z-index: 40; display: flex; gap: 6px; }
+.ask-selection { position: fixed; z-index: 40; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 16px); }
 .ask-selection .btn { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
 .asked-about { margin: 0 0 6px; padding: 4px 10px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 13.5px; }
 .asking-about { display: grid; gap: 4px; margin-bottom: 6px; }
@@ -1128,6 +1128,17 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 ::highlight(note-own) { text-decoration: underline; text-decoration-color: #f5a524; text-decoration-thickness: 2px; }
 .note-mark-tip { position: fixed; z-index: 53; max-width: 280px; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); font-size: 13px; line-height: 1.4; pointer-events: none; white-space: pre-wrap; }
 @media (max-width: 700px) { .reader-body { padding: 18px 16px; } }
+
+/* The page as it looks (OV3): in a frame of its own, which scrolls by itself. Its paper is white whatever the app's colours. */
+.reader.as-original { max-width: none; }
+.reader-body[hidden] { display: none; }
+.original { display: grid; gap: 8px; }
+.original-frame { width: 100%; height: max(380px, calc(100vh - 150px)); border: 1px solid var(--line-strong); border-radius: var(--radius); background: #fff; color-scheme: light; }
+.original-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); font-size: 14px; }
+.original-bar > span { flex: 1; min-width: 0; }
+.original-address { max-height: 4.5em; overflow-y: auto; overflow-wrap: anywhere; }
+.original-gone { display: grid; gap: 12px; justify-items: start; }
+.original-not-in-copy { transform: translateY(-100%); max-width: 320px; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); font-size: 13px; line-height: 1.4; }
 
 /* A passage pointed out in the reader */
 .reader-body .reader-found { background: var(--accent-soft); box-shadow: -10px 0 0 var(--accent-soft), 10px 0 0 var(--accent-soft); border-radius: 2px; }
