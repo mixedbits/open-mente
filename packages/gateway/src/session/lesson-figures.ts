@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { blockProblems, GEOMETRY_FENCE } from "../draw/figure-check.ts";
+import { figureDisagreements, parseGeometry } from "../draw/geometry.ts";
+import { GEOMETRY_BLOCK } from "../draw/geometry-blocks.ts";
 import { recordCodeStep, withStepLabel } from "../models/build-record.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import type { Lesson } from "./lesson-schema.ts";
@@ -42,6 +43,12 @@ const SHORT_MIN = 3;
 /** Where a figure was taken out, before the blank lines around it are closed up. */
 const GAP = "\u0000";
 
+/** Where one block's drawing disagrees with what it states (empty when it agrees), or null when nothing in it can be drawn. */
+function blockProblems(block: string): string[] | null {
+  const fig = parseGeometry(block);
+  return fig ? figureDisagreements(fig) : null;
+}
+
 /** Every text of the lesson a figure can be in. */
 function lessonTexts(lesson: Lesson): string[] {
   return [
@@ -56,7 +63,7 @@ function lessonTexts(lesson: Lesson): string[] {
 
 /** The lesson's figures, each once. */
 function figuresIn(lesson: Lesson): Found[] {
-  const blocks = new Set(lessonTexts(lesson).flatMap((text) => [...text.matchAll(GEOMETRY_FENCE)].map((m) => m[1]!)));
+  const blocks = new Set(lessonTexts(lesson).flatMap((text) => [...text.matchAll(GEOMETRY_BLOCK)].map((m) => m[1]!)));
   return [...blocks].map((block) => ({ block, problems: blockProblems(block) }));
 }
 
@@ -73,7 +80,7 @@ function closeGaps(text: string): string {
 
 /** A text with its figures' outcomes: fixes in place, and the figures taken out removed (`cut`) or left as they were. */
 function withOutcomes(text: string, outcomes: Map<string, Outcome>, cut: boolean): string {
-  const next = text.replace(GEOMETRY_FENCE, (whole: string, block: string) => {
+  const next = text.replace(GEOMETRY_BLOCK, (whole: string, block: string) => {
     const outcome = outcomes.get(block);
     if (outcome?.kind === "fixed") return fenced(outcome.block);
     if (outcome?.kind === "out" && cut) return GAP;

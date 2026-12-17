@@ -1,6 +1,6 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { Fragment, lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+import { createContext, Fragment, lazy, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
 import { closesAt, mathEnd, mathParts, plainDollars } from "./inlineMath.ts";
 import { VectorDiagram } from "./VectorDiagram.tsx";
 
@@ -277,12 +277,44 @@ function Drawings({ block, before }: { block: string; before: string }) {
   );
 }
 
+/** A geometry figure as the gateway draws it. */
+export interface GeometryDrawn {
+  svg: string;
+  width: number;
+  height: number;
+  alt: string;
+}
+
+/**
+ * Geometry figures drawn ahead, by their blocks' statements (GM2): the phone has no gateway to ask, so the figures of
+ * a question come with it. Null (the app): each figure is asked of the gateway.
+ */
+export const GivenFigures = createContext<ReadonlyMap<string, GeometryDrawn> | null>(null);
+
+function geometryImage(drawn: GeometryDrawn) {
+  return <img className="drawing geometry" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawn.svg)}`} width={drawn.width} height={drawn.height} alt={drawn.alt} />;
+}
+
 /**
  * A geometry figure (GM1): the statements of a geometry block, drawn by the gateway as a picture. Shown as written
- * when it can't be drawn (nothing in it to draw, or no gateway to ask, as on the phone).
+ * when it can't be drawn (nothing in it to draw). On the phone it was drawn ahead (GM2).
  */
 function GeometryDrawing({ block }: { block: string }) {
-  const [drawn, setDrawn] = useState<{ svg: string; width: number; height: number; alt: string } | null | "failed">(null);
+  const given = useContext(GivenFigures);
+  if (given) return <GivenGeometry block={block} given={given} />;
+  return <AskedGeometry block={block} />;
+}
+
+/** A figure drawn ahead, or the block as written when it wasn't. */
+function GivenGeometry({ block, given }: { block: string; given: ReadonlyMap<string, GeometryDrawn> }) {
+  const drawn = given.get(block);
+  if (!drawn) return <pre><code>{block}</code></pre>;
+  return geometryImage(drawn);
+}
+
+/** A figure asked of the gateway. */
+function AskedGeometry({ block }: { block: string }) {
+  const [drawn, setDrawn] = useState<GeometryDrawn | null | "failed">(null);
   useEffect(() => {
     let stale = false;
     setDrawn(null);
@@ -297,7 +329,7 @@ function GeometryDrawing({ block }: { block: string }) {
   }, [block]);
   if (drawn === null) return null;
   if (drawn === "failed") return <pre><code>{block}</code></pre>;
-  return <img className="drawing geometry" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawn.svg)}`} width={drawn.width} height={drawn.height} alt={drawn.alt} />;
+  return geometryImage(drawn);
 }
 
 export function MathText({ text, className }: { text: string; className?: string }) {

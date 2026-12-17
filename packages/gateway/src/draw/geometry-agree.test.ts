@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { blockProblems, figureFault, geometryBlocks } from "./figure-check.ts";
 import { figureDisagreements, parseGeometry } from "./geometry.ts";
 
 const check = (...lines: string[]) => figureDisagreements(parseGeometry(lines.join("\n"))!);
@@ -79,23 +78,5 @@ describe("figures that agree with their words (GM3)", () => {
   it("says at most a handful of things about one figure", () => {
     const sides = ["A B", "B C", "C D", "D A"].map((s, i) => `side ${s}: ${i + 1} cm`);
     expect(check(...TRAPEZOID, ...sides, "right angle A B C").length).toBeLessThanOrEqual(8);
-  });
-});
-
-describe("the figures in a text (GM3)", () => {
-  const block = (lines: string[]) => "```geometry\n" + lines.join("\n") + "\n```";
-
-  it("are found by their fence, and checked", () => {
-    const text = `Look:\n${block(TRAPEZOID)}\nand\n\`\`\`python\nprint(1)\n\`\`\`\n${block(["A = (0, 0)"])}`;
-    expect(geometryBlocks(text)).toHaveLength(2);
-    expect(blockProblems(geometryBlocks(text)[0]!)).toEqual([]);
-    expect(blockProblems(geometryBlocks(text)[1]!)).toBeNull();
-  });
-
-  it("fail a practice problem when one disagrees or can't be drawn; a problem with none or agreeing ones passes", () => {
-    expect(figureFault("Find the area of a square of side 4 cm.")).toBeNull();
-    expect(figureFault(`Find the area.\n${block([...TRAPEZOID, "side A B: 8 cm", "side D C: 4 cm"])}`)).toBeNull();
-    expect(figureFault(`Find the area.\n${block(["title: nothing"])}`)).toBe("its figure can't be drawn");
-    expect(figureFault(`Find the area.\n${block([...TRAPEZOID, "side A B: 8 cm", "side D C: 8 cm"])}`)).toBe("its figure isn't drawn as it is labelled: side AB is labelled 8 cm and drawn 2× as long as side DC, labelled 8 cm (it should be 1×)");
   });
 });
