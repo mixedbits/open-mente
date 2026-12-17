@@ -534,6 +534,166 @@ export function parseGeometry(block: string, moves: Map<string, Pt> = new Map())
   return fig;
 }
 
+// ——— Checking (GM3) ————————————————————————————————————————————————————————————————————————
+
+/** How far drawn lengths may be from the labels' proportions, equal marks from equal, and angles from their labels. */
+const LENGTH_TOLERANCE = 0.15;
+const EQUAL_TOLERANCE = 0.03;
+const RIGHT_ANGLE_TOLERANCE = 2;
+const ANGLE_TOLERANCE = 3;
+const PARALLEL_TOLERANCE = 2;
+/** Enough for a writer to fix a figure: one wrong label can disagree with every other one. */
+const DISAGREEMENTS_MAX = 8;
+
+/** A length the figure labels with a number: what it is, how long it is drawn, and what it is labelled. */
+interface LabelledLength {
+  name: string;
+  drawn: number;
+  value: number;
+  unit: string;
+  label: string;
+}
+
+/**
+ * A label that is a measurement: a number with a unit ("8 cm"), or a number named first ("AB = 8", "r = 3 cm"). A bare
+ * number is a name ("side 1"), and a number times one letter is an expression ("2a", "3x"): neither is compared.
+ */
+function measurement(label: string): { value: number; unit: string } | null {
+  const m = /^(\p{L}{1,3}\d?\s*=\s*)?(\d{1,6}(?:\.\d{1,4})?)\s*(\p{L}{0,5})$/u.exec(label.trim());
+  if (!m) return null;
+  const named = m[1] !== undefined;
+  const value = Number(m[2]);
+  const unit = m[3]!.toLowerCase();
+  if (!(value > 0)) return null;
+  if (!unit && !named) return null;
+  // One letter is a unit only for metres.
+  if (unit.length === 1 && unit !== "m") return null;
+  return { value, unit };
+}
+
+/** A label that is an angle in degrees ("60°", "x = 60°"). */
+function degreesOf(label: string): number | null {
+  const m = /^(?:\p{L}{1,3}\d?\s*=\s*)?(\d{1,3}(?:\.\d{1,2})?)\s*°$/u.exec(label.trim());
+  return m ? Number(m[1]) : null;
+}
+
+/** The angle at `o` between the arms to `a` and `c`, in degrees (0 to 180); null when an arm has no length. */
+function angleAt(a: Pt, o: Pt, c: Pt): number | null {
+  const [u, v] = [sub(a, o), sub(c, o)];
+  if (len(u) < 1e-9 || len(v) < 1e-9) return null;
+  const cos = dot(u, v) / (len(u) * len(v));
+  return (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
+}
+
+/** The circle a radius or diameter mark is drawn in: the last one centred at its point, as it is drawn. */
+function circleOf(fig: Figure, centre: string): Extract<Item, { kind: "circle" }> | undefined {
+  const at = fig.points.get(centre);
+  return [...fig.items].reverse().find((x): x is Extract<Item, { kind: "circle" }> => x.kind === "circle" && x.centre === at);
+}
+
+const times = (x: number) => `${Number(x.toFixed(2))}×`;
+const degrees = (x: number) => `${Math.round(x)}°`;
+
+/** The figure's lengths labelled with numbers: sides, heights, radii and diameters. */
+function labelledLengths(fig: Figure): LabelledLength[] {
+  const P = (n: string) => fig.points.get(n)!;
+  const out: LabelledLength[] = [];
+  const keep = (name: string, drawn: number, label: string) => {
+    const m = measurement(label);
+    if (m && drawn > 1e-9) out.push({ name, drawn, value: m.value, unit: m.unit, label });
+  };
+  for (const it of fig.items) {
+    if (it.kind === "side") keep(`side ${it.a}${it.b}`, len(sub(P(it.b), P(it.a))), it.label);
+    if (it.kind === "height") {
+      const d = P(it.from);
+      keep(`the height from ${it.from} to ${it.a}${it.b}`, len(sub(d, foot(d, P(it.a), P(it.b)))), it.label);
+    }
+    if (it.kind === "radius") {
+      const circle = circleOf(fig, it.centre);
+      if (!circle) continue;
+      if (it.diameter) keep(`the diameter of the circle at ${it.centre}`, 2 * circle.r, it.label);
+      else keep(`the radius of the circle at ${it.centre}`, circle.r, it.label);
+    }
+  }
+  return out;
+}
+
+/** Labelled lengths in the same unit, compared two by two: drawn in the proportions of their labels. */
+function lengthDisagreements(fig: Figure): string[] {
+  const lengths = labelledLengths(fig);
+  const found: string[] = [];
+  for (let i = 0; i < lengths.length; i++) {
+    for (let j = i + 1; j < lengths.length; j++) {
+      if (lengths[i]!.unit !== lengths[j]!.unit) continue;
+      // The longer label first: "drawn 1× as long as …, labelled 4 cm" reads more plainly than "0.5×".
+      const [a, b] = lengths[i]!.value >= lengths[j]!.value ? [lengths[i]!, lengths[j]!] : [lengths[j]!, lengths[i]!];
+      const labelled = a.value / b.value;
+      const drawn = a.drawn / b.drawn;
+      const off = drawn / labelled;
+      if (off <= 1 + LENGTH_TOLERANCE && off >= 1 / (1 + LENGTH_TOLERANCE)) continue;
+      found.push(`${a.name} is labelled ${a.label} and drawn ${times(drawn)} as long as ${b.name}, labelled ${b.label} (it should be ${times(labelled)})`);
+    }
+  }
+  return found;
+}
+
+function angleDisagreements(fig: Figure): string[] {
+  const P = (n: string) => fig.points.get(n)!;
+  const found: string[] = [];
+  for (const it of fig.items) {
+    if (it.kind !== "angle" && it.kind !== "right") continue;
+    const measured = angleAt(P(it.a), P(it.at), P(it.c));
+    if (measured === null) continue;
+    const name = `${it.a}${it.at}${it.c}`;
+    if (it.kind === "right") {
+      if (Math.abs(measured - 90) > RIGHT_ANGLE_TOLERANCE) found.push(`the right angle ${name} is drawn ${degrees(measured)}`);
+      continue;
+    }
+    const labelled = degreesOf(it.label);
+    if (labelled === null) continue;
+    // The arc is drawn on the inner side; a label for the reflex angle on the other side says the same angle.
+    const inner = Math.abs(measured - labelled) <= ANGLE_TOLERANCE;
+    const reflex = Math.abs(360 - measured - labelled) <= ANGLE_TOLERANCE;
+    if (!inner && !reflex) found.push(`angle ${name} is labelled ${it.label} and drawn ${degrees(measured)}`);
+  }
+  return found;
+}
+
+/** Sides marked equal are drawn equal; sides marked parallel are drawn parallel. */
+function markDisagreements(fig: Figure): string[] {
+  const P = (n: string) => fig.points.get(n)!;
+  const found: string[] = [];
+  for (const it of fig.items) {
+    if (it.kind !== "marks") continue;
+    const sides = it.pairs.map(([a, b]) => ({ name: `${a}${b}`, v: sub(P(b), P(a)) })).filter((s) => len(s.v) > 1e-9);
+    if (sides.length < 2) continue;
+    if (it.mark === "equal") {
+      const sorted = [...sides].sort((x, y) => len(x.v) - len(y.v));
+      const [shortest, longest] = [sorted[0]!, sorted.at(-1)!];
+      const ratio = len(longest.v) / len(shortest.v);
+      if (ratio > 1 + EQUAL_TOLERANCE) found.push(`${sides.map((s) => s.name).join(", ")} are marked equal, but ${longest.name} is drawn ${times(ratio)} as long as ${shortest.name}`);
+      continue;
+    }
+    const first = sides[0]!;
+    for (const other of sides.slice(1)) {
+      const cos = Math.abs(dot(first.v, other.v)) / (len(first.v) * len(other.v));
+      const between = (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
+      if (between > PARALLEL_TOLERANCE) found.push(`${first.name} and ${other.name} are marked parallel, but are drawn ${degrees(between)} apart`);
+    }
+  }
+  return found;
+}
+
+/**
+ * Where a figure's drawing disagrees with what it states (GM3), in plain words: lengths labelled with numbers not drawn
+ * in their proportions, a right angle that isn't one, an angle not drawn as labelled, equal marks on sides that aren't,
+ * parallel marks on sides that aren't. Labels that aren't measurements ("x", "2a", "?", a bare "1") say nothing to check. A solid's
+ * dimensions are drawn from its own numbers, so it always agrees with them.
+ */
+export function figureDisagreements(fig: Figure): string[] {
+  return [...lengthDisagreements(fig), ...angleDisagreements(fig), ...markDisagreements(fig)].slice(0, DISAGREEMENTS_MAX);
+}
+
 // ——— Drawing ———————————————————————————————————————————————————————————————————————————————
 
 // The palette of the other drawings: readable on the white card they sit on, on screen and on paper.
@@ -1272,7 +1432,7 @@ function relabelAngle(label: string, before: number | null, now: number): string
 }
 
 /** The angle at `o` between its arms to `a` and `c`, in degrees (0 to 180). */
-function angleAt(a: Pt, o: Pt, c: Pt): number {
+function angleBetween(a: Pt, o: Pt, c: Pt): number {
   const [u, v] = [sub(a, o), sub(c, o)];
   return (Math.abs(Math.atan2(cross(u, v), dot(u, v))) * 180) / Math.PI;
 }
@@ -1296,8 +1456,8 @@ function measureOf(it: Item, fig: Figure): number | null {
   const at = (n: string) => fig.points.get(n)!;
   if (it.kind === "side") return len(sub(at(it.b), at(it.a)));
   if (it.kind === "height") return len(sub(at(it.from), foot(at(it.from), at(it.a), at(it.b))));
-  if (it.kind === "angle" || it.kind === "right") return angleAt(at(it.a), at(it.at), at(it.c));
-  if (it.kind === "arc") return angleAt(at(it.from), at(it.centre), at(it.to));
+  if (it.kind === "angle" || it.kind === "right") return angleBetween(at(it.a), at(it.at), at(it.c));
+  if (it.kind === "arc") return angleBetween(at(it.from), at(it.centre), at(it.to));
   if (it.kind === "marks") return marksHold(it, fig) ? 1 : 0;
   if (it.kind === "radius") {
     const circle = [...fig.items].reverse().find((x): x is Extract<Item, { kind: "circle" }> => x.kind === "circle" && at(it.centre) === x.centre);

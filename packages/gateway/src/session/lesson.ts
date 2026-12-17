@@ -6,6 +6,7 @@ import { bandOf, gradeLabel, readingLevel, schoolGrade, tooHard, type ReadingLev
 import { recordCodeStep } from "../models/build-record.ts";
 import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 import { ASKS_FOR_CODE, lessonRequest, lessonSystem, MORE_SYSTEM, moreChecksRequest, noCodeHere, type LessonOptions } from "./lesson-prompt.ts";
+import { checkLessonFigures } from "./lesson-figures.ts";
 import { proveChecks, proveWorkedExamples, withoutEssays } from "./lesson-prove.ts";
 import { LessonSchema, objectiveId, type CheckQuestion, type Lesson, type LessonFigure, type LessonReading, type VerifiedLesson } from "./lesson-schema.ts";
 
@@ -46,7 +47,10 @@ export async function generateLesson(
   chosen: ChosenPrompt | null = null,
 ): Promise<{ lesson: VerifiedLesson; model: string }> {
   const prompt = lessonPrompt(goal, concept, opts, chosen);
-  const { value, model, reading } = await writeLesson(deps, goal, prompt.system, prompt.user);
+  const drafted = await writeLesson(deps, goal, prompt.system, prompt.user);
+  const { model, reading } = drafted;
+  // Its figures agree with what they state (GM3), before anything else is checked.
+  const value = await checkLessonFigures(deps, drafted.value);
   const workedExamples = await proveWorkedExamples(deps.verifier, concept, value.workedExamples);
   if (value.workedExamples.length) recordCodeStep("Prove the worked examples", examplesFound(value.workedExamples.length, workedExamples));
   const asked = await checksToAsk(deps, goal, concept, value.checkQuestions, opts.programming);
