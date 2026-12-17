@@ -4,6 +4,7 @@ import { getPromptToEdit, targetFields, type QueueItem, type StandingSubfield } 
 import { aboutText, EditAgainActions, offersEditAgain, PromptChoiceControl, PromptMenu, rebuildItem, targetOf } from "./PromptChoice.tsx";
 import { choiceHint, editorPieces, promptMenuChoices, sameState } from "./promptChoice.ts";
 import { StandingRow } from "./StandingRow.tsx";
+import { askAgain } from "./useCheckpointQueue.ts";
 
 // The choice of prompt everywhere else (PX4): a raised target's additions, a concept's problems, a space's goals,
 // suggested resources, a subject's syllabus, a worksheet made again and a check made again before it is started.
@@ -16,7 +17,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("the ⌄ beside a button that builds fresh (PX4)", () => {
   it("offers the same prompt as last time and an edit, each saying what it does", () => {
     const choices = promptMenuChoices(SAME, null, "problems", true);
-    expect(choices.map((c) => c.label)).toEqual(["Same as last time…", "Edit the prompt…"]);
+    expect(choices.map((c) => c.label)).toEqual(["Same as last time", "Edit the prompt…"]);
     expect(choices.every((c) => !c.disabled)).toBe(true);
     expect(choices[0]!.hint).toBe("Exactly the prompt the latest problems were written with.");
     expect(choices[1]!.hint).toBe("Opens the prompt, to change it before it is built.");
@@ -30,7 +31,7 @@ describe("the ⌄ beside a button that builds fresh (PX4)", () => {
   });
 
   it("never offers an edit for a check: Make a different one is fresh or the same", () => {
-    expect(promptMenuChoices(SAME, null, "check", false).map((c) => c.label)).toEqual(["Same as last time…"]);
+    expect(promptMenuChoices(SAME, null, "check", false).map((c) => c.label)).toEqual(["Same as last time"]);
     const html = renderToStaticMarkup(<PromptMenu target={{ kind: "checkpoint", assessment: "a1" }} what="check" about="a different check" label="Prompt for a different one" editable={false} onRun={async () => null} />);
     expect(html).toContain('aria-label="Prompt for a different one"');
     expect(html).toContain('aria-haspopup="menu"');
@@ -43,6 +44,32 @@ describe("the ⌄ beside a button that builds fresh (PX4)", () => {
     expect(choiceHint("same", "syllabus", null)).toBe("Exactly the prompt this subject's levels were last written with.");
     expect(choiceHint("fresh", "syllabus", "Sam")).toBe("From the subject and the levels to write now.");
     expect(choiceHint("fresh", "goals", "Sam")).toBe("From the goal, Sam's profile and your settings as they are now.");
+  });
+});
+
+describe("a ⌄ while what it starts is under way (PX4 review)", () => {
+  it("can't be opened", () => {
+    const html = renderToStaticMarkup(<PromptMenu target={{ kind: "suggestions", goal: "bio" }} what="suggestions" about="suggested resources" label="Prompt for the suggestions" disabled onRun={async () => null} />);
+    expect(html).toMatch(/<button[^>]*aria-haspopup="menu"[^>]*disabled=""/);
+  });
+});
+
+describe("Try again on a check made again (PX4 review)", () => {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const item = { id: "q5", kind: "checkpoint", goalSlug: "bio", goalStatement: "Biology", learnerId: "l1", learnerName: null, conceptId: null, conceptTitle: null, context: null, state: "failed", stage: null, message: "x", againOf: "a1" } as QueueItem;
+
+  it("tries the failed item again as it is (its pledge and prompt kept), not asking for a new check without the pledge", async () => {
+    const fetchMock = vi.fn(async () => json({ items: [], held: false }));
+    vi.stubGlobal("fetch", fetchMock);
+    await askAgain({ kind: "failed", message: "x", progress: { item } as never }, "bio", null, false);
+    expect(String((fetchMock.mock.calls[0] as unknown as [string])[0])).toBe("/api/lesson-queue/q5/retry");
+  });
+
+  it("asks anew for one taken out of the queue, and a refusal comes back to be shown", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: "pledge_required", message: "Confirm you'll answer on your own." }), { status: 409, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(askAgain({ kind: "stopped" }, "bio", null, false)).rejects.toThrow("Confirm you'll answer on your own.");
+    expect(String((fetchMock.mock.calls[0] as unknown as [string])[0])).toBe("/api/lesson-queue/checkpoint");
   });
 });
 

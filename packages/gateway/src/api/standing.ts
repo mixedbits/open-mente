@@ -221,15 +221,14 @@ async function prepareStanding(ctx: StandingContext): Promise<void> {
   const config = await loadConfig(ctx.home);
   if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
   if (choice && !subfieldId) throw new HttpError(400, "bad_request", "A prompt is chosen for one subject's syllabus.");
-  if (subfieldId) {
-    const prompt = await resolvePromptChoice({ ...ctx.deps, store: ctx.store, home: ctx.home }, ctx.store, { kind: "syllabus", subfieldId }, choice, null);
-    try {
-      ctx.fields.choosePrompt(subfieldId, prompt);
-    } catch (err) {
-      toHttp(err);
-    }
+  let prompt = null;
+  if (subfieldId) prompt = await resolvePromptChoice({ ...ctx.deps, store: ctx.store, home: ctx.home }, ctx.store, { kind: "syllabus", subfieldId }, choice, null);
+  try {
+    // (A subject being set up now refuses a prompt at once.)
+    void ctx.fields.prepare(ctx.store.currentLearner()?.id, subfieldId, prompt);
+  } catch (err) {
+    toHttp(err);
   }
-  void ctx.fields.prepare(ctx.store.currentLearner()?.id, subfieldId);
   sendJson(ctx.res, 202, await standingBody(ctx));
 }
 

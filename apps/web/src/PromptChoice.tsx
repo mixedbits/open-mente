@@ -439,11 +439,11 @@ export function PromptFailureActions({ item, cost, act }: { item: QueueItem; cos
 }
 
 /**
- * The prompt chosen from a ⌄ beside a button that builds fresh (PX4): **Same as last time…** and **Edit the
+ * The prompt chosen from a ⌄ beside a button that builds fresh (PX4): **Same as last time** and **Edit the
  * prompt…** (not for a check: `editable` false). `onRun`: build with the choice; returns why it couldn't be, or null
  * once it is under way. The button beside it says what it costs: the same prompt costs about as much.
  */
-export function PromptMenu({ target, version = null, what, about, label, editable = true, onRun }: {
+export function PromptMenu({ target, version = null, what, about, label, editable = true, disabled = false, onRun }: {
   target: PromptTarget;
   /** Changes when a new version was built: last time's prompt is read again. */
   version?: unknown;
@@ -453,6 +453,8 @@ export function PromptMenu({ target, version = null, what, about, label, editabl
   /** The menu's name: "Prompt for 5 more problems". */
   label: string;
   editable?: boolean;
+  /** While what it starts is under way: another isn't started from here. */
+  disabled?: boolean;
   onRun: (choice: PromptChoice, kept?: KeptEdit) => Promise<string | null>;
 }) {
   const { same, noEdit } = usePromptChoice(target, version);
@@ -467,7 +469,7 @@ export function PromptMenu({ target, version = null, what, about, label, editabl
   const items = promptMenuChoices(same, noEdit, what, editable).map((c) => ({ ...c, onSelect: () => select(c.how) }));
   return (
     <>
-      <RowMenu label={label} icon={<LuChevronDown aria-hidden="true" />} items={items} />
+      <RowMenu label={label} icon={<LuChevronDown aria-hidden="true" />} items={items} disabled={disabled} />
       {error && <span className="error-text" role="alert">{error}</span>}
       {editing && <PromptEditorDialog target={target} about={about} start={startFor(same)} same={same} onBuild={onRun} onClose={() => setEditing(false)} />}
     </>

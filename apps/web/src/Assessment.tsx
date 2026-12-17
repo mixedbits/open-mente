@@ -68,11 +68,12 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
   // A check made again (PX4) is followed through the queue the same way, for its milestone.
   let followed: string | null = "milestoneId" in start ? start.milestoneId : null;
   if (remakeOf) followed = remakeOf.milestoneId;
-  const { status, retry } = useCheckpointQueue({
+  const { status, retry, retryError } = useCheckpointQueue({
     slug,
     milestoneId: followed,
     go: (go && isNew) || remakeOf !== null,
-    pledge,
+    // A check made again was pledged when the one it replaces was asked for, where a pledge is needed.
+    pledge: pledge || remakeOf !== null,
     onReady: (made) => {
       setA(made);
       setRemakeOf(null);
@@ -91,6 +92,16 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
   const answered = items.filter((i) => i.attempts.some((t) => t.kind === "answer")).length;
   // Answers being graded now: the check isn't finished under them, or they would come back too late to count.
   const [grading, setGrading] = useState(0);
+
+  /** Back to the check a new one was to replace, once the new one couldn't be made. */
+  async function backTo(check: AssessmentView) {
+    try {
+      setA(await api.getAssessment(check.id));
+      setRemakeOf(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
 
   async function finish() {
     if (!a) return;
@@ -166,6 +177,11 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
 
       {go && !a && !error && isNew && kind && <CheckBeingMade kind={kind} status={status} onRetry={retry} />}
       {remakeOf && !a && <CheckBeingMade kind={remakeOf.kind} status={status} onRetry={retry} />}
+      {/* The new one couldn't be made: the one it was to replace is still open (and kept, if it was started). */}
+      {remakeOf && !a && status.kind === "failed" && (
+        <button type="button" className="btn secondary small" onClick={() => void backTo(remakeOf)}>Back to the check you had</button>
+      )}
+      {retryError && <p className="alert error" role="alert">{retryError}</p>}
       {a?.status === "open" && answered === 0 && (
         <MakeADifferentOne
           check={a}
@@ -245,21 +261,24 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
  */
 function MakeADifferentOne({ check, cost, onQueued }: { check: AssessmentView; cost: Estimate | undefined; onQueued: () => void }) {
   const { queueChanged } = useQueue();
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Put it in the queue: returns why it couldn't be, or null. */
   async function make(prompt?: PromptChoice): Promise<string | null> {
+    setAsking(true);
     try {
       queueChanged(await api.checkpointAgain(check.id, prompt));
       onQueued();
       return null;
     } catch (e) {
+      setAsking(false);
       return (e as Error).message;
     }
   }
   return (
     <div className="actions">
-      <button type="button" className="btn ghost small" onClick={() => void make().then(setError)}>Make a different one</button>
-      <PromptMenu target={{ kind: "checkpoint", assessment: check.id }} what="check" about="a different check" label="Prompt for a different one" editable={false} onRun={make} />
+      <button type="button" className="btn ghost small" disabled={asking} onClick={() => void make().then(setError)}>Make a different one</button>
+      <PromptMenu target={{ kind: "checkpoint", assessment: check.id }} what="check" about="a different check" label="Prompt for a different one" editable={false} disabled={asking} onRun={make} />
       <ActionCost estimate={cost} />
       <span className="hint">Only before you answer anything: new questions in place of these.</span>
       {error && <span className="error-text" role="alert">{error}</span>}

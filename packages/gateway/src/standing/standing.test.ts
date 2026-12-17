@@ -291,10 +291,43 @@ describe("a subject's syllabus with the prompt chosen (PX4)", () => {
     const fresh = freshSyllabusPrompt(store, subfieldId)!;
     const other = { how: "edited" as const, fromRecordId: null, system: fresh.prompt.system, user: "Other levels", rungs: "3-top" };
     await expect(fields.writeSyllabus(subfieldId, 0, other)).rejects.toThrow("The levels to write changed");
-    fields.choosePrompt(subfieldId, { how: "edited", fromRecordId: null, system: fresh.prompt.system, user: `${fresh.prompt.user}\nStress proofs.`, rungs: fresh.rungs });
-    await fields.prepare();
+    await fields.prepare(store.currentLearner()!.id, subfieldId, { how: "edited", fromRecordId: null, system: fresh.prompt.system, user: `${fresh.prompt.user}\nStress proofs.`, rungs: fresh.rungs });
     expect(syllabusCall(calls).user).toContain("Stress proofs.");
     expect(latestSyllabus()).toMatchObject({ how: "edited", from_record_id: null });
+  });
+
+  it("a prompt chosen goes with the job that asked: one that failed isn't used by a later one", async () => {
+    goalWith("Learn topology", ["Open sets", "Compactness"]);
+    const { streamer, calls } = fakeModel((system, user) => {
+      if (system.includes("sort a learner's study concepts")) return { concepts: [{ i: 1, field: "Mathematics", subfield: "Topology" }, { i: 2, field: "Mathematics", subfield: "Topology" }] };
+      if (system.includes("rung syllabi")) return user.includes("BREAK") ? { nonsense: true } : academicRungs("Topology");
+      return { matches: [] };
+    });
+    const fields = new Fields({ store, streamer, config: async () => config, resolve });
+    await fields.classifyGoal(store.db.get<{ id: string }>("SELECT id FROM goals")!.id);
+    const subfieldId = store.db.get<{ id: string }>("SELECT id FROM subfields")!.id;
+    const fresh = freshSyllabusPrompt(store, subfieldId)!;
+    await fields.prepare(store.currentLearner()!.id, subfieldId, { how: "edited", fromRecordId: null, system: fresh.prompt.system, user: `${fresh.prompt.user}\nBREAK`, rungs: fresh.rungs });
+    expect(fields.state.failed[subfieldId]).toBeTruthy();
+    calls.length = 0;
+    // Set up all, later: written fresh, as it always was.
+    await fields.prepare(store.currentLearner()!.id);
+    expect(syllabusCall(calls)).toEqual(fresh.prompt);
+    expect(latestSyllabus()).toMatchObject({ how: "fresh" });
+  });
+
+  it("a job with a prompt chosen isn't merged with one waiting: it goes first, and the other only matches", async () => {
+    const { fields, subfieldId, calls } = await sorted();
+    const fresh = freshSyllabusPrompt(store, subfieldId)!;
+    // A run for everyone is asked for, and before it starts, this subject with an edit.
+    const everyone = fields.prepare();
+    const mine = fields.prepare(store.currentLearner()!.id, subfieldId, { how: "edited", fromRecordId: null, system: fresh.prompt.system, user: `${fresh.prompt.user}\nStress proofs.`, rungs: fresh.rungs });
+    await Promise.all([everyone, mine]);
+    const written = calls.filter((c) => c.system.includes("rung syllabi"));
+    expect(written).toHaveLength(1);
+    expect(written[0]!.user).toContain("Stress proofs.");
+    expect(fields.state.failed).toEqual({});
+    expect(latestSyllabus()).toMatchObject({ how: "edited" });
   });
 
   it("same sends a version of this subject as it was, never another subject's", async () => {

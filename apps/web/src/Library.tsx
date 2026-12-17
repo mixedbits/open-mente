@@ -308,6 +308,8 @@ export function Library({ slug, concepts, onRead }: { slug: string; concepts: Co
 
   /** `prompt` (PX4): the prompt chosen from the ⌄; `kept`: an edit, for Edit again if it fails. */
   async function suggest(prompt?: PromptChoice, kept?: KeptEdit) {
+    // One ask at a time: each is a paid call.
+    if (busy) return;
     setBusy(true);
     setError(null);
     setNote(null);
@@ -346,7 +348,7 @@ export function Library({ slug, concepts, onRead }: { slug: string; concepts: Co
             {busy ? "Asking your tutor…" : "Suggest resources"}
           </button>
           {/* The prompt chosen (PX4): a plain click asks fresh; the ⌄ has the same prompt as last time, or an edit. */}
-          <PromptMenu target={promptTarget} version={suggestedTimes} what="suggestions" about="suggested resources" label="Prompt for the suggestions" onRun={suggestWith} />
+          <PromptMenu target={promptTarget} version={suggestedTimes} what="suggestions" about="suggested resources" label="Prompt for the suggestions" disabled={busy} onRun={suggestWith} />
           <EstimateNote estimate={estimates?.suggest} />
           <button type="button" className="btn secondary small" onClick={() => setEditing("new")}>Add a resource</button>
         </span>

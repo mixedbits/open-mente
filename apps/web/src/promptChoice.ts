@@ -62,16 +62,16 @@ export interface MenuChoice {
   disabled: boolean;
 }
 
-/** What **Same as last time…** says under it: what it sends, or why it can't be chosen. */
+/** What **Same as last time** says under it: what it sends, or why it can't be chosen. */
 function sameMenuHint(same: SameState, what: BuiltWhat): string {
   if (!same) return "Looking for last time's prompt";
   if (!same.available) return same.reason;
   return choiceHint("same", what, null);
 }
 
-/** The ⌄'s choices: **Same as last time…**, and **Edit the prompt…** where it is ever offered (`editable`; not for a check). */
+/** The ⌄'s choices: **Same as last time** (at once), and **Edit the prompt…** (opens the editor) where it is ever offered (`editable`; not for a check). */
 export function promptMenuChoices(same: SameState, noEdit: string | null, what: BuiltWhat, editable: boolean): MenuChoice[] {
-  const choices: MenuChoice[] = [{ how: "same", label: "Same as last time…", hint: sameMenuHint(same, what), disabled: !same?.available }];
+  const choices: MenuChoice[] = [{ how: "same", label: "Same as last time", hint: sameMenuHint(same, what), disabled: !same?.available }];
   if (editable) choices.push({ how: "edit", label: "Edit the prompt…", hint: noEdit ?? choiceHint("edit", what, null), disabled: !!noEdit });
   return choices;
 }

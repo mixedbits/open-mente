@@ -251,6 +251,7 @@ function MakeItAgain({ sheet }: { sheet: Worksheet }) {
   const { queueChanged } = useQueue();
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [queued, setQueued] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const again = sheet.again;
   useEffect(() => {
@@ -263,6 +264,7 @@ function MakeItAgain({ sheet }: { sheet: Worksheet }) {
   }, [sheet.goal.slug, again?.concepts, again?.count]);
   /** Put it in the queue: returns why it couldn't be, or null. */
   async function make(prompt?: PromptChoice): Promise<string | null> {
+    setAsking(true);
     try {
       queueChanged(await api.worksheetAgain(sheet.id, prompt));
       setQueued(true);
@@ -270,12 +272,14 @@ function MakeItAgain({ sheet }: { sheet: Worksheet }) {
       return null;
     } catch (e) {
       return (e as Error).message;
+    } finally {
+      setAsking(false);
     }
   }
   return (
     <div className="actions">
-      <button type="button" className="btn secondary small" onClick={() => void make().then(setError)}>Make it again</button>
-      <PromptMenu target={{ kind: "worksheet", worksheet: sheet.id }} what="worksheet" about={`"${sheet.title}", made again`} label="Prompt for making it again" onRun={make} />
+      <button type="button" className="btn secondary small" disabled={asking} onClick={() => void make().then(setError)}>Make it again</button>
+      <PromptMenu target={{ kind: "worksheet", worksheet: sheet.id }} what="worksheet" about={`"${sheet.title}", made again`} label="Prompt for making it again" disabled={asking} onRun={make} />
       <ActionCost estimate={estimate} />
       {queued ? (
         <span className="hint" role="status">It's in the queue: the new worksheet joins your worksheets when it's made. This one stays as it is.</span>

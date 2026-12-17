@@ -157,6 +157,8 @@ interface Job extends Ask {
   name: string;
   /** The learners who see it on their page. */
   learners: ReadonlySet<string>;
+  /** A subject's syllabus prompt chosen by whoever asked for this job (PX4): used by this job only, and gone with it. */
+  prompt?: ChosenPrompt;
 }
 
 interface Failure {
@@ -227,8 +229,6 @@ export class Fields {
   readonly #finishedBefore = new Map<string, number>();
   /** The last try of each goal or subject, by id, where it failed. */
   readonly #failures = new Map<string, Failure>();
-  /** The prompt chosen for a subject's syllabus (PX4), by its id, until it is written with it. */
-  readonly #prompts = new Map<string, ChosenPrompt>();
 
   constructor(deps: FieldsDeps) {
     this.#deps = deps;
@@ -298,25 +298,21 @@ export class Fields {
    * `pressedBy`: the learner who pressed "Set up all", for everything of theirs, down to where their ladder starts
    * (D132); with `subfieldId`, "Set up" on that one subject, and nothing else is done. Without a learner (after a
    * roadmap is approved), every learner's new concepts are done, and subjects studied before are left as they are.
+   * `prompt` (PX4): that one subject's syllabus prompt chosen, for this job only. A subject being set up now can't
+   * take one: refused (thrown at once), not dropped.
    */
-  prepare(pressedBy?: string, subfieldId?: string): Promise<void> {
+  prepare(pressedBy?: string, subfieldId?: string, prompt: ChosenPrompt | null = null): Promise<void> {
+    if (prompt && subfieldId) this.#refuseWhileSettingUp(subfieldId);
     const ask: Ask = { everyone: !pressedBy, pressedBy: new Set(pressedBy ? [pressedBy] : []) };
     if (!subfieldId) this.#addGoals(ask);
-    this.#addSubjects(ask, (c) => !subfieldId || c.subfieldId === subfieldId);
+    this.#addSubjects(ask, (c) => !subfieldId || c.subfieldId === subfieldId, subfieldId ? prompt : null);
     this.#running ??= this.#run();
     return this.#running;
   }
 
-  /**
-   * The prompt a subject's syllabus is to be written with the next time it is set up (PX4); null, a fresh one. A
-   * subject being set up now can't take another: refused, not dropped.
-   */
-  choosePrompt(subfieldId: string, prompt: ChosenPrompt | null): void {
+  #refuseWhileSettingUp(subfieldId: string): void {
     const now = this.#now?.job;
-    const settingUp = now?.kind === "subject" && now.id === subfieldId;
-    if (settingUp && prompt) throw new StateError("conflict", SETTING_UP_NOW);
-    if (prompt) this.#prompts.set(subfieldId, prompt);
-    else this.#prompts.delete(subfieldId);
+    if (now?.kind === "subject" && now.id === subfieldId) throw new StateError("conflict", SETTING_UP_NOW);
   }
 
   #addGoals(ask: Ask): void {
@@ -328,21 +324,35 @@ export class Fields {
     }
   }
 
-  #addSubjects(ask: Ask, which: (c: SortedConcept) => boolean): void {
+  /** `prompt`: one subject's chosen prompt (PX4), with the job for that subject. */
+  #addSubjects(ask: Ask, which: (c: SortedConcept) => boolean, prompt: ChosenPrompt | null = null): void {
     const db = this.#deps.store.db;
     const due = sortedConcepts(db).filter((c) => which(c) && isDue(c, ask));
     for (const [id, concepts] of groupBy(due, (c) => c.subfieldId)) {
       const { name } = db.get<{ name: string }>("SELECT name FROM subfields WHERE id = ?", id)!;
-      this.#add({ ...ask, kind: "subject", id, name, learners: new Set(concepts.map((c) => c.learnerId)) });
+      const job: Job = { ...ask, kind: "subject", id, name, learners: new Set(concepts.map((c) => c.learnerId)) };
+      if (prompt) job.prompt = prompt;
+      this.#add(job);
     }
   }
 
-  /** Queue a job; one that waits already is done once, for both who asked. */
+  /**
+   * Queue a job; one that waits already is done once, for both who asked. A job with a chosen prompt (PX4) is never
+   * merged: it takes the place of one with a prompt for the same subject that waits, and goes ahead of one without,
+   * so that its levels are written with its prompt and the other's only matches (or writes what is left, fresh).
+   */
   #add(job: Job): void {
     for (const l of job.learners) {
       if (!this.#isIn(l)) this.#finishedBefore.set(l, this.#finished.length);
     }
-    const same = this.#waiting.find((j) => j.id === job.id);
+    if (job.prompt) {
+      this.#waiting = this.#waiting.filter((j) => !(j.id === job.id && j.prompt));
+      const before = this.#waiting.findIndex((j) => j.id === job.id);
+      if (before === -1) this.#waiting.push(job);
+      else this.#waiting.splice(before, 0, job);
+      return;
+    }
+    const same = this.#waiting.find((j) => j.id === job.id && !j.prompt);
     if (!same) {
       this.#waiting.push(job);
       return;
@@ -387,8 +397,10 @@ export class Fields {
 
   /** Asked for again while it was being tried, it has been: those who asked are told how it went. */
   #failed(job: Job, err: Error): void {
-    const again = this.#waiting.filter((j) => j.id === job.id);
-    this.#waiting = this.#waiting.filter((j) => j.id !== job.id);
+    // A job with its own prompt (PX4) is apart: its failure is not another's, nor another's its.
+    const askedAgain = (j: Job) => j.id === job.id && !j.prompt && !job.prompt;
+    const again = this.#waiting.filter(askedAgain);
+    this.#waiting = this.#waiting.filter((j) => !askedAgain(j));
     this.#failures.set(job.id, { message: err.message, learners: again.reduce((all, j) => union(all, j.learners), job.learners) });
     this.#deps.log?.(`standing: setting up a ${job.kind} failed: ${err.message}`);
   }
@@ -412,12 +424,10 @@ export class Fields {
     const { store } = this.#deps;
     const due = () => sortedConcepts(store.db).filter((c) => c.subfieldId === job.id && isDue(c, job));
     const from = toWrite(due(), lowestWritten(store.db)).get(job.id);
-    // A prompt chosen for it is used once (PX4).
-    const prompt = this.#prompts.get(job.id) ?? null;
-    this.#prompts.delete(job.id);
     if (from !== undefined) {
       this.#now = { job, step: "writing" };
-      await this.writeSyllabus(job.id, from, prompt);
+      // A prompt chosen (PX4) is this job's own: it goes when the job does, however that ends.
+      await this.writeSyllabus(job.id, from, job.prompt ?? null);
     }
     this.#now = { job, step: "matching" };
     const mapped = await this.mapConcepts(job.id, due());

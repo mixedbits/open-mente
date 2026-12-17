@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context } from "@openclaw/ai";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { Assessments } from "../assessment/assessments.ts";
+import { Assessments, KEPT_STARTED } from "../assessment/assessments.ts";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import { suggestPrompt } from "../library/library.ts";
 import { UNREADABLE_AFTER_EDIT } from "../models/chosen-prompt.ts";
@@ -51,6 +51,8 @@ const EXTENSION = ExtensionSchema.parse({
 const BREAK = "BREAK THE FORM";
 /** What each call was sent, in order. */
 let sent: { system: string; user: string }[] = [];
+/** Run as a call is made, once: something that happens while a build is under way. */
+let duringCall: (() => void) | null = null;
 let n = 0;
 const streamer: Streamer = {
   streamSimple: (_m, c: Context) =>
@@ -58,6 +60,9 @@ const streamer: Streamer = {
       const system = c.systemPrompt ?? "";
       const user = String(c.messages[0]!.content);
       sent.push({ system, user });
+      const during = duringCall;
+      duringCall = null;
+      during?.();
       yield { type: "text_delta", delta: user.includes(BREAK) ? "Not what was asked for." : "```json\n" + JSON.stringify(replyTo(system, user)) + "\n```" };
       yield { type: "done", reason: "stop", message: { usage: { input: 100, output: 50, cacheRead: 0, cacheWrite: 0 } } } as StreamEvent;
     })(),
@@ -345,6 +350,24 @@ describe("a check's Make a different one (PX4)", () => {
     store.db.run("INSERT INTO attempts (item_id, kind, response, score, correct, ts) VALUES (?, 'answer', '1', 1, 1, ?)", firstItem, new Date().toISOString());
     const after = await postJson<{ error: string }>("/api/lesson-queue/checkpoint/again", { assessment: started.id });
     expect(after).toMatchObject({ status: 409, body: { error: "started" } });
+  });
+});
+
+describe("a check made again while the one it replaces is started (PX4)", () => {
+  it("keeps the started one, answers and all, and doesn't open the new one", async () => {
+    const other = store.createGoal({ kind: "competence", statement: "The Terror", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    store.addConcept(other.id, { title: "Committee of Public Safety", pack: "history", masteryCriteria: "Explain it" });
+    store.addConcept(other.id, { title: "Thermidor", pack: "history", masteryCriteria: "Explain it" });
+    const check = await assessments.create(other, "diagnostic", null, await loadConfig(home), () => {}, undefined, true);
+    const { item } = (await postJson<{ item: { id: string } }>("/api/lesson-queue/checkpoint/again", { assessment: check.id })).body;
+    // While the new one is being written, the learner answers a question of the open one.
+    duringCall = () => store.db.run("INSERT INTO attempts (item_id, kind, response, score, correct, ts) VALUES (?, 'answer', '1', 1, 1, ?)", assessments.itemIds(check.id)[0]!, new Date().toISOString());
+    await queue.settled();
+    expect(store.lessonQueue().find((q) => q.id === item.id)).toMatchObject({ state: "failed", message: KEPT_STARTED });
+    expect(assessments.get(check.id).status).toBe("open");
+    const opened = store.db.all<{ id: string }>("SELECT id FROM assessments WHERE goal_id = ? AND status = 'open'", other.id);
+    expect(opened.map((a) => a.id)).toEqual([check.id]);
+    queue.remove(item.id);
   });
 });
 
