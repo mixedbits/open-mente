@@ -98,7 +98,8 @@ export interface PlanOptions {
 export function generatePlan(opts: PlanOptions): Promise<PlanResult> {
   const fresh = plannerSystem(opts.config.prompts);
   // A fresh roadmap's record says which instructions it was made from (PX5).
-  return withUsage({ purpose: "plan", role: "planner", goalId: opts.goal.id }, () => withTemplate(opts.prompt ? null : fresh.template, fresh.system, () => planWithRepairs(opts)));
+  const template = opts.prompt ? null : fresh.template;
+  return withUsage({ purpose: "plan", role: "planner", goalId: opts.goal.id }, () => withTemplate(template, fresh.system, () => planWithRepairs(opts)));
 }
 
 /** The planner's instructions a fresh roadmap sends (PX5): the app's, or the ones changed in Settings. */

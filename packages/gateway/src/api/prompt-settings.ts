@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { loadConfig, openmenteHome, saveConfig, type Config } from "../config.ts";
+import { loadConfig, openmenteHome, updateConfig, type Config } from "../config.ts";
 import { isEditableKind, type EditableKind } from "../prompts/kind-names.ts";
 import { CHECKS_NOTE, promptKind, promptKinds, WORKSHEETS_NOTE, type PromptKindInfo } from "../prompts/kinds.ts";
-import { TEMPLATE_PIECES_MAX, TEMPLATE_TEXT_MAX, TemplatePieceSchema, templateHash, templateTextLength, type TemplatePiece } from "../prompts/template.ts";
+import { lockedProblem, TEMPLATE_PIECES_MAX, TEMPLATE_TEXT_MAX, TemplatePieceSchema, templateHash, templateTextLength, type TemplatePiece } from "../prompts/template.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 
 /**
@@ -19,7 +19,12 @@ export interface PromptSettingsDeps {
 /** The most a request saving a kind's instructions may be. */
 const BODY_MAX = 512 * 1024;
 
-const SaveSchema = z.strictObject({ pieces: z.array(TemplatePieceSchema).min(1).max(TEMPLATE_PIECES_MAX) });
+/** When the kind was changed as the editor opened it (null: it was the app's): another tab's change since is refused. */
+const OpenedAt = z.string().max(40).nullable();
+const SaveSchema = z.strictObject({ pieces: z.array(TemplatePieceSchema).min(1).max(TEMPLATE_PIECES_MAX), changedAt: OpenedAt });
+const PutBackSchema = z.strictObject({ changedAt: OpenedAt });
+
+const CHANGED_ELSEWHERE = "Changed elsewhere; reload to see it.";
 
 type Override = Config["prompts"][string];
 
@@ -38,9 +43,14 @@ function editableKind(id: string): { kind: PromptKindInfo; id: EditableKind } {
   return { kind, id };
 }
 
-/** Changed instructions, checked: within bounds, not empty, and only the slots the kind has, each once. */
+/**
+ * Changed instructions, checked: within bounds, not empty, only the slots the kind has, each once, and the app's locked
+ * parts (a lesson's check questions) there once each, as they are.
+ */
 function checkedPieces(kind: PromptKindInfo, pieces: TemplatePiece[]): TemplatePiece[] {
   if (templateTextLength(pieces) > TEMPLATE_TEXT_MAX) throw new HttpError(413, "too_long", "The instructions are too long.");
+  const locked = lockedProblem(kind.app, pieces);
+  if (locked) throw new HttpError(400, "locked", locked);
   const known = new Set(kind.slots.map((s) => s.name));
   const used = new Set<string>();
   let text = "";
@@ -57,41 +67,49 @@ function checkedPieces(kind: PromptKindInfo, pieces: TemplatePiece[]): TemplateP
   return pieces;
 }
 
-async function overridesIn(home: string): Promise<{ config: Config; prompts: Config["prompts"] }> {
-  const config = await loadConfig(home);
-  return { config, prompts: { ...config.prompts } };
-}
-
 /** GET /api/prompt-settings — every kind, the app's instructions and the changed ones. */
 async function sendKinds(home: string, res: ServerResponse): Promise<void> {
-  const { prompts } = await overridesIn(home);
+  const { prompts } = await loadConfig(home);
   const kinds = promptKinds().map((k) => kindView(k, prompts[k.id]));
   sendJson(res, 200, { kinds, worksheets: WORKSHEETS_NOTE, checks: CHECKS_NOTE });
 }
 
+/** Refused when the kind was changed or put back since the editor opened it (another tab). */
+function checkNotChangedSince(config: Config, kind: EditableKind, openedAt: string | null): void {
+  const now = config.prompts[kind]?.changedAt ?? null;
+  if (now !== openedAt) throw new HttpError(409, "changed_elsewhere", CHANGED_ELSEWHERE);
+}
+
 /**
- * PUT /api/prompt-settings/{kind} { pieces } — **Save as yours**: used for every later fresh build of the kind, with
- * the app's instructions now kept beside them, to tell when an update changes those. The app's own, unchanged, is
- * the app's: nothing is kept.
+ * PUT /api/prompt-settings/{kind} { pieces, changedAt } — **Save as yours**: used for every later fresh build of the
+ * kind, with the app's instructions now kept beside them, to tell when an update changes those. The app's own,
+ * unchanged, is the app's: nothing is kept. `changedAt`: as the editor opened it.
  */
 async function saveKind(deps: PromptSettingsDeps, home: string, id: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const { kind, id: kindId } = editableKind(id);
   const body = SaveSchema.parse(await readJsonBody(req, BODY_MAX));
   const pieces = checkedPieces(kind, body.pieces);
-  const { config, prompts } = await overridesIn(home);
   const baseHash = templateHash(kind.app);
-  if (templateHash(pieces) === baseHash) delete prompts[kindId];
-  else prompts[kindId] = { pieces, changedAt: (deps.now?.() ?? new Date()).toISOString(), baseHash, base: kind.app };
-  await saveConfig({ ...config, prompts }, home);
-  sendJson(res, 200, kindView(kind, prompts[kindId]));
+  const saved = await updateConfig((config) => {
+    checkNotChangedSince(config, kindId, body.changedAt);
+    const prompts = { ...config.prompts };
+    if (templateHash(pieces) === baseHash) delete prompts[kindId];
+    else prompts[kindId] = { pieces, changedAt: (deps.now?.() ?? new Date()).toISOString(), baseHash, base: kind.app };
+    return { ...config, prompts };
+  }, home);
+  sendJson(res, 200, kindView(kind, saved.prompts[kindId]));
 }
 
-/** DELETE /api/prompt-settings/{kind} — **Put the app's back**. */
-async function putBack(home: string, id: string, res: ServerResponse): Promise<void> {
+/** DELETE /api/prompt-settings/{kind} { changedAt } — **Put the app's back**. */
+async function putBack(home: string, id: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const { kind, id: kindId } = editableKind(id);
-  const { config, prompts } = await overridesIn(home);
-  delete prompts[kindId];
-  await saveConfig({ ...config, prompts }, home);
+  const body = PutBackSchema.parse(await readJsonBody(req));
+  await updateConfig((config) => {
+    checkNotChangedSince(config, kindId, body.changedAt);
+    const prompts = { ...config.prompts };
+    delete prompts[kindId];
+    return { ...config, prompts };
+  }, home);
   sendJson(res, 200, kindView(kind, undefined));
 }
 
@@ -108,7 +126,7 @@ export async function handlePromptSettings(deps: PromptSettingsDeps, req: Incomi
     return true;
   }
   if (one && req.method === "DELETE") {
-    await putBack(home, one[1]!, res);
+    await putBack(home, one[1]!, req, res);
     return true;
   }
   throw new HttpError(404, "not_found", "Not found.");

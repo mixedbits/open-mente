@@ -1,6 +1,6 @@
 import type { Config } from "../config.ts";
 import type { EditableKind } from "./kind-names.ts";
-import { constantTemplate, renderTemplate, type TemplatePiece } from "./template.ts";
+import { constantTemplate, renderTemplate, withAppLocked, type TemplatePiece } from "./template.ts";
 
 /** The kinds whose instructions were changed in Settings (PX5), by kind: for every learner, as the model settings are. */
 export type PromptOverrides = Config["prompts"];
@@ -21,7 +21,8 @@ export interface ChosenTemplate {
 export function templateFor(kind: EditableKind, app: readonly TemplatePiece[], overrides: PromptOverrides | undefined): ChosenTemplate {
   const changed = overrides?.[kind];
   if (!changed) return { kind, pieces: app, whose: "app", changedAt: null };
-  return { kind, pieces: changed.pieces, whose: "yours", changedAt: changed.changedAt };
+  // The app's locked parts (a lesson's check questions) are always the app's, as they are now.
+  return { kind, pieces: withAppLocked(app, changed.pieces), whose: "yours", changedAt: changed.changedAt };
 }
 
 /** A fresh build's instructions for a kind whose app instructions are fixed text, and the template they are made from. */

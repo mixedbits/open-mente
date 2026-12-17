@@ -15,14 +15,22 @@ export function inUse(kind: PromptKindView): TemplatePiece[] {
 
 /** A piece in the template editor: text with what it started as, or a slot the app fills, which can be left out and put back. */
 export type TemplateEditorPiece =
-  | { kind: "text"; text: string; original: string; form: boolean }
-  | { kind: "slot"; name: string; removed: boolean; form: boolean };
+  | { kind: "text"; text: string; original: string; form: boolean; locked: boolean }
+  | { kind: "slot"; name: string; removed: boolean; form: boolean; locked: boolean };
 
 export function templateEditor(pieces: readonly TemplatePiece[]): TemplateEditorPiece[] {
   return pieces.map((p) => {
-    if ("text" in p) return { kind: "text", text: p.text, original: p.text, form: !!p.form };
-    return { kind: "slot", name: p.slot, removed: false, form: !!p.form };
+    if ("text" in p) return { kind: "text", text: p.text, original: p.text, form: !!p.form, locked: !!p.locked };
+    return { kind: "slot", name: p.slot, removed: false, form: !!p.form, locked: !!p.locked };
   });
+}
+
+/** A piece's marks as it is saved: the part asking for the form, and the app's locked parts. */
+function marks(p: TemplateEditorPiece): { form?: true; locked?: true } {
+  const out: { form?: true; locked?: true } = {};
+  if (p.form) out.form = true;
+  if (p.locked) out.locked = true;
+  return out;
 }
 
 /** The template as it is saved: text as typed, the slots kept, the part asking for the form still marked. */
@@ -30,21 +38,20 @@ export function sentTemplate(pieces: readonly TemplateEditorPiece[]): TemplatePi
   const out: TemplatePiece[] = [];
   for (const p of pieces) {
     if (p.kind === "slot" && p.removed) continue;
-    const form = p.form ? { form: true as const } : {};
-    if (p.kind === "text") out.push({ text: p.text, ...form });
-    else out.push({ slot: p.name, ...form });
+    if (p.kind === "text") out.push({ text: p.text, ...marks(p) });
+    else out.push({ slot: p.name, ...marks(p) });
   }
   return out;
 }
 
-/** The editor's pieces with one text changed. */
+/** The editor's pieces with one text changed (not one of the app's locked parts). */
 export function withTemplateText(pieces: readonly TemplateEditorPiece[], at: number, text: string): TemplateEditorPiece[] {
-  return pieces.map((p, i) => (i === at && p.kind === "text" ? { ...p, text } : p));
+  return pieces.map((p, i) => (i === at && p.kind === "text" && !p.locked ? { ...p, text } : p));
 }
 
-/** The editor's pieces with one slot left out, or put back where it was. */
+/** The editor's pieces with one slot left out, or put back where it was (not one of the app's locked parts). */
 export function withSlotToggled(pieces: readonly TemplateEditorPiece[], at: number): TemplateEditorPiece[] {
-  return pieces.map((p, i) => (i === at && p.kind === "slot" ? { ...p, removed: !p.removed } : p));
+  return pieces.map((p, i) => (i === at && p.kind === "slot" && !p.locked ? { ...p, removed: !p.removed } : p));
 }
 
 /** The kind's slots not in the template at all (left out when it was saved), to be put back at its end. */
@@ -55,7 +62,7 @@ export function slotsLeftOut(kind: PromptKindView, pieces: readonly TemplateEdit
 
 /** The editor's pieces with a slot that was left out put back, at the end. */
 export function withSlotAdded(pieces: readonly TemplateEditorPiece[], name: string): TemplateEditorPiece[] {
-  return [...pieces, { kind: "slot", name, removed: false, form: false }];
+  return [...pieces, { kind: "slot", name, removed: false, form: false, locked: false }];
 }
 
 /** Has anything been changed from what the editor opened with? */
@@ -113,4 +120,10 @@ export function byGroup(kinds: readonly PromptKindView[]): { group: string; kind
     else groups.push({ group: kind.group, kinds: [kind] });
   }
   return groups;
+}
+
+/** What a text box of the template is called, each its own: "Instructions, part 2", "The part asking for the form, part 3". */
+export function textLabel(piece: Extract<TemplateEditorPiece, { kind: "text" }>, at: number): string {
+  if (piece.form) return `The part asking for the form, part ${at + 1}`;
+  return `Instructions, part ${at + 1}`;
 }

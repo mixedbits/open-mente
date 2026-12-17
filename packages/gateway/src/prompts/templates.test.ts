@@ -12,7 +12,7 @@ import { SYLLABUS_SYSTEM } from "../standing/fields.ts";
 import { EDITABLE_KINDS, practiceKind } from "./kind-names.ts";
 import { promptKind, promptKinds } from "./kinds.ts";
 import { templateFor } from "./overrides.ts";
-import { constantTemplate, renderTemplate, templateHash, type TemplatePiece } from "./template.ts";
+import { constantTemplate, lockedProblem, renderTemplate, withAppLocked, templateHash, type TemplatePiece } from "./template.ts";
 import { LESSON_CASES } from "./lesson-cases.ts";
 import type { ConceptView } from "../state/store.ts";
 
@@ -111,9 +111,39 @@ describe("where a changed template is used (PX5)", () => {
     const c = LESSON_CASES.find((l) => l.name === "triangle area, grade 7")!;
     const pieces: TemplatePiece[] = [{ text: "Write a short lesson.\n" }, { slot: "picture rules" }];
     const concept = { ...c.concept, mastery: { estimate: null, evidenceCount: 0 }, lessons: 0, placed: false } as unknown as ConceptView;
-    const prompt = lessonPrompt(c.goal, concept, { minutes: 20, remediation: [], prereqTitles: [] }, null, { lesson: { pieces, changedAt, baseHash: "", base: [] } });
-    expect(prompt.system).toBe(`Write a short lesson.\n${lessonSlots(c.goal, c.concept)["picture rules"]}`);
+    const options = { minutes: 20, remediation: [], prereqTitles: [] };
+    const prompt = lessonPrompt(c.goal, concept, options, null, { lesson: { pieces: withAppLocked(LESSON_TEMPLATE, pieces), changedAt, baseHash: "", base: [] } });
+    const slots = lessonSlots(c.goal, c.concept);
+    expect(prompt.system).toContain("Write a short lesson.\n");
+    expect(prompt.system).toContain(slots["picture rules"]!);
     expect(prompt.system).toContain("Geometry figures.");
+  });
+
+  it("keeps a lesson's parts for check questions verbatim, put back where they go when a changed template lacks them", () => {
+    const c = LESSON_CASES.find((l) => l.name === "triangle area, grade 7")!;
+    const concept = { ...c.concept, mastery: { estimate: null, evidenceCount: 0 }, lessons: 0, placed: false } as unknown as ConceptView;
+    const options = { minutes: 20, remediation: [], prereqTitles: [] };
+    const app = lessonSystem(c.goal, concept);
+    // Every unlocked piece kept but one text changed, and the locked ones taken out, as a template kept before had it.
+    const changed = LESSON_TEMPLATE.filter((p) => !p.locked).map((p) => ("text" in p && p.text.startsWith("You are") ? { text: "You are a brief tutor.\n\n" } : p));
+    const system = lessonPrompt(c.goal, concept, options, null, { lesson: { pieces: changed, changedAt, baseHash: "", base: [] } }).system;
+    const slots = lessonSlots(c.goal, c.concept);
+    expect(system).toBe(app.replace(/^You are OpenMente's tutor[^\n]*\n\n/, "You are a brief tutor.\n\n"));
+    expect(system).toContain(slots["check rules"]!);
+    expect(system).toContain(slots["check question forms"]!);
+    expect(system).toContain("1–3 check questions with a short rubric each.");
+  });
+
+  it("puts locked pieces back after the piece before them, leaves out ones no longer the app's, and checks a save keeps them", () => {
+    const app: TemplatePiece[] = [{ text: "a" }, { text: "L", locked: true }, { text: "b" }, { slot: "s", locked: true }];
+    expect(withAppLocked(app, [{ text: "a" }, { text: "b" }])).toEqual(app);
+    expect(withAppLocked(app, [{ text: "A" }, { text: "b" }])).toEqual([{ text: "A" }, { text: "L", locked: true }, { text: "b" }, { slot: "s", locked: true }]);
+    expect(withAppLocked(app, [{ text: "a" }, { text: "old", locked: true }, { text: "b" }])).toEqual(app);
+    expect(lockedProblem(app, app)).toBeNull();
+    expect(lockedProblem(app, [{ text: "a" }, { slot: "s", locked: true }])).not.toBeNull();
+    expect(lockedProblem(app, [...app, { text: "L", locked: true }])).not.toBeNull();
+    expect(lockedProblem(app, [...app, { text: "x", locked: true }])).not.toBeNull();
+    expect(lockedProblem([{ text: "plain" }], [{ text: "anything" }])).toBeNull();
   });
 
   it("is used for practice, and never for a check", () => {

@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { putBackPromptTemplate, type PromptKindView, type PromptSettings as Settings } from "./api.ts";
+import { ApiError, putBackPromptTemplate, savePromptTemplate, type PromptKindView, type PromptSettings as Settings } from "./api.ts";
 import { SettingsTabs } from "./app/SettingsTabs.tsx";
-import { CompareView, EditableKind, KindRow, PromptKindList } from "./PromptSettings.tsx";
+import { CompareView, EditableKind, KindRow, PromptKindList, SaveError } from "./PromptSettings.tsx";
 import { byGroup, comparison, formChanged, kindTag, sentTemplate, slotsLeftOut, templateChanged, templateEditor, templateText, updatedNotice, withSlotAdded, withSlotToggled, withTemplateText } from "./promptSettings.ts";
 
 // Settings → Prompts (PX5).
@@ -40,7 +40,7 @@ const YOURS: PromptKindView = {
   yours: { pieces: [{ text: "You write short lessons.\n\n" }, { text: "Return ONLY a JSON object.", form: true }], changedAt: "2026-12-17T12:00:00.000Z", updated: false, base: LESSON.app },
 };
 const SETTINGS: Settings = { kinds: [LESSON, CHECKS], worksheets: "Worksheets are written with the practice prompts above.", checks: "Checks are always made from the app's prompt." };
-const noActions = { save: async () => {}, putBack: async () => {} };
+const noActions = { save: async () => {}, putBack: async () => {}, reload: () => {} };
 
 describe("the Prompts tab (PX5)", () => {
   it("is a settings tab beside the others", () => {
@@ -53,7 +53,7 @@ describe("the Prompts tab (PX5)", () => {
     expect(kindTag(LESSON)).toBe("The app's");
     expect(kindTag(YOURS)).toBe("Yours");
     expect(byGroup(SETTINGS.kinds).map((g) => g.group)).toEqual(["Lessons", "Checks and exams"]);
-    const html = renderToStaticMarkup(<PromptKindList settings={SETTINGS} opened={null} onOpen={() => {}} onChanged={() => {}} />);
+    const html = renderToStaticMarkup(<PromptKindList settings={SETTINGS} opened={null} onOpen={() => {}} onChanged={() => {}} onReload={() => {}} />);
     expect(html).toContain("<h2>Lessons</h2>");
     expect(html).toContain("What the lesson writer is told.");
     expect(html).toMatch(/badge muted">The app&#x27;s</);
@@ -62,7 +62,7 @@ describe("the Prompts tab (PX5)", () => {
   });
 
   it("shows a check's prompt read only, by subject, saying checks are always made from it", () => {
-    const html = renderToStaticMarkup(<PromptKindList settings={SETTINGS} opened="checks" onOpen={() => {}} onChanged={() => {}} />);
+    const html = renderToStaticMarkup(<PromptKindList settings={SETTINGS} opened="checks" onOpen={() => {}} onChanged={() => {}} onReload={() => {}} />);
     expect(html).toContain("Checks are always made from the app&#x27;s prompt.");
     expect(html).not.toContain("<textarea");
     expect(html).not.toContain("Save as yours");
@@ -71,12 +71,12 @@ describe("the Prompts tab (PX5)", () => {
   });
 
   it("opens a kind that can be changed as text to change, its slots as chips, the form marked", () => {
-    const html = renderToStaticMarkup(<PromptKindList settings={SETTINGS} opened="lesson" onOpen={() => {}} onChanged={() => {}} />);
+    const html = renderToStaticMarkup(<PromptKindList settings={SETTINGS} opened="lesson" onOpen={() => {}} onChanged={() => {}} onReload={() => {}} />);
     expect(html.match(/<textarea/g)).toHaveLength(3);
     expect(html).toContain("The form the app reads its answer in");
     expect(html).toMatch(/class="prompt-text prompt-form"/);
     expect(html).toContain('aria-label="Leave out math rules"');
-    expect(html).toContain('title="How mathematics is written in the lesson."');
+    expect(html).toContain(">How mathematics is written in the lesson.</span>");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save as yours<\/button>/);
     expect(html).not.toContain("Put the app&#x27;s back");
   });
@@ -112,10 +112,11 @@ describe("changing a kind's instructions (PX5)", () => {
     expect(html).toContain("Yours, changed Dec 17");
     const fetchMock = vi.fn(async () => Response.json(LESSON));
     vi.stubGlobal("fetch", fetchMock);
-    expect(await putBackPromptTemplate("lesson")).toEqual(LESSON);
+    expect(await putBackPromptTemplate("lesson", YOURS.yours!.changedAt)).toEqual(LESSON);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/prompt-settings/lesson");
     expect(init.method).toBe("DELETE");
+    expect(JSON.parse(String(init.body))).toEqual({ changedAt: "2026-12-17T12:00:00.000Z" });
   });
 });
 
@@ -140,5 +141,54 @@ describe("Compare (PX5)", () => {
     expect(html).toContain("The app&#x27;s lesson prompt was updated since you changed it.");
     expect(html).toContain(">Compare</button>");
     expect(renderToStaticMarkup(<CompareView kind={updated} />)).toContain("The app&#x27;s, when you changed it, and now");
+  });
+});
+
+const LOCKED_LESSON: PromptKindView = {
+  ...LESSON,
+  slots: [...LESSON.slots, { name: "check rules", description: "The rules on check questions for the concept's subject." }],
+  app: [...LESSON.app, { text: "\n- 1–3 check questions with a short rubric each.", locked: true }, { slot: "check rules", locked: true }],
+};
+
+describe("a lesson's parts for check questions (PX5)", () => {
+  it("are shown, marked as the app's for check questions, and can't be changed or left out", () => {
+    const html = renderToStaticMarkup(<EditableKind kind={LOCKED_LESSON} actions={noActions} />);
+    expect(html).toContain("The app&#x27;s, for check questions: always as the app asks");
+    expect(html).toContain("1–3 check questions with a short rubric each.");
+    expect(html).not.toContain('aria-label="Leave out check rules"');
+    expect(html.match(/<textarea/g)).toHaveLength(3);
+    const start = templateEditor(LOCKED_LESSON.app);
+    expect(withTemplateText(start, 4, "none")).toEqual(start);
+    expect(withSlotToggled(start, 5)).toEqual(start);
+    expect(sentTemplate(start).slice(-2)).toEqual([{ text: "\n- 1–3 check questions with a short rubric each.", locked: true }, { slot: "check rules", locked: true }]);
+  });
+});
+
+describe("the editor's names for a screen reader (PX5)", () => {
+  it("names each text box apart, puts the slot's name in Put back, and shows what a slot is", () => {
+    const html = renderToStaticMarkup(<EditableKind kind={LESSON} actions={noActions} initial={withSlotToggled(templateEditor(LESSON.app), 3)} />);
+    expect(html).toContain('aria-label="Instructions, part 1"');
+    expect(html).toContain('aria-label="The part asking for the form, part 2"');
+    expect(html).toContain('aria-label="Instructions, part 3"');
+    expect(html).toContain('aria-label="Put back math rules"');
+    const shown = renderToStaticMarkup(<EditableKind kind={LESSON} actions={noActions} />);
+    const described = /aria-describedby="([^"]+)"/.exec(shown)![1]!;
+    expect(shown).toContain(`<span class="hint" id="${described}">How mathematics is written in the lesson.</span>`);
+  });
+});
+
+describe("a change made elsewhere (PX5)", () => {
+  it("sends when the editor opened it, and a refusal says to reload, with Reload", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ error: "changed_elsewhere", message: "Changed elsewhere; reload to see it." }, { status: 409 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const refused = await savePromptTemplate("lesson", LESSON.app, null).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(ApiError);
+    expect((refused as ApiError).status).toBe(409);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ pieces: LESSON.app, changedAt: null });
+    const html = renderToStaticMarkup(<SaveError error="Changed elsewhere; reload to see it." stale onReload={() => {}} />);
+    expect(html).toContain("Changed elsewhere; reload to see it.");
+    expect(html).toContain(">Reload</button>");
+    expect(renderToStaticMarkup(<SaveError error="Something else." stale={false} onReload={() => {}} />)).not.toContain("Reload");
   });
 });

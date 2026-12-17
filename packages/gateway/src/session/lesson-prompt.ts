@@ -93,7 +93,8 @@ export const LESSON_SLOTS: Readonly<Record<string, string>> = {
 
 /**
  * The lesson writer's instructions as a template (PX5): fixed text, with a slot for each part the app writes for the
- * concept. With every slot filled, it is the instructions as `lessonSystem` gives them.
+ * concept. With every slot filled, it is the instructions as `lessonSystem` gives them. The parts about check questions
+ * are locked: a lesson's check questions are evidence of mastery, so they are always asked for as the app asks.
  */
 export const LESSON_TEMPLATE: readonly TemplatePiece[] = [
   {
@@ -125,7 +126,7 @@ export const LESSON_TEMPLATE: readonly TemplatePiece[] = [
   "checkQuestions": [
 `,
   },
-  { form: true, slot: "check question forms" },
+  { form: true, locked: true, slot: "check question forms" },
   {
     form: true,
     text: `
@@ -142,17 +143,24 @@ How a lesson is designed:
 ${LESSON_BRIEF}
 
 Rules for the parts:
-- "objectives": 1–3 sentences, each starting "You will be able to" (said in the learner's language), shown to the learner at the top of the lesson. Each objective's id is its place: the first is "O1", the second "O2", the third "O3". Every worked example and every check question names in "objective" the one it serves, and every objective has at least one check question that serves it. "stretch": one task, in two or three sentences, that a learner who found the lesson easy can take further on their own; it isn't graded and has no answer given, so it must be something they can judge for themselves (a case to try, a claim to test, something to make). null for a learner in grade 2 or below, and when nothing worth doing comes to mind.
+`,
+  },
+  {
+    locked: true,
+    text: `- "objectives": 1–3 sentences, each starting "You will be able to" (said in the learner's language), shown to the learner at the top of the lesson. Each objective's id is its place: the first is "O1", the second "O2", the third "O3". Every worked example and every check question names in "objective" the one it serves, and every objective has at least one check question that serves it. "stretch": one task, in two or three sentences, that a learner who found the lesson easy can take further on their own; it isn't graded and has no answer given, so it must be something they can judge for themselves (a case to try, a claim to test, something to make). null for a learner in grade 2 or below, and when nothing worth doing comes to mind.`,
+  },
+  {
+    text: `
 - The lesson is laid out in named parts, like a good textbook page; you write the content of each, never how it looks. "explore": 2–4 short steps of one activity the learner does before reading on (try a few cases, sort, measure, draw, predict), ending with a question about what they noticed, so the explanation answers something they have just met; [] only when the concept truly has nothing to try. A section's "rule": when the section establishes a rule, definition or fact worth remembering, that rule alone in one simple sentence (it is shown in a box of its own; the reasoning stays in the body); null for a section that has none. A section's "note": at most one short margin note (a hint, a reminder of an earlier idea, a common slip, a side fact), one or two sentences; null when there is nothing worth the margin. In the body, put each new term in **bold** once, where it is first explained, and nothing else in bold.
 - Teach at the learner's level and toward their target. Prefer concrete examples before abstraction.`,
   },
   { slot: "worked example rule" },
   {
     text: `
-- If misconceptions are listed, address each one directly in the explanation and in commonMistakes.
-- 3–6 flashcards; 1–3 check questions with a short rubric each.`,
+- If misconceptions are listed, address each one directly in the explanation and in commonMistakes.`,
   },
-  { slot: "check rules" },
+  { locked: true, text: "\n- 3–6 flashcards; 1–3 check questions with a short rubric each." },
+  { locked: true, slot: "check rules" },
   {
     text: `
 - A concept is normally taught over several lessons, so not covering all of it in this one is expected and no reason to say so. Only if it is a whole field in itself (it would need its own roadmap of eight or more concepts, like "Calculus and linear algebra" inside a goal about something else): don't cram it, teach the first part well, and set "tooBig" to one sentence naming what's left out. In every other case "tooBig" is null.`,

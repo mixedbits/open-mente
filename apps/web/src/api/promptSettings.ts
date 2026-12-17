@@ -4,9 +4,10 @@ import { call, sendAs } from "./http.ts";
 
 /**
  * A kind's instructions as a template: fixed text, and slots where the app puts the parts it writes for each build.
- * `form`: the part that tells the model the form to answer in, which the app reads.
+ * `form`: the part that tells the model the form to answer in, which the app reads. `locked`: the app's, kept as it is
+ * (a lesson's parts for its check questions).
  */
-export type TemplatePiece = { text: string; form?: true } | { slot: string; form?: true };
+export type TemplatePiece = { text: string; form?: true; locked?: true } | { slot: string; form?: true; locked?: true };
 
 /** A kind as Settings lists it: the app's instructions, and the ones changed here, if any. */
 export interface PromptKindView {
@@ -42,8 +43,11 @@ export interface PromptSettings {
 
 export const getPromptSettings = () => call<PromptSettings>("/api/prompt-settings");
 
-/** **Save as yours**: used for every later fresh build of the kind, for every learner. */
-export const savePromptTemplate = (kind: string, pieces: TemplatePiece[]) => sendAs<PromptKindView>("PUT", `/api/prompt-settings/${kind}`, { pieces });
+/**
+ * **Save as yours**: used for every later fresh build of the kind, for every learner. `changedAt`: as the editor
+ * opened it (null: the app's); refused (409) when it was changed elsewhere since.
+ */
+export const savePromptTemplate = (kind: string, pieces: TemplatePiece[], changedAt: string | null) => sendAs<PromptKindView>("PUT", `/api/prompt-settings/${kind}`, { pieces, changedAt });
 
-/** **Put the app's back**. */
-export const putBackPromptTemplate = (kind: string) => sendAs<PromptKindView>("DELETE", `/api/prompt-settings/${kind}`, {});
+/** **Put the app's back**, refused (409) when it was changed elsewhere since the editor opened it. */
+export const putBackPromptTemplate = (kind: string, changedAt: string | null) => sendAs<PromptKindView>("DELETE", `/api/prompt-settings/${kind}`, { changedAt });

@@ -525,14 +525,21 @@ export class Fields {
     const fresh = syllabusSystem((await this.#deps.config()).prompts);
     const prompt = chosen ?? { system: fresh.system, user: request.user };
     const count = request.count;
-    const call = () =>
-      this.#call("planner", prompt.system, prompt.user, SyllabusSchema, null, (v) =>
-        v.rungs.length === count && v.rungs.every((r, i) => r.rung === i + 1) ? null : `Give exactly ${count} rungs, numbered 1 to ${count} in order.`,
-      );
-    // Every step of writing it is recorded (PX2), and kept with it once it is saved; a fresh one says which
-    // instructions it was made from (PX5).
+    // A fresh syllabus's record says which instructions it was made from (PX5).
+    const template = chosen ? null : fresh.template;
+    // Every step of writing it is recorded (PX2), and kept with it once it is saved.
     const built = await withBuildRecord(async () => {
-      const answer = await withStepLabel("Write the syllabus", () => withMainStep(null, () => withTemplate(chosen ? null : fresh.template, prompt.system, call)));
+      const answer = await withStepLabel("Write the syllabus", () =>
+        withMainStep(null, () =>
+          withTemplate(template, prompt.system, () =>
+            this.#call("planner", prompt.system, prompt.user, SyllabusSchema, null, (v) =>
+              v.rungs.length === count && v.rungs.every((r, i) => r.rung === i + 1)
+                ? null
+                : `Give exactly ${count} rungs, numbered 1 to ${count} in order.`,
+            ),
+          ),
+        ),
+      );
       recordCodeStep("Check the levels", `${count} level${count === 1 ? "" : "s"}, numbered in order, as asked.`);
       return answer;
     }).catch((err: unknown) => {

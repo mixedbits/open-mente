@@ -105,9 +105,9 @@ export async function recommendGoals(deps: LlmDeps, store: Store, goal: Goal, ch
   if (all.length === 0) throw new Error("This space has no document to recommend goals from.");
   const fresh = recommendSystem(deps.config.prompts);
   const prompt = chosen ?? { system: fresh.system, user: recommendRequest(goal, all) };
-  const call = () => jsonCall(deps, "tutor", "goals", prompt.system, prompt.user, Schema, { maxTokens: 3000 });
   // A fresh recommendation's record says which instructions it was made from (PX5).
-  const { value, model } = await withMainStep(null, () => withTemplate(chosen ? null : fresh.template, prompt.system, call));
+  const template = chosen ? null : fresh.template;
+  const { value, model } = await withMainStep(null, () => withTemplate(template, prompt.system, () => jsonCall(deps, "tutor", "goals", prompt.system, prompt.user, Schema, { maxTokens: 3000 })));
   const seen = new Set<string>();
   const tidy = (entries: z.infer<typeof Entry>[]): RecommendedGoal[] => {
     const out: RecommendedGoal[] = [];

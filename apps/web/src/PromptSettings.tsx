@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import * as api from "./api.ts";
 import type { PromptKindView, PromptSettings as Settings, TemplatePiece } from "./api.ts";
 import { madeDate } from "./howMade.ts";
@@ -13,6 +13,7 @@ import {
   slotsLeftOut,
   templateChanged,
   templateEditor,
+  textLabel,
   updatedNotice,
   withSlotAdded,
   withSlotToggled,
@@ -22,34 +23,50 @@ import {
 
 // Settings → Prompts (PX5, D137): what the app asks its models, for each kind of thing it makes. No model is called here.
 
+/** What the app's locked parts (a lesson's check questions) are marked. */
+const LOCKED = "The app's, for check questions";
+
 const FORM_WARNING = "You changed the part that asks for the form of the answer: the app may not be able to read what comes back, and the build then fails.";
 
-/** One slot as a chip: what the app puts there, which can be left out and put back, not changed. */
-function SlotChip({ name, description, removed, readOnly, onToggle }: { name: string; description: string; removed: boolean; readOnly: boolean; onToggle: () => void }) {
+/** One slot as a chip: what the app puts there, which can be left out and put back, not changed (a locked one stays). */
+function SlotChip({ name, description, removed, locked, readOnly, onToggle }: { name: string; description: string; removed: boolean; locked: boolean; readOnly: boolean; onToggle: () => void }) {
+  const describedBy = useId();
   if (removed) {
     return (
       <span className="prompt-chip removed">
         <del>{name}</del>
-        <button type="button" className="link" onClick={onToggle}>Put back</button>
+        <button type="button" className="link" aria-label={`Put back ${name}`} onClick={onToggle}>Put back</button>
       </span>
     );
   }
+  const canRemove = !readOnly && !locked;
   return (
-    <span className="prompt-chip" title={description}>
-      <span className="badge muted">The app writes</span> {name}
-      {!readOnly && <button type="button" className="icon-btn" aria-label={`Leave out ${name}`} onClick={onToggle}>✕</button>}
+    <span className="prompt-slot">
+      <span className="prompt-chip">
+        <span className="badge muted">{locked ? LOCKED : "The app writes"}</span> {name}
+        {canRemove && <button type="button" className="icon-btn" aria-label={`Leave out ${name}`} aria-describedby={describedBy} onClick={onToggle}>✕</button>}
+      </span>
+      {description && <span className="hint" id={describedBy}>{description}</span>}
     </span>
   );
 }
 
-/** One text of a template: a box to change it in, or the text as it is (read only); the part asking for the form marked. */
-function TemplateTextPiece({ piece, readOnly, onChange }: { piece: Extract<TemplateEditorPiece, { kind: "text" }>; readOnly: boolean; onChange: (text: string) => void }) {
-  const className = piece.form ? "prompt-text prompt-form" : "prompt-text";
-  const label = piece.form ? <span className="hint">The form the app reads its answer in</span> : null;
-  if (readOnly) {
+/** A text's label above it: the part asking for the form, or the app's locked part. */
+function textMark(piece: Extract<TemplateEditorPiece, { kind: "text" }>) {
+  if (piece.locked) return <span className="hint">{LOCKED}: always as the app asks</span>;
+  if (piece.form) return <span className="hint">The form the app reads its answer in</span>;
+  return null;
+}
+
+/** One text of a template: a box to change it in, or the text as it is (read only, or locked); its part marked. */
+function TemplateTextPiece({ piece, at, readOnly, onChange }: { piece: Extract<TemplateEditorPiece, { kind: "text" }>; at: number; readOnly: boolean; onChange: (text: string) => void }) {
+  let className = "prompt-text";
+  if (piece.form) className += " prompt-form";
+  if (piece.locked) className += " prompt-locked";
+  if (readOnly || piece.locked) {
     return (
       <div className={className}>
-        {label}
+        {textMark(piece)}
         <pre className="prompt-read">{piece.text}</pre>
       </div>
     );
@@ -57,8 +74,8 @@ function TemplateTextPiece({ piece, readOnly, onChange }: { piece: Extract<Templ
   const lines = piece.text.split("\n").length;
   return (
     <div className={className}>
-      {label}
-      <textarea aria-label="Instructions" rows={Math.min(16, Math.max(2, lines))} value={piece.text} onChange={(e) => onChange(e.target.value)} />
+      {textMark(piece)}
+      <textarea aria-label={textLabel(piece, at)} rows={Math.min(16, Math.max(2, lines))} value={piece.text} onChange={(e) => onChange(e.target.value)} />
       {piece.text !== piece.original && <ChangeMarks before={piece.original} after={piece.text} />}
     </div>
   );
@@ -73,14 +90,14 @@ export function TemplateArea({ kind, pieces, readOnly, onChange }: { kind: Promp
       <legend>Instructions</legend>
       {pieces.map((piece, i) => {
         if (piece.kind === "slot") {
-          return <SlotChip key={i} name={piece.name} description={describe(piece.name)} removed={piece.removed} readOnly={readOnly} onToggle={() => onChange(withSlotToggled(pieces, i))} />;
+          return <SlotChip key={i} name={piece.name} description={describe(piece.name)} removed={piece.removed} locked={piece.locked} readOnly={readOnly} onToggle={() => onChange(withSlotToggled(pieces, i))} />;
         }
-        return <TemplateTextPiece key={i} piece={piece} readOnly={readOnly} onChange={(text) => onChange(withTemplateText(pieces, i, text))} />;
+        return <TemplateTextPiece key={i} piece={piece} at={i} readOnly={readOnly} onChange={(text) => onChange(withTemplateText(pieces, i, text))} />;
       })}
       {leftOut.map((name) => (
         <span key={name} className="prompt-chip removed">
           <del>{name}</del>
-          <button type="button" className="link" onClick={() => onChange(withSlotAdded(pieces, name))}>Put back at the end</button>
+          <button type="button" className="link" aria-label={`Put ${name} back at the end`} onClick={() => onChange(withSlotAdded(pieces, name))}>Put back at the end</button>
         </span>
       ))}
     </fieldset>
@@ -131,10 +148,26 @@ function ReadOnlyKind({ kind, checksNote }: { kind: PromptKindView; checksNote: 
   );
 }
 
-/** What the buttons do, with the kind as it is after. */
+/** What the buttons do, with the kind as it is after; `reload` reads every kind again (after a change elsewhere). */
 interface KindActions {
   save: (pieces: TemplatePiece[]) => Promise<void>;
   putBack: () => Promise<void>;
+  reload: () => void;
+}
+
+/** A refusal because the kind was changed elsewhere (another tab) since it was opened. */
+function changedElsewhere(e: unknown): boolean {
+  return e instanceof api.ApiError && e.status === 409;
+}
+
+/** Why a save or a put back failed; changed elsewhere (another tab), with **Reload** to see it. */
+export function SaveError({ error, stale, onReload }: { error: string | null; stale: boolean; onReload: () => void }) {
+  if (!error) return null;
+  return (
+    <p className="error-text" role="alert">
+      {error} {stale && <button type="button" className="link" onClick={onReload}>Reload</button>}
+    </p>
+  );
 }
 
 /** A kind that can be changed: its template to edit, and **Save as yours**, **Put the app's back**, **Compare with the app's**. */
@@ -143,6 +176,7 @@ export function EditableKind({ kind, actions, initial }: { kind: PromptKindView;
   const [comparing, setComparing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
   const sent = sentTemplate(pieces);
   const changed = templateChanged(pieces, inUse(kind));
   const notice = updatedNotice(kind);
@@ -152,6 +186,7 @@ export function EditableKind({ kind, actions, initial }: { kind: PromptKindView;
     try {
       await action();
     } catch (e) {
+      setStale(changedElsewhere(e));
       setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -168,7 +203,7 @@ export function EditableKind({ kind, actions, initial }: { kind: PromptKindView;
       <TemplateArea kind={kind} pieces={pieces} readOnly={false} onChange={setPieces} />
       {formChanged(kind.app, sent) && <p className="alert warn" role="alert">{FORM_WARNING}</p>}
       {comparing && <CompareView kind={kind} />}
-      {error && <p className="error-text" role="alert">{error}</p>}
+      <SaveError error={error} stale={stale} onReload={actions.reload} />
       <div className="actions">
         <button type="button" className="btn" disabled={busy || !changed} onClick={() => void run(() => actions.save(sent))}>Save as yours</button>
         {kind.yours && <button type="button" className="btn ghost" disabled={busy} onClick={() => void run(actions.putBack)}>Put the app's back</button>}
@@ -194,7 +229,7 @@ export function KindRow({ kind, open, onOpen }: { kind: PromptKindView; open: bo
 }
 
 /** The list of kinds by group, the one opened shown under its row. */
-export function PromptKindList({ settings, opened, onOpen, onChanged }: { settings: Settings; opened: string | null; onOpen: (id: string | null) => void; onChanged: (kind: PromptKindView) => void }) {
+export function PromptKindList({ settings, opened, onOpen, onChanged, onReload }: { settings: Settings; opened: string | null; onOpen: (id: string | null) => void; onChanged: (kind: PromptKindView) => void; onReload: () => void }) {
   return (
     <div className="prompt-kinds">
       {byGroup(settings.kinds).map(({ group, kinds }) => (
@@ -209,8 +244,9 @@ export function PromptKindList({ settings, opened, onOpen, onChanged }: { settin
                   key={`${kind.id}:${kind.yours?.changedAt ?? "app"}`}
                   kind={kind}
                   actions={{
-                    save: async (pieces) => onChanged(await api.savePromptTemplate(kind.id, pieces)),
-                    putBack: async () => onChanged(await api.putBackPromptTemplate(kind.id)),
+                    save: async (pieces) => onChanged(await api.savePromptTemplate(kind.id, pieces, kind.yours?.changedAt ?? null)),
+                    putBack: async () => onChanged(await api.putBackPromptTemplate(kind.id, kind.yours?.changedAt ?? null)),
+                    reload: onReload,
                   }}
                 />
               )}
@@ -228,6 +264,7 @@ export function PromptSettings() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
+  const [reads, setReads] = useState(0);
   useEffect(() => {
     let live = true;
     api
@@ -237,10 +274,13 @@ export function PromptSettings() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [reads]);
+  const reload = useCallback(() => setReads((n) => n + 1), []);
   const changed = (kind: PromptKindView) => {
-    if (!settings) return;
-    setSettings({ ...settings, kinds: settings.kinds.map((k) => (k.id === kind.id ? kind : k)) });
+    setSettings((s) => {
+      if (!s) return s;
+      return { ...s, kinds: s.kinds.map((k) => (k.id === kind.id ? kind : k)) };
+    });
   };
   return (
     <section className="page">
@@ -250,7 +290,7 @@ export function PromptSettings() {
       </div>
       {error && <p className="alert error" role="alert">{error}</p>}
       {!settings && !error && <p className="muted thinking">Reading the prompts</p>}
-      {settings && <PromptKindList settings={settings} opened={opened} onOpen={setOpened} onChanged={changed} />}
+      {settings && <PromptKindList settings={settings} opened={opened} onOpen={setOpened} onChanged={changed} onReload={reload} />}
       <p className="hint">Tutor chats aren't listed: they answer as they do today.</p>
     </section>
   );

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { loadConfig, saveConfig } from "../config.ts";
+import { loadConfig, updateConfig } from "../config.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { scheduleStandingWrite, writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -92,9 +92,8 @@ async function remindersRoute({ req, res, home }: RouteContext, method: string):
   const config = await loadConfig(home);
   if (method === "PUT") {
     const body = z.strictObject({ sessions: z.boolean().optional(), reviews: z.boolean().optional() }).parse(await readJsonBody(req));
-    const reminders = { ...config.reminders, ...body };
-    await saveConfig({ ...config, reminders }, home);
-    sendJson(res, 200, { reminders });
+    const saved = await updateConfig((now) => ({ ...now, reminders: { ...now.reminders, ...body } }), home);
+    sendJson(res, 200, { reminders: saved.reminders });
     return true;
   }
   if (method === "GET") {

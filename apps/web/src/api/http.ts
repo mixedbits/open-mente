@@ -1,4 +1,11 @@
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  /** The response's status, where it was said (409: changed elsewhere). */
+  readonly status: number | undefined;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 export async function call<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, body === undefined ? {} : {
@@ -44,6 +51,6 @@ export async function send<T>(method: "PUT" | "POST", path: string, body: unknow
 export async function sendAs<T>(method: "PUT" | "POST" | "PATCH" | "DELETE", path: string, body: unknown): Promise<T> {
   const res = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const data = (await res.json().catch(() => ({}))) as { message?: string };
-  if (!res.ok) throw new ApiError(data.message ?? `Request failed (${res.status}).`);
+  if (!res.ok) throw new ApiError(data.message ?? `Request failed (${res.status}).`, res.status);
   return data as T;
 }

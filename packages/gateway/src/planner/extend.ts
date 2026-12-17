@@ -220,7 +220,8 @@ export function generateExtension(opts: ExtendOptions): Promise<ExtensionResult>
 /** Proposed with a prompt chosen as it is; fresh, with a record of which instructions it was made from (PX5). */
 function extendFresh(opts: ExtendOptions): Promise<ExtensionResult> {
   const fresh = extensionSystem(opts.config.prompts);
-  return withTemplate(opts.prompt ? null : fresh.template, fresh.system, () => extendWithRepairs(opts));
+  const template = opts.prompt ? null : fresh.template;
+  return withTemplate(template, fresh.system, () => extendWithRepairs(opts));
 }
 
 async function extendWithRepairs(opts: ExtendOptions): Promise<ExtensionResult> {

@@ -11,7 +11,7 @@ import { constantTemplate, type TemplatePiece } from "./template.ts";
 /**
  * Every kind of thing the app makes with a prompt, as Settings → Prompts lists it (PX5, D137): what it is, and the
  * app's instructions for it as a template. Checks and exams are listed read only: they are always made from the
- * app's prompt. Tutor chats aren't listed.
+ * app's prompt, and so are a lesson's parts for its check questions (locked in its template). Tutor chats aren't listed.
  */
 
 export type ReadOnlyKind = "checks" | "check_questions";
@@ -78,7 +78,7 @@ export function promptKinds(): PromptKindInfo[] {
       group: "Lessons",
       name: "Lessons",
       noun: KIND_NOUNS.lesson,
-      description: "What the lesson writer is told: how a lesson is designed, and the rules for its parts.",
+      description: "What the lesson writer is told: how a lesson is designed, and the rules for its parts. Its parts for check questions are always the app's.",
       readOnly: false,
       slots: slotsOf(LESSON_SLOTS),
       app: [...LESSON_TEMPLATE],
@@ -103,7 +103,7 @@ export function promptKinds(): PromptKindInfo[] {
       group: "Checks and exams",
       name: "Check questions added to a lesson",
       noun: "check question",
-      description: "What more check questions are written with, when a lesson's objectives need them. (A lesson's own check questions are written with the lesson.)",
+      description: "What more check questions are written with, when a lesson's objectives need them. A lesson's own check questions are asked for in the lesson's prompt, by its parts for them, which are always the app's.",
       readOnly: true,
       slots: [],
       app: constantTemplate(MORE_SYSTEM),

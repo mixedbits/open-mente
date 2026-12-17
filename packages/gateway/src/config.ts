@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { chmod, copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -154,9 +155,26 @@ export async function saveConfig(config: Config, home = openmenteHome()): Promis
     "// OpenMente configuration. Edit in the app (Settings) or by hand; unknown keys are rejected.\n" +
     JSON.stringify(valid, null, 2) +
     "\n";
-  const tmp = `${path}.${process.pid}.tmp`;
+  const tmp = `${path}.${randomUUID()}.tmp`;
   await writeFile(tmp, body, { mode: 0o600 });
   await rename(tmp, path);
+}
+
+/** The config changes being written, one after another: each reads what the one before it wrote. */
+let writing: Promise<unknown> = Promise.resolve();
+
+/**
+ * Change the config: loaded, changed by `change` and saved, after any change already under way, so two at once both
+ * keep what the other changed. What `change` throws (a refusal) is thrown here, and nothing is saved.
+ */
+export function updateConfig(change: (config: Config) => Config | Promise<Config>, home = openmenteHome()): Promise<Config> {
+  const run = writing.then(async () => {
+    const next = await change(await loadConfig(home));
+    await saveConfig(next, home);
+    return next;
+  });
+  writing = run.catch(() => {});
+  return run;
 }
 
 /** Write a JSON file readable only by the current user. */

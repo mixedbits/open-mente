@@ -364,9 +364,15 @@ export async function suggestSources(deps: LibraryDeps, goal: Goal, chosen: Prom
   const config = await deps.config();
   const fresh = suggestSystem(config.prompts);
   const prompt = chosen ?? { system: fresh.system, user: suggestRequest(goal, concepts, have) };
-  const call = () => jsonCall({ streamer: deps.streamer, config, ...(deps.resolve ? { resolve: deps.resolve } : {}) }, "tutor", "sources", prompt.system, prompt.user, SuggestSchema, { maxTokens: 4000 });
   // Fresh suggestions' record says which instructions they were made from (PX5).
-  const { value } = await withUsage({ goalId: goal.id, feature: "library" }, () => withMainStep(null, () => withTemplate(chosen ? null : fresh.template, prompt.system, call)));
+  const template = chosen ? null : fresh.template;
+  const { value } = await withUsage({ goalId: goal.id, feature: "library" }, () =>
+    withMainStep(null, () =>
+      withTemplate(template, prompt.system, () =>
+        jsonCall({ streamer: deps.streamer, config, ...(deps.resolve ? { resolve: deps.resolve } : {}) }, "tutor", "sources", prompt.system, prompt.user, SuggestSchema, { maxTokens: 4000 }),
+      ),
+    ),
+  );
   const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const seen = new Set(have.map((s) => norm(s.title)));
   let pending = have.filter((s) => s.status === "suggested").length;

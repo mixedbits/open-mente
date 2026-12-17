@@ -93,6 +93,10 @@ beforeEach(async () => {
 const send = (method: string, path: string, body?: unknown) =>
   fetch(`${base}${path}`, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 const post = (path: string, body: unknown = {}) => send("POST", path, body);
+/** When a kind was changed, as an editor opened now has it (null: the app's). */
+const openedAt = async (kind: string) => (await loadConfig(home)).prompts[kind]?.changedAt ?? null;
+const save = async (kind: string, pieces: unknown) => send("PUT", `/api/prompt-settings/${kind}`, { pieces, changedAt: await openedAt(kind) });
+const putBackKind = async (kind: string) => send("DELETE", `/api/prompt-settings/${kind}`, { changedAt: await openedAt(kind) });
 const getJson = async <T>(path: string) => (await (await fetch(`${base}${path}`)).json()) as T;
 const sseDone = (text: string) => JSON.parse(/event: done\ndata: (.*)\n/.exec(text)?.[1] ?? "null");
 
@@ -137,7 +141,7 @@ describe("a kind's instructions changed in Settings (PX5)", () => {
   });
 
   it("is used by fresh practice from then on, and its record says whose and when", async () => {
-    const saved = await send("PUT", "/api/prompt-settings/practice_history", { pieces: historyChanged() });
+    const saved = await save("practice_history", historyChanged());
     expect(saved.status).toBe(200);
     const view = (await saved.json()) as KindView;
     expect(view.yours).toMatchObject({ updated: false, pieces: historyChanged() });
@@ -185,7 +189,7 @@ describe("a kind's instructions changed in Settings (PX5)", () => {
   it("is used for a kind's direct route too (suggested resources), and is that kind's only", async () => {
     const app = promptKind("suggestions")!.app;
     const changed = [...app, { text: "\n- Prefer books in French." }];
-    expect((await send("PUT", "/api/prompt-settings/suggestions", { pieces: changed })).status).toBe(200);
+    expect((await save("suggestions", changed)).status).toBe(200);
     expect((await post(`/api/goals/${goal.slug}/library/suggest`)).status).toBe(200);
     expect(sent[0]!.system).toBe(`${renderTemplate(app)}\n- Prefer books in French.`);
     expect(sent[0]!.system).not.toContain(MINE);
@@ -193,13 +197,13 @@ describe("a kind's instructions changed in Settings (PX5)", () => {
 
   it("is shown as the planner's fresh prompt in the editor", async () => {
     const app = promptKind("plan")!.app;
-    expect((await send("PUT", "/api/prompt-settings/plan", { pieces: [{ text: "Plan briefly.\n\n" }, ...app] })).status).toBe(200);
+    expect((await save("plan", [{ text: "Plan briefly.\n\n" }, ...app])).status).toBe(200);
     const fresh = await getJson<{ system: PromptPiece[] }>(`/api/prompts/plan?goal=${goal.slug}&start=fresh`);
     expect(fresh.system.map((p) => ("text" in p ? p.text : "")).join("")).toBe(`Plan briefly.\n\n${PLANNER_SYSTEM}`);
   });
 
   it("Put the app's back: fresh builds use the app's again", async () => {
-    const res = await send("DELETE", "/api/prompt-settings/practice_history");
+    const res = await putBackKind("practice_history");
     expect(((await res.json()) as KindView).yours).toBeNull();
     expect((await kindOf("practice_history")).yours).toBeNull();
     expect((await loadConfig(home)).prompts.practice_history).toBeUndefined();
@@ -208,7 +212,7 @@ describe("a kind's instructions changed in Settings (PX5)", () => {
   });
 
   it("saving the app's own instructions keeps nothing", async () => {
-    expect((await send("PUT", "/api/prompt-settings/practice_history", { pieces: promptKind("practice_history")!.app })).status).toBe(200);
+    expect((await save("practice_history", promptKind("practice_history")!.app)).status).toBe(200);
     expect((await loadConfig(home)).prompts.practice_history).toBeUndefined();
   });
 });
@@ -222,9 +226,9 @@ describe("an update that changes the app's instructions (PX5)", () => {
     const math = await kindOf("practice_math");
     expect(math.yours).toMatchObject({ updated: true, base: old, pieces });
     // Saved again, it is changed from the app's of now: no longer said to be behind.
-    await send("PUT", "/api/prompt-settings/practice_math", { pieces });
+    await save("practice_math", pieces);
     expect((await kindOf("practice_math")).yours).toMatchObject({ updated: false, base: math.app });
-    await send("DELETE", "/api/prompt-settings/practice_math");
+    await putBackKind("practice_math");
   });
 
   it("a changed template with a part the app no longer has, or a kind it no longer has, still loads and builds", async () => {
@@ -235,27 +239,43 @@ describe("an update that changes the app's instructions (PX5)", () => {
     expect((await kinds()).some((k) => k.id === "gone_kind")).toBe(false);
     await practise();
     expect(sent[0]!.system).toBe(`${HISTORY}\n- ${MINE}`);
-    await send("DELETE", "/api/prompt-settings/practice_history");
+    await putBackKind("practice_history");
   });
 });
 
 describe("saving a kind's instructions is checked (PX5)", () => {
-  const put = (kind: string, body: unknown) => send("PUT", `/api/prompt-settings/${kind}`, body);
+  const put = (kind: string, body: object) => send("PUT", `/api/prompt-settings/${kind}`, { changedAt: null, ...body });
   const lesson = () => promptKind("lesson")!.app;
 
   it("refuses a kind the app doesn't have, and a check's", async () => {
     expect((await put("nothing", { pieces: [{ text: "x" }] })).status).toBe(404);
     expect((await put("checks", { pieces: [{ text: "x" }] })).status).toBe(400);
     expect((await put("check_questions", { pieces: [{ text: "x" }] })).status).toBe(400);
-    expect((await send("DELETE", "/api/prompt-settings/checks")).status).toBe(400);
+    expect((await putBackKind("checks")).status).toBe(400);
   });
 
   it("refuses a part the kind doesn't have, one used twice, empty instructions and malformed pieces", async () => {
     expect((await put("lesson", { pieces: [...lesson(), { slot: "nope" }] })).status).toBe(400);
     expect((await put("lesson", { pieces: [...lesson(), { slot: "math rules" }] })).status).toBe(400);
-    expect((await put("lesson", { pieces: [{ text: "  " }, { slot: "math rules" }] })).status).toBe(400);
+    expect((await put("plan", { pieces: [{ text: "  " }] })).status).toBe(400);
     expect((await put("lesson", { pieces: [{ text: "x", material: "y" }] })).status).toBe(400);
     expect((await put("lesson", { pieces: [] })).status).toBe(400);
+  });
+
+  it("keeps a lesson's parts for check questions as the app's: none removed, changed, repeated or added", async () => {
+    const app = lesson();
+    const lockedAt = app.findIndex((p) => p.locked && "text" in p);
+    const without = app.filter((_, i) => i !== lockedAt);
+    const changed = app.map((p, i) => (i === lockedAt && "text" in p ? { ...p, text: `${p.text} Or none.` } : p));
+    const twice = [...app, app[lockedAt]!];
+    const slotGone = app.filter((p) => !("slot" in p && p.slot === "check rules"));
+    const mine = [...app, { text: "\n- Mine.", locked: true }];
+    for (const pieces of [without, changed, twice, slotGone, mine]) {
+      const res = await put("lesson", { pieces });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("locked");
+    }
+    expect((await loadConfig(home)).prompts.lesson).toBeUndefined();
   });
 
   it("caps its length and the request's size", async () => {
@@ -268,6 +288,31 @@ describe("saving a kind's instructions is checked (PX5)", () => {
     const without = lesson().filter((p) => !("slot" in p && p.slot === "picture rules"));
     expect((await put("lesson", { pieces: without })).status).toBe(200);
     expect((await kindOf("lesson")).yours!.pieces).toEqual(without);
-    await send("DELETE", "/api/prompt-settings/lesson");
+    await putBackKind("lesson");
+  });
+});
+
+describe("saving from two places (PX5)", () => {
+  it("keeps both of two saves of different kinds made at once", async () => {
+    const plan = [{ text: "Plan briefly.\n\n" }, ...promptKind("plan")!.app];
+    const suggestions = [...promptKind("suggestions")!.app, { text: "\n- Books only." }];
+    const [a, b] = await Promise.all([save("plan", plan), save("suggestions", suggestions)]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    const prompts = (await loadConfig(home)).prompts;
+    expect(prompts.plan?.pieces).toEqual(plan);
+    expect(prompts.suggestions?.pieces).toEqual(suggestions);
+    await putBackKind("plan");
+    await putBackKind("suggestions");
+  });
+
+  it("refuses a save or a put back from an editor opened before another change", async () => {
+    const opened = await openedAt("practice_math");
+    expect((await save("practice_math", [{ text: "Mine." }])).status).toBe(200);
+    const stale = await send("PUT", "/api/prompt-settings/practice_math", { pieces: [{ text: "Other." }], changedAt: opened });
+    expect(stale.status).toBe(409);
+    expect(((await stale.json()) as { message: string }).message).toBe("Changed elsewhere; reload to see it.");
+    expect((await send("DELETE", "/api/prompt-settings/practice_math", { changedAt: opened })).status).toBe(409);
+    expect((await loadConfig(home)).prompts.practice_math?.pieces).toEqual([{ text: "Mine." }]);
+    expect((await putBackKind("practice_math")).status).toBe(200);
   });
 });
