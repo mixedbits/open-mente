@@ -7,6 +7,7 @@ import type { StoreContext } from "./context.ts";
 import { GOALS, gradeColumns, toGoal, type GoalRow } from "./rows.ts";
 import { firstLearnerId } from "./learners.ts";
 import { releaseSameAs } from "./same-as.ts";
+import { forgetUnusedTexts } from "../build-records.ts";
 
 const PATCH_COLUMNS: Record<keyof GoalPatch, string> = {
   statement: "statement",
@@ -127,6 +128,8 @@ export function deleteGoal(ctx: StoreContext, id: string): Goal {
     // Other goals may study some of their concepts here (D93): what is recorded on those goes back to them first.
     for (const g of [goal, ...ctx.store.descendants(goal.id)]) releaseSameAs(ctx, g.id);
     ctx.db.run("DELETE FROM goals WHERE id = ?", goal.id);
+    // Its records of how things were made went with it (PX1): so does text no other record uses.
+    forgetUnusedTexts(ctx.db);
     return goal;
   });
 }

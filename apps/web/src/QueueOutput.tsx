@@ -71,7 +71,7 @@ export function QueueOutput({ item }: { item: QueueItem }) {
     <div className="queue-output">
       {error && <p className="error-text">{error}</p>}
       {record.trimmed && <p className="hint">Earlier output was let go of: only the last 200,000 characters are kept.</p>}
-      {record.calls.length === 0 && <p className="hint">{record.ended ? "Nothing kept: the output of a build is kept while the app runs, from when the build starts." : "Nothing written yet."}</p>}
+      {record.calls.length === 0 && <p className="hint">{record.ended ? "Nothing kept: what a build writes is kept while the app runs, and a lesson's or a roadmap's once it is made." : "Nothing written yet."}</p>}
       {record.calls.map((call) => (
         <div key={call.id} className="queue-output-call">
           <p className="queue-output-head">{callHeading(call)}</p>

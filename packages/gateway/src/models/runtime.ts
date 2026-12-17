@@ -8,6 +8,7 @@ import { heldBack, streamAnthropic } from "./live.ts";
 import { isPdfRefusal, pdfSupport, type AttachedPdf } from "./pdf.ts";
 import { currentUsageScope, recordModelCall } from "../usage/scope.ts";
 import { outputFor } from "./output.ts";
+import { recordModelStep } from "./build-record.ts";
 
 /** The minimal slice of the `@openclaw/ai` runtime we use; injectable for tests. */
 export interface Streamer {
@@ -195,6 +196,14 @@ export async function streamText(
     throw new ModelCallError(ref, failure);
   } finally {
     output?.end(status, failure);
+    // Inside a lesson's or a roadmap's build, the call is a step of its record (PX1).
+    recordModelStep({
+      model: ref,
+      context,
+      reply: text,
+      tokens: { input: finite(reported?.input), output: finite(reported?.output), cacheRead: finite(reported?.cacheRead), cacheWrite: finite(reported?.cacheWrite) },
+      status,
+    });
     recordModelCall({
       ...currentUsageScope(),
       provider: target.provider.id,

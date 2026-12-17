@@ -109,7 +109,7 @@ function cutPrompt(prompt: OutputPrompt): OutputPrompt {
 }
 
 /** A message's content as text: each text part, an image as "[image]"; anything else (thinking, tool calls) left out. */
-function messageText(content: Context["messages"][number]["content"]): string {
+export function messageText(content: Context["messages"][number]["content"]): string {
   if (typeof content === "string") return content;
   const parts: string[] = [];
   for (const part of content) {

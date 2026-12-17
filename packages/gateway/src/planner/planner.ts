@@ -8,6 +8,7 @@ import { PLANNER_SYSTEM, plannerUserPrompt, repairPrompt, type ParentTopic, type
 import { timeFit, type TimeFit } from "./timefit.ts";
 import { z } from "zod";
 import { withUsage } from "../usage/scope.ts";
+import { recordCodeStep } from "../models/build-record.ts";
 
 export type PlanProgress =
   | { stage: "thinking" }
@@ -48,6 +49,15 @@ function parse(text: string, check?: (draft: Draft) => string[]): { draft?: Draf
     return { problems: parsed.error.issues.slice(0, 15).map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`) };
   }
   return { draft: parsed.data, problems: [...validateDraft(parsed.data), ...(check?.(parsed.data) ?? [])] };
+}
+
+/** What checking a reply found, as the record of the build says it (PX1). */
+function checkFound(read: boolean, problems: readonly string[], canRepair: boolean): string {
+  if (read && problems.length === 0) return "The draft can be read, and its checks pass.";
+  const shown = problems.slice(0, 3).join("; ");
+  const more = problems.length > 3 ? ` (and ${problems.length - 3} more)` : "";
+  const next = canRepair ? " Asked to repair it." : "";
+  return `${problems.length} problem${problems.length === 1 ? "" : "s"}: ${shown}${more}.${next}`;
 }
 
 /**
@@ -126,6 +136,7 @@ async function planWithRepairs(opts: PlanOptions): Promise<PlanResult> {
     // Which of the learner's other concepts the model pointed at is settled by code, not taken on its word.
     // (Which goal covers a topic is the learner's doing, D96: nothing the planner writes there is kept.)
     const draft = parsed.draft ? resolveSameAs({ ...parsed.draft, concepts: parsed.draft.concepts.map((c) => ({ ...c, coveredBy: null })) }, opts.others ?? []) : undefined;
+    recordCodeStep("Check the roadmap", checkFound(!!draft, problems, attempt < MAX_REPAIRS));
     if (draft && problems.length === 0) {
       const profileWeeklyHours = (opts.profile?.slots ?? []).reduce((s, x) => s + x.minutes, 0) / 60;
       return {

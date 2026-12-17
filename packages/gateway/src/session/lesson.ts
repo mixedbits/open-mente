@@ -1,8 +1,9 @@
 import { z } from "zod";
-import type { ConceptView, Goal } from "../state/store.ts";
+import type { ConceptView, Goal, Grade } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
-import { bandOf, gradeLabel, readingLevel, schoolGrade, tooHard } from "../learner/band.ts";
+import { bandOf, gradeLabel, readingLevel, schoolGrade, tooHard, type ReadingLevel } from "../learner/band.ts";
+import { recordCodeStep } from "../models/build-record.ts";
 import { ASKS_FOR_CODE, lessonRequest, lessonSystem, MORE_SYSTEM, moreChecksRequest, noCodeHere, type LessonOptions } from "./lesson-prompt.ts";
 import { proveChecks, proveWorkedExamples, withoutEssays } from "./lesson-prove.ts";
 import { LessonSchema, objectiveId, type CheckQuestion, type Lesson, type LessonFigure, type LessonReading, type VerifiedLesson } from "./lesson-schema.ts";
@@ -29,12 +30,40 @@ interface WrittenLesson {
 export async function generateLesson(deps: LlmDeps & { verifier?: Verifier }, goal: Goal, concept: ConceptView, opts: LessonOptions): Promise<{ lesson: VerifiedLesson; model: string }> {
   const { value, model, reading } = await writeLesson(deps, goal, lessonSystem(goal, concept, opts), lessonRequest(goal, concept, opts));
   const workedExamples = await proveWorkedExamples(deps.verifier, concept, value.workedExamples);
+  if (value.workedExamples.length) recordCodeStep("Prove the worked examples", examplesFound(value.workedExamples.length, workedExamples));
   const asked = await checksToAsk(deps, goal, concept, value.checkQuestions, opts.programming);
+  if (value.checkQuestions.length) recordCodeStep("Prove the check questions", checksFound(value.checkQuestions.length, asked));
   const sections = placeFigures(value.sections, opts.figures);
   const standard = opts.standard?.trim();
   const written: VerifiedLesson = { ...value, sections, workedExamples, checkQuestions: asked, ...(reading ? { reading } : {}), ...(standard ? { standard } : {}) };
   const checkQuestions = await coverObjectives(deps, goal, concept, written, opts.programming);
   return { lesson: { ...written, checkQuestions }, model };
+}
+
+/** What proving the worked examples found, as the record of the build says it (PX1). */
+function examplesFound(written: number, kept: readonly { verified: boolean }[]): string {
+  const proved = kept.filter((e) => e.verified).length;
+  const dropped = written - kept.length;
+  const droppedText = dropped ? `; ${dropped} dropped, their answer wrong` : "";
+  return `${proved} of ${written} proved right by code${droppedText}.`;
+}
+
+/** What proving the check questions found (PX1). */
+function checksFound(written: number, asked: readonly { verified?: boolean }[]): string {
+  const proved = asked.filter((q) => q.verified).length;
+  return `${asked.length} of ${written} kept, ${proved} with an answer proved by code.`;
+}
+
+/** What measuring how hard a lesson reads found (PX1). */
+function readingFound(level: ReadingLevel, grade: Grade, hard: boolean): string {
+  const said = `It reads ${measuredText(level)}, for ${gradeLabel(grade)}`;
+  if (hard) return `${said}: too hard, so a simpler one was asked for.`;
+  return `${said}.`;
+}
+
+function measuredText(level: ReadingLevel): string {
+  if (level.grade !== null) return `at about grade ${Math.round(level.grade)}`;
+  return `with sentences of about ${Math.round(level.sentenceWords)} words`;
 }
 
 /** The lesson's objectives that no check question serves (LQ1), with their ids. */
@@ -49,7 +78,12 @@ export function uncoveredObjectives(objectives: readonly string[] | undefined, c
  */
 async function coverObjectives(deps: LlmDeps & { verifier?: Verifier }, goal: Goal, concept: ConceptView, lesson: VerifiedLesson, programming: boolean | undefined): Promise<CheckQuestion[]> {
   const missing = uncoveredObjectives(lesson.objectives, lesson.checkQuestions);
-  if (!missing.length) return lesson.checkQuestions;
+  const objectives = lesson.objectives?.length ?? 0;
+  if (!missing.length) {
+    if (objectives) recordCodeStep("Match check questions to objectives", `Every objective (${objectives}) has a check question.`);
+    return lesson.checkQuestions;
+  }
+  recordCodeStep("Match check questions to objectives", `${missing.length} of ${objectives} objectives had no check question: more were asked for.`);
   let added: CheckQuestion[];
   try {
     added = (await moreChecks(deps, goal, concept, lesson, missing.length, !!programming, missing)).checks;
@@ -88,10 +122,11 @@ async function writeLesson(deps: LlmDeps, goal: Goal, system: string, user: stri
   const level = readingLevel(lessonProse(first.value), goal.language);
   if (!level) return { value: first.value, model: first.model, reading: undefined };
   let kept: WrittenLesson = { value: first.value, model: first.model, reading: { grade: level.grade, sentenceWords: level.sentenceWords, for: grade, rewritten: false } };
-  if (!tooHard(level, band)) return kept;
+  const hard = tooHard(level, band);
+  recordCodeStep("Measure how hard it reads", readingFound(level, grade, hard));
+  if (!hard) return kept;
   try {
-    let measured = `with sentences of about ${Math.round(level.sentenceWords)} words`;
-    if (level.grade !== null) measured = `at about grade ${Math.round(level.grade)}`;
+    const measured = measuredText(level);
     const simpler = `${user}\n\nA first version of this lesson read ${measured}: too hard for ${gradeLabel(grade)}. Write the lesson with shorter sentences (about ${band.sentenceWords} words at most) and plainer words; say each needed term in everyday words when it first appears. JSON only.`;
     const again = await jsonCall(deps, "tutor", "lesson", system, simpler, LessonSchema, LESSON_CALL);
     kept = { ...kept, value: again.value, model: again.model };

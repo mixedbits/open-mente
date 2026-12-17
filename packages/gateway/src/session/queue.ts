@@ -1,5 +1,6 @@
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
-import { OutputRecord, withOutput } from "../models/output.ts";
+import { OutputRecord, withOutput, type OutputCall, type OutputSnapshot } from "../models/output.ts";
+import { anyRecordOfSession, latestPlanRecord, type BuildRecord } from "../state/build-records.ts";
 import { friendlyModelError } from "../api/setup.ts";
 import { planBuildsFor, type BuildEnd, type BuildEvent } from "../planner/builds.ts";
 import type { PlanBuilder } from "../planner/run-build.ts";
@@ -19,6 +20,38 @@ export interface LessonQueueView {
   items: QueueRow[];
   /** Paused while the learner changes models; it goes on when they are done. */
   held: boolean;
+}
+
+/** The record kept of a queue item's last build (PX1), if there is one. */
+function recordOfItem(store: Store, item: QueueRow): BuildRecord | null {
+  if (item.state !== "ready") return null;
+  if (item.kind === "lesson" && item.sessionId) return anyRecordOfSession(store.db, item.sessionId);
+  // Made during its build, not by a later one outside the queue.
+  if (item.kind === "plan") return latestPlanRecord(store.db, item.goalId, item.startedAt, item.endedAt);
+  return null;
+}
+
+/** A build's record as the queue's Model output shows it: its model calls, each finished, the build over. */
+function snapshotOf(record: BuildRecord): OutputSnapshot {
+  const calls: OutputCall[] = [];
+  for (const step of record.steps) {
+    if (step.kind !== "model") continue;
+    let state: OutputCall["state"] = "failed";
+    if (step.status === "ok") state = "done";
+    if (step.status === "cancelled") state = "cancelled";
+    calls.push({
+      id: calls.length + 1,
+      purpose: step.purpose,
+      model: step.model,
+      startedAt: record.createdAt,
+      prompt: { system: step.system, messages: step.messages },
+      thinking: "",
+      text: step.reply,
+      state,
+      message: null,
+    });
+  }
+  return { calls, trimmed: false, ended: true };
 }
 
 /** Why a lesson being built can't take the focus asked for now (QF1). */
@@ -128,6 +161,19 @@ export class LessonQueue {
   output(id: string): OutputRecord | null {
     this.#store.queueItem(id);
     return this.#outputs.get(id) ?? null;
+  }
+
+  /**
+   * What the record of the item's build says its model calls were sent and wrote (PX1), for when nothing of it is held
+   * in memory (the app was started again since it was built). Null when no record was kept: it waits its turn, it
+   * failed, or it isn't a lesson or a roadmap.
+   */
+  keptOutput(id: string): OutputSnapshot | null {
+    // Gone from the queue meanwhile: nothing to show (the page is told so, and the stream ends).
+    if (!this.#store.queueItemExists(id)) return null;
+    const record = recordOfItem(this.#store, this.#store.queueItem(id));
+    if (!record) return null;
+    return snapshotOf(record);
   }
 
   /** Lets go of what was kept of items no longer in the queue (they may leave it in many ways). */

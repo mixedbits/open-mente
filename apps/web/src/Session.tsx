@@ -28,6 +28,7 @@ import { practiceStep } from "./session/practiceStep.tsx";
 import { preparingPanel } from "./session/preparingPanel.tsx";
 import { SelectionButtons } from "./session/SelectionButtons.tsx";
 import { SessionSteps } from "./session/SessionSteps.tsx";
+import { MadeLine } from "./HowMade.tsx";
 import { laterStep, lessonSteps, usable, writesFormulas } from "./session/steps.ts";
 import { summaryPanel } from "./session/summaryPanel.tsx";
 import { useGoalNotes } from "./session/useGoalNotes.ts";
@@ -567,6 +568,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         {bp?.refresh && !summary && <span className="badge soft">Refresher</span>}
         {bp?.focus && <p className="lede"><InlineText text={bp.focus.masteryCriteria} /></p>}
         {!summary && step && <SessionSteps steps={steps} step={step} reached={reached} active={active} session={session} items={items} reviewItems={reviewItems} practiceCost={costs?.practice} onGo={(s) => void go(s)} />}
+        {!summary && session?.lesson && <MadeLine target={{ kind: "lesson", id: session.id, what: "lesson" }} />}
       </div>
 
       {/* When no session could be prepared, the panel below says why: once is enough. */}

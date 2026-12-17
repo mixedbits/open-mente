@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { BudgetStatus } from "./api.ts";
 import { QueueContext } from "./queueContext.ts";
+import { HowMadeContext, type MadeTarget } from "./howMade.ts";
+import { HowMadeDialog } from "./HowMade.tsx";
 import type { StandingExamStart } from "./StandingExam.tsx";
 import type { AssessmentStart } from "./Assessment.tsx";
 import { appActions } from "./app/actions.ts";
@@ -50,6 +52,9 @@ export function App() {
     setStudyError(null);
   }, [view, goal?.goal.id]);
 
+  // How a lesson or a roadmap was made (PX1): shown over the page it was opened from, which stays as it is.
+  const [howMade, setHowMade] = useState<MadeTarget | null>(null);
+
   const errors = alerts(app);
   const content = screenFor(app, actions);
 
@@ -58,6 +63,7 @@ export function App() {
   if (onboarded(app)) {
     return (
       <QueueContext.Provider value={{ queue: lessonQueue.queue, queueChanged: lessonQueue.queueChanged }}>
+      <HowMadeContext.Provider value={setHowMade}>
       <AppShell
         learners={learners}
         onShowLearner={actions.showLearner}
@@ -87,6 +93,8 @@ export function App() {
           {content}
         </div>
       </AppShell>
+      {howMade && <HowMadeDialog key={`${howMade.kind}-${howMade.id}`} target={howMade} onClose={() => setHowMade(null)} />}
+      </HowMadeContext.Provider>
       </QueueContext.Provider>
     );
   }

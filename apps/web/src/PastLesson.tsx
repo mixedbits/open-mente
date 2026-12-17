@@ -5,6 +5,7 @@ import { InlineText, MathText } from "./MathText.tsx";
 import { LessonView, StretchTask } from "./Session.tsx";
 import { reportedProblems } from "./session/learnStep.tsx";
 import { usePastLessonTools } from "./session/usePastLessonTools.tsx";
+import { MadeLine } from "./HowMade.tsx";
 
 const dayOf = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "");
 /** The day and time: two lessons finished on one day are told apart. */
@@ -62,6 +63,7 @@ export function PastLesson({ sessionId, backTo = null, onBack, onOpen, onOpenGoa
       <p className="muted past-lesson-meta">
         The lesson you took{view.endedAt ? ` on ${dayOf(view.endedAt)}` : ""}, as it was. Reading it again is free. Select a passage to ask the tutor about it, note it or report a problem in it.
       </p>
+      <MadeLine target={{ kind: "lesson", id: s.id, what: "lesson" }} />
       {others.length > 1 && (
         <label className="past-lesson-pick">
           <span className="muted">Lessons on this concept</span>{" "}

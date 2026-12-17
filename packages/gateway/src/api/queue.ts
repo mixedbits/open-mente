@@ -168,7 +168,8 @@ function streamOutput(queue: LessonQueue, id: string, res: ServerResponse): void
     if (res.writableLength > MAX_UNREAD) res.destroy();
   };
   if (!record || record.ended) {
-    write("record", record ? record.snapshot() : NOTHING_KEPT);
+    // Nothing held in memory (the app was started again since it was built): what the record of its build kept (PX1).
+    write("record", record ? record.snapshot() : (queue.keptOutput(id) ?? NOTHING_KEPT));
     write("end", {});
     res.end();
     return;

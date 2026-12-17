@@ -16,6 +16,8 @@ import type { ArtLibrary } from "../art/library.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
 import { generateLesson, type VerifiedLesson } from "./lesson.ts";
 import { withUsage } from "../usage/scope.ts";
+import { withBuildRecord, type BuildStep } from "../models/build-record.ts";
+import { keepRecord } from "../state/build-records.ts";
 import { atLeastProficient } from "../state/mastery.ts";
 
 export type PrepareProgress =
@@ -469,6 +471,7 @@ export class SessionPreparer {
     };
     try {
       const assets: SessionAssets = { lesson: null, itemIds: [], models: {}, rejectedPractice: 0 };
+      let steps: BuildStep[] | null = null;
       if (blueprint.focus) {
         const goal = store.getGoal(goalId);
         const concepts = store.concepts(goalId);
@@ -479,7 +482,8 @@ export class SessionPreparer {
         assets.sources = own.sources.map(forSession);
         assets.reading = own.reading ? forSession(own.reading) : null;
         const fromDocument = documentForConcept(store, goal.id, concept);
-        const { lesson, model } = await generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, {
+        // Every step of writing it is recorded (PX1), and kept with it once it is saved.
+        const built = await withBuildRecord(() => generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, {
           programming: hasProgramming(concept),
           minutes: blueprint.plan.learnMin,
           remediation: blueprint.remediation,
@@ -496,7 +500,9 @@ export class SessionPreparer {
           standard: hasOutline(store, goal)
             ? (store.db.get<{ anchor_ref: string | null }>("SELECT anchor_ref FROM concepts WHERE id = ?", concept.id)?.anchor_ref ?? null)
             : null,
-        });
+        }));
+        const { lesson, model } = built.value;
+        steps = built.steps;
         stopIfCancelled();
         // The learner already chose to study this as one concept: don't suggest breaking it down again.
         if (concept.oneConcept) lesson.tooBig = null;
@@ -509,6 +515,7 @@ export class SessionPreparer {
         if (blueprint.practiceCount > 0 && pack && (!pack.needsVerifier || this.#deps.verifier)) assets.practicePending = true;
       }
       const done = store.updateSession(id, { status: "ready", assets, preparedAt: true });
+      if (steps && blueprint.focus) keepRecord(store.db, { kind: "lesson", goalId, subject: blueprint.focus.conceptId, sessionId: id, model: assets.models.lesson ?? null, steps });
       emit({ stage: "ready" });
       return done;
     } catch (err) {

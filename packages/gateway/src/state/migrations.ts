@@ -1109,4 +1109,40 @@ export const MIGRATIONS: readonly string[] = [
     html       TEXT NOT NULL
   );
   `,
+  // 66 — how a lesson or a roadmap was made (PX1, D137): one record per build, its steps in order (each model call's
+  // instructions, request and reply, model, tokens; each check by code and what it found), as JSON. A lesson's
+  // versions are counted on its concept, a roadmap's on its goal; the last five are kept. Long text is stored once, by
+  // its hash, in `prompt_texts`; `build_record_texts` says which records use which, so text no record uses can go.
+  // `how`: "fresh" (later, "same" and "edited"); `from_record_id`: the version it was built from.
+  `
+  CREATE TABLE build_records (
+    id              INTEGER PRIMARY KEY,
+    learner_id      TEXT REFERENCES learners(id) ON DELETE CASCADE,
+    goal_id         TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    kind            TEXT NOT NULL CHECK (kind IN ('lesson','plan')),
+    subject         TEXT NOT NULL,
+    session_id      TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+    plan_id         INTEGER REFERENCES plans(id) ON DELETE CASCADE,
+    version         INTEGER NOT NULL,
+    how             TEXT NOT NULL DEFAULT 'fresh',
+    from_record_id  INTEGER REFERENCES build_records(id) ON DELETE SET NULL,
+    model           TEXT,
+    steps           TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    UNIQUE (kind, subject, version)
+  );
+  CREATE INDEX build_records_session ON build_records (session_id);
+  CREATE INDEX build_records_plan ON build_records (plan_id);
+  CREATE TABLE prompt_texts (
+    hash  TEXT PRIMARY KEY,
+    text  TEXT NOT NULL,
+    size  INTEGER NOT NULL
+  );
+  CREATE TABLE build_record_texts (
+    record_id  INTEGER NOT NULL REFERENCES build_records(id) ON DELETE CASCADE,
+    hash       TEXT NOT NULL,
+    PRIMARY KEY (record_id, hash)
+  );
+  CREATE INDEX build_record_texts_hash ON build_record_texts (hash);
+  `,
 ];
