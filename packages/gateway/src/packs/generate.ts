@@ -199,8 +199,7 @@ export function generateItems<I extends BaseItem>(
 function generateFrom<I extends BaseItem>(pack: Pack<I>, ctx: PackContext, opts: GenerateOptions): Promise<{ items: I[]; rejected: Rejection[]; model: string | null }> {
   const chosen = practiceTemplate(pack, opts.use, ctx.config.prompts);
   const system = practiceSystem(pack, opts.use, ctx.config.prompts);
-  if (opts.prompt || !chosen) return generate(pack, ctx, opts, system);
-  return withTemplate(chosen, system, () => generate(pack, ctx, opts, system));
+  return withTemplate(opts.prompt ? null : chosen, system, () => generate(pack, ctx, opts, system));
 }
 
 async function generate<I extends BaseItem>(

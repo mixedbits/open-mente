@@ -72,19 +72,3 @@ export function constantTemplate(text: string): TemplatePiece[] {
   if (formEnd < text.length) pieces.push({ text: text.slice(formEnd) });
   return pieces;
 }
-
-/** The part asking for the form, as text with each slot by name: to tell whether a changed template kept it. */
-function formOf(pieces: readonly TemplatePiece[]): string {
-  let form = "";
-  for (const piece of pieces) {
-    if (!piece.form) continue;
-    if ("text" in piece) form += piece.text;
-    else form += `{${piece.slot}}`;
-  }
-  return form;
-}
-
-/** Has a changed template changed or taken away the part that asks for the form? */
-export function formChanged(app: readonly TemplatePiece[], changed: readonly TemplatePiece[]): boolean {
-  return formOf(app) !== formOf(changed);
-}

@@ -1,10 +1,10 @@
 import type { View } from "./views.ts";
 
 /** The pages behind the sidebar's gear (SN2): the learner shown, then the app's own. */
-export type SettingsView = Extract<View, "profile" | "usage" | "models">;
+export type SettingsView = Extract<View, "profile" | "usage" | "models" | "prompts">;
 
 export function isSettings(view: View): view is SettingsView {
-  return view === "profile" || view === "usage" || view === "models";
+  return view === "profile" || view === "usage" || view === "models" || view === "prompts";
 }
 
 /** The tabs above each settings page. `learner`: what the learner's own tab is called. */
@@ -13,6 +13,7 @@ export function SettingsTabs({ view, learner, onView }: { view: SettingsView; le
     { view: "profile", label: learner },
     { view: "usage", label: "Usage & cost" },
     { view: "models", label: "Model" },
+    { view: "prompts", label: "Prompts" },
   ];
   return (
     <nav className="segmented" aria-label="Settings">

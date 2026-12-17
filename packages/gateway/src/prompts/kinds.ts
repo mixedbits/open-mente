@@ -5,7 +5,7 @@ import { PLANNER_SYSTEM } from "../planner/prompt.ts";
 import { LESSON_SLOTS, LESSON_TEMPLATE, MORE_SYSTEM } from "../session/lesson-prompt.ts";
 import { RECOMMEND_SYSTEM } from "../space/recommend.ts";
 import { SYLLABUS_SYSTEM } from "../standing/fields.ts";
-import type { EditableKind } from "./kind-names.ts";
+import { KIND_NOUNS, type EditableKind } from "./kind-names.ts";
 import { constantTemplate, type TemplatePiece } from "./template.ts";
 
 /**
@@ -21,6 +21,8 @@ export interface PromptKindInfo {
   id: PromptKindId;
   group: string;
   name: string;
+  /** What its prompt is called in a sentence: "the app's lesson prompt". */
+  noun: string;
   description: string;
   readOnly: boolean;
   /** The slots the app fills, each with what it puts there. */
@@ -53,7 +55,7 @@ function packSystem(pack: string): string {
 }
 
 function fixed(id: EditableKind, group: string, name: string, description: string, text: string): PromptKindInfo {
-  return { id, group, name, description, readOnly: false, slots: [], app: constantTemplate(text) };
+  return { id, group, name, noun: KIND_NOUNS[id], description, readOnly: false, slots: [], app: constantTemplate(text) };
 }
 
 function practiceInfo(entry: (typeof PACKS)[number]): PromptKindInfo {
@@ -75,6 +77,7 @@ export function promptKinds(): PromptKindInfo[] {
       id: "lesson",
       group: "Lessons",
       name: "Lessons",
+      noun: KIND_NOUNS.lesson,
       description: "What the lesson writer is told: how a lesson is designed, and the rules for its parts.",
       readOnly: false,
       slots: slotsOf(LESSON_SLOTS),
@@ -88,6 +91,7 @@ export function promptKinds(): PromptKindInfo[] {
       id: "checks",
       group: "Checks and exams",
       name: "Checkpoints, starting checks and Standing exams",
+      noun: "check",
       description: "Their questions are written with each subject's practice prompt: always the app's.",
       readOnly: true,
       slots: [],
@@ -98,6 +102,7 @@ export function promptKinds(): PromptKindInfo[] {
       id: "check_questions",
       group: "Checks and exams",
       name: "Check questions added to a lesson",
+      noun: "check question",
       description: "What more check questions are written with, when a lesson's objectives need them. (A lesson's own check questions are written with the lesson.)",
       readOnly: true,
       slots: [],

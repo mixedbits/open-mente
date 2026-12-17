@@ -49,7 +49,7 @@ function checkedPieces(kind: PromptKindInfo, pieces: TemplatePiece[]): TemplateP
       text += piece.text;
       continue;
     }
-    if (!known.has(piece.slot)) throw new HttpError(400, "unknown_slot", `The ${kind.name.toLowerCase()} prompt has no part called "${piece.slot}".`);
+    if (!known.has(piece.slot)) throw new HttpError(400, "unknown_slot", `The ${kind.noun} prompt has no part called "${piece.slot}".`);
     if (used.has(piece.slot)) throw new HttpError(400, "repeated_slot", `"${piece.slot}" is in the instructions more than once.`);
     used.add(piece.slot);
   }

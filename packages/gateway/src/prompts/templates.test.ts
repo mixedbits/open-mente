@@ -12,7 +12,7 @@ import { SYLLABUS_SYSTEM } from "../standing/fields.ts";
 import { EDITABLE_KINDS, practiceKind } from "./kind-names.ts";
 import { promptKind, promptKinds } from "./kinds.ts";
 import { templateFor } from "./overrides.ts";
-import { constantTemplate, formChanged, renderTemplate, templateHash, type TemplatePiece } from "./template.ts";
+import { constantTemplate, renderTemplate, templateHash, type TemplatePiece } from "./template.ts";
 import { LESSON_CASES } from "./lesson-cases.ts";
 import type { ConceptView } from "../state/store.ts";
 
@@ -93,13 +93,6 @@ describe("templates (PX5)", () => {
   it("hashes pieces the same whatever order their fields are in", () => {
     expect(templateHash([{ form: true, text: "x" } as TemplatePiece])).toBe(templateHash([{ text: "x", form: true }]));
     expect(templateHash([{ text: "x" }])).not.toBe(templateHash([{ text: "x", form: true }]));
-  });
-
-  it("tells when the part asking for the form was changed or taken away", () => {
-    const app: TemplatePiece[] = [{ text: "Hi.\n\n" }, { text: "Return ONLY JSON.", form: true }];
-    expect(formChanged(app, [{ text: "Hello.\n\n" }, { text: "Return ONLY JSON.", form: true }])).toBe(false);
-    expect(formChanged(app, [{ text: "Hi.\n\n" }, { text: "Return JSON.", form: true }])).toBe(true);
-    expect(formChanged(app, [{ text: "Hi." }])).toBe(true);
   });
 
   it("takes the template changed in Settings when there is one, else the app's", () => {
