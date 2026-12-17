@@ -10,9 +10,10 @@ import { useQueue } from "./queueContext.ts";
 import { BeingMadePanel, CouldntBeMadePanel } from "./BeingMadePanel.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
 import { draftIsOf, itemProgress, openingText, planBuildStatus, planItem, queueTitle, waitHint } from "./queueItems.ts";
-import type { Estimate, Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
+import type { Estimate, Goal, GoalSummary, PlanProgress, PlanView, PromptChoice, TimeFit } from "./api.ts";
 import { InlineText } from "./MathText.tsx";
 import { MadeLine } from "./HowMade.tsx";
+import { PromptChoiceControl, PromptEditorDialog, startFor, usePromptChoice } from "./PromptChoice.tsx";
 
 const PACK_LABEL: Record<string, string> = {
   math: "Math",
@@ -242,7 +243,18 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
   const keptPdf = estimate?.pdf;
   /** What building costs with what is picked there. */
   const planCost = keptPdf ? keptPdf[shownPick(keptPdf)] : estimate?.plan;
-  async function generate(withFeedback: string | null) {
+  // Asking for another draft (PX3): the planner's prompt fresh, the same as the draft's, or edited.
+  const prompts = usePromptChoice(plan ? { kind: "plan", goal: goal.slug, conceptId: null } : null, plan?.id);
+  async function buildEdited(choice: PromptChoice): Promise<string | null> {
+    try {
+      queueChanged(await api.queuePlan(goal.slug, null, choice));
+      return null;
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+
+  async function generate(withFeedback: string | null, prompt?: PromptChoice) {
     const problem = pdfProblem(pdf, sourceText, pdfChoice);
     if (problem) {
       setError({ message: problem });
@@ -256,7 +268,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
       if (source) await api.setSource(goal.slug, goal.kind === "exam" ? "exam_spec" : "syllabus", source);
       if ((source || scan) && pdf) await keepWithGoal(goal.slug, pdf, sourceText, pdfChoice);
       if (!source && !scan) await keepShownPick(goal.slug, keptPdf);
-      queueChanged(await api.queuePlan(goal.slug, withFeedback));
+      queueChanged(await api.queuePlan(goal.slug, withFeedback, prompt));
     } catch (e) {
       // Not queued: what was typed stays.
       setError({ message: (e as Error).message });
@@ -453,9 +465,20 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
               placeholder="e.g. Fewer concepts and more practice. Skip proofs. Spend more time on SVD."
               onChange={(e) => setFeedback(e.target.value)}
             />
+            <PromptChoiceControl how={prompts.how} onPick={prompts.pick} same={prompts.same} what="draft" learnerName={prompts.learnerName} />
+            {prompts.editing && (
+              <PromptEditorDialog
+                target={{ kind: "plan", goal: goal.slug, conceptId: null }}
+                about="a new roadmap draft"
+                start={startFor(prompts.same)}
+                same={prompts.same}
+                onBuild={buildEdited}
+                onClose={() => prompts.setEditing(false)}
+              />
+            )}
             {keptPdfOptions}
             <div className="actions">
-              <button type="button" className="btn secondary" onClick={() => void generate(feedback.trim() || null)}>
+              <button type="button" className="btn secondary" onClick={() => void generate(feedback.trim() || null, prompts.choice)}>
                 {feedback.trim() ? "Redo with these changes" : "Try a different draft"}
               </button>
               {planCost && <CostHint estimate={planCost} />}

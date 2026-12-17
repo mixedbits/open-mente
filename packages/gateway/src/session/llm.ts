@@ -5,6 +5,9 @@ import { extractJson } from "../planner/draft.ts";
 import { withUsage, type Purpose } from "../usage/scope.ts";
 import { recordCodeStep } from "../models/build-record.ts";
 
+/** A structured call whose reply couldn't be used, after its second try. */
+export class UnreadableReplyError extends Error {}
+
 export interface LlmDeps {
   streamer: Streamer;
   config: Config;
@@ -83,5 +86,5 @@ async function jsonCallInner<S extends z.ZodType>(
     recordCodeStep("Read the reply", `It couldn't be used: ${lastError}.${attempt === 0 ? " Asked again." : ""}`);
     prompt = `${user}\n\nYour previous reply couldn't be used: ${lastError}${cut ? ". Write it more briefly." : ""}\nReturn the complete JSON object only, in a \`\`\`json code block.`;
   }
-  throw new Error(`The model's reply couldn't be used: ${lastError}`);
+  throw new UnreadableReplyError(`The model's reply couldn't be used: ${lastError}`);
 }

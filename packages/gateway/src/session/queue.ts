@@ -1,4 +1,6 @@
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
+import { UNREADABLE_AFTER_EDIT, type ChosenPrompt } from "../models/chosen-prompt.ts";
+import { UnreadableReplyError } from "./llm.ts";
 import { OutputRecord, withOutput, type OutputCall, type OutputSnapshot } from "../models/output.ts";
 import { anyRecordOfSession, latestPlanRecord, type BuildRecord } from "../state/build-records.ts";
 import { friendlyModelError } from "../api/setup.ts";
@@ -53,6 +55,9 @@ function snapshotOf(record: BuildRecord): OutputSnapshot {
   }
   return { calls, trimmed: false, ended: true };
 }
+
+/** Why a build being made can't take the prompt asked for now (PX3). */
+const BUILDING_NOW = "A build of this is under way: try again when it's done.";
 
 /** Why a lesson being built can't take the focus asked for now (QF1). */
 function focusTooLate(focus: string | null): string {
@@ -201,9 +206,10 @@ export class LessonQueue {
    * `rebuild` ("Build it again", QL1): a new lesson is wanted in place of the one there is on the concept (ready,
    * under way or set aside), whatever focus that one was built with; `context` is the focus of the new one (QF1).
    * Only this gets past "a lesson on it is ready already". The lesson there is stays, to be gone on with, until the new one is started (`rebuiltStarted`). One
-   * the queue built that was never started is in the queue itself: the new one takes its place at once.
+   * the queue built that was never started is in the queue itself: the new one takes its place at once. `prompt`
+   * (PX3): the writer's prompt chosen for it; none, a fresh one.
    */
-  add(goalId: string, conceptId: string, context: string | null, atFront = false, rebuild = false): QueueRow {
+  add(goalId: string, conceptId: string, context: string | null, atFront = false, rebuild = false, prompt: ChosenPrompt | null = null): QueueRow {
     this.#store.tidyLessonQueue();
     // The same lesson asked for twice is one lesson (one that failed is tried again). It stays where it is, unless
     // it is wanted now and still has to wait: then it goes to the front.
@@ -217,10 +223,15 @@ export class LessonQueue {
       same = onConcept.find((q) => q.state !== "ready");
       // Being built with another focus: that can't be changed now, so say so rather than drop the one asked for (QF1).
       if (same?.state === "building" && (same.context ?? null) !== context) throw new StateError("conflict", focusTooLate(same.context ?? null));
+      // Or with another prompt (PX3): the same.
+      if (same?.state === "building") this.#refuseOtherPrompt(same.id, prompt);
       if (same) {
         this.#store.markRebuild(same.id);
-        // It takes the focus asked for now (none clears it).
-        if (same.state !== "building") this.#store.setQueueItemFocus(same.id, context);
+        // It takes the focus and the prompt asked for now (none clears them).
+        if (same.state !== "building") {
+          this.#store.setQueueItemFocus(same.id, context);
+          this.#store.setQueueItemPrompt(same.id, prompt);
+        }
       }
     }
     if (same && same.state !== "failed") {
@@ -236,8 +247,9 @@ export class LessonQueue {
     }
     if (!atFront && lessons.length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: open or remove one first.`);
     const row = this.#store.enqueueLesson(goalId, conceptId, context, atFront, rebuild);
+    if (rebuild && prompt) this.#store.setQueueItemPrompt(row.id, prompt);
     this.#kick();
-    return row;
+    return this.#store.queueItem(row.id);
   }
 
   /**
@@ -263,16 +275,31 @@ export class LessonQueue {
    * practice, it goes ahead of the lessons that are waiting and doesn't count toward the most the queue holds.
    * One item per goal: asked for again while it waits or is built, it is that item; one that failed, or whose
    * draft is ready, is replaced by what is asked for now. (The route checks first that the goal can be planned.)
+   * `prompt` (PX3): the planner's prompt chosen for it; none, a fresh one. With a prompt chosen, an item waiting takes
+   * it and the feedback asked for now, and one being built refuses another prompt.
    */
-  addPlan(goalId: string, feedback: string | null): QueueRow {
+  addPlan(goalId: string, feedback: string | null, prompt: ChosenPrompt | null = null): QueueRow {
     this.#store.tidyLessonQueue();
     const same = this.#store.lessonQueue().find((q) => q.kind === "plan" && q.goalId === goalId);
-    const underWay = same?.state === "waiting" || same?.state === "building";
-    if (same && underWay) return same;
+    // Being built: a prompt chosen now can't be taken (PX3), and is refused rather than dropped.
+    if (same?.state === "building") {
+      this.#refuseOtherPrompt(same.id, prompt);
+      return same;
+    }
+    // Waiting: what was asked first stands (QP1), unless a prompt is chosen now or was then: it is built with what
+    // is asked for now, prompt and changes (PX3).
+    if (same?.state === "waiting") {
+      const choosing = prompt !== null || this.#store.queueItemPrompt(same.id) !== null;
+      if (!choosing) return same;
+      this.#store.setQueueItemFocus(same.id, feedback);
+      this.#store.setQueueItemPrompt(same.id, prompt);
+      return this.#store.queueItem(same.id);
+    }
     if (same) this.#store.dequeueLesson(same.id);
     const row = this.#store.enqueuePlan(goalId, feedback);
+    if (prompt) this.#store.setQueueItemPrompt(row.id, prompt);
     this.#kick();
-    return row;
+    return this.#store.queueItem(row.id);
   }
 
   /**
@@ -512,7 +539,8 @@ export class LessonQueue {
     // Taken out of the queue, or the models changed: the build is stopped, and nothing is saved.
     abort.signal.addEventListener("abort", () => builds.cancel(goal.id));
     // (Stopped already, while the dying build was let finish: nothing is started, and it ends as cancelled below.)
-    if (!abort.signal.aborted) await builds.build(goal.id, listener, (signal, onProgress) => this.#buildPlan(goal, item.context, signal, onProgress));
+    const prompt = store.queueItemPrompt(item.id);
+    if (!abort.signal.aborted) await builds.build(goal.id, listener, (signal, onProgress) => this.#buildPlan(goal, item.context, signal, onProgress, prompt));
 
     if (gone()) return;
     if (end.type === "done") return void this.#setState(item.id, "ready", { stage: null });
@@ -613,8 +641,9 @@ export class LessonQueue {
     const why = this.#studyable(item.goalId, conceptId) ?? already;
     if (why) return void this.#setState(item.id, "failed", { stage: null, message: why });
     this.#setState(item.id, "building", { stage: "planning", message: null });
+    const prompt = store.queueItemPrompt(item.id);
     try {
-      const session = await this.#preparer.build(item.goalId, conceptId, context, (p: PrepareProgress) => !gone() && store.updateQueueItem(item.id, { stage: p.stage }), abort.signal);
+      const session = await this.#preparer.build(item.goalId, conceptId, context, (p: PrepareProgress) => !gone() && store.updateQueueItem(item.id, { stage: p.stage }), abort.signal, prompt);
       if (gone()) {
         // Taken out of the queue just as it was finished: the lesson goes with it.
         store.updateSession(session.id, { status: "discarded" });
@@ -632,7 +661,20 @@ export class LessonQueue {
         this.#setState(item.id, "waiting", { stage: null });
         return;
       }
-      this.#setState(item.id, "failed", { stage: null, message: this.#failureMessage(err) });
+      this.#setState(item.id, "failed", { stage: null, message: this.#lessonFailure(err, prompt) });
     }
+  }
+
+  /** An item being built keeps its prompt (PX3): another asked for now is refused, not dropped without a word. */
+  #refuseOtherPrompt(id: string, prompt: ChosenPrompt | null): void {
+    const building = this.#store.queueItemPrompt(id);
+    if (JSON.stringify(building) === JSON.stringify(prompt)) return;
+    throw new StateError("conflict", BUILDING_NOW);
+  }
+
+  /** Why a lesson couldn't be built: after an edit to its prompt, an answer that couldn't be read says the edit may be why (PX3). */
+  #lessonFailure(err: unknown, prompt: ChosenPrompt | null): string {
+    if (prompt?.how === "edited" && err instanceof UnreadableReplyError) return UNREADABLE_AFTER_EDIT.lesson;
+    return this.#failureMessage(err);
   }
 }

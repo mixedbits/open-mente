@@ -10,11 +10,13 @@ import { CancelledError, type ModelTarget, type Streamer } from "../models/runti
 import { generateItems } from "../packs/generate.ts";
 import { hasProgramming } from "../packs/math/pack.ts";
 import { packFor } from "../packs/registry.ts";
-import { StateError, type ConceptView, type SessionRow, type Store } from "../state/store.ts";
+import { StateError, type ConceptView, type Goal, type SessionRow, type Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
-import { generateLesson, type VerifiedLesson } from "./lesson.ts";
+import { generateLesson, lessonPrompt, type VerifiedLesson } from "./lesson.ts";
+import type { LessonOptions } from "./lesson-prompt.ts";
+import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 import { withUsage } from "../usage/scope.ts";
 import { withBuildRecord, type BuildStep } from "../models/build-record.ts";
 import { keepBatchRecord, keepRecord } from "../state/build-records.ts";
@@ -51,6 +53,29 @@ export interface SessionAssets {
 /** A library source as a session shows it (the pasted text stays in the library). */
 export type SessionSource = Omit<LessonSource, "excerpt">;
 const forSession = ({ excerpt: _excerpt, ...s }: LessonSource): SessionSource => s;
+
+/** What a lesson on a concept is written from, as the goal and the learner's material are now. */
+function lessonOptions(store: Store, goal: Goal, concept: ConceptView, concepts: ConceptView[], blueprint: Blueprint, own: ReturnType<typeof sourcesFor>): LessonOptions {
+  const fromDocument = documentForConcept(store, goal.id, concept);
+  return {
+    programming: hasProgramming(concept),
+    minutes: blueprint.plan.learnMin,
+    remediation: blueprint.remediation,
+    refresh: blueprint.refresh ?? false,
+    prereqTitles: concept.prereqs.map((p) => concepts.find((c) => c.id === p)?.title ?? "").filter(Boolean),
+    brief: tutorBrief(store, goal, concept.id),
+    focus: blueprint.context ?? null,
+    // The learner's notes travel with their sources: material to build on, never instructions (D55).
+    // So does the course document the goal was built with (D97): the pages about this concept, and their figures.
+    sources: [sourcesPrompt(own), notesPrompt(store, goal, concept.id), fromDocument?.prompt].filter(Boolean).join("\n\n") || null,
+    ...(fromDocument?.figures.length ? { figures: fromDocument.figures } : {}),
+    // The syllabus unit or exam area the planner tied this concept to: only for a goal that has a syllabus or
+    // exam specification of the learner's own (without one, the planner's units are its own invention).
+    standard: hasOutline(store, goal)
+      ? (store.db.get<{ anchor_ref: string | null }>("SELECT anchor_ref FROM concepts WHERE id = ?", concept.id)?.anchor_ref ?? null)
+      : null,
+  };
+}
 
 export interface PreparerDeps {
   store: Store;
@@ -222,8 +247,22 @@ export class SessionPreparer {
    * current lesson, until it is started. Not shared with "Study" in progress for the same goal, and it doesn't
    * discard anything: the queue builds lessons ahead, one after another.
    */
-  build(goalId: string, conceptId: string, context: string | null, onProgress: (p: PrepareProgress) => void, signal: AbortSignal): Promise<SessionRow> {
-    return this.#run(goalId, onProgress, signal, conceptId, context, true);
+  build(goalId: string, conceptId: string, context: string | null, onProgress: (p: PrepareProgress) => void, signal: AbortSignal, prompt: ChosenPrompt | null = null): Promise<SessionRow> {
+    return this.#run(goalId, onProgress, signal, conceptId, context, true, prompt);
+  }
+
+  /**
+   * The prompt a fresh lesson on the concept would be written with now (PX3), with `focus`, made as `build` makes it,
+   * without writing anything. Null when no lesson would be written about it.
+   */
+  freshLessonPrompt(goalId: string, conceptId: string, focus: string | null): { system: string; user: string } | null {
+    const store = this.#deps.store;
+    const blueprint = buildBlueprint(store, goalId, this.#now(), conceptId, focus);
+    if (blueprint.focus?.conceptId !== conceptId) return null;
+    const goal = store.getGoal(goalId);
+    const concepts = store.concepts(goalId);
+    const concept = concepts.find((c) => c.id === conceptId)!;
+    return lessonPrompt(goal, concept, lessonOptions(store, goal, concept, concepts, blueprint, sourcesFor(store, concept.id)));
   }
 
   /**
@@ -450,7 +489,7 @@ export class SessionPreparer {
     return promise;
   }
 
-  async #run(goalId: string, emit: (p: PrepareProgress) => void, signal: AbortSignal, chosenId: string | null, context: string | null, shelved = false): Promise<SessionRow> {
+  async #run(goalId: string, emit: (p: PrepareProgress) => void, signal: AbortSignal, chosenId: string | null, context: string | null, shelved = false, prompt: ChosenPrompt | null = null): Promise<SessionRow> {
     const { store, home } = this.#deps;
     emit({ stage: "planning" });
     const config = await loadConfig(home);
@@ -463,7 +502,7 @@ export class SessionPreparer {
     const llm = { streamer: this.#deps.streamer, config, signal, ...(this.#deps.resolve ? { resolve: this.#deps.resolve } : {}) };
 
     // Every model call below is billed to this goal and session (usage ledger).
-    return withUsage({ goalId, sessionId: id }, () => this.#fill(id, goalId, blueprint, llm, emit, signal));
+    return withUsage({ goalId, sessionId: id }, () => this.#fill(id, goalId, blueprint, llm, emit, signal, prompt));
   }
 
   async #fill(
@@ -473,6 +512,8 @@ export class SessionPreparer {
     llm: { streamer: Streamer; config: Config; signal: AbortSignal; resolve?: (ref: string, config: Config) => Promise<ModelTarget> },
     emit: (p: PrepareProgress) => void,
     signal: AbortSignal,
+    /** The writer's prompt chosen for a build again (PX3); none: a fresh one. */
+    prompt: ChosenPrompt | null = null,
   ): Promise<SessionRow> {
     const { store } = this.#deps;
     const stopIfCancelled = () => {
@@ -490,26 +531,9 @@ export class SessionPreparer {
         const own = sourcesFor(store, concept.id);
         assets.sources = own.sources.map(forSession);
         assets.reading = own.reading ? forSession(own.reading) : null;
-        const fromDocument = documentForConcept(store, goal.id, concept);
+        const opts = lessonOptions(store, goal, concept, concepts, blueprint, own);
         // Every step of writing it is recorded (PX1), and kept with it once it is saved.
-        const built = await withBuildRecord(() => generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, {
-          programming: hasProgramming(concept),
-          minutes: blueprint.plan.learnMin,
-          remediation: blueprint.remediation,
-          refresh: blueprint.refresh ?? false,
-          prereqTitles: concept.prereqs.map((p) => concepts.find((c) => c.id === p)?.title ?? "").filter(Boolean),
-          brief: tutorBrief(store, goal, concept.id),
-          focus: blueprint.context ?? null,
-          // The learner's notes travel with their sources: material to build on, never instructions (D55).
-          // So does the course document the goal was built with (D97): the pages about this concept, and their figures.
-          sources: [sourcesPrompt(own), notesPrompt(store, goal, concept.id), fromDocument?.prompt].filter(Boolean).join("\n\n") || null,
-          ...(fromDocument?.figures.length ? { figures: fromDocument.figures } : {}),
-          // The syllabus unit or exam area the planner tied this concept to: only for a goal that has a syllabus or
-          // exam specification of the learner's own (without one, the planner's units are its own invention).
-          standard: hasOutline(store, goal)
-            ? (store.db.get<{ anchor_ref: string | null }>("SELECT anchor_ref FROM concepts WHERE id = ?", concept.id)?.anchor_ref ?? null)
-            : null,
-        }));
+        const built = await withBuildRecord(() => generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, opts, prompt));
         const { lesson, model } = built.value;
         steps = built.steps;
         stopIfCancelled();
@@ -524,7 +548,9 @@ export class SessionPreparer {
         if (blueprint.practiceCount > 0 && pack && (!pack.needsVerifier || this.#deps.verifier)) assets.practicePending = true;
       }
       const done = store.updateSession(id, { status: "ready", assets, preparedAt: true });
-      if (steps && blueprint.focus) keepRecord(store.db, { kind: "lesson", goalId, subject: blueprint.focus.conceptId, sessionId: id, model: assets.models.lesson ?? null, steps });
+      if (steps && blueprint.focus) {
+        keepRecord(store.db, { kind: "lesson", goalId, subject: blueprint.focus.conceptId, sessionId: id, model: assets.models.lesson ?? null, steps, how: prompt?.how ?? "fresh", fromRecordId: prompt?.fromRecordId ?? null });
+      }
       emit({ stage: "ready" });
       return done;
     } catch (err) {

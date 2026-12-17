@@ -10,6 +10,7 @@ import { planBuildsFor } from "../planner/builds.ts";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { checkCanBuild } from "./plan-build.ts";
 import type { LessonQueue } from "../session/queue.ts";
+import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prompts.ts";
 
 const AddSchema = z.strictObject({
   goal: z.string().min(1).max(100),
@@ -20,12 +21,16 @@ const AddSchema = z.strictObject({
   front: z.boolean().optional(),
   /** "Build it again" (QL1): a new lesson in place of the one there is on the concept. */
   rebuild: z.boolean().optional(),
+  /** Built again (PX3): fresh, the same prompt as last time (with the focus added), or an edited one. */
+  prompt: PromptChoiceSchema.optional(),
 });
 const PracticeSchema = z.strictObject({ sessionId: z.string().min(1).max(64) });
 const PlanSchema = z.strictObject({
   goal: z.string().min(1).max(100),
   /** What the learner asked to change in the draft there is. */
   feedback: z.string().trim().max(2000).optional().nullable(),
+  /** Built again (PX3): fresh, the same prompt as last time (with the changes added), or an edited one. */
+  prompt: PromptChoiceSchema.optional(),
 });
 const CheckpointSchema = z.strictObject({
   goal: z.string().min(1).max(100),
@@ -42,11 +47,13 @@ const HoldSchema = z.strictObject({ held: z.boolean() });
 /**
  * The lesson queue (QU1):
  * GET    /api/lesson-queue              — every learner's queued lessons, and whether the queue is held
- * POST   /api/lesson-queue              — { goal, conceptId, context?, front?, rebuild? } add a lesson to the end, or
+ * POST   /api/lesson-queue              — { goal, conceptId, context?, front?, rebuild?, prompt? } add a lesson to the end, or
  *                                         (`front`, QS1) ahead of everything that is waiting; `rebuild` (QL1): though
- *                                         a lesson on the concept is there already, in its place
+ *                                         a lesson on the concept is there already, in its place, with the writer's
+ *                                         prompt chosen (`prompt`, PX3)
  * POST   /api/lesson-queue/practice     — { sessionId } have the practice problems of a lesson under way made (PQ1)
- * POST   /api/lesson-queue/plan         — { goal, feedback? } have the goal's roadmap built (QP1)
+ * POST   /api/lesson-queue/plan         — { goal, feedback?, prompt? } have the goal's roadmap built (QP1), with the
+ *                                         planner's prompt chosen (PX3)
  * POST   /api/lesson-queue/checkpoint   — { goal, milestoneId?, pledge? } have a milestone's checkpoint made (CQ1), or with no
  *                                         milestone the starting-point check (PQ2)
  * POST   /api/lesson-queue/worksheet    — { goal, conceptIds, count, title?, wording? } have a worksheet made (WQ1)
@@ -88,10 +95,13 @@ export async function handleQueue(deps: SessionDeps & AssessmentDeps, req: Incom
   try {
     if (path === "/api/lesson-queue" && method === "GET") return void sendJson(res, 200, queue.view()), true;
     if (path === "/api/lesson-queue" && method === "POST") {
-      const { goal: ref, conceptId, context, front, rebuild } = AddSchema.parse(await readJsonBody(req));
+      const { goal: ref, conceptId, context, front, rebuild, prompt: choice } = AddSchema.parse(await readJsonBody(req, PROMPT_BODY_MAX));
       const goal = store.getGoal(ref);
       checkStudyable(store, goal, conceptId);
-      const item = queue.add(goal.id, conceptId, context?.trim() || null, front ?? false, rebuild ?? false);
+      if (choice && choice.how !== "fresh" && !rebuild) throw new HttpError(400, "bad_request", "A prompt is chosen only when a lesson is built again.");
+      const focus = context?.trim() || null;
+      const prompt = await resolvePromptChoice(deps, store, { kind: "lesson", goal, conceptId }, choice, focus);
+      const item = queue.add(goal.id, conceptId, focus, front ?? false, rebuild ?? false, prompt);
       return void sendJson(res, 200, { item, ...queue.view() }), true;
     }
     if (path === "/api/lesson-queue/practice" && method === "POST") {
@@ -100,11 +110,13 @@ export async function handleQueue(deps: SessionDeps & AssessmentDeps, req: Incom
       return void sendJson(res, 200, { item, ...queue.view() }), true;
     }
     if (path === "/api/lesson-queue/plan" && method === "POST") {
-      const { goal: ref, feedback } = PlanSchema.parse(await readJsonBody(req));
+      const { goal: ref, feedback, prompt: choice } = PlanSchema.parse(await readJsonBody(req, PROMPT_BODY_MAX));
       const goal = store.getGoal(ref);
       // A build of it already running (asked for another way) is the one the queue follows: nothing new is started.
       if (!planBuildsFor(store).isBuilding(goal.id)) checkCanBuild(store, goal, await loadConfig(deps.home ?? openmenteHome()));
-      const item = queue.addPlan(goal.id, feedback?.trim() || null);
+      const changes = feedback?.trim() || null;
+      const prompt = await resolvePromptChoice(deps, store, { kind: "plan", goal }, choice, changes);
+      const item = queue.addPlan(goal.id, changes, prompt);
       return void sendJson(res, 200, { item, ...queue.view() }), true;
     }
     if (path === "/api/lesson-queue/checkpoint" && method === "POST") {

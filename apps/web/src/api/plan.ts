@@ -1,5 +1,7 @@
 import { ApiError, call, readEvents, send } from "./http.ts";
 import type { GoalInput } from "./goals.ts";
+import type { PromptChoice } from "./prompts.ts";
+import type { LessonQueueView } from "./queue.ts";
 import type { Estimate } from "./usage.ts";
 
 export interface ConceptDraft {
@@ -130,7 +132,11 @@ export interface RedoImpact {
   estimate: Estimate | null;
 }
 export const getRedoImpact = (slug: string) => call<RedoImpact>(`/api/goals/${encodeURIComponent(slug)}/plan/redo`);
-/** Start the roadmap over (destructive, any time): the goal is back to having no roadmap. */
-export const redoRoadmap = (slug: string) => send<{ ok: true; removedSubgoals: number }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/redo`, { confirm: true });
+/**
+ * Start the roadmap over (destructive, any time): the goal is back to having no roadmap. With `prompt` (PX3), the
+ * planner's prompt chosen, the new one is queued with it in the same call (`queue`), and a refused choice deletes nothing.
+ */
+export const redoRoadmap = (slug: string, prompt?: PromptChoice) =>
+  send<{ ok: true; removedSubgoals: number; queue?: LessonQueueView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/redo`, { confirm: true, ...(prompt ? { prompt } : {}) });
 /** Back to draft review: only while nothing has been studied (summary.canRebuild). */
 export const reopenPlan = (slug: string) => send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/reopen`, {});

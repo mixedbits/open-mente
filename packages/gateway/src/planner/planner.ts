@@ -9,6 +9,7 @@ import { timeFit, type TimeFit } from "./timefit.ts";
 import { z } from "zod";
 import { withUsage } from "../usage/scope.ts";
 import { recordCodeStep } from "../models/build-record.ts";
+import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 
 export type PlanProgress =
   | { stage: "thinking" }
@@ -89,6 +90,8 @@ export interface PlanOptions {
   signal?: AbortSignal;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
   today?: Date;
+  /** The planner's prompt chosen for a build again (PX3), in place of one made from the above; its repairs build on it. */
+  prompt?: ChosenPrompt | null;
 }
 
 export function generatePlan(opts: PlanOptions): Promise<PlanResult> {
@@ -97,6 +100,7 @@ export function generatePlan(opts: PlanOptions): Promise<PlanResult> {
 
 /** One request to the planner's model: the goal and what it is planned from, then what to repair, if anything. */
 function requestFor(opts: PlanOptions, repair: string): Context {
+  if (opts.prompt) return { systemPrompt: opts.prompt.system, messages: [{ role: "user", content: opts.prompt.user + repair, timestamp: Date.now() }] };
   return { systemPrompt: PLANNER_SYSTEM, messages: [{ role: "user", content: plannerUserPrompt(opts) + repair, timestamp: Date.now() }] };
 }
 

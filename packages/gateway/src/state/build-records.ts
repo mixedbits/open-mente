@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { BuildStep, CodeStep, ModelStep } from "../models/build-record.ts";
+import type { BuiltHow } from "../models/chosen-prompt.ts";
 import type { Db } from "./db.ts";
 
 /**
@@ -52,6 +53,8 @@ export interface RecordVersion {
   createdAt: string;
   model: string | null;
   how: string;
+  /** The version its prompt was taken from (PX3), while that one is kept. */
+  fromVersion: number | null;
 }
 
 /** One version with its steps, their text read back. */
@@ -85,6 +88,10 @@ export interface NewRecord {
   /** The model that wrote the main step. */
   model: string | null;
   steps: BuildStep[];
+  /** How it was built (PX3): fresh when not said. */
+  how?: BuiltHow;
+  /** The version its prompt was taken from (PX3). */
+  fromRecordId?: number | null;
 }
 
 interface RecordRow {
@@ -95,6 +102,7 @@ interface RecordRow {
   plan_id: number | null;
   version: number;
   how: string;
+  from_record_id: number | null;
   model: string | null;
   steps: string;
   created_at: string;
@@ -195,8 +203,8 @@ export function saveBuildRecord(db: Db, record: NewRecord, now: string = new Dat
     const steps = record.steps.map((s) => storedStep(s, texts));
     const id = Number(
       db.run(
-        `INSERT INTO build_records (learner_id, goal_id, kind, subject, session_id, plan_id, concept_id, worksheet_id, assessment_id, extension_id, subfield_id, connection_id, version, how, model, steps, created_at)
-         VALUES ((SELECT learner_id FROM goals WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'fresh', ?, ?, ?)`,
+        `INSERT INTO build_records (learner_id, goal_id, kind, subject, session_id, plan_id, concept_id, worksheet_id, assessment_id, extension_id, subfield_id, connection_id, version, how, from_record_id, model, steps, created_at)
+         VALUES ((SELECT learner_id FROM goals WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         record.goalId,
         record.goalId,
         record.kind,
@@ -210,6 +218,8 @@ export function saveBuildRecord(db: Db, record: NewRecord, now: string = new Dat
         record.subfieldId ?? null,
         record.connectionId ?? null,
         version,
+        record.how ?? "fresh",
+        record.fromRecordId ?? null,
         record.model,
         JSON.stringify(steps),
         now,
@@ -322,12 +332,18 @@ export function anyRecordOfSession(db: Db, sessionId: string): BuildRecord | nul
 export function versionsOf(db: Db, record: BuildRecord): RecordVersion[] {
   const subject = db.get<{ subject: string }>("SELECT subject FROM build_records WHERE id = ?", record.id)!.subject;
   return db
-    .all<{ id: number; version: number; created_at: string; model: string | null; how: string }>(
-      "SELECT id, version, created_at, model, how FROM build_records WHERE kind = ? AND subject = ? ORDER BY version DESC",
+    .all<{ id: number; version: number; created_at: string; model: string | null; how: string; from_record_id: number | null }>(
+      "SELECT id, version, created_at, model, how, from_record_id FROM build_records WHERE kind = ? AND subject = ? ORDER BY version DESC",
       record.kind,
       subject,
     )
-    .map((r) => ({ id: r.id, version: r.version, createdAt: r.created_at, model: r.model, how: r.how }));
+    .map((r) => ({ id: r.id, version: r.version, createdAt: r.created_at, model: r.model, how: r.how, fromVersion: versionOfRecord(db, r.from_record_id) }));
+}
+
+/** The version a record is, by its id; null when none is named or it isn't kept any more. */
+function versionOfRecord(db: Db, id: number | null): number | null {
+  if (id === null) return null;
+  return db.get<{ version: number }>("SELECT version FROM build_records WHERE id = ?", id)?.version ?? null;
 }
 
 /** One version of the same subject as `record`, by its number; null when it isn't kept. */
@@ -358,8 +374,55 @@ function readRecord(db: Db, row: RecordRow): BuildRecord {
     planId: row.plan_id,
     version: row.version,
     how: row.how,
+    fromVersion: versionOfRecord(db, row.from_record_id),
     model: row.model,
     createdAt: row.created_at,
     steps,
   };
+}
+
+/** Who a record is the learner's and what it is about (PX3): to check a prompt asked for is one of theirs, on the same thing. */
+export interface RecordOwner {
+  id: number;
+  kind: RecordKind;
+  subject: string;
+  learnerId: string | null;
+  version: number;
+}
+
+/** A record's owner and subject, by its id; null when it isn't kept. */
+export function recordOwner(db: Db, id: number): RecordOwner | null {
+  const row = db.get<{ id: number; kind: RecordKind; subject: string; learner_id: string | null; version: number }>(
+    "SELECT id, kind, subject, learner_id, version FROM build_records WHERE id = ?",
+    id,
+  );
+  if (!row) return null;
+  return { id: row.id, kind: row.kind, subject: row.subject, learnerId: row.learner_id, version: row.version };
+}
+
+/** The latest record of a kind about a subject (a lesson's concept, a roadmap's goal), for one learner; null when none was kept. */
+export function latestRecordOf(db: Db, kind: RecordKind, subject: string, learnerId: string): BuildRecord | null {
+  const row = db.get<RecordRow>("SELECT * FROM build_records WHERE kind = ? AND subject = ? AND learner_id = ? ORDER BY version DESC LIMIT 1", kind, subject, learnerId);
+  return row ? readRecord(db, row) : null;
+}
+
+/** A record by its id, with its steps read back; null when it isn't kept. */
+export function recordById(db: Db, id: number): BuildRecord | null {
+  const row = db.get<RecordRow>("SELECT * FROM build_records WHERE id = ?", id);
+  return row ? readRecord(db, row) : null;
+}
+
+/** The ledger's purpose of a kind's main step: the call that writes what is kept. */
+const MAIN_PURPOSE: Partial<Record<RecordKind, string>> = { lesson: "lesson", plan: "plan" };
+
+/**
+ * A record's main step's prompt (PX3): its first call for the kind's own purpose (the lesson's writer, the planner)
+ * that answered, else its first, as it was sent; `pdf`: a PDF was sent with it. Null when it has none.
+ */
+export function mainPromptOf(record: BuildRecord): { system: string; user: string; pdf: boolean } | null {
+  const purpose = MAIN_PURPOSE[record.kind];
+  const calls = record.steps.filter((s): s is ModelStep => s.kind === "model" && s.purpose === purpose);
+  const main = calls.find((s) => s.status === "ok") ?? calls[0];
+  if (!main) return null;
+  return { system: main.system, user: main.messages.map((m) => m.text).join("\n\n"), pdf: !!main.pdf };
 }

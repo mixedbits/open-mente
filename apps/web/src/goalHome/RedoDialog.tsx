@@ -1,14 +1,19 @@
 import { useState } from "react";
 import * as api from "../api.ts";
-import type { GoalSummary } from "../api.ts";
+import type { GoalSummary, PromptChoice } from "../api.ts";
 import { CostHint } from "../CostEstimate.tsx";
 import { Modal } from "../Modal.tsx";
+import { PromptChoiceControl, PromptEditorDialog, startFor, usePromptChoice } from "../PromptChoice.tsx";
+import { useQueue } from "../queueContext.ts";
 
 /**
  * "Start the roadmap over" (destructive): what it would remove and cost, shown before confirming.
- * The dialog remembers which goal it was opened for, and only ever acts on that one.
+ * The dialog remembers which goal it was opened for, and only ever acts on that one. With the planner's prompt
+ * chosen (PX3) as the same as last time or edited, the new roadmap is built with it at once; fresh, as before, the
+ * page is back to "Build my roadmap".
  */
 export function useRoadmapRedo(goal: GoalSummary["goal"], onChanged: () => void) {
+  const { queueChanged } = useQueue();
   const [redo, setRedo] = useState<{ slug: string; info: api.RedoImpact | null; busy: boolean; error: string | null } | null>(null);
   async function openRedo() {
     const slug = goal.slug;
@@ -20,15 +25,21 @@ export function useRoadmapRedo(goal: GoalSummary["goal"], onChanged: () => void)
       setRedo((r) => (r?.slug === slug ? { ...r, error: (e as Error).message } : r));
     }
   }
-  async function startOver() {
-    if (!redo || redo.slug !== goal.slug) return;
+  /** Returns why it couldn't be done, or null. */
+  async function startOver(prompt?: PromptChoice): Promise<string | null> {
+    if (!redo || redo.slug !== goal.slug) return null;
     setRedo((r) => (r ? { ...r, busy: true, error: null } : r));
     try {
-      await api.redoRoadmap(redo.slug);
+      // One call: the choice is checked before anything is deleted.
+      const done = await api.redoRoadmap(redo.slug, prompt);
+      if (done.queue) queueChanged(done.queue);
       setRedo(null);
       onChanged();
+      return null;
     } catch (e) {
-      setRedo((r) => (r ? { ...r, busy: false, error: (e as Error).message } : r));
+      const message = (e as Error).message;
+      setRedo((r) => (r ? { ...r, busy: false, error: message } : r));
+      return message;
     }
   }
   return { redo, setRedo, openRedo, startOver };
@@ -72,6 +83,7 @@ function RedoImpactList({ info }: { info: api.RedoImpact }) {
 }
 
 export function RedoDialog({ redo, setRedo, startOver }: { redo: NonNullable<RoadmapRedo["redo"]>; setRedo: RoadmapRedo["setRedo"]; startOver: RoadmapRedo["startOver"] }) {
+  const prompts = usePromptChoice({ kind: "plan", goal: redo.slug, conceptId: null });
   return (
     <Modal title="Start the roadmap over?" busy={redo.busy} onClose={() => setRedo(null)}>
       <p>
@@ -83,10 +95,22 @@ export function RedoDialog({ redo, setRedo, startOver }: { redo: NonNullable<Roa
       ) : (
         !redo.error && <p className="muted thinking">Checking what would be removed</p>
       )}
+      <PromptChoiceControl how={prompts.how} onPick={prompts.pick} same={prompts.same} what="roadmap" learnerName={prompts.learnerName} />
+      {prompts.editing && (
+        <PromptEditorDialog
+          target={{ kind: "plan", goal: redo.slug, conceptId: null }}
+          about="a new roadmap"
+          start={startFor(prompts.same)}
+          same={prompts.same}
+          onBuild={(choice) => startOver(choice)}
+          buildLabel="Delete progress and build with this prompt"
+          onClose={() => prompts.setEditing(false)}
+        />
+      )}
       {redo.error && <p className="error-text" role="alert">{redo.error}</p>}
       <div className="actions">
         <button type="button" className="btn ghost" disabled={redo.busy} onClick={() => setRedo(null)} autoFocus>Keep my roadmap</button>
-        <button type="button" className="btn danger" disabled={!redo.info || redo.busy} onClick={() => void startOver()}>
+        <button type="button" className="btn danger" disabled={!redo.info || redo.busy} onClick={() => void startOver(prompts.choice)}>
           {redo.busy ? "Deleting…" : "Delete progress and start over"}
         </button>
       </div>

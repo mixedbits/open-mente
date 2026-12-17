@@ -1,4 +1,5 @@
 import { call, readEvents, sendAs } from "./http.ts";
+import type { PromptChoice } from "./prompts.ts";
 
 // ---------- the lesson queue (QU1) ----------
 
@@ -39,6 +40,8 @@ export interface QueueItem {
   assessmentId?: string | null;
   /** The worksheet a ready worksheet item made (WQ1). Its `context` is what was asked for, as JSON. */
   worksheetId?: string | null;
+  /** Built again with a chosen prompt (PX3): "same" as last time, or "edited"; null when built fresh. */
+  promptHow?: "same" | "edited" | null;
 }
 export interface LessonQueueView {
   items: QueueItem[];
@@ -56,12 +59,18 @@ export const queueLessonFirst = (goal: string, conceptId: string, context: strin
 /**
  * "Build it again" (QL1): a new lesson on the concept, built first, in place of the one there is (ready, under way
  * or set aside). That one stays until the new one is opened. `context`: what the new one is to focus on (QF1).
+ * `prompt` (PX3): the writer's prompt chosen; left out, a fresh one.
  */
-export const rebuildLesson = (goal: string, conceptId: string, context: string | null) => sendAs<LessonQueueView>("POST", "/api/lesson-queue", { goal, conceptId, context, front: true, rebuild: true });
+export const rebuildLesson = (goal: string, conceptId: string, context: string | null, prompt?: PromptChoice) =>
+  sendAs<LessonQueueView>("POST", "/api/lesson-queue", { goal, conceptId, context, front: true, rebuild: true, ...(prompt ? { prompt } : {}) });
 /** Have the practice problems of a lesson under way made, through the queue (PQ1). */
 export const queuePractice = (sessionId: string) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/practice", { sessionId });
-/** Have a goal's roadmap built through the queue (QP1). `feedback`: what to change in the draft there is. */
-export const queuePlan = (goal: string, feedback: string | null = null) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/plan", { goal, feedback });
+/**
+ * Have a goal's roadmap built through the queue (QP1). `feedback`: what to change in the draft there is. `prompt`
+ * (PX3): the planner's prompt chosen; left out, a fresh one.
+ */
+export const queuePlan = (goal: string, feedback: string | null = null, prompt?: PromptChoice) =>
+  sendAs<LessonQueueView>("POST", "/api/lesson-queue/plan", { goal, feedback, ...(prompt ? { prompt } : {}) });
 /**
  * Have a milestone's checkpoint made through the queue (CQ1), or with no milestone the starting-point check (PQ2).
  * `pledge`: "I'll answer on my own", where one is needed.

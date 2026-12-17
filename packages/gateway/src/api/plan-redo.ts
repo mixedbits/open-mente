@@ -4,11 +4,14 @@ import { z } from "zod";
 import { loadConfig } from "../config.ts";
 import { removePdfFile } from "../goal/pdf.ts";
 import { estimateGoalPlan } from "../goal/plan-estimate.ts";
-import type { Goal } from "../state/store.ts";
+import type { ChosenPrompt } from "../models/chosen-prompt.ts";
+import type { LessonQueue } from "../session/queue.ts";
+import type { Goal, Store } from "../state/store.ts";
 import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { goalDir, writeGoalWorkspace } from "../workspace/write.ts";
-import { readJsonBody, sendJson } from "./http.ts";
+import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prompts.ts";
 import { rethrowStateError, type PlanContext } from "./plan-context.ts";
 
 /** GET /plan/redo — what starting the roadmap over would remove, and what a new one costs. */
@@ -25,22 +28,46 @@ export async function redoPreview(ctx: PlanContext): Promise<void> {
   sendJson(ctx.res, 200, { impact: store.redoImpact(goal.id), estimate });
 }
 
-/** POST /plan/redo { confirm: true } — start the roadmap over (destructive, any time; D58). */
+const RedoSchema = z.strictObject({
+  confirm: z.literal(true),
+  /** The planner's prompt for the new roadmap (PX3): with one, it is built at once; fresh or none, as before, it isn't. */
+  prompt: PromptChoiceSchema.optional(),
+});
+
+/**
+ * POST /plan/redo { confirm: true, prompt? } — start the roadmap over (destructive, any time; D58). With a prompt
+ * chosen (PX3), the new roadmap is queued with it: the choice is checked, and that a model is connected, before
+ * anything is deleted, so a refused choice leaves the roadmap as it was.
+ */
 export async function redoPlan(ctx: PlanContext): Promise<void> {
   const { store, goal, home } = ctx;
-  z.strictObject({ confirm: z.literal(true) }).parse(await readJsonBody(ctx.req));
+  const { prompt: choice } = RedoSchema.parse(await readJsonBody(ctx.req, PROMPT_BODY_MAX));
+  const prompt = await resolvePromptChoice({ ...ctx.deps, store, home }, store, { kind: "plan", goal }, choice, null);
+  if (prompt) {
+    if (!ctx.deps.lessonQueue) throw new HttpError(503, "state_unavailable", "The lesson queue isn't available.");
+    if (!(await loadConfig(home)).models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+  }
   await stopWorkOnRoadmap(ctx);
   try {
     const below = store.redoRoadmap(goal.id);
+    if (prompt) queueNewRoadmap(ctx.deps.lessonQueue!, store, goal.id, prompt);
     await moveToTrash(home, below);
     for (const g of below) await removePdfFile(home, g.id);
     await writeGoalWorkspace(store, home, goal.id);
     // A sub-goal started over: its parent's PLAN.md says so.
     if (goal.parentGoalId) await writeGoalWorkspace(store, home, goal.parentGoalId);
-    sendJson(ctx.res, 200, { ok: true, removedSubgoals: below.length });
+    sendJson(ctx.res, 200, { ok: true, removedSubgoals: below.length, ...(prompt ? { queue: ctx.deps.lessonQueue!.view() } : {}) });
   } catch (err) {
     rethrowStateError(err);
   }
+}
+
+/** The new roadmap, queued with the prompt chosen: in place of any build of the old draft the queue still holds. */
+function queueNewRoadmap(queue: LessonQueue, store: Store, goalId: string, prompt: ChosenPrompt): void {
+  for (const item of store.lessonQueue()) {
+    if (item.kind === "plan" && item.goalId === goalId) queue.remove(item.id);
+  }
+  queue.addPlan(goalId, null, prompt);
 }
 
 /** Nothing should be preparing or building for a roadmap that's about to go. */

@@ -265,6 +265,8 @@ export interface QueueRow {
   assessmentId: string | null;
   /** The worksheet a ready worksheet item made (WQ1); null until then, and for anything else. */
   worksheetId: string | null;
+  /** A lesson or a roadmap built again with a chosen prompt (PX3): "same" as last time, or "edited"; null when built fresh. */
+  promptHow: "same" | "edited" | null;
 }
 
 export interface SessionRow {

@@ -287,6 +287,22 @@ dialog.modal:has(.how-made) { width: min(900px, calc(100vw - 32px)); max-width: 
 .made-material { margin-left: 4px; }
 .made-text { max-height: none; }
 button.link.made-more { justify-self: start; font-size: 12.5px; }
+/* Building again with the prompt chosen (PX3): the choice, and the editor. */
+.prompt-choice { display: grid; gap: 4px; }
+.prompt-choice .hint { margin: 0; }
+.prompt-choice-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.segmented button:disabled { opacity: 0.5; cursor: not-allowed; }
+dialog.modal:has(.prompt-editor) { width: min(900px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 32px); }
+.prompt-editor { display: grid; gap: 12px; }
+.prompt-area { display: grid; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.prompt-area legend { padding: 0 4px; color: var(--muted); font-size: 13px; }
+.prompt-text { display: grid; gap: 4px; }
+.prompt-text textarea { width: 100%; font-family: var(--mono, ui-monospace, monospace); font-size: 12.5px; }
+.prompt-chip { display: inline-flex; gap: 6px; align-items: center; justify-self: start; padding: 4px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2); font-size: 13px; }
+.prompt-chip.removed { color: var(--muted); }
+.prompt-diff { margin: 0; padding: 6px 8px; border-radius: 8px; background: var(--surface-2); font-size: 12.5px; white-space: pre-wrap; max-height: 160px; overflow: auto; }
+.prompt-diff ins { background: var(--ok-soft); color: var(--ok); text-decoration: none; }
+.prompt-diff del { color: var(--err); }
 .queue-output-message { display: grid; gap: 4px; }
 /* The one line about a queue item (QD1): what it is doing, then, quieter, how long its build has run or took. */
 .queue-progress { min-width: 0; color: var(--muted); }

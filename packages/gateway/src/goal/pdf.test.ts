@@ -19,6 +19,8 @@ import { UsageLedger } from "../usage/ledger.ts";
 import { OpenRouterPrices } from "../usage/prices.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
 import { goalPdf, hasOutline, pdfsDir, savePdf } from "./pdf.ts";
+import type { ChosenPrompt } from "../models/chosen-prompt.ts";
+import { resolvePromptChoice } from "../api/prompts.ts";
 
 /**
  * A goal's PDF, from its upload to the request the planner's model gets (D133). The real model library is used: the
@@ -691,5 +693,49 @@ describe("what it costs", () => {
     // (0.8: the low end of an estimate that goes by history.)
     expect(pdf.text.tokens[0]).toBe((14_000 + 5000) * 0.8);
     expect(pdf.pdf.tokens[0]).toBe((2500 + 50 * 3800 + 5000) * 0.8);
+  });
+});
+
+describe("a roadmap built again with the prompt chosen (PX3)", () => {
+  const buildWith = (goal: Goal, prompt: ChosenPrompt) => planBuilder({ store, streamer: createStreamer(), home, openrouterPrices: models })(goal, null, new AbortController().signal, () => {}, prompt);
+  const lastRecord = (goal: Goal) => store.db.get<{ id: number; steps: string }>("SELECT id, steps FROM build_records WHERE kind = 'plan' AND subject = ? ORDER BY version DESC LIMIT 1", goal.id)!;
+  const pdfOfSteps = (steps: string) => (JSON.parse(steps) as { kind: string; pdf?: object }[]).filter((s) => s.kind === "model").map((s) => s.pdf ?? null);
+
+  it("is sent with the PDF wherever a fresh build would send it, and its steps say so", async () => {
+    const goal = makeGoal();
+    await keepPdf(goal);
+    await build(goal);
+    const first = lastRecord(goal);
+    expect(pdfOfSteps(first.steps)).toEqual([{ name: "algebra.pdf", pages: 12 }]);
+    const prompt = (await resolvePromptChoice({ store, home, openrouterPrices: models }, store, { kind: "plan", goal }, { how: "same", fromRecordId: first.id }, null))!;
+    expect(await buildWith(goal, prompt)).toMatchObject({ type: "done" });
+    expect(asked.map(hasFile)).toEqual([true, true]);
+    expect(pdfOfSteps(lastRecord(goal).steps)).toEqual([{ name: "algebra.pdf", pages: 12 }]);
+    // An edited one too.
+    expect(await buildWith(goal, { how: "edited", fromRecordId: null, system: "Plan it.", user: "A roadmap, please." })).toMatchObject({ type: "done" });
+    expect(hasFile(asked[2]!)).toBe(true);
+  });
+
+  it("isn't sent the same as last time when that was planned from the PDF and it can't be sent now", async () => {
+    const goal = makeGoal();
+    await keepPdf(goal);
+    await build(goal);
+    const { id } = lastRecord(goal);
+    expect((await send("GET", `/api/prompts/plan?goal=${goal.slug}&start=last`)).body).toMatchObject({ available: true });
+    await useModels("other/some-model");
+    const last = (await send("GET", `/api/prompts/plan?goal=${goal.slug}&start=last`)).body;
+    expect(last).toMatchObject({ available: false, reason: expect.stringContaining("planned from the goal's PDF") });
+    const again = await send("POST", `/api/goals/${goal.slug}/plan/redo`, { confirm: true, prompt: { how: "same", fromRecordId: id } });
+    expect(again).toMatchObject({ status: 409, body: { error: "pdf_not_sendable" } });
+    expect(lastRecord(goal).id).toBe(id);
+  });
+
+  it("of a scan, is never planned without the PDF", async () => {
+    const goal = store.createGoal({ kind: "competence", statement: "Linear algebra (scan)", weeklyHours: 4, targetLevel: "working", mode: "relaxed", language: "en" });
+    await keepPdf(goal);
+    await useModels("other/some-model");
+    const end = await buildWith(goal, { how: "edited", fromRecordId: null, system: "Plan it.", user: "A roadmap, please." });
+    expect(end).toMatchObject({ type: "error", message: expect.stringMatching(/is a scan/) });
+    expect(asked).toEqual([]);
   });
 });
