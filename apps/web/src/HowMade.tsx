@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { Modal } from "./Modal.tsx";
 import * as api from "./api.ts";
 import type { BuildRecordView, CodeStep, ModelStep, RecordAnswer, RecordVersion } from "./api.ts";
 import { currentVersion, madeDate, showAllText, mainStep, modelName, promptText, shortened, splitMaterial, summaryLine, tokensText, useOpenHowMade, type MadeTarget, type PromptPart } from "./howMade.ts";
@@ -170,11 +172,8 @@ function VersionTabs({ versions, shown, onPick }: { versions: RecordVersion[]; s
   );
 }
 
-/**
- * The page (PX1): how a lesson or a roadmap was made, version by version, each step in order: what each model call
- * was told and asked, what code checked. Reading it calls no model. Nothing here can be changed yet.
- */
-export function HowMadePage({ target, backTo, onBack }: { target: MadeTarget; /** What Back goes to, as its link says. */ backTo: string; onBack: () => void }) {
+/** One version's steps, or why there are none, read when it is shown: the newest that the lesson or draft is first. */
+function RecordBody({ target }: { target: MadeTarget }) {
   const [answer, setAnswer] = useState<RecordAnswer | null>(null);
   const [version, setVersion] = useState<number | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -190,22 +189,37 @@ export function HowMadePage({ target, backTo, onBack }: { target: MadeTarget; /*
     };
   }, [target.kind, target.id, version]);
 
-  let body = <p className="muted thinking">Opening the record</p>;
-  if (error) body = <p className="error-text" role="alert">{error}</p>;
-  else if (answer && !answer.record) body = <p className="muted">Nothing was kept of how this was made: it was made before records were kept.</p>;
-  else if (answer?.record) {
-    body = (
-      <>
-        <VersionTabs versions={answer.versions} shown={answer.record.version} onPick={setVersion} />
-        <RecordSteps key={answer.record.id} record={answer.record} />
-      </>
-    );
-  }
+  if (error) return <p className="error-text" role="alert">{error}</p>;
+  if (!answer) return <p className="muted thinking">Opening the record</p>;
+  if (!answer.record) return <p className="muted">Nothing was kept of how this was made: it was made before records were kept.</p>;
   return (
-    <section className="page how-made">
-      <button type="button" className="link back" onClick={onBack}>← {backTo}</button>
-      <h1>{TITLE[target.what]}</h1>
-      {body}
-    </section>
+    <>
+      <VersionTabs versions={answer.versions} shown={answer.record.version} onPick={setVersion} />
+      <RecordSteps key={answer.record.id} record={answer.record} />
+    </>
+  );
+}
+
+/**
+ * How a lesson or a roadmap was made (PX1), over the page it was opened from, which stays as it was (a lesson's
+ * answers being typed are kept): version by version, each step in order, what each model call was told and asked,
+ * what code checked. Closed with Back, Esc or ×. Reading it calls no model; nothing here can be changed yet.
+ */
+export function HowMadeDialog({ target, onClose }: { target: MadeTarget; onClose: () => void }) {
+  return createPortal(<HowMadePanel target={target} onClose={onClose} />, document.body);
+}
+
+/** The dialog itself, where it is put. */
+export function HowMadePanel({ target, onClose }: { target: MadeTarget; onClose: () => void }) {
+  return (
+    <Modal title={TITLE[target.what]} onClose={onClose}>
+      <div className="how-made">
+        <button type="button" className="icon-btn how-made-close" aria-label="Close" title="Close (Esc)" onClick={onClose}>×</button>
+        <RecordBody target={target} />
+        <div className="actions">
+          <button type="button" className="btn ghost" onClick={onClose} autoFocus>← Back to the {target.what}</button>
+        </div>
+      </div>
+    </Modal>
   );
 }

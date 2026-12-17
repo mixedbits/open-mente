@@ -273,8 +273,9 @@ button.link.queue-output-toggle { justify-self: start; align-self: flex-start; f
 .queue-output-prompt[open] { display: grid; gap: 4px; }
 /* How a lesson or a roadmap was made (PX1): a quiet line where it is shown, and its page. */
 .made-line { margin: 6px 0 0; }
+dialog.modal:has(.how-made) { width: min(900px, calc(100vw - 32px)); max-width: none; height: calc(100vh - 32px); max-height: none; }
 .how-made { display: grid; gap: 14px; }
-.how-made h1 { margin: 0; }
+.how-made-close { position: absolute; top: 14px; right: 14px; }
 .made-summary { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .made-summary .muted { margin: 0; }
 .made-steps { display: grid; gap: 12px; margin: 0; padding-left: 22px; }

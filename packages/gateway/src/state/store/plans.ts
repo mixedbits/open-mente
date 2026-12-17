@@ -8,6 +8,7 @@ import { timeFit } from "../../planner/timefit.ts";
 import type { Goal, PlanView, MilestoneView } from "../store-types.ts";
 import type { StoreContext } from "./context.ts";
 import { releaseSameAs, family } from "./same-as.ts";
+import { forgetUnusedTexts } from "../build-records.ts";
 
 export function rejectDraft(ctx: StoreContext, goalId: string, planId: number): void {
   ctx.db.tx(() => {
@@ -215,6 +216,8 @@ export function reopenPlan(ctx: StoreContext, goalId: string): PlanView {
     ctx.db.run("DELETE FROM milestones WHERE goal_id = ?", goalId);
     ctx.db.run("DELETE FROM concepts WHERE goal_id = ?", goalId);
     ctx.db.run("UPDATE goals SET updated_at = ? WHERE id = ?", ctx.iso(), goalId);
+    // The lessons' records went with them (PX1): so does text no other record uses.
+    forgetUnusedTexts(ctx.db);
     ctx.store.addJournal(goalId, "plan", "Roadmap reopened for changes before any study.");
     return ctx.store.plan(approved.id)!;
   });
@@ -258,6 +261,7 @@ export function redoRoadmap(ctx: StoreContext, goalId: string): Goal[] {
     for (const g of [...below].reverse()) ctx.db.run("DELETE FROM goals WHERE id = ?", g.id);
     ctx.db.run("DELETE FROM concepts WHERE goal_id = ?", goalId);
     ctx.db.run("UPDATE goals SET updated_at = ? WHERE id = ?", ctx.iso(), goalId);
+    forgetUnusedTexts(ctx.db);
     ctx.store.addJournal(
       goalId,
       "plan",

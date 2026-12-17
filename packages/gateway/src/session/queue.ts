@@ -26,7 +26,8 @@ export interface LessonQueueView {
 function recordOfItem(store: Store, item: QueueRow): BuildRecord | null {
   if (item.state !== "ready") return null;
   if (item.kind === "lesson" && item.sessionId) return anyRecordOfSession(store.db, item.sessionId);
-  if (item.kind === "plan") return latestPlanRecord(store.db, item.goalId, item.startedAt);
+  // Made during its build, not by a later one outside the queue.
+  if (item.kind === "plan") return latestPlanRecord(store.db, item.goalId, item.startedAt, item.endedAt);
   return null;
 }
 
@@ -168,6 +169,8 @@ export class LessonQueue {
    * failed, or it isn't a lesson or a roadmap.
    */
   keptOutput(id: string): OutputSnapshot | null {
+    // Gone from the queue meanwhile: nothing to show (the page is told so, and the stream ends).
+    if (!this.#store.queueItemExists(id)) return null;
     const record = recordOfItem(this.#store, this.#store.queueItem(id));
     if (!record) return null;
     return snapshotOf(record);

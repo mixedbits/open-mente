@@ -191,4 +191,9 @@ describe("the queue's Model output from the record (PX1)", () => {
     expect(kept.calls[0]).toMatchObject({ id: 1, purpose: "lesson", model: "ollama/a", text: LESSON, state: "done" });
     expect(kept.calls[0]!.prompt.messages[0]!.text).toContain("Diffusion");
   });
+
+  it("has nothing for an item no longer in the queue (the route then sends nothing kept, and ends)", async () => {
+    const queue = new LessonQueue(store, preparer, { studyable: (g, c) => whyNotStudyable(store, g, c), buildPlan: async () => ({ type: "cancelled" }), gapMs: 0 });
+    expect(queue.keptOutput("no-such-item")).toBeNull();
+  });
 });

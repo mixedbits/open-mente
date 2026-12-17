@@ -5,6 +5,7 @@ import { PhoneLinks } from "./phone/phone.ts";
 import { createStreamer } from "./models/runtime.ts";
 import { statePath } from "./state/db.ts";
 import { Store } from "./state/store.ts";
+import { forgetUnusedTexts } from "./state/build-records.ts";
 import { createFields, createTranscript } from "./api/standing.ts";
 import { StandingExams } from "./standing/exams.ts";
 import { Verifier } from "./verify/verifier.ts";
@@ -55,6 +56,8 @@ const home = openmenteHome();
 const store = new Store(statePath(home));
 // Estimates as of now, by this version's rules.
 store.recomputeAllMastery();
+// Text no record of how something was made uses any more (PX1): one whose lesson or roadmap went another way.
+forgetUnusedTexts(store.db);
 const streamer = createStreamer();
 // Every model call is recorded and priced (DESIGN §13). OpenRouter prices are read live, once a day.
 const openrouterPrices = new OpenRouterPrices();

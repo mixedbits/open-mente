@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BuildStep } from "../models/build-record.ts";
-import { recordOfPlan, recordOfSession, saveBuildRecord, TEXT_CAP, versionOf, versionsOf, VERSIONS_KEPT } from "./build-records.ts";
+import { latestPlanRecord, recordOfPlan, recordOfSession, saveBuildRecord, TEXT_CAP, textPieces, versionOf, versionsOf, VERSIONS_KEPT } from "./build-records.ts";
 import { statePath } from "./db.ts";
 import { Store } from "./store.ts";
 
@@ -64,6 +64,35 @@ describe("a build's record (PX1)", () => {
     expect(store.db.get<{ steps: string }>("SELECT steps FROM build_records WHERE session_id = ?", first)!.steps).toContain('{\\"title\\":\\"Osmosis\\"}');
   });
 
+  it("stores the material it was sent once, across versions with another focus and the retries within one, and gives the text back exactly", () => {
+    const material = `<<<source Biology notes\n${MATERIAL}\nsource>>>\n--- My syllabus (notes) ---\n${MATERIAL.toUpperCase()}\n--- end of My syllabus ---`;
+    const request = (focus: string) => `Teach osmosis. Focus: ${focus}.\n\n${material}\n\nJSON only.`;
+    const first = lessonRecord(request("membranes"));
+    // The same request again (the simpler rewrite, a retry), and another version with another focus.
+    const sessionId = store.createSession(goalId, "h", {});
+    const retried: BuildStep[] = [steps(request("cells"))[0]!, steps(`${request("cells")}\n\nShorter sentences, please.`)[0]!];
+    saveBuildRecord(store.db, { kind: "lesson", goalId, subject: conceptId, sessionId, model: "m/x", steps: retried });
+    // The system prompt and the two blocks of material: nothing else is long enough to be stored apart.
+    expect(count("prompt_texts")).toBe(3);
+    const [one] = recordOfSession(store.db, first)!.steps;
+    expect(one?.kind === "model" && one.messages[0]!.text).toBe(request("membranes"));
+    const [, again] = recordOfSession(store.db, sessionId)!.steps;
+    expect(again?.kind === "model" && again.messages[0]!.text).toBe(`${request("cells")}\n\nShorter sentences, please.`);
+  });
+
+  it("cuts a prompt into its material and the text around it, losing nothing", () => {
+    const text = "Before.\n<<<page 3\nPage text.\npage>>>\nBetween.\n--- Notes (notes) ---\nA note.\n--- end of Notes ---";
+    const pieces = textPieces(text);
+    expect(pieces.map((p) => [p.material, p.text])).toEqual([
+      [false, "Before.\n"],
+      [true, "<<<page 3\nPage text.\npage>>>"],
+      [false, "\nBetween.\n"],
+      [true, "--- Notes (notes) ---\nA note.\n--- end of Notes ---"],
+    ]);
+    expect(pieces.map((p) => p.text).join("")).toBe(text);
+    expect(textPieces("<<<source\nnever closed")).toEqual([{ text: "<<<source\nnever closed", material: false }]);
+  });
+
   it("keeps the last five versions, and lets go of text only older ones used", () => {
     const sessions: string[] = [];
     for (let i = 0; i < VERSIONS_KEPT + 2; i++) sessions.push(lessonRecord(`Request number ${i}. ${MATERIAL}`));
@@ -86,10 +115,16 @@ describe("a build's record (PX1)", () => {
     expect(count("build_records")).toBe(1);
     store.deleteGoal(goalId);
     expect(count("build_records")).toBe(0);
-    // Text no record uses goes the next time a record is kept.
-    const other = store.createGoal({ kind: "competence", statement: "Chemistry", weeklyHours: 1, targetLevel: "working", mode: "relaxed", language: "en" }).id;
-    saveBuildRecord(store.db, { kind: "plan", goalId: other, subject: other, model: "m/x", steps: [{ kind: "code", label: "Check the roadmap", found: "ok" }] });
+    // The text they used goes with them.
     expect(count("prompt_texts")).toBe(0);
+  });
+
+  it("gives a queue item's roadmap only the record made while its build ran", () => {
+    saveBuildRecord(store.db, { kind: "plan", goalId, subject: goalId, model: "m/x", steps: [] }, "2026-12-17T10:00:00.000Z");
+    saveBuildRecord(store.db, { kind: "plan", goalId, subject: goalId, model: "m/y", steps: [] }, "2026-12-17T12:00:00.000Z");
+    expect(latestPlanRecord(store.db, goalId, "2026-12-17T09:59:00.000Z", "2026-12-17T10:01:00.000Z")!.model).toBe("m/x");
+    expect(latestPlanRecord(store.db, goalId, "2026-12-17T09:59:00.000Z", null)!.model).toBe("m/y");
+    expect(latestPlanRecord(store.db, goalId, "2026-12-17T10:30:00.000Z", "2026-12-17T11:00:00.000Z")).toBeNull();
   });
 
   it("keeps text whole up to a cap far past any prompt", () => {

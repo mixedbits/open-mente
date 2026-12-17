@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { BuildRecordView, ModelStep } from "./api.ts";
-import { HowMadePage, MadeLineView, RecordSteps } from "./HowMade.tsx";
+import { HowMadePanel, MadeLineView, RecordSteps } from "./HowMade.tsx";
 import { currentVersion, LONG_TEXT, madeDate, promptText, shortened, splitMaterial, summaryLine } from "./howMade.ts";
 
 // How a lesson or a roadmap was made (PX1).
@@ -64,10 +64,13 @@ describe("the page of how it was made (PX1)", () => {
     expect(html).not.toContain("x".repeat(LONG_TEXT + 1));
   });
 
-  it("opens with a way back to what it is about", () => {
-    const html = renderToStaticMarkup(<HowMadePage target={{ kind: "lesson", id: "s1", what: "lesson" }} backTo="Back to the lesson" onBack={() => {}} />);
-    expect(html).toContain("← Back to the lesson");
+  it("opens over the page, with its title and ways to close it: Back and ×", () => {
+    const html = renderToStaticMarkup(<HowMadePanel target={{ kind: "lesson", id: "s1", what: "lesson" }} onClose={() => {}} />);
+    expect(html).toMatch(/^<dialog class="modal"/);
     expect(html).toContain("How this lesson was made");
+    expect(html).toContain("← Back to the lesson");
+    expect(html).toContain('aria-label="Close"');
+    expect(renderToStaticMarkup(<HowMadePanel target={{ kind: "plan", id: 3, what: "draft" }} onClose={() => {}} />)).toContain("How this draft was made");
   });
 });
 

@@ -25,9 +25,19 @@ export type RecordKind = "lesson" | "plan";
 /** A text as a step keeps it: inline, or by its hash in `prompt_texts`. */
 type StoredText = { text: string } | { hash: string; size: number };
 
+/**
+ * A message as a step keeps it: its pieces in order, joined back exactly as they were. Each block of material it was
+ * sent (a source, notes, a document's pages) is a piece of its own, by its hash, so the same material sent again (the
+ * next version, a retry, the simpler rewrite) is stored once, whatever text around it changed.
+ */
+interface StoredMessage {
+  role: string;
+  parts: StoredText[];
+}
+
 interface StoredModelStep extends Omit<ModelStep, "system" | "messages" | "reply"> {
   system: StoredText;
-  messages: { role: string; text: StoredText }[];
+  messages: StoredMessage[];
   reply: StoredText;
 }
 
@@ -81,6 +91,53 @@ function capped(text: string): string {
   return `${text.slice(0, TEXT_CAP)}\n… ${text.length - TEXT_CAP} characters left out …`;
 }
 
+/** A piece of a prompt's text: material it was sent fenced, or the text around it. */
+export interface TextPiece {
+  text: string;
+  material: boolean;
+}
+
+/** Where a fenced block of material starts, and the line that ends it: "<<<source …" to "source>>>", "--- Title (kind) ---" to "--- end of Title ---". */
+function fenceEnd(line: string): ((line: string) => boolean) | null {
+  const angled = /^<<<(\w+)/.exec(line);
+  if (angled) return (l) => l.trim() === `${angled[1]}>>>`;
+  const dashed = /^--- (.+) ---$/.exec(line);
+  if (!dashed || dashed[1]!.startsWith("end of ")) return null;
+  const title = dashed[1]!;
+  return (l) => l.startsWith("--- end of ") && l.endsWith(" ---") && title.startsWith(l.slice("--- end of ".length, -" ---".length));
+}
+
+/** A prompt's text cut into pieces, its fenced material apart; the pieces joined are the text, exactly. */
+export function textPieces(text: string): TextPiece[] {
+  const lines = text.split("\n");
+  // Where each line starts in the text.
+  const starts: number[] = [];
+  let at = 0;
+  for (const line of lines) {
+    starts.push(at);
+    at += line.length + 1;
+  }
+  const pieces: TextPiece[] = [];
+  let from = 0;
+  let i = 0;
+  while (i < lines.length) {
+    const isEnd = fenceEnd(lines[i]!);
+    const end = isEnd ? lines.findIndex((l, k) => k > i && isEnd(l)) : -1;
+    if (end < 0) {
+      i++;
+      continue;
+    }
+    const blockStart = starts[i]!;
+    const blockEnd = starts[end]! + lines[end]!.length;
+    if (blockStart > from) pieces.push({ text: text.slice(from, blockStart), material: false });
+    pieces.push({ text: text.slice(blockStart, blockEnd), material: true });
+    from = blockEnd;
+    i = end + 1;
+  }
+  if (from < text.length || pieces.length === 0) pieces.push({ text: text.slice(from), material: false });
+  return pieces;
+}
+
 /** Keeps texts while a record is written: each long one once, by its hash. */
 class TextKeeper {
   readonly hashes = new Set<string>();
@@ -90,9 +147,9 @@ class TextKeeper {
     this.#db = db;
   }
 
-  keep(whole: string): StoredText {
-    const text = capped(whole);
-    if (text.length < LONG_TEXT) return { text };
+  /** Text already capped. Material is always kept by its hash, so that it is shared; other text only when it is long. */
+  keep(text: string, material = false): StoredText {
+    if (!material && text.length < LONG_TEXT) return { text };
     const hash = createHash("sha256").update(text).digest("hex");
     if (!this.hashes.has(hash)) {
       this.#db.run("INSERT OR IGNORE INTO prompt_texts (hash, text, size) VALUES (?, ?, ?)", hash, text, text.length);
@@ -106,9 +163,9 @@ function storedStep(step: BuildStep, texts: TextKeeper): StoredStep {
   if (step.kind === "code") return step;
   return {
     ...step,
-    system: texts.keep(step.system),
-    messages: step.messages.map((m) => ({ role: m.role, text: texts.keep(m.text) })),
-    reply: texts.keep(step.reply),
+    system: texts.keep(capped(step.system)),
+    messages: step.messages.map((m) => ({ role: m.role, parts: textPieces(capped(m.text)).map((p) => texts.keep(p.text, p.material)) })),
+    reply: texts.keep(capped(step.reply)),
   };
 }
 
@@ -174,9 +231,15 @@ export function recordOfPlan(db: Db, planId: number): BuildRecord | null {
   return row ? readRecord(db, row) : null;
 }
 
-/** The latest roadmap record of a goal made since a time (a queue item's build), for any learner. */
-export function latestPlanRecord(db: Db, goalId: string, since: string | null): BuildRecord | null {
-  const row = db.get<RecordRow>("SELECT * FROM build_records WHERE kind = 'plan' AND goal_id = ? AND created_at >= ? ORDER BY id DESC LIMIT 1", goalId, since ?? "");
+/** The latest roadmap record of a goal made while a queue item's build ran (from `since` to `until`), for any learner. */
+export function latestPlanRecord(db: Db, goalId: string, since: string | null, until: string | null): BuildRecord | null {
+  const row = db.get<RecordRow>(
+    "SELECT * FROM build_records WHERE kind = 'plan' AND goal_id = ? AND created_at >= ? AND created_at <= ? ORDER BY id DESC LIMIT 1",
+    goalId,
+    since ?? "",
+    // (An ISO time is always before this.)
+    until ?? "9999",
+  );
   return row ? readRecord(db, row) : null;
 }
 
@@ -216,7 +279,7 @@ function readRecord(db: Db, row: RecordRow): BuildRecord {
   };
   const steps = (JSON.parse(row.steps) as StoredStep[]).map((s): BuildStep => {
     if (s.kind === "code") return s;
-    return { ...s, system: read(s.system), messages: s.messages.map((m) => ({ role: m.role, text: read(m.text) })), reply: read(s.reply) };
+    return { ...s, system: read(s.system), messages: s.messages.map((m) => ({ role: m.role, text: m.parts.map(read).join("") })), reply: read(s.reply) };
   });
   return {
     id: row.id,
