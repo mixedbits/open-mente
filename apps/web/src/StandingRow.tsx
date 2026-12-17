@@ -4,7 +4,7 @@ import * as api from "./api.ts";
 import type { Estimate, ExamReady, StandingDiversity, StandingEntry, StandingExamView, StandingGap, StandingRung, StandingSubfield } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
 import type { StandingExamStart } from "./StandingExam.tsx";
-import { isConfirmed, levelName, nextAction, progressOf, reached, type RowAction } from "./standingRows.ts";
+import { canSetUp, isConfirmed, levelName, nextAction, progressOf, reached, type RowAction, type SetUpStatus } from "./standingRows.ts";
 
 interface Props {
   s: StandingSubfield;
@@ -13,6 +13,10 @@ interface Props {
   gap: StandingGap | undefined;
   diversity: StandingDiversity | undefined;
   examEstimate: Estimate | undefined;
+  /** Where its setting up stands (SN7); null when there is nothing to do. */
+  setUp: SetUpStatus | null;
+  setUpEstimate: Estimate | undefined;
+  onSetUp: (id: string) => void;
   onExam: (x: StandingExamStart) => void;
   onGoal: (slug: string) => void;
 }
@@ -22,18 +26,18 @@ const nameId = (s: StandingSubfield) => `standing-${s.id}`;
 
 /** One subject on the Standing page (SN5): its level, how far the next one is and the one thing to do next; opened, everything behind that. */
 export function StandingRow(props: Props) {
-  const { s, ready, latest, gap } = props;
+  const { s, ready, latest, gap, setUp } = props;
   const [open, setOpen] = useState(false);
   const bodyId = useId();
-  const action = nextAction(ready, latest, gap);
+  const action = nextAction(ready, latest, gap, setUp);
   return (
-    <li className="standing-row">
+    <li className={setUp?.kind === "now" ? "standing-row being-set-up" : "standing-row"}>
       <div className="standing-line">
         <button type="button" className="standing-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
           <LuChevronRight aria-hidden="true" />
           <span className="standing-name" id={nameId(s)}>{s.name}</span>
           <LevelBadges s={s} />
-          <ProgressToNext s={s} />
+          <ProgressToNext s={s} setUp={setUp} />
         </button>
         {action && <ActionButton {...props} action={action} />}
       </div>
@@ -59,7 +63,10 @@ function LevelBadges({ s }: { s: StandingSubfield }) {
   );
 }
 
-function ProgressToNext({ s }: { s: StandingSubfield }) {
+function ProgressToNext({ s, setUp }: { s: StandingSubfield; setUp: SetUpStatus | null }) {
+  if (setUp?.kind === "now") return <span className="standing-progress"><span className="thinking">{setUp.text}</span></span>;
+  if (setUp?.kind === "waiting") return <span className="standing-progress muted">Waiting its turn</span>;
+  if (setUp?.kind === "failed") return <span className="standing-progress error-text">Couldn't be set up</span>;
   const progress = progressOf(s);
   if (!progress) return <span className="standing-progress muted">{noProgressText(s)}</span>;
   return (
@@ -71,13 +78,14 @@ function ProgressToNext({ s }: { s: StandingSubfield }) {
 }
 
 function noProgressText(s: StandingSubfield): string {
-  if (!s.standing) return "Topics not written yet";
-  if (s.standing.unwritten) return `${s.standing.unwritten} topics not written yet`;
+  if (!s.standing) return "Not set up yet";
+  if (s.standing.unwritten) return `${s.standing.unwritten} level not set up yet`;
   return "Top level reached";
 }
 
 /** The button for what a row offers, with its cost where a model is used. */
-function ActionButton({ s, action, examEstimate, onExam, onGoal }: Props & { action: RowAction }) {
+function ActionButton({ s, action, examEstimate, setUpEstimate, onSetUp, onExam, onGoal }: Props & { action: RowAction }) {
+  if (action.kind === "set-up") return <SetUpButton s={s} again={action.again} estimate={setUpEstimate} onSetUp={onSetUp} />;
   if (action.kind === "plan") return <PlanGoal s={s} gap={action.gap} onGoal={onGoal} />;
   if (action.kind === "continue-exam") {
     return <button type="button" className="btn small" aria-describedby={nameId(s)} onClick={() => onExam({ id: action.exam.id })}>{action.exam.kind === "original_work" ? "Continue the work" : "Continue the exam"}</button>;
@@ -89,6 +97,20 @@ function ActionButton({ s, action, examEstimate, onExam, onGoal }: Props & { act
         {originalWork ? "Start the original work" : "Take the exam"}
       </button>
       <EstimateNote estimate={examEstimate} />
+    </span>
+  );
+}
+
+function SetUpButton({ s, again, estimate, onSetUp }: { s: StandingSubfield; again: boolean; estimate: Estimate | undefined; onSetUp: (id: string) => void }) {
+  function press() {
+    // The button goes away: the keyboard stays on its row, which says how it goes.
+    document.getElementById(nameId(s))?.closest("button")?.focus();
+    onSetUp(s.id);
+  }
+  return (
+    <span className="standing-action">
+      <button type="button" className="btn secondary small" aria-describedby={nameId(s)} onClick={press}>{again ? "Try again" : "Set up"}</button>
+      <EstimateNote estimate={estimate} />
     </span>
   );
 }
@@ -115,13 +137,17 @@ function PlanGoal({ s, gap, onGoal }: { s: StandingSubfield; gap: StandingGap; o
   );
 }
 
-function Details({ s, ready, gap, diversity, action, onGoal }: Props & { action: RowAction | null }) {
+function Details({ s, ready, gap, diversity, setUp, setUpEstimate, action, onSetUp, onGoal }: Props & { action: RowAction | null }) {
   const uncovered = gap?.entries.filter((e) => !e.inGoals).length ?? 0;
   return (
     <>
       <p className="muted">
         {s.conceptCount} concept{s.conceptCount === 1 ? "" : "s"} in your goals · {s.ladder.name} levels
       </p>
+      {setUp?.kind === "needed" && <p>Set it up to write the topics of its levels, or to count your newest concepts on them.</p>}
+      {setUp?.kind === "failed" && <p className="error-text">It couldn't be set up: {setUp.message}</p>}
+      {/* (The row has room for one button: an exam takes it.) */}
+      {canSetUp(setUp) && action?.kind !== "set-up" && <SetUpButton s={s} again={setUp?.kind === "failed"} estimate={setUpEstimate} onSetUp={onSetUp} />}
       {s.standing?.ahead && <p>Ahead: the {s.standing.ahead} topics are done already. That level is yours once the ones before it are reached.</p>}
       {s.standing?.rusty && <p>Needs review: your recent work has slipped below this level. Reviews bring it back.</p>}
       {gap && gap.entries.length > 0 && (

@@ -48,8 +48,8 @@ export const estimateConnection = (ctx: EstimateContext): Promise<Estimate> =>
     { purpose: "grade", calls: [1, 2] },
   ]);
 
-/** Sorting concepts into fields: one call per goal to sort, one per new subfield for its syllabus, one or more to match. */
-export const estimateSorting = (ctx: EstimateContext, jobs: number): Promise<Estimate> => estimateCalls(ctx, [{ purpose: "standing", calls: [jobs, jobs * 2 + 1] }]);
+/** Setting up subjects: one call per goal to place its concepts, one per new subfield for its syllabus, one or more to match. */
+export const estimateSetUp = (ctx: EstimateContext, jobs: number): Promise<Estimate> => estimateCalls(ctx, [{ purpose: "standing", calls: [jobs, jobs * 2 + 1] }]);
 
 export const estimateSuggestSources = (ctx: EstimateContext): Promise<Estimate> => estimateCalls(ctx, [{ purpose: "sources", calls: [1, 2] }]);
 

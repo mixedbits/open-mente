@@ -460,7 +460,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
               <button type="button" className="btn" disabled={approving} onClick={() => void approve()}>
                 {approving ? "Approving…" : "Approve roadmap"}
               </button>
-              <ActionCost estimate={costs?.sorting} per="afterwards, sorting its concepts into fields" />
+              <ActionCost estimate={costs?.sorting} per="afterwards, placing its concepts in subjects" />
             </div>
           </div>
         </>

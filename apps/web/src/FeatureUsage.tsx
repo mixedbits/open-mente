@@ -4,7 +4,7 @@ import { costText, modelsText } from "./CostEstimate.tsx";
 
 /** What each feature is called on the Usage page and in the per-feature lines (U2). */
 export const FEATURE_LABEL: Record<string, string> = {
-  fields: "Sorting concepts and writing topics",
+  fields: "Setting up subjects",
   standing_exam: "Standing exams",
   original_work: "Original work",
   connections: "Connection questions",

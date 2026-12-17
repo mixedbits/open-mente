@@ -78,6 +78,19 @@ export interface MixUpGroup {
   concepts: { id: string; title: string; goal: string; goalSlug: string; description: string }[];
 }
 
+/** The setting up of subjects, as it goes. */
+export interface SetUpState {
+  running: boolean;
+  error: string | null;
+  /** Null while yours waits. A subject, or (no id) the goal whose concepts are being placed in subjects. */
+  now: { subfieldId: string | null; name: string; step: "placing" | "writing" | "matching" } | null;
+  waiting: string[];
+  done: number;
+  total: number;
+  /** Subjects whose last try failed, and why. */
+  failed: Record<string, string>;
+}
+
 export interface StandingState {
   fields: { field: string; subfields: StandingSubfield[] }[];
   /** Open mix-ups that come back across concepts, grouped (GI4). */
@@ -85,7 +98,7 @@ export interface StandingState {
   /** Tokens and cost of the standing features so far. */
   usage: FeatureUsage;
   /** What the next actions would cost; null without a model. */
-  estimates: { exam: Record<string, Estimate>; sorting: Estimate | null } | null;
+  estimates: { exam: Record<string, Estimate>; setUpAll: Estimate | null; setUp: Record<string, Estimate> } | null;
   /** Per subfield: what separates you from the next rung (absent at the top of a ladder). */
   gaps: Record<string, StandingGap>;
   /** Per subfield: the kinds of source you've studied it from (absent until you've studied something). */
@@ -96,10 +109,13 @@ export interface StandingState {
     calibration: { examined: number; passed: number };
   };
   pending: { untagged: number; noSyllabus: number; unmapped: number };
-  prepare: { running: boolean; error: string | null; finishedAt: string | null };
+  /** The subjects that aren't set up: their topics aren't written down to your level, or some concepts aren't counted on them. */
+  toSetUp: string[];
+  prepare: SetUpState;
 }
 export const getStanding = () => call<StandingState>("/api/standing");
-export const prepareStanding = () => call<StandingState>("/api/standing/prepare", {});
+/** Set up one subject, or all that aren't. Goes on whatever page is open. */
+export const setUpSubjects = (subfieldId?: string) => call<StandingState>("/api/standing/prepare", subfieldId ? { subfieldId } : {});
 
 export const getStandingExam = (id: string) => call<{ exam: StandingExamView }>(`/api/standing/exams/${id}`).then((r) => r.exam);
 export const finishStandingExam = (id: string) => send<{ exam: StandingExamView }>("POST", `/api/standing/exams/${id}/finish`, {}).then((r) => r.exam);

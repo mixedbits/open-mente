@@ -133,7 +133,7 @@ describe("usage in the feature APIs", () => {
     const standing = (await (await fetch(`${base}/api/standing`)).json()) as { usage: { total: { calls: number; tokens: number }; byFeature: Record<string, { calls: number }> }; estimates: { exam: object; sorting: unknown } };
     expect(standing.usage.total.calls).toBeGreaterThanOrEqual(3);
     expect(standing.usage.byFeature.fields!.calls).toBe(standing.usage.total.calls);
-    expect(standing.estimates).toMatchObject({ exam: {}, sorting: null }); // nothing pending, no rung held
+    expect(standing.estimates).toMatchObject({ exam: {}, setUpAll: null, setUp: {} }); // nothing pending, no rung held
     const connections = (await (await fetch(`${base}/api/connections`)).json()) as { estimate: { tokens: number[] }; usage: { calls: number } };
     expect(connections.estimate.tokens[1]).toBeGreaterThan(0);
     expect(connections.usage.calls).toBe(0);

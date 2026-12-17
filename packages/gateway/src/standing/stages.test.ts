@@ -13,7 +13,7 @@ import { MIGRATIONS } from "../state/migrations.ts";
 import { ALL_GRADES, Store, type Grade } from "../state/store.ts";
 import { writeStandingFile } from "../workspace/write.ts";
 import { StandingExams } from "./exams.ts";
-import { Fields } from "./fields.ts";
+import { Fields, type PrepareState } from "./fields.ts";
 import { LADDERS, ladderStart, type LadderId } from "./ladders.ts";
 import { createNextRungGoal, gap } from "./next.ts";
 import { fieldText, renderStanding } from "./text.ts";
@@ -358,7 +358,7 @@ describe("the new rungs' syllabi", () => {
     expect(writtenRungs()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
   });
 
-  it("for subfields studied before: wait for Sort them now, with their cost, and keep the matches there are", async () => {
+  it("for subfields studied before: wait for Set up all, with their cost, and keep the matches there are", async () => {
     learner("7");
     subfield("academic", HIGH_SCHOOL);
     const w = work(HIGH_SCHOOL);
@@ -366,7 +366,7 @@ describe("the new rungs' syllabi", () => {
     const matches = () => store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM syllabus_matches m JOIN syllabus_entries e ON e.id = m.entry_id WHERE e.rung = 2")!.n;
     const m = model();
     expect(m.fields.pending()).toEqual({ untagged: 0, noSyllabus: 1, unmapped: w.ids.length });
-    expect(m.fields.matchingCalls()).toBe(1);
+    expect([...m.fields.toSetUp()]).toEqual([["prob", 2]]); // its topics written, its concepts matched
 
     await m.fields.prepare(); // a run after some roadmap was approved: nobody was shown this cost
     expect(m.calls).toEqual([]);
@@ -375,8 +375,10 @@ describe("the new rungs' syllabi", () => {
     const server: Server = createGateway({ home, store, streamer: m.streamer, fields: m.fields });
     try {
       const base = `http://127.0.0.1:${await listen(server, 0)}`;
-      const page = (await (await fetch(`${base}/api/standing`)).json()) as { estimates: { sorting: unknown } };
-      expect(page.estimates.sorting).not.toBeNull();
+      const page = (await (await fetch(`${base}/api/standing`)).json()) as { estimates: { setUpAll: unknown; setUp: Record<string, unknown> }; toSetUp: string[] };
+      expect(page.estimates.setUpAll).not.toBeNull();
+      expect(Object.keys(page.estimates.setUp)).toEqual(["prob"]);
+      expect(page.toSetUp).toEqual(["prob"]);
       await fetch(`${base}/api/standing/prepare`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
       await m.fields.prepare(); // joins that run
     } finally {
@@ -398,6 +400,172 @@ describe("the new rungs' syllabi", () => {
     expect(fields.pending()).toEqual({ untagged: 0, noSyllabus: 0, unmapped: 0 });
     setGrade("7");
     expect(fields.pending()).toEqual({ untagged: 0, noSyllabus: 0, unmapped: PER_RUNG });
+  });
+});
+
+describe("setting up one subject at a time (SN7)", () => {
+  /** Three subjects of a grade-7 learner, each with a concept and nothing written. */
+  function threeSubjects() {
+    learner("7");
+    const goal = newGoal();
+    for (const name of ["Algebra", "Geometry", "Statistics"]) {
+      store.db.run("INSERT INTO subfields (id, field, name, ladder, created_at) VALUES (?, 'Mathematics', ?, 'academic', ?)", name.toLowerCase(), name, `2026-12-0${name.length}`);
+      const id = store.addConcept(goal.id, { title: `${name} concept`, pack: "math", masteryCriteria: "Can do it" });
+      store.db.run("UPDATE concepts SET subfield_id = ? WHERE id = ?", name.toLowerCase(), id);
+    }
+    return store.currentLearner()!.id;
+  }
+  const written = () => store.db.all<{ id: string }>("SELECT DISTINCT subfield_id AS id FROM rungs ORDER BY 1").map((r) => r.id);
+
+  it("does that one and nothing else, not even concepts that are in no subject", async () => {
+    const me = threeSubjects();
+    store.addConcept(newGoal().id, { title: "Not placed", pack: "math", masteryCriteria: "Can do it" });
+    const m = model();
+    expect(Object.fromEntries(m.fields.toSetUp())).toEqual({ algebra: 2, geometry: 2, statistics: 2 });
+    await m.fields.prepare(me, "geometry");
+    expect(m.kinds()).toEqual(["syllabus", "match"]);
+    expect(written()).toEqual(["geometry"]);
+    expect([...m.fields.toSetUp().keys()].sort()).toEqual(["algebra", "statistics"]);
+  });
+
+  it("says what it is doing, what waits and how far it is, and takes another during a run", async () => {
+    const me = threeSubjects();
+    const m = model();
+    const seen: string[] = [];
+    const streamer: Streamer = {
+      streamSimple: (...args) => {
+        const { now, waiting, done, total } = fields.state;
+        seen.push(`${now!.name}: ${now!.step}, ${done} of ${total}, waiting: ${waiting.join(" ")}`);
+        return m.streamer.streamSimple(...args);
+      },
+    };
+    const fields = new Fields({ store, streamer, config: async () => config, resolve });
+    const run = fields.prepare(me, "statistics");
+    void fields.prepare(me, "algebra");
+    void fields.prepare(me, "algebra"); // pressed twice: done once
+    expect(fields.state).toMatchObject({ running: true, waiting: ["statistics", "algebra"], done: 0, total: 2 });
+    await run;
+    expect(seen).toEqual(["Statistics: writing, 0 of 2, waiting: algebra", "Statistics: matching, 0 of 2, waiting: algebra", "Algebra: writing, 1 of 2, waiting: ", "Algebra: matching, 1 of 2, waiting: "]);
+    expect(fields.state).toMatchObject({ running: false, now: null, waiting: [], error: null });
+    seen.length = 0;
+    await fields.prepare(me);
+    expect(seen[0]).toBe("Geometry: writing, 0 of 1, waiting: ");
+  });
+
+  /** A model that gives unusable answers to prompts with any of these words; `meanwhile` runs before each answer. */
+  function badAbout(words: string[], meanwhile: (prompt: string) => void = () => {}) {
+    const m = model();
+    const bad = new Set(words);
+    let calls = 0;
+    const streamer: Streamer = {
+      streamSimple: (model_, context, options) => {
+        calls++;
+        const prompt = String(context.messages[0]!.content);
+        meanwhile(prompt);
+        if (![...bad].some((w) => prompt.includes(w))) return m.streamer.streamSimple(model_, context, options);
+        return (async function* (): AsyncGenerator<StreamEvent> {
+          yield { type: "text_delta", delta: "Sorry, no." };
+          yield { type: "done", reason: "stop" };
+        })();
+      },
+    };
+    const fields = new Fields({ store, streamer, config: async () => config, resolve });
+    return { fields, bad, calls: () => calls };
+  }
+
+  it("one that fails is marked and doesn't hold up the others; trying it again clears the mark", async () => {
+    const me = threeSubjects();
+    const { fields, bad } = badAbout(["Geometry"]);
+    await fields.prepare(me);
+    expect(written()).toEqual(["algebra", "statistics"]);
+    expect(fields.state.error).toMatch(/couldn't be used/);
+    expect(Object.keys(fields.state.failed)).toEqual(["geometry"]);
+    bad.clear();
+    await fields.prepare(me, "geometry");
+    expect(fields.state).toMatchObject({ error: null, failed: {} });
+    expect(fields.toSetUp().size).toBe(0);
+  });
+
+  it("one tried again in the same run, and done, leaves no error behind", async () => {
+    const me = threeSubjects(); // Statistics is first in line
+    let retried = false;
+    const { fields, bad } = badAbout(["Statistics"], () => {
+      if (retried || !fields.state.failed.statistics) return;
+      retried = true;
+      bad.clear();
+      void fields.prepare(me, "statistics");
+    });
+    await fields.prepare(me);
+    expect(retried).toBe(true);
+    expect(fields.state).toMatchObject({ running: false, error: null, failed: {} });
+    expect(fields.toSetUp().size).toBe(0);
+  });
+
+  it("a goal whose concepts can't be placed doesn't hold up the subjects", async () => {
+    const me = threeSubjects();
+    store.addConcept(newGoal().id, { title: "Unplaceable", pack: "math", masteryCriteria: "Can do it" });
+    const { fields } = badAbout(["Unplaceable"]);
+    await fields.prepare(me);
+    expect(written()).toEqual(["algebra", "geometry", "statistics"]);
+    expect(fields.state.error).toMatch(/couldn't be used/);
+  });
+
+  it("stops after two failures in a row, and at once when the model can't be reached", async () => {
+    const me = threeSubjects();
+    const badly = badAbout(["Algebra", "Geometry", "Statistics"]);
+    await badly.fields.prepare(me);
+    expect(badly.calls()).toBe(4); // two subjects, each asked again once
+    expect(badly.fields.state).toMatchObject({ running: false, waiting: [] });
+    expect(Object.values(badly.fields.state.failed).map((m) => m.startsWith("Not tried"))).toEqual([false, false, true]); // the third is said to be left
+
+    const away: Streamer = { streamSimple: () => { throw new Error("The model is away."); } };
+    const fields = new Fields({ store, streamer: away, config: async () => config, resolve });
+    await fields.prepare(me);
+    expect(Object.values(fields.state.failed).filter((m) => m.startsWith("Not tried"))).toHaveLength(2);
+    expect(fields.state.error).toMatch(/away/);
+  });
+
+  it("shows a learner nothing of another learner's run, and pressing Set up all does only one's own", async () => {
+    const maya = threeSubjects();
+    store.addConcept(newGoal().id, { title: "Private matter", pack: "math", masteryCriteria: "Can do it" });
+    const ben = learner("9", "Ben").id;
+    const bens = store.addConcept(newGoal().id, { title: "Ben's own", pack: "math", masteryCriteria: "Can do it" });
+    store.db.run("UPDATE concepts SET subfield_id = 'algebra' WHERE id = ?", bens);
+    const seenByBen: PrepareState[] = [];
+    const { fields } = badAbout(["Geometry"], () => seenByBen.push(fields.state));
+    await fields.prepare(maya);
+    expect(seenByBen.length).toBeGreaterThan(3);
+    for (const s of seenByBen) expect(s).toEqual({ running: false, error: null, now: null, waiting: [], done: 0, total: 0, failed: {} });
+    expect([...fields.toSetUp().keys()]).toEqual(["algebra"]); // Maya's run left it
+    await fields.prepare(ben);
+    expect(fields.toSetUp().size).toBe(0);
+    expect(store.db.get<{ at: string | null }>("SELECT syllabus_mapped_at AS at FROM concepts WHERE id = ?", bens)!.at).not.toBeNull();
+  });
+
+  it("when the run stops, whoever waited is told why, and the count starts at their own", async () => {
+    const maya = threeSubjects();
+    const ben = learner("9", "Ben").id;
+    const bens = store.addConcept(newGoal().id, { title: "Ben's own", pack: "math", masteryCriteria: "Can do it" });
+    store.db.run("UPDATE concepts SET subfield_id = 'algebra' WHERE id = ?", bens);
+    let call = 0;
+    let seenByBen: PrepareState | null = null;
+    const m = model();
+    const streamer: Streamer = {
+      streamSimple: (model_, context, options) => {
+        call++;
+        if (call === 1) void fields.prepare(ben); // Ben presses Set up all while Maya's first subject is out
+        if (call === 3) seenByBen = fields.state; // Ben is shown: one of his, not Maya's done before
+        if (call === 4) throw new Error("The model is away.");
+        return m.streamer.streamSimple(model_, context, options);
+      },
+    };
+    const fields = new Fields({ store, streamer, config: async () => config, resolve });
+    await fields.prepare(maya);
+    expect(seenByBen).toMatchObject({ running: true, done: 0, total: 1 });
+    expect(fields.state.running).toBe(false);
+    expect(fields.state.error).toMatch(/away/);
+    expect([...fields.toSetUp().keys()]).toEqual(["algebra"]);
+    expect(Object.keys(fields.state.failed)).toEqual(["algebra"]);
   });
 });
 
