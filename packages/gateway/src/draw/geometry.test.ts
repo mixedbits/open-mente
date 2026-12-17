@@ -8,7 +8,7 @@ const near = (p: [number, number] | undefined, q: [number, number]) => {
   expect(p![1]).toBeCloseTo(q[1], 6);
 };
 
-describe("geometry figures made by code (GD1)", () => {
+describe("geometry figures made by code (GM1)", () => {
   it("reads points given and constructed, as a textbook builds a figure", () => {
     const fig = parseGeometry(
       [
@@ -184,13 +184,13 @@ describe("geometry figures made by code (GD1)", () => {
     expect(blocks.map((b) => b.kind)).toEqual(["paragraph", "drawing", "code"]);
   });
 
-  it("reads a long line of spaces at once, and leaves it out (review of GD1)", () => {
+  it("reads a long line of spaces at once, and leaves it out (review of GM1)", () => {
     const started = performance.now();
     for (const line of [`A = (${" ".repeat(3000)}x`, `A = (1,${" ".repeat(3000)}`, `text (${" ".repeat(3000)}x: a`, `A ${" ".repeat(3000)}= (1, 2)`]) expect(geometryIn(`B = (0, 0)\nC = (1, 0)\n${line}\nsegment B C`)).not.toBeNull();
     expect(performance.now() - started).toBeLessThan(500);
   });
 
-  it("plots points on axes alone, draws a whole-turn sector, and keeps a small figure's size (review of GD1)", () => {
+  it("plots points on axes alone, draws a whole-turn sector, and keeps a small figure's size (review of GM1)", () => {
     expect(geometryIn("A = (2, 3)\nB = (-1, 4)\naxes")).not.toBeNull();
     expect(geometryIn("A = (2, 3)")).toBeNull();
     expect(geometryIn("O = (0, 0)\nsector O radius 3 from 0° to 360°")!.svg).toContain("<circle");
@@ -198,5 +198,17 @@ describe("geometry figures made by code (GD1)", () => {
     expect(small("\nbisector B A C")).toBe(small(""));
     // A point moved out of the disk after its hyperbolic line was read: the line isn't drawn.
     expect(geometryIn("A = (0.5, 0)\nB = (0, 0.5)\ngeodesic line A B\nA = (5, 5)")!.alt).not.toContain("NaN");
+  });
+
+  it("bisects a straight angle across its arms, draws a nearly whole sector, and drops a line the block cut through (second review of GM1)", () => {
+    const straight = parseGeometry("A = (-2, 0)\nB = (0, 0)\nC = (2, 0)\nbisector A B C")!;
+    const helper = [...straight.points.entries()].find(([name]) => name.startsWith("_bis"))![1];
+    expect(Math.abs(helper[0])).toBeLessThan(1e-9);
+    expect(Math.abs(helper[1])).toBeCloseTo(2, 6);
+    expect(geometryIn("O = (0, 0)\nsector O radius 3 from 0° to 359.99°")!.svg).toContain("<circle");
+    const filler = Array.from({ length: 29 }, () => `text (0, 0): ${"a".repeat(186)}`).join("\n");
+    const cut = `O = (0, 0)\n${filler}\n${"x".repeat(171)}\ncircle O radius 30`;
+    expect(cut.length).toBeGreaterThan(6000);
+    expect(parseGeometry(cut)?.items.some((it) => it.kind === "circle") ?? false).toBe(false);
   });
 });

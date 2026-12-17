@@ -278,7 +278,7 @@ function Drawings({ block, before }: { block: string; before: string }) {
 }
 
 /**
- * A geometry figure (GD1): the statements of a geometry block, drawn by the gateway as a picture. Shown as written
+ * A geometry figure (GM1): the statements of a geometry block, drawn by the gateway as a picture. Shown as written
  * when it can't be drawn (nothing in it to draw, or no gateway to ask, as on the phone).
  */
 function GeometryDrawing({ block }: { block: string }) {

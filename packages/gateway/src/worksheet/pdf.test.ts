@@ -177,7 +177,7 @@ describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
   it("says to a screen reader what everything is: formulas and drawings in words, lists, headings", async () => {
     const { roles, alts } = await made({ items: [numeric("Look:\n\n- one\n- two\n\n```draw\nten-frame 7\n```\n\nIs $\\frac{1}{2}$ more?\n\n$$x^2$$", "Yes")] });
     expect(alts).toEqual(expect.arrayContaining(["\\frac{1}{2}", "x^2", "A ten-frame with 7 counters."]));
-    // A geometry figure (GD1): drawn with its labels, and said in words.
+    // A geometry figure (GM1): drawn with its labels, and said in words.
     const figure = await made({ items: [numeric("Find the area.\n\n```geometry\nA = (0, 0)\nB = (8, 0)\nC = (0, 6)\npolygon A B C shaded\nside A B: 8 cm\nside A C: 6 cm\n```", "24")] });
     expect(split(figure).questions).toContain("8 cm");
     expect(figure.alts.some((a) => a.includes("AB = 8 cm"))).toBe(true);

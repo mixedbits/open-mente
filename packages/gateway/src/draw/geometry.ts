@@ -1,7 +1,7 @@
 import type { Drawn } from "./drawings.ts";
 
 /**
- * Geometry figures made by code (GD1): a lesson, a problem or a tutor describes a figure in a fenced block, as a
+ * Geometry figures made by code (GM1): a lesson, a problem or a tutor describes a figure in a fenced block, as a
  * textbook builds it, and the app draws it.
  *
  *     ```geometry
@@ -456,10 +456,12 @@ function readLine(raw: string, r: Reading): void {
   } else if (key === "bisector" && words.length === 4) {
     const [a, o, c] = [P(words[1]), P(words[2]), P(words[3])];
     if (a && o && c) {
-      const d = unit(add(unit(sub(a, o)), unit(sub(c, o))));
+      const sum = add(unit(sub(a, o)), unit(sub(c, o)));
+      // A straight angle's arms cancel: its bisector is perpendicular to them.
+      const d = len(sum) > 1e-9 ? unit(sum) : unit(perp(sub(a, o)));
       const arm = Math.min(len(sub(a, o)), len(sub(c, o)));
       const name = `_bis${fig.items.length}`;
-      fig.points.set(name, add(o, mul(len(d) > 1e-9 && arm > 0 ? d : unit(perp(sub(a, o))), arm || 1)));
+      fig.points.set(name, add(o, mul(d, arm || 1)));
       fig.hidden.add(name);
       fig.items.push({ kind: "ray", a: words[2]!, b: name, style });
     }
@@ -516,7 +518,10 @@ function hasPlane(fig: Figure): boolean {
 export function parseGeometry(block: string): Figure | null {
   const fig: Figure = { title: "", points: new Map(), hidden: new Set(), items: [], solids: [], axes: false, grid: false, disk: false };
   const reading: Reading = { fig, circles: new Map(), groups: { equal: 0, parallel: 0 } };
-  for (const l of block.slice(0, BLOCK_MAX).split("\n").slice(0, LINES_MAX)) readLine(l, reading);
+  const lines = block.slice(0, BLOCK_MAX).split("\n");
+  // A block cut short ends in a partial line, which could read as a different statement ("radius 30" as "radius 3").
+  if (block.length > BLOCK_MAX) lines.pop();
+  for (const l of lines.slice(0, LINES_MAX)) readLine(l, reading);
   if (!hasPlane(fig) && !fig.solids.length) return null;
   return fig;
 }
@@ -545,10 +550,19 @@ const segmentSvg = (a: Pt, b: Pt, o: Stroke = {}) =>
   `<line x1="${r1(a[0])}" y1="${r1(a[1])}" x2="${r1(b[0])}" y2="${r1(b[1])}" stroke="${o.colour ?? INK}" stroke-width="${o.width ?? 1.8}" stroke-linecap="round"${o.dashed ? ' stroke-dasharray="5 4"' : ""}/>`;
 const pathSvg = (d: string, o: Stroke = {}) =>
   `<path d="${d}" fill="${o.fill ?? "none"}" stroke="${o.colour ?? INK}" stroke-width="${o.width ?? 1.8}" stroke-linejoin="round" stroke-linecap="round"${o.dashed ? ' stroke-dasharray="5 4"' : ""}/>`;
-/** Text, over a white halo of itself so it reads across lines and fills. The halo is a text of its own underneath: PDFs don't honour `paint-order`. */
+/** Text on a soft white backing so it reads across lines and fills. The backing is a shape, not a second text: PDFs don't honour `paint-order`, and a text halo would put each label twice in the PDF's text. */
 function textSvg(at: Pt, s: string, anchor: "start" | "middle" | "end" = "middle", o: { size?: number; weight?: number; colour?: string } = {}): string {
-  const common = `x="${r1(at[0])}" y="${r1(at[1])}" font-size="${o.size ?? 13}" font-weight="${o.weight ?? 400}" text-anchor="${anchor}" ${FONT}`;
-  return `<text ${common} fill="#ffffff" stroke="#ffffff" stroke-width="3" stroke-linejoin="round">${esc(s)}</text><text ${common} fill="${o.colour ?? INK}">${esc(s)}</text>`;
+  const size = o.size ?? 13;
+  const width = s.length * size * 0.58 + 4;
+  const left = backingLeft(at[0], width, anchor);
+  const backing = `<rect x="${r1(left)}" y="${r1(at[1] - size * 0.82)}" width="${r1(width)}" height="${r1(size * 1.08)}" rx="3" fill="#ffffff" fill-opacity="0.85"/>`;
+  return `${backing}<text x="${r1(at[0])}" y="${r1(at[1])}" font-size="${size}" font-weight="${o.weight ?? 400}" text-anchor="${anchor}" ${FONT} fill="${o.colour ?? INK}">${esc(s)}</text>`;
+}
+/** Where a label's backing starts, given where its text is anchored. */
+function backingLeft(x: number, width: number, anchor: "start" | "middle" | "end"): number {
+  if (anchor === "start") return x - 2;
+  if (anchor === "end") return x - width + 2;
+  return x - width / 2;
 }
 const dotSvg = (p: Pt, r = 2.4, fill = INK) => `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="${r}" fill="${fill}"/>`;
 
@@ -792,8 +806,8 @@ function drawPlane(fig: Figure, room: Pt): { body: string; size: Pt; words: stri
       const s = add(c, [r * Math.cos(rad(it.from)), -r * Math.sin(rad(it.from))]);
       const e = add(c, [r * Math.cos(rad(it.to)), -r * Math.sin(rad(it.to))]);
       const sweep = (((it.to - it.from) % 360) + 360) % 360 || 360;
-      // A whole turn is a disk: an arc that ends where it starts draws nothing.
-      if (sweep >= 360) fills.push(`<circle cx="${r1(c[0])}" cy="${r1(c[1])}" r="${r1(r)}" fill="${SOFT}" stroke="${INK}" stroke-width="1.8"/>`);
+      // A whole turn (or near enough that its ends meet once rounded) is a disk: an arc that ends where it starts draws nothing.
+      if (sweep > 359.5) fills.push(`<circle cx="${r1(c[0])}" cy="${r1(c[1])}" r="${r1(r)}" fill="${SOFT}" stroke="${INK}" stroke-width="1.8"/>`);
       else fills.push(pathSvg(`M${xy(c)} L${xy(s)} A${r1(r)} ${r1(r)} 0 ${sweep > 180 ? 1 : 0} 0 ${xy(e)} Z`, { fill: SOFT }));
       if (it.label) {
         const half = rad(it.from + sweep / 2);

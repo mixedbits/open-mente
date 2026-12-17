@@ -96,7 +96,7 @@ describe("the lesson writer is told only the rules its concept can use (LQ5)", (
     expect(subjectFit(goal("Learn probability"), concept("math", "Markov chains")).vectors).toBe(true);
   });
 
-  it("a lesson on area, volume, circles or proofs in geometry is told it can draw figures (GD1); one on fractions isn't", () => {
+  it("a lesson on area, volume, circles or proofs in geometry is told it can draw figures (GM1); one on fractions isn't", () => {
     const told = (g: Goal, c: ConceptView) => lessonSystem(g, c, {}).includes('language "geometry"');
     expect(told(goal("Get through ESA math"), concept("math", "Area of polygons and volumes of boxes"))).toBe(true);
     expect(told(goal("Geometry for grade 3", "3"), concept("math", "Shapes and their sides"))).toBe(true);

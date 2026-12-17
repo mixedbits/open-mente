@@ -123,9 +123,9 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
       sendJson(res, 200, { drawings: drawingsIn(url.searchParams.get("block") ?? "", DRAWINGS_MAX - drawingsIn(url.searchParams.get("before") ?? "").length) });
       return;
     }
-    // A geometry figure (GD1): a geometry block's statements, drawn; null when nothing in it can be. No model, nothing stored.
+    // A geometry figure (GM1): a geometry block's statements, drawn; null when nothing in it can be. No model, nothing stored.
     if (url.pathname === "/api/drawings/geometry" && req.method === "GET") {
-      sendJson(res, 200, { drawing: geometryIn((url.searchParams.get("block") ?? "").slice(0, 6000)) });
+      sendJson(res, 200, { drawing: geometryIn(url.searchParams.get("block") ?? "") });
       return;
     }
     if (await handlePlan(opts, req, res, url.pathname)) return;

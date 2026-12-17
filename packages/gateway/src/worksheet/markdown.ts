@@ -193,7 +193,7 @@ export function readMarkdown(text: string, draw: DrawMath = () => null): Block[]
     const fenced = parts[i + 2] ?? "";
     const language = (parts[i + 1] ?? "").toLowerCase();
     if (language === "geometry") {
-      // A geometry figure (GD1), drawn by code; one that can't be drawn is shown as written.
+      // A geometry figure (GM1), drawn by code; one that can't be drawn is shown as written.
       const figure = geometryIn(fenced);
       blocks.push(figure ? { kind: "drawing", drawing: figure } : { kind: "code", text: fenced.replace(/\n$/, "") });
       continue;

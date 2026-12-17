@@ -140,7 +140,7 @@ export async function diagnoseMistakes(
 }
 
 /** System prompt for "Ask the tutor" inside a session. */
-export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSummary: string | null, brief: string | null = null, skills: { /** It can offer a worksheet on the concept (math and science lessons). */ worksheet?: boolean; /** It can draw geometry figures (GD1): the concept is about geometry. */ geometry?: boolean } = {}): string {
+export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSummary: string | null, brief: string | null = null, skills: { /** It can offer a worksheet on the concept (math and science lessons). */ worksheet?: boolean; /** It can draw geometry figures (GM1): the concept is about geometry. */ geometry?: boolean } = {}): string {
   const integrity =
     goal.kind === "course" || goal.kind === "exam"
       ? goal.integrity === "no_outside_help"

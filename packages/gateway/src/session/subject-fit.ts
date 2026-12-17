@@ -13,7 +13,7 @@ export interface SubjectFit {
   quantitative: boolean;
   vectors: boolean;
   graphs: boolean;
-  /** Geometry figures: shapes, solids, constructions (GD1). */
+  /** Geometry figures: shapes, solids, constructions (GM1). */
   geometry: boolean;
   /** Ten-frames, number lines, fraction bars and the like. */
   counting: boolean;

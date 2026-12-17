@@ -144,7 +144,7 @@ describe("MathText", () => {
     expect(renderToStaticMarkup(<MathText text={"```python\nprint(1)\n```"} />)).toContain("<pre>");
   });
 
-  it("a geometry block is a figure asked of the gateway, not shown as code while it is drawn (GD1)", () => {
+  it("a geometry block is a figure asked of the gateway, not shown as code while it is drawn (GM1)", () => {
     const html = renderToStaticMarkup(<MathText text={"Find the area.\n\n```geometry\nA = (0, 0)\nB = (4, 0)\nC = (0, 3)\npolygon A B C\n```\n\nShow your work."} />);
     expect(html).not.toContain("polygon A B C");
     expect(html).not.toContain("<pre>");

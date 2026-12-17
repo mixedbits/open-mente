@@ -44,7 +44,7 @@ describe("gateway", () => {
     expect(((await (await fetch(`${base}/api/drawings`)).json()) as { drawings: unknown[] }).drawings).toEqual([]);
   });
 
-  it("draws a geometry block (GD1), and nothing for one it can't draw", async () => {
+  it("draws a geometry block (GM1), and nothing for one it can't draw", async () => {
     const block = "A = (0, 0)\nB = (4, 0)\nC = (0, 3)\npolygon A B C\nside A B: 4 cm";
     const { drawing } = (await (await fetch(`${base}/api/drawings/geometry?block=${encodeURIComponent(block)}`)).json()) as { drawing: { svg: string; alt: string } };
     expect(drawing.svg.startsWith("<svg ")).toBe(true);
