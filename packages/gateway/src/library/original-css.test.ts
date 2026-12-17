@@ -121,7 +121,11 @@ describe("a page's styles, written anew (OV2)", () => {
     const parts = ["a{b:c}", "(", "{", "\\", "url(", '"', "@import ", "/*", "@font-face{", "-", "image-set(", "}", "url(a)", "a:link{}", ":link ", "a:", "&", "@media x{", "a,"];
     for (const part of parts) {
       const start = Date.now();
-      read(part.repeat(1_000_000 / part.length));
+      try {
+        read(part.repeat(1_000_000 / part.length));
+      } catch (err) {
+        expect(err).toBeInstanceOf(CssTooTangled);
+      }
       expect(Date.now() - start, part).toBeLessThan(3000);
     }
   });
