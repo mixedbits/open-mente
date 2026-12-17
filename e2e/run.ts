@@ -3120,6 +3120,10 @@ try {
       await page.locator(".original-address", { hasText: "/elsewhere" }).waitFor({ timeout: 10_000 });
       await page.locator(".original-bar").getByRole("button", { name: "Close" }).click();
       // OV6: the original can take the window's full width, and go back to the column.
+      // In a window wide enough for the sidebar beside the page and the tutor.
+      const windowBefore = page.viewportSize()!;
+      await page.setViewportSize({ width: 1700, height: windowBefore.height });
+      await page.waitForTimeout(300);
       const frameWidth = () => page.locator(".original-frame").evaluate((f) => f.getBoundingClientRect().width);
       const narrow = await frameWidth();
       await room.getByRole("button", { name: "Full width" }).click();
@@ -3127,6 +3131,7 @@ try {
       await shot(page, "15c3-space-original-full-width");
       await room.getByRole("button", { name: "Narrow" }).click();
       await page.waitForFunction((w) => Math.abs((document.querySelector(".original-frame")?.getBoundingClientRect().width ?? 0) - w) < 2, narrow, { timeout: 5_000 });
+      await page.setViewportSize(windowBefore);
       await room.getByRole("tab", { name: "Reader" }).click();
       await room.locator(".reader-body p", { hasText: "why sleep after learning matters, paragraph 2" }).locator("mark").waitFor({ timeout: 10_000 });
       log("research: the page as it looks, its script off; a quote found on it, a passage noted from it and marked in the reader too, a link only shown");
