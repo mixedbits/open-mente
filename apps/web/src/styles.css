@@ -1409,6 +1409,13 @@ html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
   html[data-lesson-tight] .app { grid-template-columns: minmax(0, 1fr); background: none; }
   html[data-lesson-tight] .sidebar { display: none; }
 }
+/* Full width (OV6): the original takes the whole window beside the tools: no column, no sidebar, a narrow margin. */
+.main > :has(.reader.full-width) { max-width: none; }
+@media (min-width: 701px) {
+  html:has(.reader.full-width) .app { grid-template-columns: minmax(0, 1fr); background: none; }
+  html:has(.reader.full-width) .sidebar { display: none; }
+  .main:has(.reader.full-width) { padding-left: 16px; }
+}
 /* Narrower still, the panel sits over the lesson. */
 @media (max-width: 899px) { .workspace .tutor { box-shadow: -12px 0 40px rgb(0 0 0 / 0.18); } .panel-resizer { display: none; } }
 @media (max-width: 700px) {
