@@ -71,7 +71,7 @@ function headingRows(page: Page, text: Inline[], size: number, color: string): R
   return paragraph(page, spansOf(page, text, style, TEXT_WIDTH), TEXT_WIDTH, style.size, page.root, { type: "H2", gap: BETWEEN * size * 1.4 });
 }
 
-/** Lay the whole document out. A heading is kept on the page with what follows it. */
+/** Lay the whole document out. A heading is kept on the page with the first line of what follows it. */
 export function layOutDocument(page: Page, { document, blocks }: ReadDocument): void {
   const look = lookOfBand(document.band);
   const { size } = look;
@@ -83,7 +83,10 @@ export function layOutDocument(page: Page, { document, blocks }: ReadDocument): 
       continue;
     }
     const style: TextStyle = block.muted ? { size: size * 0.85, color: HINT } : { size, color: INK };
-    page.place([...heading, ...blocksToRows(page, block.blocks, TEXT_WIDTH, style, page.root)], heading.length > 0);
+    const [first, ...rest] = blocksToRows(page, block.blocks, TEXT_WIDTH, style, page.root);
+    // A heading goes on with the first line of what it heads, however long that is.
+    page.place([...heading, ...(first ? [first] : [])], true);
+    page.place(rest, false);
     heading = [];
   }
   if (heading.length) page.place(heading, true);

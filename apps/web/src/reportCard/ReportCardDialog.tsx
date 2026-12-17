@@ -107,6 +107,7 @@ function PdfActions({ slug, stored, onClose }: { slug: string; stored: StoredRep
   async function save() {
     setBusy(true);
     setError(null);
+    setSaved(null);
     try {
       setSaved(await api.saveReportCardPdf(slug, stored, printBlocks(stored)));
     } catch (e) {
@@ -121,12 +122,15 @@ function PdfActions({ slug, stored, onClose }: { slug: string; stored: StoredRep
         <button type="button" className="btn" onClick={onClose}>Close</button>
         <button type="button" className="btn secondary" disabled={busy} onClick={() => void save()}>{busy ? "Making the PDF…" : "Download PDF"}</button>
       </div>
-      {saved && (
-        <p className="hint report-card-saved" role="status">
-          Saved as <code>{saved.file}</code> in <code>{saved.folder}</code>{saved.shown ? ", now open in your file manager" : ""}.
-        </p>
-      )}
-      {error && <p className="error-text">{error}</p>}
+      {/* Always there, so a screen reader hears when it says the file was saved. */}
+      <p className="hint report-card-saved" role="status">
+        {saved && (
+          <>
+            Saved as <code>{saved.file}</code> in <code>{saved.folder}</code>{saved.shown ? ", now open in your file manager" : ""}.
+          </>
+        )}
+      </p>
+      {error && <p className="error-text" role="alert">{error}</p>}
     </>
   );
 }

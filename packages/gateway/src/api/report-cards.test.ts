@@ -49,10 +49,21 @@ describe("a report card as a PDF (GI6b)", () => {
     const res = await save(goal.slug, "m1", { passedAt, blocks: [{ kind: "paragraph", text: "Passed." }, { kind: "table", head: ["Concept", "Level"], rows: [["Limits", "Proficient"]] }] });
     expect(res.status).toBe(200);
     const saved = (await res.json()) as { file: string; shown: boolean };
-    expect(saved).toMatchObject({ file: "report-card-foundations-maya.pdf", shown: true });
+    expect(saved).toMatchObject({ file: "report-card-foundations-maya-2026-12-07.pdf", shown: true });
     const dir = join(goalDir(home, goal.slug), "report-cards");
     expect(shown).toEqual([dir]);
     expect((await readFile(join(dir, saved.file))).subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
+  it("names a milestone in another script by its id, without an accent turned into a hyphen", async () => {
+    const goal = store.createGoal({ kind: "competence", statement: "Математика", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "ru" });
+    for (const [id, title, at] of [["m-a1", "Пределы", "2026-12-07"], ["m-b2", "Límites al infinito", "2026-12-08"]] as const) {
+      store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position, passed_at) VALUES (?, ?, ?, 'x', 0, ?)", id, goal.id, title, `${at}T10:00:00.000Z`);
+    }
+    const { cards } = (await (await fetch(`${base}/api/goals/${goal.slug}/report-cards`)).json()) as { cards: { milestoneId: string; card: { passedAt: string } }[] };
+    const files = [];
+    for (const c of cards) files.push(((await (await save(goal.slug, c.milestoneId, { passedAt: c.card.passedAt, blocks: [] })).json()) as { file: string }).file);
+    expect(files.sort()).toEqual(["report-card-limites-al-infinito-maya-2026-12-08.pdf", "report-card-milestone-m-a1-maya-2026-12-07.pdf"]);
   });
 
   it("is made only of a card that is kept, from text in the shape it expects", async () => {
@@ -63,5 +74,7 @@ describe("a report card as a PDF (GI6b)", () => {
     expect((await save(goal.slug, "m1", { passedAt, blocks: [{ kind: "script", text: "x" }] })).status).toBe(400);
     expect((await save(goal.slug, "m1", { passedAt, blocks: Array.from({ length: 61 }, () => ({ kind: "paragraph", text: "x" })) })).status).toBe(400);
     expect(shown).toEqual([]);
+    // A long list of mix-ups is a card's own, and is taken.
+    expect((await save(goal.slug, "m1", { passedAt, blocks: [{ kind: "list", items: Array.from({ length: 300 }, (_, i) => `Mix-up ${i}`) }] })).status).toBe(200);
   });
 });

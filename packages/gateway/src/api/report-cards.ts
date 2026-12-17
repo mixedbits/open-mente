@@ -22,28 +22,39 @@ const PdfSchema = z.strictObject({
     .array(
       z.discriminatedUnion("kind", [
         z.strictObject({ kind: z.literal("heading"), text: text(300) }),
-        z.strictObject({ kind: z.literal("paragraph"), text: text(2000), muted: z.boolean().optional() }),
-        z.strictObject({ kind: z.literal("list"), items: z.array(text(1000)).max(100) }),
-        z.strictObject({ kind: z.literal("table"), head: z.array(text(100)).min(1).max(6), rows: z.array(z.array(text(400)).max(6)).max(100) }),
+        z.strictObject({ kind: z.literal("paragraph"), text: text(20_000), muted: z.boolean().optional() }),
+        z.strictObject({ kind: z.literal("list"), items: z.array(text(1000)).max(2000) }),
+        z.strictObject({ kind: z.literal("table"), head: z.array(text(100)).min(1).max(6), rows: z.array(z.array(text(400)).max(6)).max(500) }),
       ]),
     )
     .max(60),
+  // (However many mix-ups a card lists, the body's size bounds it.)
 });
 
-/** Letters and digits of a name, for a file's name ("Limits at infinity" → "limits-at-infinity"); empty in another script. */
-const stemOf = (name: string): string => name.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0, 50);
+/** Letters and digits of a name, for a file's name ("Límites al infinito" → "limites-al-infinito"); empty in another script. */
+const stemOf = (name: string): string =>
+  name.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0, 50);
 
-/** "report-card-<milestone>-<learner>.pdf", by its learner's name if they have one. */
-function pdfFileName({ card }: StoredReportCard): string {
-  const parts = ["report-card", stemOf(card.milestoneTitle), card.learnerName ? stemOf(card.learnerName) : ""].filter(Boolean);
+/**
+ * "report-card-<milestone>-<learner>-<day passed>.pdf", by its learner's name if they have one. A milestone named in
+ * another script is named by its id, so no two milestones' cards, nor two passes of one, are saved over each other.
+ */
+function pdfFileName({ milestoneId, card }: StoredReportCard): string {
+  const milestone = stemOf(card.milestoneTitle) || `milestone-${stemOf(milestoneId).slice(0, 8)}`;
+  const parts = ["report-card", milestone, card.learnerName ? stemOf(card.learnerName) : "", card.passedAt.slice(0, 10)].filter(Boolean);
   return `${parts.join("-")}.pdf`;
 }
+
+/** The milestone's name at the foot of every page, cut to stay clear of the page's number. */
+const FOOTER_TITLE = 60;
+const footerTitle = (title: string): string => (title.length > FOOTER_TITLE ? `${title.slice(0, FOOTER_TITLE - 1)}…` : title);
 
 /** The card on paper: its title, whose it is, and the page's text. */
 function printDocument(goal: Goal, stored: StoredReportCard, blocks: DocumentBlock[]): PrintDocument {
   const { card } = stored;
   const byline = [card.learnerName, card.goalStatement].filter(Boolean).join(" · ");
-  return { title: `Report card: ${card.milestoneTitle}`, byline, footer: `Report card · ${card.milestoneTitle}`, band: bandOf(goal.audienceGrade)?.id ?? null, language: goal.language, blocks };
+  // The card is worded in the app's English (only its names are in the goal's language): laid out and read as English.
+  return { title: `Report card: ${card.milestoneTitle}`, byline, footer: `Report card · ${footerTitle(card.milestoneTitle)}`, band: bandOf(goal.audienceGrade)?.id ?? null, language: "en", blocks };
 }
 
 /**
