@@ -22,7 +22,7 @@ export function ReportCardButton({ slug, milestoneId }: { slug: string; mileston
     <>
       <button type="button" className="btn secondary" onClick={show}>See your report card</button>
       {error && <span className="error-text">{error}</span>}
-      {open && <ReportCardDialog card={open.card} current={open.current} onClose={() => setOpen(null)} />}
+      {open && <ReportCardDialog slug={slug} stored={open} onClose={() => setOpen(null)} />}
     </>
   );
 }

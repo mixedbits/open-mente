@@ -19,7 +19,7 @@ const LETTERS = "ABCDEFGH";
 /** A problem this long (its text, passage and starter code) may not fit a page, so it is allowed to break across pages. */
 const LONG_PROBLEM = 1500;
 
-interface Look {
+export interface Look {
   size: number;
   /** Room to work in, in cm. */
   work: number;
@@ -37,14 +37,15 @@ const LOOK: Record<BandId, Look> = {
   "68": { size: 12.5, work: 2.4, line: 20, rounded: false, main: "#23568f", accent: "#d9730d" },
   "912": PLAIN,
 };
-export const lookOf = (sheet: Sheet): Look => (sheet.band ? LOOK[sheet.band] : PLAIN);
+export const lookOfBand = (band: BandId | null): Look => (band ? LOOK[band] : PLAIN);
+export const lookOf = (sheet: Sheet): Look => lookOfBand(sheet.band);
 
 /** Between the lines of a paragraph, and between paragraphs, in em. */
 const LEADING = 0.7;
-const BETWEEN = 1.2;
+export const BETWEEN = 1.2;
 /** Code's size beside the text around it. */
 const CODE_SIZE = 0.68;
-const HINT = grey(110);
+export const HINT = grey(110);
 
 type Element = PDFKit.PDFStructureElement;
 
@@ -145,9 +146,9 @@ const numberBox = (page: Page): Box => ({ kind: "box", width: 18, up: 14, down: 
 
 // ── Text into rows ────────────────────────────────────────────────────────────────────────────────────────────────
 
-const styled = (text: string, style: TextStyle): Span => ({ kind: "text", text, style });
+export const styled = (text: string, style: TextStyle): Span => ({ kind: "text", text, style });
 
-function spansOf(page: Page, text: readonly Inline[], style: TextStyle, width: number): Span[] {
+export function spansOf(page: Page, text: readonly Inline[], style: TextStyle, width: number): Span[] {
   const mono: TextStyle = { ...style, size: style.size * CODE_SIZE, mono: true };
   return text.map((part): Span => {
     if (part.kind === "code") return styled(part.text, mono);
@@ -172,7 +173,7 @@ function linesToRows(page: Page, lines: readonly Line[], width: number, options:
 }
 
 /** A paragraph of spans as rows. */
-function paragraph(page: Page, spans: readonly Span[], width: number, size: number, parent: Element, options: { type?: string; gap?: number; align?: Align } = {}): Row[] {
+export function paragraph(page: Page, spans: readonly Span[], width: number, size: number, parent: Element, options: { type?: string; gap?: number; align?: Align } = {}): Row[] {
   const element = page.element(options.type ?? "P", parent);
   return linesToRows(page, setLines(page, spans, width), width, { gap: options.gap ?? BETWEEN * size, leading: LEADING * size, element, align: options.align ?? "left" });
 }
@@ -312,7 +313,7 @@ function displayMath(page: Page, block: Extract<Block, { kind: "math" }>, width:
 }
 
 /** Markdown as rows. `lead`: what stands before its first line (a letter and its circle, a box to number). */
-function blocksToRows(page: Page, blocks: readonly Block[], width: number, style: TextStyle, parent: Element, lead: Span[] = []): Row[] {
+export function blocksToRows(page: Page, blocks: readonly Block[], width: number, style: TextStyle, parent: Element, lead: Span[] = []): Row[] {
   const { size } = style;
   const rows: Row[] = [];
   const [first, ...others] = blocks;
@@ -531,14 +532,14 @@ function keyRows(page: Page, read: ReadItem, index: number, look: Look): Row[] {
   return [numbered, ...rest];
 }
 
-/** The sheet's code and the page's number, at the foot of every page. */
-function footers(page: Page, sheet: Sheet): void {
+/** What is said at the foot of every page (a worksheet's code), with the page's number. */
+export function footers(page: Page, label: string): void {
   const style: TextStyle = { size: 8, color: HINT };
   const { start, count } = page.doc.bufferedPageRange();
   const set = (text: string) => setLines(page, [styled(text, style)], Infinity)[0]!;
   for (let i = 0; i < count; i++) {
     page.doc.switchToPage(start + i);
-    const [code, number] = [set(`Worksheet ${sheet.code}`), set(String(i + 1))];
+    const [code, number] = [set(label), set(String(i + 1))];
     const element = page.element("P");
     code.draw(page.across(LEFT, code.width), FOOTER_BASELINE, element);
     number.draw(page.across(LEFT + TEXT_WIDTH - number.width, number.width), FOOTER_BASELINE, element);
@@ -557,6 +558,6 @@ export function layOut(page: Page, { sheet, items }: ReadSheet): void {
   page.newPage();
   page.place(keyHeading(page, sheet, look), true);
   for (const [i, read] of items.entries()) page.place(keyRows(page, read, i, look), false);
-  footers(page, sheet);
+  footers(page, `Worksheet ${sheet.code}`);
   page.root.end();
 }

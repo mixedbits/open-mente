@@ -1,0 +1,67 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createGateway, listen } from "../server.ts";
+import { statePath } from "../state/db.ts";
+import { Store } from "../state/store.ts";
+import { goalDir } from "../workspace/write.ts";
+
+// A report card as a PDF (GI6b): saved in the goal's folder, by the milestone and the learner's name.
+
+let home: string;
+let store: Store;
+let server: Server;
+let base: string;
+const shown: string[] = [];
+
+beforeEach(async () => {
+  shown.length = 0;
+  home = await mkdtemp(join(tmpdir(), "om-gi6b-"));
+  store = new Store(statePath(home));
+  store.saveProfile({ name: "Maya", language: "en", timezone: "UTC", slots: [] });
+  server = createGateway({ home, store, reveal: async (dir: string) => void shown.push(dir) } as never);
+  base = `http://127.0.0.1:${await listen(server, 0)}`;
+});
+afterEach(async () => {
+  await new Promise((r) => server.close(r));
+  store.close();
+  await rm(home, { recursive: true, force: true });
+});
+
+/** A goal with one milestone passed, and its card. */
+async function passedMilestone() {
+  const goal = store.createGoal({ kind: "competence", statement: "Calculus", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
+  const conceptId = store.addConcept(goal.id, { title: "Limits", pack: "math", masteryCriteria: "Limits" });
+  store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position, passed_at) VALUES ('m1', ?, 'Foundations', 'Show it', 0, '2026-12-07T17:00:00.000Z')", goal.id);
+  store.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES ('m1', ?)", conceptId);
+  const { cards } = (await (await fetch(`${base}/api/goals/${goal.slug}/report-cards`)).json()) as { cards: { card: { passedAt: string } }[] };
+  return { goal, passedAt: cards[0]!.card.passedAt };
+}
+
+const save = (slug: string, milestoneId: string, body: unknown) =>
+  fetch(`${base}/api/goals/${slug}/report-cards/${milestoneId}/pdf`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+describe("a report card as a PDF (GI6b)", () => {
+  it("is saved in the goal's folder under report-cards/, by the milestone and the learner's name, and that folder shown", async () => {
+    const { goal, passedAt } = await passedMilestone();
+    const res = await save(goal.slug, "m1", { passedAt, blocks: [{ kind: "paragraph", text: "Passed." }, { kind: "table", head: ["Concept", "Level"], rows: [["Limits", "Proficient"]] }] });
+    expect(res.status).toBe(200);
+    const saved = (await res.json()) as { file: string; shown: boolean };
+    expect(saved).toMatchObject({ file: "report-card-foundations-maya.pdf", shown: true });
+    const dir = join(goalDir(home, goal.slug), "report-cards");
+    expect(shown).toEqual([dir]);
+    expect((await readFile(join(dir, saved.file))).subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
+  it("is made only of a card that is kept, from text in the shape it expects", async () => {
+    const { goal, passedAt } = await passedMilestone();
+    expect((await save(goal.slug, "m1", { passedAt: "2020-01-01T00:00:00.000Z", blocks: [] })).status).toBe(404);
+    expect((await save(goal.slug, "nope", { passedAt, blocks: [] })).status).toBe(404);
+    expect((await save("nope", "m1", { passedAt, blocks: [] })).status).toBe(404);
+    expect((await save(goal.slug, "m1", { passedAt, blocks: [{ kind: "script", text: "x" }] })).status).toBe(400);
+    expect((await save(goal.slug, "m1", { passedAt, blocks: Array.from({ length: 61 }, () => ({ kind: "paragraph", text: "x" })) })).status).toBe(400);
+    expect(shown).toEqual([]);
+  });
+});

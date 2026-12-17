@@ -1439,3 +1439,6 @@ html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
 .home-goal:hover { color: var(--fg); text-decoration: underline; }
 .home-criteria { font-size: 14px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .home-cta { margin-top: auto; padding-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+
+/* Where a report card's PDF was saved (GI6b): a long path wraps inside the dialog. */
+.report-card-saved, .report-card-saved code { overflow-wrap: anywhere; }
