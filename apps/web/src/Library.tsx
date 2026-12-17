@@ -5,6 +5,7 @@ import { EstimateNote, FeatureUsageLine } from "./FeatureUsage.tsx";
 import { coversText, ResourceTitle } from "./ResourceTitle.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
+import { SaveFromWindow, usePageSaved } from "./SaveFromWindow.tsx";
 
 const KINDS: { kind: SourceKind; label: string }[] = [
   { kind: "text", label: "Book or text" },
@@ -204,12 +205,13 @@ function AddFromLink({ slug, onSaved }: { slug: string; onSaved: (sources: Libra
         </span>
       </label>
       {error && <p className="error-text" role="alert">{error}</p>}
+      <SaveFromWindow to={{ goal: slug }} url={url} />
     </form>
   );
 }
 
 /** For a page that can't be downloaded: paste its text as the copy to read. */
-function PasteCopy({ source, onSaved, onClose }: { source: LibrarySource; onSaved: (sources: LibrarySource[]) => void; onClose: () => void }) {
+function PasteCopy({ slug, source, onSaved, onClose }: { slug: string; source: LibrarySource; onSaved: (sources: LibrarySource[]) => void; onClose: () => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -219,6 +221,7 @@ function PasteCopy({ source, onSaved, onClose }: { source: LibrarySource; onSave
         <span>Paste the text of "{source.title}"</span>
         <textarea rows={6} value={text} maxLength={600000} placeholder="Open it in your browser, select the article, copy, and paste it here." onChange={(e) => setText(e.target.value)} />
       </label>
+      {source.url && <SaveFromWindow to={{ goal: slug }} url={source.url} />}
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="actions">
         <button
@@ -272,19 +275,24 @@ export function Library({ slug, concepts, onRead }: { slug: string; concepts: Co
       setCopying(null);
     }
   }
-  useEffect(
-    () =>
-      void api
-        .getLibrary(slug)
-        .then((r) => {
-          setSources(r.sources);
-          setRubric(r.vettingRubric);
-          setUsage(r.usage);
-          setEstimates(r.estimates);
-        })
-        .catch((e: Error) => setError(e.message)),
-    [slug],
-  );
+  const load = () =>
+    api
+      .getLibrary(slug)
+      .then((r) => {
+        setSources(r.sources);
+        setRubric(r.vettingRubric);
+        setUsage(r.usage);
+        setEstimates(r.estimates);
+      })
+      .catch((e: Error) => setError(e.message));
+  useEffect(() => void load(), [slug]);
+  usePageSaved((saved) => {
+    if (saved.slug !== slug) return;
+    setError(null);
+    setPasting(null);
+    setNote("The page is saved in your resources.");
+    void load();
+  });
   const title = new Map(concepts.map((c) => [c.id, c.title]));
   const name = (id: string) => title.get(id) ?? "?";
   const run = (p: Promise<LibrarySource[]>) => {
@@ -399,6 +407,7 @@ export function Library({ slug, concepts, onRead }: { slug: string; concepts: Co
                 </span>
                 {pasting === s.id && (
                   <PasteCopy
+                    slug={slug}
                     source={s}
                     onClose={() => setPasting(null)}
                     onSaved={(list) => {

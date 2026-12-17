@@ -989,7 +989,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .math-text .md-rule { border: 0; border-top: 1px solid var(--line); margin: 0.2em 0; width: 100%; }
 .md-list li { padding-left: 2px; }
 /* Ask the tutor about a highlight */
-.ask-selection { position: fixed; z-index: 40; display: flex; gap: 6px; }
+.ask-selection { position: fixed; z-index: 40; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 16px); }
 .ask-selection .btn { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
 .asked-about { margin: 0 0 6px; padding: 4px 10px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 13.5px; }
 .asking-about { display: grid; gap: 4px; margin-bottom: 6px; }
@@ -1115,7 +1115,8 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .paste-copy { display: grid; gap: 8px; margin-top: 10px; }
 .reader { max-width: 760px; }
 .reader-copy { margin-top: 6px; }
-.reader-body { font-size: 17px; line-height: 1.7; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 28px 32px; overflow-wrap: anywhere; }
+/* (Nothing in a saved page is drawn outside its panel.) */
+.reader-body { overflow: hidden; overflow: clip; font-size: 17px; line-height: 1.7; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 28px 32px; overflow-wrap: anywhere; }
 .reader-body h2 { font-size: 20px; margin-top: 10px; }
 .reader-body blockquote { margin: 0; padding-left: 14px; border-left: 3px solid var(--line-strong); color: var(--muted); }
 .reader-body pre { padding: 12px 14px; border-radius: 8px; background: var(--surface-2); overflow-x: auto; font-size: 14px; line-height: 1.5; }
@@ -1129,6 +1130,24 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .note-mark-tip { position: fixed; z-index: 53; max-width: 280px; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); font-size: 13px; line-height: 1.4; pointer-events: none; white-space: pre-wrap; }
 @media (max-width: 700px) { .reader-body { padding: 18px 16px; } }
 
+/* The page as it looks (OV3): in a frame of its own, which scrolls by itself. Its paper is white whatever the app's colours. */
+.reader.as-original { max-width: none; }
+.reader-body[hidden] { display: none; }
+.original { display: grid; gap: 8px; }
+.original-frame { width: 100%; height: max(380px, calc(100vh - 150px)); border: 1px solid var(--line-strong); border-radius: var(--radius); background: #fff; color-scheme: light; }
+.original:focus { outline: none; }
+.original:focus-visible .original-frame { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* What is said of the page stays in view, at the window's foot, under the buttons by a selection (40). */
+.original-foot { position: fixed; bottom: 16px; z-index: 39; display: grid; gap: 8px; justify-items: center; padding: 0 12px; pointer-events: none; }
+@media (max-width: 700px) { html:has(.lesson-rail) .original-foot { bottom: 84px; } }
+.original-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); font-size: 14px; width: 100%; max-width: 720px; pointer-events: auto; box-shadow: 0 8px 24px rgb(0 0 0 / 0.22); }
+.original-bar > span { flex: 1; min-width: 0; }
+.original-bar > .original-address { flex-basis: 260px; }
+.original-address { overflow-wrap: anywhere; }
+.original-address strong { display: block; font-size: 16px; }
+.original-gone { display: grid; gap: 12px; justify-items: start; }
+.original-not-in-copy { transform: translateY(-100%); max-width: 320px; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); font-size: 13px; line-height: 1.4; }
+
 /* A passage pointed out in the reader */
 .reader-body .reader-found { background: var(--accent-soft); box-shadow: -10px 0 0 var(--accent-soft), 10px 0 0 var(--accent-soft); border-radius: 2px; }
 
@@ -1138,6 +1157,13 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .reader-body figure figcaption { font-size: 14px; }
 .reader-body .reader-formula { display: block; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
 .reader-body .katex-display { margin: 0.4em 0; }
+
+/* Tables in the reader (OV4): as wide as they need, scrolling on their own */
+.reader-body .reader-table { overflow-x: auto; overflow-wrap: break-word; }
+.reader-table table { border-collapse: collapse; font-size: 15px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.reader-table caption { padding-bottom: 8px; text-align: left; font-size: 14px; color: var(--muted); }
+.reader-table th, .reader-table td { max-width: 24em; border: 1px solid var(--line-strong); padding: 6px 10px; text-align: left; vertical-align: top; white-space: pre-line; }
+.reader-table th { background: var(--surface-2); font-weight: 600; }
 
 /* Research spaces (RS1) */
 .space-new { max-width: 720px; }
@@ -1295,7 +1321,7 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .workspace .space-tutor .tutor-welcome { overflow-y: auto; }
 .space-notes { display: grid; gap: 12px; }
 /* The space's notebook fills the panel above its "Open the full notebook" button, its footer at the bottom of it. */
-.space-notes:has(> .notebook.with-foot) { display: flex; flex-direction: column; }
+.space-notes:not([hidden]):has(> .notebook.with-foot) { display: flex; flex-direction: column; }
 .space-notes > .notebook.with-foot { min-height: 0; flex: 1 0 auto; }
 .space-notes[hidden], .space-side-body > [hidden], .workspace .tutor[hidden] { display: none; }
 @media (min-width: 561px) { .depth-cards.levels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

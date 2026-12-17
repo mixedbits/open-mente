@@ -7,6 +7,9 @@ import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
+import { OriginalPage, type PageNote } from "./OriginalPage.tsx";
+import { keepOpeningAs, lettersOfCopy, opensAsOriginal, quoteForFrame, sectionQuotes, wordsInCopy, type WindowPlace } from "./originalPage.ts";
+import { blockHolds, blockOfHighlight, ReaderTable, spanInTable } from "./ReaderTable.tsx";
 import type { Note, NoteSummary, Snapshot } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -19,16 +22,27 @@ const published = (p: string | null) => {
 const squash = (t: string) => t.replace(/\s+/g, " ").trim();
 
 /**
- * Where each saved passage is marked: in the first block that contains it, once (a short phrase
- * isn't marked everywhere it occurs). A passage that runs across blocks isn't marked; it is still
- * in the notebook.
+ * Where each saved passage is marked: in the block it was highlighted in, as far as the words around
+ * it tell (a table's "Yes" or "1990" is often elsewhere too), else in the first block that contains
+ * it, once. A passage that runs across blocks isn't marked; it is still in the notebook. A table's
+ * spans are places in its caption and cells, one after the other (`ReaderTable`).
  */
-function placeMarks(blocks: Snapshot["blocks"], quotes: string[]): Map<number, [number, number][]> {
+function placeMarks(blocks: Snapshot["blocks"], highlights: NoteSummary[]): Map<number, [number, number][]> {
   const at = new Map<number, [number, number][]>();
-  for (const q of quotes) {
+  for (const h of highlights) {
+    const q = squash(h.quote ?? "");
     if (q.length < 3) continue;
-    for (let i = 0; i < blocks.length; i++) {
+    const anchor = h.origin?.anchor ?? null;
+    const likely = blockOfHighlight(blocks, q, anchor);
+    const order = blocks.map((_, i) => i);
+    for (const i of likely === null ? order : [likely, ...order]) {
       const block = blocks[i]!;
+      if (block.type === "table") {
+        const span = spanInTable(block, q, anchor);
+        if (!span) continue;
+        at.set(i, [...(at.get(i) ?? []), span]);
+        break;
+      }
       // Beside formulas a plain dollar sign is stored as "\$" and shown (so selected) as "$".
       const stored = block.math ? q.replace(/(^|[^\\$])\$(?=\d)/g, "$1\\$") : q;
       const found = [q, stored].map((t) => ({ t, from: block.text.indexOf(t) })).find((x) => x.from >= 0);
@@ -44,10 +58,13 @@ function placeMarks(blocks: Snapshot["blocks"], quotes: string[]): Map<number, [
 // An escaped dollar is matched first and left alone, so no lookbehind is needed (older webviews lack it).
 const FORMULA = /(\\\$)|(\$\$[^$]+\$\$|\$(?:\\.|[^$\\\n])+\$)/g;
 
+/** The most a formula from a page may move or stretch a part of itself. */
+const MAX_FORMULA_EM = 12;
+
 function Formula({ tex, display }: { tex: string; display: boolean }) {
   let html = "";
   try {
-    html = katex.renderToString(tex, { throwOnError: false, displayMode: display });
+    html = katex.renderToString(tex, { throwOnError: false, displayMode: display, maxSize: MAX_FORMULA_EM });
   } catch {
     html = "";
   }
@@ -104,6 +121,16 @@ function rendered(block: Snapshot["blocks"][number], spans: [number, number][] |
     if (pos < end) out.push(plain(text.slice(pos, end)));
   }
   return out;
+}
+
+/** Reader (the clean copy) or Original (the page as it looks, OV3). */
+function ViewSwitch({ original, onPick }: { original: boolean; onPick: (original: boolean) => void }) {
+  return (
+    <div className="segmented" role="tablist" aria-label="How to show the page">
+      <button type="button" role="tab" aria-selected={!original} className={original ? "" : "active"} onClick={() => onPick(false)}>Reader</button>
+      <button type="button" role="tab" aria-selected={original} className={original ? "active" : ""} onClick={() => onPick(true)}>Original</button>
+    </div>
+  );
 }
 
 /**
@@ -166,6 +193,13 @@ export function Reader({
       })
       .catch(() => {});
   const body = useRef<HTMLDivElement | null>(null);
+  /** The page as it looks is asked for; it shows when the copy has it. */
+  const [wantsOriginal, setWantsOriginal] = useState(opensAsOriginal);
+  const original = wantsOriginal && !!data?.snapshot.original;
+  /** Where words were selected on the original that the saved copy doesn't have. */
+  const [notInCopy, setNotInCopy] = useState<WindowPlace | null>(null);
+  /** A note picked in the notebook beside the original: its passage is gone to. */
+  const [askedNote, setAskedNote] = useState<{ id: number; quote: string; seq: number } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -227,23 +261,23 @@ export function Reader({
     const lines = find.split("\n").filter((l) => l.trim());
     for (const probe of [lines[0]?.slice(0, 200), lines[0]?.slice(0, 60), lines[1]?.slice(0, 200)]) {
       if (!probe || probe.length < 12) continue;
-      const at = data.snapshot.blocks.findIndex((b) => b.text.includes(probe));
+      const at = data.snapshot.blocks.findIndex((b) => blockHolds(b, probe));
       if (at >= 0) return at;
     }
-    return lines[0] ? data.snapshot.blocks.findIndex((b) => b.text.includes(lines[0]!)) : -1;
+    return lines[0] ? data.snapshot.blocks.findIndex((b) => blockHolds(b, lines[0]!)) : -1;
   })();
   const loaded = !!data;
   useEffect(() => {
     // Asked for a section instead: that wins over a passage found earlier.
-    if (found < 0 || (goto && goto.block !== null)) return;
+    if (original || found < 0 || (goto && goto.block !== null)) return;
     const el = body.current?.children[found];
     el?.scrollIntoView({ block: "center" });
-  }, [found, goto?.seq]);
+  }, [found, goto?.seq, original]);
   // A section picked in a space's contents: the block it starts at goes to the top.
   useEffect(() => {
-    if (!goto || goto.block === null || !loaded) return;
+    if (original || !goto || goto.block === null || !loaded) return;
     (body.current?.children[goto.block] ?? body.current)?.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [goto?.seq, loaded]);
+  }, [goto?.seq, loaded, original]);
   useEffect(() => {
     if (marksVersion && data) void readHighlights(data.source.goalSlug);
   }, [marksVersion]);
@@ -262,6 +296,43 @@ export function Reader({
     highlights.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor })),
     { paint: false, onOpen: (noteId) => (onOpenNote ? onOpenNote(noteId) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId, openSeq: n.openSeq + 1 }))), version: copyVersion },
   );
+
+  // The original (OV3): its notes and what to go to, in the words its frame looks for.
+  const copy = useMemo(() => lettersOfCopy(data?.snapshot.blocks ?? []), [data]);
+  const pageNotes = useMemo(
+    () => highlights.map((n): PageNote => ({ id: n.id, quote: quoteForFrame(copy, n.quote ?? ""), words: n.origin?.by === "tutor" ? "" : n.text.trim() })),
+    [highlights, copy],
+  );
+  const goesTo = (() => {
+    if (askedNote) return { quotes: [askedNote.quote], seq: askedNote.seq };
+    const seq = goto?.seq ?? 0;
+    if (goto && goto.block !== null) return { quotes: sectionQuotes(copy.blocks, goto.block), seq };
+    return find ? { quotes: [quoteForFrame(copy, find)], seq } : null;
+  })();
+  // Asked for from outside since: that wins over a note picked earlier.
+  useEffect(() => setAskedNote(null), [goto?.seq, find]);
+  function show(asOriginal: boolean) {
+    setWantsOriginal(asOriginal);
+    keepOpeningAs(asOriginal);
+    setPick(null);
+    setNotInCopy(null);
+  }
+  function selectOnOriginal(selection: { text: string; place: WindowPlace } | null) {
+    setPick(null);
+    setNotInCopy(null);
+    // A letter or two is nothing to ask about.
+    if (!selection || squash(selection.text).length < 3) return;
+    // What the frame says is a claim: the words used are the copy's own.
+    const words = wordsInCopy(copy, selection.text);
+    if (!words) return setNotInCopy(selection.place);
+    setPick({ text: squash(words.join(" ")).slice(0, 4000), y: Math.max(8, selection.place.top - 40), ...selection.place });
+  }
+  // Back in the reader for a note's words the original doesn't show.
+  useEffect(() => {
+    if (!original && askedNote) noteMarks.reveal(askedNote.id);
+  }, [original]);
+
+  const openNote = (noteId: number) => (onOpenNote ? onOpenNote(noteId) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId, openSeq: n.openSeq + 1 })));
 
   /** A note on a passage was saved (NB5): it is marked in the text, and the notebook beside it shows it. */
   function noted({ doc: _doc, ...note }: Note) {
@@ -296,17 +367,18 @@ export function Reader({
     );
   }
   const { source, snapshot } = data;
-  const marks = placeMarks(snapshot.blocks, highlights.map((h) => squash(h.quote ?? "")));
+  const marks = placeMarks(snapshot.blocks, highlights);
   const when = published(snapshot.published);
   const at = (i: number) => (i === found && !(goto && goto.block !== null) ? "reader-found" : undefined);
   return (
-    <section className={`page reader ${notes.open ? "with-notes" : ""}`}>
+    <section className={`page reader ${notes.open ? "with-notes" : ""} ${original ? "as-original" : ""}`}>
       <div className="page-head">
         <div className="head-row">
           {!embedded && <button type="button" className="btn ghost small" onClick={onBack}>← Back</button>}
+          {snapshot.original && <ViewSwitch original={original} onPick={show} />}
           <span className="row-end">
             {!embedded && highlights.length > 0 && <button type="button" className="btn ghost small" onClick={onNotebooks}>{highlights.length === 1 ? "1 highlight" : `${highlights.length} highlights`} in your notebook</button>}
-            {source.url && <a className="btn ghost small" href={source.url} target="_blank" rel="noreferrer noopener">Open the original</a>}
+            {source.url && <a className="btn ghost small" href={source.url} target="_blank" rel="noreferrer noopener">Open on the web</a>}
             {!embedded && notebookId && <button type="button" className="btn secondary small" onClick={() => setNotes((n) => ({ ...n, open: !n.open }))}>Notes</button>}
           </span>
         </div>
@@ -319,11 +391,30 @@ export function Reader({
             // Text the learner pasted (often because the page couldn't be downloaded) isn't replaced without asking.
             <ConfirmButton className="link" disabled={busy} skip={snapshot.via !== "paste"} ask="Replace the text you pasted with a copy downloaded from the link?" yes="Replace it" onConfirm={() => void refresh()}>{busy ? "Saving a new copy…" : "Save a new copy"}</ConfirmButton>
           )}
+          {!snapshot.original && snapshot.via === "link" && " Save a new copy to see the page as it looks."}
         </p>
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
-      <div className="panel reader-body" ref={body}>
+      {original && (
+        <OriginalPage
+          key={`${source.id}:${snapshot.retrievedAt}`}
+          src={api.originalPageUrl(source.id, snapshot.retrievedAt)}
+          title={snapshot.title}
+          notes={pageNotes}
+          find={goesTo}
+          onSelect={selectOnOriginal}
+          onOpenNote={openNote}
+          onShowInReader={() => show(false)}
+        />
+      )}
+      {original && notInCopy && (
+        <p className="ask-selection original-not-in-copy" role="status" style={{ left: Math.max(8, Math.min(notInCopy.x - 160, window.innerWidth - 336)), top: Math.max(90, notInCopy.top - 8) }}>
+          These words aren't in your saved copy, which leaves some of a page out, so they can't be asked about or noted.
+        </p>
+      )}
+      <div className="panel reader-body" ref={body} hidden={original}>
         {snapshot.blocks.map((b, i) => {
+          if (b.type === "table") return <ReaderTable key={i} className={at(i)} block={b} spans={marks.get(i)} render={(text, spans) => rendered({ ...b, text }, spans)} />;
           const text = rendered(b, marks.get(i));
           if (b.type === "figure") {
             return (
@@ -413,6 +504,10 @@ export function Reader({
               notFound={new Set(noteMarks.missing)}
               onShow={(note) => {
                 // A passage of this copy: brought into view here.
+                if (original && note.quote && note.origin?.kind === "resource" && note.origin.resourceId === data?.source.id) {
+                  setAskedNote((a) => ({ id: note.id, quote: quoteForFrame(copy, note.quote!), seq: (a?.seq ?? 1_000_000) + 1 }));
+                  return;
+                }
                 if (note.origin?.kind === "resource" && note.origin.resourceId === data?.source.id && noteMarks.reveal(note.id)) return;
                 return "That passage isn't in this document: open it from the Notebooks page.";
               }}

@@ -165,7 +165,8 @@ export function copySpaceSections(store: Store, spaceId: string, goalId: string,
       kept.join("; "),
     );
     const copy = Number(lastInsertRowid);
-    // The same saved copy, figures included: read here, never fetched again.
+    // The same saved copy, figures included: read here, never fetched again. Without the page as it looked, which can be
+    // 25 MB and is in the space.
     store.db.run(
       "INSERT INTO snapshots (source_id, url, title, byline, site, published, retrieved_at, via, blocks, words) SELECT ?, url, title, byline, site, published, retrieved_at, via, blocks, words FROM snapshots WHERE source_id = ?",
       copy,

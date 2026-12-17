@@ -60,12 +60,12 @@ describe("the reader (RD1)", () => {
       { type: "item", text: "Term: explained" },
     ]);
     expect(texts("<blockquote>Bare quote with <em>emphasis</em> and more.<br>Second line <cite>Author</cite></blockquote>")).toEqual([{ type: "quote", text: "Bare quote with emphasis and more. Second line Author" }]);
-    // Code and captions inside figures; table rows as lines; line breaks keep words apart.
+    // Code and captions inside figures; a table as Markdown; line breaks keep words apart.
     expect(texts('<figure class="highlight"><pre><code>x = 1\n  y = 2</code></pre><figcaption>Listing 1</figcaption></figure>')).toEqual([
       { type: "code", text: "x = 1\n  y = 2" },
       { type: "paragraph", text: "Listing 1" },
     ]);
-    expect(texts("<table><thead><tr><th>Name</th><th>Age</th></tr></thead><tbody><tr><td>Bob</td><td>12</td></tr></tbody></table>").map((b) => b.text)).toEqual(["Name | Age", "Bob | 12"]);
+    expect(texts("<table><thead><tr><th>Name</th><th>Age</th></tr></thead><tbody><tr><td>Bob</td><td>12</td></tr></tbody></table>").map((b) => b.text)).toEqual(["| Name | Age |\n|---|---|\n| Bob | 12 |"]);
     expect(texts("<p>Line one<br>Line two</p>").map((b) => b.text)).toEqual(["Line one Line two"]);
     expect(texts("<dl><dt>Term1</dt><dd>Def one</dd></dl>").map((b) => b.text)).toEqual(["Term1", "Def one"]);
   });
@@ -139,6 +139,12 @@ describe("the reader (RD1)", () => {
     // Saving again replaces the images.
     await addFromLink(store, g.id, "https://papers.test/html/1234v1", net);
     expect(store.db.all("SELECT seq FROM snapshot_images WHERE source_id = ?", source.id)).toHaveLength(1);
+  });
+
+  it("keeps a figure put in with <object>, as arXiv's drawings are", () => {
+    const figure = '<figure><object type="image/svg+xml" data="/fig3.svg" width="300"></object><figcaption>Figure 3: attention.</figcaption></figure>';
+    const a = extractArticle(PAGE.replace("<h2>The key fact</h2>", `${figure}<h2>The key fact</h2>`), "https://www.example.org/posts/symmetric");
+    expect(a.blocks).toContainEqual({ type: "figure", text: "", src: "https://www.example.org/fig3.svg" });
   });
 
   it("reads a page in the encoding it names for itself, and stops at the size limit however much is sent", async () => {

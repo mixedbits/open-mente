@@ -14,6 +14,7 @@ import { planBuildsFor } from "./planner/builds.ts";
 import { planBuilder } from "./planner/run-build.ts";
 import { whyNotStudyable } from "./api/session.ts";
 import { SessionScheduler } from "./session/scheduler.ts";
+import { webFetch } from "./library/safe-fetch.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
 import { worksheetBuilder } from "./api/worksheet-make.ts";
 import { UsageLedger } from "./usage/ledger.ts";
@@ -36,6 +37,7 @@ import { join } from "node:path";
  *   OPENMENTE_WEB_DIR               directory with the built web UI
  *   OPENMENTE_EXIT_ON_STDIN_CLOSE   "1" = exit when stdin closes (desktop sidecar: dies with its parent)
  *   OPENMENTE_QUEUE_GAP_MS          how long the queue rests between builds, in ms (default 5000; the e2e run uses 0)
+ *   OPENMENTE_TEST_LOCAL_PAGES      "1" = pages served by this computer itself can be saved (only the e2e run, which serves its own)
  *
  * Prints exactly one line `OPENMENTE_READY {"port":N,"version":"…"}` on stdout once listening.
  * The desktop shell waits for that line before showing the UI.
@@ -106,7 +108,7 @@ const phone = new PhoneLinks({
   questions: (id) => phoneQuestions(store, id),
   // Whether a photo can be read or graded here (PH9): by a model that can see it.
   sees: async (role) => (await visionChain(await loadConfig(home), role, { openrouter: openrouterPrices })).length > 0, ...(process.env.OPENMENTE_PHONE_HOST ? { address: () => process.env.OPENMENTE_PHONE_HOST ?? null } : {}) });
-const server = createGateway({ phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
+const server = createGateway({ fetchPage: webFetch({ loopback: process.env.OPENMENTE_TEST_LOCAL_PAGES === "1" }), phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 self = `http://127.0.0.1:${bound}`;
 

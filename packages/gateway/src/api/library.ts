@@ -1,9 +1,12 @@
+import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { appealAssessment, assessSource, VETTING_RUBRIC, vettingQuestion } from "../library/vetting.ts";
 import { addSource, confirmSource, deleteSource, getSource, listSources, SourceInputSchema, suggestSources, updateSource } from "../library/library.ts";
-import { addFromLink, getSnapshot, pasteSnapshot, ReaderError, refreshSnapshot, snapshotImage, snapshotInfos, type Fetch } from "../library/reader.ts";
+import { isDrawable } from "../library/original.ts";
+import { FRAME_SCRIPT } from "../library/original-script.ts";
+import { addFromHtml, addFromLink, getSnapshot, MAX_PAGE_BYTES, pasteSnapshot, ReaderError, refreshSnapshot, snapshotImage, snapshotInfos, snapshotOriginal, type Fetch } from "../library/reader.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { estimateSuggestSources, estimateVetting, featureUsage, LIBRARY_FEATURES } from "../usage/features.ts";
@@ -43,16 +46,58 @@ function suggestFailed(err: unknown): never {
   throw err;
 }
 
+const UrlSchema = z.string().trim().min(1).max(2000);
+
+async function addLink(deps: LibraryApiDeps, store: Store, goalId: string, req: IncomingMessage) {
+  const { url } = z.strictObject({ url: UrlSchema }).parse(await readJsonBody(req));
+  return addFromLink(store, goalId, url, deps.fetchPage);
+}
+
+async function addHandedPage(deps: LibraryApiDeps, store: Store, goalId: string, req: IncomingMessage) {
+  const { url, html } = z.strictObject({ url: UrlSchema, html: z.string().min(1) }).parse(await readJsonBody(req, MAX_PAGE_BODY));
+  return addFromHtml(store, goalId, url, html, deps.fetchPage);
+}
+
 /** Pasted text can be long: allow more than the default 64 KB body. */
 const MAX_BODY = 400 * 1024;
+
+/** A page's HTML, written as JSON: its quotes and line ends take two characters each. */
+export const MAX_PAGE_BODY = 2 * MAX_PAGE_BYTES + 64 * 1024;
+
+/**
+ * A saved page as it looked (OV2, D135), for the app's frame. The headers hold wherever it is opened, by its address
+ * too: it has no origin, reaches no network, and runs one script, the app's own, by a nonce made for this answer.
+ */
+function sendOriginal(res: ServerResponse, html: string): void {
+  const nonce = randomBytes(18).toString("base64");
+  const policy = [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}'`,
+    "style-src 'unsafe-inline'",
+    "img-src data:",
+    "font-src data:",
+    "form-action 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'self'",
+    "sandbox allow-scripts",
+  ];
+  res.writeHead(200, {
+    "content-type": "text/html; charset=utf-8",
+    "content-security-policy": policy.join("; "),
+    "x-content-type-options": "nosniff",
+    "cache-control": "no-store",
+    "referrer-policy": "no-referrer",
+  });
+  res.end(`${html}<script nonce="${nonce}">${FRAME_SCRIPT}</script></body></html>`);
+}
 
 /**
  * The learner's library (N1): `/api/goals/:id/library` (list, add), `/api/goals/:id/library/suggest`
  * (the tutor proposes sources), `/api/library/:id` (replace), `/api/library/:id/confirm|delete`.
  */
 export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/library(\/suggest|\/link)?$/.exec(path);
-  const one = /^\/api\/library\/(\d+)(?:\/(confirm|delete|assess|assess\/appeal|snapshot))?$/.exec(path);
+  const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/library(\/suggest|\/link|\/page)?$/.exec(path);
+  const one = /^\/api\/library\/(\d+)(?:\/(confirm|delete|assess|assess\/appeal|snapshot|original))?$/.exec(path);
   const image = /^\/api\/library\/(\d+)\/snapshot\/image\/(\d+)$/.exec(path);
   if (!goalRoute && !one && !image) return false;
   const { store } = deps;
@@ -62,7 +107,8 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
   // else: it can't run scripts or load anything, even when opened on its own (an SVG, say).
   if (image) {
     const img = method === "GET" ? snapshotImage(store, Number(image[1]), Number(image[2])) : null;
-    if (!img) throw new HttpError(404, "not_found", "That image isn't saved.");
+    // Asked here too: copies saved before have figures that were never looked at (OV2).
+    if (!img || !isDrawable(img.type, img.data)) throw new HttpError(404, "not_found", "That image isn't saved.");
     res.writeHead(200, {
       "content-type": img.type,
       "content-length": img.data.length,
@@ -71,6 +117,13 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     });
     res.end(img.data);
+    return true;
+  }
+  // GET /api/library/:id/original — the page as it looked.
+  if (one && one[2] === "original" && method === "GET") {
+    const html = snapshotOriginal(store, Number(one[1]));
+    if (!html) throw new HttpError(404, "not_found", "The original of this page isn't saved.");
+    sendOriginal(res, html);
     return true;
   }
   try {
@@ -95,9 +148,9 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
         return true;
       }
       // POST /library/link { url } — save a web article as a resource with its snapshot (RD1). No model call.
-      if (goalRoute[2] === "/link" && method === "POST") {
-        const { url } = z.strictObject({ url: z.string().trim().min(1).max(2000) }).parse(await readJsonBody(req));
-        const { source, snapshot } = await addFromLink(store, goal.id, url, deps.fetchPage);
+      // POST /library/page { url, html } — the same, from the page as the desktop app's window has it (OV5).
+      if ((goalRoute[2] === "/link" || goalRoute[2] === "/page") && method === "POST") {
+        const { source, snapshot } = goalRoute[2] === "/page" ? await addHandedPage(deps, store, goal.id, req) : await addLink(deps, store, goal.id, req);
         sendJson(res, 201, { ...body(store, goal.id), saved: { sourceId: source.id, title: source.title, words: snapshot.words, site: snapshot.site, retrievedAt: snapshot.retrievedAt } });
         return true;
       }

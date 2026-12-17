@@ -7,7 +7,7 @@ import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { askTutor, CHECK_CHARS, checkUnderstanding, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
-import { addFromLink, extractArticle, fetchImages, fetchPage, pastedBlocks, ReaderError, sameLink, saveSnapshot, type Fetch } from "../library/reader.ts";
+import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { estimateCalls, estimatePlan, estimateSession, type EstimateContext } from "../usage/estimate.ts";
@@ -16,6 +16,7 @@ import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { withUsage } from "../usage/scope.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { MAX_PAGE_BODY } from "./library.ts";
 import { friendlyModelError } from "./setup.ts";
 
 /** How well the learner wants to understand it (D66): chosen when the space is made, changed from its page. */
@@ -26,6 +27,8 @@ const NewSpaceSchema = z.union([
   // A document read on the learner's side (a PDF or text file): its text, and what to call it.
   z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().min(400, "That document has too little text to study.").max(600_000), depth }),
 ]);
+/** A page as the desktop app's window has it (OV5): only its pictures and styles are downloaded. */
+const HandedPageSchema = z.strictObject({ url: z.string().trim().min(1).max(2000), html: z.string().min(1), depth });
 
 /** A turn with the tutor: a question, a selected passage to ask about, or a passage to have explained simply. */
 const TutorSchema = z
@@ -56,9 +59,7 @@ interface SpaceContext {
   res: ServerResponse;
 }
 
-type NewSpace = z.infer<typeof NewSpaceSchema>;
-type Article = ReturnType<typeof extractArticle>;
-type Images = Awaited<ReturnType<typeof fetchImages>>["images"];
+type NewSpace = z.infer<typeof NewSpaceSchema> | z.infer<typeof HandedPageSchema>;
 
 /**
  * Research spaces (RS1): `POST /api/spaces` (from a link or a document's text; no model is called),
@@ -144,7 +145,7 @@ function allLocal(refs: string[]): boolean {
 
 /** POST /api/spaces — a space from a link or a document's text. No model is called. */
 async function createSpace({ deps, store, home, req, res }: SpaceContext): Promise<void> {
-  const body = NewSpaceSchema.parse(await readJsonBody(req, 2_500_000));
+  const body = z.union([HandedPageSchema, NewSpaceSchema]).parse(await readJsonBody(req, MAX_PAGE_BODY));
   // The same link again is the space you already have, not a second one.
   const already = "url" in body ? spaceWithLink(store, sameLink, body.url) : null;
   if (already) {
@@ -155,7 +156,7 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
   const profile = store.currentLearner();
   if (!profile) throw new HttpError(409, "profile_required", "Set up your profile first.");
   // The page is read before anything is created: a link that can't be read leaves nothing behind.
-  const { article, images, url } = await readNewSpace(body, deps.fetchPage);
+  const { article, images, original, url } = await readNewSpace(body, deps.fetchPage);
   // Never more than the learner's study times add up to (rounded down to the half hour).
   const weekly = Math.floor((profile.slots.reduce((n, s) => n + s.minutes, 0) / 60) * 2) / 2;
   const slug = store.db.tx(() => {
@@ -171,23 +172,21 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
     const space = markSpace(store, goal.id);
     if (body.depth) chooseDepth(store, space, body.depth);
     const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: url ? "site" : "text", title: sourceTitle(article.title), url: url ? new URL(url).toString() : null, concepts: [] }));
-    saveSnapshot(store, source.id, article, url ? "link" : "paste", url, new Date(), images);
+    saveSnapshot(store, source.id, article, url ? "link" : "paste", url, new Date(), images, original);
     return goal.slug;
   });
   await writeGoalWorkspace(store, home, store.getGoal(slug).id);
   sendJson(res, 201, { slug });
 }
 
-/** What a new space is made from: the page at its link, downloaded with its pictures, or the text it was given. */
-async function readNewSpace(body: NewSpace, fetchPageImpl: Fetch | undefined): Promise<{ article: Article; images: Images; url: string | null }> {
+/** What a new space is made from: the page at its link, or the text it was given. */
+async function readNewSpace(body: NewSpace, fetchPageImpl: Fetch | undefined): Promise<ReadPage & { url: string | null }> {
   if (!("url" in body)) {
     const article = { title: body.title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text) };
-    return { article, images: [], url: null };
+    return { article, images: [], original: null, url: null };
   }
-  const url = body.url;
-  const read = extractArticle(await fetchPage(url, fetchPageImpl), url);
-  const fetched = await fetchImages(read.blocks, url, fetchPageImpl);
-  return { article: { ...read, blocks: fetched.blocks }, images: fetched.images, url };
+  const page = "html" in body ? await readHandedPage(body.html, body.url, fetchPageImpl) : await readLink(body.url, fetchPageImpl);
+  return { ...page, url: body.url };
 }
 
 /** A source's title is at least two characters long, and at most 300. */

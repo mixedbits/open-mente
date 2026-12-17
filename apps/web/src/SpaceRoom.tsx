@@ -8,6 +8,7 @@ import { PanelResizer, panelFitsBesideSidebar, useLessonPanel } from "./LessonPa
 import { NotebookPane } from "./Notebooks.tsx";
 import { Reader } from "./Reader.tsx";
 import { MaterialForm } from "./Space.tsx";
+import { usePageSaved } from "./SaveFromWindow.tsx";
 import { SpaceTutor, type TutorRequest } from "./SpaceTutor.tsx";
 import { SpaceGoals } from "./SpaceGoals.tsx";
 
@@ -87,6 +88,11 @@ export function SpaceRoom({
     void load();
     api.getGoalNotebook(goal.slug).then((b) => setNotebookId(b.notebook.id)).catch(() => {});
   }, [goal.slug]);
+  usePageSaved((saved) => {
+    if (saved.slug !== goal.slug) return;
+    setAdding(false);
+    void load();
+  });
 
   async function setLevel(depth: SpaceDepth["id"]) {
     setError(null);
@@ -142,6 +148,7 @@ export function SpaceRoom({
         <div className="panel">
           <MaterialForm
             submit="Add to this space"
+            saveTo={{ goal: goal.slug }}
             onSubmit={async (input) => {
               await api.addSpaceMaterial(goal.slug, input);
               setAdding(false);

@@ -20,6 +20,7 @@
     "@openclaw/ai": "^2026.11.12",
     "bidi-js": "1.1.0",
     "croner": "^11.0.1",
+    "htmlparser2": "10.1.0",
     "json5": "^2.2.3",
     "linkedom": "^0.18.15",
     "mathjax-full": "3.2.2",
