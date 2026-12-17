@@ -76,7 +76,11 @@ export interface Snapshot {
   via: "link" | "paste";
   blocks: SnapshotBlock[];
   words: number;
+  /** The page itself was saved with it, to be read as it looks (D135). */
+  original: boolean;
 }
+/** Where the saved page is served from, for its frame. `version`: as for figures. */
+export const originalPageUrl = (sourceId: number, version: string) => `/api/library/${sourceId}/original?v=${encodeURIComponent(version)}`;
 export interface SavedArticle {
   sourceId: number;
   title: string;
