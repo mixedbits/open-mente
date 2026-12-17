@@ -82,8 +82,7 @@ export interface MixUpGroup {
 export interface SetUpState {
   running: boolean;
   error: string | null;
-  finishedAt: string | null;
-  /** A subject, or (no id) the goal whose concepts are being placed in subjects. */
+  /** Null while yours waits. A subject, or (no id) the goal whose concepts are being placed in subjects. */
   now: { subfieldId: string | null; name: string; step: "placing" | "writing" | "matching" } | null;
   waiting: string[];
   done: number;

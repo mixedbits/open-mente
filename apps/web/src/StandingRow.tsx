@@ -4,7 +4,7 @@ import * as api from "./api.ts";
 import type { Estimate, ExamReady, StandingDiversity, StandingEntry, StandingExamView, StandingGap, StandingRung, StandingSubfield } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
 import type { StandingExamStart } from "./StandingExam.tsx";
-import { isConfirmed, levelName, nextAction, progressOf, reached, type RowAction, type SetUpStatus } from "./standingRows.ts";
+import { canSetUp, isConfirmed, levelName, nextAction, progressOf, reached, type RowAction, type SetUpStatus } from "./standingRows.ts";
 
 interface Props {
   s: StandingSubfield;
@@ -85,14 +85,7 @@ function noProgressText(s: StandingSubfield): string {
 
 /** The button for what a row offers, with its cost where a model is used. */
 function ActionButton({ s, action, examEstimate, setUpEstimate, onSetUp, onExam, onGoal }: Props & { action: RowAction }) {
-  if (action.kind === "set-up") {
-    return (
-      <span className="standing-action">
-        <button type="button" className="btn secondary small" aria-describedby={nameId(s)} onClick={() => onSetUp(s.id)}>{action.again ? "Try again" : "Set up"}</button>
-        <EstimateNote estimate={setUpEstimate} />
-      </span>
-    );
-  }
+  if (action.kind === "set-up") return <SetUpButton s={s} again={action.again} estimate={setUpEstimate} onSetUp={onSetUp} />;
   if (action.kind === "plan") return <PlanGoal s={s} gap={action.gap} onGoal={onGoal} />;
   if (action.kind === "continue-exam") {
     return <button type="button" className="btn small" aria-describedby={nameId(s)} onClick={() => onExam({ id: action.exam.id })}>{action.exam.kind === "original_work" ? "Continue the work" : "Continue the exam"}</button>;
@@ -104,6 +97,20 @@ function ActionButton({ s, action, examEstimate, setUpEstimate, onSetUp, onExam,
         {originalWork ? "Start the original work" : "Take the exam"}
       </button>
       <EstimateNote estimate={examEstimate} />
+    </span>
+  );
+}
+
+function SetUpButton({ s, again, estimate, onSetUp }: { s: StandingSubfield; again: boolean; estimate: Estimate | undefined; onSetUp: (id: string) => void }) {
+  function press() {
+    // The button goes away: the keyboard stays on its row, which says how it goes.
+    document.getElementById(nameId(s))?.closest("button")?.focus();
+    onSetUp(s.id);
+  }
+  return (
+    <span className="standing-action">
+      <button type="button" className="btn secondary small" aria-describedby={nameId(s)} onClick={press}>{again ? "Try again" : "Set up"}</button>
+      <EstimateNote estimate={estimate} />
     </span>
   );
 }
@@ -130,7 +137,7 @@ function PlanGoal({ s, gap, onGoal }: { s: StandingSubfield; gap: StandingGap; o
   );
 }
 
-function Details({ s, ready, gap, diversity, setUp, action, onGoal }: Props & { action: RowAction | null }) {
+function Details({ s, ready, gap, diversity, setUp, setUpEstimate, action, onSetUp, onGoal }: Props & { action: RowAction | null }) {
   const uncovered = gap?.entries.filter((e) => !e.inGoals).length ?? 0;
   return (
     <>
@@ -139,6 +146,8 @@ function Details({ s, ready, gap, diversity, setUp, action, onGoal }: Props & { 
       </p>
       {setUp?.kind === "needed" && <p>Set it up to write the topics of its levels, or to count your newest concepts on them.</p>}
       {setUp?.kind === "failed" && <p className="error-text">It couldn't be set up: {setUp.message}</p>}
+      {/* (The row has room for one button: an exam takes it.) */}
+      {canSetUp(setUp) && action?.kind !== "set-up" && <SetUpButton s={s} again={setUp?.kind === "failed"} estimate={setUpEstimate} onSetUp={onSetUp} />}
       {s.standing?.ahead && <p>Ahead: the {s.standing.ahead} topics are done already. That level is yours once the ones before it are reached.</p>}
       {s.standing?.rusty && <p>Needs review: your recent work has slipped below this level. Reviews bring it back.</p>}
       {gap && gap.entries.length > 0 && (

@@ -58,15 +58,18 @@ export function setUpStatus(id: string, toSetUp: readonly string[], prepare: Set
   return failed ? { kind: "failed", message: failed } : { kind: "needed" };
 }
 
+/** Whether there is a button to press for it: not while it is being done, or waits. */
+export const canSetUp = (setUp: SetUpStatus | null): boolean => setUp?.kind === "needed" || setUp?.kind === "failed";
+
 /** The one thing a row offers to do next; null when there is only studying to go on with. */
 export type RowAction = { kind: "continue-exam"; exam: LatestExam } | { kind: "set-up"; again: boolean } | { kind: "exam"; ready: Extract<ExamReady, { rung: number }> } | { kind: "plan"; gap: StandingGap };
 
-/** An exam under way, then setting the subject up (what its level says isn't whole until then), then an exam that can be taken, then a goal for topics no goal covers yet. */
+/** An exam under way, then one that can be taken, then setting the subject up, then a goal for topics no goal covers yet. */
 export function nextAction(ready: ExamReady | undefined, latest: LatestExam | undefined, gap: StandingGap | undefined, setUp: SetUpStatus | null = null): RowAction | null {
   if (latest?.status === "open" || latest?.status === "grading") return { kind: "continue-exam", exam: latest };
-  if (setUp?.kind === "needed" || setUp?.kind === "failed") return { kind: "set-up", again: setUp.kind === "failed" };
-  if (setUp) return null;
   if (ready && ready.rung !== null) return { kind: "exam", ready };
+  if (canSetUp(setUp)) return { kind: "set-up", again: setUp?.kind === "failed" };
+  if (setUp) return null;
   if (gap?.entries.some((e) => !e.inGoals)) return { kind: "plan", gap };
   return null;
 }

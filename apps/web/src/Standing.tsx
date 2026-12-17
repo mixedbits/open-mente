@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { MixUpGroup, StandingState, TranscriptFact } from "./api.ts";
 import { Connections } from "./Connections.tsx";
@@ -120,14 +120,21 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
   useEffect(() => void api.getTranscript().then(setFacts).catch(() => {}), []);
   const removeFact = (id: number) => void api.deleteTranscriptFact(id).then(setFacts).catch((e: Error) => setError(e.message));
 
-  const load = () =>
-    api
-      .getStanding()
+  // Answers can arrive out of order: one asked for before the latest shown is dropped.
+  const asked = useRef(0);
+  const shown = useRef(0);
+  const show = (answer: Promise<StandingState>) => {
+    const n = ++asked.current;
+    return answer
       .then((s) => {
+        if (n < shown.current) return;
+        shown.current = n;
         setState(s);
         setError(null);
       })
       .catch((e: Error) => setError(e.message));
+  };
+  const load = () => show(api.getStanding());
   useEffect(() => void load(), []);
   // While subjects are being set up, look again every second or so.
   // An interval, not a timeout per answer: a failed check mustn't stop the polling.
@@ -141,8 +148,7 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
   }, [running]);
 
   const setUp = (subfieldId?: string) => {
-    setError(null);
-    api.setUpSubjects(subfieldId).then(setState).catch((e: Error) => setError(e.message));
+    void show(api.setUpSubjects(subfieldId));
   };
 
   return (

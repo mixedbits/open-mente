@@ -42,17 +42,18 @@ describe("a subject's row", () => {
     expect(nextAction(notReady, undefined, gap(true))).toBeNull();
   });
 
-  it("says where setting it up stands, and offers that before an exam", () => {
-    const idle: SetUpState = { running: false, error: null, finishedAt: null, now: null, waiting: [], done: 0, total: 0, failed: {} };
+  it("says where setting it up stands, and offers that after an exam", () => {
+    const idle: SetUpState = { running: false, error: null, now: null, waiting: [], done: 0, total: 0, failed: {} };
     expect(setUpStatus("a", [], idle)).toBeNull();
     expect(setUpStatus("a", ["a"], idle)).toEqual({ kind: "needed" });
     expect(setUpStatus("a", ["a"], { ...idle, failed: { a: "No answer." } })).toEqual({ kind: "failed", message: "No answer." });
     expect(setUpStatus("a", ["a"], { ...idle, running: true, waiting: ["a"], failed: { a: "No answer." } })).toEqual({ kind: "waiting" });
     expect(setUpStatus("a", ["a"], { ...idle, running: true, now: { subfieldId: "a", name: "Algebra", step: "writing" } })).toEqual({ kind: "now", text: "Writing its topics" });
     const ready: ExamReady = { rung: 1, name: "Middle school", originalWork: false };
-    expect(nextAction(ready, undefined, undefined, { kind: "needed" })).toEqual({ kind: "set-up", again: false });
-    expect(nextAction(ready, undefined, undefined, { kind: "failed", message: "" })).toEqual({ kind: "set-up", again: true });
-    expect(nextAction(ready, undefined, undefined, { kind: "waiting" })).toBeNull();
+    expect(nextAction(ready, undefined, undefined, { kind: "needed" })).toEqual({ kind: "exam", ready });
+    expect(nextAction(undefined, undefined, undefined, { kind: "needed" })).toEqual({ kind: "set-up", again: false });
+    expect(nextAction(undefined, undefined, undefined, { kind: "failed", message: "" })).toEqual({ kind: "set-up", again: true });
+    expect(nextAction(undefined, undefined, undefined, { kind: "waiting" })).toBeNull();
   });
 
   it("puts the furthest along first", () => {
