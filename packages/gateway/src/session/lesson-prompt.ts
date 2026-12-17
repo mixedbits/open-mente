@@ -2,6 +2,7 @@ import { DRAW_GRAPH_RULE, DRAW_VECTORS_RULE } from "./suggested.ts";
 import type { ConceptView, Goal } from "../state/store.ts";
 import { adultLevel, audienceLines, bandOf, youngChecksLine, type Band } from "../learner/band.ts";
 import { DRAWINGS_HELP } from "../draw/drawings.ts";
+import { GEOMETRY_HELP } from "../draw/geometry.ts";
 import { LESSON_BRIEF } from "./lesson-brief.ts";
 import { aboutLearnerLine } from "../learner/about.ts";
 import { mathPedagogy } from "./math-pedagogy.ts";
@@ -58,6 +59,7 @@ function pictureRules(fit: SubjectFit, hasFigures: boolean): (string | null)[] {
     hasFigures ? `- Figures from the learner's course document are listed (codes F1, F2, …, each with its page and caption). Use them: a figure that shows what a section explains (a diagram, a worked example, a plot) goes in that section's "figures", as its code, like ["F2"]. The app shows it above the section's text with its caption and page, as a textbook does, so write the section around it ("in the figure above, from page 12 of your document, …"). You can't see the figures: go by caption and page, and place only those that clearly belong. At most 2 a section, each figure once in the lesson; never a code that wasn't listed; "figures" is empty in the other sections.` : null,
     fit.vectors ? `- ${DRAW_VECTORS_RULE} ${inBody}.` : null,
     fit.graphs ? `- ${DRAW_GRAPH_RULE} ${inBody}, where the section is about what the graph shows.` : null,
+    fit.geometry ? `- Geometry figures. ${GEOMETRY_HELP} ${inBody}, where a figure shows what the section explains. A lesson about shapes, angles, area, perimeter, volume, surface area, circles, solids, constructions, transformations or a theorem of geometry has at least one figure: a formula is shown on the figure it measures (its sides, heights and radii labelled), not on its own.` : null,
     fit.counting ? `- Drawings for arithmetic and early algebra. ${DRAWINGS_HELP} For a student in grade 5 or below, a lesson about counting, adding, taking away, place value, skip counting or fractions has at least one.` : null,
   ];
 }
