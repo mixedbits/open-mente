@@ -25,7 +25,9 @@ describe("figures to move (GM4)", () => {
     // Under a title, the figure is lower on the page.
     const titled = geometryToMove(`title: A right triangle\n${TRIANGLE}`).movable!;
     expect(titled.points[0]!.page[1]).toBeCloseTo(movable!.points[0]!.page[1] + 30, 1);
-    expect(movable!.step).toBe(0.1);
+    // About 50 steps across: 0.05 for a figure 4 across, 0.1 for one 10 across.
+    expect(movable!.step).toBe(0.05);
+    expect(geometryToMove("A = (0, 0)\nB = (10, 0)\nsegment A B").movable!.step).toBe(0.1);
   });
 
   it("has nothing to move in solids, nets, or a figure with only constructed points", () => {
@@ -67,10 +69,11 @@ describe("figures to move (GM4)", () => {
     expect(still.alt).toContain("AB = 4 cm");
     expect(still.svg).toContain("area 6 cm²");
     expect(still.svg).toContain(">37°<");
-    // B moved from (4, 0) to (3, 0): AB is 3 cm, the angle at B 45°, the right angle at A still right.
+    // B moved from (4, 0) to (3, 0): AB is 3 cm; the angle at B, written 37° (36.87° as drawn), turned 8.13° to 45.1°;
+    // the right angle at A is still right.
     const moved = geometryToMove(TRIANGLE, readMoves("B:3,0")).drawing!;
     expect(moved.alt).toContain("AB = 3 cm");
-    expect(moved.svg).toContain(">45°<");
+    expect(moved.svg).toContain(">45.1°<");
     expect(moved.alt).toContain("a right angle at A");
     // A name stays; a number that isn't a measure (an area) is left out.
     expect(moved.alt).toContain("AC = b");
@@ -83,6 +86,20 @@ describe("figures to move (GM4)", () => {
     const kite = ["A = (0, 0)", "B = (2, 0)", "C = (0, 2)", "segment A B", "segment A C", "equal A B, A C"].join("\n");
     expect(geometryToMove(kite).drawing!.alt).toContain("are equal");
     expect(geometryToMove(kite, readMoves("B:3,0")).drawing!.alt).not.toContain("are equal");
+  });
+
+  it("keeps the labels of what a move didn't change, and scales the written numbers of what it did", () => {
+    const block = ["A = (0, 0)", "B = (4, 0)", "C = (1, 3)", "D = (6, 1)", "polygon A B C", "side A B: 8 cm", "angle B A C: 72°", "segment B D"].join("\n");
+    const apart = geometryToMove(block, readMoves("D:6,2")).drawing!;
+    expect(apart.alt).toContain("AB = 8 cm");
+    expect(apart.alt).toContain("angle BAC = 72°");
+    // The side drawn 4 long but labelled 8 cm, made 2 long: 4 cm. The angle at A (71.57° as drawn) opened to 90°: 90.4°.
+    const changed = geometryToMove(block, readMoves("B:2,0;C:0,3")).drawing!;
+    expect(changed.alt).toContain("AB = 4 cm");
+    expect(changed.alt).toContain("angle BAC = 90.4°");
+    // A point moved back where it was written: the figure as written, its area text and all.
+    const back = geometryToMove(TRIANGLE, readMoves("B:4,0")).drawing!;
+    expect(back.svg).toBe(geometryToMove(TRIANGLE).drawing!.svg);
   });
 
   it("reads only moves and frames within the figure's limits", () => {

@@ -678,7 +678,8 @@ export type Frame = [number, number, number, number];
  */
 interface PlaneView {
   frame?: Frame | null;
-  moved?: boolean;
+  /** The figure as written, when this one is moved: what its labels are measured against. */
+  asWritten?: Figure | null;
 }
 
 /** Where the plane figure is on its page: its frame, and a point (x, y) of it at (x0 + x·scale, y0 − y·scale). */
@@ -795,7 +796,7 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
     words.push("the Poincaré disk");
   }
 
-  const items = view.moved ? measuredItems(fig) : fig.items;
+  const items = view.asWritten ? measuredItems(fig, view.asWritten) : fig.items;
   for (const it of items) {
     const st = "style" in it ? it.style : { dashed: false, shaded: false };
     if (it.kind === "polygon") {
@@ -1238,26 +1239,36 @@ export function geometryIn(block: string): Drawn | null {
 // ——— Moving (GM4) ——————————————————————————————————————————————————————————————————————————
 
 /** A length as a label writes it: a number, with a unit after it or not ("8 cm", "4", "2.5 m"). */
-const LENGTH_LABEL = /^\d{1,4}(?:[.,]\d{1,4})?\s*(\p{L}{1,6}[²³]?)?$/u;
+const LENGTH_LABEL = /^(\d{1,4}(?:[.,]\d{1,4})?)\s*(\p{L}{1,6}[²³]?)?$/u;
 /** An angle as a label writes it: a number of degrees ("60°", "60"). */
-const ANGLE_LABEL = /^\d{1,3}(?:[.,]\d{1,2})?\s*°?$/;
+const ANGLE_LABEL = /^(\d{1,3}(?:[.,]\d{1,2})?)\s*°?$/;
 
 const measured = (v: number) => String(Math.round(v * 10) / 10);
+const written = (n: string) => Number(n.replace(",", "."));
 
-/** A label with a number in it, other than a plain measure, is wrong once the figure moves: left out. A name stays. */
+/** A label with a number in it, other than a plain measure, is wrong once what it labels changes: left out. A name stays. */
 const withoutNumbers = (label: string) => (/\d/.test(label) ? "" : label);
 
-/** A length's label on a moved figure: a number becomes the length measured, in the label's unit. */
-function measuredLength(label: string, value: number): string {
-  const m = LENGTH_LABEL.exec(label);
-  if (!m) return withoutNumbers(label);
-  return m[1] ? `${measured(value)} ${m[1]}` : measured(value);
+/** Whether a measure is the same as on the figure as written (null: it wasn't there to measure). */
+function unchanged(before: number | null, now: number): boolean {
+  return before !== null && Math.abs(now - before) <= 1e-9 * Math.max(1, Math.abs(before));
 }
 
-/** An angle's label on a moved figure: a number of degrees becomes the angle measured. */
-function measuredAngle(label: string, degrees: number): string {
-  if (!ANGLE_LABEL.test(label)) return withoutNumbers(label);
-  return `${measured(degrees)}°`;
+/** A length's label once moved: as written while the length is; else the number written, scaled as the length was. */
+function relabelLength(label: string, before: number | null, now: number): string {
+  if (unchanged(before, now)) return label;
+  const m = LENGTH_LABEL.exec(label);
+  if (!m || !before) return withoutNumbers(label);
+  const value = (written(m[1]!) * now) / before;
+  return m[2] ? `${measured(value)} ${m[2]}` : measured(value);
+}
+
+/** An angle's label once moved: as written while the angle is; else the degrees written, turned as the angle turned. */
+function relabelAngle(label: string, before: number | null, now: number): string {
+  if (unchanged(before, now)) return label;
+  const m = ANGLE_LABEL.exec(label);
+  if (!m || before === null) return withoutNumbers(label);
+  return `${measured(written(m[1]!) + now - before)}°`;
 }
 
 /** The angle at `o` between its arms to `a` and `c`, in degrees (0 to 180). */
@@ -1266,7 +1277,7 @@ function angleAt(a: Pt, o: Pt, c: Pt): number {
   return (Math.abs(Math.atan2(cross(u, v), dot(u, v))) * 180) / Math.PI;
 }
 
-/** Whether sides marked equal are still equal, or sides marked parallel still parallel. */
+/** Whether sides marked equal are equal, or sides marked parallel parallel. */
 function marksHold(it: Extract<Item, { kind: "marks" }>, fig: Figure): boolean {
   const sides = it.pairs.map(([a, b]) => sub(fig.points.get(b)!, fig.points.get(a)!));
   const first = sides[0]!;
@@ -1274,33 +1285,55 @@ function marksHold(it: Extract<Item, { kind: "marks" }>, fig: Figure): boolean {
   return sides.every((s) => Math.abs(cross(unit(s), unit(first))) < 0.01);
 }
 
-/**
- * A moved figure's marks and labels. What the writer wrote was true of the figure as written: once moved, a length's
- * or an angle's number is measured instead, another number is left out, and a mark that no longer holds (a right
- * angle, equal or parallel sides) isn't drawn.
- */
-function measuredItems(fig: Figure): Item[] {
+/** What a mark or label is of, the same on the figure as written and as moved: "side A B". */
+function itemKey(it: Item): string {
+  const extra = it.kind === "radius" && it.diameter ? " diameter" : "";
+  return `${it.kind} ${namesIn(it).join(" ")}${extra}`;
+}
+
+/** What a labelled item measures in a figure: a length, an angle in degrees, or whether a mark holds (1 or 0). Null for anything else. */
+function measureOf(it: Item, fig: Figure): number | null {
   const at = (n: string) => fig.points.get(n)!;
+  if (it.kind === "side") return len(sub(at(it.b), at(it.a)));
+  if (it.kind === "height") return len(sub(at(it.from), foot(at(it.from), at(it.a), at(it.b))));
+  if (it.kind === "angle" || it.kind === "right") return angleAt(at(it.a), at(it.at), at(it.c));
+  if (it.kind === "arc") return angleAt(at(it.from), at(it.centre), at(it.to));
+  if (it.kind === "marks") return marksHold(it, fig) ? 1 : 0;
+  if (it.kind === "radius") {
+    const circle = [...fig.items].reverse().find((x): x is Extract<Item, { kind: "circle" }> => x.kind === "circle" && at(it.centre) === x.centre);
+    if (!circle) return null;
+    return it.diameter ? 2 * circle.r : circle.r;
+  }
+  return null;
+}
+
+/**
+ * A moved figure's marks and labels. What the writer wrote was true of the figure as written, and stays as written
+ * where the move changed nothing. Where it did, a length's number is scaled as the length was, an angle's turned as
+ * the angle was, another number (an arc's too) is left out, and a mark that held and no longer does (a right angle, equal or
+ * parallel sides) isn't drawn. A text with a number in it may be about any part (an area): it is left out.
+ */
+function measuredItems(fig: Figure, asWritten: Figure): Item[] {
+  const before = new Map<string, number | null>();
+  for (const it of asWritten.items) before.set(itemKey(it), measureOf(it, asWritten));
   const out: Item[] = [];
   for (const it of fig.items) {
-    if (it.kind === "side") {
-      const label = measuredLength(it.label, len(sub(at(it.b), at(it.a))));
-      if (label) out.push({ ...it, label });
-    } else if (it.kind === "height") {
-      const height = len(sub(at(it.from), foot(at(it.from), at(it.a), at(it.b))));
-      out.push({ ...it, label: measuredLength(it.label, height) });
+    const then = before.get(itemKey(it)) ?? null;
+    const now = measureOf(it, fig);
+    if (it.kind === "side" || it.kind === "height" || it.kind === "radius") {
+      const label = now === null ? it.label : relabelLength(it.label, then, now);
+      // A side's mark is its label: one with nothing left to say isn't drawn.
+      if (label || it.kind !== "side") out.push({ ...it, label });
     } else if (it.kind === "angle") {
-      out.push({ ...it, label: measuredAngle(it.label, angleAt(at(it.a), at(it.at), at(it.c))) });
-    } else if (it.kind === "right") {
-      if (Math.abs(angleAt(at(it.a), at(it.at), at(it.c)) - 90) < 0.5) out.push(it);
-    } else if (it.kind === "marks") {
-      if (marksHold(it, fig)) out.push(it);
-    } else if (it.kind === "radius") {
-      const circle = [...fig.items].reverse().find((x): x is Extract<Item, { kind: "circle" }> => x.kind === "circle" && at(it.centre) === x.centre);
-      const r = circle ? circle.r : 0;
-      out.push({ ...it, label: measuredLength(it.label, it.diameter ? 2 * r : r) });
+      out.push({ ...it, label: relabelAngle(it.label, then, now!) });
     } else if (it.kind === "arc") {
-      out.push({ ...it, label: withoutNumbers(it.label) });
+      // (An arc may turn more than half way round: its number is left out rather than measured.)
+      out.push({ ...it, label: unchanged(then, now!) ? it.label : withoutNumbers(it.label) });
+    } else if (it.kind === "right") {
+      const heldBefore = then !== null && Math.abs(then - 90) < 0.5;
+      if (!heldBefore || Math.abs(now! - 90) < 0.5) out.push(it);
+    } else if (it.kind === "marks") {
+      if (then !== 1 || now === 1) out.push(it);
     } else if (it.kind === "text") {
       if (withoutNumbers(it.label)) out.push(it);
     } else out.push(it);
@@ -1327,10 +1360,11 @@ export interface Movable extends Place {
 
 const STEPS = [0.01, 0.05, 0.1, 0.5, 1, 5, 10, 50, 100];
 
-/** The step a point moves by: a round number, at most a fiftieth of the figure across. */
+/** The step a point moves by: the largest round number with the figure about 50 steps across (the smallest for a tiny one). */
 function stepFor(frame: Frame): number {
   const span = Math.max(frame[2] - frame[0], frame[3] - frame[1]);
-  return STEPS.find((s) => span / s <= 50) ?? 100;
+  const fits = STEPS.filter((s) => span / s >= 50);
+  return fits.at(-1) ?? STEPS[0]!;
 }
 
 function movableOf(fig: Figure, place: Place): Movable | null {
@@ -1352,10 +1386,14 @@ function movableOf(fig: Figure, place: Place): Movable | null {
 export function geometryToMove(block: string, moves: Map<string, Pt> = new Map(), frame: Frame | null = null): { drawing: Drawn | null; movable: Movable | null } {
   const fig = parseGeometry(block, moves);
   if (!fig) return { drawing: null, movable: null };
-  const moved = [...moves.keys()].some((n) => fig.given.has(n));
-  const { drawn, place } = drawFigure(fig, { frame, moved });
+  const asWritten = parseGeometry(block);
+  // Moved only when a point is somewhere else than written: one moved back shows the figure as written.
+  const moved = asWritten !== null && [...moves.keys()].some((n) => fig.given.has(n) && !samePoint(fig.points.get(n), asWritten.points.get(n)));
+  const { drawn, place } = drawFigure(fig, { frame, asWritten: moved ? asWritten : null });
   return { drawing: drawn, movable: place ? movableOf(fig, place) : null };
 }
+
+const samePoint = (p: Pt | undefined, q: Pt | undefined) => !!p && !!q && p[0] === q[0] && p[1] === q[1];
 
 /** Moved points as the page sends them, "A:2,3;B:-1.5,0": only names and numbers a block could hold are read. */
 export function readMoves(text: string): Map<string, Pt> {

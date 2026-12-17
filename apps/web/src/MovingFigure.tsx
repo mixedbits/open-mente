@@ -42,21 +42,34 @@ export const pointLabel = (name: string, at: Pt) => `Point ${name} at (${show(at
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** A place in the figure, on the grid of its step and inside its frame (and the gateway's limits). */
-export function settle(p: Pt, step: number, frame: Frame): Pt {
-  const snap = (v: number) => Math.round(Math.round(v / step) * step * 10000) / 10000;
-  const x = clamp(snap(p[0]), Math.max(frame[0], -COORD_MAX), Math.min(frame[2], COORD_MAX));
-  const y = clamp(snap(p[1]), Math.max(frame[1], -COORD_MAX), Math.min(frame[3], COORD_MAX));
+/** A place kept inside the figure's frame (and the gateway's limits). */
+function inFrame(p: Pt, frame: Frame): Pt {
+  const x = clamp(p[0], Math.max(frame[0], -COORD_MAX), Math.min(frame[2], COORD_MAX));
+  const y = clamp(p[1], Math.max(frame[1], -COORD_MAX), Math.min(frame[3], COORD_MAX));
   return [x, y];
 }
 
+/** A place in the figure, on the grid of its step and inside its frame: where a dragged point goes. */
+export function settle(p: Pt, step: number, frame: Frame): Pt {
+  const snap = (v: number) => Math.round(Math.round(v / step) * step * 10000) / 10000;
+  return inFrame([snap(p[0]), snap(p[1])], frame);
+}
+
+/** How many decimals a step has: 0.05 has 2. */
+const decimalsOf = (step: number) => (String(step).split(".")[1] ?? "").length;
+
 const ARROWS: Record<string, Pt> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 
-/** Where an arrow key moves a point: one step its way. Null for any other key. */
+/**
+ * Where an arrow key moves a point: one step its way from where it is, rounded only to the step's decimals (a point
+ * written off the grid moves a step, not onto the grid). Null for any other key.
+ */
 export function nudged(at: Pt, key: string, step: number, frame: Frame): Pt | null {
   const d = ARROWS[key];
   if (!d) return null;
-  return settle([at[0] + d[0] * step, at[1] + d[1] * step], step, frame);
+  const unit = 10 ** decimalsOf(step);
+  const round = (v: number) => Math.round(v * unit) / unit;
+  return inFrame([round(at[0] + d[0] * step), round(at[1] + d[1] * step)], frame);
 }
 
 /** Where a pointer is in the figure, from where it is on the picture as shown (which may be scaled down). */
@@ -79,9 +92,16 @@ export async function askFigure(block: string, moves: Moves, frame: Frame): Prom
 /**
  * Asks for the figure as the learner moves it, without a storm of requests: it waits for the pointer to rest a
  * moment, keeps one request at a time, and while one is out, only the latest moves wait to be sent next. So the
- * figures come back in order, the last one for the last moves. `stop` drops whatever is waiting or out.
+ * figures come back in order, the last one for the last moves. `drawn` is told of each figure drawn and the moves it
+ * was drawn for; `failed`, when the last moves can't be drawn (the gateway has nothing to draw, or didn't answer).
+ * `stop` drops whatever is waiting or out.
  */
-export function figureMover(ask: (moves: Moves) => Promise<{ drawing: FigureDrawing | null }>, showDrawing: (d: FigureDrawing) => void, wait = WAIT_MS) {
+export function figureMover(
+  ask: (moves: Moves) => Promise<{ drawing: FigureDrawing | null }>,
+  drawn: (d: FigureDrawing, moves: Moves) => void,
+  failed: () => void,
+  wait = WAIT_MS,
+) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let waiting: Moves | null = null;
   let busy = false;
@@ -93,13 +113,15 @@ export function figureMover(ask: (moves: Moves) => Promise<{ drawing: FigureDraw
     const sentIn = round;
     waiting = null;
     busy = true;
+    const answered = (drawing: FigureDrawing | null) => {
+      if (sentIn !== round) return;
+      if (drawing) drawn(drawing, moves);
+      // (With newer moves waiting, they decide where the points end up.)
+      else if (!waiting) failed();
+    };
     ask(moves)
-      .then((r) => {
-        if (r.drawing && sentIn === round) showDrawing(r.drawing);
-      })
-      .catch(() => {
-        // The figure stays as last drawn.
-      })
+      .then((r) => answered(r.drawing))
+      .catch(() => answered(null))
       .finally(() => {
         busy = false;
         sendWaiting();
@@ -119,16 +141,29 @@ export function figureMover(ask: (moves: Moves) => Promise<{ drawing: FigureDraw
   };
 }
 
-/** The figure with its handles, and, once moved, a line saying so with Reset. */
-export function FigureView({ drawn, movable, moves, onPlace, onReset, onPointer }: {
+/** Whether a figure drawn for these moves has a point somewhere else than written. */
+function movedFromWritten(moves: Moves, movable: Movable): boolean {
+  return movable.points.some((p) => {
+    const at = moves[p.name];
+    return at !== undefined && (at[0] !== p.at[0] || at[1] !== p.at[1]);
+  });
+}
+
+/**
+ * The figure with its handles at `moves` (where the learner has put the points), and, once the figure drawn has
+ * moved (`drawnMoves`), a line saying so with Reset. `cantDraw`: the last place couldn't be drawn.
+ */
+export function FigureView({ drawn, movable, moves, drawnMoves, cantDraw, onPlace, onReset, onPointer }: {
   drawn: FigureDrawing;
   movable: Movable;
   moves: Moves;
+  drawnMoves: Moves;
+  cantDraw: boolean;
   onPlace: (name: string, at: Pt) => void;
   onReset: () => void;
   onPointer?: (name: string, e: ReactPointerEvent<HTMLButtonElement>) => void;
 }) {
-  const moved = Object.keys(moves).length > 0;
+  const moved = movedFromWritten(drawnMoves, movable);
   const onKey = (name: string, at: Pt) => (e: KeyboardEvent<HTMLButtonElement>) => {
     const next = nudged(at, e.key, movable.step, movable.frame);
     if (!next) return;
@@ -159,6 +194,7 @@ export function FigureView({ drawn, movable, moves, onPlace, onReset, onPointer 
           );
         })}
       </div>
+      {cantDraw && <p className="hint figure-cant" role="status">Can't draw it there.</p>}
       {moved && (
         <figcaption className="hint figure-moved">
           Moved: lengths and angles shown are measured. <button type="button" className="link" onClick={onReset}>Reset</button>
@@ -171,10 +207,28 @@ export function FigureView({ drawn, movable, moves, onPlace, onReset, onPointer 
 /** A figure the learner can move: the drawing first given, and its points as they are moved. */
 export function MovingFigure({ block, drawn: first, movable }: { block: string; drawn: FigureDrawing; movable: Movable }) {
   const [drawn, setDrawn] = useState(first);
+  // Where the learner has put the points, and the moves the figure shown was drawn for.
   const [moves, setMoves] = useState<Moves>({});
+  const [drawnMoves, setDrawnMoves] = useState<Moves>({});
+  const [cantDraw, setCantDraw] = useState(false);
   const latest = useRef<Moves>({});
+  const lastDrawn = useRef<Moves>({});
   const dragging = useRef<string | null>(null);
-  const mover = useMemo(() => figureMover((m) => askFigure(block, m, movable.frame), setDrawn), [block, movable.frame]);
+  const mover = useMemo(() => {
+    const onDrawn = (d: FigureDrawing, m: Moves) => {
+      lastDrawn.current = m;
+      setDrawn(d);
+      setDrawnMoves(m);
+      setCantDraw(false);
+    };
+    // The handles go back to where the figure shown has them.
+    const onFailed = () => {
+      latest.current = lastDrawn.current;
+      setMoves(lastDrawn.current);
+      setCantDraw(true);
+    };
+    return figureMover((m) => askFigure(block, m, movable.frame), onDrawn, onFailed);
+  }, [block, movable.frame]);
   useEffect(() => () => mover.stop(), [mover]);
 
   const place = (name: string, at: Pt) => {
@@ -188,7 +242,10 @@ export function MovingFigure({ block, drawn: first, movable }: { block: string; 
   const reset = () => {
     mover.stop();
     latest.current = {};
+    lastDrawn.current = {};
     setMoves({});
+    setDrawnMoves({});
+    setCantDraw(false);
     setDrawn(first);
   };
   const onPointer = (name: string, e: ReactPointerEvent<HTMLButtonElement>) => {
@@ -206,5 +263,5 @@ export function MovingFigure({ block, drawn: first, movable }: { block: string; 
     if (dragging.current !== name || !box) return;
     place(name, settle(figureAt([e.clientX, e.clientY], box, drawn, movable), movable.step, movable.frame));
   };
-  return <FigureView drawn={drawn} movable={movable} moves={moves} onPlace={place} onReset={reset} onPointer={onPointer} />;
+  return <FigureView drawn={drawn} movable={movable} moves={moves} drawnMoves={drawnMoves} cantDraw={cantDraw} onPlace={place} onReset={reset} onPointer={onPointer} />;
 }

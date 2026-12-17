@@ -16,7 +16,8 @@ const MOVABLE: Movable = {
     { name: "C", at: [0, 3], page: [40, 20] },
   ],
 };
-const view = (moves: Moves) => renderToStaticMarkup(<FigureView drawn={DRAWN} movable={MOVABLE} moves={moves} onPlace={() => {}} onReset={() => {}} />);
+const view = (moves: Moves, drawnMoves: Moves = moves, cantDraw = false) =>
+  renderToStaticMarkup(<FigureView drawn={DRAWN} movable={MOVABLE} moves={moves} drawnMoves={drawnMoves} cantDraw={cantDraw} onPlace={() => {}} onReset={() => {}} />);
 
 afterEach(() => {
   vi.useRealTimers();
@@ -39,6 +40,11 @@ describe("a figure to move (GM4)", () => {
     expect(html).toContain('aria-label="Point B at (3, 1.5)"');
     expect(html).toContain("Moved: lengths and angles shown are measured.");
     expect(html).toMatch(/<button type="button" class="link">Reset<\/button>/);
+    // Said only once the figure shown is drawn moved, and not for a point put back where it was written.
+    expect(view({ B: [3, 1.5] }, {})).not.toContain("Moved:");
+    expect(view({ B: [4, 0] })).not.toContain("Moved:");
+    expect(view({}, {}, true)).toContain("Can&#x27;t draw it there.");
+    expect(view({})).not.toContain("draw it there");
   });
 
   it("moves a point a step with the arrow keys, on the grid and inside the frame", () => {
@@ -47,6 +53,9 @@ describe("a figure to move (GM4)", () => {
     expect(nudged([2, 1], "ArrowDown", 0.5, MOVABLE.frame)).toEqual([2, 0.5]);
     expect(nudged([0, 1], "ArrowLeft", 0.1, MOVABLE.frame)).toEqual([0, 1]);
     expect(nudged([2, 1], "Enter", 0.1, MOVABLE.frame)).toBeNull();
+    // A point written off the grid moves one step from where it is, not onto the grid.
+    expect(nudged([1.37, 2.04], "ArrowRight", 0.5, MOVABLE.frame)).toEqual([1.9, 2]);
+    expect(nudged([1.333, 1], "ArrowRight", 0.05, MOVABLE.frame)).toEqual([1.38, 1]);
     expect(settle([1.2345, 2.96], 0.5, MOVABLE.frame)).toEqual([1, 3]);
     expect(settle([9, -9], 0.1, MOVABLE.frame)).toEqual([4, 0]);
   });
@@ -83,6 +92,7 @@ describe("a figure to move (GM4)", () => {
         return new Promise((resolve) => answers.push(resolve));
       },
       (d) => shown.push(d.alt),
+      () => shown.push("failed"),
       40,
     );
     // A burst of moves while the pointer runs: one request, for where it rested.
@@ -104,6 +114,40 @@ describe("a figure to move (GM4)", () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(shown).toEqual(["first"]);
     expect(asked).toHaveLength(2);
+  });
+
+  it("says when a place can't be drawn, with the moves last drawn kept, once no newer moves wait", async () => {
+    vi.useFakeTimers();
+    const drawnFor: Moves[] = [];
+    let failures = 0;
+    let answerLate: (r: { drawing: FigureDrawing | null }) => void = () => {};
+    const answers: (() => Promise<{ drawing: FigureDrawing | null }>)[] = [
+      () => Promise.resolve({ drawing: DRAWN }),
+      () => Promise.resolve({ drawing: null }),
+      () => Promise.reject(new Error("503")),
+      () => new Promise((resolve) => (answerLate = resolve)),
+      () => Promise.resolve({ drawing: DRAWN }),
+    ];
+    const mover = figureMover(() => answers.shift()!(), (_d, moves) => drawnFor.push(moves), () => failures++, 10);
+    mover.move({ D: [3, 3] });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(drawnFor).toEqual([{ D: [3, 3] }]);
+    // Nothing to draw (parallel lines that no longer meet), then no answer: each time, the figure stays as drawn.
+    mover.move({ D: [4, 0.01] });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(failures).toBe(1);
+    mover.move({ D: [4, 0.02] });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(failures).toBe(2);
+    expect(drawnFor).toHaveLength(1);
+    // A failure with newer moves already waiting isn't told: the newer ones are sent, and drawn.
+    mover.move({ D: [4, 0.03] });
+    await vi.advanceTimersByTimeAsync(10);
+    mover.move({ D: [3, 2] });
+    answerLate({ drawing: null });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(failures).toBe(2);
+    expect(drawnFor).toEqual([{ D: [3, 3] }, { D: [3, 2] }]);
   });
 
   it("is a still picture unless the text asks for it to move, as a problem's text doesn't", () => {
