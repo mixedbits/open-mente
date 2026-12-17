@@ -213,6 +213,60 @@ describe("a saved page as it looked (OV2)", () => {
     expect(await makeOriginal(page("<p>x".repeat(50) + '"'.repeat(5_500_000)), URL_, web())).toBeNull();
   }, 60_000);
 
+  /** Twenty groups, each drawing the one before twice: 2 KB, a million shapes. */
+  const bomb = (root = "") => `<svg xmlns="http://www.w3.org/2000/svg" ${root}><g id="g0"><rect width="5" height="5"/></g>${Array.from({ length: 20 }, (_, i) => `<g id="g${i + 1}"><use href="#g${i}"/><use href="#g${i}" x="1"/></g>`).join("")}</svg>`;
+  const dataUrl = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+
+  it("refuses drawings that repeat themselves without end, in the page and as pictures", async () => {
+    const icon = '<svg><symbol id="i"><path d="M0 0L9 9"/></symbol><use href="#i"/></svg><svg><linearGradient id="g"><stop/></linearGradient><rect fill="url(#g)"/></svg>';
+    expect(await original(page(icon))).toContain('<use href="#i"></use>');
+    expect(await original(page(icon))).toContain('fill="url(#g)"');
+    const inline = await original(page(bomb()));
+    expect(inline).not.toContain("<use href");
+    expect(inline).toContain('<rect width="5" height="5">');
+    // A page's styles can't name a part at all.
+    expect(await original(page(`<style>rect{fill:url(#p)}</style>${icon}`))).toContain("rect{fill:url(data:,)}");
+
+    const net = web({ "https://site.test/bomb.svg": { type: "image/svg+xml", body: bomb() }, "https://site.test/fine.svg": { type: "image/svg+xml", body: icon.slice(0, icon.indexOf("<svg><linear")) } });
+    const pictures = `<figure><img src="/bomb.svg" alt="bomb"></figure><img src="${dataUrl(bomb())}" alt="data"><img src="/fine.svg" alt="fine"><style>a{background:url(/bomb.svg)}</style>`;
+    const { images, original: out } = await readPage(page("").replace("</article>", `${pictures}</article>`), URL_, net);
+    expect(images).toEqual([]);
+    expect(out).toContain('<img alt="bomb"><');
+    expect(out).toContain('<img alt="data"><');
+    expect(out).toContain('<img alt="fine" src="data:image/svg+xml');
+    expect(out).toContain("a{background:url(data:,)}");
+  });
+
+  it("parses a sheet once however often it is linked, and takes no more styles than a page needs", async () => {
+    const sheet = "a{b:url(x)}".repeat(180_000);
+    const net = web({ "https://site.test/big.css": { type: "text/css", body: sheet }, "https://site.test/small.css": { type: "text/css", body: "i{color:red}" } });
+    const start = Date.now();
+    const out = await original(page("", `<link rel="stylesheet" href="/small.css">${'<link rel="stylesheet" href="/big.css">'.repeat(59)}`), net);
+    expect(Date.now() - start).toBeLessThan(8000);
+    expect(out).toContain("i{color:red}");
+    expect(out.length).toBeLessThan(11_000_000);
+    expect(net.asked.filter((u) => u.endsWith("big.css"))).toHaveLength(1);
+    const again = await original(page("", '<link rel="stylesheet" href="/small.css">'.repeat(59)), net);
+    expect(again.match(/i\{color:red\}/g)).toHaveLength(59);
+  });
+
+  it("writes a picture out once, however often it is used", async () => {
+    const big = Buffer.concat([PNG, Buffer.alloc(2_900_000)]);
+    const start = Date.now();
+    await original(page(`<style>${"a{b:url(/big.png)}".repeat(60_000)}</style>`), web({ "https://site.test/big.png": { type: "image/png", body: big } }));
+    expect(Date.now() - start).toBeLessThan(8000);
+  });
+
+  it("keeps the pictures a page shows as objects, as arXiv's papers do", async () => {
+    const net = web({ "https://site.test/fig3.svg": { type: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>' }, "https://site.test/b.png": { type: "image/png", body: PNG } });
+    const out = await original(page('<object type="image/svg+xml" data="/fig3.svg" id="F3" class="ltx_graphics" width="476"></object><object data="/b.png">fallback</object><object type="text/html" data="/x.html">gone</object><object type="application/pdf" data="/b.png"></object>'), net);
+    expect(out).toContain('<img id="F3" class="ltx_graphics" width="476" src="data:image/svg+xml;base64,');
+    expect(out).toContain(`<img src="${png}">`);
+    expect(out).not.toMatch(/gone|fallback/);
+    expect(net.asked).toEqual(["https://site.test/fig3.svg", "https://site.test/b.png"]);
+    expect(dangers(out)).toEqual([]);
+  });
+
   it("reads a page of 6 MB in seconds, and refuses at once one whose parts would take minutes", async () => {
     const size = 6_000_000;
     const timed = async (work: () => unknown) => {
@@ -222,7 +276,7 @@ describe("a saved page as it looked (OV2)", () => {
     };
     const parts = ["<p class=a>hello <b>bold</b> text</p>", "&amp;", "<!---->", "<p ", "<p>lorem ipsum dolor sit amet</p>"];
     for (const part of parts) expect(await timed(() => original(page(part.repeat(size / part.length)))), part).toBeLessThan(15_000);
-    for (const part of ["<b>", "<div><p>", "<svg>", "<my-x>", "<table><tr><td>", "<br>", "<li>x", `${"<div><p>x</p>".repeat(250)}${"</div>".repeat(250)}`]) {
+    for (const part of ["<b>", "<div><p>", "<svg>", "<my-x>", "<table><tr><td>", "<picture><source srcset='a'><table>", "<div><br>", "<br>", "<li>x", `${"<div><p>x</p>".repeat(250)}${"</div>".repeat(250)}`]) {
       const deep = page(part.repeat(size / part.length));
       expect(await timed(() => expect(() => extractArticle(deep, URL_)).toThrow(/too many parts.*paste its text/)), part).toBeLessThan(1000);
     }
@@ -260,14 +314,15 @@ describe("the original saved with the reader's copy (OV2)", () => {
     expect(snapshotOriginal(store, source.id)).toContain("first");
     expect((await refreshSnapshot(store, source.id, site(page("second")))).original).toBe(true);
     expect(snapshotOriginal(store, source.id)).toContain("second");
-    // A goal made from this one's sections has the same copy, original and all.
+    // A goal made from this one's sections has the same copy, without the original: it can be 25 MB.
     store.db.run("UPDATE goals SET space = 1 WHERE id = ?", g.id);
     const other = goal();
     expect(copySpaceSections(store, g.id, other.id, ["The key fact"])).toBe(1);
-    expect(rows()).toHaveLength(2);
+    expect(store.db.all("SELECT source_id FROM snapshots")).toHaveLength(2);
+    expect(rows()).toEqual([source.id]);
     // Pasted text has no original, and the old one isn't its.
     expect(pasteSnapshot(store, source.id, "Some text of one's own. ".repeat(20)).original).toBe(false);
-    expect(rows()).toHaveLength(1);
+    expect(rows()).toEqual([]);
     await refreshSnapshot(store, source.id, site(page("third")));
     // Another link is another page.
     updateSource(store, source.id, { kind: "site", title: "Moved", url: "https://site.test/moved", concepts: [] });

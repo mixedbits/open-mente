@@ -4,6 +4,7 @@ import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { appealAssessment, assessSource, VETTING_RUBRIC, vettingQuestion } from "../library/vetting.ts";
 import { addSource, confirmSource, deleteSource, getSource, listSources, SourceInputSchema, suggestSources, updateSource } from "../library/library.ts";
+import { isDrawable } from "../library/original.ts";
 import { FRAME_SCRIPT } from "../library/original-script.ts";
 import { addFromHtml, addFromLink, getSnapshot, MAX_PAGE_BYTES, pasteSnapshot, ReaderError, refreshSnapshot, snapshotImage, snapshotInfos, snapshotOriginal, type Fetch } from "../library/reader.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
@@ -106,7 +107,8 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
   // else: it can't run scripts or load anything, even when opened on its own (an SVG, say).
   if (image) {
     const img = method === "GET" ? snapshotImage(store, Number(image[1]), Number(image[2])) : null;
-    if (!img) throw new HttpError(404, "not_found", "That image isn't saved.");
+    // Asked here too: copies saved before have figures that were never looked at (OV2).
+    if (!img || !isDrawable(img.type, img.data)) throw new HttpError(404, "not_found", "That image isn't saved.");
     res.writeHead(200, {
       "content-type": img.type,
       "content-length": img.data.length,
