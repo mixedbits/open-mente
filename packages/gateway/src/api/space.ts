@@ -3,12 +3,14 @@ import { z } from "zod";
 import { loadConfig, openmenteHome, type Config } from "../config.ts";
 import { addSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
+import { withBuildRecord } from "../models/build-record.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { askTutor, CHECK_CHARS, checkUnderstanding, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
 import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
+import { keepRecord } from "../state/build-records.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { estimateCalls, estimatePlan, estimateSession, type EstimateContext } from "../usage/estimate.ts";
 import { quickEstimate } from "../usage/features.ts";
@@ -353,7 +355,9 @@ async function recommendSpaceGoals(ctx: SpaceContext, goal: Goal): Promise<void>
   await readJsonBody(req);
   if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
   if (sectionPlaces(store, goal.id).length === 0) throw new HttpError(409, "conflict", "This space has no document to recommend goals from.");
-  await withUsage({ goalId: goal.id }, () => recommendGoals({ streamer: deps.streamer, config }, store, goal));
+  // How they were recommended is recorded (PX2), and kept once they are saved.
+  const built = await withBuildRecord(() => withUsage({ goalId: goal.id }, () => recommendGoals({ streamer: deps.streamer, config }, store, goal)));
+  keepRecord(store.db, { kind: "space_goals", goalId: goal.id, subject: goal.id, model: built.value.model, steps: built.steps });
   await sendSpaceGoals(ctx, goal, 201, config);
 }
 

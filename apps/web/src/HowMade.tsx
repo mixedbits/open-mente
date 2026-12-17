@@ -5,18 +5,36 @@ import * as api from "./api.ts";
 import type { BuildRecordView, CodeStep, ModelStep, RecordAnswer, RecordVersion } from "./api.ts";
 import { currentVersion, madeDate, showAllText, mainStep, modelName, promptText, shortened, splitMaterial, summaryLine, tokensText, useOpenHowMade, type MadeTarget, type PromptPart } from "./howMade.ts";
 
-// How a lesson or a roadmap was made (PX1): a quiet line where it is shown, and a page with its versions and steps.
+// How what a model made was made (PX1, PX2): a quiet line where it is shown, and a page with its versions and steps.
 
 const LINK_TEXT: Record<MadeTarget["what"], string> = {
   lesson: "How this was made",
   draft: "How this draft was made",
   roadmap: "How this roadmap was made",
+  problems: "How these were made",
+  worksheet: "How this was made",
+  checkpoint: "How this was made",
+  check: "How this was made",
+  additions: "How these were made",
+  goals: "How these were made",
+  resources: "How these were made",
+  syllabus: "How this was made",
+  question: "How this was made",
 };
 
 const TITLE: Record<MadeTarget["what"], string> = {
   lesson: "How this lesson was made",
   draft: "How this draft was made",
   roadmap: "How this roadmap was made",
+  problems: "How these problems were made",
+  worksheet: "How this worksheet was made",
+  checkpoint: "How this checkpoint was made",
+  check: "How this check was made",
+  additions: "How these additions were made",
+  goals: "How these goals were made",
+  resources: "How these resources were made",
+  syllabus: "How this syllabus was made",
+  question: "How this question was made",
 };
 
 /** "Written Dec 17 by claude-haiku-5-5 · How this was made". */
@@ -29,7 +47,7 @@ export function MadeLineView({ version, what, onOpen }: { version: RecordVersion
   );
 }
 
-/** The line, for a lesson or a roadmap draft: nothing when no record was kept of how it was made. */
+/** The line, for anything a model made: nothing when no record was kept of how it was made. */
 export function MadeLine({ target }: { target: MadeTarget }) {
   const open = useOpenHowMade();
   const [version, setVersion] = useState<RecordVersion | null>(null);

@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Config } from "../config.ts";
+import { recordCodeStep, withBuildRecord, withStepLabel } from "../models/build-record.ts";
 import { ModelCallError, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { jsonCall } from "../session/llm.ts";
 import { withUsage } from "../usage/scope.ts";
+import { keepRecord } from "../state/build-records.ts";
 import type { Store } from "../state/store.ts";
 import { SHOWN_CONCEPTS } from "../state/store.ts";
 import { FIELDS, ladder, ladderFor, type Field } from "./ladders.ts";
@@ -449,13 +451,21 @@ export class Fields {
       ...(written === undefined ? [] : [`The rungs above these are written already and stay as they are. The next one up, ${l.rungs[written]!.name}, lists the following; don't repeat any of it:\n${above.map((e) => `- ${e.text}`).join("\n")}`]),
       `Write ${rungs.length} rungs. Reply with the JSON only.`,
     ].join("\n\n");
-    const { value, model } = await this.#call("planner", SYLLABUS_SYSTEM, user, SyllabusSchema, null, (v) =>
-      v.rungs.length === rungs.length && v.rungs.every((r, i) => r.rung === i + 1)
-        ? null
-        : `Give exactly ${rungs.length} rungs, numbered 1 to ${rungs.length} in order.`,
-    );
-    db.tx(() => {
-      if (lowestWritten(db).get(subfieldId) !== written) return;
+    // Every step of writing it is recorded (PX2), and kept with it once it is saved.
+    const built = await withBuildRecord(async () => {
+      const answer = await withStepLabel("Write the syllabus", () =>
+        this.#call("planner", SYLLABUS_SYSTEM, user, SyllabusSchema, null, (v) =>
+          v.rungs.length === rungs.length && v.rungs.every((r, i) => r.rung === i + 1)
+            ? null
+            : `Give exactly ${rungs.length} rungs, numbered 1 to ${rungs.length} in order.`,
+        ),
+      );
+      recordCodeStep("Check the levels", `${rungs.length} level${rungs.length === 1 ? "" : "s"}, numbered in order, as asked.`);
+      return answer;
+    });
+    const { value, model } = built.value;
+    const saved = db.tx(() => {
+      if (lowestWritten(db).get(subfieldId) !== written) return false;
       value.rungs.forEach((r, i) => {
         const rung = from + i;
         db.run("INSERT INTO rungs (subfield_id, rung, capability, model) VALUES (?, ?, ?, ?)", subfieldId, rung, r.capability, model);
@@ -465,7 +475,10 @@ export class Fields {
       });
       // In a new subfield, any earlier matches were against nothing: every concept gets mapped.
       if (written === undefined) db.run("UPDATE concepts SET syllabus_mapped_at = NULL WHERE subfield_id = ?", subfieldId);
+      return true;
     });
+    // A syllabus is every learner's: its record belongs to no goal.
+    if (saved) keepRecord(db, { kind: "syllabus", goalId: null, subject: subfieldId, subfieldId, model, steps: built.steps });
   }
 
   /**

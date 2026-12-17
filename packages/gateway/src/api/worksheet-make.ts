@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { loadConfig, type Config } from "../config.ts";
 import { sourceTextsFor } from "../library/library.ts";
+import { withBuildRecord } from "../models/build-record.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
 import { packFor } from "../packs/registry.ts";
 import type { BaseItem, PackContext } from "../packs/types.ts";
 import type { ArtLibrary } from "../art/library.ts";
+import { keepRecord } from "../state/build-records.ts";
 import type { Goal, Store, WorksheetRow } from "../state/store.ts";
 import { VerifierError, type Verifier } from "../verify/verifier.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -146,10 +148,14 @@ async function storeWorksheet({ store, home }: WorksheetDeps, { goal, body }: Wr
  * The queue makes worksheets with this (WQ1).
  */
 export async function writeWorksheet(deps: WorksheetDeps, job: WritingJob, concepts: Concept[]): Promise<{ worksheet: WorksheetRow; rejected: number } | null> {
-  const { made, rejected } = await writeProblems(deps, job, concepts);
+  // Every step of writing it is recorded (PX2), and kept with it once it is saved.
+  const built = await withBuildRecord(() => writeProblems(deps, job, concepts));
+  const { made, rejected } = built.value;
   if (job.signal.aborted) return null;
   if (made.length === 0) throw new NothingMadeError();
-  return { worksheet: await storeWorksheet(deps, job, concepts, made), rejected };
+  const worksheet = await storeWorksheet(deps, job, concepts, made);
+  keepRecord(deps.store.db, { kind: "worksheet", goalId: job.goal.id, subject: worksheet.id, worksheetId: worksheet.id, model: made[0]!.model, steps: built.steps });
+  return { worksheet, rejected };
 }
 
 /** Make a worksheet the queue holds (WQ1): its request as it was put in the queue, read and checked again. */

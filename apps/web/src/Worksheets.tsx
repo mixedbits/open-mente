@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import type { Estimate, PaperMark, Worksheet, WorksheetSummary } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { ActionCost } from "./CostEstimate.tsx";
+import { MadeLine } from "./HowMade.tsx";
 import { Modal } from "./Modal.tsx";
 import { ItemCard } from "./Practice.tsx";
 import { WorksheetGraphs } from "./WorksheetGraphs.tsx";
@@ -308,6 +309,7 @@ export function WorksheetPage({ id, onBack, onOpenGoal }: { id: string; onBack: 
           {sheet.concepts.map((c) => c.title).join(" · ")}
           <span className="hint"> · worksheet {sheet.code}</span>
         </p>
+        <MadeLine target={{ kind: "worksheet", id: sheet.id, what: "worksheet" }} />
         {/* The top of the printed page (WH1), as it will look, and changed here. */}
         <WorksheetHeaderCard sheet={sheet} onSaved={setSheet} />
         {/* On paper (WS2): the same problems with room to answer and the answer key on a page of its own. Made by the app; no model is called, so there is no cost to show. */}

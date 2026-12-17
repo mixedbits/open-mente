@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { secondOpinionConfig } from "../api/practice.ts";
 import type { Config } from "../config.ts";
+import { recordCodeStep, withBuildRecord, withStepLabel } from "../models/build-record.ts";
 import type { ModelTarget, Streamer } from "../models/runtime.ts";
 import { gradeOpenAnswer } from "../session/grading.ts";
 import { jsonCall } from "../session/llm.ts";
+import { keepRecord } from "../state/build-records.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { SHOWN_CONCEPTS } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -218,6 +220,16 @@ export class Connections {
     // One open question a learner (D99).
     const existing = store.db.get<Row>(`SELECT * FROM connections WHERE status = 'open' AND concept_a IN ${SHOWN_CONCEPTS} ORDER BY id DESC LIMIT 1`);
     if (existing) return this.#view(existing);
+    // Every step of writing it is recorded (PX2), and kept with it once it is saved.
+    const built = await withBuildRecord(() => this.#write());
+    const { connection, written } = built.value;
+    if (written) keepRecord(store.db, { kind: "connection", goalId: written.goalId, subject: String(connection.id), connectionId: connection.id, model: written.model, steps: built.steps });
+    return connection;
+  }
+
+  /** Write a question for the next pair; `written` says who it was written for and by, unless one was opened meanwhile. */
+  async #write(): Promise<{ connection: Connection; written: { goalId: string; model: string } | null }> {
+    const { store } = this.#d;
     const config = await this.#d.config();
     // A few tries: the model may say a pair has no genuine connection.
     let setAside = 0;
@@ -235,17 +247,20 @@ export class Connections {
         "Reply with the JSON only.",
       ].join("\n");
       const { value, model } = await withUsage({ goalId: goal.id, feature: "connections" }, () =>
-        jsonCall({ streamer: this.#d.streamer, config, ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) }, "tutor", "practice", QUESTION_SYSTEM, user, QuestionSchema, { maxTokens: 4000 }),
+        withStepLabel("Write the question", () =>
+          jsonCall({ streamer: this.#d.streamer, config, ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) }, "tutor", "practice", QUESTION_SYSTEM, user, QuestionSchema, { maxTokens: 4000 }),
+        ),
       );
       const now = this.#now().toISOString();
       if ("none" in value) {
         store.db.run("INSERT INTO connections (concept_a, concept_b, status, model, created_at) VALUES (?, ?, 'none', ?, ?)", a.id, b.id, model, now);
+        recordCodeStep("Set the pair aside", `${a.title} and ${b.title}: the model found no real connection, so the pair was set aside.`);
         setAside++;
         continue;
       }
       // Someone else may have opened one while the model was writing.
       const raced = store.db.get<Row>(`SELECT * FROM connections WHERE status = 'open' AND concept_a IN ${SHOWN_CONCEPTS} ORDER BY id DESC LIMIT 1`);
-      if (raced) return this.#view(raced);
+      if (raced) return { connection: this.#view(raced), written: null };
       const id = Number(
         store.db.run(
           "INSERT INTO connections (concept_a, concept_b, status, question, rubric, reference, model, created_at) VALUES (?, ?, 'open', ?, ?, ?, ?, ?)",
@@ -258,7 +273,7 @@ export class Connections {
           now,
         ).lastInsertRowid,
       );
-      return this.get(id);
+      return { connection: this.get(id), written: { goalId: goal.id, model } };
     }
     if (setAside > 0 && this.candidates().length > 0) {
       throw new StateError("conflict", `The ${setAside} pair${setAside === 1 ? "" : "s"} tried had no real connection and were set aside. Ask again for a different pair.`);

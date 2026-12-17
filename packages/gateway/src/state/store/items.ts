@@ -40,7 +40,7 @@ export function items(ctx: StoreContext, conceptId: string): ItemRow[] {
     .map((r) => toItem(ctx, r));
 }
 
-export function toItem(ctx: StoreContext, r: { id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string; assessment_id?: string | null }): ItemRow {
+export function toItem(ctx: StoreContext, r: { id: string; concept_id: string; pack: string; type: string; body: string; difficulty: number; model: string | null; created_at: string; assessment_id?: string | null; record_id?: number | null }): ItemRow {
   const attempts = ctx.db
     .all<{ id: number; kind: "answer" | "reveal"; response: string | null; working: string | null; score: number; correct: number; feedback: string | null; model: string | null; ts: string; ap_reason: string | null; ap_original: number | null; ap_feedback: string | null; ap_model: string | null; ap_ts: string | null }>(
       `SELECT a.id, a.kind, a.response, a.working, a.score, a.correct, a.feedback, a.model, a.ts,
@@ -57,7 +57,7 @@ export function toItem(ctx: StoreContext, r: { id: string; concept_id: string; p
   const checkOpen = !!assessmentId && !!ctx.db.get("SELECT 1 FROM assessments WHERE id = ? AND status IN ('preparing','open')", assessmentId);
   const standingExam = !!assessmentId && !!ctx.db.get("SELECT 1 FROM standing_exams WHERE id = ? AND status IN ('preparing','open','grading')", assessmentId);
   const examOpen = checkOpen || standingExam;
-  return { id: r.id, conceptId: r.concept_id, pack: r.pack, type: r.type, body: JSON.parse(r.body), difficulty: r.difficulty, model: r.model, createdAt: r.created_at, attempts, assessmentId, examOpen, standingExam };
+  return { id: r.id, conceptId: r.concept_id, pack: r.pack, type: r.type, body: JSON.parse(r.body), difficulty: r.difficulty, model: r.model, createdAt: r.created_at, attempts, assessmentId, recordId: r.record_id ?? null, examOpen, standingExam };
 }
 
 export function recordAttempt(

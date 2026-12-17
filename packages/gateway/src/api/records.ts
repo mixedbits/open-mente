@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { loadConfig, openmenteHome, type Config } from "../config.ts";
 import type { CodeStep, ModelStep, StepTokens } from "../models/build-record.ts";
 import { parseModelRef } from "../models/refs.ts";
-import { recordOfPlan, recordOfSession, versionOf, versionsOf, type BuildRecord, type RecordVersion } from "../state/build-records.ts";
+import { RECORD_KINDS, recordOf, versionOf, versionsOf, type BuildRecord, type RecordKind, type RecordVersion } from "../state/build-records.ts";
 import type { Store } from "../state/store.ts";
 import { costOf, resolvePrice, type OpenRouterPrices } from "../usage/prices.ts";
 import { HttpError, sendJson } from "./http.ts";
@@ -60,26 +60,36 @@ async function recordView(record: BuildRecord, config: Config, openrouter: OpenR
   return { id: record.id, version: record.version, createdAt: record.createdAt, model: record.model, how: record.how, calls, tokens, costUsd, steps };
 }
 
-/** The record the address names: a lesson's (by its session) or a roadmap draft's (by its plan). */
-function recordFor(store: Store, kind: string, id: string): BuildRecord | null {
-  if (kind === "lesson") return recordOfSession(store.db, id);
-  const planId = Number(id);
-  if (!Number.isInteger(planId)) return null;
-  return recordOfPlan(store.db, planId);
+/** Kinds whose records are asked for by their goal (its id or its name in the address): the latest one is shown. */
+const BY_GOAL = new Set<RecordKind>(["space_goals"]);
+
+function isRecordKind(kind: string): kind is RecordKind {
+  return (RECORD_KINDS as readonly string[]).includes(kind);
+}
+
+/** The record the address names, by what it is about; for a space's goals, by the goal. */
+function recordFor(store: Store, kind: RecordKind, id: string): BuildRecord | null {
+  if (!BY_GOAL.has(kind)) return recordOf(store.db, kind, id);
+  const goal = store.db.get<{ id: string }>("SELECT id FROM goals WHERE id = ? OR slug = ?", id, id);
+  if (!goal) return null;
+  return recordOf(store.db, kind, goal.id);
 }
 
 /**
- * `GET /api/records/lesson/:sessionId` and `GET /api/records/plan/:planId` (PX1): how a lesson or a roadmap draft was
- * made. The versions kept of it (newest first), which of them this one is (`current`), and one version with its steps:
- * `?version=N`, or this one. `?steps=0`: the versions only. Nothing kept (a lesson made before records were): no
- * versions. Only the learner shown's records are read. No model is called.
+ * `GET /api/records/:kind/:id` (PX1, PX2): how something a model made was made. By kind: a lesson by its session, a
+ * roadmap draft by its plan, a batch of practice problems or of suggested resources (`suggestions`) by its record, a worksheet, a check (`checkpoint`), a raised
+ * target's additions (`extension`), a syllabus by its subject and a connection question by their own ids, a space's
+ * recommended goals (`space_goals`) by their goal. The versions kept of it
+ * (newest first), which of them this one is (`current`), and one version with its steps: `?version=N`, or this one.
+ * `?steps=0`: the versions only. Nothing kept (made before records were): no versions. Only the learner shown's
+ * records are read (and a syllabus's, which is every learner's). No model is called.
  */
 export async function handleRecords(deps: RecordsDeps, req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
-  const m = /^\/api\/records\/(lesson|plan)\/([A-Za-z0-9-]+)$/.exec(url.pathname);
-  if (!m || req.method !== "GET") return false;
+  const m = /^\/api\/records\/([a-z_]+)\/([A-Za-z0-9-]+)$/.exec(url.pathname);
+  if (!m || req.method !== "GET" || !isRecordKind(m[1]!)) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Records aren't available.");
-  const record = recordFor(store, m[1]!, m[2]!);
+  const record = recordFor(store, m[1], m[2]!);
   if (!record) return void sendJson(res, 200, { versions: [], current: null, record: null }), true;
   const versions = versionsOf(store.db, record);
   if (url.searchParams.get("steps") === "0") return void sendJson(res, 200, { versions, current: record.version, record: null }), true;

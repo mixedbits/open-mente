@@ -3,8 +3,9 @@ import type { BuildStep, CodeStep, ModelStep } from "../models/build-record.ts";
 import type { Db } from "./db.ts";
 
 /**
- * How lessons and roadmaps were made (PX1, D137): a record of each build's steps, by version. A lesson's versions are
- * counted on its concept, a roadmap's on its goal, and the last five are kept. Text is kept whole, as it was sent;
+ * How what a model makes was made (PX1, PX2, D137): a record of each build's steps, by version. A lesson's versions are
+ * counted on its concept, a roadmap's on its goal, and the last five are kept. A batch of practice problems, a
+ * worksheet, a check and a connection question are each made once: each is its own version 1. Text is kept whole, as it was sent;
  * long text is stored once by its hash and shared by the records that sent it.
  */
 
@@ -20,7 +21,8 @@ const LONG_TEXT = 1000;
  */
 export const TEXT_CAP = 400_000;
 
-export type RecordKind = "lesson" | "plan";
+export const RECORD_KINDS = ["lesson", "plan", "practice", "worksheet", "checkpoint", "extension", "space_goals", "suggestions", "syllabus", "connection"] as const;
+export type RecordKind = (typeof RECORD_KINDS)[number];
 
 /** A text as a step keeps it: inline, or by its hash in `prompt_texts`. */
 type StoredText = { text: string } | { hash: string; size: number };
@@ -55,7 +57,8 @@ export interface RecordVersion {
 /** One version with its steps, their text read back. */
 export interface BuildRecord extends RecordVersion {
   kind: RecordKind;
-  goalId: string;
+  /** Null for a syllabus: it is every learner's. */
+  goalId: string | null;
   sessionId: string | null;
   planId: number | null;
   steps: BuildStep[];
@@ -63,11 +66,22 @@ export interface BuildRecord extends RecordVersion {
 
 export interface NewRecord {
   kind: RecordKind;
-  goalId: string;
-  /** What versions are counted on: the lesson's concept, the roadmap's goal. */
+  /** Null for a syllabus, which belongs to no goal and no learner. */
+  goalId: string | null;
+  /**
+   * What versions are counted on: the lesson's concept; the goal, for a roadmap, its additions, a space's goals and
+   * suggested resources; the syllabus's subject. For what is made once, the thing itself.
+   */
   subject: string;
+  /** What the record is about: it goes when that goes. */
   sessionId?: string;
   planId?: number;
+  conceptId?: string;
+  worksheetId?: string;
+  assessmentId?: string;
+  extensionId?: number;
+  subfieldId?: string;
+  connectionId?: number;
   /** The model that wrote the main step. */
   model: string | null;
   steps: BuildStep[];
@@ -76,7 +90,7 @@ export interface NewRecord {
 interface RecordRow {
   id: number;
   kind: RecordKind;
-  goal_id: string;
+  goal_id: string | null;
   session_id: string | null;
   plan_id: number | null;
   version: number;
@@ -181,14 +195,20 @@ export function saveBuildRecord(db: Db, record: NewRecord, now: string = new Dat
     const steps = record.steps.map((s) => storedStep(s, texts));
     const id = Number(
       db.run(
-        `INSERT INTO build_records (learner_id, goal_id, kind, subject, session_id, plan_id, version, how, model, steps, created_at)
-         VALUES ((SELECT learner_id FROM goals WHERE id = ?), ?, ?, ?, ?, ?, ?, 'fresh', ?, ?, ?)`,
+        `INSERT INTO build_records (learner_id, goal_id, kind, subject, session_id, plan_id, concept_id, worksheet_id, assessment_id, extension_id, subfield_id, connection_id, version, how, model, steps, created_at)
+         VALUES ((SELECT learner_id FROM goals WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'fresh', ?, ?, ?)`,
         record.goalId,
         record.goalId,
         record.kind,
         record.subject,
         record.sessionId ?? null,
         record.planId ?? null,
+        record.conceptId ?? null,
+        record.worksheetId ?? null,
+        record.assessmentId ?? null,
+        record.extensionId ?? null,
+        record.subfieldId ?? null,
+        record.connectionId ?? null,
         version,
         record.model,
         JSON.stringify(steps),
@@ -202,12 +222,38 @@ export function saveBuildRecord(db: Db, record: NewRecord, now: string = new Dat
   });
 }
 
-/** Keep a build's record (`saveBuildRecord`), saying (not throwing) if it can't be: it never fails the build it is about. */
-export function keepRecord(db: Db, record: NewRecord): void {
+/** Keep a build's record (`saveBuildRecord`), saying (not throwing) if it can't be: it never fails the build it is about. Its id, or null. */
+export function keepRecord(db: Db, record: NewRecord): number | null {
   try {
-    saveBuildRecord(db, record);
+    return saveBuildRecord(db, record);
   } catch (err) {
     console.error(`[records] couldn't keep how a ${record.kind} was made: ${(err as Error).message}`);
+    return null;
+  }
+}
+
+/** Where what a batch made is kept, by its kind: each row is marked with the batch's record. */
+const BATCH_TABLES = {
+  practice: "items",
+  suggestions: "library_sources",
+} as const;
+
+/**
+ * Keep the record of a batch (PX2): practice problems, or suggested resources, made by one call. Each of what it made
+ * is marked as made in it, so the page can say how each batch was made. Nothing for a batch that made nothing. Never
+ * throws.
+ */
+export function keepBatchRecord(db: Db, record: Omit<NewRecord, "subject"> & { kind: keyof typeof BATCH_TABLES }, ids: readonly (string | number)[]): void {
+  const first = ids[0];
+  if (first === undefined) return;
+  // Each batch is made once: the first thing it made names it.
+  const id = keepRecord(db, { ...record, subject: String(first) });
+  if (id === null) return;
+  try {
+    const marks = ids.map(() => "?").join(",");
+    db.run(`UPDATE ${BATCH_TABLES[record.kind]} SET record_id = ? WHERE id IN (${marks})`, id, ...ids);
+  } catch (err) {
+    console.error(`[records] couldn't mark what a ${record.kind} batch made: ${(err as Error).message}`);
   }
 }
 
@@ -216,8 +262,8 @@ export function forgetUnusedTexts(db: Db): void {
   db.run("DELETE FROM prompt_texts WHERE hash NOT IN (SELECT hash FROM build_record_texts)");
 }
 
-/** Only the learner shown's records are read. */
-const MINE = "learner_id = (SELECT id FROM learners WHERE current = 1)";
+/** Only the learner shown's records are read; and a syllabus's, which is every learner's. */
+const MINE = "(learner_id = (SELECT id FROM learners WHERE current = 1) OR kind = 'syllabus')";
 
 /** The record a lesson was made with, if one was kept (and it is the learner shown's). */
 export function recordOfSession(db: Db, sessionId: string): BuildRecord | null {
@@ -228,6 +274,29 @@ export function recordOfSession(db: Db, sessionId: string): BuildRecord | null {
 /** The record a roadmap draft was made with, if one was kept (and it is the learner shown's). */
 export function recordOfPlan(db: Db, planId: number): BuildRecord | null {
   const row = db.get<RecordRow>(`SELECT * FROM build_records WHERE plan_id = ? AND ${MINE} ORDER BY version DESC LIMIT 1`, planId);
+  return row ? readRecord(db, row) : null;
+}
+
+/**
+ * The column that names what a record of each kind is about, as the page asks for it (PX2): a batch of problems or of
+ * suggested resources by its record's own id, a space's goals by the goal (its latest version).
+ */
+const NAMED_BY: Record<RecordKind, string> = {
+  lesson: "session_id",
+  plan: "plan_id",
+  practice: "id",
+  worksheet: "worksheet_id",
+  checkpoint: "assessment_id",
+  extension: "extension_id",
+  space_goals: "goal_id",
+  suggestions: "id",
+  syllabus: "subfield_id",
+  connection: "connection_id",
+};
+
+/** The latest record of a kind about what `id` names, if one was kept (and it is the learner shown's). */
+export function recordOf(db: Db, kind: RecordKind, id: string): BuildRecord | null {
+  const row = db.get<RecordRow>(`SELECT * FROM build_records WHERE kind = ? AND ${NAMED_BY[kind]} = ? AND ${MINE} ORDER BY version DESC LIMIT 1`, kind, id);
   return row ? readRecord(db, row) : null;
 }
 

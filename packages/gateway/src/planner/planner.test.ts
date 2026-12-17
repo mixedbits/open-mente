@@ -9,6 +9,7 @@ import type { ModelTarget, StreamEvent, Streamer } from "../models/runtime.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
+import { recordOf, versionsOf } from "../state/build-records.ts";
 import { Store, type GoalInput } from "../state/store.ts";
 import { DraftSchema, extractJson, orderedConcepts, validateDraft, type Draft } from "./draft.ts";
 import { generatePlan, PlannerError } from "./planner.ts";
@@ -371,6 +372,11 @@ describe("plan API and approval", () => {
     const sse = await (await post(`/api/goals/${goal.slug}/plan/extend`, { targetLevel: "expert", targetNote: "prove things" })).text();
     const { extension } = JSON.parse(/event: done\ndata: (.*)\n/.exec(sse)![1]!);
     expect(extension).toMatchObject({ status: "draft", targetLevel: "expert", addedHours: 14 });
+    // How each proposal was made is kept (PX2), as versions on the goal.
+    const record = recordOf(store.db, "extension", String(extension.id))!;
+    expect(record.steps.map((s) => `${s.kind} ${s.label}`)).toEqual(["model Propose the additions", "code Check the additions"]);
+    expect(record.steps[1]).toMatchObject({ found: "The additions can be read, and their checks pass." });
+    expect(versionsOf(store.db, record).map((v) => v.version)).toEqual([2, 1]);
     // Nothing changes until it's approved.
     const pending = await (await fetch(`${base}/api/goals/${goal.slug}`)).json();
     expect(pending.extension.id).toBe(extension.id);

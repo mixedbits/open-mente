@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { ConnectionsState, Estimate, LinkQuestion } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
+import { MadeLine } from "./HowMade.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
 
@@ -88,6 +89,7 @@ export function Connections() {
           <div className="connection open">
             <p><Pair c={open} /></p>
             <MathText text={open.question} className="question" />
+            <MadeLine target={{ kind: "connection", id: open.id, what: "question" }} />
             <textarea rows={6} value={response} maxLength={6000} aria-label="Your answer" placeholder="Explain the connection in your own words…" onChange={(e) => setResponse(e.target.value)} />
             <div className="actions">
               <button type="button" className="btn" disabled={!!busy || response.trim().length === 0} onClick={() => run("answer", () => api.answerConnection(open.id, response.trim()), () => setResponse(""))}>

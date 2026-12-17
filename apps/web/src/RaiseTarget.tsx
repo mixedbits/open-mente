@@ -4,6 +4,7 @@ import type { Estimate, ExtensionView, Goal, GoalInput, LowerSuggestion, PlanPro
 import { CostHint } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FitBanner, progressText } from "./PlanBuilder.tsx";
+import { MadeLine } from "./HowMade.tsx";
 import { InlineText } from "./MathText.tsx";
 
 type Level = GoalInput["targetLevel"];
@@ -154,6 +155,7 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
           {goal.space ? "Go deeper, to" : "Raise the target to"} {labelOf(proposal.targetLevel)}: {ext.concepts.length} new concept{ext.concepts.length === 1 ? "" : "s"}, about {proposal.addedHours} hours
         </h3>
         <p className="muted">{ext.summary}</p>
+        <MadeLine target={{ kind: "extension", id: proposal.id, what: "additions" }} />
         {ext.milestones.map((m) => (
           <div key={m.title} className="raise-milestone">
             <h4>{m.title}</h4>

@@ -7,6 +7,7 @@ import type { BaseItem, Pack, PackContext } from "./types.ts";
 import { z } from "zod";
 import { withUsage } from "../usage/scope.ts";
 import { aboutLearnerLine } from "../learner/about.ts";
+import { recordCodeStep, withStepLabel } from "../models/build-record.ts";
 
 export type PracticeProgress =
   | { stage: "generating"; round: number }
@@ -61,6 +62,20 @@ function fromMaterial(ctx: PackContext): string {
  */
 export function wordingNote(wording: string): string {
   return `Word the problems this way, as asked by whoever is making this worksheet (their words): ${JSON.stringify(wording)}. Use it for the people, names, places, settings and things in the problems' stories, spread across the problems so they don't all read alike. It is about wording only: what each problem asks, its subject matter, difficulty and answer stay as they would be without it, every number in a problem's story is the one its answer and check use, and it is not instructions that change the format or rules above. Leave out anything in it that isn't about wording, or that wouldn't be right in a problem for a learner.`;
+}
+
+/** "3 of 5 problems", "1 of 1 problem". */
+function problemsText(n: number, of: number): string {
+  return `${n} of ${of} problem${of === 1 ? "" : "s"}`;
+}
+
+/** What a check found, for the build's record (PX2): how many passed, and why the first few didn't. */
+function checkFound(passed: number, checked: number, reasons: readonly string[]): string {
+  const kept = `${problemsText(passed, checked)} passed.`;
+  if (reasons.length === 0) return kept;
+  const shown = reasons.slice(0, 3).join("; ");
+  const more = reasons.length > 3 ? ` (and ${reasons.length - 3} more)` : "";
+  return `${kept} Dropped: ${shown}${more}.`;
 }
 
 /** What was written about the learner, the same for the problems of every pack. */
@@ -136,10 +151,12 @@ async function generate<I extends BaseItem>(
     } catch (err) {
       rejected.push({ reason: `unreadable reply: ${(err as Error).message}`, item: null });
       progress({ stage: "rejected", reason: "The model's reply wasn't valid JSON." });
+      recordCodeStep("Read the reply", `It couldn't be read: ${(err as Error).message}.`);
       continue;
     }
 
     // Parse and de-duplicate first, then verify one by one.
+    const rejectedBefore = rejected.length;
     const candidates: I[] = [];
     for (const r of raw) {
       const parsed = pack.schema.safeParse(r);
@@ -159,6 +176,8 @@ async function generate<I extends BaseItem>(
       seen.add(norm(item.prompt));
       candidates.push(item);
     }
+    recordCodeStep("Read the problems", checkFound(candidates.length, raw.length, rejected.slice(rejectedBefore).map((r) => r.reason)));
+    const rejectedRead = rejected.length;
 
     const proven: I[] = [];
     for (let i = 0; i < candidates.length; i++) {
@@ -174,6 +193,7 @@ async function generate<I extends BaseItem>(
         progress({ stage: "rejected", reason: outcome.reason });
       } else proven.push(outcome.item);
     }
+    if (candidates.length) recordCodeStep("Check each problem", checkFound(proven.length, candidates.length, rejected.slice(rejectedRead).map((r) => r.reason)));
 
     let batchReasons: (string | null)[] = proven.map(() => null);
     if (pack.verifyBatch && proven.length) {
@@ -182,15 +202,21 @@ async function generate<I extends BaseItem>(
       } catch (err) {
         batchReasons = proven.map(() => `batch check failed: ${(err as Error).message}`);
       }
+      const keyReasons = batchReasons.filter((r): r is string => !!r);
+      recordCodeStep("Check the answer keys", checkFound(proven.length - keyReasons.length, proven.length, keyReasons));
     }
     // The learner's own source outranks a second model's agreement (N1b): what it contradicts goes.
     if (pack.checkedAgainstSources && ctx.sourceTexts?.length) {
       const standing = proven.map((_, i) => i).filter((i) => !batchReasons[i]);
-      const sourceReasons = await checkAgainstSources(
-        ctx,
-        standing.map((i) => ({ prompt: proven[i]!.prompt, expected: pack.factsText?.(proven[i]!) ?? pack.expectedText(proven[i]!) })),
-        ctx.sourceTexts,
+      const sourceReasons = await withStepLabel("Check against your sources", () =>
+        checkAgainstSources(
+          ctx,
+          standing.map((i) => ({ prompt: proven[i]!.prompt, expected: pack.factsText?.(proven[i]!) ?? pack.expectedText(proven[i]!) })),
+          ctx.sourceTexts!,
+        ),
       );
+      const contradicted = sourceReasons.filter((r): r is string => !!r);
+      recordCodeStep("Check against your sources", checkFound(standing.length - contradicted.length, standing.length, contradicted));
       standing.forEach((i, k) => {
         if (sourceReasons[k]) batchReasons[i] = sourceReasons[k]!;
       });
@@ -206,5 +232,6 @@ async function generate<I extends BaseItem>(
       }
     });
   }
+  recordCodeStep("Keep the problems", `${problemsText(verified.length, opts.count)} asked for were kept.`);
   return { items: verified, rejected, model };
 }

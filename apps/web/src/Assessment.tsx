@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import type { AssessmentView, PracticeItem } from "./api.ts";
 import { BeingMadePanel, CouldntBeMadePanel, TakenOutPanel } from "./BeingMadePanel.tsx";
 import { CostHint } from "./CostEstimate.tsx";
+import { MadeLine } from "./HowMade.tsx";
 import type { Estimate } from "./api.ts";
 import { ItemCard } from "./Practice.tsx";
 import { PhoneAnswers } from "./PhoneLink.tsx";
@@ -125,6 +126,7 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
             One answer each, no hints, and you'll see how you did at the end.
           </p>
         )}
+        {a && <MadeLine target={{ kind: "checkpoint", id: a.id, what: a.kind === "checkpoint" ? "checkpoint" : "check" }} />}
       </div>
 
       {phoneButton && <div className="step-tools">{phoneButton}</div>}

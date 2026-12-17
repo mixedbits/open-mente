@@ -7,7 +7,9 @@ import { addSource, confirmSource, deleteSource, getSource, listSources, SourceI
 import { isDrawable } from "../library/original.ts";
 import { FRAME_SCRIPT } from "../library/original-script.ts";
 import { addFromHtml, addFromLink, getSnapshot, MAX_PAGE_BYTES, pasteSnapshot, ReaderError, refreshSnapshot, snapshotImage, snapshotInfos, snapshotOriginal, type Fetch } from "../library/reader.ts";
+import { mainModel, withBuildRecord } from "../models/build-record.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
+import { keepBatchRecord } from "../state/build-records.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { estimateSuggestSources, estimateVetting, featureUsage, LIBRARY_FEATURES } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
@@ -157,7 +159,10 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
       if (goalRoute[2] === "/suggest" && method === "POST") {
         const home = deps.home ?? openmenteHome();
         if (!(await loadConfig(home)).models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-        const suggested = await suggestSources({ store, streamer: deps.streamer, config: () => loadConfig(home) }, goal).catch(suggestFailed);
+        // How they were suggested is recorded (PX2), and kept with them once they are saved: nothing when none were.
+        const built = await withBuildRecord(() => suggestSources({ store, streamer: deps.streamer, config: () => loadConfig(home) }, goal)).catch(suggestFailed);
+        const suggested = built.value;
+        keepBatchRecord(store.db, { kind: "suggestions", goalId: goal.id, model: mainModel(built.steps), steps: built.steps }, suggested.map((s) => s.id));
         sendJson(res, 200, { ...body(store, goal.id), suggested: suggested.length });
         return true;
       }

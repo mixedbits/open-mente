@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { RecommendedGoal, SpaceGoals as SpaceGoalsView } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
+import { MadeLine } from "./HowMade.tsx";
 
 /**
  * A research space's Goals tab (RN3b, §13e): goals recommended for understanding the document at
@@ -130,6 +131,8 @@ export function SpaceGoals({
         </>
       )}
       {rec && rec.background.length + rec.ideas.length === 0 && <p className="muted">Nothing to recommend for this document at this level.</p>}
+      {/* How they were made (PX2): read again when they are recommended again. */}
+      {rec && <MadeLine key={rec.createdAt} target={{ kind: "space_goals", id: slug, what: "goals" }} />}
       {rec && group("Background this document assumes", rec.background)}
       {rec && group("Ideas in this document", rec.ideas)}
       {suggested.length > 0 && (

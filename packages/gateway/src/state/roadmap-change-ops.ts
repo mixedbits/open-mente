@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PACKS } from "../planner/draft.ts";
+import { forgetUnusedTexts } from "./build-records.ts";
 import { StateError } from "./errors.ts";
 import { checkHours, checkText, conceptId, hours, milestoneId, mTitle, place, q, rename, setMilestone, setPrereqs, titleOf, type ChangeContext, type ChangeOf, type RoadmapChange } from "./roadmap-change-state.ts";
 
@@ -64,6 +65,8 @@ function removeConcept(ctx: ChangeContext, change: ChangeOf<"remove">): void {
   const dependents = db.all<{ to_concept: string }>("SELECT to_concept FROM prereqs WHERE from_concept = ?", id).map((r) => r.to_concept);
   for (const d of dependents) for (const p of before) db.run("INSERT OR IGNORE INTO prereqs (from_concept, to_concept) VALUES (?, ?)", p, d);
   db.run("DELETE FROM concepts WHERE id = ?", id);
+  // Its records of how things were made went with it (PX1, PX2): so does text no other record uses.
+  forgetUnusedTexts(db);
   ctx.order.splice(ctx.order.indexOf(id), 1);
   ctx.milestoneOf.delete(id);
   for (const [k, v] of refs) if (v === id) refs.delete(k);

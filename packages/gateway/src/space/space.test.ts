@@ -583,6 +583,11 @@ describe("research spaces (RS1)", () => {
     const asked = prompts.at(-1)!;
     expect(asked).toContain("<<<section 3 Positional Encoding (");
     expect(asked).toContain("The level the learner chose: Working");
+    // How they were recommended is kept (PX2): the call, and what code kept of what it proposed.
+    const record = await (await fetch(`${base}/api/records/space_goals/${slug}`)).json();
+    expect(record.versions).toHaveLength(1);
+    expect(record.record.steps.map((s: { label: string }) => s.label)).toEqual(["Recommend goals", "Keep goals about this document"]);
+    expect(record.record.steps[1].found).toMatch(/^2 of \d+ kept/);
     // Kept: looking again costs nothing.
     const calls = prompts.length;
     expect((await (await fetch(`${base}/api/goals/${slug}/space/goals`)).json()).recommended.ideas).toHaveLength(1);

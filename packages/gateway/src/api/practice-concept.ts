@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { loadConfig, type Config } from "../config.ts";
 import { sourceTextsFor } from "../library/library.ts";
+import { withBuildRecord } from "../models/build-record.ts";
 import { ModelCallError } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
 import { packFor } from "../packs/registry.ts";
 import type { BaseItem, PackContext } from "../packs/types.ts";
+import { keepBatchRecord } from "../state/build-records.ts";
 import type { Store } from "../state/store.ts";
 import { bandOf } from "../learner/band.ts";
 import { VerifierError } from "../verify/verifier.ts";
@@ -115,15 +117,20 @@ function packToPractise({ deps }: PracticeContext, concept: ConceptWithGoal["con
 async function writeAndStoreProblems({ deps, store }: PracticeContext, { goal, concept }: ConceptWithGoal, pack: Pack, config: Config, body: GenerateRequest, { send, abort }: EventStream): Promise<void> {
   const packCtx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, art: deps.art, goal, signal: abort.signal, sourceTexts: sourceTextsFor(store, concept.id) };
   const existing = store.items(concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
-  const result = await generateItems(pack, packCtx, {
-    concept,
-    count: body.count,
-    difficulty: body.difficulty,
-    ...(body.types ? { types: body.types } : {}),
-    avoid: existing,
-    onProgress: (p) => send("progress", p),
-  });
+  // Every step of writing them is recorded (PX2), and kept with the batch once it is saved.
+  const built = await withBuildRecord(() =>
+    generateItems(pack, packCtx, {
+      concept,
+      count: body.count,
+      difficulty: body.difficulty,
+      ...(body.types ? { types: body.types } : {}),
+      avoid: existing,
+      onProgress: (p) => send("progress", p),
+    }),
+  );
+  const result = built.value;
   const ids = result.items.map((item) => store.addItem(concept.id, pack.id, item.type, item, item.difficulty, result.model));
+  keepBatchRecord(store.db, { kind: "practice", goalId: goal.id, conceptId: concept.id, model: result.model, steps: built.steps }, ids);
   store.addJournal(
     goal.id,
     "practice",

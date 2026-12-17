@@ -1145,4 +1145,60 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX build_record_texts_hash ON build_record_texts (hash);
   `,
+  // 67 — how everything else a model makes was made (PX2, D137): a batch of practice problems, a worksheet, a
+  // checkpoint or starting-point check, a raised target's additions, a space's recommended goals, suggested resources,
+  // a Standing syllabus and a connection question. Each record names what it is about, and goes with it. A syllabus
+  // belongs to no goal (every learner shares it), so `goal_id` may be empty. The table is rebuilt for its new kinds;
+  // its texts' links are kept aside meanwhile, so dropping it doesn't take them, and the new table's reference to
+  // itself names the new table until it is renamed, so dropping the old one doesn't clear `from_record_id`.
+  // `items.record_id` and `library_sources.record_id`: the batch of practice problems, or the suggestions, it was
+  // made in (no reference: such a record goes only with its concept or its goal, and they with it).
+  `
+  CREATE TABLE build_record_texts_kept AS SELECT record_id, hash FROM build_record_texts;
+  DROP TABLE build_record_texts;
+  CREATE TABLE build_records_next (
+    id              INTEGER PRIMARY KEY,
+    learner_id      TEXT REFERENCES learners(id) ON DELETE CASCADE,
+    goal_id         TEXT REFERENCES goals(id) ON DELETE CASCADE,
+    kind            TEXT NOT NULL CHECK (kind IN ('lesson','plan','practice','worksheet','checkpoint','extension','space_goals','suggestions','syllabus','connection')),
+    subject         TEXT NOT NULL,
+    session_id      TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+    plan_id         INTEGER REFERENCES plans(id) ON DELETE CASCADE,
+    concept_id      TEXT REFERENCES concepts(id) ON DELETE CASCADE,
+    worksheet_id    TEXT REFERENCES worksheets(id) ON DELETE CASCADE,
+    assessment_id   TEXT REFERENCES assessments(id) ON DELETE CASCADE,
+    extension_id    INTEGER REFERENCES plan_extensions(id) ON DELETE CASCADE,
+    subfield_id     TEXT REFERENCES subfields(id) ON DELETE CASCADE,
+    connection_id   INTEGER REFERENCES connections(id) ON DELETE CASCADE,
+    version         INTEGER NOT NULL,
+    how             TEXT NOT NULL DEFAULT 'fresh',
+    from_record_id  INTEGER REFERENCES build_records_next(id) ON DELETE SET NULL,
+    model           TEXT,
+    steps           TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    UNIQUE (kind, subject, version)
+  );
+  INSERT INTO build_records_next (id, learner_id, goal_id, kind, subject, session_id, plan_id, version, how, from_record_id, model, steps, created_at)
+    SELECT id, learner_id, goal_id, kind, subject, session_id, plan_id, version, how, from_record_id, model, steps, created_at FROM build_records;
+  DROP TABLE build_records;
+  ALTER TABLE build_records_next RENAME TO build_records;
+  CREATE INDEX build_records_session ON build_records (session_id);
+  CREATE INDEX build_records_plan ON build_records (plan_id);
+  CREATE INDEX build_records_concept ON build_records (concept_id);
+  CREATE INDEX build_records_worksheet ON build_records (worksheet_id);
+  CREATE INDEX build_records_assessment ON build_records (assessment_id);
+  CREATE INDEX build_records_extension ON build_records (extension_id);
+  CREATE INDEX build_records_subfield ON build_records (subfield_id);
+  CREATE INDEX build_records_connection ON build_records (connection_id);
+  CREATE TABLE build_record_texts (
+    record_id  INTEGER NOT NULL REFERENCES build_records(id) ON DELETE CASCADE,
+    hash       TEXT NOT NULL,
+    PRIMARY KEY (record_id, hash)
+  );
+  CREATE INDEX build_record_texts_hash ON build_record_texts (hash);
+  INSERT INTO build_record_texts (record_id, hash) SELECT record_id, hash FROM build_record_texts_kept;
+  DROP TABLE build_record_texts_kept;
+  ALTER TABLE items ADD COLUMN record_id INTEGER;
+  ALTER TABLE library_sources ADD COLUMN record_id INTEGER;
+  `,
 ];

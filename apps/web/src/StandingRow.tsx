@@ -3,6 +3,7 @@ import { LuChevronRight } from "react-icons/lu";
 import * as api from "./api.ts";
 import type { Estimate, ExamReady, StandingDiversity, StandingEntry, StandingExamView, StandingGap, StandingRung, StandingSubfield } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
+import { MadeLine } from "./HowMade.tsx";
 import type { StandingExamStart } from "./StandingExam.tsx";
 import { canSetUp, isConfirmed, levelName, nextAction, progressOf, reached, type RowAction, type SetUpStatus } from "./standingRows.ts";
 
@@ -159,6 +160,7 @@ function Details({ s, ready, gap, diversity, setUp, setUpEstimate, action, onSet
       {/* (The row has room for one button: an exam takes it, and the goal is planned from here.) */}
       {gap && uncovered > 0 && action?.kind !== "plan" && <PlanGoal s={s} gap={gap} onGoal={onGoal} />}
       <StudiedFrom d={diversity} />
+      {s.rungs && s.rungs.length > 0 && <MadeLine target={{ kind: "syllabus", id: s.id, what: "syllabus" }} />}
       {s.rungs?.map((r) => <Level key={r.rung} level={r} reached={r.rung <= reached(s)} open={r.rung === s.standing?.next?.rung} />)}
     </>
   );

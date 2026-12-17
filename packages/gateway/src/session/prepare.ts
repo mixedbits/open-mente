@@ -17,7 +17,7 @@ import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
 import { generateLesson, type VerifiedLesson } from "./lesson.ts";
 import { withUsage } from "../usage/scope.ts";
 import { withBuildRecord, type BuildStep } from "../models/build-record.ts";
-import { keepRecord } from "../state/build-records.ts";
+import { keepBatchRecord, keepRecord } from "../state/build-records.ts";
 import { atLeastProficient } from "../state/mastery.ts";
 
 export type PrepareProgress =
@@ -352,20 +352,25 @@ export class SessionPreparer {
       const pack = packFor(concept);
       if (pack && (!pack.needsVerifier || this.#deps.verifier)) {
         emit({ stage: "practice" });
-        const r = await generateItems(
-          pack,
-          { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, sourceTexts: sourceTextsFor(store, concept.id) },
-          {
-            concept,
-            count: blueprint.practiceCount,
-            difficulty: difficultyFor(concept.mastery.estimate),
-            ...(blueprint.context ? { focus: blueprint.context } : {}),
-            avoid: store.items(concept.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")),
-            onProgress: (p) => p.stage === "verifying" && emit({ stage: "practice", detail: `checking ${p.checked} of ${p.total}` }),
-          },
+        // Each batch's steps are recorded (PX2), and kept with its problems once they are saved.
+        const built = await withBuildRecord(() =>
+          generateItems(
+            pack,
+            { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, sourceTexts: sourceTextsFor(store, concept.id) },
+            {
+              concept,
+              count: blueprint.practiceCount,
+              difficulty: difficultyFor(concept.mastery.estimate),
+              ...(blueprint.context ? { focus: blueprint.context } : {}),
+              avoid: store.items(concept.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")),
+              onProgress: (p) => p.stage === "verifying" && emit({ stage: "practice", detail: `checking ${p.checked} of ${p.total}` }),
+            },
+          ),
         );
+        const r = built.value;
         stopIfCancelled();
         made.itemIds = r.items.map((item) => store.addItem(concept.id, pack.id, item.type, item, item.difficulty, r.model));
+        keepBatchRecord(store.db, { kind: "practice", goalId: goal.id, conceptId: concept.id, model: r.model, steps: built.steps }, made.itemIds);
         made.model = r.model;
         made.rejectedPractice = r.rejected.length;
 
@@ -375,15 +380,19 @@ export class SessionPreparer {
         const earlierPack = earlier ? packFor(earlier) : undefined;
         if (earlier && earlierPack && (!earlierPack.needsVerifier || this.#deps.verifier) && (earlierPack.minutesPerItem ?? 5) < 10) {
           emit({ stage: "practice", detail: `a review of ${earlier.title}` });
-          const rr = await generateItems(
-            earlierPack,
-            { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, sourceTexts: sourceTextsFor(store, earlier.id) },
-            { concept: earlier, count: 2, difficulty: difficultyFor(earlier.mastery.estimate), avoid: store.items(earlier.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")), maxRounds: 1 },
+          const review = await withBuildRecord(() =>
+            generateItems(
+              earlierPack,
+              { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, sourceTexts: sourceTextsFor(store, earlier.id) },
+              { concept: earlier, count: 2, difficulty: difficultyFor(earlier.mastery.estimate), avoid: store.items(earlier.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")), maxRounds: 1 },
+            ),
           ).catch(() => null);
           stopIfCancelled();
-          if (rr?.items.length) {
+          if (review?.value.items.length) {
+            const rr = review.value;
             made.reviewItemIds = rr.items.map((item) => store.addItem(earlier.id, earlierPack.id, item.type, item, item.difficulty, rr.model));
             made.reviewConcept = { id: earlier.id, title: earlier.title };
+            keepBatchRecord(store.db, { kind: "practice", goalId: goal.id, conceptId: earlier.id, model: rr.model, steps: review.steps }, made.reviewItemIds);
           }
         }
       }
