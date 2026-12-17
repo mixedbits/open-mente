@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { worksheetPdf } from "./pdf.ts";
+import type { PrintDocument } from "./document.ts";
+import { documentPdf, worksheetPdf } from "./pdf.ts";
 import type { Sheet, SheetItem } from "./sheet.ts";
 
 const SHEET: Sheet = {
@@ -272,4 +273,48 @@ describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
     // Nothing to ask and nowhere to answer is still a sheet.
     expect((await made({ items: [{ type: "choice", prompt: "", key: "" }] })).pages).toHaveLength(2);
   }, 90_000);
+});
+
+describe("a document of the app's own on paper (a report card, GI6b)", () => {
+  const CARD: PrintDocument = {
+    title: "Report card: Foundations",
+    byline: "Maya · Calculus",
+    footer: "Report card · Foundations",
+    band: "68",
+    language: "en",
+    blocks: [
+      { kind: "paragraph", text: "Passed on 7 Dec 2026 with its checkpoint at 83%." },
+      { kind: "paragraph", text: "From before the roadmap changed.", muted: true },
+      { kind: "table", head: ["Concept", "Level", "Score"], rows: [["Limits", "Mastered", "92%"], ["Continuity", "Proficient", "81%"]] },
+      { kind: "heading", text: "Missed on the checkpoint" },
+      { kind: "list", items: ["Evaluate $\\frac{1}{2} + \\frac{1}{3}$ (Limits)", "**not bold** # not a heading <b>x</b>"] },
+    ],
+  };
+
+  it("sets its title, the line under it, its headings, table and list, with a line at the foot of every page", async () => {
+    const { pdf, plainMath } = await documentPdf(CARD);
+    expect(plainMath).toBe(false);
+    const read = await readPdf(pdf);
+    const all = read.pages.map((p) => p.text).join(" ");
+    for (const shown of ["Report card: Foundations", "Maya · Calculus", "Passed on 7 Dec 2026", "From before the roadmap changed.", "Concept", "Continuity", "81%", "Missed on the checkpoint", "(Limits)"]) expect(all).toContain(shown);
+    // What it holds is set as text: bold and italic as they read on screen, anything else never read as markup.
+    expect(all).toContain("not bold # not a heading <b>x</b>");
+    // The formula is drawn (a picture, named by its LaTeX), not typed out.
+    expect(read.alts.some((a) => a.includes("frac{1}{2}"))).toBe(true);
+    for (const role of ["H1", "H2", "Table", "L"]) expect(read.roles).toContain(role);
+    read.pages.forEach((p, i) => {
+      const foot = p.pieces.filter((x) => x.y < 50).map((x) => x.text.trim());
+      expect(foot).toEqual(["Report card · Foundations", String(i + 1)]);
+    });
+    expect([read.title, read.lang]).toEqual(["Report card: Foundations", "en"]);
+  });
+
+  it("keeps a heading on the page with what follows it", async () => {
+    const filler = Array.from({ length: 34 }, (_, i) => ({ kind: "paragraph" as const, text: `Line ${i + 1} of what came before.` }));
+    const { pdf } = await documentPdf({ ...CARD, blocks: [...filler, { kind: "heading", text: "Keep practising" }, { kind: "list", items: ["Continuity: practise it."] }] });
+    const { pages } = await readPdf(pdf);
+    const at = (text: string) => pages.findIndex((p) => p.text.includes(text));
+    expect(pages.length).toBeGreaterThan(1);
+    expect(at("Keep practising")).toBe(at("Continuity: practise it."));
+  });
 });

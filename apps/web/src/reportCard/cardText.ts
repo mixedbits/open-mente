@@ -54,3 +54,18 @@ export function passedByText(card: ReportCard): string {
   if (card.checkpoint) return `Passed on ${day} with its checkpoint at ${pct(card.checkpoint.score)}.`;
   return `Passed on ${day}: every concept was already proficient or placed out of.`;
 }
+
+/** The mix-ups found on the way, fixed and still open, each with its concept; and the slips counted (GI4). */
+export function mixUps(card: ReportCard): { fixed: { concept: string; text: string }[]; open: { concept: string; text: string }[]; slips: number } {
+  return {
+    fixed: card.concepts.flatMap((c) => c.mixUpsFixed.map((text) => ({ concept: c.title, text }))),
+    open: card.concepts.flatMap((c) => c.mixUpsOpen.map((text) => ({ concept: c.title, text }))),
+    slips: card.concepts.reduce((n, c) => n + c.slips, 0),
+  };
+}
+
+/** "3 slips in the steps: slow down and check each step." */
+export const slipsText = (slips: number): string => `${slips} slip${slips === 1 ? "" : "s"} in the steps: slow down and check each step.`;
+
+/** Said on a card from before a roadmap change. */
+export const EARLIER_CARD = "From before the roadmap changed: the milestone has to be passed again.";

@@ -53,7 +53,7 @@ interface Props extends CheckpointProps {
 }
 
 /** The milestone's report cards (GI6): the current one, and one from before a roadmap change undid its pass. */
-function ReportCardLinks({ cards }: { cards: readonly StoredReportCard[] }) {
+function ReportCardLinks({ slug, cards }: { slug: string; cards: readonly StoredReportCard[] }) {
   const [open, setOpen] = useState<StoredReportCard | null>(null);
   if (!cards.length) return null;
   const current = cards.find((c) => c.current);
@@ -62,7 +62,7 @@ function ReportCardLinks({ cards }: { cards: readonly StoredReportCard[] }) {
     <span className="report-card-links">
       {current && <button type="button" className="btn ghost small" onClick={() => setOpen(current)}>Report card</button>}
       {!current && earlier && <button type="button" className="link" onClick={() => setOpen(earlier)}>Report card from before the roadmap changed</button>}
-      {open && <ReportCardDialog card={open.card} current={open.current} onClose={() => setOpen(null)} />}
+      {open && <ReportCardDialog slug={slug} stored={open} onClose={() => setOpen(null)} />}
     </span>
   );
 }
@@ -87,7 +87,7 @@ export function MilestoneSection({ g, gi, order, rows, summary, assessments, onA
           <p className="checkpoint"><strong>Checkpoint:</strong> {g.checkpoint}</p>
           <span className="row-end">
             <CheckpointStatus g={g} summary={summary} assessments={assessments} onAssessment={onAssessment} {...(queue ? { queue } : {})} />
-            <ReportCardLinks cards={cards} />
+            <ReportCardLinks slug={summary.goal.slug} cards={cards} />
           </span>
         </div>
       )}
