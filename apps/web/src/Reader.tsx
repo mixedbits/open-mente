@@ -375,7 +375,7 @@ export function Reader({
           {snapshot.original && <ViewSwitch original={original} onPick={show} />}
           <span className="row-end">
             {!embedded && highlights.length > 0 && <button type="button" className="btn ghost small" onClick={onNotebooks}>{highlights.length === 1 ? "1 highlight" : `${highlights.length} highlights`} in your notebook</button>}
-            {source.url && <a className="btn ghost small" href={source.url} target="_blank" rel="noreferrer noopener">Open the original</a>}
+            {source.url && <a className="btn ghost small" href={source.url} target="_blank" rel="noreferrer noopener">Open on the web</a>}
             {!embedded && notebookId && <button type="button" className="btn secondary small" onClick={() => setNotes((n) => ({ ...n, open: !n.open }))}>Notes</button>}
           </span>
         </div>
