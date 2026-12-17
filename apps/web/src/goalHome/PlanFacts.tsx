@@ -9,6 +9,7 @@ import { EstimateNote } from "../FeatureUsage.tsx";
 import { FitBanner, fitHeadline } from "../PlanBuilder.tsx";
 import type { useAssessments } from "./assessments.ts";
 import { costLine, fitFlag } from "./facts.ts";
+import { MadeLine } from "../HowMade.tsx";
 
 /** Sending an approved roadmap nothing was studied on back to a draft. */
 export function useRebuild(goal: GoalSummary["goal"], onChanged: () => void) {
@@ -181,6 +182,7 @@ export function PlanFacts({ summary, estimate, assessments, testable, rebuilder,
       {(cost || estimate) && <CostFact estimate={estimate} costLine={cost} concepts={concepts} />}
       {assess && !diagnosticDone && testable && <StartingPoint assess={assess} openOf={openOf} onAssessment={onAssessment} making={checkpointItem(queue, goal.slug, null)} />}
       {summary.canRebuild && <RebuildFact rebuilder={rebuilder} confirmRebuild={confirmRebuild} setConfirmRebuild={setConfirmRebuild} />}
+      {plan?.status === "approved" && <MadeLine target={{ kind: "plan", id: plan.id, what: "roadmap" }} />}
     </section>
   );
 }

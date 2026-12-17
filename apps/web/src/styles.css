@@ -271,6 +271,21 @@ button.link.queue-output-toggle { justify-self: start; align-self: flex-start; f
 .queue-output-prompt { font-size: 12.5px; }
 .queue-output-prompt summary { cursor: pointer; color: var(--muted); }
 .queue-output-prompt[open] { display: grid; gap: 4px; }
+/* How a lesson or a roadmap was made (PX1): a quiet line where it is shown, and its page. */
+.made-line { margin: 6px 0 0; }
+.how-made { display: grid; gap: 14px; }
+.how-made h1 { margin: 0; }
+.made-summary { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.made-summary .muted { margin: 0; }
+.made-steps { display: grid; gap: 12px; margin: 0; padding-left: 22px; }
+.made-step { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.made-step .hint { margin: 0; }
+.made-step-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.made-part summary, .made-material summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.made-part[open] { display: grid; gap: 6px; }
+.made-material { margin-left: 4px; }
+.made-text { max-height: none; }
+button.link.made-more { justify-self: start; font-size: 12.5px; }
 .queue-output-message { display: grid; gap: 4px; }
 /* The one line about a queue item (QD1): what it is doing, then, quieter, how long its build has run or took. */
 .queue-progress { min-width: 0; color: var(--muted); }

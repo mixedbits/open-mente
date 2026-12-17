@@ -3,6 +3,7 @@ import type { Config, Role } from "../config.ts";
 import { chainFor, resolveTarget, streamWithFallback, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { extractJson } from "../planner/draft.ts";
 import { withUsage, type Purpose } from "../usage/scope.ts";
+import { recordCodeStep } from "../models/build-record.ts";
 
 export interface LlmDeps {
   streamer: Streamer;
@@ -78,6 +79,8 @@ async function jsonCallInner<S extends z.ZodType>(
     // Cut off at the output limit (and not usable as it is): say so, rather than what that did to the JSON ("Unterminated string").
     const cut = r.stopReason === "length";
     if (cut) lastError = `it was cut off at the ${(opts.maxTokens ?? 16_000).toLocaleString("en-US")}-token limit before it ended`;
+    // In a build being recorded (PX1): why there is a second call.
+    recordCodeStep("Read the reply", `It couldn't be used: ${lastError}.${attempt === 0 ? " Asked again." : ""}`);
     prompt = `${user}\n\nYour previous reply couldn't be used: ${lastError}${cut ? ". Write it more briefly." : ""}\nReturn the complete JSON object only, in a \`\`\`json code block.`;
   }
   throw new Error(`The model's reply couldn't be used: ${lastError}`);

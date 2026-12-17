@@ -12,6 +12,7 @@ import { QueueProgress } from "./QueueProgress.tsx";
 import { draftIsOf, itemProgress, openingText, planBuildStatus, planItem, queueTitle, waitHint } from "./queueItems.ts";
 import type { Estimate, Goal, GoalSummary, PlanProgress, PlanView, TimeFit } from "./api.ts";
 import { InlineText } from "./MathText.tsx";
+import { MadeLine } from "./HowMade.tsx";
 
 const PACK_LABEL: Record<string, string> = {
   math: "Math",
@@ -137,6 +138,7 @@ function DraftReview({ plan, actions }: { plan: PlanView; actions?: FitActionsPr
         <h2>The plan</h2>
         <p>{draft.summary}</p>
         <FitBanner tf={timeFit} {...(actions ? { actions } : {})} />
+        <MadeLine target={{ kind: "plan", id: plan.id, what: "draft" }} />
       </div>
 
       {draft.milestones.map((m, i) => (

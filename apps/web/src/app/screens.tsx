@@ -9,6 +9,7 @@ import { SpaceNew } from "../Space.tsx";
 import { Standing } from "../Standing.tsx";
 import { StandingExam } from "../StandingExam.tsx";
 import { Usage } from "../Usage.tsx";
+import { HowMadePage } from "../HowMade.tsx";
 import type { AppActions } from "./actions.ts";
 import { editGoalScreen, goalScreen, newGoalScreen } from "./goalScreens.tsx";
 import { assessmentScreen, notebooksScreen, pastLessonScreen, practiceScreen, readerScreen, sessionScreen, worksheetScreen } from "./lessonScreens.tsx";
@@ -116,6 +117,13 @@ function homeScreen(app: AppState, actions: AppActions) {
   return <Home key={learners.find((l) => l.current)?.id ?? ""} goals={goals} onOpenGoal={(slug) => void actions.openGoal(slug)} onStart={(g) => void actions.startSession(g.slug, null, null)} onNewGoal={() => setView("goal-new")} onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})} />;
 }
 
+/** How a lesson or a roadmap was made (PX1); Back goes to the page it was opened from. */
+function howMadeScreen(app: AppState) {
+  const { howMade, setView } = app;
+  if (!howMade) return null;
+  return <HowMadePage key={`${howMade.target.kind}-${howMade.target.id}`} target={howMade.target} backTo={`Back to the ${howMade.target.what}`} onBack={() => setView(howMade.back)} />;
+}
+
 /** The page for the app's view: null while there is nothing to show for it. */
 export function screenFor(app: AppState, actions: AppActions): ReactElement | null {
   const { goal, standingExam, setView, setBudget } = app;
@@ -162,6 +170,8 @@ export function screenFor(app: AppState, actions: AppActions): ReactElement | nu
       return homeScreen(app, actions);
     case "goal":
       return goalScreen(app, actions);
+    case "how-made":
+      return howMadeScreen(app);
     default:
       return null;
   }

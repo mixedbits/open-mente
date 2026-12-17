@@ -4,6 +4,7 @@ import type { BudgetStatus, Goal, GoalSummary, Profile, SetupState } from "../ap
 import type { AssessmentStart } from "../Assessment.tsx";
 import type { StandingExamStart } from "../StandingExam.tsx";
 import type { LessonQueueState } from "./useLessonQueue.ts";
+import type { MadeTarget } from "../howMade.ts";
 import type { View } from "./views.ts";
 
 /** What the gateway holds for the learner shown, and the page the app is on. */
@@ -40,7 +41,9 @@ export function useOpenPageState() {
   const [pastLesson, setPastLesson] = useState<{ id: string; back: "goal" | "notebooks" } | null>(null);
   /** A note to show in the lesson it was made in, once that lesson is open (NB6b). */
   const [showNote, setShowNote] = useState<{ noteId: number; sessionId: string; seq: number } | null>(null);
-  return { practiceConcept, setPracticeConcept, worksheetId, setWorksheetId, reading, setReading, readingAt, setReadingAt, studyConcept, setStudyConcept, sessionContext, setSessionContext, pastLesson, setPastLesson, showNote, setShowNote };
+  /** How a lesson or a roadmap was made (PX1), and the page to go back to. */
+  const [howMade, setHowMade] = useState<{ target: MadeTarget; back: View } | null>(null);
+  return { practiceConcept, setPracticeConcept, worksheetId, setWorksheetId, reading, setReading, readingAt, setReadingAt, studyConcept, setStudyConcept, sessionContext, setSessionContext, pastLesson, setPastLesson, showNote, setShowNote, howMade, setHowMade };
 }
 
 /** Pages with their own state in the app: the budget, the assessment or standing exam being taken, and why a lesson couldn't be queued. */
