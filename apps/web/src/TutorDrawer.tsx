@@ -224,7 +224,7 @@ export function TutorDrawer({
                 </>
               ) : (
                 <>
-                  <MathText text={m.role === "assistant" ? replyParts(m.text, busy && i === messages.length - 1).rest : m.text} />
+                  <MathText text={m.role === "assistant" ? replyParts(m.text, busy && i === messages.length - 1).rest : m.text} movable={m.role === "assistant"} />
                   {/* Works of art the tutor named are looked up and shown (D89), once the reply has finished: a name half written would be looked up as it is. */}
                   {m.role === "assistant" && !(busy && i === messages.length - 1) && <TutorArtworks works={replyParts(m.text).works} />}
                   {/* Goals the tutor suggested, once the reply has finished: each can be started as a goal of its own (D67). */}

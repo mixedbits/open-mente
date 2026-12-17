@@ -2,6 +2,7 @@ import katex from "katex";
 import "katex/dist/katex.min.css";
 import { createContext, Fragment, lazy, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
 import { closesAt, mathEnd, mathParts, plainDollars } from "./inlineMath.ts";
+import { MovingFigure, type FigureDrawing, type Movable } from "./MovingFigure.tsx";
 import { VectorDiagram } from "./VectorDiagram.tsx";
 
 // A graph a tutor wrote into its text: the reader of formulas and the plotting library are loaded when one is first shown.
@@ -297,12 +298,13 @@ function geometryImage(drawn: GeometryDrawn) {
 
 /**
  * A geometry figure (GM1): the statements of a geometry block, drawn by the gateway as a picture. Shown as written
- * when it can't be drawn (nothing in it to draw). On the phone it was drawn ahead (GM2).
+ * when it can't be drawn (nothing in it to draw). On the phone it was drawn ahead (GM2), and never moves. `movable`:
+ * its points given by coordinates can be dragged (GM4).
  */
-function GeometryDrawing({ block }: { block: string }) {
+function GeometryDrawing({ block, movable }: { block: string; movable: boolean }) {
   const given = useContext(GivenFigures);
   if (given) return <GivenGeometry block={block} given={given} />;
-  return <AskedGeometry block={block} />;
+  return <AskedGeometry block={block} movable={movable} />;
 }
 
 /** A figure drawn ahead, or the block as written when it wasn't. */
@@ -313,15 +315,15 @@ function GivenGeometry({ block, given }: { block: string; given: ReadonlyMap<str
 }
 
 /** A figure asked of the gateway. */
-function AskedGeometry({ block }: { block: string }) {
-  const [drawn, setDrawn] = useState<GeometryDrawn | null | "failed">(null);
+function AskedGeometry({ block, movable }: { block: string; movable: boolean }) {
+  const [drawn, setDrawn] = useState<{ drawing: FigureDrawing; movable: Movable | null } | null | "failed">(null);
   useEffect(() => {
     let stale = false;
     setDrawn(null);
     if (block.length > 6000) return setDrawn("failed");
     fetch(`/api/drawings/geometry?block=${encodeURIComponent(block)}`)
-      .then((r) => (r.ok ? (r.json() as Promise<{ drawing: Exclude<typeof drawn, "failed"> }>) : Promise.reject(new Error(String(r.status)))))
-      .then((r) => !stale && setDrawn(r.drawing ?? "failed"))
+      .then((r) => (r.ok ? (r.json() as Promise<{ drawing: FigureDrawing | null; movable?: Movable | null }>) : Promise.reject(new Error(String(r.status)))))
+      .then((r) => !stale && setDrawn(r.drawing ? { drawing: r.drawing, movable: r.movable ?? null } : "failed"))
       .catch(() => !stale && setDrawn("failed"));
     return () => {
       stale = true;
@@ -329,10 +331,20 @@ function AskedGeometry({ block }: { block: string }) {
   }, [block]);
   if (drawn === null) return null;
   if (drawn === "failed") return <pre><code>{block}</code></pre>;
-  return geometryImage(drawn);
+  return <GeometryPicture block={block} drawing={drawn.drawing} movable={movable ? drawn.movable : null} />;
 }
 
-export function MathText({ text, className }: { text: string; className?: string }) {
+/** A geometry figure as drawn: to move when it has points that can be (GM4), else a picture. */
+export function GeometryPicture({ block, drawing, movable }: { block: string; drawing: FigureDrawing; movable: Movable | null }) {
+  if (movable) return <MovingFigure key={block} block={block} drawn={drawing} movable={movable} />;
+  return geometryImage(drawing);
+}
+
+/**
+ * `movable`: geometry figures in the text can be moved (GM4). Off by default: a figure in a problem or a check could
+ * give its answer away when moved, so only a lesson's text, a tutor's reply and a solution ask for it.
+ */
+export function MathText({ text, className, movable = false }: { text: string; className?: string; movable?: boolean }) {
   const blocks: ReactNode[] = [];
   const drawBlocks: string[] = [];
   // Split out fenced code and display math first; everything else is paragraphs.
@@ -352,7 +364,7 @@ export function MathText({ text, className }: { text: string; className?: string
           </Suspense>,
         );
       } else if (/^```geometry[ \t]*\n/i.test(part)) {
-        blocks.push(<GeometryDrawing key={`geo${pi}`} block={body.trim()} />);
+        blocks.push(<GeometryDrawing key={`geo${pi}`} block={body.trim()} movable={movable} />);
       } else if (/^```draw[ \t]*\n/i.test(part)) {
         blocks.push(<Drawings key={`w${pi}`} block={body.trim()} before={drawBlocks.join("\n")} />);
         drawBlocks.push(body.trim());
