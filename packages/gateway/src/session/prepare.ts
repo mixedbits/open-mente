@@ -17,7 +17,7 @@ import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
 import { generateLesson, type VerifiedLesson } from "./lesson.ts";
 import { withUsage } from "../usage/scope.ts";
 import { withBuildRecord, type BuildStep } from "../models/build-record.ts";
-import { keepPracticeRecord, keepRecord } from "../state/build-records.ts";
+import { keepBatchRecord, keepRecord } from "../state/build-records.ts";
 import { atLeastProficient } from "../state/mastery.ts";
 
 export type PrepareProgress =
@@ -370,7 +370,7 @@ export class SessionPreparer {
         const r = built.value;
         stopIfCancelled();
         made.itemIds = r.items.map((item) => store.addItem(concept.id, pack.id, item.type, item, item.difficulty, r.model));
-        keepPracticeRecord(store.db, { goalId: goal.id, conceptId: concept.id, model: r.model, steps: built.steps }, made.itemIds);
+        keepBatchRecord(store.db, { kind: "practice", goalId: goal.id, conceptId: concept.id, model: r.model, steps: built.steps }, made.itemIds);
         made.model = r.model;
         made.rejectedPractice = r.rejected.length;
 
@@ -392,7 +392,7 @@ export class SessionPreparer {
             const rr = review.value;
             made.reviewItemIds = rr.items.map((item) => store.addItem(earlier.id, earlierPack.id, item.type, item, item.difficulty, rr.model));
             made.reviewConcept = { id: earlier.id, title: earlier.title };
-            keepPracticeRecord(store.db, { goalId: goal.id, conceptId: earlier.id, model: rr.model, steps: review.steps }, made.reviewItemIds);
+            keepBatchRecord(store.db, { kind: "practice", goalId: goal.id, conceptId: earlier.id, model: rr.model, steps: review.steps }, made.reviewItemIds);
           }
         }
       }

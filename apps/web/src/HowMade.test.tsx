@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { BuildRecordView, ModelStep, PracticeItem } from "./api.ts";
 import { HowMadePanel, MadeLineView, RecordSteps } from "./HowMade.tsx";
 import { currentVersion, LONG_TEXT, madeDate, promptText, shortened, splitMaterial, summaryLine, type MadeTarget } from "./howMade.ts";
-import { batchStartingAt } from "./practice/batches.ts";
+import { batchesOf, batchStartingAt } from "./batches.ts";
 
 // How a lesson or a roadmap was made (PX1).
 
@@ -137,7 +137,7 @@ describe("the line on everything else a model made (PX2)", () => {
       [{ kind: "checkpoint", id: "a1", what: "check" }, "How this check was made", "← Back to the check"],
       [{ kind: "extension", id: 3, what: "additions" }, "How these additions were made", "← Back to the additions"],
       [{ kind: "space_goals", id: "paper", what: "goals" }, "How these goals were made", "← Back to the goals"],
-      [{ kind: "suggestions", id: "paper", what: "resources" }, "How these resources were made", "← Back to the resources"],
+      [{ kind: "suggestions", id: 12, what: "resources" }, "How these resources were made", "← Back to the resources"],
       [{ kind: "syllabus", id: "sf1", what: "syllabus" }, "How this syllabus was made", "← Back to the syllabus"],
       [{ kind: "connection", id: 4, what: "question" }, "How this question was made", "← Back to the question"],
     ];
@@ -153,5 +153,16 @@ describe("the line on everything else a model made (PX2)", () => {
     const items = [item("old", null), item("a", 4), item("b", 4), item("c", 9)];
     expect(items.map((_, i) => batchStartingAt(items, i))).toEqual([null, 4, null, 9]);
     expect(batchStartingAt([{ id: "x" } as PracticeItem], 0)).toBeNull();
+  });
+
+  it("groups suggested resources by the call that made them, each group with its own line", () => {
+    const source = (id: number, recordId: number | null) => ({ id, recordId });
+    const groups = batchesOf([source(1, null), source(2, 5), source(3, 5), source(4, 8)]);
+    expect(groups.map((g) => [g.recordId, g.items.map((s) => s.id)])).toEqual([
+      [null, [1]],
+      [5, [2, 3]],
+      [8, [4]],
+    ]);
+    expect(batchesOf([])).toEqual([]);
   });
 });

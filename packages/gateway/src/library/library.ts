@@ -44,6 +44,8 @@ export interface LibrarySource {
   assessment: SourceAssessment | null;
   /** Assigned as a reading, but not assessed yet: worth vetting before relying on it. */
   needsVetting: boolean;
+  /** The record of the suggestions it was made in (PX2); null when it wasn't suggested, or none was kept. */
+  recordId: number | null;
 }
 
 /** The learner's graded assessment of a source (N4). */
@@ -83,7 +85,7 @@ export const SourceInputSchema = z.strictObject({
 });
 export type SourceInput = z.infer<typeof SourceInputSchema>;
 
-type Row = { id: number; goal_id: string; kind: SourceKind; title: string; url: string | null; note: string | null; excerpt: string | null; status: "active" | "suggested"; created_at: string };
+type Row = { id: number; goal_id: string; kind: SourceKind; title: string; url: string | null; note: string | null; excerpt: string | null; status: "active" | "suggested"; created_at: string; record_id: number | null };
 
 function toSource(store: Store, r: Row): LibrarySource {
   const links = store.db.all<{ concept_id: string; locator: string | null; assign: number }>(
@@ -109,6 +111,7 @@ function toSource(store: Store, r: Row): LibrarySource {
       ? { response: a.response, score: a.score, feedback: a.feedback, answeredAt: a.answered_at, originalScore: a.original_score, appealable: !!a.grader_model && !a.appealed_at }
       : null,
     needsVetting: r.status === "active" && !a && links.some((l) => l.assign),
+    recordId: r.record_id ?? null,
   };
 }
 

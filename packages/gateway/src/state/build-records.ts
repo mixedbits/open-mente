@@ -232,21 +232,28 @@ export function keepRecord(db: Db, record: NewRecord): number | null {
   }
 }
 
+/** Where what a batch made is kept, by its kind: each row is marked with the batch's record. */
+const BATCH_TABLES = {
+  practice: "items",
+  suggestions: "library_sources",
+} as const;
+
 /**
- * Keep the record of a batch of practice problems (PX2), and mark its problems as made in it, so the page can say how
- * each batch was made. Nothing for a batch with no problems. Never throws.
+ * Keep the record of a batch (PX2): practice problems, or suggested resources, made by one call. Each of what it made
+ * is marked as made in it, so the page can say how each batch was made. Nothing for a batch that made nothing. Never
+ * throws.
  */
-export function keepPracticeRecord(db: Db, record: Omit<NewRecord, "kind" | "subject">, itemIds: readonly string[]): void {
-  const first = itemIds[0];
-  if (!first) return;
-  // Each batch is made once: its first problem names it.
-  const id = keepRecord(db, { ...record, kind: "practice", subject: first });
+export function keepBatchRecord(db: Db, record: Omit<NewRecord, "subject"> & { kind: keyof typeof BATCH_TABLES }, ids: readonly (string | number)[]): void {
+  const first = ids[0];
+  if (first === undefined) return;
+  // Each batch is made once: the first thing it made names it.
+  const id = keepRecord(db, { ...record, subject: String(first) });
   if (id === null) return;
   try {
-    const marks = itemIds.map(() => "?").join(",");
-    db.run(`UPDATE items SET record_id = ? WHERE id IN (${marks})`, id, ...itemIds);
+    const marks = ids.map(() => "?").join(",");
+    db.run(`UPDATE ${BATCH_TABLES[record.kind]} SET record_id = ? WHERE id IN (${marks})`, id, ...ids);
   } catch (err) {
-    console.error(`[records] couldn't mark a batch of practice problems: ${(err as Error).message}`);
+    console.error(`[records] couldn't mark what a ${record.kind} batch made: ${(err as Error).message}`);
   }
 }
 
@@ -271,8 +278,8 @@ export function recordOfPlan(db: Db, planId: number): BuildRecord | null {
 }
 
 /**
- * The column that names what a record of each kind is about, as the page asks for it (PX2): a batch of problems by
- * its record's own id, a space's goals and suggested resources by the goal (its latest version).
+ * The column that names what a record of each kind is about, as the page asks for it (PX2): a batch of problems or of
+ * suggested resources by its record's own id, a space's goals by the goal (its latest version).
  */
 const NAMED_BY: Record<RecordKind, string> = {
   lesson: "session_id",
@@ -282,7 +289,7 @@ const NAMED_BY: Record<RecordKind, string> = {
   checkpoint: "assessment_id",
   extension: "extension_id",
   space_goals: "goal_id",
-  suggestions: "goal_id",
+  suggestions: "id",
   syllabus: "subfield_id",
   connection: "connection_id",
 };

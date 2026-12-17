@@ -6,7 +6,7 @@ import { ModelCallError } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
 import { packFor } from "../packs/registry.ts";
 import type { BaseItem, PackContext } from "../packs/types.ts";
-import { keepPracticeRecord } from "../state/build-records.ts";
+import { keepBatchRecord } from "../state/build-records.ts";
 import type { Store } from "../state/store.ts";
 import { bandOf } from "../learner/band.ts";
 import { VerifierError } from "../verify/verifier.ts";
@@ -130,7 +130,7 @@ async function writeAndStoreProblems({ deps, store }: PracticeContext, { goal, c
   );
   const result = built.value;
   const ids = result.items.map((item) => store.addItem(concept.id, pack.id, item.type, item, item.difficulty, result.model));
-  keepPracticeRecord(store.db, { goalId: goal.id, conceptId: concept.id, model: result.model, steps: built.steps }, ids);
+  keepBatchRecord(store.db, { kind: "practice", goalId: goal.id, conceptId: concept.id, model: result.model, steps: built.steps }, ids);
   store.addJournal(
     goal.id,
     "practice",

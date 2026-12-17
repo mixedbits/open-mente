@@ -20,6 +20,8 @@ beforeEach(() => void vi.spyOn(Math, "random").mockReturnValue(0.999));
 /** Writes multiple-choice questions (answer: option 1), passes their key check, and suggests two resources. "failing": every call fails. */
 let n = 0;
 let failing = false;
+/** Suggest the same resource each time: once it is in the library, a call adds nothing. */
+let suggestSame = false;
 const streamer: Streamer = {
   streamSimple: (_m, c: Context) =>
     (async function* (): AsyncGenerator<StreamEvent> {
@@ -28,7 +30,10 @@ const streamer: Streamer = {
       const user = String(c.messages[0]!.content);
       let reply: unknown;
       if (sys.includes("careful subject expert")) reply = { answers: [...user.matchAll(/^\d+\. /gm)].map(() => 1) };
-      else if (sys.includes("You suggest sources")) reply = { sources: [{ kind: "text", title: `Doyle, The Oxford History of the French Revolution ${++n}`, note: "The standard account.", concepts: [1], locator: null }] };
+      else if (sys.includes("You suggest sources")) {
+        const title = suggestSame ? "Schama, Citizens" : `Doyle, The Oxford History of the French Revolution ${++n}`;
+        reply = { sources: [{ kind: "text", title, note: "The standard account.", concepts: [1], locator: null }, { kind: "video", title: `${title}: the lectures`, note: "Clear.", concepts: [1], locator: null }] };
+      }
       else reply = { items: [0, 1, 2].map(() => ({ type: "choice", prompt: `Question ${++n} about ${/Concept: (.*)/.exec(user)?.[1]}?`, options: ["wrong", "right", "also wrong"], correct: 1, solution: "Because it is right.", difficulty: 2 })) };
       yield { type: "text_delta", delta: "```json\n" + JSON.stringify(reply) + "\n```" };
       yield { type: "done", reason: "stop", message: { usage: { input: 100, output: 50, cacheRead: 0, cacheWrite: 0 } } } as StreamEvent;
@@ -137,14 +142,28 @@ describe("how a worksheet, a check and suggested resources were made (PX2)", () 
     expect(count()).toBe(before);
   });
 
-  it("keeps each suggestion of resources as a version on its goal, asked for by the goal's name", async () => {
-    expect((await post(`/api/goals/${goal.slug}/library/suggest`)).status).toBe(200);
-    expect((await post(`/api/goals/${goal.slug}/library/suggest`)).status).toBe(200);
-    const { versions, current, record } = await read(`suggestions/${goal.slug}`);
-    expect(versions.map((v) => v.version)).toEqual([2, 1]);
-    expect(current).toBe(2);
+  it("keeps each call's suggested resources as a batch, each marked with it; a call that adds nothing keeps nothing", async () => {
+    type Suggested = { id: number; status: string; recordId: number | null };
+    const suggest = async () => ((await (await post(`/api/goals/${goal.slug}/library/suggest`)).json()) as { sources: Suggested[]; suggested: number });
+    await suggest();
+    const { sources } = await suggest();
+    const suggested = sources.filter((s) => s.status === "suggested");
+    expect(suggested).toHaveLength(4);
+    const batches = [...new Set(suggested.map((s) => s.recordId))];
+    expect(batches).toHaveLength(2);
+    // Each call's two, side by side.
+    expect(suggested.map((s) => s.recordId)).toEqual([batches[0], batches[0], batches[1], batches[1]]);
+    const { versions, record } = await read(`suggestions/${batches[1]}`);
+    expect(versions).toHaveLength(1);
     expect(labels(record)).toEqual(["model Suggest resources", "code Leave out what you have"]);
-    expect((await read(`suggestions/${goal.id}`)).current).toBe(2);
+    // The same suggestions again: nothing new, so nothing is kept of the call.
+    suggestSame = true;
+    expect((await suggest()).suggested).toBe(2);
+    const before = count();
+    const again = await suggest();
+    suggestSame = false;
+    expect(again.suggested).toBe(0);
+    expect(count()).toBe(before);
   });
 
   it("goes with its goal, and so does text no other record uses", async () => {

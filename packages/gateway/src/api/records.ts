@@ -61,13 +61,13 @@ async function recordView(record: BuildRecord, config: Config, openrouter: OpenR
 }
 
 /** Kinds whose records are asked for by their goal (its id or its name in the address): the latest one is shown. */
-const BY_GOAL = new Set<RecordKind>(["space_goals", "suggestions"]);
+const BY_GOAL = new Set<RecordKind>(["space_goals"]);
 
 function isRecordKind(kind: string): kind is RecordKind {
   return (RECORD_KINDS as readonly string[]).includes(kind);
 }
 
-/** The record the address names, by what it is about; for a space's goals and suggested resources, by the goal. */
+/** The record the address names, by what it is about; for a space's goals, by the goal. */
 function recordFor(store: Store, kind: RecordKind, id: string): BuildRecord | null {
   if (!BY_GOAL.has(kind)) return recordOf(store.db, kind, id);
   const goal = store.db.get<{ id: string }>("SELECT id FROM goals WHERE id = ? OR slug = ?", id, id);
@@ -77,9 +77,9 @@ function recordFor(store: Store, kind: RecordKind, id: string): BuildRecord | nu
 
 /**
  * `GET /api/records/:kind/:id` (PX1, PX2): how something a model made was made. By kind: a lesson by its session, a
- * roadmap draft by its plan, a batch of practice problems by its record, a worksheet, a check (`checkpoint`), a raised
+ * roadmap draft by its plan, a batch of practice problems or of suggested resources (`suggestions`) by its record, a worksheet, a check (`checkpoint`), a raised
  * target's additions (`extension`), a syllabus by its subject and a connection question by their own ids, a space's
- * recommended goals (`space_goals`) and suggested resources (`suggestions`) by their goal. The versions kept of it
+ * recommended goals (`space_goals`) by their goal. The versions kept of it
  * (newest first), which of them this one is (`current`), and one version with its steps: `?version=N`, or this one.
  * `?steps=0`: the versions only. Nothing kept (made before records were): no versions. Only the learner shown's
  * records are read (and a syllabus's, which is every learner's). No model is called.

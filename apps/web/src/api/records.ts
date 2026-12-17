@@ -4,8 +4,8 @@ import { call } from "./http.ts";
 
 /**
  * What a record is about, and what names it in the address: a lesson by its session, a roadmap draft by its plan, a
- * batch of practice problems by its record, a worksheet, a check, a raised target's additions (`extension`), a syllabus
- * by its subject and a connection question by their own ids, a space's recommended goals and suggested resources by
+ * batch of practice problems or of suggested resources by its record, a worksheet, a check, a raised target's additions
+ * (`extension`), a syllabus by its subject and a connection question by their own ids, a space's recommended goals by
  * their goal.
  */
 export type RecordKind = "lesson" | "plan" | "practice" | "worksheet" | "checkpoint" | "extension" | "space_goals" | "suggestions" | "syllabus" | "connection";

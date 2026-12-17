@@ -13,7 +13,7 @@ import { Mistakes } from "./practice/Mistakes.tsx";
 import { ConceptHistoryChart } from "./practice/ConceptHistory.tsx";
 import { pageNextStep } from "./goalHome/nextStep.ts";
 import { ObjectiveResults, objectiveResults, objectivesHeadline } from "./session/objectiveResults.tsx";
-import { batchStartingAt } from "./practice/batches.ts";
+import { batchStartingAt } from "./batches.ts";
 
 export { ItemCard };
 

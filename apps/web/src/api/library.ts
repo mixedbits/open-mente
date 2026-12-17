@@ -30,6 +30,8 @@ export interface LibrarySource {
   vettingQuestion: string;
   /** Its saved copy to read in the app (RD1), if it has one. */
   snapshot?: Pick<Snapshot, "site" | "retrievedAt" | "words" | "via"> | null;
+  /** The record of the suggestions it was made in (PX2); null when none was kept. */
+  recordId?: number | null;
 }
 export type SourceInput = Pick<LibrarySource, "kind" | "title" | "url" | "note" | "excerpt"> & { concepts: { conceptId: string; locator?: string | null; assign?: boolean }[] };
 /** A source as a session shows it. */

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BuildStep } from "../models/build-record.ts";
-import { forgetUnusedTexts, keepPracticeRecord, latestPlanRecord, recordOf, recordOfPlan, recordOfSession, saveBuildRecord, TEXT_CAP, textPieces, versionOf, versionsOf, VERSIONS_KEPT } from "./build-records.ts";
+import { forgetUnusedTexts, keepBatchRecord, latestPlanRecord, recordOf, recordOfPlan, recordOfSession, saveBuildRecord, TEXT_CAP, textPieces, versionOf, versionsOf, VERSIONS_KEPT } from "./build-records.ts";
 import { statePath } from "./db.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { Store } from "./store.ts";
@@ -147,12 +147,12 @@ describe("a build's record (PX1)", () => {
 describe("records of everything else (PX2)", () => {
   it("marks a batch's problems with its record, and goes with their concept", () => {
     const ids = [1, 2].map((k) => store.addItem(conceptId, "history", "short", { prompt: `Q${k}` }, 2, "m/x"));
-    keepPracticeRecord(store.db, { goalId, conceptId, model: "m/x", steps: steps(`Write problems. ${MATERIAL}`) }, ids);
+    keepBatchRecord(store.db, { kind: "practice", goalId, conceptId, model: "m/x", steps: steps(`Write problems. ${MATERIAL}`) }, ids);
     const recordId = store.item(ids[0]!).recordId!;
     expect(store.item(ids[1]!).recordId).toBe(recordId);
     expect(recordOf(store.db, "practice", String(recordId))).toMatchObject({ kind: "practice", version: 1 });
     // A batch with no problems keeps nothing.
-    keepPracticeRecord(store.db, { goalId, conceptId, model: "m/x", steps: [] }, []);
+    keepBatchRecord(store.db, { kind: "practice", goalId, conceptId, model: "m/x", steps: [] }, []);
     expect(count("build_records")).toBe(1);
     store.db.run("DELETE FROM concepts WHERE id = ?", conceptId);
     expect(count("build_records")).toBe(0);
@@ -184,18 +184,27 @@ describe("migration 67: records of everything else (PX2)", () => {
       INSERT INTO prompt_texts (hash, text, size) VALUES ('h1', 'The pages.', 10);
       INSERT INTO build_records (id, learner_id, goal_id, kind, subject, session_id, version, model, steps, created_at)
         VALUES (1, 'l1', 'g1', 'lesson', 'c1', 's1', 1, 'm/x', '[{"kind":"model","label":"Write the lesson","purpose":"lesson","model":"m/x","system":{"text":"Be brief."},"messages":[{"role":"user","parts":[{"hash":"h1","size":10}]}],"reply":{"text":"{}"},"tokens":{"input":1,"output":1,"cacheRead":0,"cacheWrite":0},"status":"ok"}]', '2026-12-01T00:00:00Z');
-      INSERT INTO build_record_texts (record_id, hash) VALUES (1, 'h1');`);
+      INSERT INTO build_record_texts (record_id, hash) VALUES (1, 'h1');
+      INSERT INTO sessions (id, goal_id, status, inputs_hash, blueprint, created_at) VALUES ('s2', 'g1', 'ready', 'h', '{}', '2026-12-01T00:00:00Z');
+      INSERT INTO build_records (id, learner_id, goal_id, kind, subject, session_id, version, how, from_record_id, model, steps, created_at)
+        VALUES (2, 'l1', 'g1', 'lesson', 'c1', 's2', 2, 'same', 1, 'm/x', '[]', '2026-12-02T00:00:00Z');`);
     raw.close();
     const old = new Store(path);
     try {
       const record = recordOfSession(old.db, "s1")!;
       expect(record.steps[0]!.kind === "model" && record.steps[0]!.messages[0]!.text).toBe("The pages.");
       expect(old.db.all("SELECT record_id, hash FROM build_record_texts")).toEqual([{ record_id: 1, hash: "h1" }]);
+      // A version built from another still says which, and how.
+      expect(old.db.get("SELECT how, from_record_id FROM build_records WHERE id = 2")).toEqual({ how: "same", from_record_id: 1 });
+      expect(old.db.all("PRAGMA foreign_key_check")).toEqual([]);
+      // The new table refers to itself by its own name.
+      expect(old.db.get<{ sql: string }>("SELECT sql FROM sqlite_master WHERE name = 'build_records'")!.sql).not.toContain("build_records_next");
       saveBuildRecord(old.db, { kind: "practice", goalId: "g1", subject: "i1", conceptId: "c1", model: "m/x", steps: [] });
-      expect(old.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM build_records")!.n).toBe(2);
+      expect(old.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM build_records")!.n).toBe(3);
       expect(old.db.get("SELECT record_id FROM items LIMIT 0")).toBeUndefined();
+      expect(old.db.get("SELECT record_id FROM library_sources LIMIT 0")).toBeUndefined();
       // Text still goes with the last record that uses it.
-      old.db.run("DELETE FROM sessions WHERE id = 's1'");
+      old.db.run("DELETE FROM sessions WHERE id IN ('s1', 's2')");
       forgetUnusedTexts(old.db);
       expect(old.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM prompt_texts")!.n).toBe(0);
     } finally {

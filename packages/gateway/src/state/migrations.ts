@@ -1149,8 +1149,10 @@ export const MIGRATIONS: readonly string[] = [
   // checkpoint or starting-point check, a raised target's additions, a space's recommended goals, suggested resources,
   // a Standing syllabus and a connection question. Each record names what it is about, and goes with it. A syllabus
   // belongs to no goal (every learner shares it), so `goal_id` may be empty. The table is rebuilt for its new kinds;
-  // its texts' links are kept aside meanwhile, so dropping it doesn't take them. `items.record_id`: the batch of
-  // practice problems an item was made in (no reference: a batch's record goes only with its concept, and its items too).
+  // its texts' links are kept aside meanwhile, so dropping it doesn't take them, and the new table's reference to
+  // itself names the new table until it is renamed, so dropping the old one doesn't clear `from_record_id`.
+  // `items.record_id` and `library_sources.record_id`: the batch of practice problems, or the suggestions, it was
+  // made in (no reference: such a record goes only with its concept or its goal, and they with it).
   `
   CREATE TABLE build_record_texts_kept AS SELECT record_id, hash FROM build_record_texts;
   DROP TABLE build_record_texts;
@@ -1170,7 +1172,7 @@ export const MIGRATIONS: readonly string[] = [
     connection_id   INTEGER REFERENCES connections(id) ON DELETE CASCADE,
     version         INTEGER NOT NULL,
     how             TEXT NOT NULL DEFAULT 'fresh',
-    from_record_id  INTEGER REFERENCES build_records(id) ON DELETE SET NULL,
+    from_record_id  INTEGER REFERENCES build_records_next(id) ON DELETE SET NULL,
     model           TEXT,
     steps           TEXT NOT NULL,
     created_at      TEXT NOT NULL,
@@ -1197,5 +1199,6 @@ export const MIGRATIONS: readonly string[] = [
   INSERT INTO build_record_texts (record_id, hash) SELECT record_id, hash FROM build_record_texts_kept;
   DROP TABLE build_record_texts_kept;
   ALTER TABLE items ADD COLUMN record_id INTEGER;
+  ALTER TABLE library_sources ADD COLUMN record_id INTEGER;
   `,
 ];

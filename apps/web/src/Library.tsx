@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { Estimate, FeatureUsage, LibrarySource, SourceInput, SourceKind } from "./api.ts";
 import { EstimateNote, FeatureUsageLine } from "./FeatureUsage.tsx";
+import { batchesOf } from "./batches.ts";
 import { MadeLine } from "./HowMade.tsx";
 import { coversText, ResourceTitle } from "./ResourceTitle.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
@@ -360,23 +361,27 @@ export function Library({ slug, concepts, onRead }: { slug: string; concepts: Co
         <div className="suggested">
           <h3>Suggested by your tutor</h3>
           <p className="muted">Check that each one exists and suits you before keeping it ("find it" searches the web for the title). Nothing here is used until you do.</p>
-          {/* How the latest were suggested (PX2): read again when more are. */}
-          <MadeLine key={suggested.map((s) => s.id).join(",")} target={{ kind: "suggestions", id: slug, what: "resources" }} />
-          <ul className="source-list">
-            {suggested.map((s) => (
-              <li key={s.id}>
-                <span>
-                  <span className="tag">{KIND_LABEL[s.kind]}</span> <ResourceTitle title={s.title} url={s.url} search />
-                  {s.note ? ` — ${s.note}` : ""}
-                  {s.concepts.length > 0 && <span className="muted source-covers"> Covers: {coversText(s.concepts, name)}</span>}
-                </span>
-                <span className="row-end">
-                  <button type="button" className="btn small" onClick={() => void run(api.confirmSource(s.id))}>Keep</button>
-                  <button type="button" className="btn ghost small" onClick={() => void run(api.deleteSource(s.id))}>Dismiss</button>
-                </span>
-              </li>
-            ))}
-          </ul>
+          {/* Each call's suggestions together, with how they were made (PX2). */}
+          {batchesOf(suggested).map((batch) => (
+            <Fragment key={batch.items[0]!.id}>
+              {batch.recordId !== null && <MadeLine target={{ kind: "suggestions", id: batch.recordId, what: "resources" }} />}
+              <ul className="source-list">
+                {batch.items.map((s) => (
+                  <li key={s.id}>
+                    <span>
+                      <span className="tag">{KIND_LABEL[s.kind]}</span> <ResourceTitle title={s.title} url={s.url} search />
+                      {s.note ? ` — ${s.note}` : ""}
+                      {s.concepts.length > 0 && <span className="muted source-covers"> Covers: {coversText(s.concepts, name)}</span>}
+                    </span>
+                    <span className="row-end">
+                      <button type="button" className="btn small" onClick={() => void run(api.confirmSource(s.id))}>Keep</button>
+                      <button type="button" className="btn ghost small" onClick={() => void run(api.deleteSource(s.id))}>Dismiss</button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Fragment>
+          ))}
         </div>
       )}
 
