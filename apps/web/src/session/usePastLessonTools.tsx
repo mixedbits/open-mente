@@ -4,7 +4,7 @@ import type { PastLessonView, SessionView } from "../api.ts";
 import { useActionEstimates } from "../CostEstimate.tsx";
 import { HighlightNote } from "../HighlightNote.tsx";
 import { PanelResizer, useLessonPanel } from "../LessonPanel.tsx";
-import { anchorOf, useNoteMarks } from "../marks.ts";
+import { anchorOf, fingerprint, useNoteMarks } from "../marks.ts";
 import { NoteChoices } from "../NoteChoices.tsx";
 import { ReportProblem } from "../ReportProblem.tsx";
 import { TutorDrawer } from "../TutorDrawer.tsx";
@@ -45,7 +45,8 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
   const marks = useNoteMarks(
     lessonText,
     here.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor && n.origin.sessionId === session?.id })),
-    { onOpen: panels.openNote, version: session?.id },
+    // Placed again when a report corrects the lesson's text.
+    { onOpen: panels.openNote, version: `${session?.id}:${fingerprint(JSON.stringify(session?.lesson ?? null))}` },
   );
   const open = !!session && (tutorOpen || graph.open || (notes.open && !!notebookId));
   const panel = useLessonPanel(open);

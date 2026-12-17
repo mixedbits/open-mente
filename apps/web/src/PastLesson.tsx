@@ -60,7 +60,7 @@ export function PastLesson({ sessionId, backTo = null, onBack, onOpen, onOpenGoa
       <button type="button" className="link back" onClick={onBack}>← {backTo ?? view.goal.statement}</button>
       <h1>{s.blueprint.focus?.title ?? lesson.title}</h1>
       <p className="muted past-lesson-meta">
-        The lesson you took{view.endedAt ? ` on ${dayOf(view.endedAt)}` : ""}, as it was. Reading it again is free: nothing is written again. Select a passage to ask the tutor about it, note it or report a problem in it.
+        The lesson you took{view.endedAt ? ` on ${dayOf(view.endedAt)}` : ""}, as it was. Reading it again is free. Select a passage to ask the tutor about it, note it or report a problem in it.
       </p>
       {others.length > 1 && (
         <label className="past-lesson-pick">

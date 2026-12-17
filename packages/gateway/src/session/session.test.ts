@@ -76,6 +76,7 @@ function reply(ctx: Context): string {
     if (JSON.stringify(ctx.messages).includes("(second try)")) return JSON.stringify({ score: 0.9, feedback: "Yes." });
     return JSON.stringify({ score: 0.5, feedback: "Good start — what happens to the inner function's rate?", misconception: "thinks the inner function's rate doesn't matter" });
   }
+  if (sys.includes("Decide whether the report is right")) return JSON.stringify({ verdict: "wrong", reason: "The step is right as written: the inner function's rate multiplies.", edits: [] });
   if (sys.includes("taking a quiz")) return JSON.stringify({ answers: [0] });
   if (sys.includes("name the misconceptions")) return JSON.stringify({ misconceptions: ["forgets to multiply by the inner derivative"], slips: ["copied 3 as 8 in the last step"] });
   return "Think of it as rates multiplying: if $g$ changes 3× as fast, so does $f(g)$.";
@@ -310,12 +311,14 @@ describe("a study session", { timeout: 180_000 }, () => {
     const r = await (await fetch(`${base}/api/sessions/${sessionId}`)).json();
     expect(r.session.messages.at(-2).text).toContain("Why does the inner derivative appear?");
     // A problem in its explanation can still be reported: not refused as a lesson not under way.
-    expect((await post(`/api/sessions/${sessionId}/report`, { quote: "x", problem: "y" })).status).not.toBe(409);
+    const reported = await post(`/api/sessions/${sessionId}/report`, { quote: "multiply by the inner derivative", problem: "This step is unclear." });
+    expect(reported.status).toBe(200);
+    expect((await reported.json()).session.lesson).toBeTruthy();
     expect((await post(`/api/sessions/${sessionId}/check`, { index: 0, answer: "x" })).status).toBe(409);
     expect((await post(`/api/sessions/${sessionId}/step`, { step: "learn" })).status).toBe(409);
   });
 
-  it("keeps a check of the goal open meanwhile from a finished lesson's tutor, as from the practice tutor (LS3)", async () => {
+  it("keeps a check of the goal open meanwhile from a finished lesson's tutor, as from the practice tutor, and its reports wait (LS3)", async () => {
     const goal = store.getGoal(goalSlug)!;
     const assessmentId = "a-open-book";
     store.db.run("INSERT INTO assessments (id, goal_id, kind, status, concept_ids, created_at) VALUES (?, ?, 'checkpoint', 'open', '[]', ?)", assessmentId, goal.id, NOW.toISOString());
@@ -327,11 +330,14 @@ describe("a study session", { timeout: 180_000 }, () => {
       const before = store.tutorMessages(sessionId).length;
       expect((await post(`/api/sessions/${sessionId}/ask`, asked)).status).toBe(409);
       expect(store.tutorMessages(sessionId).length).toBe(before);
+      // Its report waits too: its judge writes to the learner and into the lesson.
+      expect((await post(`/api/sessions/${sessionId}/report`, { quote: "multiply by the inner derivative", problem: "How do I differentiate sin(7x)?" })).status).toBe(409);
       // Relaxed: it answers, told the check's questions so it hints at none of them.
       store.db.run("UPDATE goals SET mode = 'relaxed' WHERE id = ?", goal.id);
       systemsSeen.length = 0;
       expect(await (await post(`/api/sessions/${sessionId}/ask`, asked)).text()).toContain("event: done");
       expect(systemsSeen.at(-1)).toContain("Differentiate sin(7x) and say why.");
+      expect((await post(`/api/sessions/${sessionId}/report`, { quote: "multiply by the inner derivative", problem: "How do I differentiate sin(7x)?" })).status).toBe(409);
     } finally {
       store.db.run("UPDATE goals SET mode = 'strict' WHERE id = ?", goal.id);
       store.db.run("UPDATE items SET assessment_id = NULL WHERE id = ?", itemId);
