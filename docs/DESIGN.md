@@ -183,6 +183,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D134 | 2026-12-16 | A check's math answers are worked, as practice's are (PW3) | With a phone photo of a milestone check's working read into its box and refused ("I couldn't read that answer"): "the input for this should be the same as check ins and practice, including the mobile submit process / inputs". A checkpoint or starting-point check's problem in math or science checked by code from one line (a number, a formula, a quantity) is answered in the one box, steps and answer, graded by a model as in practice (D110), on the computer and on the phone (from a photo too, on the phone). Its grade is kept back until the check is finished, as before, and Finish waits for an answer still being graded on the page. Each Submit is one model call, and its cost now shows by the button in a check too (any model-graded answer there). **So** such a problem needs a connected grader to be answered (as a check-in does); as model-graded evidence it moves mastery as practice's does (`GRADER_WEIGHT` 0.6, not 1); and after the check it can have a second opinion, which rescores its evidence but not the check's score or what it passed or placed. **A standing exam** keeps the working and the answer line, checked by code: its automatic second opinions grade the answer line with the pack's grader. **Cost.** A check of a dozen such questions costs a dozen gradings where it cost none. |
 | D135 | 2026-12-16 | A web page can be read as it looks, its scripts off, beside the tutor (OV1–OV5; changes D52's "no markup from the page is stored", and adds "table" to its kinds of block) | Asked for: in research, show the page's HTML with JavaScript off and have the tutor work with it; and how prompt injection is avoided. **The page's frame.** Tried in Safari's engine (the Mac app's) and Chrome with a hostile page. A frame with no scripts at all (`sandbox="allow-same-origin"`) can be read, searched and scrolled from the app, but in Safari's engine the app is told of no click or selection in it, and a link in it replaces the page. Chosen instead: `sandbox="allow-scripts"`, so the frame has no origin and can't reach the app, its storage or its API; a policy of `default-src 'none'` with a nonce, so only one small script of ours runs, with no network; that script reports clicks and selections by message. The frame shares the app's thread, so a page can be made to hold it up: drawings, styles and formulas that multiply themselves are counted and left out when the page is saved, and the script works in short slices and gives up (words not found in 3 s count as not seen). In both engines the page's inline script, `onload`, `onerror` and `javascript:` link never ran, and a request from inside failed. A `<meta>` refresh did move the frame, and a link would: a frame may always take itself elsewhere, to a live page with scripts of its own. So the policy isn't enough by itself: the page is rebuilt from allowed tags and attributes, never cleaned of bad ones, and its links lose their addresses (all but those to a place on the page itself); our script reports a click on one and the app offers to open it in the browser, its site first and by itself, without any name or password in the address. A frame that loads a second time has gone elsewhere, and is closed. The frame is served by the gateway, not written into the app's page (CX2's policy would be inherited there and stop our script): the policy is a header, with `sandbox allow-scripts` in it, so a copy opened by its address has no origin either, a fresh nonce each time, styles inline, and pictures and fonts as `data:` only. Messages are taken only from this frame's window (its origin is always "null") and are untrusted: a selection counts only if its words are in the saved copy, whose wording is then used, and a message only offers buttons. Pictures and styles are saved with the copy, so opening it tells the site nothing. **Prompt injection.** It can't be ruled out, so it is contained: the document tutor has no tools and starts nothing; a sentence shown as the document's needs a quote that is in the copy, and any other is marked as the tutor's own; what a goal suggestion does waits for a click; a work of art a reply names is looked up (on Wikipedia and in museums, by the model's words) only when the learner asks. The gap is text the learner can't see, which would pass the quote check: the common ways of hiding it in a page's own markup are left out (a filter, not a wall: a doubtful case stays, as losing what a page does show is the worse mistake). A style sheet can still hide text in the original, but the reader shows all the tutor is given, so it can be seen there; and where a quote is looked for on the original, our script says whether it can be seen (drawn, in reach, uncovered, set apart from its background), and the app says so when it can't. If this tutor is ever given tools, each use needs the learner's click. What stays possible: a page misleading by text in plain sight, and swaying the tutor's own sentences, which are marked as its own. **Fetching.** A page's files are connected to at the address that was looked up and checked, so a name that answers differently the second time gains nothing. **A page with its scripts on** (OV5) gets a window of its own with no way to the app: no messages to the shell, its own storage in memory only, this computer's and private addresses blocked, and a button to save that is in the title bar, which a page can't draw on or press. Its HTML is read by a script of ours in a world apart from the page's, with its address, and is then as untrusted as any download. (`http://` pages need an exception in the app's `Info.plist`.) Considered: the page's markup inside the app's own page (its styles and position could cover the app); following selections by asking the script-free frame many times a second (no clicks on highlights, no keys). |
 | D136 | 2026-12-17 | Geometry figures are drawn by code from a construction a writer names (GM1) | Asked for: "a toolkit for drawing geometry", from kindergarten to graduate, after a lesson on the area of polygons and the volume of boxes had formulas and no drawings, and "not like a graph that looks a little weird when you draw with vectors". A `geometry` block holds statements a textbook would use to build the figure: points given or constructed (midpoints, feet, intersections, a triangle's centres, reflections, rotations, translations, dilations), segments, rays, lines, polygons and regular polygons, circles, arcs, sectors, tangents, bisectors, conics, axes and a grid when asked, the marks (lengths, heights, angles, right angles, equal and parallel sides), hyperbolic lines in the Poincaré disk, solids in perspective with hidden edges dashed, and nets. The gateway draws it (`draw/geometry.ts`), as it draws LR4's drawings: the same picture on screen, in a worksheet's PDF and in words for a screen reader; nothing a model wrote is part of the SVG but short labels from a small set of characters, escaped. Lesson writers are told of it only for a concept about geometry (LQ5), and so are the lesson's and practice's tutors. Not a plugin (D129): it is drawn on the gateway for paper as well as the page. |
+| D137 | 2026-12-17 | The prompts behind what a model makes are kept, shown and can be chosen when it is built again (PX1–PX3; planned) | Asked for: see the prompts that make lessons, goals and practice, linked from each page, and on building again choose the prompt from last time, an edited one, or one built from scratch; "as much control as they want" without having to think about it; chat as today. Every build keeps a record of its steps (each call's instructions and request, or what code checked), by version, with material by reference. A page shows **How this was made**; building again offers **Build it fresh** (default, as today), **Same as last time** and **Edit…**. An edit changes what is asked, never what is accepted: every check on what comes back still runs. Settings gets the app's prompt for each kind, which can be changed for every later build and put back. §13j |
 
 ## 4. Architecture
 
@@ -1537,6 +1538,96 @@ to do that for installed packages; the SDK is released the same way, for the plu
 - Are the plugin repositories public from the start, under the same owner as this one? Recommended: yes.
 - On the phone and on paper: the still picture with a typed answer where the task has one (the angle, the current), and
   the question left out where it has none. Dragging on the phone later. Recommended.
+
+## 13j. Prompts you can see and change (planned; D137)
+
+**Why.** Asked for: the learner should be able to see the prompts that make lessons, goals and practice problems;
+each of those pages should link to the prompt it came from; and building something again should offer the prompt
+from last time, an edited one, or one built from scratch. "This is open source. We can let the user have as much
+control as they want. I don't want them to have to think about it too much, but we give them the option." Chat
+works as it does today.
+
+### What is there today
+
+- Every model call goes through `streamText` (`models/runtime.ts`), which records tokens and cost in `model_calls`
+  (no prompt text, no link to what it made).
+- The prompt and the output are captured only for builds the queue runs, in memory (`models/output.ts`,
+  `withOutput`): the queue's **Model output** shows them while the item is listed, and they are gone after it leaves
+  or the app restarts.
+- What is kept is the inputs, partly (a roadmap's feedback, a lesson's blueprint and focus), and the output.
+- Doing something again exists in places, without a choice of prompt: a lesson's **Build it again** (with a focus),
+  a roadmap's **Redo with these changes** / **Try a different draft** / **Start the roadmap over**, a raised target's
+  **Propose again**, a research space's **Recommend again**, the library's **Suggest resources**, Standing's
+  **Try again**, practice's **5 more problems**.
+
+### A prompt record
+
+- Everything a model makes that is kept gets a record of how it was made: one record per build, listing each step
+  in order. A step is a model call (its instructions, its request, the model, tokens, cost) or a check by code (what
+  it checked and what it found: "worked examples proved, 3 of 3"). Repair calls and second tries are steps too.
+- Building something again makes a new version with its own record; a version names the one it was built from and
+  how (fresh, same as last time, edited). A thing keeps the records of its last five versions; deleting it deletes
+  them.
+- Material is kept by reference, not pasted into every record: a course document's pages, a note, a passage of a
+  research document, a PDF sent whole. Long text is stored once, by its hash, and shared by the records that used it.
+  If the material is gone when a prompt is used again, that chip says so and the build goes without it.
+- The record is the hook: `streamText` already sees every call, so a build is wrapped once (as `withOutput` does
+  now) and every call inside it is written down. The queue's live **Model output** reads from the same place.
+
+### Seeing it
+
+- Every page that shows something a model made has one quiet line: **Written Dec 17 by claude-haiku-5-5 · How this
+  was made** (a lesson, a roadmap and its draft, practice problems by batch, a worksheet, a checkpoint, a research
+  space's recommended goals, suggested resources, a Standing syllabus and its connection questions).
+- **How this was made** is a page: the versions, then the steps. A model step shows its instructions and its request;
+  material is shown as chips that open to their text; a code step says what it checked. **Copy the prompt** copies
+  the main step as text.
+
+### Building again: three choices
+
+The control is the same everywhere something is built again: **Prompt: Build it fresh · Same as last time · Edit…**.
+The default is today's behaviour, so nobody has to choose.
+
+- **Build it fresh** (default): the prompt is made again from the goal, the learner and the settings as they are now:
+  a changed grade, a new note or course page, a better app prompt are picked up. A focus or change typed beside it
+  is added, as today.
+- **Same as last time**: the main step's prompt the current version was made from, sent again to the model in use
+  now. Another take on the same request. A focus typed beside it is added to it.
+- **Edit…**: the main step's prompt opens in an editor, starting from last time's or a fresh one. Changes are marked;
+  material stays as chips (removed or added, never edited into instructions: it is always sent fenced as material);
+  the estimate follows the length; **Undo my changes** puts it back.
+
+Where something is made more than once rather than replaced (5 more problems), the plain button builds fresh and a
+small menu beside it offers the other two.
+
+### What an edit can't change
+
+- An edit changes what is asked, not what is accepted. Everything that checks a model's work today still runs on
+  what comes back: the form the app reads (a lesson's JSON, a roadmap's draft and its path checks), proofs of worked
+  examples and answers, answer-key checks, reading level, the source check. The supporting steps (key checks, repairs,
+  more checks for an uncovered objective) are built as usual; only the main step's prompt is chosen.
+- If what comes back can't be read, the build fails and says why ("your edit may have changed the part that asks for
+  its form"), with **Edit again** and **Build it fresh**; the version the learner had stays.
+- An edited prompt is the person's own words to their own model, so it is not treated as hostile; the material in it
+  still is (CX2).
+
+### Prompts in Settings
+
+- **Settings → Prompts** lists every kind of thing the app makes (roadmaps, lessons, practice by subject, worksheets
+  and checkpoints, research, Standing) with the app's prompt, readable.
+- One can be changed: it is then used for every build of that kind, for every learner, until **Put the app's back**.
+  The part that is the app's own (the form it asks for) is marked, as in the editor.
+- When an update changes the app's prompt for a kind that has been changed here, the row says so, with **Compare**.
+
+### Where it doesn't apply
+
+- Chat: the tutors in a lesson, in practice, in a check, beside a goal, in a research space, and the advisor. Their
+  replies are as today.
+- Judgements that aren't kept as something to read (grading, second opinions, the integrity check, a mistake
+  diagnosis, a source's vetting, a topic fit) are shown as steps where they are part of how something was made, and
+  aren't built again from here.
+- Checks and exams measure the learner: their prompts are shown; building one again with the same or an edited
+  prompt is allowed only before it is started (open question).
 
 ## 14. Open questions
 
