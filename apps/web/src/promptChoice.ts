@@ -6,7 +6,21 @@ import type { PromptChoice, PromptPiece, PromptToEdit, SentPiece } from "./api.t
 export type ChoiceHow = "fresh" | "same" | "edit";
 
 /** What was built from the prompt being chosen, as the hint names it. */
-export type BuiltWhat = "lesson" | "draft" | "roadmap";
+export type BuiltWhat = "lesson" | "draft" | "roadmap" | "additions" | "problems" | "worksheet" | "check" | "goals" | "suggestions" | "syllabus";
+
+/** What **Same as last time** sends, by what was built: "the lesson you have was made from". */
+const MADE_FROM: Record<BuiltWhat, string> = {
+  lesson: "the lesson you have was made from",
+  draft: "the draft you have was made from",
+  roadmap: "the roadmap you have was made from",
+  additions: "the additions you have were proposed with",
+  problems: "the latest problems were written with",
+  worksheet: "this worksheet was made from",
+  check: "this check was made from",
+  goals: "the goals you have were recommended with",
+  suggestions: "the latest suggestions were made with",
+  syllabus: "this subject's levels were last written with",
+};
 
 /** "Sam's", or "your" for a learner with no name. */
 function whose(learnerName: string | null): string {
@@ -16,8 +30,10 @@ function whose(learnerName: string | null): string {
 
 /** The line under the control: what the choice builds from. */
 export function choiceHint(how: ChoiceHow, what: BuiltWhat, learnerName: string | null): string {
-  if (how === "same") return `Exactly the prompt the ${what} you have was made from.`;
+  if (how === "same") return `Exactly the prompt ${MADE_FROM[what]}.`;
   if (how === "edit") return "Opens the prompt, to change it before it is built.";
+  // A subject's levels are every learner's: they aren't written from anyone's profile.
+  if (what === "syllabus") return "From the subject and the levels to write now.";
   return `From the goal, ${whose(learnerName)} profile and your settings as they are now.`;
 }
 
@@ -36,6 +52,28 @@ export function sameState(last: PromptToEdit | null): SameState {
 export function choiceToSend(how: ChoiceHow, same: SameState): PromptChoice | undefined {
   if (how === "same" && same?.available) return { how: "same", fromRecordId: same.recordId };
   return undefined;
+}
+
+/** A choice in the ⌄ beside a button that builds fresh (PX4), with what it says under it. */
+export interface MenuChoice {
+  how: "same" | "edit";
+  label: string;
+  hint: string;
+  disabled: boolean;
+}
+
+/** What **Same as last time…** says under it: what it sends, or why it can't be chosen. */
+function sameMenuHint(same: SameState, what: BuiltWhat): string {
+  if (!same) return "Looking for last time's prompt";
+  if (!same.available) return same.reason;
+  return choiceHint("same", what, null);
+}
+
+/** The ⌄'s choices: **Same as last time…**, and **Edit the prompt…** where it is ever offered (`editable`; not for a check). */
+export function promptMenuChoices(same: SameState, noEdit: string | null, what: BuiltWhat, editable: boolean): MenuChoice[] {
+  const choices: MenuChoice[] = [{ how: "same", label: "Same as last time…", hint: sameMenuHint(same, what), disabled: !same?.available }];
+  if (editable) choices.push({ how: "edit", label: "Edit the prompt…", hint: noEdit ?? choiceHint("edit", what, null), disabled: !!noEdit });
+  return choices;
 }
 
 /** A piece in the editor: text with what it started as, or material that can be removed and put back. */

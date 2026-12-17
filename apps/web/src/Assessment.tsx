@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { AssessmentView, PracticeItem } from "./api.ts";
+import type { AssessmentView, PracticeItem, PromptChoice } from "./api.ts";
 import { BeingMadePanel, CouldntBeMadePanel, TakenOutPanel } from "./BeingMadePanel.tsx";
-import { CostHint } from "./CostEstimate.tsx";
+import { ActionCost, CostHint } from "./CostEstimate.tsx";
 import { MadeLine } from "./HowMade.tsx";
 import type { Estimate } from "./api.ts";
 import { ItemCard } from "./Practice.tsx";
 import { PhoneAnswers } from "./PhoneLink.tsx";
+import { PromptMenu } from "./PromptChoice.tsx";
+import { useQueue } from "./queueContext.ts";
 import { QueueProgress } from "./QueueProgress.tsx";
 import { openingText, queueTitle, waitHint } from "./queueItems.ts";
 import { useCheckpointQueue } from "./useCheckpointQueue.ts";
@@ -41,6 +43,10 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
   const [go, setGo] = useState("id" in start || ("following" in start && !!start.following));
   const [pledgeRequired, setPledgeRequired] = useState<boolean | null>(null);
   const [startCost, setStartCost] = useState<Estimate | null>(null);
+  // What making each check costs, for Make a different one (PX4).
+  const [checkCosts, setCheckCosts] = useState<{ diagnostic: Estimate; checkpoints: Record<string, Estimate> } | null>(null);
+  // The open check being made again in its place (PX4), while the new one is made.
+  const [remakeOf, setRemakeOf] = useState<AssessmentView | null>(null);
   const [pledge, setPledge] = useState(false);
   // Whether the goal asks for answers on one's own: a new check starts with the pledge, and an open one is closed-book (CT1).
   useEffect(() => {
@@ -48,6 +54,7 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
       .listAssessments(slug)
       .then((r) => {
         setPledgeRequired(r.pledgeRequired);
+        setCheckCosts(r.estimates ?? null);
         // What writing (and grading) these questions takes, as shown on the goal page.
         if (!("id" in start)) setStartCost((start.kind === "diagnostic" ? r.estimates?.diagnostic : r.estimates?.checkpoints[start.milestoneId]) ?? null);
       })
@@ -58,12 +65,18 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
   // starting-point check (PQ2) alike. One already made is read as it is.
   const isNew = !("id" in start);
   const kind = "kind" in start ? start.kind : null;
+  // A check made again (PX4) is followed through the queue the same way, for its milestone.
+  let followed: string | null = "milestoneId" in start ? start.milestoneId : null;
+  if (remakeOf) followed = remakeOf.milestoneId;
   const { status, retry } = useCheckpointQueue({
     slug,
-    milestoneId: "milestoneId" in start ? start.milestoneId : null,
-    go: go && isNew,
+    milestoneId: followed,
+    go: (go && isNew) || remakeOf !== null,
     pledge,
-    onReady: setA,
+    onReady: (made) => {
+      setA(made);
+      setRemakeOf(null);
+    },
     onChanged: onQueueChanged,
   });
   useEffect(() => {
@@ -152,6 +165,17 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
       )}
 
       {go && !a && !error && isNew && kind && <CheckBeingMade kind={kind} status={status} onRetry={retry} />}
+      {remakeOf && !a && <CheckBeingMade kind={remakeOf.kind} status={status} onRetry={retry} />}
+      {a?.status === "open" && answered === 0 && (
+        <MakeADifferentOne
+          check={a}
+          cost={a.kind === "diagnostic" ? checkCosts?.diagnostic : checkCosts?.checkpoints[a.milestoneId ?? ""]}
+          onQueued={() => {
+            setRemakeOf(a);
+            setA(null);
+          }}
+        />
+      )}
 
       {a?.status === "done" && a.result && (
         <div className="panel result">
@@ -211,6 +235,35 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
     </section>
     )}
     </PhoneAnswers>
+  );
+}
+
+/**
+ * **Make a different one** (PX4): before any answer, new questions in place of these, through the queue: fresh, or
+ * the same prompt as last time from the ⌄ (a check's prompt is never edited). The open one is let go once the new
+ * one is made.
+ */
+function MakeADifferentOne({ check, cost, onQueued }: { check: AssessmentView; cost: Estimate | undefined; onQueued: () => void }) {
+  const { queueChanged } = useQueue();
+  const [error, setError] = useState<string | null>(null);
+  /** Put it in the queue: returns why it couldn't be, or null. */
+  async function make(prompt?: PromptChoice): Promise<string | null> {
+    try {
+      queueChanged(await api.checkpointAgain(check.id, prompt));
+      onQueued();
+      return null;
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+  return (
+    <div className="actions">
+      <button type="button" className="btn ghost small" onClick={() => void make().then(setError)}>Make a different one</button>
+      <PromptMenu target={{ kind: "checkpoint", assessment: check.id }} what="check" about="a different check" label="Prompt for a different one" editable={false} onRun={make} />
+      <ActionCost estimate={cost} />
+      <span className="hint">Only before you answer anything: new questions in place of these.</span>
+      {error && <span className="error-text" role="alert">{error}</span>}
+    </div>
   );
 }
 

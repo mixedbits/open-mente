@@ -1,16 +1,19 @@
 import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
+import { LuChevronDown } from "react-icons/lu";
 import * as api from "./api.ts";
-import type { Estimate, LessonQueueView, PromptChoice, PromptStart, PromptTarget, PromptToEdit, QueueItem } from "./api.ts";
+import type { Estimate, LessonQueueView, PromptChoice, PromptKind, PromptStart, PromptTarget, PromptToEdit, QueueItem } from "./api.ts";
 import { ActionCost, costText, modelsText } from "./CostEstimate.tsx";
 import { Modal } from "./Modal.tsx";
 import { useQueue } from "./queueContext.ts";
+import { RowMenu } from "./RowMenu.tsx";
 import {
   aroundChanges,
   choiceHint,
   choiceToSend,
   editorPieces,
   isChanged,
+  promptMenuChoices,
   sameState,
   sentPieces,
   undone,
@@ -21,19 +24,25 @@ import {
   type ChoiceHow,
   type EditorPiece,
   type EditorPrompt,
+  type MenuChoice,
   type SameState,
 } from "./promptChoice.ts";
 
 // Building a lesson or a roadmap again with the prompt chosen (PX3, D137): **Build it fresh** (as before), **Same as
 // last time**, or **Edit…**.
 
-/** "Prompt: Build it fresh · Same as last time · Edit…", with a line saying what the choice builds from. */
-export function PromptChoiceControl({ how, onPick, same, what, learnerName }: {
+/**
+ * "Prompt: Build it fresh · Same as last time · Edit…", with a line saying what the choice builds from. `editable`:
+ * false where **Edit…** is never offered (a check); `noEdit`: why it isn't offered here (PX4).
+ */
+export function PromptChoiceControl({ how, onPick, same, what, learnerName, editable = true, noEdit = null }: {
   how: Exclude<ChoiceHow, "edit">;
   onPick: (how: ChoiceHow) => void;
   same: SameState;
   what: BuiltWhat;
   learnerName: string | null;
+  editable?: boolean;
+  noEdit?: string | null;
 }) {
   const labelId = useId();
   const sameOff = !same?.available;
@@ -50,13 +59,16 @@ export function PromptChoiceControl({ how, onPick, same, what, learnerName }: {
           <button type="button" role="radio" aria-checked={how === "same"} className={how === "same" ? "active" : ""} disabled={sameOff} title={sameTitle} onClick={() => onPick("same")}>
             Same as last time
           </button>
-          <button type="button" role="radio" aria-checked={false} onClick={() => onPick("edit")}>
-            Edit…
-          </button>
+          {editable && (
+            <button type="button" role="radio" aria-checked={false} disabled={!!noEdit} title={noEdit ?? undefined} onClick={() => onPick("edit")}>
+              Edit…
+            </button>
+          )}
         </div>
       </div>
       <p className="hint">{choiceHint(how, what, learnerName)}</p>
       {same && !same.available && <p className="hint">Same as last time: {same.reason}</p>}
+      {editable && noEdit && <p className="hint">Edit…: {noEdit}</p>}
     </div>
   );
 }
@@ -70,7 +82,7 @@ export function usePromptChoice(target: PromptTarget | null, version: unknown = 
   const [how, setHow] = useState<"fresh" | "same">("fresh");
   const [last, setLast] = useState<PromptToEdit | null>(null);
   const [editing, setEditing] = useState(false);
-  const key = target ? `${target.kind}:${target.goal}:${target.conceptId ?? ""}:${String(version)}` : "";
+  const key = target ? `${JSON.stringify(target)}:${String(version)}` : "";
   useEffect(() => {
     setLast(null);
     setHow("fresh");
@@ -95,6 +107,8 @@ export function usePromptChoice(target: PromptTarget | null, version: unknown = 
     pick,
     same,
     learnerName: last?.learnerName ?? null,
+    /** Why **Edit…** isn't offered here (PX4), or null. */
+    noEdit: last?.noEdit ?? null,
     editing,
     setEditing,
     /** What the build is asked for with; nothing for fresh. */
@@ -154,9 +168,16 @@ export function PromptArea({ title, pieces, onChange }: { title: string; pieces:
 }
 
 /** What comes back is checked as before, whatever the prompt asks. */
-const CHECKED: Record<PromptTarget["kind"], string> = {
+const CHECKED: Record<PromptKind, string> = {
   lesson: "What comes back is still checked by code: the form the app reads, proofs of worked examples and answers, answer-key checks, reading level and the source check. An edit can change what is asked, not what is accepted.",
   plan: "What comes back is still checked by code: the form the app reads, the roadmap's checks and its time fit. An edit can change what is asked, not what is accepted.",
+  extension: "What comes back is still checked by code: the form the app reads, the additions' checks and their time fit. An edit can change what is asked, not what is accepted.",
+  practice: "What comes back is still checked by code: the form the app reads, and every answer before you see it. An edit can change what is asked, not what is accepted.",
+  worksheet: "What comes back is still checked by code: the form the app reads, and every answer before it is on the sheet. An edit can change what is asked, not what is accepted.",
+  checkpoint: "Every question is still checked before you see it.",
+  space_goals: "What comes back is still checked by code: the form the app reads, and the sections each goal names. An edit can change what is asked, not what is accepted.",
+  suggestions: "What comes back is still checked by code: the form the app reads. Suggestions stay suggestions until you keep them.",
+  syllabus: "What comes back is still checked by code: the form the app reads, and how many levels there are. An edit can change what is asked, not what is accepted.",
 };
 
 /** "≈ 12k tokens in · ≈ $0.02–0.05". */
@@ -167,8 +188,17 @@ function EditorCost({ tokens, estimate }: { tokens: number | null; estimate: Est
   return <span className="hint" title={modelsText(estimate)}>{tokensIn} · {costText(estimate)}</span>;
 }
 
-/** The start choices: the edit a failed build was made with, last time's, a fresh one. */
-function StartChoice({ start, onPick, lastVersion, lastAvailable, hasItem }: { start: PromptStart; onPick: (start: PromptStart) => void; lastVersion: number | null; lastAvailable: boolean; hasItem: string | null }) {
+/** An edit made in the editor, kept by the page while what it built failed, for **Edit again** (PX4: a build run at once). */
+export interface KeptEdit {
+  prompt: EditorPrompt;
+  recordId: number | null;
+}
+
+/** Where the editor opens: the version there is, a fresh prompt, a queue item's edit, or an edit the page kept. */
+export type EditorStart = PromptStart | { kept: KeptEdit };
+
+/** The start choices: the edit a failed build was made with (`mine`), last time's, a fresh one. */
+function StartChoice({ start, onPick, lastVersion, lastAvailable, mine }: { start: EditorStart; onPick: (start: EditorStart) => void; lastVersion: number | null; lastAvailable: boolean; mine: EditorStart | null }) {
   const labelId = useId();
   const isItem = typeof start !== "string";
   let lastLabel = "Last time's";
@@ -177,8 +207,8 @@ function StartChoice({ start, onPick, lastVersion, lastAvailable, hasItem }: { s
     <div className="prompt-choice-row">
       <span className="hint" id={labelId}>Start from:</span>
       <div className="segmented" role="radiogroup" aria-labelledby={labelId}>
-        {hasItem && (
-          <button type="button" role="radio" aria-checked={isItem} className={isItem ? "active" : ""} onClick={() => onPick({ item: hasItem })}>
+        {mine && (
+          <button type="button" role="radio" aria-checked={isItem} className={isItem ? "active" : ""} onClick={() => onPick(mine)}>
             Your edit
           </button>
         )}
@@ -193,15 +223,26 @@ function StartChoice({ start, onPick, lastVersion, lastAvailable, hasItem }: { s
   );
 }
 
-/** The prompt, read for where it starts. */
-function useStartingPrompt(target: PromptTarget, start: PromptStart) {
-  const [opened, setOpened] = useState<{ prompt: EditorPrompt; recordId: number | null } | null>(null);
+/** What a start is called, to read the prompt again when it changes. */
+function startKey(start: EditorStart): string {
+  if (typeof start === "string") return start;
+  if ("item" in start) return `item:${start.item}`;
+  return "kept";
+}
+
+/** The prompt, read for where it starts; an edit the page kept is there already. */
+function useStartingPrompt(target: PromptTarget, start: EditorStart) {
+  const [opened, setOpened] = useState<KeptEdit | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const key = typeof start === "string" ? start : `item:${start.item}`;
+  const key = startKey(start);
   useEffect(() => {
     let live = true;
     setOpened(null);
     setError(null);
+    if (typeof start !== "string" && "kept" in start) {
+      setOpened(start.kept);
+      return;
+    }
     api
       .getPromptToEdit(target, start)
       .then((p) => {
@@ -218,7 +259,7 @@ function useStartingPrompt(target: PromptTarget, start: PromptStart) {
   return { opened, setOpened, error };
 }
 
-type OpenedPrompt = { prompt: EditorPrompt; recordId: number | null };
+type OpenedPrompt = KeptEdit;
 
 /**
  * What building with the prompt as it is costs, worked out again a moment after it changes. Until then none is
@@ -250,10 +291,13 @@ export interface PromptEditorProps {
   /** "a new lesson for "Osmosis"", "a new roadmap draft". */
   about: string;
   /** Where it opens: last time's when there is one, else a fresh one (`startFor`); a failed edit's for **Edit again**. */
-  start: PromptStart;
+  start: EditorStart;
   same: SameState;
-  /** Build with the prompt: returns why it couldn't be, or null once the queue has it. */
-  onBuild: (choice: PromptChoice) => Promise<string | null>;
+  /**
+   * Build with the prompt: returns why it couldn't be, or null once the queue has it (or the build is under way).
+   * `kept`: the edit as the editor has it, for **Edit again** should the build fail.
+   */
+  onBuild: (choice: PromptChoice, kept: KeptEdit) => Promise<string | null>;
   onClose: () => void;
   /** The build button, where it does more than build ("Delete progress and build with this prompt"). */
   buildLabel?: string;
@@ -265,12 +309,12 @@ export function PromptEditorDialog(props: PromptEditorProps) {
 }
 
 export function PromptEditor({ target, about, start: firstStart, same, onBuild, onClose, buildLabel = "Build with this prompt" }: PromptEditorProps) {
-  const [start, setStart] = useState<PromptStart>(firstStart);
+  const [start, setStart] = useState<EditorStart>(firstStart);
   const { opened, setOpened, error } = useStartingPrompt(target, start);
   const cost = usePromptEstimate(target, opened);
   const [busy, setBusy] = useState(false);
   const [buildError, setBuildError] = useState<string | null>(null);
-  const item = typeof firstStart === "string" ? null : firstStart.item;
+  const mine = typeof firstStart === "string" ? null : firstStart;
   const lastVersion = same?.available ? same.version : null;
   const changed = opened ? isChanged(opened.prompt) : false;
   const change = (part: keyof EditorPrompt, pieces: EditorPiece[]) => opened && setOpened({ ...opened, prompt: { ...opened.prompt, [part]: pieces } });
@@ -279,7 +323,7 @@ export function PromptEditor({ target, about, start: firstStart, same, onBuild, 
     if (!opened) return;
     setBusy(true);
     setBuildError(null);
-    const why = await onBuild({ how: "edited", fromRecordId: opened.recordId, system: sentPieces(opened.prompt.system), user: sentPieces(opened.prompt.user) });
+    const why = await onBuild({ how: "edited", fromRecordId: opened.recordId, system: sentPieces(opened.prompt.system), user: sentPieces(opened.prompt.user) }, opened);
     if (!why) return onClose();
     setBusy(false);
     setBuildError(why);
@@ -293,7 +337,7 @@ export function PromptEditor({ target, about, start: firstStart, same, onBuild, 
           if (e.key === "Escape") e.stopPropagation();
         }}
       >
-        <StartChoice start={start} onPick={setStart} lastVersion={lastVersion} lastAvailable={!!same?.available} hasItem={item} />
+        <StartChoice start={start} onPick={setStart} lastVersion={lastVersion} lastAvailable={!!same?.available} mine={mine} />
         {error && <p className="error-text" role="alert">{error}</p>}
         {!opened && !error && <p className="muted thinking">Opening the prompt</p>}
         {opened && (
@@ -324,18 +368,23 @@ export function startFor(same: SameState): PromptStart {
 /** What the editor says it builds. */
 export function aboutText(item: Pick<QueueItem, "kind" | "conceptTitle">): string {
   if (item.kind === "plan") return "a new roadmap draft";
+  if (item.kind === "worksheet") return "the worksheet, made again";
   return `a new lesson for "${item.conceptTitle ?? "this concept"}"`;
 }
 
-/** The target of a queue item's build: its lesson's concept, or its goal's roadmap. */
-export function targetOf(item: Pick<QueueItem, "kind" | "goalSlug" | "conceptId">): PromptTarget {
+type RebuiltItem = Pick<QueueItem, "kind" | "goalSlug" | "conceptId" | "againOf">;
+
+/** The target of a queue item's build: its lesson's concept, its goal's roadmap, or the worksheet it makes again (PX4). */
+export function targetOf(item: RebuiltItem): PromptTarget {
   if (item.kind === "plan") return { kind: "plan", goal: item.goalSlug, conceptId: null };
+  if (item.kind === "worksheet") return { kind: "worksheet", worksheet: item.againOf ?? "" };
   return { kind: "lesson", goal: item.goalSlug, conceptId: item.conceptId };
 }
 
-/** Build a queue item's lesson or roadmap again with a prompt: in place of the item. */
-export function rebuildItem(item: Pick<QueueItem, "kind" | "goalSlug" | "conceptId">, choice: PromptChoice): Promise<LessonQueueView> {
+/** Build a queue item's lesson, roadmap or worksheet again with a prompt: in place of the item. */
+export function rebuildItem(item: RebuiltItem, choice: PromptChoice): Promise<LessonQueueView> {
   if (item.kind === "plan") return api.queuePlan(item.goalSlug, null, choice);
+  if (item.kind === "worksheet") return api.worksheetAgain(item.againOf ?? "", choice);
   return api.rebuildLesson(item.goalSlug, item.conceptId!, null, choice);
 }
 
@@ -386,5 +435,65 @@ export function PromptFailureActions({ item, cost, act }: { item: QueueItem; cos
         />
       )}
     </>
+  );
+}
+
+/**
+ * The prompt chosen from a ⌄ beside a button that builds fresh (PX4): **Same as last time…** and **Edit the
+ * prompt…** (not for a check: `editable` false). `onRun`: build with the choice; returns why it couldn't be, or null
+ * once it is under way. The button beside it says what it costs: the same prompt costs about as much.
+ */
+export function PromptMenu({ target, version = null, what, about, label, editable = true, onRun }: {
+  target: PromptTarget;
+  /** Changes when a new version was built: last time's prompt is read again. */
+  version?: unknown;
+  what: BuiltWhat;
+  /** What the editor says it builds: "5 more problems on "Osmosis"". */
+  about: string;
+  /** The menu's name: "Prompt for 5 more problems". */
+  label: string;
+  editable?: boolean;
+  onRun: (choice: PromptChoice, kept?: KeptEdit) => Promise<string | null>;
+}) {
+  const { same, noEdit } = usePromptChoice(target, version);
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const select = (how: MenuChoice["how"]) => {
+    if (how === "edit") return setEditing(true);
+    if (!same?.available) return;
+    setError(null);
+    void onRun({ how: "same", fromRecordId: same.recordId }).then(setError);
+  };
+  const items = promptMenuChoices(same, noEdit, what, editable).map((c) => ({ ...c, onSelect: () => select(c.how) }));
+  return (
+    <>
+      <RowMenu label={label} icon={<LuChevronDown aria-hidden="true" />} items={items} />
+      {error && <span className="error-text" role="alert">{error}</span>}
+      {editing && <PromptEditorDialog target={target} about={about} start={startFor(same)} same={same} onBuild={onRun} onClose={() => setEditing(false)} />}
+    </>
+  );
+}
+
+/**
+ * For a build run at once (not queued) with an edited prompt that failed (PX4): **Edit again** (the editor, with
+ * that edit) and **Build it fresh** (with its cost). What there was stays either way.
+ */
+export function EditAgainActions({ target, about, kept, cost, onRun }: {
+  target: PromptTarget;
+  about: string;
+  kept: KeptEdit;
+  cost: Estimate | null | undefined;
+  onRun: (choice: PromptChoice, kept?: KeptEdit) => Promise<string | null>;
+}) {
+  const [editing, setEditing] = useState(false);
+  // Whether last time's prompt is there to start from instead: found out once the editor is opened.
+  const { same } = usePromptChoice(editing ? target : null);
+  return (
+    <span className="actions">
+      <button type="button" className="btn secondary small" onClick={() => setEditing(true)}>Edit again</button>
+      <button type="button" className="btn ghost small" onClick={() => void onRun({ how: "fresh" })}>Build it fresh</button>
+      <ActionCost estimate={cost} />
+      {editing && <PromptEditorDialog target={target} about={about} start={{ kept }} same={same} onBuild={onRun} onClose={() => setEditing(false)} />}
+    </span>
   );
 }

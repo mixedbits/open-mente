@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { Estimate, ExtensionView, Goal, GoalInput, LowerSuggestion, PlanProgress } from "./api.ts";
+import type { Estimate, ExtensionView, Goal, GoalInput, LowerSuggestion, PlanProgress, PromptChoice, PromptTarget } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FitBanner, progressText } from "./PlanBuilder.tsx";
 import { MadeLine } from "./HowMade.tsx";
 import { InlineText } from "./MathText.tsx";
+import { EditAgainActions, PromptChoiceControl, PromptEditorDialog, startFor, usePromptChoice, type KeptEdit } from "./PromptChoice.tsx";
 
 type Level = GoalInput["targetLevel"];
 const LEVELS: { value: Level; label: string; hint: string }[] = [
@@ -50,6 +51,11 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const costs = useActionEstimates();
+  // **Propose again** with the prompt chosen (PX4): for the additions there are, at their level.
+  const promptTarget: PromptTarget | null = proposal ? { kind: "extension", goal: goal.slug, level: proposal.targetLevel, note: proposal.targetNote } : null;
+  const choice = usePromptChoice(promptTarget, proposal?.id);
+  // The edit the latest additions were asked for with, while they couldn't be proposed: for Edit again.
+  const [failedEdit, setFailedEdit] = useState<KeptEdit | null>(null);
 
   useEffect(() => {
     api.getEstimate(goal.slug).then((e) => setEstimate(e.extend)).catch(() => setEstimate(null));
@@ -84,29 +90,40 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
     }
   }
 
-  async function propose(withFeedback: string | null) {
+  /** `prompt` (PX4): the planner's prompt chosen for Propose again; `kept`: an edit, for Edit again if it fails. */
+  async function propose(withFeedback: string | null, prompt?: PromptChoice, kept?: KeptEdit) {
     if (!level) return;
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setWorking("proposing");
     setError(null);
+    setFailedEdit(null);
     setProgress(null);
+    const failed = (message: string) => {
+      setError(message);
+      if (prompt?.how === "edited" && kept) setFailedEdit(kept);
+    };
     try {
-      await api.extendPlan(goal.slug, { targetLevel: level, targetNote: note.trim() || null, feedback: withFeedback }, (e) => {
+      await api.extendPlan(goal.slug, { targetLevel: level, targetNote: note.trim() || null, feedback: withFeedback, ...(prompt ? { prompt } : {}) }, (e) => {
         if (e.type === "progress") setProgress(e.progress);
         else if (e.type === "done") {
           setProposal(e.extension);
           setFeedback("");
           onChanged();
-        } else setError(e.message);
+        } else failed(e.message);
       }, ctrl.signal);
     } catch (e) {
-      if ((e as Error).name !== "AbortError") setError((e as Error).message);
+      if ((e as Error).name !== "AbortError") failed((e as Error).message);
     } finally {
       setWorking(null);
     }
   }
+  /** From the editor or Edit again: proposed here, so the editor closes and the panel shows how it goes. */
+  const proposeWith = (prompt: PromptChoice, kept?: KeptEdit) => {
+    void propose(feedback.trim() || null, prompt, kept);
+    return Promise.resolve(null);
+  };
 
   async function approve() {
     if (!proposal) return;
@@ -185,10 +202,16 @@ export function RaiseTarget({ goal, pending, onApproved, onChanged }: { goal: Go
           <span>Or ask for changes <em>optional</em></span>
           <textarea rows={2} value={feedback} maxLength={2000} placeholder="e.g. fewer concepts; more on proofs" onChange={(e) => setFeedback(e.target.value)} />
         </label>
-        <button type="button" className="btn secondary small" disabled={!!working || !feedback.trim()} onClick={() => void propose(feedback.trim())}>
+        <PromptChoiceControl how={choice.how} onPick={choice.pick} same={choice.same} what="additions" learnerName={choice.learnerName} noEdit={choice.noEdit} />
+        {/* Fresh, it is asked again with the changes; the same prompt as last time is worth asking again as it is. */}
+        <button type="button" className="btn secondary small" disabled={!!working || (!feedback.trim() && choice.how === "fresh")} onClick={() => void propose(feedback.trim() || null, choice.choice)}>
           Propose again
         </button>
         {estimate && <CostHint estimate={estimate} />}
+        {failedEdit && promptTarget && <EditAgainActions target={promptTarget} about={`the additions for ${labelOf(proposal.targetLevel)}`} kept={failedEdit} cost={estimate} onRun={proposeWith} />}
+        {choice.editing && promptTarget && (
+          <PromptEditorDialog target={promptTarget} about={`the additions for ${labelOf(proposal.targetLevel)}`} start={startFor(choice.same)} same={choice.same} onBuild={proposeWith} onClose={() => choice.setEditing(false)} />
+        )}
       </div>
     );
   }

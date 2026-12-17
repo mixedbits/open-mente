@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { RecommendedGoal, SpaceGoals as SpaceGoalsView } from "./api.ts";
+import type { PromptChoice, PromptTarget, RecommendedGoal, SpaceGoals as SpaceGoalsView } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
 import { MadeLine } from "./HowMade.tsx";
+import { EditAgainActions, PromptChoiceControl, PromptEditorDialog, startFor, usePromptChoice, type KeptEdit } from "./PromptChoice.tsx";
 
 /**
  * A research space's Goals tab (RN3b, §13e): goals recommended for understanding the document at
@@ -30,6 +31,11 @@ export function SpaceGoals({
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // **Recommend again** with the prompt chosen (PX4), once some were recommended.
+  const promptTarget: PromptTarget | null = view?.recommended ? { kind: "space_goals", goal: slug } : null;
+  const choice = usePromptChoice(promptTarget, view?.recommended?.createdAt);
+  // The edit the latest goals were asked for with, while they couldn't be recommended: for Edit again.
+  const [failedEdit, setFailedEdit] = useState<KeptEdit | null>(null);
   useEffect(() => {
     let live = true;
     api.getSpaceGoals(slug).then((v) => live && setView(v)).catch((e: Error) => live && setError(e.message));
@@ -38,18 +44,26 @@ export function SpaceGoals({
     };
   }, [slug, version]);
 
-  async function recommend() {
+  /** `prompt` (PX4): the prompt chosen for Recommend again; `kept`: an edit, for Edit again if it fails. */
+  async function recommend(prompt?: PromptChoice, kept?: KeptEdit) {
     if (asking) return;
     setAsking(true);
     setError(null);
+    setFailedEdit(null);
     try {
-      setView(await api.recommendSpaceGoals(slug));
+      setView(await api.recommendSpaceGoals(slug, prompt));
     } catch (e) {
       setError((e as Error).message);
+      if (prompt?.how === "edited" && kept) setFailedEdit(kept);
     } finally {
       setAsking(false);
     }
   }
+  /** From the editor or Edit again: asked here, so the editor closes and the button shows how it goes. */
+  const recommendWith = (prompt: PromptChoice, kept?: KeptEdit) => {
+    void recommend(prompt, kept);
+    return Promise.resolve(null);
+  };
   async function start(g: { title: string; why: string; sections?: string[] }) {
     if (busy) return;
     setBusy(g.title);
@@ -142,12 +156,17 @@ export function SpaceGoals({
         </>
       )}
       {error && <p className="error-text" role="alert">{error}</p>}
+      {failedEdit && promptTarget && <EditAgainActions target={promptTarget} about="the goals for this document" kept={failedEdit} cost={view.ask?.estimate} onRun={recommendWith} />}
+      {rec && view.ask && <PromptChoiceControl how={choice.how} onPick={choice.pick} same={choice.same} what="goals" learnerName={choice.learnerName} noEdit={choice.noEdit} />}
       <div className="tutor-ask-row">
-        <button type="button" className={`btn ${rec ? "secondary" : ""} small`} disabled={asking || !view.ask} onClick={() => void recommend()}>
+        <button type="button" className={`btn ${rec ? "secondary" : ""} small`} disabled={asking || !view.ask} onClick={() => void recommend(choice.choice)}>
           {asking ? "Reading the document's sections…" : rec ? "Recommend again" : "Recommend goals"}
         </button>
         {view.ask?.estimate && <CostHint estimate={view.ask.estimate} />}
       </div>
+      {choice.editing && promptTarget && (
+        <PromptEditorDialog target={promptTarget} about="the goals for this document" start={startFor(choice.same)} same={choice.same} onBuild={recommendWith} onClose={() => choice.setEditing(false)} />
+      )}
       {stale && <p className="hint">These were recommended for another level than the one chosen now.</p>}
       {view.ask ? (
         <p className="hint">

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { MixUpGroup, StandingState, TranscriptFact } from "./api.ts";
+import type { MixUpGroup, PromptChoice, StandingState, TranscriptFact } from "./api.ts";
 import { Connections } from "./Connections.tsx";
 import { EstimateNote, FeatureUsageLine } from "./FeatureUsage.tsx";
 import { RECURRING_ADVICE } from "./goalHome/mistakes.ts";
+import type { KeptEdit } from "./PromptChoice.tsx";
 import { mixUp } from "./session/steps.ts";
 import type { StandingExamStart } from "./StandingExam.tsx";
 import { StandingRow } from "./StandingRow.tsx";
@@ -113,6 +114,14 @@ function HowItWorks({ exams }: { exams: StandingState["exams"]["calibration"] })
 }
 
 /** Your level in each subject, by field (K1, SN5; DESIGN §13a). */
+/** The edits subjects were last set up with (PX4), with one subject's changed: kept when it was edited, else none. */
+function withEditTried(edits: Record<string, KeptEdit>, subfieldId: string, kept: KeptEdit | undefined): Record<string, KeptEdit> {
+  const next = { ...edits };
+  if (kept) next[subfieldId] = kept;
+  else delete next[subfieldId];
+  return next;
+}
+
 export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) => void; onGoal: (slug: string) => void }) {
   const [state, setState] = useState<StandingState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -147,7 +156,12 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
     return () => clearInterval(t);
   }, [running]);
 
-  const setUp = (subfieldId?: string) => show(api.setUpSubjects(subfieldId));
+  // The edit each subject was last set up with, for Edit again should it fail (PX4).
+  const [editsTried, setEditsTried] = useState<Record<string, KeptEdit>>({});
+  const setUp = (subfieldId?: string, prompt?: PromptChoice, kept?: KeptEdit) => {
+    if (subfieldId) setEditsTried((edits) => withEditTried(edits, subfieldId, prompt?.how === "edited" ? kept : undefined));
+    return show(api.setUpSubjects(subfieldId, prompt));
+  };
 
   return (
     <section className="page standing">
@@ -168,7 +182,7 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
           <h2>{f.field}</h2>
           <ul className="panel standing-rows">
             {[...f.subfields].sort(byProgress).map((s) => (
-              <StandingRow key={s.id} s={s} ready={state.exams.ready[s.id]} latest={state.exams.latest[s.id]} gap={state.gaps[s.id]} diversity={state.diversity[s.id]} examEstimate={state.estimates?.exam[s.id]} setUp={setUpStatus(s.id, state.toSetUp, state.prepare)} setUpEstimate={state.estimates?.setUp[s.id]} onSetUp={setUp} onExam={onExam} onGoal={onGoal} />
+              <StandingRow key={s.id} s={s} ready={state.exams.ready[s.id]} latest={state.exams.latest[s.id]} gap={state.gaps[s.id]} diversity={state.diversity[s.id]} examEstimate={state.estimates?.exam[s.id]} setUp={setUpStatus(s.id, state.toSetUp, state.prepare)} setUpEstimate={state.estimates?.setUp[s.id]} onSetUp={setUp} failedEdit={editsTried[s.id]} onExam={onExam} onGoal={onGoal} />
             ))}
           </ul>
         </div>

@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { Estimate, FeatureUsage, LibrarySource, SourceInput, SourceKind } from "./api.ts";
+import type { Estimate, FeatureUsage, LibrarySource, PromptChoice, SourceInput, SourceKind } from "./api.ts";
 import { EstimateNote, FeatureUsageLine } from "./FeatureUsage.tsx";
 import { batchesOf } from "./batches.ts";
 import { MadeLine } from "./HowMade.tsx";
+import { EditAgainActions, PromptMenu, type KeptEdit } from "./PromptChoice.tsx";
 import { coversText, ResourceTitle } from "./ResourceTitle.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
@@ -263,6 +264,9 @@ export function Library({ slug, concepts, onRead }: { slug: string; concepts: Co
   // Saving a copy of a resource's link: which one is being downloaded, and which one needs pasting instead.
   const [copying, setCopying] = useState<number | null>(null);
   const [pasting, setPasting] = useState<number | null>(null);
+  // Suggest resources (PX4): how many times this page asked, so last time's prompt is read again; the edit of a failed ask.
+  const [suggestedTimes, setSuggestedTimes] = useState(0);
+  const [failedEdit, setFailedEdit] = useState<KeptEdit | null>(null);
   async function saveCopy(id: number) {
     setCopying(id);
     setError(null);
@@ -302,20 +306,30 @@ export function Library({ slug, concepts, onRead }: { slug: string; concepts: Co
     return p.then(setSources).catch((e: Error) => setError(e.message));
   };
 
-  async function suggest() {
+  /** `prompt` (PX4): the prompt chosen from the ⌄; `kept`: an edit, for Edit again if it fails. */
+  async function suggest(prompt?: PromptChoice, kept?: KeptEdit) {
     setBusy(true);
     setError(null);
     setNote(null);
+    setFailedEdit(null);
     try {
-      const r = await api.suggestSources(slug);
+      const r = await api.suggestSources(slug, prompt);
       setSources(r.sources);
+      setSuggestedTimes((n) => n + 1);
       setNote(r.suggested ? null : "No new suggestions this time.");
     } catch (e) {
       setError((e as Error).message);
+      if (prompt?.how === "edited" && kept) setFailedEdit(kept);
     } finally {
       setBusy(false);
     }
   }
+  /** From the ⌄ or Edit again: asked here, so the editor closes and the button shows how it goes. */
+  const suggestWith = (prompt: PromptChoice, kept?: KeptEdit) => {
+    void suggest(prompt, kept);
+    return Promise.resolve(null);
+  };
+  const promptTarget = { kind: "suggestions" as const, goal: slug };
 
   const active = (sources ?? []).filter((s) => s.status === "active");
   const suggested = (sources ?? []).filter((s) => s.status === "suggested");
@@ -331,11 +345,14 @@ export function Library({ slug, concepts, onRead }: { slug: string; concepts: Co
           <button type="button" className="btn ghost small" disabled={busy} onClick={() => void suggest()} title="Your tutor model proposes well-known resources; you decide which to keep">
             {busy ? "Asking your tutor…" : "Suggest resources"}
           </button>
+          {/* The prompt chosen (PX4): a plain click asks fresh; the ⌄ has the same prompt as last time, or an edit. */}
+          <PromptMenu target={promptTarget} version={suggestedTimes} what="suggestions" about="suggested resources" label="Prompt for the suggestions" onRun={suggestWith} />
           <EstimateNote estimate={estimates?.suggest} />
           <button type="button" className="btn secondary small" onClick={() => setEditing("new")}>Add a resource</button>
         </span>
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
+      {failedEdit && !busy && <EditAgainActions target={promptTarget} about="suggested resources" kept={failedEdit} cost={estimates?.suggest} onRun={suggestWith} />}
       {note && <p className="muted" role="status">{note}</p>}
       <AddFromLink
         slug={slug}

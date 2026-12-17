@@ -88,7 +88,8 @@ export type ExtensionEvent =
 /** Raise the target: the planner proposes additions (saved for review; nothing changes yet). */
 export async function extendPlan(
   slug: string,
-  body: { targetLevel: GoalInput["targetLevel"]; targetNote: string | null; feedback?: string | null },
+  /** `prompt` (PX4): the planner's prompt chosen for **Propose again**; left out, a fresh one. */
+  body: { targetLevel: GoalInput["targetLevel"]; targetNote: string | null; feedback?: string | null; prompt?: PromptChoice },
   onEvent: (e: ExtensionEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {

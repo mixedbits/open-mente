@@ -1,6 +1,7 @@
 import { call, readEvents, send } from "./http.ts";
 import type { Goal } from "./goals.ts";
 import type { PracticeItem } from "./practice.ts";
+import type { PromptChoice } from "./prompts.ts";
 import type { Estimate, UsageTotals } from "./usage.ts";
 
 // ---------- standing (K1) ----------
@@ -114,8 +115,14 @@ export interface StandingState {
   prepare: SetUpState;
 }
 export const getStanding = () => call<StandingState>("/api/standing");
-/** Set up one subject, or all that aren't. Goes on whatever page is open. */
-export const setUpSubjects = (subfieldId?: string) => call<StandingState>("/api/standing/prepare", subfieldId ? { subfieldId } : {});
+/**
+ * Set up one subject, or all that aren't. Goes on whatever page is open. `prompt` (PX4): one subject's syllabus
+ * prompt chosen; left out, a fresh one.
+ */
+export function setUpSubjects(subfieldId?: string, prompt?: PromptChoice) {
+  if (!subfieldId) return call<StandingState>("/api/standing/prepare", {});
+  return call<StandingState>("/api/standing/prepare", prompt ? { subfieldId, prompt } : { subfieldId });
+}
 
 export const getStandingExam = (id: string) => call<{ exam: StandingExamView }>(`/api/standing/exams/${id}`).then((r) => r.exam);
 export const finishStandingExam = (id: string) => send<{ exam: StandingExamView }>("POST", `/api/standing/exams/${id}/finish`, {}).then((r) => r.exam);

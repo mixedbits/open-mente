@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { PhoneAnswers } from "./PhoneLink.tsx";
 import * as api from "./api.ts";
-import type { PracticeProgress, PracticeState } from "./api.ts";
+import type { PracticeProgress, PracticeState, PromptChoice, PromptTarget } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
 import { MadeLine } from "./HowMade.tsx";
 import { InlineText } from "./MathText.tsx";
 import { usePracticeTutor } from "./PracticeTutor.tsx";
+import { EditAgainActions, PromptMenu, type KeptEdit } from "./PromptChoice.tsx";
 import { label } from "./practice/ArtImage.tsx";
 import { ItemCard } from "./practice/ItemCard.tsx";
 import { ScoreWorkingPanel } from "./practice/ScoreWorking.tsx";
@@ -90,6 +91,8 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [difficulty, setDifficulty] = useState(2);
+  // The edit the latest problems were asked for with, while they couldn't be made (PX4): for Edit again.
+  const [failedEdit, setFailedEdit] = useState<KeptEdit | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -97,25 +100,36 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
     return () => abortRef.current?.abort();
   }, [conceptId]);
 
-  async function generate() {
+  /** Five problems, written with the prompt chosen (PX4; none: a fresh one). `kept`: an edit, for Edit again if they can't be made. */
+  async function generate(prompt?: PromptChoice, kept?: KeptEdit) {
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setGenerating(true);
     setError(null);
+    setFailedEdit(null);
     setProgress(null);
+    const failed = (message: string) => {
+      setError(message);
+      if (prompt?.how === "edited" && kept) setFailedEdit(kept);
+    };
     try {
-      await api.generatePractice(conceptId, { count: 5, difficulty }, (e) => {
+      await api.generatePractice(conceptId, { count: 5, difficulty, ...(prompt ? { prompt } : {}) }, (e) => {
         if (e.type === "progress") setProgress(e.progress);
         else if (e.type === "done") setState((s) => (s ? { ...s, items: [...s.items, ...e.items] } : s));
-        else setError(e.message);
+        else failed(e.message);
       }, ctrl.signal);
     } catch (e) {
-      if ((e as Error).name !== "AbortError") setError((e as Error).message);
+      if ((e as Error).name !== "AbortError") failed((e as Error).message);
     } finally {
       setGenerating(false);
     }
   }
+  /** From the prompt's ⌄ or Edit again: started here, so the editor closes and the page shows how it goes. */
+  const generateWith = (prompt: PromptChoice, kept?: KeptEdit) => {
+    void generate(prompt, kept);
+    return Promise.resolve(null);
+  };
 
   // The tutor beside the problems (PT2): a problem's Ask the tutor opens it with the problem quoted.
   const tutor = usePracticeTutor({ slug: state?.goal.slug ?? "", conceptId, concept: state?.concept.title ?? null, formulas: ["math", "science"].includes(state?.concept.pack ?? ""), onOpenGoal });
@@ -127,6 +141,8 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
   const byObjective = lastCheck ? objectiveResults(lastCheck.objectives, lastCheck.questions, lastCheck.checks) : [];
   const answered = state.items.filter((i) => i.firstScore !== null);
   const score = answered.length ? Math.round((answered.reduce((s, i) => s + (i.firstScore ?? 0), 0) / answered.length) * 100) : null;
+  const promptTarget: PromptTarget = { kind: "practice", goal: state.goal.slug, conceptId, difficulty };
+  const about = `5 more problems on "${concept.title}"`;
 
   return (
     // Answer on my phone (PH7): these problems, from a phone; one graded there is read again here.
@@ -209,11 +225,14 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
             ) : (
               <div className="cta">
                 <button type="button" className="btn" onClick={() => void generate()}>{state.items.length ? "5 more problems" : "Make 5 problems"}</button>
+                {/* The prompt chosen (PX4): a plain click writes them fresh; the ⌄ has the same prompt as last time, or an edit. */}
+                <PromptMenu target={promptTarget} version={state.items.length} what="problems" about={about} label="Prompt for the problems" onRun={generateWith} />
                 <EstimateNote estimate={state.estimate} />
               </div>
             )}
           </div>
           {error && <p className="alert error" role="alert">{error}</p>}
+          {failedEdit && !generating && <EditAgainActions target={promptTarget} about={about} kept={failedEdit} cost={state.estimate} onRun={generateWith} />}
         </>
       )}
     </section>

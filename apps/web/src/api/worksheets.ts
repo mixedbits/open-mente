@@ -48,6 +48,8 @@ export interface Worksheet {
   concepts: { id: string; title: string }[];
   items: (PracticeItem & { concept: string })[];
   result: { problems: number; answered: number; right: number };
+  /** What **Make it again** asks for (PX4): its concepts and problems, for its estimate. */
+  again?: { concepts: number; count: number };
 }
 export const listWorksheets = (slug: string) => call<{ worksheets: WorksheetSummary[] }>(`/api/goals/${encodeURIComponent(slug)}/worksheets`).then((r) => r.worksheets);
 export const getWorksheet = (id: string) => call<{ worksheet: Worksheet }>(`/api/worksheets/${encodeURIComponent(id)}`).then((r) => r.worksheet);

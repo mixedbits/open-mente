@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { Estimate, PaperMark, Worksheet, WorksheetSummary } from "./api.ts";
+import type { Estimate, PaperMark, PromptChoice, Worksheet, WorksheetSummary } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { ActionCost } from "./CostEstimate.tsx";
 import { MadeLine } from "./HowMade.tsx";
@@ -9,6 +9,8 @@ import { ItemCard } from "./Practice.tsx";
 import { WorksheetGraphs } from "./WorksheetGraphs.tsx";
 import { PhoneAnswers } from "./PhoneLink.tsx";
 import { usePracticeTutor } from "./PracticeTutor.tsx";
+import { PromptMenu } from "./PromptChoice.tsx";
+import { useQueue } from "./queueContext.ts";
 import { WorksheetHeaderCard } from "./WorksheetHeader.tsx";
 
 /** How many problems a worksheet can have, and over how many concepts (the gateway's limits). */
@@ -241,6 +243,50 @@ export function WorksheetsPanel({ slug, onOpen }: { slug: string; onOpen: (id: s
 }
 
 /** One worksheet: its problems in order, answered and checked as on the practice page, and how it went. */
+/**
+ * **Make it again** (PX4): the same request (its concepts, problems, title and wording) made as a new worksheet,
+ * through the queue; this one stays. The ⌄ has the same prompt as last time, or an edit (one concept's only).
+ */
+function MakeItAgain({ sheet }: { sheet: Worksheet }) {
+  const { queueChanged } = useQueue();
+  const [estimate, setEstimate] = useState<Estimate | null>(null);
+  const [queued, setQueued] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const again = sheet.again;
+  useEffect(() => {
+    if (!again) return;
+    let live = true;
+    api.worksheetEstimate(sheet.goal.slug, again.concepts, again.count).then((e) => live && setEstimate(e)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [sheet.goal.slug, again?.concepts, again?.count]);
+  /** Put it in the queue: returns why it couldn't be, or null. */
+  async function make(prompt?: PromptChoice): Promise<string | null> {
+    try {
+      queueChanged(await api.worksheetAgain(sheet.id, prompt));
+      setQueued(true);
+      setError(null);
+      return null;
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+  return (
+    <div className="actions">
+      <button type="button" className="btn secondary small" onClick={() => void make().then(setError)}>Make it again</button>
+      <PromptMenu target={{ kind: "worksheet", worksheet: sheet.id }} what="worksheet" about={`"${sheet.title}", made again`} label="Prompt for making it again" onRun={make} />
+      <ActionCost estimate={estimate} />
+      {queued ? (
+        <span className="hint" role="status">It's in the queue: the new worksheet joins your worksheets when it's made. This one stays as it is.</span>
+      ) : (
+        <span className="hint">The same request, made as a new worksheet: this one stays.</span>
+      )}
+      {error && <span className="error-text" role="alert">{error}</span>}
+    </div>
+  );
+}
+
 export function WorksheetPage({ id, onBack, onOpenGoal }: { id: string; onBack: () => void; onOpenGoal: (slug: string) => void }) {
   const [sheet, setSheet] = useState<Worksheet | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -325,6 +371,7 @@ export function WorksheetPage({ id, onBack, onOpenGoal }: { id: string; onBack: 
           )}
           {phoneButton}
         </div>
+        <MakeItAgain sheet={sheet} />
         {/* Done on paper (WS3): the marks made by hand are entered here. No model is called, so there is no cost to show. */}
         {(open.length > 0 || saved) && (
           <div className="actions">
