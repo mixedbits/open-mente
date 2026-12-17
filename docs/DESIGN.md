@@ -184,7 +184,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D135 | 2026-12-16 | A web page can be read as it looks, its scripts off, beside the tutor (OV1–OV5; changes D52's "no markup from the page is stored", and adds "table" to its kinds of block) | Asked for: in research, show the page's HTML with JavaScript off and have the tutor work with it; and how prompt injection is avoided. **The page's frame.** Tried in Safari's engine (the Mac app's) and Chrome with a hostile page. A frame with no scripts at all (`sandbox="allow-same-origin"`) can be read, searched and scrolled from the app, but in Safari's engine the app is told of no click or selection in it, and a link in it replaces the page. Chosen instead: `sandbox="allow-scripts"`, so the frame has no origin and can't reach the app, its storage or its API; a policy of `default-src 'none'` with a nonce, so only one small script of ours runs, with no network; that script reports clicks and selections by message. The frame shares the app's thread, so a page can be made to hold it up: drawings, styles and formulas that multiply themselves are counted and left out when the page is saved, and the script works in short slices and gives up (words not found in 3 s count as not seen). In both engines the page's inline script, `onload`, `onerror` and `javascript:` link never ran, and a request from inside failed. A `<meta>` refresh did move the frame, and a link would: a frame may always take itself elsewhere, to a live page with scripts of its own. So the policy isn't enough by itself: the page is rebuilt from allowed tags and attributes, never cleaned of bad ones, and its links lose their addresses (all but those to a place on the page itself); our script reports a click on one and the app offers to open it in the browser, its site first and by itself, without any name or password in the address. A frame that loads a second time has gone elsewhere, and is closed. The frame is served by the gateway, not written into the app's page (CX2's policy would be inherited there and stop our script): the policy is a header, with `sandbox allow-scripts` in it, so a copy opened by its address has no origin either, a fresh nonce each time, styles inline, and pictures and fonts as `data:` only. Messages are taken only from this frame's window (its origin is always "null") and are untrusted: a selection counts only if its words are in the saved copy, whose wording is then used, and a message only offers buttons. Pictures and styles are saved with the copy, so opening it tells the site nothing. **Prompt injection.** It can't be ruled out, so it is contained: the document tutor has no tools and starts nothing; a sentence shown as the document's needs a quote that is in the copy, and any other is marked as the tutor's own; what a goal suggestion does waits for a click; a work of art a reply names is looked up (on Wikipedia and in museums, by the model's words) only when the learner asks. The gap is text the learner can't see, which would pass the quote check: the common ways of hiding it in a page's own markup are left out (a filter, not a wall: a doubtful case stays, as losing what a page does show is the worse mistake). A style sheet can still hide text in the original, but the reader shows all the tutor is given, so it can be seen there; and where a quote is looked for on the original, our script says whether it can be seen (drawn, in reach, uncovered, set apart from its background), and the app says so when it can't. If this tutor is ever given tools, each use needs the learner's click. What stays possible: a page misleading by text in plain sight, and swaying the tutor's own sentences, which are marked as its own. **Fetching.** A page's files are connected to at the address that was looked up and checked, so a name that answers differently the second time gains nothing. **A page with its scripts on** (OV5) gets a window of its own with no way to the app: no messages to the shell, its own storage in memory only, this computer's and private addresses blocked, and a button to save that is in the title bar, which a page can't draw on or press. Its HTML is read by a script of ours in a world apart from the page's, with its address, and is then as untrusted as any download. (`http://` pages need an exception in the app's `Info.plist`.) Considered: the page's markup inside the app's own page (its styles and position could cover the app); following selections by asking the script-free frame many times a second (no clicks on highlights, no keys). |
 | D136 | 2026-12-17 | Geometry figures are drawn by code from a construction a writer names (GM1) | Asked for: "a toolkit for drawing geometry", from kindergarten to graduate, after a lesson on the area of polygons and the volume of boxes had formulas and no drawings, and "not like a graph that looks a little weird when you draw with vectors". A `geometry` block holds statements a textbook would use to build the figure: points given or constructed (midpoints, feet, intersections, a triangle's centres, reflections, rotations, translations, dilations), segments, rays, lines, polygons and regular polygons, circles, arcs, sectors, tangents, bisectors, conics, axes and a grid when asked, the marks (lengths, heights, angles, right angles, equal and parallel sides), hyperbolic lines in the Poincaré disk, solids in perspective with hidden edges dashed, and nets. The gateway draws it (`draw/geometry.ts`), as it draws LR4's drawings: the same picture on screen, in a worksheet's PDF and in words for a screen reader; nothing a model wrote is part of the SVG but short labels from a small set of characters, escaped. Lesson writers are told of it only for a concept about geometry (LQ5), and so are the lesson's and practice's tutors. Not a plugin (D129): it is drawn on the gateway for paper as well as the page. |
 | D137 | 2026-12-17 | The prompts behind what a model makes are kept, shown and can be chosen when it is built again (PX1–PX3; planned) | Asked for: see the prompts that make lessons, goals and practice, linked from each page, and on building again choose the prompt from last time, an edited one, or one built from scratch; "as much control as they want" without having to think about it; chat as today. Every build keeps a record of its steps (each call's instructions and request, or what code checked), by version, with material by reference. A page shows **How this was made**; building again offers **Build it fresh** (default, as today), **Same as last time** and **Edit…**. An edit changes what is asked, never what is accepted: every check on what comes back still runs. Settings gets the app's prompt for each kind, which can be changed for every later build and put back. §13j |
-| D138 | 2026-12-17 | The research tutor reads the whole copy of what is open and can fix how it was read; the original never changes (RT1–RT3; planned) | Asked for: give the research tutor the full text, which the app made, and let it edit the copy on the learner's behalf as it corrects a lesson (a clean-up, something malformed or that doesn't make sense), never the original. A question sends the whole copy, cached at the provider, while it fits; a longer one gets the parts asked about, as today. A fix (a broken join, page furniture, a lost heading or list, a table read as lines, a word misread from a scan) is judged, checked by code to keep the author's words, made at once, marked, and can be undone; what the author said is never changed. The copy can be cleaned up whole, and a new copy keeps the fixes that still fit. §13k |
+| D138 | 2026-12-17 | The research tutor reads the whole copy of what is open and has full control of it; the original never changes (RT1–RT3; planned) | Asked for: give the research tutor the full text, which the app made, and let it edit the copy on the learner's behalf as it corrects a lesson (a clean-up, something malformed or that doesn't make sense), never the original; then, asked whether the author's own mistakes may be changed: the tutor points them out, but "i want the tutor to have full control", e.g. a link imported with its Arabic translation embedded beside the English. A question sends the whole copy, cached at the provider, while it fits; a longer one gets the parts asked about, as today. The tutor has full control of the copy: it removes (an embedded translation, a sidebar), moves, restructures and repairs whatever is asked, as one change made at once, marked and undone whole; code checks it adds no words of its own, and where the author seems wrong it says so in chat. The copy can be cleaned up whole, and a new copy keeps the changes that still fit. §13k |
 
 ## 4. Architecture
 
@@ -1630,11 +1630,12 @@ small menu beside it offers the other two.
 - Checks and exams measure the learner: their prompts are shown; building one again with the same or an edited
   prompt is allowed only before it is started (open question).
 
-## 13k. The research tutor reads the whole copy, and fixes it (planned; D138)
+## 13k. The research tutor reads the whole copy, and changes it (planned; D138)
 
 **Why.** Asked for: in research, give the tutor the full text: the app made the readable copy, so the tutor can edit
 it on the learner's behalf (a clean-up, something that doesn't make sense, something malformed), as it can correct a
-lesson; the original can't be changed.
+lesson; the original can't be changed. Then: the tutor points out the author's mistakes, but has full control of the
+copy (a link imported with its Arabic translation embedded beside the English can be cleaned up to the English).
 
 ### What is there today
 
@@ -1656,32 +1657,36 @@ lesson; the original can't be changed.
   panel says which: **Reads the whole copy** or **Reads the parts you ask about**.
 - The estimate beside **Ask** follows what is sent.
 
-### Fixes to the copy
+### Changes to the copy
 
-- From a selection, **Fix the text** (with its estimate); in chat, asking for one ("the table in section 3 came out
-  as lines of numbers"). The tutor judges it first, as a lesson's report is judged: the text may read as the author
-  wrote it, and then nothing changes and the tutor says so.
-- A fix is one of: a word split or joined by how it was read (a line-end hyphen, a page break, columns read across);
-  page furniture removed (sharing buttons, cookie lines, running heads, page numbers); a heading, list or paragraph
-  break put back; a table rebuilt from lines of cells; a word misread from a scan (`rnemory` → `memory`).
-- Code checks a fix keeps the author's words before it is made: apart from what is named as furniture, the words
-  after are the words before, in order, joined or split; a rebuilt table has every cell's text in the order it was
-  read; a misread word is changed to one spelled nearly the same. A fix that fails the check isn't made.
-- A fix never changes what the author said. Where the author seems wrong, the tutor says so in chat (or in a note
-  asked for), never in the copy.
-- Fixes are made at once, like a lesson's correction, and shown in the panel: **Fixed in your copy**, the changes
-  marked, **Undo**, **Show the wording before**. A fixed passage is marked in the margin; hovering shows what it read
-  before. Highlights and quote cards are found again by their words; one whose passage was a broken word keeps its
-  quote as it was taken.
-- The copy's line says how many fixes it has; its list shows each, with **Undo** and **Undo all**. The original is
-  never changed, and **Open the original** stays where it is.
-- Lessons, checks and goals made from the space read the fixed copy.
+- The tutor has full control of the copy: it changes it however the learner asks. From a selection, **Fix the text**
+  (with its estimate); in chat, any request ("the table in section 3 came out as lines of numbers", "this page has
+  the Arabic translation after every paragraph: keep only the English", "drop the sidebar", "put the methods after
+  the results"). The tutor judges a fix the learner suggests, as a lesson's report is judged, and says so when the
+  text already reads as the author wrote it.
+- A change can: remove anything (a translation, a sidebar, page furniture, a repeated part, a section the learner
+  doesn't want); move, split or merge passages and sections; put back or change what a block is (heading, list,
+  paragraph break, quote, table rebuilt from lines of cells); repair a join or a split made by how it was read (a
+  line-end hyphen, a page break, columns read across); correct a word misread from a scan (`rnemory` → `memory`).
+- What the tutor doesn't do is write its own words into the author's text. Where the author seems wrong (a typo, a
+  number that doesn't add up), it says so in chat, or in a note if asked. Code checks this: every word left in the
+  copy was in it before (moved, joined or split), apart from a misread word changed to one spelled nearly the same;
+  a rebuilt table has its cells' text in the order it was read. A change that adds words isn't made.
+- One request is one change, made at once and shown in the panel (**Fixed in your copy** / **Removed from your
+  copy**, what changed, how much: "38 paragraphs and 4 headings"), with **Undo** and **Show the wording before** /
+  **Show what was removed**. A changed passage is marked in the margin; hovering shows what it read before.
+  Highlights and quote cards are found again by their words; one on a removed passage keeps its quote, marked as no
+  longer in the copy.
+- The copy's line says how many changes it has; its list shows each, with **Undo** and **Undo all**. The original
+  is never changed, and **Open the original** stays where it is.
+- Lessons, checks and goals made from the space read the changed copy.
 
 ### The whole copy cleaned up, and a new copy
 
-- **Clean up this copy** (with its estimate) sends the copy section by section through the queue; each section's
-  fixes are checked and made as above, and listed together.
-- **Save a new copy** of a copy with fixes asks first: the fixes that still fit the new copy can be made again, or
+- **Clean up this copy** (with its estimate) sends the copy section by section through the queue, with what to
+  clean if the learner says ("keep only the English"); each section's changes are checked and made as above, and
+  listed together.
+- **Save a new copy** of a copy with changes asks first: the changes that still fit the new copy can be made again, or
   left; the old copy isn't kept.
 
 ## 14. Open questions
