@@ -3,6 +3,7 @@ import { ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../
 import { notesPrompt } from "../notes/notes.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
 import { checkGradedReply, GRADED_RULES, NO_OUTSIDE_HELP_REPLY, SAFE_FALLBACK } from "../session/integrity.ts";
+import { drawsGeometry } from "../session/subject-fit.ts";
 import { WORKSHEET_SKILL_PACKS } from "../session/suggested.ts";
 import { tutorBrief } from "../standing/transcript.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -61,7 +62,8 @@ function tutorSystem(ctx: LessonContext): string {
   const keyIdeas = assets.lesson ? assets.lesson.keyIdeas.join("; ") : null;
   const aboutLearner = [tutorBrief(store, goal, conceptId), notesPrompt(store, goal, conceptId)].filter(Boolean).join("\n\n") || null;
   const worksheet = !!bp.focus && WORKSHEET_SKILL_PACKS.includes(bp.focus.pack);
-  const prompt = tutorSystemPrompt(goal, bp.focus?.title ?? null, keyIdeas, aboutLearner, { worksheet });
+  const geometry = drawsGeometry(goal, bp.focus);
+  const prompt = tutorSystemPrompt(goal, bp.focus?.title ?? null, keyIdeas, aboutLearner, { worksheet, geometry });
   return withCheckGuard(ctx, prompt);
 }
 

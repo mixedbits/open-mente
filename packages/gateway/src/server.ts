@@ -24,6 +24,7 @@ import { handleGoalTutor } from "./api/goal-tutor.ts";
 import { handleAdvisor } from "./api/advisor.ts";
 import { handleDocument } from "./api/document.ts";
 import { DRAWINGS_MAX, drawingsIn } from "./draw/drawings.ts";
+import { geometryIn } from "./draw/geometry.ts";
 import { handleExplanations } from "./api/explanations.ts";
 import { handleConnections, type ConnectionsApiDeps } from "./api/connections.ts";
 
@@ -120,6 +121,11 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     // Drawings made by code (LR4): the lines of a lesson's or problem's draw block, drawn. No model, nothing stored.
     if (url.pathname === "/api/drawings" && req.method === "GET") {
       sendJson(res, 200, { drawings: drawingsIn(url.searchParams.get("block") ?? "", DRAWINGS_MAX - drawingsIn(url.searchParams.get("before") ?? "").length) });
+      return;
+    }
+    // A geometry figure (GD1): a geometry block's statements, drawn; null when nothing in it can be. No model, nothing stored.
+    if (url.pathname === "/api/drawings/geometry" && req.method === "GET") {
+      sendJson(res, 200, { drawing: geometryIn((url.searchParams.get("block") ?? "").slice(0, 6000)) });
       return;
     }
     if (await handlePlan(opts, req, res, url.pathname)) return;

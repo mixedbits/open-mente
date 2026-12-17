@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mathUserPrompt } from "../packs/math/prompt.ts";
 import { lessonSystem } from "./lesson-prompt.ts";
-import { subjectFit } from "./subject-fit.ts";
+import { drawsGeometry, subjectFit } from "./subject-fit.ts";
 import type { ConceptView, Goal, Grade } from "../state/store.ts";
 
 const goal = (statement: string, audienceGrade: Grade | null = null, language = "en") => ({ statement, language, audienceGrade, targetLevel: "proficient", targetNote: null }) as unknown as Goal;
@@ -94,5 +94,18 @@ describe("the lesson writer is told only the rules its concept can use (LQ5)", (
     expect(subjectFit(goal("Aprender", "2", "es"), concept("math", "Sumar"))).toMatchObject({ vectors: false, graphs: false, counting: true });
     // A Markov chain's answers are matrices.
     expect(subjectFit(goal("Learn probability"), concept("math", "Markov chains")).vectors).toBe(true);
+  });
+
+  it("a lesson on area, volume, circles or proofs in geometry is told it can draw figures (GD1); one on fractions isn't", () => {
+    const told = (g: Goal, c: ConceptView) => lessonSystem(g, c, {}).includes('language "geometry"');
+    expect(told(goal("Get through ESA math"), concept("math", "Area of polygons and volumes of boxes"))).toBe(true);
+    expect(told(goal("Geometry for grade 3", "3"), concept("math", "Shapes and their sides"))).toBe(true);
+    expect(told(goal("Learn hyperbolic geometry"), concept("math", "The Poincaré disk model"))).toBe(true);
+    expect(told(goal("Learn fractions", "4"), concept("math", "Adding fractions"))).toBe(false);
+    expect(told(goal("Learn French"), concept("language", "Shapes in French"))).toBe(false);
+    // The tutors: for a concept about geometry, or with no concept, a goal about it.
+    expect(drawsGeometry(goal("Learn calculus"), concept("math", "Volumes of revolution"))).toBe(true);
+    expect(drawsGeometry(goal("Learn calculus"), concept("math", "Limits"))).toBe(false);
+    expect(drawsGeometry(goal("Pass the geometry regents"), null)).toBe(true);
   });
 });

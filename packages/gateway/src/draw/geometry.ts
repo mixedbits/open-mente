@@ -1,0 +1,1157 @@
+import type { Drawn } from "./drawings.ts";
+
+/**
+ * Geometry figures made by code (GD1): a lesson, a problem or a tutor describes a figure in a fenced block, as a
+ * textbook builds it, and the app draws it.
+ *
+ *     ```geometry
+ *     title: A trapezoid
+ *     A = (0, 0)
+ *     B = (8, 0)
+ *     C = (6, 4)
+ *     D = (2, 4)
+ *     polygon A B C D shaded
+ *     side A B: 8 cm
+ *     height D to A B: 4 cm
+ *     ```
+ *
+ * From kindergarten shapes to graduate geometry: points given or constructed (midpoints, feet, intersections, a
+ * triangle's centres, reflections, rotations, dilations), segments, rays, lines, polygons and regular polygons,
+ * circles, arcs, sectors, tangents, bisectors, ellipses, parabolas and hyperbolas, axes and a grid when the
+ * figure is on coordinates, the marks of a figure (lengths, heights, angles, right angles, equal and parallel
+ * sides), hyperbolic lines in the Poincaré disk, solids in perspective with their hidden edges dashed, and the
+ * nets of boxes and cubes. As with the other drawings (`drawings.ts`), what the writer gives is names, numbers and
+ * short labels read by a strict grammar; the picture is built here, so nothing a model wrote is part of the SVG
+ * but label text, which is limited to a few characters and escaped.
+ */
+
+type Pt = [number, number];
+type Pt3 = [number, number, number];
+
+/** For the writers' prompts: how a figure is asked for. */
+export const GEOMETRY_HELP =
+  'The app draws geometry figures for you, exactly, as a textbook would: put a fenced block with the language "geometry" on lines of its own where the figure should appear, one figure a block, like this:\n```geometry\ntitle: A trapezoid\nA = (0, 0)\nB = (8, 0)\nC = (6, 4)\nD = (2, 4)\npolygon A B C D shaded\nside A B: 8 cm\nheight D to A B: 4 cm\n```\n' +
+  "Plane figures are drawn to scale from their points, one statement a line. Points are capital letters (with a digit or ' after: A1, A'): `A = (0, 0)`, or constructed: `M = midpoint A B` · `F = foot C on A B` · `P = intersection A B and C D` (of the lines) · `P = intersection A B and circle O` (add `2` for the other point) · `G = centroid A B C` (also `circumcenter`, `incenter`, `orthocenter`) · `P = on circle O at 30°` · `P = along A B at 0.25` · `A' = reflect A over B C` (or `over O`, a point) · `A' = rotate A about O by 90°` · `A' = translate A by (3, 1)` · `A' = dilate A from O by 2`; add `hidden` to use a point without showing it. " +
+  "Then: `polygon A B C D` · `regular 6 centre O radius 3` (add `named A B C D E F` to name its vertices) · `segment A B` · `ray A B` · `line A B` (across the figure) · `circle O radius 3` · `circle O through A` · `circle through A B C` · `incircle A B C` · `arc O from A to B` (counterclockwise) · `sector O radius 3 from 0° to 90°` · `tangent to circle O at A` · `bisector A B C` (of the angle at B) · `perpendicular bisector A B` · `perpendicular to A B through C` · `parallel to A B through C` · `ellipse O radii 4 2` (add `rotated 30°`) · `hyperbola O radii 2 1` · `parabola vertex V a 0.5` (y = a·x² from V; a negative opens down). Add `shaded` to fill a polygon, circle or ellipse, `dashed` to any line or circle. " +
+  "Marks: `side A B: 8 cm` (a length or name beside a side) · `height D to A B: 4 cm` (dashed perpendicular with its right angle) · `angle A B C: 60°` (an arc at B, the middle letter; the label can be a letter) · `right angle A B C` · `equal A B, C D` (tick marks; a second `equal` line gets two ticks) · `parallel A B, D C` (arrows) · `radius O: 3 cm` or `diameter O: 6 cm` (drawn in the circle at O; add `at 45°` to turn it) · `text (2, 1): A = 12 cm²`. Add `axes` (and `grid`) for a figure on coordinates; without them there are none. `poincare disk` draws the unit disk, and `geodesic A B` the hyperbolic line through two points in it. " +
+  "Solids, in perspective with hidden edges dashed, from dimensions that are numbers (an optional unit at the end) or single letters (then drawn in typical proportions): `box 5 by 3 by 2 cm` (length by width by height) · `cube 3 cm` · `cylinder radius 2 height 5 cm` · `cone radius 2 height 4 cm` · `frustum radii 3 2 height 4 cm` · `sphere radius 3 cm` · `hemisphere radius 3 cm` · `prism base 4 height 3 length 6 cm` (a triangular prism) · `pyramid base 4 height 5 cm` (square base) · `tetrahedron 3 cm` · `octahedron 3 cm` · `net cube 2 cm` · `net box 4 by 3 by 2 cm` (unfolded, with lengths). Up to 3 solids a block, side by side, beside any plane figure. " +
+  "Labels are short (up to 24 characters: letters, numbers, units, °, ², ³, =, +, −, ×, /, π, √, ?). The figure is drawn to scale from your numbers, so make them agree with what you state; what you write about a figure must be true of it. A line the app can't read is left out, and nothing else can go in a geometry block.";
+
+const LINES_MAX = 60;
+const POINTS_MAX = 40;
+const SOLIDS_MAX = 3;
+const COORD_MAX = 1000;
+const LABEL_MAX = 24;
+
+const NUM = /^-?\d{1,4}(?:\.\d{1,4})?$/;
+const NAME = /^[A-Z][0-9']{0,2}$/;
+const DEG = /^(-?\d{1,3}(?:\.\d{1,2})?)°?$/;
+
+// ——— Reading ———————————————————————————————————————————————————————————————————————————————
+
+type Style = { dashed: boolean; shaded: boolean };
+
+type Item =
+  | { kind: "polygon"; points: string[]; style: Style }
+  | { kind: "segment"; a: string; b: string; style: Style }
+  | { kind: "ray"; a: string; b: string; style: Style }
+  /** A whole line, through two points or a point along a direction. */
+  | { kind: "line"; through: Pt; dir: Pt; style: Style; about: string }
+  | { kind: "circle"; centre: Pt; r: number; style: Style; about: string }
+  | { kind: "arc"; centre: string; from: string; to: string; label: string }
+  | { kind: "sector"; centre: string; r: number; from: number; to: number; label: string }
+  | { kind: "conic"; shape: "ellipse" | "hyperbola"; centre: string; a: number; b: number; turn: number; style: Style }
+  | { kind: "parabola"; vertex: string; a: number; style: Style }
+  | { kind: "side"; a: string; b: string; label: string }
+  | { kind: "height"; from: string; a: string; b: string; label: string }
+  | { kind: "angle"; a: string; at: string; c: string; label: string }
+  | { kind: "right"; a: string; at: string; c: string }
+  | { kind: "marks"; mark: "equal" | "parallel"; pairs: [string, string][]; group: number }
+  | { kind: "radius"; centre: string; deg: number; label: string; diameter: boolean }
+  | { kind: "text"; at: Pt; label: string }
+  | { kind: "geodesic"; a: string; b: string; whole: boolean; style: Style };
+
+/** A solid's dimension: a number (drawn to scale, labelled with it and the unit) or a letter (labelled with it). */
+interface Dim {
+  value: number | null;
+  label: string;
+}
+
+type Solid =
+  | { kind: "box"; l: Dim; w: Dim; h: Dim; cube: boolean }
+  | { kind: "cylinder"; r: Dim; h: Dim }
+  | { kind: "cone"; r: Dim; h: Dim }
+  | { kind: "frustum"; r1: Dim; r2: Dim; h: Dim }
+  | { kind: "sphere"; r: Dim; half: boolean }
+  | { kind: "prism"; b: Dim; h: Dim; l: Dim }
+  | { kind: "pyramid"; b: Dim; h: Dim }
+  | { kind: "tetrahedron" | "octahedron"; a: Dim }
+  | { kind: "net"; l: Dim; w: Dim; h: Dim; cube: boolean };
+
+export interface Figure {
+  title: string;
+  points: Map<string, Pt>;
+  /** Points used to build others, not shown. */
+  hidden: Set<string>;
+  items: Item[];
+  solids: Solid[];
+  axes: boolean;
+  grid: boolean;
+  disk: boolean;
+}
+
+/** Label text: short, and only characters a label needs. Anything else and the label is dropped. */
+function cleanLabel(raw: string | undefined): string {
+  const t = (raw ?? "").trim();
+  if (!t || t.length > LABEL_MAX) return "";
+  return /^[\p{L}\p{N} .,°′″'²³=+\-−×·/()π√≈%:?]+$/u.test(t) ? t : "";
+}
+
+function num(word: string | undefined): number | null {
+  if (!word || !NUM.test(word)) return null;
+  const n = Number(word);
+  return Math.abs(n) <= COORD_MAX ? n : null;
+}
+
+function deg(word: string | undefined): number | null {
+  const m = DEG.exec(word ?? "");
+  return m ? Number(m[1]) : null;
+}
+
+/** "(x, y)" read as a point. */
+function pair(textIn: string): Pt | null {
+  const m = /^\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*\)$/.exec(textIn.trim());
+  const x = num(m?.[1]);
+  const y = num(m?.[2]);
+  return x !== null && y !== null ? [x, y] : null;
+}
+
+const sub = (a: Pt, b: Pt): Pt => [a[0] - b[0], a[1] - b[1]];
+const add = (a: Pt, b: Pt): Pt => [a[0] + b[0], a[1] + b[1]];
+const mul = (a: Pt, k: number): Pt => [a[0] * k, a[1] * k];
+const dot = (a: Pt, b: Pt) => a[0] * b[0] + a[1] * b[1];
+const cross = (a: Pt, b: Pt) => a[0] * b[1] - a[1] * b[0];
+const len = (a: Pt) => Math.hypot(a[0], a[1]);
+const unit = (a: Pt): Pt => {
+  const l = len(a);
+  return l ? [a[0] / l, a[1] / l] : [1, 0];
+};
+const mid = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+const perp = (a: Pt): Pt => [-a[1], a[0]];
+const rad = (d: number) => (d * Math.PI) / 180;
+const rotate = (p: Pt, o: Pt, d: number): Pt => {
+  const v = sub(p, o);
+  const [c, s] = [Math.cos(rad(d)), Math.sin(rad(d))];
+  return add(o, [v[0] * c - v[1] * s, v[0] * s + v[1] * c]);
+};
+const finite = (p: Pt | null): Pt | null => (p && Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 10 * COORD_MAX && Math.abs(p[1]) <= 10 * COORD_MAX ? p : null);
+
+/** Where two lines (each through two points) meet; null when they are parallel. */
+function meet(a: Pt, b: Pt, c: Pt, d: Pt): Pt | null {
+  const r = sub(b, a);
+  const s = sub(d, c);
+  const den = cross(r, s);
+  if (Math.abs(den) < 1e-12) return null;
+  return add(a, mul(r, cross(sub(c, a), s) / den));
+}
+
+/** Where a line (through two points) meets a circle: the points in the line's direction, first then second. */
+function meetCircle(a: Pt, b: Pt, o: Pt, r: number): Pt[] {
+  const d = unit(sub(b, a));
+  const f = sub(a, o);
+  const p = dot(f, d);
+  const disc = p * p - (dot(f, f) - r * r);
+  if (disc < 0) return [];
+  const s = Math.sqrt(disc);
+  return [add(a, mul(d, -p - s)), add(a, mul(d, -p + s))];
+}
+
+function foot(p: Pt, a: Pt, b: Pt): Pt {
+  const ab = sub(b, a);
+  return add(a, mul(ab, dot(sub(p, a), ab) / (dot(ab, ab) || 1)));
+}
+
+function circumcentre(a: Pt, b: Pt, c: Pt): Pt | null {
+  return meet(mid(a, b), add(mid(a, b), perp(sub(b, a))), mid(b, c), add(mid(b, c), perp(sub(c, b))));
+}
+
+function incentre(a: Pt, b: Pt, c: Pt): Pt {
+  const [la, lb, lc] = [len(sub(b, c)), len(sub(c, a)), len(sub(a, b))];
+  const s = la + lb + lc || 1;
+  return [(la * a[0] + lb * b[0] + lc * c[0]) / s, (la * a[1] + lb * b[1] + lc * c[1]) / s];
+}
+
+/** The figure being read: its points and circles by name, to build on. */
+interface Reading {
+  fig: Figure;
+  circles: Map<string, number>;
+  groups: { equal: number; parallel: number };
+}
+
+/** A constructed point's definition, worked out; null when it can't be (a name not given yet, lines that don't meet). */
+function construct(def: string, r: Reading): Pt | null {
+  const P = (n: string | undefined) => (n && NAME.test(n) ? (r.fig.points.get(n) ?? null) : null);
+  const given = pair(def);
+  if (given) return given;
+  const w = def.split(/\s+/);
+  const key = w[0]!.toLowerCase();
+  if (key === "midpoint" && w.length === 3) {
+    const [a, b] = [P(w[1]), P(w[2])];
+    return a && b ? mid(a, b) : null;
+  }
+  if (key === "foot" && w.length === 5 && w[2] === "on") {
+    const [p, a, b] = [P(w[1]), P(w[3]), P(w[4])];
+    return p && a && b ? foot(p, a, b) : null;
+  }
+  if (key === "intersection" && w[3] === "and") {
+    const [a, b] = [P(w[1]), P(w[2])];
+    if (!a || !b) return null;
+    if (w[4] === "circle" && (w.length === 6 || w.length === 7)) {
+      const o = P(w[5]);
+      const radius = w[5] ? r.circles.get(w[5]) : undefined;
+      if (!o || radius === undefined) return null;
+      return meetCircle(a, b, o, radius)[w[6] === "2" ? 1 : 0] ?? null;
+    }
+    const [c, d] = [P(w[4]), P(w[5])];
+    return w.length === 6 && c && d ? meet(a, b, c, d) : null;
+  }
+  if (["centroid", "circumcenter", "circumcentre", "incenter", "incentre", "orthocenter", "orthocentre"].includes(key) && w.length === 4) {
+    const [a, b, c] = [P(w[1]), P(w[2]), P(w[3])];
+    if (!a || !b || !c) return null;
+    if (key === "centroid") return [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3];
+    if (key.startsWith("circum")) return circumcentre(a, b, c);
+    if (key.startsWith("in")) return incentre(a, b, c);
+    return meet(a, foot(a, b, c), b, foot(b, a, c));
+  }
+  if (key === "on" && w[1] === "circle" && w.length === 5 && w[3] === "at") {
+    const o = P(w[2]);
+    const radius = w[2] ? r.circles.get(w[2]) : undefined;
+    const d = deg(w[4]);
+    return o && radius !== undefined && d !== null ? add(o, [radius * Math.cos(rad(d)), radius * Math.sin(rad(d))]) : null;
+  }
+  if (key === "along" && w.length === 5 && w[3] === "at") {
+    const [a, b] = [P(w[1]), P(w[2])];
+    const t = num(w[4]);
+    return a && b && t !== null ? add(a, mul(sub(b, a), t)) : null;
+  }
+  if (key === "reflect" && w[2] === "over") {
+    const p = P(w[1]);
+    if (!p) return null;
+    if (w.length === 4) {
+      const o = P(w[3]);
+      return o ? sub(mul(o, 2), p) : null;
+    }
+    const [a, b] = [P(w[3]), P(w[4])];
+    return w.length === 5 && a && b ? sub(mul(foot(p, a, b), 2), p) : null;
+  }
+  if (key === "rotate" && w.length === 6 && w[2] === "about" && w[4] === "by") {
+    const [p, o] = [P(w[1]), P(w[3])];
+    const d = deg(w[5]);
+    return p && o && d !== null ? rotate(p, o, d) : null;
+  }
+  if (key === "translate" && w[2] === "by") {
+    const p = P(w[1]);
+    const by = pair(w.slice(3).join(" "));
+    return p && by ? add(p, by) : null;
+  }
+  if (key === "dilate" && w.length === 6 && w[2] === "from" && w[4] === "by") {
+    const [p, o] = [P(w[1]), P(w[3])];
+    const k = num(w[5]);
+    return p && o && k !== null ? add(o, mul(sub(p, o), k)) : null;
+  }
+  return null;
+}
+
+/** A solid's dimension: a positive number, or one letter (with a digit or prime after it). */
+function dim(word: string | undefined, unitWord: string): Dim | null {
+  if (!word) return null;
+  const n = num(word);
+  if (n !== null) return n > 0 ? { value: n, label: unitWord ? `${word} ${unitWord}` : word } : null;
+  return /^\p{L}[0-9']?$/u.test(word) ? { value: null, label: word } : null;
+}
+
+const SOLID_WORDS = new Set(["by", "x", "×", "radius", "radii", "height", "base", "length"]);
+
+function parseSolid(line: string): Solid | null {
+  const m = /^(net\s+(?:cube|box|cuboid)|box|cuboid|cube|cylinder|cone|frustum|sphere|hemisphere|prism|pyramid|tetrahedron|octahedron)\s+(.+)$/i.exec(line);
+  if (!m) return null;
+  const kind = m[1]!.toLowerCase().replace(/\s+/g, " ");
+  const words = m[2]!.split(/\s+/).filter(Boolean);
+  // A unit is a word at the end, after a number (after a keyword, a letter is a dimension: "height h").
+  const last = words.at(-1) ?? "";
+  const unitWord = words.length > 1 && /^[a-zµ]{1,5}$/i.test(last) && !SOLID_WORDS.has(last.toLowerCase()) && num(words.at(-2)) !== null ? (words.pop() ?? "") : "";
+  const named = (key: string, offset = 1) => {
+    const i = words.findIndex((x) => x.toLowerCase() === key);
+    return i >= 0 ? dim(words[i + offset], unitWord) : null;
+  };
+  const three = () => {
+    const parts = words.join(" ").split(/\s+(?:by|x|×)\s+/i);
+    return parts.length === 3 ? parts.map((p) => dim(p.trim(), unitWord)) : [];
+  };
+  if (kind === "box" || kind === "cuboid" || kind === "net box" || kind === "net cuboid") {
+    const [l, w, h] = three();
+    if (!l || !w || !h) return null;
+    return kind.startsWith("net") ? { kind: "net", l, w, h, cube: false } : { kind: "box", l, w, h, cube: false };
+  }
+  if (kind === "cube" || kind === "net cube" || kind === "tetrahedron" || kind === "octahedron") {
+    const a = words.length === 1 ? dim(words[0], unitWord) : null;
+    if (!a) return null;
+    if (kind === "cube") return { kind: "box", l: a, w: a, h: a, cube: true };
+    if (kind === "net cube") return { kind: "net", l: a, w: a, h: a, cube: true };
+    return { kind, a };
+  }
+  if (kind === "sphere" || kind === "hemisphere") {
+    const r = named("radius");
+    return r ? { kind: "sphere", r, half: kind === "hemisphere" } : null;
+  }
+  if (kind === "cylinder" || kind === "cone") {
+    const [r, h] = [named("radius"), named("height")];
+    return r && h ? { kind, r, h } : null;
+  }
+  if (kind === "frustum") {
+    const [r1, r2, h] = [named("radii"), named("radii", 2), named("height")];
+    return r1 && r2 && h ? { kind: "frustum", r1, r2, h } : null;
+  }
+  if (kind === "prism") {
+    const [b, h, l] = [named("base"), named("height"), named("length")];
+    return b && h && l ? { kind: "prism", b, h, l } : null;
+  }
+  const [b, h] = [named("base"), named("height")];
+  return b && h ? { kind: "pyramid", b, h } : null;
+}
+
+/** The style words at the end of a statement, taken off it. */
+function styleOf(words: string[]): Style {
+  const style: Style = { dashed: false, shaded: false };
+  while (words.length) {
+    const w = words.at(-1)!.toLowerCase();
+    if (w === "dashed") style.dashed = true;
+    else if (w === "shaded") style.shaded = true;
+    else break;
+    words.pop();
+  }
+  return style;
+}
+
+/** "A B, C D" as pairs of named points. */
+function pairsOf(textIn: string): [string, string][] | null {
+  const pairs = textIn.split(",").map((p) => p.trim().split(/\s+/));
+  if (pairs.length < 2 || pairs.length > 6 || pairs.some((p) => p.length !== 2 || !p.every((n) => NAME.test(n)))) return null;
+  return pairs as [string, string][];
+}
+
+/** One line of a figure, read into it; a line that doesn't read is left out. */
+function readLine(raw: string, r: Reading): void {
+  const fig = r.fig;
+  const lineText = raw.trim();
+  if (!lineText) return;
+  const title = /^title:\s*(.+)$/i.exec(lineText);
+  if (title) {
+    fig.title = cleanTitle(title[1]!);
+    return;
+  }
+  const lower = lineText.toLowerCase();
+  if (lower === "axes" || lower === "grid" || lower === "axes and grid" || lower === "grid and axes") {
+    fig.axes = true;
+    if (lower.includes("grid")) fig.grid = true;
+    return;
+  }
+  if (lower === "poincare disk" || lower === "poincaré disk") {
+    fig.disk = true;
+    return;
+  }
+  // A point: given, or built from others.
+  const named = /^([A-Z][0-9']{0,2})\s*=\s*(.+?)(\s+hidden)?$/.exec(lineText);
+  if (named) {
+    const p = finite(construct(named[2]!, r));
+    if (p && (fig.points.size < POINTS_MAX || fig.points.has(named[1]!))) {
+      fig.points.set(named[1]!, p);
+      if (named[3]) fig.hidden.add(named[1]!);
+      else fig.hidden.delete(named[1]!);
+    }
+    return;
+  }
+  const solid = parseSolid(lineText);
+  if (solid) {
+    if (fig.solids.length < SOLIDS_MAX) fig.solids.push(solid);
+    return;
+  }
+  // What comes after the first ":" is the label.
+  const colon = lineText.indexOf(":");
+  const head = (colon >= 0 ? lineText.slice(0, colon) : lineText).trim();
+  const label = colon >= 0 ? cleanLabel(lineText.slice(colon + 1)) : "";
+  const words = head.split(/\s+/);
+  const style = styleOf(words);
+  const key = words[0]!.toLowerCase();
+  const P = (n: string | undefined) => (n && NAME.test(n) ? (fig.points.get(n) ?? null) : null);
+  const allNamed = (ws: string[]) => ws.length > 0 && ws.every((x) => fig.points.has(x));
+  const circleAt = (name: string, radius: number, about: string) => {
+    const c = P(name);
+    if (!c || !(radius > 0)) return;
+    r.circles.set(name, radius);
+    fig.items.push({ kind: "circle", centre: c, r: radius, style, about });
+  };
+
+  if (key === "polygon") {
+    const pts = words.slice(1);
+    if (pts.length >= 3 && pts.length <= 12 && allNamed(pts)) fig.items.push({ kind: "polygon", points: pts, style });
+  } else if (key === "regular" && words[2] === "centre" || key === "regular" && words[2] === "center") {
+    // regular 6 centre O radius 3 [named A B C D E F]
+    const n = num(words[1]);
+    const o = P(words[3]);
+    const radius = num(words[5]);
+    if (n === null || !Number.isInteger(n) || n < 3 || n > 12 || !o || words[4] !== "radius" || radius === null || radius <= 0) return;
+    const names = words[6] === "named" ? words.slice(7) : [];
+    if (names.length && (names.length !== n || !names.every((x) => NAME.test(x)))) return;
+    const vertices: string[] = [];
+    for (let i = 0; i < n; i++) {
+      // A side at the bottom: the first vertex below and to the left of the centre.
+      const a = -90 - 180 / n + (360 * i) / n;
+      const name = names[i] ?? `_${fig.items.length}_${i}`;
+      fig.points.set(name, add(o, [radius * Math.cos(rad(a)), radius * Math.sin(rad(a))]));
+      if (!names.length) fig.hidden.add(name);
+      vertices.push(name);
+    }
+    fig.items.push({ kind: "polygon", points: vertices, style });
+  } else if ((key === "segment" || key === "chord" || key === "ray") && words.length === 3 && allNamed(words.slice(1))) {
+    fig.items.push({ kind: key === "ray" ? "ray" : "segment", a: words[1]!, b: words[2]!, style });
+  } else if (key === "line" && words.length === 3) {
+    const [a, b] = [P(words[1]), P(words[2])];
+    if (a && b && len(sub(b, a)) > 0) fig.items.push({ kind: "line", through: a, dir: sub(b, a), style, about: `the line ${words[1]}${words[2]}` });
+  } else if (key === "circle") {
+    // circle O radius 3 · circle O through A · circle through A B C
+    if (words[2] === "radius" && words.length === 4) circleAt(words[1]!, num(words[3]) ?? 0, `a circle centred at ${words[1]}`);
+    else if (words[2] === "through" && words.length === 4) {
+      const [o, a] = [P(words[1]), P(words[3])];
+      if (o && a) circleAt(words[1]!, len(sub(a, o)), `a circle centred at ${words[1]} through ${words[3]}`);
+    } else if (words[1] === "through" && words.length === 5) {
+      const [a, b, c] = [P(words[2]), P(words[3]), P(words[4])];
+      const o = a && b && c ? circumcentre(a, b, c) : null;
+      if (o && a) fig.items.push({ kind: "circle", centre: o, r: len(sub(a, o)), style, about: `the circle through ${words[2]}, ${words[3]} and ${words[4]}` });
+    }
+  } else if ((key === "incircle" || key === "circumcircle") && words.length === 4) {
+    const [a, b, c] = [P(words[1]), P(words[2]), P(words[3])];
+    if (!a || !b || !c) return;
+    if (key === "incircle") {
+      const i = incentre(a, b, c);
+      fig.items.push({ kind: "circle", centre: i, r: len(sub(foot(i, a, b), i)), style, about: `the incircle of ${words.slice(1).join("")}` });
+    } else {
+      const o = circumcentre(a, b, c);
+      if (o) fig.items.push({ kind: "circle", centre: o, r: len(sub(a, o)), style, about: `the circumcircle of ${words.slice(1).join("")}` });
+    }
+  } else if (key === "arc" && words.length === 6 && words[2] === "from" && words[4] === "to" && allNamed([words[1]!, words[3]!, words[5]!])) {
+    fig.items.push({ kind: "arc", centre: words[1]!, from: words[3]!, to: words[5]!, label });
+  } else if (key === "sector" && words.length === 8 && words[2] === "radius" && words[4] === "from" && words[6] === "to" && P(words[1])) {
+    const [radius, from, to] = [num(words[3]), deg(words[5]), deg(words[7])];
+    if (radius !== null && radius > 0 && from !== null && to !== null) fig.items.push({ kind: "sector", centre: words[1]!, r: radius, from, to, label });
+  } else if (key === "tangent" && words.length === 6 && words[1] === "to" && words[2] === "circle" && words[4] === "at") {
+    const [o, a] = [P(words[3]), P(words[5])];
+    if (o && a && len(sub(a, o)) > 0) fig.items.push({ kind: "line", through: a, dir: perp(sub(a, o)), style, about: `the tangent at ${words[5]}` });
+  } else if (key === "bisector" && words.length === 4) {
+    const [a, o, c] = [P(words[1]), P(words[2]), P(words[3])];
+    if (a && o && c) {
+      const d = add(unit(sub(a, o)), unit(sub(c, o)));
+      const name = `_bis${fig.items.length}`;
+      fig.points.set(name, add(o, len(d) > 1e-9 ? d : perp(sub(a, o))));
+      fig.hidden.add(name);
+      fig.items.push({ kind: "ray", a: words[2]!, b: name, style });
+    }
+  } else if (key === "perpendicular" && words[1] === "bisector" && words.length === 4) {
+    const [a, b] = [P(words[2]), P(words[3])];
+    if (a && b && len(sub(b, a)) > 0) fig.items.push({ kind: "line", through: mid(a, b), dir: perp(sub(b, a)), style, about: `the perpendicular bisector of ${words[2]}${words[3]}` });
+  } else if ((key === "perpendicular" || key === "parallel") && words.length === 6 && words[1] === "to" && words[4] === "through") {
+    const [a, b, c] = [P(words[2]), P(words[3]), P(words[5])];
+    if (a && b && c && len(sub(b, a)) > 0) fig.items.push({ kind: "line", through: c, dir: key === "perpendicular" ? perp(sub(b, a)) : sub(b, a), style, about: `the ${key} to ${words[2]}${words[3]} through ${words[5]}` });
+  } else if ((key === "ellipse" || key === "hyperbola") && words[2] === "radii" && P(words[1])) {
+    const [a, b] = [num(words[3]), num(words[4])];
+    const turn = words[5] === "rotated" ? deg(words[6]) : 0;
+    if (a !== null && b !== null && a > 0 && b > 0 && turn !== null && (words.length === 5 || words.length === 7)) fig.items.push({ kind: "conic", shape: key, centre: words[1]!, a, b, turn, style });
+  } else if (key === "parabola" && words.length === 5 && words[1] === "vertex" && words[3] === "a" && P(words[2])) {
+    const a = num(words[4]);
+    if (a !== null && a !== 0) fig.items.push({ kind: "parabola", vertex: words[2]!, a, style });
+  } else if (key === "geodesic" && (words.length === 3 || (words.length === 4 && words[1] === "line"))) {
+    const pts = words.slice(-2);
+    if (!allNamed(pts) || !pts.every((n) => len(fig.points.get(n)!) < 1)) return;
+    fig.disk = true;
+    fig.items.push({ kind: "geodesic", a: pts[0]!, b: pts[1]!, whole: words.length === 4, style });
+  } else if (key === "side" && words.length === 3 && allNamed(words.slice(1)) && label) {
+    fig.items.push({ kind: "side", a: words[1]!, b: words[2]!, label });
+  } else if (key === "height" && words.length === 5 && words[2] === "to" && allNamed([words[1]!, words[3]!, words[4]!])) {
+    fig.items.push({ kind: "height", from: words[1]!, a: words[3]!, b: words[4]!, label });
+  } else if (key === "angle" && words.length === 4 && allNamed(words.slice(1))) {
+    fig.items.push({ kind: "angle", a: words[1]!, at: words[2]!, c: words[3]!, label });
+  } else if (key === "right" && words[1] === "angle" && words.length === 5 && allNamed(words.slice(2))) {
+    fig.items.push({ kind: "right", a: words[2]!, at: words[3]!, c: words[4]! });
+  } else if (key === "equal" || key === "parallel") {
+    const pairs = pairsOf(head.slice(key.length));
+    if (pairs && pairs.every((p) => allNamed(p)) && r.groups[key] < 3) fig.items.push({ kind: "marks", mark: key, pairs, group: ++r.groups[key] });
+  } else if ((key === "radius" || key === "diameter") && r.circles.has(words[1] ?? "")) {
+    const at = words[2] === "at" ? deg(words[3]) : 0;
+    if (at !== null && (words.length === 2 || words.length === 4)) fig.items.push({ kind: "radius", centre: words[1]!, deg: at, label, diameter: key === "diameter" });
+  } else if (key === "text") {
+    const at = pair(head.slice(4));
+    if (at && label) fig.items.push({ kind: "text", at, label });
+  }
+}
+
+function cleanTitle(raw: string): string {
+  const t = raw.trim().slice(0, 80);
+  return /^[\p{L}\p{N} .,°′″'²³=+\-−×·/()π√≈%:?!–—]+$/u.test(t) ? t : "";
+}
+
+/** A geometry block read into a figure, or null when there is nothing in it to draw. */
+export function parseGeometry(block: string): Figure | null {
+  const fig: Figure = { title: "", points: new Map(), hidden: new Set(), items: [], solids: [], axes: false, grid: false, disk: false };
+  const reading: Reading = { fig, circles: new Map(), groups: { equal: 0, parallel: 0 } };
+  for (const l of block.split("\n").slice(0, LINES_MAX)) readLine(l, reading);
+  if (!fig.items.length && !fig.solids.length && !fig.disk) return null;
+  return fig;
+}
+
+// ——— Drawing ———————————————————————————————————————————————————————————————————————————————
+
+// The palette of the other drawings: readable on the white card they sit on, on screen and on paper.
+const INK = "#2b2a28";
+const MUTED = "#8a857c";
+const FAINT = "#e4e0d8";
+const ACCENT = "#e8643c";
+const SOFT = "#fbe3d6";
+const FONT = 'font-family="Helvetica, Arial, sans-serif"';
+
+const r1 = (x: number) => Math.round(x * 10) / 10;
+const xy = (p: Pt) => `${r1(p[0])} ${r1(p[1])}`;
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+interface Stroke {
+  dashed?: boolean;
+  colour?: string;
+  width?: number;
+  fill?: string;
+}
+const segmentSvg = (a: Pt, b: Pt, o: Stroke = {}) =>
+  `<line x1="${r1(a[0])}" y1="${r1(a[1])}" x2="${r1(b[0])}" y2="${r1(b[1])}" stroke="${o.colour ?? INK}" stroke-width="${o.width ?? 1.8}" stroke-linecap="round"${o.dashed ? ' stroke-dasharray="5 4"' : ""}/>`;
+const pathSvg = (d: string, o: Stroke = {}) =>
+  `<path d="${d}" fill="${o.fill ?? "none"}" stroke="${o.colour ?? INK}" stroke-width="${o.width ?? 1.8}" stroke-linejoin="round" stroke-linecap="round"${o.dashed ? ' stroke-dasharray="5 4"' : ""}/>`;
+const textSvg = (at: Pt, s: string, anchor: "start" | "middle" | "end" = "middle", o: { size?: number; weight?: number; colour?: string } = {}) =>
+  `<text x="${r1(at[0])}" y="${r1(at[1])}" font-size="${o.size ?? 13}" font-weight="${o.weight ?? 400}" fill="${o.colour ?? INK}" text-anchor="${anchor}" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" ${FONT}>${esc(s)}</text>`;
+const dotSvg = (p: Pt, r = 2.4, fill = INK) => `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="${r}" fill="${fill}"/>`;
+
+/** A label set off from a point in a direction (on the page, y down), anchored so it reads away from the point. */
+function labelAt(at: Pt, dir: Pt, s: string, gap = 12, o: { size?: number; weight?: number; colour?: string } = {}): string {
+  const d = unit(dir);
+  const p = add(at, mul(d, gap));
+  const anchor = d[0] > 0.35 ? "start" : d[0] < -0.35 ? "end" : "middle";
+  const size = o.size ?? 13;
+  return textSvg([p[0], p[1] + size * 0.35 + d[1] * size * 0.3], s, anchor, o);
+}
+
+/** The small square of a right angle at `o`, between two directions on the page. */
+function rightMark(o: Pt, d1: Pt, d2: Pt, s = 10): string {
+  const a = add(o, mul(unit(d1), s));
+  const c = add(o, mul(unit(d2), s));
+  return pathSvg(`M${xy(a)} L${xy(add(a, mul(unit(d2), s)))} L${xy(c)}`, { width: 1.4 });
+}
+
+/** `count` tick marks across a side's middle: sides of the same length. */
+function ticks(a: Pt, b: Pt, count: number): string {
+  const d = unit(sub(b, a));
+  const n = perp(d);
+  let out = "";
+  for (let i = 0; i < count; i++) {
+    const c = add(mid(a, b), mul(d, (i - (count - 1) / 2) * 5));
+    out += segmentSvg(add(c, mul(n, 6)), sub(c, mul(n, 6)), { width: 1.6 });
+  }
+  return out;
+}
+
+/** `count` arrowheads along a side's middle: sides that are parallel. */
+function chevrons(a: Pt, b: Pt, count: number): string {
+  const d = unit(sub(b, a));
+  const n = perp(d);
+  let out = "";
+  for (let i = 0; i < count; i++) {
+    const tip = add(mid(a, b), mul(d, (i - (count - 1) / 2) * 7 + 4));
+    const back = sub(tip, mul(d, 7));
+    out += pathSvg(`M${xy(add(back, mul(n, 5)))} L${xy(tip)} L${xy(sub(back, mul(n, 5)))}`, { width: 1.6 });
+  }
+  return out;
+}
+
+/** Points along a conic, in the figure's units, as runs (a hyperbola has two branches). */
+function conicRuns(it: Extract<Item, { kind: "conic" | "parabola" }>, fig: Figure, reach: number): Pt[][] {
+  if (it.kind === "parabola") {
+    const v = fig.points.get(it.vertex)!;
+    // Out to where it leaves the figure's reach, or a few units.
+    const half = Math.max(1, Math.min(Math.sqrt(reach / Math.abs(it.a)), reach));
+    const run: Pt[] = [];
+    for (let i = 0; i <= 80; i++) {
+      const x = -half + (2 * half * i) / 80;
+      run.push([v[0] + x, v[1] + it.a * x * x]);
+    }
+    return [run];
+  }
+  const c = fig.points.get(it.centre)!;
+  const turn = (p: Pt): Pt => add(c, rotate(p, [0, 0], it.turn));
+  if (it.shape === "ellipse") {
+    const run: Pt[] = [];
+    for (let i = 0; i <= 96; i++) run.push(turn([it.a * Math.cos((2 * Math.PI * i) / 96), it.b * Math.sin((2 * Math.PI * i) / 96)]));
+    return [run];
+  }
+  // A hyperbola, out to where it is `reach` from its centre.
+  const top = Math.acosh(Math.max(1.5, reach / it.a));
+  const branch = (sign: number) => {
+    const run: Pt[] = [];
+    for (let i = 0; i <= 60; i++) {
+      const t = -top + (2 * top * i) / 60;
+      run.push(turn([sign * it.a * Math.cosh(t), it.b * Math.sinh(t)]));
+    }
+    return run;
+  };
+  return [branch(1), branch(-1)];
+}
+
+/** A hyperbolic line through two points of the unit disk: an arc of the circle meeting the disk's edge at right angles, or a diameter. */
+function geodesic(a: Pt, b: Pt): { kind: "segment" } | { kind: "arc"; centre: Pt; r: number } {
+  if (Math.abs(cross(a, b)) < 1e-9) return { kind: "segment" };
+  // The circle through a, b and a's inverse in the unit circle.
+  const inv = mul(a, 1 / (dot(a, a) || 1e-9));
+  const centre = circumcentre(a, b, inv);
+  return centre ? { kind: "arc", centre, r: len(sub(a, centre)) } : { kind: "segment" };
+}
+
+/** The arc of a circle (in the figure's units) between two of its points that stays inside the unit disk, as a path on the page. */
+function arcBetween(c: Pt, r: number, a: Pt, b: Pt, at: (p: Pt) => Pt, scale: number): string {
+  const ta = Math.atan2(a[1] - c[1], a[0] - c[0]);
+  const span = (Math.atan2(b[1] - c[1], b[0] - c[0]) - ta + 4 * Math.PI) % (2 * Math.PI);
+  // Counterclockwise from a to b, or the other way: whichever passes inside the disk.
+  const half = ta + span / 2;
+  const ccw = len(add(c, [r * Math.cos(half), r * Math.sin(half)])) < 1;
+  const turn = ccw ? span : 2 * Math.PI - span;
+  // Counterclockwise in the figure is counterclockwise on the page too, which SVG calls sweep 0 (y runs down).
+  return `M${xy(at(a))} A${r1(r * scale)} ${r1(r * scale)} 0 ${turn > Math.PI ? 1 : 0} ${ccw ? 0 : 1} ${xy(at(b))}`;
+}
+
+/** The plane figure, at most `room` wide and high. */
+function drawPlane(fig: Figure, room: Pt): { body: string; size: Pt; words: string[] } {
+  // What the figure covers, in its own units.
+  const xs: number[] = [];
+  const ys: number[] = [];
+  const cover = (p: Pt) => {
+    xs.push(p[0]);
+    ys.push(p[1]);
+  };
+  const shown = (n: string) => !fig.hidden.has(n);
+  for (const it of fig.items) {
+    if (it.kind === "circle") {
+      cover(sub(it.centre, [it.r, it.r]));
+      cover(add(it.centre, [it.r, it.r]));
+    } else if (it.kind === "sector") {
+      const c = fig.points.get(it.centre)!;
+      cover(sub(c, [it.r, it.r]));
+      cover(add(c, [it.r, it.r]));
+    } else if (it.kind === "text") cover(it.at);
+    else if (it.kind === "line") cover(it.through);
+    else if (it.kind === "conic" && it.shape === "ellipse") for (const p of conicRuns(it, fig, 0)[0]!) cover(p);
+    else if (it.kind === "conic" || it.kind === "parabola") {
+      const c = fig.points.get(it.kind === "conic" ? it.centre : it.vertex)!;
+      cover(c);
+      const reach = it.kind === "conic" ? Math.max(it.a, it.b) * 2.2 : Math.max(2, 3 / Math.sqrt(Math.abs(it.a)));
+      for (const run of conicRuns(it, fig, reach)) for (const p of run) cover(p);
+    }
+    for (const n of namesIn(it)) cover(fig.points.get(n)!);
+  }
+  for (const [n, p] of fig.points) if (shown(n) && !n.startsWith("_")) cover(p);
+  if (fig.disk) {
+    cover([-1, -1]);
+    cover([1, 1]);
+  }
+  if (fig.axes) cover([0, 0]);
+  if (!xs.length) return { body: "", size: [0, 0], words: [] };
+  let [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  // A little room around a figure on axes, and some extent for a figure that is only a line.
+  if (fig.axes) [minX, maxX, minY, maxY] = [Math.floor(minX - 0.5), Math.ceil(maxX + 0.5), Math.floor(minY - 0.5), Math.ceil(maxY + 0.5)];
+  const spanX = Math.max(maxX - minX, (maxY - minY) * 0.25, 1e-3);
+  const spanY = Math.max(maxY - minY, spanX * 0.25, 1e-3);
+  [maxX, maxY] = [minX + spanX, minY + spanY];
+  const pad = 40;
+  const scale = Math.min((room[0] - 2 * pad) / spanX, (room[1] - 2 * pad) / spanY);
+  const at = (p: Pt): Pt => [pad + (p[0] - minX) * scale, pad + (maxY - p[1]) * scale];
+  const P = (n: string) => at(fig.points.get(n)!);
+  const centre = at([(minX + maxX) / 2, (minY + maxY) / 2]);
+  const size: Pt = [pad * 2 + spanX * scale, pad * 2 + spanY * scale];
+  // A whole line runs across the page, to its frame.
+  const frame = { x0: pad * 0.4, y0: pad * 0.4, x1: size[0] - pad * 0.4, y1: size[1] - pad * 0.4 };
+  const across = (p: Pt, d: Pt): [Pt, Pt] | null => {
+    const ts: number[] = [];
+    if (Math.abs(d[0]) > 1e-9) ts.push((frame.x0 - p[0]) / d[0], (frame.x1 - p[0]) / d[0]);
+    if (Math.abs(d[1]) > 1e-9) ts.push((frame.y0 - p[1]) / d[1], (frame.y1 - p[1]) / d[1]);
+    const inside = ts.map((t) => add(p, mul(d, t))).filter((q) => q[0] >= frame.x0 - 0.5 && q[0] <= frame.x1 + 0.5 && q[1] >= frame.y0 - 0.5 && q[1] <= frame.y1 + 0.5);
+    if (inside.length < 2) return null;
+    inside.sort((u, v) => dot(sub(u, p), d) - dot(sub(v, p), d));
+    return [inside[0]!, inside.at(-1)!];
+  };
+  const toPage = (d: Pt): Pt => [d[0], -d[1]];
+
+  const back: string[] = [];
+  const fills: string[] = [];
+  const strokes: string[] = [];
+  const marks: string[] = [];
+  const labels: string[] = [];
+  const words: string[] = [];
+
+  if (fig.grid || fig.axes) {
+    const step = [1, 2, 5, 10, 20, 50, 100, 200].find((s) => (spanX / s <= 14 && spanY / s <= 14)) ?? 500;
+    for (let x = Math.ceil(minX / step) * step; x <= maxX + 1e-9; x += step) {
+      if (fig.grid) back.push(segmentSvg(at([x, minY]), at([x, maxY]), { colour: FAINT, width: 1 }));
+      if (fig.axes && Math.abs(x) > 1e-9) labels.push(textSvg(add(at([x, 0]), [0, 15]), String(+x.toFixed(4)), "middle", { size: 10, colour: MUTED }));
+    }
+    for (let y = Math.ceil(minY / step) * step; y <= maxY + 1e-9; y += step) {
+      if (fig.grid) back.push(segmentSvg(at([minX, y]), at([maxX, y]), { colour: FAINT, width: 1 }));
+      if (fig.axes && Math.abs(y) > 1e-9) labels.push(textSvg(add(at([0, y]), [-7, 3.5]), String(+y.toFixed(4)), "end", { size: 10, colour: MUTED }));
+    }
+    if (fig.axes) {
+      const arrow = (from: Pt, to: Pt) => {
+        const d = unit(sub(to, from));
+        const n = perp(d);
+        return segmentSvg(from, to, { colour: MUTED, width: 1.3 }) + pathSvg(`M${xy(sub(add(to, mul(n, 4)), mul(d, 8)))} L${xy(to)} L${xy(sub(sub(to, mul(n, 4)), mul(d, 8)))}`, { colour: MUTED, width: 1.3 });
+      };
+      if (minY <= 0 && maxY >= 0) {
+        back.push(arrow(at([minX, 0]), add(at([maxX, 0]), [10, 0])));
+        labels.push(textSvg(add(at([maxX, 0]), [14, 4]), "x", "start", { size: 12, colour: MUTED }));
+      }
+      if (minX <= 0 && maxX >= 0) {
+        back.push(arrow(at([0, minY]), add(at([0, maxY]), [0, -10])));
+        labels.push(textSvg(add(at([0, maxY]), [0, -14]), "y", "middle", { size: 12, colour: MUTED }));
+      }
+    }
+    words.push(fig.grid ? "on a coordinate grid" : "on coordinate axes");
+  }
+  if (fig.disk) {
+    const c = at([0, 0]);
+    back.push(`<circle cx="${r1(c[0])}" cy="${r1(c[1])}" r="${r1(scale)}" fill="#f6f4f0" stroke="${INK}" stroke-width="1.8"/>`);
+    words.push("the Poincaré disk");
+  }
+
+  for (const it of fig.items) {
+    const st = "style" in it ? it.style : { dashed: false, shaded: false };
+    if (it.kind === "polygon") {
+      const d = `M${it.points.map(P).map(xy).join(" L")} Z`;
+      if (st.shaded) fills.push(pathSvg(d, { fill: SOFT, colour: "none" }));
+      strokes.push(pathSvg(d, { dashed: st.dashed }));
+      const named = it.points.every(shown) ? ` ${it.points.join("")}` : "";
+      words.push(`${polygonName(it.points.length, !named)}${named}${st.shaded ? ", shaded" : ""}`);
+    } else if (it.kind === "segment") {
+      strokes.push(segmentSvg(P(it.a), P(it.b), { dashed: st.dashed }));
+      words.push(`${st.dashed ? "a dashed segment" : "a segment"} ${it.a}${it.b}`);
+    } else if (it.kind === "ray") {
+      const a = P(it.a);
+      const ends = across(a, sub(P(it.b), a));
+      const end = ends ? ends[1] : P(it.b);
+      const d = unit(sub(end, a));
+      strokes.push(segmentSvg(a, end, { dashed: st.dashed }) + pathSvg(`M${xy(add(sub(end, mul(d, 8)), mul(perp(d), 4)))} L${xy(end)} L${xy(sub(sub(end, mul(d, 8)), mul(perp(d), 4)))}`));
+      words.push(it.b.startsWith("_") ? `the bisector of the angle at ${it.a}` : `the ray ${it.a}${it.b}`);
+    } else if (it.kind === "line") {
+      const ends = across(at(it.through), toPage(it.dir));
+      if (ends) strokes.push(segmentSvg(ends[0], ends[1], { dashed: st.dashed, colour: st.dashed ? INK : INK }));
+      words.push(it.about);
+    } else if (it.kind === "circle") {
+      const c = at(it.centre);
+      strokes.push(`<circle cx="${r1(c[0])}" cy="${r1(c[1])}" r="${r1(it.r * scale)}" fill="${st.shaded ? SOFT : "none"}" stroke="${INK}" stroke-width="1.8"${st.dashed ? ' stroke-dasharray="5 4"' : ""}/>`);
+      words.push(`${it.about}${st.shaded ? ", shaded" : ""}`);
+    } else if (it.kind === "arc") {
+      const [c, a, b] = [P(it.centre), P(it.from), P(it.to)];
+      const r = len(sub(a, c));
+      const end = add(c, mul(unit(sub(b, c)), r));
+      // Counterclockwise in the figure is the other way round on the page (y down).
+      const turn = (Math.atan2(-(b[1] - c[1]), b[0] - c[0]) - Math.atan2(-(a[1] - c[1]), a[0] - c[0]) + 4 * Math.PI) % (2 * Math.PI);
+      strokes.push(pathSvg(`M${xy(a)} A${r1(r)} ${r1(r)} 0 ${turn > Math.PI ? 1 : 0} 0 ${xy(end)}`, { colour: ACCENT, width: 2.2 }));
+      if (it.label) {
+        const half = Math.atan2(-(a[1] - c[1]), a[0] - c[0]) + turn / 2;
+        labels.push(labelAt(add(c, [r * Math.cos(half), -r * Math.sin(half)]), [Math.cos(half), -Math.sin(half)], it.label, 10, { colour: ACCENT }));
+      }
+      words.push(`the arc from ${it.from} to ${it.to}${it.label ? `: ${it.label}` : ""}`);
+    } else if (it.kind === "sector") {
+      const c = P(it.centre);
+      const r = it.r * scale;
+      const s = add(c, [r * Math.cos(rad(it.from)), -r * Math.sin(rad(it.from))]);
+      const e = add(c, [r * Math.cos(rad(it.to)), -r * Math.sin(rad(it.to))]);
+      const sweep = (((it.to - it.from) % 360) + 360) % 360 || 360;
+      fills.push(pathSvg(`M${xy(c)} L${xy(s)} A${r1(r)} ${r1(r)} 0 ${sweep > 180 ? 1 : 0} 0 ${xy(e)} Z`, { fill: SOFT }));
+      if (it.label) {
+        const half = rad(it.from + sweep / 2);
+        labels.push(textSvg([c[0] + r * 0.55 * Math.cos(half), c[1] - r * 0.55 * Math.sin(half) + 4.5], it.label));
+      }
+      words.push(`a sector of ${r1(sweep)}° centred at ${it.centre}${it.label ? `: ${it.label}` : ""}`);
+    } else if (it.kind === "conic" || it.kind === "parabola") {
+      const reach = Math.max(maxX - minX, maxY - minY);
+      for (const run of conicRuns(it, fig, reach)) {
+        const pts = run.map(at).filter((p) => p[0] >= frame.x0 - 1 && p[0] <= frame.x1 + 1 && p[1] >= frame.y0 - 1 && p[1] <= frame.y1 + 1);
+        if (pts.length > 1) strokes.push(pathSvg(`M${pts.map(xy).join(" L")}`, { dashed: st.dashed, fill: st.shaded && it.kind === "conic" && it.shape === "ellipse" ? SOFT : "none" }));
+      }
+      words.push(it.kind === "parabola" ? `a parabola with vertex ${it.vertex}` : `${it.shape === "ellipse" ? "an ellipse" : "a hyperbola"} centred at ${it.centre}`);
+    } else if (it.kind === "geodesic") {
+      const [a, b] = [fig.points.get(it.a)!, fig.points.get(it.b)!];
+      const g = geodesic(a, b);
+      const look = { colour: ACCENT, dashed: st.dashed, width: 2 };
+      if (g.kind === "segment") {
+        // Through the centre: a diameter, or the part of it between the points.
+        const d = unit(len(sub(b, a)) > 1e-9 ? sub(b, a) : a);
+        strokes.push(it.whole ? segmentSvg(at(mul(d, -1)), at(d), look) : segmentSvg(at(a), at(b), look));
+      } else if (it.whole) {
+        // Its circle meets the disk's edge at two points: the arc between them is the line.
+        const d = len(g.centre);
+        const along = unit(g.centre);
+        const x = (1 + d * d - g.r * g.r) / (2 * d);
+        const y = Math.sqrt(Math.max(0, 1 - x * x));
+        strokes.push(pathSvg(arcBetween(g.centre, g.r, add(mul(along, x), mul(perp(along), y)), sub(mul(along, x), mul(perp(along), y)), at, scale), look));
+      } else strokes.push(pathSvg(arcBetween(g.centre, g.r, a, b, at, scale), look));
+      words.push(`the hyperbolic ${it.whole ? "line" : "segment"} through ${it.a} and ${it.b}`);
+    } else if (it.kind === "side") {
+      const [a, b] = [P(it.a), P(it.b)];
+      const n = perp(unit(sub(b, a)));
+      const m = mid(a, b);
+      labels.push(labelAt(m, len(sub(add(m, n), centre)) >= len(sub(sub(m, n), centre)) ? n : mul(n, -1), it.label, 10));
+      words.push(`${it.a}${it.b} = ${it.label}`);
+    } else if (it.kind === "height") {
+      const [d, a, b] = [P(it.from), P(it.a), P(it.b)];
+      const ab = sub(b, a);
+      const t = dot(sub(d, a), ab) / (dot(ab, ab) || 1);
+      const f = add(a, mul(ab, t));
+      if (t < 0) strokes.push(segmentSvg(a, f, { dashed: true, colour: MUTED }));
+      if (t > 1) strokes.push(segmentSvg(b, f, { dashed: true, colour: MUTED }));
+      if (len(sub(d, f)) > 2) {
+        strokes.push(segmentSvg(d, f, { dashed: true }));
+        marks.push(rightMark(f, sub(d, f), t > 0.5 ? sub(a, f) : sub(b, f)));
+        const n = perp(unit(sub(d, f)));
+        if (it.label) labels.push(labelAt(mid(d, f), n[0] >= 0 ? n : mul(n, -1), it.label, 7));
+      }
+      words.push(`the height from ${it.from} to ${it.a}${it.b}${it.label ? ` = ${it.label}` : ""}`);
+    } else if (it.kind === "angle") {
+      const [a, o, c] = [P(it.a), P(it.at), P(it.c)];
+      const r = Math.max(10, Math.min(22, 0.4 * Math.min(len(sub(a, o)), len(sub(c, o)))));
+      const [ua, uc] = [unit(sub(a, o)), unit(sub(c, o))];
+      marks.push(pathSvg(`M${xy(add(o, mul(ua, r)))} A${r} ${r} 0 0 ${cross(ua, uc) > 0 ? 1 : 0} ${xy(add(o, mul(uc, r)))}`, { colour: ACCENT, width: 1.6 }));
+      if (it.label) labels.push(labelAt(o, add(ua, uc), it.label, r + 9, { colour: ACCENT }));
+      words.push(`angle ${it.a}${it.at}${it.c}${it.label ? ` = ${it.label}` : ""}`);
+    } else if (it.kind === "right") {
+      const o = P(it.at);
+      marks.push(rightMark(o, sub(P(it.a), o), sub(P(it.c), o)));
+      words.push(`a right angle at ${it.at}`);
+    } else if (it.kind === "marks") {
+      for (const [n1, n2] of it.pairs) marks.push(it.mark === "equal" ? ticks(P(n1), P(n2), it.group) : chevrons(P(n1), P(n2), it.group));
+      words.push(`${it.pairs.map((p) => p.join("")).join(" and ")} ${it.mark === "equal" ? "are equal" : "are parallel"}`);
+    } else if (it.kind === "radius") {
+      const circle = [...fig.items].reverse().find((x): x is Extract<Item, { kind: "circle" }> => x.kind === "circle" && fig.points.get(it.centre) === x.centre);
+      if (!circle) continue;
+      const c = at(circle.centre);
+      const r = circle.r * scale;
+      const d: Pt = [Math.cos(rad(it.deg)), -Math.sin(rad(it.deg))];
+      const start = it.diameter ? sub(c, mul(d, r)) : c;
+      const end = add(c, mul(d, r));
+      strokes.push(segmentSvg(start, end, { colour: ACCENT }));
+      marks.push(dotSvg(c));
+      const n = perp(d);
+      if (it.label) labels.push(labelAt(mid(it.diameter ? c : start, end), n[1] <= 0 ? n : mul(n, -1), it.label, 8, { colour: ACCENT }));
+      words.push(`${it.diameter ? "a diameter" : "a radius"}${it.label ? ` = ${it.label}` : ""}`);
+    } else if (it.kind === "text") {
+      labels.push(textSvg(add(at(it.at), [0, 4.5]), it.label));
+      words.push(it.label);
+    }
+  }
+  // Each point shown: a dot and its name, set off from the middle of the figure.
+  for (const [n, p0] of fig.points) {
+    if (!shown(n) || n.startsWith("_")) continue;
+    const p = at(p0);
+    marks.push(dotSvg(p));
+    const away = sub(p, centre);
+    labels.push(labelAt(p, len(away) > 1 ? away : [0, -1], n, 11, { weight: 600 }));
+  }
+  return { body: [...back, ...fills, ...strokes, ...marks, ...labels].join(""), size, words };
+}
+
+/** The named points an item draws on. */
+function namesIn(it: Item): string[] {
+  switch (it.kind) {
+    case "polygon":
+      return it.points;
+    case "segment":
+    case "ray":
+    case "side":
+    case "geodesic":
+      return [it.a, it.b];
+    case "height":
+      return [it.from, it.a, it.b];
+    case "angle":
+    case "right":
+      return [it.a, it.at, it.c];
+    case "marks":
+      return it.pairs.flat();
+    case "arc":
+      return [it.centre, it.from, it.to];
+    case "sector":
+    case "radius":
+      return [it.centre];
+    case "conic":
+      return [it.centre];
+    case "parabola":
+      return [it.vertex];
+    case "line":
+    case "circle":
+    case "text":
+      return [];
+  }
+}
+
+function polygonName(n: number, regular: boolean): string {
+  const name = ["", "", "", "triangle", "quadrilateral", "pentagon", "hexagon", "heptagon", "octagon", "nonagon", "decagon"][n] ?? `${n}-sided polygon`;
+  return regular ? `a regular ${n === 4 ? "square" : name}` : `${/^[aeiou]/.test(name) ? "an" : "a"} ${name}`;
+}
+
+// ——— Solids ————————————————————————————————————————————————————————————————————————————————
+
+// Drawn as a textbook draws them: the front face as it is, depth going back up and to the right.
+const DEPTH = 0.5;
+const SLANT = rad(35);
+/** A point in space on the page, before scaling: x right, y up, z away from the reader. */
+const project = (p: Pt3): Pt => [p[0] + DEPTH * p[2] * Math.cos(SLANT), p[1] + DEPTH * p[2] * Math.sin(SLANT)];
+/** The direction the reader looks along, for which faces are seen. */
+const VIEW: Pt3 = [-DEPTH * Math.cos(SLANT), -DEPTH * Math.sin(SLANT), 1];
+
+/** A solid's numbers to draw with: a letter is given a typical size; no side is drawn less than a sixth of the largest. */
+function sizes(dims: Dim[], typical: number[]): number[] {
+  const raw = dims.map((d, i) => d.value ?? typical[i]!);
+  const largest = Math.max(...raw);
+  return raw.map((v) => Math.max(v, largest / 6));
+}
+
+interface Polyhedron {
+  vertices: Pt3[];
+  faces: number[][];
+}
+
+/** Each edge of a convex solid, and whether it is seen: hidden when every face beside it faces away. */
+function edgesOf(solid: Polyhedron): { a: number; b: number; seen: boolean }[] {
+  const n = solid.vertices.length;
+  const centre = solid.vertices.reduce<Pt3>((s, v) => [s[0] + v[0] / n, s[1] + v[1] / n, s[2] + v[2] / n], [0, 0, 0]);
+  const facing = solid.faces.map((f) => {
+    const [p, q, r] = f.map((i) => solid.vertices[i]!) as [Pt3, Pt3, Pt3];
+    const u: Pt3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+    const v: Pt3 = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+    let normal: Pt3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const fc = f.reduce<Pt3>((s, i) => [s[0] + solid.vertices[i]![0] / f.length, s[1] + solid.vertices[i]![1] / f.length, s[2] + solid.vertices[i]![2] / f.length], [0, 0, 0]);
+    if (normal[0] * (fc[0] - centre[0]) + normal[1] * (fc[1] - centre[1]) + normal[2] * (fc[2] - centre[2]) < 0) normal = [-normal[0], -normal[1], -normal[2]];
+    return normal[0] * VIEW[0] + normal[1] * VIEW[1] + normal[2] * VIEW[2] < 0;
+  });
+  const edges = new Map<string, { a: number; b: number; seen: boolean }>();
+  solid.faces.forEach((f, fi) => {
+    f.forEach((a, k) => {
+      const b = f[(k + 1) % f.length]!;
+      const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+      const e = edges.get(key) ?? { a, b, seen: false };
+      e.seen ||= facing[fi]!;
+      edges.set(key, e);
+    });
+  });
+  return [...edges.values()];
+}
+
+interface SolidDrawing {
+  /** In the solid's own units, y up. */
+  lines: { a: Pt; b: Pt; dashed: boolean }[];
+  /** Ellipses: whole, or the front half (the lower one on the page) or the back half (dashed). */
+  ellipses: { c: Pt; rx: number; ry: number; part: "whole" | "front" | "back" }[];
+  /** Circles; one of radius 0 is a dot. */
+  circles: { c: Pt; r: number }[];
+  /** A half-circle outline (a hemisphere's dome). */
+  domes: { c: Pt; r: number }[];
+  labels: { at: Pt; dir: Pt; text: string; gap?: number }[];
+  rights: { at: Pt; d1: Pt; d2: Pt }[];
+  alt: string;
+}
+
+/** Points in space turned about the upright axis through their middle, by degrees. */
+function turned(points: Pt3[], degrees: number): Pt3[] {
+  const [cx, cz] = [points.reduce((s, p) => s + p[0], 0) / points.length, points.reduce((s, p) => s + p[2], 0) / points.length];
+  const [c, sn] = [Math.cos(rad(degrees)), Math.sin(rad(degrees))];
+  return points.map((p) => [cx + (p[0] - cx) * c - (p[2] - cz) * sn, p[1], cz + (p[0] - cx) * sn + (p[2] - cz) * c]);
+}
+
+function polyLines(p: Polyhedron): SolidDrawing["lines"] {
+  return edgesOf(p).map((e) => ({ a: project(p.vertices[e.a]!), b: project(p.vertices[e.b]!), dashed: !e.seen }));
+}
+
+function drawSolid(s: Solid): SolidDrawing {
+  const out: SolidDrawing = { lines: [], ellipses: [], circles: [], domes: [], labels: [], rights: [], alt: "" };
+  if (s.kind === "box") {
+    const [l, w, h] = sizes([s.l, s.w, s.h], [5, 3, 2.5]) as [number, number, number];
+    const v: Pt3[] = [[0, 0, 0], [l, 0, 0], [l, h, 0], [0, h, 0], [0, 0, w], [l, 0, w], [l, h, w], [0, h, w]];
+    out.lines = polyLines({ vertices: v, faces: [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [3, 2, 6, 7], [0, 3, 7, 4], [1, 2, 6, 5]] });
+    out.labels.push({ at: mid(project(v[0]!), project(v[1]!)), dir: [0, -1], text: s.l.label });
+    if (!s.cube) {
+      out.labels.push({ at: mid(project(v[0]!), project(v[3]!)), dir: [-1, 0], text: s.h.label });
+      out.labels.push({ at: mid(project(v[1]!), project(v[5]!)), dir: [1, -0.6], text: s.w.label });
+    }
+    out.alt = s.cube ? `A cube with edges of ${s.l.label}` : `A box ${s.l.label} long, ${s.w.label} wide and ${s.h.label} high`;
+  } else if (s.kind === "prism") {
+    const [b, h, l] = sizes([s.b, s.h, s.l], [4, 3, 6]) as [number, number, number];
+    const v: Pt3[] = [[0, 0, 0], [b, 0, 0], [b / 2, h, 0], [0, 0, l], [b, 0, l], [b / 2, h, l]];
+    out.lines = polyLines({ vertices: v, faces: [[0, 1, 2], [3, 4, 5], [0, 1, 4, 3], [1, 2, 5, 4], [0, 2, 5, 3]] });
+    out.lines.push({ a: project(v[2]!), b: [b / 2, 0], dashed: true });
+    out.rights.push({ at: [b / 2, 0], d1: [0, 1], d2: [1, 0] });
+    out.labels.push({ at: mid(project(v[0]!), project(v[1]!)), dir: [0, -1], text: s.b.label });
+    out.labels.push({ at: [b / 2, h * 0.35], dir: [1, 0], text: s.h.label, gap: 5 });
+    out.labels.push({ at: mid(project(v[1]!), project(v[4]!)), dir: [1, -0.6], text: s.l.label });
+    out.alt = `A triangular prism: a triangle with base ${s.b.label} and height ${s.h.label}, ${s.l.label} long`;
+  } else if (s.kind === "pyramid") {
+    const [b, h] = sizes([s.b, s.h], [4, 5]) as [number, number];
+    const v: Pt3[] = [[0, 0, 0], [b, 0, 0], [b, 0, b], [0, 0, b], [b / 2, h, b / 2]];
+    out.lines = polyLines({ vertices: v, faces: [[0, 1, 2, 3], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]] });
+    const foot = project([b / 2, 0, b / 2]);
+    out.lines.push({ a: project(v[4]!), b: foot, dashed: true });
+    out.labels.push({ at: mid(project(v[0]!), project(v[1]!)), dir: [0, -1], text: s.b.label });
+    out.labels.push({ at: add(foot, mul(sub(project(v[4]!), foot), 0.3)), dir: [1, 0], text: s.h.label, gap: 5 });
+    out.alt = `A square pyramid with a base of side ${s.b.label} and a height of ${s.h.label}`;
+  } else if (s.kind === "tetrahedron" || s.kind === "octahedron") {
+    const [a] = sizes([s.a], [3]) as [number];
+    const poly: Polyhedron =
+      s.kind === "tetrahedron"
+        ? { vertices: turned([[0, 0, 0], [a, 0, 0], [a / 2, 0, (a * Math.sqrt(3)) / 2], [a / 2, a * Math.sqrt(2 / 3), (a * Math.sqrt(3)) / 6]], -20), faces: [[0, 1, 2], [0, 1, 3], [1, 2, 3], [2, 0, 3]] }
+        : (() => {
+            const k = a / Math.SQRT2;
+            const c: Pt3 = [k, 0, k];
+            return {
+              vertices: [[c[0] - k, 0, c[2]], [c[0], 0, c[2] - k], [c[0] + k, 0, c[2]], [c[0], 0, c[2] + k], [c[0], k, c[2]], [c[0], -k, c[2]]],
+              faces: [[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4], [0, 1, 5], [1, 2, 5], [2, 3, 5], [3, 0, 5]],
+            };
+          })();
+    out.lines = polyLines(poly);
+    const [p, q] = s.kind === "tetrahedron" ? [poly.vertices[0]!, poly.vertices[1]!] : [poly.vertices[0]!, poly.vertices[5]!];
+    out.labels.push({ at: mid(project(p), project(q)), dir: [0, -1], text: s.a.label });
+    out.alt = `A regular ${s.kind} with edges of ${s.a.label}`;
+  } else if (s.kind === "cylinder" || s.kind === "cone" || s.kind === "frustum") {
+    const [rBottom, h, rTop] = s.kind === "frustum" ? (sizes([s.r1, s.h, s.r2], [3, 4, 2]) as [number, number, number]) : ([...sizes([s.r, s.h], [2, s.kind === "cone" ? 4 : 5]), 0] as [number, number, number]);
+    const top = s.kind === "cylinder" ? rBottom : rTop;
+    const flat = 0.32;
+    out.ellipses.push({ c: [0, 0], rx: rBottom, ry: rBottom * flat, part: "front" }, { c: [0, 0], rx: rBottom, ry: rBottom * flat, part: "back" });
+    out.circles.push({ c: [0, 0], r: 0 });
+    if (top > 0) out.ellipses.push({ c: [0, h], rx: top, ry: top * flat, part: "whole" });
+    out.lines.push({ a: [-rBottom, 0], b: [-top, h], dashed: false }, { a: [rBottom, 0], b: [top, h], dashed: false });
+    if (s.kind === "cylinder") {
+      out.lines.push({ a: [0, h], b: [rBottom, h], dashed: false });
+      out.circles.push({ c: [0, h], r: 0 });
+      out.labels.push({ at: [rBottom / 2, h], dir: [0, 1], text: s.r.label, gap: 4 }, { at: [rBottom, h / 2], dir: [1, 0], text: s.h.label });
+      out.alt = `A cylinder with radius ${s.r.label} and height ${s.h.label}`;
+    } else {
+      out.lines.push({ a: [0, 0], b: [rBottom, 0], dashed: false }, { a: [0, 0], b: [0, h], dashed: true });
+      out.rights.push({ at: [0, 0], d1: [0, 1], d2: [-1, 0] });
+      const rLabel = s.kind === "cone" ? s.r.label : s.r1.label;
+      out.labels.push({ at: [rBottom / 2, 0], dir: [0, 1], text: rLabel, gap: 4 }, { at: [0, h * 0.3], dir: [1, 0], text: s.h.label, gap: 5 });
+      if (s.kind === "frustum") {
+        out.lines.push({ a: [0, h], b: [top, h], dashed: false });
+        out.labels.push({ at: [top / 2, h], dir: [0, 1], text: s.r2.label, gap: 4 });
+        out.alt = `A frustum of a cone with radii ${s.r1.label} and ${s.r2.label} and height ${s.h.label}`;
+      } else out.alt = `A cone with radius ${s.r.label} and height ${s.h.label}`;
+    }
+  } else if (s.kind === "sphere") {
+    const [r] = sizes([s.r], [3]) as [number];
+    if (s.half) out.domes.push({ c: [0, 0], r });
+    else out.circles.push({ c: [0, 0], r });
+    out.ellipses.push({ c: [0, 0], rx: r, ry: r * 0.28, part: s.half ? "whole" : "front" });
+    if (!s.half) out.ellipses.push({ c: [0, 0], rx: r, ry: r * 0.28, part: "back" });
+    out.lines.push({ a: [0, 0], b: [r, 0], dashed: false });
+    out.circles.push({ c: [0, 0], r: 0 });
+    out.labels.push({ at: [r / 2, 0], dir: [0, 1], text: s.r.label, gap: 4 });
+    out.alt = `A ${s.half ? "hemisphere" : "sphere"} with radius ${s.r.label}`;
+  } else if (s.kind === "net") {
+    // A net: the box unfolded in a cross, its faces laid flat.
+    const [l, w, h] = sizes([s.l, s.w, s.h], [4, 3, 2]) as [number, number, number];
+    const rect = (x: number, y: number, rw: number, rh: number) => {
+      const c: Pt[] = [[x, y], [x + rw, y], [x + rw, y + rh], [x, y + rh]];
+      c.forEach((p, i) => out.lines.push({ a: p, b: c[(i + 1) % 4]!, dashed: false }));
+    };
+    // Middle column: back (h), bottom (w), front (h), top (w); the sides beside the bottom.
+    rect(h, 0, l, h);
+    rect(h, h, l, w);
+    rect(h, h + w, l, h);
+    rect(h, 2 * h + w, l, w);
+    rect(0, h, h, w);
+    rect(h + l, h, h, w);
+    out.labels.push({ at: [h + l / 2, 0], dir: [0, -1], text: s.l.label });
+    if (!s.cube) out.labels.push({ at: [2 * h + l, h + w / 2], dir: [1, 0], text: s.w.label, gap: 6 }, { at: [h / 2, h], dir: [0, -1], text: s.h.label });
+    out.alt = s.cube ? `The net of a cube with edges of ${s.l.label}: six squares in a cross` : `The net of a box ${s.l.label} by ${s.w.label} by ${s.h.label}: six rectangles in a cross`;
+  }
+  return out;
+}
+
+/** A solid on the page, fitted into `room`. */
+function placeSolid(s: Solid, room: Pt): { body: string; size: Pt; alt: string } {
+  const d = drawSolid(s);
+  const xs = [...d.lines.flatMap((l) => [l.a[0], l.b[0]]), ...d.ellipses.flatMap((e) => [e.c[0] - e.rx, e.c[0] + e.rx]), ...[...d.circles, ...d.domes].flatMap((c) => [c.c[0] - c.r, c.c[0] + c.r])];
+  const ys = [...d.lines.flatMap((l) => [l.a[1], l.b[1]]), ...d.ellipses.flatMap((e) => [e.c[1] - e.ry, e.c[1] + e.ry]), ...d.circles.flatMap((c) => [c.c[1] - c.r, c.c[1] + c.r]), ...d.domes.flatMap((c) => [c.c[1], c.c[1] + c.r])];
+  const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const pad = 46;
+  const scale = Math.min((room[0] - 2 * pad) / (maxX - minX || 1), (room[1] - 2 * pad) / (maxY - minY || 1));
+  const at = (p: Pt): Pt => [pad + (p[0] - minX) * scale, pad + (maxY - p[1]) * scale];
+  let body = "";
+  for (const c of d.circles) {
+    const p = at(c.c);
+    body += c.r === 0 ? dotSvg(p) : `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="${r1(c.r * scale)}" fill="none" stroke="${INK}" stroke-width="1.8"/>`;
+  }
+  for (const c of d.domes) {
+    const p = at(c.c);
+    const r = c.r * scale;
+    body += pathSvg(`M${xy([p[0] - r, p[1]])} A${r1(r)} ${r1(r)} 0 0 1 ${xy([p[0] + r, p[1]])}`);
+  }
+  for (const e of d.ellipses) {
+    const c = at(e.c);
+    const [rx, ry] = [e.rx * scale, e.ry * scale];
+    if (e.part === "whole") body += `<ellipse cx="${r1(c[0])}" cy="${r1(c[1])}" rx="${r1(rx)}" ry="${r1(ry)}" fill="none" stroke="${INK}" stroke-width="1.8"/>`;
+    // On the page y is down: the front half is the lower one.
+    else body += pathSvg(`M${xy([c[0] - rx, c[1]])} A${r1(rx)} ${r1(ry)} 0 0 ${e.part === "front" ? 0 : 1} ${xy([c[0] + rx, c[1]])}`, { dashed: e.part === "back" });
+  }
+  for (const l of d.lines) body += segmentSvg(at(l.a), at(l.b), { dashed: l.dashed });
+  for (const r of d.rights) body += rightMark(at(r.at), [r.d1[0], -r.d1[1]], [r.d2[0], -r.d2[1]], 9);
+  for (const l of d.labels) body += labelAt(at(l.at), [l.dir[0], -l.dir[1]], l.text, l.gap ?? 10);
+  return { body, size: [pad * 2 + (maxX - minX) * scale, pad * 2 + (maxY - minY) * scale], alt: d.alt };
+}
+
+/** A figure drawn: its plane figure, then its solids, side by side, under its title. */
+export function geometrySvg(fig: Figure): Drawn {
+  const parts: { body: string; size: Pt }[] = [];
+  const alts: string[] = [];
+  if (fig.items.length || fig.disk) {
+    const plane = drawPlane(fig, fig.solids.length ? [380, 320] : [460, 360]);
+    if (plane.body) {
+      parts.push(plane);
+      alts.push(plane.words.join("; "));
+    }
+  }
+  const each: Pt = fig.solids.length > 1 ? [240, 240] : [320, 280];
+  for (const s of fig.solids) {
+    const solid = placeSolid(s, each);
+    parts.push(solid);
+    alts.push(solid.alt);
+  }
+  const top = fig.title ? 30 : 0;
+  let x = 0;
+  let body = fig.title ? textSvg([16, 22], fig.title, "start", { weight: 700, size: 14 }) : "";
+  for (const p of parts) {
+    body += `<g transform="translate(${r1(x)} ${top})">${p.body}</g>`;
+    x += p.size[0];
+  }
+  const width = Math.round(Math.max(x, fig.title ? fig.title.length * 8 + 32 : 0, 120));
+  const height = Math.round(top + Math.max(...parts.map((p) => p.size[1]), 60));
+  const alt = `${fig.title ? `${fig.title}: ` : "A figure: "}${alts.filter(Boolean).join(". ")}.`;
+  return {
+    width,
+    height,
+    alt,
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#ffffff" rx="10"/>${body}</svg>`,
+  };
+}
+
+/** A geometry block drawn, or null when nothing in it can be. */
+export function geometryIn(block: string): Drawn | null {
+  const fig = parseGeometry(block);
+  return fig ? geometrySvg(fig) : null;
+}

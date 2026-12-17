@@ -144,6 +144,14 @@ describe("MathText", () => {
     expect(renderToStaticMarkup(<MathText text={"```python\nprint(1)\n```"} />)).toContain("<pre>");
   });
 
+  it("a geometry block is a figure asked of the gateway, not shown as code while it is drawn (GD1)", () => {
+    const html = renderToStaticMarkup(<MathText text={"Find the area.\n\n```geometry\nA = (0, 0)\nB = (4, 0)\nC = (0, 3)\npolygon A B C\n```\n\nShow your work."} />);
+    expect(html).not.toContain("polygon A B C");
+    expect(html).not.toContain("<pre>");
+    expect(html).toContain("Find the area.");
+    expect(html).toContain("Show your work.");
+  });
+
   it("a formula on its own line doesn't carry the sentence's punctuation (#123)", () => {
     // The full stop after a matrix read as a dot-product operator at the end.
     expect(displayTex("\\begin{bmatrix}17\\\\39\\end{bmatrix}.")).toBe("\\begin{bmatrix}17\\\\39\\end{bmatrix}");

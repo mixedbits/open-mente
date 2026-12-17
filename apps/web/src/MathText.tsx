@@ -277,6 +277,29 @@ function Drawings({ block, before }: { block: string; before: string }) {
   );
 }
 
+/**
+ * A geometry figure (GD1): the statements of a geometry block, drawn by the gateway as a picture. Shown as written
+ * when it can't be drawn (nothing in it to draw, or no gateway to ask, as on the phone).
+ */
+function GeometryDrawing({ block }: { block: string }) {
+  const [drawn, setDrawn] = useState<{ svg: string; width: number; height: number; alt: string } | null | "failed">(null);
+  useEffect(() => {
+    let stale = false;
+    setDrawn(null);
+    if (block.length > 6000) return setDrawn("failed");
+    fetch(`/api/drawings/geometry?block=${encodeURIComponent(block)}`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ drawing: Exclude<typeof drawn, "failed"> }>) : Promise.reject(new Error(String(r.status)))))
+      .then((r) => !stale && setDrawn(r.drawing ?? "failed"))
+      .catch(() => !stale && setDrawn("failed"));
+    return () => {
+      stale = true;
+    };
+  }, [block]);
+  if (drawn === null) return null;
+  if (drawn === "failed") return <pre><code>{block}</code></pre>;
+  return <img className="drawing geometry" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawn.svg)}`} width={drawn.width} height={drawn.height} alt={drawn.alt} />;
+}
+
 export function MathText({ text, className }: { text: string; className?: string }) {
   const blocks: ReactNode[] = [];
   const drawBlocks: string[] = [];
@@ -296,6 +319,8 @@ export function MathText({ text, className }: { text: string; className?: string
             <GraphFigure key={body} block={body} />
           </Suspense>,
         );
+      } else if (/^```geometry[ \t]*\n/i.test(part)) {
+        blocks.push(<GeometryDrawing key={`geo${pi}`} block={body.trim()} />);
       } else if (/^```draw[ \t]*\n/i.test(part)) {
         blocks.push(<Drawings key={`w${pi}`} block={body.trim()} before={drawBlocks.join("\n")} />);
         drawBlocks.push(body.trim());

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Goal } from "../state/store.ts";
 import { atMost, optionalText, text, validItems } from "../lenient.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
+import { GEOMETRY_HELP } from "../draw/geometry.ts";
 import { DRAW_GRAPH_RULE, DRAW_VECTORS_RULE, MAKE_WORKSHEET_RULE, onTopicRule, SHOW_ARTWORKS_RULE, SUGGEST_GOALS_RULE } from "./suggested.ts";
 import { aboutLearnerLine } from "../learner/about.ts";
 import { audienceLines, bandOf } from "../learner/band.ts";
@@ -139,7 +140,7 @@ export async function diagnoseMistakes(
 }
 
 /** System prompt for "Ask the tutor" inside a session. */
-export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSummary: string | null, brief: string | null = null, skills: { /** It can offer a worksheet on the concept (math and science lessons). */ worksheet?: boolean } = {}): string {
+export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSummary: string | null, brief: string | null = null, skills: { /** It can offer a worksheet on the concept (math and science lessons). */ worksheet?: boolean; /** It can draw geometry figures (GD1): the concept is about geometry. */ geometry?: boolean } = {}): string {
   const integrity =
     goal.kind === "course" || goal.kind === "exam"
       ? goal.integrity === "no_outside_help"
@@ -159,6 +160,7 @@ export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSumm
     SHOW_ARTWORKS_RULE,
     DRAW_VECTORS_RULE,
     DRAW_GRAPH_RULE,
+    skills.geometry ? GEOMETRY_HELP : null,
     skills.worksheet ? MAKE_WORKSHEET_RULE : null,
     integrity || null,
     `Reply in the learner's language (${goal.language}).`,
