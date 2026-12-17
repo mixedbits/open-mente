@@ -42,7 +42,7 @@ const MAX_TAGS = 400_000;
  * The most work a page's nesting may make: each tag counts as its depth squared, which is about how the time grows that
  * finding the article takes. This many take some seconds; a large real page has a tenth of it.
  */
-const MAX_NESTING_WORK = 150_000_000;
+const MAX_NESTING_WORK = 200_000_000;
 
 /**
  * Whether a page is put together so that reading it would hold up the app, for minutes or for good. To be asked before
