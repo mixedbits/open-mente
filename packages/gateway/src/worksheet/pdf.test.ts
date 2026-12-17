@@ -181,6 +181,10 @@ describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
     const figure = await made({ items: [numeric("Find the area.\n\n```geometry\nA = (0, 0)\nB = (8, 0)\nC = (0, 6)\npolygon A B C shaded\nside A B: 8 cm\nside A C: 6 cm\n```", "24")] });
     expect(split(figure).questions).toContain("8 cm");
     expect(figure.alts.some((a) => a.includes("AB = 8 cm"))).toBe(true);
+    // A practice problem's figure (GM2): drawn with the question, not written out; the key is the answer alone.
+    expect(split(figure).questions).not.toContain("polygon");
+    expect(split(figure).key).toContain("24");
+    expect(split(figure).key).not.toContain("8 cm");
     for (const role of ["H1", "H2", "P", "L", "LI", "Formula", "Figure"]) expect(roles).toContain(role);
   });
 
