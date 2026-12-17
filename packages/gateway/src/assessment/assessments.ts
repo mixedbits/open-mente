@@ -194,7 +194,8 @@ export class Assessments {
             generateItems(
               pack,
               { streamer: this.#d.streamer, config, verifier: this.#d.verifier, art: this.#d.art, goal, sourceTexts: sourceTextsFor(store, concept.id), ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
-              { concept, count, difficulty: 2, avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2, prompt: conceptPrompt(prompt, concept.id) },
+              // A check is always written with the app's instructions (PX5), never practice's changed ones.
+              { use: "check", concept, count, difficulty: 2, avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2, prompt: conceptPrompt(prompt, concept.id) },
             ),
           );
           model ??= r.model;

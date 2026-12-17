@@ -163,7 +163,7 @@ describe("5 more problems with the prompt chosen (PX4)", () => {
   const practise = async (body: unknown) => await (await post(`/api/concepts/${conceptId}/practice`, body)).text();
 
   it("fresh is the prompt it always was: what it sends is what the editor's fresh prompt is", async () => {
-    const fresh = freshPracticePrompt(store, conceptId, 2)!;
+    const fresh = freshPracticePrompt(store, conceptId, 2, {})!;
     const done = sseDone(await practise({ count: 5, difficulty: 2 }));
     expect(done.items.length).toBeGreaterThan(0);
     expect(sent[0]).toEqual(fresh);
@@ -214,7 +214,7 @@ describe("5 more problems with the prompt chosen (PX4)", () => {
 
 describe("suggest resources with the prompt chosen (PX4)", () => {
   it("fresh is as before; same sends the latest call's prompt; edited sends the edit; another goal's is refused", async () => {
-    const fresh = suggestPrompt(store, goal);
+    const fresh = suggestPrompt(store, goal, {});
     expect((await post(`/api/goals/${goal.slug}/library/suggest`)).status).toBe(200);
     expect(sent[0]).toEqual(fresh);
     const first = latest("suggestions");
@@ -247,7 +247,7 @@ describe("a worksheet's Make it again (PX4)", () => {
     const { worksheet } = sseDone(await (await post(`/api/goals/${goal.slug}/worksheets`, { conceptIds: [conceptId], count: 3, wording: "Set in Lyon" })).text());
     worksheetId = worksheet.id;
     const body = MakeSchema.parse({ conceptIds: [conceptId], count: 3, wording: "Set in Lyon" });
-    const fresh = freshWorksheetPrompts(store, goal, body, conceptsForWorksheet({ store }, goal, body)).get(conceptId)!;
+    const fresh = freshWorksheetPrompts(store, goal, body, conceptsForWorksheet({ store }, goal, body), {}).get(conceptId)!;
     sent = [];
     const { item } = (await postJson<{ item: { id: string; againOf: string } }>("/api/lesson-queue/worksheet/again", { worksheet: worksheetId })).body;
     expect(item.againOf).toBe(worksheetId);
@@ -376,7 +376,7 @@ describe("Recommend again and Propose again with the prompt chosen (PX4)", () =>
     const text = ["# 1 Introduction", "The question this paper asks is how attention can replace recurrence in models that read sequences of words.", "# 2 Method", "We describe the model in detail: its layers, its attention heads and how they are trained on long texts.", "# 3 Results", "The model reads faster and better than the earlier ones on every benchmark that was tried here, by a wide margin."].join("\n\n").repeat(2);
     const { slug } = (await postJson<{ slug: string }>("/api/spaces", { title: "Attention", text, depth: "working" })).body;
     const space = store.getGoal(slug);
-    const fresh = recommendPrompt(store, space);
+    const fresh = recommendPrompt(store, space, {});
     sent = [];
     expect((await post(`/api/goals/${slug}/space/goals`)).status).toBe(201);
     expect(sent[0]).toEqual(fresh);
@@ -399,7 +399,7 @@ describe("Recommend again and Propose again with the prompt chosen (PX4)", () =>
     const algebra = store.createGoal({ kind: "competence", statement: "Linear algebra", weeklyHours: 6, targetLevel: "working", mode: "relaxed", language: "en" });
     const plan = store.saveDraftPlan(algebra.id, { draft: DRAFT, timeFit: timeFit({ studyHours: 14, weeklyHours: 6, deadline: null, profileWeeklyHours: 6 }), model: "ollama/test", attempts: 1 });
     store.approvePlan(algebra.id, plan.id);
-    const fresh = extensionPrompt(extensionInputs(store, store.getGoal(algebra.id), store.currentPlan(algebra.id)!, "proficient", null, null));
+    const fresh = extensionPrompt(extensionInputs(store, store.getGoal(algebra.id), store.currentPlan(algebra.id)!, "proficient", null, null), {});
     sent = [];
     const propose = async (body: unknown) => sseDone(await (await post(`/api/goals/${algebra.slug}/plan/extend`, body)).text());
     expect((await propose({ targetLevel: "proficient" })).extension).toBeTruthy();

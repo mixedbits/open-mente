@@ -15,6 +15,7 @@ import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
 import { generateLesson, lessonPrompt, type VerifiedLesson } from "./lesson.ts";
+import type { PromptOverrides } from "../prompts/overrides.ts";
 import type { LessonOptions } from "./lesson-prompt.ts";
 import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -253,16 +254,17 @@ export class SessionPreparer {
 
   /**
    * The prompt a fresh lesson on the concept would be written with now (PX3), with `focus`, made as `build` makes it,
-   * without writing anything. Null when no lesson would be written about it.
+   * without writing anything, its instructions from the lesson template in use (`overrides`, PX5). Null when no lesson
+   * would be written about it.
    */
-  freshLessonPrompt(goalId: string, conceptId: string, focus: string | null): { system: string; user: string } | null {
+  freshLessonPrompt(goalId: string, conceptId: string, focus: string | null, overrides: PromptOverrides): { system: string; user: string } | null {
     const store = this.#deps.store;
     const blueprint = buildBlueprint(store, goalId, this.#now(), conceptId, focus);
     if (blueprint.focus?.conceptId !== conceptId) return null;
     const goal = store.getGoal(goalId);
     const concepts = store.concepts(goalId);
     const concept = concepts.find((c) => c.id === conceptId)!;
-    return lessonPrompt(goal, concept, lessonOptions(store, goal, concept, concepts, blueprint, sourcesFor(store, concept.id)));
+    return lessonPrompt(goal, concept, lessonOptions(store, goal, concept, concepts, blueprint, sourcesFor(store, concept.id)), null, overrides);
   }
 
   /**
@@ -397,6 +399,7 @@ export class SessionPreparer {
             pack,
             { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, sourceTexts: sourceTextsFor(store, concept.id) },
             {
+              use: "practice",
               concept,
               count: blueprint.practiceCount,
               difficulty: difficultyFor(concept.mastery.estimate),
@@ -423,7 +426,7 @@ export class SessionPreparer {
             generateItems(
               earlierPack,
               { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, sourceTexts: sourceTextsFor(store, earlier.id) },
-              { concept: earlier, count: 2, difficulty: difficultyFor(earlier.mastery.estimate), avoid: store.items(earlier.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")), maxRounds: 1 },
+              { use: "practice", concept: earlier, count: 2, difficulty: difficultyFor(earlier.mastery.estimate), avoid: store.items(earlier.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")), maxRounds: 1 },
             ),
           ).catch(() => null);
           stopIfCancelled();

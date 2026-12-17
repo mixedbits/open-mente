@@ -100,6 +100,16 @@ describe("a prompt's text (PX1)", () => {
     expect(promptText(main)).toBe(`Instructions:\nYou write lessons.\n\nRequest:\n${main.messages[0]!.text}\n`);
     expect(summaryLine({ ...RECORD, costUsd: null, calls: 1 })).toBe("Built fresh · claude-haiku-5-5 · 1 call");
   });
+
+  it("says a fresh build was made from the instructions changed in Settings, and when (PX5)", () => {
+    const yours = { ...main, template: { whose: "yours" as const, kind: "lesson", name: "lesson", changedAt: "2026-12-17T12:00:00.000Z" } };
+    const fresh = { ...RECORD, costUsd: null, calls: 1, steps: [yours] };
+    expect(summaryLine(fresh)).toBe("Built fresh, from your lesson prompt (changed Dec 17) · claude-haiku-5-5 · 1 call");
+    // The app's own says nothing more; a version sent the same as last time sent what was stored.
+    const app = { ...main, template: { whose: "app" as const, kind: "lesson", name: "lesson" } };
+    expect(summaryLine({ ...fresh, steps: [app] })).toBe("Built fresh · claude-haiku-5-5 · 1 call");
+    expect(summaryLine({ ...fresh, how: "same" })).toBe("Same as last time · claude-haiku-5-5 · 1 call");
+  });
 });
 
 /** The first button in what a component returned. */

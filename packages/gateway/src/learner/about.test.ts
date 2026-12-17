@@ -75,7 +75,7 @@ describe("what is written about a learner (their profile's About)", () => {
     const config = ConfigSchema.parse({ models: { primary: "ollama/test" } });
     const resolve = async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" });
     const { concept } = store.conceptWithGoal(store.addConcept(goal.id, { title: "The Estates-General", pack: "history", masteryCriteria: "Explains why it met." }));
-    await generateItems(historyPack, { streamer, config, goal, resolve }, { concept, count: 2, difficulty: 2, maxRounds: 1 }).catch(() => {});
+    await generateItems(historyPack, { streamer, config, goal, resolve }, { use: "practice", concept, count: 2, difficulty: 2, maxRounds: 1 }).catch(() => {});
     expect(asked[0]).toContain(JSON.stringify(ABOUT));
   });
 

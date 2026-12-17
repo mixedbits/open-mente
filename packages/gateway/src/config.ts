@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { chmod, copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -5,6 +6,7 @@ import JSON5 from "json5";
 import { z } from "zod";
 import { parseModelRef } from "./models/refs.ts";
 import { isKeepAlive } from "./models/providers.ts";
+import { TEMPLATE_PIECES_MAX, TemplatePieceSchema } from "./prompts/template.ts";
 
 /** Root for config, credentials and (later) state. `OPENMENTE_HOME` overrides `~/.openmente`. */
 export function openmenteHome(): string {
@@ -90,6 +92,22 @@ export const ConfigSchema = z.strictObject({
       reviews: z.boolean().prefault(true),
     })
     .prefault({}),
+  /**
+   * Instructions changed in Settings (PX5): by kind, the template every later fresh build of it uses, for every learner,
+   * with when it was changed and the app's template then (`base`, and its hash) to tell when an update changed the
+   * app's. A kind the app no longer has is left alone; a slot it no longer fills adds nothing.
+   */
+  prompts: z
+    .record(
+      z.string().max(64),
+      z.strictObject({
+        pieces: z.array(TemplatePieceSchema).max(TEMPLATE_PIECES_MAX),
+        changedAt: z.string().max(40),
+        baseHash: z.string().max(64),
+        base: z.array(TemplatePieceSchema).max(TEMPLATE_PIECES_MAX),
+      }),
+    )
+    .prefault({}),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
@@ -137,9 +155,26 @@ export async function saveConfig(config: Config, home = openmenteHome()): Promis
     "// OpenMente configuration. Edit in the app (Settings) or by hand; unknown keys are rejected.\n" +
     JSON.stringify(valid, null, 2) +
     "\n";
-  const tmp = `${path}.${process.pid}.tmp`;
+  const tmp = `${path}.${randomUUID()}.tmp`;
   await writeFile(tmp, body, { mode: 0o600 });
   await rename(tmp, path);
+}
+
+/** The config changes being written, one after another: each reads what the one before it wrote. */
+let writing: Promise<unknown> = Promise.resolve();
+
+/**
+ * Change the config: loaded, changed by `change` and saved, after any change already under way, so two at once both
+ * keep what the other changed. What `change` throws (a refusal) is thrown here, and nothing is saved.
+ */
+export function updateConfig(change: (config: Config) => Config | Promise<Config>, home = openmenteHome()): Promise<Config> {
+  const run = writing.then(async () => {
+    const next = await change(await loadConfig(home));
+    await saveConfig(next, home);
+    return next;
+  });
+  writing = run.catch(() => {});
+  return run;
 }
 
 /** Write a JSON file readable only by the current user. */

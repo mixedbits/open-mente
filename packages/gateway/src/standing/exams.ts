@@ -287,7 +287,8 @@ export class StandingExams {
             pack,
             { streamer: this.#d.streamer, config, verifier: this.#d.verifier, art: this.#d.art, goal, sourceTexts: sourceTextsFor(store, concept.id), ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
             // One challenging question a concept: never multiple choice, which a guess can get right (D102).
-            { concept, count: 1, difficulty: 3, types: pack.types.filter((t) => t !== "choice"), avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2 },
+            // An exam is a check: always written with the app's instructions (PX5).
+            { use: "check", concept, count: 1, difficulty: 3, types: pack.types.filter((t) => t !== "choice"), avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2 },
           ),
         );
         for (const item of r.items) {

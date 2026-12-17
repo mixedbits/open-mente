@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Config } from "../config.ts";
-import { recordCodeStep, withMainStep } from "../models/build-record.ts";
+import { recordCodeStep, withMainStep, withTemplate } from "../models/build-record.ts";
+import { constantSystem, type PromptOverrides } from "../prompts/overrides.ts";
 import type { PromptPair } from "../models/chosen-prompt.ts";
 import type { ModelTarget, Streamer } from "../models/runtime.ts";
 import { jsonCall } from "../session/llm.ts";
@@ -302,7 +303,7 @@ const SuggestSchema = z.object({
     .default([]),
 });
 
-const SUGGEST_SYSTEM = `You suggest sources for one learner's goal in OpenMente, a personal tutor. The learner decides which to use; nothing is added without their say.
+export const SUGGEST_SYSTEM = `You suggest sources for one learner's goal in OpenMente, a personal tutor. The learner decides which to use; nothing is added without their say.
 
 Suggest up to 5 well-known, widely respected sources that you are confident exist exactly as you name them: standard textbooks (author, title, edition if it matters), classic papers, established lecture series or course sites, standard tools. Prefer a mix of kinds over five books. Fit the learner's level and target.
 
@@ -324,9 +325,17 @@ export interface LibraryDeps {
 }
 
 /** Ask the tutor model for sources; they are stored as suggestions for the learner to confirm or dismiss. */
-/** The prompt **Suggest resources** sends now (PX4), made from the goal, its concepts and the sources it has. */
-export function suggestPrompt(store: Store, goal: Goal): PromptPair {
-  return { system: SUGGEST_SYSTEM, user: suggestRequest(goal, store.concepts(goal.id), listSources(store, goal.id)) };
+/** The instructions a fresh suggestion sends (PX5): the app's, or the ones changed in Settings. */
+function suggestSystem(overrides: PromptOverrides | undefined) {
+  return constantSystem("suggestions", SUGGEST_SYSTEM, overrides);
+}
+
+/**
+ * The prompt **Suggest resources** sends now (PX4), made from the goal, its concepts and the sources it has, its
+ * instructions those in use (`overrides`, PX5).
+ */
+export function suggestPrompt(store: Store, goal: Goal, overrides: PromptOverrides | undefined): PromptPair {
+  return { system: suggestSystem(overrides).system, user: suggestRequest(goal, store.concepts(goal.id), listSources(store, goal.id)) };
 }
 
 function suggestRequest(goal: Goal, concepts: ConceptView[], have: LibrarySource[]): string {
@@ -352,11 +361,16 @@ export async function suggestSources(deps: LibraryDeps, goal: Goal, chosen: Prom
   const concepts = store.concepts(goal.id);
   if (!concepts.length) throw new StateError("conflict", "Build and approve the roadmap first: resources are suggested for its concepts.");
   const have = listSources(store, goal.id);
-  const prompt = chosen ?? { system: SUGGEST_SYSTEM, user: suggestRequest(goal, concepts, have) };
   const config = await deps.config();
+  const fresh = suggestSystem(config.prompts);
+  const prompt = chosen ?? { system: fresh.system, user: suggestRequest(goal, concepts, have) };
+  // Fresh suggestions' record says which instructions they were made from (PX5).
+  const template = chosen ? null : fresh.template;
   const { value } = await withUsage({ goalId: goal.id, feature: "library" }, () =>
     withMainStep(null, () =>
-      jsonCall({ streamer: deps.streamer, config, ...(deps.resolve ? { resolve: deps.resolve } : {}) }, "tutor", "sources", prompt.system, prompt.user, SuggestSchema, { maxTokens: 4000 }),
+      withTemplate(template, prompt.system, () =>
+        jsonCall({ streamer: deps.streamer, config, ...(deps.resolve ? { resolve: deps.resolve } : {}) }, "tutor", "sources", prompt.system, prompt.user, SuggestSchema, { maxTokens: 4000 }),
+      ),
     ),
   );
   const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
