@@ -97,6 +97,8 @@ export interface Figure {
   points: Map<string, Pt>;
   /** Points used to build others, not shown. */
   hidden: Set<string>;
+  /** Points given by their coordinates (`A = (x, y)`), not built from others: the ones a learner can move (GM4). */
+  given: Set<string>;
   items: Item[];
   solids: Solid[];
   axes: boolean;
@@ -192,6 +194,8 @@ interface Reading {
   fig: Figure;
   circles: Map<string, number>;
   groups: { equal: number; parallel: number };
+  /** Given points a learner has moved (GM4): read at their new places instead of where the block puts them. */
+  moves: Map<string, Pt>;
 }
 
 /** A constructed point's definition, worked out; null when it can't be (a name not given yet, lines that don't meet). */
@@ -369,11 +373,15 @@ function readLine(raw: string, r: Reading): void {
   // A point: given, or built from others.
   const named = /^([A-Z][0-9']{0,2})\s*=\s*(.+?)(\s+hidden)?$/.exec(lineText);
   if (named) {
-    const p = finite(construct(named[2]!, r));
+    const given = pair(named[2]!) !== null;
+    const moved = given ? r.moves.get(named[1]!) : undefined;
+    const p = moved ?? finite(construct(named[2]!, r));
     if (p && (fig.points.size < POINTS_MAX || fig.points.has(named[1]!))) {
       fig.points.set(named[1]!, p);
       if (named[3]) fig.hidden.add(named[1]!);
       else fig.hidden.delete(named[1]!);
+      if (given) fig.given.add(named[1]!);
+      else fig.given.delete(named[1]!);
     }
     return;
   }
@@ -514,10 +522,10 @@ function hasPlane(fig: Figure): boolean {
   return fig.items.length > 0 || fig.disk || ((fig.axes || fig.grid) && pointsShown);
 }
 
-/** A geometry block read into a figure, or null when there is nothing in it to draw. */
-export function parseGeometry(block: string): Figure | null {
-  const fig: Figure = { title: "", points: new Map(), hidden: new Set(), items: [], solids: [], axes: false, grid: false, disk: false };
-  const reading: Reading = { fig, circles: new Map(), groups: { equal: 0, parallel: 0 } };
+/** A geometry block read into a figure, or null when there is nothing in it to draw. `moves`: given points a learner has moved (GM4). */
+export function parseGeometry(block: string, moves: Map<string, Pt> = new Map()): Figure | null {
+  const fig: Figure = { title: "", points: new Map(), hidden: new Set(), given: new Set(), items: [], solids: [], axes: false, grid: false, disk: false };
+  const reading: Reading = { fig, circles: new Map(), groups: { equal: 0, parallel: 0 }, moves };
   const lines = block.slice(0, BLOCK_MAX).split("\n");
   // A block cut short ends in a partial line, which could read as a different statement ("radius 30" as "radius 3").
   if (block.length > BLOCK_MAX) lines.pop();
@@ -661,8 +669,28 @@ function arcBetween(c: Pt, r: number, a: Pt, b: Pt, at: (p: Pt) => Pt, scale: nu
   return `M${xy(at(a))} A${r1(r * scale)} ${r1(r * scale)} 0 ${turn > Math.PI ? 1 : 0} ${ccw ? 0 : 1} ${xy(at(b))}`;
 }
 
+/** What a figure covers, in its own units: the least and greatest x and y (left, bottom, right, top). */
+export type Frame = [number, number, number, number];
+
+/**
+ * How a figure being moved is drawn (GM4): in the frame it was first drawn in, so it doesn't jump, and, once moved,
+ * with its lengths and angles measured.
+ */
+interface PlaneView {
+  frame?: Frame | null;
+  moved?: boolean;
+}
+
+/** Where the plane figure is on its page: its frame, and a point (x, y) of it at (x0 + x·scale, y0 − y·scale). */
+interface Place {
+  frame: Frame;
+  x0: number;
+  y0: number;
+  scale: number;
+}
+
 /** The plane figure, at most `room` wide and high. */
-function drawPlane(fig: Figure, room: Pt): { body: string; size: Pt; words: string[] } {
+function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string; size: Pt; words: string[]; place?: Place } {
   // What the figure covers, in its own units.
   const xs: number[] = [];
   const ys: number[] = [];
@@ -700,9 +728,14 @@ function drawPlane(fig: Figure, room: Pt): { body: string; size: Pt; words: stri
   let [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   // A little room around a figure on axes, and some extent for a figure that is only a line.
   if (fig.axes || fig.grid) [minX, maxX, minY, maxY] = [Math.floor(minX - 0.5), Math.ceil(maxX + 0.5), Math.floor(minY - 0.5), Math.ceil(maxY + 0.5)];
-  const spanX = Math.max(maxX - minX, (maxY - minY) * 0.25, 1e-3);
-  const spanY = Math.max(maxY - minY, spanX * 0.25, 1e-3);
+  let spanX = Math.max(maxX - minX, (maxY - minY) * 0.25, 1e-3);
+  let spanY = Math.max(maxY - minY, spanX * 0.25, 1e-3);
   [maxX, maxY] = [minX + spanX, minY + spanY];
+  // A figure being moved keeps the frame it was first drawn in: the same scale and size, so it doesn't jump.
+  if (view.frame) {
+    [minX, minY, maxX, maxY] = view.frame;
+    [spanX, spanY] = [maxX - minX, maxY - minY];
+  }
   const pad = 40;
   const scale = Math.min((room[0] - 2 * pad) / spanX, (room[1] - 2 * pad) / spanY);
   const at = (p: Pt): Pt => [pad + (p[0] - minX) * scale, pad + (maxY - p[1]) * scale];
@@ -762,7 +795,8 @@ function drawPlane(fig: Figure, room: Pt): { body: string; size: Pt; words: stri
     words.push("the Poincaré disk");
   }
 
-  for (const it of fig.items) {
+  const items = view.moved ? measuredItems(fig) : fig.items;
+  for (const it of items) {
     const st = "style" in it ? it.style : { dashed: false, shaded: false };
     if (it.kind === "polygon") {
       const d = `M${it.points.map(P).map(xy).join(" L")} Z`;
@@ -900,7 +934,8 @@ function drawPlane(fig: Figure, room: Pt): { body: string; size: Pt; words: stri
     const away = sub(p, centre);
     labels.push(labelAt(p, len(away) > 1 ? away : [0, -1], n, 11, { weight: 600 }));
   }
-  return { body: [...back, ...fills, ...strokes, ...marks, ...labels].join(""), size, words };
+  const place: Place = { frame: [minX, minY, maxX, maxY], x0: pad - minX * scale, y0: pad + maxY * scale, scale };
+  return { body: [...back, ...fills, ...strokes, ...marks, ...labels].join(""), size, words, place };
 }
 
 /** The named points an item draws on. */
@@ -1151,11 +1186,18 @@ function placeSolid(s: Solid, room: Pt): { body: string; size: Pt; alt: string }
 
 /** A figure drawn: its plane figure, then its solids, side by side, under its title. */
 export function geometrySvg(fig: Figure): Drawn {
+  return drawFigure(fig).drawn;
+}
+
+/** A figure drawn, and where its plane figure is on the page (null when it has none). */
+function drawFigure(fig: Figure, view: PlaneView = {}): { drawn: Drawn; place: Place | null } {
   const parts: { body: string; size: Pt }[] = [];
   const alts: string[] = [];
+  let place: Place | null = null;
   if (hasPlane(fig)) {
-    const plane = drawPlane(fig, fig.solids.length ? [380, 320] : [460, 360]);
+    const plane = drawPlane(fig, fig.solids.length ? [380, 320] : [460, 360], view);
     if (plane.body) {
+      place = plane.place ?? null;
       parts.push(plane);
       alts.push(plane.words.join("; "));
     }
@@ -1176,16 +1218,164 @@ export function geometrySvg(fig: Figure): Drawn {
   const width = Math.round(Math.max(x, fig.title ? fig.title.length * 8 + 32 : 0, 120));
   const height = Math.round(top + Math.max(...parts.map((p) => p.size[1]), 60));
   const alt = `${fig.title ? `${fig.title}: ` : "A figure: "}${alts.filter(Boolean).join(". ")}.`;
-  return {
+  // The plane figure is the first part, under the title.
+  if (place) place = { ...place, y0: place.y0 + top };
+  const drawn = {
     width,
     height,
     alt,
     svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#ffffff" rx="10"/>${body}</svg>`,
   };
+  return { drawn, place };
 }
 
 /** A geometry block drawn, or null when nothing in it can be. */
 export function geometryIn(block: string): Drawn | null {
   const fig = parseGeometry(block);
   return fig ? geometrySvg(fig) : null;
+}
+
+// ——— Moving (GM4) ——————————————————————————————————————————————————————————————————————————
+
+/** A length as a label writes it: a number, with a unit after it or not ("8 cm", "4", "2.5 m"). */
+const LENGTH_LABEL = /^\d{1,4}(?:[.,]\d{1,4})?\s*(\p{L}{1,6}[²³]?)?$/u;
+/** An angle as a label writes it: a number of degrees ("60°", "60"). */
+const ANGLE_LABEL = /^\d{1,3}(?:[.,]\d{1,2})?\s*°?$/;
+
+const measured = (v: number) => String(Math.round(v * 10) / 10);
+
+/** A label with a number in it, other than a plain measure, is wrong once the figure moves: left out. A name stays. */
+const withoutNumbers = (label: string) => (/\d/.test(label) ? "" : label);
+
+/** A length's label on a moved figure: a number becomes the length measured, in the label's unit. */
+function measuredLength(label: string, value: number): string {
+  const m = LENGTH_LABEL.exec(label);
+  if (!m) return withoutNumbers(label);
+  return m[1] ? `${measured(value)} ${m[1]}` : measured(value);
+}
+
+/** An angle's label on a moved figure: a number of degrees becomes the angle measured. */
+function measuredAngle(label: string, degrees: number): string {
+  if (!ANGLE_LABEL.test(label)) return withoutNumbers(label);
+  return `${measured(degrees)}°`;
+}
+
+/** The angle at `o` between its arms to `a` and `c`, in degrees (0 to 180). */
+function angleAt(a: Pt, o: Pt, c: Pt): number {
+  const [u, v] = [sub(a, o), sub(c, o)];
+  return (Math.abs(Math.atan2(cross(u, v), dot(u, v))) * 180) / Math.PI;
+}
+
+/** Whether sides marked equal are still equal, or sides marked parallel still parallel. */
+function marksHold(it: Extract<Item, { kind: "marks" }>, fig: Figure): boolean {
+  const sides = it.pairs.map(([a, b]) => sub(fig.points.get(b)!, fig.points.get(a)!));
+  const first = sides[0]!;
+  if (it.mark === "equal") return sides.every((s) => Math.abs(len(s) - len(first)) <= 0.01 * len(first));
+  return sides.every((s) => Math.abs(cross(unit(s), unit(first))) < 0.01);
+}
+
+/**
+ * A moved figure's marks and labels. What the writer wrote was true of the figure as written: once moved, a length's
+ * or an angle's number is measured instead, another number is left out, and a mark that no longer holds (a right
+ * angle, equal or parallel sides) isn't drawn.
+ */
+function measuredItems(fig: Figure): Item[] {
+  const at = (n: string) => fig.points.get(n)!;
+  const out: Item[] = [];
+  for (const it of fig.items) {
+    if (it.kind === "side") {
+      const label = measuredLength(it.label, len(sub(at(it.b), at(it.a))));
+      if (label) out.push({ ...it, label });
+    } else if (it.kind === "height") {
+      const height = len(sub(at(it.from), foot(at(it.from), at(it.a), at(it.b))));
+      out.push({ ...it, label: measuredLength(it.label, height) });
+    } else if (it.kind === "angle") {
+      out.push({ ...it, label: measuredAngle(it.label, angleAt(at(it.a), at(it.at), at(it.c))) });
+    } else if (it.kind === "right") {
+      if (Math.abs(angleAt(at(it.a), at(it.at), at(it.c)) - 90) < 0.5) out.push(it);
+    } else if (it.kind === "marks") {
+      if (marksHold(it, fig)) out.push(it);
+    } else if (it.kind === "radius") {
+      const circle = [...fig.items].reverse().find((x): x is Extract<Item, { kind: "circle" }> => x.kind === "circle" && at(it.centre) === x.centre);
+      const r = circle ? circle.r : 0;
+      out.push({ ...it, label: measuredLength(it.label, it.diameter ? 2 * r : r) });
+    } else if (it.kind === "arc") {
+      out.push({ ...it, label: withoutNumbers(it.label) });
+    } else if (it.kind === "text") {
+      if (withoutNumbers(it.label)) out.push(it);
+    } else out.push(it);
+  }
+  return out;
+}
+
+/** A point a learner can drag: its name, where it is in the figure, and where on the page. */
+export interface FreePoint {
+  name: string;
+  at: Pt;
+  page: Pt;
+}
+
+/**
+ * What the page needs to let a learner move a figure's points (GM4): the points given by their coordinates, the
+ * frame to send back while moving them, the step they move by, and where the figure is on the page: a point (x, y)
+ * at (x0 + x·scale, y0 − y·scale).
+ */
+export interface Movable extends Place {
+  step: number;
+  points: FreePoint[];
+}
+
+const STEPS = [0.01, 0.05, 0.1, 0.5, 1, 5, 10, 50, 100];
+
+/** The step a point moves by: a round number, at most a fiftieth of the figure across. */
+function stepFor(frame: Frame): number {
+  const span = Math.max(frame[2] - frame[0], frame[3] - frame[1]);
+  return STEPS.find((s) => span / s <= 50) ?? 100;
+}
+
+function movableOf(fig: Figure, place: Place): Movable | null {
+  const points: FreePoint[] = [];
+  for (const name of fig.given) {
+    if (fig.hidden.has(name)) continue;
+    const at = fig.points.get(name)!;
+    points.push({ name, at, page: [r1(place.x0 + at[0] * place.scale), r1(place.y0 - at[1] * place.scale)] });
+  }
+  if (!points.length) return null;
+  return { ...place, step: stepFor(place.frame), points };
+}
+
+/**
+ * A geometry block drawn for moving (GM4): with the points a learner has moved at their new places, the points
+ * built from them following, in the frame it was first drawn in when one is given; and its free points, to drag.
+ * Solids have none: only a plane figure's points given by coordinates can be moved.
+ */
+export function geometryToMove(block: string, moves: Map<string, Pt> = new Map(), frame: Frame | null = null): { drawing: Drawn | null; movable: Movable | null } {
+  const fig = parseGeometry(block, moves);
+  if (!fig) return { drawing: null, movable: null };
+  const moved = [...moves.keys()].some((n) => fig.given.has(n));
+  const { drawn, place } = drawFigure(fig, { frame, moved });
+  return { drawing: drawn, movable: place ? movableOf(fig, place) : null };
+}
+
+/** Moved points as the page sends them, "A:2,3;B:-1.5,0": only names and numbers a block could hold are read. */
+export function readMoves(text: string): Map<string, Pt> {
+  const moves = new Map<string, Pt>();
+  for (const part of text.slice(0, 2000).split(";").slice(0, POINTS_MAX)) {
+    const [name, coords, extra] = part.split(":");
+    const p = coords === undefined || extra !== undefined ? null : pair(`(${coords})`);
+    if (name && NAME.test(name) && p) moves.set(name, p);
+  }
+  return moves;
+}
+
+/** The frame a figure being moved keeps, as the page sends it back: "left,bottom,right,top". */
+export function readFrame(text: string): Frame | null {
+  const parts = text.split(",");
+  if (parts.length !== 4 || !parts.every((p) => /^[-+0-9.e]{1,32}$/i.test(p))) return null;
+  const [left, bottom, right, top] = parts.map(Number) as Frame;
+  const inRange = (v: number) => Number.isFinite(v) && Math.abs(v) <= 10 * COORD_MAX;
+  if (![left, bottom, right, top].every(inRange)) return null;
+  // No narrower than a figure is ever drawn.
+  if (right - left < 1e-3 || top - bottom < 1e-3) return null;
+  return [left, bottom, right, top];
 }

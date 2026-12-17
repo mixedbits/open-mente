@@ -134,11 +134,11 @@ function LessonSection({ section: s, figureFrom }: { section: Section; figureFro
       {(s.figures?.length ?? 0) > 0 && <DocFigures figures={s.figures!} />}
       {/* The text, with its margin note beside it where there is room. */}
       <div className={`section-body${s.note ? " has-note" : ""}`}>
-        <MathText text={s.body} />
-        {s.note && <aside className="margin-note"><MathText text={s.note} /></aside>}
+        <MathText text={s.body} movable />
+        {s.note && <aside className="margin-note"><MathText text={s.note} movable /></aside>}
       </div>
       {/* The rule the section arrives at, apart from the reasoning that led to it. */}
-      {s.rule && <div className="rule-box"><MathText text={s.rule} /></div>}
+      {s.rule && <div className="rule-box"><MathText text={s.rule} movable /></div>}
     </section>
   );
 }
@@ -156,11 +156,11 @@ function WorkedExampleCard({ example: ex, n }: { example: Example; n: number }) 
         <span className="badge muted">Example {n}</span>
         {ex.verified && <VerifiedBadge code={!!ex.code} />}
       </div>
-      <MathText text={ex.problem} />
+      <MathText text={ex.problem} movable />
       {ex.code && <pre className="code-example"><code>{ex.code}</code></pre>}
       <details>
         <summary>Work through it{ex.answer ? <> · answer <code>{ex.answer}</code></> : null}</summary>
-        <MathText text={ex.steps} />
+        <MathText text={ex.steps} movable />
       </details>
     </div>
   );
@@ -204,7 +204,7 @@ export function LessonView({ lesson, sources = [], reading = null, band = null }
       {reading && <ReadFirst reading={reading} />}
       {others.length > 0 && <OtherSources sources={others} />}
       {lesson.tooBig && <TooBig left={lesson.tooBig} />}
-      <MathText text={lesson.intro} className="lede" />
+      <MathText text={lesson.intro} className="lede" movable />
       {/* Written for a grade: what the app measured, so whoever is in charge can see it wasn't left to the model's say-so. */}
       {lesson.reading && <ReadingLevel reading={lesson.reading} />}
       {/* What the learner will be able to do by the end (LD1), and the entry of their syllabus it covers. */}

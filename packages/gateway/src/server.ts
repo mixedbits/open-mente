@@ -24,7 +24,7 @@ import { handleGoalTutor } from "./api/goal-tutor.ts";
 import { handleAdvisor } from "./api/advisor.ts";
 import { handleDocument } from "./api/document.ts";
 import { DRAWINGS_MAX, drawingsIn } from "./draw/drawings.ts";
-import { geometryIn } from "./draw/geometry.ts";
+import { geometryToMove, readFrame, readMoves } from "./draw/geometry.ts";
 import { handleExplanations } from "./api/explanations.ts";
 import { handleConnections, type ConnectionsApiDeps } from "./api/connections.ts";
 import { handleRecords } from "./api/records.ts";
@@ -126,8 +126,11 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
       return;
     }
     // A geometry figure (GM1): a geometry block's statements, drawn; null when nothing in it can be. No model, nothing stored.
+    // With its free points, to drag (GM4); `points` the ones moved, `frame` the frame it was first drawn in.
     if (url.pathname === "/api/drawings/geometry" && req.method === "GET") {
-      sendJson(res, 200, { drawing: geometryIn(url.searchParams.get("block") ?? "") });
+      const moves = readMoves(url.searchParams.get("points") ?? "");
+      const frame = readFrame(url.searchParams.get("frame") ?? "");
+      sendJson(res, 200, geometryToMove(url.searchParams.get("block") ?? "", moves, frame));
       return;
     }
     if (await handlePlan(opts, req, res, url.pathname)) return;
