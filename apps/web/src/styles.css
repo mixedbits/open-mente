@@ -1304,9 +1304,8 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 /* Laid out as a lesson is (D88): the document in the page's column, its contents in a row above it, the tools in the strip and the open one docked beside it. */
 .space-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .space-contents { display: grid; gap: 12px; font-size: 13.5px; }
-.space-contents ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
-.space-contents li button, .contents-doc > button:first-child { text-align: left; border: 0; background: transparent; color: var(--muted); font: inherit; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
-.space-contents li button:hover, .contents-doc > button:first-child:hover { background: var(--line); color: var(--fg); }
+.contents-doc > button:first-child { text-align: left; border: 0; background: transparent; color: var(--muted); font: inherit; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.contents-doc > button:first-child:hover { background: var(--line); color: var(--fg); }
 .contents-doc { display: grid; gap: 2px; }
 .contents-doc > button:first-child { color: var(--fg); font-weight: 600; }
 .contents-doc > button.active { background: var(--surface); box-shadow: var(--shadow); }

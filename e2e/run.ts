@@ -3013,22 +3013,14 @@ try {
 
     // The space is the document: its text is there to read, its sections are the contents, and there is no roadmap to build.
     await room.locator(".reader-body p", { hasText: "Abstract. We review" }).waitFor({ timeout: 15_000 });
-    await room.locator(".space-contents li").first().waitFor({ timeout: 10_000 });
-    if ((await room.locator(".space-contents li").count()) !== 5) throw new Error("the space's contents don't list the paper's five sections");
+    // Its sections aren't listed (RS5).
+    if (await room.locator(".space-contents li").count()) throw new Error("the space still lists its sections");
     if (await page.getByRole("button", { name: /Build my/ }).count()) throw new Error("a space shouldn't offer to build a path");
     if ((await room.locator(".space-level select").inputValue()) !== "working") throw new Error("the space doesn't show the level it was made with");
     const spaceGoals = (await (await fetch(`${url}/api/goals`)).json()) as { goals?: { slug: string; statement: string }[] } | { slug: string; statement: string }[];
     const spaceSlug = (Array.isArray(spaceGoals) ? spaceGoals : (spaceGoals.goals ?? [])).find((g) => g.statement.includes("Sleep and Memory"))!.slug;
     const made = (await (await fetch(`${url}/api/goals/${spaceSlug}`)).json()) as { goal: { depth: string }; concepts: unknown[] };
     if (made.goal.depth !== "working" || made.concepts.length) throw new Error(`a new space should be at its level with no path, got ${made.goal.depth} and ${made.concepts.length} concepts`);
-
-    // A section in the contents brings the document there.
-    await room.locator(".space-contents li button", { hasText: "3 What the experiments found" }).click();
-    await page.waitForFunction(() => {
-      const h = [...document.querySelectorAll(".space-doc .reader-body h2")].find((x) => x.textContent?.includes("3 What the experiments found"));
-      const r = h?.getBoundingClientRect();
-      return !!r && r.top > -2 && r.top < window.innerHeight / 2;
-    }, undefined, { timeout: 10_000 });
 
     // A highlight lands in the notebook beside the document, in its tab.
     await room.locator(".reader-body p", { hasText: "what nap and sleep-deprivation experiments found, paragraph 1" }).click({ clickCount: 3 });
