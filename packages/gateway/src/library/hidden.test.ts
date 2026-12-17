@@ -76,6 +76,6 @@ describe("characters that show nothing", () => {
   });
 
   it("the joiners that scripts and emoji are written with stay", () => {
-    for (const text of ["می\u200Cخواهم", "क्\u200Dष", "👩\u200D🔬"]) expect(withoutInvisible(text)).toBe(text);
+    for (const text of ["می\u200Cخواهم", "क्\u200Dष", "👩\u200D🔬", "شابک ‎۹۰"]) expect(withoutInvisible(text)).toBe(text);
   });
 });
