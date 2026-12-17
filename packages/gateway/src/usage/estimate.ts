@@ -28,6 +28,7 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
   goals: "tutor",
   handwriting: "tutor",
   checks: "tutor",
+  figures: "tutor",
   test: null,
 };
 
@@ -56,6 +57,8 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   handwriting: { input: 2200, output: 600, cacheRead: 0 },
   /** Writing more check questions while checking (CK2). Estimated, not yet measured. */
   checks: { input: 1200, output: 1100, cacheRead: 0 },
+  /** Fixing a lesson's geometry figures that disagree with their labels (GM3). Estimated, not yet measured. */
+  figures: { input: 1000, output: 800, cacheRead: 0 },
 };
 
 /** Model calls per study session: [low, high]. Replaced by history once two sessions are done. */
