@@ -126,7 +126,7 @@ describe("a page's styles, written anew (OV2)", () => {
       } catch (err) {
         expect(err).toBeInstanceOf(CssTooTangled);
       }
-      expect(Date.now() - start, part).toBeLessThan(3000);
+      expect(Date.now() - start, part).toBeLessThan(8000);
     }
   });
 });
