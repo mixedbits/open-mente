@@ -52,6 +52,18 @@ describe("gateway", () => {
     expect(((await (await fetch(`${base}/api/drawings/geometry?block=${encodeURIComponent("<script>")}`)).json()) as { drawing: unknown }).drawing).toBeNull();
   });
 
+  it("draws a geometry figure moved (GM4): its free points, and the frame kept", async () => {
+    const block = "A = (0, 0)\nB = (4, 0)\nC = (0, 3)\nM = midpoint A B\npolygon A B C\nside A B: 4 cm";
+    type Moved = { drawing: { width: number; alt: string }; movable: { frame: number[]; points: { name: string }[] } };
+    const ask = async (query: string) => (await (await fetch(`${base}/api/drawings/geometry?block=${encodeURIComponent(block)}${query}`)).json()) as Moved;
+    const first = await ask("");
+    expect(first.movable.points.map((p) => p.name)).toEqual(["A", "B", "C"]);
+    const moved = await ask(`&points=${encodeURIComponent("B:6,0")}&frame=${first.movable.frame.join(",")}`);
+    expect(moved.drawing.alt).toContain("AB = 6 cm");
+    expect(moved.drawing.width).toBe(first.drawing.width);
+    expect(moved.movable.frame).toEqual(first.movable.frame);
+  });
+
   it("returns JSON 404 for unknown API routes", async () => {
     const res = await fetch(`${base}/api/nope`);
     expect(res.status).toBe(404);

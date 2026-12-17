@@ -1533,3 +1533,11 @@ html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
 
 /* Where a report card's PDF was saved (GI6b): a long path wraps inside the dialog. */
 .report-card-saved, .report-card-saved code { overflow-wrap: anywhere; }
+
+/* A geometry figure to move (GM4): handles over the figure's points given by coordinates, kept on them as it is scaled down. */
+.math-text .moving-figure { margin: 10px 0; display: flex; flex-direction: column; gap: 4px; }
+.moving-figure-picture { position: relative; width: 100%; }
+.math-text .moving-figure .drawing { margin: 0; width: 100%; }
+.figure-handle { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; padding: 0; border: 2px solid var(--accent); border-radius: 50%; background: color-mix(in srgb, var(--accent) 18%, transparent); cursor: grab; touch-action: none; }
+.figure-handle:active { cursor: grabbing; }
+.figure-moved { margin: 0; font-size: 12.5px; }

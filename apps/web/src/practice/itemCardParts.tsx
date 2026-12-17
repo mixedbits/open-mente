@@ -157,7 +157,7 @@ export function solution({ item, result }: ItemCardState) {
       {item.timeline && (
         <ol className="timeline">{item.timeline.map((t) => <li key={t.text}><strong>{t.year}</strong> {t.text}</li>)}</ol>
       )}
-      <MathText text={item.solution!} />
+      <MathText text={item.solution!} movable />
       {item.rubric && (
         <>
           <p className="hint">A full answer covers:</p>
