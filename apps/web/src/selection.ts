@@ -22,8 +22,8 @@ export function selectionText(selected: Range): string {
     const tex = texOf(el);
     el.replaceWith(tex ? `$${tex}$` : (el.querySelector(".katex-html")?.textContent ?? ""));
   }
-  for (const el of Array.from(frag.querySelectorAll("p, li, tr, br, h2, h3, pre, blockquote, figure"))) el.after("\n");
-  for (const el of Array.from(frag.querySelectorAll("td, th"))) el.after(" ");
+  for (const el of Array.from(frag.querySelectorAll("p, li, caption, tr, br, h2, h3, pre, blockquote, figure"))) el.after("\n");
+  for (const el of Array.from(frag.querySelectorAll("td, th"))) el.after(el.nextElementSibling ? " | " : " ");
   return (frag.textContent ?? "")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
