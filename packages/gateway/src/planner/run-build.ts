@@ -9,10 +9,11 @@ import type { Goal, Store } from "../state/store.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import type { BuildEnd } from "./builds.ts";
 import { withBuildRecord } from "../models/build-record.ts";
+import { UNREADABLE_AFTER_EDIT, type ChosenPrompt } from "../models/chosen-prompt.ts";
 import { keepRecord } from "../state/build-records.ts";
 import type { OtherConcept } from "./draft.ts";
-import { generatePlan, PlannerError, type PlanProgress } from "./planner.ts";
-import type { ParentTopic } from "./prompt.ts";
+import { generatePlan, PlannerError, type PlanOptions, type PlanProgress } from "./planner.ts";
+import { PLANNER_SYSTEM, plannerUserPrompt, type ParentTopic } from "./prompt.ts";
 
 /** What a build works with. */
 export interface PlanBuildDeps {
@@ -23,16 +24,48 @@ export interface PlanBuildDeps {
   openrouterPrices?: OpenRouterPrices | undefined;
 }
 
-/** Builds a goal's roadmap draft and says how that ended (it never throws): what the queue is given to build with (QP1). */
-export type PlanBuilder = (goal: Goal, feedback: string | null, signal: AbortSignal, onProgress: (p: PlanProgress) => void) => Promise<BuildEnd>;
+/**
+ * Builds a goal's roadmap draft and says how that ended (it never throws): what the queue is given to build with (QP1).
+ * `prompt`: the planner's prompt chosen for it (PX3); none, a fresh one.
+ */
+export type PlanBuilder = (goal: Goal, feedback: string | null, signal: AbortSignal, onProgress: (p: PlanProgress) => void, prompt?: ChosenPrompt | null) => Promise<BuildEnd>;
 
 /** A builder that reads the models as they are set when the build starts. */
 export function planBuilder(deps: PlanBuildDeps): PlanBuilder {
-  return async (goal, feedback, signal, onProgress) => {
+  return async (goal, feedback, signal, onProgress, prompt) => {
     const config = await loadConfig(deps.home);
     if (!config.models.primary) return { type: "error", message: "Connect a model first." };
-    return runPlanBuild(deps, config, goal, feedback, signal, onProgress);
+    return runPlanBuild(deps, config, goal, feedback, signal, onProgress, prompt ?? null);
   };
+}
+
+/** What a goal's roadmap is planned from, as the goal and the learner's other goals are now: the planner's request, but for the PDF. */
+type PlanInputs = Pick<PlanOptions, "goal" | "profile" | "sources" | "material" | "check" | "feedback" | "known" | "others" | "covered" | "parent">;
+
+function planInputs(store: Store, goal: Goal, feedback: string | null): PlanInputs {
+  const check = checkPath(store, goal);
+  return {
+    goal,
+    profile: store.learnerOf(goal.id),
+    // A research space is planned from its material, at the depth chosen (RS1).
+    // A goal with a course document (D97) is planned from the whole of it, not from the first part typed into the goal's form.
+    sources: goal.space ? planningSources(store, goal) : planningSourcesWithDocument(store, goal.id),
+    material: planningRules(store, goal),
+    ...(check ? { check } : {}),
+    feedback,
+    known: knownFor(store, goal),
+    others: othersFor(store, goal),
+    covered: coveredFor(store, goal),
+    parent: parentTopic(store, goal),
+  };
+}
+
+/**
+ * The prompt a fresh roadmap build would send the planner now (PX3), with `feedback`, without calling it. A goal whose
+ * PDF itself is sent to a model that reads it sends this with the document's text left out.
+ */
+export function freshPlanPrompt(store: Store, goal: Goal, feedback: string | null): { system: string; user: string } {
+  return { system: PLANNER_SYSTEM, user: plannerUserPrompt(planInputs(store, goal, feedback)) };
 }
 
 /** The build itself: asks the planner for a draft and saves it, and says how that ended. */
@@ -43,30 +76,22 @@ export async function runPlanBuild(
   feedback: string | null,
   signal: AbortSignal,
   onProgress: (p: PlanProgress) => void,
+  /** The planner's prompt chosen for a build again (PX3): what is sent is exactly it, so the PDF itself isn't. */
+  prompt: ChosenPrompt | null = null,
 ): Promise<BuildEnd> {
   const { store } = deps;
   try {
     const readers = { config, openrouter: deps.openrouterPrices };
-    const pdf = await planningPdf(store, deps.home, readers, goal);
+    const pdf = prompt ? null : await planningPdf(store, deps.home, readers, goal);
     // Nothing to read: planned without its document, the roadmap would only look as if it followed it.
-    if (!pdf && isScan(store, goal)) return { type: "error", message: await whyNotSent(store, readers, goal) };
+    if (!prompt && !pdf && isScan(store, goal)) return { type: "error", message: await whyNotSent(store, readers, goal) };
     // Every step of writing it is recorded (PX1), and kept with the draft once it is saved.
     const built = await withBuildRecord(() => generatePlan({
+      ...planInputs(store, goal, feedback),
       streamer: deps.streamer,
       config,
-      goal,
-      profile: store.learnerOf(goal.id),
-      // A research space is planned from its material, at the depth chosen (RS1).
-      // A goal with a course document (D97) is planned from the whole of it, not from the first part typed into the goal's form.
-      sources: goal.space ? planningSources(store, goal) : planningSourcesWithDocument(store, goal.id),
       pdf,
-      material: planningRules(store, goal),
-      ...(checkPath(store, goal) ? { check: checkPath(store, goal)! } : {}),
-      feedback,
-      known: knownFor(store, goal),
-      others: othersFor(store, goal),
-      covered: coveredFor(store, goal),
-      parent: parentTopic(store, goal),
+      prompt,
       signal,
       onProgress: throttleWriting(onProgress),
     }));
@@ -74,17 +99,23 @@ export async function runPlanBuild(
     if (signal.aborted) return { type: "cancelled" };
     if (!canStillTakeDraft(store, goal)) return { type: "cancelled" };
     const plan = store.saveDraftPlan(goal.id, { ...result, feedback });
-    keepRecord(store.db, { kind: "plan", goalId: goal.id, subject: goal.id, planId: plan.id, model: result.model, steps: built.steps });
+    keepRecord(store.db, { kind: "plan", goalId: goal.id, subject: goal.id, planId: plan.id, model: result.model, steps: built.steps, how: prompt?.how ?? "fresh", fromRecordId: prompt?.fromRecordId ?? null });
     store.addJournal(goal.id, "plan", `Draft roadmap generated by ${result.model}${pdfNote(!!pdf, sentPdf)}.`);
     return { type: "done", plan };
   } catch (err) {
     // Cancelled: nothing is saved and nothing is logged as a failure.
     if (err instanceof CancelledError || signal.aborted) return { type: "cancelled" };
-    if (err instanceof PlannerError) return { type: "error", message: err.message, problems: err.problems };
+    if (err instanceof PlannerError) return { type: "error", message: plannerErrorMessage(err, prompt), problems: err.problems };
     if (err instanceof ModelCallError) return { type: "error", message: modelErrorMessage(err) };
     console.error("[gateway] planning failed", err);
     return { type: "error", message: "Planning failed unexpectedly." };
   }
+}
+
+/** Why the planner's drafts couldn't be used: after an edit to its prompt, that the edit may be why (PX3). */
+function plannerErrorMessage(err: PlannerError, prompt: ChosenPrompt | null): string {
+  if (prompt?.how === "edited") return UNREADABLE_AFTER_EDIT.plan;
+  return err.message;
 }
 
 /** Why a goal's scan isn't being sent. */

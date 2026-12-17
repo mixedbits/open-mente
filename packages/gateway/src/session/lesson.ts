@@ -4,6 +4,7 @@ import type { Verifier } from "../verify/verifier.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { bandOf, gradeLabel, readingLevel, schoolGrade, tooHard, type ReadingLevel } from "../learner/band.ts";
 import { recordCodeStep } from "../models/build-record.ts";
+import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 import { ASKS_FOR_CODE, lessonRequest, lessonSystem, MORE_SYSTEM, moreChecksRequest, noCodeHere, type LessonOptions } from "./lesson-prompt.ts";
 import { proveChecks, proveWorkedExamples, withoutEssays } from "./lesson-prove.ts";
 import { LessonSchema, objectiveId, type CheckQuestion, type Lesson, type LessonFigure, type LessonReading, type VerifiedLesson } from "./lesson-schema.ts";
@@ -27,8 +28,25 @@ interface WrittenLesson {
   reading: LessonReading | undefined;
 }
 
-export async function generateLesson(deps: LlmDeps & { verifier?: Verifier }, goal: Goal, concept: ConceptView, opts: LessonOptions): Promise<{ lesson: VerifiedLesson; model: string }> {
-  const { value, model, reading } = await writeLesson(deps, goal, lessonSystem(goal, concept, opts), lessonRequest(goal, concept, opts));
+/** The writer's prompt: the one chosen (PX3), or the one made from the goal, the learner and the concept as they are now. */
+export function lessonPrompt(goal: Goal, concept: ConceptView, opts: LessonOptions, chosen: ChosenPrompt | null = null): { system: string; user: string } {
+  if (chosen) return { system: chosen.system, user: chosen.user };
+  return { system: lessonSystem(goal, concept, opts), user: lessonRequest(goal, concept, opts) };
+}
+
+/**
+ * Write a lesson, and check it. `chosen` (PX3): the writer's prompt, in place of a fresh one; its second try and the
+ * simpler rewrite build on it, and everything after it runs as usual.
+ */
+export async function generateLesson(
+  deps: LlmDeps & { verifier?: Verifier },
+  goal: Goal,
+  concept: ConceptView,
+  opts: LessonOptions,
+  chosen: ChosenPrompt | null = null,
+): Promise<{ lesson: VerifiedLesson; model: string }> {
+  const prompt = lessonPrompt(goal, concept, opts, chosen);
+  const { value, model, reading } = await writeLesson(deps, goal, prompt.system, prompt.user);
   const workedExamples = await proveWorkedExamples(deps.verifier, concept, value.workedExamples);
   if (value.workedExamples.length) recordCodeStep("Prove the worked examples", examplesFound(value.workedExamples.length, workedExamples));
   const asked = await checksToAsk(deps, goal, concept, value.checkQuestions, opts.programming);

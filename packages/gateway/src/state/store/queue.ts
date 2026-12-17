@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { StateError } from "../errors.ts";
 import type { QueueState, QueueRow } from "../store-types.ts";
+import type { ChosenPrompt } from "../../models/chosen-prompt.ts";
 import type { StoreContext } from "./context.ts";
 import { toQueueRow, type QueueDbRow } from "./rows.ts";
 
@@ -131,6 +132,16 @@ export function markRebuild(ctx: StoreContext, id: string): void {
 
 export function setQueueItemFocus(ctx: StoreContext, id: string, context: string | null): void {
   ctx.db.run("UPDATE lesson_queue SET context = ? WHERE id = ?", context, id);
+}
+
+export function setQueueItemPrompt(ctx: StoreContext, id: string, prompt: ChosenPrompt | null): void {
+  ctx.db.run("UPDATE lesson_queue SET prompt = ? WHERE id = ?", prompt ? JSON.stringify(prompt) : null, id);
+}
+
+export function queueItemPrompt(ctx: StoreContext, id: string): ChosenPrompt | null {
+  const row = ctx.db.get<{ prompt: string | null }>("SELECT prompt FROM lesson_queue WHERE id = ?", id);
+  if (!row?.prompt) return null;
+  return JSON.parse(row.prompt) as ChosenPrompt;
 }
 
 export function dequeueLesson(ctx: StoreContext, id: string): void {

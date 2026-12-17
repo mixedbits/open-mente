@@ -19,6 +19,7 @@ export type QueueDbRow = {
   rebuild: number;
   assessment_id: string | null;
   worksheet_id: string | null;
+  prompt: string | null;
   milestone_title: string | null;
   slug: string;
   statement: string;
@@ -50,7 +51,14 @@ export const toQueueRow = (r: QueueDbRow): QueueRow => ({
   milestoneTitle: r.milestone_title,
   assessmentId: r.assessment_id,
   worksheetId: r.worksheet_id,
+  promptHow: promptHowOf(r.prompt),
 });
+
+/** How the item's prompt was chosen (PX3): null when it is built fresh. */
+function promptHowOf(prompt: string | null): "same" | "edited" | null {
+  if (!prompt) return null;
+  return (JSON.parse(prompt) as { how: "same" | "edited" }).how;
+}
 
 export interface LearnerRow {
   id: string;

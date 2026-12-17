@@ -1201,4 +1201,10 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE items ADD COLUMN record_id INTEGER;
   ALTER TABLE library_sources ADD COLUMN record_id INTEGER;
   `,
+  // 68 — the prompt chosen for a lesson or a roadmap built again (PX3, D137): "same as last time" or an edit, as JSON
+  // (how, the version it was taken from, the instructions and the request), kept with the queue item so that it is
+  // built with it after the app is started again. Null: built fresh.
+  `
+  ALTER TABLE lesson_queue ADD COLUMN prompt TEXT;
+  `,
 ];

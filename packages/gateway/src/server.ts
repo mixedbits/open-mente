@@ -28,6 +28,7 @@ import { geometryIn } from "./draw/geometry.ts";
 import { handleExplanations } from "./api/explanations.ts";
 import { handleConnections, type ConnectionsApiDeps } from "./api/connections.ts";
 import { handleRecords } from "./api/records.ts";
+import { handlePrompts } from "./api/prompts.ts";
 
 export const VERSION = "0.1.0";
 
@@ -150,6 +151,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (await handleExplanations(opts, req, res, url.pathname)) return;
     if (await handleConnections(opts, req, res, url.pathname)) return;
     if (await handleRecords(opts, req, res, url)) return;
+    if (await handlePrompts(opts, req, res, url)) return;
     if (await handleLearner(opts, req, res, url.pathname)) return;
     sendJson(res, 404, { ok: false, error: "not_found" });
     return;

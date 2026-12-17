@@ -174,11 +174,16 @@ export function plannerUserPrompt(opts: {
   for (const s of sources) {
     lines.push("", `--- ${s.title} (${s.kind}) ---`, s.text.trim(), `--- end of ${s.title} ---`);
   }
-  if (opts.feedback?.trim()) {
-    lines.push("", `The learner reviewed an earlier draft and asked for these changes: ${opts.feedback.trim()}`);
-  }
+  const feedback = feedbackLine(opts.feedback);
+  if (feedback) lines.push("", feedback);
   lines.push("", "Design the roadmap now. Reply with the JSON only.");
   return lines.filter((l) => l !== null).join("\n");
+}
+
+/** The changes the learner asked for in the draft there is, as the planner is told them; null when none. */
+export function feedbackLine(feedback: string | null | undefined): string | null {
+  if (!feedback?.trim()) return null;
+  return `The learner reviewed an earlier draft and asked for these changes: ${feedback.trim()}`;
 }
 
 export function repairPrompt(previous: string, problems: string[]): string {

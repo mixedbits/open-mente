@@ -256,6 +256,22 @@ export function estimatePlan(ctx: EstimateContext, materialChars = 0): Promise<E
   return estimateParts(ctx, [{ purpose: "plan", calls: materialChars ? [1, 3] : PLAN_CALLS, ...(materialChars ? { extraInput: Math.ceil(materialChars / 4) } : {}) }]);
 }
 
+/** Building a roadmap once with a prompt of a known length (PX3): its input counted from that length. */
+export function estimatePlanPrompt(ctx: EstimateContext, inputTokens: number): Promise<Estimate> {
+  return estimateParts(ctx, [{ purpose: "plan", calls: PLAN_CALLS, wholeInput: inputTokens }]);
+}
+
+/** A lesson built with a writer's prompt of a known length (PX3): a study session, as `estimateSession`, its lesson's input counted from that length. */
+export function estimateSessionWithLesson(ctx: EstimateContext, lessonInputTokens: number): Promise<Estimate> {
+  const { calls, calibrated } = sessionCalls(ctx);
+  const parts = Object.entries(calls).map(([purpose, c]) => {
+    const part: Part = { purpose: purpose as Part["purpose"], calls: c! };
+    if (purpose === "lesson") part.wholeInput = lessonInputTokens;
+    return part;
+  });
+  return estimateParts(ctx, parts, [1, 1], calibrated);
+}
+
 /**
  * Preparing and running study sessions. One session spans its fewest to most calls per job; over
  * many sessions those even out, so a run of sessions uses the expected (middle) count per job.

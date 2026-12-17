@@ -8,6 +8,7 @@ import type { ConceptHistory, MixUpGroup, NextStep, ScoreWorking } from "./insig
 import { changeRoadmap, type RoadmapChange } from "./roadmap-change.ts";
 import type { CardView, ConceptInput, ConceptView, ExtensionView, Goal, GoalInput, GoalPatch, ItemRow, JournalEntry, Learner, MilestoneView, PlanView, Profile, QueueRow, QueueState, SessionRow, SessionStatus, SourceView, TargetLevel, WorksheetRow, WorksheetHeader } from "./store-types.ts";
 import type { StoreContext } from "./store/context.ts";
+import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 import * as learners from "./store/learners.ts";
 import * as sameAs from "./store/same-as.ts";
 import * as goals from "./store/goals.ts";
@@ -674,6 +675,16 @@ export class Store {
   /** A lesson in the queue that is built again takes the focus now asked for (QF1); null: none. */
   setQueueItemFocus(id: string, context: string | null): void {
     queue.setQueueItemFocus(this.#ctx, id, context);
+  }
+
+  /** The prompt the item is to be built with (PX3): one chosen, or none for a fresh one. */
+  setQueueItemPrompt(id: string, prompt: ChosenPrompt | null): void {
+    queue.setQueueItemPrompt(this.#ctx, id, prompt);
+  }
+
+  /** The prompt chosen for the item (PX3); null when it is built fresh. */
+  queueItemPrompt(id: string): ChosenPrompt | null {
+    return queue.queueItemPrompt(this.#ctx, id);
   }
 
   /**
