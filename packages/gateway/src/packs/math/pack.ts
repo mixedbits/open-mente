@@ -2,6 +2,7 @@ import type { Config } from "../../config.ts";
 import type { ModelTarget, Streamer } from "../../models/runtime.ts";
 import type { ConceptView, Goal } from "../../state/store.ts";
 import type { Verifier } from "../../verify/verifier.ts";
+import { figureFault } from "../../draw/figure-check.ts";
 import { generateItems, type PracticeProgress } from "../generate.ts";
 import { gradeChoice, keyCheckOnlyChoices, shuffleChoice, verifyChoice, type ChoiceItem } from "../choice.ts";
 import type { GradeResult, Pack } from "../types.ts";
@@ -99,6 +100,9 @@ export const mathPack: Pack<MathItem> = {
   needsVerifier: true,
   async verify(item, ctx) {
     if (!ctx.verifier) return { reason: "the math checker isn't available" };
+    // A figure in the problem must agree with what it states (GM3), as its answer must be proved.
+    const figure = figureFault(item.prompt);
+    if (figure) return { reason: figure };
     if (item.type === "choice") return verifyMathChoice(ctx.verifier, item);
     const reason = await verifyItem(ctx.verifier, item);
     return reason ? { reason } : { item };
