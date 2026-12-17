@@ -1,4 +1,5 @@
 import { DRAWINGS_MAX, drawingsIn, type Drawn } from "../draw/drawings.ts";
+import { geometryIn } from "../draw/geometry.ts";
 import { mathEnd, plainDollars } from "./inline-math.ts";
 import type { DrawMath, DrawnMath } from "./math.ts";
 
@@ -190,7 +191,14 @@ export function readMarkdown(text: string, draw: DrawMath = () => null): Block[]
     blocks.push(...readProse(parts[i] ?? "", draw));
     if (i + 2 >= parts.length) continue;
     const fenced = parts[i + 2] ?? "";
-    if ((parts[i + 1] ?? "").toLowerCase() !== "draw") {
+    const language = (parts[i + 1] ?? "").toLowerCase();
+    if (language === "geometry") {
+      // A geometry figure (GM1), drawn by code; one that can't be drawn is shown as written.
+      const figure = geometryIn(fenced);
+      blocks.push(figure ? { kind: "drawing", drawing: figure } : { kind: "code", text: fenced.replace(/\n$/, "") });
+      continue;
+    }
+    if (language !== "draw") {
       blocks.push({ kind: "code", text: fenced.replace(/\n$/, "") });
       continue;
     }

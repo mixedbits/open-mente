@@ -2,6 +2,7 @@ import { z } from "zod";
 import { loadConfig } from "../config.ts";
 import { chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
+import { drawsGeometry } from "../session/subject-fit.ts";
 import { tutorBrief } from "../standing/transcript.ts";
 import { notesPrompt } from "../notes/notes.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -44,7 +45,7 @@ function tutorInstructions(store: Store, goal: Goal, concept: Concept | null): s
   const conceptId = concept?.id ?? null;
   const aboutLearner = [tutorBrief(store, goal, conceptId), notesPrompt(store, goal, conceptId)].filter(Boolean).join("\n\n");
   return [
-    tutorSystemPrompt(goal, concept?.title ?? null, null, aboutLearner || null),
+    tutorSystemPrompt(goal, concept?.title ?? null, null, aboutLearner || null, { geometry: drawsGeometry(goal, concept) }),
     "The learner is practising problems, outside a lesson. For a problem they are working on, give a hint or a guiding question; don't work it out for them or give its answer.",
   ].join("\n");
 }
@@ -64,7 +65,7 @@ function openCheckQuestions(store: Store, goal: Goal, assessmentId: string): str
 function checkTutorInstructions(store: Store, goal: Goal, questions: string[]): string {
   const aboutLearner = [tutorBrief(store, goal, null), notesPrompt(store, goal, null)].filter(Boolean).join("\n\n");
   return [
-    tutorSystemPrompt(goal, null, null, aboutLearner || null),
+    tutorSystemPrompt(goal, null, null, aboutLearner || null, { geometry: drawsGeometry(goal, null) }),
     "The learner is taking a check of what they have learned (one answer to each question, no hints). You may explain the ideas of the subject in general and remind them of a definition they ask about.",
     checkQuestionsRule(questions),
   ].join("\n");

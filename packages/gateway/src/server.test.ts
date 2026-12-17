@@ -44,6 +44,14 @@ describe("gateway", () => {
     expect(((await (await fetch(`${base}/api/drawings`)).json()) as { drawings: unknown[] }).drawings).toEqual([]);
   });
 
+  it("draws a geometry block (GM1), and nothing for one it can't draw", async () => {
+    const block = "A = (0, 0)\nB = (4, 0)\nC = (0, 3)\npolygon A B C\nside A B: 4 cm";
+    const { drawing } = (await (await fetch(`${base}/api/drawings/geometry?block=${encodeURIComponent(block)}`)).json()) as { drawing: { svg: string; alt: string } };
+    expect(drawing.svg.startsWith("<svg ")).toBe(true);
+    expect(drawing.alt).toContain("AB = 4 cm");
+    expect(((await (await fetch(`${base}/api/drawings/geometry?block=${encodeURIComponent("<script>")}`)).json()) as { drawing: unknown }).drawing).toBeNull();
+  });
+
   it("returns JSON 404 for unknown API routes", async () => {
     const res = await fetch(`${base}/api/nope`);
     expect(res.status).toBe(404);

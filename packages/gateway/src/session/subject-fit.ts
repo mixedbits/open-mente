@@ -13,6 +13,8 @@ export interface SubjectFit {
   quantitative: boolean;
   vectors: boolean;
   graphs: boolean;
+  /** Geometry figures: shapes, solids, constructions (GM1). */
+  geometry: boolean;
   /** Ten-frames, number lines, fraction bars and the like. */
   counting: boolean;
   /** Works of art to show. */
@@ -22,6 +24,8 @@ export interface SubjectFit {
 const QUANTITATIVE = /\b(?:math\w*|algebra|calculus|geometry|statistic\w*|probabilit\w*|engineering|financ\w*|accounting|econom\w*|physics|chemistry|quantitative|numerical|calculat\w*|graphs?|curves?|equations?|formulas?)\b/i;
 const VECTORS =
   /\b(?:vectors?|matri(?:x|ces)|linear (?:algebra|maps?|transformations?|combinations?|independence|systems?)|eigen\w*|determinants?|span|basis|bases|subspaces?|orthogonal\w*|projections?|(?:dot|cross|inner) products?|gradients?|jacobians?|hessians?|divergence|curl|multivariable|forces?|free-body|newton\w*|velocit\w*|accelerat\w*|displacements?|momentum|torques?|projectiles?|electric|magnetic|fields?|planes?|three-dimensional|3d|complex numbers?|components?|kinematics|two dimensions|2d|equilibrium|circular motion|markov|transition matri\w*|row (?:reduction|echelon)|gaussian elimination|transformations?|coordinate plane|ordered pairs?|plot\w*|points?)\b/i;
+const GEOMETRY =
+  /\b(?:geometr\w*|shapes?|triangles?|rectangles?|squares?|circles?|polygons?|quadrilaterals?|parallelograms?|trapezo\w*|rhomb\w*|pentagons?|hexagons?|octagons?|angles?|perimeters?|areas?|volumes?|circumferences?|radius|radii|diameters?|arcs?|chords?|tangents?|sectors?|prisms?|cylinders?|cones?|spheres?|hemispheres?|pyramids?|cubes?|cuboids?|solids?|nets?|polyhedr\w*|tetrahedr\w*|pythagor\w*|congruen\w*|similar(?:ity)?|symmetr\w*|reflections?|rotations?|translations?|dilations?|transformations?|parallel|perpendicular|bisect\w*|constructions?|compass|inscribed|circumscribed|incircle|circumcircle|centroid|trigonometr\w*|sines?|cosines?|unit circle|conics?|ellipses?|parabolas?|hyperbol\w*|euclid\w*|non-euclidean|poincar\w*|tessellat\w*|tilings?|loci|locus|coordinate geometry|distance formula|midpoints?)\b/i;
 const COUNTING =
   /\b(?:count\w*|add(?:ing|ition)|subtract\w*|tak(?:e|ing) away|multipl\w*|divi(?:de|ding|sion)|fractions?|place value|number lines?|integers?|negative numbers?|whole numbers?|arithmetic|like terms|percent\w*|ratios?|decimals?|factor(?:s|ing)?|quadratics?)\b/i;
 const ART = /\b(?:arts?|artists?|artworks?|paint\w*|sculpt\w*|architect\w*|drawing|photograph\w*|museums?|aesthetic\w*|visual|illustrat\w*|renaissance|baroque|impressionis\w*|modernis\w*|gothic|cathedrals?|temples?|pyramids?|monuments?|statues?|mosaics?|frescos?|pottery|ceramics|posters?|portraits?|buildings?|drawings?)\b/i;
@@ -38,8 +42,14 @@ export function subjectFit(goal: Pick<Goal, "statement" | "language" | "audience
     quantitative,
     vectors: quantitative && pastK2 && says(VECTORS),
     graphs: quantitative && pastK2,
+    geometry: quantitative && says(GEOMETRY),
     // At school up to grade 8 any math may use them; past that, only a concept about such things.
     counting: pack === "math" && ((band !== null && band !== "912") || says(COUNTING)),
     artworks: pack === "visual-art" || ((pack === "history" || pack === "general" || pack === "writing") && says(ART)),
   };
+}
+
+/** Whether a tutor draws geometry figures: its concept is about geometry, or, with no concept, its goal is. */
+export function drawsGeometry(goal: Pick<Goal, "statement" | "language" | "audienceGrade">, concept: Pick<ConceptView, "pack" | "title" | "masteryCriteria"> | null): boolean {
+  return subjectFit(goal, concept ?? { pack: "general", title: "", masteryCriteria: "" }).geometry;
 }
