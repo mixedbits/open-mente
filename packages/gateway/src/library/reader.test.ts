@@ -141,6 +141,12 @@ describe("the reader (RD1)", () => {
     expect(store.db.all("SELECT seq FROM snapshot_images WHERE source_id = ?", source.id)).toHaveLength(1);
   });
 
+  it("keeps a figure put in with <object>, as arXiv's drawings are", () => {
+    const figure = '<figure><object type="image/svg+xml" data="/fig3.svg" width="300"></object><figcaption>Figure 3: attention.</figcaption></figure>';
+    const a = extractArticle(PAGE.replace("<h2>The key fact</h2>", `${figure}<h2>The key fact</h2>`), "https://www.example.org/posts/symmetric");
+    expect(a.blocks).toContainEqual({ type: "figure", text: "", src: "https://www.example.org/fig3.svg" });
+  });
+
   it("reads a page in the encoding it names for itself, and stops at the size limit however much is sent", async () => {
     const latin = Buffer.from(`<html><head><meta charset="windows-1252"><title>Café</title></head><body><p>café</p></body></html>`, "latin1");
     const html = await fetchPage("https://x.test/a", async () => new Response(latin, { headers: { "content-type": "text/html" } }));

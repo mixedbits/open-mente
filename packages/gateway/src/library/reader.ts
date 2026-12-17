@@ -269,6 +269,16 @@ function keepTablesWithHeaders(document: Document): void {
   }
 }
 
+/** A picture put in with <object> (arXiv's drawings) is a picture: Readability would drop it. */
+function objectsAsPictures(document: Document): void {
+  for (const object of document.querySelectorAll('object[type^="image/"][data]')) {
+    const img = document.createElement("img");
+    img.setAttribute("src", object.getAttribute("data")!);
+    img.setAttribute("alt", object.getAttribute("aria-label") ?? "");
+    object.replaceWith(img);
+  }
+}
+
 /** The readable article in a page's HTML (Readability), or an error the learner can act on. */
 export function extractArticle(html: string, url: string): Article {
   if (isTooTangled(html)) throw new ReaderError("That page can't be read here: it has too many parts, or they are nested too deep. Open it in your browser and paste its text instead.");
@@ -283,6 +293,7 @@ export function extractArticle(html: string, url: string): Article {
   try {
     removeHidden(document as unknown as Page);
     keepTablesWithHeaders(document as unknown as Document);
+    objectsAsPictures(document as unknown as Document);
     parsed = new Readability(document as unknown as Document, { charThreshold: 200 }).parse();
   } catch {
     parsed = null; // not a page it can read (an empty reply, say): the message below says what to do
