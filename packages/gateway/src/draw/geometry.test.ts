@@ -183,4 +183,20 @@ describe("geometry figures made by code (GD1)", () => {
     const blocks = readMarkdown("Find the area.\n\n```geometry\nA = (0, 0)\nB = (4, 0)\nC = (0, 3)\npolygon A B C\nside A B: 4 cm\n```\n\n```geometry\nnothing here\n```", () => null);
     expect(blocks.map((b) => b.kind)).toEqual(["paragraph", "drawing", "code"]);
   });
+
+  it("reads a long line of spaces at once, and leaves it out (review of GD1)", () => {
+    const started = performance.now();
+    for (const line of [`A = (${" ".repeat(3000)}x`, `A = (1,${" ".repeat(3000)}`, `text (${" ".repeat(3000)}x: a`, `A ${" ".repeat(3000)}= (1, 2)`]) expect(geometryIn(`B = (0, 0)\nC = (1, 0)\n${line}\nsegment B C`)).not.toBeNull();
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("plots points on axes alone, draws a whole-turn sector, and keeps a small figure's size (review of GD1)", () => {
+    expect(geometryIn("A = (2, 3)\nB = (-1, 4)\naxes")).not.toBeNull();
+    expect(geometryIn("A = (2, 3)")).toBeNull();
+    expect(geometryIn("O = (0, 0)\nsector O radius 3 from 0° to 360°")!.svg).toContain("<circle");
+    const small = (extra: string) => geometryIn(`A = (0, 0)\nB = (0.3, 0)\nC = (0, 0.3)\npolygon A B C${extra}`)!.width;
+    expect(small("\nbisector B A C")).toBe(small(""));
+    // A point moved out of the disk after its hyperbolic line was read: the line isn't drawn.
+    expect(geometryIn("A = (0.5, 0)\nB = (0, 0.5)\ngeodesic line A B\nA = (5, 5)")!.alt).not.toContain("NaN");
+  });
 });

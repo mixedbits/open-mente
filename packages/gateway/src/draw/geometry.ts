@@ -33,11 +33,15 @@ export const GEOMETRY_HELP =
   'The app draws geometry figures for you, exactly, as a textbook would: put a fenced block with the language "geometry" on lines of its own where the figure should appear, one figure a block, like this:\n```geometry\ntitle: A trapezoid\nA = (0, 0)\nB = (8, 0)\nC = (6, 4)\nD = (2, 4)\npolygon A B C D shaded\nside A B: 8 cm\nheight D to A B: 4 cm\n```\n' +
   "Plane figures are drawn to scale from their points, one statement a line. Points are capital letters (with a digit or ' after: A1, A'): `A = (0, 0)`, or constructed: `M = midpoint A B` · `F = foot C on A B` · `P = intersection A B and C D` (of the lines) · `P = intersection A B and circle O` (add `2` for the other point) · `G = centroid A B C` (also `circumcenter`, `incenter`, `orthocenter`) · `P = on circle O at 30°` · `P = along A B at 0.25` · `A' = reflect A over B C` (or `over O`, a point) · `A' = rotate A about O by 90°` · `A' = translate A by (3, 1)` · `A' = dilate A from O by 2`; add `hidden` to use a point without showing it. " +
   "Then: `polygon A B C D` · `regular 6 centre O radius 3` (add `named A B C D E F` to name its vertices) · `segment A B` · `ray A B` · `line A B` (across the figure) · `circle O radius 3` · `circle O through A` · `circle through A B C` · `incircle A B C` · `arc O from A to B` (counterclockwise) · `sector O radius 3 from 0° to 90°` · `tangent to circle O at A` · `bisector A B C` (of the angle at B) · `perpendicular bisector A B` · `perpendicular to A B through C` · `parallel to A B through C` · `ellipse O radii 4 2` (add `rotated 30°`) · `hyperbola O radii 2 1` · `parabola vertex V a 0.5` (y = a·x² from V; a negative opens down). Add `shaded` to fill a polygon, circle or ellipse, `dashed` to any line or circle. " +
-  "Marks: `side A B: 8 cm` (a length or name beside a side) · `height D to A B: 4 cm` (dashed perpendicular with its right angle) · `angle A B C: 60°` (an arc at B, the middle letter; the label can be a letter) · `right angle A B C` · `equal A B, C D` (tick marks; a second `equal` line gets two ticks) · `parallel A B, D C` (arrows) · `radius O: 3 cm` or `diameter O: 6 cm` (drawn in the circle at O; add `at 45°` to turn it) · `text (2, 1): A = 12 cm²`. Add `axes` (and `grid`) for a figure on coordinates; without them there are none. `poincare disk` draws the unit disk, and `geodesic A B` the hyperbolic line through two points in it. " +
+  "Marks: `side A B: 8 cm` (a length or name beside a side) · `height D to A B: 4 cm` (dashed perpendicular with its right angle) · `angle A B C: 60°` (an arc at B, the middle letter; the label can be a letter) · `right angle A B C` · `equal A B, C D` (tick marks; a second `equal` line gets two ticks) · `parallel A B, D C` (arrows) · `radius O: 3 cm` or `diameter O: 6 cm` (drawn in the circle at O; `radius O at 45°: 3 cm` turns it) · `text (2, 1): A = 12 cm²`. Add `axes` and, if wanted, `grid` for a figure on coordinates (points alone can then be plotted); without them there are none. `poincare disk` draws the unit disk; `geodesic A B` draws the hyperbolic segment between two points inside it, and `geodesic line A B` the whole hyperbolic line through them. " +
   "Solids, in perspective with hidden edges dashed, from dimensions that are numbers (an optional unit at the end) or single letters (then drawn in typical proportions): `box 5 by 3 by 2 cm` (length by width by height) · `cube 3 cm` · `cylinder radius 2 height 5 cm` · `cone radius 2 height 4 cm` · `frustum radii 3 2 height 4 cm` · `sphere radius 3 cm` · `hemisphere radius 3 cm` · `prism base 4 height 3 length 6 cm` (a triangular prism) · `pyramid base 4 height 5 cm` (square base) · `tetrahedron 3 cm` · `octahedron 3 cm` · `net cube 2 cm` · `net box 4 by 3 by 2 cm` (unfolded, with lengths). Up to 3 solids a block, side by side, beside any plane figure. " +
   "Labels are short (up to 24 characters: letters, numbers, units, °, ², ³, =, +, −, ×, /, π, √, ?). The figure is drawn to scale from your numbers, so make them agree with what you state; what you write about a figure must be true of it. A line the app can't read is left out, and nothing else can go in a geometry block.";
 
 const LINES_MAX = 60;
+/** The longest statement read: the longest the grammar needs is under 120 characters. */
+const LINE_MAX = 200;
+/** The longest block read. */
+const BLOCK_MAX = 6000;
 const POINTS_MAX = 40;
 const SOLIDS_MAX = 3;
 const COORD_MAX = 1000;
@@ -118,12 +122,14 @@ function deg(word: string | undefined): number | null {
   return m ? Number(m[1]) : null;
 }
 
-/** "(x, y)" read as a point. */
+/** "(x, y)" read as a point. (Split, not matched by a pattern: a pattern here can take seconds on a line of spaces.) */
 function pair(textIn: string): Pt | null {
-  const m = /^\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*\)$/.exec(textIn.trim());
-  const x = num(m?.[1]);
-  const y = num(m?.[2]);
-  return x !== null && y !== null ? [x, y] : null;
+  const t = textIn.trim();
+  if (!t.startsWith("(") || !t.endsWith(")")) return null;
+  const parts = t.slice(1, -1).split(",");
+  if (parts.length !== 2) return null;
+  const [x, y] = parts.map((p) => num(p.trim()));
+  return x !== null && x !== undefined && y !== null && y !== undefined ? [x, y] : null;
 }
 
 const sub = (a: Pt, b: Pt): Pt => [a[0] - b[0], a[1] - b[1]];
@@ -344,7 +350,7 @@ function pairsOf(textIn: string): [string, string][] | null {
 function readLine(raw: string, r: Reading): void {
   const fig = r.fig;
   const lineText = raw.trim();
-  if (!lineText) return;
+  if (!lineText || lineText.length > LINE_MAX) return;
   const title = /^title:\s*(.+)$/i.exec(lineText);
   if (title) {
     fig.title = cleanTitle(title[1]!);
@@ -352,7 +358,7 @@ function readLine(raw: string, r: Reading): void {
   }
   const lower = lineText.toLowerCase();
   if (lower === "axes" || lower === "grid" || lower === "axes and grid" || lower === "grid and axes") {
-    fig.axes = true;
+    if (lower.includes("axes")) fig.axes = true;
     if (lower.includes("grid")) fig.grid = true;
     return;
   }
@@ -450,9 +456,10 @@ function readLine(raw: string, r: Reading): void {
   } else if (key === "bisector" && words.length === 4) {
     const [a, o, c] = [P(words[1]), P(words[2]), P(words[3])];
     if (a && o && c) {
-      const d = add(unit(sub(a, o)), unit(sub(c, o)));
+      const d = unit(add(unit(sub(a, o)), unit(sub(c, o))));
+      const arm = Math.min(len(sub(a, o)), len(sub(c, o)));
       const name = `_bis${fig.items.length}`;
-      fig.points.set(name, add(o, len(d) > 1e-9 ? d : perp(sub(a, o))));
+      fig.points.set(name, add(o, mul(len(d) > 1e-9 && arm > 0 ? d : unit(perp(sub(a, o))), arm || 1)));
       fig.hidden.add(name);
       fig.items.push({ kind: "ray", a: words[2]!, b: name, style });
     }
@@ -499,12 +506,18 @@ function cleanTitle(raw: string): string {
   return /^[\p{L}\p{N} .,°′″'²³=+\-−×·/()π√≈%:?!–—]+$/u.test(t) ? t : "";
 }
 
+/** Whether there is a plane figure to draw: something drawn, the disk, or points on axes or a grid. */
+function hasPlane(fig: Figure): boolean {
+  const pointsShown = [...fig.points.keys()].some((n) => !fig.hidden.has(n) && !n.startsWith("_"));
+  return fig.items.length > 0 || fig.disk || ((fig.axes || fig.grid) && pointsShown);
+}
+
 /** A geometry block read into a figure, or null when there is nothing in it to draw. */
 export function parseGeometry(block: string): Figure | null {
   const fig: Figure = { title: "", points: new Map(), hidden: new Set(), items: [], solids: [], axes: false, grid: false, disk: false };
   const reading: Reading = { fig, circles: new Map(), groups: { equal: 0, parallel: 0 } };
-  for (const l of block.split("\n").slice(0, LINES_MAX)) readLine(l, reading);
-  if (!fig.items.length && !fig.solids.length && !fig.disk) return null;
+  for (const l of block.slice(0, BLOCK_MAX).split("\n").slice(0, LINES_MAX)) readLine(l, reading);
+  if (!hasPlane(fig) && !fig.solids.length) return null;
   return fig;
 }
 
@@ -532,8 +545,11 @@ const segmentSvg = (a: Pt, b: Pt, o: Stroke = {}) =>
   `<line x1="${r1(a[0])}" y1="${r1(a[1])}" x2="${r1(b[0])}" y2="${r1(b[1])}" stroke="${o.colour ?? INK}" stroke-width="${o.width ?? 1.8}" stroke-linecap="round"${o.dashed ? ' stroke-dasharray="5 4"' : ""}/>`;
 const pathSvg = (d: string, o: Stroke = {}) =>
   `<path d="${d}" fill="${o.fill ?? "none"}" stroke="${o.colour ?? INK}" stroke-width="${o.width ?? 1.8}" stroke-linejoin="round" stroke-linecap="round"${o.dashed ? ' stroke-dasharray="5 4"' : ""}/>`;
-const textSvg = (at: Pt, s: string, anchor: "start" | "middle" | "end" = "middle", o: { size?: number; weight?: number; colour?: string } = {}) =>
-  `<text x="${r1(at[0])}" y="${r1(at[1])}" font-size="${o.size ?? 13}" font-weight="${o.weight ?? 400}" fill="${o.colour ?? INK}" text-anchor="${anchor}" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" ${FONT}>${esc(s)}</text>`;
+/** Text, over a white halo of itself so it reads across lines and fills. The halo is a text of its own underneath: PDFs don't honour `paint-order`. */
+function textSvg(at: Pt, s: string, anchor: "start" | "middle" | "end" = "middle", o: { size?: number; weight?: number; colour?: string } = {}): string {
+  const common = `x="${r1(at[0])}" y="${r1(at[1])}" font-size="${o.size ?? 13}" font-weight="${o.weight ?? 400}" text-anchor="${anchor}" ${FONT}`;
+  return `<text ${common} fill="#ffffff" stroke="#ffffff" stroke-width="3" stroke-linejoin="round">${esc(s)}</text><text ${common} fill="${o.colour ?? INK}">${esc(s)}</text>`;
+}
 const dotSvg = (p: Pt, r = 2.4, fill = INK) => `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="${r}" fill="${fill}"/>`;
 
 /** A label set off from a point in a direction (on the page, y down), anchored so it reads away from the point. */
@@ -598,7 +614,7 @@ function conicRuns(it: Extract<Item, { kind: "conic" | "parabola" }>, fig: Figur
     return [run];
   }
   // A hyperbola, out to where it is `reach` from its centre.
-  const top = Math.acosh(Math.max(1.5, reach / it.a));
+  const top = Math.max(1, Math.min(Math.acosh(Math.max(1.5, reach / it.a)), Math.asinh(reach / it.b)));
   const branch = (sign: number) => {
     const run: Pt[] = [];
     for (let i = 0; i <= 60; i++) {
@@ -669,7 +685,7 @@ function drawPlane(fig: Figure, room: Pt): { body: string; size: Pt; words: stri
   if (!xs.length) return { body: "", size: [0, 0], words: [] };
   let [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   // A little room around a figure on axes, and some extent for a figure that is only a line.
-  if (fig.axes) [minX, maxX, minY, maxY] = [Math.floor(minX - 0.5), Math.ceil(maxX + 0.5), Math.floor(minY - 0.5), Math.ceil(maxY + 0.5)];
+  if (fig.axes || fig.grid) [minX, maxX, minY, maxY] = [Math.floor(minX - 0.5), Math.ceil(maxX + 0.5), Math.floor(minY - 0.5), Math.ceil(maxY + 0.5)];
   const spanX = Math.max(maxX - minX, (maxY - minY) * 0.25, 1e-3);
   const spanY = Math.max(maxY - minY, spanX * 0.25, 1e-3);
   [maxX, maxY] = [minX + spanX, minY + spanY];
@@ -776,7 +792,9 @@ function drawPlane(fig: Figure, room: Pt): { body: string; size: Pt; words: stri
       const s = add(c, [r * Math.cos(rad(it.from)), -r * Math.sin(rad(it.from))]);
       const e = add(c, [r * Math.cos(rad(it.to)), -r * Math.sin(rad(it.to))]);
       const sweep = (((it.to - it.from) % 360) + 360) % 360 || 360;
-      fills.push(pathSvg(`M${xy(c)} L${xy(s)} A${r1(r)} ${r1(r)} 0 ${sweep > 180 ? 1 : 0} 0 ${xy(e)} Z`, { fill: SOFT }));
+      // A whole turn is a disk: an arc that ends where it starts draws nothing.
+      if (sweep >= 360) fills.push(`<circle cx="${r1(c[0])}" cy="${r1(c[1])}" r="${r1(r)}" fill="${SOFT}" stroke="${INK}" stroke-width="1.8"/>`);
+      else fills.push(pathSvg(`M${xy(c)} L${xy(s)} A${r1(r)} ${r1(r)} 0 ${sweep > 180 ? 1 : 0} 0 ${xy(e)} Z`, { fill: SOFT }));
       if (it.label) {
         const half = rad(it.from + sweep / 2);
         labels.push(textSvg([c[0] + r * 0.55 * Math.cos(half), c[1] - r * 0.55 * Math.sin(half) + 4.5], it.label));
@@ -791,6 +809,8 @@ function drawPlane(fig: Figure, room: Pt): { body: string; size: Pt; words: stri
       words.push(it.kind === "parabola" ? `a parabola with vertex ${it.vertex}` : `${it.shape === "ellipse" ? "an ellipse" : "a hyperbola"} centred at ${it.centre}`);
     } else if (it.kind === "geodesic") {
       const [a, b] = [fig.points.get(it.a)!, fig.points.get(it.b)!];
+      // A point moved out of the disk after the line was read has no hyperbolic line.
+      if (len(a) >= 1 || len(b) >= 1) continue;
       const g = geodesic(a, b);
       const look = { colour: ACCENT, dashed: st.dashed, width: 2 };
       if (g.kind === "segment") {
@@ -1119,7 +1139,7 @@ function placeSolid(s: Solid, room: Pt): { body: string; size: Pt; alt: string }
 export function geometrySvg(fig: Figure): Drawn {
   const parts: { body: string; size: Pt }[] = [];
   const alts: string[] = [];
-  if (fig.items.length || fig.disk) {
+  if (hasPlane(fig)) {
     const plane = drawPlane(fig, fig.solids.length ? [380, 320] : [460, 360]);
     if (plane.body) {
       parts.push(plane);
