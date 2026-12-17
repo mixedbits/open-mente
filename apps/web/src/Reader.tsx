@@ -8,7 +8,7 @@ import { selectionText } from "./selection.ts";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
 import { OriginalPage, type PageNote } from "./OriginalPage.tsx";
-import { keepOpeningAs, lettersOfCopy, opensAsOriginal, quoteForFrame, sectionQuotes, wordsInCopy, type WindowPlace } from "./originalPage.ts";
+import { keepFullWidth, keepOpeningAs, lettersOfCopy, opensAsOriginal, opensFullWidth, quoteForFrame, sectionQuotes, wordsInCopy, type WindowPlace } from "./originalPage.ts";
 import { blockHolds, blockOfHighlight, ReaderTable, spanInTable } from "./ReaderTable.tsx";
 import type { Note, NoteSummary, Snapshot } from "./api.ts";
 
@@ -196,6 +196,8 @@ export function Reader({
   /** The page as it looks is asked for; it shows when the copy has it. */
   const [wantsOriginal, setWantsOriginal] = useState(opensAsOriginal);
   const original = wantsOriginal && !!data?.snapshot.original;
+  /** The original across the window's full width, not the page's column. */
+  const [fullWidth, setFullWidth] = useState(opensFullWidth);
   /** Where words were selected on the original that the saved copy doesn't have. */
   const [notInCopy, setNotInCopy] = useState<WindowPlace | null>(null);
   /** A note picked in the notebook beside the original: its passage is gone to. */
@@ -311,6 +313,11 @@ export function Reader({
   })();
   // Asked for from outside since: that wins over a note picked earlier.
   useEffect(() => setAskedNote(null), [goto?.seq, find]);
+  function widen(full: boolean) {
+    setFullWidth(full);
+    keepFullWidth(full);
+  }
+
   function show(asOriginal: boolean) {
     setWantsOriginal(asOriginal);
     keepOpeningAs(asOriginal);
@@ -371,11 +378,16 @@ export function Reader({
   const when = published(snapshot.published);
   const at = (i: number) => (i === found && !(goto && goto.block !== null) ? "reader-found" : undefined);
   return (
-    <section className={`page reader ${notes.open ? "with-notes" : ""} ${original ? "as-original" : ""}`}>
+    <section className={`page reader ${notes.open ? "with-notes" : ""} ${original ? "as-original" : ""} ${original && fullWidth ? "full-width" : ""}`}>
       <div className="page-head">
         <div className="head-row">
           {!embedded && <button type="button" className="btn ghost small" onClick={onBack}>← Back</button>}
           {snapshot.original && <ViewSwitch original={original} onPick={show} />}
+          {original && (
+            <button type="button" className="btn ghost small" onClick={() => widen(!fullWidth)}>
+              {fullWidth ? "Narrow" : "Full width"}
+            </button>
+          )}
           <span className="row-end">
             {!embedded && highlights.length > 0 && <button type="button" className="btn ghost small" onClick={onNotebooks}>{highlights.length === 1 ? "1 highlight" : `${highlights.length} highlights`} in your notebook</button>}
             {source.url && <a className="btn ghost small" href={source.url} target="_blank" rel="noreferrer noopener">Open on the web</a>}

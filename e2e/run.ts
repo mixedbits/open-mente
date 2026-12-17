@@ -3118,6 +3118,15 @@ try {
       // A link goes nowhere by itself: its address is shown, to open in the browser.
       await original.getByText("the full report").click();
       await page.locator(".original-address", { hasText: "/elsewhere" }).waitFor({ timeout: 10_000 });
+      await page.locator(".original-bar").getByRole("button", { name: "Close" }).click();
+      // OV6: the original can take the window's full width, and go back to the column.
+      const frameWidth = () => page.locator(".original-frame").evaluate((f) => f.getBoundingClientRect().width);
+      const narrow = await frameWidth();
+      await room.getByRole("button", { name: "Full width" }).click();
+      await page.waitForFunction((w) => (document.querySelector(".original-frame")?.getBoundingClientRect().width ?? 0) > w + 100, narrow, { timeout: 5_000 });
+      await shot(page, "15c3-space-original-full-width");
+      await room.getByRole("button", { name: "Narrow" }).click();
+      await page.waitForFunction((w) => Math.abs((document.querySelector(".original-frame")?.getBoundingClientRect().width ?? 0) - w) < 2, narrow, { timeout: 5_000 });
       await room.getByRole("tab", { name: "Reader" }).click();
       await room.locator(".reader-body p", { hasText: "why sleep after learning matters, paragraph 2" }).locator("mark").waitFor({ timeout: 10_000 });
       log("research: the page as it looks, its script off; a quote found on it, a passage noted from it and marked in the reader too, a link only shown");

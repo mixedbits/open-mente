@@ -1132,6 +1132,8 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 
 /* The page as it looks (OV3): in a frame of its own, which scrolls by itself. Its paper is white whatever the app's colours. */
 .reader.as-original { max-width: none; }
+/* Full width: the page's column (and a space around the reader) gives the original the whole window. */
+.main > .full-width, .main > :has(.reader.full-width) { max-width: none; }
 .reader-body[hidden] { display: none; }
 .original { display: grid; gap: 8px; }
 .original-frame { width: 100%; height: max(380px, calc(100vh - 150px)); border: 1px solid var(--line-strong); border-radius: var(--radius); background: #fff; color-scheme: light; }

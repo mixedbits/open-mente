@@ -214,3 +214,20 @@ export function keepOpeningAs(original: boolean): void {
     // No storage: each page opens in the reader.
   }
 }
+
+/** Whether the original is shown across the window's full width, kept for the window's life as Reader or Original is. */
+const FULL_WIDTH = "openmente.savedPageFullWidth";
+export function opensFullWidth(): boolean {
+  try {
+    return sessionStorage.getItem(FULL_WIDTH) === "yes";
+  } catch {
+    return false;
+  }
+}
+export function keepFullWidth(full: boolean): void {
+  try {
+    sessionStorage.setItem(FULL_WIDTH, full ? "yes" : "no");
+  } catch {
+    // No storage: each page opens at the column's width.
+  }
+}
