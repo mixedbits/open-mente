@@ -14,6 +14,25 @@ export function toHttp(err: unknown): never {
   throw err;
 }
 
+/** What a worksheet is asked for: its concepts, how many problems, a title, how they are worded. */
+export interface WorksheetRequest {
+  conceptIds: string[];
+  count: number;
+  title?: string | null;
+  wording?: string | null;
+}
+
+/**
+ * What a worksheet was asked for (PX4), as kept with it; for one made before that was kept, what it has: its
+ * concepts in order, as many problems as were asked for, its title, no wording.
+ */
+export function worksheetRequest(store: Store, w: WorksheetRow): WorksheetRequest {
+  const kept = store.db.get<{ request: string | null }>("SELECT request FROM worksheets WHERE id = ?", w.id)?.request;
+  if (kept) return JSON.parse(kept) as WorksheetRequest;
+  const conceptIds = [...new Set(w.itemIds.map((id) => store.item(id).conceptId))];
+  return { conceptIds, count: w.asked ?? w.itemIds.length, title: w.title, wording: null };
+}
+
 /** What the page shows of a worksheet: its problems as the practice page shows them (answers only once attempted), and how far it is done. */
 export function view(store: Store, w: WorksheetRow) {
   const goal = store.getGoal(w.goalId);
@@ -34,10 +53,16 @@ export function view(store: Store, w: WorksheetRow) {
     // The age band the page is laid out for (D101): the goal's grade as it is now.
     band: bandOf(goal.audienceGrade)?.id ?? null,
     concepts: [...new Set(rows.map((r) => r.conceptId))].map((id) => ({ id, title: titles.get(id) ?? "" })),
+    /** What **Make it again** asks for (PX4): how many concepts and problems, for its estimate. */
+    again: againSize(worksheetRequest(store, w)),
     items: rows.map((r) => ({ ...publicItem(r), concept: titles.get(r.conceptId) ?? "" })),
     // By first answers: the ones that count. A solution looked at before answering counts as not right.
     result: { problems: rows.length, answered: first.filter(Boolean).length, right: first.filter((a) => a?.kind === "answer" && a.correct).length },
   };
+}
+
+function againSize(request: WorksheetRequest): { concepts: number; count: number } {
+  return { concepts: request.conceptIds.length, count: request.count };
 }
 
 /** The note a worksheet's header can carry of whom it is written for: "Written for grade 4 (ages 9–10)"; null without a grade. */

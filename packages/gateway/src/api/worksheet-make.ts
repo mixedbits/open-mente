@@ -2,8 +2,9 @@ import { z } from "zod";
 import { loadConfig, type Config } from "../config.ts";
 import { sourceTextsFor } from "../library/library.ts";
 import { withBuildRecord } from "../models/build-record.ts";
+import { conceptPrompt, UNREADABLE_AFTER_EDIT, type ChosenPrompt, type PromptPair } from "../models/chosen-prompt.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
-import { generateItems } from "../packs/generate.ts";
+import { generateItems, isUnreadable, practicePrompt, promptWithKept } from "../packs/generate.ts";
 import { packFor } from "../packs/registry.ts";
 import type { BaseItem, PackContext } from "../packs/types.ts";
 import type { ArtLibrary } from "../art/library.ts";
@@ -60,6 +61,8 @@ interface WritingJob {
   body: MakeRequest;
   onProgress: (p: WorksheetProgress) => void;
   signal: AbortSignal;
+  /** Each concept's problem writer's prompt chosen for it (PX4, **Make it again**); none, fresh. */
+  prompt?: ChosenPrompt | null;
 }
 
 /**
@@ -84,21 +87,53 @@ export function conceptsForWorksheet(deps: Pick<WorksheetDeps, "store" | "verifi
   return concepts;
 }
 
+/** One concept's share: its problems, how many the checker turned down, and whether a reply couldn't be read at all. */
+interface WrittenShare {
+  problems: WrittenProblem[];
+  rejected: number;
+  unreadable: boolean;
+}
+
+/** The problems already made for a concept (in practice, a lesson or another worksheet): new ones aren't to repeat them. */
+function madeAlready(store: Store, conceptId: string): string[] {
+  return store.items(conceptId).map((r) => String((r.body as BaseItem).prompt ?? ""));
+}
+
+/**
+ * The prompt a part of a concept's share is written with, when one was chosen (PX4): as it is for the first part; for a
+ * later one, with the problems written so far named, not to be repeated.
+ */
+function partPrompt(chosen: PromptPair | null, written: readonly WrittenProblem[]): PromptPair | null {
+  if (!chosen) return null;
+  return promptWithKept(chosen, written.map((w) => w.item));
+}
+
 /** Write one concept's share of the problems; `rejected` is how many the checker turned down on the way. */
-async function writeShare(deps: WorksheetDeps, { goal, config, body, onProgress, signal }: WritingJob, concept: Concept, share: number): Promise<{ problems: WrittenProblem[]; rejected: number }> {
+async function writeShare(deps: WorksheetDeps, { goal, config, body, onProgress, signal, prompt }: WritingJob, concept: Concept, share: number): Promise<WrittenShare> {
   const { store } = deps;
   const pack = packFor(concept)!;
   const ctx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, art: deps.art, goal, signal, sourceTexts: sourceTextsFor(store, concept.id) };
   // New problems, not ones already made for this concept (in practice, a lesson or another worksheet).
-  const avoid = store.items(concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
+  const avoid = madeAlready(store, concept.id);
+  const chosen = conceptPrompt(prompt ?? null, concept.id);
   const problems: WrittenProblem[] = [];
   let rejected = 0;
+  let unreadable = false;
   // A concept's share is written a few at a time (a writer is asked for half as many again, and a reply holds 20 at most).
   let left = share;
   while (left > 0 && !signal.aborted) {
     const want = Math.min(WRITE_AT_ONCE, left);
-    const result = await generateItems(pack, ctx, { concept, count: want, difficulty: 2, avoid, ...(body.wording ? { wording: body.wording } : {}), onProgress: (p) => onProgress({ ...p, concept: concept.title }) });
+    const result = await generateItems(pack, ctx, {
+      concept,
+      count: want,
+      difficulty: 2,
+      avoid,
+      ...(body.wording ? { wording: body.wording } : {}),
+      onProgress: (p) => onProgress({ ...p, concept: concept.title }),
+      prompt: partPrompt(chosen, problems),
+    });
     rejected += result.rejected.length;
+    if (result.rejected.some(isUnreadable)) unreadable = true;
     for (const item of result.items) {
       problems.push({ conceptId: concept.id, pack: pack.id, item, model: result.model });
       avoid.push(item.prompt);
@@ -107,23 +142,41 @@ async function writeShare(deps: WorksheetDeps, { goal, config, body, onProgress,
     if (result.items.length === 0) break;
     left -= result.items.length;
   }
-  return { problems, rejected };
+  return { problems, rejected, unreadable };
+}
+
+/**
+ * Each concept's problem writer's prompt a worksheet asked for like this would send now (PX4), made without calling a
+ * model: what **Edit…** starts from; null for a concept whose pack gathers its material first (art).
+ */
+export function freshWorksheetPrompts(store: Store, goal: Goal, body: MakeRequest, concepts: Concept[]): Map<string, PromptPair | null> {
+  const shares = shareOut(body.count, concepts.length);
+  const prompts = new Map<string, PromptPair | null>();
+  for (const [i, concept] of concepts.entries()) {
+    const pack = packFor(concept)!;
+    const ctx = { goal, sourceTexts: sourceTextsFor(store, concept.id) };
+    const opts = { concept, count: Math.min(WRITE_AT_ONCE, shares[i]!), difficulty: 2, avoid: madeAlready(store, concept.id), ...(body.wording ? { wording: body.wording } : {}) };
+    prompts.set(concept.id, practicePrompt(pack, ctx, opts));
+  }
+  return prompts;
 }
 
 /** Write every concept's share, one concept after another. */
-async function writeProblems(deps: WorksheetDeps, job: WritingJob, concepts: Concept[]): Promise<{ made: WrittenProblem[]; rejected: number }> {
+async function writeProblems(deps: WorksheetDeps, job: WritingJob, concepts: Concept[]): Promise<{ made: WrittenProblem[]; rejected: number; unreadable: boolean }> {
   const shares = shareOut(job.body.count, concepts.length);
   // Kept here until every concept is written: nothing is stored unless the whole worksheet is made, so cancelling,
   // or a failure part-way, leaves no stray problems behind.
   const made: WrittenProblem[] = [];
   let rejected = 0;
+  let unreadable = false;
   for (const [i, concept] of concepts.entries()) {
     job.onProgress({ stage: "concept", concept: concept.title, done: i, total: concepts.length });
     const written = await writeShare(deps, job, concept, shares[i]!);
     made.push(...written.problems);
     rejected += written.rejected;
+    if (written.unreadable) unreadable = true;
   }
-  return { made, rejected };
+  return { made, rejected, unreadable };
 }
 
 /** The title asked for, or one from the concepts: the first one's, "and N more" when there are others. */
@@ -137,7 +190,12 @@ function worksheetTitle(body: MakeRequest, concepts: Concept[]): string {
 /** Store the problems as one worksheet. (Fewer than asked for is said on the worksheet, not hidden: the checker rejected the rest.) */
 async function storeWorksheet({ store, home }: WorksheetDeps, { goal, body }: WritingJob, concepts: Concept[], made: WrittenProblem[]): Promise<WorksheetRow> {
   const title = worksheetTitle(body, concepts);
-  const w = store.db.tx(() => store.createWorksheet(goal.id, title, made.map((m) => store.addItem(m.conceptId, m.pack, m.item.type, m.item, m.item.difficulty, m.model)), body.count));
+  const w = store.db.tx(() => {
+    const created = store.createWorksheet(goal.id, title, made.map((m) => store.addItem(m.conceptId, m.pack, m.item.type, m.item, m.item.difficulty, m.model)), body.count);
+    // What it was asked for, for **Make it again** (PX4).
+    store.db.run("UPDATE worksheets SET request = ? WHERE id = ?", JSON.stringify(body), created.id);
+    return created;
+  });
   await writeGoalWorkspace(store, home, goal.id);
   return w;
 }
@@ -150,22 +208,28 @@ async function storeWorksheet({ store, home }: WorksheetDeps, { goal, body }: Wr
 export async function writeWorksheet(deps: WorksheetDeps, job: WritingJob, concepts: Concept[]): Promise<{ worksheet: WorksheetRow; rejected: number } | null> {
   // Every step of writing it is recorded (PX2), and kept with it once it is saved.
   const built = await withBuildRecord(() => writeProblems(deps, job, concepts));
-  const { made, rejected } = built.value;
+  const { made, rejected, unreadable } = built.value;
   if (job.signal.aborted) return null;
+  // After an edit to the prompt, answers that couldn't be read say the edit may be why (PX4).
+  if (made.length === 0 && unreadable && job.prompt?.how === "edited") throw new Error(UNREADABLE_AFTER_EDIT.worksheet);
   if (made.length === 0) throw new NothingMadeError();
   const worksheet = await storeWorksheet(deps, job, concepts, made);
-  keepRecord(deps.store.db, { kind: "worksheet", goalId: job.goal.id, subject: worksheet.id, worksheetId: worksheet.id, model: made[0]!.model, steps: built.steps });
+  const how = job.prompt?.how ?? "fresh";
+  keepRecord(deps.store.db, { kind: "worksheet", goalId: job.goal.id, subject: worksheet.id, worksheetId: worksheet.id, model: made[0]!.model, steps: built.steps, how, fromRecordId: job.prompt?.fromRecordId ?? null });
   return { worksheet, rejected };
 }
 
-/** Make a worksheet the queue holds (WQ1): its request as it was put in the queue, read and checked again. */
+/**
+ * Make a worksheet the queue holds (WQ1): its request as it was put in the queue, read and checked again; `prompt`:
+ * its concepts' prompts chosen for **Make it again** (PX4).
+ */
 export function worksheetBuilder(deps: WorksheetDeps) {
-  return async (goalId: string, request: string, signal: AbortSignal, onProgress: (p: WorksheetProgress) => void): Promise<WorksheetRow | null> => {
+  return async (goalId: string, request: string, signal: AbortSignal, onProgress: (p: WorksheetProgress) => void, prompt: ChosenPrompt | null = null): Promise<WorksheetRow | null> => {
     const goal = deps.store.getGoal(goalId);
     const body = MakeSchema.parse(JSON.parse(request));
     const concepts = conceptsForWorksheet(deps, goal, body);
     const config = await loadConfig(deps.home);
-    const written = await writeWorksheet(deps, { goal, config, body, onProgress, signal }, concepts);
+    const written = await writeWorksheet(deps, { goal, config, body, onProgress, signal, prompt }, concepts);
     return written?.worksheet ?? null;
   };
 }

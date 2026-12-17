@@ -138,6 +138,10 @@ export function setQueueItemPrompt(ctx: StoreContext, id: string, prompt: Chosen
   ctx.db.run("UPDATE lesson_queue SET prompt = ? WHERE id = ?", prompt ? JSON.stringify(prompt) : null, id);
 }
 
+export function setQueueItemAgainOf(ctx: StoreContext, id: string, againOf: string): void {
+  ctx.db.run("UPDATE lesson_queue SET again_of = ? WHERE id = ?", againOf, id);
+}
+
 export function queueItemPrompt(ctx: StoreContext, id: string): ChosenPrompt | null {
   const row = ctx.db.get<{ prompt: string | null }>("SELECT prompt FROM lesson_queue WHERE id = ?", id);
   if (!row?.prompt) return null;

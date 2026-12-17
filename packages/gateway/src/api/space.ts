@@ -4,9 +4,11 @@ import { loadConfig, openmenteHome, type Config } from "../config.ts";
 import { addSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { withBuildRecord } from "../models/build-record.ts";
+import { UNREADABLE_AFTER_EDIT, type ChosenPrompt } from "../models/chosen-prompt.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
+import { UnreadableReplyError } from "../session/llm.ts";
 import { askTutor, CHECK_CHARS, checkUnderstanding, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
 import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
@@ -18,6 +20,7 @@ import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { withUsage } from "../usage/scope.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prompts.ts";
 import { MAX_PAGE_BODY } from "./library.ts";
 import { friendlyModelError } from "./setup.ts";
 
@@ -348,17 +351,32 @@ function tutorErrorMessage(err: unknown): string {
   return (err as Error).message || "The tutor couldn't answer.";
 }
 
-/** POST /space/goals — ask for goals to be recommended for this document (one model call), then answer as the Goals tab. */
+/** **Recommend again** with the prompt chosen (PX4): fresh (none), the same as last time, or edited. */
+const RecommendSchema = z.strictObject({ prompt: PromptChoiceSchema.optional() });
+
+/**
+ * POST /space/goals { prompt? } — ask for goals to be recommended for this document (one model call), with the prompt
+ * chosen (PX4), then answer as the Goals tab.
+ */
 async function recommendSpaceGoals(ctx: SpaceContext, goal: Goal): Promise<void> {
   const { deps, store, home, req } = ctx;
   const config = await loadConfig(home);
-  await readJsonBody(req);
+  const body = RecommendSchema.parse(await readJsonBody(req, PROMPT_BODY_MAX));
   if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
   if (sectionPlaces(store, goal.id).length === 0) throw new HttpError(409, "conflict", "This space has no document to recommend goals from.");
+  const prompt = await resolvePromptChoice({ ...deps, store, home }, store, { kind: "space_goals", goal }, body.prompt, null);
   // How they were recommended is recorded (PX2), and kept once they are saved.
-  const built = await withBuildRecord(() => withUsage({ goalId: goal.id }, () => recommendGoals({ streamer: deps.streamer, config }, store, goal)));
-  keepRecord(store.db, { kind: "space_goals", goalId: goal.id, subject: goal.id, model: built.value.model, steps: built.steps });
+  const built = await withBuildRecord(() => withUsage({ goalId: goal.id }, () => recommendGoals({ streamer: deps.streamer, config }, store, goal, prompt))).catch((err: unknown) => {
+    throw unreadableAfterEdit(err, prompt);
+  });
+  keepRecord(store.db, { kind: "space_goals", goalId: goal.id, subject: goal.id, model: built.value.model, steps: built.steps, how: prompt?.how ?? "fresh", fromRecordId: prompt?.fromRecordId ?? null });
   await sendSpaceGoals(ctx, goal, 201, config);
+}
+
+/** After an edit to the prompt, an answer that couldn't be read says the edit may be why (PX4); the goals there were stay. */
+function unreadableAfterEdit(err: unknown, prompt: ChosenPrompt | null): unknown {
+  if (prompt?.how === "edited" && err instanceof UnreadableReplyError) return new HttpError(502, "unreadable_after_edit", UNREADABLE_AFTER_EDIT.space_goals);
+  return err;
 }
 
 /**

@@ -267,6 +267,8 @@ export interface QueueRow {
   worksheetId: string | null;
   /** A lesson or a roadmap built again with a chosen prompt (PX3): "same" as last time, or "edited"; null when built fresh. */
   promptHow: "same" | "edited" | null;
+  /** The worksheet or check a **Make it again** or **Make a different one** item makes again (PX4); null for anything else. */
+  againOf: string | null;
 }
 
 export interface SessionRow {

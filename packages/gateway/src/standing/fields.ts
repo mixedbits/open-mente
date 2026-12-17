@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Config } from "../config.ts";
-import { recordCodeStep, withBuildRecord, withStepLabel } from "../models/build-record.ts";
+import { recordCodeStep, withBuildRecord, withMainStep, withStepLabel } from "../models/build-record.ts";
+import { UNREADABLE_AFTER_EDIT, type ChosenPrompt, type PromptPair } from "../models/chosen-prompt.ts";
 import { ModelCallError, type ModelTarget, type Streamer } from "../models/runtime.ts";
-import { jsonCall } from "../session/llm.ts";
+import { jsonCall, UnreadableReplyError } from "../session/llm.ts";
 import { withUsage } from "../usage/scope.ts";
 import { keepRecord } from "../state/build-records.ts";
-import type { Store } from "../state/store.ts";
+import type { Db } from "../state/db.ts";
+import { StateError, type Store } from "../state/store.ts";
 import { SHOWN_CONCEPTS } from "../state/store.ts";
 import { FIELDS, ladder, ladderFor, type Field } from "./ladders.ts";
 import { placeProven } from "./next.ts";
@@ -173,6 +175,47 @@ function isDue(c: SortedConcept, ask: Ask): boolean {
 /** Concepts matched to a syllabus in one call, at most. */
 const MATCH_BATCH = 30;
 
+/** The levels a syllabus prompt writes (PX4): from rung `from` up to the first written already (none: to the top). */
+export function rungsKey(from: number, written: number | undefined): string {
+  return `${from}-${written ?? "top"}`;
+}
+
+/** What writing a subject's levels from rung `from` asks for: how many, which, and its request; null when none is left to write. */
+function syllabusRequest(db: Db, subfieldId: string, from: number): { count: number; rungs: string; user: string } | null {
+  const s = db.get<{ field: string; name: string; ladder: string }>("SELECT field, name, ladder FROM subfields WHERE id = ?", subfieldId);
+  if (!s) return null;
+  const l = ladder(s.ladder);
+  const written = lowestWritten(db).get(subfieldId);
+  const rungs = l.rungs.slice(from, written);
+  if (!rungs.length) return null;
+  const above = db.all<{ text: string }>("SELECT text FROM syllabus_entries WHERE subfield_id = ? AND rung = ? ORDER BY position", subfieldId, written ?? -1);
+  const user = [
+    `Field: ${s.field}`,
+    `Subfield: ${s.name}`,
+    `Ladder (${l.name}), lowest rung first:\n${rungs.map((r, i) => `${i + 1}. ${r.name} — ${r.meaning}`).join("\n")}`,
+    ...(written === undefined ? [] : [`The rungs above these are written already and stay as they are. The next one up, ${l.rungs[written]!.name}, lists the following; don't repeat any of it:\n${above.map((e) => `- ${e.text}`).join("\n")}`]),
+    `Write ${rungs.length} rungs. Reply with the JSON only.`,
+  ].join("\n\n");
+  return { count: rungs.length, rungs: rungsKey(from, written), user };
+}
+
+/**
+ * The prompt **Set up** would write a subject's levels with now, for the learner shown (PX4), made without calling a
+ * model, with the levels it writes; null when none of theirs is left to write.
+ */
+export function freshSyllabusPrompt(store: Store, subfieldId: string): { prompt: PromptPair; rungs: string } | null {
+  const shown = store.currentLearner()?.id;
+  const concepts = sortedConcepts(store.db).filter((c) => c.learnerId === shown && c.subfieldId === subfieldId);
+  const from = toWrite(concepts, lowestWritten(store.db)).get(subfieldId);
+  if (from === undefined) return null;
+  const request = syllabusRequest(store.db, subfieldId, from);
+  if (!request) return null;
+  return { prompt: { system: SYLLABUS_SYSTEM, user: request.user }, rungs: request.rungs };
+}
+
+/** Why a prompt chosen for a subject can't be taken: it is being set up now (PX4). */
+const SETTING_UP_NOW = "A build of this is under way: try again when it's done.";
+
 export class Fields {
   readonly #deps: FieldsDeps;
   #running: Promise<void> | null = null;
@@ -184,6 +227,8 @@ export class Fields {
   readonly #finishedBefore = new Map<string, number>();
   /** The last try of each goal or subject, by id, where it failed. */
   readonly #failures = new Map<string, Failure>();
+  /** The prompt chosen for a subject's syllabus (PX4), by its id, until it is written with it. */
+  readonly #prompts = new Map<string, ChosenPrompt>();
 
   constructor(deps: FieldsDeps) {
     this.#deps = deps;
@@ -260,6 +305,18 @@ export class Fields {
     this.#addSubjects(ask, (c) => !subfieldId || c.subfieldId === subfieldId);
     this.#running ??= this.#run();
     return this.#running;
+  }
+
+  /**
+   * The prompt a subject's syllabus is to be written with the next time it is set up (PX4); null, a fresh one. A
+   * subject being set up now can't take another: refused, not dropped.
+   */
+  choosePrompt(subfieldId: string, prompt: ChosenPrompt | null): void {
+    const now = this.#now?.job;
+    const settingUp = now?.kind === "subject" && now.id === subfieldId;
+    if (settingUp && prompt) throw new StateError("conflict", SETTING_UP_NOW);
+    if (prompt) this.#prompts.set(subfieldId, prompt);
+    else this.#prompts.delete(subfieldId);
   }
 
   #addGoals(ask: Ask): void {
@@ -355,9 +412,12 @@ export class Fields {
     const { store } = this.#deps;
     const due = () => sortedConcepts(store.db).filter((c) => c.subfieldId === job.id && isDue(c, job));
     const from = toWrite(due(), lowestWritten(store.db)).get(job.id);
+    // A prompt chosen for it is used once (PX4).
+    const prompt = this.#prompts.get(job.id) ?? null;
+    this.#prompts.delete(job.id);
     if (from !== undefined) {
       this.#now = { job, step: "writing" };
-      await this.writeSyllabus(job.id, from);
+      await this.writeSyllabus(job.id, from, prompt);
     }
     this.#now = { job, step: "matching" };
     const mapped = await this.mapConcepts(job.id, due());
@@ -434,34 +494,36 @@ export class Fields {
     return id;
   }
 
-  /** Job 2: a subfield's rung syllabi, each written once: from rung `from` up to the first one already written (all of them, in a new subfield). */
-  async writeSyllabus(subfieldId: string, from: number): Promise<void> {
+  /**
+   * Job 2: a subfield's rung syllabi, each written once: from rung `from` up to the first one already written (all of
+   * them, in a new subfield). `chosen` (PX4): the prompt to write them with, in place of the one made now; only for the
+   * levels it was chosen for. What comes back is checked as usual.
+   */
+  async writeSyllabus(subfieldId: string, from: number, chosen: ChosenPrompt | null = null): Promise<void> {
     const db = this.#deps.store.db;
-    const s = db.get<{ field: string; name: string; ladder: string }>("SELECT field, name, ladder FROM subfields WHERE id = ?", subfieldId);
-    if (!s) return;
-    const l = ladder(s.ladder);
     const written = lowestWritten(db).get(subfieldId);
-    const rungs = l.rungs.slice(from, written);
-    if (!rungs.length) return;
-    const above = db.all<{ text: string }>("SELECT text FROM syllabus_entries WHERE subfield_id = ? AND rung = ? ORDER BY position", subfieldId, written ?? -1);
-    const user = [
-      `Field: ${s.field}`,
-      `Subfield: ${s.name}`,
-      `Ladder (${l.name}), lowest rung first:\n${rungs.map((r, i) => `${i + 1}. ${r.name} — ${r.meaning}`).join("\n")}`,
-      ...(written === undefined ? [] : [`The rungs above these are written already and stay as they are. The next one up, ${l.rungs[written]!.name}, lists the following; don't repeat any of it:\n${above.map((e) => `- ${e.text}`).join("\n")}`]),
-      `Write ${rungs.length} rungs. Reply with the JSON only.`,
-    ].join("\n\n");
+    const request = syllabusRequest(db, subfieldId, from);
+    if (!request) return;
+    if (chosen && chosen.rungs !== request.rungs) throw new Error("The levels to write changed after the prompt was chosen: set it up again.");
+    const prompt = chosen ?? { system: SYLLABUS_SYSTEM, user: request.user };
+    const count = request.count;
     // Every step of writing it is recorded (PX2), and kept with it once it is saved.
     const built = await withBuildRecord(async () => {
       const answer = await withStepLabel("Write the syllabus", () =>
-        this.#call("planner", SYLLABUS_SYSTEM, user, SyllabusSchema, null, (v) =>
-          v.rungs.length === rungs.length && v.rungs.every((r, i) => r.rung === i + 1)
-            ? null
-            : `Give exactly ${rungs.length} rungs, numbered 1 to ${rungs.length} in order.`,
+        withMainStep(null, () =>
+          this.#call("planner", prompt.system, prompt.user, SyllabusSchema, null, (v) =>
+            v.rungs.length === count && v.rungs.every((r, i) => r.rung === i + 1)
+              ? null
+              : `Give exactly ${count} rungs, numbered 1 to ${count} in order.`,
+          ),
         ),
       );
-      recordCodeStep("Check the levels", `${rungs.length} level${rungs.length === 1 ? "" : "s"}, numbered in order, as asked.`);
+      recordCodeStep("Check the levels", `${count} level${count === 1 ? "" : "s"}, numbered in order, as asked.`);
       return answer;
+    }).catch((err: unknown) => {
+      // After an edit to the prompt, an answer that couldn't be read says the edit may be why (PX4).
+      if (chosen?.how === "edited" && err instanceof UnreadableReplyError) throw new Error(UNREADABLE_AFTER_EDIT.syllabus);
+      throw err;
     });
     const { value, model } = built.value;
     const saved = db.tx(() => {
@@ -478,7 +540,7 @@ export class Fields {
       return true;
     });
     // A syllabus is every learner's: its record belongs to no goal.
-    if (saved) keepRecord(db, { kind: "syllabus", goalId: null, subject: subfieldId, subfieldId, model, steps: built.steps });
+    if (saved) keepRecord(db, { kind: "syllabus", goalId: null, subject: subfieldId, subfieldId, model, steps: built.steps, how: chosen?.how ?? "fresh", fromRecordId: chosen?.fromRecordId ?? null });
   }
 
   /**

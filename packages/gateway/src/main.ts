@@ -80,7 +80,7 @@ const lessonQueue = new LessonQueue(store, preparer, {
   // starting-point check (PQ2).
   // A worksheet (WQ1), written and proved like practice problems.
   buildWorksheet: worksheetBuilder({ store, streamer, verifier, art, home }),
-  buildCheckpoint: async (goalId, milestoneId, signal, onProgress) => assessments.create(store.getGoal(goalId), milestoneId ? "checkpoint" : "diagnostic", milestoneId, await loadConfig(home), onProgress, signal, true),
+  buildCheckpoint: async (goalId, milestoneId, signal, onProgress, prompt) => assessments.create(store.getGoal(goalId), milestoneId ? "checkpoint" : "diagnostic", milestoneId, await loadConfig(home), onProgress, signal, true, prompt ?? null),
   ...queueGap(),
 });
 /** The queue's rest between builds, when one is set (OPENMENTE_QUEUE_GAP_MS); otherwise its own. */

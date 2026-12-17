@@ -3,22 +3,34 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { planningPdf } from "../goal/pdf.ts";
-import type { ChosenPrompt } from "../models/chosen-prompt.ts";
+import { suggestPrompt } from "../library/library.ts";
+import type { ChosenPrompt, PromptPair } from "../models/chosen-prompt.ts";
+import { freshPracticePrompt } from "../packs/practice-prompt.ts";
+import { packFor } from "../packs/registry.ts";
+import { extensionFeedback, extensionPrompt } from "../planner/extend.ts";
+import { extensionInputs } from "../planner/extend-inputs.ts";
 import { freshPlanPrompt } from "../planner/run-build.ts";
 import { feedbackLine } from "../planner/prompt.ts";
 import { focusLine } from "../session/lesson-prompt.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
-import { latestRecordOf, mainPromptOf, recordById, recordOwner, textPieces } from "../state/build-records.ts";
-import { StateError, type Goal, type Store } from "../state/store.ts";
-import { estimatePlanPrompt, estimateSessionWithLesson, type Estimate } from "../usage/estimate.ts";
+import { offeredSections } from "../space/space.ts";
+import { recommendPrompt } from "../space/recommend.ts";
+import { freshSyllabusPrompt } from "../standing/fields.ts";
+import { latestRecordIn, mainPromptOf, mainPromptsByConcept, recordIn, recordOwner, textPieces, type BuildRecord, type RecordScope } from "../state/build-records.ts";
+import { StateError, type Goal, type Store, type TargetLevel } from "../state/store.ts";
+import { estimatePlanPrompt, estimatePromptCalls, estimateSessionWithLesson, type Estimate } from "../usage/estimate.ts";
 import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
+import type { Verifier } from "../verify/verifier.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { conceptsForWorksheet, freshWorksheetPrompts, MakeSchema } from "./worksheet-make.ts";
+import { worksheetRequest, WRITE_AT_ONCE } from "./worksheet-shared.ts";
 
 /**
- * Building a lesson or a roadmap again with the prompt chosen (PX3, D137): **Build it fresh** (as before), **Same as
- * last time** (the main step's prompt of the version there is, sent again) or **Edit…** (that prompt, or a fresh one,
- * changed). Only the main step's prompt is chosen; everything that checks what comes back runs as before.
+ * Building something again with the prompt chosen (PX3, PX4, D137): **Build it fresh** (as before), **Same as last
+ * time** (the main step's prompt of the version there is, sent again) or **Edit…** (that prompt, or a fresh one,
+ * changed). Only the main step's prompt is chosen; everything that checks what comes back runs as before. A check's
+ * prompt is never edited: a checkpoint or a starting-point check is made fresh or the same as last time.
  */
 
 export interface PromptsDeps {
@@ -26,10 +38,28 @@ export interface PromptsDeps {
   preparer?: SessionPreparer;
   home?: string;
   openrouterPrices?: OpenRouterPrices;
+  /** The checker: a worksheet's concepts whose practice needs it can't be on one without it. */
+  verifier?: Verifier;
 }
 
-/** What is built again: a lesson on a concept of a goal, or a goal's roadmap. */
-export type PromptTarget = { kind: "lesson"; goal: Goal; conceptId: string } | { kind: "plan"; goal: Goal };
+/**
+ * What is built again: a lesson on a concept of a goal, a goal's roadmap, a raised target's additions, a concept's
+ * practice problems, a worksheet made again, a check made again before it is started, a space's recommended goals, a
+ * goal's suggested resources, or a subject's syllabus (every learner's: it belongs to no goal).
+ */
+export type PromptTarget =
+  | { kind: "lesson"; goal: Goal; conceptId: string }
+  | { kind: "plan"; goal: Goal }
+  | { kind: "extension"; goal: Goal; targetLevel: TargetLevel; targetNote: string | null }
+  | { kind: "practice"; goal: Goal; conceptId: string; difficulty?: number }
+  | { kind: "worksheet"; goal: Goal; worksheetId: string }
+  | { kind: "checkpoint"; goal: Goal; assessmentId: string }
+  | { kind: "space_goals"; goal: Goal }
+  | { kind: "suggestions"; goal: Goal }
+  | { kind: "syllabus"; subfieldId: string };
+
+type Kind = PromptTarget["kind"];
+const KINDS = ["lesson", "plan", "extension", "practice", "worksheet", "checkpoint", "space_goals", "suggestions", "syllabus"] as const satisfies readonly Kind[];
 
 /** A piece of a prompt as the editor shows it: text, which can be changed, or material, by its hash, which can only be kept or removed. */
 export type PromptPiece = { text: string } | { material: string; label: string; words: number };
@@ -61,37 +91,104 @@ interface PromptText {
   pdf?: boolean;
 }
 
-function subjectOf(target: PromptTarget): string {
-  if (target.kind === "lesson") return target.conceptId;
-  return target.goal.id;
+/** Made with one main step for each of its concepts (PX4): a worksheet, a check. */
+function byConcept(kind: Kind): boolean {
+  return kind === "worksheet" || kind === "checkpoint";
 }
+
+/** What a version that isn't one of the target's is said not to be one of. */
+const OWNED_BY: Record<Kind, string> = {
+  lesson: "this lesson's",
+  plan: "this roadmap's",
+  extension: "these additions'",
+  practice: "this concept's problems",
+  worksheet: "this worksheet's",
+  checkpoint: "this check's",
+  space_goals: "this space's goals",
+  suggestions: "this goal's resources",
+  syllabus: "this subject's syllabus",
+};
+
+/** Why **Same as last time** can't be chosen: nothing was kept of how the one there is was made. */
+const NO_LAST: Record<Kind, string> = {
+  lesson: "This lesson was made before prompts were kept: build it fresh, and the next time this is there.",
+  plan: "This draft was made before prompts were kept: build it fresh, and the next time this is there.",
+  extension: "These additions were proposed before prompts were kept: build them fresh, and the next time this is there.",
+  practice: "These problems were made before prompts were kept: make them fresh, and the next time this is there.",
+  worksheet: "This worksheet was made before prompts were kept: make it fresh.",
+  checkpoint: "This check was made before prompts were kept: make it fresh.",
+  space_goals: "These goals were recommended before prompts were kept: recommend them fresh, and the next time this is there.",
+  suggestions: "No resources were suggested here with a prompt kept: suggest them fresh, and the next time this is there.",
+  syllabus: "No levels of this subject were written with a prompt kept: set it up fresh.",
+};
+
+/** Why a check's prompt can't be edited. */
+const CHECKS_NOT_EDITED = "A check is made from the app's prompt: it can be made fresh or the same as last time, not edited.";
+/** Why a pack that finds its material first (art) can only be built fresh. */
+const GATHERED_FRESH = "Problems on artworks are written from the works found each time: make them fresh.";
 
 function learnerOf(store: Store, goal: Goal): string {
   return store.learnerOf(goal.id).id;
 }
 
-function whatItIs(target: PromptTarget): string {
-  if (target.kind === "lesson") return "lesson";
-  return "roadmap";
+/** The records a target's prompt may be taken from: the learner's, about this very thing (a syllabus: every learner's). */
+function scopeOf(store: Store, target: PromptTarget): RecordScope {
+  if (target.kind === "syllabus") return { kind: "syllabus", column: "subject", value: target.subfieldId, learnerId: null };
+  const learnerId = learnerOf(store, target.goal);
+  if (target.kind === "lesson") return { kind: "lesson", column: "subject", value: target.conceptId, learnerId };
+  if (target.kind === "practice") return { kind: "practice", column: "concept_id", value: target.conceptId, learnerId };
+  if (target.kind === "worksheet") return { kind: "worksheet", column: "worksheet_id", value: target.worksheetId, learnerId };
+  if (target.kind === "checkpoint") return { kind: "checkpoint", column: "assessment_id", value: target.assessmentId, learnerId };
+  if (target.kind === "suggestions") return { kind: "suggestions", column: "goal_id", value: target.goal.id, learnerId };
+  // A roadmap's, its additions' and a space's goals' versions are counted on the goal.
+  return { kind: target.kind, column: "subject", value: target.goal.id, learnerId };
 }
 
-/** The version a prompt is taken from: one of this learner's, of this very lesson's concept or goal's roadmap. */
-function recordOfTarget(store: Store, target: PromptTarget, id: number): { prompt: PromptText; version: number } {
-  const owner = recordOwner(store.db, id);
-  const ours = owner && owner.kind === target.kind && owner.subject === subjectOf(target) && owner.learnerId === learnerOf(store, target.goal);
-  if (!ours) throw new HttpError(404, "not_found", `That version isn't one of this ${whatItIs(target)}'s.`);
-  const prompt = mainPromptOf(recordById(store.db, id)!);
-  if (!prompt) throw new HttpError(409, "no_prompt", "Nothing was kept of that version's prompt.");
-  return { prompt, version: owner.version };
+/** The goal a target is about; null for a syllabus, which is every learner's. */
+function goalOf(target: PromptTarget): Goal | null {
+  if (target.kind === "syllabus") return null;
+  return target.goal;
+}
+
+/** A target's version by its id: one of this learner's, of this very thing. */
+function recordOfTarget(store: Store, target: PromptTarget, id: number): BuildRecord {
+  const record = recordIn(store.db, scopeOf(store, target), id);
+  if (!record) throw new HttpError(404, "not_found", `That version isn't one of ${OWNED_BY[target.kind]}.`);
+  return record;
+}
+
+/** Does a concept's practice find its material first (art)? Its prompt is then never chosen. */
+function gathers(store: Store, conceptId: string): boolean {
+  const concept = store.db.get<{ pack: string; kind: string }>("SELECT pack, kind FROM concepts WHERE id = ?", conceptId);
+  if (!concept) return false;
+  return !!packFor(concept)?.gather;
+}
+
+/** A worksheet's or a check's main prompts, by concept: those whose prompt can be chosen (not art's). */
+function conceptPromptsOf(store: Store, record: BuildRecord): Record<string, PromptPair> {
+  const out: Record<string, PromptPair> = {};
+  for (const [conceptId, prompt] of mainPromptsByConcept(record)) {
+    if (!gathers(store, conceptId)) out[conceptId] = prompt;
+  }
+  return out;
+}
+
+/** A version's one main prompt, to be sent again or edited; a worksheet's only when it is about one concept. Null when it has none. */
+function singlePromptOf(store: Store, target: PromptTarget, record: BuildRecord): PromptText | null {
+  if (!byConcept(target.kind)) return mainPromptOf(record);
+  const prompts = Object.values(conceptPromptsOf(store, record));
+  if (prompts.length !== 1) return null;
+  return prompts[0]!;
 }
 
 /** The main step's prompt of the version there is, if one was kept. */
-function lastPrompt(store: Store, target: PromptTarget): { prompt: PromptText; recordId: number; version: number } | null {
-  const record = latestRecordOf(store.db, target.kind, subjectOf(target), learnerOf(store, target.goal));
+function lastPrompt(store: Store, target: PromptTarget): { record: BuildRecord; prompt: PromptText | null } | null {
+  const record = latestRecordIn(store.db, scopeOf(store, target));
   if (!record) return null;
-  const prompt = mainPromptOf(record);
-  if (!prompt) return null;
-  return { prompt, recordId: record.id, version: record.version };
+  if (byConcept(target.kind) && Object.keys(conceptPromptsOf(store, record)).length === 0) return null;
+  const prompt = singlePromptOf(store, target, record);
+  if (!prompt && !byConcept(target.kind)) return null;
+  return { record, prompt };
 }
 
 /** Why **Same as last time** can't be chosen for a roadmap whose PDF was sent with its prompt, and can't be now. */
@@ -105,38 +202,119 @@ async function pdfSendable(deps: PromptsDeps, store: Store, goal: Goal): Promise
   return (await planningPdf(store, home, { config, openrouter: deps.openrouterPrices }, goal)) !== null;
 }
 
-/** Why a version's prompt can't be sent again as it was, or null when it can: one sent with a PDF needs the PDF. */
-async function whyNotAgain(deps: PromptsDeps, store: Store, target: PromptTarget, prompt: PromptText): Promise<string | null> {
-  if (!prompt.pdf) return null;
+/**
+ * Why a version's prompt can't be sent again as it was, or null when it can: one sent with a PDF needs the PDF; a
+ * syllabus's must ask for the levels there are to write now; a concept's problems on artworks are found each time.
+ */
+async function whyNotAgain(deps: PromptsDeps, store: Store, target: PromptTarget, prompt: PromptText | null): Promise<NotAgain | null> {
+  if (target.kind === "practice" && gathers(store, target.conceptId)) return { code: "gathered", reason: GATHERED_FRESH };
+  if (target.kind === "syllabus") return syllabusWhyNot(store, target.subfieldId, prompt);
+  if (!prompt?.pdf || target.kind !== "plan") return null;
   if (await pdfSendable(deps, store, target.goal)) return null;
-  return PDF_NOT_SENDABLE;
+  return { code: "pdf_not_sendable", reason: PDF_NOT_SENDABLE };
 }
 
-/** Why **Same as last time** can't be chosen: nothing was kept of how the one there is was made. */
-function noLastReason(target: PromptTarget): string {
-  if (target.kind === "lesson") return "This lesson was made before prompts were kept: build it fresh, and the next time this is there.";
-  return "This draft was made before prompts were kept: build it fresh, and the next time this is there.";
+/** Why a version's prompt can't be sent again, with the code a refusal of it has. */
+interface NotAgain {
+  code: string;
+  reason: string;
 }
 
-/** The prompt a fresh build would send now, made without calling a model. */
+/** Why a syllabus's version can't be sent again: none of its levels is left to write, or it wrote other levels than those now. */
+function syllabusWhyNot(store: Store, subfieldId: string, prompt: PromptText | null): NotAgain | null {
+  const fresh = freshSyllabusPrompt(store, subfieldId);
+  if (!fresh) return { code: "nothing_to_write", reason: NOTHING_TO_WRITE };
+  if (prompt && prompt.user !== fresh.prompt.user) {
+    return { code: "other_levels", reason: "The last prompt kept for this subject wrote other levels than the ones to write now: set it up fresh, or edit a fresh prompt." };
+  }
+  return null;
+}
+
+const NOTHING_TO_WRITE = "Its levels are all written: setting it up only matches your concepts to them, with no prompt to choose.";
+
+/** The prompt a fresh build would send now, made without calling a model. Throws why there is none to edit. */
 function freshPrompt(deps: PromptsDeps, store: Store, target: PromptTarget): PromptText {
-  if (target.kind === "plan") return freshPlanPrompt(store, target.goal, null);
+  switch (target.kind) {
+    case "plan":
+      return freshPlanPrompt(store, target.goal, null);
+    case "lesson":
+      return freshLessonPrompt(deps, target.goal, target.conceptId);
+    case "extension":
+      return freshExtensionPrompt(store, target);
+    case "practice":
+      return orRefused(freshPracticePrompt(store, target.conceptId, target.difficulty ?? 2), GATHERED_FRESH);
+    case "worksheet":
+      return freshWorksheetPrompt(deps, store, target);
+    case "checkpoint":
+      throw new HttpError(400, "not_editable", CHECKS_NOT_EDITED);
+    case "space_goals":
+      if (offeredSections(store, target.goal.id).length === 0) throw new HttpError(409, "conflict", "This space has no document to recommend goals from.");
+      return recommendPrompt(store, target.goal);
+    case "suggestions":
+      if (store.concepts(target.goal.id).length === 0) throw new HttpError(409, "conflict", "Build and approve the roadmap first: resources are suggested for its concepts.");
+      return suggestPrompt(store, target.goal);
+    case "syllabus":
+      return orRefused(freshSyllabusPrompt(store, target.subfieldId)?.prompt ?? null, NOTHING_TO_WRITE);
+  }
+}
+
+function orRefused(prompt: PromptText | null, why: string): PromptText {
+  if (!prompt) throw new HttpError(409, "no_prompt", why);
+  return prompt;
+}
+
+function freshLessonPrompt(deps: PromptsDeps, goal: Goal, conceptId: string): PromptText {
   if (!deps.preparer) throw new HttpError(503, "state_unavailable", "Lessons aren't available.");
-  const prompt = deps.preparer.freshLessonPrompt(target.goal.id, target.conceptId, null);
+  const prompt = deps.preparer.freshLessonPrompt(goal.id, conceptId, null);
   if (!prompt) throw new HttpError(409, "not_studyable", "A lesson can't be made about this concept now.");
   return prompt;
 }
 
-/** The queue's items building this lesson or roadmap again with a chosen prompt (one that failed, to be edited again). */
-function itemPrompts(store: Store, target: PromptTarget): { id: string; prompt: ChosenPrompt }[] {
-  const out: { id: string; prompt: ChosenPrompt }[] = [];
+function freshExtensionPrompt(store: Store, target: Extract<PromptTarget, { kind: "extension" }>): PromptText {
+  const base = store.currentPlan(target.goal.id);
+  if (!base || base.status !== "approved") throw new HttpError(409, "no_plan", "Approve a roadmap first.");
+  return extensionPrompt(extensionInputs(store, target.goal, base, target.targetLevel, target.targetNote, null));
+}
+
+/** A worksheet's request, as it was asked for, with its concepts checked again (they may have changed since). */
+function worksheetAsked(deps: PromptsDeps, store: Store, target: Extract<PromptTarget, { kind: "worksheet" }>) {
+  const body = MakeSchema.parse(worksheetRequest(store, store.worksheet(target.worksheetId)));
+  const concepts = conceptsForWorksheet({ store, verifier: deps.verifier }, target.goal, body);
+  return { body, concepts };
+}
+
+/** A worksheet's one problem writer's prompt, fresh: only a worksheet about one concept has one to edit. */
+function freshWorksheetPrompt(deps: PromptsDeps, store: Store, target: Extract<PromptTarget, { kind: "worksheet" }>): PromptText {
+  const { body, concepts } = worksheetAsked(deps, store, target);
+  if (concepts.length !== 1) throw new HttpError(409, "several_concepts", "A worksheet over several concepts writes each one's problems with its own prompt: make it fresh or the same as last time.");
+  return orRefused(freshWorksheetPrompts(store, target.goal, body, concepts).get(concepts[0]!.id) ?? null, GATHERED_FRESH);
+}
+
+/** The queue's items building this again with a chosen prompt (one that failed, to be edited again). */
+function itemPrompts(store: Store, target: PromptTarget): { id: string; prompt: PromptText }[] {
+  const out: { id: string; prompt: PromptText }[] = [];
   for (const item of store.lessonQueue()) {
-    if (item.goalId !== target.goal.id || item.kind !== target.kind) continue;
-    if (target.kind === "lesson" && item.conceptId !== target.conceptId) continue;
-    const prompt = store.queueItemPrompt(item.id);
+    if (!isItemOf(item, target)) continue;
+    const chosen = store.queueItemPrompt(item.id);
+    const prompt = chosen ? singleChosen(chosen) : null;
     if (prompt) out.push({ id: item.id, prompt });
   }
   return out;
+}
+
+function isItemOf(item: ReturnType<Store["lessonQueue"]>[number], target: PromptTarget): boolean {
+  if (target.kind === "lesson") return item.kind === "lesson" && item.goalId === target.goal.id && item.conceptId === target.conceptId;
+  if (target.kind === "plan") return item.kind === "plan" && item.goalId === target.goal.id;
+  if (target.kind === "worksheet") return item.kind === "worksheet" && item.againOf === target.worksheetId;
+  return false;
+}
+
+/** A chosen prompt as one prompt: a worksheet's, when it is about one concept. */
+function singleChosen(chosen: ChosenPrompt): PromptText | null {
+  if (!chosen.byConcept) return { system: chosen.system, user: chosen.user };
+  const prompts = Object.values(chosen.byConcept);
+  if (prompts.length !== 1) return null;
+  return prompts[0]!;
 }
 
 function hashOf(text: string): string {
@@ -224,45 +402,89 @@ function textLength(pieces: EditedPieces["system"]): number {
 }
 
 /**
- * An edited prompt as it is sent: its material only what the prompt it could start from was sent (the version named,
- * a fresh one, or an edit of it in the queue), never typed in; its own text within bounds.
+ * An edited prompt put back together: its material only what the prompt it could start from was sent (the version
+ * named, a fresh one, or an edit of it in the queue), never typed in; its own text within bounds. A check's is refused.
  */
-function editedPrompt(deps: PromptsDeps, store: Store, target: PromptTarget, edit: EditedPieces): ChosenPrompt {
+function assembleEdit(deps: PromptsDeps, store: Store, target: PromptTarget, edit: EditedPieces): PromptText {
+  if (target.kind === "checkpoint") throw new HttpError(400, "not_editable", CHECKS_NOT_EDITED);
   if (textLength(edit.system) + textLength(edit.user) > EDITED_TEXT_MAX) throw new HttpError(413, "too_long", "The edited prompt is too long.");
   const starts: PromptText[] = [freshPrompt(deps, store, target), ...itemPrompts(store, target).map((i) => i.prompt)];
-  if (edit.fromRecordId !== null) starts.push(recordOfTarget(store, target, edit.fromRecordId).prompt);
+  if (edit.fromRecordId !== null) {
+    const from = singlePromptOf(store, target, recordOfTarget(store, target, edit.fromRecordId));
+    if (from) starts.push(from);
+  }
   const material = materialOf(starts);
   const used = new Map<string, number>();
   const system = assemble(edit.system, material, used);
   const user = assemble(edit.user, material, used);
   if (system.length + user.length > ASSEMBLED_MAX) throw new HttpError(413, "too_long", "The edited prompt is too long, with its material in it.");
-  return { how: "edited", fromRecordId: edit.fromRecordId, system, user };
+  return { system, user };
 }
 
-/** The line a fresh build adds for a focus (a lesson) or changes asked for (a roadmap); null when none was typed. */
-function askedLine(target: PromptTarget, asked: string | null): string | null {
-  if (target.kind === "lesson") return focusLine(asked);
-  return feedbackLine(asked);
+/** An edited prompt as it is sent: a worksheet's for its one concept; a syllabus's for the levels there are to write now. */
+function editedPrompt(deps: PromptsDeps, store: Store, target: PromptTarget, edit: EditedPieces): ChosenPrompt {
+  const { system, user } = assembleEdit(deps, store, target, edit);
+  const chosen: ChosenPrompt = { how: "edited", fromRecordId: edit.fromRecordId, system, user };
+  return withWhatItIsFor(deps, store, target, chosen);
+}
+
+/** A chosen prompt with what it is for: a worksheet's one concept, a syllabus's levels to write now. */
+function withWhatItIsFor(deps: PromptsDeps, store: Store, target: PromptTarget, chosen: ChosenPrompt): ChosenPrompt {
+  if (target.kind === "syllabus") return { ...chosen, rungs: freshSyllabusPrompt(store, target.subfieldId)!.rungs };
+  if (target.kind !== "worksheet") return chosen;
+  // (Only a worksheet about one concept is edited: the fresh prompt it is checked against says so.)
+  const conceptId = worksheetAsked(deps, store, target).concepts[0]!.id;
+  return { ...chosen, system: "", user: "", byConcept: { [conceptId]: { system: chosen.system, user: chosen.user } } };
+}
+
+/** The level a raised target's version was proposed for; null when it isn't kept. */
+function extensionLevelOf(store: Store, recordId: number): string | null {
+  const row = store.db.get<{ level: string }>("SELECT e.target_level AS level FROM build_records r JOIN plan_extensions e ON e.id = r.extension_id WHERE r.id = ?", recordId);
+  return row?.level ?? null;
+}
+
+/** The line a fresh build adds for what was typed beside the choice: a focus (a lesson), changes (a roadmap, additions). */
+function withAsked(store: Store, target: PromptTarget, user: string, asked: string | null): string {
+  if (target.kind === "lesson") {
+    const line = focusLine(asked);
+    return line ? `${user}\n${line}` : user;
+  }
+  if (target.kind === "plan") {
+    const line = feedbackLine(asked);
+    return line ? `${user}\n\n${line}` : user;
+  }
+  if (target.kind === "extension") return `${user}${extensionFeedback(asked, store.pendingExtension(target.goal.id)?.extension ?? null)}`;
+  return user;
 }
 
 /**
- * The version's prompt as it was sent, with the focus or changes typed now added as a fresh build adds them. One that
- * was sent with the goal's PDF is refused when the PDF can't be sent now.
+ * The version's prompt as it was sent, with what is typed now added as a fresh build adds it. One that can't be sent
+ * again as it was (a PDF that can't be sent now, a syllabus's other levels) is refused. A worksheet's or a check's is
+ * each concept's.
  */
 async function samePrompt(deps: PromptsDeps, store: Store, target: PromptTarget, fromRecordId: number, asked: string | null): Promise<ChosenPrompt> {
-  const { prompt } = recordOfTarget(store, target, fromRecordId);
+  const record = recordOfTarget(store, target, fromRecordId);
+  if (byConcept(target.kind)) {
+    const prompts = conceptPromptsOf(store, record);
+    if (Object.keys(prompts).length === 0) throw new HttpError(409, "no_prompt", "Nothing was kept of that version's prompt.");
+    return { how: "same", fromRecordId, system: "", user: "", byConcept: prompts };
+  }
+  const prompt = mainPromptOf(record);
+  if (!prompt) throw new HttpError(409, "no_prompt", "Nothing was kept of that version's prompt.");
   const why = await whyNotAgain(deps, store, target, prompt);
-  if (why) throw new HttpError(409, "pdf_not_sendable", why);
-  const line = askedLine(target, asked);
-  let user = prompt.user;
-  if (line && target.kind === "lesson") user = `${user}\n${line}`;
-  if (line && target.kind === "plan") user = `${user}\n\n${line}`;
-  return { how: "same", fromRecordId, system: prompt.system, user };
+  if (why) throw new HttpError(409, why.code, why.reason);
+  // Additions proposed for another level would be kept as if for this one.
+  if (target.kind === "extension" && extensionLevelOf(store, fromRecordId) !== target.targetLevel) {
+    throw new HttpError(409, "other_level", "Those additions were proposed for another level: propose them fresh for this one.");
+  }
+  const chosen: ChosenPrompt = { how: "same", fromRecordId, system: prompt.system, user: withAsked(store, target, prompt.user, asked) };
+  return withWhatItIsFor(deps, store, target, chosen);
 }
 
 /**
- * The prompt a build again is to send, as the queue keeps it with the item; null for a fresh build. `asked`: the focus
- * (a lesson) or the changes (a roadmap) typed beside the choice, which go with **Same as last time** as with fresh.
+ * The prompt a build again is to send, as the queue or the route keeps it; null for a fresh build. `asked`: the focus
+ * (a lesson) or the changes (a roadmap, additions) typed beside the choice, which go with **Same as last time** as with
+ * fresh.
  */
 export async function resolvePromptChoice(deps: PromptsDeps, store: Store, target: PromptTarget, choice: PromptChoice | undefined, asked: string | null): Promise<ChosenPrompt | null> {
   if (!choice || choice.how === "fresh") return null;
@@ -275,12 +497,27 @@ function tokensOf(prompt: PromptText): number {
   return Math.ceil((prompt.system.length + prompt.user.length) / 4);
 }
 
+/** The calls a build of each kind makes with its main prompt, and what they are for: the estimate counts them by its length. */
+function promptCalls(deps: PromptsDeps, store: Store, target: PromptTarget): { purpose: "practice" | "goals" | "sources" | "standing"; calls: [number, number] } {
+  if (target.kind === "practice") return { purpose: "practice", calls: [1, 3] };
+  if (target.kind === "worksheet") {
+    // A worksheet's one concept is written a few problems at a time, each part as a practice set is.
+    const writes = Math.ceil(worksheetAsked(deps, store, target).body.count / WRITE_AT_ONCE);
+    return { purpose: "practice", calls: [writes, writes * 3] };
+  }
+  if (target.kind === "space_goals") return { purpose: "goals", calls: [1, 2] };
+  if (target.kind === "suggestions") return { purpose: "sources", calls: [1, 2] };
+  return { purpose: "standing", calls: [1, 2] };
+}
+
 async function estimateFor(deps: PromptsDeps, store: Store, target: PromptTarget, tokens: number): Promise<Estimate | null> {
   const config = await loadConfig(deps.home ?? openmenteHome());
   if (!config.models.primary) return null;
   const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
-  if (target.kind === "plan") return quickEstimate(() => estimatePlanPrompt(ctx, tokens));
-  return quickEstimate(() => estimateSessionWithLesson(ctx, tokens));
+  if (target.kind === "plan" || target.kind === "extension") return quickEstimate(() => estimatePlanPrompt(ctx, tokens));
+  if (target.kind === "lesson") return quickEstimate(() => estimateSessionWithLesson(ctx, tokens));
+  const { purpose, calls } = promptCalls(deps, store, target);
+  return quickEstimate(() => estimatePromptCalls(ctx, purpose, calls, tokens));
 }
 
 /** What the editor opens with. */
@@ -295,7 +532,8 @@ interface PromptToEdit {
   tokens: number;
 }
 
-function toEdit(start: PromptToEdit["start"], prompt: PromptText, recordId: number | null, version: number | null): PromptToEdit {
+function toEdit(start: PromptToEdit["start"], prompt: PromptText | null, recordId: number | null, version: number | null): PromptToEdit {
+  if (!prompt) return { available: true, start, recordId, version, system: [], user: [], tokens: 0 };
   return { available: true, start, recordId, version, system: piecesOf(prompt.system), user: piecesOf(prompt.user), tokens: tokensOf(prompt) };
 }
 
@@ -310,40 +548,104 @@ async function promptToEdit(deps: PromptsDeps, store: Store, target: PromptTarge
   if (start === "item") {
     const item = itemPrompts(store, target).find((i) => i.id === itemId);
     if (!item) throw new HttpError(404, "not_found", "That build isn't in the queue any more.");
-    return toEdit("item", item.prompt, item.prompt.fromRecordId, versionOf(store, item.prompt.fromRecordId));
+    const fromRecordId = store.queueItemPrompt(item.id)?.fromRecordId ?? null;
+    return toEdit("item", item.prompt, fromRecordId, versionOf(store, fromRecordId));
   }
   const last = lastPrompt(store, target);
-  if (!last) return { available: false, reason: noLastReason(target) };
+  if (!last) return { available: false, reason: NO_LAST[target.kind] };
   const why = await whyNotAgain(deps, store, target, last.prompt);
-  if (why) return { available: false, reason: why };
-  return toEdit("last", last.prompt, last.recordId, last.version);
+  if (why) return { available: false, reason: why.reason };
+  // (A worksheet over several concepts, or a check, is sent again by concept: there is no one prompt to show.)
+  return toEdit("last", last.prompt, last.record.id, last.record.version);
 }
 
-const TargetQuery = z.object({ goal: z.string().min(1).max(100), concept: z.string().min(1).max(64).optional() });
+/** Why **Edit…** isn't offered for a target (a check; a worksheet over several concepts; nothing to write), or null when it is. */
+function whyNoEdit(deps: PromptsDeps, store: Store, target: PromptTarget): string | null {
+  try {
+    freshPrompt(deps, store, target);
+    return null;
+  } catch (err) {
+    if (err instanceof HttpError) return err.message;
+    throw err;
+  }
+}
+
+const TARGET_LEVELS = ["familiar", "working", "proficient", "expert"] as const;
+const Id = z.string().min(1).max(100);
+const TargetFields = {
+  goal: Id.optional(),
+  concept: z.string().min(1).max(64).optional(),
+  worksheet: Id.optional(),
+  assessment: Id.optional(),
+  subfield: z.string().min(1).max(80).optional(),
+  level: z.enum(TARGET_LEVELS).optional(),
+  note: z.string().trim().max(500).optional(),
+  difficulty: z.coerce.number().int().min(1).max(3).optional(),
+};
+const TargetQuery = z.object(TargetFields);
+type TargetAsk = z.infer<typeof TargetQuery>;
 const EstimateSchema = z.strictObject({
-  kind: z.enum(["lesson", "plan"]),
-  goal: z.string().min(1).max(100),
+  kind: z.enum(KINDS),
+  ...TargetFields,
+  difficulty: z.number().int().min(1).max(3).optional(),
+  // (PX3's pages send a lesson's concept as `conceptId`.)
   conceptId: z.string().min(1).max(64).nullish(),
   fromRecordId: z.number().int().positive().nullable(),
   system: PiecesSchema,
   user: PiecesSchema,
 });
 
-function targetFor(store: Store, kind: "lesson" | "plan", goalRef: string, conceptId: string | null | undefined): PromptTarget {
-  const goal = store.getGoal(goalRef);
-  if (kind === "plan") return { kind, goal };
-  if (!conceptId || !store.concepts(goal.id).some((c) => c.id === conceptId)) throw new HttpError(404, "not_found", "That concept isn't in this goal.");
-  return { kind, goal, conceptId };
+function needed<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new HttpError(400, "bad_request", `Say which ${what}.`);
+  return value;
+}
+
+/** A goal's concept, checked to be in it. */
+function conceptOfGoal(store: Store, goal: Goal, conceptId: string | undefined): string {
+  const id = needed(conceptId, "concept");
+  if (!store.concepts(goal.id).some((c) => c.id === id)) throw new HttpError(404, "not_found", "That concept isn't in this goal.");
+  return id;
+}
+
+/** What a request names to be built again, each checked to be what it says (a concept of the goal, a check of it, a subject). */
+function targetFor(store: Store, kind: Kind, ask: TargetAsk): PromptTarget {
+  if (kind === "syllabus") {
+    const subfieldId = needed(ask.subfield, "subject");
+    if (!store.db.get("SELECT 1 FROM subfields WHERE id = ?", subfieldId)) throw new HttpError(404, "not_found", "That subject isn't there.");
+    return { kind, subfieldId };
+  }
+  if (kind === "worksheet") {
+    const w = store.worksheet(needed(ask.worksheet, "worksheet"));
+    return { kind, goal: store.getGoal(w.goalId), worksheetId: w.id };
+  }
+  if (kind === "checkpoint") {
+    const a = store.db.get<{ id: string; goal_id: string }>("SELECT id, goal_id FROM assessments WHERE id = ?", needed(ask.assessment, "check"));
+    if (!a) throw new HttpError(404, "not_found", "That check isn't there.");
+    return { kind, goal: store.getGoal(a.goal_id), assessmentId: a.id };
+  }
+  const goal = store.getGoal(needed(ask.goal, "goal"));
+  if (kind === "lesson") return { kind, goal, conceptId: conceptOfGoal(store, goal, ask.concept) };
+  if (kind === "practice") return { kind, goal, conceptId: conceptOfGoal(store, goal, ask.concept), ...(ask.difficulty ? { difficulty: ask.difficulty } : {}) };
+  if (kind === "extension") return { kind, goal, targetLevel: needed(ask.level, "level"), targetNote: ask.note || null };
+  return { kind, goal };
+}
+
+/** Whose profile a fresh prompt is made from, for the page to say so; null for a syllabus, which is made from no one's. */
+function learnerNameOf(store: Store, target: PromptTarget): string | null {
+  const goal = goalOf(target);
+  if (!goal) return null;
+  return store.learnerOf(goal.id).name;
 }
 
 /**
- * GET  /api/prompts/lesson?goal=&concept=&start=last|fresh|item&item= — the lesson writer's prompt to edit, as pieces
- * GET  /api/prompts/plan?goal=&start=last|fresh|item&item=              — the planner's
- *      `last`: the version there is (`available: false` with a reason when none was kept); `fresh`: what a fresh
- *      build would send now; `item`: the edit a queue item was built with (**Edit again**). With the name of the
- *      learner whose profile it is made from.
- * POST /api/prompts/estimate { kind, goal, conceptId?, fromRecordId, system, user } — what building with these pieces
- *      costs, its input counted from their length.
+ * GET  /api/prompts/{kind}?…&start=last|fresh|item&item= — the main step's prompt to edit, as pieces. `kind`: lesson
+ *      (goal, concept), plan (goal), extension (goal, level, note), practice (goal, concept, difficulty), worksheet
+ *      (worksheet), checkpoint (assessment), space_goals (goal), suggestions (goal), syllabus (subfield).
+ *      `last`: the version there is (`available: false` with a reason when none was kept, or it can't be sent again);
+ *      `fresh`: what a fresh build would send now; `item`: the edit a queue item was built with (**Edit again**). With
+ *      the name of the learner whose profile it is made from, and `noEdit`: why **Edit…** isn't offered, or null.
+ * POST /api/prompts/estimate { kind, …, fromRecordId, system, user } — what building with these pieces costs, its
+ *      input counted from their length.
  * No model is called.
  */
 export async function handlePrompts(deps: PromptsDeps, req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
@@ -351,20 +653,20 @@ export async function handlePrompts(deps: PromptsDeps, req: IncomingMessage, res
   const store = deps.store;
   if (!store) throw new HttpError(503, "state_unavailable", "Prompts aren't available.");
   try {
-    const read = /^\/api\/prompts\/(lesson|plan)$/.exec(url.pathname);
-    if (read && req.method === "GET") {
-      const q = TargetQuery.parse(Object.fromEntries(url.searchParams));
-      const target = targetFor(store, read[1] as "lesson" | "plan", q.goal, q.concept);
+    const read = /^\/api\/prompts\/([a-z_]+)$/.exec(url.pathname);
+    const kind = KINDS.find((k) => k === read?.[1]);
+    if (kind && req.method === "GET") {
+      const target = targetFor(store, kind, TargetQuery.parse(Object.fromEntries(url.searchParams)));
       const start = url.searchParams.get("start") ?? "last";
-      // Whose profile a fresh prompt is made from, for the page to say so.
-      const learnerName = store.learnerOf(target.goal.id).name;
-      sendJson(res, 200, { ...(await promptToEdit(deps, store, target, start, url.searchParams.get("item"))), learnerName });
+      const learnerName = learnerNameOf(store, target);
+      const noEdit = whyNoEdit(deps, store, target);
+      sendJson(res, 200, { ...(await promptToEdit(deps, store, target, start, url.searchParams.get("item"))), learnerName, noEdit });
       return true;
     }
     if (url.pathname === "/api/prompts/estimate" && req.method === "POST") {
       const body = EstimateSchema.parse(await readJsonBody(req, PROMPT_BODY_MAX));
-      const target = targetFor(store, body.kind, body.goal, body.conceptId);
-      const prompt = editedPrompt(deps, store, target, { how: "edited", fromRecordId: body.fromRecordId, system: body.system, user: body.user });
+      const target = targetFor(store, body.kind, { ...body, concept: body.concept ?? body.conceptId ?? undefined });
+      const prompt = assembleEdit(deps, store, target, { how: "edited", fromRecordId: body.fromRecordId, system: body.system, user: body.user });
       const tokens = tokensOf(prompt);
       sendJson(res, 200, { tokens, estimate: await estimateFor(deps, store, target, tokens) });
       return true;

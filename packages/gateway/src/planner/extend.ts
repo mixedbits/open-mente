@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Config } from "../config.ts";
-import { recordCodeStep, withStepLabel } from "../models/build-record.ts";
+import { recordCodeStep, withMainStep, withStepLabel } from "../models/build-record.ts";
+import type { ChosenPrompt, PromptPair } from "../models/chosen-prompt.ts";
 import { chainFor, resolveTarget, streamWithFallback, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import type { Goal } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -161,6 +162,25 @@ export interface ExtendOptions {
   onProgress?: (p: PlanProgress) => void;
   signal?: AbortSignal;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
+  /** The planner's prompt chosen for it (PX4), in place of the one made now: its repairs build on it. */
+  prompt?: ChosenPrompt | null;
+}
+
+/** What a proposal is asked for with: the goal, its roadmap and the new target; not how it is run. */
+export type ExtendInputs = Omit<ExtendOptions, "streamer" | "config" | "onProgress" | "signal" | "resolve" | "prompt">;
+
+/** The changes asked for after a proposal, with that proposal, as a fresh build adds them to its request; "" for none. */
+export function extensionFeedback(feedback: string | null | undefined, previous: Extension | null | undefined): string {
+  if (!feedback?.trim()) return "";
+  const earlier = previous ? `\n\nYour earlier proposal:\n${JSON.stringify(previous)}` : "";
+  return `${earlier}\n\nThe learner reviewed it and asked for these changes: ${feedback.trim()}`;
+}
+
+/** The planner's prompt for the additions (PX4): the one chosen, or the one made from the goal and its roadmap now. */
+export function extensionPrompt(opts: ExtendInputs & { prompt?: ChosenPrompt | null }): PromptPair {
+  if (opts.prompt) return { system: opts.prompt.system, user: opts.prompt.user };
+  const first = extendUserPrompt(opts.goal, opts.base, opts.target, opts.targetNote, opts.mastered, opts.optional, opts.material ?? null);
+  return { system: EXTEND_SYSTEM, user: `${first}${extensionFeedback(opts.feedback, opts.previous)}` };
 }
 
 function parse(base: Draft, text: string, check?: (ext: Extension) => string[]): { extension?: Extension; problems: string[] } {
@@ -190,25 +210,26 @@ export function generateExtension(opts: ExtendOptions): Promise<ExtensionResult>
 
 async function extendWithRepairs(opts: ExtendOptions): Promise<ExtensionResult> {
   const progress = opts.onProgress ?? (() => {});
-  const first = extendUserPrompt(opts.goal, opts.base, opts.target, opts.targetNote, opts.mastered, opts.optional, opts.material ?? null);
-  const earlier = opts.previous ? `\n\nYour earlier proposal:\n${JSON.stringify(opts.previous)}` : "";
-  const withFeedback = opts.feedback?.trim() ? `${first}${earlier}\n\nThe learner reviewed it and asked for these changes: ${opts.feedback.trim()}` : first;
+  const { system, user: withFeedback } = extensionPrompt(opts);
   let prompt = withFeedback;
   let lastProblems: string[] = [];
   for (let attempt = 0; attempt <= MAX_REPAIRS; attempt++) {
     let chars = 0;
-    const result = await streamWithFallback(
-      opts.streamer,
-      chainFor(opts.config, "planner"),
-      opts.config,
-      { systemPrompt: EXTEND_SYSTEM, messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
-      (d) => {
-        chars += d.length;
-        progress({ stage: "writing", chars });
-      },
-      opts.resolve ?? resolveTarget,
-      { maxTokens: 16_000, onThinking: () => progress({ stage: "thinking" }), ...(opts.signal ? { signal: opts.signal } : {}) },
-    );
+    const call = () =>
+      streamWithFallback(
+        opts.streamer,
+        chainFor(opts.config, "planner"),
+        opts.config,
+        { systemPrompt: system, messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
+        (d) => {
+          chars += d.length;
+          progress({ stage: "writing", chars });
+        },
+        opts.resolve ?? resolveTarget,
+        { maxTokens: 16_000, onThinking: () => progress({ stage: "thinking" }), ...(opts.signal ? { signal: opts.signal } : {}) },
+      );
+    // The first try is the main step (PX4): its prompt is the one chosen when they are proposed again.
+    const result = attempt === 0 ? await withMainStep(null, call) : await call();
     progress({ stage: "checking" });
     const { extension, problems } = parse(opts.base, result.text, opts.check);
     recordCodeStep("Check the additions", checkFound(!!extension, problems, attempt < MAX_REPAIRS));

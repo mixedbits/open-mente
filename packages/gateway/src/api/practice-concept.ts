@@ -2,8 +2,9 @@ import { z } from "zod";
 import { loadConfig, type Config } from "../config.ts";
 import { sourceTextsFor } from "../library/library.ts";
 import { withBuildRecord } from "../models/build-record.ts";
+import { UNREADABLE_AFTER_EDIT, type ChosenPrompt } from "../models/chosen-prompt.ts";
 import { ModelCallError } from "../models/runtime.ts";
-import { generateItems } from "../packs/generate.ts";
+import { generateItems, isUnreadable } from "../packs/generate.ts";
 import { packFor } from "../packs/registry.ts";
 import type { BaseItem, PackContext } from "../packs/types.ts";
 import { keepBatchRecord } from "../state/build-records.ts";
@@ -11,6 +12,7 @@ import type { Store } from "../state/store.ts";
 import { bandOf } from "../learner/band.ts";
 import { VerifierError } from "../verify/verifier.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prompts.ts";
 import { estimatePractice, quickEstimate } from "../usage/features.ts";
 import { assetsOf, checksOf } from "./session-context.ts";
 import { modelErrorMessage, openEventStream, practiceItems, publicItem, toHttp, type EventStream, type PracticeContext } from "./practice-shared.ts";
@@ -19,6 +21,8 @@ const GenerateSchema = z.strictObject({
   count: z.number().int().min(1).max(10).default(5),
   difficulty: z.number().int().min(1).max(3).default(2),
   types: z.array(z.string().max(20)).min(1).optional(),
+  /** **5 more problems** with the writer's prompt chosen (PX4): fresh (the plain button), the same as last time, or edited. */
+  prompt: PromptChoiceSchema.optional(),
 });
 type GenerateRequest = z.infer<typeof GenerateSchema>;
 
@@ -114,7 +118,15 @@ function packToPractise({ deps }: PracticeContext, concept: ConceptWithGoal["con
 }
 
 /** Write the problems, keep the ones the checker let through, and send them as the `done` event. */
-async function writeAndStoreProblems({ deps, store }: PracticeContext, { goal, concept }: ConceptWithGoal, pack: Pack, config: Config, body: GenerateRequest, { send, abort }: EventStream): Promise<void> {
+async function writeAndStoreProblems(
+  { deps, store }: PracticeContext,
+  { goal, concept }: ConceptWithGoal,
+  pack: Pack,
+  config: Config,
+  body: GenerateRequest,
+  prompt: ChosenPrompt | null,
+  { send, abort }: EventStream,
+): Promise<void> {
   const packCtx: PackContext = { streamer: deps.streamer, config, verifier: deps.verifier, art: deps.art, goal, signal: abort.signal, sourceTexts: sourceTextsFor(store, concept.id) };
   const existing = store.items(concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
   // Every step of writing them is recorded (PX2), and kept with the batch once it is saved.
@@ -126,11 +138,17 @@ async function writeAndStoreProblems({ deps, store }: PracticeContext, { goal, c
       ...(body.types ? { types: body.types } : {}),
       avoid: existing,
       onProgress: (p) => send("progress", p),
+      prompt,
     }),
   );
   const result = built.value;
+  // An edited prompt whose answers couldn't be read: said in plain words (PX4); nothing was made, so nothing is added.
+  if (prompt?.how === "edited" && result.items.length === 0 && result.rejected.some(isUnreadable)) {
+    send("error", { message: UNREADABLE_AFTER_EDIT.practice });
+    return;
+  }
   const ids = result.items.map((item) => store.addItem(concept.id, pack.id, item.type, item, item.difficulty, result.model));
-  keepBatchRecord(store.db, { kind: "practice", goalId: goal.id, conceptId: concept.id, model: result.model, steps: built.steps }, ids);
+  keepBatchRecord(store.db, { kind: "practice", goalId: goal.id, conceptId: concept.id, model: result.model, steps: built.steps, how: prompt?.how ?? "fresh", fromRecordId: prompt?.fromRecordId ?? null }, ids);
   store.addJournal(
     goal.id,
     "practice",
@@ -152,7 +170,7 @@ function sendGenerationError(err: unknown, { send, abort }: EventStream): void {
 /** `POST /api/concepts/:id/practice`: more problems for the concept, written by a model and streamed as they are made. */
 export async function generatePractice(ctx: PracticeContext, conceptId: string): Promise<void> {
   const { store, home, req, res } = ctx;
-  const body = GenerateSchema.parse(await readJsonBody(req));
+  const body = GenerateSchema.parse(await readJsonBody(req, PROMPT_BODY_MAX));
   let found: ConceptWithGoal;
   try {
     found = store.conceptWithGoal(conceptId);
@@ -162,10 +180,12 @@ export async function generatePractice(ctx: PracticeContext, conceptId: string):
   const pack = packToPractise(ctx, found.concept);
   const config = await loadConfig(home);
   if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+  const target = { kind: "practice" as const, goal: found.goal, conceptId: found.concept.id };
+  const prompt = await resolvePromptChoice({ ...ctx.deps, store, home }, store, target, body.prompt, null);
 
   const stream = openEventStream(res);
   try {
-    await writeAndStoreProblems(ctx, found, pack, config, body, stream);
+    await writeAndStoreProblems(ctx, found, pack, config, body, prompt, stream);
   } catch (err) {
     sendGenerationError(err, stream);
   }

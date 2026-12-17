@@ -16,6 +16,7 @@ import { SHOWN_CONCEPTS } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import { writeGoalWorkspace, writeStandingFile } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prompts.ts";
 import { publicItem } from "./practice.ts";
 import { friendlyModelError } from "./setup.ts";
 
@@ -205,11 +206,29 @@ async function startNextRungGoal({ store, home, req, res }: StandingContext): Pr
   }
 }
 
-/** POST /api/standing/prepare { subfieldId? } — set up that subject, or all that aren't; answered at once, with the page as it is. */
+const PrepareSchema = z.strictObject({
+  subfieldId: z.string().min(1).max(80).optional(),
+  /** One subject's **Set up** or **Try again** with its syllabus's prompt chosen (PX4): fresh (none), the same, or edited. */
+  prompt: PromptChoiceSchema.optional(),
+});
+
+/**
+ * POST /api/standing/prepare { subfieldId?, prompt? } — set up that subject (its syllabus written with the prompt
+ * chosen, PX4), or all that aren't; answered at once, with the page as it is.
+ */
 async function prepareStanding(ctx: StandingContext): Promise<void> {
-  const { subfieldId } = z.strictObject({ subfieldId: z.string().min(1).max(80).optional() }).parse(await readJsonBody(ctx.req));
+  const { subfieldId, prompt: choice } = PrepareSchema.parse(await readJsonBody(ctx.req, PROMPT_BODY_MAX));
   const config = await loadConfig(ctx.home);
   if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+  if (choice && !subfieldId) throw new HttpError(400, "bad_request", "A prompt is chosen for one subject's syllabus.");
+  if (subfieldId) {
+    const prompt = await resolvePromptChoice({ ...ctx.deps, store: ctx.store, home: ctx.home }, ctx.store, { kind: "syllabus", subfieldId }, choice, null);
+    try {
+      ctx.fields.choosePrompt(subfieldId, prompt);
+    } catch (err) {
+      toHttp(err);
+    }
+  }
   void ctx.fields.prepare(ctx.store.currentLearner()?.id, subfieldId);
   sendJson(ctx.res, 202, await standingBody(ctx));
 }

@@ -30,6 +30,10 @@ export interface ModelStep {
   status: "ok" | "error" | "cancelled";
   /** The PDF sent with it (PX3), by its name and pages; left out when none was. */
   pdf?: { name: string; pages: number };
+  /** The first call of a main step (PX4): the prompt that is chosen when it is built again. */
+  main?: true;
+  /** The concept a main step wrote for (PX4): a worksheet's or a check's, one main step for each of its concepts. */
+  concept?: string;
 }
 
 /** One check by code (PX1): what it checked and what it found. */
@@ -72,6 +76,32 @@ function labelFor(purpose: string | null): string {
 
 const storage = new AsyncLocalStorage<BuildStep[]>();
 
+/** A main step being run: its first call is marked as it. */
+interface MainScope {
+  concept: string | null;
+  taken: boolean;
+}
+
+const mainScope = new AsyncLocalStorage<MainScope>();
+
+/**
+ * Run a build's main step (PX4): the first model call inside is marked as its prompt (a second try, a repair or the
+ * next model of a chain after it isn't). `concept`: the concept it writes for, where a build has one main step for
+ * each (a worksheet, a check).
+ */
+export function withMainStep<T>(concept: string | null, fn: () => Promise<T>): Promise<T> {
+  return mainScope.run({ concept, taken: false }, fn);
+}
+
+/** Marks for a call as it is recorded: the main step's first, once. */
+function mainMarks(): Pick<ModelStep, "main" | "concept"> {
+  const scope = mainScope.getStore();
+  if (!scope || scope.taken) return {};
+  scope.taken = true;
+  if (scope.concept === null) return { main: true };
+  return { main: true, concept: scope.concept };
+}
+
 /**
  * Run a build with every step inside it written down (PX1): each model call (`streamText` adds them) and each check
  * by code (`recordCodeStep`). The steps are given back with what the build made, for the caller to keep with it once
@@ -112,6 +142,7 @@ export function recordModelStep(call: FinishedCall): void {
       tokens: call.tokens,
       status: call.status,
       ...(call.pdf ? { pdf: call.pdf } : {}),
+      ...mainMarks(),
     });
   } catch (err) {
     console.error(`[records] couldn't record a model call: ${(err as Error).message}`);

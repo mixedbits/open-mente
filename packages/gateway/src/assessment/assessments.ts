@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { ArtLibrary } from "../art/library.ts";
 import type { Config } from "../config.ts";
 import { withBuildRecord } from "../models/build-record.ts";
+import { conceptPrompt, type ChosenPrompt } from "../models/chosen-prompt.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
 import { packFor } from "../packs/registry.ts";
@@ -150,7 +151,11 @@ export class Assessments {
     return concepts;
   }
 
-  /** Write the questions (one model call per concept) and open the assessment. */
+  /**
+   * Write the questions (one model call per concept) and open the assessment. `prompt` (PX4, **Make a different one**
+   * with **Same as last time**): each concept's problem writer's prompt from the check it replaces; a concept without
+   * one is written fresh. A check's prompts are never edited.
+   */
   async create(
     goal: Goal,
     kind: AssessmentKind,
@@ -159,6 +164,7 @@ export class Assessments {
     onProgress: (p: AssessmentProgress) => void = () => {},
     signal?: AbortSignal,
     pledged = false,
+    prompt: ChosenPrompt | null = null,
   ): Promise<AssessmentRow> {
     const { store } = this.#d;
     const concepts = this.check(goal, kind, milestoneId, pledged);
@@ -185,7 +191,7 @@ export class Assessments {
             generateItems(
               pack,
               { streamer: this.#d.streamer, config, verifier: this.#d.verifier, art: this.#d.art, goal, sourceTexts: sourceTextsFor(store, concept.id), ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
-              { concept, count, difficulty: 2, avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2 },
+              { concept, count, difficulty: 2, avoid: store.items(concept.id).map((x) => String((x.body as { prompt?: string }).prompt ?? "")), maxRounds: 2, prompt: conceptPrompt(prompt, concept.id) },
             ),
           );
           model ??= r.model;
@@ -210,12 +216,18 @@ export class Assessments {
           goal.id, kind, milestoneId ?? "", id,
         );
       });
-      keepRecord(store.db, { kind: "checkpoint", goalId: goal.id, subject: id, assessmentId: id, model, steps: built.steps });
+      keepRecord(store.db, { kind: "checkpoint", goalId: goal.id, subject: id, assessmentId: id, model, steps: built.steps, how: prompt?.how ?? "fresh", fromRecordId: prompt?.fromRecordId ?? null });
       return this.get(id);
     } catch (err) {
       store.db.run("UPDATE assessments SET status = 'abandoned' WHERE id = ?", id);
       throw err;
     }
+  }
+
+  /** Has any of its questions an answer (PX4: a check that has been started can't be made again). */
+  answered(id: string): boolean {
+    const row = this.#d.store.db.get("SELECT 1 FROM attempts WHERE item_id IN (SELECT id FROM items WHERE assessment_id = ?) LIMIT 1", id);
+    return !!row;
   }
 
   abandon(id: string): AssessmentRow {

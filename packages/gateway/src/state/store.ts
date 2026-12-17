@@ -682,6 +682,11 @@ export class Store {
     queue.setQueueItemPrompt(this.#ctx, id, prompt);
   }
 
+  /** The worksheet or check the item makes again (PX4). */
+  setQueueItemAgainOf(id: string, againOf: string): void {
+    queue.setQueueItemAgainOf(this.#ctx, id, againOf);
+  }
+
   /** The prompt chosen for the item (PX3); null when it is built fresh. */
   queueItemPrompt(id: string): ChosenPrompt | null {
     return queue.queueItemPrompt(this.#ctx, id);

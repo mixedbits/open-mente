@@ -1,9 +1,10 @@
 import { z } from "zod";
 import type { Config } from "../config.ts";
-import { recordCodeStep } from "../models/build-record.ts";
+import { recordCodeStep, withMainStep } from "../models/build-record.ts";
+import type { PromptPair } from "../models/chosen-prompt.ts";
 import type { ModelTarget, Streamer } from "../models/runtime.ts";
 import { jsonCall } from "../session/llm.ts";
-import { StateError, type Goal, type Store } from "../state/store.ts";
+import { StateError, type ConceptView, type Goal, type Store } from "../state/store.ts";
 import { sectionText } from "../space/space.ts";
 import { withUsage } from "../usage/scope.ts";
 import { optionalText, text as clipped } from "../lenient.ts";
@@ -323,12 +324,13 @@ export interface LibraryDeps {
 }
 
 /** Ask the tutor model for sources; they are stored as suggestions for the learner to confirm or dismiss. */
-export async function suggestSources(deps: LibraryDeps, goal: Goal): Promise<LibrarySource[]> {
-  const { store } = deps;
-  const concepts = store.concepts(goal.id);
-  if (!concepts.length) throw new StateError("conflict", "Build and approve the roadmap first: resources are suggested for its concepts.");
-  const have = listSources(store, goal.id);
-  const user = [
+/** The prompt **Suggest resources** sends now (PX4), made from the goal, its concepts and the sources it has. */
+export function suggestPrompt(store: Store, goal: Goal): PromptPair {
+  return { system: SUGGEST_SYSTEM, user: suggestRequest(goal, store.concepts(goal.id), listSources(store, goal.id)) };
+}
+
+function suggestRequest(goal: Goal, concepts: ConceptView[], have: LibrarySource[]): string {
+  return [
     `Goal: ${goal.statement} (target: ${goal.targetLevel}${goal.targetNote ? ` — ${goal.targetNote}` : ""})`,
     goal.selfEstimate ? `Starting point: ${goal.selfEstimate}${goal.selfEstimateNote ? ` — ${goal.selfEstimateNote}` : ""}` : null,
     `Learner's language: ${goal.language}`,
@@ -339,9 +341,23 @@ export async function suggestSources(deps: LibraryDeps, goal: Goal): Promise<Lib
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+/**
+ * Suggest resources for the goal's concepts, and keep the new ones. `chosen` (PX4): the prompt to send, in place of
+ * the one made now; what comes back is kept as usual (none the learner has or was suggested already).
+ */
+export async function suggestSources(deps: LibraryDeps, goal: Goal, chosen: PromptPair | null = null): Promise<LibrarySource[]> {
+  const { store } = deps;
+  const concepts = store.concepts(goal.id);
+  if (!concepts.length) throw new StateError("conflict", "Build and approve the roadmap first: resources are suggested for its concepts.");
+  const have = listSources(store, goal.id);
+  const prompt = chosen ?? { system: SUGGEST_SYSTEM, user: suggestRequest(goal, concepts, have) };
   const config = await deps.config();
   const { value } = await withUsage({ goalId: goal.id, feature: "library" }, () =>
-    jsonCall({ streamer: deps.streamer, config, ...(deps.resolve ? { resolve: deps.resolve } : {}) }, "tutor", "sources", SUGGEST_SYSTEM, user, SuggestSchema, { maxTokens: 4000 }),
+    withMainStep(null, () =>
+      jsonCall({ streamer: deps.streamer, config, ...(deps.resolve ? { resolve: deps.resolve } : {}) }, "tutor", "sources", prompt.system, prompt.user, SuggestSchema, { maxTokens: 4000 }),
+    ),
   );
   const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const seen = new Set(have.map((s) => norm(s.title)));

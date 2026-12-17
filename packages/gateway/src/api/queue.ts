@@ -6,6 +6,7 @@ import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { checkStudyable, type SessionDeps } from "./session.ts";
 import type { AssessmentDeps } from "./assessments.ts";
 import { conceptsForWorksheet, MakeSchema } from "./worksheet-make.ts";
+import { worksheetRequest } from "./worksheet-shared.ts";
 import { planBuildsFor } from "../planner/builds.ts";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { checkCanBuild } from "./plan-build.ts";
@@ -41,6 +42,10 @@ const CheckpointSchema = z.strictObject({
 });
 /** A worksheet to make (WQ1): the goal, and what the worksheet form asks for. */
 const WorksheetSchema = MakeSchema.extend({ goal: z.string().min(1).max(100) });
+/** **Make it again** (PX4): a worksheet's request made again, as a new worksheet, with the prompt chosen. */
+const WorksheetAgainSchema = z.strictObject({ worksheet: z.string().min(1).max(100), prompt: PromptChoiceSchema.optional() });
+/** **Make a different one** (PX4): a check not started yet made again, fresh or the same as last time (never edited). */
+const CheckpointAgainSchema = z.strictObject({ assessment: z.string().min(1).max(100), prompt: PromptChoiceSchema.optional() });
 const MoveSchema = z.strictObject({ by: z.union([z.literal(-1), z.literal(1)]) });
 const HoldSchema = z.strictObject({ held: z.boolean() });
 
@@ -57,6 +62,8 @@ const HoldSchema = z.strictObject({ held: z.boolean() });
  * POST   /api/lesson-queue/checkpoint   — { goal, milestoneId?, pledge? } have a milestone's checkpoint made (CQ1), or with no
  *                                         milestone the starting-point check (PQ2)
  * POST   /api/lesson-queue/worksheet    — { goal, conceptIds, count, title?, wording? } have a worksheet made (WQ1)
+ * POST   /api/lesson-queue/worksheet/again  — { worksheet, prompt? } make it again as a new worksheet (PX4)
+ * POST   /api/lesson-queue/checkpoint/again — { assessment, prompt? } make a check not started yet again (PX4)
  * DELETE /api/lesson-queue/:id          — take it out (a lesson it built and nobody started goes with it)
  * POST   /api/lesson-queue/:id/retry    — build a lesson that failed again
  * POST   /api/lesson-queue/:id/move     — { by: -1 | 1 } earlier or later
@@ -137,6 +144,33 @@ export async function handleQueue(deps: SessionDeps & AssessmentDeps, req: Incom
       if (!(await loadConfig(deps.home ?? openmenteHome())).models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
       conceptsForWorksheet({ store, verifier: deps.verifier }, goal, request);
       const item = queue.addWorksheet(goal.id, JSON.stringify(request));
+      return void sendJson(res, 200, { item, ...queue.view() }), true;
+    }
+    if (path === "/api/lesson-queue/worksheet/again" && method === "POST") {
+      const { worksheet: ref, prompt: choice } = WorksheetAgainSchema.parse(await readJsonBody(req, PROMPT_BODY_MAX));
+      const worksheet = store.worksheet(ref);
+      const goal = store.getGoal(worksheet.goalId);
+      const request = MakeSchema.parse(worksheetRequest(store, worksheet));
+      if (!(await loadConfig(deps.home ?? openmenteHome())).models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+      conceptsForWorksheet({ store, verifier: deps.verifier }, goal, request);
+      const prompt = await resolvePromptChoice(deps, store, { kind: "worksheet", goal, worksheetId: worksheet.id }, choice, null);
+      const item = queue.addWorksheetAgain(goal.id, worksheet.id, JSON.stringify(request), prompt);
+      return void sendJson(res, 200, { item, ...queue.view() }), true;
+    }
+    if (path === "/api/lesson-queue/checkpoint/again" && method === "POST") {
+      const { assessment: ref, prompt: choice } = CheckpointAgainSchema.parse(await readJsonBody(req, PROMPT_BODY_MAX));
+      const assessments = deps.assessments;
+      if (!assessments) throw new HttpError(503, "state_unavailable", "Checks aren't available.");
+      const open = assessments.get(ref);
+      if (open.status !== "open") throw new HttpError(409, "not_open", "This check isn't open: only an open check can be made again.");
+      // Once it is started, what it asks is what the answers are measured by: it stays as it is.
+      if (assessments.answered(open.id)) throw new HttpError(409, "started", "This check has been started, so it can't be made again.");
+      const goal = store.getGoal(open.goalId);
+      if (!(await loadConfig(deps.home ?? openmenteHome())).models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+      // (It was pledged when it was asked for, where a pledge is needed.)
+      assessments.check(goal, open.kind, open.milestoneId, true);
+      const prompt = await resolvePromptChoice(deps, store, { kind: "checkpoint", goal, assessmentId: open.id }, choice, null);
+      const item = queue.addCheckpointAgain(goal.id, open.milestoneId, open.id, prompt);
       return void sendJson(res, 200, { item, ...queue.view() }), true;
     }
     if (path === "/api/lesson-queue/hold" && method === "POST") {

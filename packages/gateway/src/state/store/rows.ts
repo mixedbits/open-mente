@@ -20,6 +20,7 @@ export type QueueDbRow = {
   assessment_id: string | null;
   worksheet_id: string | null;
   prompt: string | null;
+  again_of: string | null;
   milestone_title: string | null;
   slug: string;
   statement: string;
@@ -52,6 +53,7 @@ export const toQueueRow = (r: QueueDbRow): QueueRow => ({
   assessmentId: r.assessment_id,
   worksheetId: r.worksheet_id,
   promptHow: promptHowOf(r.prompt),
+  againOf: r.again_of,
 });
 
 /** How the item's prompt was chosen (PX3): null when it is built fresh. */

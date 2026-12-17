@@ -1207,4 +1207,11 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE lesson_queue ADD COLUMN prompt TEXT;
   `,
+  // 69 — what a worksheet was asked for (PX4): its concepts, how many problems, its title and how they are worded, as
+  // JSON, so that **Make it again** asks for the same. Null for one made before: what it has stands for it. And the
+  // worksheet a queue item makes again (**Make it again**), so that a failed edit can be edited again from it.
+  `
+  ALTER TABLE worksheets ADD COLUMN request TEXT;
+  ALTER TABLE lesson_queue ADD COLUMN again_of TEXT;
+  `,
 ];

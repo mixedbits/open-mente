@@ -2,17 +2,19 @@ import { z } from "zod";
 import { loadConfig, type Config } from "../config.ts";
 import { withBuildRecord } from "../models/build-record.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
+import { UNREADABLE_AFTER_EDIT, type ChosenPrompt } from "../models/chosen-prompt.ts";
 import { generateExtension, headroom } from "../planner/extend.ts";
+import { extensionInputs } from "../planner/extend-inputs.ts";
 import { requiredDependents, suggestLowering } from "../planner/lower.ts";
 import { PlannerError } from "../planner/planner.ts";
 import { linkSpaceSections } from "../space/recommend.ts";
-import { checkPath, linkPath, planningChars, planningRules, planningSources } from "../space/space.ts";
+import { linkPath, planningChars } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
-import { StateError, type Goal, type PlanView, type Store } from "../state/store.ts";
+import { StateError, type PlanView } from "../state/store.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prompts.ts";
 import { modelErrorMessage, rethrowStateError, throttleWriting, type PlanContext } from "./plan-context.ts";
-import { atLeastProficient } from "../state/mastery.ts";
 
 const LEVELS = ["familiar", "working", "proficient", "expert"] as const;
 type Level = (typeof LEVELS)[number];
@@ -21,6 +23,8 @@ const ExtendSchema = z.strictObject({
   targetLevel: z.enum(LEVELS),
   targetNote: z.string().trim().max(500).optional().nullable(),
   feedback: z.string().trim().max(2000).optional().nullable(),
+  /** **Propose again** (PX4): fresh, the same prompt as last time (with the changes added), or an edited one. */
+  prompt: PromptChoiceSchema.optional(),
 });
 
 const LowerSchema = z.strictObject({
@@ -37,22 +41,24 @@ type SendEvent = (event: string, data: unknown) => void;
  */
 export async function extendPlan(ctx: PlanContext): Promise<void> {
   const { res } = ctx;
-  const body = ExtendSchema.parse(await readJsonBody(ctx.req));
+  const body = ExtendSchema.parse(await readJsonBody(ctx.req, PROMPT_BODY_MAX));
   const base = planToExtend(ctx, body.targetLevel);
   const config = await loadConfig(ctx.home);
   if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+  const target = { kind: "extension" as const, goal: ctx.goal, targetLevel: body.targetLevel, targetNote: body.targetNote ?? null };
+  const prompt = await resolvePromptChoice({ ...ctx.deps, store: ctx.store, home: ctx.home }, ctx.store, target, body.prompt, body.feedback ?? null);
   res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
   const send: SendEvent = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   const abort = new AbortController();
   res.on("close", () => abort.abort());
   try {
-    const extension = await proposeAdditions(ctx, config, base, body, abort.signal, send);
+    const extension = await proposeAdditions(ctx, config, base, body, prompt, abort.signal, send);
     send("done", { extension });
   } catch (err) {
     if (err instanceof CancelledError || abort.signal.aborted) {
       if (!res.writableEnded && !res.destroyed) send("cancelled", {});
     } else {
-      sendExtendFailure(err, send);
+      sendExtendFailure(err, prompt, send);
     }
   }
   res.end();
@@ -78,32 +84,25 @@ function planToExtend(ctx: PlanContext, targetLevel: Level): PlanView {
   return base;
 }
 
-/** Asks the planner for the additions (its progress is sent as it goes) and saves them for review. */
+/** Asks the planner for the additions (its progress is sent as it goes) and saves them for review. `prompt`: the planner's prompt chosen (PX4). */
 async function proposeAdditions(
   ctx: PlanContext,
   config: Config,
   base: PlanView,
   body: z.infer<typeof ExtendSchema>,
+  prompt: ChosenPrompt | null,
   signal: AbortSignal,
   send: SendEvent,
 ) {
   const { store, goal } = ctx;
   const feedback = body.feedback ?? null;
   const targetNote = body.targetNote ?? null;
-  const mastered = new Set(store.concepts(goal.id).filter((c) => atLeastProficient(c.status)).map((c) => c.title));
   // Every step of proposing them is recorded (PX2), and kept with them once they are saved.
   const built = await withBuildRecord(() => generateExtension({
+    ...extensionInputs(store, goal, base, body.targetLevel, targetNote, feedback),
     streamer: ctx.deps.streamer,
     config,
-    goal,
-    base: base.plan.draft,
-    target: body.targetLevel,
-    targetNote,
-    mastered,
-    optional: store.optionalTitles(goal.id),
-    feedback,
-    previous: feedback ? (store.pendingExtension(goal.id)?.extension ?? null) : null,
-    ...spaceMaterial(store, goal, body.targetLevel),
+    prompt,
     signal,
     onProgress: throttleWriting((p) => send("progress", p)),
   }));
@@ -116,24 +115,17 @@ async function proposeAdditions(
     attempts: result.attempts,
     feedback,
   });
-  keepRecord(store.db, { kind: "extension", goalId: goal.id, subject: goal.id, extensionId: extension.id, model: result.model, steps: built.steps });
+  keepRecord(store.db, { kind: "extension", goalId: goal.id, subject: goal.id, extensionId: extension.id, model: result.model, steps: built.steps, how: prompt?.how ?? "fresh", fromRecordId: prompt?.fromRecordId ?? null });
   store.addJournal(goal.id, "plan", `Additions for a ${body.targetLevel} target proposed by ${result.model}.`);
   return extension;
 }
 
-/** A research space goes deeper into its material: the additions name the sections that teach them (RS3). */
-function spaceMaterial(store: Store, goal: Goal, targetLevel: Level) {
-  if (!goal.space) return {};
-  const material = { rules: planningRules(store, goal, targetLevel)!, sources: planningSources(store, goal) };
-  const check = checkPath(store, goal);
-  if (!check) return { material };
-  return { material, check };
-}
-
 /** Tells the page why proposing additions failed (anything but a cancellation). */
-function sendExtendFailure(err: unknown, send: SendEvent): void {
+function sendExtendFailure(err: unknown, prompt: ChosenPrompt | null, send: SendEvent): void {
   if (err instanceof PlannerError) {
-    send("error", { message: err.message, problems: err.problems });
+    // After an edit to the prompt, the edit may be why (PX4); the additions there were stay.
+    const message = prompt?.how === "edited" ? UNREADABLE_AFTER_EDIT.extension : err.message;
+    send("error", { message, problems: err.problems });
     return;
   }
   if (err instanceof ModelCallError) {

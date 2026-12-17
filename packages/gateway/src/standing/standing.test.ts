@@ -8,7 +8,8 @@ import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { Fields } from "./fields.ts";
+import { saveBuildRecord } from "../state/build-records.ts";
+import { Fields, freshSyllabusPrompt } from "./fields.ts";
 import { LADDERS, ladderFor } from "./ladders.ts";
 import { entriesToMeet, entryMastered, provisionalRung, standingView } from "./view.ts";
 import { fieldText, renderStanding } from "./text.ts";
@@ -255,6 +256,76 @@ describe("/api/standing", () => {
     const after = await (await fetch(`${base}/api/standing`)).json();
     expect(after.pending).toEqual({ untagged: 0, noSyllabus: 0, unmapped: 0 });
     expect(after.fields[0].subfields[0].rungs).toHaveLength(6);
+  });
+});
+
+describe("a subject's syllabus with the prompt chosen (PX4)", () => {
+  let server: Server | null = null;
+  afterEach(() => new Promise<void>((r) => (server ? server.close(() => r()) : r())));
+
+  /** A topology goal sorted into its subject, its syllabus not written yet. */
+  async function sorted() {
+    const { goal } = goalWith("Learn topology", ["Open sets", "Compactness"]);
+    const model = mathModel();
+    const fields = new Fields({ store, streamer: model.streamer, config: async () => config, resolve });
+    await fields.classifyGoal(goal.id);
+    const subfieldId = store.db.get<{ id: string }>("SELECT id FROM subfields")!.id;
+    return { fields, subfieldId, calls: model.calls, streamer: model.streamer };
+  }
+  const syllabusCall = (calls: { system: string; user: string }[]) => calls.find((c) => c.system.includes("rung syllabi"))!;
+  type Row = { id: number; how: string; from_record_id: number | null };
+  const latestSyllabus = () => store.db.get<Row>("SELECT id, how, from_record_id FROM build_records WHERE kind = 'syllabus' ORDER BY id DESC LIMIT 1")!;
+
+  it("fresh is the prompt it always was: what it sends is what the editor's fresh prompt is", async () => {
+    const { fields, subfieldId, calls } = await sorted();
+    const fresh = freshSyllabusPrompt(store, subfieldId)!;
+    await fields.prepare();
+    expect(syllabusCall(calls)).toEqual(fresh.prompt);
+    expect(latestSyllabus()).toMatchObject({ how: "fresh", from_record_id: null });
+    // Every level is written now: nothing is left to choose a prompt for.
+    expect(freshSyllabusPrompt(store, subfieldId)).toBeNull();
+  });
+
+  it("edited sends the edit for the levels it was chosen for, and refuses other levels", async () => {
+    const { fields, subfieldId, calls } = await sorted();
+    const fresh = freshSyllabusPrompt(store, subfieldId)!;
+    const other = { how: "edited" as const, fromRecordId: null, system: fresh.prompt.system, user: "Other levels", rungs: "3-top" };
+    await expect(fields.writeSyllabus(subfieldId, 0, other)).rejects.toThrow("The levels to write changed");
+    fields.choosePrompt(subfieldId, { how: "edited", fromRecordId: null, system: fresh.prompt.system, user: `${fresh.prompt.user}\nStress proofs.`, rungs: fresh.rungs });
+    await fields.prepare();
+    expect(syllabusCall(calls).user).toContain("Stress proofs.");
+    expect(latestSyllabus()).toMatchObject({ how: "edited", from_record_id: null });
+  });
+
+  it("same sends a version of this subject as it was, never another subject's", async () => {
+    await saveConfig(config, home);
+    const { fields, subfieldId, calls, streamer } = await sorted();
+    await fields.prepare();
+    const first = latestSyllabus();
+    const sentFirst = syllabusCall(calls);
+    server = createGateway({ home, store, streamer, fields });
+    const base = `http://127.0.0.1:${await listen(server, 0)}`;
+    const prepare = (body: unknown) => fetch(`${base}/api/standing/prepare`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+    // All its levels are written: there is nothing to send it again for.
+    expect((await prepare({ subfieldId, prompt: { how: "same", fromRecordId: first.id } })).status).toBe(409);
+
+    // With its levels gone, the same levels are to be written again: the version's prompt is sent as it was.
+    store.db.run("DELETE FROM syllabus_entries WHERE subfield_id = ?", subfieldId);
+    store.db.run("DELETE FROM rungs WHERE subfield_id = ?", subfieldId);
+    store.db.run("UPDATE concepts SET syllabus_mapped_at = NULL");
+    calls.length = 0;
+    expect((await prepare({ subfieldId, prompt: { how: "same", fromRecordId: first.id } })).status).toBe(202);
+    await fields.prepare();
+    expect(syllabusCall(calls)).toEqual(sentFirst);
+    expect(latestSyllabus()).toMatchObject({ how: "same", from_record_id: first.id });
+
+    // Another subject's version is refused.
+    store.db.run("INSERT INTO subfields (id, field, name, ladder, created_at) VALUES ('algebra', 'Mathematics', 'Algebra', 'academic', ?)", new Date().toISOString());
+    const theirs = saveBuildRecord(store.db, { kind: "syllabus", goalId: null, subject: "algebra", subfieldId: "algebra", model: null, steps: [] });
+    expect((await prepare({ subfieldId, prompt: { how: "same", fromRecordId: theirs } })).status).toBe(404);
+    // A prompt is chosen for one subject only.
+    expect((await prepare({ prompt: { how: "same", fromRecordId: first.id } })).status).toBe(400);
   });
 });
 
