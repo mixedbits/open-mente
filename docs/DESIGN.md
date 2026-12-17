@@ -528,7 +528,7 @@ it appears in the gap list (K5).
 
 Subfields and syllabi are shared by all learners, so the two rungs below high school are written only when a
 learner who starts there needs them: with a new subfield, when their new goal reaches one written without them,
-or, for what they studied before, when they press **Sort them now**, whose estimate includes it. The rungs
+or, for what they studied before, when they press **Set up** on that subject, or **Set up all**, whose estimates include it. The rungs
 already written stay as they are. That learner's concepts are then matched to the new entries only, and keep
 the matches they have.
 

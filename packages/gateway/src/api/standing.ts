@@ -7,7 +7,7 @@ import { StandingExams, type ExamRow } from "../standing/exams.ts";
 import { Fields } from "../standing/fields.ts";
 import { createNextRungGoal, gap } from "../standing/next.ts";
 import { diversity } from "../standing/diversity.ts";
-import { estimateExam, estimateOriginalWork, estimateSorting, featureUsage, STANDING_FEATURES } from "../usage/features.ts";
+import { estimateExam, estimateOriginalWork, estimateSetUp, featureUsage, STANDING_FEATURES } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { deleteFact, facts, Transcript } from "../standing/transcript.ts";
 import { standingView } from "../standing/view.ts";
@@ -131,7 +131,7 @@ function standingEstimates(ctx: StandingContext, view: StandingView) {
   });
 }
 
-/** What each exam that is ready would cost, and what sorting the concepts not yet placed would. Null when no model is connected. */
+/** What each exam that is ready would cost, and what setting up the subjects that aren't would, each and all. Null when no model is connected. */
 async function computeEstimates({ deps, store, fields, exams, home }: StandingContext, view: StandingView) {
   const ctx = { db: store.db, config: await loadConfig(home), openrouter: deps.openrouterPrices };
   if (!ctx.config.models.primary) return null;
@@ -139,15 +139,16 @@ async function computeEstimates({ deps, store, fields, exams, home }: StandingCo
     const r = exams.ready(s);
     return r.rung === null ? [] : [{ s, r }];
   });
-  const p = fields.pending();
-  const unsortedGoals = store.db.get<{ n: number }>(`SELECT COUNT(DISTINCT goal_id) AS n FROM concepts WHERE subfield_id IS NULL AND id IN ${SHOWN_CONCEPTS}`)!.n;
-  const jobs = unsortedGoals + p.noSyllabus + fields.matchingCalls();
+  const toSetUp = fields.toSetUp();
+  const unplacedGoals = store.db.get<{ n: number }>(`SELECT COUNT(DISTINCT goal_id) AS n FROM concepts WHERE subfield_id IS NULL AND id IN ${SHOWN_CONCEPTS}`)!.n;
+  const jobs = unplacedGoals + [...toSetUp.values()].reduce((n, calls) => n + calls, 0);
   // Together, not one after another: a slow price lookup is paid once.
-  const [examList, sorting] = await Promise.all([
+  const [examList, setUpAll, setUpList] = await Promise.all([
     Promise.all(ready.map(({ s, r }) => (r.originalWork ? estimateOriginalWork(ctx) : estimateExam(ctx, exams.questions(s))))),
-    jobs > 0 ? estimateSorting(ctx, jobs) : null,
+    jobs > 0 ? estimateSetUp(ctx, jobs) : null,
+    Promise.all([...toSetUp].map(async ([id, calls]) => [id, await estimateSetUp(ctx, calls)] as const)),
   ]);
-  return { exam: Object.fromEntries(ready.map(({ s }, i) => [s.id, examList[i]!])), sorting };
+  return { exam: Object.fromEntries(ready.map(({ s }, i) => [s.id, examList[i]!])), setUpAll, setUp: Object.fromEntries(setUpList) };
 }
 
 /** Everything the standing page shows. */
@@ -164,6 +165,8 @@ async function standingBody(ctx: StandingContext) {
     /** Open mix-ups that come back across concepts, grouped (GI4). */
     mixUps: learner ? store.recurringMixUps(learner.id) : [],
     pending: fields.pending(),
+    /** The subjects that aren't set up. */
+    toSetUp: [...fields.toSetUp().keys()],
     prepare: fields.state,
     /** Per subfield: which kinds of node it was studied from (N3). Absent until something was studied. */
     diversity: Object.fromEntries(diversity(store)),
@@ -200,11 +203,13 @@ async function startNextRungGoal({ store, home, req, res }: StandingContext): Pr
   }
 }
 
-/** POST /api/standing/prepare — start sorting what was studied into fields; answered at once, with the page as it is. */
+/** POST /api/standing/prepare { subfieldId? } — set up that subject, or all that aren't; answered at once, with the page as it is. */
 async function prepareStanding(ctx: StandingContext): Promise<void> {
+  const { subfieldId } = z.strictObject({ subfieldId: z.string().min(1).max(80).optional() }).parse(await readJsonBody(ctx.req));
   const config = await loadConfig(ctx.home);
   if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-  void ctx.fields.prepare(ctx.store.currentLearner()?.id);
+  if (subfieldId && !ctx.fields.toSetUp().has(subfieldId)) throw new HttpError(409, "conflict", "That subject is set up already.");
+  void ctx.fields.prepare(ctx.store.currentLearner()?.id, subfieldId);
   sendJson(ctx.res, 202, await standingBody(ctx));
 }
 

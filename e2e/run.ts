@@ -2545,17 +2545,18 @@ try {
   // Standing (K1): approving the roadmap sorted its concepts into fields and wrote the syllabi.
   await page.getByRole("button", { name: "Standing", exact: true }).click();
   await page.getByRole("heading", { name: "Standing", exact: true }).waitFor({ timeout: 30_000 });
-  // Either it's already sorted, still sorting (the page polls), or waiting for "Sort them now".
-  const sortNow = page.getByRole("button", { name: /Sort them now|Try again/ });
+  // Its subjects are set up, being set up (the page polls), or waiting for "Set up all".
+  const setUpAll = page.getByRole("button", { name: "Set up all" });
+  const settingUp = page.locator(".set-up-running");
   // (A row with a bar has its topics written.)
   const written = page.locator(".standing-row .bar");
-  await written.or(sortNow).or(page.getByText(/Sorting your concepts/)).first().waitFor({ timeout: 30_000 });
-  if (await sortNow.isVisible()) {
-    log(`standing: not sorted yet (${(await page.locator(".standing .alert, .standing .panel p").first().innerText()).slice(0, 200)}); sorting now`);
-    await sortNow.click();
+  await written.or(setUpAll).or(settingUp).first().waitFor({ timeout: 30_000 });
+  if (await setUpAll.isVisible()) {
+    log(`standing: not set up yet (${(await page.locator(".standing .alert, .standing .panel p").first().innerText()).slice(0, 200)}); setting up now`);
+    await setUpAll.click();
   }
   await written.first().waitFor({ timeout: 240_000 }).catch(() => {});
-  await page.getByText(/Sorting your concepts/).waitFor({ state: "hidden", timeout: 240_000 }).catch(() => {});
+  await settingUp.waitFor({ state: "hidden", timeout: 240_000 }).catch(() => {});
   if (!(await written.count())) throw new Error("Standing page never showed a subject with its topics");
   log(`standing: ${(await page.locator(".standing-toggle").allInnerTexts()).map((r) => r.replace(/\s+/g, " ")).join(" | ")}`);
   // SN5: a row a subject, closed; opened, its levels with the next one unfolded.
@@ -2692,7 +2693,7 @@ try {
   // U2: the standing and connected-learning features are broken out by feature, with tokens and cost.
   await page.getByRole("heading", { name: "By feature" }).waitFor({ timeout: 10_000 });
   const byFeature = page.locator(".usage-breakdown", { has: page.getByRole("heading", { name: "By feature" }) });
-  for (const feature of ["Sorting concepts and writing topics", "Tutor's notes", "Suggesting resources", "Assessing resources"]) {
+  for (const feature of ["Setting up subjects", "Tutor's notes", "Suggesting resources", "Assessing resources"]) {
     if (!(await byFeature.getByText(feature, { exact: true }).count())) throw new Error(`"By feature" is missing "${feature}"`);
   }
   log("usage page breaks the features out");

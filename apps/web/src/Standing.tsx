@@ -7,7 +7,8 @@ import { RECURRING_ADVICE } from "./goalHome/mistakes.ts";
 import { mixUp } from "./session/steps.ts";
 import type { StandingExamStart } from "./StandingExam.tsx";
 import { StandingRow } from "./StandingRow.tsx";
-import { byProgress } from "./standingRows.ts";
+import { SetUpPanel } from "./SetUpPanel.tsx";
+import { byProgress, setUpStatus } from "./standingRows.ts";
 
 /** Mix-ups that come back across concepts (GI4), grouped from what your answers showed, with the concepts each is open on. */
 function MixUpsPanel({ groups, onGoal }: { groups: readonly MixUpGroup[]; onGoal: (slug: string) => void }) {
@@ -128,19 +129,20 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
       })
       .catch((e: Error) => setError(e.message));
   useEffect(() => void load(), []);
-  // While the gateway is sorting and writing syllabi, check back every few seconds.
+  // While subjects are being set up, look again every second or so.
   // An interval, not a timeout per answer: a failed check mustn't stop the polling.
   const running = !!state?.prepare.running;
+  const [ran, setRan] = useState(false);
   useEffect(() => {
     if (!running) return;
-    const t = setInterval(() => void load(), 3000);
+    setRan(true);
+    const t = setInterval(() => void load(), 1500);
     return () => clearInterval(t);
   }, [running]);
 
-  const pending = state ? state.pending.untagged + state.pending.unmapped + state.pending.noSyllabus : 0;
-  const start = () => {
+  const setUp = (subfieldId?: string) => {
     setError(null);
-    api.prepareStanding().then(setState).catch((e: Error) => setError(e.message));
+    api.setUpSubjects(subfieldId).then(setState).catch((e: Error) => setError(e.message));
   };
 
   return (
@@ -151,35 +153,18 @@ export function Standing({ onExam, onGoal }: { onExam: (x: StandingExamStart) =>
       </div>
 
       {error && <p className="alert error" role="alert">{error}</p>}
-      {state?.prepare.error && !state.prepare.running && (
-        <p className="alert error" role="alert">Sorting stopped: {state.prepare.error}</p>
-      )}
       {!state && !error && <p className="muted thinking">Loading</p>}
 
-      {state && state.prepare.running && <p className="muted thinking" role="status">Sorting your concepts into subjects and writing their topics</p>}
-      {state && !state.prepare.running && pending > 0 && (
-        <div className="panel">
-          <p>
-            {state.pending.untagged > 0
-              ? `${state.pending.untagged} concept${state.pending.untagged === 1 ? " isn't" : "s aren't"} sorted into subjects yet.`
-              : "Some subjects' topics aren't written yet."}{" "}
-            This uses your planner model: one call per goal, one per new subject.
-          </p>
-          <div className="actions">
-            <button type="button" className="btn" onClick={start}>{state.prepare.error ? "Try again" : "Sort them now"}</button>
-            <EstimateNote estimate={state.estimates?.sorting} />
-          </div>
-        </div>
-      )}
+      {state && <SetUpPanel state={state} ran={ran} onSetUpAll={() => setUp()} />}
 
-      {state && state.fields.length === 0 && pending === 0 && <p className="muted">Approve a roadmap and its concepts will appear here, sorted into subjects.</p>}
+      {state && state.fields.length === 0 && state.pending.untagged === 0 && <p className="muted">Approve a roadmap and its concepts will appear here, by subject.</p>}
 
       {state?.fields.map((f) => (
         <div key={f.field} className="section">
           <h2>{f.field}</h2>
           <ul className="panel standing-rows">
             {[...f.subfields].sort(byProgress).map((s) => (
-              <StandingRow key={s.id} s={s} ready={state.exams.ready[s.id]} latest={state.exams.latest[s.id]} gap={state.gaps[s.id]} diversity={state.diversity[s.id]} examEstimate={state.estimates?.exam[s.id]} onExam={onExam} onGoal={onGoal} />
+              <StandingRow key={s.id} s={s} ready={state.exams.ready[s.id]} latest={state.exams.latest[s.id]} gap={state.gaps[s.id]} diversity={state.diversity[s.id]} examEstimate={state.estimates?.exam[s.id]} setUp={setUpStatus(s.id, state.toSetUp, state.prepare)} setUpEstimate={state.estimates?.setUp[s.id]} onSetUp={setUp} onExam={onExam} onGoal={onGoal} />
             ))}
           </ul>
         </div>

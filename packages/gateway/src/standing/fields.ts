@@ -121,27 +121,47 @@ export interface Pending {
   unmapped: number;
 }
 
+/** What a run is doing for a subject (or, before there is one, for a goal's concepts). */
+export type SetUpStep = "placing" | "writing" | "matching";
+
 export interface PrepareState {
   running: boolean;
   error: string | null;
   finishedAt: string | null;
+  /** What is being worked on: a subject, or the goal whose concepts are being placed in subjects (no id). */
+  now: { subfieldId: string | null; name: string; step: SetUpStep } | null;
+  /** Subjects asked for that are still to come, by id. */
+  waiting: string[];
+  /** How far the run is: subjects (and goals whose concepts are placed first) done, of how many. */
+  done: number;
+  total: number;
+  /** Subjects whose last try failed, and why. */
+  failed: Record<string, string>;
 }
+
+/** A run that was asked for. `subfieldId`: one subject of this learner; null: all of theirs. No learner: after a roadmap is approved. */
+interface SetUpRequest {
+  learnerId: string | null;
+  subfieldId: string | null;
+}
+const sameRequest = (a: SetUpRequest) => (b: SetUpRequest) => a.learnerId === b.learnerId && a.subfieldId === b.subfieldId;
+
+const IDLE = { running: false, now: null, waiting: [], done: 0, total: 0 };
 
 export class Fields {
   readonly #deps: FieldsDeps;
   #running: Promise<void> | null = null;
-  /** Set when prepare() is called during a run: the run goes round again for what arrived since. */
-  #again = false;
-  /** Learners who asked for their sorting to be finished: see `prepare`. */
-  readonly #asked = new Set<string>();
-  #state: PrepareState = { running: false, error: null, finishedAt: null };
+  /** Asked for and not begun. */
+  #todo: SetUpRequest[] = [];
+  #state: PrepareState = { ...IDLE, error: null, finishedAt: null, failed: {} };
 
   constructor(deps: FieldsDeps) {
     this.#deps = deps;
   }
 
   get state(): PrepareState {
-    return { ...this.#state };
+    const waiting = this.#todo.flatMap((r) => r.subfieldId ?? []);
+    return { ...this.#state, waiting: [...new Set([...this.#state.waiting, ...waiting])] };
   }
 
   /** What is still to sort for the learner being shown (the sorting itself runs for everyone: ladders are shared). */
@@ -155,12 +175,15 @@ export class Fields {
     };
   }
 
-  /** How many model calls matching the shown learner's concepts takes (for the estimate): one for new ones, one per goal and subfield matched again. */
-  matchingCalls(): number {
+  /** The shown learner's subjects that aren't set up, each with the model calls it takes (for its estimate): one to write its topics, one for each set of concepts to match. */
+  toSetUp(): Map<string, number> {
     const shown = this.#shownConcepts();
-    const again = new Set(shown.filter(needsRematch).map((c) => `${c.goalId} ${c.subfieldId}`));
-    const firstTime = shown.some((c) => c.matchedFrom === null) ? 1 : 0;
-    return firstTime + again.size;
+    const calls = new Map<string, number>();
+    const add = (id: string, n: number) => calls.set(id, (calls.get(id) ?? 0) + n);
+    for (const id of toWrite(shown, lowestWritten(this.#deps.store.db)).keys()) add(id, 1);
+    const toMatch = shown.filter((c) => c.matchedFrom === null || needsRematch(c));
+    for (const [id, concepts] of groupBy(toMatch, (c) => c.subfieldId)) add(id, groupBy(concepts, (c) => `${c.goalId} ${c.matchedFrom}`).size);
+    return calls;
   }
 
   #shownConcepts(): SortedConcept[] {
@@ -170,54 +193,97 @@ export class Fields {
   }
 
   /**
-   * Run every pending job once (one at a time); joins a run already in progress. `askedBy`: the learner who
-   * pressed "Sort them now", whose earlier subfields are also brought down to where their ladder starts
-   * (D132). A run nobody asked for (after a roadmap is approved) leaves those, as its cost wasn't shown.
+   * Do what is pending, one job at a time; what is asked for during a run is done after it, in the same run.
+   * `askedBy`: the learner who pressed "Set up all", whose earlier subfields are also brought down to where their
+   * ladder starts (D132); with `subfieldId`, "Set up" on that one subject, and nothing else is done. A run nobody
+   * asked for (after a roadmap is approved) leaves earlier subfields, as its cost wasn't shown.
    */
-  prepare(askedBy?: string): Promise<void> {
-    if (askedBy) this.#asked.add(askedBy);
-    if (this.#running) {
-      this.#again = true;
-      return this.#running;
-    }
-    this.#state = { running: true, error: null, finishedAt: this.#state.finishedAt };
-    this.#running = (async () => {
-      do {
-        this.#again = false;
-        await this.#prepare();
-      } while (this.#again);
-    })()
-      .then(() => {
-        this.#state = { running: false, error: null, finishedAt: new Date().toISOString() };
-      })
-      .catch((err: unknown) => {
-        this.#asked.clear(); // the learner is shown the error and can ask again
-        this.#deps.log?.(`standing: sorting stopped: ${(err as Error).message}`);
-        this.#state = { running: false, error: (err as Error).message, finishedAt: new Date().toISOString() };
-      })
-      .finally(() => {
-        this.#running = null;
-      })
-      .then(() => this.#deps.onDone?.())
-      .catch((err: unknown) => this.#deps.log?.(`standing: ${(err as Error).message}`));
+  prepare(askedBy?: string, subfieldId?: string): Promise<void> {
+    const request = { learnerId: askedBy ?? null, subfieldId: subfieldId ?? null };
+    if (subfieldId) this.#forget(subfieldId);
+    if (!this.#todo.some(sameRequest(request))) this.#todo.push(request);
+    this.#running ??= this.#runAll();
     return this.#running;
   }
 
-  async #prepare(): Promise<void> {
-    const { store } = this.#deps;
-    const db = store.db;
-    const asked = new Set(this.#asked);
-    this.#asked.clear();
-    const goals = db.all<{ goal_id: string }>("SELECT DISTINCT goal_id FROM concepts WHERE subfield_id IS NULL ORDER BY goal_id");
-    for (const g of goals) await this.classifyGoal(g.goal_id);
-    // New concepts of every learner; those matched before, only of a learner who asked.
-    const due = () => sortedConcepts(db).filter((c) => c.matchedFrom === null || (needsRematch(c) && asked.has(c.learnerId)));
-    for (const [subfieldId, from] of toWrite(due(), lowestWritten(db))) await this.writeSyllabus(subfieldId, from);
-    for (const [subfieldId, concepts] of groupBy(due(), (c) => c.subfieldId)) {
-      const mapped = await this.mapConcepts(subfieldId, concepts);
-      // Now that they're on the syllabus: newly mapped concepts that other goals have already proven are placed out (K5).
-      placeProven(store, subfieldId, mapped);
+  #forget(subfieldId: string): void {
+    const { [subfieldId]: _tried, ...failed } = this.#state.failed;
+    this.#state = { ...this.#state, failed };
+  }
+
+  async #runAll(): Promise<void> {
+    this.#state = { ...this.#state, running: true, error: null, done: 0, total: 0 };
+    let error: string | null = null;
+    for (let next = this.#todo.shift(); next; next = this.#todo.shift()) {
+      try {
+        await this.#setUp(next);
+      } catch (err) {
+        // The learner is shown it, and can ask again. What was asked for after it is still done.
+        error = (err as Error).message;
+        this.#deps.log?.(`standing: setting up stopped: ${error}`);
+      }
     }
+    this.#state = { ...this.#state, ...IDLE, error, finishedAt: new Date().toISOString() };
+    this.#running = null;
+    await this.#deps.onDone?.().catch((err: unknown) => this.#deps.log?.(`standing: ${(err as Error).message}`));
+  }
+
+  async #setUp(request: SetUpRequest): Promise<void> {
+    const db = this.#deps.store.db;
+    const goals = request.subfieldId ? [] : db.all<{ goal_id: string }>("SELECT DISTINCT goal_id FROM concepts WHERE subfield_id IS NULL ORDER BY goal_id");
+    this.#state = { ...this.#state, total: this.#state.total + goals.length };
+    for (const g of goals) {
+      this.#at(null, this.#deps.store.getGoal(g.goal_id).statement, "placing");
+      await this.classifyGoal(g.goal_id);
+      this.#oneDone();
+    }
+    const subjects = [...new Set(this.#due(request).map((c) => c.subfieldId))];
+    this.#state = { ...this.#state, total: this.#state.total + subjects.length, waiting: subjects };
+    let failure: unknown = null;
+    for (const id of subjects) {
+      this.#state = { ...this.#state, waiting: this.#state.waiting.filter((w) => w !== id) };
+      // One that fails doesn't hold up the others.
+      await this.#setUpSubject(id, request).catch((err: unknown) => (failure = err));
+      this.#oneDone();
+    }
+    if (failure) throw failure;
+  }
+
+  /** The concepts a request is about that aren't matched to their subject's topics yet, or not down to where their learner's ladder starts. */
+  #due({ learnerId, subfieldId }: SetUpRequest): SortedConcept[] {
+    const all = sortedConcepts(this.#deps.store.db);
+    // New concepts of every learner; those matched before, only of a learner who asked.
+    if (!subfieldId) return all.filter((c) => c.matchedFrom === null || (needsRematch(c) && c.learnerId === learnerId));
+    return all.filter((c) => c.subfieldId === subfieldId && c.learnerId === learnerId && (c.matchedFrom === null || needsRematch(c)));
+  }
+
+  async #setUpSubject(id: string, request: SetUpRequest): Promise<void> {
+    const { store } = this.#deps;
+    const name = store.db.get<{ name: string }>("SELECT name FROM subfields WHERE id = ?", id)?.name ?? "";
+    const due = () => this.#due(request).filter((c) => c.subfieldId === id);
+    try {
+      const from = toWrite(due(), lowestWritten(store.db)).get(id);
+      if (from !== undefined) {
+        this.#at(id, name, "writing");
+        await this.writeSyllabus(id, from);
+      }
+      this.#at(id, name, "matching");
+      const mapped = await this.mapConcepts(id, due());
+      // Now that they're on the syllabus: newly mapped concepts that other goals have already proven are placed out (K5).
+      placeProven(store, id, mapped);
+      this.#forget(id);
+    } catch (err) {
+      this.#state = { ...this.#state, failed: { ...this.#state.failed, [id]: (err as Error).message } };
+      throw err;
+    }
+  }
+
+  #at(subfieldId: string | null, name: string, step: SetUpStep): void {
+    this.#state = { ...this.#state, now: { subfieldId, name, step } };
+  }
+
+  #oneDone(): void {
+    this.#state = { ...this.#state, done: this.#state.done + 1 };
   }
 
   /** Job 1: field and subfield for each of a goal's untagged concepts. */
