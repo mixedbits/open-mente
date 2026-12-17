@@ -1,13 +1,17 @@
-import type { ReportCard } from "../api.ts";
+import { useState } from "react";
+import * as api from "../api.ts";
+import type { ReportCard, StoredReportCard } from "../api.ts";
 import { InlineText } from "../MathText.tsx";
 import { Modal } from "../Modal.tsx";
-import { effortText, keepPractising, levelText, objectivesText, passedByText, scoreText, wentWellText } from "./cardText.ts";
+import { printBlocks } from "./cardPrint.ts";
+import { EARLIER_CARD, effortText, keepPractising, levelText, mixUps, objectivesText, passedByText, scoreText, slipsText, wentWellText } from "./cardText.ts";
 
 /**
  * A milestone's report card (GI6): how it was passed, each concept as it stood then, the checkpoint's result, mix-ups,
  * the effort, what went well and what to keep practising. Read from what was recorded: no model is called.
  */
-export function ReportCardDialog({ card, current, onClose }: { card: ReportCard; current: boolean; onClose: () => void }) {
+export function ReportCardDialog({ slug, stored, onClose }: { slug: string; stored: StoredReportCard; onClose: () => void }) {
+  const { card, current } = stored;
   const wentWell = wentWellText(card);
   const practise = keepPractising(card);
   return (
@@ -18,7 +22,7 @@ export function ReportCardDialog({ card, current, onClose }: { card: ReportCard;
           {card.goalStatement}
         </p>
         <p>{passedByText(card)}</p>
-        {!current && <p className="hint">From before the roadmap changed: the milestone has to be passed again.</p>}
+        {!current && <p className="hint">{EARLIER_CARD}</p>}
 
         <table className="md-table report-concepts">
           <thead>
@@ -70,9 +74,7 @@ export function ReportCardDialog({ card, current, onClose }: { card: ReportCard;
             </ul>
           </section>
         )}
-        <div className="actions">
-          <button type="button" className="btn" onClick={onClose}>Close</button>
-        </div>
+        <PdfActions slug={slug} stored={stored} onClose={onClose} />
       </div>
     </Modal>
   );
@@ -80,18 +82,55 @@ export function ReportCardDialog({ card, current, onClose }: { card: ReportCard;
 
 /** Mix-ups found on the way, fixed and still open, and the slips counted (GI4). */
 function MixUps({ card }: { card: ReportCard }) {
-  const fixed = card.concepts.flatMap((c) => c.mixUpsFixed.map((m) => ({ concept: c.title, m })));
-  const open = card.concepts.flatMap((c) => c.mixUpsOpen.map((m) => ({ concept: c.title, m })));
-  const slips = card.concepts.reduce((n, c) => n + c.slips, 0);
+  const { fixed, open, slips } = mixUps(card);
   if (!fixed.length && !open.length && !slips) return null;
   return (
     <section aria-label="Mix-ups">
       <h3>Mix-ups</h3>
       <ul>
-        {fixed.map((x, i) => <li key={`f${i}`}>Fixed: <InlineText text={x.m} /> <span className="hint">({x.concept})</span></li>)}
-        {open.map((x, i) => <li key={`o${i}`}>Still open: <InlineText text={x.m} /> <span className="hint">({x.concept})</span></li>)}
+        {fixed.map((x, i) => <li key={`f${i}`}>Fixed: <InlineText text={x.text} /> <span className="hint">({x.concept})</span></li>)}
+        {open.map((x, i) => <li key={`o${i}`}>Still open: <InlineText text={x.text} /> <span className="hint">({x.concept})</span></li>)}
       </ul>
-      {slips > 0 && <p className="hint">{slips} slip{slips === 1 ? "" : "s"} in the steps: slow down and check each step.</p>}
+      {slips > 0 && <p className="hint">{slipsText(slips)}</p>}
     </section>
+  );
+}
+
+/**
+ * Close, and the card as a PDF, laid out as worksheets are (GI6b): saved in the goal's folder, and that folder shown,
+ * where it was saved said under the buttons. No model is called, so there is no cost to show.
+ */
+function PdfActions({ slug, stored, onClose }: { slug: string; stored: StoredReportCard; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<{ file: string; folder: string; shown: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  async function save() {
+    setBusy(true);
+    setError(null);
+    setSaved(null);
+    try {
+      setSaved(await api.saveReportCardPdf(slug, stored, printBlocks(stored)));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <div className="actions">
+        <button type="button" className="btn" onClick={onClose}>Close</button>
+        <button type="button" className="btn secondary" disabled={busy} onClick={() => void save()}>{busy ? "Making the PDF…" : "Download PDF"}</button>
+      </div>
+      {/* Always there, so a screen reader hears when it says the file was saved. */}
+      <p className="hint report-card-saved" role="status">
+        {saved && (
+          <>
+            Saved as <code>{saved.file}</code> in <code>{saved.folder}</code>{saved.shown ? ", now open in your file manager" : ""}.
+          </>
+        )}
+      </p>
+      {error && <p className="error-text" role="alert">{error}</p>}
+    </>
   );
 }
