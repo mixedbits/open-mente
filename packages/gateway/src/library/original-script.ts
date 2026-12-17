@@ -25,10 +25,55 @@ const MAX_HREF = 2000;
 const MAX_MARKS = 1000;
 const LINK = "data-om-href";
 
+/* ---------- work in slices ---------- */
+
+/*
+ * The frame and the app share one thread, and a page can be made to be slow to read. So what reads it (a function* that
+ * yields after each small step) works in slices, with pauses for the app between them, and gives up when it has worked
+ * for too long.
+ */
+const SLICE = 120;
+const PAUSE = 16;
+const WORK_LIMIT = 3000;
+let tasks = [];
+let working = 0;
+const now = () => performance.now();
+
+/* Starts a job, in place of one of the same kind not yet done. done: told its result, or null when it gave up. */
+function start(kind, steps, done) {
+  tasks.filter((task) => task.kind === kind).forEach((task) => task.steps.return());
+  tasks = tasks.filter((task) => task.kind !== kind).concat({ kind, steps, done, worked: 0 });
+  if (!working) work();
+}
+function work() {
+  working = 0;
+  const task = tasks[0];
+  if (!task) return;
+  forgetBoxes();
+  const began = now();
+  let step = { done: false };
+  let over = false;
+  try {
+    while (!step.done && !over && now() - began < SLICE) {
+      step = task.steps.next();
+      over = task.worked + now() - began > WORK_LIMIT;
+    }
+  } catch (e) {
+    over = true;
+  }
+  task.worked += now() - began;
+  if (step.done || over) {
+    tasks = tasks.filter((other) => other !== task);
+    if (!step.done) task.steps.return();
+    task.done(step.done ? step.value : null);
+  }
+  if (tasks.length && !working) working = setTimeout(work, PAUSE);
+}
+
 /* ---------- the page's words, as they are compared ---------- */
 
 /* Letters and digits only, in small letters, as quoteInText compares (library/reader.ts): a letter and its accents at a time. */
-const CLUSTERS = /\P{M}\p{M}*|\p{M}+/gu;
+const CLUSTERS = /\P{M}\p{M}{0,20}|\p{M}{1,20}/gu;
 const lettersIn = (cluster) => {
   if (cluster.length === 1 && cluster < "\u0080") return /[a-z0-9]/i.test(cluster) ? cluster.toLowerCase() : "";
   return cluster.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
@@ -86,8 +131,60 @@ const textColour = (style) => style.webkitTextFillColor || style.color;
 const clippedToText = (style) => /text/.test(style.webkitBackgroundClip || style.backgroundClip || "");
 const drawsText = (style) => style.visibility === "visible" && (!seeThrough(textColour(style)) || clippedToText(style));
 
-/* Whether scrolling this element is scrolling the page: what is said of the body goes for the page, unless html says something itself. */
-const isThePage = (el) => el === html || (el === pageBody() && styleOf(html).overflowY === "visible");
+/*
+ * What is known of the elements around a text: asked of the page once, as boxes can be nested by the hundred around
+ * thousands of texts. Forgotten when anything moves, and at each slice.
+ */
+let boxes = new Map();
+let page = null;
+function forgetBoxes() {
+  boxes = new Map();
+  page = null;
+}
+function boxOf(el) {
+  let box = boxes.get(el);
+  if (!box) {
+    const style = styleOf(el);
+    const cuts = style.display !== "inline" && style.display !== "contents";
+    box = {
+      position: style.position,
+      moved: style.transform !== "none",
+      across: cuts ? style.overflowX : "visible",
+      down: cuts ? style.overflowY : "visible",
+      hides: hidesAll(style),
+      opacity: Number(style.opacity),
+      sides: {},
+    };
+    boxes.set(el, box);
+  }
+  return box;
+}
+/* Along one side: where what a box shows starts and how long that is, and how far its contents reach when scrolled. */
+function sideOf(el, across) {
+  const { sides } = boxOf(el);
+  const name = across ? "across" : "down";
+  if (!sides[name]) {
+    const edges = el.getBoundingClientRect();
+    const begin = across ? edges.left + el.clientLeft : edges.top + el.clientTop;
+    const size = across ? el.clientWidth : el.clientHeight;
+    const [first, last] = reach(el, styleOf(el), across);
+    const scrolled = across ? el.scrollLeft : el.scrollTop;
+    sides[name] = { begin, size, first: begin - scrolled + first, last: begin - scrolled + last };
+  }
+  return sides[name];
+}
+
+/* The page itself. Scrolling the body is scrolling the page, unless html says something itself. */
+function pageNow() {
+  if (!page) {
+    const body = pageBody();
+    page = { body, bodyScrollsIt: styleOf(html).overflowY === "visible" };
+    page.across = pageReach(true);
+    page.down = pageReach(false);
+  }
+  return page;
+}
+const isThePage = (el) => el === html || (el === pageNow().body && pageNow().bodyScrollsIt);
 
 /* How far a box's contents reach, from its own left or top edge, when scrolled all the way. */
 function reach(el, style, across) {
@@ -98,7 +195,7 @@ function reach(el, style, across) {
 }
 /* The same for the page: as far as it scrolls, or as the window shows when it doesn't scroll that way. */
 function pageReach(across) {
-  const body = pageBody();
+  const { body } = page;
   const [first, last] = reach(html, styleOf(html), across);
   const far = Math.max(last, body ? reach(body, styleOf(body), across)[1] : 0);
   const held = across && [html, body].some((el) => el && isThePage(el) && /hidden|clip/.test(styleOf(el).overflowX));
@@ -126,31 +223,27 @@ function reachable(rect, el, across) {
   };
   /* A box placed by itself is cut off only by the boxes it is placed in. */
   let placed = "static";
-  for (let box = el; box && !isThePage(box) && share > 0; box = box.parentElement) {
-    const style = styleOf(box);
-    const holds = style.position !== "static" || style.transform !== "none";
-    const escapes = (placed === "absolute" && !holds) || (placed === "fixed" && style.transform === "none");
+  for (let around = el; around && !isThePage(around) && share > 0; around = around.parentElement) {
+    const box = boxOf(around);
+    const holds = box.position !== "static" || box.moved;
+    const escapes = (placed === "absolute" && !holds) || (placed === "fixed" && !box.moved);
     if (escapes) continue;
-    const overflow = across ? style.overflowX : style.overflowY;
-    if (style.display !== "inline" && style.display !== "contents" && overflow !== "visible") {
-      const edges = box.getBoundingClientRect();
-      const start = (across ? edges.left + box.clientLeft : edges.top + box.clientTop);
-      const size = across ? box.clientWidth : box.clientHeight;
+    const overflow = across ? box.across : box.down;
+    if (overflow !== "visible") {
+      const side = sideOf(around, across);
+      const shown = [side.begin, side.begin + side.size];
       if (overflow === "auto" || overflow === "scroll") {
-        if (size < TINY) return 0;
-        const scrolled = across ? box.scrollLeft : box.scrollTop;
-        const [first, last] = reach(box, style, across);
-        keep(start - scrolled + first, start - scrolled + last);
-        from = start;
-        to = start + size;
-      } else keep(start, start + size);
+        if (side.size < TINY) return 0;
+        keep(side.first, side.last);
+        [from, to] = shown;
+      } else keep(shown[0], shown[1]);
     }
-    placed = style.position;
+    placed = box.position;
   }
   if (placed === "fixed") keep(0, across ? window.innerWidth : window.innerHeight);
   else {
     const scrolled = across ? window.pageXOffset : window.pageYOffset;
-    const [first, last] = pageReach(across);
+    const [first, last] = across ? pageNow().across : pageNow().down;
     keep(first - scrolled, last - scrolled);
   }
   return share;
@@ -162,15 +255,29 @@ const onThePage = (rect, el) => rect.height >= TINY && rect.width > 0 && reachab
 const NOT_TEXT = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "TEXTAREA", "SELECT", "OPTION", "SVG", "TITLE"]);
 
 /* A formula as its TeX, as the saved copy has it (texOf in library/reader.ts). */
+const MAX_TEX = 4000;
 const BLANK_TEX = /\\[hv]?phantom\s*\{[^{}]*\}|\\(?:text|page)?color(?:box)?\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}/g;
 function texOf(math) {
   const note = Array.from(math.querySelectorAll("annotation")).find((a) => /tex/i.test(a.getAttribute("encoding") || ""));
-  const tex = (note ? note.textContent : math.getAttribute("alttext")) || "";
-  return tex.replace(BLANK_TEX, "").replace(/(^|[^\\])%.*$/gm, "$1").replace(/\s+/g, " ").trim();
+  const tex = ((note ? note.textContent : math.getAttribute("alttext")) || "").slice(0, MAX_TEX);
+  return tex.replace(/[^\S\n]+/g, " ").replace(BLANK_TEX, "").replace(/(^|[^\\])%.*$/gm, "$1").replace(/\s+/g, " ").trim();
 }
 const isFormula = (el) => el.tagName.toUpperCase() === "MATH";
 /* Words written out in a formula: more than a formula's picture can vouch for. */
-const readsAsWords = (tex) => /[a-z]{4,}[^a-z]+[a-z]{4,}/i.test(tex.replace(/\\[a-z]+/gi, ""));
+function readsAsWords(tex) {
+  const runs = tex.replace(/\\[a-z]+/gi, "").match(/[a-z]+/gi) || [];
+  return runs.some((run, i) => i > 0 && run.length >= 4 && runs[i - 1].length >= 4);
+}
+/* A formula's picture stands right beside it: few are looked at. */
+const MAX_PICTURES = 20;
+function pictureOf(tex, around) {
+  const letters = bare(tex);
+  const pictures = around.getElementsByTagName("img");
+  for (let i = 0; i < MAX_PICTURES && pictures[i]; i++) {
+    if (bare((pictures[i].getAttribute("alt") || "").slice(0, MAX_TEX)) === letters) return pictures[i];
+  }
+  return null;
+}
 /* What draws a formula for the eye: itself, or the picture or letters a page puts beside a hidden one. Null when nothing does. */
 function drawingOf(math, tex) {
   const box = math.getBoundingClientRect();
@@ -178,8 +285,7 @@ function drawingOf(math, tex) {
   if (readsAsWords(tex)) return null;
   let around = math.parentElement;
   for (let up = 0; around && up < 3; up++, around = around.parentElement) {
-    const picture = Array.from(around.querySelectorAll("img")).find((img) => bare(img.getAttribute("alt") || "") === bare(tex));
-    const drawing = picture || around.querySelector(".katex-html");
+    const drawing = pictureOf(tex, around) || around.querySelector(".katex-html");
     if (drawing) return isShown(drawing) && onThePage(drawing.getBoundingClientRect(), drawing) ? drawing : null;
   }
   return null;
@@ -187,10 +293,10 @@ function drawingOf(math, tex) {
 /* Whether nothing around an element hides it, as far as styles say. */
 function isShown(el) {
   let opacity = 1;
-  for (let box = el; box; box = box.parentElement) {
-    const style = styleOf(box);
-    opacity *= Number(style.opacity);
-    if (hidesAll(style) || opacity < 0.1) return false;
+  for (let around = el; around; around = around.parentElement) {
+    const box = boxOf(around);
+    opacity *= box.opacity;
+    if (box.hides || opacity < 0.1) return false;
   }
   return true;
 }
@@ -201,70 +307,96 @@ function isShown(el) {
  * in it (at, and len long). Made when first needed, and again when the page is laid out anew.
  */
 let text = null;
-const forget = () => { text = null; };
+let layouts = 0;
+const forget = () => {
+  text = null;
+  layouts++;
+  forgetBoxes();
+};
+/* Of a page that takes longer than this to read, what was read by then is all there is. */
+const READ_LIMIT = 2000;
 
-function readText() {
+function* readText() {
   const pieces = [];
   const of = [];
   const at = [];
   const len = [];
   const found = [];
-  const add = (piece) => {
+  const add = function* (piece) {
     pieces.push(piece);
-    let offset = 0;
-    for (const cluster of piece.text.match(CLUSTERS) || []) {
-      const letters = lettersIn(cluster);
+    const clusters = new RegExp(CLUSTERS.source, "gu");
+    for (let match = clusters.exec(piece.text); match; match = clusters.exec(piece.text)) {
+      const letters = lettersIn(match[0]);
       for (let i = 0; i < letters.length; i++) {
         of.push(pieces.length - 1);
-        at.push(offset);
-        len.push(cluster.length);
+        at.push(match.index);
+        len.push(match[0].length);
       }
       found.push(letters);
-      offset += cluster.length;
+      if (found.length % 500 === 0) yield;
     }
   };
-  const addFormula = (math, block) => {
+  const addFormula = function* (math, block) {
     const tex = texOf(math);
     const drawing = tex && drawingOf(math, tex);
-    if (drawing) add({ node: math, text: tex, block, drawing });
+    if (drawing) yield* add({ node: math, text: tex, block, drawing });
   };
   const range = makeRange();
   const isOnPage = (node, el) => {
     range.selectNodeContents(node);
     return Array.from(range.getClientRects()).some((rect) => onThePage(rect, el));
   };
-  const walk = (el, around, opacityAround) => {
+  /* What is left to read, the next last: the children of an element, each with what is around them. */
+  const left = [];
+  const enter = function* (el, around, opacityAround) {
     const style = styleOf(el);
     const opacity = opacityAround * Number(style.opacity);
-    if (isFormula(el) && texOf(el)) return addFormula(el, around);
+    if (isFormula(el) && texOf(el)) return yield* addFormula(el, around);
     if (hidesAll(style) || opacity < 0.1) {
       /* A formula can be hidden beside the picture that draws it. */
-      return el.querySelectorAll("math").forEach((math) => addFormula(math, around));
-    }
-    let block = /^(inline|contents|ruby|math)/.test(style.display) ? around : el;
-    const closed = el.tagName === "DETAILS" && !el.hasAttribute("open");
-    for (const child of Array.from(el.childNodes)) {
-      if (child.nodeType === 3) {
-        if (closed || !drawsText(style)) continue;
-        /* Space between words is kept, for what a selection says. */
-        if (!/\S/.test(child.data) || isOnPage(child, el)) add({ node: child, text: child.data, block, drawing: null });
-      } else if (child.nodeType === 1) {
-        if (child.tagName === "BR") block = { after: child };
-        else if (!NOT_TEXT.has(child.tagName.toUpperCase()) && (!closed || child.tagName === "SUMMARY")) walk(child, block, opacity);
+      for (const math of Array.from(el.querySelectorAll("math"))) {
+        yield;
+        yield* addFormula(math, around);
       }
+      return;
+    }
+    const block = /^(inline|contents|ruby|math)/.test(style.display) ? around : el;
+    const closed = el.tagName === "DETAILS" && !el.hasAttribute("open");
+    left.push({ el, next: el.firstChild, block, opacity, closed, draws: !closed && drawsText(style) });
+  };
+  const readNext = function* (place) {
+    const child = place.next;
+    place.next = child.nextSibling;
+    if (child.nodeType === 3) {
+      /* Space between words is kept, for what a selection says. */
+      if (place.draws && (!/\S/.test(child.data) || isOnPage(child, place.el))) yield* add({ node: child, text: child.data, block: place.block, drawing: null });
+    } else if (child.nodeType === 1) {
+      if (child.tagName === "BR") place.block = { after: child };
+      else if (!NOT_TEXT.has(child.tagName.toUpperCase()) && (!place.closed || child.tagName === "SUMMARY")) yield* enter(child, place.block, place.opacity);
     }
   };
-  const body = pageBody();
-  if (body) walk(body, body, Number(styleOf(html).opacity));
+  const { body } = pageNow();
+  if (body) yield* enter(body, body, Number(styleOf(html).opacity));
+  while (left.length && tasks[0].worked < READ_LIMIT) {
+    const place = left[left.length - 1];
+    if (place.next) yield* readNext(place);
+    else left.pop();
+    yield;
+  }
   return { pieces, of, at, len, letters: found.join("") };
 }
-const pageText = () => text || (text = readText());
+function* pageText() {
+  if (text) return text;
+  const layout = layouts;
+  const read = yield* readText();
+  if (layout === layouts) text = read;
+  return read;
+}
 
 /* ---------- places ---------- */
 
 /* The letters from..to of the page's text, as one range for each piece they are in. */
-function partsOf(from, to) {
-  const { pieces, of, at, len } = pageText();
+function partsOf({ pieces, of, at, len }, from, to) {
   const parts = [];
   for (let i = from; i < to; ) {
     const piece = pieces[of[i]];
@@ -283,18 +415,35 @@ function partsOf(from, to) {
   return parts;
 }
 const rectsOf = (part) => (part.drawn ? [part.el.getBoundingClientRect()] : Array.from(part.range.getClientRects()).filter((r) => r.width > 0));
-const isReachable = (parts) => parts.every((part) => rectsOf(part).every((rect) => onThePage(rect, part.el)));
+function* isReachable(parts) {
+  for (const part of parts) {
+    yield;
+    if (!rectsOf(part).every((rect) => onThePage(rect, part.el))) return false;
+  }
+  return true;
+}
+
+/* Where words are among letters, from a place on; -1 when nowhere. A stretch at a time. */
+const STRETCH = 50000;
+function* indexIn(letters, words, after) {
+  for (let from = after; from < letters.length; from += STRETCH) {
+    const at = letters.slice(from, from + STRETCH + words.length - 1).indexOf(words);
+    if (at >= 0) return from + at;
+    yield;
+  }
+  return -1;
+}
 
 /* The first place after the given letter where these words are, and pass the test. */
 const MAX_PLACES = 20;
-function placeOf(words, after, test) {
-  const { letters } = pageText();
+function* placeOf(words, after, test) {
   if (words.length < 3) return null;
-  let from = letters.indexOf(words, after);
+  const read = yield* pageText();
+  let from = yield* indexIn(read.letters, words, after);
   for (let tries = 0; from >= 0 && tries < MAX_PLACES; tries++) {
-    const parts = partsOf(from, from + words.length);
-    if (test(parts)) return { parts, end: from + words.length };
-    from = letters.indexOf(words, from + 1);
+    const parts = partsOf(read, from, from + words.length);
+    if (yield* test(parts)) return { parts, end: from + words.length };
+    from = yield* indexIn(read.letters, words, from + 1);
   }
   return null;
 }
@@ -302,35 +451,40 @@ function placeOf(words, after, test) {
  * Where a quote is: its words in a row or, for one of several lines (each from a block of the saved copy, which leaves
  * out what is between them), each line after the one before it. Null when any of it isn't there.
  */
-function placesOf(quote, test) {
-  const whole = placeOf(bare(quote), 0, test);
+function* placesOf(quote, test) {
+  const whole = yield* placeOf(bare(quote), 0, test);
   if (whole) return whole.parts;
   const lines = quote.split("\n").map(bare).filter(Boolean);
   if (lines.length < 2) return null;
-  let parts = [];
+  const parts = [];
   let after = 0;
   for (const line of lines) {
-    const place = placeOf(line, after, test);
+    const place = yield* placeOf(line, after, test);
     if (!place) return null;
-    parts = parts.concat(place.parts);
+    parts.push(...place.parts);
     after = place.end;
   }
   return parts;
 }
 
 /* Scrolls what has to be scrolled for a place to be in the middle of the view. */
-function bringIntoView(part, which) {
+function* bringIntoView(part, which) {
   const place = () => rectsOf(part)[which] || part.range.getBoundingClientRect();
   for (let box = part.el; box && !isThePage(box); box = box.parentElement) {
-    const style = styleOf(box);
+    const known = boxOf(box);
+    const scrollsDown = /auto|scroll/.test(known.down) && box.scrollHeight > box.clientHeight;
+    const scrollsAcross = /auto|scroll/.test(known.across) && box.scrollWidth > box.clientWidth;
+    if (!scrollsDown && !scrollsAcross) continue;
+    yield;
     const edges = box.getBoundingClientRect();
     const rect = place();
-    if (/auto|scroll/.test(style.overflowY)) box.scrollTop += (rect.top + rect.bottom) / 2 - (edges.top + edges.bottom) / 2;
-    if (/auto|scroll/.test(style.overflowX) && (rect.left < edges.left || rect.right > edges.right)) box.scrollLeft += rect.left - edges.left - 16;
+    if (scrollsDown) box.scrollTop += (rect.top + rect.bottom) / 2 - (edges.top + edges.bottom) / 2;
+    if (scrollsAcross && (rect.left < edges.left || rect.right > edges.right)) box.scrollLeft += rect.left - edges.left - 16;
   }
   const rect = place();
   const aside = rect.left < 0 || rect.right > window.innerWidth ? rect.left - 16 : 0;
   window.scrollBy(aside, (rect.top + rect.bottom) / 2 - window.innerHeight / 2);
+  forgetBoxes();
 }
 
 /* ---------- seen, or only there ---------- */
@@ -349,6 +503,17 @@ function covers(el) {
   if (style.visibility !== "visible" || Number(style.opacity) < 0.5) return false;
   const back = colour(style.backgroundColor);
   return hasPicture(el, style) || (!!back && back[3] > 0.8);
+}
+/* Whether what a style sheet adds to an element (its ::before and ::after) is laid over a place and hides it. */
+function addsCover(el, rect) {
+  return ["::before", "::after"].some((name) => {
+    const style = window.getComputedStyle(el, name);
+    if (!style || !style.content || /^(none|normal)$/.test(style.content) || style.position === "static" || Number(style.zIndex) < 0) return false;
+    if (style.visibility !== "visible" || Number(style.opacity) < 0.5) return false;
+    const back = colour(style.backgroundColor);
+    const hides = style.backgroundImage !== "none" || (!!back && back[3] > 0.8);
+    return hides && parseFloat(style.width) > rect.width / 2 && parseFloat(style.height) > rect.height / 2;
+  });
 }
 /* Whether text stands out from what is behind it. True when that can't be told (a picture, say). */
 function standsOut(el, behind) {
@@ -376,27 +541,27 @@ function showsAt(rect, part) {
   let holder = part.el;
   while (styleOf(holder).display === "contents") holder = holder.parentElement;
   const mine = stack.indexOf(holder);
-  if (mine < 0 || stack.slice(0, mine).some(covers)) return false;
+  if (mine < 0 || stack.slice(0, mine).some(covers) || stack.slice(0, mine + 1).some((el) => addsCover(el, rect))) return false;
   return part.drawn || standsOut(part.el, stack.slice(mine));
 }
 /* Looks at every line of a place, scrolled to. */
 const MAX_LOOKS = 200;
-function isSeen(parts) {
-  if (!isReachable(parts)) return false;
+function* isSeen(parts) {
+  if (!(yield* isReachable(parts))) return false;
   let looks = 0;
-  /* What lets the pointer through is found at a point too, while this is looked at. */
-  html.setAttribute("data-om-looking", "");
+  letPointerFindAll(true);
   try {
     for (const part of parts) {
       const count = rectsOf(part).length;
       if (count === 0) return false;
       for (let i = 0; i < count; i++) {
+        yield;
         if (++looks > MAX_LOOKS) return false;
         let rect = rectsOf(part)[i];
         const middle = (rect.top + rect.bottom) / 2;
         const inView = middle > 60 && middle < window.innerHeight - 60;
         if (!inView || !showsAt(rect, part)) {
-          bringIntoView(part, i);
+          yield* bringIntoView(part, i);
           rect = rectsOf(part)[i];
           if (!rect || !showsAt(rect, part)) return false;
         }
@@ -404,7 +569,7 @@ function isSeen(parts) {
     }
     return true;
   } finally {
-    html.removeAttribute("data-om-looking");
+    letPointerFindAll(false);
   }
 }
 
@@ -415,31 +580,54 @@ const ours = new Set();
 const RULES = [
   "* { scroll-behavior: auto !important; -webkit-user-select: auto !important; user-select: auto !important }",
   "[" + LINK + "] { cursor: pointer }",
-  "html[data-om-looking] * { pointer-events: auto !important }",
+  "[" + LINK + "]:focus-visible { outline: 2px solid #f5a524 !important; outline-offset: 2px }",
 ];
 const PAINTS = {
   "om-mark": "background-color: rgba(245, 165, 36, 0.32)",
   "om-note": "text-decoration: underline; text-decoration-color: #f5a524; text-decoration-thickness: 2px",
   "om-found": "background-color: rgba(245, 165, 36, 0.6)",
 };
-const sheet = (() => {
+function addSheet(parent, before) {
   const style = makeElement("style");
   if (nonce) style.nonce = nonce;
   ours.add(style);
-  (html.querySelector("head") || html).appendChild(style);
+  parent.insertBefore(style, before);
   return style.sheet;
-})();
-const addRule = (rule) => {
+}
+const addRule = (to, rule) => {
   try {
-    sheet.insertRule(rule, sheet.cssRules.length);
+    to.insertRule(rule, to.cssRules.length);
     return true;
   } catch (e) {
     return false;
   }
 };
-RULES.forEach(addRule);
+const sheet = addSheet(html.querySelector("head") || html, null);
+RULES.forEach((rule) => addRule(sheet, rule));
+
+/*
+ * What lets the pointer through isn't found at a point, and can lie over words. While a place is looked at, nothing lets
+ * it through. The page must not be able to tell, or it could move its cover aside just then: so there is no attribute,
+ * only a rule that comes and goes. It is in a layer of the first sheet there is, as what such a layer calls important
+ * goes before what any other sheet does, and by itself for web views that know no layers.
+ */
+const firstSheet = addSheet(html, html.firstChild);
+const FIND_ALL = "*, *::before, *::after { pointer-events: auto !important; transition: none !important }";
+function letPointerFindAll(on) {
+  if (on) ["@layer { " + FIND_ALL + " }", FIND_ALL].forEach((rule) => addRule(firstSheet, rule));
+  else while (firstSheet && firstSheet.cssRules.length) firstSheet.deleteRule(0);
+}
+/* An element's own style goes before any sheet: there, it isn't important any more. */
+function weakenOwnStyles() {
+  html.querySelectorAll("[style]").forEach((el) => {
+    for (const name of ["pointer-events", "transition-property", "transition-duration", "transition-delay"]) {
+      if (el.style.getPropertyPriority(name)) el.style.setProperty(name, el.style.getPropertyValue(name));
+    }
+  });
+}
+
 const paintsRanges =
-  !!window.CSS && !!CSS.highlights && typeof Highlight === "function" && Object.keys(PAINTS).map((name) => addRule("::highlight(" + name + ") { " + PAINTS[name] + " }")).every(Boolean);
+  !!window.CSS && !!CSS.highlights && typeof Highlight === "function" && Object.keys(PAINTS).map((name) => addRule(sheet, "::highlight(" + name + ") { " + PAINTS[name] + " }")).every(Boolean);
 
 /* Where ranges can't be painted: boxes laid over them, which the pointer goes through. */
 const layers = {};
@@ -476,15 +664,22 @@ const layAgain = () => Object.keys(layers).forEach((name) => layBoxes(name, laye
 
 let wanted = [];
 let marks = [];
+function* placeMarks() {
+  const placed = [];
+  for (const m of wanted) {
+    const parts = yield* placesOf(m.quote, isReachable);
+    if (parts) placed.push({ id: m.id, note: m.note, parts });
+    /* What is found is marked, even if the rest takes too long. */
+    marks = placed;
+  }
+}
 function mark() {
   marks = [];
-  for (const m of wanted) {
-    const parts = placesOf(m.quote, isReachable);
-    if (parts) marks.push({ id: m.id, note: m.note, parts });
-  }
-  const all = (list) => [].concat(...list.map((m) => m.parts));
-  paint("om-mark", all(marks));
-  paint("om-note", all(marks.filter((m) => m.note)));
+  start("marks", placeMarks(), () => {
+    const all = (list) => [].concat(...list.map((m) => m.parts));
+    paint("om-mark", all(marks));
+    paint("om-note", all(marks.filter((m) => m.note)));
+  });
 }
 
 const plainRect = (r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
@@ -492,7 +687,9 @@ const plainRect = (r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.
 function markAt(x, y) {
   const holds = (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   const hits = [];
+  const began = now();
   for (const m of marks) {
+    if (now() - began > 20) break;
     for (const part of m.parts) {
       const rect = rectsOf(part).find(holds);
       if (rect) hits.push({ id: m.id, note: m.note, rect: plainRect(rect) });
@@ -504,29 +701,37 @@ function markAt(x, y) {
 /* ---------- finding ---------- */
 
 let pointedOut = 0;
-function find(quote) {
+function* find(quote) {
   const before = [window.pageXOffset, window.pageYOffset];
-  let parts = placesOf(quote, isSeen);
-  if (!parts) {
-    /* Perhaps in a part of the page that opens with a click. */
-    const closed = Array.from(html.querySelectorAll("details:not([open])"));
-    closed.forEach((el) => el.setAttribute("open", ""));
-    if (closed.length) {
-      forget();
-      parts = placesOf(quote, isSeen);
-      if (!parts) closed.forEach((el) => el.removeAttribute("open"));
-      forget();
+  let opened = [];
+  let parts = null;
+  try {
+    parts = yield* placesOf(quote, isSeen);
+    if (!parts) {
+      /* Perhaps in a part of the page that opens with a click. */
+      opened = Array.from(html.querySelectorAll("details:not([open])"));
+      opened.forEach((el) => el.setAttribute("open", ""));
+      if (opened.length) {
+        forget();
+        parts = yield* placesOf(quote, isSeen);
+      }
     }
+    if (parts) yield* bringIntoView(parts[0], 0);
+    return parts;
+  } finally {
+    /* Not found, or given up: as it was. */
+    if (!parts) {
+      opened.forEach((el) => el.removeAttribute("open"));
+      window.scrollTo(before[0], before[1]);
+    }
+    if (opened.length) forget();
+    forgetBoxes();
   }
-  if (!parts) {
-    window.scrollTo(before[0], before[1]);
-    return false;
-  }
-  bringIntoView(parts[0], 0);
+}
+function pointOut(parts) {
   paint("om-found", parts);
   clearTimeout(pointedOut);
   pointedOut = setTimeout(() => paint("om-found", []), 2600);
-  return true;
 }
 
 /* ---------- what the app says ---------- */
@@ -540,29 +745,30 @@ window.addEventListener("message", (e) => {
     mark();
   }
   if (m.type === "find" && typeof m.quote === "string") {
-    let seen = false;
-    try {
-      seen = find(m.quote);
-    } finally {
-      say({ type: "found", seq: m.seq, seen });
-    }
+    start("find", find(m.quote), (parts) => {
+      if (parts) pointOut(parts);
+      say({ type: "found", seq: m.seq, seen: !!parts });
+    });
   }
 });
 
 /* ---------- what the learner does ---------- */
 
 /* A selection's text: what can be seen of it, formulas as their TeX, blocks apart. */
-function selectedText(range) {
+function* selectedText(range) {
+  if (!range) return "";
   let out = "";
   let block = null;
-  for (const piece of pageText().pieces) {
+  const { pieces } = yield* pageText();
+  for (const piece of pieces) {
+    yield;
     if (!range.intersectsNode(piece.drawing || piece.node)) continue;
     let part = piece.text;
     if (piece.drawing) part = "$" + part + "$";
     else {
       const to = range.endContainer === piece.node ? range.endOffset : part.length;
       const from = range.startContainer === piece.node ? range.startOffset : 0;
-      part = part.slice(from, to);
+      part = part.slice(from, Math.min(to, from + MAX_TEXT * 2));
     }
     if (out && piece.block !== block) out += "\n";
     block = piece.block;
@@ -584,10 +790,11 @@ function saySelection() {
   saidAt = scrollPosition();
   const selection = window.getSelection();
   const range = selection && !selection.isCollapsed && selection.rangeCount ? selection.getRangeAt(0) : null;
-  const words = range ? selectedText(range) : "";
-  if (!words && !saidSelection) return;
-  saidSelection = !!words;
-  say({ type: "selection", text: words, rect: words ? plainRect(range.getBoundingClientRect()) : null });
+  start("selection", selectedText(range), (words) => {
+    if (!words && !saidSelection) return;
+    saidSelection = !!words;
+    say({ type: "selection", text: words || "", rect: words ? plainRect(range.getBoundingClientRect()) : null });
+  });
 }
 /* Said once it has settled: the button is up, or no key has moved it (nor the page under it) for a moment. */
 let pressed = false;
@@ -631,7 +838,13 @@ window.addEventListener("resize", laidOut);
 window.addEventListener("toggle", laidOut, true);
 
 const linkAt = (e) => (e.target instanceof Element ? e.target.closest("[" + LINK + "]") : null);
-const sayLink = (link) => say({ type: "link", href: (link.getAttribute(LINK) || "").slice(0, MAX_HREF) });
+/* The link the app was last told of: when the keyboard comes back from the app, it is there again. */
+let toldOf = null;
+window.addEventListener("focus", (e) => {
+  if (e.target === window && toldOf) toldOf.focus();
+  toldOf = null;
+});
+const tellOfLink = (link) => say({ type: "link", href: (link.getAttribute(LINK) || "").slice(0, MAX_HREF) });
 /* What a link to a place in this same page ("#notes") goes to. Gone to here: the app's Back isn't for it. */
 function placeInPage(href) {
   if (!/^#./.test(href)) return null;
@@ -646,7 +859,7 @@ window.addEventListener("click", (e) => {
   const anchor = e.target instanceof Element ? e.target.closest("a") : null;
   if (anchor) e.preventDefault();
   const link = linkAt(e);
-  if (link) return nothingSelected() ? sayLink(link) : undefined;
+  if (link) return nothingSelected() ? tellOfLink(link) : undefined;
   const place = anchor && placeInPage(anchor.getAttribute("href") || "");
   if (place) return place.scrollIntoView();
   if (e.detail > 1) return;
@@ -677,8 +890,10 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") say({ type: "key", key: "Escape" });
   /* Not stopped: in a browser its own find opens, and looks in here too. */
   if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") say({ type: "key", key: "find" });
-  const link = e.key === "Enter" ? linkAt(e) : null;
-  if (link) sayLink(link);
+  const link = e.key === "Enter" && !e.repeat ? linkAt(e) : null;
+  if (!link) return;
+  toldOf = link;
+  tellOfLink(link);
 }, true);
 
 /* ---------- ready ---------- */
@@ -693,6 +908,7 @@ function letItScroll() {
 /* On load, not before: a frame that went elsewhere while it loaded never says it. */
 window.addEventListener("load", () => {
   letItScroll();
+  weakenOwnStyles();
   /* Links have lost their addresses, and with them their place among what Tab goes to. */
   html.querySelectorAll("[" + LINK + "]").forEach((link) => {
     link.setAttribute("tabindex", "0");

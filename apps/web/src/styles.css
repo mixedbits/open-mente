@@ -1135,9 +1135,16 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .reader-body[hidden] { display: none; }
 .original { display: grid; gap: 8px; }
 .original-frame { width: 100%; height: max(380px, calc(100vh - 150px)); border: 1px solid var(--line-strong); border-radius: var(--radius); background: #fff; color-scheme: light; }
-.original-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); font-size: 14px; }
+.original:focus { outline: none; }
+.original:focus-visible .original-frame { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* What is said of the page stays in view, at the window's foot, under the buttons by a selection (40). */
+.original-foot { position: fixed; bottom: 16px; z-index: 39; display: grid; gap: 8px; justify-items: center; padding: 0 12px; pointer-events: none; }
+@media (max-width: 700px) { html:has(.lesson-rail) .original-foot { bottom: 84px; } }
+.original-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); font-size: 14px; width: 100%; max-width: 720px; pointer-events: auto; box-shadow: 0 8px 24px rgb(0 0 0 / 0.22); }
 .original-bar > span { flex: 1; min-width: 0; }
-.original-address { max-height: 4.5em; overflow-y: auto; overflow-wrap: anywhere; }
+.original-bar > .original-address { flex-basis: 260px; }
+.original-address { overflow-wrap: anywhere; }
+.original-address strong { display: block; font-size: 16px; }
 .original-gone { display: grid; gap: 12px; justify-items: start; }
 .original-not-in-copy { transform: translateY(-100%); max-width: 320px; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); font-size: 13px; line-height: 1.4; }
 

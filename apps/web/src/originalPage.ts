@@ -23,15 +23,33 @@ function readRect(x: unknown): FrameRect | null {
   return right >= left && bottom >= top ? { left, top, right, bottom } : null;
 }
 
-/** A web address in full, or null for anything else (a script, a file, a place in the page). */
+/**
+ * A web address, or null for anything else (a script, a file, a place in the page). Without a name and password: they
+ * come before the host, and can be written to be taken for it.
+ */
 function readAddress(x: unknown): string | null {
   if (typeof x !== "string" || x.length > MAX_HREF) return null;
   try {
     const url = new URL(x);
+    url.username = "";
+    url.password = "";
     return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
   } catch {
     return null;
   }
+}
+
+/** How much of an address is shown after its host: its start and its end. */
+const SHOWN_START = 60;
+const SHOWN_END = 30;
+
+/** An address to be read before it is opened: the host it goes to, whole, then the rest, cut in the middle when it is long. */
+export function addressToRead(href: string): { host: string; rest: string } {
+  const url = new URL(href);
+  const rest = `${url.pathname}${url.search}${url.hash}`;
+  if (rest === "/") return { host: url.host, rest: "" };
+  const isLong = rest.length > SHOWN_START + SHOWN_END + 10;
+  return { host: url.host, rest: isLong ? `${rest.slice(0, SHOWN_START)} … ${rest.slice(-SHOWN_END)}` : rest };
 }
 
 /** A message from the frame, or null when it isn't one it may send. */

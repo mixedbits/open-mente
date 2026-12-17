@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SnapshotBlock } from "./api.ts";
-import { lettersOfCopy, placeInWindow, quoteForFrame, readMessage, sectionQuotes, wordsInCopy } from "./originalPage.ts";
+import { addressToRead, lettersOfCopy, placeInWindow, quoteForFrame, readMessage, sectionQuotes, wordsInCopy } from "./originalPage.ts";
 
 const rect = { left: 10, top: 20, right: 110, bottom: 40 };
 
@@ -38,6 +38,18 @@ describe("what a saved page's frame says (OV3)", () => {
     for (const bad of [null, { ...rect, top: Number.NaN }, { ...rect, right: 1e300 }, { ...rect, bottom: 0 }]) {
       expect(readMessage({ om: 1, type: "selection", text: "words", rect: bad })).toMatchObject({ text: "", rect: null });
     }
+  });
+
+  it("shows a link by the host it goes to, whatever is written before it", () => {
+    const hostile = readMessage({ om: 1, type: "link", href: `https://accounts.google.com%2Fsignin%2F${"a".repeat(1500)}:pw@evil.example/` });
+    expect(hostile).toEqual({ om: 1, type: "link", href: "https://evil.example/" });
+    expect(addressToRead("https://evil.example/")).toEqual({ host: "evil.example", rest: "" });
+    expect(addressToRead("http://a.test:81/b?c#d")).toEqual({ host: "a.test:81", rest: "/b?c#d" });
+    const long = addressToRead(`https://a.test/${"x".repeat(900)}/the-end`);
+    expect(long.host).toBe("a.test");
+    expect(long.rest).toMatch(/^\/x{59} … x+\/the-end$/);
+    // Letters of another script that look like these are written out.
+    expect(addressToRead("https://аpple.com/").host).toBe("xn--pple-43d.com");
   });
 
   it("places what is selected where the frame shows it", () => {
