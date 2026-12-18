@@ -10,7 +10,7 @@ import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { UnreadableReplyError } from "../session/llm.ts";
-import { askTutor, CHECK_CHARS, checkUnderstanding, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
+import { askTutor, CHECK_CHARS, checkUnderstanding, citeReply, clearSpaceMessages, SELECTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
 import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
@@ -75,14 +75,16 @@ type NewSpace = z.infer<typeof NewSpaceSchema> | z.infer<typeof HandedPageSchema
  * `GET /api/goals/:id/space` (the material's map, the depths with their estimates, the model that
  * would do the work), `POST /api/goals/:id/space/depth`, and `/api/goals/:id/space/tutor` (RN2: the
  * conversation with the tutor beside the document — GET it, POST a question, DELETE to start over), and
- * `GET /api/goals/:id/space/ask?open=<sourceId>` (RT1: what a question about the open document costs, and how it reads it).
+ * `GET /api/goals/:id/space/ask?open=<sourceId>` (RT1: what a question about the open document costs, and how it reads it;
+ * RT7: and **Sources** on an answer), and `POST /api/goals/:id/space/tutor/:message/sources` (RT7).
  * Also `/api/goals/:id/suggested-goals`, for any goal: the goals its tutor suggested that were started.
  */
 export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/tutor|\/goals|\/ask)?$/.exec(path);
   const check = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/check$/.exec(path);
+  const sources = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/sources$/.exec(path);
   const suggested = /^\/api\/goals\/([A-Za-z0-9-]+)\/suggested-goals$/.exec(path);
-  if (path !== "/api/spaces" && !one && !suggested && !check) return false;
+  if (path !== "/api/spaces" && !one && !suggested && !check && !sources) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Research spaces aren't available.");
   const ctx: SpaceContext = { deps, store, home: deps.home ?? openmenteHome(), req, res };
@@ -95,6 +97,10 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
     if (suggested && (await handleSuggestedGoals(ctx, method, suggested[1]!))) return true;
     if (check && method === "POST") {
       await checkTutorReply(ctx, check[1]!, Number(check[2]));
+      return true;
+    }
+    if (sources && method === "POST") {
+      await sourcesForReply(ctx, sources[1]!, Number(sources[2]));
       return true;
     }
     if (one && (await handleOneSpace(ctx, method, one[1]!, one[2]))) return true;
@@ -247,6 +253,15 @@ async function checkTutorReply({ deps, store, home, req, res }: SpaceContext, go
   sendJson(res, 200, { message });
 }
 
+/** POST /space/tutor/:message/sources { open? } — **Sources** on a tutor answer (RT7): one call, for that answer's quotes. */
+async function sourcesForReply({ deps, store, home, req, res }: SpaceContext, goalId: string, messageId: number): Promise<void> {
+  const goal = spaceGoal(store, goalId);
+  const { open } = z.strictObject({ open: z.number().int().optional() }).parse(await readJsonBody(req));
+  const config = await configWithModel(home);
+  const { message, found } = await withUsage({ goalId: goal.id }, () => citeReply({ streamer: deps.streamer, config, openrouter: deps.openrouterPrices }, store, goal, messageId, open ?? null));
+  sendJson(res, 200, { message, found });
+}
+
 /** GET /space — the material's map, the depths with their estimates, and the models that would do the work. */
 async function sendSpace({ deps, store, home, res }: SpaceContext, goal: Goal): Promise<void> {
   const config = await loadConfig(home);
@@ -316,9 +331,14 @@ async function questionPart(config: Config, store: Store, goal: Goal, open: numb
   const writes = !!ref && copy.reads === "whole" && writesCache(ref, config);
   const rest = DEFAULT_PROFILES.tutor.input + Math.ceil(TUTOR_CHARS / 4) + copy.sectionsTokens;
   const input = copyInput(tokensOf(copy.prefix), until !== null, writes);
-  // A question that asks for a picture carries the sketch help too (SK2).
-  const part: Part = { purpose: "tutor", calls: [1, 2], wholeInput: rest + input.sent, cache: input.cache, mayAddInput: SKETCH_HELP_TOKENS };
+  // A question that asks for a picture carries the sketch help too (SK2). The reply has no quotes unless asked (RT7).
+  const part: Part = { purpose: "tutor", calls: [1, 2], wholeInput: rest + input.sent, cache: input.cache, mayAddInput: SKETCH_HELP_TOKENS, extraOutputUntilCalibrated: -CITATIONS_OUTPUT };
   return { part, copy, until };
+}
+
+/** **Sources** on an answer (RT7): one call reading what a question reads (at most), and writing the answer's quotes. */
+function sourcesPart(question: Part): Part {
+  return { purpose: "tutor_sources", calls: [1, 1], ...(question.wholeInput !== undefined ? { wholeInput: question.wholeInput } : {}), ...(question.cache ? { cache: question.cache } : {}) };
 }
 
 /** How the copies' tokens are paid for: read from the cache, written to it, or sent as plain input. */
@@ -338,9 +358,10 @@ async function sendAskEstimate({ deps, store, home, req, res }: SpaceContext, go
   if (!tutors[0]) return sendJson(res, 200, { ask: null });
   const open = Number(new URL(req.url ?? "/", "http://gateway").searchParams.get("open")) || null;
   const { part, copy, until } = await questionPart(config, store, goal, open, deps.openrouterPrices);
-  const estimate = await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [part]));
+  const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
+  const [estimate, sources] = await Promise.all([quickEstimate(() => estimateCalls(ctx, [part])), quickEstimate(() => estimateCalls(ctx, [sourcesPart(part)]))]);
   const cached = until === null ? null : { tokens: tokensOf(copy.prefix), until: new Date(until).toISOString() };
-  sendJson(res, 200, { ask: { estimate, model: tutors[0], local: allLocal(tutors), reads: copy.reads, cached } });
+  sendJson(res, 200, { ask: { estimate, sources, model: tutors[0], local: allLocal(tutors), reads: copy.reads, cached } });
 }
 
 // /space/tutor — the conversation beside the document. A question's passages are found on this
