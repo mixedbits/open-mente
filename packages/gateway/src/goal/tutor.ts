@@ -18,7 +18,7 @@ import { onTopicRule } from "../session/suggested.ts";
 /** How much of a question is read. */
 export const GOAL_TUTOR_CHARS = 2000;
 /** Earlier turns the tutor is shown. */
-const HISTORY = 8;
+export const GOAL_TUTOR_HISTORY = 8;
 
 export interface RoadmapProposal {
   changes: RoadmapChange[];
@@ -232,7 +232,7 @@ export async function askGoalTutor(deps: LlmDeps, store: Store, goal: Goal, ques
   const approved = !goal.space && store.currentPlan(goal.id)?.status === "approved";
   const { text: roadmap, ids } = approved ? roadmapForTutor(store, goal) : { text: "", ids: new Map<string, string>() };
   const others = approved ? otherGoalsForTutor(store, goal, ids) : "";
-  const before = goalMessages(store, goal.id).slice(-HISTORY);
+  const before = goalMessages(store, goal.id).slice(-GOAL_TUTOR_HISTORY);
   const flat = (s: string) => s.replace(/[<>]{3,}/g, " ");
   const user = [
     `The goal: ${JSON.stringify(goal.statement)}. Target: ${goal.targetLevel}. ${goal.weeklyHours} h a week${goal.deadline ? `, by ${goal.deadline}` : ""}. Lessons follow the roadmap ${goal.mode === "strict" ? "strictly (a milestone's checkpoint is passed before the next opens)" : "loosely"}. Reply in: ${goal.language}.`,

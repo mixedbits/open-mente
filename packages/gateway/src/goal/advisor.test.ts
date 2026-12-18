@@ -64,7 +64,7 @@ describe("the advisor (AD1, AD2)", () => {
     await ask("Can you draw a map of how my goals connect?");
     expect(prompts[1]!.system).toBe(prompts[0]!.system);
     expect(prompts[0]!.user).not.toContain(SKETCH_HELP);
-    expect(prompts[1]!.user).toMatch(/Learner: Can you draw a map of how my goals connect\?\n\n\(The learner asks for a picture\./);
+    expect(prompts[1]!.user).toMatch(/Learner: Can you draw a map of how my goals connect\?\n\n\(If a picture would help answer this, you can draw one:/);
     // What is kept is the question alone.
     const view = await (await fetch(`${base}/api/advisor`)).json();
     expect(view.messages[2].text).toBe("Can you draw a map of how my goals connect?");

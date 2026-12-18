@@ -97,9 +97,18 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(systems[1]).toBe(systems[0]);
     expect(systems[0]).not.toContain(SKETCH_HELP);
     expect(prompts[0]).not.toContain(SKETCH_HELP);
-    expect(prompts[1]).toMatch(/Can you sketch how they fit together\?\n>>>\n\n\(The learner asks for a picture\./);
+    expect(prompts[1]).toMatch(/Can you sketch how they fit together\?\n>>>\n\n\(If a picture would help answer this, you can draw one:/);
     expect(prompts[1]).toContain(SKETCH_HELP);
     expect(messages[1].text).toContain("```sketch\n" + sketch);
+  });
+
+  it("counts the recent turns in what a question costs, as they go with it", async () => {
+    const before = (await (await fetch(`${base}/api/goals/${goal.slug}/tutor`)).json()).ask.estimate;
+    replies.push({ reply: "A long answer. ".repeat(200), changes: [] });
+    await post(`/api/goals/${goal.slug}/tutor`, { question: "Tell me about the roadmap" });
+    const after = (await (await fetch(`${base}/api/goals/${goal.slug}/tutor`)).json()).ask.estimate;
+    // About 3,000 characters more, at four a token, times the low spread.
+    expect(after.tokens[0] - before.tokens[0]).toBeGreaterThan(400);
   });
 
   it("proposes a change, which changes nothing until it is applied; then the roadmap and the plan file follow", async () => {

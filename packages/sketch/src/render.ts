@@ -26,6 +26,11 @@ export const LIGHT: Palette = {
 export interface RenderOptions {
   palette?: Partial<Palette>;
   font?: string;
+  /**
+   * How a line's label stands out from the line under it: a stroke of paper colour behind the letters (the default),
+   * or a paper-coloured box behind it, for a reader that ignores `paint-order` (a PDF's).
+   */
+  halo?: "stroke" | "rect";
 }
 
 const PAD = 8;
@@ -140,12 +145,21 @@ function arcLabelAt(item: Item, r: number, from: number, to: number): Pt {
 class Painter {
   palette: Palette;
   font: string;
+  halo: "stroke" | "rect";
   scene: Scene;
 
   constructor(scene: Scene, options: RenderOptions) {
     this.scene = scene;
     this.palette = { ...LIGHT, ...options.palette };
     this.font = options.font ?? FONT;
+    this.halo = options.halo ?? "stroke";
+  }
+
+  /** A paper-coloured box behind a label centred at `at`. */
+  backing(at: Pt, label: string, size: number): string {
+    const width = label.length * size * 0.58 + 4;
+    const height = size * 1.2;
+    return `<rect x="${n(at[0] - width / 2)}" y="${n(at[1] - height / 2)}" width="${n(width)}" height="${n(height)}" rx="2" fill="${this.palette.paper}" fill-opacity="0.85"/>`;
   }
 
   strokeAttrs(item: Item, drawable: boolean): string {
@@ -164,8 +178,11 @@ class Painter {
     const st = item.style;
     const colour = item.shape.kind === "text" ? this.palette[st.stroke] : this.palette.ink;
     const weight = st.bold ? ` font-weight="600"` : "";
-    const haloAttrs = halo ? ` stroke="${this.palette.paper}" stroke-width="3" paint-order="stroke"` : "";
-    return `<text x="${n(at[0])}" y="${n(at[1])}" font-size="${n(st.textSize)}" font-family="${escapeXml(this.font)}" text-anchor="middle" dominant-baseline="central" fill="${colour}"${weight}${haloAttrs}>${escapeXml(label)}</text>`;
+    const boxed = halo && this.halo === "rect";
+    const stroked = halo && this.halo === "stroke";
+    const haloAttrs = stroked ? ` stroke="${this.palette.paper}" stroke-width="3" paint-order="stroke"` : "";
+    const backing = boxed ? this.backing(at, label, st.textSize) : "";
+    return `${backing}<text x="${n(at[0])}" y="${n(at[1])}" font-size="${n(st.textSize)}" font-family="${escapeXml(this.font)}" text-anchor="middle" dominant-baseline="central" fill="${colour}"${weight}${haloAttrs}>${escapeXml(label)}</text>`;
   }
 
   /** The shape's own elements, around its origin. */

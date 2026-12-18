@@ -113,6 +113,13 @@ function add(store: Store, goalId: string, role: Row["role"], text: string, quot
 }
 
 const MAX_SENTENCES = 12;
+
+/** A sketch's lines without the fence a model may still put around them ("```sketch" first, "```" last). */
+function unfenced(lines: string): string {
+  const opened = lines.replace(/^```sketch[ \t]*\n/i, "");
+  const closed = opened.replace(/\n?```$/, "");
+  return closed.trim();
+}
 const SentenceSchema = z.object({ text: z.string().trim().min(1).max(700), passage: z.number().int().nullish(), quote: z.string().trim().max(600).nullish() });
 const ReplySchema = z.object({
   sentences: z.array(SentenceSchema).min(1).max(MAX_SENTENCES),
@@ -122,7 +129,7 @@ const ReplySchema = z.object({
   /** Vectors to draw under the reply (X2): the lines of a `vectors` block, as text. */
   drawing: z.string().trim().max(1500).nullish().catch(null),
   /** A sketch to draw under the reply, when the learner asked for a picture (SK2): the lines of a `sketch` block, as text. */
-  sketch: z.string().trim().max(8000).nullish().catch(null),
+  sketch: z.string().trim().max(8000).transform(unfenced).nullish().catch(null),
 });
 
 /** Where this tutor puts a picture it is asked for (SK2): it replies in JSON, a sentence at a time. */
@@ -148,7 +155,8 @@ Rules:
 
 /**
  * What a question needs besides the copies, at most, in tokens: the instructions, what the question adds (`TUTOR_CHARS`
- * and its lines, counted as Latin text, about four characters a token) and the reply. The copies get the rest of the window.
+ * and its lines, counted as Latin text, about four characters a token, with the sketch help a question that asks for a
+ * picture carries, SK2) and the reply. The copies get the rest of the window.
  */
 export const TUTOR_RESERVE_TOKENS = tokensOf(SYSTEM) + Math.ceil((TUTOR_CHARS + QUESTION_LINES_CHARS) / 4) + SKETCH_HELP_TOKENS + REPLY_TOKENS;
 

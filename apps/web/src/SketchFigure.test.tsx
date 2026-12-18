@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { textToDoc } from "./api/notes.ts";
 import { MathText } from "./MathText.tsx";
 import { GivenSketches, SKETCH_FAILED } from "./SketchFigure.tsx";
+import { keptText } from "./SpaceTutor.tsx";
+import type { SpaceMessage } from "./api.ts";
 
 const fenced = (lines: string) => "Here it is:\n\n```sketch\n" + lines + "\n```\n\nDone.";
 const shown = (lines: string) => renderToStaticMarkup(<MathText text={fenced(lines)} />);
@@ -113,5 +115,11 @@ describe("a kept reply's sketch (SK2)", () => {
     const image = doc.content[1]!.attrs!;
     expect(image.src.startsWith("data:image/svg+xml;charset=utf-8,%3Csvg")).toBe(true);
     expect(image.alt).toContain("Sun");
+  });
+
+  it("is kept from a research tutor's reply as its picture, after the reply's sentences", () => {
+    const reply = { sentences: [{ text: "The sun is lit.", quote: null, sourceId: null, title: null, where: null }], sketch: STILL } as unknown as SpaceMessage;
+    const doc = textToDoc(keptText(reply)) as { content: { type: string }[] };
+    expect(doc.content.map((n) => n.type)).toEqual(["paragraph", "image"]);
   });
 });

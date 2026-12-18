@@ -43,7 +43,7 @@ export function asksForChange(question: string): boolean {
 }
 
 /** A reply's text as a note keeps it: its sentences, each quote after its sentence, then the sketch it drew (SK2) as its block. */
-function keptText(reply: SpaceMessage): string {
+export function keptText(reply: SpaceMessage): string {
   const sentences = (reply.sentences ?? []).map((s) => (s.quote ? `${s.text}\n\n“${s.quote}” (${s.title}${s.where ? `, ${s.where}` : ""})` : s.text));
   if (reply.sketch) sentences.push("```sketch\n" + reply.sketch + "\n```");
   return sentences.join("\n\n");

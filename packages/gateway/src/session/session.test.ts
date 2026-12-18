@@ -260,7 +260,7 @@ describe("a study session", { timeout: 180_000 }, () => {
     await (await post(`/api/sessions/${sessionId}/ask`, { question: "Can you draw how the inner function feeds the outer one?", quote: "the inner function" })).text();
     expect(systemsSeen.at(-1)).toBe(lessonSystem);
     expect(messagesSeen.at(-1)).toContain(SKETCH_HELP_START);
-    expect(messagesSeen.at(-1)).toMatch(/a passage the learner highlighted in this lesson; this question is about it\.\)\\n\\n\(The learner asks for a picture\./);
+    expect(messagesSeen.at(-1)).toMatch(/a passage the learner highlighted in this lesson; this question is about it\.\)\\n\\n\(If a picture would help answer this, you can draw one:/);
     // What is kept of the question is the learner's own words.
     expect(store.tutorMessages(sessionId).at(-2)!.text).toBe("Can you draw how the inner function feeds the outer one?\n\n> the inner function");
     // A quoted passage that says "draw" isn't a request for a picture: only the learner's own words are read.

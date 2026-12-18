@@ -200,8 +200,9 @@ export function readMarkdown(text: string, draw: DrawMath = () => null): Block[]
       continue;
     }
     if (language === "sketch") {
-      // A sketch (SK2), drawn as it ends: paper doesn't move. One with nothing to draw is shown as written.
-      const still = sketchIn(fenced);
+      // A sketch (SK2), drawn as it ends: paper doesn't move. Its labels are backed by a box, since a PDF ignores
+      // paint-order. One with nothing to draw is shown as written.
+      const still = sketchIn(fenced, { halo: "rect" });
       blocks.push(still ? { kind: "drawing", drawing: still } : { kind: "code", text: fenced.replace(/\n$/, "") });
       continue;
     }

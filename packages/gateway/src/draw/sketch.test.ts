@@ -3,31 +3,49 @@ import { describe, expect, it } from "vitest";
 import { asksToDraw, SKETCH_HELP_TOKENS, sketchBlocks, sketchHelpFor, sketchIn } from "./sketch.ts";
 
 describe("a turn that asks for a picture (SK2)", () => {
-  it("is one that asks to draw, sketch, visualize, diagram or show", () => {
+  it("is one that asks to draw, sketch, visualize, illustrate, or for a picture or a diagram to be made", () => {
     for (const asked of [
+      "draw the water cycle",
       "Can you draw the water cycle?",
       "Draw it again, bigger",
-      "a drawing of a cell would help",
-      "Sketch how a request reaches the database",
+      "sketch the system",
       "could you visualise the orbit",
-      "Visualize this for me",
-      "make a diagram of the process",
+      "visualize the data flow",
+      "illustrate the cycle",
       "diagram the steps",
-      "Show me how the gears turn",
-      "show us the layers",
+      "make a picture of it",
+      "make me a diagram of the cell",
+      "Could you make a chart of the results?",
+      "show me what a neuron looks like",
+      "show me a picture of a cell",
     ]) {
       expect(asksToDraw(asked), asked).toBe(true);
     }
   });
 
   it("is asked in Spanish, Portuguese, French, German and Italian too", () => {
-    for (const asked of ["¿Puedes dibujar el ciclo del agua?", "Dibújame una célula", "Desenhe o sistema solar", "Dessine le cycle de l'eau", "Zeichne bitte den Wasserkreislauf", "Skizziere das", "Disegna una cellula", "muéstrame el proceso", "montre-moi les couches", "Zeig mir die Schichten"]) {
+    for (const asked of ["¿Puedes dibujar el ciclo del agua?", "Dibújame una célula", "esquema del proceso", "Desenhe o sistema solar", "Dessine le cycle de l'eau", "faire un schéma", "Zeichne bitte den Wasserkreislauf", "Skizziere das", "Disegna una cellula", "muéstrame un diagrama del proceso"]) {
       expect(asksToDraw(asked), asked).toBe(true);
     }
   });
 
   it("isn't a question that only uses a word like it", () => {
-    for (const asked of ["What is the drawback of this method?", "Why did they withdraw?", "Show that x = 2 is a root.", "Explain the showcase", "How does a drawbridge work?", "Bezeichnung von Zellen", "What's on the screen?"]) {
+    for (const asked of [
+      "show me how to solve 2x+3=7",
+      "Can you show me why x=2?",
+      "show me the proof that x = 2",
+      "Show that x = 2 is a root.",
+      "What does the diagram on page 3 mean?",
+      "Why is the sketch in the paper wrong?",
+      "draw a conclusion from the passage",
+      "the author draws on Kant",
+      "How do I draw blood safely?",
+      "What is the drawback of this method?",
+      "Why did they withdraw?",
+      "Zeig mir die Lösung",
+      "Mostrami la dimostrazione",
+      "Zeichnung im Text erklären",
+    ]) {
       expect(asksToDraw(asked), asked).toBe(false);
     }
   });
@@ -35,7 +53,9 @@ describe("a turn that asks for a picture (SK2)", () => {
   it("carries the help after the learner's words, and nothing otherwise", () => {
     expect(sketchHelpFor("What is a cell?")).toBe("");
     const help = sketchHelpFor("Draw a cell", 'Put it in "reply".');
-    expect(help.startsWith("\n\n(The learner asks for a picture. ")).toBe(true);
+    // It offers a picture; it doesn't say the learner asked for one.
+    expect(help.startsWith("\n\n(If a picture would help answer this, you can draw one: ")).toBe(true);
+    expect(help).not.toContain("The learner asks");
     expect(help).toContain(SKETCH_HELP);
     expect(help.endsWith(' Put it in "reply".)')).toBe(true);
     // The estimate counts at least all of it.
