@@ -30,7 +30,24 @@ function prefersReducedMotion(): boolean {
 }
 
 function stillImage(drawn: SketchDrawn) {
-  return <img className="drawing sketch" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawn.svg)}`} width={drawn.width} height={drawn.height} alt={drawn.alt} />;
+  return (
+    <div className="sketch-scroll" style={sizedAt(drawn.width)}>
+      <img className="drawing sketch" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawn.svg)}`} width={drawn.width} height={drawn.height} alt={drawn.alt} />
+    </div>
+  );
+}
+
+/**
+ * A sketch's own width, for the page's styles (SK12): it is drawn a little larger than its own size where there is
+ * room, and never so much smaller that its text is hard to read; past that it scrolls across.
+ */
+function sizedAt(width: number): CSSProperties {
+  return { "--sketch-w": width } as CSSProperties;
+}
+
+/** The width the package gives a sketch's still, from its own `<svg …>`. */
+function widthOf(svg: string): number {
+  return Number(/\bwidth="([\d.]+)"/.exec(svg)?.[1] ?? 400);
 }
 
 /** A sketch block: drawn and set moving, or on the phone its still; a short note when nothing in it could be drawn. */
@@ -110,7 +127,7 @@ export const EXPAND_AT_MOST = 4;
 
 /** The largest a sketch is drawn in the dialog, from the size its still is drawn at (the package writes it). */
 export function expandedLimit(svg: string): CSSProperties {
-  const width = Number(/\bwidth="([\d.]+)"/.exec(svg)?.[1] ?? 400);
+  const width = widthOf(svg);
   const height = Number(/\bheight="([\d.]+)"/.exec(svg)?.[1] ?? 300);
   return { "--sketch-max-w": `${width * EXPAND_AT_MOST}px`, "--sketch-max-h": `${height * EXPAND_AT_MOST}px` } as CSSProperties;
 }
@@ -151,7 +168,7 @@ export function SketchDialog({ block, opener, onClose }: { block: string; opener
 function StillSketch({ scene }: { scene: Scene }) {
   const { svg, words } = useMemo(() => still(scene), [scene]);
   // The markup is built by the sketchbook from numbers and escaped labels only.
-  return <div className="sketch-picture" role="img" aria-label={words} dangerouslySetInnerHTML={{ __html: svg }} />;
+  return <div className="sketch-picture" style={sizedAt(widthOf(svg))} role="img" aria-label={words} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 /** What a step says, with where it is among the steps. */
@@ -188,7 +205,7 @@ function MovingSketch({ scene, onExpand }: { scene: Scene; onExpand?: (opener: H
   return (
     <figure className="sketch">
       {/* The markup is built by the sketchbook from numbers and escaped labels only. */}
-      <div ref={host} className="sketch-picture" role="img" aria-label={first.words} dangerouslySetInnerHTML={{ __html: first.svg }} />
+      <div ref={host} className="sketch-picture" style={sizedAt(widthOf(first.svg))} role="img" aria-label={first.words} dangerouslySetInnerHTML={{ __html: first.svg }} />
       {(steps > 1 || showReplay || onExpand) && (
         <div className="sketch-controls">
           {steps > 1 && (

@@ -1,6 +1,6 @@
 import { angleArc, hashSteps, radiusForSide, regularPoints, wedgePoints } from "./construct.ts";
 import { LIMIT as NUMBER_LIMIT } from "./expr.ts";
-import { leaves, moveBy, parsePath, textWidth } from "./geometry.ts";
+import { labelSize, leaves, moveBy, parsePath } from "./geometry.ts";
 import { cleanLabel, computed, lex, splitStatements, type Token } from "./lexer.ts";
 import { LIBRARIES, libraryText } from "./libraries.ts";
 import { readThree, THREE_WORDS } from "./three.ts";
@@ -57,6 +57,20 @@ const LINKS: Record<string, { heads: Heads; dash?: "dashed" }> = {
   "<->": { heads: "both" },
   "--": { heads: "none" },
 };
+
+/**
+ * One look for every sketch (D143): one stroke width, one type scale (shapes' and links' labels the same size), and the
+ * same room inside every box fitted to its label.
+ */
+const STROKE = 1.25;
+const THIN = 0.9;
+const THICK = 2.25;
+const TEXT = 12;
+const TEXT_SMALL = 10.5;
+const TEXT_LARGE = 15;
+const PAD_ACROSS = 12;
+const PAD_DOWN = 7;
+
 const RESERVED = new Set([...SHAPES, ...MOTIONS, ...ARRANGE, "def", "repeat", "group", "size", "title", "alt", "step", "sketchy", "use", "let", "layout"]);
 const DEFAULT_DURATION: Record<string, number> = {
   draw: 1,
@@ -100,7 +114,7 @@ interface Scope {
 }
 
 class Reader {
-  scene: Scene = { width: 200, height: 120, sketchy: false, items: [], placements: [], motions: [], steps: [""], problems: [] };
+  scene: Scene = { width: 200, height: 120, items: [], placements: [], motions: [], steps: [""], problems: [] };
   byName = new Map<string, Item>();
   defs = new Map<string, Def>();
   step = 0;
@@ -211,10 +225,8 @@ class Reader {
     if (tokens.some((t) => t.t === "tup") && !this.isThreeLine(tokens, scope)) return this.problem("a point is two numbers here: (x, y)");
     const first = word(tokens[0]);
     if (first === "size") return this.size(tokens);
-    if (first === "sketchy" && tokens.length === 1) {
-      this.scene.sketchy = true;
-      return;
-    }
+    // The hand-drawn look is gone (D143): a sketch that still asks for it is drawn as any other.
+    if (first === "sketchy" && tokens.length === 1) return;
     if (first === "use") return this.use(tokens.slice(1), scope);
     if (first && MOTIONS.has(first)) return this.motionLine(tokens, scope);
     if (first && ARRANGE.has(first)) return this.arrange(tokens, scope);
@@ -481,13 +493,13 @@ class Reader {
           style.fill = c;
           i++;
         } else style.fill = "tint";
-      } else if (w === "thin") style.width = 1;
-      else if (w === "thick") style.width = 2.5;
+      } else if (w === "thin") style.width = THIN;
+      else if (w === "thick") style.width = THICK;
       else if (w === "dashed" || w === "dotted") style.dash = w;
       else if (w === "round") style.round = true;
       else if (w === "bold") style.bold = true;
-      else if (w === "small") style.textSize = 9;
-      else if (w === "large") style.textSize = 16;
+      else if (w === "small") style.textSize = TEXT_SMALL;
+      else if (w === "large") style.textSize = TEXT_LARGE;
       else if (w === "both") mods.both = true;
       else if (w === "wedge" || w === "hash") mods.bond = w;
       else if (w === "side" && next?.t === "num" && next.v > 0) {
@@ -824,7 +836,7 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 function defaultStyle(kind: string): Style {
-  return { stroke: "ink", width: kind === "link" ? 1.25 : 1.5, opacity: 1, round: false, bold: false, textSize: 12, fill: kind === "dot" ? "tint" : undefined };
+  return { stroke: "ink", width: STROKE, opacity: 1, round: false, bold: false, textSize: TEXT, fill: kind === "dot" ? "tint" : undefined };
 }
 
 /** Shapes given by points are drawn where they are written; a regular shape and the rest are placed by layout. */
@@ -841,15 +853,15 @@ function bondShape(pts: Pt[], bond: "wedge" | "hash", style: Style): Shape {
   return { kind: "poly", pts: wedgePoints(pts[0]!, pts[1]!, width), heads: "none" };
 }
 
-/** A rect, circle or ellipse given no size is made to fit its label. */
+/** A rect, circle or ellipse given no size is made to fit its label, its long label wrapped, with the same room around it. */
 function fitToLabel(item: Item, sized: boolean): void {
   if (sized) return;
-  const w = textWidth(item.label ?? "", item.style.textSize);
+  const [w, h] = labelSize(item);
   const s = item.shape;
   if (s.kind === "rect") {
-    s.w = Math.max(30, w + 14);
-    s.h = 20;
-  } else if (s.kind === "circle") s.r = Math.max(10, w / 2 + 6);
+    s.w = Math.max(40, w + 2 * PAD_ACROSS);
+    s.h = h + 2 * PAD_DOWN;
+  } else if (s.kind === "circle") s.r = Math.max(12, Math.max(w, h) / 2 + PAD_DOWN + 2);
 }
 
 function sourceLines(text: string): SourceLine[] {

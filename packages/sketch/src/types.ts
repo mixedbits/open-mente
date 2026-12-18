@@ -95,7 +95,6 @@ export interface Scene {
   height: number;
   title?: string;
   alt?: string;
-  sketchy: boolean;
   items: Item[];
   placements: Placement[];
   motions: MotionLine[];

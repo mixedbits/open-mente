@@ -91,6 +91,57 @@ export function textWidth(text: string, size: number): number {
   return text.length * size * 0.56;
 }
 
+/** The distance between the lines of a wrapped label, as a share of its text size. */
+export const LINE_HEIGHT = 1.25;
+/** Where a shape's label and a link's label wrap, in characters: past it a label takes another line. */
+const SHAPE_WRAP = 24;
+const LINK_WRAP = 20;
+
+/** Words in lines of at most `max` characters; a longer word has a line of its own. */
+export function wrapWords(text: string, max: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const joined = line ? `${line} ${word}` : word;
+    if (line && joined.length > max) {
+      lines.push(line);
+      line = word;
+    } else line = joined;
+  }
+  lines.push(line);
+  return lines;
+}
+
+function wrapAt(shape: Shape): number | undefined {
+  if (shape.kind === "rect" || shape.kind === "circle" || shape.kind === "ellipse") return SHAPE_WRAP;
+  if (shape.kind === "link") return LINK_WRAP;
+  return undefined;
+}
+
+/** The lines an item's label is drawn on: a shape's or a link's long label wrapped at its words, any other as written. */
+export function labelLines(item: Item): string[] {
+  const label = item.label ?? "";
+  const max = wrapAt(item.shape);
+  if (max === undefined || label.length <= max) return [label];
+  return wrapWords(label, max);
+}
+
+/** How wide and tall an item's label is drawn. */
+export function labelSize(item: Item): Pt {
+  const lines = labelLines(item);
+  const w = Math.max(...lines.map((line) => textWidth(line, item.style.textSize)));
+  return [w, lines.length * item.style.textSize * LINE_HEIGHT];
+}
+
+/** The room around a line's label inside the paper-coloured pill drawn behind it, across and down. */
+const PILL: Pt = [6, 2];
+
+/** How wide and tall a line's label is drawn with its pill. */
+export function pillSize(item: Item): Pt {
+  const [w, h] = labelSize(item);
+  return [w + 2 * PILL[0], h + 2 * PILL[1]];
+}
+
 function boxOfPoints(pts: Pt[]): Box {
   const xs = pts.map((p) => p[0]);
   const ys = pts.map((p) => p[1]);

@@ -1,4 +1,4 @@
-import { hasDrawing, read, type RenderOptions, SKETCH_HELP, still } from "@openmente/sketch";
+import { hasDrawing, read, SKETCH_HELP, still } from "@openmente/sketch";
 import type { Drawn } from "./drawings.ts";
 
 /**
@@ -95,12 +95,11 @@ function sizeOf(svg: string): { width: number; height: number } {
 
 /**
  * A sketch as a still picture, as it ends, with its words: for the phone and paper, where nothing moves. Null when
- * nothing in it could be drawn. The SVG is built by the package from numbers and escaped labels only. `options`: how
- * it is drawn (for paper, labels backed by a box: a PDF ignores `paint-order`).
+ * nothing in it could be drawn. The SVG is built by the package from numbers and escaped labels only.
  */
-export function sketchIn(block: string, options: RenderOptions = {}): Drawn | null {
+export function sketchIn(block: string): Drawn | null {
   const scene = read(block);
   if (!hasDrawing(scene)) return null;
-  const { svg, words } = still(scene, options);
+  const { svg, words } = still(scene);
   return { svg, ...sizeOf(svg), alt: words || "A sketch." };
 }

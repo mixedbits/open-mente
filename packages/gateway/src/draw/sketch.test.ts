@@ -89,6 +89,8 @@ describe("a sketch's still (SK2)", () => {
     const drawn = sketchIn('title: x</title><script>alert(1)</script>\nalt: "><svg onload=alert(1)>\na = rect "<b onclick=alert(1)>hi</b>"\nb = text "&amp; \' \\""')!;
     expect(drawn.svg).not.toMatch(/<script|<b[ >]|<svg[^>]*onload/i);
     expect(drawn.svg).not.toMatch(/<[^>]*\son\w+=/i);
-    expect(drawn.svg).toContain("&#60;b onclick=alert(1)&#62;hi&#60;/b&#62;");
+    // A long label is wrapped at its spaces (SK12), each line escaped.
+    expect(drawn.svg).toContain(">&#60;b</tspan>");
+    expect(drawn.svg).toContain(">onclick=alert(1)&#62;hi&#60;/b&#62;</tspan>");
   });
 });
