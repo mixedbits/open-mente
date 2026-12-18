@@ -22,6 +22,8 @@ export interface UsageScope {
   sessionId?: string;
   /** Started by the gateway (scheduled preparation), not by the learner. */
   background?: boolean;
+  /** The tutor's turn the call was made for (JB1): what a turn that failed spent is said with it. */
+  turnId?: number;
 }
 
 /** One finished (or failed) model call, as measured by `streamText`. */

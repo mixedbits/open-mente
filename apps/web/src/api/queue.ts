@@ -49,6 +49,13 @@ export interface LessonQueueView {
   items: QueueItem[];
   /** Paused while models are being changed. */
   held: boolean;
+  /** The goals a tutor's turn is under way in (JB1), when the queue was read on its own: the sidebar marks them. */
+  turns?: TutorAtWork[];
+}
+/** A goal whose tutor is at work (JB1): changing its copy or a lesson, or answering. */
+export interface TutorAtWork {
+  goal: string;
+  changing: boolean;
 }
 export const getLessonQueue = () => call<LessonQueueView>("/api/lesson-queue");
 export const queueLesson = (goal: string, conceptId: string, context: string | null = null) => sendAs<LessonQueueView>("POST", "/api/lesson-queue", { goal, conceptId, context });

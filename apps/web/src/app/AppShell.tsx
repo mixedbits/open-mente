@@ -31,6 +31,8 @@ export interface ShellProps {
   home: boolean;
   /** Lessons in the queue (waiting, being built, ready, or failed), for the count beside its link. */
   queued: number;
+  /** Goals whose tutor is at work (JB1): marked in the lists, so a change left running is seen to go on. */
+  tutorsAtWork?: api.TutorAtWork[];
   children: ReactNode;
 }
 
@@ -91,8 +93,15 @@ function LearnerSwitch({ learners, onShowLearner, onAddLearner, onProfile }: Pic
   );
 }
 
-/** One section's goals: each a link with its progress under the name. */
-function NavList({ rows, progress, activeSlug, onOpenGoal }: { rows: NavRow[] } & Pick<ShellProps, "progress" | "activeSlug" | "onOpenGoal">) {
+/** What a goal's row says while its tutor is at work (JB1). */
+export function atWorkText(g: Goal, work: api.TutorAtWork): string {
+  if (!work.changing) return "The tutor is answering…";
+  if (g.space) return "Changing your copy…";
+  return "Changing a lesson…";
+}
+
+/** One section's goals: each a link with its progress under the name, and a line while its tutor is at work. */
+function NavList({ rows, progress, activeSlug, onOpenGoal, tutorsAtWork = [] }: { rows: NavRow[] } & Pick<ShellProps, "progress" | "activeSlug" | "onOpenGoal" | "tutorsAtWork">) {
   return (
     <ul className="nav">
       {rows.map(({ g, depth }) => (
@@ -100,6 +109,7 @@ function NavList({ rows, progress, activeSlug, onOpenGoal }: { rows: NavRow[] } 
           {/* (The name is cut short to fit: hovering shows all of it.) */}
           <button type="button" className={g.slug === activeSlug ? "active" : ""} title={navName(g)} onClick={() => onOpenGoal(g.slug)}>
             <span className="nav-title">{navName(g)}</span>
+            <AtWork g={g} tutorsAtWork={tutorsAtWork} />
             <span className="mini-bar" aria-hidden="true">
               <span style={{ width: `${Math.round((progress[g.slug] ?? 0) * 100)}%` }} />
             </span>
@@ -110,8 +120,15 @@ function NavList({ rows, progress, activeSlug, onOpenGoal }: { rows: NavRow[] } 
   );
 }
 
+/** The line under a goal's name while its tutor is at work (JB1); nothing otherwise. */
+function AtWork({ g, tutorsAtWork }: { g: Goal; tutorsAtWork: api.TutorAtWork[] }) {
+  const work = tutorsAtWork.find((w) => w.goal === g.slug);
+  if (!work) return null;
+  return <span className="nav-busy">{atWorkText(g, work)}</span>;
+}
+
 /** Home, then the goals and the research spaces, each section with its own "add". */
-function SidebarNav({ goals, progress, activeSlug, onOpenGoal, onNewGoal, onNewSpace, onHome, home }: Pick<ShellProps, "goals" | "progress" | "activeSlug" | "onOpenGoal" | "onNewGoal" | "onNewSpace" | "onHome" | "home">) {
+function SidebarNav({ goals, progress, activeSlug, onOpenGoal, onNewGoal, onNewSpace, onHome, home, tutorsAtWork }: Pick<ShellProps, "goals" | "progress" | "activeSlug" | "onOpenGoal" | "onNewGoal" | "onNewSpace" | "onHome" | "home" | "tutorsAtWork">) {
   const space = inSpace(goals);
   return (
     <nav>
@@ -127,13 +144,13 @@ function SidebarNav({ goals, progress, activeSlug, onOpenGoal, onNewGoal, onNewS
         <span className="nav-label">Goals</span>
         <button type="button" className="nav-add" aria-label="New goal" title="New goal" onClick={onNewGoal}><LuPlus aria-hidden="true" /></button>
       </div>
-      <NavList rows={nested(goals).filter(({ g }) => !space(g))} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} />
+      <NavList rows={nested(goals).filter(({ g }) => !space(g))} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} tutorsAtWork={tutorsAtWork} />
       {/* Research spaces have their own place: they start from material, not from a goal. */}
       <div className="nav-head nav-section">
         <span className="nav-label">Research</span>
         <button type="button" className="nav-add" aria-label="New research space" title="New research space" onClick={onNewSpace}><LuPlus aria-hidden="true" /></button>
       </div>
-      <NavList rows={nested(goals).filter(({ g }) => space(g))} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} />
+      <NavList rows={nested(goals).filter(({ g }) => space(g))} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} tutorsAtWork={tutorsAtWork} />
     </nav>
   );
 }
@@ -160,13 +177,13 @@ function SidebarFoot({ primary, onModel, onSettings, settings, onStanding, onNot
   );
 }
 
-export function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onSettings, settings, onStanding, onNotebooks, onQueue, onHome, home, queued, children }: ShellProps) {
+export function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onProfile, onSettings, settings, onStanding, onNotebooks, onQueue, onHome, home, queued, tutorsAtWork, children }: ShellProps) {
   return (
     <div className="app">
       <aside className="sidebar">
         <Brand />
         <LearnerSwitch learners={learners} onShowLearner={onShowLearner} onAddLearner={onAddLearner} onProfile={onProfile} />
-        <SidebarNav goals={goals} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} onNewGoal={onNewGoal} onNewSpace={onNewSpace} onHome={onHome} home={home} />
+        <SidebarNav goals={goals} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} onNewGoal={onNewGoal} onNewSpace={onNewSpace} onHome={onHome} home={home} {...(tutorsAtWork ? { tutorsAtWork } : {})} />
         <SidebarFoot primary={primary} onModel={onModel} onSettings={onSettings} settings={settings} onStanding={onStanding} onNotebooks={onNotebooks} onQueue={onQueue} queued={queued} />
       </aside>
       <main className="main">{children}</main>

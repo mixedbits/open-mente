@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { Estimate, LessonChangeMade, SessionView } from "./api.ts";
+import type { Estimate, LessonChangeMade, SessionView, TurnEnd, TutorTurnView } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { isGraphBlock } from "./graphSaved.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
@@ -8,6 +8,7 @@ import { MathText } from "./MathText.tsx";
 import { replyParts, type OfferedWorksheet } from "./suggested.ts";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 import { TutorArtworks } from "./TutorArtworks.tsx";
+import { TurnFailed, WAITING_TEXT } from "./TurnFailed.tsx";
 import { WorkedAnswer } from "./WorkedAnswer.tsx";
 
 /** The longest question a tutor takes. */
@@ -23,8 +24,28 @@ export type TutorMessage = SessionView["messages"][number] & { stopped?: boolean
 export type TutorSend = (
   question: string,
   onDelta: (text: string) => void,
-  opts: { graded: boolean; onChecking: () => void; /** Stops the reply (Stop pressed). */ signal: AbortSignal; quote: string | null; /** The quote is a problem being worked on. */ problem: boolean; /** The quote is a graph from the Graph tab (GC6). */ graph: boolean; /** The conversation before this question. */ history: TutorMessage[]; /** The lesson's tutor is making a change it wrote (LC1). */ onChanging: () => void },
+  opts: { graded: boolean; /** The quote is a problem being worked on. */ problem: boolean; /** The quote is a graph from the Graph tab (GC6). */ graph: boolean; quote: string | null; /** The conversation before this question. */ history: TutorMessage[] } & TurnShowing,
 ) => Promise<LessonChangeMade | void>;
+
+/** What a turn tells the panel while it is written, and its Stop. */
+export interface TurnShowing {
+  onChecking: () => void;
+  /** The lesson's tutor is making a change it wrote (LC1). */
+  onChanging: () => void;
+  /** The tutor is still on an earlier request: this one waits for it (JB1). */
+  onQueued: () => void;
+  /** Stops the reply (Stop pressed). */
+  signal: AbortSignal;
+}
+
+/**
+ * The turns of a kept conversation as the gateway runs them (JB1): the one under way, or the last when it failed, and
+ * a way to follow one to its end. The panel follows a turn that was left running, and says how one failed.
+ */
+export interface TutorRejoin {
+  current: () => Promise<TutorTurnView | null>;
+  follow: (turnId: number, onDelta: (text: string) => void, opts: TurnShowing) => Promise<{ end: TurnEnd; change?: LessonChangeMade }>;
+}
 
 
 /** What is asked when a quote is sent with an empty box. */
@@ -43,10 +64,17 @@ export function withoutStopped(messages: TutorMessage[]): TutorMessage[] {
   return messages.slice(0, -2);
 }
 
-/** Where a reply not yet shown is: still being written or checked, or stopped. */
-function NoReplyYet({ stopped, checking }: { stopped: boolean; checking: boolean }) {
+/** Where a reply not yet shown is: still being written or checked, waiting for the last request (JB1), or stopped. */
+function NoReplyYet({ stopped, checking, queued }: { stopped: boolean; checking: boolean; queued: boolean }) {
   if (stopped) return <StoppedNote />;
+  if (queued) return <span className="muted thinking">{WAITING_TEXT}</span>;
   return <span className="muted thinking">{checking ? "Checking the reply" : "Thinking"}</span>;
+}
+
+/** A question as the conversation shows it: with the passage it is about after it, as quoted lines. */
+function shownQuestion(question: string, about: string | null): string {
+  if (!about) return question;
+  return `${question}\n\n${about.split("\n").map((l) => `> ${l}`).join("\n")}`;
 }
 
 /** A user message that ends with a blank line and quoted lines ("> …"): the question, then the highlighted passage. */
@@ -85,6 +113,7 @@ export function TutorDrawer({
   canAsk = true,
   reread,
   renderChange,
+  rejoin,
 }: {
   /** The conversation so far. */
   initial: TutorMessage[];
@@ -126,6 +155,8 @@ export function TutorDrawer({
   reread?: () => Promise<TutorMessage[] | null>;
   /** The line under a reply that changed the lesson (LC1): what it did, Undo and Versions. */
   renderChange?: (change: LessonChangeMade) => ReactNode;
+  /** The conversation's turns as the gateway runs them (JB1), where it keeps them: followed back to, and failures said. */
+  rejoin?: TutorRejoin;
 }) {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // A new highlight: the question box is where the learner types next, also when the drawer was already open.
@@ -136,6 +167,9 @@ export function TutorDrawer({
   const own = useStartedGoals(goalsFrom ? "" : slug);
   const started = goalsFrom?.started ?? own.started;
   const [messages, setMessages] = useState(initial);
+  /** The conversation as last shown: a turn followed after another (JB1) starts from it. */
+  const shownMessages = useRef(messages);
+  shownMessages.current = messages;
   const [question, setQuestion] = useState("");
   /** A formula is being written in the question box's editor. */
   const [writing, setWriting] = useState(false);
@@ -144,6 +178,10 @@ export function TutorDrawer({
   /** The reply's words are in and the change it asked for is being made (LC1). */
   const [changing, setChanging] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** The question waits for the tutor's last request to finish (JB1). */
+  const [queued, setQueued] = useState(false);
+  /** The last turn failed: what it was, why, and what it spent (JB1). */
+  const [failed, setFailed] = useState<TutorTurnView | null>(null);
   const replyStop = useReplyStop(() => inputRef.current?.focus());
   const [error, setError] = useState<string | null>(null);
   // Replies kept in the notebook, by their place in the conversation.
@@ -183,43 +221,123 @@ export function TutorDrawer({
     const typed = question;
     onClearQuote();
     setQuestion("");
+    const before = withoutStopped(messages);
+    const ended = await showTurn(before, shownQuestion(q, about), (onDelta, showing) => send(q, onDelta, { graded, quote: about, problem: aboutProblem, graph: aboutGraph, history: before, ...showing }));
+    if (ended !== "failed") return;
+    // Nothing was kept: put the question and the passage back.
+    setQuestion(typed);
+    if (about) onRestoreQuote(about);
+  }
+
+  /**
+   * A turn left running (JB1), followed when the panel is back: its question, its reply as it comes (what had come
+   * first, then the rest), then the conversation as kept.
+   */
+  async function followBack(turn: TutorTurnView) {
+    if (!rejoin) return;
+    if (turn.changing) setChanging(true);
+    const ended = await showTurn(withoutStopped(shownMessages.current), shownQuestion(turn.asked, turn.quote), async (onDelta, showing) => {
+      const { end, change } = await rejoin.follow(turn.id, onDelta, showing);
+      if (end.ended === "error") throw new Error(end.message);
+      if (end.ended === "stopped") throw new Error("The reply was stopped.");
+      return change;
+    });
+    if (ended === "done" && reread) {
+      // As kept: it may have ended before the panel listened.
+      const saved = await reread().catch(() => null);
+      if (saved) setMessages(saved);
+    }
+    // One that waited behind it (another window's) is followed next.
+    const next = await rejoin.current().catch(() => null);
+    if (next && next.id !== turn.id) takeTurnBack(next);
+  }
+
+  /** Back to a turn (JB1): one that failed is said; one under way is followed. */
+  function takeTurnBack(turn: TutorTurnView) {
+    if (turn.state === "failed") setFailed(turn);
+    else void followBack(turn);
+  }
+
+  // Back to a conversation whose turn is still under way, or failed (JB1): it is followed, or said.
+  useEffect(() => {
+    if (!rejoin) return;
+    let live = true;
+    void rejoin
+      .current()
+      .catch(() => null)
+      .then((turn) => {
+        if (!live || !turn) return;
+        takeTurnBack(turn);
+      });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** One turn, shown as it comes: "done", "stopped" (the question stays, marked) or "failed" (taken out, and said). */
+  async function showTurn(before: TutorMessage[], shown: string, run: (onDelta: (d: string) => void, showing: TurnShowing) => Promise<LessonChangeMade | void>): Promise<"done" | "stopped" | "failed"> {
     setBusy(true);
     setError(null);
-    const before = withoutStopped(messages);
+    setFailed(null);
     const signal = replyStop.begin();
-    const shown = about ? `${q}\n\n${about.split("\n").map((l) => `> ${l}`).join("\n")}` : q;
     const base = [...before, { role: "user" as const, text: shown, ts: "" }];
     setMessages([...base, { role: "assistant", text: "", ts: "" }]);
     let text = "";
+    const onDelta = (d: string) => {
+      setChecking(false);
+      setQueued(false);
+      text += d;
+      setMessages([...base, { role: "assistant", text, ts: "" }]);
+    };
     try {
-      const change = await send(
-        q,
-        (d) => {
-          setChecking(false);
-          text += d;
-          setMessages([...base, { role: "assistant", text, ts: "" }]);
-        },
-        { graded, onChecking: () => setChecking(true), onChanging: () => setChanging(true), signal, quote: about, problem: aboutProblem, graph: aboutGraph, history: before },
-      );
+      const onChanging = () => {
+        setQueued(false);
+        setChanging(true);
+      };
+      const change = await run(onDelta, { onChecking: () => setChecking(true), onChanging, onQueued: () => setQueued(true), signal });
       if (change) setMessages([...base, { role: "assistant", text, ts: "", change }]);
+      return "done";
     } catch (e) {
       if (signal.aborted) {
         showStopped(base, before.length);
-        return;
+        return "stopped";
       }
-      setError((e as Error).message);
+      showFailure((e as Error).message);
       setMessages(before);
       // The reply that failed is gone, and with it anything said about keeping it.
       setKept((k) => new Set([...k].filter((n) => n < before.length)));
-      // Nothing was sent: put the question and the passage back.
-      setQuestion(typed);
-      if (about) onRestoreQuote(about);
+      return "failed";
     } finally {
       replyStop.finish(signal);
       setBusy(false);
       setChecking(false);
       setChanging(false);
+      setQueued(false);
     }
+  }
+
+  /** A turn failed: said with what it spent, where the gateway kept it (JB1); else as the error. */
+  function showFailure(message: string) {
+    if (!rejoin) {
+      setError(message);
+      return;
+    }
+    void rejoin
+      .current()
+      .catch(() => null)
+      .then((turn) => {
+        if (turn?.state === "failed") setFailed(turn);
+        else setError(message);
+      });
+  }
+
+  /** Ask it again (JB1): the question that failed goes back in the box, with its passage, its cost shown by Send. */
+  function askAgain(turn: TutorTurnView) {
+    setFailed(null);
+    setQuestion(turn.asked);
+    if (turn.quote) onRestoreQuote(turn.quote);
+    inputRef.current?.focus();
   }
 
   /**
@@ -265,7 +383,7 @@ export function TutorDrawer({
         <h2>{title}</h2>
         {/* (Not while a reply is coming: it would bring the conversation back.) */}
         {onClear && messages.length > 0 && !busy && (
-          <ConfirmButton className="link tutor-clear" ask="Clear this conversation? Goals you started stay." yes="Clear it" onConfirm={() => void onClear().then(() => setMessages([]), (e: Error) => setError(e.message))}>
+          <ConfirmButton className="link tutor-clear" ask="Clear this conversation? Goals you started stay." yes="Clear it" onConfirm={() => void onClear().then(() => { setMessages([]); setFailed(null); }, (e: Error) => setError(e.message))}>
             Start over
           </ConfirmButton>
         )}
@@ -324,7 +442,7 @@ export function TutorDrawer({
                 </>
               )
             ) : (
-              <NoReplyYet stopped={!!m.stopped} checking={checking} />
+              <NoReplyYet stopped={!!m.stopped} checking={checking} queued={queued} />
             )}
           </div>
         ))}
@@ -332,6 +450,7 @@ export function TutorDrawer({
       </div>
       <StopStatus stopped={!!messages.at(-1)?.stopped} />
       {error && <p className="error-text">{error}</p>}
+      {failed && !busy && <TurnFailed turn={failed} onAgain={() => askAgain(failed)} />}
       {quote && (
         <div className="asking-about">
           <div className="asking-about-head">
