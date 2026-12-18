@@ -107,7 +107,7 @@ describe("what a saved page can make the app fetch (OV2)", () => {
 
     it("reaches this computer only when told to, and then no other private address", async () => {
       const { port } = await serve(Buffer.from("local"), {});
-      await expect(download(`http://127.0.0.1:${port}/`, options())).rejects.toMatchObject({ problem: "private" });
+      await expect(download(`http://127.0.0.1:${port}/`, options(), webFetch())).rejects.toMatchObject({ problem: "private" });
       const local = webFetch({ loopback: true });
       expect(await download(`http://127.0.0.1:${port}/`, options(), local)).toMatchObject({ ok: true });
       await expect(download("http://192.168.1.1/", options(), local)).rejects.toMatchObject({ problem: "private" });

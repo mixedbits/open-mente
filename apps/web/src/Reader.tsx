@@ -167,6 +167,20 @@ export function highlightLabel(title: string, tutor: boolean): string {
 }
 
 /** Reader (the clean copy) or Original (the page as it looks, OV3). */
+/**
+ * A figure of the copy: its picture is the one saved with it, from the gateway, never the page's own address (D151),
+ * so showing a copy contacts nobody.
+ */
+export function ReaderFigure({ block, sourceId, version, className, mark }: { block: SnapshotBlock; sourceId: number; version: string; className?: string | undefined; mark?: ReactNode }) {
+  return (
+    <figure className={className}>
+      {mark}
+      {block.image !== undefined && <img src={api.snapshotImageUrl(sourceId, block.image, version)} alt={block.text || "Figure"} loading="lazy" />}
+      {block.text && <figcaption className="muted">{block.text}</figcaption>}
+    </figure>
+  );
+}
+
 function ViewSwitch({ original, onPick }: { original: boolean; onPick: (original: boolean) => void }) {
   return (
     <div className="segmented" role="tablist" aria-label="How to show the page">
@@ -675,15 +689,7 @@ export function Reader({
               {rendered(b, marks.get(i))}
             </>
           );
-          if (b.type === "figure") {
-            return (
-              <figure key={i} className={at(i)}>
-                {changeMark(i)}
-                {b.image !== undefined && <img src={api.snapshotImageUrl(source.id, b.image, snapshot.retrievedAt)} alt={b.text || "Figure"} loading="lazy" />}
-                {b.text && <figcaption className="muted">{b.text}</figcaption>}
-              </figure>
-            );
-          }
+          if (b.type === "figure") return <ReaderFigure key={i} className={at(i)} mark={changeMark(i)} block={b} sourceId={source.id} version={snapshot.retrievedAt} />;
           if (b.type === "heading") return <h2 key={i} className={at(i)} title={tutorTitle(i)}>{text}</h2>;
           if (b.type === "quote") return <blockquote key={i} className={at(i)} title={tutorTitle(i)}>{text}</blockquote>;
           if (b.type === "code") return <pre key={i} className={at(i)} title={tutorTitle(i)}>{changeMark(i)}{rendered(b, marks.get(i), false)}</pre>;

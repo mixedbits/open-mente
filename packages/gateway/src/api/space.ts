@@ -26,6 +26,7 @@ import { sendTurnEvents, spaceConversation, StopSchema, tutorTurnsFor, TurnKeySc
 import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prompts.ts";
 import { MAX_PAGE_BODY } from "./library.ts";
 import { friendlyModelError } from "./setup.ts";
+import { learnerLinkFetch } from "../net/egress.ts";
 
 /** How well the learner wants to understand it (D66): chosen when the space is made, changed from its page. */
 const depth = z.enum(DEPTHS).optional();
@@ -206,7 +207,7 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
   const profile = store.currentLearner();
   if (!profile) throw new HttpError(409, "profile_required", "Set up your profile first.");
   // The page is read before anything is created: a link that can't be read leaves nothing behind.
-  const { article, images, original, url } = await readNewSpace(body, deps.fetchPage);
+  const { article, images, original, url } = await readNewSpace(body, learnerLinkFetch(req, deps.fetchPage));
   // Never more than the learner's study times add up to (rounded down to the half hour).
   const weekly = Math.floor((profile.slots.reduce((n, s) => n + s.minutes, 0) / 60) * 2) / 2;
   const slug = store.db.tx(() => {
@@ -230,7 +231,7 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
 }
 
 /** What a new space is made from: the page at its link, or the text it was given. */
-async function readNewSpace(body: NewSpace, fetchPageImpl: Fetch | undefined): Promise<ReadPage & { url: string | null }> {
+async function readNewSpace(body: NewSpace, fetchPageImpl: Fetch): Promise<ReadPage & { url: string | null }> {
   if (!("url" in body)) {
     const article = { title: body.title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text), leftOut: body.leftOut };
     return { article, images: [], original: null, url: null };
@@ -418,7 +419,7 @@ async function spaceEstimates(ctx: EstimateContext, store: Store, goal: Goal) {
 /** POST /space/material — add another link, file or pasted text to the space. No model is called. */
 async function addMaterial({ deps, store, req, res }: SpaceContext, goal: Goal): Promise<void> {
   const body = NewSpaceSchema.parse(await readJsonBody(req, 2_500_000));
-  if ("url" in body) await addFromLink(store, goal.id, body.url, deps.fetchPage);
+  if ("url" in body) await addFromLink(store, goal.id, body.url, learnerLinkFetch(req, deps.fetchPage));
   else {
     const title = body.title;
     store.db.tx(() => {

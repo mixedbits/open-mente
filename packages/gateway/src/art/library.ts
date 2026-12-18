@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Db } from "../state/db.ts";
+import { egressFetch } from "../net/egress.ts";
 
 /**
  * Artworks for the visual-art pack (P2b, D23): public-domain open-access works from museum APIs
@@ -46,6 +47,11 @@ const IMAGE_HOSTS = new Set(["www.artic.edu", "images.metmuseum.org", "upload.wi
  */
 const WIKIMEDIA_CLIENT = "OpenMente (https://github.com/joelpaulino/open-mente)";
 const wikimedia = (url: string) => /(^|\.)(wikipedia|wikimedia)\.org$/.test(new URL(url).hostname);
+/**
+ * The longest search sent to a museum or Wikipedia. A model's words reach the art hosts only as search words
+ * (a work a tutor names, a lesson's suggested searches): at most this many characters, and no address (D151).
+ */
+const MAX_QUERY = 200;
 /** A work that wasn't found is looked for again after this long. */
 const LOOK_AGAIN_MS = 24 * 60 * 60 * 1000;
 
@@ -98,7 +104,7 @@ export class ArtLibrary {
   readonly #fetch: typeof fetch;
   readonly #now: () => Date;
 
-  constructor(db: Db, home: string, fetchImpl: typeof fetch = fetch, now: () => Date = () => new Date()) {
+  constructor(db: Db, home: string, fetchImpl: typeof fetch = egressFetch("art"), now: () => Date = () => new Date()) {
     this.#db = db;
     this.#dir = join(home, "images");
     this.#fetch = fetchImpl;
@@ -120,8 +126,9 @@ export class ArtLibrary {
    * and recorded. A museum that's down or slow is skipped, not fatal.
    */
   async search(queries: string[], perQuery = 4): Promise<Artwork[]> {
+    const searches = queries.slice(0, 4).map((q) => q.slice(0, MAX_QUERY));
     const found = (
-      await Promise.all(queries.slice(0, 4).flatMap((q) => [this.#searchAic(q, perQuery).catch(() => []), this.#searchMet(q, perQuery).catch(() => [])]))
+      await Promise.all(searches.flatMap((q) => [this.#searchAic(q, perQuery).catch(() => []), this.#searchMet(q, perQuery).catch(() => [])]))
     ).flat();
     const seen = new Set<string>();
     const out: Artwork[] = [];
@@ -171,7 +178,7 @@ export class ArtLibrary {
     const known = this.#db.get<{ artwork_id: string | null; looked_at: string }>("SELECT artwork_id, looked_at FROM artwork_lookups WHERE key = ?", key);
     if (known?.artwork_id) return this.get(known.artwork_id);
     if (known && this.#now().getTime() - Date.parse(known.looked_at) < LOOK_AGAIN_MS) return null;
-    const q = [asked.artist, asked.title].filter(Boolean).join(" ").slice(0, 200);
+    const q = [asked.artist, asked.title].filter(Boolean).join(" ").slice(0, MAX_QUERY);
     // A source that can't be reached (offline, asked too often) is passed over, and then "not found"
     // isn't remembered: the work is looked for again the next time it is named.
     let unreachable = false;

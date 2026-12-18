@@ -75,6 +75,17 @@ pub fn is_splash(url: &Url) -> bool {
     url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
 }
 
+/// Where the main window may go (D151): the splash, the app's own page (the gateway's address, port and all, once it
+/// has said where it listens), and addresses that hold their own content. A page elsewhere is never loaded in the
+/// app: a link to one opens in the learner's browser when it is clicked (`on_new_window`), and any other way there
+/// is refused. On macOS and Linux a frame's navigation is asked here too. On Windows only the window's own is (wry
+/// doesn't listen for WebView2's frame navigations); a frame there is held by the page's policy (`frame-src 'self'`)
+/// and the saved page's frame is sandboxed, so it can't send the window anywhere.
+pub fn stays_in_app(url: &Url, app_page: Option<&Url>) -> bool {
+    let the_apps_page = app_page.is_some_and(|page| page.origin() == url.origin());
+    is_splash(url) || the_apps_page || matches!(url.scheme(), "about" | "blob" | "data")
+}
+
 /// The main window, made here (not from the config alone) so that a link meant for a new window
 /// ("Open the original", a resource's page, where to get an API key) opens in the learner's
 /// browser. The web view opens no windows of its own, so without this such a link does nothing.
@@ -84,6 +95,7 @@ fn build_main_window(app: &AppHandle) -> tauri::Result<()> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").expect("the main window is configured");
     let opener = app.clone();
     let returner = app.clone();
+    let navigator = app.clone();
     WebviewWindowBuilder::from_config(app, config)?
         // Once the app's page is up, the window never stays on the splash: if it lands there again (for whatever
         // reason), it goes back to the app. Every page the window loads is written to the log, to find out why.
@@ -97,6 +109,14 @@ fn build_main_window(app: &AppHandle) -> tauri::Result<()> {
                 eprintln!("[desktop] the window is on the splash again: back to {page}");
                 let _ = window.navigate(page);
             }
+        })
+        .on_navigation(move |url| {
+            let page = navigator.state::<GatewayState>().page.lock().unwrap().clone();
+            let allowed = stays_in_app(url, page.as_ref());
+            if !allowed {
+                eprintln!("[desktop] the window may not go to {}: refused", url.host_str().unwrap_or(url.scheme()));
+            }
+            allowed
         })
         .on_new_window(move |url, _features| {
             // The app's page asks for a window to save a page from (OV5).
@@ -302,7 +322,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_external, is_splash, parse_notify_line, parse_ready_line, Notify};
+    use super::{is_external, is_splash, parse_notify_line, parse_ready_line, stays_in_app, Notify};
     use tauri::Url;
 
     #[test]
@@ -327,6 +347,26 @@ mod tests {
         assert!(!external("file:///etc/passwd"));
         assert!(!external("javascript:alert(1)"));
         assert!(!external("mailto:someone@example.com"));
+    }
+
+    #[test]
+    fn the_window_never_loads_a_page_from_elsewhere() {
+        let app = Url::parse("http://127.0.0.1:51234/").unwrap();
+        let stays = |s: &str| stays_in_app(&Url::parse(s).unwrap(), Some(&app));
+        assert!(stays("tauri://localhost/"));
+        assert!(stays("http://127.0.0.1:51234/goals/x"));
+        assert!(stays("http://127.0.0.1:51234/api/library/3/original"));
+        assert!(stays("about:blank"));
+        assert!(!stays("https://attacker.example/steal?k=1"));
+        assert!(!stays("http://example.com/"));
+        assert!(!stays("file:///etc/passwd"));
+        assert!(!stays("javascript:alert(1)"));
+        // Another program on this computer isn't the app.
+        assert!(!stays("http://127.0.0.1:11434/api/tags"));
+        assert!(!stays("http://localhost:51234/"));
+        // Before the gateway has said where it listens, only the splash.
+        assert!(stays_in_app(&Url::parse("tauri://localhost/").unwrap(), None));
+        assert!(!stays_in_app(&Url::parse("http://127.0.0.1:51234/").unwrap(), None));
     }
 
     #[test]

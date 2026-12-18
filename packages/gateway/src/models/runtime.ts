@@ -31,6 +31,15 @@ export type StreamEvent =
   | { type: "error"; reason: string; error: { errorMessage?: string; errorCode?: string; usage?: EventUsage } }
   | { type: string };
 
+/**
+ * Every model call goes over HTTP (server-sent events), never the library's WebSocket transport, which some APIs pick
+ * by default ("auto"): that transport opens its own sockets, past the gate (D151). It couldn't reach anything (the
+ * `ws` package is a stand-in, `WebSocket` refuses), so this keeps calls from failing as well.
+ */
+export function overHttp<T extends SimpleStreamOptions>(options: T): T & { transport: "sse" } {
+  return { ...options, transport: "sse" };
+}
+
 export function createStreamer(): Streamer {
   const registry = createApiRegistry();
   registerBuiltInApiProviders(registry);
@@ -40,7 +49,7 @@ export function createStreamer(): Streamer {
       // Text to be read as it is written: Claude's is held back by the library, so it is asked for directly.
       live && heldBack(model)
         ? streamAnthropic(model, context, { ...options, ...(stablePrefix ? { stablePrefix } : {}) })
-        : (runtime.streamSimple(model, context, options) as unknown as AsyncIterable<StreamEvent>),
+        : (runtime.streamSimple(model, context, overHttp(options)) as unknown as AsyncIterable<StreamEvent>),
   };
 }
 

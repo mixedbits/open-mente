@@ -18,6 +18,7 @@ import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prompts.ts";
 import { UnreadableReplyError } from "../session/llm.ts";
 import { friendlyModelError } from "./setup.ts";
+import { learnerLinkFetch } from "../net/egress.ts";
 
 const AssessSchema = z.strictObject({ response: z.string().trim().min(1).max(6000) });
 /** **Suggest resources** with the prompt chosen (PX4): fresh (none), the same as last time, or edited. */
@@ -28,7 +29,7 @@ export interface LibraryApiDeps {
   store?: Store;
   streamer: Streamer;
   home?: string;
-  /** How the reader downloads a page (tests replace it). */
+  /** The tests' stand-in for the web, under the learner's link (D151). */
   fetchPage?: Fetch;
 }
 
@@ -65,12 +66,12 @@ const UrlSchema = z.string().trim().min(1).max(2000);
 
 async function addLink(deps: LibraryApiDeps, store: Store, goalId: string, req: IncomingMessage) {
   const { url } = z.strictObject({ url: UrlSchema }).parse(await readJsonBody(req));
-  return addFromLink(store, goalId, url, deps.fetchPage);
+  return addFromLink(store, goalId, url, learnerLinkFetch(req, deps.fetchPage));
 }
 
 async function addHandedPage(deps: LibraryApiDeps, store: Store, goalId: string, req: IncomingMessage) {
   const { url, html } = z.strictObject({ url: UrlSchema, html: z.string().min(1) }).parse(await readJsonBody(req, MAX_PAGE_BODY));
-  return addFromHtml(store, goalId, url, html, deps.fetchPage);
+  return addFromHtml(store, goalId, url, html, learnerLinkFetch(req, deps.fetchPage));
 }
 
 /** Pasted text can be long: allow more than the default 64 KB body. */
@@ -198,7 +199,7 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
       if (one[2] === "snapshot") {
         const { text } = z.strictObject({ text: z.string().trim().min(200, "Paste at least a few paragraphs.").max(600_000).optional() }).parse(await readJsonBody(req, 2_500_000));
         if (text) pasteSnapshot(store, id, text);
-        else await refreshSnapshot(store, id, deps.fetchPage);
+        else await refreshSnapshot(store, id, learnerLinkFetch(req, deps.fetchPage));
         sendJson(res, 200, body(store, goalId));
         return true;
       }
