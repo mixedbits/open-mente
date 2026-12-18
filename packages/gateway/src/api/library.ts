@@ -3,7 +3,6 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { appealAssessment, assessSource, VETTING_RUBRIC, vettingQuestion } from "../library/vetting.ts";
-import { cleanUpsOf } from "../space/clean-up.ts";
 import { addSource, confirmSource, deleteSource, getSource, listSources, SourceInputSchema, suggestSources, updateSource } from "../library/library.ts";
 import { isDrawable } from "../library/original.ts";
 import { FRAME_SCRIPT } from "../library/original-script.ts";
@@ -200,8 +199,6 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
         const { text } = z.strictObject({ text: z.string().trim().min(200, "Paste at least a few paragraphs.").max(600_000).optional() }).parse(await readJsonBody(req, 2_500_000));
         if (text) pasteSnapshot(store, id, text);
         else await refreshSnapshot(store, id, deps.fetchPage);
-        // A clean-up running on the copy before is stopped (RT4).
-        cleanUpsOf(store).copyChanged(id);
         sendJson(res, 200, body(store, goalId));
         return true;
       }
@@ -218,11 +215,7 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
         return true;
       }
       if (one[2] === "confirm") confirmSource(store, id);
-      else if (one[2] === "delete") {
-        deleteSource(store, id);
-        // Its clean-up goes with it (RT4): no call starts after this.
-        cleanUpsOf(store).stop(id);
-      }
+      else if (one[2] === "delete") deleteSource(store, id);
       else updateSource(store, id, SourceInputSchema.parse(await readJsonBody(req, MAX_BODY)));
       sendJson(res, 200, body(store, goalId));
       return true;

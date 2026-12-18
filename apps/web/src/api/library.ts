@@ -158,9 +158,12 @@ export interface CopyState {
   /** Highlights on this copy that had to be found again: their words now, or null when their passage was taken out (RT3). */
   found: { noteId: number; quote: string | null }[];
 }
-/** The changes made to a copy, and, in a research space, what Fix the text costs, its clean-up and the old copy's changes offered again (RT4). */
+/**
+ * The changes made to a copy, and, in a research space, what Fix the text costs, what "Clean up this copy" asked of the
+ * tutor would cost (RT5) and the old copy's changes offered again (RT4).
+ */
 export const getCopyChanges = (sourceId: number) =>
-  call<CopyState & { fix: { estimate: Estimate | null; model: string } | null; cleanUp: { offer: ChangeOffer | null; status: CleanUpStatus | null } | null; replay: ReplayOffer | null }>(`/api/library/${sourceId}/changes`);
+  call<CopyState & { fix: { estimate: Estimate | null; model: string } | null; cleanUp: ChangeOffer | null; replay: ReplayOffer | null }>(`/api/library/${sourceId}/changes`);
 /** What Propose this change would cost for a request, by what it is asked of; `tooLong` when it would need too many calls (RT3). Null with no model. */
 export interface ChangeOffer {
   estimate: Estimate | null;
@@ -177,29 +180,18 @@ export const proposeFix = (sourceId: number, from: number, to: number, problem: 
 /** Make it: the proposal's operations, checked again against the copy it was made for. */
 export const makeCopyChange = (sourceId: number, proposal: Pick<FixProposal, "ops" | "version">) =>
   send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes`, { ops: proposal.ops, version: proposal.version });
-/** A change asked for in the conversation (RT3): proposed part by part. `at`: the block being read. Nothing is changed. */
-export const requestCopyChange = (sourceId: number, request: string, at: number | null) =>
-  send<{ proposal: FixProposal }>("POST", `/api/library/${sourceId}/changes/request`, { request, at }).then((r) => r.proposal);
+/**
+ * A change asked for in the conversation (RT3), a clean-up too (RT5): proposed in one call. `at`: the block being read.
+ * `signal` aborted (Stop) closes the request, and the gateway aborts its call. Nothing is changed.
+ */
+export const requestCopyChange = (sourceId: number, request: string, at: number | null, signal?: AbortSignal) =>
+  send<{ proposal: FixProposal }>("POST", `/api/library/${sourceId}/changes/request`, { request, at }, signal).then((r) => r.proposal);
 /** Undo all: the copy as first read again, when it is still the copy `version` names (RT3). */
 export const undoAllCopyChanges = (sourceId: number, version: string) => send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes/undo-all`, { version });
 /** Undo the last change to the copy `version` names: one changed elsewhere since is refused. */
 export const undoCopyChange = (sourceId: number, version: string) => send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes/undo`, { version });
 
-// The whole copy cleaned up, and a new copy (RT4).
-/** Where a copy's clean-up is: running (parts done, of how many), ready with its proposal, or failed with why. */
-export type CleanUpStatus =
-  | { state: "running"; done: number; total: number; instructions: string | null }
-  | { state: "ready"; proposal: FixProposal; instructions: string | null }
-  | { state: "failed"; error: string; instructions: string | null };
-/** What Clean up this copy would cost, for what the learner says to clean (nothing: a general clean-up). Null with no model. */
-export const getCleanUpOffer = (sourceId: number, instructions: string) =>
-  call<{ offer: ChangeOffer | null }>(`/api/library/${sourceId}/changes/clean-up/estimate?instructions=${encodeURIComponent(instructions)}`).then((r) => r.offer);
-/** Clean up this copy, in the background. Nothing is changed: its proposal is made with makeCopyChange. */
-export const startCleanUp = (sourceId: number, instructions: string) =>
-  send<{ cleanUp: CleanUpStatus }>("POST", `/api/library/${sourceId}/changes/clean-up`, instructions.trim() ? { instructions: instructions.trim() } : {}).then((r) => r.cleanUp);
-export const getCleanUp = (sourceId: number) => call<{ cleanUp: CleanUpStatus | null }>(`/api/library/${sourceId}/changes/clean-up`).then((r) => r.cleanUp);
-/** Cancel a clean-up that is running (no call starts after), or let go of one ready or failed. */
-export const stopCleanUp = (sourceId: number) => sendAs<{ cleanUp: null }>("DELETE", `/api/library/${sourceId}/changes/clean-up`, {});
+// A new copy (RT4).
 /** The old copy's changes offered to a new copy: each operation, and why it doesn't fit (null when it does). No model call. */
 export interface ReplayOffer {
   version: string;

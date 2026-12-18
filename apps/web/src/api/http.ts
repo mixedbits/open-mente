@@ -54,8 +54,8 @@ export async function readEvents(res: Response, onEvent: (name: string, data: un
   }
 }
 
-export async function send<T>(method: "PUT" | "POST", path: string, body: unknown): Promise<T> {
-  const res = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+export async function send<T>(method: "PUT" | "POST", path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
   const data = (await res.json().catch(() => ({}))) as { message?: string };
   if (!res.ok) throw new ApiError(data.message ?? `Request failed (${res.status}).`);
   return data as T;

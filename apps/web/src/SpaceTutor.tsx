@@ -5,6 +5,7 @@ import { TutorArtworks } from "./TutorArtworks.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { ChangeOffer, FixProposal, SpaceAsk, SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
+import { CLEAN_UP_THIS_COPY, isGeneralCleanUp } from "./CleanUp.tsx";
 import { CostHint, costText, modelsText } from "./CostEstimate.tsx";
 import { FixProposalView } from "./FixText.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
@@ -24,9 +25,11 @@ export interface TutorRequest {
 
 /** What a change to the copy is asked with. */
 const CHANGE_VERBS = String.raw`keep only|only keep|drop|remove|delete|take out|get rid of|strip|clean up|fix|merge|split|join|rebuild|move|put|turn`;
+/** Cleaning, with what is cleaned after it, or nothing (RT5): "clean section 2", "tidy this up", "tidy up"; not "clean energy". */
+const CLEANS = String.raw`(?:clean|tidy)(?:\s+up)?(?=\s+(?:up|this|that|it|the|my|section|part|copy|text|page)\b|\s*[.!]?\s*$)`;
 /** The verb at the start, after a "please" or a "can you": "drop…", "please remove…", "can you fix…". */
-const LEADS_WITH_A_CHANGE = new RegExp(String.raw`^\s*(?:(?:please|kindly|now|also|and|then|can you|could you|would you|will you)[\s,]+)*(?:${CHANGE_VERBS})\b`, "i");
-const HAS_A_CHANGE = new RegExp(String.raw`\b(?:${CHANGE_VERBS})\b`, "i");
+const LEADS_WITH_A_CHANGE = new RegExp(String.raw`^\s*(?:(?:please|kindly|now|also|and|then|can you|could you|would you|will you)[\s,]+)*(?:(?:${CHANGE_VERBS})\b|${CLEANS})`, "i");
+const HAS_A_CHANGE = new RegExp(String.raw`\b(?:(?:${CHANGE_VERBS})\b|${CLEANS})`, "i");
 /** The copy named: "the copy", "this text", "this page", "section 3", "the sidebar", "the translation". */
 const NAMES_THE_COPY = /\b(?:the|this|my) (?:copy|text|page|sidebar|translation)\b|\bsection \d+\b/i;
 /** A question about the reading ("why did they remove…"), unless it asks the tutor to do something ("how could you…"). */
@@ -34,13 +37,23 @@ const ASKS_ABOUT = /^\s*(?:why|what|how|when|who)\b/i;
 const ASKS_THE_TUTOR = /\b(?:can|could) you\b/i;
 
 /**
- * A question that asks for the copy to be changed (RT3): "keep only the English", "drop the sidebar", "can you fix the
- * broken table in section 3". Such a question is offered **Propose this change** beside **Ask**.
+ * A question that may ask for the copy to be changed (RT3): "keep only the English", "drop the sidebar", "can you fix the
+ * broken table in section 3". Such a question is offered **Propose this change** beside **Ask**; Ask still asks it.
  */
 export function asksForChange(question: string): boolean {
   if (ASKS_ABOUT.test(question) && !ASKS_THE_TUTOR.test(question)) return false;
   if (LEADS_WITH_A_CHANGE.test(question)) return true;
   return NAMES_THE_COPY.test(question) && HAS_A_CHANGE.test(question);
+}
+
+/**
+ * What sending what is written does (RT5): a clean-up asked in general ("clean up this copy", "tidy this up", "clean
+ * section 2") goes straight to the clean-up of the document open; anything else, and anything with a passage attached,
+ * is a question.
+ */
+export function sendsAs(question: string, attached: boolean, documentOpen: boolean): "clean-up" | "question" {
+  if (documentOpen && !attached && isGeneralCleanUp(question)) return "clean-up";
+  return "question";
 }
 
 /** The id of a reply's element in the conversation: the Sketchbook goes to the reply a sketch was drawn in (SK10). */
@@ -100,6 +113,7 @@ export function SpaceTutor({
   onOpenGoal,
   onCopyChanged,
   copyEdits,
+  cleanUpAsked = 0,
 }: {
   slug: string;
   request: TutorRequest | null;
@@ -121,6 +135,8 @@ export function SpaceTutor({
   onCopyChanged: () => void;
   /** Counts changes made to the copy, here or in the reader (made, or undone): what a change costs is read again. */
   copyEdits: number;
+  /** Counts clicks on **Clean up this copy** by the copy's line (RT5): each asks for a clean-up here. */
+  cleanUpAsked?: number;
 }) {
   const [view, setView] = useState<SpaceView | null>(null);
   const [messages, setMessages] = useState<SpaceMessage[] | null>(null);
@@ -143,12 +159,17 @@ export function SpaceTutor({
   /** The reply that just finished: what follows its text (sources, goals, actions) eases in, once. */
   const [arrived, setArrived] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** What a change asked for here costs, asked of the whole copy open (RT3); null when it can't be asked. */
-  const [changeOffer, setChangeOffer] = useState<ChangeOffer | null>(null);
+  /**
+   * What a change asked for here costs (RT3), and the words it was read for: `offer` null when it couldn't be had.
+   * The words sent are only sent on an offer read for them (see offerRead).
+   */
+  const [changeOffer, setChangeOffer] = useState<{ asked: string; offer: ChangeOffer | null } | null>(null);
   /** A change asked for, and the tutor's proposal once it is made (nothing is changed until Make it). */
   const [changing, setChanging] = useState<{ sourceId: number; request: string; proposal: FixProposal | null } | null>(null);
   const [making, setMaking] = useState(false);
   const [changeSaid, setChangeSaid] = useState<string | null>(null);
+  /** The tutor is reading the copy for a change asked for. */
+  const changeReading = !!changing && !changing.proposal;
   const end = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -168,8 +189,8 @@ export function SpaceTutor({
     const t = setTimeout(() => {
       api
         .getChangeOffer(current.sourceId, asked, readingBlock())
-        .then((offer) => live && setChangeOffer(offer))
-        .catch(() => {});
+        .then((offer) => live && setChangeOffer({ asked, offer }))
+        .catch(() => live && setChangeOffer({ asked, offer: null }));
     }, 400);
     return () => {
       live = false;
@@ -190,7 +211,7 @@ export function SpaceTutor({
     return { reading: { sourceId: current.sourceId, ...(block === null ? {} : { block }) } };
   }
   async function send(turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean }) {
-    if (waiting) return;
+    if (waiting || changeReading) return;
     setError(null);
     setStopped(null);
     const asking = { text: askedText(turn), quote: turn.selection?.text ?? null };
@@ -253,23 +274,39 @@ export function SpaceTutor({
     }
   }, [request?.seq]);
 
-  /** Propose this change (RT3): the tutor proposes a change to the copy open, as asked; nothing changes yet. */
-  async function proposeChange() {
-    if (!current || changing || waiting) return;
-    const request = question.trim();
+  /**
+   * A change asked for (RT3), a clean-up too (RT5): the tutor proposes a change to the copy open, as asked; nothing
+   * changes yet. A proposal already open is replaced. The tutor's Stop (TS1) stops it: the request is closed and the
+   * gateway aborts its call. `typed`: the words came from the box, and are cleared from it while the tutor reads.
+   */
+  async function proposeChange(request: string, typed: boolean) {
+    if (!current || changeReading || waiting) return;
     setError(null);
     setChangeSaid(null);
+    setStopped(null);
     setChanging({ sourceId: current.sourceId, request, proposal: null });
-    setQuestion("");
+    if (typed) setQuestion("");
+    const signal = replyStop.begin();
     try {
-      const proposal = await api.requestCopyChange(current.sourceId, request, readingBlock());
+      const proposal = await api.requestCopyChange(current.sourceId, request, readingBlock(), signal);
       setChanging({ sourceId: current.sourceId, request, proposal });
     } catch (e) {
-      setError((e as Error).message);
       setChanging(null);
-      setQuestion((q) => q || request);
+      if (signal.aborted) setChangeSaid("Stopped. Nothing was changed.");
+      else setError((e as Error).message);
+      if (typed) setQuestion((q) => q || request);
+    } finally {
+      replyStop.finish(signal);
     }
   }
+  // Clean up this copy, clicked by the copy's line: asked here (in place of a proposal open), or put in the box while the tutor is busy.
+  useEffect(() => {
+    if (!cleanUpAsked) return;
+    if (changeReading || waiting) {
+      setQuestion(CLEAN_UP_THIS_COPY);
+      input.current?.focus();
+    } else void proposeChange(CLEAN_UP_THIS_COPY, false);
+  }, [cleanUpAsked]);
   /** Make it: the proposal, checked again against the copy it was made for. */
   async function makeChange() {
     if (!changing?.proposal || making) return;
@@ -325,10 +362,21 @@ export function SpaceTutor({
   /** What a question costs: about the document open, once known. */
   const estimate = ask?.estimate ?? who?.estimate ?? null;
   const ready = question.trim().length >= 2 || !!about;
-  // A question asking for a change to the copy open is offered Propose this change, with its estimate.
-  const offer = !about && !changing ? offerWhileTyping(changeOffer, asked) : null;
+  /** The tutor is answering, or reading the copy for a change: Stop takes the send button's place. */
+  const busy = !!waiting || changeReading;
+  // A question asking for a change to the copy open is offered Propose this change, with its estimate; a clean-up
+  // asked in general is sent on Enter as a clean-up, with its estimate in a row above the box (RT5).
+  const cleaning = sendsAs(asked, !!about, !!current) === "clean-up";
+  /** The row on screen: the last offer read, kept while typing so the box stays put (TI1); its cost shows once read for these words. */
+  const offer = !about && !changeReading ? offerWhileTyping(changeOffer?.offer ?? null, asked) : null;
+  /** Read for the words written now: only then is its cost shown, or what it asks of sent. */
+  const read = offerRead(changeOffer, asked);
+  /** A clean-up can't be sent when the copy is too long for it: the offer's row says to name a section. */
+  const cleanUpTooLong = cleaning && !!read.offer?.tooLong;
+  /** A clean-up is sent only with its estimate read for these words (or known not to be had). */
+  const canCleanUp = cleaning && read.now && !cleanUpTooLong;
   const sent = who ? sentNote(who, ask?.reads ?? "parts") : "";
-  const empty = messages !== null && messages.length === 0 && !waiting && !stopped;
+  const empty = messages !== null && messages.length === 0 && !waiting && !stopped && !changing;
 
   return (
     <div className="panel space-tutor">
@@ -445,21 +493,7 @@ export function SpaceTutor({
             </div>
           );
         })}
-        {changing && (
-          <>
-            <div className="bubble user">{changing.request}</div>
-            <div className="tutor-reply change-proposal">
-              {changing.proposal ? (
-                <FixProposalView proposal={changing.proposal} busy={making} onMake={() => void makeChange()} onClose={() => setChanging(null)} />
-              ) : (
-                <div className="tutor-reading" role="status">
-                  <span className="dots" aria-hidden="true"><i /><i /><i /></span>
-                  Reading the copy for the change
-                </div>
-              )}
-            </div>
-          </>
-        )}
+        {changing && <ChangeTurn request={changing.request} proposal={changing.proposal} making={making} onMake={() => void makeChange()} onClose={() => setChanging(null)} />}
         {changeSaid && <p className="hint" role="status">{changeSaid}</p>}
         {stopped && !waiting && (
           <>
@@ -492,7 +526,12 @@ export function SpaceTutor({
         className="tutor-ask"
         onSubmit={(e) => {
           e.preventDefault();
-          if (ready && !waiting) void send({ ...(question.trim() ? { question: question.trim() } : {}), ...(about ? { selection: about } : {}) });
+          if (!ready || busy) return;
+          if (cleaning) {
+            if (canCleanUp) void proposeChange(asked, true);
+            return;
+          }
+          void send({ ...(question.trim() ? { question: question.trim() } : {}), ...(about ? { selection: about } : {}) });
         }}
       >
         {about && (
@@ -506,12 +545,13 @@ export function SpaceTutor({
         )}
         {/* Rows that come and go while you type sit above the box: in the side panel the box is held at the bottom,
             so they push the conversation up instead of moving the box (TI1). */}
-        {offer && <ChangeOfferRow offer={offer} busy={!!waiting} onPropose={() => void proposeChange()} />}
+        {cleaning && !cleanUpTooLong && <CleanUpRow offer={read.offer} read={read.now} />}
+        {offer && (!cleaning || cleanUpTooLong) && <ChangeOfferRow offer={offer} read={read.now} busy={busy} onPropose={() => void proposeChange(asked, true)} />}
         <div className="tutor-ask-row">
-          <input ref={input} type="text" value={question} maxLength={500} placeholder={about ? "Your question about this passage" : "Ask about this document"} aria-label="Your question for the tutor" onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => stopOnEscape(e, !!waiting, () => replyStop.stop())} />
-          {/* While the tutor answers, Stop takes Ask's place. */}
-          <SendOrStop busy={!!waiting} onStop={() => replyStop.stop()}>
-            <button type="submit" className="btn" disabled={!ready || !who}>Ask</button>
+          <input ref={input} type="text" value={question} maxLength={500} placeholder={about ? "Your question about this passage" : "Ask about this document"} aria-label="Your question for the tutor" onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => stopOnEscape(e, busy, () => replyStop.stop())} />
+          {/* While the tutor answers, or reads the copy for a change, Stop takes the send button's place. */}
+          <SendOrStop busy={busy} onStop={() => replyStop.stop()}>
+            <SendButton cleaning={cleaning} disabled={!ready || !who || (cleaning && !canCleanUp)} />
           </SendOrStop>
         </div>
         {!empty && (
@@ -558,8 +598,80 @@ export function AskedBubble({ asked, arriving = false }: { asked: { text: string
   );
 }
 
+/**
+ * The send button: **Ask**, or **Clean up** when what is written asks for a clean-up in general (RT5). Its cost is in
+ * the row above the box: on the button it made the box wrap, or squeezed it, in a narrow panel.
+ */
+export function SendButton({ cleaning, disabled }: { cleaning: boolean; disabled: boolean }) {
+  if (!cleaning) {
+    return <button type="submit" className="btn" disabled={disabled}>Ask</button>;
+  }
+  return (
+    <button type="submit" className="btn" disabled={disabled} title="The tutor proposes a clean-up of your copy; nothing changes until you say so">
+      Clean up
+    </button>
+  );
+}
+
+/** What sending a clean-up does, and its cost, above the box: the cost once read, or that it couldn't be worked out. */
+export function CleanUpRow({ offer, read }: { offer: ChangeOffer | null; read: boolean }) {
+  return (
+    <div className="tutor-ask-row tutor-change">
+      <span className="hint">
+        Clean up: the tutor proposes a clean-up of {scopeText(offer)}; nothing changes until you say so.{" "}
+        <OfferCost offer={offer} read={read} />
+      </span>
+    </div>
+  );
+}
+
+/** What a change is asked of, as a row says it: "your copy", or the section it names. */
+function scopeText(offer: ChangeOffer | null): string {
+  if (!offer || offer.scope === "the whole copy") return "your copy";
+  return offer.scope;
+}
+
+/** An offer's cost: "≈ …" until it is read for the words written, then the cost, or that it couldn't be worked out. */
+function OfferCost({ offer, read }: { offer: ChangeOffer | null; read: boolean }) {
+  if (!read) return <span className="ask-cost">≈ …</span>;
+  if (!offer?.estimate) return <>(The estimate couldn't be worked out.)</>;
+  return <span className="ask-cost" title={modelsText(offer.estimate)}>{costText(offer.estimate)}</span>;
+}
+
+/**
+ * The offer read for the words written now, if it is: `now` once an offer (or that none could be had) was read for
+ * exactly these words. The row kept on screen while typing (offerWhileTyping) may be for earlier words: "clean
+ * section 2" edited to "clean up this copy" mustn't send the whole copy under the section's price.
+ */
+export function offerRead(last: { asked: string; offer: ChangeOffer | null } | null, asked: string): { now: boolean; offer: ChangeOffer | null } {
+  if (!last || last.asked !== asked) return { now: false, offer: null };
+  return { now: true, offer: last.offer };
+}
+
+/**
+ * A change asked for, in the conversation (RT3, RT5): the words, then the tutor reading, as for a question (the box's
+ * Stop stops it); then its proposal, with **Make it**.
+ */
+export function ChangeTurn({ request, proposal, making, onMake, onClose }: { request: string; proposal: FixProposal | null; making: boolean; onMake: () => void; onClose: () => void }) {
+  return (
+    <>
+      <div className="bubble user">{request}</div>
+      <div className="tutor-reply change-proposal">
+        {proposal ? (
+          <FixProposalView proposal={proposal} busy={making} onMake={onMake} onClose={onClose} />
+        ) : (
+          <div className="tutor-reading" role="status">
+            <span className="dots" aria-hidden="true"><i /><i /><i /></span>
+            Reading the document
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
 /** Propose this change, with what it costs; or, asked of more than one go can take, a word to name a section. */
-export function ChangeOfferRow({ offer, busy, onPropose }: { offer: ChangeOffer; busy: boolean; onPropose: () => void }) {
+export function ChangeOfferRow({ offer, read, busy, onPropose }: { offer: ChangeOffer; read: boolean; busy: boolean; onPropose: () => void }) {
   if (offer.tooLong) {
     return (
       <div className="tutor-ask-row tutor-change">
@@ -569,10 +681,10 @@ export function ChangeOfferRow({ offer, busy, onPropose }: { offer: ChangeOffer;
   }
   return (
     <div className="tutor-ask-row tutor-change">
-      <span className="hint">The tutor proposes a change to {offer.scope === "the whole copy" ? "your copy" : offer.scope}; nothing changes until you say so.</span>
-      <button type="button" className="btn secondary small" disabled={busy} onClick={onPropose}>
+      <span className="hint">The tutor proposes a change to {scopeText(offer)}; nothing changes until you say so.</span>
+      <button type="button" className="btn secondary small" disabled={busy || !read} onClick={onPropose}>
         Propose this change
-        {offer.estimate && <span className="ask-cost" title={modelsText(offer.estimate)}>{costText(offer.estimate)}</span>}
+        <OfferCost offer={offer} read={read} />
       </button>
     </div>
   );

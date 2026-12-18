@@ -398,38 +398,33 @@ async function rtResearchText(page: Page) {
     await list.getByRole("button", { name: "Close" }).click();
   }
 
-  // RT4: Clean up this copy, with its estimate; started and left to finish (one part: the copy is short).
+  // RT5: Clean up this copy, with its estimate, asks the tutor: it reads the whole copy in one call, with Stop in the
+  // box, then proposes the clean-up in the conversation, with Make it.
   const line = room.locator(".copy-clean-up");
   const lineCost = await rtEstimate(line, "Clean up this copy");
   await line.getByRole("button", { name: "Clean up this copy" }).click();
-  const form = room.getByRole("region", { name: "Clean up this copy" });
-  const start = form.getByRole("button", { name: /^Clean up this copy/ });
-  const startCost = await rtEstimate(start, "the clean-up's start");
-  await form.scrollIntoViewIfNeeded();
-  await shot(page, "rt-clean-up");
-  await start.click();
-  const done = line.filter({ hasText: /A clean-up is ready|found nothing to change|The clean-up failed/ });
-  await done.waitFor({ timeout: 300_000 });
-  await line.scrollIntoViewIfNeeded();
-  await shot(page, "rt-clean-up-ready");
-  const said = (await line.innerText()).replace(/\s+/g, " ").trim();
-  if (/failed/.test(said)) throw new Error(`the clean-up failed: ${said}`);
-  if (/found nothing/.test(said)) {
+  const cleanUp = tutor.locator(".change-proposal");
+  await cleanUp.locator(".tutor-reading").or(cleanUp.locator(".fix-proposal")).first().waitFor({ timeout: 15_000 });
+  if (await cleanUp.locator(".tutor-reading").count()) {
+    if (!(await tutor.getByRole("button", { name: "Stop the reply" }).count())) throw new Error("the tutor reads the copy for a clean-up with no Stop");
+    await shot(page, "rt-clean-up");
+  }
+  await cleanUp.locator(".fix-proposal").or(tutor.locator(".error-text")).first().waitFor({ timeout: 300_000 });
+  if (await tutor.locator(".error-text").count()) throw new Error(`the clean-up failed: ${await tutor.locator(".error-text").innerText()}`);
+  await cleanUp.scrollIntoViewIfNeeded();
+  await shot(page, "rt-clean-up-proposal");
+  const said = (await cleanUp.innerText()).replace(/\s+/g, " ").trim().slice(0, 200);
+  if (!(await cleanUp.getByRole("button", { name: "Make it" }).count())) {
     modelMiss(`the clean-up found nothing to change in a copy with running heads: ${said}`);
-    await line.getByRole("button", { name: "Close" }).click();
+    await cleanUp.getByRole("button", { name: "Close" }).click();
   } else {
-    await line.getByRole("button", { name: "See it" }).click();
-    const cleanUp = room.getByRole("region", { name: "A clean-up of your copy" });
-    await cleanUp.locator(".fix-proposal").waitFor({ timeout: 10_000 });
-    await cleanUp.scrollIntoViewIfNeeded();
-    await shot(page, "rt-clean-up-proposal");
     // What it takes out, by the proposal's own lines (its before and after show the heads either way).
     const takesHeads = (await cleanUp.locator(".fix-lines li", { hasText: RT_HEAD }).count()) > 0;
     await cleanUp.getByRole("button", { name: "Make it" }).click();
     await cleanUp.waitFor({ state: "detached", timeout: 15_000 });
     await rtCleanedUp(page, takesHeads);
   }
-  log(`RT4: Clean up this copy (${lineCost}; ${startCost} to start): ${said}`);
+  log(`RT5: Clean up this copy (${lineCost}), asked of the tutor: ${said}`);
 
   // Undo all, asked in the page: the copy is back as first read.
   const changes = room.locator(".copy-changes");
