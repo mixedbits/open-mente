@@ -449,7 +449,7 @@ function dataUrlFile(url: string, kind: FileUse["kind"]): SavedFile | null {
 }
 
 /** Downloads a page's picture or font; null when it can't be had. */
-function downloadFile(address: string, kind: FileUse["kind"], signal: AbortSignal, fetchImpl: Fetch | undefined, trustedHost?: string): Promise<SavedFile | null> {
+function downloadFile(address: string, kind: FileUse["kind"], signal: AbortSignal, fetchImpl: Fetch, trustedHost?: string): Promise<SavedFile | null> {
   const wanted = (type: string) => kind === "font" || IMAGE_TYPE.test(plainType(type));
   const accept = kind === "font" ? "font/woff2,font/woff,*/*;q=0.5" : "image/*";
   return download(address, { accept, wanted, maxBytes: MAX_FILE_BYTES, signal, trustedHost }, fetchImpl).then(
@@ -459,7 +459,7 @@ function downloadFile(address: string, kind: FileUse["kind"], signal: AbortSigna
 }
 
 /** A picture of the page, downloaded once however often it is asked for. */
-export function pagePicture(files: PageFiles, address: string, signal: AbortSignal, fetchImpl?: Fetch, trustedHost?: string): Promise<SavedFile | null> {
+export function pagePicture(files: PageFiles, address: string, signal: AbortSignal, fetchImpl: Fetch, trustedHost?: string): Promise<SavedFile | null> {
   const known = files.get(address);
   if (known) return known;
   const file = downloadFile(address, "image", signal, fetchImpl, trustedHost);
@@ -477,12 +477,12 @@ class SheetLoader {
   private readonly known = new Map<string, Promise<ReadSheet | null>>();
   private readonly signal: AbortSignal;
   private readonly clock: WorkClock;
-  private readonly fetchImpl: Fetch | undefined;
+  private readonly fetchImpl: Fetch;
   private used = 0;
   private charactersLeft = MAX_CSS_CHARACTERS;
   private piecesLeft = MAX_CSS_PIECES;
 
-  constructor(signal: AbortSignal, clock: WorkClock, fetchImpl: Fetch | undefined) {
+  constructor(signal: AbortSignal, clock: WorkClock, fetchImpl: Fetch) {
     this.signal = signal;
     this.clock = clock;
     this.fetchImpl = fetchImpl;
@@ -563,7 +563,7 @@ function byNeed(uses: FileUse[]): FileUse[] {
 }
 
 /** Gets the files, a few at a time, until there are enough of them or time is up. */
-async function getFiles(uses: FileUse[], files: PageFiles, signal: AbortSignal, fetchImpl: Fetch | undefined): Promise<Map<string, SavedFile>> {
+async function getFiles(uses: FileUse[], files: PageFiles, signal: AbortSignal, fetchImpl: Fetch): Promise<Map<string, SavedFile>> {
   const saved = new Map<string, SavedFile>();
   const wanted = new Map(uses.map((use) => [keyOf(use), use]));
   const remote = [...wanted.values()].filter((use) => !use.file.startsWith("data:")).slice(0, MAX_FILES);
@@ -635,7 +635,7 @@ function rebuild(html: string, pageUrl: string, clock: WorkClock): { base: strin
  * The page as it looked, as one document that asks for nothing: without `</body>`, so that the gateway can put its
  * script last. Null when it can't be made: the reader's copy is saved all the same.
  */
-export async function makeOriginal(html: string, pageUrl: string, fetchImpl?: Fetch, files: PageFiles = new Map()): Promise<string | null> {
+export async function makeOriginal(html: string, pageUrl: string, fetchImpl: Fetch, files: PageFiles = new Map()): Promise<string | null> {
   const signal = AbortSignal.timeout(EXTRAS_DEADLINE_MS);
   const clock = new WorkClock();
   try {

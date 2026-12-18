@@ -75,6 +75,14 @@ pub fn is_splash(url: &Url) -> bool {
     url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
 }
 
+/// Where the main window, or a frame in it, may go (D151): the splash, the app's own page on this computer, and
+/// addresses that hold their own content. A page elsewhere is never loaded in the app: a link to one opens in the
+/// learner's browser when it is clicked (`on_new_window`), and any other way there is refused.
+pub fn stays_in_app(url: &Url) -> bool {
+    let on_this_computer = matches!(url.scheme(), "http" | "https") && !is_external(url);
+    is_splash(url) || on_this_computer || matches!(url.scheme(), "about" | "blob" | "data")
+}
+
 /// The main window, made here (not from the config alone) so that a link meant for a new window
 /// ("Open the original", a resource's page, where to get an API key) opens in the learner's
 /// browser. The web view opens no windows of its own, so without this such a link does nothing.
@@ -97,6 +105,13 @@ fn build_main_window(app: &AppHandle) -> tauri::Result<()> {
                 eprintln!("[desktop] the window is on the splash again: back to {page}");
                 let _ = window.navigate(page);
             }
+        })
+        .on_navigation(|url| {
+            let allowed = stays_in_app(url);
+            if !allowed {
+                eprintln!("[desktop] the window may not go to {}: refused", url.host_str().unwrap_or(url.scheme()));
+            }
+            allowed
         })
         .on_new_window(move |url, _features| {
             // The app's page asks for a window to save a page from (OV5).
@@ -302,7 +317,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_external, is_splash, parse_notify_line, parse_ready_line, Notify};
+    use super::{is_external, is_splash, parse_notify_line, parse_ready_line, stays_in_app, Notify};
     use tauri::Url;
 
     #[test]
@@ -327,6 +342,19 @@ mod tests {
         assert!(!external("file:///etc/passwd"));
         assert!(!external("javascript:alert(1)"));
         assert!(!external("mailto:someone@example.com"));
+    }
+
+    #[test]
+    fn the_window_never_loads_a_page_from_elsewhere() {
+        let stays = |s: &str| stays_in_app(&Url::parse(s).unwrap());
+        assert!(stays("tauri://localhost/"));
+        assert!(stays("http://127.0.0.1:51234/goals/x"));
+        assert!(stays("http://127.0.0.1:51234/api/library/3/original"));
+        assert!(stays("about:blank"));
+        assert!(!stays("https://attacker.example/steal?k=1"));
+        assert!(!stays("http://example.com/"));
+        assert!(!stays("file:///etc/passwd"));
+        assert!(!stays("javascript:alert(1)"));
     }
 
     #[test]

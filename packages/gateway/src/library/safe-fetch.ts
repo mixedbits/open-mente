@@ -282,6 +282,6 @@ async function follow(start: URL, options: DownloadOptions, fetchImpl: Fetch): P
 }
 
 /** Downloads one file from the web. Nothing about the learner is sent. Throws a `DownloadError`. */
-export async function download(address: string, options: DownloadOptions, fetchImpl: Fetch = webFetch()): Promise<Download> {
+export async function download(address: string, options: DownloadOptions, fetchImpl: Fetch): Promise<Download> {
   return orAborted(follow(webUrl(address), options, fetchImpl), options.signal);
 }

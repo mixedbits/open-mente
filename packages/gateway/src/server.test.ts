@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createGateway, listen, resolveStaticPath } from "./server.ts";
+import { APP_CSP } from "./net/csp.ts";
 
 let dir: string;
 let server: Server;
@@ -86,6 +87,25 @@ describe("gateway", () => {
     const res = await fetch(`${base}/goals/linear-algebra`);
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("index");
+  });
+
+  it("sends the app's pages with a strict Content-Security-Policy (D151), and its files without", async () => {
+    for (const page of ["/", "/goals/some-goal"]) {
+      const res = await fetch(`${base}${page}`);
+      expect(res.headers.get("content-security-policy")).toBe(APP_CSP);
+    }
+    expect((await fetch(`${base}/assets/app.js`)).headers.get("content-security-policy")).toBeNull();
+    const directives = new Map(APP_CSP.split("; ").map((d) => [d.split(" ")[0]!, d.split(" ").slice(1)]));
+    expect(directives.get("default-src")).toEqual(["'self'"]);
+    expect(directives.get("script-src")).toEqual(["'self'"]);
+    expect(directives.get("img-src")).toEqual(["'self'", "data:", "blob:"]);
+    expect(directives.get("connect-src")).toEqual(["'self'", "ipc:", "http://ipc.localhost"]);
+    expect(directives.get("frame-src")).toEqual(["'self'"]);
+    expect(directives.get("object-src")).toEqual(["'none'"]);
+    expect(directives.get("base-uri")).toEqual(["'none'"]);
+    expect(directives.get("form-action")).toEqual(["'self'"]);
+    // Nothing from elsewhere, and no code made from text.
+    expect(APP_CSP).not.toMatch(/https:|\*|unsafe-eval/);
   });
 
   it("404s missing files that have an extension", async () => {

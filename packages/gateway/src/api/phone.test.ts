@@ -14,6 +14,7 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
 import { lessonQuestions, phoneGrading, phoneQuestions } from "./phone.ts";
+import { setGatewayHost } from "../net/egress.ts";
 import { sessionView } from "./session-view.ts";
 import { SessionPreparer } from "../session/prepare.ts";
 
@@ -67,6 +68,8 @@ beforeEach(async () => {
   setUsageRecorder((call) => void recorded.push(call as unknown as Record<string, unknown>));
   server = createGateway({ store, home, streamer, phone, preparer: new SessionPreparer({ store, streamer, home }), resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) } as never);
   base = `http://127.0.0.1:${await listen(server, 0)}`;
+  // The phone grades through the gateway's own routes, the one host its requests may reach (D151).
+  setGatewayHost(new URL(base).host);
 });
 afterEach(async () => {
   setUsageRecorder(null);

@@ -10,6 +10,7 @@ import { parseModelRef } from "../models/refs.ts";
 import { streamText, type Streamer } from "../models/runtime.ts";
 import { withUsage } from "../usage/scope.ts";
 import { readJsonBody, sendJson, HttpError } from "./http.ts";
+import { withTypedProviderUrl } from "../net/egress.ts";
 
 export interface SetupDeps {
   streamer: Streamer;
@@ -235,7 +236,8 @@ async function listProviderModels({ home, fetchImpl, req, res }: SetupContext): 
   let key: string | undefined;
   const takesNoKey = provider.kind === "local" && !provider.keyOptional;
   if (!takesNoKey) key = keyToList(provider, await keyFor(conn, provider, config, home));
-  const models = await listModels(provider, key, fetchImpl).catch(discoveryToHttp);
+  // The address typed may not be saved yet: model calls may reach it for this request (D151).
+  const models = await withTypedProviderUrl(req, provider.baseUrl, () => listModels(provider, key, fetchImpl)).catch(discoveryToHttp);
   let kept = false;
   if (models.length > 0) kept = await keepListedConnection(home, provider, conn);
   sendJson(res, 200, { models, kept });
@@ -307,14 +309,14 @@ async function testModel({ deps, home, req, res }: SetupContext): Promise<void> 
   res.on("close", () => abort.abort());
   const started = Date.now();
   try {
-    const result = await withUsage({ purpose: "test" }, () => streamText(
+    const result = await withTypedProviderUrl(req, provider.baseUrl, () => withUsage({ purpose: "test" }, () => streamText(
       deps.streamer,
       { provider, modelId: body.model, apiKey },
       { systemPrompt: TEST_PROMPT.systemPrompt, messages: [{ role: "user", content: TEST_PROMPT.question, timestamp: Date.now() }] },
       (delta) => send("delta", { text: delta }),
       // Room for thinking: current Claude models always reason before the visible reply.
       { maxTokens: TEST_MESSAGE.maxOutput, signal: abort.signal, onThinking: () => send("thinking", {}) },
-    ));
+    )));
     if (!result.text.trim()) {
       send("error", { message: emptyReplyMessage(result.stopReason) });
     } else {

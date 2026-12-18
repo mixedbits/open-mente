@@ -13,6 +13,7 @@ import { StateError, type Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { practiceItems, publicItem, workedItem } from "./practice.ts";
 import { practicePack } from "../packs/registry.ts";
+import { egressFetch } from "../net/egress.ts";
 
 /** Kinds of practice answer that are plain text, so a typed answer from the phone can be used for them. */
 const TYPED = new Set(["numeric", "expression", "short", "essay", "analysis", "task", "revise"]);
@@ -171,8 +172,9 @@ export function phoneQuestions(store: Store, key: string): { title: string; ques
  */
 export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCost: () => Promise<unknown>; read: PhoneRead; readCost: () => Promise<unknown>; photoCost: () => Promise<unknown> } {
   const cached = new Map<string, { at: number; value: unknown }>();
+  const toGateway = egressFetch("phone");
   const local = async <T>(path: string, body?: unknown): Promise<T> => {
-    const res = await fetch(`${base()}${path}`, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const res = await toGateway(`${base()}${path}`, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const data = (await res.json().catch(() => ({}))) as T & { message?: string };
     if (!res.ok) throw new Error(data.message ?? `It couldn't be graded (${res.status}).`);
     return data;

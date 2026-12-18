@@ -1,5 +1,6 @@
 import type { Config } from "../config.ts";
 import { resolveProvider } from "../models/providers.ts";
+import { egressFetch } from "../net/egress.ts";
 
 /** USD per million tokens. */
 export interface Price {
@@ -126,7 +127,7 @@ export class OpenRouterPrices {
   readonly #fetch: typeof fetch;
   readonly #ttlMs: number;
 
-  constructor(fetchImpl: typeof fetch = fetch, ttlMs = 24 * 3600_000) {
+  constructor(fetchImpl: typeof fetch = egressFetch("prices"), ttlMs = 24 * 3600_000) {
     this.#fetch = fetchImpl;
     this.#ttlMs = ttlMs;
   }

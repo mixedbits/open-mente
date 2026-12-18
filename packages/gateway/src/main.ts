@@ -1,3 +1,6 @@
+// First: every outbound request goes through the gate (D151), before any other module is loaded.
+import "./net/gate-on.ts";
+import { setGatewayHost } from "./net/egress.ts";
 import { visionChain } from "./models/vision.ts";
 import { loadConfig, openmenteHome } from "./config.ts";
 import { phoneGrading, phoneQuestions } from "./api/phone.ts";
@@ -16,7 +19,6 @@ import { recoverInterruptedTurns } from "./api/tutor-turns.ts";
 import { planBuilder } from "./planner/run-build.ts";
 import { whyNotStudyable } from "./api/session.ts";
 import { SessionScheduler } from "./session/scheduler.ts";
-import { webFetch } from "./library/safe-fetch.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
 import { worksheetBuilder } from "./api/worksheet-make.ts";
 import { UsageLedger } from "./usage/ledger.ts";
@@ -114,9 +116,10 @@ const phone = new PhoneLinks({
   questions: (id) => phoneQuestions(store, id),
   // Whether a photo can be read or graded here (PH9): by a model that can see it.
   sees: async (role) => (await visionChain(await loadConfig(home), role, { openrouter: openrouterPrices })).length > 0, ...(process.env.OPENMENTE_PHONE_HOST ? { address: () => process.env.OPENMENTE_PHONE_HOST ?? null } : {}) });
-const server = createGateway({ fetchPage: webFetch({ loopback: process.env.OPENMENTE_TEST_LOCAL_PAGES === "1" }), phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
+const server = createGateway({ phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 self = `http://127.0.0.1:${bound}`;
+setGatewayHost(`127.0.0.1:${bound}`);
 
 scheduler.start();
 lessonQueue.start();

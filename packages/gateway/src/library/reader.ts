@@ -347,7 +347,7 @@ const MAX_IMAGES_BYTES = 20 * 1024 * 1024;
  * figure block gets the number of its saved image; one that can't be fetched keeps its place without
  * a picture. The remote address is dropped either way: the reader never loads anything from the web.
  */
-export async function fetchImages(blocks: Block[], pageUrl: string, fetchImpl?: Fetch, files: PageFiles = new Map()): Promise<{ blocks: Block[]; images: SavedImage[] }> {
+export async function fetchImages(blocks: Block[], pageUrl: string, fetchImpl: Fetch, files: PageFiles = new Map()): Promise<{ blocks: Block[]; images: SavedImage[] }> {
   const images: SavedImage[] = [];
   let total = 0;
   let tries = 0;
@@ -413,7 +413,7 @@ function downloadProblem(err: DownloadError): string {
 const isPageType = (type: string) => !type || (!type.includes("pdf") && /html|text\/plain|xml/.test(type));
 
 /** Download a page: http(s) only, HTML only, bounded in size and time. `url`: where it was in the end, after redirects. */
-async function downloadPage(url: string, fetchImpl?: Fetch): Promise<{ html: string; url: string }> {
+async function downloadPage(url: string, fetchImpl: Fetch): Promise<{ html: string; url: string }> {
   const accept = "text/html,application/xhtml+xml;q=0.9,text/plain;q=0.5";
   let res: Download;
   try {
@@ -434,7 +434,7 @@ async function downloadPage(url: string, fetchImpl?: Fetch): Promise<{ html: str
   return { html: pageText(res.type, res.bytes), url: res.url };
 }
 
-export const fetchPage = async (url: string, fetchImpl?: Fetch): Promise<string> => (await downloadPage(url, fetchImpl)).html;
+export const fetchPage = async (url: string, fetchImpl: Fetch): Promise<string> => (await downloadPage(url, fetchImpl)).html;
 
 /** A page's bytes as text. */
 function pageText(type: string, bytes: Uint8Array): string {
@@ -460,7 +460,7 @@ export interface ReadPage {
 }
 
 /** Reads a page that was downloaded from `url`, or handed over by whoever opened it there. */
-export async function readPage(html: string, url: string, fetchImpl?: Fetch): Promise<ReadPage> {
+export async function readPage(html: string, url: string, fetchImpl: Fetch): Promise<ReadPage> {
   if (Buffer.byteLength(html) > MAX_PAGE_BYTES) throw new ReaderError("That page is too large to save.");
   const article = extractArticle(html, url);
   // Both show the article's figures: each is downloaded once.
@@ -470,7 +470,7 @@ export async function readPage(html: string, url: string, fetchImpl?: Fetch): Pr
 }
 
 /** The page at a link, as it is saved. */
-export async function readLink(url: string, fetchImpl?: Fetch): Promise<ReadPage> {
+export async function readLink(url: string, fetchImpl: Fetch): Promise<ReadPage> {
   const page = await downloadPage(url, fetchImpl);
   return readPage(page.html, page.url, fetchImpl);
 }
@@ -552,17 +552,17 @@ function keepChangesAsRecord(store: Store, sourceId: number): void {
 }
 
 /** Add a web article to a goal's resources from its link, with its snapshot. The same link again refreshes the copy. */
-export async function addFromLink(store: Store, goalId: string, url: string, fetchImpl?: Fetch, now = new Date()): Promise<{ source: LibrarySource; snapshot: Snapshot }> {
+export async function addFromLink(store: Store, goalId: string, url: string, fetchImpl: Fetch, now = new Date()): Promise<{ source: LibrarySource; snapshot: Snapshot }> {
   return addPage(store, goalId, url, await readLink(url, fetchImpl), now);
 }
 
 /** Add a web article from its HTML, as a browser had it at `url` (OV5): saved as a downloaded page is, and trusted as little. */
-export async function addFromHtml(store: Store, goalId: string, url: string, html: string, fetchImpl?: Fetch, now = new Date()): Promise<{ source: LibrarySource; snapshot: Snapshot }> {
+export async function addFromHtml(store: Store, goalId: string, url: string, html: string, fetchImpl: Fetch, now = new Date()): Promise<{ source: LibrarySource; snapshot: Snapshot }> {
   return addPage(store, goalId, url, await readHandedPage(html, url, fetchImpl), now);
 }
 
 /** Reads a page whose HTML was handed over with its address. */
-export async function readHandedPage(html: string, url: string, fetchImpl?: Fetch): Promise<ReadPage> {
+export async function readHandedPage(html: string, url: string, fetchImpl: Fetch): Promise<ReadPage> {
   try {
     webUrl(url);
   } catch (err) {
@@ -599,7 +599,7 @@ export function sameLink(url: string): string {
 }
 
 /** Download a source's own link again (or for the first time). */
-export async function refreshSnapshot(store: Store, sourceId: number, fetchImpl?: Fetch, now = new Date()): Promise<Snapshot> {
+export async function refreshSnapshot(store: Store, sourceId: number, fetchImpl: Fetch, now = new Date()): Promise<Snapshot> {
   const source = getSource(store, sourceId);
   if (!source.url) throw new StateError("invalid", "This resource has no link to read from. Paste its text instead.");
   const { article, images, original } = await readLink(source.url, fetchImpl);

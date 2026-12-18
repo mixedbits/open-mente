@@ -166,3 +166,16 @@ export function resolveProvider(
   }
   return undefined;
 }
+
+/**
+ * The hosts model calls may go to (D151): every built-in provider's, as overridden, and each custom provider's in the
+ * config. Nothing else is reached for a model call.
+ */
+export function providerHosts(overrides: Record<string, ProviderOverride> = {}): string[] {
+  const ids = new Set([...BUILT_IN_PROVIDERS.map((p) => p.id), ...Object.keys(overrides)]);
+  return [...ids].flatMap((id) => {
+    const provider = resolveProvider(id, overrides);
+    if (!provider || !URL.canParse(provider.baseUrl)) return [];
+    return [new URL(provider.baseUrl).host];
+  });
+}

@@ -32,6 +32,7 @@ import { handleConnections, type ConnectionsApiDeps } from "./api/connections.ts
 import { handleRecords } from "./api/records.ts";
 import { handlePrompts } from "./api/prompts.ts";
 import { handlePromptSettings } from "./api/prompt-settings.ts";
+import { APP_CSP } from "./net/csp.ts";
 
 export const VERSION = "0.1.0";
 
@@ -40,7 +41,7 @@ export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, Se
   webDir?: string;
   /** Links for answering a lesson from a phone (PH1). Without one, that isn't offered. */
   phone?: import("./phone/phone.ts").PhoneLinks;
-  /** How the reader downloads a page (RD1); tests replace it. */
+  /** The tests' stand-in for the web when a learner's link is read (RD1); the gateway itself has none (D151). */
   fetchPage?: import("./library/reader.ts").Fetch;
 }
 
@@ -83,6 +84,12 @@ export function resolveStaticPath(webDir: string, urlPath: string): string | nul
   return target === root || target.startsWith(root + sep) ? target : null;
 }
 
+/** The app's pages are sent with its policy (D151): they reach this gateway and nothing else. */
+function pagePolicy(file: string): Record<string, string> {
+  if (extname(file) !== ".html") return {};
+  return { "content-security-policy": APP_CSP };
+}
+
 async function serveStatic(webDir: string, urlPath: string, res: ServerResponse): Promise<void> {
   const candidate = resolveStaticPath(webDir, urlPath);
   if (candidate === null) {
@@ -105,6 +112,7 @@ async function serveStatic(webDir: string, urlPath: string, res: ServerResponse)
     res.writeHead(200, {
       "content-type": MIME[extname(file)] ?? "application/octet-stream",
       "cache-control": isIndex ? "no-store" : "public, max-age=31536000, immutable",
+      ...pagePolicy(file),
     });
     res.end(body);
   } catch {
@@ -170,7 +178,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     return;
   }
   if (!opts.webDir) {
-    res.writeHead(200, { "content-type": MIME[".html"] });
+    res.writeHead(200, { "content-type": MIME[".html"], "content-security-policy": APP_CSP });
     res.end("<!doctype html><title>OpenMente</title><p>OpenMente gateway is running. No web UI configured.</p>");
     return;
   }
