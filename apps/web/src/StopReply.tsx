@@ -8,6 +8,12 @@ import { LuSquare } from "react-icons/lu";
  */
 export class ReplyStop {
   #current: AbortController | null = null;
+  readonly #afterStop: () => void;
+
+  /** `afterStop`: called once a reply has been stopped (the question box takes the focus back). */
+  constructor(afterStop: () => void = () => {}) {
+    this.#afterStop = afterStop;
+  }
 
   /** A reply starts: the signal that stops it. */
   begin(): AbortSignal {
@@ -18,8 +24,10 @@ export class ReplyStop {
 
   /** Stop pressed: the reply under way is stopped. */
   stop(): void {
-    this.#current?.abort();
+    if (!this.#current) return;
+    this.#current.abort();
     this.#current = null;
+    this.#afterStop();
   }
 
   /** The reply finished, failed or was stopped: nothing is left to stop. */
@@ -28,24 +36,43 @@ export class ReplyStop {
   }
 }
 
-/** The chat's Stop, kept for as long as the chat is on the page. */
-export function useReplyStop(): ReplyStop {
-  return useState(() => new ReplyStop())[0];
+/** The chat's Stop, kept for as long as the chat is on the page. `afterStop` is read once, so it should only use refs. */
+export function useReplyStop(afterStop?: () => void): ReplyStop {
+  return useState(() => new ReplyStop(afterStop))[0];
 }
 
-/** A signal that stops when either does: Stop pressed, or the page left. */
-export function stopsWithEither(a: AbortSignal, b: AbortSignal): AbortSignal {
+/**
+ * A signal that stops when either does: Stop pressed, or the page left. `release` is called when the reply ends,
+ * so the page's signal, which lasts as long as the page, isn't left holding a listener for every reply.
+ */
+export function stopsWithEither(page: AbortSignal, reply: AbortSignal): { signal: AbortSignal; release: () => void } {
   const both = new AbortController();
-  if (a.aborted || b.aborted) both.abort();
   const stop = () => both.abort();
-  a.addEventListener("abort", stop, { once: true });
-  b.addEventListener("abort", stop, { once: true });
-  return both.signal;
+  if (page.aborted || reply.aborted) both.abort();
+  page.addEventListener("abort", stop, { once: true });
+  reply.addEventListener("abort", stop, { once: true });
+  const release = () => {
+    page.removeEventListener("abort", stop);
+    reply.removeEventListener("abort", stop);
+  };
+  return { signal: both.signal, release };
 }
 
-/** Esc in the question box while the tutor answers: the same as Stop. */
-export function isStopKey(e: { key: string }, busy: boolean): boolean {
-  return busy && e.key === "Escape";
+/**
+ * Esc in the question box while the tutor answers: the same as Stop. The key goes no further, so the desktop app's
+ * find bar, which also closes on Esc, stays as it was.
+ */
+export function stopOnEscape(e: { key: string; preventDefault: () => void; stopPropagation: () => void }, busy: boolean, stop: () => void): boolean {
+  if (!busy || e.key !== "Escape") return false;
+  e.preventDefault();
+  e.stopPropagation();
+  stop();
+  return true;
+}
+
+/** After a Stop, the conversation as saved: true when it has more than before the question, so the turn was kept after all. */
+export function keptAfterStop<T>(before: number, saved: T[] | null): saved is T[] {
+  return saved !== null && saved.length > before;
 }
 
 /** The send button, or Stop in its place while the tutor answers. */
@@ -63,11 +90,16 @@ export function SendOrStop({ busy, onStop, className = "btn", children }: { busy
   );
 }
 
-/** Where a stopped reply would have been. */
+/** Where a stopped reply would have been. (Said aloud by `StopStatus`, which is always on the page.) */
 export function StoppedNote() {
+  return <p className="muted tutor-stopped">Stopped</p>;
+}
+
+/** A live region that is always there, so a screen reader says "Reply stopped" when it is filled. */
+export function StopStatus({ stopped }: { stopped: boolean }) {
   return (
-    <p className="muted tutor-stopped" role="status">
-      Stopped
-    </p>
+    <span className="visually-hidden" role="status">
+      {stopped ? "Reply stopped" : ""}
+    </span>
   );
 }

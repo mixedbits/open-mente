@@ -3,7 +3,7 @@ import type { Estimate, SessionView } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { isGraphBlock } from "./graphSaved.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
-import { isStopKey, SendOrStop, StoppedNote, useReplyStop } from "./StopReply.tsx";
+import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 import { MathText } from "./MathText.tsx";
 import { replyParts, type OfferedWorksheet } from "./suggested.ts";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
@@ -80,6 +80,7 @@ export function TutorDrawer({
   goalsFrom,
   onClear,
   canAsk = true,
+  reread,
 }: {
   /** The conversation so far. */
   initial: TutorMessage[];
@@ -117,6 +118,8 @@ export function TutorDrawer({
   onClear?: () => Promise<void>;
   /** A question can be sent (false: no model to answer it). */
   canAsk?: boolean;
+  /** The conversation as saved, read again after a Stop (null: can't tell); absent where the conversation isn't kept. */
+  reread?: () => Promise<TutorMessage[] | null>;
 }) {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // A new highlight: the question box is where the learner types next, also when the drawer was already open.
@@ -133,7 +136,7 @@ export function TutorDrawer({
   const [graded, setGraded] = useState(false);
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const replyStop = useReplyStop();
+  const replyStop = useReplyStop(() => inputRef.current?.focus());
   const [error, setError] = useState<string | null>(null);
   // Replies kept in the notebook, by their place in the conversation.
   const [kept, setKept] = useState<Set<number>>(new Set());
@@ -192,9 +195,7 @@ export function TutorDrawer({
       );
     } catch (e) {
       if (signal.aborted) {
-        // Stopped: the question stays, marked where its reply would be. What had come of the reply isn't kept: it
-        // was never finished (nor, about graded work, checked), and the tutor saves nothing of a stopped turn.
-        setMessages([...base, { role: "assistant", text: "", ts: "", stopped: true }]);
+        showStopped(base, before.length);
         return;
       }
       setError((e as Error).message);
@@ -211,14 +212,28 @@ export function TutorDrawer({
     }
   }
 
+  /**
+   * Stopped: the question stays, marked where its reply would be. What had come of the reply isn't kept: it was never
+   * finished (nor, about graded work, checked), and the tutor saves nothing of a stopped turn. A Stop that came just
+   * after the tutor kept the turn is found by reading the conversation again: the turn then shows as kept.
+   */
+  function showStopped(base: TutorMessage[], savedBefore: number) {
+    const stopped: TutorMessage = { role: "assistant", text: "", ts: "", stopped: true };
+    setMessages([...base, stopped]);
+    if (!reread) return;
+    void reread()
+      .catch(() => null)
+      .then((saved) => {
+        if (!keptAfterStop(savedBefore, saved)) return;
+        // (Only while the stopped turn is still the last: a question asked meanwhile has moved on.)
+        setMessages((now) => (now.at(-1) === stopped ? saved : now));
+      });
+  }
+
   const placeholder = quote ? (quoteIsProblem ? "Where are you stuck? (or just send, for a way to start)" : "What do you want to know about it? (or just send)") : "Ask a question…";
   // Enter sends (not while a key is held down: the Enter that put a formula into the box is not also a Send).
   const sendOnEnter = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (isStopKey(e, busy)) {
-      e.preventDefault();
-      replyStop.stop();
-      return;
-    }
+    if (stopOnEscape(e, busy, () => replyStop.stop())) return;
     if (e.key === "Enter" && !e.shiftKey && !e.repeat && !busy && !writing) {
       e.preventDefault();
       if (canAsk) void ask();
@@ -302,6 +317,7 @@ export function TutorDrawer({
         ))}
         <div ref={endRef} />
       </div>
+      <StopStatus stopped={!!messages.at(-1)?.stopped} />
       {error && <p className="error-text">{error}</p>}
       {quote && (
         <div className="asking-about">

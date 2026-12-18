@@ -72,6 +72,13 @@ function lessonHeading(bp: SessionView["blueprint"] | undefined, summary: Sessio
 const handledShows = new Set<number>();
 
 /** A study session: warm-up reviews → lesson → check understanding → practice → wrap-up. */
+/** The lesson's conversation with the tutor as saved, read again after a Stop; null when the lesson open is another. */
+async function lessonMessages(slug: string, sessionId: string): Promise<SessionView["messages"] | null> {
+  const { session } = await api.getSession(slug);
+  if (session?.id !== sessionId) return null;
+  return session.messages;
+}
+
 export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, showNote = null, onExit, onGoalStarted, onOpenGoal, onWorksheet, onQueueChanged }: Props) {
   const costs = useActionEstimates();
   const [session, setSession] = useState<SessionView | null>(null);
@@ -635,6 +642,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           formulas={writesFormulas(session)}
           initial={session.messages}
           send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, o.signal, o.graded, o.onChecking, o.quote, o.problem, o.graph)}
+          reread={() => lessonMessages(slug, session.id)}
           concept={bp?.focus?.title ?? null}
           slug={slug}
           onGoalStarted={onGoalStarted}

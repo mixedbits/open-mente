@@ -1,5 +1,6 @@
+import { EventEmitter } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
-import type { Server } from "node:http";
+import type { Server, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context } from "@openclaw/ai";
@@ -9,6 +10,7 @@ import { advisorMessages } from "../goal/advisor.ts";
 import { goalMessages } from "../goal/tutor.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
+import { abortOnClose } from "./http.ts";
 import { SessionPreparer } from "../session/prepare.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
@@ -96,15 +98,33 @@ async function askThenStop(path: string, body: unknown): Promise<void> {
   await started;
   stop.abort();
   await pending;
-  // The model call ends as cancelled, and is in the usage ledger like any other (what it spent is counted).
+  // The model call ends as cancelled, and is in the usage ledger like any other (what it spent is counted): one call, no more.
   await vi.waitFor(async () => {
     await ledger.flush();
-    expect(ledger.calls().map((c) => c.status)).toContain("cancelled");
+    expect(ledger.calls()).not.toHaveLength(0);
   });
-  expect(cancelled).toBe(1);
-  // (Anything the handler would still do after the call happens within a tick or two.)
   await new Promise((r) => setTimeout(r, 30));
+  await ledger.flush();
+  expect(ledger.calls().map((c) => c.status)).toEqual(["cancelled"]);
+  expect(cancelled).toBe(1);
 }
+
+describe("a request dropped before the gateway listened for it", () => {
+  /** A response as Node gives it: `close` when the connection goes, and `destroyed` once it has gone. */
+  const response = (destroyed: boolean) => Object.assign(new EventEmitter(), { destroyed }) as unknown as ServerResponse;
+
+  it("is stopped at once when the connection had already closed while the body and config were read", () => {
+    expect(abortOnClose(response(true)).signal.aborted).toBe(true);
+  });
+
+  it("is stopped when the connection closes later, and not before", () => {
+    const open = response(false);
+    const abort = abortOnClose(open);
+    expect(abort.signal.aborted).toBe(false);
+    open.emit("close");
+    expect(abort.signal.aborted).toBe(true);
+  });
+});
 
 describe("Stop: the model call is cancelled and nothing is kept", () => {
   it("the lesson's tutor keeps neither the question nor a part of the reply, and the next question has no orphan before it", async () => {

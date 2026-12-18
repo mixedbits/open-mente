@@ -10,7 +10,7 @@ import { bandOf } from "../learner/band.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
 import { VerifierError } from "../verify/verifier.ts";
-import { HttpError } from "./http.ts";
+import { abortOnClose, HttpError } from "./http.ts";
 import { friendlyModelError, type SetupDeps } from "./setup.ts";
 import type { LearnerDeps } from "./learner.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
@@ -42,8 +42,7 @@ export interface EventStream {
 export function openEventStream(res: ServerResponse): EventStream {
   res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
   const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  const abort = new AbortController();
-  res.on("close", () => abort.abort());
+  const abort = abortOnClose(res);
   return { send, abort };
 }
 

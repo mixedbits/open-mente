@@ -3,7 +3,7 @@ import * as api from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { CostHint } from "./CostEstimate.tsx";
 import { InlineText, MathText } from "./MathText.tsx";
-import { isStopKey, SendOrStop, StoppedNote, useReplyStop } from "./StopReply.tsx";
+import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 
 /** What a settled proposal says under its changes. */
 const SETTLED: Record<Exclude<api.RoadmapProposal["status"], "proposed">, string> = {
@@ -11,6 +11,12 @@ const SETTLED: Record<Exclude<api.RoadmapProposal["status"], "proposed">, string
   discarded: "Put aside: nothing was changed.",
   stale: "Not applied: the roadmap has changed since this was proposed.",
 };
+
+/** The conversation with a new turn after it; a turn that didn't come (a reply cut off) changes nothing. */
+export function withTurn(view: api.GoalTutorView | null, turn: api.GoalMessage[] | undefined): api.GoalTutorView | null {
+  if (!view || !turn) return view;
+  return { ...view, messages: [...view.messages, ...turn] };
+}
 
 /**
  * The tutor on a goal's page (D94), in the panel docked at the right as every tutor is: ask about the plan, or say what should change in the roadmap.
@@ -22,7 +28,8 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
   const [waiting, setWaiting] = useState<string | null>(null);
   /** The question last stopped (TS1): it stays, with no reply, until the next is asked. */
   const [stopped, setStopped] = useState<string | null>(null);
-  const replyStop = useReplyStop();
+  const box = useRef<HTMLInputElement>(null);
+  const replyStop = useReplyStop(() => box.current?.focus());
   const [settling, setSettling] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const thread = useRef<HTMLDivElement>(null);
@@ -49,12 +56,12 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
     setQuestion("");
     setError(null);
     const signal = replyStop.begin();
+    const savedBefore = view?.messages.length ?? 0;
     try {
       const turn = await api.askGoalTutor(slug, q, signal);
-      setView((v) => (v ? { ...v, messages: [...v.messages, ...turn] } : v));
+      setView((v) => withTurn(v, turn));
     } catch (e) {
-      // Stopped: the question stays, with no reply; nothing of it is kept.
-      if (signal.aborted) setStopped(q);
+      if (signal.aborted) showStopped(q, savedBefore);
       else {
         setError((e as Error).message);
         setQuestion(q);
@@ -63,6 +70,31 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
       replyStop.finish(signal);
       setWaiting(null);
     }
+  };
+  /**
+   * Stopped: the question stays, with no reply; nothing of it is kept. A Stop that came just after the tutor kept the
+   * turn is found by reading the conversation again: the turn then shows as kept.
+   */
+  const showStopped = (q: string, savedBefore: number) => {
+    setStopped(q);
+    void api
+      .goalTutor(slug)
+      .catch(() => null)
+      .then((saved) => {
+        if (!saved || !keptAfterStop(savedBefore, saved.messages)) return;
+        setView((v) => (v ? { ...v, messages: saved.messages } : v));
+        setStopped((s) => (s === q ? null : s));
+      });
+  };
+  const startOver = async () => {
+    try {
+      await api.clearGoalTutor(slug);
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
+    setView((v) => (v ? { ...v, messages: [] } : v));
+    setStopped(null);
   };
   const settle = async (id: number, what: "apply" | "discard") => {
     setSettling(id);
@@ -78,9 +110,6 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
     }
   };
   const messages = view?.messages ?? [];
-  const stopOnEscape = (e: { key: string }) => {
-    if (isStopKey(e, !!waiting)) replyStop.stop();
-  };
 
   return (
     <div className="goal-tutor">
@@ -124,6 +153,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
             </>
           )}
       </div>
+      <StopStatus stopped={!!stopped && !waiting} />
       {error && <p className="error-text" role="alert">{error}</p>}
       <form
         className="goal-tutor-ask"
@@ -132,7 +162,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
           void ask();
         }}
       >
-        <input type="text" value={question} maxLength={2000} placeholder="Ask about your plan, or say what to change" aria-label="Your question or request for the tutor" onChange={(e) => setQuestion(e.target.value)} onKeyDown={stopOnEscape} />
+        <input type="text" value={question} maxLength={2000} placeholder="Ask about your plan, or say what to change" aria-label="Your question or request for the tutor" onChange={(e) => setQuestion(e.target.value)} ref={box} onKeyDown={(e) => stopOnEscape(e, !!waiting, () => replyStop.stop())} />
         {/* While the tutor answers, Stop takes Ask's place. */}
         <SendOrStop busy={!!waiting} onStop={() => replyStop.stop()}>
           <button type="submit" className="btn" disabled={question.trim().length < 2 || !view?.ask}>Ask</button>
@@ -142,7 +172,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
         {/* What a question costs, always in sight. */}
         <span className="hint">{view?.ask?.estimate && <CostHint estimate={view.ask.estimate} per="question" />}</span>
         {messages.length > 0 && (
-          <ConfirmButton className="link" ask="Clear this conversation? Changes already applied stay." yes="Clear it" onConfirm={() => void api.clearGoalTutor(slug).then(() => { setView((v) => (v ? { ...v, messages: [] } : v)); setStopped(null); }, (e: Error) => setError(e.message))}>
+          <ConfirmButton className="link" ask="Clear this conversation? Changes already applied stay." yes="Clear it" onConfirm={() => void startOver()}>
             Start over
           </ConfirmButton>
         )}

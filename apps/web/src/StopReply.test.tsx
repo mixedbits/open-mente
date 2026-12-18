@@ -2,8 +2,9 @@ import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api.ts";
+import { withTurn } from "./GoalTutor.tsx";
 import { AskedBubble } from "./SpaceTutor.tsx";
-import { isStopKey, ReplyStop, SendOrStop, StoppedNote, stopsWithEither } from "./StopReply.tsx";
+import { keptAfterStop, ReplyStop, SendOrStop, StoppedNote, stopOnEscape, StopStatus, stopsWithEither } from "./StopReply.tsx";
 import { TutorDrawer, withoutStopped, type TutorMessage } from "./TutorDrawer.tsx";
 
 // Stop for a tutor's reply (TS1): the button that takes Send's place, the request it stops, and what the chat shows after.
@@ -37,20 +38,31 @@ describe("Stop in Send's place", () => {
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
-  it("Esc in the question box stops, only while the tutor answers", () => {
-    expect(isStopKey({ key: "Escape" }, true)).toBe(true);
-    expect(isStopKey({ key: "Escape" }, false)).toBe(false);
-    expect(isStopKey({ key: "Enter" }, true)).toBe(false);
+  it("Esc in the question box stops, only while the tutor answers, and goes no further (the find bar stays open)", () => {
+    const key = (k: string) => ({ key: k, preventDefault: vi.fn(), stopPropagation: vi.fn() });
+    const stop = vi.fn();
+    const esc = key("Escape");
+    expect(stopOnEscape(esc, true, stop)).toBe(true);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(esc.preventDefault).toHaveBeenCalled();
+    expect(esc.stopPropagation).toHaveBeenCalled();
+    const idle = key("Escape");
+    expect(stopOnEscape(idle, false, stop)).toBe(false);
+    expect(idle.stopPropagation).not.toHaveBeenCalled(); // nothing to stop: Esc closes the find bar as before
+    expect(stopOnEscape(key("Enter"), true, stop)).toBe(false);
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("what a Stop stops", () => {
   it("stops the reply under way, once; a second press, or one after the reply finished, stops nothing", () => {
-    const stop = new ReplyStop();
+    const focused = vi.fn();
+    const stop = new ReplyStop(focused);
     const first = stop.begin();
     stop.stop();
     expect(first.aborted).toBe(true);
     stop.stop(); // a double click: nothing more
+    expect(focused).toHaveBeenCalledTimes(1); // the question box takes the focus back, once
 
     const second = stop.begin();
     expect(second.aborted).toBe(false); // each reply has its own
@@ -69,12 +81,23 @@ describe("what a Stop stops", () => {
     const leaving = new AbortController();
     const pressed = new AbortController();
     const both = stopsWithEither(leaving.signal, pressed.signal);
-    expect(both.aborted).toBe(false);
+    expect(both.signal.aborted).toBe(false);
     pressed.abort();
-    expect(both.aborted).toBe(true);
+    expect(both.signal.aborted).toBe(true);
     const left = new AbortController();
     left.abort();
-    expect(stopsWithEither(left.signal, new AbortController().signal).aborted).toBe(true);
+    expect(stopsWithEither(left.signal, new AbortController().signal).signal.aborted).toBe(true);
+  });
+
+  it("a reply that ended lets go of the page's signal", () => {
+    const page = new AbortController();
+    const added = vi.spyOn(page.signal, "addEventListener");
+    const removed = vi.spyOn(page.signal, "removeEventListener");
+    const reply = stopsWithEither(page.signal, new AbortController().signal);
+    reply.release();
+    expect(removed).toHaveBeenCalledWith("abort", added.mock.calls[0]![1]);
+    page.abort();
+    expect(reply.signal.aborted).toBe(false);
   });
 });
 
@@ -125,6 +148,27 @@ describe("each tutor's request is stopped by its signal", () => {
     await expect(asked).rejects.toThrow(/abort/i);
   });
 
+  it("the goal's tutor stopped while its answer is being read fails, rather than answering with nothing", async () => {
+    const stop = new AbortController();
+    vi.stubGlobal("fetch", async () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"messages": ['));
+          stop.signal.addEventListener("abort", () => controller.error(new DOMException("The user aborted a request.", "AbortError")));
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+    });
+    const asked = api.askGoalTutor("g", "Why this order?", stop.signal);
+    await new Promise((r) => setTimeout(r, 5));
+    stop.abort();
+    await expect(asked).rejects.toThrow(/abort/i);
+    // And a turn that didn't come leaves the conversation as it was.
+    const view = { messages: [], ask: null };
+    expect(withTurn(view, undefined)).toBe(view);
+    expect(withTurn(null, [])).toBeNull();
+  });
+
   it("a reply that had finished when Stop was pressed stands", async () => {
     vi.stubGlobal("fetch", async (_path: string, init: RequestInit = {}) => {
       const body = new ReadableStream<Uint8Array>({
@@ -154,7 +198,7 @@ describe("what a chat shows once stopped", () => {
   it("a tutor's panel (lesson, practice, check, advisor): the question stays, and Stopped where its reply would be", () => {
     const html = renderToStaticMarkup(<TutorDrawer {...props} initial={[asked, stopped]} />);
     expect(html).toContain("Why multiply?");
-    expect(html).toContain('<p class="muted tutor-stopped" role="status">Stopped</p>');
+    expect(html).toContain('<p class="muted tutor-stopped">Stopped</p>');
     expect(html).not.toContain("Thinking");
     // Nothing is being answered: Send is back.
     expect(html).toContain(">Send</button>");
@@ -165,6 +209,19 @@ describe("what a chat shows once stopped", () => {
     const before: TutorMessage[] = [{ role: "user", text: "Hi", ts: "" }, { role: "assistant", text: "Hello.", ts: "" }];
     expect(withoutStopped([...before, asked, stopped])).toEqual(before);
     expect(withoutStopped(before)).toBe(before);
+  });
+
+  it("Stopped is said aloud by a live region that is on the page before it is filled", () => {
+    expect(renderToStaticMarkup(<StopStatus stopped={false} />)).toBe('<span class="visually-hidden" role="status"></span>');
+    expect(renderToStaticMarkup(<StopStatus stopped />)).toBe('<span class="visually-hidden" role="status">Reply stopped</span>');
+    expect(renderToStaticMarkup(<TutorDrawer {...props} initial={[asked, stopped]} />)).toContain('role="status">Reply stopped</span>');
+    expect(renderToStaticMarkup(<TutorDrawer {...props} initial={[asked]} />)).toContain('<span class="visually-hidden" role="status"></span>');
+  });
+
+  it("a Stop that came after the tutor had kept the turn: the conversation read again shows it kept", () => {
+    expect(keptAfterStop(2, [1, 2, 3, 4])).toBe(true); // the question and its reply were saved after all
+    expect(keptAfterStop(2, [1, 2])).toBe(false); // nothing kept: Stopped stays
+    expect(keptAfterStop(2, null)).toBe(false); // couldn't read it: Stopped stays
   });
 
   it("the research tutor and the goal's tutor: the question as it was asked, then Stopped", () => {

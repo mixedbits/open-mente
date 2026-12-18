@@ -47,20 +47,26 @@ export function useCheckTools({ slug, assessmentId, tutor, onOpenGoal }: {
   const [quote, setQuote] = useState<string | null>(null);
 
   if (!shown) return { open: false, node: null };
-  const send: TutorSend = (question, onDelta, o) =>
-    api.askPracticeTutor(
-      slug,
-      {
-        question,
-        quote: o.quote,
-        problem: false,
-        conceptId: null,
-        assessmentId,
-        history: o.history.filter((m) => m.text.trim()).slice(-10).map((m) => ({ role: m.role, text: m.text.slice(0, 8000) })),
-      },
-      onDelta,
-      stopsWithEither(leaving.current.signal, o.signal),
-    );
+  const send: TutorSend = async (question, onDelta, o) => {
+    const stop = stopsWithEither(leaving.current.signal, o.signal);
+    try {
+      await api.askPracticeTutor(
+        slug,
+        {
+          question,
+          quote: o.quote,
+          problem: false,
+          conceptId: null,
+          assessmentId,
+          history: o.history.filter((m) => m.text.trim()).slice(-10).map((m) => ({ role: m.role, text: m.text.slice(0, 8000) })),
+        },
+        onDelta,
+        stop.signal,
+      );
+    } finally {
+      stop.release();
+    }
+  };
   const node = (
     <>
       <LessonRail

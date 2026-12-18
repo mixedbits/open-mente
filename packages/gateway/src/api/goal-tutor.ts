@@ -12,7 +12,7 @@ import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { withUsage } from "../usage/scope.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
-import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { abortOnClose, HttpError, readJsonBody, sendJson } from "./http.ts";
 
 export interface GoalTutorDeps {
   store?: Store;
@@ -92,8 +92,7 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     const config = await loadConfig(home);
     if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
     // Stop pressed, or the page left: the browser drops the request, and the model call stops with it.
-    const abort = new AbortController();
-    res.on("close", () => abort.abort());
+    const abort = abortOnClose(res);
     try {
       const turn = await withUsage({ goalId: goal.id }, () => askGoalTutor({ streamer: deps.streamer, config, signal: abort.signal }, store, goal, question));
       sendJson(res, 200, { messages: [turn.asked, turn.reply] });

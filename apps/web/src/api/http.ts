@@ -13,7 +13,11 @@ export async function call<T>(path: string, body?: unknown, signal?: AbortSignal
     ...(body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
     ...(signal ? { signal } : {}),
   });
-  const data = (await res.json().catch(() => ({}))) as { message?: string };
+  const data = (await res.json().catch((err: unknown) => {
+    // Stopped while the answer was being read: a failure, not an empty answer.
+    if (signal?.aborted) throw err;
+    return {};
+  })) as { message?: string };
   if (!res.ok) throw new ApiError(data.message ?? `Request failed (${res.status}).`);
   return data as T;
 }

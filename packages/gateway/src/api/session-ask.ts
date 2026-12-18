@@ -8,7 +8,7 @@ import { drawsGeometry } from "../session/subject-fit.ts";
 import { WORKSHEET_SKILL_PACKS } from "../session/suggested.ts";
 import { tutorBrief } from "../standing/transcript.ts";
 import { withUsage } from "../usage/scope.ts";
-import { readJsonBody } from "./http.ts";
+import { abortOnClose, readJsonBody } from "./http.ts";
 import { openCheckGuard } from "./practice-ask.ts";
 import type { LessonContext } from "./session-context.ts";
 import { friendlyModelError } from "./setup.ts";
@@ -165,8 +165,7 @@ export async function askTutor(ctx: LessonContext): Promise<void> {
   const history = store.tutorMessages(sessionId).slice(-10);
   res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
   const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  const abort = new AbortController();
-  res.on("close", () => abort.abort());
+  const abort = abortOnClose(res);
   try {
     const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
     // The learner's own words are read for a request to draw, not the passage they quote.
