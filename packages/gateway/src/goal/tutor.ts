@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { sketchHelpFor } from "../draw/sketch.ts";
+import { CancelledError } from "../models/runtime.ts";
 import type { LlmDeps } from "../session/llm.ts";
 import { jsonCall } from "../session/llm.ts";
 import { PACKS } from "../planner/draft.ts";
@@ -264,6 +265,8 @@ export async function askGoalTutor(deps: LlmDeps, store: Store, goal: Goal, ques
       if (!value.changes?.length) couldNot = undefined; // it explained instead
     }
   }
+  // Stopped (Stop pressed, or the page left) after the model finished: nothing is kept.
+  if (deps.signal?.aborted) throw new CancelledError();
   const at = now().toISOString();
   return store.db.tx(() => ({
     asked: add(store, goal.id, "user", asked, null, at),
