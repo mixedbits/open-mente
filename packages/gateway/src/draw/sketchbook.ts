@@ -11,7 +11,7 @@ import { sketchBlocks } from "./sketch.ts";
 export type SketchKind = "space" | "goal" | "lesson";
 
 /** Where a sketch was drawn: the space's or the goal's conversation (its reply), or the tutor in one of the goal's lessons. */
-export type SketchFrom = { kind: "space"; messageId: number } | { kind: "goal"; messageId: number } | { kind: "lesson"; sessionId: string | null; title: string | null };
+export type SketchFrom = { kind: "space"; messageId: number } | { kind: "goal"; messageId: number } | { kind: "lesson"; sessionId: string | null; title: string | null; messageId: number };
 
 /** A sketch in the Sketchbook: its block's lines, its title or words, when, where, and whether where it was drawn is still there to go to. */
 export interface SketchbookEntry {
@@ -127,7 +127,7 @@ const LINKED = `CASE k.kind
   ELSE EXISTS (SELECT 1 FROM sessions s WHERE s.id = k.session_id AND s.status = 'done') END`;
 
 function fromOf(r: Row): SketchFrom {
-  if (r.kind === "lesson") return { kind: "lesson", sessionId: r.session_id, title: r.lesson_title };
+  if (r.kind === "lesson") return { kind: "lesson", sessionId: r.session_id, title: r.lesson_title, messageId: r.message_id };
   return { kind: r.kind, messageId: r.message_id };
 }
 

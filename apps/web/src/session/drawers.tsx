@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import type { NoteSummary } from "../api.ts";
 import { NotebookPane } from "../Notebooks.tsx";
 import { Sketchbook, type DrawnEntry, type SketchLink } from "../Sketchbook.tsx";
+import type { SketchReply } from "../TutorDrawer.tsx";
 import type { GraphPanelState, NotesPanelState } from "./useSidePanels.ts";
 
 // Graphs (GR1) need a math parser and a plotting library: loaded when the panel is first opened.
@@ -61,8 +62,12 @@ export function GraphDrawer({ graph, onClose, keep, onAsk }: { graph: GraphPanel
  * The sketches the tutor drew in this lesson (SK13), docked beside it: the goal's Sketchbook, kept to this lesson. Each
  * goes back to the reply it was drawn in, while that is still in the conversation.
  */
-export function SketchbookDrawer({ slug, sessionId, onClose, onGoToReply }: { slug: string; sessionId: string; onClose: () => void; onGoToReply: (block: string) => void }) {
-  const linkTo = (entry: DrawnEntry): SketchLink => ({ label: "Go to the conversation", go: () => onGoToReply(entry.block) });
+export function SketchbookDrawer({ slug, sessionId, onClose, onGoToReply }: { slug: string; sessionId: string; onClose: () => void; onGoToReply: (sketch: SketchReply) => void }) {
+  const linkTo = (entry: DrawnEntry): SketchLink | null => {
+    if (entry.from.kind !== "lesson") return null;
+    const sketch = { messageId: entry.from.messageId, block: entry.block, at: entry.at };
+    return { label: "Go to the conversation", go: () => onGoToReply(sketch) };
+  };
   return (
     <aside className="tutor notes-drawer" aria-label="Sketchbook">
       <div className="head-row">

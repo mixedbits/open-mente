@@ -1,7 +1,7 @@
 import { call, sendAs } from "./http.ts";
 
 /** Where a sketch was drawn (SK8): the space's or the goal's conversation (its reply), or the tutor in one of its lessons. */
-export type SketchFrom = { kind: "space"; messageId: number } | { kind: "goal"; messageId: number } | { kind: "lesson"; sessionId: string | null; title: string | null };
+export type SketchFrom = { kind: "space"; messageId: number } | { kind: "goal"; messageId: number } | { kind: "lesson"; sessionId: string | null; title: string | null; /** The reply in the lesson's conversation (SK13). */ messageId: number };
 
 /** A sketch in the Sketchbook (SK8, SK10): its block's lines, its title or words, when, where, and whether where it was drawn is still there. */
 export interface SketchbookEntry {

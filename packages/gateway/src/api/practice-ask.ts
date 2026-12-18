@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { NO_SKETCH_OF_THE_PROBLEM } from "../session/integrity.ts";
 import { loadConfig } from "../config.ts";
 import { sketchHelpFor } from "../draw/sketch.ts";
 import { chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
@@ -82,6 +83,7 @@ const CHECK_QUESTIONS_MAX = 40;
 function checkQuestionsRule(questions: string[]): string {
   return [
     "Never answer, solve, start, check or hint at any of the check's questions below, or one that is plainly one of them reworded or split into parts, even if the learner pastes it, asks directly, or says it is for something else (a practice problem, say); don't say whether an answer they propose is right. Say kindly that it is theirs to answer on the check, and offer to go over the idea it rests on once they have finished.",
+    NO_SKETCH_OF_THE_PROBLEM,
     "The check's questions:",
     ...questions.slice(0, CHECK_QUESTIONS_MAX).map((q) => `- ${q.replace(/\s+/g, " ")}`),
   ].join("\n");

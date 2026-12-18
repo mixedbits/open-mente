@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { SketchReply } from "../TutorDrawer.tsx";
 
 export interface GraphPanelState {
   open: boolean;
@@ -15,7 +16,7 @@ export function useSidePanels() {
   /** The sketches the tutor drew in this lesson (SK13). */
   const [sketchbookOpen, setSketchbookOpen] = useState(false);
   /** A reply the tutor is asked to show, by a sketch it drew (from the lesson's Sketchbook). */
-  const [reveal, setReveal] = useState<{ block: string; seq: number } | null>(null);
+  const [reveal, setReveal] = useState<(SketchReply & { seq: number }) | null>(null);
   /** The graph drawer: open, and a formula chosen in the lesson to start from. */
   const [graph, setGraph] = useState<GraphPanelState>({ open: false, start: "", seq: 0 });
   // The goal's notebook beside the session (NB1): write notes while studying; a highlight can be
@@ -70,9 +71,9 @@ export function useSidePanels() {
     setSketchbookOpen(!sketchbookOpen);
   }
   /** Open the tutor at the reply that drew a sketch (the lesson's Sketchbook's link, SK13). */
-  function showReplyWith(block: string) {
+  function showReplyWith(sketch: SketchReply) {
     showTutor();
-    setReveal((r) => ({ block, seq: (r?.seq ?? 0) + 1 }));
+    setReveal((r) => ({ ...sketch, seq: (r?.seq ?? 0) + 1 }));
   }
   return { tutorOpen, setTutorOpen, graph, setGraph, notes, setNotes, sketchbookOpen, setSketchbookOpen, reveal, showTutor, toggleTutor, toggleNotes, toggleGraph, toggleSketchbook, showReplyWith, openNote, openAddedNote };
 }

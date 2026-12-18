@@ -11,6 +11,7 @@ import type { SketchbookEntry } from "../draw/sketchbook.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { CHANGE_TOKENS, LESSON_TEXT_TOKENS } from "../session/lesson-change.ts";
+import { NO_SKETCH_OF_THE_PROBLEM } from "../session/integrity.ts";
 import { lessonVersions } from "../session/lesson-versions.ts";
 import type { VerifiedLesson } from "../session/lesson.ts";
 import { SessionPreparer } from "../session/prepare.ts";
@@ -118,17 +119,25 @@ describe("the lesson's tutor may draw", () => {
     expect(systems[0]).toContain(SKETCH_BRIEF);
     expect(systems[0]).toContain("never works out, shows or hints at the answer");
     expect(messages[0]).not.toContain(SKETCH_HELP.slice(0, 60));
+    // Not drawing the graded problem is said only where there is one.
+    expect(systems[0]).not.toContain(NO_SKETCH_OF_THE_PROBLEM);
     // The instructions are the same from one turn to the next, drawing asked for or not: the provider's cache holds.
     await ask(ids[0]!, "Can you draw the water cycle?");
     expect(systems[1]).toBe(systems[0]);
     expect(messages[1]).toContain(SKETCH_HELP.slice(0, 60));
   });
 
-  it("about graded work too, under its rules", async () => {
+  it("about graded work too, under its rules, with no sketch of the graded problem; the reply reviewed whole", async () => {
     const { ids } = lessons("Water cycle");
+    // A long reply, a sketch and all, is reviewed whole.
+    const long = `${"Think about where the heat goes. ".repeat(300)}\n\n${fenced(CYCLE)}`;
+    replies = [long, '```json\n{"ghostwritten": false, "reason": "Teaches the idea."}\n```'];
     await ask(ids[0]!, "Explain this", { graded: true });
+    expect(long.length).toBeGreaterThan(8000);
+    expect(messages[1]).toContain(CYCLE);
     expect(systems[0]).toContain(SKETCH_RULE);
     expect(systems[0]).toContain("This question is about GRADED work");
+    expect(systems[0]).toContain(NO_SKETCH_OF_THE_PROBLEM);
   });
 
   it("the practice tutor shares the instructions, so it may draw too", async () => {
@@ -149,15 +158,15 @@ describe("the lesson's Sketchbook", () => {
 
     const own = await book(goalId, water);
     expect(own.sketches.map((s) => s.name)).toEqual(["The water cycle"]);
-    expect(own.sketches[0]).toMatchObject({ block: CYCLE, from: { kind: "lesson", sessionId: water, title: "Water cycle" }, linked: true });
+    expect(own.sketches[0]).toMatchObject({ block: CYCLE, from: { kind: "lesson", sessionId: water, title: "Water cycle", messageId: store.tutorMessages(water).at(-1)!.id }, linked: true });
     expect(own.older).toBe(0);
     expect((await book(goalId, orbits)).sketches.map((s) => s.name)).toEqual(["An orbit"]);
 
     // The goal's lists both, each labelled by its lesson.
     const all = await book(goalId);
     expect(all.sketches.map((s) => [s.name, s.from])).toEqual([
-      ["An orbit", { kind: "lesson", sessionId: orbits, title: "Orbits" }],
-      ["The water cycle", { kind: "lesson", sessionId: water, title: "Water cycle" }],
+      ["An orbit", { kind: "lesson", sessionId: orbits, title: "Orbits", messageId: store.tutorMessages(orbits).at(-1)!.id }],
+      ["The water cycle", { kind: "lesson", sessionId: water, title: "Water cycle", messageId: store.tutorMessages(water).at(-1)!.id }],
     ]);
 
     // Removed from the lesson's: gone from the goal's too, and the reply keeps it.
@@ -223,5 +232,8 @@ describe("the estimate", () => {
       expect(now.tokens[0]).toBeGreaterThan(before.tokens[0]);
       expect(now.tokens[1] - before.tokens[1]).toBeGreaterThanOrEqual(2 * (SKETCH_OUTPUT_TOKENS + SKETCH_RULE_TOKENS));
     }
+    // The advisor's usual estimate (its page's own, when slow) has no rule to draw unasked, nor a sketch's output.
+    const advisor = await estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 1], mayAddInput: SKETCH_HELP_TOKENS }]);
+    expect(actions.advisor!.tokens).toEqual(advisor.tokens);
   });
 });

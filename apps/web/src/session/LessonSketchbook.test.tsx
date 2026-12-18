@@ -54,15 +54,24 @@ describe("the lesson's Sketchbook (SK13)", () => {
     expect(html).toContain('data-message="1"');
   });
 
-  it("goes back to the latest reply that drew the sketch, not the question that quoted it", () => {
-    const fenced = "```sketch\n" + CYCLE + "\n```";
+  it("goes back to the reply the sketch was drawn in: by its id, else the reply holding that very sketch, saved when it was", () => {
+    const fenced = (lines: string) => "```sketch\n" + lines + "\n```";
+    const longer = `${CYCLE}\nrain = rect "Rain"`;
     const messages: TutorMessage[] = [
-      { role: "user", text: "draw the water cycle", ts: "" },
-      { role: "assistant", text: `Here.\n\n${fenced}`, ts: "" },
-      { role: "user", text: `what is this?\n\n> ${CYCLE}`, ts: "" },
-      { role: "assistant", text: "The sea feeds the clouds.", ts: "" },
+      { id: 1, role: "user", text: "draw the water cycle", ts: "t1" },
+      { id: 2, role: "assistant", text: `Here.\n\n${fenced(CYCLE)}`, ts: "t1" },
+      { id: 3, role: "user", text: "add the rain", ts: "t2" },
+      // A later reply that extends the sketch holds its text too: it isn't the one the sketch was drawn in.
+      { id: 4, role: "assistant", text: `With rain.\n\n${fenced(longer)}`, ts: "t2" },
+      { role: "user", text: "again", ts: "" },
+      { role: "assistant", text: `Here.\n\n${fenced(CYCLE)}`, ts: "" },
     ];
-    expect(replyWithSketch(messages, CYCLE)).toBe(1);
-    expect(replyWithSketch(messages, 'a = rect "Gone"')).toBe(-1);
+    expect(replyWithSketch(messages, { messageId: 2, block: CYCLE, at: "t1" })).toBe(1);
+    expect(replyWithSketch(messages, { messageId: 4, block: longer, at: "t2" })).toBe(3);
+    // No reply with its id (asked on this page): the one holding it whole, saved when it was, else the latest.
+    expect(replyWithSketch(messages, { messageId: 99, block: CYCLE, at: "t1" })).toBe(1);
+    expect(replyWithSketch(messages, { messageId: 99, block: CYCLE, at: "t9" })).toBe(5);
+    expect(replyWithSketch(messages, { messageId: 99, block: 'a = rect "Gone"', at: "t1" })).toBe(-1);
   });
+
 });

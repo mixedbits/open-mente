@@ -119,7 +119,7 @@ export interface SessionView {
   /** `reached`: the furthest step so far; every step up to it can be revisited. */
   progress: { step: SessionStep | null; reached?: SessionStep | null; checks: CheckResult[]; reviews: number };
   /** The conversation; a reply that changed the lesson (LC1) carries the version it made. */
-  messages: { role: "user" | "assistant"; text: string; ts: string; change?: LessonChangeMade }[];
+  messages: { /** Its id, as saved (absent on a turn asked on this page). */ id?: number; role: "user" | "assistant"; text: string; ts: string; change?: LessonChangeMade }[];
   /** The lesson's versions (LC1), oldest first: empty until the tutor first changes it. */
   versions?: LessonVersion[];
   summary: SessionSummary | null;

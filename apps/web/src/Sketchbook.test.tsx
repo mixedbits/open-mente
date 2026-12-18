@@ -120,7 +120,7 @@ describe("the Sketchbook (SK8, SK10)", () => {
   it("lists each sketch as a card with a still, its name, date and where it was drawn, a link inside it while that is still there, and Remove", () => {
     const sketches = [
       entry(STILL, { kind: "space", messageId: 4 }, { name: "The sun and the earth" }),
-      entry('a = circle "Alpha"', { kind: "lesson", sessionId: "s1", title: "Orbits" }, { at: "2026-12-09T10:00:00Z", name: "Labelled: Alpha." }),
+      entry('a = circle "Alpha"', { kind: "lesson", sessionId: "s1", title: "Orbits", messageId: 4 }, { at: "2026-12-09T10:00:00Z", name: "Labelled: Alpha." }),
       entry(STILL, { kind: "space", messageId: 2 }, { linked: false, name: "Started over" }),
     ];
     const linkTo = (s: DrawnEntry) => (s.from.kind === "space" ? { label: "Go to the conversation", go: () => {} } : null);
@@ -138,7 +138,7 @@ describe("the Sketchbook (SK8, SK10)", () => {
     expect(html.match(/>Remove from sketchbook</g)).toHaveLength(3);
     expect(html).not.toContain("older");
     expect(whereDrawn({ kind: "goal", messageId: 1 })).toBe("The goal's tutor");
-    expect(whereDrawn({ kind: "lesson", sessionId: null, title: null })).toBe("A lesson");
+    expect(whereDrawn({ kind: "lesson", sessionId: null, title: null, messageId: 4 })).toBe("A lesson");
   });
 
   it("says when older sketches aren't shown", () => {

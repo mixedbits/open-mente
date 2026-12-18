@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LuCompass } from "react-icons/lu";
 import * as api from "./api.ts";
+import { useActionEstimates } from "./CostEstimate.tsx";
 import { PanelResizer, panelFitsBesideSidebar, useLessonPanel } from "./LessonPanel.tsx";
 import { stopsWithEither } from "./StopReply.tsx";
 import { TutorDrawer, type TutorSend } from "./TutorDrawer.tsx";
@@ -17,6 +18,8 @@ const goalName = (s: string) => s.replace(/\s+/g, " ").replace(/[.\s]+$/, "").tr
 export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { statement: string; slug: string; status: string; space?: unknown }[]; onOpenGoal: (slug: string) => void; onGoalStarted: () => void }): { open: boolean; node: ReactNode; /** Open the panel. */ show: () => void } {
   const [open, setOpen] = useState(panelFitsBesideSidebar);
   const [view, setView] = useState<api.AdvisorView | null>(null);
+  // A reply's cost: the page's own estimate, else the advisor's usual one, not a lesson tutor's, which may draw unasked (SK13).
+  const costs = useActionEstimates();
   const [error, setError] = useState<string | null>(null);
   const panel = useLessonPanel(open);
   // A reply still being written when Home is left is stopped: it would be paid for and thrown away.
@@ -65,7 +68,7 @@ export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { stat
           intro={view.ask ? "Tell your advisor what you're curious about, or what you want to be able to do. It asks a few questions, then designs courses that fit; you choose which to start. Ask it for advice on your goals too." : "Connect a model in Settings to talk with your advisor."}
           canAsk={!!view.ask}
           reread={async () => (await api.advisor()).messages}
-          {...(view.ask?.estimate ? { estimate: view.ask.estimate } : {})}
+          estimate={view.ask?.estimate ?? costs?.advisor ?? null}
           slug=""
           goalsFrom={{ started, start: (g) => api.startAdvisedGoal(g) }}
           onGoalStarted={onGoalStarted}

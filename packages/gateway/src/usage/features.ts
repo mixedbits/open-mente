@@ -100,6 +100,8 @@ export async function estimateActions(ctx: EstimateContext, secondOpinion?: Esti
     // A lesson's tutor (LC1): it is given the lesson's text, and its reply may end with a change to it (a section or
     // a worked example written again), whose new figures may need one call to fix them; and it may draw, as above.
     ["lessonTutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, extraInput: LESSON_TEXT_TOKENS, mayAddInput: SKETCH_HELP_TOKENS, mayAddOutput: CHANGE_TOKENS + SKETCH_OUTPUT_TOKENS }, one("integrity", [0, 2]), one("figures", [0, 1])]],
+    // The advisor (not a lesson's instructions: no rule to draw unasked); its page's own estimate, when it is quick enough, counts its instructions.
+    ["advisor", [{ ...one("tutor"), mayAddInput: SKETCH_HELP_TOKENS }]],
     // An answer graded by a model (open answers, writing, tasks, explain-it checks), or its second opinion.
     ["grade", [one("grade")]],
     // Reading a photo of handwritten work sent from the phone.

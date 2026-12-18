@@ -59,9 +59,32 @@ function quoted(text: string): { quote: string | null; rest: string } {
   return { quote: lines.slice(n).map((l) => l.replace(/^> ?/, "")).join("\n"), rest: lines.slice(0, n - 1).join("\n").trim() };
 }
 
-/** The place in the conversation of the latest reply that drew this sketch, or -1. */
-export function replyWithSketch(messages: TutorMessage[], block: string): number {
-  return messages.findLastIndex((m) => m.role === "assistant" && m.text.includes(block));
+/** A sketch in the lesson's Sketchbook, to find the reply it was drawn in (SK13): the reply's id, the sketch's lines, and when it was saved. */
+export interface SketchReply {
+  messageId: number;
+  block: string;
+  at: string;
+}
+
+/** A sketch block in a reply's text: its lines up to the closing fence. */
+const SKETCH_FENCE = /```sketch[ \t]*\n([\s\S]*?)```/gi;
+
+/** Whether a message is a reply holding this very sketch, whole (not one that only starts with it). */
+function drewExactly(m: TutorMessage, block: string): boolean {
+  if (m.role !== "assistant") return false;
+  return [...m.text.matchAll(SKETCH_FENCE)].some((f) => (f[1] ?? "").trim() === block);
+}
+
+/**
+ * The place in the conversation of the reply a sketch was drawn in, or -1: by the reply's id; else (a turn asked on this
+ * page has no id yet) a reply holding the same sketch whole, the one saved when it was, else the latest.
+ */
+export function replyWithSketch(messages: TutorMessage[], sketch: SketchReply): number {
+  const byId = messages.findIndex((m) => m.role === "assistant" && m.id === sketch.messageId);
+  if (byId >= 0) return byId;
+  const same = messages.findIndex((m) => m.ts === sketch.at && drewExactly(m, sketch.block));
+  if (same >= 0) return same;
+  return messages.findLastIndex((m) => drewExactly(m, sketch.block));
 }
 
 /** Scrolls a message of the conversation into view and gives it focus (nothing when it isn't there). */
@@ -142,7 +165,7 @@ export function TutorDrawer({
   /** The line under a reply that changed the lesson (LC1): what it did, Undo and Versions. */
   renderChange?: (change: LessonChangeMade) => ReactNode;
   /** A reply to show, by a sketch it drew (the lesson's Sketchbook, SK13): scrolled to and focused; `seq` asks again. */
-  reveal?: { block: string; seq: number } | null;
+  reveal?: (SketchReply & { seq: number }) | null;
 }) {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // A new highlight: the question box is where the learner types next, also when the drawer was already open.
@@ -196,7 +219,7 @@ export function TutorDrawer({
   useEffect(() => {
     if (!open || !reveal || reveal.seq === revealed.current) return;
     revealed.current = reveal.seq;
-    showReply(logRef.current, replyWithSketch(messages, reveal.block));
+    showReply(logRef.current, replyWithSketch(messages, reveal));
     // (Only when asked: not each time the conversation changes.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reveal, open]);
