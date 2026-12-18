@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { QUEUE, WEB_APP } from "./gallery.ts";
 import { centreOf, drawn, linksOf } from "./gallery.test-helper.ts";
 import { read } from "./index.ts";
+import { LIBRARIES } from "./libraries.ts";
 import { boxOf, textWidth } from "./geometry.ts";
 import type { Scene } from "./types.ts";
 
@@ -52,6 +53,39 @@ describe("the systems library's gallery", () => {
     // A label of the longest kind keeps it within bounds.
     const long = drawn(`use systems\nd = database "${"x".repeat(120)}"`).scene;
     expect(partWidth(long, "d")).toBeLessThan(textWidth("x".repeat(80), 9) + 30);
+  });
+
+  it("a database or cloud given no label draws whole, as wide as before (SK11)", () => {
+    const { scene, svg } = drawn("use systems\nd = database\nc = cloud");
+    const byName = new Map(scene.items.map((it) => [it.name, it]));
+    const width = (name: string) => {
+      const parts = scene.items.filter((it) => it.name.startsWith(`${name}.`) && it.shape.kind !== "text");
+      return Math.max(...parts.map((it) => { const b = boxOf(it, byName)!; return b.x1 - b.x0; }));
+    };
+    // Its label left out is read as nothing: no text is drawn, and nothing is noted.
+    expect(scene.problems).toEqual([]);
+    expect(scene.items.filter((it) => it.name.startsWith("d.")).map((it) => it.shape.kind)).toEqual(["ellipse", "line", "line", "path"]);
+    expect(scene.items.filter((it) => it.shape.kind === "text")).toEqual([]);
+    expect(svg).not.toContain("$label");
+    expect(svg).not.toContain("<text");
+    expect(width("d")).toBeCloseTo(52);
+    expect(width("c")).toBeGreaterThanOrEqual(60);
+    // Only these two of the libraries' defs read an input's length.
+    expect(LIBRARIES.systems!.match(/len\(\$\w+\)/g)).toEqual(["len($label)", "len($label)"]);
+    expect(Object.entries(LIBRARIES).filter(([name, text]) => name !== "systems" && text.includes("len("))).toEqual([]);
+  });
+
+  it("reads a def's input left out as nothing in a label, and leaves a name no def has as written (SK11)", () => {
+    const left = read('def tag $t $u:\n  rect "[$t]"\n  text "$u"\na = tag');
+    expect(left.problems).toEqual([]);
+    expect(left.items.map((it) => [it.shape.kind, it.label])).toEqual([["rect", "[]"], ["group", undefined]]);
+    expect(read('def tag $t:\n  rect "$other"\na = tag').items[0]!.label).toBe("$other");
+  });
+
+  it("len() reads a def's input left out as no characters, and a name no def has is still an error (SK11)", () => {
+    expect(drawn('def tag $t:\n  rect {len($t) * 10 + 5} 10\na = tag').scene.items.find((it) => it.name === "a._1")?.shape).toMatchObject({ kind: "rect", w: 5 });
+    expect(read('def tag $t:\n  rect {len($nope)} 10\na = tag').problems.map((p) => p.message).join(" ")).toContain("$nope isn't text here");
+    expect(read('rect {len($t)} 10').problems.map((p) => p.message).join(" ")).toContain("$t isn't text here");
   });
 
   it("len() gives a text input's length, and refuses a number's name that isn't one", () => {

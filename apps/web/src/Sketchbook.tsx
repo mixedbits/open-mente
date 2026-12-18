@@ -1,7 +1,8 @@
 import { read, still } from "@openmente/sketch";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { Sketchbook as Book, SketchbookEntry, SketchFrom } from "./api.ts";
+import { ConfirmButton } from "./Confirm.tsx";
 import { SketchDialog } from "./SketchFigure.tsx";
 
 /**
@@ -61,7 +62,7 @@ function SketchCard({ entry, onOpen, onRemove, linkTo }: Omit<ListProps, "sketch
   const link = entry.linked ? linkTo(entry) : null;
   return (
     <li className="sketchbook-card">
-      <button type="button" className="sketchbook-open" aria-haspopup="dialog" onClick={(e) => onOpen(entry, e.currentTarget)}>
+      <button type="button" className="sketchbook-open" data-sketch={entry.id} aria-haspopup="dialog" onClick={(e) => onOpen(entry, e.currentTarget)}>
         {/* The markup is built by the sketchbook from numbers and escaped labels only. */}
         <span className="sketchbook-thumb" aria-hidden="true" dangerouslySetInnerHTML={{ __html: entry.svg }} />
         <span className="sketchbook-text">
@@ -75,9 +76,10 @@ function SketchCard({ entry, onOpen, onRemove, linkTo }: Omit<ListProps, "sketch
             {link.label}
           </button>
         )}
-        <button type="button" className="link" aria-label={`Remove “${entry.name}” from the sketchbook`} onClick={() => onRemove(entry)}>
+        {/* It can't be put back: asked first, as the app's other removals are. */}
+        <ConfirmButton key={entry.id} className="link" label={`Remove “${entry.name}” from the sketchbook`} ask="Remove this sketch? It can't be put back." yes="Remove it" onConfirm={() => onRemove(entry)}>
           Remove from sketchbook
-        </button>
+        </ConfirmButton>
       </span>
     </li>
   );
@@ -99,11 +101,45 @@ export function SketchbookList({ sketches, older, ...card }: ListProps) {
   );
 }
 
+/**
+ * Where focus goes once a sketch is removed (SK11): the next card's, else the one before's (by id), else nowhere in
+ * the list (null: the panel's heading).
+ */
+export function focusAfterRemove(ids: number[], removed: number): number | null {
+  const at = ids.indexOf(removed);
+  if (at < 0) return null;
+  return ids[at + 1] ?? ids[at - 1] ?? null;
+}
+
+/**
+ * Removes a sketch, then reads the book again (SK11): its list and its count of older ones are right (an older one may
+ * now be listed). With where focus goes next.
+ */
+export async function removeAndReread(ids: number[], removed: number, calls: { remove: (id: number) => Promise<unknown>; read: () => Promise<Book> }): Promise<{ book: Book; focus: number | null }> {
+  await calls.remove(removed);
+  const book = await calls.read();
+  return { book, focus: focusAfterRemove(ids, removed) };
+}
+
+/** Focus on a card's open button, or on the panel's heading when there is none. */
+function focusInPanel(list: HTMLElement | null, id: number | null) {
+  const card = id === null ? null : list?.querySelector<HTMLElement>(`[data-sketch="${id}"]`);
+  if (card) return card.focus();
+  const heading = list?.closest("aside")?.querySelector<HTMLElement>("h2");
+  heading?.setAttribute("tabindex", "-1");
+  heading?.focus();
+}
+
 /** The Sketchbook tab: read when it is opened, so a sketch just drawn is in it. */
 export function Sketchbook({ slug, linkTo }: { slug: string; linkTo: ListProps["linkTo"] }) {
   const [book, setBook] = useState<Book | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ entry: DrawnEntry; opener: HTMLElement } | null>(null);
+  /** Said once a sketch is removed, for a screen reader. */
+  const [status, setStatus] = useState("");
+  const panel = useRef<HTMLDivElement>(null);
+  /** The card to focus once the book is read again after a removal (null: the heading); undefined: none pending. */
+  const focusNext = useRef<number | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
     api
@@ -114,20 +150,32 @@ export function Sketchbook({ slug, linkTo }: { slug: string; linkTo: ListProps["
       live = false;
     };
   }, [slug]);
+  useEffect(() => {
+    if (focusNext.current === undefined) return;
+    focusInPanel(panel.current, focusNext.current);
+    focusNext.current = undefined;
+  }, [book]);
   const list = useMemo(() => (book?.sketches ?? []).map(drawnEntry), [book]);
-  const remove = (entry: DrawnEntry) => {
+  const remove = async (entry: DrawnEntry) => {
     setError(null);
-    api
-      .removeFromSketchbook(slug, entry.id)
-      .then(() => setBook((b) => b && { ...b, sketches: b.sketches.filter((s) => s.id !== entry.id) }))
-      .catch((e: Error) => setError(e.message));
+    setStatus("");
+    try {
+      const calls = { remove: (id: number) => api.removeFromSketchbook(slug, id), read: () => api.getSketchbook(slug) };
+      const { book: again, focus } = await removeAndReread(list.map((s) => s.id), entry.id, calls);
+      focusNext.current = focus;
+      setStatus("Removed");
+      setBook(again);
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
   if (!book) return error ? <p className="error-text" role="alert">{error}</p> : <p className="muted">Loading…</p>;
   return (
-    <>
+    <div ref={panel}>
+      <p className="visually-hidden" role="status">{status}</p>
       {error && <p className="error-text" role="alert">{error}</p>}
-      <SketchbookList sketches={list} older={book.older} onOpen={(entry, opener) => setOpen({ entry, opener })} onRemove={remove} linkTo={linkTo} />
+      <SketchbookList sketches={list} older={book.older} onOpen={(entry, opener) => setOpen({ entry, opener })} onRemove={(entry) => void remove(entry)} linkTo={linkTo} />
       {open && <SketchDialog block={open.entry.block} opener={open.opener} onClose={() => setOpen(null)} />}
-    </>
+    </div>
   );
 }

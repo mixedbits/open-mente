@@ -95,6 +95,8 @@ interface Scope {
   made: string[];
   /** Inside a library's def: the library, whose defs its lines use first. */
   library?: string;
+  /** The def's inputs the line using it left out: `len($label)` reads one as 0 characters. */
+  leftOut?: ReadonlySet<string>;
 }
 
 class Reader {
@@ -183,7 +185,7 @@ class Reader {
     const m = /^\s*\$?([A-Za-z_]\w*)\s+(\S+?)\.\.(\S+?)(?:\s+by\s+(\S+))?\s*$/.exec(header);
     if (!m) return this.problem("write a repeat as: repeat $i 1..5:");
     const bounds = [m[2]!, m[3]!, m[4] ?? "1"].map((t) => {
-      const tokens = lex(t, scope.bindings);
+      const tokens = lex(t, scope.bindings, scope.leftOut);
       return Array.isArray(tokens) && tokens.length === 1 && tokens[0]!.t === "num" ? tokens[0]!.v : NaN;
     });
     const [from, to, by] = bounds as [number, number, number];
@@ -204,7 +206,7 @@ class Reader {
     if (++this.statements > LIMITS.statements) return this.limitReached(`a sketch is read up to ${LIMITS.statements} statements`);
     const binding = /^let\s+\$?([A-Za-z_]\w*)\s*=(.+)$/.exec(text);
     if (binding) return this.bind(binding[1]!, binding[2]!, scope);
-    const tokens = lex(text, scope.bindings);
+    const tokens = lex(text, scope.bindings, scope.leftOut);
     if (typeof tokens === "string") return this.problem(tokens);
     if (tokens.some((t) => t.t === "tup") && !this.isThreeLine(tokens, scope)) return this.problem("a point is two numbers here: (x, y)");
     const first = word(tokens[0]);
@@ -298,7 +300,7 @@ class Reader {
     const added = scope.bindings.has(name) ? 0 : 1;
     if (this.tooManyBindings(scope.bindings.size + added)) return;
     try {
-      scope.bindings.set(name, computed(text, scope.bindings));
+      scope.bindings.set(name, computed(text, scope.bindings, scope.leftOut));
     } catch (e) {
       this.problem((e as Error).message);
     }
@@ -551,13 +553,17 @@ class Reader {
     const at = atIndex < 0 ? undefined : tokens[atIndex + 1];
     if (atIndex >= 0 && (at?.t !== "pt" || tokens.length > atIndex + 2)) return this.problem("after a def's inputs only `at (x, y)` can follow");
     const bindings = new Map(scope.bindings);
+    const leftOut = new Set(scope.leftOut);
     def.params.forEach((p, k) => {
       const arg = args[k];
-      if (arg) bindings.set(p, arg);
+      if (arg) {
+        bindings.set(p, arg);
+        leftOut.delete(p);
+      } else if (!bindings.has(p)) leftOut.add(p);
     });
     if (this.tooManyBindings(bindings.size)) return;
     const full = scope.prefix + (name ?? this.autoName());
-    const inner: Scope = { prefix: `${full}.`, bindings, depth: scope.depth + 1, made: [], library: def.library };
+    const inner: Scope = { prefix: `${full}.`, bindings, depth: scope.depth + 1, made: [], library: def.library, leftOut };
     const line = this.line;
     // A library's lines are noted on the line that used its def, not on lines of the library's own text.
     const body = def.library ? def.body.map((l) => ({ ...l, line })) : def.body;

@@ -92,23 +92,44 @@ describe("the Sketchbook's sketches (SK10)", () => {
     expect(again.sketches.map((s) => [s.name, s.linked])).toEqual([["The sun", true], ["A cell", false], ["A cube", true]]);
   });
 
-  it("copies a goal's earlier replies in on its first read, once: a sketch taken out stays out", async () => {
+  it("copies a goal's earlier replies in on its first read, once, a lesson thrown away's too: a sketch taken out stays out", async () => {
     const goal = newGoal("Learn geometry");
     goalReply(goal.id, `${fenced(BROKEN)}\n\n${fenced(CUBE)}`, "2026-12-02T10:00:00Z");
     goalReply(goal.id, fenced(SUN), "2026-12-02T11:00:00Z", "user");
-    oldLessonReply(lesson(goal.id, "Angles", "discarded"), fenced(SUN), "2026-12-03T10:00:00Z");
+    const thrown = lesson(goal.id, "Angles", "discarded");
+    oldLessonReply(thrown, fenced(SUN), "2026-12-03T10:00:00Z");
     const active = lesson(goal.id, "Shapes", "active");
     oldLessonReply(active, fenced(CELL), "2026-12-03T12:00:00Z");
     spaceReply(goal.id, { sentences: [], dropped: 0, sketch: SUN }, "2026-12-04T10:00:00Z");
     spaceReply(goal.id, { sentences: [], dropped: 0, sketch: BROKEN }, "2026-12-04T11:00:00Z");
 
     const first = await book(goal.slug);
-    expect(first.sketches.map((s) => s.name)).toEqual(["The sun", "A cell", "A cube"]);
-    // A lesson not finished can't be read again yet: no link.
+    expect(first.sketches.map((s) => s.name)).toEqual(["The sun", "A cell", "The sun", "A cube"]);
+    // A lesson not finished can't be read again yet, and one thrown away can't be: no link (SK11: kept all the same).
     expect(first.sketches[1]).toMatchObject({ from: { kind: "lesson", sessionId: active, title: "Shapes" }, linked: false });
+    expect(first.sketches[2]).toMatchObject({ from: { kind: "lesson", sessionId: thrown, title: "Angles" }, linked: false });
     expect((await remove(goal.slug, first.sketches[0]!.id)).status).toBe(200);
-    expect((await book(goal.slug)).sketches.map((s) => s.name)).toEqual(["A cell", "A cube"]);
+    expect((await book(goal.slug)).sketches.map((s) => s.name)).toEqual(["A cell", "The sun", "A cube"]);
     expect((await remove(goal.slug, first.sketches[0]!.id)).status).toBe(404);
+  });
+
+  it("lists a reply's sketches in their order, newest reply first (SK11)", async () => {
+    const goal = newGoal("Learn order");
+    const session = lesson(goal.id, "Order", "done");
+    store.addTutorMessage(session, "assistant", `${fenced(SUN)}\n\n${fenced(CELL)}\n\n${fenced(CUBE)}`);
+    store.db.run("INSERT INTO tutor_messages (session_id, role, text, ts) VALUES (?, 'assistant', 'x', '2026-12-02T12:00:00Z')", session);
+    const later = store.db.get<{ id: number }>("SELECT max(id) AS id FROM tutor_messages")!.id;
+    store.db.run("INSERT INTO sketches (goal_id, kind, message_id, message_at, n, session_id, name, block) VALUES (?, 'lesson', ?, '2026-12-02T12:00:00Z', 0, ?, 'Later', ?)", goal.id, later, session, SUN);
+    expect((await book(goal.slug)).sketches.map((s) => s.name)).toEqual(["Later", "The sun", "A cell", "A cube"]);
+  });
+
+  it("copies earlier replies in before taking one out, so a sketch taken out before the first read stays out (SK11)", async () => {
+    const goal = newGoal("Learn first");
+    const session = lesson(goal.id, "First", "done");
+    store.addTutorMessage(session, "assistant", fenced(SUN));
+    const id = store.db.get<{ id: number }>("SELECT id FROM sketches WHERE goal_id = ?", goal.id)!.id;
+    expect((await remove(goal.slug, id)).status).toBe(200);
+    expect((await book(goal.slug)).sketches).toEqual([]);
   });
 
   it("keeps to the goal asked about, goes with it, and says when there is no such goal", async () => {
