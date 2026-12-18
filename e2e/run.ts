@@ -2997,9 +2997,34 @@ try {
     await page.getByRole("button", { name: "Build my roadmap" }).click();
     await page.getByText("Review your draft roadmap").waitFor({ timeout: 600_000 });
     await page.getByRole("button", { name: "Approve roadmap" }).first().click();
-    await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
-    log("geometry: roadmap planned and approved");
-    await page.getByRole("button", { name: "Start lesson" }).click();
+    await page.getByRole("button", { name: "Start lesson" }).first().waitFor({ timeout: 30_000 });
+    // The lesson is on a geometry concept: the first row about figures (the roadmap may open on arithmetic) that has
+    // practice (the planner gives some concepts none), built and started from its menu; else the one up next.
+    // Triangles and the like first: their lessons draw a figure more often than a perimeter's.
+    const shapes = [/triangle|parallelogram|trapez|pythagor/i, /rectangle|polygon|angle|perimeter|area|circle/i];
+    const rows = page.locator("ol.concepts > li");
+    const titles = await Promise.all((await rows.all()).map((row) => rowTitle(row)));
+    const order = shapes.flatMap((shape) => titles.flatMap((t, i) => (shape.test(t) ? [i] : [])));
+    let geometryRow = rows.first();
+    for (const i of new Set(order)) {
+      const row = rows.nth(i);
+      await row.getByRole("button", { name: /^More for / }).click();
+      await row.getByRole("menuitem").first().waitFor({ timeout: 5_000 });
+      const practises = await row.getByRole("menuitem", { name: /^Practice/ }).count();
+      await page.keyboard.press("Escape");
+      if (practises) {
+        geometryRow = row;
+        break;
+      }
+    }
+    const geometryConcept = await rowTitle(geometryRow);
+    log(`geometry: roadmap planned and approved; the lesson is on "${geometryConcept}"`);
+    const startHere = geometryRow.getByRole("button", { name: "Start lesson" });
+    if (await startHere.count()) await startHere.click();
+    else {
+      await geometryRow.getByRole("button", { name: /^More for / }).click();
+      await geometryRow.getByRole("menuitem", { name: /^Build and start now/ }).click();
+    }
     const built = page.locator(".queue-toast", { hasText: /Your lesson is ready|Your lesson couldn't be built/ });
     await built.waitFor({ timeout: 600_000 });
     if (await built.getByText("Your lesson couldn't be built").count()) throw new Error(`the geometry lesson wasn't built: ${await built.innerText()}`);
@@ -3051,40 +3076,48 @@ try {
       }
     }
     // GM2: practice on the concept; a problem may give a figure (the model's choice), never one to move.
-    // (Practice is in a row's menu (T4): the concept up next, which the goal's geometry makes a concept about it.)
+    // (Practice is in a row's menu (T4): the geometry concept the lesson was on.)
     await page.locator("nav").getByRole("button", { name: statement }).click();
-    const upNext = page.locator("ol.concepts > li").first();
-    await upNext.getByRole("button", { name: /^More for / }).click();
-    await upNext.getByRole("menuitem", { name: /^Practice/ }).click();
-    await page.getByRole("button", { name: "Make 5 problems" }).click();
-    await page.locator("article.item").first().waitFor({ timeout: 300_000 });
-    const problemFigure = page.locator("article.item img.drawing.geometry").first();
-    if (!(await problemFigure.waitFor({ timeout: 15_000 }).then(() => true, () => false))) {
-      log("geometry practice: no problem in this batch gives a figure (the model's choice)");
+    await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
+    const practiceRow = page.locator("ol.concepts > li", { hasText: geometryConcept }).first();
+    await practiceRow.getByRole("button", { name: /^More for / }).click();
+    const practiceItem = practiceRow.getByRole("menuitem", { name: /^Practice/ });
+    if (!(await practiceItem.waitFor({ timeout: 5_000 }).then(() => true, () => false))) {
+      // The planner gave none of the geometry concepts practice: what it wrote, not the app.
+      modelMiss(`geometry: "${geometryConcept}" has no practice (the planner gave it none)`);
+      await page.keyboard.press("Escape");
     } else {
-      if (await page.locator("article.item .figure-handle").count()) throw new Error("a practice problem's figure can be moved: moving it could give the answer away");
-      await problemFigure.scrollIntoViewIfNeeded();
-      await shot(page, "geometry-practice-figure");
-      log(`geometry practice: ${await page.locator("article.item img.drawing.geometry").count()} problem figure(s), none to move ("${((await problemFigure.getAttribute("alt")) ?? "").slice(0, 80)}")`);
-      // GM2: the phone gets the figure drawn by the computer, and shows it as a picture.
-      const [made] = await Promise.all([
-        page.waitForResponse((r) => /\/phone$/.test(new URL(r.url()).pathname) && r.request().method() === "POST", { timeout: 15_000 }),
-        page.getByRole("button", { name: "Answer on my phone" }).click(),
-      ]);
-      if (!made.ok()) throw new Error(`the practice page's phone link wasn't opened: ${made.status()} ${await made.text()}`);
-      const phoneUrl = ((await made.json()) as { url: string }).url;
-      const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true });
-      const phonePage = await phoneCtx.newPage();
-      await phonePage.goto(phoneUrl);
-      const onPhone = phonePage.locator(".phone-question img.drawing.geometry").first();
-      await onPhone.waitFor({ timeout: 30_000 });
-      await onPhone.scrollIntoViewIfNeeded();
-      await shot(phonePage, "geometry-phone-figure");
-      log(`geometry on the phone: ${await phonePage.locator(".phone-question img.drawing.geometry").count()} figure(s) as pictures`);
-      await phoneCtx.close();
-      await page.locator(".phone-link").getByRole("button", { name: "Stop the link" }).click();
+      await practiceItem.click();
+      await page.getByRole("button", { name: "Make 5 problems" }).click();
+      await page.locator("article.item").first().waitFor({ timeout: 300_000 });
+      const problemFigure = page.locator("article.item img.drawing.geometry").first();
+      if (!(await problemFigure.waitFor({ timeout: 15_000 }).then(() => true, () => false))) {
+        log("geometry practice: no problem in this batch gives a figure (the model's choice)");
+      } else {
+        if (await page.locator("article.item .figure-handle").count()) throw new Error("a practice problem's figure can be moved: moving it could give the answer away");
+        await problemFigure.scrollIntoViewIfNeeded();
+        await shot(page, "geometry-practice-figure");
+        log(`geometry practice: ${await page.locator("article.item img.drawing.geometry").count()} problem figure(s), none to move ("${((await problemFigure.getAttribute("alt")) ?? "").slice(0, 80)}")`);
+        // GM2: the phone gets the figure drawn by the computer, and shows it as a picture.
+        const [made] = await Promise.all([
+          page.waitForResponse((r) => /\/phone$/.test(new URL(r.url()).pathname) && r.request().method() === "POST", { timeout: 15_000 }),
+          page.getByRole("button", { name: "Answer on my phone" }).click(),
+        ]);
+        if (!made.ok()) throw new Error(`the practice page's phone link wasn't opened: ${made.status()} ${await made.text()}`);
+        const phoneUrl = ((await made.json()) as { url: string }).url;
+        const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true });
+        const phonePage = await phoneCtx.newPage();
+        await phonePage.goto(phoneUrl);
+        const onPhone = phonePage.locator(".phone-question img.drawing.geometry").first();
+        await onPhone.waitFor({ timeout: 30_000 });
+        await onPhone.scrollIntoViewIfNeeded();
+        await shot(phonePage, "geometry-phone-figure");
+        log(`geometry on the phone: ${await phonePage.locator(".phone-question img.drawing.geometry").count()} figure(s) as pictures`);
+        await phoneCtx.close();
+        await page.locator(".phone-link").getByRole("button", { name: "Stop the link" }).click();
+      }
+      await page.getByRole("button", { name: /^← / }).first().click();
     }
-    await page.getByRole("button", { name: /^← / }).first().click();
   }
 
   // Research space (D66): a space is the document itself, read with the tutor and the notebook beside
@@ -3236,7 +3269,7 @@ try {
     // A passage selected in the document goes to the tutor: "Explain simply" asks at once, and the turn shows the passage.
     await room.locator(".reader-body p", { hasText: "how the hippocampus replays the day during slow-wave sleep, paragraph 2" }).click({ clickCount: 3 });
     // It asks at once, so it says what a question costs.
-    await page.locator(".ask-selection .ask-cost").waitFor({ timeout: 10_000 });
+    await page.locator(".ask-selection .ask-cost").first().waitFor({ timeout: 10_000 });
     await shot(page, "15d-space-selection");
     await page.locator(".ask-selection").getByRole("button", { name: /Explain simply/ }).click();
     await tutor.locator(".bubble.user blockquote", { hasText: "how the hippocampus replays" }).waitFor({ timeout: 10_000 });
