@@ -5,21 +5,168 @@ import { join } from "node:path";
 import type { Model } from "@openclaw/ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
-import { PROSE_STAYS } from "../library/copy-changes.ts";
 import { copyVersion } from "../library/copy-history.ts";
 import { keptChanges, replayPlan } from "../library/copy-replay.ts";
-import { getSnapshot, type Block } from "../library/reader.ts";
-import type { StreamEvent, Streamer } from "../models/runtime.ts";
+import { getSnapshot, type Block, type Snapshot } from "../library/reader.ts";
+import { resolveProvider } from "../models/providers.ts";
+import { CancelledError, type StreamEvent, type Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
-import { Store } from "../state/store.ts";
-import { REQUEST_SYSTEM, REQUEST_WORDS, type ChatProposal } from "./change-request.ts";
-import { CLEAN_UP_CALLS, CLEAN_UP_DEFAULT, CleanUps, cleanUpsOf, COPY_CHANGED, KEPT_MS, READY_OUTDATED } from "./clean-up.ts";
-import { tokensOf } from "./copy.ts";
-import { FIX_SYSTEM } from "./fix-text.ts";
+import { Store, type Goal } from "../state/store.ts";
+import { callSize, cutReply, HOSTED_CALL, LOCAL_CALL, proposeInParts, REQUEST_WORDS, requestCalls, requestParts, requestScope, TOO_LONG, type CallSize } from "./change-request.ts";
+import { CLEAN_UP_DEFAULT, CLEAN_UP_THIS_COPY, isGeneralCleanUp } from "./clean-up.ts";
 
-// The whole copy cleaned up, and a new copy (RT4, D138): a clean-up runs in the background, part by part, and proposes
-// its changes together, made on a click; a new copy is offered the old copy's changes that still fit.
+// A clean-up asked of the tutor, in one call (RT5, D138); and a new copy offered the old copy's changes that still fit
+// (RT4).
+
+/** A copy of `n` sections, each a heading and a paragraph of about 60 words. */
+function sectionBlocks(n: number): Block[] {
+  const paragraph = (i: number) => `Paragraph ${i + 1} ${"of the text, long enough to read as one paragraph of a real document about sleep and memory. ".repeat(4).trim()}`;
+  return Array.from({ length: n }, (_, i): Block[] => [{ type: "heading", text: `Part ${i + 1}` }, { type: "paragraph", text: paragraph(i) }]).flat();
+}
+const wordCount = (blocks: Block[]) => blocks.reduce((n, b) => n + b.text.split(/\s+/).length, 0);
+const snapshotOf = (blocks: Block[]) => ({ sourceId: 1, title: "Sleep and memory", blocks }) as unknown as Snapshot;
+const goal = { language: "en" } as Goal;
+const hosted = ConfigSchema.parse({ models: { primary: "anthropic/test" } });
+const resolve = async () => ({ provider: resolveProvider("anthropic")!, modelId: "test", apiKey: "key" });
+
+/** A faked hosted model: each call's prompt, and its reply as text, cut off at its length when `cut` says so. */
+function fakeModel(answer: (prompt: string, call: number) => { text: string; cut?: boolean }, wait?: Promise<void>) {
+  const prompts: string[] = [];
+  const streamer: Streamer = {
+    streamSimple: (_model: Model, ctx) =>
+      (async function* (): AsyncGenerator<StreamEvent> {
+        const content = ctx.messages[0]!.content;
+        const prompt = typeof content === "string" ? content : "";
+        prompts.push(prompt);
+        if (wait) await wait;
+        const { text, cut } = answer(prompt, prompts.length);
+        yield { type: "text_delta", delta: text };
+        yield { type: "done", reason: cut ? "length" : "stop" };
+      })(),
+  };
+  return { prompts, streamer };
+}
+const replyText = (value: unknown) => "```json\n" + JSON.stringify(value) + "\n```";
+const blocksIn = (prompt: string) => [...prompt.matchAll(/<<<block (\d+) /g)].map((m) => Number(m[1]));
+const asked = (blocks: Block[], request: string) => ({ ...requestScope(blocks, "Sleep and memory", { request, at: null }), request, leavesAuthorText: false });
+
+describe("a clean-up asked of the tutor (RT5)", () => {
+  it("asks only how the copy was read, never for the author's own text to change", () => {
+    for (const kind of ["page furniture", "split", "tables", "characters", "wrong kind"]) expect(CLEAN_UP_DEFAULT).toContain(kind);
+    expect(CLEAN_UP_DEFAULT).toMatch(/Leave the author's own text as it is/);
+    expect(CLEAN_UP_DEFAULT).not.toMatch(/translat|summar|rewrit|reword|shorten|simplif|keep only|correct the author|fix the author|style|grammar|typo/i);
+    expect(CLEAN_UP_DEFAULT.length).toBeLessThanOrEqual(REQUEST_WORDS);
+  });
+
+  it("knows a clean-up asked in general from one that says what to clean, or a question", () => {
+    for (const general of [CLEAN_UP_THIS_COPY, "clean up this copy", "Tidy this up", "please clean up the text", "can you tidy up section 3?", "clean section 2", "Clean it up, please", "cleanup"]) {
+      expect(isGeneralCleanUp(general), general).toBe(true);
+    }
+    for (const other of ["remove the Persian", "clean up the tables in section 2", "what is clean energy?", "Is this text clean?", "How did they clean the data?", "tidy up the argument", "fix the copy", ""]) {
+      expect(isGeneralCleanUp(other), other).toBe(false);
+    }
+  });
+
+  it("sends a 12,000-word copy of 193 sections in one call, and estimates one", async () => {
+    const blocks = sectionBlocks(193);
+    expect(wordCount(blocks)).toBeGreaterThan(12_000);
+    expect(callSize(hosted)).toEqual(HOSTED_CALL);
+    expect(callSize(ConfigSchema.parse({ models: { primary: "ollama/test" } }))).toEqual(LOCAL_CALL);
+    const { scope, parts } = requestCalls(goal, blocks, "Sleep and memory", { request: CLEAN_UP_THIS_COPY, at: null }, HOSTED_CALL);
+    expect(scope).toBe("the whole copy");
+    expect(parts).toHaveLength(1);
+    expect(parts[0]!.output).toBeLessThanOrEqual(HOSTED_CALL.replyTokens);
+
+    const model = fakeModel(() => ({ text: replyText({ reason: "Nothing to clean.", ops: [{ op: "retype", block: 1, to: "quote" }, { op: "retype", block: 385, to: "quote" }] }) }));
+    const proposal = await proposeInParts({ streamer: model.streamer, config: hosted, resolve }, goal, snapshotOf(blocks), asked(blocks, CLEAN_UP_DEFAULT), HOSTED_CALL);
+    expect(model.prompts).toHaveLength(1);
+    expect(blocksIn(model.prompts[0]!)).toEqual(blocks.map((_, i) => i));
+    expect(proposal.ops).toHaveLength(2);
+    // Each changed passage on its own, a section each.
+    expect(proposal.parts).toHaveLength(2);
+  });
+
+  it("splits only past what one call holds, never section by section", async () => {
+    const blocks = sectionBlocks(193);
+    const small: CallSize = { copyTokens: 8_000, replyTokens: 4_000 };
+    const { parts } = requestParts(blocks, requestScope(blocks, "Sleep and memory", { request: "", at: null }).ranges, small.copyTokens);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.length).toBeLessThan(10);
+    // Every block in one part, in order.
+    const all = parts.flat().flatMap((run) => Array.from({ length: run.to - run.from + 1 }, (_, k) => run.from + k));
+    expect(all).toEqual(blocks.map((_, i) => i));
+    const model = fakeModel(() => ({ text: replyText({ reason: "Nothing.", ops: [] }) }));
+    await proposeInParts({ streamer: model.streamer, config: hosted, resolve }, goal, snapshotOf(blocks), asked(blocks, "keep only the English"), small);
+    expect(model.prompts).toHaveLength(parts.length);
+  });
+
+  it("refuses a copy that needs more calls than a request may make, before any call", async () => {
+    const blocks = sectionBlocks(193);
+    const model = fakeModel(() => ({ text: replyText({ reason: "Nothing.", ops: [] }) }));
+    const tiny: CallSize = { copyTokens: 150, replyTokens: 100 };
+    await expect(proposeInParts({ streamer: model.streamer, config: hosted, resolve }, goal, snapshotOf(blocks), asked(blocks, "keep only the English"), tiny)).rejects.toThrow(TOO_LONG);
+    expect(model.prompts).toHaveLength(0);
+  });
+
+  it("asks once more from where a reply cut off at its length stopped", async () => {
+    const blocks = sectionBlocks(10);
+    const model = fakeModel((_prompt, call) => {
+      if (call === 1) return { text: '```json\n{"reason": "Every paragraph is a quote.", "ops": [{"op": "retype", "block": 1, "to": "quote"}, {"op": "retype", "block": 3, "to": "quote"}, {"op": "retype", "block": 5, "to": "quote"}, {"op": "retype", "blo', cut: true };
+      return { text: replyText({ reason: "And the rest.", ops: [5, 7, 9].map((block) => ({ op: "retype", block, to: "quote" })) }) };
+    });
+    const proposal = await proposeInParts({ streamer: model.streamer, config: hosted, resolve }, goal, snapshotOf(blocks), asked(blocks, "make every paragraph a quote"), HOSTED_CALL);
+    expect(model.prompts).toHaveLength(2);
+    // The rest, from the block it stopped at: what was before it isn't asked again.
+    expect(blocksIn(model.prompts[1]!)[0]).toBe(5);
+    expect(blocksIn(model.prompts[1]!)).not.toContain(3);
+    expect(proposal.ops.map((op) => ("block" in op ? op.block : -1))).toEqual([1, 3, 5, 7, 9]);
+    expect(proposal.missed).toBeNull();
+    expect(proposal.reason).toBe("Every paragraph is a quote.");
+  });
+
+  it("says what a reply cut off twice didn't reach", async () => {
+    const blocks = sectionBlocks(10);
+    const cutAfter = (first: number) => `{"reason": "Quotes.", "ops": [{"op": "retype", "block": ${first}, "to": "quote"}, {"op": "retype", "block": ${first + 2}, "to": "quote"}, {"op": "ret`;
+    const model = fakeModel((_prompt, call) => ({ text: cutAfter(call === 1 ? 1 : 5), cut: true }));
+    const proposal = await proposeInParts({ streamer: model.streamer, config: hosted, resolve }, goal, snapshotOf(blocks), asked(blocks, "make every paragraph a quote"), HOSTED_CALL);
+    expect(model.prompts).toHaveLength(2);
+    expect(proposal.ops.map((op) => ("block" in op ? op.block : -1))).toEqual([1, 5]);
+    expect(proposal.missed).toBe("Part of the copy wasn't read (blocks 7 to 19); ask again for it.");
+  });
+
+  it("reads what a cut-off reply holds whole, and nothing from one cut before its first operation", () => {
+    expect(cutReply('{"reason": "A \\"quote\\" here.", "ops": [{"op": "take_out", "block": 2, "text": "a } and a ]"}, {"op": "remo')).toEqual({ reason: 'A "quote" here.', ops: [{ op: "take_out", block: 2, text: "a } and a ]" }] });
+    expect(cutReply('{"reason": "Something', )).toBeNull();
+    expect(cutReply('{"reason": "Nothing.", "ops": [{"op": "rem')).toBeNull();
+  });
+
+  it("is stopped by its signal: no call starts after", async () => {
+    const blocks = sectionBlocks(193);
+    let open = () => {};
+    const model = fakeModel(() => ({ text: replyText({ reason: "Nothing.", ops: [] }) }), new Promise<void>((resolve) => (open = resolve)));
+    const stop = new AbortController();
+    const running = proposeInParts({ streamer: model.streamer, config: hosted, resolve, signal: stop.signal }, goal, snapshotOf(blocks), asked(blocks, "keep only the English"), { copyTokens: 2_000, replyTokens: 1_000 });
+    await new Promise((r) => setTimeout(r, 10));
+    const started = model.prompts.length;
+    expect(started).toBeLessThanOrEqual(3);
+    stop.abort();
+    open();
+    await expect(running).rejects.toBeInstanceOf(CancelledError);
+    expect(model.prompts).toHaveLength(started);
+  });
+});
+
+let home: string;
+let store: Store;
+let server: Server;
+let base: string;
+let prompts: string[];
+/** The faked model: its reply to each prompt. */
+let reply: (prompt: string) => unknown;
+const json = { "content-type": "application/json" };
+const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", headers: json, body: JSON.stringify(body) });
+const del = (path: string) => fetch(`${base}${path}`, { method: "DELETE", headers: json, body: "{}" });
 
 /** A copy read from a PDF: a running head at the start of two paragraphs, a word split at a line end, a page number. */
 const PAGE = [
@@ -33,26 +180,12 @@ const PAGE = [
   "The rest of the paper explains the method at length, so that there is enough text here to make a space from it.",
 ].join("\n\n");
 
-let home: string;
-let store: Store;
-let server: Server;
-let base: string;
-let prompts: string[];
-/** The faked model: its reply to each prompt. */
-let reply: (prompt: string) => unknown;
-/** While set, every call waits for it before replying: a clean-up can be seen running. */
-let gate: Promise<void> | null;
-const json = { "content-type": "application/json" };
-const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", headers: json, body: JSON.stringify(body) });
-const del = (path: string) => fetch(`${base}${path}`, { method: "DELETE", headers: json, body: "{}" });
-
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "om-clean-up-"));
   await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
   store = new Store(statePath(home));
   store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 120 }] });
   prompts = [];
-  gate = null;
   reply = () => ({ reason: "Nothing here.", ops: [] });
   const streamer: Streamer = {
     streamSimple: (_model: Model, ctx) =>
@@ -60,7 +193,6 @@ beforeEach(async () => {
         const content = ctx.messages[0]!.content;
         const prompt = typeof content === "string" ? content : "";
         prompts.push(prompt);
-        if (gate) await gate;
         const answer = reply(prompt);
         yield { type: "text_delta", delta: typeof answer === "string" ? answer : JSON.stringify(answer) };
         yield { type: "done", reason: "stop" };
@@ -84,321 +216,6 @@ async function space(text = PAGE): Promise<{ slug: string; sourceId: number }> {
 }
 
 const changesOf = async (sourceId: number) => (await fetch(`${base}/api/library/${sourceId}/changes`)).json();
-const statusOf = async (sourceId: number) => (await (await fetch(`${base}/api/library/${sourceId}/changes/clean-up`)).json()).cleanUp;
-const offerFor = async (sourceId: number, instructions: string) =>
-  (await (await fetch(`${base}/api/library/${sourceId}/changes/clean-up/estimate?instructions=${encodeURIComponent(instructions)}`)).json()).offer;
-
-/** A copy of `n` sections, each a heading and a paragraph: a part each. */
-const sections = (n: number, words = "of the text, long enough to read as one paragraph of a real document about sleep.") =>
-  Array.from({ length: n }, (_, i) => `# Part ${i + 1}\n\nParagraph ${i + 1} ${words}`).join("\n\n");
-
-const requestOfferFor = async (sourceId: number, request: string) =>
-  (await (await fetch(`${base}/api/library/${sourceId}/changes/estimate?request=${encodeURIComponent(request)}`)).json()).offer.estimate;
-
-/** Wait until the clean-up is no longer running. */
-async function finished(sourceId: number) {
-  for (let i = 0; i < 100; i++) {
-    const status = await statusOf(sourceId);
-    if (status?.state !== "running") return status;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-  throw new Error("The clean-up didn't finish.");
-}
-
-/** A gate the faked model waits at, and the way to open it. */
-function closeGate(): () => void {
-  let open = () => {};
-  gate = new Promise<void>((resolve) => (open = resolve));
-  return () => {
-    gate = null;
-    open();
-  };
-}
-
-/** What the tutor proposes for a clean-up of PAGE: the running heads, the page number and the split word; and one that changes the author's words. */
-function cleanUpReply(prompt: string) {
-  if (!prompt.includes("<<<block 1 ")) return { reason: "Nothing to clean here.", ops: [] };
-  return {
-    reason: "Running heads, a page number and a split word came in with the text.",
-    ops: [
-      { op: "take_out", block: 1, text: "Journal of Sleep 12" },
-      { op: "take_out", block: 2, text: "Journal of Sleep 12" },
-      { op: "join", block: 3, word: "exam- ple" },
-      { op: "remove", block: 4 },
-      { op: "take_out", block: 3, text: "and it held a week later" },
-    ],
-  };
-}
-
-describe("Clean up this copy (RT4)", () => {
-  it("asks only how the copy was read, never for the author's own text to change", () => {
-    for (const kind of ["page furniture", "split", "tables", "characters", "wrong kind"]) expect(CLEAN_UP_DEFAULT).toContain(kind);
-    expect(CLEAN_UP_DEFAULT).toMatch(/Leave the author's own text as it is/);
-    expect(CLEAN_UP_DEFAULT).not.toMatch(/translat|summar|rewrit|reword|shorten|simplif|keep only|correct the author|fix the author|style|grammar|typo/i);
-    expect(CLEAN_UP_DEFAULT.length).toBeLessThanOrEqual(REQUEST_WORDS);
-  });
-
-  it("is offered on the copy with its estimate, for the whole copy, or for what the learner says", async () => {
-    const { sourceId } = await space();
-    const got = await changesOf(sourceId);
-    expect(got.cleanUp.status).toBeNull();
-    expect(got.cleanUp.offer).toMatchObject({ calls: 2, scope: "the whole copy", tooLong: false, estimate: { models: { tutor: "ollama/test" } } });
-    expect(got.cleanUp.offer.estimate.tokens[0]).toBeGreaterThan(0);
-    // What to clean, said: a section named is all it asks of.
-    expect(await offerFor(sourceId, "only the page furniture in section 2")).toMatchObject({ calls: 1, scope: "section 2, “Method”" });
-    expect(await offerFor(sourceId, "only the page furniture")).toMatchObject({ calls: 2, scope: "the whole copy" });
-  });
-
-  it("asks the whole copy with the default words even when a heading has the same words", async () => {
-    const { sourceId } = await space(PAGE.replace("# Method", "# Tables and page furniture"));
-    expect((await changesOf(sourceId)).cleanUp.offer).toMatchObject({ calls: 2, scope: "the whole copy" });
-  });
-
-  it("runs in the background with its progress, proposes the changes together, and changes nothing until Make it", async () => {
-    const { sourceId } = await space();
-    const before = getSnapshot(store, sourceId)!.blocks;
-    reply = cleanUpReply;
-    const open = closeGate();
-    const started = await post(`/api/library/${sourceId}/changes/clean-up`, {});
-    expect(started.status).toBe(202);
-    expect((await started.json()).cleanUp).toMatchObject({ state: "running", done: 0, instructions: null });
-    // Another while it runs is refused.
-    expect((await post(`/api/library/${sourceId}/changes/clean-up`, {})).status).toBe(409);
-    open();
-    const ready = await finished(sourceId);
-    expect(ready.state).toBe("ready");
-    // Every part was asked, with the default words, fenced as the learner's request.
-    expect(prompts).toHaveLength(2);
-    for (const prompt of prompts) expect(prompt).toContain(`<<<request\n${CLEAN_UP_DEFAULT}\nrequest>>>`);
-    const { proposal } = ready;
-    expect(proposal.scope).toBe("the whole copy");
-    expect(proposal.ops).toHaveLength(4);
-    expect(proposal.summary).toContain("takes out 1 paragraph");
-    // The author's words stay: that one is refused, with why.
-    expect(proposal.outcomes.find((o: { refused: string | null }) => o.refused)).toBeTruthy();
-    // Nothing changed yet; the copy's line knows it is ready.
-    expect(getSnapshot(store, sourceId)!.blocks).toEqual(before);
-    expect((await changesOf(sourceId)).cleanUp.status.state).toBe("ready");
-
-    const made = await post(`/api/library/${sourceId}/changes`, { ops: proposal.ops, version: proposal.version });
-    expect(made.status).toBe(200);
-    const texts = getSnapshot(store, sourceId)!.blocks.map((b) => b.text);
-    expect(texts.join("\n")).not.toContain("Journal of Sleep 12");
-    expect(texts.join("\n")).toContain("a second example of the test");
-    expect(texts).not.toContain("Page 3");
-    // Made: it is no longer offered.
-    expect(await statusOf(sourceId)).toBeNull();
-  });
-
-  it("stops further calls on Cancel, and proposes nothing", async () => {
-    const { sourceId } = await space(sections(12));
-    const open = closeGate();
-    await post(`/api/library/${sourceId}/changes/clean-up`, { instructions: "only the page furniture" });
-    const running = await statusOf(sourceId);
-    expect(running).toMatchObject({ state: "running", instructions: "only the page furniture" });
-    await new Promise((r) => setTimeout(r, 20));
-    const asked = prompts.length;
-    expect(asked).toBeLessThanOrEqual(3);
-    expect((await del(`/api/library/${sourceId}/changes/clean-up`)).status).toBe(200);
-    open();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(prompts).toHaveLength(asked);
-    expect(await statusOf(sourceId)).toBeNull();
-  });
-
-  it("shows how far it is: parts done, of how many", async () => {
-    const { sourceId } = await space(sections(6));
-    const open = closeGate();
-    await post(`/api/library/${sourceId}/changes/clean-up`, {});
-    await new Promise((r) => setTimeout(r, 20));
-    // Three asked at once, none answered yet.
-    expect(prompts).toHaveLength(3);
-    expect(await statusOf(sourceId)).toMatchObject({ state: "running", done: 0, total: 6 });
-    open();
-    const seen = new Set<string>();
-    for (let i = 0; i < 100; i++) {
-      const status = await statusOf(sourceId);
-      if (status.state !== "running") break;
-      if (status.total) seen.add(`${status.done}/${status.total}`);
-      await new Promise((r) => setTimeout(r, 1));
-    }
-    for (const step of seen) expect(step).toMatch(/^\d\/6$/);
-    expect((await statusOf(sourceId)).state).toBe("ready");
-  });
-
-  it("isn't made on a copy changed since it was proposed", async () => {
-    const { sourceId } = await space();
-    reply = cleanUpReply;
-    await post(`/api/library/${sourceId}/changes/clean-up`, {});
-    const { proposal } = await finished(sourceId);
-    // Changed elsewhere first: the page number taken out.
-    await post(`/api/library/${sourceId}/changes`, { ops: [{ op: "remove", block: 4 }], version: proposal.version });
-    const late = await post(`/api/library/${sourceId}/changes`, { ops: proposal.ops, version: proposal.version });
-    expect(late.status).toBe(409);
-    // It says so once, then is no longer offered: it was for the copy before.
-    expect(await statusOf(sourceId)).toEqual({ state: "failed", error: READY_OUTDATED, instructions: null });
-    expect(await statusOf(sourceId)).toBeNull();
-  });
-
-  it("keeps the parts already answered when the model fails on one, and says which blocks weren't read", async () => {
-    const { sourceId } = await space(sections(4));
-    reply = (prompt) => {
-      if (prompt.includes("<<<block 0 ")) throw new Error("The model is overloaded");
-      const block = Number(/<<<block (\d+) paragraph/.exec(prompt)![1]);
-      return { reason: "A page number.", ops: [{ op: "split", block, startsWith: "of the text" }] };
-    };
-    await post(`/api/library/${sourceId}/changes/clean-up`, {});
-    const ready = await finished(sourceId);
-    expect(ready.state).toBe("ready");
-    expect(prompts.length).toBeGreaterThanOrEqual(4);
-    expect(ready.proposal.ops).toHaveLength(3);
-    expect(ready.proposal.missed).toBe("Part of the copy wasn't read (blocks 0 to 1); ask again for it.");
-  });
-
-  it("stops when the copy is changed while it runs, and says so", async () => {
-    const { sourceId } = await space(sections(12));
-    const open = closeGate();
-    await post(`/api/library/${sourceId}/changes/clean-up`, {});
-    await new Promise((r) => setTimeout(r, 20));
-    const asked = prompts.length;
-    const version = copyVersion(getSnapshot(store, sourceId)!.blocks);
-    expect((await post(`/api/library/${sourceId}/changes`, { ops: [{ op: "split", block: 1, startsWith: "of the text" }], version })).status).toBe(200);
-    expect(await statusOf(sourceId)).toEqual({ state: "failed", error: COPY_CHANGED, instructions: null });
-    open();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(prompts).toHaveLength(asked);
-    // It stays said until closed.
-    expect((await statusOf(sourceId)).error).toBe(COPY_CHANGED);
-  });
-
-  it("stops when a new copy is saved while it runs", async () => {
-    const { sourceId } = await space(sections(12));
-    const open = closeGate();
-    await post(`/api/library/${sourceId}/changes/clean-up`, {});
-    await new Promise((r) => setTimeout(r, 20));
-    const asked = prompts.length;
-    expect((await post(`/api/library/${sourceId}/snapshot`, { text: sections(13) })).status).toBe(200);
-    expect((await statusOf(sourceId)).error).toBe(COPY_CHANGED);
-    open();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(prompts).toHaveLength(asked);
-  });
-
-  it("goes with its source: deleted while it runs, no call starts after, and the job is gone", async () => {
-    const { sourceId } = await space(sections(12));
-    const open = closeGate();
-    await post(`/api/library/${sourceId}/changes/clean-up`, {});
-    await new Promise((r) => setTimeout(r, 20));
-    const asked = prompts.length;
-    expect((await post(`/api/library/${sourceId}/delete`, {})).status).toBe(200);
-    open();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(prompts).toHaveLength(asked);
-    expect(cleanUpsOf(store).status(sourceId)).toBeNull();
-    // Cancel is still answered for a source that is gone.
-    expect((await del(`/api/library/${sourceId}/changes/clean-up`)).status).toBe(200);
-  });
-
-  it("isn't shown on a new source given the number of a deleted one", async () => {
-    const { sourceId } = await space(sections(12));
-    const open = closeGate();
-    await post(`/api/library/${sourceId}/changes/clean-up`, {});
-    await new Promise((r) => setTimeout(r, 20));
-    // Gone without the route that stops it (a goal deleted with its sources), and its number given again.
-    store.db.run("DELETE FROM library_sources WHERE id = ?", sourceId);
-    await new Promise((r) => setTimeout(r, 5));
-    const again = await space(sections(12));
-    expect(again.sourceId).toBe(sourceId);
-    expect(await statusOf(sourceId)).toBeNull();
-    const asked = prompts.length;
-    open();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(prompts).toHaveLength(asked);
-  });
-
-  it("lets go of a clean-up ready or failed an hour after", async () => {
-    const cleanUps = new CleanUps();
-    const copy = { source: "goal:1", version: "v1" };
-    const proposal = { version: "v1", ops: [] } as unknown as ChatProposal;
-    cleanUps.start(1, () => copy, null, async () => proposal, () => "failed", 0);
-    await new Promise((r) => setTimeout(r, 1));
-    const ready = cleanUps.status(1, Date.now());
-    expect(ready?.state).toBe("ready");
-    expect(cleanUps.status(1, Date.now() + KEPT_MS + 1000)).toBeNull();
-  });
-
-  it("asked in general, takes out page furniture but never the author's sentences or paragraphs", async () => {
-    const { sourceId } = await space(PAGE.replace("Page 3", "Advertisement"));
-    reply = (prompt) => {
-      if (!prompt.includes("<<<block 1 ")) return { reason: "Nothing.", ops: [{ op: "remove", block: 6 }] };
-      return { reason: "Furniture, and text I'd drop.", ops: [{ op: "remove", block: 4 }, { op: "remove_sentence", block: 1, sentence: "It also helps mood." }] };
-    };
-    await post(`/api/library/${sourceId}/changes/clean-up`, {});
-    const { proposal } = await finished(sourceId);
-    expect(proposal.ops).toEqual([{ op: "remove", block: 4 }]);
-    const refused = proposal.outcomes.filter((o: { refused: string | null }) => o.refused === PROSE_STAYS);
-    expect(refused).toHaveLength(2);
-    expect(PROSE_STAYS).toBe("A clean-up leaves the author's sentences; ask for this in chat to take it out.");
-    expect(proposal.authorText).toEqual([]);
-  });
-
-  it("takes out the author's text when the learner says so, and lists it first", async () => {
-    const { sourceId } = await space();
-    reply = (prompt) => (prompt.includes("<<<block 6 ") ? { reason: "As asked.", ops: [{ op: "remove", block: 6 }] } : { reason: "Nothing.", ops: [] });
-    await post(`/api/library/${sourceId}/changes/clean-up`, { instructions: "drop the paragraph about the twenty-four people" });
-    const { proposal } = await finished(sourceId);
-    expect(proposal.ops).toEqual([{ op: "remove", block: 6 }]);
-    expect(proposal.authorText).toEqual(["Twenty-four people learned word pairs in the evening and were tested the next morning after a night of sleep."]);
-  });
-
-  it("lists the author's own text taken out in every proposal: Fix the text and a request in chat", async () => {
-    const { sourceId } = await space();
-    reply = () => ({ reason: "As asked.", ops: [{ op: "remove_sentence", block: 1, sentence: "It also helps mood." }, { op: "remove", block: 4 }] });
-    const fixed = (await (await post(`/api/library/${sourceId}/changes/propose`, { from: 1, to: 4 })).json()).proposal;
-    expect(fixed.ops).toHaveLength(2);
-    // The page number is furniture, not the author's.
-    expect(fixed.authorText).toEqual(["It also helps mood."]);
-    const asked = (await (await post(`/api/library/${sourceId}/changes/request`, { request: "drop the sentence about mood" })).json()).proposal;
-    expect(asked.authorText).toEqual(["It also helps mood."]);
-  });
-
-  it("isn't inflated by the tutor's own questions in its estimate, nor is Fix the text's", async () => {
-    const { sourceId } = await space();
-    const first = await changesOf(sourceId);
-    const before = { cleanUp: first.cleanUp.offer.estimate, fix: first.fix.estimate, request: await requestOfferFor(sourceId, "keep only the English") };
-    // The tutor's questions carry the whole copy, cached: many of them, large.
-    for (let i = 0; i < 6; i++) {
-      store.db.run(
-        "INSERT INTO model_calls (ts, purpose, role, provider, model, input, output, cache_read, duration_ms, status) VALUES (?, 'tutor', 'tutor', 'ollama', 'test', 60000, 900, 40000, 1000, 'ok')",
-        new Date().toISOString(),
-      );
-    }
-    const after = await changesOf(sourceId);
-    expect(after.cleanUp.offer.estimate).toEqual(before.cleanUp);
-    // Fix the text too: priced from its own prompt, the instructions with a selection at its longest.
-    expect(after.fix.estimate).toEqual(before.fix);
-    expect(before.fix.tokens[0]).toBeGreaterThan(tokensOf(FIX_SYSTEM));
-    expect(await requestOfferFor(sourceId, "keep only the English")).toEqual(before.request);
-    // Each part is priced from its own prompt: the instructions, its blocks and the request.
-    expect(before.cleanUp.tokens[0]).toBeGreaterThan(tokensOf(REQUEST_SYSTEM));
-  });
-
-  it("isn't started for a copy that needs more calls than a clean-up may make", async () => {
-    const { sourceId } = await space(sections(CLEAN_UP_CALLS + 20, "of the text."));
-    const offer = (await changesOf(sourceId)).cleanUp.offer;
-    expect(offer).toMatchObject({ tooLong: true, estimate: null });
-    expect(offer.calls).toBeGreaterThan(CLEAN_UP_CALLS);
-    expect((await post(`/api/library/${sourceId}/changes/clean-up`, {})).status).toBe(400);
-    expect(prompts).toHaveLength(0);
-  });
-
-  it("is a research space's only, and needs a model", async () => {
-    const { sourceId } = await space();
-    await saveConfig(ConfigSchema.parse({ models: {} }), home);
-    expect((await changesOf(sourceId)).cleanUp.offer).toBeNull();
-    expect((await post(`/api/library/${sourceId}/changes/clean-up`, {})).status).toBe(409);
-  });
-});
 
 /** The new copy of PAGE: the same, but a paragraph reworded by the author and a block put between two that were merged. */
 const NEW_PAGE = [

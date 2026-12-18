@@ -5,7 +5,7 @@ import { getChangeOffer, requestCopyChange, undoAllCopyChanges, type ChangeOffer
 import { ConfirmButton } from "./Confirm.tsx";
 import { BeforeTip, ChangeMark, ChangesList, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
 import { ChangesLine, FixProposalView } from "./FixText.tsx";
-import { asksForChange, ChangeOfferRow } from "./SpaceTutor.tsx";
+import { asksForChange, ChangeOfferRow, ChangeTurn, sendsAsChange } from "./SpaceTutor.tsx";
 
 // A changed copy (RT3): changes asked for in the conversation, the margin marks, highlights found again, the list of changes.
 
@@ -30,6 +30,14 @@ describe("a change asked for in the conversation", () => {
       "Please take out the cookie line",
       "put the methods after the results",
       "In section 2, merge the two paragraphs cut in half",
+      // A clean-up (RT5).
+      "Clean up this copy",
+      "clean up the tables in section 2",
+      "tidy this up",
+      "Tidy up.",
+      "clean section 2",
+      "remove the Persian",
+      "please clean the text",
     ];
     for (const asked of changes) expect(asksForChange(asked), asked).toBe(true);
     // About the reading, not asking to change it: a change word inside a question, or anywhere but at the start.
@@ -48,27 +56,39 @@ describe("a change asked for in the conversation", () => {
       "Why did participants move to the city?",
       "What is a split-brain patient?",
       "How does sleep make memories stick before the exam?",
+      // Cleaning words that ask nothing of the copy.
+      "Clean energy and the grid",
+      "What is clean energy?",
+      "Is this text clean?",
+      "How did they clean the data in section 2?",
+      "The author wants to tidy up the argument",
+      "Why is clean sleep hygiene important?",
     ];
     for (const asked of questions) expect(asksForChange(asked), asked).toBe(false);
     // A question that asks the tutor to do it is one.
     expect(asksForChange("What could you do: can you drop the sidebar?")).toBe(true);
   });
 
-  it("offers Propose this change with its estimate for what it is asked of, and not when that is too long for one go", () => {
-    vi.stubGlobal("window", { innerWidth: 1200, innerHeight: 800 });
+  it("is sent as a change, unless a passage is attached or no document is open", () => {
+    expect(sendsAsChange("  clean up this copy ", false, true)).toBe(true);
+    expect(sendsAsChange("clean up this copy", true, true)).toBe(false);
+    expect(sendsAsChange("clean up this copy", false, false)).toBe(false);
+    expect(sendsAsChange("What is this about?", false, true)).toBe(false);
+  });
+
+  it("says what sending it does and what it is asked of, or to name a section, and can be asked as a question instead", () => {
     const estimate = { tokens: [1000, 2000], costUsd: [0.01, 0.02], unpriced: [], free: [], calibrated: false, models: { tutor: "anthropic/claude" } } as unknown as NonNullable<ChangeOffer["estimate"]>;
     const offer: ChangeOffer = { estimate, model: "anthropic/claude", calls: 1, scope: "section 3, “Results”", tooLong: false };
-    const onPropose = vi.fn();
-    const row = ChangeOfferRow({ offer, busy: false, onPropose });
+    const onAskInstead = vi.fn();
+    const row = ChangeOfferRow({ offer, busy: false, onAskInstead });
     const html = renderToStaticMarkup(row);
     expect(html).toContain("The tutor proposes a change to section 3, “Results”; nothing changes until you say so.");
-    expect(html).toMatch(/Propose this change<span class="ask-cost" title="[^"]+">[^<]+<\/span><\/button>/);
     elementsOf<{ onClick: () => void }>(row, "button")[0]!.props.onClick();
-    expect(onPropose).toHaveBeenCalledTimes(1);
-    const tooLong = renderToStaticMarkup(<ChangeOfferRow offer={{ ...offer, estimate: null, calls: 45, scope: "the whole copy", tooLong: true }} busy={false} onPropose={onPropose} />);
+    expect(onAskInstead).toHaveBeenCalledTimes(1);
+    expect(renderToStaticMarkup(<ChangeOfferRow offer={null} busy={false} onAskInstead={onAskInstead} />)).toContain("a change to your copy;");
+    const tooLong = renderToStaticMarkup(<ChangeOfferRow offer={{ ...offer, estimate: null, calls: 45, scope: "the whole copy", tooLong: true }} busy={false} onAskInstead={onAskInstead} />);
     expect(tooLong).toContain("Too long to change at once; name a section.");
-    expect(tooLong).not.toContain("<button");
-    vi.unstubAllGlobals();
+    expect(tooLong).toContain("Ask it as a question instead");
   });
 
   it("asks what a change would cost with the request and the block being read", async () => {
@@ -119,15 +139,33 @@ describe("a change asked for in the conversation", () => {
     expect(html).not.toContain("wasn&#x27;t read");
   });
 
-  it("asks with the request and the block being read, and nothing else", async () => {
-    const sent: { path: string; body: unknown }[] = [];
+  it("asks with the request and the block being read, and nothing else; Stop aborts the request", async () => {
+    const sent: { path: string; body: unknown; signal: AbortSignal | null }[] = [];
     vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
-      sent.push({ path, body: JSON.parse(String(init.body)) });
+      sent.push({ path, body: JSON.parse(String(init.body)), signal: init.signal ?? null });
       return Response.json({ proposal: PROPOSAL });
     });
     expect(await requestCopyChange(7, "keep only the English", 12)).toEqual(PROPOSAL);
-    expect(sent).toEqual([{ path: "/api/library/7/changes/request", body: { request: "keep only the English", at: 12 } }]);
+    expect(sent).toEqual([{ path: "/api/library/7/changes/request", body: { request: "keep only the English", at: 12 }, signal: null }]);
+    const stop = new AbortController();
+    await requestCopyChange(7, "Clean up this copy", null, stop.signal);
+    expect(sent[1]!.signal).toBe(stop.signal);
     vi.unstubAllGlobals();
+  });
+
+  it("shows in the conversation: the words, the tutor reading with Stop, then the proposal with Make it", () => {
+    const on = { onMake: vi.fn(), onClose: vi.fn(), onStop: vi.fn() };
+    const reading = ChangeTurn({ request: "Clean up this copy", proposal: null, making: false, ...on });
+    const html = renderToStaticMarkup(reading);
+    expect(html).toContain('<div class="bubble user">Clean up this copy</div>');
+    expect(html).toMatch(/class="tutor-reading" role="status">.*Reading the document/);
+    expect(html).not.toContain("Make it");
+    elementsOf<{ onClick: () => void }>(reading, "button")[0]!.props.onClick();
+    expect(on.onStop).toHaveBeenCalledTimes(1);
+    const ready = renderToStaticMarkup(<ChangeTurn request="Clean up this copy" proposal={PROPOSAL} making={false} {...on} />);
+    expect(ready).toContain("Takes out text in another script from 10 paragraphs, asked of the whole copy.");
+    expect(ready).toContain("Make it");
+    expect(ready).not.toContain("Reading the document");
   });
 });
 

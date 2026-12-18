@@ -28,6 +28,11 @@ export interface JsonCallOpts {
   images?: Buffer[];
   /** The models to try, in order, instead of the role's own. */
   chain?: string[];
+  /**
+   * A reply cut off at `maxTokens`: what of it can still be used, or null when nothing can (then it is asked again, as
+   * any reply that can't be used). What it gives is checked by `schema`, and the result says it was `cut`.
+   */
+  salvageCut?: (text: string) => unknown;
 }
 
 export async function jsonCall<S extends z.ZodType>(
@@ -38,7 +43,7 @@ export async function jsonCall<S extends z.ZodType>(
   user: string,
   schema: S,
   opts: JsonCallOpts = {},
-): Promise<{ value: z.infer<S>; model: string }> {
+): Promise<{ value: z.infer<S>; model: string; cut?: boolean }> {
   return withUsage({ role, purpose }, () => jsonCallInner(deps, role, system, user, schema, opts));
 }
 
@@ -49,7 +54,7 @@ async function jsonCallInner<S extends z.ZodType>(
   user: string,
   schema: S,
   opts: JsonCallOpts,
-): Promise<{ value: z.infer<S>; model: string }> {
+): Promise<{ value: z.infer<S>; model: string; cut?: boolean }> {
   let prompt = user;
   const images = opts.images ?? [];
   let lastError = "";
@@ -79,8 +84,13 @@ async function jsonCallInner<S extends z.ZodType>(
     } catch (err) {
       lastError = (err as Error).message;
     }
-    // Cut off at the output limit (and not usable as it is): say so, rather than what that did to the JSON ("Unterminated string").
+    // Cut off at the output limit (and not usable as it is): what of it can be used, if the caller can tell.
     const cut = r.stopReason === "length";
+    if (cut && opts.salvageCut) {
+      const salvaged = schema.safeParse(opts.salvageCut(r.text));
+      if (salvaged.success) return { value: salvaged.data, model: r.ref, cut: true };
+    }
+    // Otherwise say so, rather than what that did to the JSON ("Unterminated string").
     if (cut) lastError = `it was cut off at the ${(opts.maxTokens ?? 16_000).toLocaleString("en-US")}-token limit before it ended`;
     // In a build being recorded (PX1): why there is a second call.
     recordCodeStep("Read the reply", `It couldn't be used: ${lastError}.${attempt === 0 ? " Asked again." : ""}`);

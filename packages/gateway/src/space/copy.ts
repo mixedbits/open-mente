@@ -228,8 +228,7 @@ export async function copyTokenLimit(config: Config, reserveTokens: number, open
   const ref = chainFor(config, "tutor")[0];
   const parsed = ref ? parseModelRef(ref) : null;
   if (!parsed) return 0;
-  const local = resolveProvider(parsed.provider, config.models.providers)?.kind === "local";
-  const window = local ? LOCAL_WINDOW : HOSTED_WINDOW;
+  const window = tutorIsLocal(config) ? LOCAL_WINDOW : HOSTED_WINDOW;
   let limit = Math.max(0, Math.min(Math.floor(window * WINDOW_SHARE), window - reserveTokens));
   const budget = config.usage.monthlyBudgetUsd;
   if (budget !== undefined) {
@@ -237,6 +236,13 @@ export async function copyTokenLimit(config: Config, reserveTokens: number, open
     if (price && price.input > 0) limit = Math.min(limit, Math.floor((budget * BUDGET_SHARE * 1e6) / price.input));
   }
   return limit;
+}
+
+/** Whether the tutor's model runs on this computer, where the window is assumed far smaller. */
+export function tutorIsLocal(config: Config): boolean {
+  const ref = chainFor(config, "tutor")[0];
+  const parsed = ref ? parseModelRef(ref) : null;
+  return !!parsed && resolveProvider(parsed.provider, config.models.providers)?.kind === "local";
 }
 
 /** Whether a model is sent the start of the prompt with a cache breakpoint of its own (Claude, asked directly), so its first question writes the cache. */
