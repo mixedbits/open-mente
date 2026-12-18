@@ -236,12 +236,24 @@ function wholePlaces(text: string, part: string): number[] {
   while (from >= 0) {
     const before = text.slice(0, from);
     const after = text.slice(from + part.length);
-    if (!/[\p{L}\p{N}]$/u.test(before) || !/^[\p{L}\p{N}]/u.test(part)) {
-      if (!/^[\p{L}\p{N}]/u.test(after) || !/[\p{L}\p{N}]$/u.test(part)) places.push(from);
-    }
+    if (!inOneWord(lastChar(before), firstChar(part)) && !inOneWord(lastChar(part), firstChar(after))) places.push(from);
     from = text.indexOf(part, from + 1);
   }
   return places;
+}
+
+const firstChar = (text: string) => /^./su.exec(text)?.[0];
+const lastChar = (text: string) => /.$/su.exec(text)?.[0];
+
+/**
+ * Whether two characters side by side are inside one word: both letters or digits, and not letters of two scripts. A
+ * page in two languages is often read with a word of each run together ("شبFour"): that is two words.
+ */
+function inOneWord(left: string | undefined, right: string | undefined): boolean {
+  const wordChar = /[\p{L}\p{N}]/u;
+  if (!left || !right || !wordChar.test(left) || !wordChar.test(right)) return false;
+  const bothLetters = /\p{L}/u.test(left) && /\p{L}/u.test(right);
+  return !bothLetters || scriptOf(left) === scriptOf(right);
 }
 
 /** A text with a part taken out at `from`: the two sides joined by one space, or none before punctuation. */

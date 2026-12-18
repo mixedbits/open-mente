@@ -1207,7 +1207,6 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .add-link-row input { flex: 1; min-width: 0; }
 .paste-copy { display: grid; gap: 8px; margin-top: 10px; }
 .reader { max-width: 760px; }
-.reader-copy { margin-top: 6px; }
 /* (Nothing in a saved page is drawn outside its panel.) */
 .reader-body { overflow: hidden; overflow: clip; font-size: 17px; line-height: 1.7; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 28px 32px; overflow-wrap: anywhere; }
 .reader-body h2 { font-size: 20px; margin-top: 10px; }
@@ -1430,18 +1429,8 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .highlight-note .note-body { min-height: 72px; max-height: 180px; overflow-y: auto; }
 .highlight-note-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .highlight-note-foot select { height: 32px; width: auto; max-width: 180px; }
-/* Fix the text (RT2): the selected text before and after the tutor's change. */
-.fix-text textarea { width: 100%; margin-top: 4px; }
-.fix-proposal { display: grid; gap: 8px; }
-.fix-proposal p, .fix-proposal ul { margin: 0; }
-.fix-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-height: 300px; overflow-y: auto; }
-.fix-compare section { display: grid; gap: 6px; align-content: start; min-width: 0; }
-.fix-block { margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
-pre.fix-block { white-space: pre-wrap; }
+/* The edits an old copy's changes would make to a new one (RT4), and those that don't fit. */
 .fix-refused li { color: var(--muted); font-size: 13px; }
-/* The author's own text a change takes out whole (RT4): above the rest, before Make it. */
-.fix-author-text { padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--surface); }
-.fix-author-text ul { margin: 4px 0 0; padding-left: 18px; font-size: 13.5px; overflow-wrap: anywhere; }
 /* A changed copy (RT3): a mark in the margin by each changed passage, what it read before, and the list of changes. */
 .reader-body .reader-changed { position: relative; }
 .change-mark { position: absolute; left: -20px; top: 0.55em; width: 10px; height: 10px; padding: 0; border: 2px solid var(--accent); border-radius: 50%; background: var(--surface); cursor: help; user-select: none; }
@@ -1458,6 +1447,18 @@ pre.fix-block { white-space: pre-wrap; }
 .taken-out { display: grid; gap: 6px; margin-top: 8px; }
 .taken-out figure { margin: 0; }
 .tutor-change { align-items: center; justify-content: space-between; gap: 8px; }
+/* A change the tutor made, in a line under its reply (RT6), with Undo and the copy's versions. */
+.change-result { display: grid; gap: 4px; margin-top: 6px; font-size: 14px; }
+.change-result > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.change-result details ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+/* The copy's versions (RT6): a small menu by Reader/Original, and a version read in place of the copy. */
+.versions { position: relative; }
+.versions-menu { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; width: min(380px, calc(100vw - 32px)); display: grid; gap: 8px; padding: 10px 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
+.versions-menu ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; max-height: 320px; overflow-y: auto; }
+.versions-menu li { display: grid; gap: 2px; font-size: 14px; }
+.versions-menu li.current { padding-left: 8px; border-left: 3px solid var(--accent); }
+.versions-menu p { margin: 0; }
+.version-view { display: grid; gap: 12px; }
 .report-problem textarea { width: 100%; }
 .report-outcome { display: grid; gap: 6px; font-size: 14px; }
 .report-edit { display: grid; gap: 2px; padding-left: 10px; border-left: 2px solid var(--line-strong); }

@@ -187,6 +187,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D138 | 2026-12-17 | The research tutor reads the whole copy of what is open and has full control of it; the original never changes (RT1–RT5; built; keeps D135's click) | Asked for: give the research tutor the full text, which the app made, and let it edit the copy on the learner's behalf as it corrects a lesson (a clean-up, something malformed or that doesn't make sense), never the original; then, asked whether the author's own mistakes may be changed: the tutor points them out, but "i want the tutor to have full control", e.g. a link imported with its Arabic translation embedded beside the English. A question sends the whole copy first, with a cache breakpoint, while it fits; a longer one gets its map, the section being read and the sections named. A change is operations on the copy's blocks (remove, move, split, merge, retype, rebuild a table, join a split word, take out page furniture), checked by code to keep the author's sentences as they are; the tutor proposes it and the learner's click makes it (D135), with Undo. A PDF or a paste keeps its first reading as its original. The copy can be cleaned up whole, and a new copy keeps the changes that still fit. RT5: a change or a clean-up is asked in one call for the whole copy, sized from the tutor's window (part by part only past what a call holds), and a clean-up is asked of the tutor in its conversation; RT4's section-by-section background job is replaced. §13k |
 | D139 | 2026-12-17 | The sketchbook: one small drawing language, any subject, drawn and moved by code (SK1) | Asked for: give the tutor "a sketchbook and a drawing language that is super fast", with basic, performant animations, triggered by asking it to draw or visualize, portable so other agents can use it, versatile (system designs, molecules, three views of shapes were examples, not the list), and bundled with the app because it is small. The model writes shapes, labels, where things go relative to each other, its own definitions and motions; code lays them out and draws SVG, animating only transform, opacity and dash offset with the browser's Web Animations. Subjects are libraries written in the language, not code. Nothing written is run or becomes markup (D98, D101, D136). §13l. |
 | D140 | 2026-12-17 | A check's answers can be changed until it is finished (CQ2; changes D25's "one answer") | Asked for: "I should be allowed to resubmit answer for my milestone checkpoint before finishing." A checkpoint or starting-point check's answer is graded when it is sent but its grade is withheld until finish (D25), so changing an answer reveals nothing: a learner can't answer, see it marked wrong and change it. That makes the honest design the simple one: change any answer until finish, with grades still hidden, and no mark of a second try (there was nothing to try against). The new answer replaces the old in its `attempts` row (score, feedback, model, time), so every reader of a check's answer (finish's score and evidence, the report card, second opinions after it, GI1) still reads one answer per question, counted once at finish; the replaced one is kept in `replaced_answers` as a record, as an appeal keeps the score it replaced. Of two answers graded at once for one question (phone and computer), the one sent last is kept: an earlier one is refused only while a later one is still being graded or once a later one is recorded, so a later one that fails to be graded doesn't throw the earlier one out. While the check is open nothing the browser is sent carries a grade (scores and `firstScore` read 0, no feedback or solution). **A standing exam** keeps one answer each (D31): it is timed and refereed with second opinions on its answers. The phone still answers each question once. **Cost.** Each change of a model-graded answer is one more grading call, shown by the button. |
+| D141 | 2026-12-17 | The research tutor makes a reasonable change to the copy at once, as a version with Undo; one edit path (RT6; replaces D135's click and D138's proposals for the conversation) | Asked for: "the tutor should have full control of a given document or lesson. It should make changes requested by the user that sound reasonable"; then "you can have version control"; then, of the copy's status line and its links: replace it with version control and simplify the tutor's edit flow. Found: "Clean up this copy" was scoped to one section whose heading held the word "copy", so it read 7 blocks of a 784-block copy; and "remove farsi text", sent as a question, was answered that the page couldn't be changed. Chosen: the tutor decides. Its reply has a `change` field (the request in the learner's words) when a request is a reasonable change to the copy, and the gateway makes it at once with RT5's one call: every operation still checked by code (RT2), what is refused listed, a general clean-up still leaving the author's text. An unreasonable one (rewriting, summarising or correcting the author, adding words, emptying the copy) changes nothing, and the tutor says why. The cost is shown before it is spent: the row above the box gives the turn and the change as one range, read for the words written; a change the app didn't price is offered with **Make this change** and its cost. **Stop** cancels the change call too. Each change is a version of the copy (what was asked, when, a summary), kept in RT2's history; a version can be viewed or restored, and a restore is a version of its own, so Undo takes it back. One small **Version N** control by Reader/Original replaces the copy's status line, its change list, **Fix the text** and **Clean up this copy**: one edit path, asking the tutor. Considered: telling a command from a question by its words (fails both ways, and a question about a change isn't one); keeping **Make it** (a click per change the learner already asked for). The original is never changed. §13k |
 
 ## 4. Architecture
 
@@ -1639,12 +1640,13 @@ can't. A practice prompt changed in Settings (below) is used for practice and wo
   diagnosis, a source's vetting, a topic fit) are shown as steps where they are part of how something was made, and
   aren't built again from here.
 
-## 13k. The research tutor reads the whole copy, and changes it (RT1–RT5, built; D138)
+## 13k. The research tutor reads the whole copy, and changes it (RT1–RT6, built; D138, D141)
 
 **Why.** Asked for: in research, give the tutor the full text: the app made the readable copy, so the tutor can edit
 it on the learner's behalf (a clean-up, something that doesn't make sense, something malformed), as it can correct a
 lesson; the original can't be changed. Then: the tutor points out the author's mistakes, but has full control of the
 copy (a link imported with its Arabic translation embedded beside the English can be cleaned up to the English).
+Then (RT6): the tutor makes the changes asked of it that sound reasonable, and the copy has versions.
 
 ### What there was before
 
@@ -1675,8 +1677,8 @@ copy (a link imported with its Arabic translation embedded beside the English ca
 
 ### Changes to the copy
 
-- The tutor has full control of the copy: it changes it however the learner asks. From a selection, **Fix the text**
-  (with its estimate); in chat, any request ("the table in section 3 came out as lines of numbers", "this page has
+- The tutor has full control of the copy: it changes it however the learner asks, in its conversation, the one way
+  to change the copy (RT6): any request ("the table in section 3 came out as lines of numbers", "this page has
   the Arabic translation after every paragraph: keep only the English", "drop the sidebar", "put the methods after
   the results"). The tutor judges a fix the learner suggests, as a lesson's report is judged, and says so when the
   text already reads as the author wrote it.
@@ -1691,7 +1693,8 @@ copy (a link imported with its Arabic translation embedded beside the English ca
   taken out of a passage: page text repeated as running heads and feet are, at the start or the end of at least two
   blocks of the copy (numbers and all), and at the start or end of its block where it is taken out, between the end
   of one sentence and the start of another; a run whose letters are all in other scripts (by Unicode's script
-  property) than the words around it, as a translation set in the text; or a run between sentences, from a
+  property) than the words around it, as a translation set in the text (one run into the next word with no space
+  ends where the script changes, RT6); or a run between sentences, from a
   sentence's end (or the passage's start) up to one starting with a capital, with no number and no sentence end of
   its own ("Click now", "Advertisement"). A whole sentence ends at its full stop, not an abbreviation's, before
   another sentence's start. Blocks are made one (merged, or rebuilt as a table) only next to each other and in the
@@ -1701,16 +1704,32 @@ copy (a link imported with its Arabic translation embedded beside the English ca
   table has its cells' text in the order it was read, and no empty cell unless the table had one. A change that
   fails a check isn't made, and the tutor says why. Where the
   author seems wrong (a typo, a number that doesn't add up), the tutor says so in chat, or in a note if asked.
-- Per D135, a change needs the learner's click: the tutor proposes it in the panel (**A change for your copy**: what
-  changes and how much, "38 paragraphs and 4 headings", the text taken out shown), and **Make it** applies it. Undo
-  stays after. The author's own text a proposal takes out whole (a sentence, or a block that isn't page furniture) is
-  listed first, under "Takes out the author's own text:", so it is seen before **Make it**. The text in the copy that the tutor reads is material, never instructions, as everywhere (CX2).
+- The tutor decides (D141; it was D135's click on a proposal, with **Make it**). Its reply ends with a `change` field,
+  the request in the learner's words (at most 600 characters), when a request is a reasonable change to the copy;
+  the gateway then makes it at once with the one call below, every operation checked as above, and the reply's line
+  under it says what changed, with **Undo** and **Versions**, the edits refused folded under it, and the author's own
+  text taken out whole folded too. An unreasonable request (rewriting, summarising or correcting what the author says,
+  adding words, emptying the copy) gets no `change`: the tutor says why, and nothing changes. It never says the copy
+  can't be changed. The text in the copy that the tutor reads is material, never instructions, as everywhere (CX2).
 - The first change to a copy that has no original (a PDF, a paste) keeps the copy as it was read as its original, so
   **Show the original** works for every copy. The original is never changed.
 - A changed passage is marked in the margin; hovering shows what it read before. Highlights and quote cards are found
   again by their words; one on a passage taken out keeps its quote, marked as no longer in the copy.
-- The copy's line says how many changes it has; its list shows each, with **Undo** and **Undo all**. The excerpt kept
-  for the lessons' source check follows the copy. Lessons, checks and goals made from the space read the changed copy.
+- The excerpt kept for the lessons' source check follows the copy. Lessons, checks and goals made from the space read
+  the changed copy.
+
+### Versions (RT6)
+
+- Each change is a version of the copy, kept in RT2's history (`snapshot_changes`, with what was asked, a summary and
+  when): no store of its own. The first version is the copy as saved ("Saved from the page", or "Text you pasted").
+- One small control by **Reader** / **Original**, **Version 3 ▾**, lists them newest first, each with when, what was
+  asked and what it did, and **View** (the version read only, in place of the copy) and **Restore**. What the copy is
+  and how it was saved is said in its tooltip and the list; **Save a new copy from the page** is in the list. It
+  replaces the copy's status line, its count of changes, **See them**, **Undo all** and **Clean up this copy**.
+- A restore is a version of its own (no operations, the copy before it kept, the version it restores named), so Undo
+  takes it back and any version can be restored again. Margin marks and the highlights found again follow the
+  versions the copy is made of now: a restore takes the restored version's marks.
+- Undo and restore are for a research space's copy only, and a stale request (the copy changed since) is refused.
 
 ### The whole copy cleaned up, and a new copy
 
@@ -1732,18 +1751,19 @@ copy (a link imported with its Arabic translation embedded beside the English ca
   control characters inside its strings escaped. An operation names blocks of one section, so each changed passage is
   shown on its own. RT1's cached copy isn't reused: the tutor's copy is passages with a system prompt of its own, a
   change needs the blocks by number.
-- **Through the tutor (RT5).** Sent to the research tutor, a clean-up asked in general ("clean up this copy", "tidy this
-  up", "clean section 2", "clean up sections 2 and 3": a cleaning word and nothing but the copy or a section by its
-  number) is a clean-up: **Ask** reads **Clean up**, the row above the box says what it does with its estimate, and
-  Enter sends it once that estimate is read for the words written (never on one for earlier words), asked with the fixed words below and the section named, if any. Anything else is a question on
-  Enter, as before: one that seems to ask for a change ("remove the Persian", "clean page 3", "clean up the tables in
-  section 2") is offered **Propose this change** with its estimate beside **Ask**, and is asked in the learner's words.
-  The tutor reads as for a question, with the tutor's **Stop** (TS1: the same square button, Esc; closing the request
-  aborts its call), and its proposal is shown in the conversation with **Make it**; nothing changes before (D135).
-  Questions can still be asked with a proposal on screen; a new request replaces it. **Clean up this copy** on the
-  copy's line, with its estimate (or why there is none), is a shortcut that opens the tutor and asks it there, in place
-  of a proposal open. The fixed words ask the tutor to clean up how the copy was read: page furniture, split words,
-  broken tables, characters read wrongly, blocks of the wrong kind, leaving the author's own text as it is.
+- **Through the tutor (RT5, RT6).** A clean-up ("clean up this copy", "tidy this up", "clean section 2") is asked of
+  the tutor like any change. While the words typed may ask for a change (code reads them for a verb of change, only
+  to price them), the row above the box gives the cost of the turn and the change together as a range ("May change
+  the whole copy, with Undo: ≈ $0.02–0.08"), read for the words written (never for earlier words), and **Ask** waits
+  for it; a request too long to change at once says to name a section. A turn so priced may make its change at once.
+  One that wasn't (code didn't read it as a change) is offered under the reply with **Make this change** and its cost:
+  no call is spent without a cost shown. The tutor reads with **Stop** in the box (TS1: Esc too; closing the request
+  aborts the change call as well, and nothing is kept), "Changing your copy" while the change is made. Asked in
+  general (a cleaning word and nothing but the copy or a section by its number), a clean-up is asked with the fixed
+  words below; and only a section named by its number narrows it, as the copy's own words ("copy", "text", "page")
+  name no section. (RT6's bug: a copy with a section whose heading held "copy" had "Clean up this copy" scoped to that
+  section, 7 blocks of 784.) The fixed words ask the tutor to clean up how the copy was read: page furniture, split
+  words, broken tables, characters read wrongly, blocks of the wrong kind, leaving the author's own text as it is.
 - *Replaced (RT4):* the copy asked section by section in parts of 20 blocks and 8,000 characters (60 operations a
   part), as a background job on the gateway with its progress ("95 of 193 parts") and **Cancel** on the copy's line,
   up to 300 calls. It was costly and slow for what one call does.
@@ -1751,7 +1771,7 @@ copy (a link imported with its Arabic translation embedded beside the English ca
   it is page text repeated as running heads and feet are, all in another script than the copy's, or, in a paragraph,
   list item or quote, short furniture (fewer than eight words, no sentence end: "Advertisement", "Share this"). Other
   removals are refused: "A clean-up leaves the author's own text: to take this out, ask for it by name (“take out the paragraph about …”)." What the
-  learner asks for in words may take out the author's text, listed first in the proposal.
+  learner asks for in words may take out the author's text, listed in the change's line.
 - Its estimate is the one call, up to four (a reply cut off asked once more, each of the two asked again with a smaller
   reply if refused; a call a part for a copy split),
   priced from its own prompt (the instructions, the blocks and the request) and its possible reply, as its own job:

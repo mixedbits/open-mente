@@ -45,6 +45,27 @@ export interface TutorSentence {
   title: string | null;
   where: string | null;
 }
+/** A change to your copy asked for in the conversation (RT6), and what it did once made. */
+export interface ConversationChange {
+  request: string;
+  sourceId: number;
+  at: number | null;
+  /** Null: offered, not made yet. */
+  made: {
+    scope: string;
+    /** What it changed, in a line; or that nothing was changed. */
+    summary: string;
+    reason: string;
+    refused: { line: string; refused: string | null }[];
+    missed: string | null;
+    authorText: string[];
+    /** The copy after it, which Undo names; null when nothing was changed. */
+    version: string | null;
+    versionId: number | null;
+  } | null;
+  /** Why it couldn't be made. */
+  error: string | null;
+}
 export interface SpaceMessage {
   id: number;
   role: "user" | "tutor";
@@ -71,6 +92,8 @@ export interface SpaceMessage {
   termSourceId: number | null;
   /** For a reply: you explained it back and had that checked. The latest try. */
   check: { explanation: string; score: number; feedback: string; /** This try is what the notebook now holds. */ kept: boolean; /** The note an explanation of this reply is kept as, from this try or an earlier one. */ noteId: number | null; model: string | null } | null;
+  /** For a reply: the change to your copy you asked for, made at once, or offered with its cost (RT6). */
+  change?: ConversationChange | null;
   createdAt: string;
 }
 // Goals a tutor suggested (D67), for any goal or space: the ones started from it, and starting one. No model is called.
@@ -130,22 +153,36 @@ export const getSpaceTutor = (slug: string) => call<{ messages: SpaceMessage[] }
  */
 export async function askSpaceTutor(
   slug: string,
-  turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean; /** The document open, and the block of it at the top of the view when known. */ reading?: { sourceId: number; block?: number } },
+  turn: {
+    question?: string;
+    selection?: { sourceId: number; text: string };
+    explain?: boolean;
+    /** The document open, and the block of it at the top of the view when known. */
+    reading?: { sourceId: number; block?: number };
+    /** The cost shown included a change to the copy (RT6): one the tutor takes the question to ask for is made at once. */
+    mayChange?: boolean;
+  },
   onSentence: (s: TutorSentence) => void,
-  /** Stops the reply (Stop pressed): the gateway stops the model, and keeps nothing. */
+  /** Stops the reply (Stop pressed): the gateway stops the model, and the change's call too, and keeps nothing. */
   signal?: AbortSignal,
+  /** The reply's change to the copy is being made (RT6). */
+  onChanging: () => void = () => {},
 ): Promise<SpaceMessage[]> {
   const res = await fetch(tutorPath(slug), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...turn, stream: true }), ...(signal ? { signal } : {}) });
   let messages: SpaceMessage[] | null = null;
   let failed: string | null = null;
   await readEvents(res, (name, data) => {
     if (name === "sentence") onSentence((data as { sentence: TutorSentence }).sentence);
+    else if (name === "changing") onChanging();
     else if (name === "done") messages = (data as { messages: SpaceMessage[] }).messages;
     else if (name === "error") failed = (data as { message: string }).message;
   });
   if (failed || !messages) throw new ApiError(failed ?? "The tutor's reply was cut off. Ask again.");
   return messages;
 }
+/** Make the change a reply offered (RT6): the reply comes back with what it did. `signal`: Stop. */
+export const makeReplyChange = (slug: string, messageId: number, signal?: AbortSignal) =>
+  send<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/change`, {}, signal).then((r) => r.message);
 /** Explain a tutor reply back and have it checked: the reply comes back with the check on it. */
 export const checkSpaceUnderstanding = (slug: string, messageId: number, explanation: string) =>
   sendAs<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/check`, { explanation }).then((r) => r.message);

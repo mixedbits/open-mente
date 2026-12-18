@@ -10,7 +10,7 @@ import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { UnreadableReplyError } from "../session/llm.ts";
-import { askTutor, CHECK_CHARS, checkUnderstanding, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
+import { askTutor, CHECK_CHARS, checkUnderstanding, makeOfferedChange, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
 import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
@@ -45,6 +45,8 @@ const TutorSchema = z
     explain: z.boolean().optional(),
     /** The document open beside the tutor, and the block of it at the top of the learner's view (RT1). */
     reading: z.strictObject({ sourceId: z.number().int(), block: z.number().int().min(0).max(1_000_000).optional() }).optional(),
+    /** The question's cost shown included a change to the copy (RT6): one the tutor takes it to ask for is made at once. */
+    mayChange: z.boolean().optional(),
     /** Send the reply sentence by sentence as it is written (server-sent events), not whole at the end. */
     stream: z.boolean().optional(),
   })
@@ -80,7 +82,7 @@ type NewSpace = z.infer<typeof NewSpaceSchema> | z.infer<typeof HandedPageSchema
  */
 export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/tutor|\/goals|\/ask)?$/.exec(path);
-  const check = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/check$/.exec(path);
+  const check = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/(check|change)$/.exec(path);
   const suggested = /^\/api\/goals\/([A-Za-z0-9-]+)\/suggested-goals$/.exec(path);
   if (path !== "/api/spaces" && !one && !suggested && !check) return false;
   const { store } = deps;
@@ -93,8 +95,12 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
       return true;
     }
     if (suggested && (await handleSuggestedGoals(ctx, method, suggested[1]!))) return true;
-    if (check && method === "POST") {
+    if (check?.[3] === "check" && method === "POST") {
       await checkTutorReply(ctx, check[1]!, Number(check[2]));
+      return true;
+    }
+    if (check?.[3] === "change" && method === "POST") {
+      await makeReplyChange(ctx, check[1]!, Number(check[2]));
       return true;
     }
     if (one && (await handleOneSpace(ctx, method, one[1]!, one[2]))) return true;
@@ -247,6 +253,18 @@ async function checkTutorReply({ deps, store, home, req, res }: SpaceContext, go
   sendJson(res, 200, { message });
 }
 
+/**
+ * POST /space/tutor/:message/change — make the change to the copy a reply offered, as its cost was shown beside it
+ * (RT6). Closing the request (Stop) aborts its call.
+ */
+async function makeReplyChange({ deps, store, home, res }: SpaceContext, goalId: string, messageId: number): Promise<void> {
+  const goal = spaceGoal(store, goalId);
+  const config = await configWithModel(home);
+  const abort = abortOnClose(res);
+  const message = await withUsage({ goalId: goal.id }, () => makeOfferedChange({ streamer: deps.streamer, config, signal: abort.signal }, store, goal, messageId));
+  sendJson(res, 200, { message });
+}
+
 /** GET /space — the material's map, the depths with their estimates, and the models that would do the work. */
 async function sendSpace({ deps, store, home, res }: SpaceContext, goal: Goal): Promise<void> {
   const config = await loadConfig(home);
@@ -364,7 +382,7 @@ async function askTheTutor(ctx: SpaceContext, goal: Goal): Promise<void> {
   const { deps, store, home, req, res } = ctx;
   const input = TutorSchema.parse(await readJsonBody(req));
   const config = await configWithModel(home);
-  const turnInput = { question: input.question ?? null, selection: input.selection ?? null, explain: input.explain ?? false, reading: input.reading ?? null };
+  const turnInput = { question: input.question ?? null, selection: input.selection ?? null, explain: input.explain ?? false, reading: input.reading ?? null, mayChange: input.mayChange ?? false };
   if (input.stream) {
     await streamTutorTurn(ctx, goal, config, turnInput);
     return;
@@ -383,7 +401,7 @@ async function streamTutorTurn({ deps, store, res }: SpaceContext, goal: Goal, c
   const abort = abortOnClose(res);
   try {
     const turn = await withUsage({ goalId: goal.id }, () =>
-      askTutor({ streamer: deps.streamer, config, signal: abort.signal, openrouter: deps.openrouterPrices }, store, goal, turnInput, (sentence) => send("sentence", { sentence })),
+      askTutor({ streamer: deps.streamer, config, signal: abort.signal, openrouter: deps.openrouterPrices }, store, goal, turnInput, (sentence) => send("sentence", { sentence }), () => send("changing", {})),
     );
     send("done", { messages: [turn.asked, turn.reply] });
   } catch (err) {

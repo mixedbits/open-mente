@@ -234,6 +234,14 @@ describe("the checks keep the author's sentences as they are (RT2)", () => {
     expect(change([p("Read more here. Read more here. The end.")], { op: "take_out", block: 0, text: "Read more here." })).toMatch(/more than once/);
   });
 
+  it("takes out a translation run into the text with no space, at the change of script (RT6)", () => {
+    // A page in two languages read with a heading of each run together: the Persian is a run of its own words.
+    const done = applyChange([p("۱1 چهار لنز برای یک شبFour lenses for one night")], [{ op: "take_out", block: 0, text: "چهار لنز برای یک شب" }]);
+    expect(done.blocks[0]!.text).toBe("۱1 Four lenses for one night");
+    // Inside a word of one script, still not a word's edge.
+    expect(change([p("A treatment that works.")], { op: "take_out", block: 0, text: "atment that" })).toMatch(/doesn't have/);
+  });
+
   it("joins only a hyphen and a space inside a word", () => {
     const block = [p("This is pre- and post-war history, not a single- word thing.")];
     expect(change(block, { op: "join", block: 0, word: "pre- and" })).toMatch(/hyphen left open/);

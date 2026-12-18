@@ -1281,4 +1281,13 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX sketches_by_goal ON sketches (goal_id, message_at);
   ALTER TABLE goals ADD COLUMN sketches_kept INTEGER NOT NULL DEFAULT 0;
   `,
+  // 74 — a copy's versions (RT6): each change to a reader's copy is a version, with what the learner asked for
+  // (`asked`, null for one made another way) and a line that sums it up. `restores`: a change that put back an earlier
+  // version (0: the copy as first read; else the change whose version it is), with no operations of its own; it is a
+  // version too, so a restore can be undone.
+  `
+  ALTER TABLE snapshot_changes ADD COLUMN asked TEXT;
+  ALTER TABLE snapshot_changes ADD COLUMN summary TEXT;
+  ALTER TABLE snapshot_changes ADD COLUMN restores INTEGER;
+  `,
 ];

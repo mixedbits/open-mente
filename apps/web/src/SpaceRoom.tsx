@@ -102,8 +102,8 @@ export function SpaceRoom({
   const [adding, setAdding] = useState(false);
   /** A passage selected in the document and sent to the tutor. */
   const [request, setRequest] = useState<TutorRequest | null>(null);
-  /** Counts clicks on **Clean up this copy** (RT5): each asks the tutor, in its conversation. */
-  const [cleanUpAsked, setCleanUpAsked] = useState(0);
+  /** Counts asks to open the copy's versions from the tutor's conversation (RT6). */
+  const [versionsAsked, setVersionsAsked] = useState(0);
   /** Where the learner is in the document open (RT1): the block at the top of the view, read when a question is sent. Not state: scrolling doesn't redraw the page. */
   const reading = useRef<{ sourceId: number; block: number } | null>(null);
   const readingBlock = () => (reading.current && reading.current.sourceId === sourceId ? reading.current.block : null);
@@ -253,11 +253,7 @@ export function SpaceRoom({
                 setPanelOpen(true);
                 setRequest((r) => ({ sourceId, text, explain, seq: (r?.seq ?? 0) + 1 }));
               }}
-              onCleanUp={() => {
-                setTab("tutor");
-                setPanelOpen(true);
-                setCleanUpAsked((n) => n + 1);
-              }}
+              versionsAsked={versionsAsked}
               onOpenNote={(id) => {
                 setTab("notebook");
                 setPanelOpen(true);
@@ -301,7 +297,7 @@ export function SpaceRoom({
                 refreshAsk();
               }}
               copyEdits={copyEdits}
-              cleanUpAsked={cleanUpAsked}
+              onVersions={() => setVersionsAsked((n) => n + 1)}
             />
           </div>
           {/* Read when it is first looked at (and again when a goal was started in the conversation), then kept: a recommendation being made isn't lost by looking at another tab. */}
