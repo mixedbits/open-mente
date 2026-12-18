@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Config } from "../config.ts";
-import { authorTextTaken, blocksNamed, ChangeOpSchema, describeOp, isRule, PROSE_STAYS, ruleLine, takesOutAuthorText, tryChange, type ChangeOp, type Outcome } from "../library/copy-changes.ts";
+import { authorTextTaken, blocksNamed, ChangeOpSchema, describeOp, isRule, PROSE_STAYS, ruleLine, takesOutAuthorText, tryChange, type ChangeMode, type ChangeOp, type Outcome } from "../library/copy-changes.ts";
 import { copyVersion, lastVersionId, makeChange } from "../library/copy-history.ts";
 import { getSnapshot, type Block, type Snapshot } from "../library/reader.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
@@ -655,9 +655,13 @@ export async function makeRequested(deps: LlmDeps, store: Store, goal: Goal, sou
   const made = { scope: proposal.scope, reason: proposal.reason, refused, missed: proposal.missed, authorText: proposal.authorText };
   if (!proposal.ops.length) return { ...made, summary: NOTHING_CHANGED, version: null, versionId: null };
   const summary = proposal.summary || `${proposal.ops.length} edits`;
-  const snapshot = makeChange(store, sourceId, proposal.ops, proposal.version, new Date(), { asked: request.request.slice(0, REQUEST_WORDS), summary });
+  const mode: ChangeMode = isGeneralCleanUp(request.request) ? "clean_up" : "asked";
+  const snapshot = makeChange(store, sourceId, proposal.ops, proposal.version, new Date(), { asked: request.request.slice(0, REQUEST_WORDS), summary, mode });
   return { ...made, summary, version: copyVersion(snapshot.blocks), versionId: lastVersionId(store, sourceId) };
 }
+
+/** How a request is checked: a clean-up asked in general keeps RT2's strict checks; anything else is the learner's own (RT8). */
+const modeFor = (asked: Asked): ChangeMode => (asked.leavesAuthorText ? "clean_up" : "asked");
 
 export const TOO_LONG = "This copy is too long to change whole from the conversation: name a section (“in section 3”).";
 
@@ -671,12 +675,20 @@ export async function proposeInParts(deps: LlmDeps, goal: Goal, snapshot: Snapsh
   const { parts, tooLong } = shared ? { parts: [asked.ranges], tooLong: [] } : requestParts(blocks, asked.ranges, size.copyTokens);
   if (parts.length > REQUEST_CALLS) throw new StateError("invalid", TOO_LONG);
   const asking: Asking = { deps, goal, title: snapshot.title, blocks, request: asked.request, size, shared };
-  const replies = await eachAFewAtATime(parts, (part) => askPart(asking, part), deps.signal);
+  let replies: PartReply[];
+  try {
+    replies = await eachAFewAtATime(parts, (part) => askPart(asking, part), deps.signal);
+  } catch (err) {
+    // Longer than the model reads after all (its window smaller than counted): asked again on its own, in parts.
+    if (!shared || !windowTooSmall(err)) throw err;
+    return proposeInParts(deps, goal, snapshot, asked, size, null);
+  }
+  const mode = modeFor(asked);
 
   // Checked together, against the same copy, as making it will; no more than one change makes at once.
   const all = replies.flatMap((r) => r.ops);
   const leftOut = asked.leavesAuthorText ? all.filter((op) => takesOutAuthorText(op, blocks)) : [];
-  const tried = tryChange(blocks, all.filter((op) => !leftOut.includes(op)), asked.leavesAuthorText ? "clean_up" : "asked");
+  const tried = tryChange(blocks, all.filter((op) => !leftOut.includes(op)), mode);
   const authorTextStays = leftOut.map((op) => ({ line: describeOp(op), refused: PROSE_STAYS }));
   // A copy left with no text isn't made: nothing is.
   const empties = !tried.blocks.some((b) => b.text.trim());
@@ -700,7 +712,7 @@ export async function proposeInParts(deps: LlmDeps, goal: Goal, snapshot: Snapsh
     ops: madeOps,
     outcomes: [...refusalsOf(tried.outcomes, passed).map(({ line, refused }) => ({ line, refused })), ...authorTextStays, ...emptied, ...tooMany, ...unread, ...tooLongLines],
     // The text taken out by what is made: worked out again when some was left over the limit.
-    taken: overLimit > 0 || empties ? tryChange(blocks, madeOps).taken : tried.taken,
+    taken: overLimit > 0 || empties ? tryChange(blocks, madeOps, mode).taken : tried.taken,
     authorText: authorTextTaken(madeOps, blocks),
     before: passages.flatMap((p) => p.before),
     after: passages.flatMap((p) => p.after),

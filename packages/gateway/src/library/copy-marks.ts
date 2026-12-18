@@ -67,9 +67,12 @@ function followOp(list: Followed[], op: ChangeOp): Followed[] {
       return [...list.slice(0, at + 1), { id: null, from: [], changed: true }, ...list.slice(at + 1)];
     }
     case "remove_script":
-    case "remove_repeated":
-      // Never kept: a rule is kept as the edits it made.
-      return list;
+    case "remove_repeated": {
+      // Kept as the rule on each block it changed (and a removal for each it took out whole).
+      if (op.from === undefined) return list;
+      const changed = new Set(Array.from({ length: op.to! - op.from + 1 }, (_, k) => op.from! + k));
+      return list.map((f) => (f.id !== null && changed.has(f.id) ? { ...f, changed: true } : f));
+    }
     default: {
       // Its text or kind changed in place: a run, a sentence, a join, a repair, a retype.
       const at = find(list, op.block);

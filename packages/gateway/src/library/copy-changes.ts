@@ -6,8 +6,9 @@ import { isTable, tableText, type TableBlock, type TableCell } from "./tables.ts
  * Changes to a reader's copy (RT2, D138, DESIGN §13k): a small set of operations on the copy's blocks, each naming
  * blocks by their number in the copy as it was when the change was proposed. The tutor proposes them as data; code
  * applies them and checks every one, and an operation that fails a check is refused, with a plain reason. The copy is
- * the learner's to change through the tutor (RT8, D146): what they ask for may reword, add or take out, and the tutor's
- * own words are marked as its. A clean-up asked in general (`"clean_up"`) keeps RT2's stricter checks: what stays is
+ * the learner's to change through the tutor (RT8, D146): what they ask for may reword, add or take out, and a block
+ * that holds anything but the author's own words, as they wrote them or with whole sentences or runs of page text or
+ * another script taken out, is marked as the tutor's (`tutor`), and stays marked. A clean-up asked in general (`"clean_up"`) keeps RT2's stricter checks: what stays is
  * the author's sentences, whole and in their order, apart from what an operation may take out of how it was read.
  */
 
@@ -278,14 +279,29 @@ const compareOrigins = (a: [number, number], b: [number, number]) => a[0] - b[0]
  * came between them left elsewhere: a move can't make a new sentence of two the author kept apart.
  */
 function checkAuthorsOrder(list: Placed[], first: number, count: number): void {
+  if (!inAuthorsOrder(list, first, count)) throw new ChangeRefused("Blocks can only be made one in the order the author wrote them, with nothing of the copy between them.");
+}
+
+/** Whether blocks to be made one are in the order the author wrote them, with nothing of the copy between them. */
+function inAuthorsOrder(list: Placed[], first: number, count: number): boolean {
   const joined = list.slice(first, first + count);
   const others = [...list.slice(0, first), ...list.slice(first + count)];
   for (let i = 1; i < joined.length; i++) {
     const a = joined[i - 1]!.block.origin;
     const b = joined[i]!.block.origin;
     const between = others.some((p) => compareOrigins(a, p.block.origin) < 0 && compareOrigins(p.block.origin, b) < 0);
-    if (compareOrigins(a, b) >= 0 || between) throw new ChangeRefused("Blocks can only be made one in the order the author wrote them, with nothing of the copy between them.");
+    if (compareOrigins(a, b) >= 0 || between) return false;
   }
+  return true;
+}
+
+/**
+ * A block marked as the tutor's when `theirs`: its text is no longer only the author's words. A block already marked
+ * stays marked, whatever is done to it after (split, merged, moved, cut down).
+ */
+function asTutors<T extends Block>(block: T, theirs: boolean): T {
+  if (!theirs || block.tutor) return block;
+  return { ...block, tutor: true as const };
 }
 
 /** Words as written, spaces apart: the unit the checks compare. */
@@ -462,7 +478,19 @@ export function takesOutAuthorText(op: ChangeOp, blocks: Block[]): boolean {
 
 /** What a change takes out of the author's own text, each whole sentence or block: shown above the rest of a proposal. */
 export function authorTextTaken(ops: ChangeOp[], blocks: Block[]): string[] {
-  return ops.map((op) => authorTextOf(op, blocks)).filter((text): text is string => text !== null);
+  const removals = ops.flatMap((op) => (isRule(op) ? ruleRemovals(op, blocks) : [op]));
+  return removals.map((op) => authorTextOf(op, blocks)).filter((text): text is string => text !== null);
+}
+
+/** The blocks a rule takes out whole, as removals: none when it can't be made. */
+function ruleRemovals(op: RuleOp, blocks: Block[]): ChangeOp[] {
+  const start = placed(blocks);
+  try {
+    return ruleStep(start, op, start, "asked").applied.filter((made) => made.op === "remove");
+  } catch (err) {
+    if (err instanceof ChangeRefused) return [];
+    throw err;
+  }
 }
 
 // ---------- the operations ----------
@@ -507,7 +535,9 @@ function takeOut(list: Placed[], id: number, run: string, start: Placed[], mode:
   const kind = runKind(block.text, from, wanted, start, mode);
   const text = without(block.text, from, wanted.length);
   if (!text) throw new ChangeRefused(`That is all of block ${id}: take out the block instead.`);
-  return { list: withBlock(list, at, { ...block, text }), line: `Takes out ${kind}: ${shortly(wanted)}`, taken: [wanted] };
+  // A run that is only taken out because it was asked for ("not") changes what the author said: the tutor's.
+  const next = asTutors({ ...block, text }, kind === ASKED_RUN);
+  return { list: withBlock(list, at, next), line: `Takes out ${kind}: ${shortly(wanted)}`, taken: [wanted] };
 }
 
 /** A run taken out of the one cell of a table that has it (RT8): a column or row it leaves empty goes too. */
@@ -522,7 +552,7 @@ function takeOutOfCell(list: Placed[], at: number, table: TableBlock & Placed["b
   const rows = table.rows.map((row, i) => row.map((cell, j) => (i === r && j === c ? { ...cell, text: without(cellText, from, wanted.length) } : cell)));
   const next = tableWith(table, rows, table.caption);
   if (!next) throw new ChangeRefused(`That is all of block ${id}: take out the block instead.`);
-  return { list: withBlock(list, at, next), line: `Takes out ${kind}: ${shortly(wanted)}`, taken: [wanted] };
+  return { list: withBlock(list, at, asTutors(next, kind === ASKED_RUN)), line: `Takes out ${kind}: ${shortly(wanted)}`, taken: [wanted] };
 }
 
 /**
@@ -534,8 +564,11 @@ function runKind(text: string, from: number, run: string, start: Placed[], mode:
   if (isInAnotherScript(text, from, run)) return "text in another script";
   if (isBetweenSentences(text, from, run)) return "text between sentences";
   if (mode === "clean_up") throw new ChangeRefused(RUN_STAYS);
-  return "text";
+  return ASKED_RUN;
 }
+
+/** A run taken out only because the learner asked for it: what is left is no longer only the author's words. */
+const ASKED_RUN = "text";
 
 function moveBlocks(list: Placed[], ids: number[], after: number | undefined, before: number | undefined): Step {
   if ((after === undefined) === (before === undefined)) throw new ChangeRefused("A move says where to: after one block or before one.");
@@ -574,7 +607,7 @@ function splitBlock(list: Placed[], op: Extract<ChangeOp, { op: "split" }>): { s
   // The second part began further into the same block of the author's.
   const parts: Placed[] = [
     { id, block: { ...block, text: first } },
-    { id: null, block: { type, text: second, ...(math ? { math } : {}), origin: [origin[0], origin[1] + offset] } },
+    { id: null, block: { type, text: second, ...(math ? { math } : {}), ...(block.tutor ? { tutor: true as const } : {}), origin: [origin[0], origin[1] + offset] } },
   ];
   const step = { list: [...list.slice(0, at), ...parts, ...list.slice(at + 1)], line: `Splits a ${type} before ${shortly(second)}`, taken: [] };
   return { step, at: offset };
@@ -587,7 +620,10 @@ function mergeBlocks(list: Placed[], ids: number[], mode: ChangeMode): Step {
   if (other) throw new ChangeRefused(other.type === "table" ? "A table isn't merged with text: rebuild it with \"table\", or change its cells with \"edit\"." : "A figure isn't merged with text: change its text with \"edit\".");
   if (mode === "clean_up") checkAuthorsOrder(list, first, ids.length);
   const math = merging.some((b) => b.math);
-  const block: Placed["block"] = { type: merging[0]!.type, text: merging.map((b) => b.text).join(" "), ...(math ? { math: true as const } : {}), origin: merging[0]!.origin };
+  // Blocks the author didn't write together, made one, are a passage of the tutor's making.
+  const tutor = merging.some((b) => b.tutor) || !inAuthorsOrder(list, first, ids.length);
+  const joined: Placed["block"] = { type: merging[0]!.type, text: merging.map((b) => b.text).join(" "), ...(math ? { math: true as const } : {}), origin: merging[0]!.origin };
+  const block = asTutors(joined, tutor);
   const next = [...list.slice(0, first), { id: ids[0]!, block }, ...list.slice(first + ids.length)];
   return { list: next, line: `Merges ${ids.length} blocks into one ${block.type}: ${shortly(block.text)}`, taken: [] };
 }
@@ -630,7 +666,8 @@ function rebuildTable(list: Placed[], op: Extract<ChangeOp, { op: "table" }>, mo
   if (!has.length) throw new ChangeRefused("A table needs some text: to take one out, use \"remove\".");
   const rows: TableCell[][] = cells.map((row, r) => row.map((text) => (r < op.head ? { text, header: true } : { text })));
   const math = from.some((b) => b.math);
-  const tutor = from.some((b) => b.tutor) || !keepsWords(from.map((b) => wordsForTable(b).join(" ")).join(" "), has.join(" "));
+  // The author's only when it holds exactly their words, in the order they wrote them.
+  const tutor = from.some((b) => b.tutor) || had.join(" ") !== has.join(" ") || !inAuthorsOrder(list, first, op.blocks.length);
   const table: TableBlock = { type: "table", text: "", ...(math ? { math: true } : {}), ...(caption ? { caption } : {}), head: op.head, rows, ...(tutor ? { tutor: true as const } : {}) };
   const block: Placed["block"] = { ...table, text: tableText(table), origin: list[first]!.block.origin };
   const next = [...list.slice(0, first), { id: op.blocks[0]!, block }, ...list.slice(first + op.blocks.length)];
@@ -738,40 +775,9 @@ function repairCharacters(list: Placed[], id: number, from: string): Step {
 /** Why a clean-up asked in general doesn't write or reword: only what the learner asks for by name does. */
 export const WORDS_STAY = "A clean-up leaves the author's words as they are: to reword or add, ask for it by name (“simplify the paragraph about …”).";
 
-/** The pieces of words a text holds: letters of one script, or digits. "شبFour" is two. */
-function wordPieces(text: string): string[] {
-  const pieces: string[] = [];
-  for (const word of text.match(/\p{L}+|\p{N}+/gu) ?? []) {
-    let piece = "";
-    for (const ch of word) {
-      if (piece && /\p{L}/u.test(ch) && scriptOf(ch) !== scriptOf(piece.at(-1)!)) {
-        pieces.push(piece);
-        piece = "";
-      }
-      piece += ch;
-    }
-    pieces.push(piece);
-  }
-  return pieces;
-}
-
-/** Whether a new text only keeps words of the old one, in their order: what is left after taking out isn't the tutor's own. */
-function keepsWords(old: string, next: string): boolean {
-  const had = wordPieces(old);
-  let i = 0;
-  for (const piece of wordPieces(next)) {
-    while (i < had.length && had[i] !== piece) i++;
-    if (i === had.length) return false;
-    i++;
-  }
-  return true;
-}
-
-/** A block with new text: the tutor's when its words aren't only the old ones, or were already. */
+/** A block with new text the tutor wrote: marked as the tutor's. */
 function rewritten(block: Placed["block"], text: string): Placed["block"] {
-  const tutor = block.tutor === true || !keepsWords(block.text, text);
-  const { tutor: _was, ...rest } = block;
-  return { ...rest, text, ...(tutor ? { tutor: true as const } : {}) };
+  return asTutors({ ...block, text }, true);
 }
 
 function editBlock(list: Placed[], op: Extract<ChangeOp, { op: "edit" }>, mode: ChangeMode): Step {
@@ -810,8 +816,7 @@ function editTable(list: Placed[], at: number, table: TableBlock & Placed["block
   if (before === after) throw new ChangeRefused(`Block ${id} already reads that way.`);
   const next = tableWith(table, rows ?? [], caption);
   if (!next) throw new ChangeRefused(`That would leave block ${id} empty: take out the block instead.`);
-  const tutor = table.tutor === true || !keepsWords(before, after);
-  return { list: withBlock(list, at, { ...next, ...(tutor ? { tutor: true as const } : {}) }), line, taken: [] };
+  return { list: withBlock(list, at, asTutors(next, true)), line, taken: [] };
 }
 
 /** "a paragraph", "a table", "code". */
@@ -867,7 +872,8 @@ type RuleEffect = { block: Placed["block"] | null; taken: string[] };
 
 function ruleStep(list: Placed[], op: RuleOp, start: Placed[], mode: ChangeMode): Step & { applied: ChangeOp[] } {
   if ((op.from === undefined) !== (op.to === undefined)) throw new ChangeRefused("A rule's range gives both its first and last block.");
-  const effect = ruleEffect(op, start, mode);
+  const startBlocks = start.map((p) => p.block);
+  const effect = ruleEffect(op, startBlocks, mode);
   const inRange = (p: Placed) => p.id !== null && (op.from === undefined || (p.id >= op.from && p.id <= op.to!));
   const next: Placed[] = [];
   const applied: ChangeOp[] = [];
@@ -881,16 +887,23 @@ function ruleStep(list: Placed[], op: RuleOp, start: Placed[], mode: ChangeMode)
     }
     touched.push(p.id!);
     taken.push(...result.taken);
-    // Kept as the edits it made, so the copy's versions, marks and a new copy read it as any other change.
-    if (result.block === null) applied.push({ op: "remove", block: p.id! });
-    else {
-      applied.push(editFor(p.id!, result.block));
+    // Kept as what it did to each block: a block taken out, or the rule on that block alone, so a new copy can apply
+    // it again as code (a table keeps its merged cells), and the copy's versions and marks read it as any other change.
+    if (result.block === null) {
+      if (mode === "clean_up" && !isPageFurniture(p.block.text, p.block.type, startBlocks)) throw new ChangeRefused(PROSE_STAYS);
+      applied.push({ op: "remove", block: p.id! });
+    } else {
+      applied.push({ ...op, from: p.id!, to: p.id! });
       next.push({ id: p.id, block: result.block });
     }
   }
   if (!touched.length) throw new ChangeRefused(`${describeOp(op)}: nothing in the copy${op.from === undefined ? "" : " there"} fits it.`);
+  if (list.some(isProse) && !next.some(isProse)) throw new ChangeRefused("It would leave the copy with no text to read.");
   return { list: next, applied, line: `${ruleLine(op)} from ${touched.length === 1 ? "1 block" : `${touched.length} blocks`}`, taken, touched };
 }
+
+/** A block of prose with text: what a copy is read for. */
+const isProse = (p: Placed) => (TEXT_TYPES as readonly string[]).includes(p.block.type) && p.block.text.trim() !== "";
 
 /** A rule's line, before what it was made on: "Takes out text in Arabic script". */
 export function ruleLine(op: RuleOp): string {
@@ -898,16 +911,10 @@ export function ruleLine(op: RuleOp): string {
   return `Takes out the blocks that read ${shortly(op.text)}`;
 }
 
-/** A block changed by a rule, as an operation kept: its new text, or a table rebuilt with its cells. */
-function editFor(id: number, block: Placed["block"]): ChangeOp {
-  if (!isTable(block)) return { op: "edit", block: id, text: block.text };
-  return { op: "table", blocks: [id], head: block.head, rows: block.rows.map((row) => row.map((cell) => cell.text)), ...(block.caption ? { caption: block.caption } : {}) };
-}
-
 /** What a rule does to each block. */
-function ruleEffect(op: RuleOp, start: Placed[], mode: ChangeMode): (block: Placed["block"]) => RuleEffect {
-  if (op.op === "remove_repeated") return repeatedEffect(op, start.map((p) => p.block));
-  if (mode === "clean_up" && op.script === mainScript(start.map((p) => p.block))) {
+function ruleEffect(op: RuleOp, start: Block[], mode: ChangeMode): (block: Placed["block"]) => RuleEffect {
+  if (op.op === "remove_repeated") return repeatedEffect(op, start, mode);
+  if (mode === "clean_up" && op.script === mainScript(start)) {
     throw new ChangeRefused(`${op.script} is the script most of the copy is in: a clean-up doesn't take it out. Ask for it by name.`);
   }
   return (block) => withoutScript(block, op.script);
@@ -920,12 +927,15 @@ function sameText(text: string, anyNumber: boolean): string {
 }
 
 /** Every block whose whole text is the rule's: only when the copy has it as a whole block twice or more, as page text is. */
-function repeatedEffect(op: Extract<RuleOp, { op: "remove_repeated" }>, start: Block[]): (block: Placed["block"]) => RuleEffect {
+function repeatedEffect(op: Extract<RuleOp, { op: "remove_repeated" }>, start: Block[], mode: ChangeMode): (block: Placed["block"]) => RuleEffect {
   const anyNumber = op.anyNumber === true;
   const wanted = sameText(op.text, anyNumber);
   if (!wanted) throw new ChangeRefused("A repeated block's text is needed.");
   const same = (block: Block) => block.type !== "table" && block.type !== "figure" && sameText(block.text, anyNumber) === wanted;
-  if (start.filter(same).length < 2) throw new ChangeRefused(`No two blocks of the copy read ${shortly(op.text)}: take out one block with "remove".`);
+  const matched = start.filter(same);
+  if (matched.length < 2) throw new ChangeRefused(`No two blocks of the copy read ${shortly(op.text)}: take out one block with "remove".`);
+  // In a clean-up, "Chapter 1" and "Chapter 2" aren't page numbers: headings told apart by their numbers stay.
+  if (mode === "clean_up" && anyNumber && matched.some((block) => block.type === "heading")) throw new ChangeRefused(PROSE_STAYS);
   return (block) => (same(block) ? { block: null, taken: [block.text] } : { block, taken: [] });
 }
 

@@ -1,6 +1,6 @@
 import { StateError, type Store } from "../state/store.ts";
-import { ChangeOpSchema, tryChange, type ChangeOp } from "./copy-changes.ts";
-import { copyVersion, makeChange } from "./copy-history.ts";
+import { ChangeOpSchema, tryChange, type ChangeMode, type ChangeOp } from "./copy-changes.ts";
+import { copyVersion, makeChange, modeOf } from "./copy-history.ts";
 import { getSnapshot, type Block, type Snapshot } from "./reader.ts";
 
 /**
@@ -15,6 +15,8 @@ interface KeptChange {
   ops: ChangeOp[];
   before: Block[];
   lines: string[];
+  /** How it was asked: its checks are made again as they were (RT8). Without it, the strict checks of a clean-up. */
+  mode?: ChangeMode;
 }
 
 /** What the new copy is offered: the operations that fit, as changes to make in turn, and each old operation with why it doesn't fit. */
@@ -23,6 +25,8 @@ export interface ReplayPlan {
   version: string;
   /** Each a change to make, on the copy as the one before it leaves it. */
   steps: ChangeOp[][];
+  /** How each step was asked, its checks made as they were. */
+  modes: ChangeMode[];
   /** Every operation of the old changes, in order: its line, and why it doesn't fit (null when it does). */
   outcomes: { line: string; refused: string | null }[];
   /** How many operations fit. */
@@ -37,14 +41,15 @@ const NOT_FOUND = "Its text isn't in the new copy as it was, or can't be told ap
 /** The old copy's changes, kept when a new copy was saved; oldest first. None when there is no record. */
 export function keptChanges(store: Store, sourceId: number): KeptChange[] {
   return store.db
-    .all<{ ops: string; before: string; lines: string }>("SELECT ops, before, lines FROM snapshot_past_changes WHERE source_id = ? ORDER BY id", sourceId)
-    .map((r) => ({ ops: ChangeOpSchema.array().parse(JSON.parse(r.ops)), before: JSON.parse(r.before) as Block[], lines: JSON.parse(r.lines) as string[] }));
+    .all<{ ops: string; before: string; lines: string; asked: string | null; mode: string | null }>("SELECT ops, before, lines, asked, mode FROM snapshot_past_changes WHERE source_id = ? ORDER BY id", sourceId)
+    .map((r) => ({ ops: ChangeOpSchema.array().parse(JSON.parse(r.ops)), before: JSON.parse(r.before) as Block[], lines: JSON.parse(r.lines) as string[], mode: modeOf(r.mode, r.asked) }));
 }
 
 /** What the old changes would do to `blocks`, the new copy. Nothing is changed. */
 export function replayPlan(kept: KeptChange[], blocks: Block[]): ReplayPlan {
   const version = copyVersion(blocks);
   const steps: ChangeOp[][] = [];
+  const modes: ChangeMode[] = [];
   const outcomes: ReplayPlan["outcomes"] = [];
   let copy = blocks;
   for (const change of kept) {
@@ -61,7 +66,8 @@ export function replayPlan(kept: KeptChange[], blocks: Block[]): ReplayPlan {
         results.push(NOT_FOUND);
       }
     }
-    const tried = tryChange(copy, placed);
+    const mode = change.mode ?? "clean_up";
+    const tried = tryChange(copy, placed, mode);
     let next = 0;
     change.ops.forEach((_, k) => {
       let refused = results[k];
@@ -71,10 +77,11 @@ export function replayPlan(kept: KeptChange[], blocks: Block[]): ReplayPlan {
     const passing = tried.outcomes.filter((o) => o.refused === null).map((o) => o.op);
     if (passing.length) {
       steps.push(passing);
+      modes.push(mode);
       copy = tried.blocks;
     }
   }
-  return { version, steps, outcomes, fit: outcomes.filter((o) => o.refused === null).length, changes: kept.length, fitChanges: steps.length };
+  return { version, steps, modes, outcomes, fit: outcomes.filter((o) => o.refused === null).length, changes: kept.length, fitChanges: steps.length };
 }
 
 /** The offer for a copy: null when there is no record of an old copy's changes. */
@@ -95,10 +102,10 @@ export function replayChanges(store: Store, sourceId: number, version: string): 
     if (copyVersion(snapshot.blocks) !== version) throw new StateError("conflict", "The copy has changed since this was proposed. Reload to see it.");
     const plan = replayPlan(keptChanges(store, sourceId), snapshot.blocks);
     if (!plan.steps.length) throw new StateError("invalid", "None of the old copy's changes fit this copy.");
-    for (const ops of plan.steps) {
+    plan.steps.forEach((ops, i) => {
       const now = getSnapshot(store, sourceId)!;
-      makeChange(store, sourceId, ops, copyVersion(now.blocks));
-    }
+      makeChange(store, sourceId, ops, copyVersion(now.blocks), new Date(), { asked: null, summary: null, mode: plan.modes[i]! });
+    });
     leaveKeptChanges(store, sourceId);
     return getSnapshot(store, sourceId)!;
   });
@@ -165,8 +172,13 @@ function withBlocks(op: ChangeOp, placeOf: (id: number) => number | null): Chang
     const after = placeOf(op.after);
     return after === null ? null : { ...op, after };
   }
-  // A rule is kept as the edits it made: it never comes here.
-  if (op.op === "remove_script" || op.op === "remove_repeated") return null;
+  // A rule is kept on the blocks it changed, each alone: it is applied again there.
+  if (op.op === "remove_script" || op.op === "remove_repeated") {
+    if (op.from === undefined || op.to === undefined) return null;
+    const from = placeOf(op.from);
+    const to = placeOf(op.to);
+    return from === null || to === null ? null : { ...op, from, to };
+  }
   const block = placeOf(op.block);
   if (block === null) return null;
   return { ...op, block };

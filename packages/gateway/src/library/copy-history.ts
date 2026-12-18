@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { StateError, type Store } from "../state/store.ts";
-import { applyChange, ChangeOpSchema, ChangeRefused, type ChangeOp } from "./copy-changes.ts";
+import { isGeneralCleanUp } from "../space/clean-up.ts";
+import { applyChange, ChangeOpSchema, ChangeRefused, type ChangeMode, type ChangeOp } from "./copy-changes.ts";
 import { getSnapshot, snapshotText, type Block, type Snapshot } from "./reader.ts";
 import { wordCount } from "./tables.ts";
 
@@ -16,6 +17,8 @@ import { wordCount } from "./tables.ts";
 export interface ChangeNote {
   asked: string | null;
   summary: string | null;
+  /** How it was asked (RT8): its checks, made now and on a new copy. In the learner's own words when not said. */
+  mode?: ChangeMode;
 }
 const NO_NOTE: ChangeNote = { asked: null, summary: null };
 
@@ -113,7 +116,7 @@ export function makeChange(store: Store, sourceId: number, ops: ChangeOp[], vers
     if (copyVersion(snapshot.blocks) !== version) throw new StateError("conflict", "The copy has changed since this was proposed. Ask for the fix again.");
     let result;
     try {
-      result = applyChange(snapshot.blocks, ops);
+      result = applyChange(snapshot.blocks, ops, note.mode ?? "asked");
     } catch (err) {
       if (err instanceof ChangeRefused) throw new StateError("invalid", `This change can't be made: ${err.message}`);
       throw err;
@@ -121,7 +124,7 @@ export function makeChange(store: Store, sourceId: number, ops: ChangeOp[], vers
     if (!result.blocks.some((b) => b.text)) throw new StateError("invalid", "This change would leave the copy with no text.");
     if (!snapshot.original) store.db.run("INSERT INTO snapshot_originals (source_id, html) VALUES (?, ?)", sourceId, readingAsPage(snapshot.title, snapshot.blocks));
     store.db.run(
-      "INSERT INTO snapshot_changes (source_id, ops, before, lines, made_at, asked, summary) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO snapshot_changes (source_id, ops, before, lines, made_at, asked, summary, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       sourceId,
       // As made: a split at the offset it was made at.
       JSON.stringify(result.applied),
@@ -130,10 +133,21 @@ export function makeChange(store: Store, sourceId: number, ops: ChangeOp[], vers
       now.toISOString(),
       note.asked,
       note.summary,
+      note.mode ?? "asked",
     );
     putBlocks(store, sourceId, snapshot.blocks, result.blocks);
     return getSnapshot(store, sourceId)!;
   });
+}
+
+/**
+ * How a kept change was asked: as it was saved, or, for one made before that was kept (RT8), worked out from what was
+ * asked. One with nothing asked was made under the strict checks every change had then.
+ */
+export function modeOf(mode: string | null, asked: string | null): ChangeMode {
+  if (mode === "asked" || mode === "clean_up") return mode;
+  if (asked === null || isGeneralCleanUp(asked)) return "clean_up";
+  return "asked";
 }
 
 /** Put back the copy as it was before its last change, when it is still the copy `version` names. The original stays as it is. */

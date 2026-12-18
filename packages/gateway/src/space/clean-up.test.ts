@@ -6,7 +6,7 @@ import type { Model } from "@openclaw/ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
 import { PROSE_STAYS } from "../library/copy-changes.ts";
-import { copyVersion, makeChange } from "../library/copy-history.ts";
+import { copyVersion, makeChange, modeOf } from "../library/copy-history.ts";
 import type { ChangeOp } from "../library/copy-changes.ts";
 import { keptChanges, replayPlan } from "../library/copy-replay.ts";
 import { getSnapshot, type Block, type Snapshot } from "../library/reader.ts";
@@ -73,10 +73,10 @@ describe("a clean-up asked of the tutor (RT5)", () => {
   });
 
   it("knows a clean-up asked in general from one that says what to clean, or a question", () => {
-    for (const general of [CLEAN_UP_THIS_COPY, "clean up this copy", "Tidy this up", "please clean up the text", "can you tidy up section 3?", "clean section 2", "clean up sections 2 and 3", "Clean it up, please", "cleanup"]) {
+    for (const general of [CLEAN_UP_THIS_COPY, "clean up this copy", "Tidy this up", "please clean up the text", "can you tidy up section 3?", "clean section 2", "clean up sections 2 and 3", "Clean it up, please", "cleanup", "clean up this copy, thanks", "Please clean up the formatting", "tidy up this article's text", "clean this up so it reads well", "fix the formatting"]) {
       expect(isGeneralCleanUp(general), general).toBe(true);
     }
-    for (const other of ["remove the Persian", "clean up the tables in section 2", "clean page 3", "clean up 3", "what is clean energy?", "Is this text clean?", "How did they clean the data?", "tidy up the argument", "fix the copy", ""]) {
+    for (const other of ["remove the Persian", "clean up the tables in section 2", "clean page 3", "clean up 3", "what is clean energy?", "Is this text clean?", "How did they clean the data?", "tidy up the argument", "fix the copy", "", "remove the sidebar", "reword section 2", "translate the table", "format the table", "clean up and simplify it"]) {
       expect(isGeneralCleanUp(other), other).toBe(false);
     }
   });
@@ -459,12 +459,23 @@ describe("Save a new copy (RT4)", () => {
 
   it("checks every operation again on the new copy", () => {
     const block = (text: string): Block => ({ type: "paragraph", text });
-    // Two blocks merged are no longer next to each other in the new copy: a block came between them.
-    const old = [block("Sleep helps"), block("memory and mood.")];
-    const kept = [{ ops: [{ op: "merge" as const, blocks: [0, 1] }], before: old, lines: ["Merges 2 blocks"] }];
-    const plan = replayPlan(kept, [block("Sleep helps"), block("A new line."), block("memory and mood.")]);
+    // A run taken out as repeated page text is page text no longer: it is on one block of the new copy.
+    const old = [block("Head 1 Sleep helps memory."), block("Head 1 It also helps mood.")];
+    const kept = [{ ops: [{ op: "take_out" as const, block: 0, text: "Head 1" }], before: old, lines: ["Takes out page text"] }];
+    const plan = replayPlan(kept, [block("Head 1 Sleep helps memory."), block("It also helps mood.")]);
     expect(plan.fit).toBe(0);
     expect(plan.outcomes[0]!.refused).not.toMatch(/isn't in the new copy/);
+  });
+
+  it("checks each change again as it was asked: the learner's own words, or a clean-up", () => {
+    const block = (text: string): Block => ({ type: "paragraph", text });
+    const old = [block("The drug is safe except in rare cases.")];
+    const ops = [{ op: "take_out" as const, block: 0, text: "except in rare cases" }];
+    const now = [block("The drug is safe except in rare cases.")];
+    expect(replayPlan([{ ops, before: old, lines: ["Takes out text"], mode: "asked" }], now).fit).toBe(1);
+    expect(replayPlan([{ ops, before: old, lines: ["Takes out text"], mode: "clean_up" }], now).fit).toBe(0);
+    // Kept before modes were: worked out from what was asked.
+    expect([modeOf(null, "remove the bit about rare cases"), modeOf(null, "clean up this copy"), modeOf(null, null), modeOf("asked", "clean up this copy")]).toEqual(["asked", "clean_up", "clean_up", "asked"]);
   });
 
   it("isn't made on a copy changed since it was offered, and can be left", async () => {

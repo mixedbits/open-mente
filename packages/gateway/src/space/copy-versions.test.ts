@@ -396,6 +396,35 @@ describe("a change read from the tutor's cache (RT8)", () => {
     expect((await post(`/api/library/${sourceId}/changes/undo`, { version: reply.change.made.version })).status).toBe(200);
     expect(getSnapshot(store, sourceId)!.blocks[3]).toEqual({ type: "paragraph", text: "The chamber is illuminated by the luminous apparatus." });
   });
+
+  it("shows the tutor its own words marked, and never keeps a quote of them as the document", async () => {
+    const { slug, sourceId } = await pastedSpace(["# Lamps", "The luminous apparatus illuminates the chamber.", "# Rooms", "The chamber is illuminated by the luminous apparatus.", LONG_ENGLISH]);
+    tutorReply = () => said("I'll simplify it.", true);
+    changeReply = () => ({ reason: "Simpler.", ops: [{ op: "edit", block: 3, text: "The lamp lights the room." }] });
+    await ask(slug, sourceId, "simplify section 2");
+    // Kept with how it was asked: the learner's own words.
+    expect(store.db.get<{ mode: string }>("SELECT mode FROM snapshot_changes WHERE source_id = ?", sourceId)!.mode).toBe("asked");
+    tutorReply = () => ({
+      sentences: [
+        { text: "The room is lit.", passage: 2, quote: "The lamp lights the room." },
+        { text: "The apparatus lights it.", passage: 1, quote: "The luminous apparatus illuminates the chamber." },
+      ],
+    });
+    const turn = await ask(slug, sourceId, "what does it say?", false);
+    expect(sent.at(-1)!.blocks[0]).toContain("{#3 tutor} The lamp lights the room.");
+    expect(sent.at(-1)!.blocks[0]).toContain("{#1} The luminous apparatus illuminates the chamber.");
+    // The tutor's words aren't the document: that sentence isn't kept as a quote of it.
+    expect(turn.sentences.map((x: { text: string }) => x.text)).toEqual(["The apparatus lights it."]);
+  });
+
+  it("keeps a clean-up asked in general as one, with its strict checks", async () => {
+    const { slug, sourceId } = await pdfSpace();
+    tutorReply = () => said("I'll tidy it.", true);
+    changeReply = () => ({ reason: "The running head.", ops: [{ op: "take_out", block: 1, text: "Journal of Sleep Research" }] });
+    const reply = await ask(slug, sourceId, "clean up this copy, thanks");
+    expect(reply.change.made.version).not.toBeNull();
+    expect(store.db.get<{ mode: string }>("SELECT mode FROM snapshot_changes WHERE source_id = ?", sourceId)!.mode).toBe("clean_up");
+  });
 });
 
 /** The events a stream sent, by name, in order. */

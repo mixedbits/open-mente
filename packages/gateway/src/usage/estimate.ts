@@ -142,11 +142,11 @@ export interface Part {
 
 /**
  * Jobs whose calls changed in kind on a day: only their calls since then, and only the latest few, say what one costs
- * now. A change to a copy wrote an edit for every block until rules (RT8): its replies before them were tens of times
- * longer, and would keep its estimate high for months.
+ * now. A change to a copy wrote an edit for every block until rules (RT8, made when this was written): its replies
+ * before them were tens of times longer, and would keep its estimate high for months.
  */
 const RECENT_ONLY: Partial<Record<Purpose, { since: string; last: number }>> = {
-  copy_changes: { since: "2026-12-19T00:00:00.000Z", last: 10 },
+  copy_changes: { since: "2026-12-18T09:30:00.000Z", last: 10 },
 };
 
 /** Average tokens per finished call for a job: this model's history, else any model's, else the default. (A call that carried a PDF is left out: the file's pages are counted apart.) */

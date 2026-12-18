@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyChange, ChangeOpSchema, ChangeRefused, repaired, RUN_STAYS, tryChange, type ChangeMode, type ChangeOp } from "./copy-changes.ts";
+import { applyChange, authorTextTaken, ChangeOpSchema, ChangeRefused, PROSE_STAYS, repaired, RUN_STAYS, tryChange, type ChangeMode, type ChangeOp } from "./copy-changes.ts";
 import type { Block } from "./reader.ts";
 import { tableText } from "./tables.ts";
 
@@ -313,8 +313,9 @@ describe("rules: one operation, applied by code to every block it fits (RT8)", (
     // The Persian column and the all-Persian row go; the Persian paragraph is taken out whole.
     expect(cellsOf(done.blocks[3]!)).toEqual([["Place", "Mass"], ["Hill", "12 kg"]]);
     expect(done.lines).toEqual(["Takes out text in Arabic script from 5 blocks"]);
-    // Kept as the edits it made: a new copy and the copy's marks read it as any change.
-    expect(done.applied.map((op) => op.op)).toEqual(["edit", "edit", "remove", "edit", "table"]);
+    // Kept as what it did to each block: the rule on that block alone, or the block taken out.
+    expect(done.applied.map((op) => op.op)).toEqual(["remove_script", "remove_script", "remove", "remove_script", "remove_script"]);
+    expect(done.applied[0]).toEqual({ op: "remove_script", script: "Arabic", from: 0, to: 0 });
     expect(applyChange(BILINGUAL, done.applied).blocks.map((b) => b.text)).toEqual(done.blocks.map((b) => b.text));
     // Not the tutor's words: only the author's taken out.
     expect(done.blocks.some((b) => b.tutor)).toBe(false);
@@ -355,6 +356,38 @@ describe("rules: one operation, applied by code to every block it fits (RT8)", (
     expect(heads.blocks.map((b) => b.text)).toEqual(["The lamp is bright.", "It lights the room."]);
     // A block found once isn't page text: it is taken out by name.
     expect(change(pages, { op: "remove_repeated", text: "The lamp is bright." })).toMatch(/No two blocks of the copy read/);
+    // A clean-up takes out page numbers too.
+    expect(cleanUp(pages, { op: "remove_repeated", text: "Page 1", anyNumber: true })).toHaveLength(4);
+  });
+
+  it("in a clean-up, never takes out the author's headings as repeated", () => {
+    const chapters = [p("Introduction", "heading"), p("The lamp is bright."), p("Introduction", "heading"), p("It lights the room.")];
+    expect(cleanUp(chapters, { op: "remove_repeated", text: "Introduction" })).toBe(`refused: ${PROSE_STAYS}`);
+    const numbered = [p("Chapter 1", "heading"), p("The lamp is bright."), p("Chapter 2", "heading"), p("It lights the room.")];
+    expect(cleanUp(numbered, { op: "remove_repeated", text: "Chapter 1", anyNumber: true })).toBe(`refused: ${PROSE_STAYS}`);
+    // Asked for by name, they go.
+    expect(change(chapters, { op: "remove_repeated", text: "Introduction" })).toEqual([chapters[1], chapters[3]]);
+  });
+
+  it("refuses a rule that would leave no prose to read", () => {
+    const copy = [p("کتاب روی میز است."), p("x = 1", "code"), p("چراغ روشن است.")];
+    expect(change(copy, { op: "remove_script", script: "Arabic" })).toMatch(/no text to read/);
+  });
+
+  it("counts the author's blocks a rule takes out whole", () => {
+    const copy = [p("Introduction", "heading"), p("The lamp is bright."), p("Introduction", "heading"), p("It lights the room.")];
+    expect(authorTextTaken([{ op: "remove_repeated", text: "Introduction" }], copy)).toEqual(["Introduction", "Introduction"]);
+    expect(authorTextTaken([{ op: "remove_repeated", text: "Page 1", anyNumber: true }], [p("Page 1"), p("A."), p("Page 2")])).toEqual([]);
+  });
+
+  it("is applied again to a table on its own, keeping its merged cells", () => {
+    const spanned: Block = { type: "table", text: "", head: 1, rows: [[{ text: "Place مکان", header: true, columns: 2 }], [{ text: "Hill" }, { text: "تپه" }]] };
+    const copy = [{ ...spanned, text: tableText(spanned as never) }, p("The hill is high.")];
+    const done = applyChange(copy, [{ op: "remove_script", script: "Arabic" }]);
+    expect(done.applied).toEqual([{ op: "remove_script", script: "Arabic", from: 0, to: 0 }]);
+    const again = applyChange(copy, done.applied).blocks[0]!;
+    expect(again.rows).toEqual([[{ text: "Place", header: true, columns: 2 }], [{ text: "Hill" }, { text: "" }]]);
+    expect(again).toEqual(done.blocks[0]);
   });
 });
 
@@ -378,8 +411,8 @@ describe("the learner's own edits (RT8)", () => {
     const copy = [p("Notes", "heading"), p("The luminous apparatus illuminates the chamber.")];
     const done = change(copy, { op: "edit", block: 1, text: "The lamp lights the room." }, { op: "add", after: 1, type: "paragraph", text: "Note: this is about lamps." }) as Block[];
     expect(done.map((b) => [b.text, b.tutor ?? false])).toEqual([["Notes", false], ["The lamp lights the room.", true], ["Note: this is about lamps.", true]]);
-    // Only words taken out: still the author's.
-    expect((change(copy, { op: "edit", block: 1, text: "The apparatus illuminates the chamber." }) as Block[])[1]!.tutor).toBeUndefined();
+    // Words only taken out by an edit are the tutor's too: what is left may say something else.
+    expect((change(copy, { op: "edit", block: 1, text: "The apparatus illuminates the chamber." }) as Block[])[1]!.tutor).toBe(true);
     expect(change(copy, { op: "edit", block: 1, text: "  " })).toMatch(/to take block 1 out, use "remove"/);
     expect(change(copy, { op: "edit", block: 9, text: "x" })).toMatch(/Block 9 isn't in the copy/);
   });
@@ -395,6 +428,33 @@ describe("the learner's own edits (RT8)", () => {
   it("takes out any run asked for by name, but a clean-up only what isn't the author's sentence", () => {
     expect((change([p("The drug is safe except in rare cases.")], { op: "take_out", block: 0, text: "except in rare cases" }) as Block[])[0]!.text).toBe("The drug is safe.");
     expect(cleanUp([p("The drug is safe except in rare cases.")], { op: "take_out", block: 0, text: "except in rare cases" })).toBe(`refused: ${RUN_STAYS}`);
+  });
+
+  it("marks every edit asked for that changes what is said, deletions and symbols too", () => {
+    const tutorOf = (text: string, next: string) => (change([p(text)], { op: "edit", block: 0, text: next }) as Block[])[0]!.tutor;
+    for (const [text, next] of [["It froze at -40 degrees.", "It froze at 40 degrees."], ["The drug is not safe.", "The drug is safe."], ["It costs $5 a month.", "It costs €5 a month."], ["Keep x > 5 always.", "Keep x < 5 always."]]) {
+      expect(tutorOf(text!, next!), next).toBe(true);
+    }
+    // A run taken out only because it was asked for ("not") is the tutor's; a whole sentence, or text in another script, is the author's cut down.
+    expect((change([p("The drug is not safe for children.")], { op: "take_out", block: 0, text: "not safe" }) as Block[])[0]!.tutor).toBe(true);
+    expect((change([p("Take it with food. Never take it twice.")], { op: "remove_sentence", block: 0, sentence: "Never take it twice." }) as Block[])[0]!.tutor).toBeUndefined();
+    expect((change([p("The lamp is bright. چراغ روشن است. It lights the room.")], { op: "take_out", block: 0, text: "چراغ روشن است." }) as Block[])[0]!.tutor).toBeUndefined();
+  });
+
+  it("keeps the mark through a split, a merge and a later change", () => {
+    const copy = [p("The first idea is plain. The second idea is plainer."), p("The author's next point.")];
+    // Edited, then split: both parts are the tutor's words.
+    const split = change(copy, { op: "edit", block: 0, text: "The first idea is simple. The second is simpler." }, { op: "split", block: 0, startsWith: "The second" }) as Block[];
+    expect(split.map((b) => [b.text, b.tutor ?? false])).toEqual([["The first idea is simple.", true], ["The second is simpler.", true], ["The author's next point.", false]]);
+    // The tutor's block merged with the author's: the passage is the tutor's.
+    const merged = change(copy, { op: "edit", block: 0, text: "A simpler idea." }, { op: "merge", blocks: [0, 1] }) as Block[];
+    expect(merged).toEqual([{ type: "paragraph", text: "A simpler idea. The author's next point.", tutor: true }]);
+    // Marked already: a later change, even one that only cuts, leaves it marked.
+    const marked = [{ ...p("A simpler idea. Another of mine."), tutor: true as const }, p("The author's.")];
+    expect((change(marked, { op: "remove_sentence", block: 0, sentence: "Another of mine." }) as Block[])[0]!.tutor).toBe(true);
+    // Blocks the author didn't write together, made one: the tutor's.
+    expect((change([p("First."), p("Second."), p("Third.")], { op: "move", blocks: [2], before: 1 }, { op: "merge", blocks: [0, 2] }) as Block[])[0]!.tutor).toBe(true);
+    expect((change([p("The results were clear and the"), p("method was simple.")], { op: "merge", blocks: [0, 1] }) as Block[])[0]!.tutor).toBeUndefined();
   });
 
   it("refuses rewording and adding in a clean-up asked in general", () => {

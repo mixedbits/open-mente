@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { askSpaceTutor, getChangeOffer, makeReplyChange, undoReplyChange, type ChangeOffer, type ConversationChange, type CopyVersion } from "./api.ts";
 import { BeforeTip, ChangeMark, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
 import { asksForChange, ChangeCostRow, ChangeResult, footEstimate, groupRefused, pricedNow, withChange } from "./SpaceTutor.tsx";
-import { versionLabel, VersionsMenu, VersionView } from "./Versions.tsx";
+import { TUTOR_WORDS, versionLabel, VersionsMenu, VersionView } from "./Versions.tsx";
+import { highlightLabel, holdsTutorWords } from "./Reader.tsx";
 import readerSource from "./Reader.tsx?raw";
 import { ReaderTable } from "./ReaderTable.tsx";
 
@@ -322,9 +323,22 @@ describe("highlights on a changed copy", () => {
 describe("the tutor's words in the copy (RT8)", () => {
   it("marks a block the tutor wrote or reworded, saying so on hover", () => {
     expect(readerSource).toContain('names.push("reader-tutor")');
-    expect(readerSource).toContain('"Changed by the tutor at your request"');
+    expect(TUTOR_WORDS).toBe("Changed by the tutor at your request");
     const block = { type: "table" as const, text: "| A |\n|---|\n| 1 |", head: 1, rows: [[{ text: "A", header: true as const }], [{ text: "1" }]], tutor: true as const };
     const html = renderToStaticMarkup(<ReaderTable block={block} className="reader-tutor" title="Changed by the tutor at your request" render={(text) => text} />);
     expect(html).toContain('<div class="reader-table reader-tutor" title="Changed by the tutor at your request">');
+  });
+
+  it("marks them in a version shown, and a highlight of them says whose words they are", () => {
+    const version: CopyVersion = { id: 3, at: "2026-12-18T09:00:00.000Z", asked: "simplify it", summary: "Changes 1 block", restores: null, current: false };
+    const blocks = [{ type: "paragraph" as const, text: "The author's words." }, { type: "paragraph" as const, text: "The tutor's words.", tutor: true as const }];
+    const html = renderToStaticMarkup(<VersionView version={version} blocks={blocks} busy={false} onRestore={() => {}} onClose={() => {}} />);
+    expect(html).toContain("<p>The author&#x27;s words.</p>");
+    expect(html).toContain('<p class="reader-tutor" title="Changed by the tutor at your request">The tutor&#x27;s words.</p>');
+    expect(holdsTutorWords(blocks, { from: 0, to: 0 })).toBe(false);
+    expect(holdsTutorWords(blocks, { from: 0, to: 1 })).toBe(true);
+    expect(holdsTutorWords(blocks, null)).toBe(false);
+    expect(highlightLabel("Lamps", true)).toBe("Lamps (the tutor's words)");
+    expect(highlightLabel("Lamps", false)).toBe("Lamps");
   });
 });

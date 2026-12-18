@@ -154,8 +154,18 @@ function partsAsked(parts: CallTokens[], prefix: PrefixPaid) {
   }));
 }
 
-/** How the start of the prompt will be paid for: read when a question just put it in the cache or it is there now, else written where the model caches it. */
-function prefixPaid(ref: string, config: Parameters<typeof writesCache>[1], prefix: string, withQuestion: boolean): PrefixPaid {
+/**
+ * The fewest tokens a provider caches a start of the prompt from: the largest such minimum (some models cache from
+ * 1,024), so a short copy is never priced as read from a cache it can't be in.
+ */
+const CACHE_MIN_TOKENS = 4096;
+
+/**
+ * How the start of the prompt will be paid for: read when a question just put it in the cache or it is there now,
+ * else written where the model caches it; sent in full when it is too short to be cached.
+ */
+function prefixPaid(ref: string, config: Parameters<typeof writesCache>[1], prefix: string, tokens: number, withQuestion: boolean): PrefixPaid {
+  if (tokens < CACHE_MIN_TOKENS) return "sent";
   const caches = writesCache(ref, config);
   if (withQuestion && caches) return "read";
   if (cachedUntil(ref, prefix) !== null) return "read";
@@ -176,7 +186,7 @@ async function requestOffer(deps: CopyChangesDeps, home: string, store: Store, g
   const { scope, parts } = requestCalls(goal, snapshot.blocks, snapshot.title, request, callSize(config), shared);
   if (parts.length > REQUEST_CALLS) return { estimate: null, model, calls: parts.length, scope, tooLong: true };
   const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
-  const asked = partsAsked(parts, shared ? prefixPaid(model, config, shared.prefix, withQuestion) : "sent");
+  const asked = partsAsked(parts, shared ? prefixPaid(model, config, shared.prefix, parts[0]?.prefix ?? 0, withQuestion) : "sent");
   const estimate = await quickEstimate(() => estimateCalls(ctx, asked));
   return { estimate, model, calls: parts.length, scope, tooLong: false };
 }

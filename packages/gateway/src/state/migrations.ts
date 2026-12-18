@@ -1337,4 +1337,12 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX tutor_turns_by_conversation ON tutor_turns (conversation, id);
   ALTER TABLE model_calls ADD COLUMN turn_id INTEGER;
   `,
+  // 77 — how a change to a reader's copy was asked (RT8, D146): 'asked', in the learner's own words, or 'clean_up', a
+  // clean-up asked in general, which keeps RT2's strict checks. A new copy offered the old copy's changes checks each
+  // again as it was asked. Null for a change made before: worked out from what was asked.
+  `
+  ALTER TABLE snapshot_changes ADD COLUMN mode TEXT CHECK (mode IN ('asked','clean_up'));
+  ALTER TABLE snapshot_past_changes ADD COLUMN asked TEXT;
+  ALTER TABLE snapshot_past_changes ADD COLUMN mode TEXT CHECK (mode IN ('asked','clean_up'));
+  `,
 ];

@@ -12,13 +12,11 @@ import { keepFullWidth, keepOpeningAs, lettersOfCopy, opensAsOriginal, opensFull
 import { blockHolds, blockOfHighlight, ReaderTable, spanInTable } from "./ReaderTable.tsx";
 import { ReplayOfferView } from "./CleanUp.tsx";
 import { ChangeMark, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
-import { VersionsMenu, VersionView } from "./Versions.tsx";
+import { TUTOR_WORDS, VersionsMenu, VersionView } from "./Versions.tsx";
 import type { CopyState, CopyVersion, Note, NoteSummary, ReplayOffer, Snapshot, SnapshotBlock } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
-/** What a block of the tutor's words says on hover (RT8). */
-export const TUTOR_WORDS = "Changed by the tutor at your request";
 /** What the copy is, for the versions menu: when it was saved, how long, and that highlights use it. */
 function copyAbout(snapshot: Snapshot): string {
   const saved = snapshot.via === "link" ? "A copy saved" : "Text you pasted";
@@ -156,6 +154,18 @@ function blocksOfSelection(body: HTMLElement, range: Range): { from: number; to:
   return from >= 0 && to >= from ? { from, to } : null;
 }
 
+/** Whether a selection takes in a block whose words are the tutor's, not the author's (RT8). */
+export function holdsTutorWords(blocks: SnapshotBlock[], range: { from: number; to: number } | null | undefined): boolean {
+  if (!range) return false;
+  return blocks.slice(range.from, range.to + 1).some((block) => block.tutor);
+}
+
+/** A highlight's source, as its note names it: said to be the tutor's words when they are, so it isn't taken for the author's. */
+export function highlightLabel(title: string, tutor: boolean): string {
+  if (!tutor) return title.slice(0, 200);
+  return `${title.slice(0, 170)} (the tutor's words)`;
+}
+
 /** Reader (the clean copy) or Original (the page as it looks, OV3). */
 function ViewSwitch({ original, onPick }: { original: boolean; onPick: (original: boolean) => void }) {
   return (
@@ -254,7 +264,7 @@ export function Reader({
   const [replay, setReplay] = useState<ReplayOffer | null>(null);
   const [replaying, setReplaying] = useState(false);
   /** A passage being noted: its editor stays open while the page scrolls or the selection goes. */
-  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null } | null>(null);
+  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null; tutor: boolean } | null>(null);
   const [said, setSaid] = useState<{ ok: boolean; text: string; undo?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   // The goal's notebook beside the article: write while you read; a highlight shows up in it at once.
@@ -706,7 +716,7 @@ export function Reader({
               // Where in the copy it is, worked out now (the selection is still there).
               const sel = window.getSelection();
               const anchor = body.current && sel && sel.rangeCount > 0 && body.current.contains(sel.anchorNode) && body.current.contains(sel.focusNode) ? anchorOf(body.current, sel.getRangeAt(0)) : null;
-              setNoting({ text: pick.text, x: pick.x, top: pick.top, bottom: pick.bottom, anchor });
+              setNoting({ text: pick.text, x: pick.x, top: pick.top, bottom: pick.bottom, anchor, tutor: holdsTutorWords(snapshot.blocks, pick.blocks) });
               setPick(null);
             }}
           >
@@ -722,7 +732,7 @@ export function Reader({
           quote={noting.text}
           at={noting}
           notebookId={notebookId}
-          origin={{ kind: "resource", label: data.source.title.slice(0, 200), resourceId: data.source.id, ...(noting.anchor ? { anchor: noting.anchor } : {}) }}
+          origin={{ kind: "resource", label: highlightLabel(data.source.title, noting.tutor), resourceId: data.source.id, ...(noting.anchor ? { anchor: noting.anchor } : {}) }}
           onSaved={noted}
           onCancel={() => setNoting(null)}
         />

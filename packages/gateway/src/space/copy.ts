@@ -132,17 +132,24 @@ function mapLines(copy: Copy, firstPassage: number | null): string[] {
   });
 }
 
-/** A block's mark in the open copy, by which a change names it (RT8): "{#12}", with its kind when it isn't a paragraph ("{#3 heading}"). */
-export function blockMark(i: number, type: Block["type"]): string {
-  return type === "paragraph" ? `{#${i}}` : `{#${i} ${type}}`;
+/**
+ * A block's mark in the open copy, by which a change names it (RT8): "{#12}", with its kind when it isn't a paragraph
+ * ("{#3 heading}"), and "tutor" when its words are the tutor's, not the author's ("{#12 tutor}").
+ */
+export function blockMark(i: number, type: Block["type"], tutor = false): string {
+  const words = [`#${i}`, ...(type === "paragraph" ? [] : [type]), ...(tutor ? ["tutor"] : [])];
+  return `{${words.join(" ")}}`;
 }
 
 /** The blocks' marks in a text: a quote copied across two blocks is checked without them. */
-export const withoutMarks = (text: string) => text.replace(/\{#\d+(?: [a-z]+)?\} ?/g, "");
+export const withoutMarks = (text: string) => text.replace(/\{#\d+(?: [a-z]+)*\} ?/g, "");
+
+/** A block's text as the open copy sends it: a "{#" of its own is spaced, so it can't be read as a block's mark. */
+const unmarked = (text: string) => text.replace(/\{#/g, "{ #");
 
 /** A section's text as the open copy is sent: each block on its own line after its mark. */
 function markedText(section: CopySection, blocks: Block[]): string {
-  return (section.blocks ?? []).map((i) => `${blockMark(i, blocks[i]!.type)} ${clean(blocks[i]!.text)}`).join("\n");
+  return (section.blocks ?? []).map((i) => `${blockMark(i, blocks[i]!.type, blocks[i]!.tutor === true)} ${unmarked(clean(blocks[i]!.text))}`).join("\n");
 }
 
 /** A section's heading line, with its heading block's mark in the open copy. */
@@ -159,7 +166,7 @@ function wholeCopy(copy: Copy, firstPassage: number, isOpen: boolean): { text: s
   const name = flat(copy.title);
   const marked = isOpen && copy.blocks ? copy.blocks : null;
   const intro = isOpen
-    ? `The document open beside the learner, "${name}", whole: its map, then each of its sections as a numbered passage${marked ? ", each block in it on a line of its own after its number, as {#12}" : ""}.`
+    ? `The document open beside the learner, "${name}", whole: its map, then each of its sections as a numbered passage${marked ? ", each block in it on a line of its own after its number, as {#12}; a block marked tutor, as {#12 tutor}, holds words the tutor wrote at the learner's request, not the author's" : ""}.`
     : `Another document in this space, "${name}", whole: its map, then each of its sections as a numbered passage.`;
   const passages = copy.sections.map((s): Passage => ({ id: copy.id, title: copy.title, where: s.heading, passage: s.text }));
   const fenced = copy.sections.map((s, i) => {

@@ -547,7 +547,7 @@ function keepChangesAsRecord(store: Store, sourceId: number): void {
   store.db.run("DELETE FROM snapshot_past_changes WHERE source_id = ?", sourceId);
   // The changes that made the copy as it was (RT6): not those a restore put aside.
   for (const id of lineageIds(store, sourceId)) {
-    store.db.run("INSERT INTO snapshot_past_changes (source_id, ops, before, lines, made_at) SELECT source_id, ops, before, lines, made_at FROM snapshot_changes WHERE id = ?", id);
+    store.db.run("INSERT INTO snapshot_past_changes (source_id, ops, before, lines, made_at, asked, mode) SELECT source_id, ops, before, lines, made_at, asked, mode FROM snapshot_changes WHERE id = ?", id);
   }
 }
 
