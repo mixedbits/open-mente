@@ -205,6 +205,7 @@ class Painter {
 
   /** Where a line's label goes: above the middle of the line. */
   lineLabelAt(item: Item): Pt | undefined {
+    if (item.shape.kind === "link" && item.shape.labelAt) return item.shape.labelAt;
     const steps = stepsOf(item.shape);
     if (!steps) return undefined;
     const pts = sampleSteps(steps, 6);

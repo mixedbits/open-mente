@@ -34,7 +34,7 @@ export type Shape =
   | { kind: "line" | "curve" | "poly"; pts: Pt[]; heads: Heads }
   | { kind: "path"; steps: PathStep[] }
   | { kind: "group"; members: string[]; instance: boolean }
-  | { kind: "link"; from: string; to: string; heads: Heads; route: Route; pts: Pt[] };
+  | { kind: "link"; from: string; to: string; heads: Heads; route: Route; pts: Pt[]; labelAt?: Pt };
 
 export type Heads = "none" | "end" | "start" | "both";
 export type Route = "straight" | "curved" | "square";
@@ -64,7 +64,9 @@ export type Placement =
   | { kind: "align"; names: string[]; edge: Edge }
   | { kind: "row" | "column"; names: string[]; gap: number; at?: Pt }
   | { kind: "grid"; names: string[]; columns: number; gap: number; at?: Pt }
-  | { kind: "ring"; names: string[]; r?: number; at?: Pt };
+  | { kind: "ring"; names: string[]; r?: number; at?: Pt }
+  /** `layout graph` or `layout tree`: no names means every shape with no place that a link joins to another. */
+  | { kind: "graph"; tree: boolean; dir: "down" | "right"; names: string[]; gap: number; at?: Pt };
 
 export type Motion =
   | { verb: "draw" | "fadein" | "fadeout" | "pulse" | "highlight"; targets: string[]; dur: number }

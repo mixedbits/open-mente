@@ -50,7 +50,7 @@ const LINKS: Record<string, { heads: Heads; dash?: "dashed" }> = {
   "<->": { heads: "both" },
   "--": { heads: "none" },
 };
-const RESERVED = new Set([...SHAPES, ...MOTIONS, ...ARRANGE, "def", "repeat", "group", "size", "title", "alt", "step", "sketchy", "use"]);
+const RESERVED = new Set([...SHAPES, ...MOTIONS, ...ARRANGE, "def", "repeat", "group", "size", "title", "alt", "step", "sketchy", "use", "layout"]);
 const DEFAULT_DURATION: Record<string, number> = {
   draw: 1,
   fadein: 0.6,
@@ -178,6 +178,7 @@ class Reader {
     if (first === "use") return this.problem("libraries aren't available yet");
     if (first && MOTIONS.has(first)) return this.motionLine(tokens, scope);
     if (first && ARRANGE.has(first)) return this.arrange(tokens, scope);
+    if (first === "layout") return this.layoutLine(tokens, scope);
     if (first && BESIDE.has(word(tokens[1]) ?? "") && !SHAPES.has(first)) return this.beside(tokens, scope);
 
     let name: string | undefined;
@@ -491,6 +492,33 @@ class Reader {
     this.scene.placements.push(placement);
     const anchored = kind === "align" || ((kind === "row" || kind === "column" || kind === "grid") && !at);
     for (const n of anchored ? names.slice(1) : names) this.markPlaced(n);
+  }
+
+  /** `layout graph` or `layout tree`, with `down` or `right`, `gap`, `at`, and the names to lay out (if not, every linked shape with no place). */
+  layoutLine(tokens: Token[], scope: Scope): void {
+    const kind = word(tokens[1]);
+    if (kind !== "graph" && kind !== "tree") return this.problem("layout is: layout graph, or layout tree");
+    let dir: "down" | "right" = kind === "tree" ? "down" : "right";
+    let gap = 20;
+    let at: Pt | undefined;
+    const nameTokens: Token[] = [];
+    for (let i = 2; i < tokens.length; i++) {
+      const t = tokens[i]!;
+      const next = tokens[i + 1];
+      const w = word(t);
+      if (w === "down" || w === "right") dir = w;
+      else if (w === "gap" && next?.t === "num") {
+        gap = clamp(next.v, 0, 200);
+        i++;
+      } else if (w === "at" && next?.t === "pt") {
+        at = next.v;
+        i++;
+      } else nameTokens.push(t);
+    }
+    const names = nameTokens.length ? this.names(nameTokens, scope) : [];
+    if (nameTokens.length && !names.length) return;
+    this.scene.placements.push({ kind: "graph", tree: kind === "tree", dir, names, gap, at });
+    for (const n of names) this.markPlaced(n);
   }
 
   markPlaced(name: string): void {
