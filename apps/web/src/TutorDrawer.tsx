@@ -191,8 +191,11 @@ export function TutorDrawer({
   }, [messages, open]);
   // After the scroll to the end: a reply asked for from the Sketchbook is shown instead.
   const logRef = useRef<HTMLDivElement | null>(null);
+  /** The last reveal shown: the tutor opened again later stays at the end. */
+  const revealed = useRef(0);
   useEffect(() => {
-    if (!open || !reveal) return;
+    if (!open || !reveal || reveal.seq === revealed.current) return;
+    revealed.current = reveal.seq;
     showReply(logRef.current, replyWithSketch(messages, reveal.block));
     // (Only when asked: not each time the conversation changes.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
