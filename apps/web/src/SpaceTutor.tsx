@@ -4,7 +4,7 @@ import { parseVectors } from "./vectors.ts";
 import { TutorArtworks } from "./TutorArtworks.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { ChangeOffer, FixProposal, SpaceAsk, SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
+import type { ChangeOffer, Estimate, FixProposal, SpaceAsk, SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
 import { CLEAN_UP_THIS_COPY, isGeneralCleanUp } from "./CleanUp.tsx";
 import { CostHint, costText, modelsText } from "./CostEstimate.tsx";
 import { FixProposalView } from "./FixText.tsx";
@@ -156,6 +156,8 @@ export function SpaceTutor({
   const [keeping, setKeeping] = useState(false);
   /** The reply being explained back (Check my understanding). */
   const [checking, setChecking] = useState<number | null>(null);
+  /** The answer whose sources are being found (RT7). */
+  const [citing, setCiting] = useState<number | null>(null);
   /** The reply that just finished: what follows its text (sources, goals, actions) eases in, once. */
   const [arrived, setArrived] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -348,6 +350,21 @@ export function SpaceTutor({
       setKeeping(false);
     }
   }
+  /** **Sources** on an answer (RT7): one call; the answer comes back with its quotes, shown as numbers and sources. */
+  async function findSources(reply: SpaceMessage) {
+    if (citing !== null) return;
+    setCiting(reply.id);
+    setError(null);
+    try {
+      const next = await api.citeSpaceReply(slug, reply.id, current?.sourceId ?? null);
+      setMessages((all) => (all ?? []).map((x) => (x.id === next.id ? next : x)));
+      onAnswered();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setCiting(null);
+    }
+  }
   async function startOver() {
     try {
       setMessages(await api.clearSpaceTutor(slug));
@@ -383,7 +400,7 @@ export function SpaceTutor({
       {empty && (
         <div className="tutor-welcome">
           <h3>Ask about what you're reading</h3>
-          <p className="muted">Select any passage to ask about it, or start here. A numbered sentence comes from the document: press the number to see where. The rest is the tutor's own explanation.</p>
+          <p className="muted">Select any passage to ask about it, or start here. Press Sources under an answer to see where the document says it.</p>
           {/* Not while a passage is attached or a question is half typed: a starter would replace them. */}
           {!about && !question.trim() && (
             <>
@@ -464,7 +481,8 @@ export function SpaceTutor({
                 />
                 {sentences.length > 0 && (
                   <div className="tutor-meta">
-                    {cited.length === 0 && !m.term && <span>From the tutor, not the document.</span>}
+                    {!m.cited && who && <SourcesButton estimate={ask?.sources ?? null} finding={citing === m.id} disabled={citing !== null} onFind={() => void findSources(m)} />}
+                    {m.cited && cited.length === 0 && !m.term && <span>From the tutor, not the document.</span>}
                     {cited.length > 0 && !m.term && sentences.some((s) => !s.quote) && <span>Quieter sentences are the tutor's own.</span>}
                     {m.dropped > 0 && <span>{m.dropped === 1 ? "1 sentence left out: its quote isn't in the document." : `${m.dropped} sentences left out: their quotes aren't in the document.`}</span>}
                     {kept.has(m.id) ? <span role="status">Kept in your notebook ✓</span> : <button type="button" className="link" disabled={keeping} onClick={() => void keep(m, messages[i - 1])}>Keep in notebook</button>}
@@ -722,6 +740,16 @@ export function CopyReads({ ask }: { ask: Pick<SpaceAsk, "reads" | "cached"> }) 
       {whole ? "Reads the whole copy" : "Reads the parts you ask about"}
       {cached && ` · ${cached}`}
     </p>
+  );
+}
+
+/** **Sources** under an answer (RT7), with its cost (tokens on hover): asks where the document says what it says. */
+export function SourcesButton({ estimate, finding, disabled, onFind }: { estimate: Estimate | null; finding: boolean; disabled: boolean; onFind: () => void }) {
+  if (finding) return <span role="status">Finding sources…</span>;
+  return (
+    <button type="button" className="link" disabled={disabled} title={estimate ? modelsText(estimate) : "Where the document says this"} onClick={onFind}>
+      Sources{estimate && <span className="ask-cost"> {costText(estimate)}</span>}
+    </button>
   );
 }
 

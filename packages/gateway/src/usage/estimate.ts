@@ -123,8 +123,10 @@ export interface Part {
   wholeInput?: number;
   /** Input tokens of a call read from the provider's cache, and written to it, when known (a copy sent whole, RT1): used in place of the usual. */
   cache?: { read: number; write: number };
-  /** Output tokens each call may write on top of the job's usual reply (text it may give back, as a fix to a copy can). */
+  /** Output tokens each call may write on top of the job's usual reply (text it may give back, as a fix to a copy can); less when negative (a tutor reply without quotes, RT7). */
   extraOutput?: number;
+  /** Output tokens each call writes, in place of the job's usual (a call of another shape, as **Sources** on a tutor answer, RT7). */
+  output?: number;
   /** Input tokens a call carries only sometimes (the sketch help, in a turn that asks for a picture, SK2): counted at the high end. */
   mayAddInput?: number;
 }
@@ -183,7 +185,7 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     const profile = {
       ...usual.profile,
       input: part.wholeInput ?? usualInput,
-      output: usual.profile.output + (part.extraOutput ?? 0),
+      output: (part.output ?? usual.profile.output) + (part.extraOutput ?? 0),
       cacheRead: part.cache?.read ?? usual.profile.cacheRead,
     };
     const cacheWrite = part.cache?.write ?? 0;

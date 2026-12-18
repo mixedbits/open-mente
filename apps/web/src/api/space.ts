@@ -65,6 +65,8 @@ export interface SpaceMessage {
   sketch?: string | null;
   /** For a reply: true when it had a sketch that couldn't be read (SK9). */
   sketchLost?: boolean;
+  /** For a reply: its sources were asked for, with the question or with **Sources** (RT7), or it has some. */
+  cited?: boolean;
   /** For a reply: the term it defines (a few selected words, explained). Shown as a definition. */
   term: string | null;
   /** The document that term was selected in. */
@@ -114,6 +116,8 @@ export const recommendSpaceGoals = (slug: string, prompt?: PromptChoice) => send
  */
 export interface SpaceAsk {
   estimate: Estimate | null;
+  /** What **Sources** on an answer costs (RT7). */
+  sources?: Estimate | null;
   model: string;
   local: boolean;
   reads: "whole" | "parts";
@@ -149,6 +153,9 @@ export async function askSpaceTutor(
 /** Explain a tutor reply back and have it checked: the reply comes back with the check on it. */
 export const checkSpaceUnderstanding = (slug: string, messageId: number, explanation: string) =>
   sendAs<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/check`, { explanation }).then((r) => r.message);
+/** **Sources** on a tutor answer (RT7): one call; the answer comes back with its quotes. `open`: the document open. */
+export const citeSpaceReply = (slug: string, messageId: number, open: number | null) =>
+  sendAs<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/sources`, open === null ? {} : { open }).then((r) => r.message);
 export const clearSpaceTutor = (slug: string) => sendAs<{ messages: SpaceMessage[] }>("DELETE", tutorPath(slug), {}).then((r) => r.messages);
 
 /** Start a space from a link, or from a document's text. No model is called. */
