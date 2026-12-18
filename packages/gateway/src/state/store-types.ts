@@ -202,7 +202,7 @@ export interface ItemRow {
   assessmentId: string | null;
   /** The record of the batch of practice problems it was made in (PX2); null when none was kept. */
   recordId: number | null;
-  /** That assessment is still open: exam rules apply (one answer, no feedback or solution yet). */
+  /** That assessment is still open: exam rules apply (no feedback or solution yet; one answer in a standing exam, the latest in a check). */
   examOpen: boolean;
   /** That assessment is a standing exam not yet scored: its math answers keep the answer line, checked by code. */
   standingExam: boolean;

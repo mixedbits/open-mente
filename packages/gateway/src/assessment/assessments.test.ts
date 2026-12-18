@@ -125,8 +125,8 @@ describe("starting-point check", () => {
       expect(r).toMatchObject({ recorded: true, feedback: "" }); // no grade during the exam
     }
     const cItem = byConcept("The Terror")[0];
-    await post(`/api/items/${cItem.id}/attempt`, { response: "0" });
-    expect((await post(`/api/items/${cItem.id}/attempt`, { response: "1" })).status).toBe(409); // one answer each
+    await post(`/api/items/${cItem.id}/attempt`, { response: "1" });
+    await post(`/api/items/${cItem.id}/attempt`, { response: "0" }); // changed until it's finished (CQ2): the latest counts
     expect((await post(`/api/items/${cItem.id}/reveal`)).status).toBe(409);
     const practice = await (await fetch(`${base}/api/concepts/${c}/practice`)).json();
     expect(practice.items).toEqual([]); // exam questions stay out of practice
@@ -219,5 +219,79 @@ describe("review fixes", () => {
     const { assessment } = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "diagnostic" })).text());
     store.reopenPlan(goal.id);
     expect(assessments.get(assessment.id).status).toBe("abandoned");
+  });
+});
+
+describe("changing an answer before finishing (CQ2)", () => {
+  /** A short answer graded by a model, put in the open check as one of its questions. */
+  function shortQuestion(assessmentId: string, conceptId: string): string {
+    const id = store.addItem(conceptId, "history", "short", { type: "short", prompt: "Why did the Estates-General meet?", rubric: ["the debt", "the crisis"], solution: "The crown's debt.", hints: [], difficulty: 2 }, 2, "ollama/test");
+    store.db.run("UPDATE items SET assessment_id = ? WHERE id = ?", assessmentId, id);
+    return id;
+  }
+
+  it("the latest answer replaces the one given, counts once at finish, and the old one is kept as a record", async () => {
+    const { goal, m1 } = roadmap("relaxed");
+    const { assessment } = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "checkpoint", milestoneId: m1 })).text());
+    const [first, ...rest] = assessment.items as { id: string }[];
+    await post(`/api/items/${first!.id}/attempt`, { response: "0" }); // wrong
+    const changed = await (await post(`/api/items/${first!.id}/attempt`, { response: "1" })).json(); // right
+    expect(changed).toMatchObject({ recorded: true, feedback: "", score: 0 }); // still nothing of how it went
+    expect(changed.item.attempts).toHaveLength(1);
+    expect(changed.item.attempts[0]).toMatchObject({ response: "1", feedback: null });
+    for (const it of rest) await post(`/api/items/${it.id}/attempt`, { response: "1" });
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM evidence")!.n).toBe(0); // held back while open
+
+    const done = (await (await post(`/api/assessments/${assessment.id}/finish`)).json()).assessment;
+    expect(done).toMatchObject({ score: 1, result: { passed: true } });
+    // One piece of evidence per question: the changed one isn't counted twice.
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM evidence WHERE artifact_ref = ?", `item:${first!.id}`)!.n).toBe(1);
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM evidence")!.n).toBe(assessment.items.length);
+    // The answer it replaced is kept.
+    const kept = store.db.all<{ response: string; score: number }>("SELECT r.response, r.score FROM replaced_answers r JOIN attempts a ON a.id = r.attempt_id WHERE a.item_id = ?", first!.id);
+    expect(kept).toEqual([{ response: "0", score: 0 }]);
+
+    // Finished: nothing changes now (a new answer is practice, and counts for nothing here).
+    await post(`/api/items/${first!.id}/attempt`, { response: "0" });
+    expect(store.item(first!.id).attempts.map((a) => a.response)).toEqual(["1", "0"]);
+    expect(assessments.get(assessment.id).score).toBe(1);
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM evidence WHERE artifact_ref = ?", `item:${first!.id}`)!.n).toBe(1);
+  });
+
+  it("a standing exam still takes one answer each", async () => {
+    const { a } = roadmap("relaxed");
+    store.db.run("INSERT INTO subfields (id, field, name, ladder, created_at) VALUES ('sf', 'History', 'Modern', '[]', '2026-12-01')");
+    store.db.run("INSERT INTO standing_exams (id, subfield_id, rung, status, concept_ids, minutes, pledged_at, created_at) VALUES ('se', 'sf', 1, 'open', '[]', 30, '2026-12-01', '2026-12-01')");
+    const id = store.addItem(a, "history", "choice", { type: "choice", prompt: "Which year?", options: ["1789", "1799", "1815"], correct: 0, solution: "1789.", hints: [], difficulty: 1 }, 1, null);
+    store.db.run("UPDATE items SET assessment_id = 'se' WHERE id = ?", id);
+    expect((await post(`/api/items/${id}/attempt`, { response: "1" })).status).toBe(200);
+    expect((await post(`/api/items/${id}/attempt`, { response: "0" })).status).toBe(409);
+    expect(store.item(id).attempts.map((t) => t.response)).toEqual(["1"]);
+  });
+
+  it("an answer whose grade comes back after a newer one was sent isn't kept: the newer one is", async () => {
+    const { goal, a, m1 } = roadmap("relaxed");
+    const { assessment } = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "checkpoint", milestoneId: m1 })).text());
+    const id = shortQuestion(assessment.id, a);
+    let release: () => void = () => {};
+    const slow = new Promise<void>((r) => (release = r));
+    vi.spyOn(streamer, "streamSimple").mockImplementation((_m, c: Context) =>
+      (async function* (): AsyncGenerator<StreamEvent> {
+        const user = String(c.messages[0]!.content);
+        if (user.includes("first try")) await slow;
+        const score = user.includes("first try") ? 0.2 : 0.9;
+        yield { type: "text_delta", delta: "```json\n" + JSON.stringify({ score, feedback: "Graded." }) + "\n```" };
+        yield { type: "done", reason: "stop" };
+      })(),
+    );
+    const older = post(`/api/items/${id}/attempt`, { response: "My first try at it" });
+    await vi.waitFor(() => expect(vi.mocked(streamer.streamSimple)).toHaveBeenCalledTimes(1));
+    expect((await post(`/api/items/${id}/attempt`, { response: "The crown's debt and the crisis" })).status).toBe(200);
+    release();
+    const late = await older;
+    expect(late.status).toBe(409);
+    expect((await late.json()).message).toMatch(/newer answer/);
+    expect(store.item(id).attempts).toHaveLength(1);
+    expect(store.item(id).attempts[0]).toMatchObject({ response: "The crown's debt and the crisis", score: 0.9 });
   });
 });

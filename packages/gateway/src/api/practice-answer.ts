@@ -72,13 +72,45 @@ export async function appealGrade({ deps, store, home, req, res }: PracticeConte
   }
 }
 
-/** Exam rules for a problem whose exam is open: no solutions, one answer each, and none once the exam is being scored. */
+/**
+ * Exam rules for a problem whose exam is open: no solutions, and none once the exam is being scored. A standing exam
+ * takes one answer each; a checkpoint or starting-point check takes a changed answer until it is finished (CQ2).
+ */
 function checkExamAllows(store: Store, row: ItemRow, reveal: boolean): void {
   if (reveal) throw new HttpError(409, "exam", "Solutions show after you finish.");
   if (store.db.get("SELECT 1 FROM standing_exams WHERE id = ? AND status = 'grading'", row.assessmentId)) {
     throw new HttpError(409, "exam", "This exam is finished and being scored.");
   }
-  if (row.attempts.some((a) => a.kind === "answer")) throw new HttpError(409, "exam", "You've already answered this one.");
+  if (row.standingExam && row.attempts.some((a) => a.kind === "answer")) throw new HttpError(409, "exam", "You've already answered this one.");
+}
+
+/** A question of an open checkpoint or starting-point check, not a standing exam's: its answer can be changed (CQ2). */
+const inOpenCheck = (row: ItemRow) => row.examOpen && !row.standingExam;
+
+/**
+ * The latest answer sent to each question of an open check while it is graded (CQ2), by the number it was sent with:
+ * an earlier answer whose grade comes back after a later one was sent (from the phone, say) doesn't replace it.
+ */
+const answersBeingGraded = new Map<string, number>();
+let answersSent = 0;
+
+/** Note an answer sent to a check's question; the number to check it by once it is graded. */
+function sendCheckAnswer(itemId: string): number {
+  answersSent += 1;
+  answersBeingGraded.set(itemId, answersSent);
+  return answersSent;
+}
+
+/** Refuse a graded answer to a check's question when a later one has been sent for it meanwhile. */
+function checkStillLatest(itemId: string, sent: number): void {
+  if (answersBeingGraded.get(itemId) !== sent) {
+    throw new HttpError(409, "exam", "A newer answer to this question was sent while this one was being graded, so the newer one is kept.");
+  }
+}
+
+/** Done with an answer sent to a check's question (recorded or not). */
+function doneWithCheckAnswer(itemId: string, sent: number): void {
+  if (answersBeingGraded.get(itemId) === sent) answersBeingGraded.delete(itemId);
 }
 
 /** What is recorded of one go at a problem: what was written, and how it was graded. */
@@ -140,7 +172,7 @@ async function gradeAnswer(ctx: PracticeContext, problem: Problem, body: unknown
   return { response, working: answer.working, feedback };
 }
 
-/** After grading an exam's answer: the exam is still open, and the question still unanswered; otherwise the answer is refused. */
+/** After grading an exam's answer: the exam is still open, and (in a standing exam) the question still unanswered; otherwise the answer is refused. */
 function checkExamStillTakes(store: PracticeContext["store"], itemId: string): void {
   const now = store.item(itemId);
   if (!now.examOpen) throw new HttpError(409, "exam", "This check was finished before this answer was in, so it isn't counted.");
@@ -158,17 +190,24 @@ export async function answerOrReveal(ctx: PracticeContext, itemId: string, revea
     const { goal } = store.conceptWithGoal(row.conceptId);
     if (row.examOpen) checkExamAllows(store, row, reveal);
     const body = await readJsonBody(req, PHOTO_BODY);
+    // An answer to an open check's question (CQ2): it may replace one given, so only the latest sent is kept.
+    const sent = !reveal && inOpenCheck(row) ? sendCheckAnswer(row.id) : null;
     let graded: Graded;
-    if (reveal) {
-      // Looking at the solution before answering counts as not knowing it (first time only).
-      graded = { response: null, working: null, feedback: { correct: false, score: 0, feedback: "Solution shown.", grader: "deterministic" } };
-    } else {
-      graded = await gradeAnswer(ctx, { row, pack, item, goal }, body);
+    try {
+      if (reveal) {
+        // Looking at the solution before answering counts as not knowing it (first time only).
+        graded = { response: null, working: null, feedback: { correct: false, score: 0, feedback: "Solution shown.", grader: "deterministic" } };
+      } else {
+        graded = await gradeAnswer(ctx, { row, pack, item, goal }, body);
+      }
+      // Grading takes a while: an exam finished meanwhile, a standing exam's question answered meanwhile, or a newer
+      // answer sent meanwhile on another device (the phone, PH11), takes no answer for it. (Checked and recorded with no wait in between.)
+      if (row.examOpen) checkExamStillTakes(store, row.id);
+      if (sent !== null) checkStillLatest(row.id, sent);
+    } finally {
+      if (sent !== null) doneWithCheckAnswer(row.id, sent);
     }
     const { response, working, feedback } = graded;
-    // Grading takes a while: an exam finished meanwhile, or this question answered meanwhile on another device
-    // (the phone, PH11), takes no answer for it. (Checked and recorded with no wait in between.)
-    if (row.examOpen) checkExamStillTakes(store, row.id);
     const { counted, mastery } = store.recordAttempt(row.id, {
       kind: reveal ? "reveal" : "answer",
       response,

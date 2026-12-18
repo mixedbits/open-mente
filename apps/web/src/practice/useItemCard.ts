@@ -3,7 +3,7 @@ import * as api from "../api.ts";
 import type { PracticeItem } from "../api.ts";
 import { useActionEstimates } from "../CostEstimate.tsx";
 import { usePhotoSubmitted } from "../PhoneLink.tsx";
-import { ANSWER_LINE } from "./itemTypes.ts";
+import { ANSWER_LINE, answerChangeable } from "./itemTypes.ts";
 
 export interface ItemCardProps {
   item: PracticeItem;
@@ -17,15 +17,48 @@ export interface ItemCardProps {
   onGrading?: ((grading: boolean) => void) | undefined;
 }
 
+/** In an open exam, the answer already given, as it was sent; null when there is none (or the exam is over). */
+function givenAnswer(item: PracticeItem): string | null {
+  if (!item.exam) return null;
+  return [...item.attempts].reverse().find((a) => a.kind === "answer")?.response ?? null;
+}
+
 /**
- * What the answer box holds to begin with: a code problem's starter, a passage to revise, or, in an open exam, the
- * answer already given (it can't be changed, and is shown as it was written).
+ * What the answer box holds to begin with: in an open exam, the answer already given (shown as it was written, to
+ * change in a check, CQ2); otherwise a code problem's starter, a passage to revise, or nothing.
  */
 function firstResponse(item: PracticeItem): string {
+  const given = givenAnswer(item);
+  if (given !== null) return given;
   if (item.type === "code") return item.starter ?? "";
   if (item.type === "revise") return item.passage ?? "";
-  if (item.exam) return [...item.attempts].reverse().find((a) => a.kind === "answer")?.response ?? "";
   return "";
+}
+
+/** The order of a chronology: the one given in an open exam ("2,0,1"), or as the events are shown. */
+function firstOrder(item: PracticeItem): number[] {
+  const given = givenAnswer(item);
+  if (given) return given.split(",").map(Number);
+  return (item.events ?? []).map((_, i) => i);
+}
+
+/** An equation's coefficients: the ones given in an open exam ("1, 2, 1"), or none yet. */
+function firstCoefs(item: PracticeItem): string[] {
+  const given = givenAnswer(item);
+  if (given) return given.split(", ");
+  return [];
+}
+
+/** Who made an artwork and when: the guess given in an open exam, or none yet. */
+function firstGuess(item: PracticeItem): { artist: string; year: string } {
+  const given = givenAnswer(item);
+  if (!given) return { artist: "", year: "" };
+  try {
+    const parsed = JSON.parse(given) as { artist?: string; year?: string };
+    return { artist: parsed.artist ?? "", year: parsed.year ?? "" };
+  } catch {
+    return { artist: "", year: "" };
+  }
 }
 
 /** Everything a problem's card holds: the answer being written, how the last one was graded, and what Submit and Show solution do. */
@@ -40,18 +73,20 @@ export function useItemCard({ item, n, onUpdate, onAsk, band = null, onGrading }
   const withWorking = formulas && ANSWER_LINE.has(item.type) && !!item.standingExam;
   const [working, setWorking] = useState(() => [...item.attempts].reverse().find((a) => a.kind === "answer")?.working ?? "");
   const [response, setResponse] = useState(() => firstResponse(item));
-  const [order, setOrder] = useState<number[]>(() => (item.events ?? []).map((_, i) => i));
-  const [artistGuess, setArtistGuess] = useState("");
-  const [yearGuess, setYearGuess] = useState("");
+  const [order, setOrder] = useState<number[]>(() => firstOrder(item));
+  const [artistGuess, setArtistGuess] = useState(() => firstGuess(item).artist);
+  const [yearGuess, setYearGuess] = useState(() => firstGuess(item).year);
   const words = (response.trim().match(/\S+/g) ?? []).length;
   const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
   const unchanged = item.type === "revise" && norm(response) === norm(item.passage ?? "");
-  const [coefs, setCoefs] = useState<string[]>([]);
+  const [coefs, setCoefs] = useState<string[]>(() => firstCoefs(item));
   const [result, setResult] = useState<api.AttemptResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [hints, setHints] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const attempted = item.attempts.length > 0;
+  // Answered in an exam that takes one answer each (a standing exam): nothing more is sent. A check's answer can be changed (CQ2).
+  const locked = !!item.exam && attempted && !answerChangeable(item);
   const photoSubmitted = usePhotoSubmitted();
 
   /** The answer as it is sent: each kind of problem keeps its own in a different place. */
@@ -98,12 +133,14 @@ export function useItemCard({ item, n, onUpdate, onAsk, band = null, onGrading }
   const last = result ?? (attempted ? { correct: latest!.correct, feedback: latest!.feedback ?? "", score: latest!.score, grader: latest!.model ? ("llm" as const) : ("deterministic" as const) } : null);
   // A multiple-choice question is answered once: its key shows with the result, so a second pick says nothing (as in a check-in).
   const choiceDone = item.type === "choice" && item.correctIndex !== undefined && !item.exam;
+  // A check's answer sent again unchanged would be graded again for nothing.
+  const sameAsGiven = answerChangeable(item) && attempted && answerText() === givenAnswer(item);
 
   return {
     item, n, onUpdate, onAsk, costs, formulas, worked, withWorking,
     working, setWorking, response, setResponse, order, setOrder, artistGuess, setArtistGuess, yearGuess, setYearGuess,
-    words, unchanged, coefs, setCoefs, result, setResult, busy, hints, setHints, error, attempted,
-    check, reveal, appealed, last, choiceDone,
+    words, unchanged, coefs, setCoefs, result, setResult, busy, hints, setHints, error, attempted, locked,
+    check, reveal, appealed, last, choiceDone, sameAsGiven,
   };
 }
 

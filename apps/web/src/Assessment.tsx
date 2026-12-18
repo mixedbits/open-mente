@@ -23,6 +23,15 @@ export type AssessmentStart = { id: string } | { kind: "diagnostic"; following?:
 
 const pct = (s: number) => `${Math.round(s * 100)}%`;
 
+/**
+ * A question's card is made afresh when the check is finished, and when its answer changes (CQ2): an answer changed on
+ * the phone shows in its box here.
+ */
+function cardKey(item: PracticeItem, status: string | undefined): string {
+  const given = [...item.attempts].reverse().find((t) => t.kind === "answer");
+  return `${item.id}-${status}-${given?.ts ?? ""}`;
+}
+
 /** What Finish says: scoring, waiting for an answer still being graded, or ready. */
 function finishLabel(busy: boolean, grading: number): string {
   if (busy) return "Scoring…";
@@ -31,8 +40,8 @@ function finishLabel(busy: boolean, grading: number): string {
 }
 
 /**
- * A starting-point check or a checkpoint exam (M6): questions from the concepts' own packs, answered
- * once each with no hints or solutions; results (and every answer's feedback) when it's finished.
+ * A starting-point check or a checkpoint exam (M6): questions from the concepts' own packs, answered with no hints or
+ * solutions, each answer changeable until it's finished (CQ2); results (and every answer's feedback) then.
  */
 export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged, onOpenGoal = () => {} }: { slug: string; goalStatement: string; start: AssessmentStart; onExit: () => void; /** The queue changed from here (a check was put in it): the toast reads it again. */ onQueueChanged?: () => void; /** Open a goal the tutor beside the check suggested. */ onOpenGoal?: (slug: string) => void }) {
   const [a, setA] = useState<AssessmentView | null>(null);
@@ -119,7 +128,7 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
   }
 
   return (
-    // Answer on my phone (PH11): an open checkpoint's questions, each once; one answered there is read again here.
+    // Answer on my phone (PH11): an open checkpoint's questions, each once there (changed here, CQ2); one answered there is read again here.
     <PhoneAnswers target={a?.status === "open" ? `/api/assessments/${a.id}` : null} onGraded={() => a && void api.getAssessment(a.id).then(setA).catch(() => {})}>
     {(phoneButton) => (
     <section className={`page assessment workspace ${tools.open ? "with-tutor" : ""}`}>
@@ -147,7 +156,7 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
             {a?.kind === "checkpoint" || ("kind" in start && start.kind === "checkpoint")
               ? `${a?.checkpoint ?? "Show what this milestone covered."} Pass with 80%.`
               : "A few questions spread across your roadmap. Concepts you already know are placed out, and your lessons start past them."}{" "}
-            One answer each, no hints, and you'll see how you did at the end.
+            No hints. You can change an answer until you finish, and you'll see how you did at the end.
           </p>
         )}
         {a && <MadeLine target={{ kind: "checkpoint", id: a.id, what: a.kind === "checkpoint" ? "checkpoint" : "check" }} />}
@@ -229,7 +238,7 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
 
       {a?.status === "done" && items.length > 0 && <h2 className="section-title">Your answers</h2>}
       {items.map((item: PracticeItem, i) => (
-        <ItemCard key={`${item.id}-${a?.status}`} item={item} n={i + 1} onUpdate={(u) => setA((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} band={a?.band ?? null} onGrading={(on) => setGrading((n) => n + (on ? 1 : -1))} />
+        <ItemCard key={cardKey(item, a?.status)} item={item} n={i + 1} onUpdate={(u) => setA((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} band={a?.band ?? null} onGrading={(on) => setGrading((n) => n + (on ? 1 : -1))} />
       ))}
 
       {a?.status === "open" && (
