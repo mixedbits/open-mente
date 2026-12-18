@@ -1,0 +1,266 @@
+import type { Item, PathStep, Pt, Shape } from "./types.ts";
+
+export interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+const PATH_MAX = 2000;
+const STEPS_MAX = 400;
+
+/** Path data in the usual letters (M L H V Q C Z, capital absolute, small relative), made absolute. */
+export function parsePath(text: string): PathStep[] | string {
+  if (text.length > PATH_MAX) return `a path is at most ${PATH_MAX} characters`;
+  const parts = text.match(/[MLHVQCZmlhvqcz]|-?(?:\d+(?:\.\d+)?|\.\d+)(?:e-?\d+)?/g) ?? [];
+  if (parts.join("").length !== text.replace(/[\s,]/g, "").length) return "a path has letters or signs it can't use";
+  const steps: PathStep[] = [];
+  let at = 0;
+  let cur: Pt = [0, 0];
+  let start: Pt = [0, 0];
+  let op = "";
+
+  const num = (): number => {
+    const t = parts[at++];
+    if (t === undefined || !/\d/.test(t)) throw new Error("a path is missing a number");
+    return Number(t);
+  };
+  const pt = (relative: boolean): Pt => {
+    const x = num();
+    const y = num();
+    return relative ? [cur[0] + x, cur[1] + y] : [x, y];
+  };
+
+  try {
+    while (at < parts.length) {
+      if (/[A-Za-z]/.test(parts[at]!)) op = parts[at++]!;
+      else if (!op || op === "Z" || op === "z") return "a path must start with M";
+      const rel = op === op.toLowerCase();
+      switch (op.toUpperCase()) {
+        case "M":
+          cur = pt(rel);
+          start = cur;
+          steps.push({ op: "M", to: cur });
+          op = rel ? "l" : "L";
+          break;
+        case "L":
+          cur = pt(rel);
+          steps.push({ op: "L", to: cur });
+          break;
+        case "H":
+          cur = [rel ? cur[0] + num() : num(), cur[1]];
+          steps.push({ op: "L", to: cur });
+          break;
+        case "V":
+          cur = [cur[0], rel ? cur[1] + num() : num()];
+          steps.push({ op: "L", to: cur });
+          break;
+        case "Q": {
+          const c = pt(rel);
+          cur = pt(rel);
+          steps.push({ op: "Q", c, to: cur });
+          break;
+        }
+        case "C": {
+          const c1 = pt(rel);
+          const c2 = pt(rel);
+          cur = pt(rel);
+          steps.push({ op: "C", c1, c2, to: cur });
+          break;
+        }
+        case "Z":
+          steps.push({ op: "Z" });
+          cur = start;
+          break;
+      }
+      if (steps.length > STEPS_MAX) return `a path has at most ${STEPS_MAX} steps`;
+    }
+  } catch (e) {
+    return (e as Error).message;
+  }
+  if (steps[0]?.op !== "M") return "a path must start with M";
+  return steps;
+}
+
+/** A rough width for text, enough to size a box around a label. */
+export function textWidth(text: string, size: number): number {
+  return text.length * size * 0.56;
+}
+
+function boxOfPoints(pts: Pt[]): Box {
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+function pathPoints(steps: PathStep[]): Pt[] {
+  const pts: Pt[] = [];
+  for (const s of steps) {
+    if (s.op === "Q") pts.push(s.c, s.to);
+    else if (s.op === "C") pts.push(s.c1, s.c2, s.to);
+    else if (s.op !== "Z") pts.push(s.to);
+  }
+  return pts;
+}
+
+/** The box of a shape around its own origin (before the item's position is added). */
+function localBox(shape: Shape, item: Item): Box | undefined {
+  switch (shape.kind) {
+    case "rect":
+      return { x0: -shape.w / 2, y0: -shape.h / 2, x1: shape.w / 2, y1: shape.h / 2 };
+    case "circle":
+    case "dot":
+    case "arc":
+      return { x0: -shape.r, y0: -shape.r, x1: shape.r, y1: shape.r };
+    case "ellipse":
+      return { x0: -shape.rx, y0: -shape.ry, x1: shape.rx, y1: shape.ry };
+    case "text": {
+      const w = textWidth(item.label ?? "", item.style.textSize) / 2;
+      const h = item.style.textSize * 0.6;
+      return { x0: -w, y0: -h, x1: w, y1: h };
+    }
+    case "line":
+    case "curve":
+    case "poly":
+    case "link":
+      return shape.pts.length ? boxOfPoints(shape.pts) : undefined;
+    case "path":
+      return boxOfPoints(pathPoints(shape.steps));
+    case "group":
+      return undefined;
+  }
+}
+
+/** The box an item covers on the page; a group's is its members'. */
+export function boxOf(item: Item, byName: ReadonlyMap<string, Item>, depth = 0): Box | undefined {
+  if (item.shape.kind === "group") {
+    if (depth > 8) return undefined;
+    const boxes = item.shape.members.map((m) => byName.get(m)).flatMap((m) => (m ? [boxOf(m, byName, depth + 1)] : []));
+    return union(boxes.filter((b): b is Box => !!b));
+  }
+  const b = localBox(item.shape, item);
+  return b && { x0: b.x0 + item.x, y0: b.y0 + item.y, x1: b.x1 + item.x, y1: b.y1 + item.y };
+}
+
+export function union(boxes: Box[]): Box | undefined {
+  if (!boxes.length) return undefined;
+  return {
+    x0: Math.min(...boxes.map((b) => b.x0)),
+    y0: Math.min(...boxes.map((b) => b.y0)),
+    x1: Math.max(...boxes.map((b) => b.x1)),
+    y1: Math.max(...boxes.map((b) => b.y1)),
+  };
+}
+
+export function centre(b: Box): Pt {
+  return [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+}
+
+/** Smooth curve through points (Catmull-Rom), as cubic steps. */
+export function curveSteps(pts: Pt[]): PathStep[] {
+  const steps: PathStep[] = [{ op: "M", to: pts[0]! }];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] ?? pts[i]!;
+    const p1 = pts[i]!;
+    const p2 = pts[i + 1]!;
+    const p3 = pts[i + 2] ?? p2;
+    steps.push({
+      op: "C",
+      c1: [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6],
+      c2: [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6],
+      to: p2,
+    });
+  }
+  return steps;
+}
+
+function lerp(a: Pt, b: Pt, t: number): Pt {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+}
+
+/** Points along path steps, for something to travel along. */
+export function sampleSteps(steps: PathStep[], perStep = 12): Pt[] {
+  const out: Pt[] = [];
+  let cur: Pt = [0, 0];
+  let start: Pt = [0, 0];
+  for (const s of steps) {
+    if (s.op === "M") {
+      cur = s.to;
+      start = cur;
+      out.push(cur);
+      continue;
+    }
+    const to = s.op === "Z" ? start : s.to;
+    for (let k = 1; k <= perStep; k++) {
+      const t = k / perStep;
+      if (s.op === "Q") out.push(lerp(lerp(cur, s.c, t), lerp(s.c, to, t), t));
+      else if (s.op === "C") {
+        const a = lerp(cur, s.c1, t);
+        const b = lerp(s.c1, s.c2, t);
+        const c = lerp(s.c2, to, t);
+        out.push(lerp(lerp(a, b, t), lerp(b, c, t), t));
+      } else out.push(lerp(cur, to, t));
+    }
+    cur = to;
+  }
+  return out;
+}
+
+/** The steps that draw a shape given by points, or a path; undefined for other shapes. */
+export function stepsOf(shape: Shape): PathStep[] | undefined {
+  switch (shape.kind) {
+    case "line":
+    case "link":
+      if (shape.kind === "link" && shape.route === "curved" && shape.pts.length === 3) {
+        return [{ op: "M", to: shape.pts[0]! }, { op: "Q", c: shape.pts[1]!, to: shape.pts[2]! }];
+      }
+      return shape.pts.map((p, i) => ({ op: i ? "L" : "M", to: p }));
+    case "curve":
+      return curveSteps(shape.pts);
+    case "poly":
+      return [...shape.pts.map((p, i): PathStep => ({ op: i ? "L" : "M", to: p })), { op: "Z" }];
+    case "path":
+      return shape.steps;
+    default:
+      return undefined;
+  }
+}
+
+/** Where a ray from an item's centre towards `toward` leaves its outline. */
+export function edgePoint(item: Item, box: Box, toward: Pt): Pt {
+  const c = centre(box);
+  const dx = toward[0] - c[0];
+  const dy = toward[1] - c[1];
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const s = item.shape;
+  if (s.kind === "circle" || s.kind === "dot") return [c[0] + ux * s.r, c[1] + uy * s.r];
+  if (s.kind === "ellipse") {
+    const t = 1 / Math.hypot(ux / s.rx, uy / s.ry);
+    return [c[0] + ux * t, c[1] + uy * t];
+  }
+  const hw = (box.x1 - box.x0) / 2;
+  const hh = (box.y1 - box.y0) / 2;
+  const t = Math.min(ux ? hw / Math.abs(ux) : Infinity, uy ? hh / Math.abs(uy) : Infinity);
+  return [c[0] + ux * t, c[1] + uy * t];
+}
+
+/** Every drawn item a group stands for (each once), or the item itself. */
+export function leaves(item: Item, byName: ReadonlyMap<string, Item>, out = new Set<Item>(), depth = 0): Set<Item> {
+  if (item.shape.kind !== "group") out.add(item);
+  else if (depth <= 8) for (const m of item.shape.members) {
+    const member = byName.get(m);
+    if (member) leaves(member, byName, out, depth + 1);
+  }
+  return out;
+}
+
+/** Moves an item, or every item of a group. */
+export function moveBy(item: Item, by: Pt, byName: ReadonlyMap<string, Item>): void {
+  for (const leaf of leaves(item, byName)) {
+    leaf.x += by[0];
+    leaf.y += by[1];
+  }
+}
