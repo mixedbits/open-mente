@@ -14,6 +14,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { setUsageRecorder, type ModelCallRecord } from "../usage/scope.ts";
+import { cachedUntil, noteCached, tutorCopy } from "./copy.ts";
 import { FIX_SYSTEM } from "./fix-text.ts";
 
 // Fix the text (RT2, D138): the tutor proposes, code checks, Make it applies, Undo puts it back.
@@ -241,6 +242,22 @@ describe("Fix the text (RT2)", () => {
     expect((await post(`/api/library/${sourceId}/changes`, { ops: [{ op: "remove", block: 6 }], version })).status).toBe(404);
     expect((await post(`/api/library/${sourceId}/changes/undo`, { version })).status).toBe(404);
     expect(getSnapshot(store, sourceId)!.blocks).toHaveLength(7);
+  });
+
+  it("leads to a fresh start of the tutor's prompt, so a cache kept for the copy before isn't claimed (RT1)", async () => {
+    const { slug, sourceId } = await pdfSpace();
+    const goalId = store.getGoal(slug).id;
+    const before = tutorCopy(store, goalId, sourceId, 100_000);
+    expect(before.reads).toBe("whole");
+    noteCached("anthropic/claude", before.prefix, { cacheRead: 0, cacheWrite: 100_000 }, true);
+    expect(cachedUntil("anthropic/claude", before.prefix)).not.toBeNull();
+    const made = await (await post(`/api/library/${sourceId}/changes`, { ops: [{ op: "take_out", block: 1, text: "Journal of Sleep Research" }], version: proposalVersion(getSnapshot(store, sourceId)!.blocks) })).json();
+    const after = tutorCopy(store, goalId, sourceId, 100_000);
+    expect(after.prefix).not.toBe(before.prefix);
+    expect(cachedUntil("anthropic/claude", after.prefix)).toBeNull();
+    // Undone, the copy is the one that was cached: its start is the same again.
+    await post(`/api/library/${sourceId}/changes/undo`, { version: made.version });
+    expect(tutorCopy(store, goalId, sourceId, 100_000).prefix).toBe(before.prefix);
   });
 
   it("keeps a split as made: at the offset its words were at then", async () => {
