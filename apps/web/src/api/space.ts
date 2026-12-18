@@ -63,11 +63,23 @@ export interface ConversationChange {
     /** The copy after it, which Undo names; null when nothing was changed. */
     version: string | null;
     versionId: number | null;
+    /** What you didn't ask for, held back (PI2); none on a change made before. */
+    held?: HeldChange | null;
   } | null;
   /** Why it couldn't be made. */
   error: string | null;
   /** Undone from the conversation's line. */
   undone?: boolean;
+}
+/** What a change held back that you didn't ask for (PI2): made only from **Make it**, with no call, on the copy it was held for. */
+export interface HeldChange {
+  items: { line: string; before: string; after: string }[];
+  summary: string;
+  /** Made from **Make it**: the copy after it, which its Undo names. */
+  madeVersion: string | null;
+  undone?: boolean;
+  /** The copy changed before it was made: it can't be any more. */
+  expired?: boolean;
 }
 /** What a change was priced as when its cost was shown (RT6): the gateway makes it only as priced. */
 export interface PricedChange {
@@ -235,6 +247,10 @@ export async function makeReplyChange(slug: string, messageId: number, priced: P
 }
 /** Undo the change a reply made (RT6): the reply comes back marked as undone. */
 export const undoReplyChange = (slug: string, messageId: number) => send<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/undo`, {}).then((r) => r.message);
+/** **Make it** on what a reply's change held back (PI2): no call; the reply comes back with what it did, or that it expired. */
+export const makeHeldChange = (slug: string, messageId: number) => send<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/held`, {}).then((r) => r.message);
+/** Undo what **Make it** made (PI2): the reply comes back marked as undone. */
+export const undoHeldChange = (slug: string, messageId: number) => send<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/held/undo`, {}).then((r) => r.message);
 /** Explain a tutor reply back and have it checked: the reply comes back with the check on it. */
 export const checkSpaceUnderstanding = (slug: string, messageId: number, explanation: string) =>
   sendAs<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/check`, { explanation }).then((r) => r.message);

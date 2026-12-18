@@ -16,8 +16,8 @@ import { withUsage } from "../usage/scope.ts";
 import { SentenceScanner } from "./scanner.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { DEPTH_INFO } from "./space.ts";
-import { callSize, makeRequested, REQUEST_WORDS, requestCalls, type ChangeMade, type SharedCopy } from "./change-request.ts";
-import { undoChange } from "../library/copy-history.ts";
+import { callSize, makeRequested, REQUEST_WORDS, requestCalls, type ChangeMade, type HeldChange, type SharedCopy } from "./change-request.ts";
+import { copyVersion, makeChange, undoChange } from "../library/copy-history.ts";
 import { audienceLines } from "../learner/band.ts";
 import { aboutLearnerLine, optionalLine } from "../learner/about.ts";
 
@@ -674,6 +674,45 @@ export async function makeOfferedChange(deps: ChangeDeps, store: Store, goal: Go
     saveChange(store, goal, messageId, data, { ...change, making: false });
     throw err;
   }
+}
+
+/** The changes a reply's change held back (PI2), with the reply: refused when there are none still to make. */
+function heldOf(store: Store, goal: Goal, messageId: number): { data: Data; change: ConversationChange; held: HeldChange } {
+  const { data, change } = replyChange(store, goal, messageId);
+  const held = change.made?.held;
+  if (!held) throw new StateError("not_found", "Nothing was held back here.");
+  return { data, change, held };
+}
+
+/** A reply's change with what it held back as it is now. */
+function withHeld(change: ConversationChange, held: HeldChange): ConversationChange {
+  return { ...change, made: { ...change.made!, held } };
+}
+
+/**
+ * **Make it** on the changes a reply held back (PI2): made as a version of the copy, with Undo, through the same checks,
+ * with no call (they are kept with the reply). Only on the copy they were held for: once it has changed since, they
+ * have expired, and the reply says so.
+ */
+export function makeHeldChange(store: Store, goal: Goal, messageId: number): SpaceMessage {
+  return store.db.tx(() => {
+    const { data, change, held } = heldOf(store, goal, messageId);
+    if (held.madeVersion || held.expired) throw new StateError("conflict", "These changes were made already, or can't be any more.");
+    const snapshot = getSnapshot(store, change.sourceId);
+    if (!snapshot || copyVersion(snapshot.blocks) !== held.version) return saveChange(store, goal, messageId, data, withHeld(change, { ...held, expired: true }));
+    const after = makeChange(store, change.sourceId, held.ops, held.version, new Date(), { asked: change.request, summary: held.summary, mode: "asked" });
+    return saveChange(store, goal, messageId, data, withHeld(change, { ...held, madeVersion: copyVersion(after.blocks) }));
+  });
+}
+
+/** Undo the changes made from **Make it** (PI2), and keep that they were undone with the reply. */
+export function undoHeldChange(store: Store, goal: Goal, messageId: number): SpaceMessage {
+  return store.db.tx(() => {
+    const { data, change, held } = heldOf(store, goal, messageId);
+    if (!held.madeVersion || held.undone) throw new StateError("conflict", "There's no change to undo here.");
+    undoChange(store, change.sourceId, held.madeVersion);
+    return saveChange(store, goal, messageId, data, withHeld(change, { ...held, undone: true }));
+  });
 }
 
 /** Undo a change made from the conversation (RT6), and keep that it was undone with its reply. */
