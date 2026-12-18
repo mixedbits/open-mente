@@ -86,9 +86,17 @@ export function parsePath(text: string): PathStep[] | string {
   return steps;
 }
 
-/** A rough width for text, enough to size a box around a label. */
+/** A rough width for text, enough to size a box around a label: a wide letter (Chinese, Japanese, Korean) counts as a whole em. */
 export function textWidth(text: string, size: number): number {
-  return text.length * size * 0.56;
+  let ems = 0;
+  for (const ch of text) ems += isWide(ch) ? 1 : 0.56;
+  return ems * size;
+}
+
+/** Whether a letter is drawn about a whole em wide: CJK ideographs and symbols, kana, Hangul, full-width forms. */
+function isWide(ch: string): boolean {
+  const c = ch.codePointAt(0)!;
+  return (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6) || c >= 0x20000;
 }
 
 /** The distance between the lines of a wrapped label, as a share of its text size. */

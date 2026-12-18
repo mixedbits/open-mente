@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Box, boxOf } from "./geometry.ts";
+import { type Box, boxOf, labelSize, textWidth } from "./geometry.ts";
 import { read, still } from "./index.ts";
 import { labelBoxAt } from "./labels.ts";
 import type { Item, Scene } from "./types.ts";
@@ -147,6 +147,50 @@ describe("room for labels (SK12)", () => {
     expect(svg).toContain("<tspan");
     expect(svg).toMatch(/<tspan [^>]*>Card network and payment<\/tspan><tspan [^>]*>processor<\/tspan>/);
     expect(svg).toMatch(/<tspan [^>]*>authorises the<\/tspan>/);
+  });
+
+  it("keeps every label inside the picture, a label wider than its shape and a wide script's too", () => {
+    const sketches = [
+      'circle 5 "centre of mass here"',
+      'a = circle 5 "Centre of mass" at (100, 60)\nb = rect 30 20 "Nucleus membrane" at (140, 60)',
+      'd = dot "a point with a long name" at (0, 0)',
+      't = text "데이터베이스 서버" at (190, 10)',
+      LONG_LABELS,
+      CYCLE,
+    ];
+    for (const text of sketches) {
+      const scene = read(text);
+      const svg = still(scene).svg;
+      const [, w, h] = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg)!.map(Number);
+      const [, dx, dy] = /<g transform="translate\((-?[\d.]+) (-?[\d.]+)\)">/.exec(svg)!.map(Number);
+      const boxes = scene.items.flatMap((item) => {
+        if (!item.label) return [];
+        if (item.shape.kind === "link") return item.shape.labelAt ? [labelBoxAt(item, item.shape.labelAt)] : [];
+        const [lw, lh] = labelSize(item);
+        return [{ x0: item.x - lw / 2, y0: item.y - lh / 2, x1: item.x + lw / 2, y1: item.y + lh / 2 }];
+      });
+      expect(boxes.length).toBeGreaterThan(0);
+      for (const b of boxes) {
+        expect(b.x0 + dx!, text).toBeGreaterThanOrEqual(0);
+        expect(b.y0 + dy!, text).toBeGreaterThanOrEqual(0);
+        expect(b.x1 + dx!, text).toBeLessThanOrEqual(w!);
+        expect(b.y1 + dy!, text).toBeLessThanOrEqual(h!);
+      }
+    }
+    // A wide letter counts as a whole em, so a box fits a label in Korean, Chinese or Japanese.
+    expect(textWidth("서버", 12)).toBe(24);
+    expect(textWidth("ab", 10)).toBeCloseTo(11.2);
+  });
+
+  it("keeps the gaps given when a motion moves a shape to a point, so it arrives where it was meant to", () => {
+    const text = 'a = rect "A"\nb = rect "B"\nrow a b gap 10\na -> b "a long label here"\nmove a to (40, 60)';
+    const scene = read(text);
+    const byName = new Map(scene.items.map((it) => [it.name, it]));
+    const gap = boxOf(byName.get("b")!, byName)!.x0 - boxOf(byName.get("a")!, byName)!.x1;
+    expect(gap).toBeCloseTo(10);
+    const spread = read(text.replace("\nmove a to (40, 60)", ""));
+    const spreadNames = new Map(spread.items.map((it) => [it.name, it]));
+    expect(boxOf(spreadNames.get("b")!, spreadNames)!.x0 - boxOf(spreadNames.get("a")!, spreadNames)!.x1).toBeGreaterThan(60);
   });
 
   it("draws every sketch with one stroke width, one type scale, clean strokes and no empty canvas round a laid-out figure", () => {

@@ -421,11 +421,12 @@ dialog.modal:has(.prompt-editor) { width: min(900px, calc(100vw - 32px)); max-wi
 .math-text .drawing { display: block; max-width: 100%; height: auto; margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; }
 /* A sketch (SK2): the sketchbook draws on paper white, so it reads the same in dark mode. Drawn a quarter larger than
    its own size where there is room (its text then the page's size), centred; where there isn't, it shrinks, never
-   below 92% (its text at least 11px), and scrolls across (SK12). --sketch-w: its own width, set by the page. */
+   below 92% (its text at least 11px), and scrolls across (SK12). --sketch-w: its own width, set by the page. Its width
+   is contained, so the picture's least width can't widen the reply, card or column it is in: it scrolls inside. */
 .sketch { margin: 10px 0; }
-.sketch-picture { box-sizing: border-box; max-width: 100%; overflow-x: auto; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.sketch-picture { box-sizing: border-box; max-width: 100%; overflow-x: auto; contain: inline-size; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
 .sketch-picture svg { display: block; margin: 0 auto; width: calc(var(--sketch-w, 400) * 1.25px); max-width: 100%; min-width: calc(var(--sketch-w, 400) * 0.92px); height: auto; }
-.sketch-scroll { max-width: 100%; overflow-x: auto; }
+.sketch-scroll { max-width: 100%; overflow-x: auto; contain: inline-size; }
 .sketch-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; font-size: 13.5px; }
 .sketch figcaption { margin-top: 4px; font-size: 13.5px; }
 .math-text .drawing.sketch { width: calc(var(--sketch-w, 400) * 1.25px); max-width: 100%; min-width: calc(var(--sketch-w, 400) * 0.92px); background: #fff; }

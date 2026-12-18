@@ -1,4 +1,4 @@
-import { type Box, boxOf, LINE_HEIGHT, labelLines, pillSize, sampleSteps, stepsOf, union } from "./geometry.ts";
+import { type Box, boxOf, LINE_HEIGHT, labelLines, labelSize, pillSize, sampleSteps, stepsOf, union } from "./geometry.ts";
 import { plan, type State, svgTransform } from "./timeline.ts";
 import type { Colour, Item, PathStep, Pt, Scene } from "./types.ts";
 import { drawThree } from "./views.ts";
@@ -97,6 +97,11 @@ function capOf(dash: Item["style"]["dash"]): string {
 function cornerOf(item: Item, h: number): number {
   const radius = item.style.round ? ROUND_CORNER : CORNER;
   return Math.min(radius, h);
+}
+
+/** A box of a size centred at a point. */
+function centredBox(at: Pt, [w, h]: Pt): Box {
+  return { x0: at[0] - w / 2, y0: at[1] - h / 2, x1: at[0] + w / 2, y1: at[1] + h / 2 };
 }
 
 /** Whether an item's label goes along its line (a line, a link, a path, an arc) rather than in its middle. */
@@ -258,16 +263,13 @@ class Painter {
       if (it.hidden || it.shape.kind === "group") continue;
       const b = boxOf(it, byName);
       if (b) boxes.push(b);
-      if (it.label && labelOnLine(it)) {
+      if (!it.label) continue;
+      if (labelOnLine(it)) {
         const at = this.lineLabelAt(it);
-        const [w, h] = pillSize(it);
-        if (at) {
-          const x = it.x + at[0];
-          const y = it.y + at[1];
-          const halfW = w / 2;
-          const halfH = h / 2;
-          boxes.push({ x0: x - halfW, y0: y - halfH, x1: x + halfW, y1: y + halfH });
-        }
+        if (at) boxes.push(centredBox([it.x + at[0], it.y + at[1]], pillSize(it)));
+      } else {
+        // A shape's label is drawn at its middle, and may be wider than the shape (a small dot's long name).
+        boxes.push(centredBox([it.x, it.y], labelSize(it)));
       }
     }
     return union(boxes) ?? canvas;

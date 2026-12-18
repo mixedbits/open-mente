@@ -237,10 +237,18 @@ function square(a: Box, b: Box, marginA: number, marginB: number): Pt[] {
   return [[ax, out], [ax, mid], [bx, mid], [bx, into]];
 }
 
+/**
+ * Whether a motion moves something to a point written in the sketch: its shapes are kept where the writer worked them
+ * out (the gaps given, not spread for labels), so it still arrives where it was meant to.
+ */
+function movesToPoints(scene: Scene): boolean {
+  return scene.motions.some((line) => line.motions.some((m) => m.verb === "move" && m.to !== undefined));
+}
+
 /** Fills in every position of a parsed scene. */
 export function layout(scene: Scene): Scene {
   const byName: Names = new Map(scene.items.map((it) => [it.name, it]));
-  const links = scene.items.filter((it) => it.shape.kind === "link");
+  const links = movesToPoints(scene) ? [] : scene.items.filter((it) => it.shape.kind === "link");
   prepareGraphs(scene, byName);
   // Each layout with no `at` goes under the row of loose shapes and the layouts before it.
   let above = autoRow(scene, byName, links);

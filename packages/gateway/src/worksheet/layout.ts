@@ -90,13 +90,18 @@ export function readSheet(sheet: Sheet, draw: DrawMath): ReadSheet {
 
 // ── Pictures and boxes that stand in text ─────────────────────────────────────────────────────────────────────────
 
+/** The letters in each `<text>` of an SVG of the app's own making, a sketch's wrapped label (its `<tspan>` lines) too. */
+export function textsOf(svg: string): string[] {
+  return Array.from(svg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g), (m) => m[1]!.replace(/<[^>]*>/g, ""));
+}
+
 /** Draw an SVG of the app's own making (`cleanSvg`, `drawings.ts`) at a size. */
 function drawSvg(page: Page, svg: string, x: number, y: number, width: number, height: number): void {
   // The size is the one given here, not the one written on it (a formula's is in units of its own font).
   // ("currentColor" is the ink; the SVG reader leaves out a stroke that is named so.)
   const sized = svg.replace(/"currentColor"/g, `"${INK}"`).replace(/^<svg[^>]*>/, (tag) => tag.replace(/ (width|height)="[^"]*"/g, "").replace(/^<svg/, `<svg width="${width}" height="${height}"`));
   // The letters a drawing may hold (a number on a chart, a word in a formula) are set in one font that has them.
-  const letters = Array.from(svg.matchAll(/<text[^>]*>([^<]*)</g), (m) => m[1]).join("");
+  const letters = textsOf(svg).join("");
   const beyondLatin = Array.from(letters).find((c) => c.codePointAt(0)! > 0x2ff) ?? "0";
   const fontCallback = (_family: string, bold: boolean, italic: boolean) => page.fonts.faceFor(beyondLatin, { size: 10, color: INK, bold, italic, sans: true }).name;
   page.doc.save();
