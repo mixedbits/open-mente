@@ -2982,6 +2982,111 @@ try {
   if (!box || !btn || btn.y < box.y + box.height) throw new Error("Build my roadmap isn't below the outline box");
   await shot(page, "11b-exam-build-panel");
 
+  // Geometry (GM1–GM4, D136): a goal on geometry, planned and approved; its first lesson shows a figure drawn by the
+  // gateway, whose free points can be moved (the picture drawn again, its lengths and angles measured) and reset.
+  // Practice on it may give a problem a figure, which stays still, and shows on the phone as a picture.
+  {
+    const statement = "Geometry: the area of polygons and the volume of boxes";
+    await fetch(`${url}/api/goals`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "competence", statement, weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" }),
+    });
+    await page.reload();
+    await page.locator("nav").getByRole("button", { name: statement }).click();
+    await page.getByRole("button", { name: "Build my roadmap" }).click();
+    await page.getByText("Review your draft roadmap").waitFor({ timeout: 600_000 });
+    await page.getByRole("button", { name: "Approve roadmap" }).first().click();
+    await page.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 30_000 });
+    log("geometry: roadmap planned and approved");
+    await page.getByRole("button", { name: "Start lesson" }).click();
+    const built = page.locator(".queue-toast", { hasText: /Your lesson is ready|Your lesson couldn't be built/ });
+    await built.waitFor({ timeout: 600_000 });
+    if (await built.getByText("Your lesson couldn't be built").count()) throw new Error(`the geometry lesson wasn't built: ${await built.innerText()}`);
+    await built.getByRole("button", { name: "Open", exact: true }).click();
+    await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 30_000 });
+    await page.getByRole("button", { name: "I've got it, check me" }).waitFor({ timeout: 30_000 });
+    // GM1/GM3: the lesson has at least one figure, drawn as a picture (a block left as written isn't one).
+    const figure = page.locator(".lesson img.drawing.geometry").first();
+    if (!(await figure.waitFor({ timeout: 15_000 }).then(() => true, () => false))) {
+      modelMiss("geometry: the lesson has no figure");
+    } else {
+      await figure.scrollIntoViewIfNeeded();
+      await shot(page, "geometry-lesson-figure");
+      log(`geometry lesson: ${await page.locator(".lesson img.drawing.geometry").count()} figure(s), the first "${((await figure.getAttribute("alt")) ?? "").slice(0, 80)}"`);
+      // GM3: how the lesson was made says what the figures' check found.
+      await page.getByRole("button", { name: "How this was made" }).first().click();
+      const made = page.getByRole("dialog", { name: "How this lesson was made" });
+      await made.waitFor({ timeout: 15_000 });
+      const checked = made.getByText(/Figures checked/).first();
+      if (await checked.waitFor({ timeout: 10_000 }).then(() => true, () => false)) {
+        await checked.scrollIntoViewIfNeeded();
+        await shot(page, "geometry-figures-checked");
+        log(`geometry: ${(await checked.innerText()).replace(/\s+/g, " ").slice(0, 120)}`);
+      } else log("geometry: How this was made shows no figure check");
+      await page.keyboard.press("Escape");
+      await made.waitFor({ state: "detached", timeout: 5_000 });
+      // GM4: a free point's handle, moved with the arrow keys: the gateway draws the figure again, and a line says
+      // what is shown is measured. Reset brings back the figure as written.
+      const moving = page.locator(".lesson .moving-figure", { has: page.locator(".figure-handle") }).first();
+      if (!(await moving.count())) {
+        modelMiss("geometry: the lesson's figures have no point given by its coordinates, to move");
+      } else {
+        const picture = moving.locator("img.drawing.geometry");
+        const before = (await picture.getAttribute("src"))!;
+        const handle = moving.locator(".figure-handle").first();
+        const was = await handle.getAttribute("aria-label");
+        await handle.focus();
+        for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
+        await moving.getByText("Moved: lengths and angles shown are measured").waitFor({ timeout: 15_000 });
+        if ((await picture.getAttribute("src")) === before) throw new Error("the figure wasn't drawn again when its point moved");
+        await moving.scrollIntoViewIfNeeded();
+        await shot(page, "geometry-figure-moved");
+        log(`geometry: ${was} moved to ${(await handle.getAttribute("aria-label"))?.replace(/^Point \S+ at /, "")}; the figure was drawn again, measured`);
+        await moving.getByRole("button", { name: "Reset" }).click();
+        await moving.getByText("Moved: lengths and angles shown are measured").waitFor({ state: "detached", timeout: 5_000 });
+        if ((await picture.getAttribute("src")) !== before) throw new Error("Reset didn't bring back the figure as written");
+        if ((await handle.getAttribute("aria-label")) !== was) throw new Error("Reset didn't put the point back");
+        log("geometry: Reset brought back the figure as written");
+      }
+    }
+    // GM2: practice on the concept; a problem may give a figure (the model's choice), never one to move.
+    // (Practice is in a row's menu (T4): the concept up next, which the goal's geometry makes a concept about it.)
+    await page.locator("nav").getByRole("button", { name: statement }).click();
+    const upNext = page.locator("ol.concepts > li").first();
+    await upNext.getByRole("button", { name: /^More for / }).click();
+    await upNext.getByRole("menuitem", { name: /^Practice/ }).click();
+    await page.getByRole("button", { name: "Make 5 problems" }).click();
+    await page.locator("article.item").first().waitFor({ timeout: 300_000 });
+    const problemFigure = page.locator("article.item img.drawing.geometry").first();
+    if (!(await problemFigure.waitFor({ timeout: 15_000 }).then(() => true, () => false))) {
+      log("geometry practice: no problem in this batch gives a figure (the model's choice)");
+    } else {
+      if (await page.locator("article.item .figure-handle").count()) throw new Error("a practice problem's figure can be moved: moving it could give the answer away");
+      await problemFigure.scrollIntoViewIfNeeded();
+      await shot(page, "geometry-practice-figure");
+      log(`geometry practice: ${await page.locator("article.item img.drawing.geometry").count()} problem figure(s), none to move ("${((await problemFigure.getAttribute("alt")) ?? "").slice(0, 80)}")`);
+      // GM2: the phone gets the figure drawn by the computer, and shows it as a picture.
+      const [made] = await Promise.all([
+        page.waitForResponse((r) => /\/phone$/.test(new URL(r.url()).pathname) && r.request().method() === "POST", { timeout: 15_000 }),
+        page.getByRole("button", { name: "Answer on my phone" }).click(),
+      ]);
+      if (!made.ok()) throw new Error(`the practice page's phone link wasn't opened: ${made.status()} ${await made.text()}`);
+      const phoneUrl = ((await made.json()) as { url: string }).url;
+      const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true });
+      const phonePage = await phoneCtx.newPage();
+      await phonePage.goto(phoneUrl);
+      const onPhone = phonePage.locator(".phone-question img.drawing.geometry").first();
+      await onPhone.waitFor({ timeout: 30_000 });
+      await onPhone.scrollIntoViewIfNeeded();
+      await shot(phonePage, "geometry-phone-figure");
+      log(`geometry on the phone: ${await phonePage.locator(".phone-question img.drawing.geometry").count()} figure(s) as pictures`);
+      await phoneCtx.close();
+      await page.locator(".phone-link").getByRole("button", { name: "Stop the link" }).click();
+    }
+    await page.getByRole("button", { name: /^← / }).first().click();
+  }
+
   // Research space (D66): a space is the document itself, read with the tutor and the notebook beside
   // it. Opening one calls no model; the contents are the copy's own sections.
   {
