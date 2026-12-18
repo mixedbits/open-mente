@@ -5,6 +5,7 @@ import { GraphDrawer, NotesDrawer } from "./session/drawers.tsx";
 import { LessonRail } from "./session/LessonRail.tsx";
 import { useGoalNotes } from "./session/useGoalNotes.ts";
 import { useSidePanels } from "./session/useSidePanels.ts";
+import { stopsWithEither } from "./StopReply.tsx";
 import { TutorDrawer, type TutorSend } from "./TutorDrawer.tsx";
 
 /** The tools beside a page: shown or not, and what it says. */
@@ -46,20 +47,26 @@ export function useCheckTools({ slug, assessmentId, tutor, onOpenGoal }: {
   const [quote, setQuote] = useState<string | null>(null);
 
   if (!shown) return { open: false, node: null };
-  const send: TutorSend = (question, onDelta, o) =>
-    api.askPracticeTutor(
-      slug,
-      {
-        question,
-        quote: o.quote,
-        problem: false,
-        conceptId: null,
-        assessmentId,
-        history: o.history.filter((m) => m.text.trim()).slice(-10).map((m) => ({ role: m.role, text: m.text.slice(0, 8000) })),
-      },
-      onDelta,
-      leaving.current.signal,
-    );
+  const send: TutorSend = async (question, onDelta, o) => {
+    const stop = stopsWithEither(leaving.current.signal, o.signal);
+    try {
+      await api.askPracticeTutor(
+        slug,
+        {
+          question,
+          quote: o.quote,
+          problem: false,
+          conceptId: null,
+          assessmentId,
+          history: o.history.filter((m) => m.text.trim()).slice(-10).map((m) => ({ role: m.role, text: m.text.slice(0, 8000) })),
+        },
+        onDelta,
+        stop.signal,
+      );
+    } finally {
+      stop.release();
+    }
+  };
   const node = (
     <>
       <LessonRail

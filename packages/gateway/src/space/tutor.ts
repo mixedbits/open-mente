@@ -8,7 +8,7 @@ import { openingPassages, passagesFor, type Passage } from "./passages.ts";
 import { copyTokenLimit, namedSections, noteCached, sectionAt, sectionPart, tokensOf, tutorCopy, writesCache, type TutorCopy } from "./copy.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
-import { chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
+import { CancelledError, chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { escapeControlCharsInStrings, extractJson } from "../planner/draft.ts";
 import { withUsage } from "../usage/scope.ts";
 import { SentenceScanner } from "./scanner.ts";
@@ -440,6 +440,8 @@ export async function askTutor(
     goals.push({ title, why: (typeof why === "string" ? why : "").replace(/\s+/g, " ").trim().slice(0, 300) });
     if (goals.length === 6) break;
   }
+  // Stopped (Stop pressed, or the page left) after the model finished: nothing is kept.
+  if (deps.signal?.aborted) throw new CancelledError();
   // Both turns are kept together, or neither: a question whose answer failed isn't left hanging in the conversation.
   return store.db.tx(() => ({
     asked: add(store, goal.id, "user", question, selection?.text ?? null, null),

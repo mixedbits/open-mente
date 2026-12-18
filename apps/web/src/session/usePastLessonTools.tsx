@@ -145,7 +145,8 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
       <TutorDrawer
         formulas
         initial={session.messages}
-        send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, undefined, false, o.onChecking, o.quote, o.problem, o.graph)}
+        send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, o.signal, false, o.onChecking, o.quote, o.problem, o.graph)}
+        reread={async () => (await api.getPastLesson(session.id)).session.messages}
         concept={focus?.title ?? null}
         gradedOption={false}
         intro="Ask about this lesson: select a passage to ask about it, note it, or graph a formula."

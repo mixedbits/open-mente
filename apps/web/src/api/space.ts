@@ -130,8 +130,10 @@ export async function askSpaceTutor(
   slug: string,
   turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean; /** The document open, and the block of it at the top of the view when known. */ reading?: { sourceId: number; block?: number } },
   onSentence: (s: TutorSentence) => void,
+  /** Stops the reply (Stop pressed): the gateway stops the model, and keeps nothing. */
+  signal?: AbortSignal,
 ): Promise<SpaceMessage[]> {
-  const res = await fetch(tutorPath(slug), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...turn, stream: true }) });
+  const res = await fetch(tutorPath(slug), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...turn, stream: true }), ...(signal ? { signal } : {}) });
   let messages: SpaceMessage[] | null = null;
   let failed: string | null = null;
   await readEvents(res, (name, data) => {

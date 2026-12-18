@@ -1,5 +1,17 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+/**
+ * What stops a request's work when the browser drops it (a tutor's Stop, or the page left): aborted when the
+ * connection closes, or at once if it closed already, while the body and the config were being read. (The response
+ * says so: the request is done with, and destroyed, once its body has been read, whether or not the browser is there.)
+ */
+export function abortOnClose(res: ServerResponse): AbortController {
+  const abort = new AbortController();
+  res.on("close", () => abort.abort());
+  if (res.destroyed) abort.abort();
+  return abort;
+}
+
 export class HttpError extends Error {
   readonly status: number;
   readonly code: string;
