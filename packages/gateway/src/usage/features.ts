@@ -1,5 +1,6 @@
 import type { Db } from "../state/db.ts";
 import { SKETCH_HELP_TOKENS } from "../draw/sketch.ts";
+import { CHANGE_TOKENS, LESSON_TEXT_TOKENS } from "../session/lesson-change.ts";
 import { estimateCalls, type Estimate, type EstimateContext } from "./estimate.ts";
 import { usageTotals, type UsageTotals } from "./ledger.ts";
 import type { Feature, Purpose } from "./scope.ts";
@@ -92,6 +93,9 @@ export async function estimateActions(ctx: EstimateContext, secondOpinion?: Esti
     // A tutor reply; graded-work questions are also checked, and rewritten (and checked) once if flagged (D26). A
     // question that asks for a picture carries the sketch help (SK2).
     ["tutor", [{ ...one("tutor", [1, 2]), mayAddInput: SKETCH_HELP_TOKENS }, one("integrity", [0, 2])]],
+    // A lesson's tutor (LC1): it is given the lesson's text, and its reply may end with a change to it (a section or
+    // a worked example written again), whose new figures may need one call to fix them.
+    ["lessonTutor", [{ ...one("tutor", [1, 2]), extraInput: LESSON_TEXT_TOKENS, mayAddInput: SKETCH_HELP_TOKENS, mayAddOutput: CHANGE_TOKENS }, one("integrity", [0, 2]), one("figures", [0, 1])]],
     // An answer graded by a model (open answers, writing, tasks, explain-it checks), or its second opinion.
     ["grade", [one("grade")]],
     // Reading a photo of handwritten work sent from the phone.

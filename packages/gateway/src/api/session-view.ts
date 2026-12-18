@@ -1,6 +1,7 @@
 import { bandOf, offersTeachBack } from "../learner/band.ts";
 import type { Blueprint } from "../session/blueprint.ts";
 import type { CheckQuestion, VerifiedLesson } from "../session/lesson.ts";
+import { lessonVersions, type LessonVersion } from "../session/lesson-versions.ts";
 import type { SessionAssets } from "../session/prepare.ts";
 import { audienceFor, SIMPLIFY_RUBRIC, TEACH_RUBRIC, type Audience } from "../session/teachback.ts";
 import type { SessionRow, Store } from "../state/store.ts";
@@ -45,7 +46,7 @@ function shownCheckQuestion(q: CheckQuestion, answered: boolean): ShownCheckQues
 }
 
 /** The lesson with its check questions as the browser may see them now. */
-function shownLesson(lesson: VerifiedLesson | null, checks: CheckResult[]): ShownLesson | null {
+export function shownLesson(lesson: VerifiedLesson | null, checks: CheckResult[]): ShownLesson | null {
   if (!lesson) return null;
   return {
     ...lesson,
@@ -78,11 +79,21 @@ function teachView(store: Store, s: SessionRow, assets: SessionAssets) {
   };
 }
 
+/** The conversation, each reply that changed the lesson (LC1) marked with the version it made. */
+function withChanges(messages: { id: number; role: "user" | "assistant"; text: string; ts: string }[], versions: LessonVersion[]) {
+  return messages.map((m) => {
+    const made = versions.find((v) => v.kind === "change" && v.messageId === m.id);
+    if (!made) return m;
+    return { ...m, change: { n: made.n, summary: made.summary } };
+  });
+}
+
 /** What the browser sees. Check-question rubrics stay hidden until that question is answered. */
 export function sessionView(store: Store, s: SessionRow, fresh: boolean) {
   const assets = assetsOf(s);
   const checks = checksOf(s);
   const lesson = shownLesson(assets.lesson, checks);
+  const versions = lessonVersions(store.db, s.id);
   return {
     id: s.id,
     status: s.status,
@@ -112,7 +123,9 @@ export function sessionView(store: Store, s: SessionRow, fresh: boolean) {
       checks,
       reviews: (s.progress.reviews as number | undefined) ?? 0,
     },
-    messages: store.tutorMessages(s.id),
+    messages: withChanges(store.tutorMessages(s.id), versions),
+    // The lesson's versions (LC1): empty until its text is first changed.
+    versions,
     summary: s.summary,
     usage: usageTotals(store.db, { sessionId: s.id }),
     preparedAt: s.preparedAt,

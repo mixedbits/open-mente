@@ -1281,4 +1281,25 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX sketches_by_goal ON sketches (goal_id, message_at);
   ALTER TABLE goals ADD COLUMN sketches_kept INTEGER NOT NULL DEFAULT 0;
   `,
+  // 74 — the versions of a lesson (LC1, D141): the tutor changes a lesson's text when asked, and each version is kept.
+  // `n` counts from 1, the lesson as built, written when the first change is made. `lesson` is the lesson's text
+  // without its check questions (they never change). `kind`: built, change (the tutor's), restore (an earlier version
+  // brought back, `from_n`), report (corrected after a report, L2). `message_id` names the tutor's reply that made a
+  // change (not a key: Start over clears the conversation, and the versions stay).
+  `
+  CREATE TABLE lesson_versions (
+    id          INTEGER PRIMARY KEY,
+    session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    n           INTEGER NOT NULL,
+    kind        TEXT NOT NULL CHECK (kind IN ('built','change','restore','report')),
+    lesson      TEXT NOT NULL,
+    asked       TEXT,
+    summary     TEXT NOT NULL,
+    from_n      INTEGER,
+    message_id  INTEGER,
+    model       TEXT,
+    made_at     TEXT NOT NULL,
+    UNIQUE (session_id, n)
+  );
+  `,
 ];

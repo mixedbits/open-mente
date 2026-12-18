@@ -215,6 +215,19 @@ function outcomesOf(found: Found[], fixes: Map<number, string>): Map<string, Out
   return outcomes;
 }
 
+/**
+ * A lesson changed in its conversation (LC1): only the figures in the text that changed (`texts`) are checked, as at
+ * build time. The figures that were already there are left as they are.
+ */
+export async function checkChangedFigures<L extends Omit<Lesson, "checkQuestions">>(deps: LlmDeps, lesson: L, texts: readonly string[]): Promise<L> {
+  const blocks = new Set(texts.flatMap((text) => [...text.matchAll(GEOMETRY_BLOCK)].map((m) => m[1]!)));
+  const found = [...blocks].map((block) => ({ block, problems: blockProblems(block) }));
+  if (found.every(agrees)) return lesson;
+  // (Its check questions aren't read: the edits spread each part, so a proved lesson's own fields stay as they are.)
+  const asWritten = lesson as unknown as Lesson;
+  return applyOutcomes(asWritten, outcomesOf(found, await askForFixes(deps, asWritten, found))) as unknown as L;
+}
+
 /** The lesson with its figures checked: fixed once by the writer where they disagree, taken out where they still do. */
 export async function checkLessonFigures(deps: LlmDeps, lesson: Lesson): Promise<Lesson> {
   const found = figuresIn(lesson);

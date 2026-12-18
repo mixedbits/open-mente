@@ -152,12 +152,13 @@ export function doneSessions(ctx: StoreContext, goalId: string): number {
 }
 
 /** Keeps a message of a lesson's conversation; a reply's sketches go in the goal's Sketchbook too (SK10). */
-export function addTutorMessage(ctx: StoreContext, sessionId: string, role: "user" | "assistant", text: string): void {
+export function addTutorMessage(ctx: StoreContext, sessionId: string, role: "user" | "assistant", text: string): number {
   const at = ctx.iso();
   const { lastInsertRowid } = ctx.db.run("INSERT INTO tutor_messages (session_id, role, text, ts) VALUES (?, ?, ?, ?)", sessionId, role, text, at);
   if (role === "assistant") keepLessonSketches(ctx.store, sessionId, lastInsertRowid, at, text);
+  return lastInsertRowid;
 }
 
-export function tutorMessages(ctx: StoreContext, sessionId: string): { role: "user" | "assistant"; text: string; ts: string }[] {
-  return ctx.db.all("SELECT role, text, ts FROM tutor_messages WHERE session_id = ? ORDER BY id", sessionId);
+export function tutorMessages(ctx: StoreContext, sessionId: string): { id: number; role: "user" | "assistant"; text: string; ts: string }[] {
+  return ctx.db.all("SELECT id, role, text, ts FROM tutor_messages WHERE session_id = ? ORDER BY id", sessionId);
 }

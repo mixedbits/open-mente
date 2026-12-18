@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { judgeReport, MAX_REPORTS, REPORT_CHARS, REPORT_QUOTE_CHARS } from "../session/correct.ts";
 import type { VerifiedLesson } from "../session/lesson.ts";
+import { keepVersion, lessonVersions } from "../session/lesson-versions.ts";
 import type { SessionRow } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -55,7 +56,12 @@ export async function reportProblem(ctx: LessonContext): Promise<void> {
   const now = assetsOf(s);
   if (!now.lesson || sansChecks(now.lesson) !== sansChecks(lesson)) throw new HttpError(409, "conflict", "The explanation changed while this was being checked. Report it again if it is still wrong.");
   // Check questions added meanwhile are kept.
-  s = store.updateSession(s.id, { assets: { ...now, lesson: { ...judged.lesson, checkQuestions: now.lesson.checkQuestions }, reports: [...(now.reports ?? []), judged.report] } });
+  const corrected = { ...judged.lesson, checkQuestions: now.lesson.checkQuestions };
+  s = store.updateSession(s.id, { assets: { ...now, lesson: corrected, reports: [...(now.reports ?? []), judged.report] } });
+  // A lesson with versions (LC1) keeps the corrected one as a version too, so its list stays whole.
+  if (judged.report.edits.length && lessonVersions(store.db, s.id).length) {
+    keepVersion(store.db, s.id, now.lesson, corrected, { kind: "report", summary: "Corrected after a report" }, new Date().toISOString());
+  }
   store.addJournal(goal.id, "session", journalLine(lesson.title, body.problem, judged.report));
   await writeGoalWorkspace(store, ctx.home, goal.id);
   sendJson(ctx.res, 200, { report: judged.report, session: sessionView(store, s, true) });
