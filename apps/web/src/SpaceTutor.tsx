@@ -158,6 +158,8 @@ export function SpaceTutor({
   const [checking, setChecking] = useState<number | null>(null);
   /** The answer whose sources are being found (RT7). */
   const [citing, setCiting] = useState<number | null>(null);
+  /** Answers **Sources** found nothing for: said under each, and the button stays. */
+  const [noSources, setNoSources] = useState<ReadonlySet<number>>(new Set());
   /** The reply that just finished: what follows its text (sources, goals, actions) eases in, once. */
   const [arrived, setArrived] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -356,8 +358,9 @@ export function SpaceTutor({
     setCiting(reply.id);
     setError(null);
     try {
-      const next = await api.citeSpaceReply(slug, reply.id, current?.sourceId ?? null);
+      const { message: next, found } = await api.citeSpaceReply(slug, reply.id, current?.sourceId ?? null);
       setMessages((all) => (all ?? []).map((x) => (x.id === next.id ? next : x)));
+      if (found === 0) setNoSources((n) => new Set(n).add(reply.id));
       onAnswered();
     } catch (e) {
       setError((e as Error).message);
@@ -481,8 +484,7 @@ export function SpaceTutor({
                 />
                 {sentences.length > 0 && (
                   <div className="tutor-meta">
-                    {!m.cited && who && <SourcesButton estimate={ask?.sources ?? null} finding={citing === m.id} disabled={citing !== null} onFind={() => void findSources(m)} />}
-                    {m.cited && cited.length === 0 && !m.term && <span>From the tutor, not the document.</span>}
+                    {who && <SourcesButton reply={m} estimate={ask?.sources ?? null} finding={citing === m.id} noneFound={noSources.has(m.id)} disabled={citing !== null} onFind={() => void findSources(m)} />}
                     {cited.length > 0 && !m.term && sentences.some((s) => !s.quote) && <span>Quieter sentences are the tutor's own.</span>}
                     {m.dropped > 0 && <span>{m.dropped === 1 ? "1 sentence left out: its quote isn't in the document." : `${m.dropped} sentences left out: their quotes aren't in the document.`}</span>}
                     {kept.has(m.id) ? <span role="status">Kept in your notebook ✓</span> : <button type="button" className="link" disabled={keeping} onClick={() => void keep(m, messages[i - 1])}>Keep in notebook</button>}
@@ -743,13 +745,20 @@ export function CopyReads({ ask }: { ask: Pick<SpaceAsk, "reads" | "cached"> }) 
   );
 }
 
-/** **Sources** under an answer (RT7), with its cost (tokens on hover): asks where the document says what it says. */
-export function SourcesButton({ estimate, finding, disabled, onFind }: { estimate: Estimate | null; finding: boolean; disabled: boolean; onFind: () => void }) {
+/**
+ * **Sources** under an answer with none (RT7), with its cost (tokens on hover): asks where the document says what it
+ * says. Gone once the answer has sources; after a look that found none, that is said, and it stays.
+ */
+export function SourcesButton({ reply, estimate, finding, noneFound, disabled, onFind }: { reply: SpaceMessage; estimate: Estimate | null; finding: boolean; noneFound: boolean; disabled: boolean; onFind: () => void }) {
+  if (reply.cited) return null;
   if (finding) return <span role="status">Finding sources…</span>;
   return (
-    <button type="button" className="link" disabled={disabled} title={estimate ? modelsText(estimate) : "Where the document says this"} onClick={onFind}>
-      Sources{estimate && <span className="ask-cost"> {costText(estimate)}</span>}
-    </button>
+    <>
+      {noneFound && <span role="status">No passages in the copy back this answer.</span>}
+      <button type="button" className="link" disabled={disabled} title={estimate ? modelsText(estimate) : "Where the document says this"} onClick={onFind}>
+        Sources{estimate && <span className="ask-cost"> {costText(estimate)}</span>}
+      </button>
+    </>
   );
 }
 

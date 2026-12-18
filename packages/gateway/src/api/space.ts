@@ -10,7 +10,7 @@ import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { UnreadableReplyError } from "../session/llm.ts";
-import { askTutor, CHECK_CHARS, checkUnderstanding, citeReply, clearSpaceMessages, SELECTION_CHARS, CITATIONS_OUTPUT, SOURCES_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
+import { askTutor, CHECK_CHARS, checkUnderstanding, citeReply, clearSpaceMessages, SELECTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
 import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
@@ -258,8 +258,8 @@ async function sourcesForReply({ deps, store, home, req, res }: SpaceContext, go
   const goal = spaceGoal(store, goalId);
   const { open } = z.strictObject({ open: z.number().int().optional() }).parse(await readJsonBody(req));
   const config = await configWithModel(home);
-  const message = await withUsage({ goalId: goal.id }, () => citeReply({ streamer: deps.streamer, config, openrouter: deps.openrouterPrices }, store, goal, messageId, open ?? null));
-  sendJson(res, 200, { message });
+  const { message, found } = await withUsage({ goalId: goal.id }, () => citeReply({ streamer: deps.streamer, config, openrouter: deps.openrouterPrices }, store, goal, messageId, open ?? null));
+  sendJson(res, 200, { message, found });
 }
 
 /** GET /space — the material's map, the depths with their estimates, and the models that would do the work. */
@@ -332,13 +332,13 @@ async function questionPart(config: Config, store: Store, goal: Goal, open: numb
   const rest = DEFAULT_PROFILES.tutor.input + Math.ceil(TUTOR_CHARS / 4) + copy.sectionsTokens;
   const input = copyInput(tokensOf(copy.prefix), until !== null, writes);
   // A question that asks for a picture carries the sketch help too (SK2). The reply has no quotes unless asked (RT7).
-  const part: Part = { purpose: "tutor", calls: [1, 2], wholeInput: rest + input.sent, cache: input.cache, mayAddInput: SKETCH_HELP_TOKENS, extraOutput: -CITATIONS_OUTPUT };
+  const part: Part = { purpose: "tutor", calls: [1, 2], wholeInput: rest + input.sent, cache: input.cache, mayAddInput: SKETCH_HELP_TOKENS, extraOutputUntilCalibrated: -CITATIONS_OUTPUT };
   return { part, copy, until };
 }
 
 /** **Sources** on an answer (RT7): one call reading what a question reads (at most), and writing the answer's quotes. */
 function sourcesPart(question: Part): Part {
-  return { ...question, calls: [1, 1], mayAddInput: 0, extraOutput: 0, output: SOURCES_OUTPUT };
+  return { purpose: "tutor_sources", calls: [1, 1], ...(question.wholeInput !== undefined ? { wholeInput: question.wholeInput } : {}), ...(question.cache ? { cache: question.cache } : {}) };
 }
 
 /** How the copies' tokens are paid for: read from the cache, written to it, or sent as plain input. */

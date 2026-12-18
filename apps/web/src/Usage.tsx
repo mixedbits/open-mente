@@ -28,6 +28,7 @@ const PURPOSE_LABEL: Record<string, string> = {
   checks: "Writing more check questions",
   figures: "Fixing lesson figures",
   copy_changes: "Changing research copies",
+  tutor_sources: "Finding a tutor answer's sources",
   tutor: "Tutor questions",
   test: "Model tests",
 };
