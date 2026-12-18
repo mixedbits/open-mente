@@ -310,22 +310,34 @@ def _computed_or_none(check, variables):
     except Exception:
         return None
 
-def _graded_with_unit(got, got_unit, want, want_unit, units_proved, rel, abs_):
-    """A learner's answer against an expected one with a unit. The unit counts only when the check computed with
-    units and the learner gave one; otherwise the numbers are compared, and an expected percentage or angle in
-    degrees also takes the fraction or the radians (50% takes 0.5, 45° takes pi/4)."""
-    if units_proved and got_unit is not None:
-        return _equal(got * got_unit, want * want_unit, rel, abs_)
-    if got_unit == want_unit:
+def _graded_with_unit(got, got_unit, want, want_unit, computed, variables, rel, abs_):
+    """A learner's answer against an expected one with a unit (20 cm^2). Written without a unit, its number is
+    compared; written with one, the unit must be the expected one (cm^2 = cm² = square cm). When the check computed
+    with units, number and unit together. A percentage or an angle in degrees is read as written, or as a fraction
+    or in radians, against what the check computed (25% is 1/4; 45 or 45° is pi/4)."""
+    in_units = _in_units(computed, variables)
+    if in_units is not None:
+        if got_unit is None:
+            return _equal(got, want, rel, abs_)
+        return _equal(got * got_unit, in_units, rel, abs_)
+    if got_unit is not None and got_unit != want_unit:
+        return False
+    if not _is_number(computed):
         return _equal(got, want, rel, abs_)
-    return any(_equal(got, value, rel, abs_) for value in _as_written_or_scaled(want, want_unit))
+    return any(_equal(reading, computed, rel, abs_) for reading in _as_written_or_scaled(got, want_unit))
 
 def om_grade(kind, response, expected, variables, rel, abs_, check=None):
-    """Grade a learner's answer against the verified answer (and the item's check, which says whether its unit was proved)."""
+    """Grade a learner's answer against the verified answer. The item's check is run only for an expected answer
+    with a unit: it says whether the unit was proved, and what a percentage or an angle stands for."""
     response = _answer_side(response, expected)
     unreadable = "I couldn't read that answer. Use ^ for powers, * for multiplication, sqrt(), pi."
-    computed = _computed_or_none(check, variables)
-    want, want_unit = _parse_answer(expected, variables, _taken_names(variables, computed))
+    want, want_unit = _parse_answer(expected, variables, _taken_names(variables))
+    computed = None
+    if want_unit is not None:
+        computed = _computed_or_none(check, variables)
+        # A letter the check uses is the problem's: read again with it taken ("2mg" with 2*m*g).
+        want, want_unit = _parse_answer(expected, variables, _taken_names(variables, computed))
+        computed = _lone_value(computed, want)
     try:
         if want_unit is None:
             got, got_unit = _parse(response, _symbols(variables)), None
@@ -345,7 +357,7 @@ def om_grade(kind, response, expected, variables, rel, abs_, check=None):
         return {"correct": False, "parsed": None, "unreadable": True, "feedback": "I couldn't read that answer: it reads as several numbers. Write one, with a decimal point (3.5, not 3,5)."}
     try:
         if want_unit is not None:
-            ok = _graded_with_unit(got, got_unit, want, want_unit, _in_units(computed, variables) is not None, rel, abs_)
+            ok = _graded_with_unit(got, got_unit, want, want_unit, computed, variables, rel, abs_)
         else:
             ok = _equal(got, want, rel, abs_)
     except Exception:

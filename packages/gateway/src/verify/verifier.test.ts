@@ -76,24 +76,38 @@ describe("verifier (Pyodide + SymPy)", { timeout: 180_000 }, () => {
     }
   });
 
-  it("grades an answer with a unit when the expected answer has one; its unit only when the check proved it (MU1)", async () => {
+  it("grades an answer with a unit when the expected answer has one: the number, and the unit when one is written (MU1)", async () => {
     const g = (resp: string, exp: string, check: string | null, vars: string[] = []) => v.call<Grade>("om_grade", ["numeric", resp, exp, vars, 1e-6, 1e-9, check]);
-    // A bare-number check proved the number only: the unit isn't judged on either side.
-    for (const resp of ["20 cm^2", "20 cm²", "20", "20 square cm", "20 cm"]) expect(await g(resp, "20 cm^2", "4*5"), resp).toMatchObject({ correct: true });
-    expect(await g("21 cm^2", "20 cm^2", "4*5")).toMatchObject({ correct: false });
+    // A bare-number check: no unit, the number is compared; a unit written must be the expected one, however written.
+    for (const resp of ["20 cm^2", "20 cm²", "20", "20 square cm", "20 sq cm"]) expect(await g(resp, "20 cm^2", "4*5"), resp).toMatchObject({ correct: true });
+    for (const resp of ["21 cm^2", "21", "20 cm", "20 m^2", "20 kg", "20 s", "20 %", "20°", "$20"]) expect(await g(resp, "20 cm^2", "4*5"), resp).toMatchObject({ correct: false });
     expect(await g("20 cm^2", "20 cm^2", null)).toMatchObject({ correct: true });
-    // A check with units proved the unit: a wrong one is wrong, a bare number still right.
+    expect(await g("20 kg", "20 cm^2", null)).toMatchObject({ correct: false });
+    // A check with units: a wrong one is wrong, a bare number still right.
     for (const resp of ["20 cm^2", "20 cm²", "20"]) expect(await g(resp, "20 cm^2", "4*5*cm**2"), resp).toMatchObject({ correct: true });
-    for (const resp of ["20 cm", "20 m^2", "21 cm^2"]) expect(await g(resp, "20 cm^2", "4*5*cm**2"), resp).toMatchObject({ correct: false });
-    // A percentage takes the fraction; an angle in degrees, the radians.
+    for (const resp of ["20 cm", "20 m^2", "21 cm^2", "20 kg"]) expect(await g(resp, "20 cm^2", "4*5*cm**2"), resp).toMatchObject({ correct: false });
+    // A percentage or an angle in degrees, against what the check computed.
     for (const resp of ["50%", "50", "0.5", "1/2"]) expect(await g(resp, "50%", "Rational(1, 2)"), resp).toMatchObject({ correct: true });
-    expect(await g("0.5%", "50%", "Rational(1, 2)")).toMatchObject({ correct: false });
-    for (const resp of ["45°", "45", "pi/4"]) expect(await g(resp, "45°", "pi/4"), resp).toMatchObject({ correct: true });
-    expect(await g("pi/3", "45°", "pi/4")).toMatchObject({ correct: false });
+    for (const resp of ["50%", "50"]) expect(await g(resp, "50%", "50"), resp).toMatchObject({ correct: true });
+    for (const resp of ["40%", "0.4", "50 kg"]) expect(await g(resp, "50%", "Rational(1, 2)"), resp).toMatchObject({ correct: false });
+    // A stated answer whose % was misread when it was checked ("0.25%" for 1/4): the check decides.
+    expect(await g("25%", "0.25%", "Rational(1, 4)")).toMatchObject({ correct: true });
+    for (const resp of ["45°", "45", "pi/4", "45 degrees"]) expect(await g(resp, "45°", "pi/4"), resp).toMatchObject({ correct: true });
+    for (const resp of ["pi/3", "45 rad", "45 cm"]) expect(await g(resp, "45°", "pi/4"), resp).toMatchObject({ correct: false });
     // Algebra stays algebra.
     expect(await g("2gm", "2mg", "2*m*g", ["m", "g"])).toMatchObject({ correct: true });
     expect(await g("2", "2mg", "2*m*g", ["m", "g"])).toMatchObject({ correct: false });
+    expect(await g("2gm", "2mg", "2*m*g")).toMatchObject({ correct: false, unreadable: true });
     expect(await g("five cm", "20 cm^2", "4*5")).toMatchObject({ unreadable: true });
+  });
+
+  it("runs an item's check while grading only for an answer with a unit, bounded like any call (MU1)", async () => {
+    const heavy = "factorint(2**512 + 1)";
+    const t0 = Date.now();
+    expect(await v.call<Grade>("om_grade", ["numeric", "20", "20", [], 1e-6, 1e-9, heavy])).toMatchObject({ correct: true });
+    expect(Date.now() - t0).toBeLessThan(1000);
+    await expect(v.call<Grade>("om_grade", ["numeric", "20 cm^2", "20 cm^2", [], 1e-6, 1e-9, heavy], 2_000)).rejects.toMatchObject({ kind: "timeout" });
+    expect(await v.call<Grade>("om_grade", ["numeric", "20", "20 cm^2", [], 1e-6, 1e-9, "4*5"])).toMatchObject({ correct: true });
   });
 
   it("grades learner-style input", async () => {
