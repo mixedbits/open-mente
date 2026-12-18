@@ -11,8 +11,8 @@ import { checkLessonFigures } from "./lesson-figures.ts";
 import { proveChecks, proveWorkedExamples, withoutEssays } from "./lesson-prove.ts";
 import { LessonSchema, objectiveId, type CheckQuestion, type Lesson, type LessonFigure, type LessonReading, type VerifiedLesson } from "./lesson-schema.ts";
 
-export { LessonSchema, MAX_CHECKS } from "./lesson-schema.ts";
-export type { CheckQuestion, Lesson, LessonFigure, LessonReading, VerifiedLesson, WorkedExample } from "./lesson-schema.ts";
+export { gradingKeyIdeas, LessonSchema, MAX_CHECKS, teachPlaces } from "./lesson-schema.ts";
+export type { CheckQuestion, LessonGrading, Lesson, LessonFigure, LessonReading, VerifiedLesson, WorkedExample } from "./lesson-schema.ts";
 export { asksForCode, readiness } from "./lesson-prompt.ts";
 
 /**

@@ -9,8 +9,12 @@ import { WORKSHEET_SKILL_PACKS } from "../session/suggested.ts";
 import { tutorBrief } from "../standing/transcript.ts";
 import { withUsage } from "../usage/scope.ts";
 import { abortOnClose, readJsonBody } from "./http.ts";
-import { openCheckGuard } from "./practice-ask.ts";
-import type { LessonContext } from "./session-context.ts";
+import { checkOpen, openCheckGuard } from "./practice-ask.ts";
+import { assetsOf, checksOf, type LessonContext } from "./session-context.ts";
+import { sessionView } from "./session-view.ts";
+import { CHANGE_RULES, holdBackChange, lessonForTutor, makeChange, readChange, sameText, splitReply, type MadeChange, type SplitReply } from "../session/lesson-change.ts";
+import { keepVersion, lessonVersions, textOf, withGradingFrozen, withText, type LessonVersion } from "../session/lesson-versions.ts";
+import type { VerifiedLesson } from "../session/lesson.ts";
 import { friendlyModelError } from "./setup.ts";
 
 const AskSchema = z.strictObject({
@@ -39,8 +43,14 @@ interface TutorTurn {
   /** The conversation so far, as text. */
   transcript: string;
   system: string;
+  /** The tutor may change the lesson in this turn (LC1): its instructions and the lesson's text are in `system`. */
+  changes: boolean;
   send: (event: string, data: unknown) => void;
   abort: AbortController;
+  /** The model that wrote the reply. */
+  model?: string;
+  /** Passes on words held back as perhaps the start of a change's fence. */
+  flush?: () => void;
 }
 
 /** The question with a highlighted passage after it as a quote. The question comes first, so whatever reads the start of a message reads the question. */
@@ -85,6 +95,46 @@ function tutorMessage(turn: TutorTurn): string {
   return `${before}${turn.question}${turn.quoteNote}${turn.sketchHelp}`;
 }
 
+/** What the tutor is told when a change can't be made now: the lesson's own check is under way. */
+const AFTER_CHECK = "The learner is taking this lesson's check. You can't change the lesson now: if they ask you to, say kindly that you can change it once they have finished the check, and change nothing.";
+
+/**
+ * Whether the tutor may change the lesson in this turn (LC1): "yes"; "after-check" while the lesson's own check is under
+ * way (its step, or some of its questions answered and not all), which the tutor says; "no" when there is no lesson,
+ * the question is about graded work, or a check of the goal is open (a finished lesson's tutor is outside it, LS3).
+ */
+function changeGate(ctx: LessonContext, graded: boolean | undefined): "yes" | "after-check" | "no" {
+  if (!ctx.assets.lesson || graded || checkOpen(ctx.store, ctx.goal)) return "no";
+  if (ctx.session.status !== "active") return "yes";
+  const asked = ctx.assets.lesson.checkQuestions.length;
+  const answered = new Set(checksOf(ctx.session).map((c) => c.index)).size;
+  const underWay = answered > 0 && answered < asked;
+  if (ctx.session.progress.step === "check" || underWay) return "after-check";
+  return "yes";
+}
+
+/**
+ * The lesson's check questions not answered yet, as a guard (as CT2's): a change must not answer or work any of them,
+ * not even as a worked example. Null when all are answered.
+ */
+function unansweredGuard(ctx: LessonContext, lesson: VerifiedLesson): string | null {
+  const answered = new Set(checksOf(ctx.session).map((c) => c.index));
+  const waiting = lesson.checkQuestions.filter((_, i) => !answered.has(i)).map((q) => `- ${q.question.replace(/\s+/g, " ")}`);
+  if (!waiting.length) return null;
+  return ["This lesson's check questions the learner hasn't answered yet are below. Never answer, solve, start or hint at any of them, nor one plainly like it, in a reply or in a change to the lesson: no worked example, step or sentence that works one out. A request that would is not reasonable.", ...waiting].join("\n");
+}
+
+/** The tutor's instructions, with the rules for changing the lesson and its text when it may, or why it can't now. */
+function withChangeRules(ctx: LessonContext, system: string, gate: "yes" | "after-check" | "no"): string {
+  const lesson = ctx.assets.lesson;
+  if (gate === "after-check") return [system, AFTER_CHECK].join("\n\n");
+  if (gate === "no" || !lesson) return system;
+  return [system, CHANGE_RULES, unansweredGuard(ctx, lesson), lessonForTutor(lesson)].filter(Boolean).join("\n\n");
+}
+
+/** A reply that may carry a change holds the change's text too. */
+const replyTokens = (changes: boolean) => (changes ? 10_000 : 4000);
+
 /** One call to the tutor's model. `extra` is added to its instructions; `live` streams the words as they are written. */
 function callTutor(turn: TutorTurn, extra: string | null, onDelta: (d: string) => void, live = false) {
   const { ctx } = turn;
@@ -99,7 +149,7 @@ function callTutor(turn: TutorTurn, extra: string | null, onDelta: (d: string) =
       },
       onDelta,
       resolveTarget,
-      { maxTokens: 4000, signal: turn.abort.signal, live },
+      { maxTokens: replyTokens(turn.changes), signal: turn.abort.signal, live },
     ),
   );
 }
@@ -141,11 +191,20 @@ async function checkedGradedReply(turn: TutorTurn): Promise<string> {
   return reply;
 }
 
+/** The words of a reply that may carry a change, passed on as they are written without the change's block. */
+function heldBack(turn: TutorTurn): (d: string) => void {
+  const words = holdBackChange((d) => turn.send("delta", { text: d }));
+  turn.flush = words.flush;
+  return words.push;
+}
+
 /** The tutor's reply, sent to the page: as it is written, or, about graded work, only once checked (or not at all). */
 async function tutorReply(turn: TutorTurn, graded: boolean | undefined): Promise<string> {
   if (!graded) {
     // Read as it is written; a reply about graded work is checked whole first.
-    const answer = await callTutor(turn, null, (d) => turn.send("delta", { text: d }), true);
+    const answer = await callTutor(turn, null, turn.changes ? heldBack(turn) : (d) => turn.send("delta", { text: d }), true);
+    turn.flush?.();
+    turn.model = answer.ref;
     return answer.text.trim();
   }
   if (turn.ctx.goal.integrity === "no_outside_help") return refuseGradedHelp(turn);
@@ -158,7 +217,9 @@ export async function askTutor(ctx: LessonContext): Promise<void> {
   const sessionId = ctx.session.id;
   const { question: asked, quote, graded, about } = AskSchema.parse(await readJsonBody(ctx.req));
   // Worked out before anything is kept or streamed: a closed-book check open refuses the question.
-  const system = tutorSystem(ctx);
+  const gate = changeGate(ctx, graded);
+  const changes = gate === "yes";
+  const system = withChangeRules(ctx, tutorSystem(ctx), gate);
   // A highlighted passage travels with the question: kept in the conversation as a quote after it,
   // and given to the tutor as the thing being asked about.
   const question = withQuote(asked, quote);
@@ -169,19 +230,93 @@ export async function askTutor(ctx: LessonContext): Promise<void> {
   try {
     const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
     // The learner's own words are read for a request to draw, not the passage they quote.
-    const turn: TutorTurn = { ctx, question, quoteNote: quoteNoteFor(quote, about), sketchHelp: sketchHelpFor(asked), transcript, system, send, abort };
+    const turn: TutorTurn = { ctx, question, quoteNote: quoteNoteFor(quote, about), sketchHelp: sketchHelpFor(asked), transcript, system, changes, send, abort };
     const reply = await tutorReply(turn, graded);
-    // Stopped (Stop pressed, or the page left): nothing is kept, so no question is left without its answer.
+    const split: SplitReply = changes ? splitReply(reply) : { before: reply, block: null, after: "" };
+    // The words have stopped while the change is proved and checked: the page says it is being made.
+    if (split.block !== null) send("changing", {});
+    const made = split.block !== null ? await changeOf(turn, split.block) : null;
+    // Stopped (Stop pressed, or the page left): nothing is kept, so no question is left without its answer, and no change.
     if (abort.signal.aborted) throw new CancelledError();
-    // The question and its reply are kept together, or neither is.
-    store.db.tx(() => {
-      store.addTutorMessage(sessionId, "user", question);
-      store.addTutorMessage(sessionId, "assistant", reply);
-    });
+    keepTurn(turn, asked, split, made);
     send("done", {});
   } catch (err) {
     const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : "The tutor couldn't answer.";
     if (!abort.signal.aborted) send("error", { message: msg });
   }
   res.end();
+}
+
+/** The change a reply's block asks for, made as at build time (proved, figures checked); null when it can't be read. */
+async function changeOf(turn: TutorTurn, block: string): Promise<(MadeChange & { summary: string }) | null> {
+  const { ctx } = turn;
+  const change = readChange(block);
+  if (!change || !ctx.assets.lesson) return null;
+  const focus = ctx.bp.focus;
+  const concept = focus ? (ctx.store.concepts(ctx.goal.id).find((c) => c.id === focus.conceptId) ?? null) : null;
+  const deps = { ...ctx.llm, signal: turn.abort.signal, verifier: ctx.deps.verifier };
+  const made = await withUsage({ goalId: ctx.goal.id, sessionId: ctx.session.id }, () => makeChange(deps, concept, ctx.assets.lesson!, change));
+  return { ...made, summary: change.summary };
+}
+
+/** What the conversation says when a change asked for couldn't all be made. */
+function notMadeNote(made: MadeChange | null, conflict: boolean): string {
+  if (conflict) return "(The lesson changed while I was writing this, so I didn't change it. Ask again if you still want it.)";
+  if (!made) return "(I couldn't make that change: what I wrote for it couldn't be read. Ask again?)";
+  if (!made.refused.length) return "";
+  const why = [...new Set(made.refused)].join("; ");
+  if (!made.lesson) return `(I couldn't make that change: ${why}.)`;
+  return `(Part of it couldn't be made: ${why}.)`;
+}
+
+/** Whether the lesson still reads as it did when the question was asked: a change is made only to that lesson, not one changed meanwhile (another change, a report). */
+function stillSame(ctx: LessonContext, now: VerifiedLesson | null): now is VerifiedLesson {
+  const before = ctx.assets.lesson;
+  return !!now && !!before && sameText(now, before);
+}
+
+/** The words of a reply as kept and shown: those before the change, those after it, and what couldn't be made. */
+function replyWords(split: SplitReply, note: string): { kept: string; unshown: string } {
+  const unshown = [split.after, note].filter(Boolean).join("\n\n");
+  return { kept: [split.before, unshown].filter(Boolean).join("\n\n"), unshown };
+}
+
+/**
+ * The question and its reply are kept together, or neither is; with a change, the lesson's new text and its version
+ * in the same transaction. `asked`: the learner's words. The words after the change's block, and a note of what
+ * couldn't be made, are sent once it is made.
+ */
+function keepTurn(turn: TutorTurn, asked: string, split: SplitReply, made: (MadeChange & { summary: string }) | null): void {
+  const { ctx, question } = turn;
+  const { store } = ctx;
+  const sessionId = ctx.session.id;
+  const kept = store.db.tx(() => {
+    const now = assetsOf(store.session(sessionId));
+    const conflict = !!made?.lesson && !stillSame(ctx, now.lesson);
+    let note = split.block !== null ? notMadeNote(made, conflict) : "";
+    // (A reply of only a change still says something: what it did.)
+    if (!note && !split.before && !split.after && made?.lesson) note = made.summary;
+    const words = replyWords(split, note);
+    if (words.unshown) turn.send("delta", { text: split.before ? `\n\n${words.unshown}` : words.unshown });
+    store.addTutorMessage(sessionId, "user", question);
+    const replyId = store.addTutorMessage(sessionId, "assistant", words.kept);
+    if (!made?.lesson || conflict || !now.lesson) return null;
+    // What grading reads stays as built, whatever the change (key ideas, headings).
+    const base = withGradingFrozen(store.db, sessionId, now.lesson);
+    const lesson = withText(base, textOf(made.lesson));
+    store.updateSession(sessionId, { assets: { ...now, lesson } });
+    const reported = (now.reports ?? []).some((r) => r.edits.length > 0);
+    const version = { kind: "change" as const, summary: made.summary, asked: asked.slice(0, 500), messageId: replyId, model: turn.model ?? null };
+    return keepVersion(store.db, sessionId, now.lesson, lesson, version, new Date().toISOString(), reported);
+  });
+  if (kept) announceChange(turn, kept);
+}
+
+/** A change made: the journal says so, and the page is sent the lesson as it is now. */
+function announceChange(turn: TutorTurn, version: LessonVersion): void {
+  const { ctx } = turn;
+  const title = ctx.assets.lesson?.title ?? "the lesson";
+  ctx.store.addJournal(ctx.goal.id, "session", `The tutor changed "${title}" when asked: ${version.summary}.`);
+  const session = sessionView(ctx.store, ctx.store.session(ctx.session.id), true);
+  turn.send("change", { version, versions: lessonVersions(ctx.store.db, ctx.session.id).length, session });
 }

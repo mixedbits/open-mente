@@ -773,11 +773,12 @@ export class Store {
     return sessions.doneSessions(this.#ctx, goalId);
   }
 
-  addTutorMessage(sessionId: string, role: "user" | "assistant", text: string): void {
-    sessions.addTutorMessage(this.#ctx, sessionId, role, text);
+  /** Keeps a message of a lesson's conversation; its id. */
+  addTutorMessage(sessionId: string, role: "user" | "assistant", text: string): number {
+    return sessions.addTutorMessage(this.#ctx, sessionId, role, text);
   }
 
-  tutorMessages(sessionId: string): { role: "user" | "assistant"; text: string; ts: string }[] {
+  tutorMessages(sessionId: string): { id: number; role: "user" | "assistant"; text: string; ts: string }[] {
     return sessions.tutorMessages(this.#ctx, sessionId);
   }
 
