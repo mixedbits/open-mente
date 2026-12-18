@@ -1,6 +1,6 @@
 import { useState } from "react";
 import * as api from "./api.ts";
-import type { CopyChange, FixProposal, Snapshot, SnapshotBlock } from "./api.ts";
+import type { CopyState, FixProposal, Snapshot, SnapshotBlock } from "./api.ts";
 
 /**
  * **Fix the text** (RT2, D138): on a selection in a research space's copy, the learner may say what is wrong, and
@@ -91,7 +91,7 @@ export function FixProposalView({ proposal, busy, onMake, onClose }: { proposal:
 }
 
 /** The copy's changes, in a line, with Undo for the last. Nothing when there are none. */
-export function ChangesLine({ changes, busy, onUndo }: { changes: CopyChange[]; busy: boolean; onUndo: () => void }) {
+export function ChangesLine({ changes, busy, onUndo }: { changes: CopyState["changes"]; busy: boolean; onUndo: () => void }) {
   if (!changes.length) return null;
   const last = changes[changes.length - 1]!;
   return (
@@ -104,7 +104,7 @@ export function ChangesLine({ changes, busy, onUndo }: { changes: CopyChange[]; 
 
 /**
  * The dialog by the selection: what is wrong (optional), then the tutor's proposal. `cost`: what asking costs.
- * `onMade`: the copy as changed, and its changes.
+ * `onMade`: the copy as changed, and its changes with its version.
  */
 export function FixText({
   sourceId,
@@ -122,7 +122,7 @@ export function FixText({
   at: { x: number; top: number; bottom: number };
   cost: string | null;
   costTitle: string;
-  onMade: (snapshot: Snapshot, changes: CopyChange[]) => void;
+  onMade: (snapshot: Snapshot, state: CopyState) => void;
   onCancel: () => void;
 }) {
   const [problem, setProblem] = useState("");
@@ -147,7 +147,7 @@ export function FixText({
     setError(null);
     try {
       const made = await api.makeCopyChange(sourceId, proposal);
-      onMade(made.snapshot, made.changes);
+      onMade(made.snapshot, made);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

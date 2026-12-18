@@ -1,7 +1,7 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
-import type { FixProposal } from "./api.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { undoCopyChange, type FixProposal } from "./api.ts";
 import { blocksInWords, changeSummary, ChangesLine, FixProposalView } from "./FixText.tsx";
 
 // Fix the text (RT2): the tutor's proposal before and after, Make it, and Undo.
@@ -94,5 +94,19 @@ describe("the copy's changes (RT2)", () => {
     buttons(ChangesLine({ changes: CHANGES, busy: false, onUndo })).get("Undo")!.props.onClick();
     expect(onUndo).toHaveBeenCalledTimes(1);
     expect(renderToStaticMarkup(<ChangesLine changes={[]} busy={false} onUndo={() => {}} />)).toBe("");
+  });
+});
+
+describe("Undo (RT2)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("names the copy it undoes, and says when it was changed elsewhere", async () => {
+    const sent: { path: string; body: unknown }[] = [];
+    vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+      sent.push({ path, body: JSON.parse(String(init.body)) });
+      return Response.json({ ok: false, error: "conflict", message: "Changed elsewhere; reload to see it." }, { status: 409 });
+    });
+    await expect(undoCopyChange(7, "v1")).rejects.toThrow("Changed elsewhere; reload to see it.");
+    expect(sent).toEqual([{ path: "/api/library/7/changes/undo", body: { version: "v1" } }]);
   });
 });

@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { Model } from "@openclaw/ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
-import { copyVersion as proposalVersion } from "../library/copy-history.ts";
+import { RUN_STAYS } from "../library/copy-changes.ts";
+import { copyChanges, copyVersion as proposalVersion } from "../library/copy-history.ts";
 import { getSource } from "../library/library.ts";
 import { getSnapshot, pasteSnapshot, snapshotOriginal } from "../library/reader.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
@@ -123,11 +124,11 @@ describe("Fix the text (RT2)", () => {
 
     expect(proposal.ops).toEqual(PROPOSAL.ops.slice(0, 4));
     expect(proposal.outcomes.filter((o: { refused: string | null }) => o.refused).map((o: { refused: string }) => o.refused)).toEqual([
-      expect.stringMatching(/“not”/),
-      expect.stringMatching(/number/),
+      RUN_STAYS,
+      RUN_STAYS,
+      "The start of the split's second part isn't once in block 2.",
       "It names a block outside the selection.",
       "It isn't one of the operations the app makes.",
-      "The start of the split's second part isn't once in that block.",
     ]);
     expect(proposal.taken).toEqual(["Journal of Sleep Research"]);
     expect(proposal.before.map((b: { text: string }) => b.text)).toEqual(before.blocks.slice(1, 6).map((b) => b.text));
@@ -151,14 +152,14 @@ describe("Fix the text (RT2)", () => {
 
     const made = await post(`/api/library/${sourceId}/changes`, { ops: proposal.ops, version: proposal.version });
     expect(made.status).toBe(200);
-    const { snapshot, changes } = await made.json();
+    const { snapshot, changes, version: madeVersion } = await made.json();
     expect(snapshot.blocks.map((b: { text: string }) => b.text)).toEqual([first.blocks[0]!.text, ...proposal.after.map((b: { text: string }) => b.text), first.blocks[6]!.text]);
     // Four words of the running head out, and two halves of a word made one.
     expect(snapshot.words).toBe(first.words - 5);
     expect(snapshot.original).toBe(true);
     expect(changes).toHaveLength(1);
     expect(changes[0].lines).toEqual([
-      "Takes out page furniture: “Journal of Sleep Research”",
+      "Takes out text between sentences: “Journal of Sleep Research”",
       "Repairs “ï¬” to “fi”",
       "Joins “exam- ple” into “example”",
       "Rebuilds 3 blocks as a table of 3 rows and 2 columns",
@@ -177,16 +178,21 @@ describe("Fix the text (RT2)", () => {
     // A second change, then Undo twice: the copy is as it was read, and the original never changed.
     const again = await (await post(`/api/library/${sourceId}/changes`, { ops: [{ op: "retype", block: 2, to: "quote" }], version: proposalVersion(snapshot.blocks) })).json();
     expect(again.changes).toHaveLength(2);
-    const once = await (await post(`/api/library/${sourceId}/changes/undo`, {})).json();
+    // Undo names the copy it undoes: one changed elsewhere since is reloaded first.
+    const elsewhere = await post(`/api/library/${sourceId}/changes/undo`, { version: madeVersion });
+    expect(elsewhere.status).toBe(409);
+    expect((await elsewhere.json()).message).toBe("Changed elsewhere; reload to see it.");
+    expect(again.version).toBe(proposalVersion(getSnapshot(store, sourceId)!.blocks));
+    const once = await (await post(`/api/library/${sourceId}/changes/undo`, { version: again.version })).json();
     expect(once.snapshot.blocks).toEqual(snapshot.blocks);
     expect(once.changes).toHaveLength(1);
-    const twice = await (await post(`/api/library/${sourceId}/changes/undo`, {})).json();
+    const twice = await (await post(`/api/library/${sourceId}/changes/undo`, { version: once.version })).json();
     expect(twice.snapshot.blocks).toEqual(first.blocks);
     expect(twice.snapshot.words).toBe(first.words);
     expect(twice.changes).toEqual([]);
     expect(getSource(store, sourceId).excerpt).toContain("the ï¬rst study");
     expect(snapshotOriginal(store, sourceId)).toBe(page.slice(0, page.lastIndexOf("<script")));
-    expect((await post(`/api/library/${sourceId}/changes/undo`, {})).status).toBe(409);
+    expect((await post(`/api/library/${sourceId}/changes/undo`, { version: twice.version })).status).toBe(409);
   });
 
   it("checks Make it again: a change made to another copy, or one that changes the author's words, is refused", async () => {
@@ -230,5 +236,20 @@ describe("Fix the text (RT2)", () => {
     store.db.run("UPDATE goals SET space = 0");
     expect((await post(`/api/library/${sourceId}/changes/propose`, { from: 1, to: 2 })).status).toBe(404);
     expect((await (await fetch(`${base}/api/library/${sourceId}/changes`)).json()).fix).toBeNull();
+    // Make it and Undo are a research space's too.
+    const version = proposalVersion(getSnapshot(store, sourceId)!.blocks);
+    expect((await post(`/api/library/${sourceId}/changes`, { ops: [{ op: "remove", block: 6 }], version })).status).toBe(404);
+    expect((await post(`/api/library/${sourceId}/changes/undo`, { version })).status).toBe(404);
+    expect(getSnapshot(store, sourceId)!.blocks).toHaveLength(7);
+  });
+
+  it("keeps a split as made: at the offset its words were at then", async () => {
+    const { sourceId } = await pdfSpace();
+    const version = proposalVersion(getSnapshot(store, sourceId)!.blocks);
+    const ops = [{ op: "take_out", block: 1, text: "Journal of Sleep Research" }, { op: "split", block: 1, startsWith: "The effect" }];
+    expect((await post(`/api/library/${sourceId}/changes`, { ops, version })).status).toBe(200);
+    const [kept] = copyChanges(store, sourceId);
+    expect(kept!.ops[1]).toEqual({ op: "split", block: 1, at: "Sleep after learning helps memory. ".length });
+    expect(getSnapshot(store, sourceId)!.blocks.slice(1, 3).map((b) => b.text)).toEqual(["Sleep after learning helps memory.", "The effect was not found in mice, and the ï¬rst study had 24 people."]);
   });
 });

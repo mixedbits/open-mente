@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { applyChange, ChangeOpSchema, ChangeRefused, repaired, tryChange, whyRunStays, type ChangeOp } from "./copy-changes.ts";
+import { applyChange, ChangeOpSchema, ChangeRefused, repaired, RUN_STAYS, tryChange, type ChangeOp } from "./copy-changes.ts";
 import type { Block } from "./reader.ts";
 
 // Changes to a reader's copy (RT2, D138): each operation, and code's checks that the author's sentences stay.
 
 const p = (text: string, type: Block["type"] = "paragraph"): Block => ({ type, text });
 
-/** The result of one change, or the reason it was refused. */
+/** The result of one change, without where each block began, or the reason it was refused. */
 function change(blocks: Block[], ...ops: ChangeOp[]): Block[] | string {
   try {
-    return applyChange(blocks, ops).blocks;
+    return applyChange(blocks, ops).blocks.map(({ origin: _origin, ...b }) => b);
   } catch (err) {
     if (err instanceof ChangeRefused) return `refused: ${err.message}`;
     throw err;
@@ -30,9 +30,35 @@ describe("the operations (RT2)", () => {
     expect(change(COPY, { op: "remove", block: 3 })).toEqual([COPY[0], COPY[1], COPY[2], COPY[4], COPY[5]]);
   });
 
-  it("takes out a run of page furniture inside a sentence, and nothing else", () => {
+  it("takes out text standing between sentences", () => {
     const [, block] = change(COPY, { op: "take_out", block: 1, text: "Journal of Sleep Research" }) as Block[];
     expect(block!.text).toBe("Sleep after learning helps memory. The effect was not found in mice.");
+    const [ad] = change([p("Click now The drug is safe. Advertisement It works.")], { op: "take_out", block: 0, text: "Click now" }, { op: "take_out", block: 0, text: "Advertisement" }) as Block[];
+    expect(ad!.text).toBe("The drug is safe. It works.");
+  });
+
+  it("takes out page text repeated in the copy, numbers and all", () => {
+    const pages = [
+      p("The cells Journal of Sleep Research 12 divide quickly."),
+      p("Most of them Journal of Sleep Research 12 survive."),
+      p("None Journal of Sleep Research 12 were lost."),
+    ];
+    const done = change(pages, ...[0, 1, 2].map((block): ChangeOp => ({ op: "take_out", block, text: "Journal of Sleep Research 12" }))) as Block[];
+    expect(done.map((b) => b.text)).toEqual(["The cells divide quickly.", "Most of them survive.", "None were lost."]);
+  });
+
+  it("takes out text in another script than the words around it, in any script", () => {
+    const cases = [
+      ["The drug is safe. الدواء آمن للأطفال. It works well.", "الدواء آمن للأطفال."],
+      ["The drug is safe. התרופה בטוחה לילדים. It works well.", "התרופה בטוחה לילדים."],
+      ["The drug is safe. Препарат безопасен для детей. It works well.", "Препарат безопасен для детей."],
+      ["The drug is safe. 这种 药物 是 安全的。 It works well.", "这种 药物 是 安全的。"],
+      ["The drug is safe. この 薬は 安全です。 It works well.", "この 薬は 安全です。"],
+      ["The drug is safe. दवा सुरक्षित है। It works well.", "दवा सुरक्षित है।"],
+    ];
+    for (const [text, run] of cases) expect((change([p(text!)], { op: "take_out", block: 0, text: run! }) as Block[])[0]!.text, run).toBe("The drug is safe. It works well.");
+    // Words in the same script as those around them aren't another script, whatever language they are in.
+    expect(change([p("Le médicament est sûr deux fois par jour.")], { op: "take_out", block: 0, text: "deux fois" })).toBe(`refused: ${RUN_STAYS}`);
   });
 
   it("takes out whole sentences only", () => {
@@ -40,8 +66,13 @@ describe("the operations (RT2)", () => {
     expect(block!.text).toBe("Journal of Sleep Research The effect was not found in mice.");
     expect(change(COPY, { op: "remove_sentence", block: 1, sentence: "learning helps memory." })).toMatch(/^refused: Only whole sentences/);
     expect(change(COPY, { op: "remove_sentence", block: 1, sentence: "Sleep after learning" })).toMatch(/^refused: Only whole sentences/);
-    // After an abbreviation, a full stop isn't the end of a sentence.
+    // After an abbreviation, a full stop isn't the end of a sentence, nor is the abbreviation's own.
     expect(change([p("Ask Dr. No pills were given.")], { op: "remove_sentence", block: 0, sentence: "No pills were given." })).toMatch(/^refused: Only whole sentences/);
+    expect(change([p("It is a myth that e.g. vaccines cause autism in children.")], { op: "remove_sentence", block: 0, sentence: "It is a myth that e.g." })).toMatch(/^refused: Only whole sentences/);
+    expect(change([p("Nobody agrees with Dr. Smith that the drug is safe.")], { op: "remove_sentence", block: 0, sentence: "Nobody agrees with Dr." })).toMatch(/^refused: Only whole sentences/);
+    expect(change([p("See the note on p. vaccines are fine.")], { op: "remove_sentence", block: 0, sentence: "See the note on p." })).toMatch(/^refused: Only whole sentences/);
+    // What follows must start a sentence of its own.
+    expect(change([p("It was 3.5 mg. per dose given daily.")], { op: "remove_sentence", block: 0, sentence: "It was 3.5 mg." })).toMatch(/^refused: Only whole sentences/);
     expect(change([p("It works.")], { op: "remove_sentence", block: 0, sentence: "It works." })).toMatch(/take out the block instead/);
   });
 
@@ -58,6 +89,8 @@ describe("the operations (RT2)", () => {
   it("splits a block between words, and merges blocks next to each other", () => {
     const at = COPY[1]!.text.indexOf("Journal");
     const split = change(COPY, { op: "split", block: 1, at }) as Block[];
+    expect(change(COPY, { op: "split", block: 1, startsWith: "Journal" })).toEqual(split);
+    expect(change(COPY, { op: "split", block: 1 })).toMatch(/says where/);
     expect(split[1]).toEqual(p("Sleep after learning helps memory."));
     expect(split[2]).toEqual(p("Journal of Sleep Research The effect was not found in mice."));
     expect(change(COPY, { op: "split", block: 1, at: at + 2 })).toMatch(/only be split between words/);
@@ -81,7 +114,7 @@ describe("the operations (RT2)", () => {
     expect(table).toMatchObject({ type: "table", caption: "Largest wolves", head: 1 });
     expect(table!.rows).toEqual([[{ text: "Place", header: true }, { text: "Mass", header: true }], [{ text: "Alaska" }, { text: "79 kg" }], [{ text: "Spain" }, { text: "70 kg" }]]);
     expect(table!.text).toBe("Largest wolves\n| Place | Mass |\n|---|---|\n| Alaska | 79 kg |\n| Spain | 70 kg |");
-    expect(change(lines, { op: "table", blocks: [0, 1, 2, 3], head: 1, rows: [["Place", "Mass"], ["Alaska"], ["Spain", "70 kg"]] })).toMatch(/same number of cells/);
+    expect(change(lines, { op: "table", blocks: [0, 1, 2, 3], head: 1, rows: [["Place", "Mass"], ["Alaska"], ["Spain", "70 kg"]] })).toMatch(/as many cells as its header/);
   });
 
   it("joins a word split at a line end, keeping the hyphen when it belongs", () => {
@@ -103,7 +136,7 @@ describe("the operations (RT2)", () => {
 
   it("says of each operation in a proposal whether it was made or why not", () => {
     const tried = tryChange(COPY, [{ op: "remove", block: 3 }, { op: "take_out", block: 1, text: "was not found" }, { op: "merge", blocks: [4, 5] }]);
-    expect(tried.outcomes.map((o) => o.refused)).toEqual([null, expect.stringMatching(/“not”/), null]);
+    expect(tried.outcomes.map((o) => o.refused)).toEqual([null, RUN_STAYS, null]);
     expect(tried.blocks).toHaveLength(4);
     expect(tried.taken).toEqual(["Share on Facebook Share on Twitter"]);
   });
@@ -115,21 +148,70 @@ describe("the checks keep the author's sentences as they are (RT2)", () => {
     const table = (rows: string[][]) => change(lines, { op: "table", blocks: [0, 1, 2], head: 1, rows });
     expect(table([["Place", "Mass"], ["Alaska", "79 kg"], ["Spain", "70 kg (disputed)"]])).toMatch(/“\(disputed\)” isn't in the text/);
     expect(table([["Place", "Mass"], ["Alaska", "97 kg"], ["Spain", "70 kg"]])).toMatch(/the text has “79” where the table has “97”/);
-    expect(table([["Place", "Mass"], ["Alaska", "79 kg"], ["Spain", ""]])).toMatch(/missing/);
+    expect(table([["Place", "Mass"], ["Alaska", "79 kg"], ["Spain", ""]])).toMatch(/can't have empty cells/);
+    expect(table([["Place", "Mass"], ["Alaska", "79 kg"], ["Spain", "70"]])).toMatch(/the words from “kg” on are missing/);
     expect(table([["Place", "Mass"], ["Spain", "70 kg"], ["Alaska", "79 kg"]])).toMatch(/^refused/);
     expect(change(lines, { op: "table", blocks: [0, 1, 2], caption: "Wolves are dangerous", head: 1, rows: [["Place", "Mass"], ["Alaska", "79 kg"], ["Spain", "70 kg"]] })).toMatch(/^refused/);
   });
 
-  it("refuses to take out a run with a number or a negation, or a single word", () => {
-    const text = "The drug did not reduce mortality by 40 percent in two trials, and never in children.";
-    for (const run of ["did not", "by 40", "40 percent", "in two trials", "and never", "mortality"]) {
-      expect(change([p(text)], { op: "take_out", block: 0, text: run }), run).toMatch(/^refused/);
-    }
-    expect(whyRunStays("isn't significant")).toMatch(/“isn't”/);
-    expect(whyRunStays("wasn’t found")).toMatch(/“wasn’t”/);
-    expect(whyRunStays("ne marche pas")).toMatch(/“ne”/);
-    expect(whyRunStays("one hundred")).toMatch(/number/);
-    expect(whyRunStays("Share on Twitter")).toBeNull();
+  it("refuses empty cells that would move values to other columns", () => {
+    const lines = [p("Outcome Treated Placebo"), p("Improved 30"), p("Worse 10 25")];
+    // 30 belonged to the treated: an empty cell before it puts it under the placebo.
+    const shuffled = change(lines, { op: "table", blocks: [0, 1, 2], head: 1, rows: [["Outcome", "Treated", "Placebo"], ["Improved", "", "30"], ["Worse", "10", "25"]] });
+    expect(shuffled).toMatch(/can't have empty cells/);
+    expect(change(lines, { op: "table", blocks: [0, 1, 2], head: 1, rows: [["Outcome", "Treated", "Placebo"], ["Improved", "30"], ["Worse", "10", "25"]] })).toMatch(/as many cells as its header/);
+    // A table that had an empty cell may keep one.
+    const table: Block = { type: "table", text: "", head: 1, rows: [[{ text: "A", header: true }, { text: "B", header: true }], [{ text: "1" }, { text: "" }]] };
+    expect(change([table], { op: "table", blocks: [0], head: 1, rows: [["A", "B"], ["1", ""]] })).toEqual([expect.objectContaining({ type: "table", text: "| A | B |\n|---|---|\n| 1 |  |" })]);
+  });
+
+  it("takes out of a passage only whole sentences, repeated page text or text in another script", () => {
+    const cases: [string, string][] = [
+      ["The drug is safe, except only in extremely rare and disputed cases of overdose.", "only in extremely rare and disputed cases"],
+      ["It is false that the drug is safe for children.", "It is false that"],
+      ["The drug is safe unless taken with alcohol, as trials showed.", "unless taken with alcohol,"],
+      ["The new treatment failed to reduce deaths in the trial.", "failed to"],
+      ["The claim that it works isnt true and was retracted.", "isnt true"],
+      ["The compound is non-toxic to mice but lethal to humans.", "non-toxic to"],
+      ["The virus killed millions of people and spread fast.", "millions of people and"],
+      ["The team came second place behind the winners.", "second place behind"],
+      ["Prenez le médicament deux fois par jour.", "deux fois"],
+      ["The drug did not reduce mortality by 40 percent in two trials, and never in children.", "did not"],
+    ];
+    for (const [text, run] of cases) expect(change([p(text)], { op: "take_out", block: 0, text: run }), run).toBe(`refused: ${RUN_STAYS}`);
+    // A run repeated in the copy that doesn't start as page text does, or a phrase found in only one block, stays.
+    expect(change([p("It is not safe here."), p("It is not safe there.")], { op: "take_out", block: 0, text: "is not safe" })).toBe(`refused: ${RUN_STAYS}`);
+    // Between sentences, but with a number or a sentence end of its own: it stays.
+    expect(change([p("The drug is safe. Dose 40 mg Take it daily.")], { op: "take_out", block: 0, text: "Dose 40 mg" })).toBe(`refused: ${RUN_STAYS}`);
+    expect(change([p("The drug is safe. Not in children. It works.")], { op: "take_out", block: 0, text: "Not in children." })).toBe(`refused: ${RUN_STAYS}`);
+    // Not followed by a sentence's start: it is part of one.
+    expect(change([p("The drug is safe. Except in children it works.")], { op: "take_out", block: 0, text: "Except in children" })).toBe(`refused: ${RUN_STAYS}`);
+    // A Greek letter or two in a Latin sentence is a symbol, not a translation.
+    expect(change([p("The angle θ φ is small.")], { op: "take_out", block: 0, text: "θ φ" })).toBe(`refused: ${RUN_STAYS}`);
+  });
+
+  it("merges only in the order the author wrote, with nothing between: a move can't make a new sentence", () => {
+    const copy = [p("Smoking was linked"), p("to lung cancer."), p("Exercise was linked"), p("to longer life.")];
+    expect(change(copy, { op: "move", blocks: [3], after: 0 }, { op: "merge", blocks: [0, 3] })).toMatch(/order the author wrote them/);
+    expect(change(copy, { op: "move", blocks: [2], before: 0 }, { op: "merge", blocks: [2, 0] })).toMatch(/order the author wrote them/);
+    expect(change(copy, { op: "move", blocks: [3], after: 0 }, { op: "table", blocks: [0, 3], head: 0, rows: [["Smoking was", "linked"], ["to longer", "life."]] })).toMatch(/order the author wrote them/);
+    // In order, next to each other: a paragraph cut in two is made one again.
+    expect((change(copy, { op: "merge", blocks: [0, 1] }) as Block[])[0]!.text).toBe("Smoking was linked to lung cancer.");
+  });
+
+  it("keeps where blocks began from one change to the next: split, then move and merge, is refused", () => {
+    const first = applyChange([p("Alice killed Bob.")], [{ op: "split", block: 0, startsWith: "Bob." }]);
+    expect(first.blocks.map((b) => [b.text, b.origin])).toEqual([["Alice killed", [0, 0]], ["Bob.", [0, 13]]]);
+    expect(first.applied).toEqual([{ op: "split", block: 0, at: 13 }]);
+    expect(change(first.blocks, { op: "move", blocks: [1], before: 0 }, { op: "merge", blocks: [1, 0] })).toMatch(/order the author wrote them/);
+    const moved = applyChange(first.blocks, [{ op: "move", blocks: [1], before: 0 }]);
+    expect(change(moved.blocks, { op: "merge", blocks: [0, 1] })).toMatch(/order the author wrote them/);
+  });
+
+  it("splits where its words are in the block as earlier operations leave it", () => {
+    const done = applyChange([p("Click now The drug is safe. It is not safe.")], [{ op: "take_out", block: 0, text: "Click now" }, { op: "split", block: 0, startsWith: "It is" }]);
+    expect(done.blocks.map((b) => b.text)).toEqual(["The drug is safe.", "It is not safe."]);
+    expect(done.applied[1]).toEqual({ op: "split", block: 0, at: 18 });
   });
 
   it("only takes out a run that is there, once, as whole words", () => {
@@ -145,6 +227,9 @@ describe("the checks keep the author's sentences as they are (RT2)", () => {
     expect(change(block, { op: "join", block: 0, word: "single- word thing" })).toMatch(/^refused: A join takes/);
     expect(change(block, { op: "join", block: 0, word: "single-  wo" })).toMatch(/doesn't have/);
     expect(change([p("Results 19- 20 held.")], { op: "join", block: 0, word: "19- 20" })).toMatch(/^refused: A join takes/);
+    for (const [text, word] of [["It is effective- not harmful.", "effective- not"], ["Pupils in first- through third-grade.", "first- through"], ["Both pre- as well as post-war.", "pre- as"]]) {
+      expect(change([p(text!)], { op: "join", block: 0, word: word! }), word).toMatch(/hyphen left open/);
+    }
   });
 
   it("never touches digits or plain letters when repairing", () => {

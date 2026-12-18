@@ -21,12 +21,15 @@ export const ChangeOpSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("remove"), block: blockId }),
   /** Take out whole sentences of a block, copied exactly. */
   z.strictObject({ op: z.literal("remove_sentence"), block: blockId, sentence: z.string().min(2).max(4000) }),
-  /** Take out a run of page furniture inside a block (a running head, sharing buttons), copied exactly. */
+  /** Take out a run inside a block, copied exactly: page text repeated on other pages, text in another script, or text between sentences. */
   z.strictObject({ op: z.literal("take_out"), block: blockId, text: z.string().min(2).max(1000) }),
   /** Move blocks that are next to each other to before or after another. */
   z.strictObject({ op: z.literal("move"), blocks: blockIds, after: blockId.optional(), before: blockId.optional() }),
-  /** Split a block in two at a character offset, between words. The second part can't be named again. */
-  z.strictObject({ op: z.literal("split"), block: blockId, at: z.number().int().min(1).max(1_000_000) }),
+  /**
+   * Split a block in two between words: where its second part starts (`startsWith`, found in the block as it is then),
+   * or at a character offset (`at`, what a change made keeps). The second part can't be named again.
+   */
+  z.strictObject({ op: z.literal("split"), block: blockId, at: z.number().int().min(1).max(1_000_000).optional(), startsWith: z.string().min(1).max(400).optional() }),
   /** One block from blocks next to each other. */
   z.strictObject({ op: z.literal("merge"), blocks: z.array(blockId).min(2).max(200) }),
   /** What a block is. */
@@ -49,12 +52,13 @@ export type ChangeOp = z.infer<typeof ChangeOpSchema>;
 /** An operation that fails a check. Its message is the plain reason, for the learner. */
 export class ChangeRefused extends Error {}
 
-/** A block of the copy being changed, with the number it was proposed against (null: made by a split). */
-type Placed = { id: number | null; block: Block };
+/** A block of the copy being changed, with the number it was proposed against (null: made by a split). Its block always has its origin. */
+type Placed = { id: number | null; block: Block & { origin: [number, number] } };
 
-/** What a change did: its operations' lines in plain words, and the text it took out. */
+/** What a change did: its operations as made (a split at its offset), their lines in plain words, and the text it took out. */
 export interface ChangeResult {
   blocks: Block[];
+  applied: ChangeOp[];
   lines: string[];
   taken: string[];
 }
@@ -70,28 +74,34 @@ export interface Outcome {
 /** Make every operation, in order; the first that fails a check refuses the whole change. */
 export function applyChange(blocks: Block[], ops: ChangeOp[]): ChangeResult {
   if (!ops.length) throw new ChangeRefused("There is nothing to change.");
-  let list = placed(blocks);
+  const start = placed(blocks);
+  let list = start;
+  const applied: ChangeOp[] = [];
   const lines: string[] = [];
   const taken: string[] = [];
   for (const op of ops) {
-    const step = applyOp(list, op);
+    const step = applyOp(list, op, start);
     list = step.list;
+    applied.push(step.applied);
     lines.push(step.line);
     taken.push(...step.taken);
   }
-  return { blocks: list.map((p) => p.block), lines, taken };
+  return { blocks: list.map((p) => p.block), applied, lines, taken };
 }
 
 /** Make the operations that pass their checks, in order, and say of each whether it was made or why not. */
 export function tryChange(blocks: Block[], ops: ChangeOp[]): ChangeResult & { outcomes: Outcome[] } {
-  let list = placed(blocks);
+  const start = placed(blocks);
+  let list = start;
   const outcomes: Outcome[] = [];
+  const applied: ChangeOp[] = [];
   const lines: string[] = [];
   const taken: string[] = [];
   for (const op of ops) {
     try {
-      const step = applyOp(list, op);
+      const step = applyOp(list, op, start);
       list = step.list;
+      applied.push(step.applied);
       lines.push(step.line);
       taken.push(...step.taken);
       outcomes.push({ op, line: step.line, refused: null });
@@ -100,7 +110,7 @@ export function tryChange(blocks: Block[], ops: ChangeOp[]): ChangeResult & { ou
       outcomes.push({ op, line: describe(op), refused: err.message });
     }
   }
-  return { blocks: list.map((p) => p.block), lines, taken, outcomes };
+  return { blocks: list.map((p) => p.block), applied, lines, taken, outcomes };
 }
 
 /** The blocks an operation names. */
@@ -109,22 +119,30 @@ export function blocksNamed(op: ChangeOp): number[] {
   return [op.block];
 }
 
-const placed = (blocks: Block[]): Placed[] => blocks.map((block, id) => ({ id, block }));
+/** The copy's blocks, numbered, each with where it began: a copy never changed is as it was read. */
+const placed = (blocks: Block[]): Placed[] => blocks.map((block, id) => ({ id, block: { ...block, origin: block.origin ?? [id, 0] } }));
 
 type Step = { list: Placed[]; line: string; taken: string[] };
 
-function applyOp(list: Placed[], op: ChangeOp): Step {
+/** One operation made: `start` is the copy as the change began. */
+function applyOp(list: Placed[], op: ChangeOp, start: Placed[]): Step & { applied: ChangeOp } {
+  if (op.op === "split") {
+    const { step, at } = splitBlock(list, op);
+    return { ...step, applied: { op: "split", block: op.block, at } };
+  }
+  return { ...otherStep(list, op, start), applied: op };
+}
+
+function otherStep(list: Placed[], op: Exclude<ChangeOp, { op: "split" }>, start: Placed[]): Step {
   switch (op.op) {
     case "remove":
       return removeBlock(list, op.block);
     case "remove_sentence":
       return removeSentence(list, op.block, op.sentence);
     case "take_out":
-      return takeOut(list, op.block, op.text);
+      return takeOut(list, op.block, op.text, start);
     case "move":
       return moveBlocks(list, op.blocks, op.after, op.before);
-    case "split":
-      return splitBlock(list, op.block, op.at);
     case "merge":
       return mergeBlocks(list, op.blocks);
     case "retype":
@@ -143,7 +161,7 @@ function describe(op: ChangeOp): string {
   const names: Record<ChangeOp["op"], string> = {
     remove: "Take out a block",
     remove_sentence: "Take out a sentence",
-    take_out: "Take out page furniture",
+    take_out: "Take out a run of text",
     move: "Move blocks",
     split: "Split a block",
     merge: "Merge blocks",
@@ -173,7 +191,7 @@ function runOf(list: Placed[], ids: number[]): number {
   return first;
 }
 
-function textBlock(list: Placed[], id: number): { at: number; block: Block & { type: TextType } } {
+function textBlock(list: Placed[], id: number): { at: number; block: Placed["block"] & { type: TextType } } {
   const at = indexOf(list, id);
   const block = list[at]!.block;
   if (!isText(block)) throw new ChangeRefused(`Block ${id} is a ${block.type}: only paragraphs, headings, list items and quotes can be changed that way.`);
@@ -182,7 +200,25 @@ function textBlock(list: Placed[], id: number): { at: number; block: Block & { t
 
 const isText = (block: Block): block is Block & { type: TextType } => (TEXT_TYPES as readonly string[]).includes(block.type);
 
-const withBlock = (list: Placed[], at: number, block: Block): Placed[] => list.map((p, i) => (i === at ? { id: p.id, block } : p));
+const withBlock = (list: Placed[], at: number, block: Placed["block"]): Placed[] => list.map((p, i) => (i === at ? { id: p.id, block } : p));
+
+/** Which of two origins comes first in what the author wrote. */
+const compareOrigins = (a: [number, number], b: [number, number]) => a[0] - b[0] || a[1] - b[1];
+
+/**
+ * Blocks to be made one (a merge, a table) must be in the order the author wrote them, with no block of the copy that
+ * came between them left elsewhere: a move can't make a new sentence of two the author kept apart.
+ */
+function checkAuthorsOrder(list: Placed[], first: number, count: number): void {
+  const joined = list.slice(first, first + count);
+  const others = [...list.slice(0, first), ...list.slice(first + count)];
+  for (let i = 1; i < joined.length; i++) {
+    const a = joined[i - 1]!.block.origin;
+    const b = joined[i]!.block.origin;
+    const between = others.some((p) => compareOrigins(a, p.block.origin) < 0 && compareOrigins(p.block.origin, b) < 0);
+    if (compareOrigins(a, b) >= 0 || between) throw new ChangeRefused("Blocks can only be made one in the order the author wrote them, with nothing of the copy between them.");
+  }
+}
 
 /** Words as written, spaces apart: the unit the checks compare. */
 const tokens = (text: string): string[] => text.match(/\S+/g) ?? [];
@@ -216,34 +252,64 @@ function without(text: string, from: number, length: number): string {
   return /^[.,;:!?)\]}”’]/.test(right) ? left + right : `${left} ${right}`;
 }
 
-// ---------- what may not be taken out of a sentence ----------
+// ---------- sentences ----------
 
-/** Words that make a sentence say the opposite: a run with one in it stays. */
-const NEGATIONS = new Set([
-  "no", "not", "never", "none", "nor", "neither", "nobody", "nothing", "nowhere", "without", "cannot", "hardly", "barely", "scarcely",
-  // A few other languages a page may be in.
-  "ne", "pas", "jamais", "rien", "sans", "aucun", "aucune", "nicht", "kein", "keine", "keinen", "keinem", "keiner", "nie", "niemals", "ohne",
-  "nunca", "nada", "sin", "ningún", "ninguno", "ninguna", "tampoco", "non", "mai", "senza", "nessuno", "nem", "não", "sem",
-]);
+/** Sentence ends: a full stop, question or exclamation mark, and any closing quote or bracket after it. */
+const SENTENCE_END = /[.!?…]["'”’)\]]*$/u;
+/** How a sentence starts: a capital or a digit, after any opening quote or bracket. */
+const STARTS_SENTENCE = /^["'“‘(\[]*[\p{Lu}\p{N}]/u;
 
-/** Numbers written as words. */
-const NUMBER_WORDS = new Set([
-  "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
-  "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred",
-  "thousand", "million", "billion", "trillion", "dozen", "half", "twice", "thrice", "percent", "per cent",
-]);
+/** A word with a full stop that is likely an abbreviation, not the end of a sentence ("Dr.", "e.g.", "U.S.", "p."). */
+function isAbbreviation(word: string): boolean {
+  const bare = word.replace(/["'”’)\]]+$/u, "");
+  return /^\p{L}\.$/u.test(bare) || /^\p{Lu}\p{Ll}{0,2}\.$/u.test(bare) || /^(\p{L}\.){2,}$/u.test(bare) || /^(etc|al|vs|cf|fig|figs|eq|eqs|no|vol|pp|ch|sec|approx|ca)\.$/i.test(bare);
+}
 
-/** Why a run can't be taken out of a sentence, or null when it can. */
-export function whyRunStays(run: string): string | null {
-  const words = tokens(run);
-  if (words.length < 2) return "Only a run of at least two words can be taken out of a sentence.";
-  if (/\p{N}/u.test(run)) return "A run with a number in it can't be taken out of a sentence.";
-  for (const word of words) {
-    const bare = word.toLocaleLowerCase().replace(/^[^\p{L}]+|[^\p{L}'’]+$/gu, "");
-    if (NEGATIONS.has(bare) || /n['’]t$/.test(bare)) return `A run with “${bare}” in it can't be taken out of a sentence: that would change what it says.`;
-    if (NUMBER_WORDS.has(bare.replace(/['’]s$/, ""))) return `A run with the number “${bare}” in it can't be taken out of a sentence.`;
-  }
-  return null;
+// ---------- what may be taken out of a passage ----------
+
+/** The plain reason a run inside a block is refused. */
+export const RUN_STAYS = "Only whole sentences, repeated page text or text in another script can be taken out of a passage.";
+
+/** Scripts read together, as one: Chinese characters with Japanese kana, and Korean, which may have them too. */
+const SCRIPT_GROUPS: [string, RegExp][] = [["Han", /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Hangul}]/u]];
+/** The other scripts letters are told apart by (Unicode's script property, so any language in them is covered). */
+const SCRIPTS = [
+  "Latin", "Greek", "Cyrillic", "Armenian", "Hebrew", "Arabic", "Syriac", "Thaana", "Nko", "Devanagari", "Bengali", "Gurmukhi", "Gujarati",
+  "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala", "Thai", "Lao", "Tibetan", "Myanmar", "Georgian", "Ethiopic", "Cherokee",
+  "Canadian_Aboriginal", "Khmer", "Mongolian", "Tifinagh", "Javanese", "Balinese", "Yi", "Vai",
+].map((name): [string, RegExp] => [name, new RegExp(`\\p{Script=${name}}`, "u")]);
+
+/** The script a letter is written in; "Other" for a script not told apart here. */
+function scriptOf(letter: string): string {
+  const found = [...SCRIPT_GROUPS, ...SCRIPTS].find(([, pattern]) => pattern.test(letter));
+  return found ? found[0] : "Other";
+}
+
+const scriptsOf = (text: string) => new Set((text.match(/\p{L}/gu) ?? []).map(scriptOf));
+
+/** The run is page text repeated: a running head or foot, as whole words in at least two blocks of the copy, starting as a title does. */
+function isRepeatedPageText(run: string, start: Placed[]): boolean {
+  if (tokens(run).length < 2 || !/^[\p{Lu}\p{N}]/u.test(run)) return false;
+  return start.filter((p) => wholePlaces(p.block.text, run).length > 0).length >= 2;
+}
+
+/** The run is in another script than the words around it (a translation set in the text): none of its letters' scripts is theirs. */
+function isInAnotherScript(text: string, from: number, run: string): boolean {
+  const letters = (run.match(/\p{L}/gu) ?? []).length;
+  if (tokens(run).length < 2 || letters < 4) return false;
+  const around = [...tokens(text.slice(0, from)).slice(-3), ...tokens(text.slice(from + run.length)).slice(0, 3)].join(" ");
+  const theirs = scriptsOf(around);
+  if (!theirs.size) return false;
+  return [...scriptsOf(run)].every((script) => !theirs.has(script));
+}
+
+/** The run stands outside the author's sentences: after a sentence's end (or at the start), up to one starting, with no number and no sentence end of its own. */
+function isBetweenSentences(text: string, from: number, run: string): boolean {
+  if (/[.!?…]/.test(run) || /\p{N}/u.test(run)) return false;
+  const before = text.slice(0, from).trimEnd();
+  const after = text.slice(from + run.length).trimStart();
+  const afterEnd = before === "" || (SENTENCE_END.test(before) && !isAbbreviation(tokens(before).at(-1) ?? ""));
+  return afterEnd && STARTS_SENTENCE.test(after);
 }
 
 // ---------- the operations ----------
@@ -256,13 +322,6 @@ function removeBlock(list: Placed[], id: number): Step {
   return { list: list.filter((_, i) => i !== at), line: `Takes out ${what}: ${shortly(taken)}`, taken: [taken] };
 }
 
-/** Sentence ends: a full stop, question or exclamation mark, and any closing quote or bracket after it. */
-const SENTENCE_END = /[.!?…]["'”’)\]]*$/u;
-
-/** A word with a full stop that is likely an abbreviation, not the end of a sentence ("Dr.", "e.g.", "U.S."). */
-function isAbbreviation(word: string): boolean {
-  return /^\p{Lu}\p{Ll}{0,2}\.$/u.test(word) || /^(\p{L}\.){2,}$/u.test(word) || /^(etc|al|vs|cf|fig|figs|eq|eqs|no|vol|pp|ch|sec|approx|ca)\.$/i.test(word);
-}
 
 function removeSentence(list: Placed[], id: number, sentence: string): Step {
   const { at, block } = textBlock(list, id);
@@ -273,24 +332,35 @@ function removeSentence(list: Placed[], id: number, sentence: string): Step {
   const before = block.text.slice(0, from);
   const after = block.text.slice(from + wanted.length);
   const startsSentence = before.trim() === "" || (SENTENCE_END.test(before.trimEnd()) && /\s$/.test(before) && !isAbbreviation(tokens(before).at(-1) ?? ""));
-  const startsWell = /^["'“‘(\[]*[\p{Lu}\p{N}]/u.test(wanted);
-  const endsSentence = SENTENCE_END.test(wanted) && (after === "" || /^\s/.test(after));
+  const startsWell = STARTS_SENTENCE.test(wanted);
+  // Its full stop ends it: not an abbreviation's, and what follows starts a sentence of its own.
+  const endsWell = SENTENCE_END.test(wanted) && !isAbbreviation(tokens(wanted).at(-1) ?? "");
+  const endsSentence = endsWell && (after === "" || (/^\s/.test(after) && STARTS_SENTENCE.test(after.trimStart())));
   if (!startsSentence || !startsWell || !endsSentence) throw new ChangeRefused("Only whole sentences can be taken out that way: from the start of one to its full stop.");
   const text = without(block.text, from, wanted.length);
   if (!text) throw new ChangeRefused(`That is all of block ${id}: take out the block instead.`);
   return { list: withBlock(list, at, { ...block, text }), line: `Takes out a sentence: ${shortly(wanted)}`, taken: [wanted] };
 }
 
-function takeOut(list: Placed[], id: number, run: string): Step {
+function takeOut(list: Placed[], id: number, run: string, start: Placed[]): Step {
   const { at, block } = textBlock(list, id);
   const wanted = run.trim();
-  const why = whyRunStays(wanted);
-  if (why) throw new ChangeRefused(why);
   const places = wholePlaces(block.text, wanted);
   if (places.length !== 1) throw new ChangeRefused(places.length ? `“${wanted}” is in block ${id} more than once: it can't tell which.` : `Block ${id} doesn't have “${wanted}” as whole words.`);
-  const text = without(block.text, places[0]!, wanted.length);
+  const from = places[0]!;
+  const kind = runKind(block.text, from, wanted, start);
+  if (!kind) throw new ChangeRefused(RUN_STAYS);
+  const text = without(block.text, from, wanted.length);
   if (!text) throw new ChangeRefused(`That is all of block ${id}: take out the block instead.`);
-  return { list: withBlock(list, at, { ...block, text }), line: `Takes out page furniture: ${shortly(wanted)}`, taken: [wanted] };
+  return { list: withBlock(list, at, { ...block, text }), line: `Takes out ${kind}: ${shortly(wanted)}`, taken: [wanted] };
+}
+
+/** What kind of run may be taken out of a passage, in words for its line; null when none. */
+function runKind(text: string, from: number, run: string, start: Placed[]): string | null {
+  if (isRepeatedPageText(run, start)) return "page text repeated in the copy";
+  if (isInAnotherScript(text, from, run)) return "text in another script";
+  if (isBetweenSentences(text, from, run)) return "text between sentences";
+  return null;
 }
 
 function moveBlocks(list: Placed[], ids: number[], after: number | undefined, before: number | undefined): Step {
@@ -306,28 +376,43 @@ function moveBlocks(list: Placed[], ids: number[], after: number | undefined, be
   return { list: next, line: `Moves ${count} ${after !== undefined ? "after" : "before"} block ${target}: ${shortly(moving[0]!.block.text)}`, taken: [] };
 }
 
-function splitBlock(list: Placed[], id: number, offset: number): Step {
+/** Where a split falls in the block as it is now: at its offset, or where the words it names start (once in the block). */
+function splitOffset(text: string, op: Extract<ChangeOp, { op: "split" }>): number {
+  if ((op.at === undefined) === (op.startsWith === undefined)) throw new ChangeRefused("A split says where: the words its second part starts with.");
+  if (op.at !== undefined) return op.at;
+  const start = op.startsWith!.trim();
+  const found = text.indexOf(start);
+  if (!start || found <= 0 || text.indexOf(start, found + 1) >= 0) throw new ChangeRefused(`The start of the split's second part isn't once in block ${op.block}.`);
+  return found;
+}
+
+function splitBlock(list: Placed[], op: Extract<ChangeOp, { op: "split" }>): { step: Step; at: number } {
+  const id = op.block;
   const { at, block } = textBlock(list, id);
+  const offset = splitOffset(block.text, op);
   const left = block.text.slice(0, offset);
   const right = block.text.slice(offset);
   if (!/\s$/.test(left) && !/^\s/.test(right)) throw new ChangeRefused(`Block ${id} can only be split between words.`);
   const first = left.trimEnd();
   const second = right.trimStart();
   if (!first || !second) throw new ChangeRefused(`Splitting block ${id} there would leave one part empty.`);
-  const { math, type } = block;
+  const { math, type, origin } = block;
+  // The second part began further into the same block of the author's.
   const parts: Placed[] = [
     { id, block: { ...block, text: first } },
-    { id: null, block: { type, text: second, ...(math ? { math } : {}) } },
+    { id: null, block: { type, text: second, ...(math ? { math } : {}), origin: [origin[0], origin[1] + offset] } },
   ];
-  return { list: [...list.slice(0, at), ...parts, ...list.slice(at + 1)], line: `Splits a ${type} before ${shortly(second)}`, taken: [] };
+  const step = { list: [...list.slice(0, at), ...parts, ...list.slice(at + 1)], line: `Splits a ${type} before ${shortly(second)}`, taken: [] };
+  return { step, at: offset };
 }
 
 function mergeBlocks(list: Placed[], ids: number[]): Step {
   const first = runOf(list, ids);
   const merging = list.slice(first, first + ids.length).map((p) => p.block);
   if (!merging.every(isText)) throw new ChangeRefused("Only paragraphs, headings, list items and quotes can be merged.");
+  checkAuthorsOrder(list, first, ids.length);
   const math = merging.some((b) => b.math);
-  const block: Block = { type: merging[0]!.type, text: merging.map((b) => b.text).join(" "), ...(math ? { math: true } : {}) };
+  const block: Placed["block"] = { type: merging[0]!.type, text: merging.map((b) => b.text).join(" "), ...(math ? { math: true as const } : {}), origin: merging[0]!.origin };
   const next = [...list.slice(0, first), { id: ids[0]!, block }, ...list.slice(first + ids.length)];
   return { list: next, line: `Merges ${ids.length} blocks into one ${block.type}: ${shortly(block.text)}`, taken: [] };
 }
@@ -350,21 +435,27 @@ function rebuildTable(list: Placed[], op: Extract<ChangeOp, { op: "table" }>): S
   const first = runOf(list, op.blocks);
   const from = list.slice(first, first + op.blocks.length).map((p) => p.block);
   if (from.some((b) => !isText(b) && b.type !== "table")) throw new ChangeRefused("A table can only be made from paragraphs, list items, quotes, headings or a table.");
+  checkAuthorsOrder(list, first, op.blocks.length);
+  // Every body row has as many cells as the header (or the first row, with no header).
   const width = op.rows[0]!.length;
-  if (op.rows.some((row) => row.length !== width)) throw new ChangeRefused("Every row of the table needs the same number of cells.");
+  if (op.rows.some((row) => row.length !== width)) throw new ChangeRefused("Every row of the table needs as many cells as its header.");
   if (op.head >= op.rows.length) throw new ChangeRefused("A table needs at least one row that isn't a header.");
   const caption = (op.caption ?? "").replace(/\s+/g, " ").trim();
   const cells = op.rows.map((row) => row.map((text) => text.replace(/\s+/g, " ").trim()));
+  if (cells.flat().some((text) => !text) && !from.some(hasEmptyCell)) throw new ChangeRefused("A table made from text can't have empty cells: they would move its values to other columns.");
   const had = from.flatMap(wordsForTable);
   const has = [...tokens(caption), ...cells.flat().flatMap(tokens)];
   if (had.join(" ") !== has.join(" ")) throw new ChangeRefused(`The table's caption and cells must hold exactly the words of blocks ${op.blocks.join(", ")}, in their order: ${firstDifference(had, has)}`);
   const rows: TableCell[][] = cells.map((row, r) => row.map((text) => (r < op.head ? { text, header: true } : { text })));
   const math = from.some((b) => b.math);
   const table: TableBlock = { type: "table", text: "", ...(math ? { math: true } : {}), ...(caption ? { caption } : {}), head: op.head, rows };
-  const block: Block = { ...table, text: tableText(table) };
+  const block: Placed["block"] = { ...table, text: tableText(table), origin: list[first]!.block.origin };
   const next = [...list.slice(0, first), { id: op.blocks[0]!, block }, ...list.slice(first + op.blocks.length)];
   return { list: next, line: `Rebuilds ${op.blocks.length === 1 ? "a block" : `${op.blocks.length} blocks`} as a table of ${rows.length} rows and ${width} columns`, taken: [] };
 }
+
+/** A table that already had an empty cell: its rebuilt cells may have one too. */
+const hasEmptyCell = (block: Block) => block.type === "table" && !!block.rows?.some((row) => row.some((cell) => !cell.text.trim()));
 
 /** Where two lists of words first differ, in plain words. */
 function firstDifference(had: string[], has: string[]): string {
@@ -375,8 +466,14 @@ function firstDifference(had: string[], has: string[]): string {
   return `the text has “${had[i]}” where the table has “${has[i]}”.`;
 }
 
-/** Words that follow a hyphen when it belongs to a word left open ("pre- and post-war"): such a hyphen isn't a line end. */
-const AFTER_OPEN_HYPHEN = new Set(["and", "or", "nor", "to", "but", "vs", "versus", "und", "oder", "et", "ou", "y", "o", "e"]);
+/**
+ * Words that follow a hyphen left open ("pre- and post-war", "first- through third-grade") or a dash between words
+ * ("effective- not harmful"): such a hyphen isn't a line end, and joining would change what is said.
+ */
+const AFTER_OPEN_HYPHEN = new Set([
+  "and", "or", "nor", "to", "but", "vs", "versus", "through", "as", "than", "till", "until", "via", "with", "not", "no", "never", "non",
+  "und", "oder", "et", "ou", "y", "o", "e",
+]);
 
 function joinWord(list: Placed[], id: number, word: string, hyphen: boolean): Step {
   const { at, block } = textBlock(list, id);

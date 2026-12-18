@@ -12,7 +12,7 @@ import { keepFullWidth, keepOpeningAs, lettersOfCopy, opensAsOriginal, opensFull
 import { blockHolds, blockOfHighlight, ReaderTable, spanInTable } from "./ReaderTable.tsx";
 import { ChangesLine, FixText } from "./FixText.tsx";
 import { costText, modelsText } from "./CostEstimate.tsx";
-import type { CopyChange, Estimate, Note, NoteSummary, Snapshot } from "./api.ts";
+import type { CopyState, Estimate, Note, NoteSummary, Snapshot } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 /** A date the page gave for itself, if it reads as one. */
@@ -201,7 +201,8 @@ export function Reader({
   /** A selection, with the blocks of the copy it is in (none on the original). */
   const [pick, setPick] = useState<{ text: string; x: number; y: number; top: number; bottom: number; blocks?: { from: number; to: number } | null } | null>(null);
   /** The changes made to the copy (RT2), and, in a research space, what Fix the text costs. */
-  const [changes, setChanges] = useState<CopyChange[]>([]);
+  const [copyState, setCopyState] = useState<CopyState>({ changes: [], version: null });
+  const changes = copyState.changes;
   const [fixOffer, setFixOffer] = useState<{ estimate: Estimate | null } | null>(null);
   /** A selection being fixed: its dialog stays open while the page scrolls or the selection goes. */
   const [fixing, setFixing] = useState<{ range: { from: number; to: number }; quote: string; x: number; top: number; bottom: number } | null>(null);
@@ -252,7 +253,7 @@ export function Reader({
       .getCopyChanges(sourceId)
       .then((c) => {
         if (!live) return;
-        setChanges(c.changes);
+        setCopyState({ changes: c.changes, version: c.version });
         setFixOffer(c.fix);
       })
       .catch(() => {});
@@ -390,20 +391,20 @@ export function Reader({
     setSaid({ ok: true, text: "Added to your notebook" });
   }
   /** Make it was clicked: the copy as changed. */
-  function changed(snapshot: Snapshot, list: CopyChange[]) {
+  function changed(snapshot: Snapshot, state: CopyState) {
     setData((d) => (d ? { ...d, snapshot } : d));
-    setChanges(list);
+    setCopyState({ changes: state.changes, version: state.version });
     setFixing(null);
     setLastAdded(null);
     setSaid({ ok: true, text: "Your copy is changed", undo: true });
   }
   async function undo() {
-    if (!data || undoing) return;
+    if (!data || undoing || !copyState.version) return;
     setUndoing(true);
     try {
-      const back = await api.undoCopyChange(data.source.id);
+      const back = await api.undoCopyChange(data.source.id, copyState.version);
       setData((d) => (d ? { ...d, snapshot: back.snapshot } : d));
-      setChanges(back.changes);
+      setCopyState({ changes: back.changes, version: back.version });
       setSaid({ ok: true, text: "Change undone" });
     } catch (e) {
       setSaid({ ok: false, text: (e as Error).message });
@@ -419,7 +420,8 @@ export function Reader({
       await api.refreshSnapshot(data.source.id);
       setData(await api.getSnapshot(data.source.id));
       // A new copy starts without the old one's changes.
-      setChanges([]);
+      const fresh = await api.getCopyChanges(data.source.id);
+      setCopyState({ changes: fresh.changes, version: fresh.version });
     } catch (e) {
       setError((e as Error).message);
     } finally {

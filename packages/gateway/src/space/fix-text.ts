@@ -48,9 +48,6 @@ export interface FixProposal {
   after: Block[];
 }
 
-/** An operation as the tutor writes it: a split names the words its second part starts with, which code turns into an offset. */
-const ProposedSplit = z.object({ op: z.literal("split"), block: z.number().int().min(0), startsWith: z.string().min(1).max(400) });
-
 const ReplySchema = z.object({
   reason: z.string().trim().min(1).transform((s) => s.slice(0, 900)),
   ops: z.array(z.unknown()).max(30).default([]),
@@ -66,10 +63,10 @@ Reply with one JSON object in a \`\`\`json code block:
 The operations, naming blocks by the numbers given:
 - {"op": "remove", "block": 12}: take out a whole block (a site's buttons, a cookie line, a page number on a line of its own).
 - {"op": "remove_sentence", "block": 12, "sentence": "..."}: take out whole sentences, copied exactly.
-- {"op": "take_out", "block": 12, "text": "..."}: take out a run of page furniture inside the text (a running head), copied exactly. At least two words, with no number and no negation in it.
+- {"op": "take_out", "block": 12, "text": "..."}: take out a run inside the text, copied exactly, when it is page text repeated in other blocks (a running head or foot), text in another script than the words around it (a translation set in the text), or text standing between sentences (a site's "Click now" before a sentence starts). Nothing else: the author's sentences stay whole.
 - {"op": "move", "blocks": [14, 15], "after": 11}, or "before" in place of "after": move blocks that are next to each other.
-- {"op": "split", "block": 12, "startsWith": "..."}: split a block in two; "startsWith" is the start of the second part, copied exactly.
-- {"op": "merge", "blocks": [12, 13]}: one block from blocks next to each other (a paragraph cut in two).
+- {"op": "split", "block": 12, "startsWith": "..."}: split a block in two; "startsWith" is the start of the second part, copied exactly from the block as earlier operations leave it.
+- {"op": "merge", "blocks": [12, 13]}: one block from blocks next to each other, in the author's order (a paragraph cut in two).
 - {"op": "retype", "block": 12, "to": "paragraph" | "heading" | "item" | "quote"}.
 - {"op": "table", "blocks": [12, 13, 14], "caption": "...", "head": 1, "rows": [["cell", "cell"], ["cell", "cell"]]}: one table from blocks that hold a table's text. The caption and cells hold exactly those blocks' words, in their order; "head" is how many rows at the top are headers; every row has the same number of cells.
 - {"op": "join", "block": 12, "word": "exam- ple"}: join a word split at a line end. Add "hyphen": true when the hyphen belongs to the word ("well- known" → "well-known").
@@ -109,24 +106,14 @@ export function fixRequest(goal: Goal, title: string, blocks: Block[], request: 
   ].join("\n");
 }
 
-/** A split as the tutor wrote it, at the offset its second part starts at. Null when those words aren't once in the block. */
-function splitAt(blocks: Block[], split: z.infer<typeof ProposedSplit>): ChangeOp | null {
-  const text = blocks[split.block]?.text ?? "";
-  const start = split.startsWith.trim();
-  const at = text.indexOf(start);
-  if (!start || at <= 0 || text.indexOf(start, at + 1) >= 0) return null;
-  return { op: "split", block: split.block, at };
-}
-
 /** The tutor's operations as checked data: the ones that can't be read, or name blocks outside the selection, are refused. */
-export function readProposal(blocks: Block[], request: FixRequest, proposed: unknown[]): { ops: ChangeOp[]; unread: FixOutcome[] } {
+export function readProposal(request: FixRequest, proposed: unknown[]): { ops: ChangeOp[]; unread: FixOutcome[] } {
   const ops: ChangeOp[] = [];
   const unread: FixOutcome[] = [];
   for (const raw of proposed) {
-    const split = ProposedSplit.safeParse(raw);
-    const op = split.success ? splitAt(blocks, split.data) : (ChangeOpSchema.safeParse(raw).data ?? null);
+    const op = ChangeOpSchema.safeParse(raw).data;
     if (!op) {
-      unread.push({ line: "An operation the app couldn't read", refused: split.success ? "The start of the split's second part isn't once in that block." : "It isn't one of the operations the app makes." });
+      unread.push({ line: "An operation the app couldn't read", refused: "It isn't one of the operations the app makes." });
       continue;
     }
     const outside = blocksNamed(op).filter((id) => id < request.from || id > request.to);
@@ -145,7 +132,7 @@ export async function proposeFix(deps: LlmDeps, store: Store, goal: Goal, source
   if (!snapshot) throw new StateError("not_found", "This resource has no saved copy.");
   const user = fixRequest(goal, snapshot.title, snapshot.blocks, request);
   const { value } = await jsonCall(deps, "tutor", "tutor", FIX_SYSTEM, user, ReplySchema, { maxTokens: 6000 });
-  const { ops, unread } = readProposal(snapshot.blocks, request, value.ops);
+  const { ops, unread } = readProposal(request, value.ops);
   const tried = tryChange(snapshot.blocks, ops);
   const made = tried.outcomes.filter((o) => o.refused === null).map((o) => o.op);
   // The rest of the copy is as it was: what the selection is now runs from its start to the same distance from the end.

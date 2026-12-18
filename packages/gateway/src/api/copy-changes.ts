@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { ChangeOpSchema } from "../library/copy-changes.ts";
-import { copyChanges, makeChange, undoChange } from "../library/copy-history.ts";
+import { copyChanges, copyVersion, makeChange, undoChange } from "../library/copy-history.ts";
+import { getSnapshot } from "../library/reader.ts";
 import { getSource } from "../library/library.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { FIX_CHARS, FIX_PROBLEM_CHARS, proposeFix } from "../space/fix-text.ts";
@@ -27,6 +28,7 @@ const ProposeSchema = z.strictObject({
   problem: z.string().trim().max(FIX_PROBLEM_CHARS).optional(),
 });
 const MakeSchema = z.strictObject({ ops: z.array(ChangeOpSchema).min(1).max(30), version: z.string().min(1).max(64) });
+const UndoSchema = z.strictObject({ version: z.string().min(1).max(64) });
 
 /**
  * Changes to a reader's copy (RT2, D138): `GET /api/library/:id/changes` (the changes made, and what **Fix the text**
@@ -45,12 +47,12 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
     const goal = store.getGoal(source.goalId);
     const sub = route[2];
     if (!sub && method === "GET") {
-      sendJson(res, 200, { changes: changeList(store, source.id), fix: goal.space ? await fixOffer(deps, home, store) : null });
+      sendJson(res, 200, { ...copyState(store, source.id), fix: goal.space ? await fixOffer(deps, home, store) : null });
       return true;
     }
+    // The research tutor's: in a space only.
+    if (!goal.space) throw new HttpError(404, "not_found", "Fix the text is offered in a research space.");
     if (sub === "/propose" && method === "POST") {
-      // The research tutor's: in a space only.
-      if (!goal.space) throw new HttpError(404, "not_found", "Fix the text is offered in a research space.");
       const body = ProposeSchema.parse(await readJsonBody(req));
       const config = await loadConfig(home);
       if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
@@ -62,12 +64,13 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
     if (!sub && method === "POST") {
       const { ops, version } = MakeSchema.parse(await readJsonBody(req, 512 * 1024));
       const snapshot = makeChange(store, source.id, ops, version);
-      sendJson(res, 200, { snapshot, changes: changeList(store, source.id) });
+      sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
       return true;
     }
     if (sub === "/undo" && method === "POST") {
-      const snapshot = undoChange(store, source.id);
-      sendJson(res, 200, { snapshot, changes: changeList(store, source.id) });
+      const { version } = UndoSchema.parse(await readJsonBody(req));
+      const snapshot = undoChange(store, source.id, version);
+      sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
       return true;
     }
   } catch (err) {
@@ -76,9 +79,13 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
   throw new HttpError(405, "method_not_allowed", "Method not allowed.");
 }
 
-/** The changes as the reader lists them: what each did, and when. */
-function changeList(store: Store, sourceId: number) {
-  return copyChanges(store, sourceId).map(({ id, lines, madeAt }) => ({ id, lines, madeAt }));
+/** The changes as the reader lists them (what each did, and when), and which copy they lead to: Undo names it. */
+function copyState(store: Store, sourceId: number) {
+  const snapshot = getSnapshot(store, sourceId);
+  return {
+    changes: copyChanges(store, sourceId).map(({ id, lines, madeAt }) => ({ id, lines, madeAt })),
+    version: snapshot ? copyVersion(snapshot.blocks) : null,
+  };
 }
 
 /** What **Fix the text** would cost with the tutor's model (null when there is none): one call, once more if its reply can't be used. */
@@ -87,13 +94,20 @@ async function fixOffer(deps: CopyChangesDeps, home: string, store: Store) {
   const model = chainFor(config, "tutor")[0];
   if (!model) return null;
   const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
-  // As for the longest selection there may be.
-  const estimate = await quickEstimate(() => estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 2], extraInput: Math.ceil(FIX_CHARS / 4) }]));
+  // As for the longest selection there may be, and a reply that gives much of it back (a table's cells).
+  const extra = Math.ceil(FIX_CHARS / 4);
+  const estimate = await quickEstimate(() => estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 2], extraInput: extra, extraOutput: extra }]));
   return { estimate, model };
 }
 
+function statusOf(code: StateError["code"]): number {
+  if (code === "not_found") return 404;
+  if (code === "invalid") return 400;
+  return 409;
+}
+
 function asHttpError(err: unknown): unknown {
-  if (err instanceof StateError) return new HttpError(err.code === "not_found" ? 404 : err.code === "invalid" ? 400 : 409, err.code, err.message);
+  if (err instanceof StateError) return new HttpError(statusOf(err.code), err.code, err.message);
   if (err instanceof ModelCallError) return new HttpError(502, "model", friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model"));
   if (err instanceof Error && /reply couldn't be used/.test(err.message)) return new HttpError(502, "model", `${err.message} Try again.`);
   return err;

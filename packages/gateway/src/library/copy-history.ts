@@ -47,7 +47,8 @@ export function makeChange(store: Store, sourceId: number, ops: ChangeOp[], vers
     store.db.run(
       "INSERT INTO snapshot_changes (source_id, ops, before, lines, made_at) VALUES (?, ?, ?, ?, ?)",
       sourceId,
-      JSON.stringify(ops),
+      // As made: a split at the offset it was made at.
+      JSON.stringify(result.applied),
       JSON.stringify(snapshot.blocks),
       JSON.stringify(result.lines),
       now.toISOString(),
@@ -57,10 +58,11 @@ export function makeChange(store: Store, sourceId: number, ops: ChangeOp[], vers
   });
 }
 
-/** Put back the copy as it was before its last change. The original stays as it is. */
-export function undoChange(store: Store, sourceId: number): Snapshot {
+/** Put back the copy as it was before its last change, when it is still the copy `version` names. The original stays as it is. */
+export function undoChange(store: Store, sourceId: number, version: string): Snapshot {
   return store.db.tx(() => {
     const snapshot = currentCopy(store, sourceId);
+    if (copyVersion(snapshot.blocks) !== version) throw new StateError("conflict", "Changed elsewhere; reload to see it.");
     const last = store.db.get<{ id: number; before: string }>("SELECT id, before FROM snapshot_changes WHERE source_id = ? ORDER BY id DESC LIMIT 1", sourceId);
     if (!last) throw new StateError("conflict", "This copy has no change to undo.");
     putBlocks(store, sourceId, snapshot.blocks, JSON.parse(last.before) as Block[]);

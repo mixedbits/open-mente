@@ -115,6 +115,8 @@ export interface Part {
   extraUntilCalibrated?: number;
   /** All the input tokens of a call that the learner's history says nothing of (one carrying a PDF): used in place of the usual input. */
   wholeInput?: number;
+  /** Output tokens each call may write on top of the job's usual reply (text it may give back, as a fix to a copy can). */
+  extraOutput?: number;
 }
 
 /** Average tokens per finished call for a job: this model's history, else any model's, else the default. (A call that carried a PDF is left out: the file's pages are counted apart.) */
@@ -168,7 +170,7 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     if (role && ref) models[role] = ref;
     const usual = profileFor(ctx, part.purpose, ref);
     const usualInput = usual.profile.input + (part.extraInput ?? 0) + (usual.calibrated ? 0 : (part.extraUntilCalibrated ?? 0));
-    const profile = { ...usual.profile, input: part.wholeInput ?? usualInput };
+    const profile = { ...usual.profile, input: part.wholeInput ?? usualInput, output: usual.profile.output + (part.extraOutput ?? 0) };
     const c = usual.calibrated;
     calibrated &&= c;
     const spread = c ? SPREAD.calibrated : SPREAD.default;

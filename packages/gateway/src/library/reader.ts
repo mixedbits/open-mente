@@ -30,6 +30,12 @@ export interface Block {
   caption?: string;
   rows?: TableCell[][];
   head?: number;
+  /**
+   * Where a changed copy's block began in the copy before its first change (RT2): that block's number, and how far
+   * into its text. Kept through splits, moves and merges, so blocks are only merged in the order the author wrote
+   * them. Absent in a copy never changed: its number, at 0.
+   */
+  origin?: [number, number];
 }
 
 /** An image saved with a copy. */

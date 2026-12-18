@@ -139,12 +139,18 @@ export interface FixProposal {
   before: SnapshotBlock[];
   after: SnapshotBlock[];
 }
+/** A copy's changes, and the version of the copy they lead to: Undo names it. */
+export interface CopyState {
+  changes: CopyChange[];
+  version: string | null;
+}
 /** The changes made to a copy, and, in a research space, what Fix the text costs. */
-export const getCopyChanges = (sourceId: number) => call<{ changes: CopyChange[]; fix: { estimate: Estimate | null; model: string } | null }>(`/api/library/${sourceId}/changes`);
+export const getCopyChanges = (sourceId: number) => call<CopyState & { fix: { estimate: Estimate | null; model: string } | null }>(`/api/library/${sourceId}/changes`);
 /** Ask the tutor how to fix blocks `from` to `to`. Nothing is changed. */
 export const proposeFix = (sourceId: number, from: number, to: number, problem: string) =>
   send<{ proposal: FixProposal }>("POST", `/api/library/${sourceId}/changes/propose`, { from, to, ...(problem.trim() ? { problem: problem.trim() } : {}) }).then((r) => r.proposal);
 /** Make it: the proposal's operations, checked again against the copy it was made for. */
 export const makeCopyChange = (sourceId: number, proposal: Pick<FixProposal, "ops" | "version">) =>
-  send<{ snapshot: Snapshot; changes: CopyChange[] }>("POST", `/api/library/${sourceId}/changes`, { ops: proposal.ops, version: proposal.version });
-export const undoCopyChange = (sourceId: number) => send<{ snapshot: Snapshot; changes: CopyChange[] }>("POST", `/api/library/${sourceId}/changes/undo`, {});
+  send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes`, { ops: proposal.ops, version: proposal.version });
+/** Undo the last change to the copy `version` names: one changed elsewhere since is refused. */
+export const undoCopyChange = (sourceId: number, version: string) => send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes/undo`, { version });
