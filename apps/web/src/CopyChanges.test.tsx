@@ -42,6 +42,12 @@ describe("a change asked for in the conversation", () => {
       "Is it better to move or to rest after learning?",
       "What is this about?",
       "Explain the removal of outliers",
+      "Why did the author drop the second hypothesis?",
+      "How do they fix the sample size problem?",
+      "What does merge sort do here?",
+      "Why did participants move to the city?",
+      "What is a split-brain patient?",
+      "How does sleep make memories stick before the exam?",
     ];
     for (const asked of questions) expect(asksForChange(asked), asked).toBe(false);
     // A question that asks the tutor to do it is one.
