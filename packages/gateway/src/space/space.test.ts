@@ -1,4 +1,4 @@
-import { askTutor, spaceMessages, termOf } from "./tutor.ts";
+import { askTutor, spaceMessages, termOf, TUTOR_RESERVE_TOKENS } from "./tutor.ts";
 import { openingPassages, passagesFor } from "./passages.ts";
 import { linkSpaceSections } from "./recommend.ts";
 import { goalNotebook, listNotes } from "../notes/notes.ts";
@@ -17,7 +17,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { UsageLedger } from "../usage/ledger.ts";
-import { cachedUntil, LOCAL_WINDOW, tokensOf } from "./copy.ts";
+import { cachedUntil, copyTokenLimit, LOCAL_WINDOW, tokensOf, tutorCopy } from "./copy.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { checkPath, linkPath, planningChars, planningRules, planningSources, sectionsOf, sectionText } from "./space.ts";
 
@@ -918,13 +918,25 @@ describe("the tutor reads the whole copy (RT1)", () => {
 
   it("a question at its longest, with a copy that just fits, stays within a model on this computer's window", async () => {
     const para = (n: number) => `Paragraph ${n} on how rivers carry sediment to the sea, with enough ordinary words to make a real paragraph of a report. ${"Sand settles where the water slows. ".repeat(6)}`;
-    const text = Array.from({ length: 55 }, (_, i) => para(i + 1)).join("\n\n");
+    const reportOf = (count: number) => Array.from({ length: count }, (_, i) => para(i + 1)).join("\n\n");
+    const limit = await copyTokenLimit(await loadConfig(home), TUTOR_RESERVE_TOKENS);
+    /** Whether a space with a report this many paragraphs long is sent whole, by the tutor's own fitting. */
+    const goesWhole = async (count: number) => {
+      const { slug } = await (await post("/api/spaces", { title: "Rivers", text: reportOf(count) })).json();
+      return tutorCopy(store, store.getGoal(slug).id, null, limit).reads === "whole";
+    };
+    // The longest report that still goes whole, found by stepping up: the tightest case, however long the help grows.
+    let count = 8;
+    expect(await goesWhole(count)).toBe(true);
+    while (await goesWhole(count + 8)) count += 8;
+    while (await goesWhole(count + 1)) count++;
+    const text = reportOf(count);
     const { slug } = await (await post("/api/spaces", { title: "Rivers", text })).json();
     // A second document too long to go whole: its passages are picked by the question's words.
     await post(`/api/goals/${slug}/space/material`, { title: "Sediment", text: Array.from({ length: 200 }, (_, i) => `Sediment note ${i}: sediment settles where water slows, and sediment builds deltas over many years of floods.`).join("\n\n") });
     const goal = store.getGoal(slug);
     for (let i = 0; i < 8; i++) store.db.run("INSERT INTO space_messages (goal_id, role, text, quote, data, created_at) VALUES (?, ?, ?, ?, NULL, ?)", goal.id, i % 2 ? "tutor" : "user", "A long turn about sediment. ".repeat(30), i % 2 ? null : "a quoted passage ".repeat(20), new Date().toISOString());
-    const sourceId = store.db.get<{ id: number }>("SELECT id FROM library_sources ORDER BY id")!.id;
+    const sourceId = store.db.get<{ id: number }>("SELECT id FROM library_sources WHERE goal_id = ? ORDER BY id", goal.id)!.id;
     const selection = text.slice(text.indexOf("Paragraph 3 "), text.indexOf("Paragraph 3 ") + 3990).trim();
     replies.push({ sentences: [{ text: "Sediment settles.", passage: null, quote: null }] });
     const question = `Can you draw where the sediment settles, and why? ${"Please explain the sediment in detail. ".repeat(11)}`.slice(0, 500);

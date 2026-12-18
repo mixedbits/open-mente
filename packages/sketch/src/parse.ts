@@ -2,6 +2,7 @@ import { angleArc, hashSteps, radiusForSide, regularPoints, wedgePoints } from "
 import { LIMIT as NUMBER_LIMIT } from "./expr.ts";
 import { moveBy, parsePath, textWidth } from "./geometry.ts";
 import { cleanLabel, computed, lex, splitStatements, type Token } from "./lexer.ts";
+import { LIBRARIES, libraryText } from "./libraries.ts";
 import { readThree, THREE_WORDS } from "./three.ts";
 import {
   type Colour,
@@ -109,6 +110,10 @@ class Reader {
   laidOut = new Set<string>();
   laidOutCount = 0;
   layoutAll = false;
+  /** The libraries brought in by `use`, each read once. */
+  used = new Set<string>();
+  /** While a library is read: its defs don't replace one the writer made. */
+  readingLibrary = false;
 
   problem(message: string): void {
     if (this.scene.problems.length < 50) this.scene.problems.push({ line: this.line, message });
@@ -161,6 +166,7 @@ class Reader {
     const params = words.slice(1).map((p) => p.replace(/^\$/, ""));
     if (params.some((p) => !/^[A-Za-z_]\w*$/.test(p))) return this.problem("a def's inputs are names: def box $label $colour:");
     if (this.tooManyBindings(params.length)) return;
+    if (this.readingLibrary && this.defs.has(name)) return;
     this.defs.set(name, { params, body });
   }
 
@@ -198,7 +204,7 @@ class Reader {
       this.scene.sketchy = true;
       return;
     }
-    if (first === "use") return this.problem("libraries aren't available yet");
+    if (first === "use") return this.use(tokens.slice(1), scope);
     if (first && MOTIONS.has(first)) return this.motionLine(tokens, scope);
     if (first && ARRANGE.has(first)) return this.arrange(tokens, scope);
     if (first === "layout") return this.layoutLine(tokens, scope);
@@ -218,6 +224,31 @@ class Reader {
     if (kind && this.defs.has(kind)) return this.instance(name, kind, rest.slice(1), scope);
     if (kind && SHAPES.has(kind)) return this.shape(name, kind, rest.slice(1), scope);
     this.problem(`"${kind ?? text}" isn't a shape, a motion or a def`);
+  }
+
+  /**
+   * `use chemistry`: the library's defs, read from its text by this same reader. A library is defs only, so reading it
+   * costs no statements (its lines count when its defs are used) and doesn't count against the writer's lines; each
+   * library is read once a sketch, so the work it adds is bounded by the libraries' own size.
+   */
+  use(tokens: Token[], scope: Scope): void {
+    if (scope.depth > 0) return this.problem("use goes at the top of a sketch, not inside a def");
+    if (!tokens.length) return this.problem(`use names a library: ${Object.keys(LIBRARIES).join(", ")}`);
+    for (const t of tokens) {
+      const name = word(t) ?? describe(t);
+      const text = libraryText(name);
+      if (text === undefined) this.problem(`there is no library "${name}"; there are ${Object.keys(LIBRARIES).join(", ")}`);
+      else if (!this.used.has(name)) this.readLibrary(name, text);
+    }
+  }
+
+  readLibrary(name: string, text: string): void {
+    this.used.add(name);
+    const line = this.line;
+    this.readingLibrary = true;
+    this.block(sourceLines(text), { prefix: "", bindings: new Map(), depth: 0, made: [] });
+    this.readingLibrary = false;
+    this.line = line;
   }
 
   /** A line that starts (after any `name =`) with a 3D word that isn't the name of a def. */
@@ -361,6 +392,8 @@ class Reader {
       case "dot":
         return { kind: "dot", r: nums[0] ?? 2.5 };
       case "text":
+        // An empty label (a def's label input given as "") draws nothing, and isn't a mistake.
+        if (mods.label === "") return undefined;
         if (!mods.label) return void this.problem('text needs its words in quotes: text "Hello"');
         return { kind: "text" };
       case "arc": {
@@ -501,7 +534,9 @@ class Reader {
     this.block(def.body, inner);
     this.line = line;
     const members = inner.made.filter((m) => !m.slice(inner.prefix.length).includes("."));
-    this.add({ name: full, shape: { kind: "group", members, instance: true }, style: defaultStyle("group"), x: 0, y: 0, placed: scope.depth > 0, step: this.step }, scope);
+    // A def given points (a bond between two atoms) is drawn where they are, as a line is.
+    const givenPoints = args.some((t) => t.t === "pt");
+    this.add({ name: full, shape: { kind: "group", members, instance: true }, style: defaultStyle("group"), x: 0, y: 0, placed: scope.depth > 0 || givenPoints, step: this.step }, scope);
     const group = this.byName.get(full);
     if (group && at?.t === "pt") {
       group.placed = true;
