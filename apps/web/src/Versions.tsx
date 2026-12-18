@@ -21,10 +21,36 @@ function versionTitle(version: CopyVersion): string {
   return version.summary;
 }
 
+/** How much hidden text the copy left out (PI1). */
+export function leftOutLabel(passages: number): string {
+  const count = passages === 1 ? "1 passage" : `${passages} passages`;
+  return `Hidden text left out: ${count}`;
+}
+
+/**
+ * What the page held but didn't show its readers, left out of the copy (PI1): counted, and opened to be read as plain
+ * text. It is never given to the tutor.
+ */
+export function LeftOut({ passages }: { passages: string[] }) {
+  if (!passages.length) return null;
+  return (
+    <details className="left-out">
+      <summary>{leftOutLabel(passages.length)}</summary>
+      <p className="hint">The page had this text but didn't show it (hidden text is where instructions for an AI are usually put). It isn't in your copy, and the tutor never reads it.</p>
+      <ol>
+        {passages.map((passage, i) => (
+          <li key={i}>{passage}</li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 export function VersionsMenu({
   versions,
   open,
   about,
+  leftOut = [],
   busy,
   saveNew,
   onToggle,
@@ -35,6 +61,8 @@ export function VersionsMenu({
   open: boolean;
   /** What the copy is, for the menu's tooltip: when it was saved, how long, and that highlights use it. */
   about: string;
+  /** What the page hid from its readers, left out of the copy (PI1). */
+  leftOut?: string[];
   busy: boolean;
   /** **Save a new copy** from the page, when the copy has a link: the action, as the reader makes it. */
   saveNew: ReactNode;
@@ -63,6 +91,7 @@ export function VersionsMenu({
             ))}
           </ol>
           <p className="hint">{about}</p>
+          <LeftOut passages={leftOut} />
           {saveNew}
         </section>
       )}

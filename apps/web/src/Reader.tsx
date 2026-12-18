@@ -615,6 +615,7 @@ export function Reader({
               versions={copyState.versions}
               open={versionsOpen}
               about={copyAbout(snapshot)}
+              leftOut={snapshot.leftOut}
               busy={undoing || busy}
               saveNew={
                 source.url && (

@@ -132,7 +132,9 @@ describe("the reader (RD1)", () => {
     tried.length = 0;
     const local = await fetchImages([{ ...many, src: "http://127.0.0.1:8080/admin.png" }, { ...many, src: "http://192.168.1.1/x.png" }, { ...many, text: "kept", src: "http://localhost/y.png" }], "https://papers.test/a", counting);
     expect(tried).toEqual([]);
-    expect(local.blocks).toEqual([{ type: "figure", text: "kept" }]);
+    // A picture the copy can't show leaves its description out (PI1): kept apart, as text left out.
+    expect(local.blocks).toEqual([]);
+    expect(local.leftOut).toEqual(["kept"]);
     await fetchImages([{ ...many, src: "http://127.0.0.1:8080/fig.png" }], "http://127.0.0.1:8080/article", counting);
     expect(tried).toEqual(["http://127.0.0.1:8080/fig.png"]);
 

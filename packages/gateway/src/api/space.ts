@@ -29,11 +29,13 @@ import { friendlyModelError } from "./setup.ts";
 
 /** How well the learner wants to understand it (D66): chosen when the space is made, changed from its page. */
 const depth = z.enum(DEPTHS).optional();
+/** What a PDF hid on its pages, left out of its text when it was read (PI1): kept for the learner to read, never for a tutor. */
+const leftOut = z.array(z.string().max(1000)).max(500).optional();
 const NewSpaceSchema = z.union([
   // A link: the page is downloaded and its readable text kept (RD1a).
   z.strictObject({ url: z.string().trim().min(1).max(2000), depth }),
   // A document read on the learner's side (a PDF or text file): its text, and what to call it.
-  z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().min(400, "That document has too little text to study.").max(600_000), depth }),
+  z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().min(400, "That document has too little text to study.").max(600_000), leftOut, depth }),
 ]);
 /** A page as the desktop app's window has it (OV5): only its pictures and styles are downloaded. */
 const HandedPageSchema = z.strictObject({ url: z.string().trim().min(1).max(2000), html: z.string().min(1), depth });
@@ -225,7 +227,7 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
 /** What a new space is made from: the page at its link, or the text it was given. */
 async function readNewSpace(body: NewSpace, fetchPageImpl: Fetch | undefined): Promise<ReadPage & { url: string | null }> {
   if (!("url" in body)) {
-    const article = { title: body.title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text) };
+    const article = { title: body.title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text), leftOut: body.leftOut };
     return { article, images: [], original: null, url: null };
   }
   const page = "html" in body ? await readHandedPage(body.html, body.url, fetchPageImpl) : await readLink(body.url, fetchPageImpl);
@@ -402,7 +404,7 @@ async function addMaterial({ deps, store, req, res }: SpaceContext, goal: Goal):
     const title = body.title;
     store.db.tx(() => {
       const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: "text", title, concepts: [] }));
-      saveSnapshot(store, source.id, { title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text) }, "paste", null);
+      saveSnapshot(store, source.id, { title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text), leftOut: body.leftOut }, "paste", null);
     });
   }
   sendJson(res, 201, { material: spaceMaterial(store, goal.id) });
