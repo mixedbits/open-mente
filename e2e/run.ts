@@ -28,7 +28,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Locator, type Page } from "playwright-core";
-import { hasDrawing, read as readSketch } from "../packages/sketch/src/index.ts";
+import { hasDrawing, plan, read as readSketch } from "../packages/sketch/src/index.ts";
 
 /** A concept row's title: its first line, without the "Up next" label shown above it. */
 const rowTitle = async (row: Locator) =>
@@ -314,53 +314,109 @@ async function whyThisScore(page: Page) {
 
 // ---------- the sketchbook track (SK1–SK7) ----------
 
+/** What a reply drew, by what the gateway kept of it: the page must show a block with something to draw. */
+type SketchOutcome = "drawn" | "missed";
+
 /**
- * A tutor's sketch (SK2): drawn as SVG, not the line saying it couldn't be; with steps, the learner goes forward and
- * back through them. Returns what it showed, for the log.
+ * The sketch a reply's block made on the page (SK2), told apart: drawn; the model's miss (no block, or nothing in it
+ * the sketchbook can draw, said once); or the app's fault (something to draw, and the page shows no picture or says
+ * it couldn't be drawn), which fails the run.
  */
-async function skSketchShown(sketch: Locator, what: string): Promise<string> {
+async function skOutcome(reply: Locator, block: string, what: string): Promise<SketchOutcome> {
+  const drawable = block.trim() !== "" && hasDrawing(readSketch(block));
+  const figure = await reply.locator("figure.sketch").count();
+  const failed = await reply.locator(".sketch-failed").count();
+  if (drawable && !figure) throw new Error(`${what}: the block has something to draw, yet the page shows ${failed ? "that it couldn't be drawn" : "no picture"}: ${block.slice(0, 300)}`);
+  if (figure) return "drawn";
+  if (!block.trim()) {
+    modelMiss(`${what}: the tutor drew no sketch: ${(await reply.innerText()).replace(/\s+/g, " ").slice(0, 200)}`);
+    return "missed";
+  }
+  const problems = readSketch(block).problems.map((p) => `line ${p.line}: ${p.message}`).join("; ");
+  modelMiss(`${what}: the sketch had nothing the sketchbook could draw (${problems})`);
+  return "missed";
+}
+
+/** The steps a sketch shows, gone through with Next and Back; null when it has one step. */
+async function skSteps(sketch: Locator, what: string): Promise<number | null> {
   await sketch.locator(".sketch-picture svg").waitFor({ timeout: 10_000 });
   const label = sketch.locator(".sketch-controls .muted");
-  if (!(await label.count())) {
-    const replay = await sketch.getByRole("button", { name: "Replay" }).count();
-    return `${what}: one step${replay ? ", moving (Replay)" : ""}`;
-  }
+  if (!(await label.count())) return null;
   const first = (await label.innerText()).trim();
-  if (!/^Step 1 of \d+$/.test(first)) throw new Error(`${what}'s sketch starts at "${first}"`);
+  const steps = /^Step 1 of (\d+)$/.exec(first);
+  if (!steps) throw new Error(`${what}'s sketch starts at "${first}"`);
   if (!(await sketch.getByRole("button", { name: "Back" }).isDisabled())) throw new Error(`${what}'s sketch can go back from its first step`);
   await sketch.getByRole("button", { name: "Next" }).click();
   await sketch.locator(".sketch-controls .muted", { hasText: /^Step 2 of / }).waitFor({ timeout: 5_000 });
   await sketch.getByRole("button", { name: "Back" }).click();
   await sketch.locator(".sketch-controls .muted", { hasText: /^Step 1 of / }).waitFor({ timeout: 5_000 });
-  return `${what}: ${first.replace(/^Step 1 of /, "")} steps, Next and Back went through them`;
+  return Number(steps[1]);
 }
 
-/** SK2: asked to visualize, a math lesson's tutor draws a sketch that moves, in steps. */
+/** The text a streamed tutor reply was written as: its deltas, joined (the response's events, read once it ended). */
+function streamedText(body: string): string {
+  let text = "";
+  let event = "";
+  for (const line of body.split("\n")) {
+    if (line.startsWith("event: ")) event = line.slice(7).trim();
+    else if (line.startsWith("data: ") && event === "delta") text += (JSON.parse(line.slice(6)) as { text: string }).text;
+  }
+  return text;
+}
+
+/** The last `sketch` block in a reply's text, without its fence; "" when there is none. */
+function sketchBlockIn(text: string): string {
+  const blocks = [...text.matchAll(/```sketch[ \t]*\n([\s\S]*?)```/g)];
+  return blocks.at(-1)?.[1]?.trim() ?? "";
+}
+
+/**
+ * SK2: asked to visualize, a math lesson's tutor draws a sketch in steps that moves. Its block is read from the reply as
+ * streamed, so a miss of the model's is told from one of the app's; a step with motion must set animations going.
+ */
 async function skLessonSketch(page: Page, drawer: Locator) {
   const replies = await drawer.locator(".bubble.assistant").count();
   await drawer.locator("textarea").fill("Visualize a limit for me as a sketch that moves in steps: a point sliding along the curve y = x + 2 toward x = 2, its height getting closer to 4. Two sentences of text at most.");
-  await drawer.getByRole("button", { name: "Send" }).click();
+  const [asked] = await Promise.all([
+    page.waitForResponse((r) => /\/api\/sessions\/[^/]+\/ask$/.test(new URL(r.url()).pathname) && r.request().method() === "POST", { timeout: 30_000 }),
+    drawer.getByRole("button", { name: "Send" }).click(),
+  ]);
+  const block = sketchBlockIn(streamedText(await asked.text()));
   const reply = drawer.locator(".bubble.assistant").nth(replies);
-  await reply.waitFor({ timeout: 120_000 });
-  // Written once it is no longer thinking; the sketch block is drawn once its fence closes, and the reply is done when it can be kept.
-  await reply.locator(".thinking").waitFor({ state: "detached", timeout: 180_000 });
-  await reply.locator("figure.sketch, .sketch-failed").first().waitFor({ timeout: 120_000 }).catch(() => {});
-  await reply.getByRole("button", { name: "Keep in notebook" }).waitFor({ timeout: 120_000 }).catch(() => {});
-  if (await reply.locator(".sketch-failed").count()) return modelMiss(`the lesson tutor's sketch couldn't be drawn: ${(await reply.innerText()).slice(0, 200)}`);
+  await reply.waitFor({ timeout: 30_000 });
+  await reply.locator(".thinking").waitFor({ state: "detached", timeout: 60_000 });
+  await reply.locator("figure.sketch, .sketch-failed").first().waitFor({ timeout: 10_000 }).catch(() => {});
+  if ((await skOutcome(reply, block, "the lesson tutor's sketch")) === "missed") return;
   const sketch = reply.locator("figure.sketch").first();
-  if (!(await sketch.count())) return modelMiss(`asked to visualize a limit, the lesson tutor drew no sketch: ${(await reply.innerText()).slice(0, 200)}`);
-  // It moves: in view, Replay sets the sketch's shapes moving again (Web Animations; they wait while off screen).
   await sketch.scrollIntoViewIfNeeded();
+  const steps = await skSteps(sketch, "the lesson tutor's sketch");
+  if (steps === null) modelMiss("the lesson tutor's sketch has one step, asked for steps");
   const replay = sketch.getByRole("button", { name: "Replay" });
-  if (await replay.count()) await replay.click();
-  await page.waitForTimeout(200);
-  const animations = await sketch.evaluate((el) => el.getAnimations({ subtree: true }).length);
-  const said = await skSketchShown(sketch, "the lesson tutor's sketch");
+  if (!(await replay.count())) {
+    modelMiss("the lesson tutor's sketch has no motion (no Replay), asked for one that moves");
+  } else {
+    // The first step with motion, reached as the learner would: Replay for the first, Next for a later one. Its
+    // animations are counted at once, before any can finish.
+    const moving = plan(readSketch(block)).findIndex((p) => p.tracks.length > 0);
+    const animations = () => sketch.evaluate((el) => el.getAnimations({ subtree: true }).length);
+    let count = 0;
+    if (moving <= 0) {
+      await replay.click();
+      count = await animations();
+    } else {
+      for (let i = 1; i <= moving; i++) {
+        await sketch.getByRole("button", { name: "Next" }).click();
+        if (i === moving) count = await animations();
+      }
+    }
+    if (moving >= 0 && count === 0) throw new Error(`the lesson tutor's sketch has motion in step ${moving + 1}, yet no animation was set going there`);
+    log(`SK2: the lesson tutor's sketch moves: ${count} animation(s) set going in step ${Math.max(moving, 0) + 1}`);
+  }
   await shot(page, "sk-lesson-sketch");
-  log(`SK2: ${said}; ${animations} animation(s) set going`);
+  log(`SK2: the lesson tutor's sketch: ${steps ?? 1} step(s)${steps ? ", gone through with Next and Back" : ""}`);
 }
 
-/** The sketch in a research space's last reply, and the block the tutor wrote for it (from the gateway). */
+/** The research space's last reply after a question, and the sketch block the gateway kept for it. */
 async function skAskSpace(page: Page, slug: string, question: string) {
   const tutor = page.locator(".space-room .space-tutor");
   const replies = await tutor.locator(".tutor-reply").count();
@@ -369,26 +425,15 @@ async function skAskSpace(page: Page, slug: string, question: string) {
   await page.waitForFunction((n) => !!document.querySelector(".space-tutor .error-text") || (document.querySelectorAll(".space-tutor .tutor-reply").length > n && !document.querySelector(".space-tutor .tutor-reading")), replies, { timeout: 180_000 });
   if (await tutor.locator(".error-text").count()) throw new Error(`asking the research tutor failed: ${await tutor.locator(".error-text").innerText()}`);
   const reply = tutor.locator(".tutor-reply").last();
-  const messages = ((await (await fetch(`${url}/api/goals/${encodeURIComponent(slug)}/space/tutor`)).json()) as { messages: { role: string; sketch?: string }[] }).messages;
+  const messages = ((await (await fetch(`${url}/api/goals/${encodeURIComponent(slug)}/space/tutor`)).json()) as { messages: { role: string; sketch?: string | null }[] }).messages;
   const block = messages.filter((m) => m.role === "tutor").at(-1)?.sketch ?? "";
-  if (await reply.locator(".sketch-failed").count()) skNotDrawn(block, "the research tutor's");
-  return { reply, sketch: reply.locator("figure.sketch").first(), block, said: (await reply.innerText()).replace(/\s+/g, " ").slice(0, 200) };
+  return { reply, sketch: reply.locator("figure.sketch").first(), block };
 }
 
 /**
- * A sketch the page says couldn't be drawn: the app's fault when the sketchbook reads something to draw in it, else
- * the model's (every line refused, as a named solid is), with what was refused.
- */
-function skNotDrawn(block: string, whose: string) {
-  const scene = readSketch(block);
-  if (hasDrawing(scene)) throw new Error(`${whose} sketch has something to draw, yet the page says it couldn't be drawn: ${block.slice(0, 300)}`);
-  modelMiss(`${whose} sketch had nothing the sketchbook could draw (${scene.problems.map((p) => `line ${p.line}: ${p.message}`).join("; ")})`);
-}
-
-/**
- * SK2–SK6 in a research space: a reply's sketch, drawn under it. A system design laid out by `layout graph` or the
- * `systems` library, a molecule with `use chemistry`, and a 3D part in `view 3d` or `views`, which must draw even
- * with solids only (SK7's fix).
+ * SK2–SK7 in a research space: a reply's sketch, drawn under it. A system design (`layout graph` or the `systems`
+ * library), a molecule (`use chemistry`) and a 3D part (`view 3d` or `views`; one of solids only must draw, SK7); a
+ * part in `view 3d` turns when dragged, and kept in the notebook, the reply keeps its sketch as a still.
  */
 async function skResearchSketches(page: Page) {
   const title = "Engineering and chemistry notes";
@@ -417,58 +462,63 @@ async function skResearchSketches(page: Page) {
 
   // A system design (SK3, SK6).
   const system = await skAskSpace(page, slug, "Draw the system in section 1 as a diagram, with a request flowing through it.");
-  if (!(await system.sketch.count())) modelMiss(`asked to draw the system, the research tutor drew no sketch: ${system.said}`);
-  else {
-    if (!/layout graph|use systems/.test(system.block)) modelMiss(`the system design's sketch uses neither layout graph nor the systems library: ${system.block.slice(0, 160)}`);
-    const said = await skSketchShown(system.sketch, "the system design");
+  if ((await skOutcome(system.reply, system.block, "the system design")) === "drawn") {
+    const laidOut = /^\s*(layout graph|use systems)\b/m.test(system.block);
+    if (!laidOut) modelMiss(`the system design's sketch uses neither layout graph nor the systems library: ${system.block.slice(0, 160)}`);
+    const steps = await skSteps(system.sketch, "the system design");
     await system.sketch.scrollIntoViewIfNeeded();
     await shot(page, "sk-research-system");
-    log(`SK3/SK6: ${said}; ${(system.block.match(/layout graph|layout tree|use systems/g) ?? []).join(", ") || "placed by hand"}`);
+    log(`SK3/SK6: the system design: ${steps ?? 1} step(s); ${(system.block.match(/^\s*(layout graph|layout tree|use systems)\b/gm) ?? []).map((m) => m.trim()).join(", ") || "placed by hand"}`);
   }
   // A molecule (SK5, SK6).
   const molecule = await skAskSpace(page, slug, "Sketch the water molecule from section 2.");
-  if (!(await molecule.sketch.count())) modelMiss(`asked to sketch water, the research tutor drew no sketch: ${molecule.said}`);
-  else {
-    if (!/use chemistry/.test(molecule.block)) modelMiss(`the molecule's sketch doesn't use the chemistry library: ${molecule.block.slice(0, 160)}`);
-    const said = await skSketchShown(molecule.sketch, "the molecule");
+  if ((await skOutcome(molecule.reply, molecule.block, "the molecule")) === "drawn") {
+    const chemistry = /^\s*use chemistry\b/m.test(molecule.block);
+    if (!chemistry) modelMiss(`the molecule's sketch doesn't use the chemistry library: ${molecule.block.slice(0, 160)}`);
+    await molecule.sketch.locator(".sketch-picture svg").waitFor({ timeout: 10_000 });
     await molecule.sketch.scrollIntoViewIfNeeded();
     await shot(page, "sk-research-molecule");
-    log(`SK6: ${said}; ${/use chemistry/.test(molecule.block) ? "use chemistry" : "no library"}`);
+    log(`SK6: the molecule drawn${chemistry ? " with use chemistry" : ", with no library"}`);
   }
-  // A 3D object (SK4): solids only must draw (SK7).
+  // A 3D object (SK4): one of solids only must draw (SK7); in `view 3d` it turns when dragged.
   const part = await skAskSpace(page, slug, "Draw the bracket from section 3 in 3D, so I can turn it.");
-  if (!(await part.sketch.count())) modelMiss(`asked to draw the bracket in 3D, the research tutor drew no sketch: ${part.said}`);
-  else {
-    if (!/view 3d|views /.test(part.block)) modelMiss(`the bracket's sketch is not in 3D: ${part.block.slice(0, 160)}`);
-    const solidsOnly = /view 3d|views /.test(part.block) && !/^\s*(rect|circle|ellipse|dot|text|arc|line|arrow|curve|poly|path)\b/m.test(part.block);
-    const said = await skSketchShown(part.sketch, "the 3D part");
-    // Turned by dragging, it is drawn again.
+  if ((await skOutcome(part.reply, part.block, "the 3D part")) === "drawn") {
+    const scene = readSketch(part.block);
+    const three = scene.three && scene.three.solids.length ? scene.three : null;
+    if (!three) modelMiss(`the bracket's sketch has no solids: ${part.block.slice(0, 160)}`);
+    const solidsOnly = !!three && scene.items.length === 0;
     const svg = part.sketch.locator(".sketch-picture svg");
+    await svg.waitFor({ timeout: 10_000 });
     await part.sketch.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(300);
-    const before = await svg.innerHTML();
-    const box = (await svg.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 10, { steps: 5 });
-    await page.mouse.up();
-    await page.waitForTimeout(300);
-    const turned = (await svg.innerHTML()) !== before;
-    await part.sketch.scrollIntoViewIfNeeded();
+    let turning = "no solids to turn";
+    if (three && three.views.length) turning = `views ${three.views.join(" ")}: nothing to turn`;
+    else if (three && three.orbit > 0) turning = "it orbits by itself, so dragging isn't told apart from the orbit";
+    else if (three) {
+      // Dragged, the solids are drawn again from the turned camera.
+      await page.waitForTimeout(300);
+      const before = await svg.innerHTML();
+      const box = (await svg.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 10, { steps: 5 });
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+      if ((await svg.innerHTML()) === before) throw new Error("the sketch in view 3d wasn't turned by dragging it");
+      turning = "turned by dragging";
+    }
     await shot(page, "sk-research-3d");
-    log(`SK4: ${said}; ${(part.block.match(/view 3d( iso)?|views [a-z ]+/g) ?? []).join(", ")}${solidsOnly ? ", solids only, drawn" : ""}; ${turned ? "turned by dragging" : "not turned by dragging"}`);
-    // SK2: kept in the notebook, the reply keeps its sketch, as the still.
+    log(`SK4: the 3D part drawn${three ? ` (${three.views.length ? `views ${three.views.join(" ")}` : three.iso ? "view 3d iso" : "view 3d"}, ${three.solids.length} solid(s)${solidsOnly ? ", solids only" : ""})` : ""}; ${turning}`);
+    // SK2: kept in the notebook, the reply keeps its sketch, as the still (as a picture in the note).
     await part.reply.getByRole("button", { name: "Keep in notebook" }).click();
     await tutor.getByText("Kept in your notebook").last().waitFor({ timeout: 15_000 });
     await room.locator(".lesson-rail").getByRole("button", { name: "Notes" }).click();
     const notes = room.locator(".space-notes");
     await notes.locator(".note-list button").first().click();
     const kept = notes.locator('img[src^="data:image/svg+xml"]').first();
-    if (await kept.waitFor({ timeout: 10_000 }).then(() => true, () => false)) {
-      await kept.scrollIntoViewIfNeeded();
-      await shot(page, "sk-note-sketch");
-      log("SK2: the reply kept in the notebook keeps its sketch");
-    } else log("SK2: the kept reply's note shows no sketch");
+    if (!(await kept.waitFor({ timeout: 10_000 }).then(() => true, () => false))) throw new Error("the reply kept in the notebook lost the sketch drawn under it");
+    await kept.scrollIntoViewIfNeeded();
+    await shot(page, "sk-note-sketch");
+    log("SK2: the reply kept in the notebook keeps its sketch, as a still");
   }
   await settings({ monthlyBudgetUsd: budget });
 }
