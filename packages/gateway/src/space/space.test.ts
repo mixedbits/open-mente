@@ -1,4 +1,5 @@
 import { askTutor, spaceMessages, termOf, TUTOR_RESERVE_TOKENS } from "./tutor.ts";
+import { LOST_SKETCH } from "./reply-end.ts";
 import { openingPassages, passagesFor } from "./passages.ts";
 import { linkSpaceSections } from "./recommend.ts";
 import { goalNotebook, listNotes } from "../notes/notes.ts";
@@ -914,13 +915,55 @@ describe("the tutor reads the whole copy (RT1)", () => {
     expect(blocks(1)[0]).toBe(blocks(0)[0]);
     expect(blocks(0)[1]).not.toContain(SKETCH_HELP);
     expect(blocks(1)[1]).toContain(SKETCH_HELP);
-    expect(blocks(1)[1]).toContain('the reply also has "sketch"');
+    expect(blocks(1)[1]).toContain("write the JSON's block first, then the sketch block");
     expect(drawn.messages[1].sketch).toBe(sketch);
     expect(spaceMessages(store, store.getGoal(slug).id).at(-1)!.sketch).toBe(sketch);
     // A sketch written with its fence around it is kept as its lines.
     replies.push({ sentences: [{ text: "Again.", passage: null, quote: null }], sketch: "```sketch\n" + sketch + "\n```" });
     const fencedReply = await tutor(slug, { question: "Sketch it again" });
     expect(fencedReply.messages[1].sketch).toBe(sketch);
+  });
+
+  it("keeps a sketch however the model wrote it, keeps the rest of a reply whose end is broken, and says when a promised sketch is lost (SK9)", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
+    const sketch = 'enc = rect "Encoder"\ndec = rect "Decoder"\nrow enc dec\nenc -> dec';
+    const said = { text: "The sketch below shows the encoder and decoder.", passage: null, quote: null };
+    const goal = { title: "Learn how attention works", why: "Section 2 assumes it." };
+    const asked = { question: "Can you draw how the encoder and decoder connect?" };
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    pieces = 40;
+    // As asked: the sketch block after the JSON's block.
+    replies.push("```json\n" + JSON.stringify({ sentences: [said], goals: [goal] }) + "\n```\n\n```sketch\n" + sketch + "\n```");
+    const afterJson = await tutor(slug, asked);
+    expect(afterJson.messages[1]).toMatchObject({ sketch, goals: [goal] });
+    // In the field, as a list of lines.
+    replies.push({ sentences: [said], sketch: sketch.split("\n") });
+    expect((await tutor(slug, asked)).messages[1].sketch).toBe(sketch);
+    // Inside a sentence: taken out of it, the sentence keeping its words.
+    replies.push({ sentences: [{ text: "Here it is: ```sketch\n" + sketch + "\n``` It shows both.", passage: null, quote: null }] });
+    const inSentence = (await tutor(slug, asked)).messages[1];
+    expect(inSentence.sketch).toBe(sketch);
+    expect(inSentence.sentences.map((s: { text: string }) => s.text)).toEqual(["Here it is: It shows both."]);
+    // A quote left unescaped in the sketch: the JSON doesn't parse, but its sentences and goals are kept, and the
+    // reply's promise of a sketch is shown as one that couldn't be drawn.
+    replies.push('{"sentences": [' + JSON.stringify(said) + '], "goals": [' + JSON.stringify(goal) + '], "sketch": "enc = rect "Encoder"\\nrow enc"}');
+    const broken = (await tutor(slug, asked)).messages[1];
+    expect(broken).toMatchObject({ sketch: LOST_SKETCH, goals: [goal], sentences: [{ text: said.text }] });
+    // Cut off in the sketch block: the JSON before it is kept.
+    replies.push("```json\n" + JSON.stringify({ sentences: [said], goals: [goal] }) + "\n```\n```sketch\nenc = rect");
+    expect((await tutor(slug, asked)).messages[1]).toMatchObject({ sketch: LOST_SKETCH, goals: [goal] });
+    // No sketch at all, though the reply says there is one.
+    replies.push({ sentences: [said] });
+    expect((await tutor(slug, asked)).messages[1].sketch).toBe(LOST_SKETCH);
+    // Each loss is logged by what went wrong, never with the reply's words.
+    const logged = debug.mock.calls.map((c) => String(c[0]));
+    expect(logged.filter((l) => l.startsWith("space tutor: sketch lost"))).toHaveLength(3);
+    expect(logged.join("\n")).not.toContain("Encoder");
+    expect(logged.join("\n")).not.toContain("encoder and decoder");
+    // A question that doesn't ask for a picture, with a reply that names one from the paper: nothing is added.
+    replies.push({ sentences: [{ text: "Figure 1 is a diagram of the model.", passage: null, quote: null }] });
+    expect((await tutor(slug, { question: "What is figure 1?" })).messages[1].sketch).toBeNull();
+    debug.mockRestore();
   });
 
   it("a prompt the model says is too long is sent once more with the copy's parts", async () => {
