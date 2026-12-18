@@ -164,6 +164,61 @@ describe("check questions in math and the sciences are mostly problems to solve"
   });
 });
 
+describe("math answers written with a unit (MU1)", () => {
+  const example = (problem: string, answer: string, check: string) => ({ problem, steps: "Work it out.", answer, check, variables: [] });
+  const problem = (question: string, answer: string, check: string) => ({ kind: "problem", question, rubric: ["the steps", answer], answer, check, variables: [] });
+
+  it("prove worked examples and check problems whose answer has a unit", { timeout: 180_000 }, async () => {
+    reply = {
+      ...lesson,
+      workedExamples: [
+        example("A triangle has base 5 cm and height 8 cm. Its area?", "20 cm^2", "Rational(1, 2)*5*8"),
+        example("The third angle of a right triangle with a 45° angle?", "45°", "180 - 90 - 45"),
+        example("A rectangle 4 m by 3 m: the length of its longer side?", "4 m", "Max(4, 3)"),
+        example("The same triangle, its area in the unit the check states.", "20 cm²", "Rational(1, 2)*5*8*cm**2"),
+      ],
+      checkQuestions: [
+        problem("A rectangle is 4 cm by 5 cm. Its area?", "20 cm²", "4*5"),
+        problem("A box 2 m by 3 m by 4 m. Its volume?", "24 m^3", "2*3*4"),
+        problem("A circle of radius 2 cm. Its area?", "4π cm^2", "pi*2**2"),
+      ],
+    };
+    const { lesson: out } = await make("math");
+    expect(out.workedExamples.map((e) => [e.answer, e.verified])).toEqual([
+      ["20 cm^2", true],
+      ["45°", true],
+      ["4 m", true],
+      ["20 cm²", true],
+    ]);
+    expect(out.checkQuestions.map((q) => [q.answer, q.verified])).toEqual([
+      ["20 cm²", true],
+      ["24 m^3", true],
+      ["4π cm^2", true],
+    ]);
+    reply = lesson;
+  });
+
+  it("still drop a wrong number, or a unit the check says is wrong; one the checker can't read is shown unmarked", { timeout: 180_000 }, async () => {
+    reply = {
+      ...lesson,
+      workedExamples: [
+        example("A square of side 3 cm. Its area?", "12 cm^2", "3**2"),
+        example("A square of side 3 cm, its area again.", "9 cm", "3**2*cm**2"),
+        example("A bag of flour weighs 3.5 kg. Two bags?", "7 kilos and change", "2*Rational(7, 2)"),
+      ],
+      checkQuestions: [
+        problem("A rectangle is 4 cm by 5 cm. Its perimeter?", "20 cm^2", "2*(4 + 5)*cm"),
+        problem("A rectangle is 4 cm by 5 cm. Its area?", "18 cm^2", "4*5"),
+        problem("A square of side 3 cm. Its area?", "9 cm^2", "3**2*cm**2"),
+      ],
+    };
+    const { lesson: out } = await make("math");
+    expect(out.workedExamples.map((e) => [e.answer, e.verified])).toEqual([["7 kilos and change", false]]);
+    expect(out.checkQuestions.map((q) => [q.answer, q.verified])).toEqual([["9 cm^2", true]]);
+    reply = lesson;
+  });
+});
+
 describe("more check questions while checking (CK2)", () => {
   it("writes new ones, proves math problems, and leaves out one already asked", { timeout: 180_000 }, async () => {
     const asked = { ...lesson, workedExamples: [], checkQuestions: [{ kind: "problem" as const, question: "Differentiate $x^3$.", rubric: ["3x^2"], answer: "3*x**2", verified: true }] };

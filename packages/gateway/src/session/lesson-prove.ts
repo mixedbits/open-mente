@@ -49,12 +49,19 @@ async function ranProgram(verifier: Verifier | undefined, ex: WrittenExample): P
 /** A math example whose answer is computed independently: dropped when the computation disagrees, unmarked when it couldn't run. */
 async function computedExample(verifier: Verifier, ex: WrittenExample, answer: string, check: string): Promise<WorkedExample | null> {
   try {
-    const r = await verifier.call<{ ok: boolean }>("om_check", ["expression", check, answer, ex.variables, 1e-9, 1e-9]);
-    if (!r.ok) return null;
-    return { ...ex, verified: true };
+    const r = await verifier.call<{ ok: boolean; reason?: string | null }>("om_check", ["expression", check, answer, ex.variables, 1e-9, 1e-9]);
+    if (r.ok) return { ...ex, verified: true };
+    if (answerDisagrees(r.reason)) return null;
+    // It couldn't be checked (an answer the checker can't read, a check that didn't run): shown, unmarked.
+    return { ...ex, verified: false };
   } catch {
     return { ...ex, verified: false };
   }
+}
+
+/** The checker computed the answer and it is another: the stated one is wrong, not merely unread. */
+function answerDisagrees(reason: string | null | undefined): boolean {
+  return /^stated answer [\s\S]+ != computed/.test(reason ?? "");
 }
 
 /**
@@ -101,7 +108,7 @@ async function provedCheck(verifier: Verifier | undefined, concept: ConceptView,
     const r = await computeAnswer(verifier, concept, q, q.answer, q.check);
     if (r.ok) return { ...q, verified: true };
     // The stated answer is wrong: the question would grade the learner wrongly, so it isn't asked.
-    if (/^stated answer [\s\S]+ != computed/.test(r.reason ?? "")) return null;
+    if (answerDisagrees(r.reason)) return null;
     // It couldn't be checked (an answer the checker can't read, a check that didn't run): asked with no answer to hold to.
     return unproved;
   } catch {

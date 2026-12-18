@@ -21,6 +21,52 @@ describe("verifier (Pyodide + SymPy)", { timeout: 180_000 }, () => {
     expect((await v.call<Check>("om_check", ["numeric", "nonsense(", "1", [], 1e-9, 1e-9])).reason).toMatch(/check didn't run/);
   });
 
+  it("checks an answer written with its unit by its number, and by its unit when the check gives one (MU1)", async () => {
+    const check = (code: string, stated: string, vars: string[] = [], kind = "expression") => v.call<Check>("om_check", [kind, code, stated, vars, 1e-9, 1e-9]);
+    // As a lesson writer states them, against a check that computes the bare number.
+    for (const [code, stated] of [
+      ["Rational(1, 2)*5*8", "20 cm^2"], ["Rational(1, 2)*5*8", "20 cm²"], ["Rational(1, 2)*5*8", "20cm^2"], ["Rational(1, 2)*5*8", "20 square cm"],
+      ["Rational(1, 2)*5*8", "20 square units"], ["Rational(1, 2)*5*8", "20 units^2"], ["4*3", "12 m"], ["4*3", "12 meters"], ["180 - 90 - 45", "45°"],
+      ["180 - 90 - 45", "45 degrees"], ["deg(pi/4)", "45°"], ["Rational(7, 2)", "3.5 kg"], ["2*3*4", "24 cm³"], ["2*3*4", "24 cubic feet"],
+      ["5*sqrt(2)", "5√2 cm"], ["4*pi", "4π cm²"], ["Rational(25, 2)", "$12.50"], ["25", "25%"], ["90/1.5", "60 km/h"], ["9.8", "9.8 m/s^2"], ["15", "15 min"],
+    ]) expect(await check(code!, stated!), stated).toMatchObject({ ok: true });
+    for (const stated of ["20 cm^2", "20 m", "20"]) expect(await check("Rational(1, 2)*5*8", stated, [], "numeric"), stated).toMatchObject({ ok: true });
+    // A wrong number is still wrong, and said so as before (the lesson drops it on that reason).
+    expect((await check("Rational(1, 2)*5*8", "40 cm^2")).reason).toMatch(/^stated answer 40 cm\^2 != computed 20$/);
+    // When the check says the unit it expects, the unit must agree too: 20 cm is no area.
+    expect(await check("Rational(1, 2)*5*8*cm**2", "20 cm^2")).toMatchObject({ ok: true });
+    expect(await check("Rational(1, 2)*5*8*cm**2", "20 cm²")).toMatchObject({ ok: true });
+    expect(await check("Rational(1, 2)*5*8*cm**2", "20 square centimeters")).toMatchObject({ ok: true });
+    expect(await check("20*centimeter**2", "20 cm^2")).toMatchObject({ ok: true });
+    expect(await check("20*cm**2", "20 cm^2", [], "numeric")).toMatchObject({ ok: true });
+    expect(await check("9.8*m/s**2", "9.8 m/s^2")).toMatchObject({ ok: true });
+    for (const stated of ["20 cm", "20 m^2", "20 mm²", "40 cm^2"]) expect((await check("Rational(1, 2)*5*8*cm**2", stated)).reason, stated).toMatch(/!= computed/);
+    // Algebra stays algebra: letters are a unit only when they are one of the list, after a number, and not a variable.
+    expect(await check("2*x", "2x", ["x"])).toMatchObject({ ok: true });
+    expect(await check("3*a*b", "3ab", ["a", "b"])).toMatchObject({ ok: true });
+    expect(await check("x**2", "x^2", ["x"])).toMatchObject({ ok: true });
+    expect(await check("3*m", "3m", ["m"])).toMatchObject({ ok: true });
+    expect(await check("3*m", "3", ["m"])).toMatchObject({ ok: false });
+    expect(await check("2*s + 1", "2s + 1", ["s"])).toMatchObject({ ok: true });
+    expect(await check("2*x", "2 cm", ["x"])).toMatchObject({ ok: false });
+    expect(await check("12", "12 x")).toMatchObject({ ok: false });
+    expect(await check("12", "12 furlongs")).toMatchObject({ ok: false });
+    // Hostile answers stay data: no unit makes code of them, and a long one is refused at once.
+    for (const hostile of ["__import__('os') cm", "__import__('os').system('true') m", "().__class__.__mro__ m", "$__import__('os')", "eval('1') kg", `1${" ".repeat(5000)}cm`, `${"9".repeat(3000)} cm`]) {
+      const t0 = Date.now();
+      expect((await check("1", hostile)).ok, hostile).toBe(false);
+      expect(Date.now() - t0).toBeLessThan(2000);
+    }
+  });
+
+  it("grades an answer with a unit when the expected answer has one; otherwise as before (MU1)", async () => {
+    const g = (resp: string, exp: string, vars: string[] = []) => v.call<Grade>("om_grade", ["numeric", resp, exp, vars, 1e-6, 1e-9]);
+    for (const resp of ["20 cm^2", "20 cm²", "20", "20 square cm"]) expect(await g(resp, "20 cm^2"), resp).toMatchObject({ correct: true });
+    for (const resp of ["20 cm", "40 cm^2", "20 m^2"]) expect(await g(resp, "20 cm^2"), resp).toMatchObject({ correct: false });
+    expect(await g("45°", "45°")).toMatchObject({ correct: true });
+    expect(await g("five cm", "20 cm^2")).toMatchObject({ unreadable: true });
+  });
+
   it("grades learner-style input", async () => {
     const g = (kind: string, resp: string, exp: string, vars: string[] = []) => v.call<Grade>("om_grade", [kind, resp, exp, vars, 1e-6, 1e-9]);
     expect((await g("numeric", "3/4", "0.75")).correct).toBe(true);
