@@ -9,6 +9,7 @@ import { CostHint, costText, modelsText } from "./CostEstimate.tsx";
 import { FixProposalView } from "./FixText.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { InlineText } from "./MathText.tsx";
+import { SketchBlock } from "./SketchFigure.tsx";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 
 /** Something asked for from the document: a selected passage to ask about, or to have explained simply. */
@@ -39,6 +40,13 @@ export function asksForChange(question: string): boolean {
   if (ASKS_ABOUT.test(question) && !ASKS_THE_TUTOR.test(question)) return false;
   if (LEADS_WITH_A_CHANGE.test(question)) return true;
   return NAMES_THE_COPY.test(question) && HAS_A_CHANGE.test(question);
+}
+
+/** A reply's text as a note keeps it: its sentences, each quote after its sentence, then the sketch it drew (SK2) as its block. */
+export function keptText(reply: SpaceMessage): string {
+  const sentences = (reply.sentences ?? []).map((s) => (s.quote ? `${s.text}\n\n“${s.quote}” (${s.title}${s.where ? `, ${s.where}` : ""})` : s.text));
+  if (reply.sketch) sentences.push("```sketch\n" + reply.sketch + "\n```");
+  return sentences.join("\n\n");
 }
 
 /** The document's words behind a reply, each once, in the order they are first used: what the numbers in the text count. */
@@ -245,7 +253,7 @@ export function SpaceTutor({
     }
   }
 
-  /** A reply as a note: titled with the question it answered, each quoted sentence with its quote and where it is from. */
+  /** A reply as a note: titled with the question it answered, each quoted sentence with its quote and where it is from, and its sketch. */
   async function keep(reply: SpaceMessage, asked: SpaceMessage | undefined) {
     if (keeping) return;
     setKeeping(true);
@@ -257,7 +265,7 @@ export function SpaceTutor({
       const origin = from ? { resourceId: from.sourceId!, label: from.title ?? "" } : current ? { resourceId: current.sourceId, label: current.title } : null;
       await api.addNote(notebook.id, {
         title: (asked?.text ?? "From your tutor").slice(0, 200),
-        doc: api.textToDoc(sentences.map((s) => (s.quote ? `${s.text}\n\n“${s.quote}” (${s.title}${s.where ? `, ${s.where}` : ""})` : s.text)).join("\n\n")),
+        doc: api.textToDoc(keptText(reply)),
         ...(asked?.quote ? { quote: asked.quote.slice(0, 4000) } : {}),
         ...(origin ? { origin: { kind: "resource" as const, label: origin.label.slice(0, 200), resourceId: origin.resourceId, by: "tutor" as const } } : {}),
       });
@@ -358,6 +366,8 @@ export function SpaceTutor({
                 <TutorArtworks works={m.artworks ?? []} onRequest />
                 {/* Vectors the tutor asked to have drawn (X2). */}
                 {m.drawing && parseVectors(m.drawing) && <VectorDiagram spec={parseVectors(m.drawing)!} />}
+                {/* A sketch the tutor drew when asked for a picture (SK2). */}
+                {m.sketch && <SketchBlock block={m.sketch} />}
                 <SuggestedGoals
                   fromSlug={slug}
                   goals={m.goals}

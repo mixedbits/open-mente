@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome, type Config } from "../config.ts";
+import { SKETCH_HELP_TOKENS } from "../draw/sketch.ts";
 import { addSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { withBuildRecord } from "../models/build-record.ts";
@@ -315,7 +316,8 @@ async function questionPart(config: Config, store: Store, goal: Goal, open: numb
   const writes = !!ref && copy.reads === "whole" && writesCache(ref, config);
   const rest = DEFAULT_PROFILES.tutor.input + Math.ceil(TUTOR_CHARS / 4) + copy.sectionsTokens;
   const input = copyInput(tokensOf(copy.prefix), until !== null, writes);
-  const part: Part = { purpose: "tutor", calls: [1, 2], wholeInput: rest + input.sent, cache: input.cache };
+  // A question that asks for a picture carries the sketch help too (SK2).
+  const part: Part = { purpose: "tutor", calls: [1, 2], wholeInput: rest + input.sent, cache: input.cache, mayAddInput: SKETCH_HELP_TOKENS };
   return { part, copy, until };
 }
 

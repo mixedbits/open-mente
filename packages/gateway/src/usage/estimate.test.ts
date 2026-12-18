@@ -59,6 +59,17 @@ describe("estimates", () => {
     expect(read.tokens).toEqual(sent.tokens);
   });
 
+  it("counts input a call carries only sometimes at the high end alone (the sketch help, SK2)", async () => {
+    const reply = { purpose: "tutor" as const, calls: [1, 1] as [number, number] };
+    const usual = await estimateCalls({ db: store.db, config }, [reply]);
+    const maybe = await estimateCalls({ db: store.db, config }, [{ ...reply, mayAddInput: 1000 }]);
+    expect(maybe.tokens[0]).toBe(usual.tokens[0]);
+    expect(maybe.tokens[1]).toBe(usual.tokens[1] + Math.round(1000 * 1.8));
+    expect(maybe.costUsd![0]).toBeCloseTo(usual.costUsd![0]);
+    // Claude Opus 5.5: $4 a million in.
+    expect(maybe.costUsd![1]).toBeCloseTo(usual.costUsd![1] + ((1000 * 4) / 1e6) * 1.8);
+  });
+
   it("calibrates to the learner's own calls once there are a few", async () => {
     for (let i = 0; i < 3; i++) await call({ purpose: "plan", input: 1000, output: 1000 });
     const e = await estimatePlan({ db: store.db, config });

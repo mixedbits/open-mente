@@ -1,5 +1,6 @@
 import { DRAWINGS_MAX, drawingsIn, type Drawn } from "../draw/drawings.ts";
 import { geometryIn } from "../draw/geometry.ts";
+import { sketchIn } from "../draw/sketch.ts";
 import { mathEnd, plainDollars } from "./inline-math.ts";
 import type { DrawMath, DrawnMath } from "./math.ts";
 
@@ -196,6 +197,13 @@ export function readMarkdown(text: string, draw: DrawMath = () => null): Block[]
       // A geometry figure (GM1), drawn by code; one that can't be drawn is shown as written.
       const figure = geometryIn(fenced);
       blocks.push(figure ? { kind: "drawing", drawing: figure } : { kind: "code", text: fenced.replace(/\n$/, "") });
+      continue;
+    }
+    if (language === "sketch") {
+      // A sketch (SK2), drawn as it ends: paper doesn't move. Its labels are backed by a box, since a PDF ignores
+      // paint-order. One with nothing to draw is shown as written.
+      const still = sketchIn(fenced, { halo: "rect" });
+      blocks.push(still ? { kind: "drawing", drawing: still } : { kind: "code", text: fenced.replace(/\n$/, "") });
       continue;
     }
     if (language !== "draw") {

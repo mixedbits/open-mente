@@ -184,6 +184,15 @@ describe("the still and the words", () => {
     );
   });
 
+  it("can back a line's label with a box instead of a stroke, for a reader that ignores paint-order (a PDF's)", () => {
+    const text = 'a = rect "A"\nb = rect "B"\nrow a b gap 60\na -> b "HTTPS"';
+    const stroked = still(read(text)).svg;
+    expect(stroked).toMatch(/paint-order="stroke"[^>]*>HTTPS</);
+    const boxed = still(read(text), { halo: "rect" }).svg;
+    expect(boxed).not.toContain("paint-order");
+    expect(boxed).toMatch(/<rect [^>]*fill="#ffffff" fill-opacity="0.85"\/><text [^>]*>HTTPS<\/text>/);
+  });
+
   it("draws a sketchy picture the same every time", () => {
     const text = "sketchy\na = rect 40 20\nb = circle 10\na -> b";
     expect(still(read(text)).svg).toBe(still(read(text)).svg);

@@ -54,7 +54,7 @@ export interface PhoneQuestion {
    */
   exam?: boolean;
   answered?: boolean;
-  /** The geometry figures in its prompt, drawn here (GM2): set as it is sent to the phone. */
+  /** The geometry figures and sketches in its prompt, drawn here (GM2, SK2): set as it is sent to the phone. */
   figures?: PhoneFigure[];
 }
 

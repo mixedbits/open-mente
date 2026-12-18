@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
-import { askGoalTutor, clearGoalMessages, GOAL_TUTOR_CHARS, goalMessages, otherGoalsForTutor, roadmapForTutor, settleProposal } from "../goal/tutor.ts";
+import { SKETCH_HELP_TOKENS } from "../draw/sketch.ts";
+import { askGoalTutor, clearGoalMessages, GOAL_TUTOR_CHARS, GOAL_TUTOR_HISTORY, goalMessages, otherGoalsForTutor, roadmapForTutor, settleProposal } from "../goal/tutor.ts";
 import { chainFor, type Streamer } from "../models/runtime.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
 import type { Fields } from "../standing/fields.ts";
@@ -71,12 +72,14 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
   if (one && method === "GET") {
     const config = await loadConfig(home);
     const model = chainFor(config, "tutor")[0] ?? null;
-    // What goes with every question: the roadmap and the other goals' concepts, at about four characters a token, and the instructions.
+    // What goes with every question: the roadmap, the other goals' concepts and the recent turns, at about four characters a token, and the instructions.
     const ids = new Map<string, string>();
-    const promptTokens = 1200 + Math.ceil((roadmapForTutor(store, goal).text.length + otherGoalsForTutor(store, goal, ids).length) / 4);
+    const messages = goalMessages(store, goal.id);
+    const history = messages.slice(-GOAL_TUTOR_HISTORY).reduce((chars, m) => chars + m.text.length, 0);
+    const promptTokens = 1200 + Math.ceil((roadmapForTutor(store, goal).text.length + otherGoalsForTutor(store, goal, ids).length + history) / 4);
     // One question: the roadmap and the recent turns go with it; a proposed change the roadmap refuses is asked for once more.
-    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [{ purpose: "tutor", calls: [1, 2], extraInput: promptTokens }])) : null;
-    sendJson(res, 200, { messages: goalMessages(store, goal.id), ask: model ? { estimate, model } : null });
+    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [{ purpose: "tutor", calls: [1, 2], extraInput: promptTokens, mayAddInput: SKETCH_HELP_TOKENS }])) : null;
+    sendJson(res, 200, { messages, ask: model ? { estimate, model } : null });
     return true;
   }
   if (one && method === "DELETE") {
