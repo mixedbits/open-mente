@@ -1,4 +1,4 @@
-import { call, send } from "./http.ts";
+import { call, send, sendAs } from "./http.ts";
 import type { PromptChoice } from "./prompts.ts";
 import type { FeatureUsage } from "./standing.ts";
 import type { Estimate } from "./usage.ts";
@@ -156,8 +156,9 @@ export interface CopyState {
   /** Highlights on this copy that had to be found again: their words now, or null when their passage was taken out (RT3). */
   found: { noteId: number; quote: string | null }[];
 }
-/** The changes made to a copy, and, in a research space, what Fix the text costs. */
-export const getCopyChanges = (sourceId: number) => call<CopyState & { fix: { estimate: Estimate | null; model: string } | null }>(`/api/library/${sourceId}/changes`);
+/** The changes made to a copy, and, in a research space, what Fix the text costs, its clean-up and the old copy's changes offered again (RT4). */
+export const getCopyChanges = (sourceId: number) =>
+  call<CopyState & { fix: { estimate: Estimate | null; model: string } | null; cleanUp: { offer: ChangeOffer | null; status: CleanUpStatus | null } | null; replay: ReplayOffer | null }>(`/api/library/${sourceId}/changes`);
 /** What Propose this change would cost for a request, by what it is asked of; `tooLong` when it would need too many calls (RT3). Null with no model. */
 export interface ChangeOffer {
   estimate: Estimate | null;
@@ -181,3 +182,29 @@ export const requestCopyChange = (sourceId: number, request: string, at: number 
 export const undoAllCopyChanges = (sourceId: number, version: string) => send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes/undo-all`, { version });
 /** Undo the last change to the copy `version` names: one changed elsewhere since is refused. */
 export const undoCopyChange = (sourceId: number, version: string) => send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes/undo`, { version });
+
+// The whole copy cleaned up, and a new copy (RT4).
+/** Where a copy's clean-up is: running (parts done, of how many), ready with its proposal, or failed with why. */
+export type CleanUpStatus =
+  | { state: "running"; done: number; total: number; instructions: string | null }
+  | { state: "ready"; proposal: FixProposal; instructions: string | null }
+  | { state: "failed"; error: string; instructions: string | null };
+/** What Clean up this copy would cost, for what the learner says to clean (nothing: a general clean-up). Null with no model. */
+export const getCleanUpOffer = (sourceId: number, instructions: string) =>
+  call<{ offer: ChangeOffer | null }>(`/api/library/${sourceId}/changes/clean-up/estimate?instructions=${encodeURIComponent(instructions)}`).then((r) => r.offer);
+/** Clean up this copy, in the background. Nothing is changed: its proposal is made with makeCopyChange. */
+export const startCleanUp = (sourceId: number, instructions: string) =>
+  send<{ cleanUp: CleanUpStatus }>("POST", `/api/library/${sourceId}/changes/clean-up`, instructions.trim() ? { instructions: instructions.trim() } : {}).then((r) => r.cleanUp);
+export const getCleanUp = (sourceId: number) => call<{ cleanUp: CleanUpStatus | null }>(`/api/library/${sourceId}/changes/clean-up`).then((r) => r.cleanUp);
+/** Cancel a clean-up that is running (no call starts after), or let go of one ready or failed. */
+export const stopCleanUp = (sourceId: number) => sendAs<{ cleanUp: null }>("DELETE", `/api/library/${sourceId}/changes/clean-up`, {});
+/** The old copy's changes offered to a new copy: each operation, and why it doesn't fit (null when it does). No model call. */
+export interface ReplayOffer {
+  version: string;
+  fit: number;
+  outcomes: { line: string; refused: string | null }[];
+}
+/** Make the old copy's changes that fit, when the copy is still the one `version` names. */
+export const replayCopyChanges = (sourceId: number, version: string) => send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes/replay`, { version });
+/** Leave the old copy's changes: they are no longer offered. */
+export const leaveCopyChanges = (sourceId: number) => sendAs<{ replay: null }>("DELETE", `/api/library/${sourceId}/changes/replay`, {});

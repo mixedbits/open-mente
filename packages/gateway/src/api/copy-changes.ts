@@ -4,10 +4,12 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import { ChangeOpSchema } from "../library/copy-changes.ts";
 import { copyChanges, copyHistory, copyVersion, makeChange, undoAllChanges, undoChange } from "../library/copy-history.ts";
 import { changeMarks, highlightFinder } from "../library/copy-marks.ts";
+import { leaveKeptChanges, replayChanges, replayOffer } from "../library/copy-replay.ts";
 import { getSnapshot, type Snapshot } from "../library/reader.ts";
 import { getSource } from "../library/library.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { CHANGE_OPS, proposeRequested, REQUEST_BATCHES, REQUEST_WORDS, requestCalls } from "../space/change-request.ts";
+import { CLEAN_UP_CALLS, CLEAN_UP_TOO_LONG, cleanUpCalls, cleanUpsOf, proposeCleanUp } from "../space/clean-up.ts";
 import { FIX_CHARS, FIX_PROBLEM_CHARS, proposeFix } from "../space/fix-text.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { estimateCalls } from "../usage/estimate.ts";
@@ -35,6 +37,7 @@ const RequestSchema = z.strictObject({
 });
 const MakeSchema = z.strictObject({ ops: z.array(ChangeOpSchema).min(1).max(CHANGE_OPS), version: z.string().min(1).max(64) });
 const UndoSchema = z.strictObject({ version: z.string().min(1).max(64) });
+const CleanUpSchema = z.strictObject({ instructions: z.string().trim().max(REQUEST_WORDS).optional() });
 
 /**
  * Changes to a reader's copy (RT2, D138): `GET /api/library/:id/changes` (the changes made, and what **Fix the text**
@@ -43,9 +46,13 @@ const UndoSchema = z.strictObject({ version: z.string().min(1).max(64) });
  * RT3: `POST …/changes/request` { request, at } (a change asked for in the conversation, proposed part by part; nothing
  * changes), `GET …/changes/estimate?request=…&at=…` (what that request would cost, by what it is asked of),
  * `POST …/changes/undo-all` { version } (the copy as first read again).
+ * RT4: `POST …/changes/clean-up` { instructions } (**Clean up this copy**, in the background), `GET …/changes/clean-up`
+ * (how far it is, or its proposal), `DELETE …/changes/clean-up` (Cancel, or let go of it), `GET
+ * …/changes/clean-up/estimate?instructions=…` (what it would cost); `POST …/changes/replay` { version } (the old copy's
+ * changes that fit, made), `DELETE …/changes/replay` (left). A clean-up's proposal is made with `POST …/changes`.
  */
 export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const route = /^\/api\/library\/(\d+)\/changes(\/propose|\/request|\/estimate|\/undo|\/undo-all)?$/.exec(path);
+  const route = /^\/api\/library\/(\d+)\/changes(\/propose|\/request|\/estimate|\/undo|\/undo-all|\/clean-up|\/clean-up\/estimate|\/replay)?$/.exec(path);
   if (!route) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Resources aren't available.");
@@ -56,7 +63,13 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
     const goal = store.getGoal(source.goalId);
     const sub = route[2];
     if (!sub && method === "GET") {
-      sendJson(res, 200, { ...copyState(store, source.id), fix: goal.space ? await fixOffer(deps, home, store) : null });
+      const state = copyState(store, source.id);
+      if (!goal.space) {
+        sendJson(res, 200, { ...state, fix: null, cleanUp: null, replay: null });
+        return true;
+      }
+      const cleanUp = { offer: await cleanUpOffer(deps, home, store, source.id, null), status: cleanUpsOf(store).status(source.id, state.version) };
+      sendJson(res, 200, { ...state, fix: await fixOffer(deps, home, store), cleanUp, replay: replayState(store, source.id) });
       return true;
     }
     // The research tutor's: in a space only.
@@ -83,6 +96,45 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
       const request = { request: body.request, at: body.at ?? null };
       const proposal = await withUsage({ goalId: goal.id }, () => proposeRequested({ streamer: deps.streamer, config }, store, goal, source.id, request));
       sendJson(res, 200, { proposal });
+      return true;
+    }
+    if (sub === "/clean-up/estimate" && method === "GET") {
+      const query = new URL(req.url ?? "/", "http://gateway").searchParams;
+      const instructions = (query.get("instructions") ?? "").trim().slice(0, REQUEST_WORDS) || null;
+      sendJson(res, 200, { offer: await cleanUpOffer(deps, home, store, source.id, instructions) });
+      return true;
+    }
+    if (sub === "/clean-up" && method === "GET") {
+      sendJson(res, 200, { cleanUp: cleanUpsOf(store).status(source.id, currentVersion(store, source.id)) });
+      return true;
+    }
+    if (sub === "/clean-up" && method === "POST") {
+      const instructions = CleanUpSchema.parse(await readJsonBody(req)).instructions || null;
+      const config = await loadConfig(home);
+      if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+      const snapshot = getSnapshot(store, source.id);
+      if (!snapshot) throw new StateError("not_found", "This resource has no saved copy.");
+      if (cleanUpCalls(snapshot.blocks, snapshot.title, instructions).parts.length > CLEAN_UP_CALLS) throw new StateError("invalid", CLEAN_UP_TOO_LONG);
+      const run = (signal: AbortSignal, onPart: (done: number, total: number) => void) =>
+        withUsage({ goalId: goal.id }, () => proposeCleanUp({ streamer: deps.streamer, config, signal }, goal, snapshot, instructions, onPart));
+      const cleanUp = cleanUpsOf(store).start(source.id, instructions, run, failureText);
+      sendJson(res, 202, { cleanUp });
+      return true;
+    }
+    if (sub === "/clean-up" && method === "DELETE") {
+      cleanUpsOf(store).stop(source.id);
+      sendJson(res, 200, { cleanUp: null });
+      return true;
+    }
+    if (sub === "/replay" && method === "POST") {
+      const { version } = UndoSchema.parse(await readJsonBody(req));
+      const snapshot = replayChanges(store, source.id, version);
+      sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
+      return true;
+    }
+    if (sub === "/replay" && method === "DELETE") {
+      leaveKeptChanges(store, source.id);
+      sendJson(res, 200, { replay: null });
       return true;
     }
     if (!sub && method === "POST") {
@@ -139,6 +191,44 @@ function highlightsFound(store: Store, snapshot: Snapshot, history: ReturnType<t
     if (again) found.push({ noteId: note.id, quote: again.quote });
   }
   return found;
+}
+
+function currentVersion(store: Store, sourceId: number): string | null {
+  const snapshot = getSnapshot(store, sourceId);
+  return snapshot ? copyVersion(snapshot.blocks) : null;
+}
+
+/** The old copy's changes offered to this one (RT4): which fit and which don't, and why. Null when there are none. */
+function replayState(store: Store, sourceId: number) {
+  const snapshot = getSnapshot(store, sourceId);
+  if (!snapshot) return null;
+  const plan = replayOffer(store, snapshot);
+  if (!plan) return null;
+  return { version: plan.version, fit: plan.fit, outcomes: plan.outcomes };
+}
+
+/**
+ * What **Clean up this copy** would cost (RT4), by what it is asked of: as a request in the conversation, a call for
+ * each part, once more if its reply can't be used. `tooLong` past what a clean-up may make. Null when there is no model.
+ */
+async function cleanUpOffer(deps: CopyChangesDeps, home: string, store: Store, sourceId: number, instructions: string | null) {
+  const config = await loadConfig(home);
+  const model = chainFor(config, "tutor")[0];
+  const snapshot = getSnapshot(store, sourceId);
+  if (!model || !snapshot) return null;
+  const { scope, parts } = cleanUpCalls(snapshot.blocks, snapshot.title, instructions);
+  if (parts.length > CLEAN_UP_CALLS) return { estimate: null, model, calls: parts.length, scope, tooLong: true };
+  const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
+  const asked = parts.map((p) => ({ purpose: "tutor" as const, calls: [1, 2] as [number, number], extraInput: p.input, extraOutput: p.output }));
+  const estimate = await quickEstimate(() => estimateCalls(ctx, asked));
+  return { estimate, model, calls: parts.length, scope, tooLong: false };
+}
+
+/** Why a clean-up failed, as the learner is told it. */
+function failureText(err: unknown): string {
+  const said = asHttpError(err);
+  if (said instanceof Error) return said.message;
+  return "The clean-up failed.";
 }
 
 /** What **Fix the text** would cost with the tutor's model (null when there is none): one call, once more if its reply can't be used. */

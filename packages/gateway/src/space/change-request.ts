@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { tryChange, type ChangeOp, type Outcome } from "../library/copy-changes.ts";
 import { copyVersion } from "../library/copy-history.ts";
-import { getSnapshot, type Block } from "../library/reader.ts";
+import { getSnapshot, type Block, type Snapshot } from "../library/reader.ts";
+import { CancelledError } from "../models/runtime.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { namedSections, sectionAt, tokensOf, type Copy } from "./copy.ts";
@@ -76,7 +77,7 @@ Rules:
 const fenced = (text: string) => text.replace(/[<>]{3,}/g, " ");
 
 /** A run of blocks, first and last. */
-type Range = { from: number; to: number };
+export type Range = { from: number; to: number };
 
 /** The blocks a section holds: from its start (the copy's start for the first) to the next one's. */
 function sectionRange(copy: Copy, i: number, count: number): Range {
@@ -135,11 +136,15 @@ export function requestBatches(blocks: Block[], ranges: Range[]): { batches: Ran
  */
 export function requestCalls(blocks: Block[], title: string, request: ChangeRequest): { scope: string; parts: { input: number; output: number }[] } {
   const { scope, ranges } = requestScope(blocks, title, request);
-  const parts = requestBatches(blocks, ranges).batches.map((batch) => {
+  return { scope, parts: callsFor(blocks, ranges) };
+}
+
+/** A call for each part of `ranges`: its text in, and its reply out. */
+export function callsFor(blocks: Block[], ranges: Range[]): { input: number; output: number }[] {
+  return requestBatches(blocks, ranges).batches.map((batch) => {
     const input = tokensOf(blocks.slice(batch.from, batch.to + 1).map((b) => b.text).join("\n"));
     return { input, output: Math.min(input, PART_REPLY_TOKENS) };
   });
-  return { scope, parts };
 }
 
 /** One call's prompt: one part of the copy, numbered as in the copy, and the learner's request. */
@@ -180,14 +185,16 @@ async function askPart(deps: LlmDeps, goal: Goal, title: string, blocks: Block[]
 
 /**
  * Run `work` on each item, a few at a time, keeping their order. The first that fails stops the rest from starting
- * (those already running finish), and the whole fails with its error.
+ * (those already running finish), and the whole fails with its error. `signal` aborted (Cancel, RT4) starts nothing
+ * more either, and the whole fails as cancelled. `onDone` hears how many are done.
  */
-async function eachAFewAtATime<T, R>(items: T[], work: (item: T) => Promise<R>): Promise<R[]> {
+async function eachAFewAtATime<T, R>(items: T[], work: (item: T) => Promise<R>, signal?: AbortSignal, onDone?: (done: number) => void): Promise<R[]> {
   const results: R[] = new Array(items.length);
   let next = 0;
+  let done = 0;
   let stopped = false;
   const worker = async () => {
-    while (next < items.length && !stopped) {
+    while (next < items.length && !stopped && !signal?.aborted) {
       const i = next++;
       try {
         results[i] = await work(items[i]!);
@@ -195,9 +202,12 @@ async function eachAFewAtATime<T, R>(items: T[], work: (item: T) => Promise<R>):
         stopped = true;
         throw err;
       }
+      done++;
+      onDone?.(done);
     }
   };
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, items.length) }, worker));
+  if (signal?.aborted) throw new CancelledError();
   return results;
 }
 
@@ -205,11 +215,36 @@ async function eachAFewAtATime<T, R>(items: T[], work: (item: T) => Promise<R>):
 export async function proposeRequested(deps: LlmDeps, store: Store, goal: Goal, sourceId: number, request: ChangeRequest): Promise<ChatProposal> {
   const snapshot = getSnapshot(store, sourceId);
   if (!snapshot) throw new StateError("not_found", "This resource has no saved copy.");
+  const { scope, ranges } = requestScope(snapshot.blocks, snapshot.title, request);
+  const asked = { scope, ranges, request: request.request, maxCalls: REQUEST_BATCHES, tooMany: "This copy is too long to change whole from the conversation: name a section (“in section 3”)." };
+  return proposeInParts(deps, goal, snapshot, asked);
+}
+
+/** What a copy is asked, part by part: what of it, the learner's words, and how many calls it may make (with what to say past them). */
+export interface PartsAsked {
+  scope: string;
+  ranges: Range[];
+  request: string;
+  maxCalls: number;
+  tooMany: string;
+}
+
+/**
+ * Ask the tutor for a change to the copy, part by part, and check it all together (RT3; a clean-up, RT4). Nothing is
+ * changed. `deps.signal` stops further calls; `onPart` hears how many parts are done, of how many.
+ */
+export async function proposeInParts(deps: LlmDeps, goal: Goal, snapshot: Snapshot, asked: PartsAsked, onPart?: (done: number, total: number) => void): Promise<ChatProposal> {
   const blocks = snapshot.blocks;
-  const { scope, ranges } = requestScope(blocks, snapshot.title, request);
+  const { scope, ranges } = asked;
   const { batches, tooLong } = requestBatches(blocks, ranges);
-  if (batches.length > REQUEST_BATCHES) throw new StateError("invalid", "This copy is too long to change whole from the conversation: name a section (“in section 3”).");
-  const replies = await eachAFewAtATime(batches, (batch) => askPart(deps, goal, snapshot.title, blocks, batch, request.request));
+  if (batches.length > asked.maxCalls) throw new StateError("invalid", asked.tooMany);
+  onPart?.(0, batches.length);
+  const replies = await eachAFewAtATime(
+    batches,
+    (batch) => askPart(deps, goal, snapshot.title, blocks, batch, asked.request),
+    deps.signal,
+    (done) => onPart?.(done, batches.length),
+  );
 
   // Checked together, against the same copy, as Make it will; no more than Make it takes at once.
   const all = replies.flatMap((r) => r.ops);
