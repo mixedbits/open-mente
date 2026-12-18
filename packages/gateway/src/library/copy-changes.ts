@@ -107,7 +107,7 @@ export function tryChange(blocks: Block[], ops: ChangeOp[]): ChangeResult & { ou
       outcomes.push({ op, line: step.line, refused: null });
     } catch (err) {
       if (!(err instanceof ChangeRefused)) throw err;
-      outcomes.push({ op, line: describe(op), refused: err.message });
+      outcomes.push({ op, line: describeOp(op), refused: err.message });
     }
   }
   return { blocks: list.map((p) => p.block), applied, lines, taken, outcomes };
@@ -157,7 +157,7 @@ function otherStep(list: Placed[], op: Exclude<ChangeOp, { op: "split" }>, start
 }
 
 /** A line for an operation that couldn't be made. */
-function describe(op: ChangeOp): string {
+export function describeOp(op: ChangeOp): string {
   const names: Record<ChangeOp["op"], string> = {
     remove: "Take out a block",
     remove_sentence: "Take out a sentence",
@@ -326,6 +326,72 @@ function isBetweenSentences(text: string, from: number, run: string): boolean {
   const after = text.slice(from + run.length).trimStart();
   const afterEnd = before === "" || (SENTENCE_END.test(before) && !isAbbreviation(tokens(before).at(-1) ?? ""));
   return afterEnd && STARTS_SENTENCE.test(after);
+}
+
+// ---------- the author's own text, taken out whole ----------
+
+/** Why a clean-up asked in general refuses to take out the author's text (RT4). */
+export const PROSE_STAYS = "A clean-up leaves the author's sentences; ask for this in chat to take it out.";
+
+/** Furniture is short: fewer words than this, and no sentence end of its own ("Advertisement", "Share this", "Figure 3"). */
+const FURNITURE_WORDS = 8;
+
+/** The script most of the copy's letters are written in. */
+function mainScript(blocks: Block[]): string | null {
+  const counts = new Map<string, number>();
+  for (const block of blocks) {
+    for (const letter of block.text.match(/\p{L}/gu) ?? []) {
+      const script = scriptOf(letter);
+      counts.set(script, (counts.get(script) ?? 0) + 1);
+    }
+  }
+  let main: string | null = null;
+  for (const [script, n] of counts) if (main === null || n > counts.get(main)!) main = script;
+  return main;
+}
+
+/**
+ * Whether text taken out whole (a block, or a sentence of one) isn't the author's: page text repeated at the start or
+ * end of two blocks of the copy or more (RT2's rule), text all in other scripts than the copy's main one, or, in a
+ * paragraph, list item or quote, short furniture with no sentence end. A heading, table, figure or block of code is the
+ * author's unless repeated or in another script.
+ */
+export function isPageFurniture(text: string, type: Block["type"], blocks: Block[]): boolean {
+  const run = text.trim();
+  if (tokens(run).length >= 2 && blocks.filter((b) => atStartOrEnd(b.text, run)).length >= 2) return true;
+  const scripts = scriptsOf(run);
+  const main = mainScript(blocks);
+  if (scripts.size && main !== null && !scripts.has(main)) return true;
+  const prose = type === "paragraph" || type === "item" || type === "quote";
+  return prose && run !== "" && tokens(run).length < FURNITURE_WORDS && !SENTENCE_END.test(run);
+}
+
+/** The author's own text an operation takes out whole: a sentence, or a block of text, that isn't page furniture. Null for any other. */
+export function authorTextOf(op: ChangeOp, blocks: Block[]): string | null {
+  if (op.op === "remove_sentence") {
+    const block = blocks[op.block];
+    if (!block || isPageFurniture(op.sentence, block.type, blocks)) return null;
+    return op.sentence.trim();
+  }
+  if (op.op !== "remove") return null;
+  const block = blocks[op.block];
+  if (!block || !(TEXT_TYPES as readonly string[]).includes(block.type)) return null;
+  if (isPageFurniture(block.text, block.type, blocks)) return null;
+  return block.text;
+}
+
+/** Whether an operation takes out something of the author's whole: a sentence or a block that isn't page furniture. A clean-up asked in general refuses it (RT4). */
+export function takesOutAuthorText(op: ChangeOp, blocks: Block[]): boolean {
+  if (op.op !== "remove" && op.op !== "remove_sentence") return false;
+  const block = blocks[op.block];
+  if (!block) return false;
+  const text = op.op === "remove" ? block.text : op.sentence;
+  return !isPageFurniture(text, block.type, blocks);
+}
+
+/** What a change takes out of the author's own text, each whole sentence or block: shown above the rest of a proposal. */
+export function authorTextTaken(ops: ChangeOp[], blocks: Block[]): string[] {
+  return ops.map((op) => authorTextOf(op, blocks)).filter((text): text is string => text !== null);
 }
 
 // ---------- the operations ----------

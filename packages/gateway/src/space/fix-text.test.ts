@@ -141,7 +141,7 @@ describe("Fix the text (RT2)", () => {
     // Nothing changed, and the model call is on the space's usage.
     expect(getSnapshot(store, sourceId)!.blocks).toEqual(before.blocks);
     expect(snapshotOriginal(store, sourceId)).toBeNull();
-    expect(calls.map((c) => [c.goalId, c.purpose])).toEqual([[store.getGoal(slug).id, "tutor"]]);
+    expect(calls.map((c) => [c.goalId, c.purpose])).toEqual([[store.getGoal(slug).id, "copy_changes"]]);
   });
 
   it("makes the change on Make it, keeps the PDF's first reading as its original, and Undo puts it back", async () => {

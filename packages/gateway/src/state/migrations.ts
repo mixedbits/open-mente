@@ -1228,4 +1228,17 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX snapshot_changes_by_source ON snapshot_changes (source_id, id);
   `,
+  // 71 — the changes made to a copy before a new copy took its place (RT4, D138): kept as a record, as they were in
+  // snapshot_changes, so the new copy can be offered the ones that still fit. Only the last copy's that had changes.
+  `
+  CREATE TABLE snapshot_past_changes (
+    id         INTEGER PRIMARY KEY,
+    source_id  INTEGER NOT NULL REFERENCES snapshots(source_id) ON DELETE CASCADE,
+    ops        TEXT NOT NULL,
+    before     TEXT NOT NULL,
+    lines      TEXT NOT NULL,
+    made_at    TEXT NOT NULL
+  );
+  CREATE INDEX snapshot_past_changes_by_source ON snapshot_past_changes (source_id, id);
+  `,
 ];

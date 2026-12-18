@@ -10,10 +10,11 @@ import { NoteChoices } from "./NoteChoices.tsx";
 import { OriginalPage, type PageNote } from "./OriginalPage.tsx";
 import { keepFullWidth, keepOpeningAs, lettersOfCopy, opensAsOriginal, opensFullWidth, quoteForFrame, sectionQuotes, wordsInCopy, type WindowPlace } from "./originalPage.ts";
 import { blockHolds, blockOfHighlight, ReaderTable, spanInTable } from "./ReaderTable.tsx";
-import { ChangesLine, FixText } from "./FixText.tsx";
+import { ChangesLine, FixProposalView, FixText } from "./FixText.tsx";
+import { CleanUpForm, CleanUpLine, ReplayOfferView } from "./CleanUp.tsx";
 import { ChangeMark, ChangesList, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
 import { costText, modelsText } from "./CostEstimate.tsx";
-import type { CopyState, Estimate, Note, NoteSummary, Snapshot } from "./api.ts";
+import type { ChangeOffer, CleanUpStatus, CopyState, Estimate, Note, NoteSummary, ReplayOffer, Snapshot } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 /** A date the page gave for itself, if it reads as one. */
@@ -241,6 +242,13 @@ export function Reader({
   /** A selection being fixed: its dialog stays open while the page scrolls or the selection goes. */
   const [fixing, setFixing] = useState<{ range: { from: number; to: number }; quote: string; x: number; top: number; bottom: number } | null>(null);
   const [undoing, setUndoing] = useState(false);
+  /** In a research space (RT4): the clean-up's estimate and where it is; what to clean is being asked, or its proposal is open. */
+  const [cleanUp, setCleanUp] = useState<{ offer: ChangeOffer | null; status: CleanUpStatus | null } | null>(null);
+  const [cleanUpOpen, setCleanUpOpen] = useState<"ask" | "proposal" | null>(null);
+  const [makingCleanUp, setMakingCleanUp] = useState(false);
+  /** The old copy's changes offered to this one (RT4), and Make it on them under way. */
+  const [replay, setReplay] = useState<ReplayOffer | null>(null);
+  const [replaying, setReplaying] = useState(false);
   /** A passage being noted: its editor stays open while the page scrolls or the selection goes. */
   const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null } | null>(null);
   const [said, setSaid] = useState<{ ok: boolean; text: string; undo?: boolean } | null>(null);
@@ -289,6 +297,8 @@ export function Reader({
         if (!live) return;
         setCopyState(stateOf(c));
         setFixOffer(c.fix);
+        setCleanUp(c.cleanUp);
+        setReplay(c.replay);
       })
       .catch(() => {});
     return () => {
@@ -390,12 +400,30 @@ export function Reader({
         if (!live) return;
         setData(d);
         setCopyState(stateOf(c));
+        setCleanUp(c.cleanUp);
+        setReplay(c.replay);
       })
       .catch(() => {});
     return () => {
       live = false;
     };
   }, [copyChanged]);
+  // A clean-up running is asked how far it is, every second or so, until it is ready (RT4).
+  const cleaning = cleanUp?.status?.state === "running";
+  useEffect(() => {
+    if (!cleaning) return;
+    let live = true;
+    const t = setInterval(() => {
+      api
+        .getCleanUp(sourceId)
+        .then((status) => live && setCleanUp((c) => (c ? { ...c, status } : c)))
+        .catch(() => {});
+    }, 1000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [cleaning, sourceId]);
   useEffect(() => {
     if (!said) return;
     const t = setTimeout(() => setSaid(null), 6000);
@@ -464,10 +492,11 @@ export function Reader({
     onNoted?.();
     setSaid({ ok: true, text: "Added to your notebook" });
   }
-  /** Make it was clicked: the copy as changed. */
+  /** Make it was clicked: the copy as changed. A clean-up proposed for the copy before is for it no longer. */
   function changed(snapshot: Snapshot, state: CopyState) {
     setData((d) => (d ? { ...d, snapshot } : d));
     setCopyState(stateOf(state));
+    readCleanUp();
     setFixing(null);
     setLastAdded(null);
     setSaid({ ok: true, text: "Your copy is changed", undo: true });
@@ -481,6 +510,7 @@ export function Reader({
       const back = all ? await api.undoAllCopyChanges(data.source.id, copyState.version) : await api.undoCopyChange(data.source.id, copyState.version);
       setData((d) => (d ? { ...d, snapshot: back.snapshot } : d));
       setCopyState(stateOf(back));
+      readCleanUp();
       setSaid({ ok: true, text: all ? "All changes undone: the copy is as first read" : "Change undone" });
       onCopyChanged?.();
     } catch (e) {
@@ -489,6 +519,55 @@ export function Reader({
       setUndoing(false);
     }
   }
+  /** The clean-up as the gateway has it now: after a change, one running was stopped, and one ready says it is out of date or is gone. */
+  function readCleanUp() {
+    setCleanUpOpen(null);
+    if (!cleanUp) return;
+    api
+      .getCleanUp(sourceId)
+      .then((status) => setCleanUp((c) => (c ? { ...c, status } : c)))
+      .catch(() => {});
+  }
+  /** Cancel a clean-up running (no call starts after), or let go of one ready or failed. */
+  async function stopCleanUp() {
+    if (!data) return;
+    setCleanUpOpen(null);
+    setCleanUp((c) => (c ? { ...c, status: null } : c));
+    await api.stopCleanUp(data.source.id).catch((e) => setSaid({ ok: false, text: (e as Error).message }));
+  }
+  /** Make it, on a clean-up's proposal. */
+  async function makeCleanUp() {
+    const status = cleanUp?.status;
+    if (!data || status?.state !== "ready") return;
+    setMakingCleanUp(true);
+    try {
+      const made = await api.makeCopyChange(data.source.id, status.proposal);
+      changed(made.snapshot, made);
+    } catch (e) {
+      setSaid({ ok: false, text: (e as Error).message });
+    } finally {
+      setMakingCleanUp(false);
+    }
+  }
+  /** Make it, on the old copy's changes that still fit (RT4). */
+  async function makeReplay() {
+    if (!data || !replay) return;
+    setReplaying(true);
+    try {
+      const made = await api.replayCopyChanges(data.source.id, replay.version);
+      changed(made.snapshot, made);
+      setReplay(null);
+    } catch (e) {
+      setSaid({ ok: false, text: (e as Error).message });
+    } finally {
+      setReplaying(false);
+    }
+  }
+  async function leaveReplay() {
+    if (!data) return;
+    setReplay(null);
+    await api.leaveCopyChanges(data.source.id).catch((e) => setSaid({ ok: false, text: (e as Error).message }));
+  }
   async function refresh() {
     if (!data) return;
     setBusy(true);
@@ -496,9 +575,12 @@ export function Reader({
     try {
       await api.refreshSnapshot(data.source.id);
       setData(await api.getSnapshot(data.source.id));
-      // A new copy starts without the old one's changes.
+      // A new copy starts without the old one's changes: those that still fit are offered again (RT4).
       const fresh = await api.getCopyChanges(data.source.id);
       setCopyState(stateOf(fresh));
+      setCleanUp(fresh.cleanUp);
+      setReplay(fresh.replay);
+      setCleanUpOpen(null);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -554,8 +636,35 @@ export function Reader({
           )}
           {!snapshot.original && snapshot.via === "link" && " Save a new copy to see the page as it looks."}
           <ChangesLine changes={changes} busy={undoing} onUndo={() => void undo()} onList={() => setListing((l) => !l)} />
+          {cleanUp && (
+            <CleanUpLine
+              offer={cleanUp.offer}
+              status={cleanUp.status}
+              onOpen={() => setCleanUpOpen("ask")}
+              onCancel={() => void stopCleanUp()}
+              onSee={() => setCleanUpOpen("proposal")}
+              onLeave={() => void stopCleanUp()}
+            />
+          )}
         </p>
         {listing && <ChangesList changes={changes} busy={undoing} onUndo={() => void undo()} onUndoAll={() => void undo(true)} onClose={() => setListing(false)} />}
+        {cleanUp && cleanUpOpen === "ask" && !cleanUp.status && (
+          <CleanUpForm
+            sourceId={source.id}
+            general={cleanUp.offer}
+            onStarted={(status) => {
+              setCleanUp((c) => (c ? { ...c, status } : c));
+              setCleanUpOpen(null);
+            }}
+            onClose={() => setCleanUpOpen(null)}
+          />
+        )}
+        {cleanUpOpen === "proposal" && cleanUp?.status?.state === "ready" && (
+          <section className="panel copy-changes-list" aria-label="A clean-up of your copy">
+            <FixProposalView proposal={cleanUp.status.proposal} busy={makingCleanUp} onMake={() => void makeCleanUp()} onClose={() => setCleanUpOpen(null)} />
+          </section>
+        )}
+        {replay && <ReplayOfferView replay={replay} busy={replaying} onMake={() => void makeReplay()} onLeave={() => void leaveReplay()} />}
         <TakenOutHighlights highlights={now.takenOut} />
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}

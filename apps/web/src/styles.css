@@ -1401,6 +1401,9 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .fix-block { margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
 pre.fix-block { white-space: pre-wrap; }
 .fix-refused li { color: var(--muted); font-size: 13px; }
+/* The author's own text a change takes out whole (RT4): above the rest, before Make it. */
+.fix-author-text { padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--surface); }
+.fix-author-text ul { margin: 4px 0 0; padding-left: 18px; font-size: 13.5px; overflow-wrap: anywhere; }
 /* A changed copy (RT3): a mark in the margin by each changed passage, what it read before, and the list of changes. */
 .reader-body .reader-changed { position: relative; }
 .change-mark { position: absolute; left: -20px; top: 0.55em; width: 10px; height: 10px; padding: 0; border: 2px solid var(--accent); border-radius: 50%; background: var(--surface); cursor: help; user-select: none; }

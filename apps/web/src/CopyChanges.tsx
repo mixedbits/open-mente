@@ -89,7 +89,7 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "nu
 /** How many of a change's lines are listed before the rest are folded away. */
 const LINES_SHOWN = 4;
 
-function ChangeLines({ lines }: { lines: string[] }) {
+export function ChangeLines({ lines }: { lines: string[] }) {
   const rest = lines.slice(LINES_SHOWN);
   return (
     <ul className="fix-lines">

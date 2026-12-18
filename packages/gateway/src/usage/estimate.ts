@@ -29,6 +29,7 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
   handwriting: "tutor",
   checks: "tutor",
   figures: "tutor",
+  copy_changes: "tutor",
   test: null,
 };
 
@@ -59,6 +60,11 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   checks: { input: 1200, output: 1100, cacheRead: 0 },
   /** Fixing a lesson's geometry figures that disagree with their labels (GM3). Estimated, not yet measured. */
   figures: { input: 1000, output: 800, cacheRead: 0 },
+  /**
+   * Changes to a research copy asked of a part of it (RT3, RT4): each call's input is its own prompt, counted where it
+   * is estimated; this is the reply around its operations. Estimated, not yet measured.
+   */
+  copy_changes: { input: 2000, output: 300, cacheRead: 0 },
 };
 
 /** Model calls per study session: [low, high]. Replaced by history once two sessions are done. */
