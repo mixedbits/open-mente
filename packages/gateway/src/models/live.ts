@@ -11,18 +11,39 @@ import type { StreamEvent } from "./runtime.ts";
  * Text only: no tools, no images. Thinking and effort are what the library sends for these models.
  */
 /** The models whose text the library holds back: only these are asked directly. */
-export const heldBack = (model: Model): boolean => model.provider === "anthropic" && model.api === "anthropic-messages" && /^claude-[a-z]+-5(-|$)/.test(model.id);
+export const heldBack = (model: Model): boolean => asksDirectly(model.provider, model.api, model.id);
+
+/** Whether a model is one asked directly (by provider, API and model id): where the reply is read as it is written, only these mark a stable start of the prompt for the cache. */
+export function asksDirectly(provider: string, api: string, modelId: string): boolean {
+  return provider === "anthropic" && api === "anthropic-messages" && /^claude-[a-z]+-5(-|$)/.test(modelId);
+}
+
+type Content = Context["messages"][number]["content"];
+const textOf = (content: Content): string =>
+  typeof content === "string" ? content : (content as { type: string; text?: string }[]).flatMap((c) => (c.type === "text" && c.text ? [c.text] : [])).join("\n");
+
+/**
+ * A message's content as sent. With `stable`, the message's first block is the same from one call to the
+ * next (a document read whole, RT1): it goes as a block of its own with a cache breakpoint, and the rest after it.
+ */
+function contentFor(content: Content, stable: boolean) {
+  const parts = typeof content === "string" ? [] : content.flatMap((c) => (c.type === "text" && c.text ? [c.text] : []));
+  if (!stable || parts.length < 2) return textOf(content);
+  return [
+    { type: "text" as const, text: parts[0]!, cache_control: { type: "ephemeral" as const } },
+    { type: "text" as const, text: parts.slice(1).join("\n") },
+  ];
+}
 
 export async function* streamAnthropic(
   model: Model,
   context: Context,
-  options: { apiKey?: string; maxTokens?: number; signal?: AbortSignal } = {},
+  /** `stablePrefix`: the first message's first block is the same from one call to the next, and is cached. */
+  options: { apiKey?: string; maxTokens?: number; signal?: AbortSignal; stablePrefix?: boolean } = {},
   fetchImpl?: typeof fetch,
 ): AsyncIterable<StreamEvent> {
   // As the library does it: the key given and no other credential, and no retries of its own (the chain of models decides what happens next).
   const client = new Anthropic({ apiKey: options.apiKey ?? "", authToken: null, baseURL: model.baseUrl, maxRetries: 0, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
-  const text = (content: unknown): string =>
-    typeof content === "string" ? content : (content as { type: string; text?: string }[]).flatMap((c) => (c.type === "text" && c.text ? [c.text] : [])).join("\n");
   const stream = client.messages.stream(
     {
       model: model.id,
@@ -30,7 +51,7 @@ export async function* streamAnthropic(
       thinking: { type: "adaptive" },
       output_config: { effort: "low" },
       ...(context.systemPrompt ? { system: [{ type: "text" as const, text: context.systemPrompt, cache_control: { type: "ephemeral" as const } }] } : {}),
-      messages: context.messages.flatMap((m) => (m.role === "user" || m.role === "assistant" ? [{ role: m.role, content: text(m.content) }] : [])),
+      messages: context.messages.flatMap((m, i) => (m.role === "user" || m.role === "assistant" ? [{ role: m.role, content: contentFor(m.content, options.stablePrefix === true && i === 0) }] : [])),
     },
     options.signal ? { signal: options.signal } : {},
   );

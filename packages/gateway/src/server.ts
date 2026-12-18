@@ -16,6 +16,7 @@ import { handleArt, type ArtDeps } from "./api/art.ts";
 import { handleAssessments, type AssessmentDeps } from "./api/assessments.ts";
 import { handleStanding, type StandingDeps } from "./api/standing.ts";
 import { handleLibrary } from "./api/library.ts";
+import { handleCopyChanges } from "./api/copy-changes.ts";
 import { handleNotes } from "./api/notes.ts";
 import { handleGraphs } from "./api/graphs.ts";
 import { handleReportCards } from "./api/report-cards.ts";
@@ -148,6 +149,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (await handleGoalTutor(opts, req, res, url.pathname)) return;
     if (await handleAdvisor(opts, req, res, url.pathname)) return;
     if (await handleDocument(opts, req, res, url.pathname)) return;
+    if (await handleCopyChanges(opts, req, res, url.pathname)) return;
     if (await handleLibrary(opts, req, res, url.pathname)) return;
     if (await handleNotes(opts, req, res, url)) return;
     if (await handleGraphs(opts, req, res, url.pathname)) return;

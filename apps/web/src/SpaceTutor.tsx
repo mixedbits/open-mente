@@ -4,8 +4,9 @@ import { parseVectors } from "./vectors.ts";
 import { TutorArtworks } from "./TutorArtworks.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
-import { CostHint } from "./CostEstimate.tsx";
+import type { ChangeOffer, FixProposal, SpaceAsk, SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
+import { CostHint, costText, modelsText } from "./CostEstimate.tsx";
+import { FixProposalView } from "./FixText.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { InlineText } from "./MathText.tsx";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
@@ -17,6 +18,27 @@ export interface TutorRequest {
   explain: boolean;
   /** Changes with each request, so the same passage can be asked about twice. */
   seq: number;
+}
+
+/** What a change to the copy is asked with. */
+const CHANGE_VERBS = String.raw`keep only|only keep|drop|remove|delete|take out|get rid of|strip|clean up|fix|merge|split|join|rebuild|move|put|turn`;
+/** The verb at the start, after a "please" or a "can you": "drop…", "please remove…", "can you fix…". */
+const LEADS_WITH_A_CHANGE = new RegExp(String.raw`^\s*(?:(?:please|kindly|now|also|and|then|can you|could you|would you|will you)[\s,]+)*(?:${CHANGE_VERBS})\b`, "i");
+const HAS_A_CHANGE = new RegExp(String.raw`\b(?:${CHANGE_VERBS})\b`, "i");
+/** The copy named: "the copy", "this text", "this page", "section 3", "the sidebar", "the translation". */
+const NAMES_THE_COPY = /\b(?:the|this|my) (?:copy|text|page|sidebar|translation)\b|\bsection \d+\b/i;
+/** A question about the reading ("why did they remove…"), unless it asks the tutor to do something ("how could you…"). */
+const ASKS_ABOUT = /^\s*(?:why|what|how|when|who)\b/i;
+const ASKS_THE_TUTOR = /\b(?:can|could) you\b/i;
+
+/**
+ * A question that asks for the copy to be changed (RT3): "keep only the English", "drop the sidebar", "can you fix the
+ * broken table in section 3". Such a question is offered **Propose this change** beside **Ask**.
+ */
+export function asksForChange(question: string): boolean {
+  if (ASKS_ABOUT.test(question) && !ASKS_THE_TUTOR.test(question)) return false;
+  if (LEADS_WITH_A_CHANGE.test(question)) return true;
+  return NAMES_THE_COPY.test(question) && HAS_A_CHANGE.test(question);
 }
 
 /** The document's words behind a reply, each once, in the order they are first used: what the numbers in the text count. */
@@ -47,28 +69,44 @@ function Prose({ sentences, cited = citedIn(sentences), live = false, onRead }: 
 /**
  * The tutor beside a space's document (D66, RN2): one running conversation. What it says the
  * document says carries a small number that opens the document at the words it rests on (checked against the saved copy);
- * a sentence without a quote is the tutor's own explanation. Passages are picked on this computer,
- * and only they, the recent turns and your open questions go to the model.
+ * a sentence without a quote is the tutor's own explanation. The copy open is sent whole while it fits
+ * (RT1); a longer one as its map and the parts asked about, picked on this computer. With them go the
+ * recent turns and your open questions.
  */
 export function SpaceTutor({
   slug,
   request,
   current,
+  readingBlock,
+  ask,
+  onAnswered,
   onRead,
   onKept,
   onGoalStarted,
   onOpenGoal,
+  onCopyChanged,
+  copyEdits,
 }: {
   slug: string;
   request: TutorRequest | null;
-  /** The document open beside the tutor: a kept reply with no quote of its own is filed under it. */
+  /** The document open beside the tutor: a kept reply with no quote of its own is filed under it, and the tutor reads it first (RT1). */
   current: { sourceId: number; title: string } | null;
+  /** The block of the document open at the top of the view, when the reader knows it: the tutor is told where the learner is. */
+  readingBlock: () => number | null;
+  /** A question about the document open: its estimate, how the copy is read, and whether it is cached (RT1). */
+  ask: SpaceAsk | null;
+  /** A turn was answered: what the next question costs may have changed (the copy may now be cached). */
+  onAnswered: () => void;
   onRead: (sourceId: number, passage?: string) => void;
   /** A reply was kept in the notebook. */
   onKept: () => void;
   /** A suggested goal was started: the list of goals has one more. */
   onGoalStarted: () => void;
   onOpenGoal: (slug: string) => void;
+  /** A change asked for here was made to the document open (RT3). */
+  onCopyChanged: () => void;
+  /** Counts changes made to the copy, here or in the reader (made, or undone): what a change costs is read again. */
+  copyEdits: number;
 }) {
   const [view, setView] = useState<SpaceView | null>(null);
   const [messages, setMessages] = useState<SpaceMessage[] | null>(null);
@@ -87,6 +125,12 @@ export function SpaceTutor({
   /** The reply that just finished: what follows its text (sources, goals, actions) eases in, once. */
   const [arrived, setArrived] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** What a change asked for here costs, asked of the whole copy open (RT3); null when it can't be asked. */
+  const [changeOffer, setChangeOffer] = useState<{ asked: string; offer: ChangeOffer } | null>(null);
+  /** A change asked for, and the tutor's proposal once it is made (nothing is changed until Make it). */
+  const [changing, setChanging] = useState<{ sourceId: number; request: string; proposal: FixProposal | null } | null>(null);
+  const [making, setMaking] = useState(false);
+  const [changeSaid, setChangeSaid] = useState<string | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
   const end = useRef<HTMLDivElement | null>(null);
 
@@ -98,6 +142,22 @@ export function SpaceTutor({
       live = false;
     };
   }, [slug]);
+  // A question asking for a change: what it would cost, by what it asks of, read once typing pauses.
+  const asked = question.trim();
+  useEffect(() => {
+    if (!current || !asksForChange(asked)) return setChangeOffer(null);
+    let live = true;
+    const t = setTimeout(() => {
+      api
+        .getChangeOffer(current.sourceId, asked, readingBlock())
+        .then((offer) => live && setChangeOffer(offer ? { asked, offer } : null))
+        .catch(() => {});
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [asked, current?.sourceId, copyEdits]);
   // A new turn is brought into view; opening the space with a conversation already in it doesn't move the page.
   const shown = useRef(false);
   useEffect(() => {
@@ -105,6 +165,12 @@ export function SpaceTutor({
     else shown.current = messages !== null;
   }, [messages?.length, waiting, arriving.length]);
 
+  /** The document open, so the tutor reads it first, and where in it the learner is, when the reader knows. */
+  function readingNow(): { reading?: { sourceId: number; block?: number } } {
+    if (!current) return {};
+    const block = readingBlock();
+    return { reading: { sourceId: current.sourceId, ...(block === null ? {} : { block }) } };
+  }
   async function send(turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean }) {
     if (waiting) return;
     setError(null);
@@ -116,7 +182,9 @@ export function SpaceTutor({
       setAbout(null);
     }
     try {
-      const added = await api.askSpaceTutor(slug, turn, (s) => setArriving((a) => [...a, s]));
+      // The document open, so the tutor reads it first, and where in it the learner is, when the page knows.
+      const added = await api.askSpaceTutor(slug, { ...turn, ...readingNow() }, (s) => setArriving((a) => [...a, s]));
+      onAnswered();
       setMessages((m) => [...(m ?? []), ...added]);
       setArrived(added[added.length - 1]?.id ?? null);
     } catch (e) {
@@ -142,6 +210,40 @@ export function SpaceTutor({
       input.current?.focus();
     }
   }, [request?.seq]);
+
+  /** Propose this change (RT3): the tutor proposes a change to the copy open, as asked; nothing changes yet. */
+  async function proposeChange() {
+    if (!current || changing || waiting) return;
+    const request = question.trim();
+    setError(null);
+    setChangeSaid(null);
+    setChanging({ sourceId: current.sourceId, request, proposal: null });
+    setQuestion("");
+    try {
+      const proposal = await api.requestCopyChange(current.sourceId, request, readingBlock());
+      setChanging({ sourceId: current.sourceId, request, proposal });
+    } catch (e) {
+      setError((e as Error).message);
+      setChanging(null);
+      setQuestion((q) => q || request);
+    }
+  }
+  /** Make it: the proposal, checked again against the copy it was made for. */
+  async function makeChange() {
+    if (!changing?.proposal || making) return;
+    setMaking(true);
+    setError(null);
+    try {
+      await api.makeCopyChange(changing.sourceId, changing.proposal);
+      setChanging(null);
+      setChangeSaid("Your copy is changed. The reader marks each changed passage, and its list of changes has Undo.");
+      onCopyChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setMaking(false);
+    }
+  }
 
   /** A reply as a note: titled with the question it answered, each quoted sentence with its quote and where it is from. */
   async function keep(reply: SpaceMessage, asked: SpaceMessage | undefined) {
@@ -177,8 +279,12 @@ export function SpaceTutor({
   }
 
   const who = view?.ask;
+  /** What a question costs: about the document open, once known. */
+  const estimate = ask?.estimate ?? who?.estimate ?? null;
   const ready = question.trim().length >= 2 || !!about;
-  const sent = who ? (who.local ? `Passages are picked on this computer, and ${who.model} answers from them here.` : `Passages are picked on this computer. Only those, this conversation and your open questions are sent to ${who.model}.`) : "";
+  // A question asking for a change to the copy open is offered Propose this change, with its estimate.
+  const offer = changeOffer && changeOffer.asked === asked && !about && !changing ? changeOffer.offer : null;
+  const sent = who ? sentNote(who, ask?.reads ?? "parts") : "";
   const empty = messages !== null && messages.length === 0 && !waiting;
   return (
     <div className="panel space-tutor">
@@ -194,7 +300,7 @@ export function SpaceTutor({
                   <button key={q} type="button" className="btn secondary small" disabled={!who} onClick={() => void send({ question: q })}>{q}</button>
                 ))}
               </div>
-              {who?.estimate && <span className="hint">Each of these asks at once: <CostHint estimate={who.estimate} per="question" /></span>}
+              {estimate && <span className="hint">Each of these asks at once: <CostHint estimate={estimate} per="question" /></span>}
             </>
           )}
         </div>
@@ -293,6 +399,22 @@ export function SpaceTutor({
             </div>
           );
         })}
+        {changing && (
+          <>
+            <div className="bubble user">{changing.request}</div>
+            <div className="tutor-reply change-proposal">
+              {changing.proposal ? (
+                <FixProposalView proposal={changing.proposal} busy={making} onMake={() => void makeChange()} onClose={() => setChanging(null)} />
+              ) : (
+                <div className="tutor-reading" role="status">
+                  <span className="dots" aria-hidden="true"><i /><i /><i /></span>
+                  Reading the copy for the change
+                </div>
+              )}
+            </div>
+          </>
+        )}
+        {changeSaid && <p className="hint" role="status">{changeSaid}</p>}
         {waiting && (
           <>
             <div className="bubble user arriving">
@@ -332,20 +454,77 @@ export function SpaceTutor({
           <input ref={input} type="text" value={question} maxLength={500} placeholder={about ? "Your question about this passage" : "Ask about this document"} aria-label="Your question for the tutor" onChange={(e) => setQuestion(e.target.value)} />
           <button type="submit" className="btn" disabled={!ready || !!waiting || !who}>Ask</button>
         </div>
+        {offer && <ChangeOfferRow offer={offer} busy={!!waiting} onPropose={() => void proposeChange()} />}
         {!empty && (
           <div className="tutor-ask-row tutor-foot">
             {/* What a question costs and where the passages go, always in sight. */}
             <span className="hint">
-              {who?.estimate && <CostHint estimate={who.estimate} per="question" />}
-              {who && (who.local ? ` · answered on this computer by ${who.model}` : ` · passages sent to ${who.model}`)}
+              {estimate && <CostHint estimate={estimate} per="question" />}
+              {who && ` · ${whereAnswered(who, ask?.reads ?? "parts")}`}
             </span>
             {messages && messages.length > 0 && <ConfirmButton className="link" ask="Clear this conversation? Replies you kept stay in your notebook." yes="Clear it" onConfirm={() => void startOver()}>Start over</ConfirmButton>}
           </div>
         )}
       </form>
+      {who && ask && <CopyReads ask={ask} />}
       {empty && sent && <p className="hint">{sent}</p>}
       {view && !who && <p className="hint">Connect a model in Settings to ask.</p>}
     </div>
+  );
+}
+
+/** Propose this change, with what it costs; or, asked of more than one go can take, a word to name a section. */
+export function ChangeOfferRow({ offer, busy, onPropose }: { offer: ChangeOffer; busy: boolean; onPropose: () => void }) {
+  if (offer.tooLong) {
+    return (
+      <div className="tutor-ask-row tutor-change">
+        <span className="hint">Too long to change at once; name a section.</span>
+      </div>
+    );
+  }
+  return (
+    <div className="tutor-ask-row tutor-change">
+      <span className="hint">The tutor proposes a change to {offer.scope === "the whole copy" ? "your copy" : offer.scope}; nothing changes until you say so.</span>
+      <button type="button" className="btn secondary small" disabled={busy} onClick={onPropose}>
+        Propose this change
+        {offer.estimate && <span className="ask-cost" title={modelsText(offer.estimate)}>{costText(offer.estimate)}</span>}
+      </button>
+    </div>
+  );
+}
+
+/** Where a question is answered, beside its cost: "answered on this computer by …", or what is sent to whom. */
+function whereAnswered(who: { model: string; local: boolean }, reads: SpaceAsk["reads"]): string {
+  if (who.local) return `answered on this computer by ${who.model}`;
+  const what = reads === "whole" ? "copy" : "passages";
+  return `${what} sent to ${who.model}`;
+}
+
+/** Where what the tutor reads goes, said once under an empty conversation. */
+function sentNote(who: { model: string; local: boolean }, reads: SpaceAsk["reads"]): string {
+  if (who.local) return reads === "whole" ? `${who.model} answers here, on this computer, from the copy you're reading.` : `Passages are picked on this computer, and ${who.model} answers from them here.`;
+  if (reads === "whole") return `The copy you're reading, this conversation and your open questions are sent to ${who.model}.`;
+  return `Passages are picked on this computer. Only those, this conversation and your open questions are sent to ${who.model}.`;
+}
+
+/** "Copy cached: about 12,300 tokens at the cached price": while the copy is in the model's cache. */
+export function cachedText(cached: SpaceAsk["cached"]): string | null {
+  if (!cached) return null;
+  return `Copy cached: about ${cached.tokens.toLocaleString("en-US")} tokens at the cached price`;
+}
+
+/** The panel's line on what the tutor reads of the document open (RT1), and whether the copy is cached. */
+export function CopyReads({ ask }: { ask: Pick<SpaceAsk, "reads" | "cached"> }) {
+  const whole = ask.reads === "whole";
+  const title = whole
+    ? "Each question sends this copy whole, with its map, and the space's other copies while they fit."
+    : "This copy is too long to send whole: each question sends its map, the section you're reading, the sections you name and the passages your words pick.";
+  const cached = whole ? cachedText(ask.cached) : null;
+  return (
+    <p className="hint copy-reads" title={title}>
+      {whole ? "Reads the whole copy" : "Reads the parts you ask about"}
+      {cached && ` · ${cached}`}
+    </p>
   );
 }
 

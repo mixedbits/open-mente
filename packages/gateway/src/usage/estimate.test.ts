@@ -10,7 +10,7 @@ import type { SessionPreparer } from "../session/prepare.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { budgetStatus } from "./budget.ts";
-import { DEFAULT_PROFILES, estimatePlan, estimateSession, estimateTestMessage, sessionsFor, TEST_MESSAGE } from "./estimate.ts";
+import { DEFAULT_PROFILES, estimateCalls, estimatePlan, estimateSession, estimateTestMessage, sessionsFor, TEST_MESSAGE } from "./estimate.ts";
 import { UsageLedger } from "./ledger.ts";
 import type { ModelCallRecord } from "./scope.ts";
 
@@ -44,6 +44,19 @@ describe("estimates", () => {
     const one = (DEFAULT_PROFILES.plan.input * 4 + DEFAULT_PROFILES.plan.output * 20) / 1e6;
     expect(e.costUsd![0]).toBeCloseTo(one * 0.6); // one call, low spread
     expect(e.costUsd![1]).toBeCloseTo(one * 2 * 1.8); // a repair round, high spread
+  });
+
+  it("prices tokens read from or written to the cache at their own rates (RT1)", async () => {
+    const question = { purpose: "tutor" as const, calls: [1, 1] as [number, number], wholeInput: 1000 };
+    const sent = await estimateCalls({ db: store.db, config }, [{ ...question, wholeInput: 51_000, cache: { read: 0, write: 0 } }]);
+    const written = await estimateCalls({ db: store.db, config }, [{ ...question, cache: { read: 0, write: 50_000 } }]);
+    const read = await estimateCalls({ db: store.db, config }, [{ ...question, cache: { read: 50_000, write: 0 } }]);
+    // Claude Opus 5.5: $4 a million in, $5 written to the cache, $0.20 read from it; the same tokens each time.
+    const output = DEFAULT_PROFILES.tutor.output * 20;
+    expect(sent.costUsd![0]).toBeCloseTo(((51_000 * 4 + output) / 1e6) * 0.6);
+    expect(written.costUsd![0]).toBeCloseTo(((1000 * 4 + 50_000 * 5 + output) / 1e6) * 0.6);
+    expect(read.costUsd![0]).toBeCloseTo(((1000 * 4 + 50_000 * 0.2 + output) / 1e6) * 0.6);
+    expect(read.tokens).toEqual(sent.tokens);
   });
 
   it("calibrates to the learner's own calls once there are a few", async () => {

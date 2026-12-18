@@ -1,8 +1,8 @@
 import { ConfirmButton } from "./Confirm.tsx";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LuMessageCircleQuestion, LuNotebookPen, LuTarget } from "react-icons/lu";
 import * as api from "./api.ts";
-import type { GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
+import type { GoalSummary, SpaceAsk, SpaceDepth, SpaceView } from "./api.ts";
 import { costText } from "./CostEstimate.tsx";
 import { PanelResizer, panelFitsBesideSidebar, useLessonPanel } from "./LessonPanel.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
@@ -11,6 +11,32 @@ import { MaterialForm } from "./Space.tsx";
 import { usePageSaved } from "./SaveFromWindow.tsx";
 import { SpaceTutor, type TutorRequest } from "./SpaceTutor.tsx";
 import { SpaceGoals } from "./SpaceGoals.tsx";
+
+/** What each tool beside the document is called. */
+const TOOL_NAMES = { tutor: "Ask the tutor", notebook: "Notes", goals: "Goals" } as const;
+
+/**
+ * What a question about the document open costs, and how the tutor reads it (RT1): read again when another document
+ * is opened, after each answered question (the copy may now be cached), and when the cache would have lapsed.
+ */
+function useSpaceAsk(slug: string, open: number | null): { ask: SpaceAsk | null; refreshAsk: () => void } {
+  const [ask, setAsk] = useState<SpaceAsk | null>(null);
+  const [version, setVersion] = useState(0);
+  const refreshAsk = () => setVersion((n) => n + 1);
+  useEffect(() => {
+    let live = true;
+    api.getSpaceAsk(slug, open).then((a) => live && setAsk(a)).catch(() => live && setAsk(null));
+    return () => {
+      live = false;
+    };
+  }, [slug, open, version]);
+  useEffect(() => {
+    if (!ask?.cached) return;
+    const t = setTimeout(refreshAsk, Math.max(0, Date.parse(ask.cached.until) - Date.now()) + 1000);
+    return () => clearTimeout(t);
+  }, [ask?.cached?.until]);
+  return { ask, refreshAsk };
+}
 
 /** A space is named 'Understand "<title>"' as a goal; on its own page it goes by the title. */
 const titleOf = (statement: string) => statement.replace(/^Understand "(.*)"$/, "$1");
@@ -75,6 +101,16 @@ export function SpaceRoom({
   const [adding, setAdding] = useState(false);
   /** A passage selected in the document and sent to the tutor. */
   const [request, setRequest] = useState<TutorRequest | null>(null);
+  /** Where the learner is in the document open (RT1): the block at the top of the view, read when a question is sent. Not state: scrolling doesn't redraw the page. */
+  const reading = useRef<{ sourceId: number; block: number } | null>(null);
+  const readingBlock = () => (reading.current && reading.current.sourceId === sourceId ? reading.current.block : null);
+  /** What a question about the document open costs (RT1), for the tutor and for "Explain simply". */
+  const { ask, refreshAsk } = useSpaceAsk(goal.slug, sourceId);
+  /** Counts changes made to the document open from the conversation (RT3): the reader reads it again. */
+  const [copyChanged, setCopyChanged] = useState(0);
+  /** Counts changes made or undone anywhere: what a change asked for costs is read again. */
+  const [copyEdits, setCopyEdits] = useState(0);
+  const askEstimate = ask?.estimate ?? view?.ask?.estimate ?? null;
 
   const load = () =>
     api
@@ -183,9 +219,18 @@ export function SpaceRoom({
               find={place.find}
               goto={place.seq ? { block: place.block, seq: place.seq } : null}
               marksVersion={notes.marks}
+              copyChanged={copyChanged}
+              // A changed copy starts the tutor's prompt afresh: what a question, and a change, cost is read again.
+              onCopyChanged={() => {
+                setCopyEdits((n) => n + 1);
+                refreshAsk();
+              }}
               embedded
               onNoted={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
-              askCost={view?.ask?.estimate ? costText(view.ask.estimate) : null}
+              askCost={askEstimate ? costText(askEstimate) : null}
+              onPlace={(block) => {
+                reading.current = { sourceId, block };
+              }}
               onAsk={(text, explain) => {
                 setTab("tutor");
                 setPanelOpen(true);
@@ -206,9 +251,9 @@ export function SpaceRoom({
 
         {panelOpen && <PanelResizer {...panel} />}
         {/* Hidden, not removed, when closed: what is in it stays as it was. */}
-        <aside className="tutor space-side" hidden={!panelOpen} aria-label={tab === "tutor" ? "Ask the tutor" : tab === "notebook" ? "Notes" : "Goals"}>
+        <aside className="tutor space-side" hidden={!panelOpen} aria-label={TOOL_NAMES[tab]}>
           <div className="head-row">
-            <h2>{tab === "tutor" ? "Ask the tutor" : tab === "notebook" ? "Notes" : "Goals"}</h2>
+            <h2>{TOOL_NAMES[tab]}</h2>
             <button type="button" className="icon-btn" aria-label="Close" onClick={() => setPanelOpen(false)}>×</button>
           </div>
           <div className="space-side-body">
@@ -218,6 +263,9 @@ export function SpaceRoom({
               slug={goal.slug}
               request={request}
               current={current ? { sourceId: current.sourceId, title: current.title } : null}
+              readingBlock={readingBlock}
+              ask={ask}
+              onAnswered={refreshAsk}
               onRead={(id, passage) => open(id, passage ? { find: passage } : {})}
               onKept={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
               onGoalStarted={() => {
@@ -225,6 +273,12 @@ export function SpaceRoom({
                 onGoalStarted();
               }}
               onOpenGoal={onOpenGoal}
+              onCopyChanged={() => {
+                setCopyChanged((n) => n + 1);
+                setCopyEdits((n) => n + 1);
+                refreshAsk();
+              }}
+              copyEdits={copyEdits}
             />
           </div>
           {/* Read when it is first looked at (and again when a goal was started in the conversation), then kept: a recommendation being made isn't lost by looking at another tab. */}

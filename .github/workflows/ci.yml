@@ -19,8 +19,8 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @openmente/gateway --filter @openmente/web typecheck
-      - run: pnpm --filter @openmente/gateway --filter @openmente/web test
+      - run: pnpm --filter @openmente/gateway --filter @openmente/web --filter @openmente/sketch typecheck
+      - run: pnpm --filter @openmente/gateway --filter @openmente/web --filter @openmente/sketch test
       - run: pnpm --filter @openmente/web build
 
   desktop:

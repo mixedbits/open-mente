@@ -229,7 +229,7 @@ export function tableLines(table: TableBlock): { caption: string[]; head: string
   return { caption: table.caption ? [table.caption] : [], head, groups };
 }
 
-function tableText(table: TableBlock): string {
+export function tableText(table: TableBlock): string {
   const { caption, head, groups } = tableLines(table);
   return [...caption, ...head, ...groups.flat()].join("\n");
 }

@@ -103,6 +103,20 @@ const spaceGoalsPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}
 export const getSpaceGoals = (slug: string) => call<SpaceGoals>(spaceGoalsPath(slug));
 /** `prompt` (PX4): the prompt chosen for **Recommend again**; left out, a fresh one. */
 export const recommendSpaceGoals = (slug: string, prompt?: PromptChoice) => send<SpaceGoals>("POST", spaceGoalsPath(slug), prompt ? { prompt } : {});
+/**
+ * A question about the document that is open (RT1): what it costs, whether the tutor reads the copy whole ("whole") or
+ * its map and the parts asked about ("parts"), and while the copy is in the model's cache, how much of it is read at
+ * the cached price, and until when.
+ */
+export interface SpaceAsk {
+  estimate: Estimate | null;
+  model: string;
+  local: boolean;
+  reads: "whole" | "parts";
+  cached: { tokens: number; until: string } | null;
+}
+export const getSpaceAsk = (slug: string, open: number | null) =>
+  call<{ ask: SpaceAsk | null }>(`/api/goals/${encodeURIComponent(slug)}/space/ask${open === null ? "" : `?open=${open}`}`).then((r) => r.ask);
 const tutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/space/tutor`;
 export const getSpaceTutor = (slug: string) => call<{ messages: SpaceMessage[] }>(tutorPath(slug)).then((r) => r.messages);
 /** Ask the tutor: a question, a selected passage to ask about, or a passage to have explained simply. Returns the two new turns. */
@@ -112,7 +126,7 @@ export const getSpaceTutor = (slug: string) => call<{ messages: SpaceMessage[] }
  */
 export async function askSpaceTutor(
   slug: string,
-  turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean },
+  turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean; /** The document open, and the block of it at the top of the view when known. */ reading?: { sourceId: number; block?: number } },
   onSentence: (s: TutorSentence) => void,
 ): Promise<SpaceMessage[]> {
   const res = await fetch(tutorPath(slug), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...turn, stream: true }) });

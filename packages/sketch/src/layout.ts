@@ -1,0 +1,202 @@
+import { type Box, boxOf, centre, edgePoint, moveBy } from "./geometry.ts";
+import type { Item, Placement, Pt, Scene } from "./types.ts";
+
+/**
+ * Puts things where the sketch says, relative to each other: what has no place is set in a row across the middle,
+ * then each placement line is applied in order, then links are routed between the shapes they join.
+ */
+
+const GAP = 12;
+const MARGIN = 2;
+
+type Names = ReadonlyMap<string, Item>;
+
+function size(b: Box): Pt {
+  return [b.x1 - b.x0, b.y1 - b.y0];
+}
+
+function moveCentreTo(item: Item, to: Pt, byName: Names): void {
+  const b = boxOf(item, byName);
+  if (!b) return;
+  const c = centre(b);
+  moveBy(item, [to[0] - c[0], to[1] - c[1]], byName);
+}
+
+function boxes(names: string[], byName: Names): { item: Item; box: Box }[] {
+  return names.flatMap((n) => {
+    const item = byName.get(n);
+    const box = item && boxOf(item, byName);
+    return item && box ? [{ item, box }] : [];
+  });
+}
+
+/** Shapes with no place given, side by side across the middle of the canvas. */
+function autoRow(scene: Scene, byName: Names): void {
+  const loose = scene.items.filter((it) => !it.placed && !it.hidden && it.shape.kind !== "link");
+  if (!loose.length) return;
+  arrangeLine(loose.map((it) => it.name), byName, "row", GAP, [scene.width / 2, scene.height / 2]);
+}
+
+/** A row or column: centred on `at` if given, else starting where its first item is. */
+function arrangeLine(names: string[], byName: Names, kind: "row" | "column", gap: number, at?: Pt): void {
+  const list = boxes(names, byName);
+  const first = list[0];
+  if (!first) return;
+  const axis = kind === "row" ? 0 : 1;
+  const total = list.reduce((sum, { box }) => sum + size(box)[axis], 0) + gap * (list.length - 1);
+  const firstCentre = centre(first.box);
+  const cross = at ? at[1 - axis]! : firstCentre[1 - axis]!;
+  let cursor = at ? at[axis]! - total / 2 : first.box[axis ? "y0" : "x0"];
+  for (const { item, box } of list) {
+    const length = size(box)[axis]!;
+    const mid = cursor + length / 2;
+    moveCentreTo(item, axis === 0 ? [mid, cross] : [cross, mid], byName);
+    cursor += length + gap;
+  }
+}
+
+function grid(p: Extract<Placement, { kind: "grid" }>, byName: Names): void {
+  const list = boxes(p.names, byName);
+  const first = list[0];
+  if (!first) return;
+  const cellW = Math.max(...list.map(({ box }) => size(box)[0]));
+  const cellH = Math.max(...list.map(({ box }) => size(box)[1]));
+  const columns = Math.min(p.columns, list.length);
+  const rows = Math.ceil(list.length / columns);
+  const width = columns * cellW + (columns - 1) * p.gap;
+  const height = rows * cellH + (rows - 1) * p.gap;
+  const left = p.at ? p.at[0] - width / 2 : first.box.x0;
+  const top = p.at ? p.at[1] - height / 2 : first.box.y0;
+  list.forEach(({ item }, k) => {
+    const col = k % columns;
+    const row = Math.floor(k / columns);
+    moveCentreTo(item, [left + col * (cellW + p.gap) + cellW / 2, top + row * (cellH + p.gap) + cellH / 2], byName);
+  });
+}
+
+function ring(p: Extract<Placement, { kind: "ring" }>, byName: Names, scene: Scene): void {
+  const list = boxes(p.names, byName);
+  if (!list.length) return;
+  const biggest = Math.max(...list.map(({ box }) => Math.max(...size(box))));
+  const r = p.r ?? Math.max(30, (list.length * (biggest + GAP)) / (2 * Math.PI));
+  const at = p.at ?? [scene.width / 2, scene.height / 2];
+  list.forEach(({ item }, k) => {
+    const a = -Math.PI / 2 + (2 * Math.PI * k) / list.length;
+    moveCentreTo(item, [at[0] + r * Math.cos(a), at[1] + r * Math.sin(a)], byName);
+  });
+}
+
+function beside(p: Extract<Placement, { kind: "beside" }>, byName: Names): void {
+  const [subject, anchor] = boxes([p.subject, p.anchor], byName);
+  if (!subject || !anchor || subject.item === anchor.item) return;
+  const [w, h] = size(subject.box);
+  const [ax, ay] = centre(anchor.box);
+  const a = anchor.box;
+  const to: Record<typeof p.side, Pt> = {
+    right: [a.x1 + p.gap + w / 2, ay],
+    left: [a.x0 - p.gap - w / 2, ay],
+    above: [ax, a.y0 - p.gap - h / 2],
+    below: [ax, a.y1 + p.gap + h / 2],
+  };
+  moveCentreTo(subject.item, to[p.side], byName);
+}
+
+function align(p: Extract<Placement, { kind: "align" }>, byName: Names): void {
+  const [ref, ...rest] = boxes(p.names, byName);
+  if (!ref) return;
+  const [rx, ry] = centre(ref.box);
+  for (const { item, box } of rest) {
+    const [cx, cy] = centre(box);
+    const delta: Record<typeof p.edge, Pt> = {
+      top: [0, ref.box.y0 - box.y0],
+      bottom: [0, ref.box.y1 - box.y1],
+      middle: [0, ry - cy],
+      left: [ref.box.x0 - box.x0, 0],
+      right: [ref.box.x1 - box.x1, 0],
+      center: [rx - cx, 0],
+    };
+    moveBy(item, delta[p.edge], byName);
+  }
+}
+
+function place(p: Placement, byName: Names, scene: Scene): void {
+  switch (p.kind) {
+    case "beside":
+      return beside(p, byName);
+    case "inside": {
+      const [subject, anchor] = boxes([p.subject, p.anchor], byName);
+      if (subject && anchor) moveCentreTo(subject.item, centre(anchor.box), byName);
+      return;
+    }
+    case "between": {
+      const [subject, a, b] = boxes([p.subject, p.a, p.b], byName);
+      if (!subject || !a || !b) return;
+      const [ax, ay] = centre(a.box);
+      const [bx, by] = centre(b.box);
+      return moveCentreTo(subject.item, [(ax + bx) / 2, (ay + by) / 2], byName);
+    }
+    case "align":
+      return align(p, byName);
+    case "row":
+    case "column":
+      return arrangeLine(p.names, byName, p.kind, p.gap, p.at);
+    case "grid":
+      return grid(p, byName);
+    case "ring":
+      return ring(p, byName, scene);
+  }
+}
+
+function pull(from: Pt, toward: Pt, by: number): Pt {
+  const d = Math.hypot(toward[0] - from[0], toward[1] - from[1]) || 1;
+  return [from[0] + ((toward[0] - from[0]) / d) * by, from[1] + ((toward[1] - from[1]) / d) * by];
+}
+
+/** A link's points, from the edge of one shape to the edge of the other. */
+function route(link: Item, byName: Names): Pt[] {
+  if (link.shape.kind !== "link") return [];
+  const a = byName.get(link.shape.from);
+  const b = byName.get(link.shape.to);
+  const boxA = a && boxOf(a, byName);
+  const boxB = b && boxOf(b, byName);
+  if (!a || !b || !boxA || !boxB) return [];
+  const ca = centre(boxA);
+  const cb = centre(boxB);
+  if (link.shape.route === "square") return square(boxA, boxB);
+  const p0 = pull(edgePoint(a, boxA, cb), cb, MARGIN);
+  const p1 = pull(edgePoint(b, boxB, ca), ca, MARGIN);
+  if (link.shape.route === "straight") return [p0, p1];
+  const mid: Pt = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
+  const bend = 0.2;
+  return [p0, [mid[0] - (p1[1] - p0[1]) * bend, mid[1] + (p1[0] - p0[0]) * bend], p1];
+}
+
+/** Out of the side that faces the other shape, across, and in. */
+function square(a: Box, b: Box): Pt[] {
+  const [ax, ay] = centre(a);
+  const [bx, by] = centre(b);
+  if (Math.abs(bx - ax) >= Math.abs(by - ay)) {
+    const out = bx > ax ? a.x1 + MARGIN : a.x0 - MARGIN;
+    const into = bx > ax ? b.x0 - MARGIN : b.x1 + MARGIN;
+    const mid = (out + into) / 2;
+    return [[out, ay], [mid, ay], [mid, by], [into, by]];
+  }
+  const out = by > ay ? a.y1 + MARGIN : a.y0 - MARGIN;
+  const into = by > ay ? b.y0 - MARGIN : b.y1 + MARGIN;
+  const mid = (out + into) / 2;
+  return [[ax, out], [ax, mid], [bx, mid], [bx, into]];
+}
+
+/** Fills in every position of a parsed scene. */
+export function layout(scene: Scene): Scene {
+  const byName: Names = new Map(scene.items.map((it) => [it.name, it]));
+  autoRow(scene, byName);
+  for (const p of scene.placements) place(p, byName, scene);
+  for (const it of scene.items) {
+    if (it.shape.kind !== "link") continue;
+    it.shape.pts = route(it, byName);
+    it.x = 0;
+    it.y = 0;
+  }
+  return scene;
+}
