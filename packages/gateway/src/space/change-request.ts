@@ -347,17 +347,36 @@ export function resumeAfterCut(raw: unknown[], partStart: number): { kept: unkno
   for (const first of firsts.slice(inOrder)) {
     if (first !== null && first !== undefined) from = Math.max(partStart, Math.min(from, first));
   }
+  // An operation not kept (it reaches the point asked again from) is asked again whole: from its first block.
+  const prefix = raw.slice(0, inOrder);
+  let left = notKept(prefix, from);
+  while (left.length) {
+    from = Math.max(partStart, Math.min(from, ...left));
+    const again = notKept(prefix, from).filter((first) => first < from);
+    if (!again.length) break;
+    left = again;
+  }
   const before = (r: unknown) => {
     const op = ChangeOpSchema.safeParse(r).data;
     return !op || sourceBlocks(op).every((id) => id < from);
   };
-  return { kept: raw.slice(0, inOrder).filter(before), from };
+  return { kept: prefix.filter(before), from };
+}
+
+/** The first blocks of the operations that reach `from` or past it. */
+function notKept(ops: unknown[], from: number): number[] {
+  const firsts: number[] = [];
+  for (const r of ops) {
+    const op = ChangeOpSchema.safeParse(r).data;
+    if (op && sourceBlocks(op).some((id) => id >= from)) firsts.push(Math.min(...sourceBlocks(op)));
+  }
+  return firsts;
 }
 
 /** A provider saying the prompt is more than the model reads. */
-const WINDOW_TOO_SMALL = /context length|context window|context limit|prompt is too long|input is too long|too many tokens|context_length_exceeded|maximum context/i;
+const WINDOW_TOO_SMALL = /context length|context window|context limit|prompt is too long|input is too long|too many tokens|context_length_exceeded|maximum context|input token count .*exceeds the maximum number of tokens/i;
 /** A provider saying the reply asked for is more than the model writes. */
-const REPLY_TOO_LONG = /max_tokens|max_completion_tokens|max_output_tokens|maximum (?:number of )?(?:output|completion) tokens/i;
+const REPLY_TOO_LONG = /max_tokens|max_completion_tokens|max_output_tokens|maxOutputTokens|maximum (?:number of )?(?:output|completion) tokens/i;
 
 export function windowTooSmall(err: unknown): boolean {
   return err instanceof ModelCallError && WINDOW_TOO_SMALL.test(err.message);

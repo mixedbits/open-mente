@@ -53,7 +53,8 @@ const isNumber = (word: string) => /^\d{1,3}$/.test(word);
 /**
  * A clean-up asked in general: a cleaning verb, and nothing more than the copy or a section by its number ("clean up
  * this copy", "tidy this up", "clean section 2"). The same rule as the gateway's (`space/clean-up.ts`), which sends it
- * with the fixed clean-up words; here it decides that sending it cleans up rather than asks.
+ * with the fixed clean-up words; here it decides that sending it cleans up rather than asks. CleanUp.test.tsx checks
+ * both give the same answers.
  */
 export function isGeneralCleanUp(request: string): boolean {
   const words = request.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];

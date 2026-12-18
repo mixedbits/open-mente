@@ -103,26 +103,33 @@ describe("a change asked for in the conversation", () => {
     const offer: ChangeOffer = { estimate, model: "anthropic/claude", calls: 1, scope: "the whole copy", tooLong: false };
     expect(renderToStaticMarkup(<SendButton cleaning={false} disabled={false} />)).toBe('<button type="submit" class="btn">Ask</button>');
     expect(renderToStaticMarkup(<SendButton cleaning disabled={false} />)).toMatch(/^<button type="submit" class="btn"[^>]*>Clean up<\/button>$/);
-    const row = renderToStaticMarkup(<CleanUpRow offer={offer} />);
+    const row = renderToStaticMarkup(<CleanUpRow offer={offer} read />);
     expect(row).toContain("the tutor proposes a clean-up of your copy; nothing changes until you say so.");
     expect(row).toMatch(/<span class="ask-cost" title="[^"]+">≈[^<]+<\/span>/);
-    // Not read yet: no cost; none to be had: it says so.
-    expect(renderToStaticMarkup(<CleanUpRow offer={null} />)).not.toMatch(/ask-cost|estimate/);
-    expect(renderToStaticMarkup(<CleanUpRow offer={{ ...offer, estimate: null }} />)).toContain("The estimate couldn&#x27;t be worked out.");
+    // Not read yet for these words: "≈ …"; none to be had: it says so.
+    expect(renderToStaticMarkup(<CleanUpRow offer={null} read={false} />)).toContain('<span class="ask-cost">≈ …</span>');
+    expect(renderToStaticMarkup(<CleanUpRow offer={{ ...offer, estimate: null }} read />)).toContain("The estimate couldn&#x27;t be worked out.");
+    expect(renderToStaticMarkup(<CleanUpRow offer={null} read />)).toContain("The estimate couldn&#x27;t be worked out.");
+    // A clean-up of a section names it.
+    expect(renderToStaticMarkup(<CleanUpRow offer={{ ...offer, scope: "section 2, “Methods”" }} read />)).toContain("a clean-up of section 2, “Methods”;");
   });
 
   it("offers Propose this change beside Ask, with what it is asked of and its cost, or says to name a section", () => {
     const estimate = { tokens: [1000, 2000], costUsd: [0.01, 0.02], unpriced: [], free: [], calibrated: false, models: { tutor: "anthropic/claude" } } as unknown as NonNullable<ChangeOffer["estimate"]>;
     const offer: ChangeOffer = { estimate, model: "anthropic/claude", calls: 1, scope: "section 3, “Results”", tooLong: false };
     const onPropose = vi.fn();
-    const row = ChangeOfferRow({ offer, busy: false, onPropose });
+    const row = ChangeOfferRow({ offer, read: true, busy: false, onPropose });
     const html = renderToStaticMarkup(row);
     expect(html).toContain("The tutor proposes a change to section 3, “Results”; nothing changes until you say so.");
     expect(html).toContain("Propose this change");
     expect(html).toContain('class="ask-cost"');
     elementsOf<{ onClick: () => void }>(row, "button")[0]!.props.onClick();
     expect(onPropose).toHaveBeenCalledTimes(1);
-    const tooLong = renderToStaticMarkup(<ChangeOfferRow offer={{ ...offer, estimate: null, calls: 45, scope: "the whole copy", tooLong: true }} busy={false} onPropose={onPropose} />);
+    // Read for earlier words: kept on screen, unpriced, and can't be sent until read for these.
+    const stale = ChangeOfferRow({ offer, read: false, busy: false, onPropose });
+    expect(renderToStaticMarkup(stale)).toContain('<span class="ask-cost">≈ …</span>');
+    expect(elementsOf<{ disabled: boolean }>(stale, "button")[0]!.props.disabled).toBe(true);
+    const tooLong = renderToStaticMarkup(<ChangeOfferRow offer={{ ...offer, estimate: null, calls: 45, scope: "the whole copy", tooLong: true }} read busy={false} onPropose={onPropose} />);
     expect(tooLong).toContain("Too long to change at once; name a section.");
     expect(tooLong).not.toContain("<button");
   });

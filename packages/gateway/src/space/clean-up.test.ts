@@ -14,7 +14,8 @@ import { CancelledError, type StreamEvent, type Streamer } from "../models/runti
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
-import { callSize, cutReply, MOST_CALLS_A_PART, OUTSIDE_PART, proposeInParts, REQUEST_SYSTEM, REQUEST_WORDS, requestCalls, requestParts, requestScope, resumeAfterCut, sizeFor, SMALL_REPLY, TOO_LONG, type CallSize } from "./change-request.ts";
+import { ModelCallError } from "../models/runtime.ts";
+import { callSize, cutReply, MOST_CALLS_A_PART, OUTSIDE_PART, proposeInParts, REQUEST_SYSTEM, REQUEST_WORDS, requestCalls, requestParts, requestScope, resumeAfterCut, sizeFor, windowTooSmall, asksForSmallerReply, SMALL_REPLY, TOO_LONG, type CallSize } from "./change-request.ts";
 import { CLEAN_UP_DEFAULT, CLEAN_UP_THIS_COPY, isGeneralCleanUp } from "./clean-up.ts";
 import { tokensOf } from "./copy.ts";
 import { FIX_SYSTEM } from "./fix-text.ts";
@@ -181,6 +182,24 @@ describe("a clean-up asked of the tutor (RT5)", () => {
     expect(resumeAfterCut([retype(2), move], 0)).toEqual({ kept: [retype(2)], from: 6 });
     // One the app can't read, before the point, is kept to be said once; nothing out of order is kept.
     expect(resumeAfterCut([retype(1), { op: "nonsense" }, retype(4), retype(2)], 0)).toEqual({ kept: [retype(1), { op: "nonsense" }], from: 2 });
+    // One that reaches the point asked again from is asked again from its first block: block 4 isn't lost.
+    const remove = (block: number) => ({ op: "remove", block });
+    const merge = { op: "merge", blocks: [4, 5] };
+    expect(resumeAfterCut([remove(2), merge, remove(5)], 0)).toEqual({ kept: [remove(2)], from: 4 });
+    // Lowered again when that brings in another: the merge of 3 and 6 reaches 4.
+    expect(resumeAfterCut([remove(1), { op: "merge", blocks: [3, 6] }, { op: "merge", blocks: [4, 7] }, remove(7)], 0)).toEqual({ kept: [remove(1)], from: 3 });
+  });
+
+  it("knows Gemini's errors: a reply too long for the model, and a prompt too long for its window", () => {
+    const reply = new ModelCallError("google/model", "google/model: The specified maxOutputTokens value 32000 is out of the supported range [1, 8192).", "400");
+    expect(asksForSmallerReply(reply)).toBe(true);
+    expect(windowTooSmall(reply)).toBe(false);
+    const window = new ModelCallError("google/model", "google/model: The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).", "400");
+    expect(windowTooSmall(window)).toBe(true);
+    expect(asksForSmallerReply(window)).toBe(false);
+    // And the others' still.
+    expect(windowTooSmall(new ModelCallError("a/b", "prompt is too long: 210000 tokens > 200000 maximum"))).toBe(true);
+    expect(asksForSmallerReply(new ModelCallError("a/b", "max_tokens: 32000 > 8192, which is the maximum allowed number of output tokens"))).toBe(true);
   });
 
   it("says what a reply cut off twice didn't reach, and refuses nothing twice", async () => {

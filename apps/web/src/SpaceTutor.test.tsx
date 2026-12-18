@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ChangeOffer } from "./api.ts";
-import { cachedText, CopyReads, offerWhileTyping } from "./SpaceTutor.tsx";
+import { cachedText, CopyReads, offerRead, offerWhileTyping } from "./SpaceTutor.tsx";
 
 // What the research tutor reads of the document open, said in its panel (RT1).
 
@@ -40,5 +40,25 @@ describe("the change offer while a question is typed", () => {
     expect(offerWhileTyping(offer, "Why did they remove paragraph 3?")).toBeNull();
     expect(offerWhileTyping(offer, "")).toBeNull();
     expect(offerWhileTyping(null, "please remove paragraph 3")).toBeNull();
+  });
+});
+
+// A change or a clean-up is sent on the estimate read for the words written, never on one for earlier words.
+describe("the change offer read for the words written", () => {
+  const section = { estimate: null, model: "anthropic/model", calls: 1, scope: "section 2, “Methods”", tooLong: false } as ChangeOffer;
+
+  it("isn't started on an estimate for other words than those written", () => {
+    // "clean section 2" was priced, then edited to "clean up this copy": the section's price isn't the whole copy's.
+    const last = { asked: "clean section 2", offer: section };
+    expect(offerRead(last, "clean up this copy")).toEqual({ now: false, offer: null });
+    expect(offerRead(null, "clean up this copy")).toEqual({ now: false, offer: null });
+    // Read for these words: sent on it.
+    expect(offerRead(last, "clean section 2")).toEqual({ now: true, offer: section });
+    // Read, and none to be had: known, and said.
+    expect(offerRead({ asked: "clean up this copy", offer: null }, "clean up this copy")).toEqual({ now: true, offer: null });
+  });
+
+  it("keeps the last row on screen meanwhile, so the box stays put", () => {
+    expect(offerWhileTyping(section, "clean up this copy")).toBe(section);
   });
 });
