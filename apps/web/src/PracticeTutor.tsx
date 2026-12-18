@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LuMessageCircleQuestion } from "react-icons/lu";
 import * as api from "./api.ts";
 import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
+import { stopsWithEither } from "./StopReply.tsx";
 import { TutorDrawer, type TutorSend } from "./TutorDrawer.tsx";
 
 /**
@@ -55,7 +56,7 @@ export function usePracticeTutor({
         history: o.history.filter((m) => m.text.trim()).slice(-10).map((m) => ({ role: m.role, text: m.text.slice(0, 8000) })),
       },
       onDelta,
-      leaving.current.signal,
+      stopsWithEither(leaving.current.signal, o.signal),
     );
   const node = (
     <>

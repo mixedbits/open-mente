@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { sketchHelpFor } from "../draw/sketch.ts";
-import { ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
+import { CancelledError, ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { notesPrompt } from "../notes/notes.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
 import { checkGradedReply, GRADED_RULES, NO_OUTSIDE_HELP_REPLY, SAFE_FALLBACK } from "../session/integrity.ts";
@@ -163,7 +163,6 @@ export async function askTutor(ctx: LessonContext): Promise<void> {
   // and given to the tutor as the thing being asked about.
   const question = withQuote(asked, quote);
   const history = store.tutorMessages(sessionId).slice(-10);
-  store.addTutorMessage(sessionId, "user", question);
   res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
   const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   const abort = new AbortController();
@@ -173,7 +172,13 @@ export async function askTutor(ctx: LessonContext): Promise<void> {
     // The learner's own words are read for a request to draw, not the passage they quote.
     const turn: TutorTurn = { ctx, question, quoteNote: quoteNoteFor(quote, about), sketchHelp: sketchHelpFor(asked), transcript, system, send, abort };
     const reply = await tutorReply(turn, graded);
-    store.addTutorMessage(sessionId, "assistant", reply);
+    // Stopped (Stop pressed, or the page left): nothing is kept, so no question is left without its answer.
+    if (abort.signal.aborted) throw new CancelledError();
+    // The question and its reply are kept together, or neither is.
+    store.db.tx(() => {
+      store.addTutorMessage(sessionId, "user", question);
+      store.addTutorMessage(sessionId, "assistant", reply);
+    });
     send("done", {});
   } catch (err) {
     const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : "The tutor couldn't answer.";

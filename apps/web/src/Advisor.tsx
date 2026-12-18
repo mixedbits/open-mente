@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LuCompass } from "react-icons/lu";
 import * as api from "./api.ts";
 import { PanelResizer, panelFitsBesideSidebar, useLessonPanel } from "./LessonPanel.tsx";
+import { stopsWithEither } from "./StopReply.tsx";
 import { TutorDrawer, type TutorSend } from "./TutorDrawer.tsx";
 
 /** A goal's name as a GOAL line's title is read. */
@@ -30,7 +31,7 @@ export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { stat
       ctrl.abort();
     };
   }, []);
-  const send: TutorSend = (question, onDelta) => api.askAdvisor(question, onDelta, leaving.current.signal);
+  const send: TutorSend = (question, onDelta, o) => api.askAdvisor(question, onDelta, stopsWithEither(leaving.current.signal, o.signal));
   // What it proposes and the learner already has (a goal still being studied) offers Open goal: names compared as a
   // GOAL line's are read (spaces and a closing full stop aside), as the gateway compares them.
   const started = goals.filter((g) => g.status !== "done" && !g.space).map((g) => ({ title: goalName(g.statement), slug: g.slug }));

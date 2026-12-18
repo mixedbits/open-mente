@@ -91,8 +91,17 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     const { question } = AskSchema.parse(await readJsonBody(req));
     const config = await loadConfig(home);
     if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-    const turn = await withUsage({ goalId: goal.id }, () => askGoalTutor({ streamer: deps.streamer, config }, store, goal, question));
-    sendJson(res, 200, { messages: [turn.asked, turn.reply] });
+    // Stop pressed, or the page left: the browser drops the request, and the model call stops with it.
+    const abort = new AbortController();
+    res.on("close", () => abort.abort());
+    try {
+      const turn = await withUsage({ goalId: goal.id }, () => askGoalTutor({ streamer: deps.streamer, config, signal: abort.signal }, store, goal, question));
+      sendJson(res, 200, { messages: [turn.asked, turn.reply] });
+    } catch (err) {
+      // No one is waiting for an answer, and nothing was kept.
+      if (!abort.signal.aborted) throw err;
+      res.end();
+    }
     return true;
   }
   throw new HttpError(405, "method_not_allowed", "Method not allowed.");

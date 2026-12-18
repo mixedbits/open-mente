@@ -5,6 +5,7 @@ import { GraphDrawer, NotesDrawer } from "./session/drawers.tsx";
 import { LessonRail } from "./session/LessonRail.tsx";
 import { useGoalNotes } from "./session/useGoalNotes.ts";
 import { useSidePanels } from "./session/useSidePanels.ts";
+import { stopsWithEither } from "./StopReply.tsx";
 import { TutorDrawer, type TutorSend } from "./TutorDrawer.tsx";
 
 /** The tools beside a page: shown or not, and what it says. */
@@ -58,7 +59,7 @@ export function useCheckTools({ slug, assessmentId, tutor, onOpenGoal }: {
         history: o.history.filter((m) => m.text.trim()).slice(-10).map((m) => ({ role: m.role, text: m.text.slice(0, 8000) })),
       },
       onDelta,
-      leaving.current.signal,
+      stopsWithEither(leaving.current.signal, o.signal),
     );
   const node = (
     <>

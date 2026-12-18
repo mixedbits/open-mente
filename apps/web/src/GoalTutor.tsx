@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { CostHint } from "./CostEstimate.tsx";
 import { InlineText, MathText } from "./MathText.tsx";
+import { isStopKey, SendOrStop, StoppedNote, useReplyStop } from "./StopReply.tsx";
 
 /** What a settled proposal says under its changes. */
 const SETTLED: Record<Exclude<api.RoadmapProposal["status"], "proposed">, string> = {
@@ -19,6 +20,9 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
   const [view, setView] = useState<api.GoalTutorView | null>(null);
   const [question, setQuestion] = useState("");
   const [waiting, setWaiting] = useState<string | null>(null);
+  /** The question last stopped (TS1): it stays, with no reply, until the next is asked. */
+  const [stopped, setStopped] = useState<string | null>(null);
+  const replyStop = useReplyStop();
   const [settling, setSettling] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const thread = useRef<HTMLDivElement>(null);
@@ -41,15 +45,22 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
     const q = question.trim();
     if (q.length < 2 || waiting) return;
     setWaiting(q);
+    setStopped(null);
     setQuestion("");
     setError(null);
+    const signal = replyStop.begin();
     try {
-      const turn = await api.askGoalTutor(slug, q);
+      const turn = await api.askGoalTutor(slug, q, signal);
       setView((v) => (v ? { ...v, messages: [...v.messages, ...turn] } : v));
     } catch (e) {
-      setError((e as Error).message);
-      setQuestion(q);
+      // Stopped: the question stays, with no reply; nothing of it is kept.
+      if (signal.aborted) setStopped(q);
+      else {
+        setError((e as Error).message);
+        setQuestion(q);
+      }
     } finally {
+      replyStop.finish(signal);
       setWaiting(null);
     }
   };
@@ -67,11 +78,14 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
     }
   };
   const messages = view?.messages ?? [];
+  const stopOnEscape = (e: { key: string }) => {
+    if (isStopKey(e, !!waiting)) replyStop.stop();
+  };
 
   return (
     <div className="goal-tutor">
       {/* The explanation is for a first look: once there is a conversation, the thread takes its place. */}
-      {view && messages.length === 0 && !waiting && <p className="hint">Ask about this plan, or say what should change (add or drop a concept, reorder, rename, mark something you know). Changes are proposed first; nothing changes until you apply them.</p>}
+      {view && messages.length === 0 && !waiting && !stopped && <p className="hint">Ask about this plan, or say what should change (add or drop a concept, reorder, rename, mark something you know). Changes are proposed first; nothing changes until you apply them.</p>}
       {/* (Always there, so the question stays at the foot of the panel.) */}
       <div className="goal-tutor-thread tutor-log" ref={thread}>
           {messages.map((m) => (
@@ -97,6 +111,12 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
               )}
             </div>
           ))}
+          {stopped && !waiting && (
+            <>
+              <div className="bubble user">{stopped}</div>
+              <StoppedNote />
+            </>
+          )}
           {waiting && (
             <>
               <div className="bubble user">{waiting}</div>
@@ -112,14 +132,17 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
           void ask();
         }}
       >
-        <input type="text" value={question} maxLength={2000} placeholder="Ask about your plan, or say what to change" aria-label="Your question or request for the tutor" onChange={(e) => setQuestion(e.target.value)} />
-        <button type="submit" className="btn" disabled={question.trim().length < 2 || !!waiting || !view?.ask}>Ask</button>
+        <input type="text" value={question} maxLength={2000} placeholder="Ask about your plan, or say what to change" aria-label="Your question or request for the tutor" onChange={(e) => setQuestion(e.target.value)} onKeyDown={stopOnEscape} />
+        {/* While the tutor answers, Stop takes Ask's place. */}
+        <SendOrStop busy={!!waiting} onStop={() => replyStop.stop()}>
+          <button type="submit" className="btn" disabled={question.trim().length < 2 || !view?.ask}>Ask</button>
+        </SendOrStop>
       </form>
       <div className="tutor-ask-row tutor-foot">
         {/* What a question costs, always in sight. */}
         <span className="hint">{view?.ask?.estimate && <CostHint estimate={view.ask.estimate} per="question" />}</span>
         {messages.length > 0 && (
-          <ConfirmButton className="link" ask="Clear this conversation? Changes already applied stay." yes="Clear it" onConfirm={() => void api.clearGoalTutor(slug).then(() => setView((v) => (v ? { ...v, messages: [] } : v)), (e: Error) => setError(e.message))}>
+          <ConfirmButton className="link" ask="Clear this conversation? Changes already applied stay." yes="Clear it" onConfirm={() => void api.clearGoalTutor(slug).then(() => { setView((v) => (v ? { ...v, messages: [] } : v)); setStopped(null); }, (e: Error) => setError(e.message))}>
             Start over
           </ConfirmButton>
         )}

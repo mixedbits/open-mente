@@ -26,7 +26,8 @@ export interface GoalTutorView {
 
 const goalTutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/tutor`;
 export const goalTutor = (slug: string) => call<GoalTutorView>(goalTutorPath(slug));
-export const askGoalTutor = (slug: string, question: string) => call<{ messages: GoalMessage[] }>(goalTutorPath(slug), { question }).then((r) => r.messages);
+/** `signal` stops it (Stop pressed): the gateway stops the model, and keeps nothing. */
+export const askGoalTutor = (slug: string, question: string, signal?: AbortSignal) => call<{ messages: GoalMessage[] }>(goalTutorPath(slug), { question }, signal).then((r) => r.messages);
 /** Apply the changes a reply proposed, or put them aside. No model is called. */
 export const settleRoadmapProposal = (slug: string, messageId: number, what: "apply" | "discard") => call<{ message: GoalMessage }>(`${goalTutorPath(slug)}/${messageId}/${what}`, {}).then((r) => r.message);
 export const clearGoalTutor = (slug: string) => sendAs<{ messages: GoalMessage[] }>("DELETE", goalTutorPath(slug), {}).then((r) => r.messages);

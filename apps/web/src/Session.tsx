@@ -634,7 +634,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         <TutorDrawer
           formulas={writesFormulas(session)}
           initial={session.messages}
-          send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, undefined, o.graded, o.onChecking, o.quote, o.problem, o.graph)}
+          send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, o.signal, o.graded, o.onChecking, o.quote, o.problem, o.graph)}
           concept={bp?.focus?.title ?? null}
           slug={slug}
           onGoalStarted={onGoalStarted}
