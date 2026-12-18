@@ -71,6 +71,35 @@ export function undoChange(store: Store, sourceId: number, version: string): Sna
   });
 }
 
+/**
+ * Put back the copy as it was first read, before any change (RT3): one step, when it is still the copy `version`
+ * names. Every change is let go of; the original stays as it is.
+ */
+export function undoAllChanges(store: Store, sourceId: number, version: string): Snapshot {
+  return store.db.tx(() => {
+    const snapshot = currentCopy(store, sourceId);
+    if (copyVersion(snapshot.blocks) !== version) throw new StateError("conflict", "Changed elsewhere; reload to see it.");
+    const first = store.db.get<{ before: string }>("SELECT before FROM snapshot_changes WHERE source_id = ? ORDER BY id LIMIT 1", sourceId);
+    if (!first) throw new StateError("conflict", "This copy has no change to undo.");
+    putBlocks(store, sourceId, snapshot.blocks, JSON.parse(first.before) as Block[]);
+    store.db.run("DELETE FROM snapshot_changes WHERE source_id = ?", sourceId);
+    return getSnapshot(store, sourceId)!;
+  });
+}
+
+/** A change as kept: the copy before it, and its operations as made. */
+export interface PastChange {
+  before: Block[];
+  ops: ChangeOp[];
+}
+
+/** The changes made to a copy, oldest first, each with the copy before it: the first one's is the copy as first read. */
+export function copyHistory(store: Store, sourceId: number): PastChange[] {
+  return store.db
+    .all<{ ops: string; before: string }>("SELECT ops, before FROM snapshot_changes WHERE source_id = ? ORDER BY id", sourceId)
+    .map((r) => ({ before: JSON.parse(r.before) as Block[], ops: ChangeOpSchema.array().parse(JSON.parse(r.ops)) }));
+}
+
 function currentCopy(store: Store, sourceId: number): Snapshot {
   const snapshot = getSnapshot(store, sourceId);
   if (!snapshot) throw new StateError("not_found", "This resource has no saved copy.");

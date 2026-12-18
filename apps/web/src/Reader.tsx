@@ -11,6 +11,7 @@ import { OriginalPage, type PageNote } from "./OriginalPage.tsx";
 import { keepFullWidth, keepOpeningAs, lettersOfCopy, opensAsOriginal, opensFullWidth, quoteForFrame, sectionQuotes, wordsInCopy, type WindowPlace } from "./originalPage.ts";
 import { blockHolds, blockOfHighlight, ReaderTable, spanInTable } from "./ReaderTable.tsx";
 import { ChangesLine, FixText } from "./FixText.tsx";
+import { ChangeMark, ChangesList, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
 import { costText, modelsText } from "./CostEstimate.tsx";
 import type { CopyState, Estimate, Note, NoteSummary, Snapshot } from "./api.ts";
 
@@ -165,6 +166,11 @@ function blockInView(article: HTMLElement | null): number | null {
   return at >= 0 ? at : null;
 }
 
+/** A copy's changes as the reader keeps them: none yet. */
+const NO_CHANGES: CopyState = { changes: [], version: null, marks: [], found: [] };
+/** The copy's state alone, from a reply that carries more (the copy, offers). */
+const stateOf = ({ changes, version, marks, found }: CopyState): CopyState => ({ changes, version, marks, found });
+
 /**
  * The reader (RD1): a resource's saved copy, to read and highlight in. A highlight becomes a quote
  * card in the goal's notebook, linked to this resource; the gateway keeps it only if the passage is
@@ -172,10 +178,12 @@ function blockInView(article: HTMLElement | null): number | null {
  */
 export function Reader({
   sourceId,
-  find = null,
+  find: findAsked = null,
   goto = null,
   embedded = false,
   marksVersion = 0,
+  copyChanged = 0,
+  onCopyChanged,
   onNoted,
   onAsk,
   askCost = null,
@@ -193,6 +201,10 @@ export function Reader({
   embedded?: boolean;
   /** Changes when the notebook changed outside the reader: the marks are read again. */
   marksVersion?: number;
+  /** Changes when the copy was changed outside the reader (a change asked for in the conversation, RT3): it is read again. */
+  copyChanged?: number;
+  /** The copy was changed here (made, or undone). */
+  onCopyChanged?: () => void;
   /** A highlight was added. */
   onNoted?: () => void;
   /** In a space: take the selected passage to the tutor, to ask about it or to have it explained simply. */
@@ -213,8 +225,18 @@ export function Reader({
   /** A selection, with the blocks of the copy it is in (none on the original). */
   const [pick, setPick] = useState<{ text: string; x: number; y: number; top: number; bottom: number; blocks?: { from: number; to: number } | null } | null>(null);
   /** The changes made to the copy (RT2), and, in a research space, what Fix the text costs. */
-  const [copyState, setCopyState] = useState<CopyState>({ changes: [], version: null });
+  const [copyState, setCopyState] = useState<CopyState>(NO_CHANGES);
   const changes = copyState.changes;
+  /** The list of the copy's changes is open (RT3). */
+  const [listing, setListing] = useState(false);
+  /** The highlights as the changed copy has them: found again at their words now, or kept apart when their passage was taken out (RT3). */
+  const now = useMemo(() => highlightsNow(highlights, copyState.found), [highlights, copyState.found]);
+  /** A passage to point out: a highlight's is looked for at its words now, when a change made it be found again. */
+  const find = (() => {
+    const note = findAsked === null ? undefined : highlights.find((n) => n.quote === findAsked);
+    const again = note ? copyState.found.find((f) => f.noteId === note.id) : undefined;
+    return again?.quote ?? findAsked;
+  })();
   const [fixOffer, setFixOffer] = useState<{ estimate: Estimate | null } | null>(null);
   /** A selection being fixed: its dialog stays open while the page scrolls or the selection goes. */
   const [fixing, setFixing] = useState<{ range: { from: number; to: number }; quote: string; x: number; top: number; bottom: number } | null>(null);
@@ -265,7 +287,7 @@ export function Reader({
       .getCopyChanges(sourceId)
       .then((c) => {
         if (!live) return;
-        setCopyState({ changes: c.changes, version: c.version });
+        setCopyState(stateOf(c));
         setFixOffer(c.fix);
       })
       .catch(() => {});
@@ -359,6 +381,21 @@ export function Reader({
   useEffect(() => {
     if (marksVersion && data) void readHighlights(data.source.goalSlug);
   }, [marksVersion]);
+  // Changed outside the reader: the copy and its changes are read again, where the learner is.
+  useEffect(() => {
+    if (!copyChanged) return;
+    let live = true;
+    Promise.all([api.getSnapshot(sourceId), api.getCopyChanges(sourceId)])
+      .then(([d, c]) => {
+        if (!live) return;
+        setData(d);
+        setCopyState(stateOf(c));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [copyChanged]);
   useEffect(() => {
     if (!said) return;
     const t = setTimeout(() => setSaid(null), 6000);
@@ -371,15 +408,15 @@ export function Reader({
   const noteMarks = useNoteMarks(
     body,
     // A passage highlighted in this copy (it has its anchor) is reported when it can't be found any more.
-    highlights.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor })),
+    now.marked.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor })),
     { paint: false, onOpen: (noteId) => (onOpenNote ? onOpenNote(noteId) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId, openSeq: n.openSeq + 1 }))), version: copyVersion },
   );
 
   // The original (OV3): its notes and what to go to, in the words its frame looks for.
   const copy = useMemo(() => lettersOfCopy(data?.snapshot.blocks ?? []), [data]);
   const pageNotes = useMemo(
-    () => highlights.map((n): PageNote => ({ id: n.id, quote: quoteForFrame(copy, n.quote ?? ""), words: n.origin?.by === "tutor" ? "" : n.text.trim() })),
-    [highlights, copy],
+    () => now.marked.map((n): PageNote => ({ id: n.id, quote: quoteForFrame(copy, n.quote ?? ""), words: n.origin?.by === "tutor" ? "" : n.text.trim() })),
+    [now, copy],
   );
   const goesTo = (() => {
     if (askedNote) return { quotes: [askedNote.quote], seq: askedNote.seq };
@@ -430,19 +467,22 @@ export function Reader({
   /** Make it was clicked: the copy as changed. */
   function changed(snapshot: Snapshot, state: CopyState) {
     setData((d) => (d ? { ...d, snapshot } : d));
-    setCopyState({ changes: state.changes, version: state.version });
+    setCopyState(stateOf(state));
     setFixing(null);
     setLastAdded(null);
     setSaid({ ok: true, text: "Your copy is changed", undo: true });
+    onCopyChanged?.();
   }
-  async function undo() {
+  /** Undo the last change, or, with `all`, every change (RT3): the copy as first read. */
+  async function undo(all = false) {
     if (!data || undoing || !copyState.version) return;
     setUndoing(true);
     try {
-      const back = await api.undoCopyChange(data.source.id, copyState.version);
+      const back = all ? await api.undoAllCopyChanges(data.source.id, copyState.version) : await api.undoCopyChange(data.source.id, copyState.version);
       setData((d) => (d ? { ...d, snapshot: back.snapshot } : d));
-      setCopyState({ changes: back.changes, version: back.version });
-      setSaid({ ok: true, text: "Change undone" });
+      setCopyState(stateOf(back));
+      setSaid({ ok: true, text: all ? "All changes undone: the copy is as first read" : "Change undone" });
+      onCopyChanged?.();
     } catch (e) {
       setSaid({ ok: false, text: (e as Error).message });
     } finally {
@@ -458,7 +498,7 @@ export function Reader({
       setData(await api.getSnapshot(data.source.id));
       // A new copy starts without the old one's changes.
       const fresh = await api.getCopyChanges(data.source.id);
-      setCopyState({ changes: fresh.changes, version: fresh.version });
+      setCopyState(stateOf(fresh));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -475,9 +515,17 @@ export function Reader({
     );
   }
   const { source, snapshot } = data;
-  const marks = placeMarks(snapshot.blocks, highlights);
+  const marks = placeMarks(snapshot.blocks, now.marked);
+  const changeMarks = marksByBlock(copyState.marks);
+  /** A changed block's mark in the margin, with what it read before (RT3). */
+  const changeMark = (i: number) => (changeMarks.has(i) ? <ChangeMark before={changeMarks.get(i)!} /> : null);
   const when = published(snapshot.published);
-  const at = (i: number) => (i === found && !(goto && goto.block !== null) ? "reader-found" : undefined);
+  const at = (i: number) => {
+    const names: string[] = [];
+    if (i === found && !(goto && goto.block !== null)) names.push("reader-found");
+    if (changeMarks.has(i)) names.push("reader-changed");
+    return names.length ? names.join(" ") : undefined;
+  };
   return (
     <section className={`page reader ${notes.open ? "with-notes" : ""} ${original ? "as-original" : ""} ${original && fullWidth ? "full-width" : ""}`}>
       <div className="page-head">
@@ -505,8 +553,10 @@ export function Reader({
             <ConfirmButton className="link" disabled={busy} skip={snapshot.via !== "paste"} ask="Replace the text you pasted with a copy downloaded from the link?" yes="Replace it" onConfirm={() => void refresh()}>{busy ? "Saving a new copy…" : "Save a new copy"}</ConfirmButton>
           )}
           {!snapshot.original && snapshot.via === "link" && " Save a new copy to see the page as it looks."}
-          <ChangesLine changes={changes} busy={undoing} onUndo={() => void undo()} />
+          <ChangesLine changes={changes} busy={undoing} onUndo={() => void undo()} onList={() => setListing((l) => !l)} />
         </p>
+        {listing && <ChangesList changes={changes} busy={undoing} onUndo={() => void undo()} onUndoAll={() => void undo(true)} onClose={() => setListing(false)} />}
+        <TakenOutHighlights highlights={now.takenOut} />
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       {original && (
@@ -528,11 +578,17 @@ export function Reader({
       )}
       <div className="panel reader-body" ref={body} hidden={original}>
         {snapshot.blocks.map((b, i) => {
-          if (b.type === "table") return <ReaderTable key={i} className={at(i)} block={b} spans={marks.get(i)} render={(text, spans) => rendered({ ...b, text }, spans)} />;
-          const text = rendered(b, marks.get(i));
+          if (b.type === "table") return <ReaderTable key={i} className={at(i)} block={b} spans={marks.get(i)} mark={changeMark(i)} render={(text, spans) => rendered({ ...b, text }, spans)} />;
+          const text = (
+            <>
+              {changeMark(i)}
+              {rendered(b, marks.get(i))}
+            </>
+          );
           if (b.type === "figure") {
             return (
               <figure key={i} className={at(i)}>
+                {changeMark(i)}
                 {b.image !== undefined && <img src={api.snapshotImageUrl(source.id, b.image, snapshot.retrievedAt)} alt={b.text || "Figure"} loading="lazy" />}
                 {b.text && <figcaption className="muted">{b.text}</figcaption>}
               </figure>
@@ -540,7 +596,7 @@ export function Reader({
           }
           if (b.type === "heading") return <h2 key={i} className={at(i)}>{text}</h2>;
           if (b.type === "quote") return <blockquote key={i} className={at(i)}>{text}</blockquote>;
-          if (b.type === "code") return <pre key={i} className={at(i)}>{rendered(b, marks.get(i), false)}</pre>;
+          if (b.type === "code") return <pre key={i} className={at(i)}>{changeMark(i)}{rendered(b, marks.get(i), false)}</pre>;
           if (b.type === "item") return <p key={i} className={`reader-item ${at(i) ?? ""}`}>{text}</p>;
           return <p key={i} className={at(i)}>{text}</p>;
         })}
@@ -643,6 +699,7 @@ export function Reader({
               footer
               onChanged={() => data && void readHighlights(data.source.goalSlug)}
               notFound={new Set(noteMarks.missing)}
+              takenOut={new Set(now.takenOut.map((n) => n.id))}
               onShow={(note) => {
                 // A passage of this copy: brought into view here.
                 if (original && note.quote && note.origin?.kind === "resource" && note.origin.resourceId === data?.source.id) {

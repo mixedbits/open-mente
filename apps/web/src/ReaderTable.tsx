@@ -73,7 +73,20 @@ export function blockOfHighlight(blocks: SnapshotBlock[], quote: string, anchor:
 type Span = [number, number];
 
 /** The table itself. `spans`: the marked places in its texts. `render`: a text with its marks, its formulas typeset. */
-export function ReaderTable({ block, spans = [], className = "", render }: { block: SnapshotBlock; spans?: Span[]; className?: string; render: (text: string, spans: Span[]) => ReactNode }) {
+export function ReaderTable({
+  block,
+  spans = [],
+  className = "",
+  mark = null,
+  render,
+}: {
+  block: SnapshotBlock;
+  spans?: Span[];
+  className?: string;
+  /** A mark in the margin, when a change touched the table (RT3). */
+  mark?: ReactNode;
+  render: (text: string, spans: Span[]) => ReactNode;
+}) {
   let next = 0;
   /** The next of the table's texts, with the part of each mark that is in it. */
   const shown = (text: string) => {
@@ -84,6 +97,7 @@ export function ReaderTable({ block, spans = [], className = "", render }: { blo
   const caption = shown(block.caption ?? "");
   return (
     <div className={`reader-table ${className}`}>
+      {mark}
       <table>
         {block.caption && <caption>{caption}</caption>}
         <tbody>

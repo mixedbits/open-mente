@@ -106,6 +106,8 @@ export function SpaceRoom({
   const readingBlock = () => (reading.current && reading.current.sourceId === sourceId ? reading.current.block : null);
   /** What a question about the document open costs (RT1), for the tutor and for "Explain simply". */
   const { ask, refreshAsk } = useSpaceAsk(goal.slug, sourceId);
+  /** Counts changes made to the document open from the conversation (RT3): the reader reads it again. */
+  const [copyChanged, setCopyChanged] = useState(0);
   const askEstimate = ask?.estimate ?? view?.ask?.estimate ?? null;
 
   const load = () =>
@@ -215,6 +217,9 @@ export function SpaceRoom({
               find={place.find}
               goto={place.seq ? { block: place.block, seq: place.seq } : null}
               marksVersion={notes.marks}
+              copyChanged={copyChanged}
+              // A changed copy starts the tutor's prompt afresh: what a question costs is read again.
+              onCopyChanged={refreshAsk}
               embedded
               onNoted={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
               askCost={askEstimate ? costText(askEstimate) : null}
@@ -263,6 +268,10 @@ export function SpaceRoom({
                 onGoalStarted();
               }}
               onOpenGoal={onOpenGoal}
+              onCopyChanged={() => {
+                setCopyChanged((n) => n + 1);
+                refreshAsk();
+              }}
             />
           </div>
           {/* Read when it is first looked at (and again when a goal was started in the conversation), then kept: a recommendation being made isn't lost by looking at another tab. */}

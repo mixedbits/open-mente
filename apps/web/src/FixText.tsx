@@ -41,31 +41,48 @@ function BlockText({ block }: { block: SnapshotBlock }) {
   return <p className="fix-block">{block.text}</p>;
 }
 
+/** How many lines of what a proposal makes are listed before the rest are folded away (a request of the whole copy can make hundreds). */
+const MADE_SHOWN = 8;
+
 /** The proposal: the tutor's words, the change before and after, and what was refused. Make it only when there is something to make. */
 export function FixProposalView({ proposal, busy, onMake, onClose }: { proposal: FixProposal; busy: boolean; onMake: () => void; onClose: () => void }) {
   const refused = proposal.outcomes.filter((o) => o.refused !== null);
   const made = proposal.outcomes.filter((o) => o.refused === null);
   const hasChange = proposal.ops.length > 0;
+  // A change asked for in the conversation (RT3) comes as its changed passages; one on a selection as the selection.
+  const parts = proposal.parts ?? [{ before: proposal.before, after: proposal.after }];
+  const folded = made.slice(MADE_SHOWN);
   return (
     <div className="fix-proposal">
       <p>{proposal.reason}</p>
       {hasChange && (
         <>
           <strong>A change for your copy</strong>
-          <p className="hint">{changeSummary(proposal)}.</p>
+          <p className="hint">{proposal.summary || changeSummary(proposal)}{proposal.scope ? `, asked of ${proposal.scope}` : ""}.</p>
           <ul className="fix-lines">
-            {made.map((o, i) => <li key={i}>{o.line}</li>)}
+            {made.slice(0, MADE_SHOWN).map((o, i) => <li key={i}>{o.line}</li>)}
+            {folded.length > 0 && (
+              <li>
+                <details>
+                  <summary>{folded.length === 1 ? "1 more" : `${folded.length} more`}</summary>
+                  <ul>{folded.map((o, i) => <li key={i}>{o.line}</li>)}</ul>
+                </details>
+              </li>
+            )}
           </ul>
-          <div className="fix-compare">
-            <section aria-label="Before">
-              <span className="hint">Before</span>
-              {proposal.before.map((b, i) => <BlockText key={i} block={b} />)}
-            </section>
-            <section aria-label="After">
-              <span className="hint">After</span>
-              {proposal.after.map((b, i) => <BlockText key={i} block={b} />)}
-            </section>
-          </div>
+          {parts.map((part, k) => (
+            <div key={k} className="fix-compare">
+              <section aria-label="Before">
+                <span className="hint">Before</span>
+                {part.before.map((b, i) => <BlockText key={i} block={b} />)}
+              </section>
+              <section aria-label="After">
+                <span className="hint">After</span>
+                {part.after.map((b, i) => <BlockText key={i} block={b} />)}
+                {part.after.length === 0 && <p className="fix-block hint">(taken out)</p>}
+              </section>
+            </div>
+          ))}
           {proposal.taken.length > 0 && (
             <p className="hint">Taken out: {proposal.taken.map((t) => `“${t}”`).join(", ")}</p>
           )}
@@ -90,14 +107,20 @@ export function FixProposalView({ proposal, busy, onMake, onClose }: { proposal:
   );
 }
 
-/** The copy's changes, in a line, with Undo for the last. Nothing when there are none. */
-export function ChangesLine({ changes, busy, onUndo }: { changes: CopyState["changes"]; busy: boolean; onUndo: () => void }) {
+/** The copy's changes, in a line, with Undo for the last and, with `onList`, a way to their list (RT3). Nothing when there are none. */
+export function ChangesLine({ changes, busy, onUndo, onList }: { changes: CopyState["changes"]; busy: boolean; onUndo: () => void; onList?: () => void }) {
   if (!changes.length) return null;
   const last = changes[changes.length - 1]!;
   return (
     <span className="copy-changes" title={last.lines.join("\n")}>
       {" "}{changes.length === 1 ? "1 change" : `${changes.length} changes`} made to it.{" "}
       <button type="button" className="link" disabled={busy} onClick={onUndo}>{busy ? "Undoing…" : "Undo"}</button>
+      {onList && (
+        <>
+          {" · "}
+          <button type="button" className="link" onClick={onList}>See them</button>
+        </>
+      )}
     </span>
   );
 }
