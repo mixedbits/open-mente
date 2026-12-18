@@ -63,6 +63,8 @@ export interface SpaceMessage {
   drawing?: string | null;
   /** For a reply: a sketch the tutor drew under it when asked for a picture (SK2), as the lines of a block. */
   sketch?: string | null;
+  /** For a reply: true when it had a sketch that couldn't be read (SK9). */
+  sketchLost?: boolean;
   /** For a reply: the term it defines (a few selected words, explained). Shown as a definition. */
   term: string | null;
   /** The document that term was selected in. */

@@ -44,6 +44,13 @@ export function SketchBlock({ block }: { block: string }) {
   return <ExpandableSketch key={block} block={block} scene={scene} />;
 }
 
+/** The sketch under a research tutor's reply (SK2): drawn, or the note that it couldn't be when the reply's sketch was lost (SK9). */
+export function ReplySketch({ sketch, lost }: { sketch: string | null; lost: boolean }) {
+  if (sketch) return <SketchBlock block={sketch} />;
+  if (lost) return <p className="sketch-failed muted">{SKETCH_FAILED}</p>;
+  return null;
+}
+
 /** A sketch set moving, with Expand: the same sketch, large, in a dialog (SK8). Focus goes back to Expand when it closes. */
 function ExpandableSketch({ block, scene }: { block: string; scene: Scene }) {
   const [opener, setOpener] = useState<HTMLElement | null>(null);

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { SKETCH_HELP_TOKENS, sketchHelpFor } from "../draw/sketch.ts";
 import { keepSpaceSketch } from "../draw/sketchbook.ts";
+import { readReplyEnd, sketchInSentence } from "./reply-end.ts";
 import { namedWorksIn, type NamedWork } from "../session/suggested.ts";
 import { getSnapshot, quoteFrom, quoteInSnapshot, quoteInText } from "../library/reader.ts";
 import { addNote, goalNotebook, KEEP_ANSWER_SCORE, notesPrompt, textDoc, updateNote } from "../notes/notes.ts";
@@ -10,7 +11,7 @@ import { copyTokenLimit, namedSections, noteCached, sectionAt, sectionPart, toke
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
 import { CancelledError, chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
-import { escapeControlCharsInStrings, extractJson } from "../planner/draft.ts";
+import { escapeControlCharsInStrings } from "../planner/draft.ts";
 import { withUsage } from "../usage/scope.ts";
 import { SentenceScanner } from "./scanner.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
@@ -63,6 +64,8 @@ export interface SpaceMessage {
   drawing: string | null;
   /** For a reply: a sketch the tutor drew under it when asked for a picture (SK2), as the lines of a block. */
   sketch: string | null;
+  /** For a reply: true when it had a sketch that couldn't be read (SK9); shown as a picture that couldn't be drawn. */
+  sketchLost: boolean;
   /** For a reply: the term it defines, when the learner selected a few words and asked to have them explained (D71). Shown as a definition. */
   term: string | null;
   /** The document that term was selected in. */
@@ -93,10 +96,10 @@ export interface SuggestedGoal {
 }
 
 type Row = { id: number; role: "user" | "tutor"; text: string; quote: string | null; data: string | null; created_at: string };
-type Data = { sentences: TutorSentence[]; dropped: number; goals?: SuggestedGoal[]; artworks?: NamedWork[]; drawing?: string; sketch?: string; term?: string; termSourceId?: number; check?: UnderstandingCheck };
+type Data = { sentences: TutorSentence[]; dropped: number; goals?: SuggestedGoal[]; artworks?: NamedWork[]; drawing?: string; sketch?: string; sketchLost?: true; term?: string; termSourceId?: number; check?: UnderstandingCheck };
 const message = (r: Row): SpaceMessage => {
   const data = r.data ? (JSON.parse(r.data) as Data) : null;
-  return { id: r.id, role: r.role, text: r.text, quote: r.quote, sentences: data?.sentences ?? null, dropped: data?.dropped ?? 0, goals: data?.goals ?? [], artworks: data?.artworks ?? [], drawing: data?.drawing ?? null, sketch: data?.sketch ?? null, term: data?.term ?? null, termSourceId: data?.termSourceId ?? null, check: data?.check ?? null, createdAt: r.created_at };
+  return { id: r.id, role: r.role, text: r.text, quote: r.quote, sentences: data?.sentences ?? null, dropped: data?.dropped ?? 0, goals: data?.goals ?? [], artworks: data?.artworks ?? [], drawing: data?.drawing ?? null, sketch: data?.sketch ?? null, sketchLost: data?.sketchLost === true, term: data?.term ?? null, termSourceId: data?.termSourceId ?? null, check: data?.check ?? null, createdAt: r.created_at };
 };
 
 /** The conversation with the tutor in a space, oldest first. */
@@ -118,12 +121,6 @@ function add(store: Store, goalId: string, role: Row["role"], text: string, quot
 
 const MAX_SENTENCES = 12;
 
-/** A sketch's lines without the fence a model may still put around them ("```sketch" first, "```" last). */
-function unfenced(lines: string): string {
-  const opened = lines.replace(/^```sketch[ \t]*\n/i, "");
-  const closed = opened.replace(/\n?```$/, "");
-  return closed.trim();
-}
 const SentenceSchema = z.object({ text: z.string().trim().min(1).max(700), passage: z.number().int().nullish(), quote: z.string().trim().max(600).nullish() });
 const ReplySchema = z.object({
   sentences: z.array(SentenceSchema).min(1).max(MAX_SENTENCES),
@@ -132,12 +129,14 @@ const ReplySchema = z.object({
   artworks: z.unknown().optional().transform(namedWorksIn),
   /** Vectors to draw under the reply (X2): the lines of a `vectors` block, as text. */
   drawing: z.string().trim().max(1500).nullish().catch(null),
-  /** A sketch to draw under the reply, when the learner asked for a picture (SK2): the lines of a `sketch` block, as text. */
-  sketch: z.string().trim().max(8000).transform(unfenced).nullish().catch(null),
 });
 
-/** Where this tutor puts a picture it is asked for (SK2): it replies in JSON, a sentence at a time. */
-const SKETCH_PLACEMENT = 'Here the picture isn\'t put in a sentence: the reply also has "sketch", a string with the block\'s lines (without the fence), joined by \\n.';
+/**
+ * Where this tutor puts a picture it is asked for (SK2): it replies in JSON, a sentence at a time, so the block goes
+ * after the JSON's block, as written in any other tutor's text (SK9). Not in a JSON string: there every quote and line
+ * of it must be escaped, and one that isn't loses the reply's goals and artworks with it.
+ */
+const SKETCH_PLACEMENT = "Here the picture isn't put in a sentence: write the JSON's block first, then the sketch block, on lines of its own after it.";
 
 const SYSTEM = `You are a tutor sitting beside a learner who is reading a document. You are given numbered passages from it: the whole of it, section by section after its map, or, for a long document, its map and the parts picked for the question (sometimes one the learner selected); then the conversation so far, and their question. Help them understand the document.
 
@@ -419,22 +418,28 @@ export async function askTutor(
   }
   // The copies are now in the model's cache, if it reported so: the next question's estimate says it.
   if (prompt.copy.reads === "whole") noteCached(stream.ref, prompt.copy.prefix, stream.usage, writesCache(stream.ref, deps.config));
-  let value: { goals?: unknown[] | null; artworks?: NamedWork[]; drawing?: string | null; sketch?: string | null } = {};
+  let replyText = stream.text;
+  let stopReason = stream.stopReason;
   if (taken === 0) {
     // Nothing usable came through as it streamed (the reply wasn't in the asked-for shape): nothing
     // has been shown, so it is asked for again whole, as before.
-    const whole = (await jsonCall(deps, "tutor", "tutor", SYSTEM, prompt.user, ReplySchema, { maxTokens: REPLY_TOKENS })).value;
-    for (const s of whole.sentences) take(s);
-    value = whole;
-  } else {
-    // The goals and artworks come after the sentences; if the reply's end can't be read, there are none.
-    try {
-      const whole = extractJson(stream.text) as { goals?: unknown; artworks?: unknown; drawing?: unknown; sketch?: unknown };
-      value = { goals: ReplySchema.shape.goals.parse(whole.goals), artworks: namedWorksIn(whole.artworks), drawing: ReplySchema.shape.drawing.parse(whole.drawing), sketch: ReplySchema.shape.sketch.parse(whole.sketch) };
-    } catch {
-      value = {};
-    }
+    const whole = await jsonCall(deps, "tutor", "tutor", SYSTEM, prompt.user, ReplySchema, { maxTokens: REPLY_TOKENS });
+    for (const s of whole.value.sentences) take(s);
+    replyText = whole.text;
+    stopReason = undefined;
   }
+  // The goals, artworks, vectors and sketch come after the sentences; each that can't be read is left out on its own.
+  const end = readReplyEnd(replyText);
+  const replySize = `${replyText.length} characters, ${stopReason ?? "no stop reason"}`;
+  if (end.readByField) console.debug(`space tutor: the reply's JSON didn't parse whole (${replySize}); its fields were read one at a time`);
+  const value = { goals: ReplySchema.shape.goals.parse(end.goals), artworks: namedWorksIn(end.artworks), drawing: ReplySchema.shape.drawing.parse(end.drawing) };
+  // The sketch: from its field, else a block written in a sentence, else the block after the JSON (as asked).
+  let sketch = end.fieldSketch;
+  if (!sketch) sketch = takeSketchFromSentences(sentences);
+  if (!sketch) sketch = end.blockSketch;
+  // One the reply has a sign of but that couldn't be read is shown as a picture that couldn't be drawn.
+  const sketchLost = !sketch && end.sketchProblem !== null;
+  if (sketchLost) console.debug(`space tutor: sketch lost: ${end.sketchProblem} (reply ${replySize})`);
   // Suggested goals: each a short name, no repeats.
   const goals: { title: string; why: string }[] = [];
   for (const g of value.goals ?? []) {
@@ -449,8 +454,23 @@ export async function askTutor(
   // Both turns are kept together, or neither: a question whose answer failed isn't left hanging in the conversation.
   return store.db.tx(() => ({
     asked: add(store, goal.id, "user", question, selection?.text ?? null, null),
-    reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped, ...(goals.length ? { goals } : {}), ...(value.artworks?.length ? { artworks: value.artworks } : {}), ...(value.drawing ? { drawing: value.drawing } : {}), ...(value.sketch ? { sketch: value.sketch } : {}), ...(term && selection && input.explain ? { term, termSourceId: selection.sourceId } : {}) }),
+    reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped, ...(goals.length ? { goals } : {}), ...(value.artworks?.length ? { artworks: value.artworks } : {}), ...(value.drawing ? { drawing: value.drawing } : {}), ...(sketch ? { sketch } : {}), ...(sketchLost ? { sketchLost: true } : {}), ...(term && selection && input.explain ? { term, termSourceId: selection.sourceId } : {}) }),
   }));
+}
+
+/**
+ * A sketch the model wrote inside a sentence instead (SK9): taken out of the sentence, which keeps the rest of its
+ * words (or is left out, when it had none).
+ */
+function takeSketchFromSentences(sentences: TutorSentence[]): string | null {
+  for (const [i, s] of sentences.entries()) {
+    const found = sketchInSentence(s.text);
+    if (!found) continue;
+    if (found.rest) sentences[i] = { ...s, text: found.rest };
+    else sentences.splice(i, 1);
+    return found.sketch;
+  }
+  return null;
 }
 
 /** How much of an explanation given back is read. */

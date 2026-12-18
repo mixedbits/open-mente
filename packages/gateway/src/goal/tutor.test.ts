@@ -57,7 +57,9 @@ beforeEach(async () => {
         const content = ctx.messages[0]!.content;
         prompts.push(typeof content === "string" ? content : "");
         systems.push(ctx.systemPrompt ?? "");
-        yield { type: "text_delta", delta: "```json\n" + JSON.stringify(replies.shift() ?? { reply: "Nothing queued." }) + "\n```" };
+        // A test can queue the reply's whole text as a string.
+        const reply = replies.shift() ?? { reply: "Nothing queued." };
+        yield { type: "text_delta", delta: typeof reply === "string" ? reply : "```json\n" + JSON.stringify(reply) + "\n```" };
         yield { type: "done", reason: "stop" };
       })(),
   };
@@ -100,6 +102,14 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(prompts[1]).toMatch(/Can you sketch how they fit together\?\n>>>\n\n\(If a picture would help answer this, you can draw one:/);
     expect(prompts[1]).toContain(SKETCH_HELP);
     expect(messages[1].text).toContain("```sketch\n" + sketch);
+  });
+
+  it("keeps a sketch block written after its JSON, as asked, in its reply (SK9)", async () => {
+    const sketch = 'a = rect "Vectors"\nb = rect "Matrices"\nrow a b\na -> b';
+    replies.push("```json\n" + JSON.stringify({ reply: "They build on each other.", changes: [] }) + "\n```\n\n```sketch\n" + sketch + "\n```");
+    const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Can you sketch how they fit together?" })).json();
+    expect(prompts[0]).toContain("write the JSON's block first, then the sketch block");
+    expect(messages[1].text).toBe("They build on each other.\n\n```sketch\n" + sketch + "\n```");
   });
 
   it("counts the recent turns in what a question costs, as they go with it", async () => {

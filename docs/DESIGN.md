@@ -1766,6 +1766,14 @@ one line that change the same item are merged into one track, their changes adde
 turns), since the browser would otherwise let the later one win. What is first shown by `draw` or `fade in` is hidden
 until then, whatever its step.
 
+**Where a tutor writes it:** a fenced `sketch` block in its text. The research and goal tutors reply in JSON, so
+their block goes after the JSON's block, not in a JSON string, where every quote and line would need escaping and one
+that wasn't would lose the reply's other fields (SK9). A research reply's end is read forgivingly
+(`space/reply-end.ts`): the `sketch` field as a string or a list of lines, a block in a sentence or outside the JSON,
+JSON read a top-level field at a time when it doesn't parse whole. A sketch with a structural sign that couldn't be
+read (a block left open, a field of the wrong kind or too long, unparsable JSON with a `sketch` key) is marked lost
+and shown as a picture that couldn't be drawn; the reply's words alone never mark one.
+
 **Pure where it can be:** `read` and `still` need no page, so the gateway can keep the still SVG and its words for
 the phone, paper and saved replies; `mount` takes an element and needs no framework.
 

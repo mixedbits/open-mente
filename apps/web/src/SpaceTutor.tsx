@@ -9,7 +9,7 @@ import { CostHint, costText, modelsText } from "./CostEstimate.tsx";
 import { FixProposalView } from "./FixText.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { InlineText } from "./MathText.tsx";
-import { SketchBlock } from "./SketchFigure.tsx";
+import { ReplySketch } from "./SketchFigure.tsx";
 import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 
@@ -403,7 +403,7 @@ export function SpaceTutor({
                 {/* Vectors the tutor asked to have drawn (X2). */}
                 {m.drawing && parseVectors(m.drawing) && <VectorDiagram spec={parseVectors(m.drawing)!} />}
                 {/* A sketch the tutor drew when asked for a picture (SK2). */}
-                {m.sketch && <SketchBlock block={m.sketch} />}
+                <ReplySketch sketch={m.sketch ?? null} lost={m.sketchLost === true} />
                 <SuggestedGoals
                   fromSlug={slug}
                   goals={m.goals}
