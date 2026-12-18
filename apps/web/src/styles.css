@@ -309,6 +309,8 @@ dialog.modal:has(.prompt-editor) { width: min(900px, calc(100vw - 32px)); max-wi
 .prompt-kind-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: left; cursor: pointer; }
 .prompt-kind-row.open { border-color: var(--accent); }
 .prompt-kind-name { display: grid; gap: 2px; }
+/* The tag stays on one line however long the description beside it. */
+.prompt-kind-row .badge { flex-shrink: 0; white-space: nowrap; }
 .prompt-kind-body { display: grid; gap: 10px; padding: 0 4px 8px; }
 .prompt-kind-body .hint { margin: 0; }
 .prompt-form { padding: 6px 8px; border-left: 3px solid var(--accent); border-radius: 6px; background: var(--accent-soft); }

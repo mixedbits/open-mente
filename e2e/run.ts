@@ -458,11 +458,12 @@ async function pxPromptSettings(page: Page) {
     const tag = (await kind(name).locator(".prompt-kind-row .badge").innerText()).trim();
     if (tag !== "The app's, always") throw new Error(`${name} should be the app's, always: ${tag}`);
   }
-  await shot(page, "px-settings");
-  // A check opens read only.
+  // A check opens read only: its tag, and its text with no box to change it in.
   const checks = kind("Checkpoints, starting checks and Standing exams");
   await checks.locator(".prompt-kind-row").click();
   await checks.locator(".prompt-read").first().waitFor({ timeout: 5_000 });
+  await checks.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await shot(page, "px-settings");
   if (await checks.getByRole("button", { name: "Save as yours" }).count()) throw new Error("a check's prompt can be saved as yours");
   if (await checks.locator("textarea").count()) throw new Error("a check's prompt has a box to change it in");
   // The lesson's: its parts for check questions locked, the rest to change.
@@ -3301,7 +3302,7 @@ try {
     // A passage selected in the document goes to the tutor: "Explain simply" asks at once, and the turn shows the passage.
     await room.locator(".reader-body p", { hasText: "how the hippocampus replays the day during slow-wave sleep, paragraph 2" }).click({ clickCount: 3 });
     // It asks at once, so it says what a question costs.
-    await page.locator(".ask-selection .ask-cost").waitFor({ timeout: 10_000 });
+    await page.locator(".ask-selection .ask-cost").first().waitFor({ timeout: 10_000 });
     await shot(page, "15d-space-selection");
     await page.locator(".ask-selection").getByRole("button", { name: /Explain simply/ }).click();
     await tutor.locator(".bubble.user blockquote", { hasText: "how the hippocampus replays" }).waitFor({ timeout: 10_000 });
