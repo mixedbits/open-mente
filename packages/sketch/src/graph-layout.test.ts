@@ -25,7 +25,29 @@ function overlaps(a: Box, b: Box): boolean {
   return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 }
 
-/** Every link that passes through a shape other than its own two ends, checked every half unit along it. */
+/** Whether a segment passes through the inside of a box shrunk by `by` (clipped, Liang–Barsky). */
+function segmentHitsBox(a: Pt, b: Pt, box: Box, by: number): boolean {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const sides: [number, number][] = [
+    [-dx, a[0] - (box.x0 + by)],
+    [dx, box.x1 - by - a[0]],
+    [-dy, a[1] - (box.y0 + by)],
+    [dy, box.y1 - by - a[1]],
+  ];
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, q] of sides) {
+    if (p === 0) {
+      if (q <= 0) return false;
+      continue;
+    }
+    if (p < 0) t0 = Math.max(t0, q / p);
+    else t1 = Math.min(t1, q / p);
+  }
+  return t0 < t1;
+}
+
+/** Every link that passes through a shape other than its own two ends. */
 function linksThroughBoxes(scene: Scene): string[] {
   const byName = byNameOf(scene);
   const found: string[] = [];
@@ -35,12 +57,7 @@ function linksThroughBoxes(scene: Scene): string[] {
       if (it.name === from || it.name === to) continue;
       const box = boxOf(it, byName)!;
       for (let k = 1; k < pts.length; k++) {
-        const [a, b] = [pts[k - 1]!, pts[k]!];
-        const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2);
-        for (let s = 0; s <= steps; s++) {
-          const p: Pt = [a[0] + ((b[0] - a[0]) * s) / steps, a[1] + ((b[1] - a[1]) * s) / steps];
-          if (inside(p, box, 0.5)) found.push(`${link.name} through ${it.name}`);
-        }
+        if (segmentHitsBox(pts[k - 1]!, pts[k]!, box, 0.5)) found.push(`${link.name} through ${it.name}`);
       }
     }
   }
@@ -311,6 +328,121 @@ describe("layout limits and hostile text", () => {
       const text = Array.from({ length: 40 }, () => words[Math.floor(rand() * words.length)]).join(" ");
       const { svg } = still(read(text));
       expect(svg).not.toMatch(/NaN|Infinity/);
+    }
+  });
+});
+
+describe("found in review", () => {
+  const seeded = (start: number) => {
+    let seed = start;
+    return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  };
+
+  it("reads repeated layout lines quickly, laying each shape out once", () => {
+    const lines = Array.from({ length: 23 }, (_, k) => `n${k} = rect "N${k}"`);
+    // Every shape linked to every other, a line for each shape's links (cut at the 300 shapes a sketch holds).
+    for (let a = 0; a < 23; a++) lines.push(Array.from({ length: 23 }, (_, b) => b).filter((b) => b !== a).map((b) => `n${a} -> n${b}`).join("; "));
+    const names = Array.from({ length: 23 }, (_, k) => `n${k}`).join(" ");
+    lines.push("repeat $a 1..100:", ...Array.from({ length: 9 }, () => `  layout graph ${names}`));
+    const t0 = performance.now();
+    const scene = read(lines.join("\n"));
+    expect(performance.now() - t0).toBeLessThan(300);
+    expect(scene.placements.filter((p) => p.kind === "graph").length).toBe(1);
+    expect(scene.problems.some((p) => /already laid out/.test(p.message))).toBe(true);
+  });
+
+  it("caps the shapes all layout lines lay out together", () => {
+    const lines = Array.from({ length: 100 }, (_, k) => `n${k} = dot`);
+    // Each line a new shape and the same 20 laid out before: 2,100 names asked for in 100 lines.
+    const old = Array.from({ length: 20 }, (_, k) => `n${k}`).join(" ");
+    const layouts = Array.from({ length: 100 }, (_, k) => `layout graph n${k} ${old}`);
+    for (let k = 0; k < layouts.length; k += 10) lines.push(layouts.slice(k, k + 10).join("; "));
+    const t0 = performance.now();
+    const scene = read(lines.join("\n"));
+    expect(performance.now() - t0).toBeLessThan(300);
+    expect(scene.problems.some((p) => /at most 300 shapes in all/.test(p.message))).toBe(true);
+  });
+
+  it("never routes a link through a box, the row of loose shapes included", () => {
+    const rand = seeded(5);
+    for (let k = 0; k < 2000; k++) {
+      const count = 3 + Math.floor(rand() * 8);
+      const lines = Array.from({ length: count }, (_, n) => (rand() < 0.3 ? `n${n} = circle "${n}"` : `n${n} = rect "Shape ${n}"`));
+      lines.push('loose = rect "On its own"');
+      for (let e = 0; e < count * 2; e++) {
+        const a = Math.floor(rand() * count);
+        const b = Math.floor(rand() * count);
+        if (a !== b) lines.push(`n${a} -> n${b}${rand() < 0.5 ? ' "a label"' : ""}`);
+      }
+      const dir = rand() < 0.5 ? "" : "\nlayout graph down";
+      const scene = read(lines.join("\n") + dir);
+      expect(linksThroughBoxes(scene), lines.join("; ") + dir).toEqual([]);
+    }
+  });
+
+  it("keeps the bends of many long links under the row of loose shapes", () => {
+    const lines = ['loose = rect "A loose shape, quite a wide one"', 'n0 = rect "Start"', 'm0 = rect "Other"', 'n1 = rect "Middle"', 'n2 = rect "End"', "m0 -> n1 -> n2"];
+    const scene = read([...lines, ...Array.from({ length: 10 }, () => "n0 -> n2")].join("\n"));
+    const row = boxNamed(scene, "loose");
+    for (const link of links(scene)) for (const pt of link.shape.pts) expect(pt[1]).toBeGreaterThan(row.y1);
+    expect(linksThroughBoxes(scene)).toEqual([]);
+  });
+
+  it("refuses layout inside a def", () => {
+    const scene = read('def thing:\n  a = rect "A"\n  b = rect "B"\n  a -> b\n  layout graph down\nt = thing\nu = thing');
+    expect(scene.problems.map((p) => p.message)).toContain("layout can't be used inside a def; lay out the instances instead");
+    expect(scene.placements.some((p) => p.kind === "graph")).toBe(false);
+    expect(still(scene).svg).not.toMatch(/NaN|Infinity/);
+  });
+
+  it("still lays out linked shapes that a layout line leaves out", () => {
+    const scene = read('a = rect "A"\nb = rect "B"\nc = rect "C"\nd = rect "D"\ne = rect "E"\na -> b\nc -> d\nc -> e\nlayout graph down a b');
+    expect(at(scene, "a")[1]).toBeLessThan(at(scene, "b")[1]);
+    // Laid out left to right, not set in a row: d and e one above the other, right of c.
+    expect(at(scene, "d")[0]).toBeCloseTo(at(scene, "e")[0]);
+    expect(at(scene, "d")[1]).not.toBeCloseTo(at(scene, "e")[1]);
+    expect(boxNamed(scene, "c").x1).toBeLessThan(boxNamed(scene, "d").x0);
+    expect(linksThroughBoxes(scene)).toEqual([]);
+  });
+
+  it("puts each layout with no place under the one before", () => {
+    const scene = read('a = rect "A"\nb = rect "B"\nc = rect "C"\nd = rect "D"\ne = rect "E"\nf = rect "F"\na -> b -> c\nd -> e -> f\nlayout graph a b c\nlayout graph d e f');
+    const first = ["a", "b", "c"].map((n) => boxNamed(scene, n));
+    const second = ["d", "e", "f"].map((n) => boxNamed(scene, n));
+    for (const top of first) for (const bottom of second) expect(bottom.y0).toBeGreaterThan(top.y1);
+    expect(linksThroughBoxes(scene)).toEqual([]);
+  });
+
+  it("keeps a long link clear of the boxes with gap 0", () => {
+    const scene = read('a = rect "A"\nb = rect "Wide box B"\nc = rect "C"\nd = rect "D"\na -> b -> c\na -> c\na -> d\nd -> c\nlayout graph down gap 0');
+    expect(linksThroughBoxes(scene)).toEqual([]);
+    const long = links(scene).find((l) => l.shape.from === "a" && l.shape.to === "c")!;
+    const b = boxNamed(scene, "b");
+    expect(at(scene, "d")[1]).toBeCloseTo(at(scene, "b")[1]);
+    // The stretch of the long link that passes b's layer runs at least a track's width from the boxes beside it.
+    const pts = long.shape.pts;
+    const passing = pts.slice(1).filter((pt, k) => pt[0] === pts[k]![0] && Math.min(pt[1], pts[k]![1]) < b.y0 && Math.max(pt[1], pts[k]![1]) > b.y1);
+    expect(passing.length).toBe(1);
+    const x = passing[0]![0];
+    for (const box of ["b", "d"].map((n) => boxNamed(scene, n))) expect(Math.min(Math.abs(x - box.x0), Math.abs(x - box.x1))).toBeGreaterThanOrEqual(5.9);
+  });
+
+  it("draws links between the same two shapes apart, their labels too", () => {
+    for (const dir of ["", " down"]) {
+      const scene = read(`a = rect "A"\nb = rect "B"\na -> b "one"\na -> b "two"\nb -> a "back"\nlayout graph${dir}`);
+      const all = links(scene);
+      const paths = new Set(all.map((l) => JSON.stringify(l.shape.pts)));
+      expect(paths.size).toBe(3);
+      const spots = all.map((l) => l.shape.labelAt!);
+      const half = (l: (typeof all)[number]) => textWidth(l.label!, l.style.textSize) / 2;
+      for (let i = 0; i < 3; i++) {
+        for (let j = i + 1; j < 3; j++) {
+          const apartAcross = Math.abs(spots[i]![0] - spots[j]![0]) >= half(all[i]!) + half(all[j]!);
+          const apartDown = Math.abs(spots[i]![1] - spots[j]![1]) >= all[i]!.style.textSize;
+          expect(apartAcross || apartDown).toBe(true);
+        }
+      }
+      expect(labelsOnBoxes(scene)).toEqual([]);
     }
   });
 });

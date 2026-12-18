@@ -98,6 +98,10 @@ class Reader {
   auto = 0;
   line = 0;
   full = false;
+  /** What `layout` lines have laid out: each shape once, and all of them together at most `LIMITS.items`. */
+  laidOut = new Set<string>();
+  laidOutCount = 0;
+  layoutAll = false;
 
   problem(message: string): void {
     if (this.scene.problems.length < 50) this.scene.problems.push({ line: this.line, message });
@@ -496,6 +500,7 @@ class Reader {
 
   /** `layout graph` or `layout tree`, with `down` or `right`, `gap`, `at`, and the names to lay out (if not, every linked shape with no place). */
   layoutLine(tokens: Token[], scope: Scope): void {
+    if (scope.depth > 0) return this.problem("layout can't be used inside a def; lay out the instances instead");
     const kind = word(tokens[1]);
     if (kind !== "graph" && kind !== "tree") return this.problem("layout is: layout graph, or layout tree");
     let dir: "down" | "right" = kind === "tree" ? "down" : "right";
@@ -517,8 +522,32 @@ class Reader {
     }
     const names = nameTokens.length ? this.names(nameTokens, scope) : [];
     if (nameTokens.length && !names.length) return;
+    if (!this.countLayout(names)) return;
     this.scene.placements.push({ kind: "graph", tree: kind === "tree", dir, names, gap, at });
     for (const n of names) this.markPlaced(n);
+  }
+
+  /** Whether a `layout` line has something new to lay out, within the cap; says why not if it hasn't. */
+  countLayout(names: string[]): boolean {
+    if (!names.length) {
+      if (this.layoutAll) {
+        this.limitReached("a layout line whose shapes are already laid out is left out");
+        return false;
+      }
+      this.layoutAll = true;
+      return true;
+    }
+    if (names.every((n) => this.laidOut.has(n))) {
+      this.limitReached("a layout line whose shapes are already laid out is left out");
+      return false;
+    }
+    if (this.laidOutCount + names.length > LIMITS.items) {
+      this.limitReached(`layout lines lay out at most ${LIMITS.items} shapes in all`);
+      return false;
+    }
+    this.laidOutCount += names.length;
+    for (const n of names) this.laidOut.add(n);
+    return true;
   }
 
   markPlaced(name: string): void {

@@ -82,26 +82,27 @@ function looseLinked(scene: Scene, byName: Names): string[] {
   return scene.items.filter((it) => found.has(it)).map((it) => it.name);
 }
 
+function markPlaced(names: string[], byName: Names): void {
+  for (const name of names) {
+    const it = byName.get(name);
+    if (it) it.placed = true;
+  }
+}
+
 /**
- * Decides what each `layout` line lays out, before anything else is placed. With no `layout` line, shapes with no
- * place that links join are laid out as a graph anyway.
+ * Decides what each `layout` line lays out, before anything else is placed. Linked shapes with no place that no
+ * line lays out are laid out as a graph anyway, first.
  */
 export function prepareGraphs(scene: Scene, byName: Names): void {
-  const graphs = scene.placements.filter((p): p is Graph => p.kind === "graph");
-  if (!graphs.length) {
-    const names = looseLinked(scene, byName);
-    if (!names.length) return;
-    const auto: Graph = { kind: "graph", tree: false, dir: "right", names: [], gap: 20 };
-    scene.placements.unshift(auto);
-    graphs.push(auto);
+  for (const p of scene.placements) {
+    if (p.kind !== "graph") continue;
+    if (!p.names.length) p.names = looseLinked(scene, byName);
+    markPlaced(p.names, byName);
   }
-  for (const g of graphs) {
-    if (!g.names.length) g.names = looseLinked(scene, byName);
-    for (const name of g.names) {
-      const it = byName.get(name);
-      if (it) it.placed = true;
-    }
-  }
+  const rest = looseLinked(scene, byName);
+  if (!rest.length) return;
+  scene.placements.unshift({ kind: "graph", tree: false, dir: "right", names: rest, gap: 20 });
+  markPlaced(rest, byName);
 }
 
 /** The nodes for the named shapes, and the links between two of them. */
@@ -274,7 +275,8 @@ function reduceCrossings(layers: number[][], nodes: Node[]): number[][] {
 /** The least distance between two neighbours' centres in a layer. */
 function separation(a: Node, b: Node, gap: number): number {
   const bothShapes = a.item && b.item;
-  return (a.w + b.w) / 2 + (bothShapes ? gap : gap / 2);
+  // A bend keeps clear of its neighbours however small the gap, so its link never grazes a box.
+  return (a.w + b.w) / 2 + (bothShapes ? gap : Math.max(gap / 2, TRACK));
 }
 
 /**
@@ -447,24 +449,57 @@ function labelSize(link: Link, dir: Graph["dir"]): [number, number] {
   return dir === "down" ? [w, h] : [h, w];
 }
 
-/** Where each edge leaves and enters its shapes: spread along the side in the order of where they go, if there's room. */
+/** Spreads the ends of a shape's edges on one side along it, in the order of where they go, if there's room. */
+function spreadPorts(node: Node, list: number[], ends: number[], toward: (k: number) => number): void {
+  const span = node.w * 0.6;
+  if (list.length < 2 || span / list.length < PORT_ROOM) return;
+  list.sort((a, b) => toward(a) - toward(b) || a - b);
+  list.forEach((k, i) => (ends[k] = node.u - span / 2 + (span * (i + 0.5)) / list.length));
+}
+
+/** Edges joining the same two shapes would be drawn on top of each other: each gets its own way, a little apart. */
+function separateParallel(nodes: Node[], edges: Edge[], out: number[], into: number[]): void {
+  const groups = new Map<string, number[]>();
+  edges.forEach((e, k) => {
+    if (e.chain.length < 2) return;
+    const key = `${e.chain[0]} ${e.chain[e.chain.length - 1]}`;
+    groups.set(key, [...(groups.get(key) ?? []), k]);
+  });
+  for (const list of groups.values()) {
+    const apart = new Set(list.map((k) => out[k])).size === list.length;
+    if (apart) continue;
+    const first = edges[list[0]!]!.chain;
+    const from = nodes[first[0]!]!;
+    const to = nodes[first[first.length - 1]!]!;
+    const step = Math.min(PORT_ROOM, (Math.min(from.w, to.w) * 0.8) / list.length);
+    list.forEach((k, i) => {
+      const shift = (i - (list.length - 1) / 2) * step;
+      out[k] = from.u + shift;
+      into[k] = to.u + shift;
+    });
+  }
+}
+
+/** Where each edge leaves and enters its shapes. */
 function ports(nodes: Node[], edges: Edge[], spread: boolean): { out: number[]; into: number[] } {
   const out = edges.map((e) => nodes[e.chain[0] ?? 0]!.u);
   const into = edges.map((e) => nodes[e.chain[e.chain.length - 1] ?? 0]!.u);
-  if (!spread) return { out, into };
-  const share = (ends: number[], end: (e: Edge) => number | undefined, toward: (e: Edge) => number) => {
+  const leaving: number[][] = nodes.map(() => []);
+  const entering: number[][] = nodes.map(() => []);
+  edges.forEach(({ chain }, k) => {
+    if (chain.length < 2) return;
+    leaving[chain[0]!]!.push(k);
+    entering[chain[chain.length - 1]!]!.push(k);
+  });
+  if (spread) {
+    const next = (k: number) => nodes[edges[k]!.chain[1]!]!.u;
+    const before = (k: number) => nodes[edges[k]!.chain[edges[k]!.chain.length - 2]!]!.u;
     nodes.forEach((node, n) => {
-      const list = [...edges.keys()].filter((k) => end(edges[k]!) === n);
-      const span = node.w * 0.6;
-      if (list.length < 2 || span / list.length < PORT_ROOM) return;
-      list.sort((a, b) => toward(edges[a]!) - toward(edges[b]!) || a - b);
-      list.forEach((k, i) => (ends[k] = node.u - span / 2 + (span * (i + 0.5)) / list.length));
+      spreadPorts(node, leaving[n]!, out, next);
+      spreadPorts(node, entering[n]!, into, before);
     });
-  };
-  const first = (e: Edge) => (e.chain.length ? e.chain[0] : undefined);
-  const last = (e: Edge) => (e.chain.length ? e.chain[e.chain.length - 1] : undefined);
-  share(out, first, (e) => nodes[e.chain[1]!]!.u);
-  share(into, last, (e) => nodes[e.chain[e.chain.length - 2]!]!.u);
+  }
+  separateParallel(nodes, edges, out, into);
   return { out, into };
 }
 
@@ -569,20 +604,33 @@ function routeEdge(edge: Edge, nodes: Node[], bands: Band[], stretches: Stretch[
 }
 
 /**
- * A label beside its link's first stretch, just past the tracks, on the side with more room before the next link
- * coming down that gap. The gap was made deep enough for it, so it never covers a shape.
+ * A label's box beside its link's first stretch, just past the tracks, on the side with more room before the next link
+ * coming down that gap, and further out past any label already there. The gap was made deep enough for it, so it
+ * never covers a shape.
  */
-function labelSpot(first: Stretch, size: [number, number], bands: Band[], tracks: number[], lanes: number[]): Pt {
+function labelBox(first: Stretch, size: [number, number], bands: Band[], tracks: number[], lanes: Stretch[], taken: Box[]): Box {
   const { mid, reach } = gapOf(bands, first.layer, tracks);
   const u = first.to;
   let right = Infinity;
   let left = Infinity;
   for (const lane of lanes) {
-    if (lane > u + 1e-6) right = Math.min(right, lane - u);
-    if (lane < u - 1e-6) left = Math.min(left, u - lane);
+    if (lane === first) continue;
+    if (lane.to > u + 1e-6) right = Math.min(right, lane.to - u);
+    if (lane.to < u - 1e-6) left = Math.min(left, u - lane.to);
   }
   const side = right >= left ? 1 : -1;
-  return [u + side * (size[0] / 2 + 5), mid + reach + LABEL_PAD + size[1] / 2];
+  const v0 = mid + reach + LABEL_PAD;
+  let u0 = side > 0 ? u + 5 : u - 5 - size[0];
+  // Past each label in the way, nearest first: all of a gap's labels share their depth.
+  const inTheWay = [...taken].sort((a, b) => (side > 0 ? a.x0 - b.x0 : b.x1 - a.x1));
+  for (const other of inTheWay) {
+    const overlaps = other.x0 < u0 + size[0] && u0 < other.x1;
+    if (!overlaps) continue;
+    u0 = side > 0 ? other.x1 + 2 : other.x0 - 2 - size[0];
+  }
+  const box = { x0: u0, y0: v0, x1: u0 + size[0], y1: v0 + size[1] };
+  taken.push(box);
+  return box;
 }
 
 function centreOf(name: string, byName: Names): Pt | undefined {
@@ -591,63 +639,82 @@ function centreOf(name: string, byName: Names): Pt | undefined {
   return box && centre(box);
 }
 
-/** How far to move the laid-out picture: centred on `at`, or under the row of loose shapes, or on the canvas. */
-function placement(extent: Box, p: Graph, scene: Scene, row: Box | undefined): Pt {
+/** How far to move the laid-out picture: centred on `at`, or under what is already laid out, or on the canvas. */
+function placement(extent: Box, p: Graph, scene: Scene, above: Box | undefined): Pt {
   const [cx, cy] = centre(extent);
   if (p.at) return [p.at[0] - cx, p.at[1] - cy];
-  if (row) return [scene.width / 2 - cx, row.y1 + 24 - extent.y0];
+  if (above) return [scene.width / 2 - cx, above.y1 + 24 - extent.y0];
   return [scene.width / 2 - cx, scene.height / 2 - cy];
 }
 
-/** Lays out one `layout` line's shapes and records its links' routes. */
-export function arrangeGraph(p: Graph, scene: Scene, byName: Names, row: Box | undefined, routes: Map<string, Routed>): void {
+/** Each labelled edge's label box, across and along the layers. */
+function labelBoxes(edges: Edge[], stretches: Stretch[][], bands: Band[], tracks: number[], dir: Graph["dir"]): Map<number, Box> {
+  const lanes = new Map<number, Stretch[]>();
+  for (const s of stretches.flat()) lanes.set(s.layer, [...(lanes.get(s.layer) ?? []), s]);
+  const taken = new Map<number, Box[]>();
+  const boxes = new Map<number, Box>();
+  edges.forEach((edge, k) => {
+    const first = stretches[k]![0];
+    if (!first || !edge.link.label) return;
+    const inGap = taken.get(first.layer) ?? [];
+    taken.set(first.layer, inGap);
+    boxes.set(k, labelBox(first, labelSize(edge.link, dir), bands, tracks, lanes.get(first.layer)!, inGap));
+  });
+  return boxes;
+}
+
+/**
+ * Lays out one `layout` line's shapes and records its links' routes. Returns what it covers on the page: shapes,
+ * bends and labels.
+ */
+export function arrangeGraph(p: Graph, scene: Scene, byName: Names, above: Box | undefined, routes: Map<string, Routed>): Box | undefined {
   const { nodes, edges, boxes } = build(p, scene, byName);
-  if (!nodes.length) return;
+  if (!nodes.length) return undefined;
   const layers = p.tree ? layoutTree(nodes, edges, p.gap) : layoutGraph(nodes, edges, p.gap);
   const { out, into } = ports(nodes, edges, !p.tree);
   const stretches = edges.map((edge, k) => stretchesOf(edge, nodes, out[k]!, into[k]!));
   const tracks = assignTracks(stretches.flat(), layers.length);
   const labelled = edges.flatMap((edge, k) => {
     const first = stretches[k]![0];
-    return first && edge.link.label ? [{ k, first, size: labelSize(edge.link, p.dir) }] : [];
+    return first && edge.link.label ? [{ layer: first.layer, along: labelSize(edge.link, p.dir)[1] }] : [];
   });
-  const bands = bandsOf(layers, nodes, tracks, labelled.map(({ first, size }) => ({ layer: first.layer, along: size[1] })), p);
+  const bands = bandsOf(layers, nodes, tracks, labelled, p);
+  const labels = labelBoxes(edges, stretches, bands, tracks, p.dir);
 
+  // Everything worked out across and along the layers, turned to the page and moved as one.
   const toPage = (q: Pt): Pt => (p.dir === "down" ? q : [q[1], q[0]]);
-  const centres = boxes.map((_, n) => {
-    const band = bands[nodes[n]!.layer]!;
-    return toPage([nodes[n]!.u, (band.v0 + band.v1) / 2]);
+  const pageBox = (b: Box): Box => {
+    const [x0, y0] = toPage([b.x0, b.y0]);
+    const [x1, y1] = toPage([b.x1, b.y1]);
+    return { x0, y0, x1, y1 };
+  };
+  const covered = nodes.map((node) => {
+    const band = bands[node.layer]!;
+    return pageBox({ x0: node.u - node.w / 2, y0: band.v0, x1: node.u + node.w / 2, y1: band.v1 });
   });
-  const placed = boxes.map((box, n) => {
-    const [w, h] = [box.x1 - box.x0, box.y1 - box.y0];
-    const [x, y] = centres[n]!;
-    return { x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2 };
-  });
-  const extent = union(placed)!;
-  const [dx, dy] = placement(extent, p, scene, row);
+  const extent = union([...covered, ...[...labels.values()].map(pageBox)])!;
+  const [dx, dy] = placement(extent, p, scene, above);
   const onPage = (q: Pt): Pt => {
     const [x, y] = toPage(q);
     return [x + dx, y + dy];
   };
   boxes.forEach((box, n) => {
+    const band = bands[nodes[n]!.layer]!;
+    const [x, y] = onPage([nodes[n]!.u, (band.v0 + band.v1) / 2]);
     const [cx, cy] = centre(box);
-    const [x, y] = centres[n]!;
-    moveBy(nodes[n]!.item!, [x + dx - cx, y + dy - cy], byName);
+    moveBy(nodes[n]!.item!, [x - cx, y - cy], byName);
   });
-
-  const labels = new Map<number, Pt>();
-  for (const { k, first, size } of labelled) {
-    const lanes = stretches.flat().filter((s) => s.layer === first.layer && s !== first).map((s) => s.to);
-    labels.set(k, onPage(labelSpot(first, size, bands, tracks, lanes)));
-  }
   edges.forEach((edge, k) => {
     if (edge.chain.length < 2) return;
     const pts = routeEdge(edge, nodes, bands, stretches[k]!, tracks).map(onPage);
     if (edge.chain[0] !== edge.start) pts.reverse();
     const a = centreOf(edge.link.shape.from, byName);
     const b = centreOf(edge.link.shape.to, byName);
-    if (a && b) routes.set(edge.link.name, { pts, labelAt: labels.get(k), ends: [a, b] });
+    const label = labels.get(k);
+    const labelAt = label && onPage(centre(label));
+    if (a && b) routes.set(edge.link.name, { pts, labelAt, ends: [a, b] });
   });
+  return { x0: extent.x0 + dx, y0: extent.y0 + dy, x1: extent.x1 + dx, y1: extent.y1 + dy };
 }
 
 function samePoint(a: Pt, b: Pt): boolean {

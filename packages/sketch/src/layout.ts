@@ -196,11 +196,15 @@ function square(a: Box, b: Box): Pt[] {
 export function layout(scene: Scene): Scene {
   const byName: Names = new Map(scene.items.map((it) => [it.name, it]));
   prepareGraphs(scene, byName);
-  const row = autoRow(scene, byName);
+  // Each layout with no `at` goes under the row of loose shapes and the layouts before it.
+  let above = autoRow(scene, byName);
   const routes = new Map<string, Routed>();
   for (const p of scene.placements) {
-    if (p.kind === "graph") arrangeGraph(p, scene, byName, row, routes);
-    else place(p, byName, scene);
+    if (p.kind !== "graph") place(p, byName, scene);
+    else {
+      const covered = arrangeGraph(p, scene, byName, above, routes);
+      if (covered) above = union(above ? [above, covered] : [covered]);
+    }
   }
   for (const it of scene.items) {
     if (it.shape.kind !== "link") continue;
