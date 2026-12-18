@@ -38,14 +38,15 @@ function nothingToSubmit({ item, coefs, artistGuess, yearGuess, response, unchan
   return !response.trim() || unchanged;
 }
 
-function submitLabel({ item, busy, worked, attempted }: ItemCardState): string {
+function submitLabel({ item, busy, worked, attempted, locked }: ItemCardState): string {
   if (busy) {
     if (item.exam) return "Saving…";
     if (worked) return "Reading your answer…";
     return "Checking…";
   }
   if (item.exam) {
-    if (attempted) return "Answer recorded";
+    if (locked) return "Answer recorded";
+    if (attempted) return "Change answer";
     return "Submit answer";
   }
   if (attempted) return "Submit again";
@@ -54,19 +55,19 @@ function submitLabel({ item, busy, worked, attempted }: ItemCardState): string {
 
 /** Submit, and beside it what grading costs, a hint, and the solution. */
 export function cardActions(card: ItemCardState) {
-  const { item, costs, worked, busy, attempted, hints, setHints, choiceDone, check, reveal } = card;
+  const { item, costs, worked, busy, locked, sameAsGiven, hints, setHints, choiceDone, check, reveal } = card;
   return (
     <div className="actions">
       {!choiceDone && <button
         type="button"
         className="btn"
-        disabled={busy || (item.exam && attempted) || nothingToSubmit(card)}
+        disabled={busy || locked || sameAsGiven || nothingToSubmit(card)}
         onClick={() => void check()}
       >
         {submitLabel(card)}
       </button>}
       {item.type === "choice" && !item.exam && <span className="hint">Checked against the answer key. It counts half as much as a worked answer.</span>}
-      {(MODEL_GRADED.has(item.type) || worked) && !(item.exam && attempted) && (
+      {(MODEL_GRADED.has(item.type) || worked) && !locked && (
         <>
           {worked && <span className="hint">Graded on your steps and on reaching the right answer.</span>}
           <ActionCost estimate={costs?.grade} />

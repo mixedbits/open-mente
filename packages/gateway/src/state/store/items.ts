@@ -70,6 +70,11 @@ export function recordAttempt(
 } {
   return ctx.db.tx(() => {
     const item = ctx.store.item(itemId);
+    const given = a.kind === "answer" ? answerToChange(item) : undefined;
+    if (given) {
+      replaceAnswer(ctx, given.id, a);
+      return { counted: false, mastery: null };
+    }
     const first = item.attempts.length === 0;
     ctx.db.run(
       "INSERT INTO attempts (item_id, kind, response, working, score, correct, feedback, model, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -95,6 +100,41 @@ export function recordAttempt(
     });
     return { counted: true, mastery };
   });
+}
+
+/**
+ * The answer a new one replaces (CQ2): in an open checkpoint or starting-point check, an answer can be changed until
+ * the check is finished, so the question keeps one answer, the latest. A standing exam keeps its first.
+ */
+function answerToChange(item: ItemRow) {
+  if (!item.examOpen || item.standingExam) return undefined;
+  return item.attempts.find((t) => t.kind === "answer");
+}
+
+/** Put the new answer in the old one's place, and keep the old one as a record of it. */
+function replaceAnswer(
+  ctx: StoreContext,
+  attemptId: number,
+  a: { response: string | null; working?: string | null; score: number; correct: boolean; feedback: string | null; model?: string | null },
+): void {
+  const now = ctx.iso();
+  ctx.db.run(
+    `INSERT INTO replaced_answers (attempt_id, response, working, score, correct, feedback, model, ts, replaced_at)
+     SELECT id, response, working, score, correct, feedback, model, ts, ? FROM attempts WHERE id = ?`,
+    now,
+    attemptId,
+  );
+  ctx.db.run(
+    "UPDATE attempts SET response = ?, working = ?, score = ?, correct = ?, feedback = ?, model = ?, ts = ? WHERE id = ?",
+    a.response,
+    a.working ?? null,
+    a.score,
+    a.correct ? 1 : 0,
+    a.feedback,
+    a.model ?? null,
+    now,
+    attemptId,
+  );
 }
 
 export function appealAttempt(

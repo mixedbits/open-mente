@@ -11,7 +11,7 @@ describe("a checkpoint's question on the phone (PH11)", () => {
   it("once answered, says so and shows nothing of how it went", () => {
     for (const q of [examQuestion({ answered: true, gradable: false }), examQuestion({ result: { score: 0, correct: null, feedback: null, recorded: true } })]) {
       const html = card(q);
-      expect(html).toContain("Answered. You’ll see how it went when you finish on your computer.");
+      expect(html).toContain("Answered. You can change it on your computer until you finish, and see how it went then.");
       expect(html).not.toContain("phone-result");
       expect(html).not.toContain("0%");
       expect(html).not.toContain("answer again");

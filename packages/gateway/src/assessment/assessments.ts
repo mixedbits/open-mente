@@ -16,8 +16,9 @@ import { withUsage } from "../usage/scope.ts";
 /**
  * Assessments (M6, DESIGN §8.2 step 4 and §10): the starting-point check (placement) and checkpoint
  * exams per milestone. Questions come from the same packs as practice (proven before they're shown),
- * but exam rules apply while an assessment is open: one answer each, no hints, no solutions, no
- * feedback until it's finished. Results are computed by code.
+ * but exam rules apply while an assessment is open: no hints, no solutions, no feedback until it's finished. An answer
+ * can be changed until then (CQ2): the latest replaces it, and nothing of how either did is shown. Results are
+ * computed by code.
  */
 export type AssessmentKind = "diagnostic" | "checkpoint";
 export type AssessmentStatus = "preparing" | "open" | "done" | "abandoned";
@@ -258,7 +259,7 @@ export class Assessments {
   }
 
   /**
-   * Score it: each question's first answer (unanswered counts as 0). Diagnostic: every concept
+   * Score it: each question's answer, the latest given while it was open (unanswered counts as 0). Diagnostic: every concept
    * answered in full and scored ≥ 80% is placed out of, with its prerequisites. Checkpoint: ≥ 80%
    * overall passes the milestone.
    */

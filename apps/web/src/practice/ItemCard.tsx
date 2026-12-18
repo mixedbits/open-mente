@@ -2,8 +2,16 @@ import { MathText } from "../MathText.tsx";
 import { answerInput, phoneDraft } from "./answerInput.tsx";
 import { ArtImage } from "./ArtImage.tsx";
 import { cardActions, cardHead, feedback, resultClass, solution } from "./itemCardParts.tsx";
+import { answerChangeable } from "./itemTypes.ts";
 import { SecondOpinion } from "./SecondOpinion.tsx";
 import { useItemCard, type ItemCardProps } from "./useItemCard.ts";
+
+/** What an exam's answered question says: it is kept, and (in a check, CQ2) can be changed until it is finished. */
+function recordedNote(item: ItemCardProps["item"], changed: boolean): string {
+  if (changed) return "✓ Answer changed. You can change it until you finish, and you'll see how you did then.";
+  if (answerChangeable(item)) return "✓ Answer recorded. You can change it until you finish, and you'll see how you did then.";
+  return "✓ Answer recorded. You'll see how you did when you finish.";
+}
 
 /** One practice problem: the question, where to answer it, and how the answer did. */
 export function ItemCard(props: ItemCardProps) {
@@ -29,7 +37,8 @@ export function ItemCard(props: ItemCardProps) {
         </ul>
       )}
       {last && last.feedback && feedback(card, last)}
-      {item.exam && attempted && <p className="hint" aria-live="polite">✓ Answer recorded. You'll see how you did when you finish.</p>}
+      {/* Always there in an exam, so what it says when an answer is recorded or changed is announced. */}
+      {item.exam && <p className="hint" aria-live="polite">{attempted ? recordedNote(item, card.changed) : null}</p>}
       {!item.exam && <SecondOpinion
         key={item.attempts.filter((a) => a.kind === "answer").length}
         item={item}

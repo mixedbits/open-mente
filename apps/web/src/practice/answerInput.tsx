@@ -70,7 +70,7 @@ function essayInput({ item, response, setResponse, words, unchanged }: ItemCardS
   );
 }
 
-function workedInput({ item, response, setResponse, busy, attempted }: ItemCardState) {
+function workedInput({ item, response, setResponse, busy, locked }: ItemCardState) {
   return (
     // As a check-in's problem (PW2): the steps and the answer in one box, graded on both.
     <WorkedAnswer
@@ -80,7 +80,7 @@ function workedInput({ item, response, setResponse, busy, attempted }: ItemCardS
       onChange={setResponse}
       placeholder="Work it out: show your steps, then your answer"
       label="Your working and answer"
-      disabled={busy || (!!item.exam && attempted)}
+      disabled={busy || locked}
       above={!item.exam && <PhoneDraft k={`item:${item.id}`} current={response} onUse={setResponse} photoGradable />}
     />
   );
@@ -105,26 +105,26 @@ function choiceInput({ item, response, setResponse, choiceDone }: ItemCardState)
 }
 
 /** A number or a formula, in the formula box. */
-function mathAnswer({ item, response, setResponse, busy, attempted, check }: ItemCardState) {
+function mathAnswer({ item, response, setResponse, busy, locked, sameAsGiven, check }: ItemCardState) {
   return (
     <MathAnswer
       value={response}
       onChange={setResponse}
       onEnter={() => {
-        if (response.trim() && !busy && !(item.exam && attempted)) void check();
+        if (response.trim() && !busy && !locked && !sameAsGiven) void check();
       }}
       placeholder={TYPE_HINT[item.type]}
-      disabled={busy || (!!item.exam && attempted)}
+      disabled={busy || locked}
     />
   );
 }
 
 /** In an exam (PW1): the working above the answer line. */
 function workingAndAnswer(card: ItemCardState) {
-  const { item, onAsk, working, setWorking, response, setResponse, busy, attempted, check } = card;
+  const { item, onAsk, working, setWorking, response, setResponse, busy, locked, check } = card;
   return (
     <div className="answer-with-working">
-      <WorkedAnswer rows={5} value={working} onChange={setWorking} placeholder="Work it out: your steps (optional)" label="Your working" disabled={!!item.exam && attempted} />
+      <WorkedAnswer rows={5} value={working} onChange={setWorking} placeholder="Work it out: your steps (optional)" label="Your working" disabled={locked} />
       <div className="answer-line">
         <span className="answer-line-label" aria-hidden="true">Answer</span>
         {item.type === "quantity" ? (
