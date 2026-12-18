@@ -126,7 +126,7 @@ const NO_LAST: Record<Kind, string> = {
   lesson: "This lesson was made before prompts were kept: build it fresh, and the next time this is there.",
   plan: "This draft was made before prompts were kept: build it fresh, and the next time this is there.",
   extension: "These additions were proposed before prompts were kept: build them fresh, and the next time this is there.",
-  practice: "These problems were made before prompts were kept: make them fresh, and the next time this is there.",
+  practice: "No problems here were made with a prompt kept: make them fresh, and the next time this is there.",
   worksheet: "This worksheet was made before prompts were kept: make it fresh.",
   checkpoint: "This check was made before prompts were kept: make it fresh.",
   space_goals: "These goals were recommended before prompts were kept: recommend them fresh, and the next time this is there.",
