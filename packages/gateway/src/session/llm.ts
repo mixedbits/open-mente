@@ -38,7 +38,7 @@ export async function jsonCall<S extends z.ZodType>(
   user: string,
   schema: S,
   opts: JsonCallOpts = {},
-): Promise<{ value: z.infer<S>; model: string }> {
+): Promise<{ value: z.infer<S>; model: string; text: string }> {
   return withUsage({ role, purpose }, () => jsonCallInner(deps, role, system, user, schema, opts));
 }
 
@@ -49,7 +49,7 @@ async function jsonCallInner<S extends z.ZodType>(
   user: string,
   schema: S,
   opts: JsonCallOpts,
-): Promise<{ value: z.infer<S>; model: string }> {
+): Promise<{ value: z.infer<S>; model: string; text: string }> {
   let prompt = user;
   const images = opts.images ?? [];
   let lastError = "";
@@ -74,7 +74,7 @@ async function jsonCallInner<S extends z.ZodType>(
     );
     try {
       const parsed = schema.safeParse(extractJson(r.text));
-      if (parsed.success) return { value: parsed.data, model: r.ref };
+      if (parsed.success) return { value: parsed.data, model: r.ref, text: r.text };
       lastError = parsed.error.issues.slice(0, 8).map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
     } catch (err) {
       lastError = (err as Error).message;

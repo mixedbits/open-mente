@@ -914,13 +914,72 @@ describe("the tutor reads the whole copy (RT1)", () => {
     expect(blocks(1)[0]).toBe(blocks(0)[0]);
     expect(blocks(0)[1]).not.toContain(SKETCH_HELP);
     expect(blocks(1)[1]).toContain(SKETCH_HELP);
-    expect(blocks(1)[1]).toContain('the reply also has "sketch"');
+    expect(blocks(1)[1]).toContain("write the JSON's block first, then the sketch block");
     expect(drawn.messages[1].sketch).toBe(sketch);
     expect(spaceMessages(store, store.getGoal(slug).id).at(-1)!.sketch).toBe(sketch);
     // A sketch written with its fence around it is kept as its lines.
     replies.push({ sentences: [{ text: "Again.", passage: null, quote: null }], sketch: "```sketch\n" + sketch + "\n```" });
     const fencedReply = await tutor(slug, { question: "Sketch it again" });
     expect(fencedReply.messages[1].sketch).toBe(sketch);
+  });
+
+  it("keeps a sketch however the model wrote it, keeps the rest of a reply whose end is broken, and marks a sketch that couldn't be read (SK9)", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
+    const sketch = 'enc = rect "Encoder"\ndec = rect "Decoder"\nrow enc dec\nenc -> dec';
+    const said = { text: "The sketch below shows the encoder and decoder.", passage: null, quote: null };
+    const goal = { title: "Learn how attention works", why: "Section 2 assumes it." };
+    const asked = { question: "Can you draw how the encoder and decoder connect?" };
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    pieces = 40;
+    // As asked: the sketch block after the JSON's block.
+    replies.push("```json\n" + JSON.stringify({ sentences: [said], goals: [goal] }) + "\n```\n\n```sketch\n" + sketch + "\n```");
+    const afterJson = await tutor(slug, asked);
+    expect(afterJson.messages[1]).toMatchObject({ sketch, sketchLost: false, goals: [goal] });
+    // In the field, as a list of lines.
+    replies.push({ sentences: [said], sketch: sketch.split("\n") });
+    expect((await tutor(slug, asked)).messages[1].sketch).toBe(sketch);
+    // Inside a sentence: taken out of it, the sentence keeping its words.
+    replies.push({ sentences: [{ text: "Here it is: ```sketch\n" + sketch + "\n``` It shows both.", passage: null, quote: null }] });
+    const inSentence = (await tutor(slug, asked)).messages[1];
+    expect(inSentence.sketch).toBe(sketch);
+    expect(inSentence.sentences.map((s: { text: string }) => s.text)).toEqual(["Here it is: It shows both."]);
+    // The same with real line breaks in the JSON's strings, which it forbids: read unescaped, the sentence tidied.
+    replies.push('{"sentences": [{"text": "Here it is: ```sketch\nrect \\"A\\"\n``` Done.", "passage": null, "quote": null}]}');
+    const raw = (await tutor(slug, asked)).messages[1];
+    expect(raw.sketch).toBe('rect "A"');
+    expect(raw.sentences.map((s: { text: string }) => s.text)).toEqual(["Here it is: Done."]);
+    replies.push('{"sentences": [' + JSON.stringify(said) + '], "sketch": "```sketch\nrect \\"A\\"\n```"}');
+    expect((await tutor(slug, asked)).messages[1].sketch).toBe('rect "A"');
+    // A quote left unescaped in the sketch: the JSON doesn't parse, but its sentences and goals are kept, and the
+    // sketch is marked lost, not kept.
+    replies.push('{"sentences": [' + JSON.stringify(said) + '], "goals": [' + JSON.stringify(goal) + '], "sketch": "enc = rect "Encoder"\\nrow enc"}');
+    const broken = (await tutor(slug, asked)).messages[1];
+    expect(broken).toMatchObject({ sketch: null, sketchLost: true, goals: [goal], sentences: [{ text: said.text }] });
+    // Cut off in the sketch block: the JSON before it is kept.
+    replies.push("```json\n" + JSON.stringify({ sentences: [said], goals: [goal] }) + "\n```\n```sketch\nenc = rect");
+    expect((await tutor(slug, asked)).messages[1]).toMatchObject({ sketch: null, sketchLost: true, goals: [goal] });
+    // Each loss is logged by what went wrong, never with the reply's words.
+    const logged = debug.mock.calls.map((c) => String(c[0]));
+    expect(logged.filter((l) => l.startsWith("space tutor: sketch lost"))).toHaveLength(2);
+    expect(logged.join("\n")).not.toContain("Encoder");
+    expect(logged.join("\n")).not.toContain("encoder and decoder");
+    // No structural sign of a sketch, whatever the words: nothing is marked. Sentences that speak of a picture, a
+    // draw request answered with artworks or with vectors, "the big picture".
+    const unmarked: [string, unknown][] = [
+      ["Can you draw how the encoder and decoder connect?", { sentences: [said] }],
+      ["Show me a picture of The Milkmaid", { sentences: [{ text: "Here is the painting the passage describes.", passage: null, quote: null }], artworks: [{ artist: "Johannes Vermeer", title: "The Milkmaid" }] }],
+      ["Draw the projection of a onto b", { sentences: [{ text: "The drawing shows a projected onto b.", passage: null, quote: null }], drawing: "a = (3, 1)\nb = (1, 2)" }],
+      ["Sketch the big picture for me", { sentences: [{ text: "The big picture: attention replaces recurrence.", passage: null, quote: null }] }],
+    ];
+    for (const [question, reply] of unmarked) {
+      replies.push(reply);
+      const m = (await tutor(slug, { question })).messages[1];
+      expect(m, question).toMatchObject({ sketch: null, sketchLost: false });
+    }
+    // Kept in the data only when lost.
+    const rows = store.db.all<{ data: string }>("SELECT data FROM space_messages WHERE role = 'tutor'");
+    expect(rows.filter((r) => r.data.includes("sketchLost"))).toHaveLength(2);
+    debug.mockRestore();
   });
 
   it("a prompt the model says is too long is sent once more with the copy's parts", async () => {

@@ -3,6 +3,7 @@ import { sketchHelpFor } from "../draw/sketch.ts";
 import { CancelledError } from "../models/runtime.ts";
 import type { LlmDeps } from "../session/llm.ts";
 import { jsonCall } from "../session/llm.ts";
+import { sketchAfterJson } from "../space/reply-end.ts";
 import { PACKS } from "../planner/draft.ts";
 import { RoadmapChangeError, type RoadmapChange } from "../state/roadmap-change.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
@@ -76,8 +77,17 @@ const ChangeSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("addMilestone"), key: ref, title: text(120), checkpoint: text(600), after: ref.nullish() }),
   z.object({ op: z.literal("editMilestone"), milestone: ref, title: text(120).optional(), checkpoint: text(600).optional() }),
 ]);
-/** Where this tutor puts a picture it is asked for (SK2): it replies in JSON. */
-const SKETCH_PLACEMENT = 'Here the block goes at the end of "reply", after its sentences, with its lines joined by \\n in the JSON string.';
+/**
+ * Where this tutor puts a picture it is asked for (SK2): it replies in JSON, so the block goes after the JSON's block
+ * (SK9), not in the "reply" string, where every quote and line of it would need escaping.
+ */
+const SKETCH_PLACEMENT = "Here the picture isn't put in \"reply\": write the JSON's block first, then the sketch block, on lines of its own after it.";
+
+/** The reply as shown and kept: its words, then the sketch block written after its JSON (SK9), unless it has one already. */
+function withSketch(reply: string, sketch: string | null): string {
+  if (!sketch || reply.includes("```sketch")) return reply;
+  return `${reply}\n\n\`\`\`sketch\n${sketch}\n\`\`\``;
+}
 const ReplySchema = z.object({
   // Room for a sketch after the sentences (SK2).
   reply: z.string().trim().min(1).max(8000),
@@ -247,7 +257,9 @@ export async function askGoalTutor(deps: LlmDeps, store: Store, goal: Goal, ques
     .filter(Boolean)
     .join("\n\n");
 
-  let { value } = await jsonCall(deps, "tutor", "tutor", SYSTEM, user, ReplySchema, { maxTokens: 3000 });
+  const first = await jsonCall(deps, "tutor", "tutor", SYSTEM, user, ReplySchema, { maxTokens: 3000 });
+  let value = first.value;
+  let sketch = sketchAfterJson(first.text);
   let proposal: RoadmapProposal | undefined;
   let couldNot: string | undefined;
   for (let attempt = 0; approved && value.changes?.length; attempt++) {
@@ -261,7 +273,9 @@ export async function askGoalTutor(deps: LlmDeps, store: Store, goal: Goal, ques
       if (attempt === 1) break;
       // Once more, told what the roadmap refused.
       const again = `${user}\n\nYou replied:\n${JSON.stringify(value)}\n\nThe app tried those changes against the roadmap and refused them: ${err.message}\nReply again in the same form: with changes that work, or, if what was asked can't be done, with "changes" empty and a reply that says why and what could be done instead.`;
-      value = (await jsonCall(deps, "tutor", "tutor", SYSTEM, again, ReplySchema, { maxTokens: 3000 })).value;
+      const retried = await jsonCall(deps, "tutor", "tutor", SYSTEM, again, ReplySchema, { maxTokens: 3000 });
+      value = retried.value;
+      sketch = sketchAfterJson(retried.text) ?? sketch;
       if (!value.changes?.length) couldNot = undefined; // it explained instead
     }
   }
@@ -270,7 +284,7 @@ export async function askGoalTutor(deps: LlmDeps, store: Store, goal: Goal, ques
   const at = now().toISOString();
   return store.db.tx(() => ({
     asked: add(store, goal.id, "user", asked, null, at),
-    reply: add(store, goal.id, "tutor", value.reply, proposal ? { proposal } : couldNot ? { couldNot } : null, at),
+    reply: add(store, goal.id, "tutor", withSketch(value.reply, sketch), proposal ? { proposal } : couldNot ? { couldNot } : null, at),
   }));
 }
 
