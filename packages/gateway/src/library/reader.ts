@@ -37,6 +37,8 @@ export interface Block {
    * them. Absent in a copy never changed: its number, at 0.
    */
   origin?: [number, number];
+  /** Its words are the tutor's, written or reworded at the learner's request (RT8), not the author's as saved: marked in the reader. */
+  tutor?: true;
 }
 
 /** An image saved with a copy. */

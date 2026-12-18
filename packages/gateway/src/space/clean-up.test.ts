@@ -100,7 +100,7 @@ describe("a clean-up asked of the tutor (RT5)", () => {
   it("sends a 12,000-word copy of 193 sections in one call, and estimates one", async () => {
     const blocks = sectionBlocks(193);
     expect(wordCount(blocks)).toBeGreaterThan(12_000);
-    const { scope, parts } = requestCalls(goal, blocks, "Sleep and memory", { request: CLEAN_UP_THIS_COPY, at: null }, ANTHROPIC);
+    const { scope, parts } = requestCalls(goal, blocks, "Sleep and memory", { request: CLEAN_UP_THIS_COPY, at: null }, ANTHROPIC, null);
     expect(scope).toBe("the whole copy");
     expect(parts).toHaveLength(1);
     expect(parts[0]!.output).toBeLessThanOrEqual(ANTHROPIC.replyTokens);
@@ -459,10 +459,10 @@ describe("Save a new copy (RT4)", () => {
 
   it("checks every operation again on the new copy", () => {
     const block = (text: string): Block => ({ type: "paragraph", text });
-    // A run taken out as repeated page text is page text no longer: it is on one block of the new copy.
-    const old = [block("Head 1 Sleep helps memory."), block("Head 1 It also helps mood.")];
-    const kept = [{ ops: [{ op: "take_out" as const, block: 0, text: "Head 1" }], before: old, lines: ["Takes out page text"] }];
-    const plan = replayPlan(kept, [block("Head 1 Sleep helps memory."), block("It also helps mood.")]);
+    // Two blocks merged are no longer next to each other in the new copy: a block came between them.
+    const old = [block("Sleep helps"), block("memory and mood.")];
+    const kept = [{ ops: [{ op: "merge" as const, blocks: [0, 1] }], before: old, lines: ["Merges 2 blocks"] }];
+    const plan = replayPlan(kept, [block("Sleep helps"), block("A new line."), block("memory and mood.")]);
     expect(plan.fit).toBe(0);
     expect(plan.outcomes[0]!.refused).not.toMatch(/isn't in the new copy/);
   });
@@ -510,7 +510,7 @@ describe("a clean-up of a long bilingual copy (RT6)", () => {
       const { scope, ranges } = requestScope(blocks, "A long bilingual chapter", { request, at: 300 });
       expect(scope, request).toBe("the whole copy");
       expect(ranges.reduce((n, r) => n + r.to - r.from + 1, 0), request).toBe(blocks.length);
-      expect(requestCalls(goal, blocks, "A long bilingual chapter", { request, at: 300 }, ANTHROPIC).parts, request).toHaveLength(1);
+      expect(requestCalls(goal, blocks, "A long bilingual chapter", { request, at: 300 }, ANTHROPIC, null).parts, request).toHaveLength(1);
     }
     const model = fakeModel(() => ({ text: replyText({ reason: "Nothing.", ops: [] }) }));
     const snapshot = { sourceId: 1, title: "A long bilingual chapter", blocks } as unknown as Snapshot;

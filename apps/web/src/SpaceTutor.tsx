@@ -46,14 +46,15 @@ export function asksForChange(question: string): boolean {
 }
 
 /**
- * What a question that may change the copy costs (RT6): the tutor's turn, and, at the high end, the change's call too.
- * Null when either can't be priced or counted.
+ * What a question that may change the copy costs (RT6, RT8): the tutor's turn and the change's call, at both ends (the
+ * change as it usually is, a rule or a few edits, to a reply that writes the copy again). Null when either can't be
+ * priced or counted.
  */
 export function withChange(question: Estimate | null, change: Estimate | null): Estimate | null {
   if (!question || !change) return null;
-  const costUsd: [number, number] | null = question.costUsd && change.costUsd ? [question.costUsd[0], question.costUsd[1] + change.costUsd[1]] : null;
+  const costUsd: [number, number] | null = question.costUsd && change.costUsd ? [question.costUsd[0] + change.costUsd[0], question.costUsd[1] + change.costUsd[1]] : null;
   return {
-    tokens: [question.tokens[0], question.tokens[1] + change.tokens[1]],
+    tokens: [question.tokens[0] + change.tokens[0], question.tokens[1] + change.tokens[1]],
     costUsd,
     unpriced: [...new Set([...question.unpriced, ...change.unpriced])],
     free: [...new Set([...question.free, ...change.free])],
@@ -198,7 +199,7 @@ export function SpaceTutor({
       // The place it was read for goes with the change, so it is made where it was priced.
       const at = readingBlock();
       api
-        .getChangeOffer(sourceId, asked, at)
+        .getChangeOffer(sourceId, asked, at, true)
         .then((offer) => live && setChangeOffer({ asked, sourceId, at, offer }))
         .catch(() => live && setChangeOffer({ asked, sourceId, at, offer: null }));
     }, 400);
@@ -576,7 +577,8 @@ export function SpaceTutor({
           <div className="tutor-ask-row tutor-foot">
             {/* What a question costs and where the passages go, always in sight. */}
             <span className="hint">
-              {estimate && <CostHint estimate={estimate} per="question" />}
+              {/* With a change the words may ask for, the same range as the row above: never the question's alone. */}
+              {estimate && <CostHint estimate={footEstimate(estimate, offer, read.now)} per={offer ? "question with its change" : "question"} />}
               {who && ` · ${whereAnswered(who, ask?.reads ?? "parts")}`}
             </span>
             {messages && messages.length > 0 && <ConfirmButton className="link" ask="Clear this conversation? Replies you kept stay in your notebook." yes="Clear it" onConfirm={() => void startOver()}>Start over</ConfirmButton>}
@@ -587,6 +589,12 @@ export function SpaceTutor({
       {view && !who && <p className="hint">Connect a model in Settings to ask.</p>}
     </div>
   );
+}
+
+/** The cost under the box: the question's, or, while its words may change the copy and the change is priced for them, the question's and the change's. */
+export function footEstimate(question: Estimate, offer: ChangeOffer | null, read: boolean): Estimate {
+  if (!offer || !read) return question;
+  return withChange(question, offer.estimate) ?? question;
 }
 
 /**
@@ -680,6 +688,33 @@ export function ChangeCostRow({ question, offer, read }: { question: Estimate | 
   );
 }
 
+/** Edits refused for the same reason, together: the lines in the order they came. */
+export interface RefusalGroup {
+  reason: string;
+  lines: string[];
+}
+
+/** Refused edits grouped by their reason, in the order each reason first came: dozens refused alike are one line (RT8). */
+export function groupRefused(refused: { line: string; refused: string | null }[]): RefusalGroup[] {
+  const groups = new Map<string, string[]>();
+  for (const o of refused) {
+    const reason = o.refused ?? "";
+    groups.set(reason, [...(groups.get(reason) ?? []), o.line]);
+  }
+  return [...groups].map(([reason, lines]) => ({ reason, lines }));
+}
+
+/** One reason edits were refused: the edit and why, or how many and why, with the edits behind a disclosure. */
+function RefusedGroup({ group }: { group: RefusalGroup }) {
+  if (group.lines.length === 1) return <>{group.lines[0]}: {group.reason}</>;
+  return (
+    <details>
+      <summary>{group.lines.length} edits couldn't be made: {group.reason}</summary>
+      <ul>{group.lines.map((line, i) => <li key={i}>{line}</li>)}</ul>
+    </details>
+  );
+}
+
 /** What the tutor is doing while a turn is answered. */
 function readingStatus(writing: boolean, changing: boolean): string {
   if (changing) return "Changing your copy";
@@ -713,7 +748,7 @@ export function ChangeResult({ change, busy, onUndo, onVersions, onMake }: { cha
       {made.refused.length > 0 && (
         <details className="hint">
           <summary>{made.refused.length === 1 ? "1 edit refused" : `${made.refused.length} edits refused`}</summary>
-          <ul>{made.refused.map((o, i) => <li key={i}>{o.line}: {o.refused}</li>)}</ul>
+          <ul>{groupRefused(made.refused).map((group, i) => <li key={i}><RefusedGroup group={group} /></li>)}</ul>
         </details>
       )}
     </div>

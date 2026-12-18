@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { applyChange, ChangeOpSchema, ChangeRefused, repaired, RUN_STAYS, tryChange, type ChangeOp } from "./copy-changes.ts";
+import { applyChange, ChangeOpSchema, ChangeRefused, repaired, RUN_STAYS, tryChange, type ChangeMode, type ChangeOp } from "./copy-changes.ts";
 import type { Block } from "./reader.ts";
+import { tableText } from "./tables.ts";
 
 // Changes to a reader's copy (RT2, D138): each operation, and code's checks that the author's sentences stay.
 
@@ -8,8 +9,17 @@ const p = (text: string, type: Block["type"] = "paragraph"): Block => ({ type, t
 
 /** The result of one change, without where each block began, or the reason it was refused. */
 function change(blocks: Block[], ...ops: ChangeOp[]): Block[] | string {
+  return changed("asked", blocks, ops);
+}
+
+/** The same, for a clean-up asked in general: RT2's checks that keep the author's words (RT8). */
+function cleanUp(blocks: Block[], ...ops: ChangeOp[]): Block[] | string {
+  return changed("clean_up", blocks, ops);
+}
+
+function changed(mode: ChangeMode, blocks: Block[], ops: ChangeOp[]): Block[] | string {
   try {
-    return applyChange(blocks, ops).blocks.map(({ origin: _origin, ...b }) => b);
+    return applyChange(blocks, ops, mode).blocks.map(({ origin: _origin, ...b }) => b);
   } catch (err) {
     if (err instanceof ChangeRefused) return `refused: ${err.message}`;
     throw err;
@@ -52,13 +62,13 @@ describe("the operations (RT2)", () => {
 
   it("keeps an author's phrase that repeats: it isn't page text", () => {
     const copy = [p("The drug is not safe."), p("It is not safe for children."), p("not safe at all")];
-    expect(change(copy, { op: "take_out", block: 0, text: "not safe" })).toBe(`refused: ${RUN_STAYS}`);
+    expect(cleanUp(copy, { op: "take_out", block: 0, text: "not safe" })).toBe(`refused: ${RUN_STAYS}`);
     // At the start of two blocks, but where it is taken out it goes on into the sentence.
     const starts = [p("Not safe for children, the drug was withdrawn."), p("Not safe for children, it says.")];
-    expect(change(starts, { op: "take_out", block: 0, text: "Not safe for children," })).toBe(`refused: ${RUN_STAYS}`);
+    expect(cleanUp(starts, { op: "take_out", block: 0, text: "Not safe for children," })).toBe(`refused: ${RUN_STAYS}`);
     // In the middle of the block where it is taken out: it stays.
     const middle = [p("Journal of Medicine The cells divide."), p("Journal of Medicine Most survive."), p("They saw Journal of Medicine The end.")];
-    expect(change(middle, { op: "take_out", block: 2, text: "Journal of Medicine" })).toBe(`refused: ${RUN_STAYS}`);
+    expect(cleanUp(middle, { op: "take_out", block: 2, text: "Journal of Medicine" })).toBe(`refused: ${RUN_STAYS}`);
   });
 
   it("takes out text in another script than the words around it, in any script", () => {
@@ -72,7 +82,7 @@ describe("the operations (RT2)", () => {
     ];
     for (const [text, run] of cases) expect((change([p(text!)], { op: "take_out", block: 0, text: run! }) as Block[])[0]!.text, run).toBe("The drug is safe. It works well.");
     // Words in the same script as those around them aren't another script, whatever language they are in.
-    expect(change([p("Le médicament est sûr deux fois par jour.")], { op: "take_out", block: 0, text: "deux fois" })).toBe(`refused: ${RUN_STAYS}`);
+    expect(cleanUp([p("Le médicament est sûr deux fois par jour.")], { op: "take_out", block: 0, text: "deux fois" })).toBe(`refused: ${RUN_STAYS}`);
   });
 
   it("takes out whole sentences only", () => {
@@ -116,10 +126,11 @@ describe("the operations (RT2)", () => {
     expect(both).toHaveLength(4);
   });
 
-  it("changes what a block is, but only a block of prose", () => {
+  it("changes what a block is: prose or code, not a figure or a table", () => {
     expect((change(COPY, { op: "retype", block: 4, to: "heading" }) as Block[])[4]).toEqual(p("The results were clear and the", "heading"));
     expect(change(COPY, { op: "retype", block: 0, to: "heading" })).toMatch(/already a heading/);
-    expect(change([p("x = 1", "code")], { op: "retype", block: 0, to: "paragraph" })).toMatch(/is a code/);
+    expect(change([p("x = 1", "code")], { op: "retype", block: 0, to: "paragraph" })).toEqual([p("x = 1")]);
+    expect(change([p("A wolf", "figure")], { op: "retype", block: 0, to: "paragraph" })).toMatch(/is a figure: change its text with "edit"/);
   });
 
   it("rebuilds a table from lines of cells, holding exactly their words", () => {
@@ -149,34 +160,34 @@ describe("the operations (RT2)", () => {
   });
 
   it("says of each operation in a proposal whether it was made or why not", () => {
-    const tried = tryChange(COPY, [{ op: "remove", block: 3 }, { op: "take_out", block: 1, text: "was not found" }, { op: "merge", blocks: [4, 5] }]);
+    const tried = tryChange(COPY, [{ op: "remove", block: 3 }, { op: "take_out", block: 1, text: "was not found" }, { op: "merge", blocks: [4, 5] }], "clean_up");
     expect(tried.outcomes.map((o) => o.refused)).toEqual([null, RUN_STAYS, null]);
     expect(tried.blocks).toHaveLength(4);
     expect(tried.taken).toEqual(["Share on Facebook Share on Twitter"]);
   });
 });
 
-describe("the checks keep the author's sentences as they are (RT2)", () => {
+describe("a clean-up's checks keep the author's sentences as they are (RT2)", () => {
   it("refuses a table that sneaks in a word, changes a number or drops one", () => {
     const lines = [p("Place Mass"), p("Alaska 79 kg"), p("Spain 70 kg")];
-    const table = (rows: string[][]) => change(lines, { op: "table", blocks: [0, 1, 2], head: 1, rows });
+    const table = (rows: string[][]) => cleanUp(lines, { op: "table", blocks: [0, 1, 2], head: 1, rows });
     expect(table([["Place", "Mass"], ["Alaska", "79 kg"], ["Spain", "70 kg (disputed)"]])).toMatch(/“\(disputed\)” isn't in the text/);
     expect(table([["Place", "Mass"], ["Alaska", "97 kg"], ["Spain", "70 kg"]])).toMatch(/the text has “79” where the table has “97”/);
     expect(table([["Place", "Mass"], ["Alaska", "79 kg"], ["Spain", ""]])).toMatch(/can't have empty cells/);
     expect(table([["Place", "Mass"], ["Alaska", "79 kg"], ["Spain", "70"]])).toMatch(/the words from “kg” on are missing/);
     expect(table([["Place", "Mass"], ["Spain", "70 kg"], ["Alaska", "79 kg"]])).toMatch(/^refused/);
-    expect(change(lines, { op: "table", blocks: [0, 1, 2], caption: "Wolves are dangerous", head: 1, rows: [["Place", "Mass"], ["Alaska", "79 kg"], ["Spain", "70 kg"]] })).toMatch(/^refused/);
+    expect(cleanUp(lines, { op: "table", blocks: [0, 1, 2], caption: "Wolves are dangerous", head: 1, rows: [["Place", "Mass"], ["Alaska", "79 kg"], ["Spain", "70 kg"]] })).toMatch(/^refused/);
   });
 
   it("refuses empty cells that would move values to other columns", () => {
     const lines = [p("Outcome Treated Placebo"), p("Improved 30"), p("Worse 10 25")];
     // 30 belonged to the treated: an empty cell before it puts it under the placebo.
-    const shuffled = change(lines, { op: "table", blocks: [0, 1, 2], head: 1, rows: [["Outcome", "Treated", "Placebo"], ["Improved", "", "30"], ["Worse", "10", "25"]] });
+    const shuffled = cleanUp(lines, { op: "table", blocks: [0, 1, 2], head: 1, rows: [["Outcome", "Treated", "Placebo"], ["Improved", "", "30"], ["Worse", "10", "25"]] });
     expect(shuffled).toMatch(/can't have empty cells/);
-    expect(change(lines, { op: "table", blocks: [0, 1, 2], head: 1, rows: [["Outcome", "Treated", "Placebo"], ["Improved", "30"], ["Worse", "10", "25"]] })).toMatch(/as many cells as its header/);
+    expect(cleanUp(lines, { op: "table", blocks: [0, 1, 2], head: 1, rows: [["Outcome", "Treated", "Placebo"], ["Improved", "30"], ["Worse", "10", "25"]] })).toMatch(/as many cells as its header/);
     // A table that had an empty cell may keep one.
     const table: Block = { type: "table", text: "", head: 1, rows: [[{ text: "A", header: true }, { text: "B", header: true }], [{ text: "1" }, { text: "" }]] };
-    expect(change([table], { op: "table", blocks: [0], head: 1, rows: [["A", "B"], ["1", ""]] })).toEqual([expect.objectContaining({ type: "table", text: "| A | B |\n|---|---|\n| 1 |  |" })]);
+    expect(cleanUp([table], { op: "table", blocks: [0], head: 1, rows: [["A", "B"], ["1", ""]] })).toEqual([expect.objectContaining({ type: "table", text: "| A | B |\n|---|---|\n| 1 |  |" })]);
   });
 
   it("takes out of a passage only whole sentences, repeated page text or text in another script", () => {
@@ -192,34 +203,34 @@ describe("the checks keep the author's sentences as they are (RT2)", () => {
       ["Prenez le médicament deux fois par jour.", "deux fois"],
       ["The drug did not reduce mortality by 40 percent in two trials, and never in children.", "did not"],
     ];
-    for (const [text, run] of cases) expect(change([p(text)], { op: "take_out", block: 0, text: run }), run).toBe(`refused: ${RUN_STAYS}`);
+    for (const [text, run] of cases) expect(cleanUp([p(text)], { op: "take_out", block: 0, text: run }), run).toBe(`refused: ${RUN_STAYS}`);
     // A run repeated in the copy that doesn't start as page text does, or a phrase found in only one block, stays.
-    expect(change([p("It is not safe here."), p("It is not safe there.")], { op: "take_out", block: 0, text: "is not safe" })).toBe(`refused: ${RUN_STAYS}`);
+    expect(cleanUp([p("It is not safe here."), p("It is not safe there.")], { op: "take_out", block: 0, text: "is not safe" })).toBe(`refused: ${RUN_STAYS}`);
     // Between sentences, but with a number or a sentence end of its own: it stays.
-    expect(change([p("The drug is safe. Dose 40 mg Take it daily.")], { op: "take_out", block: 0, text: "Dose 40 mg" })).toBe(`refused: ${RUN_STAYS}`);
-    expect(change([p("The drug is safe. Not in children. It works.")], { op: "take_out", block: 0, text: "Not in children." })).toBe(`refused: ${RUN_STAYS}`);
+    expect(cleanUp([p("The drug is safe. Dose 40 mg Take it daily.")], { op: "take_out", block: 0, text: "Dose 40 mg" })).toBe(`refused: ${RUN_STAYS}`);
+    expect(cleanUp([p("The drug is safe. Not in children. It works.")], { op: "take_out", block: 0, text: "Not in children." })).toBe(`refused: ${RUN_STAYS}`);
     // Not followed by a sentence's start: it is part of one.
-    expect(change([p("The drug is safe. Except in children it works.")], { op: "take_out", block: 0, text: "Except in children" })).toBe(`refused: ${RUN_STAYS}`);
+    expect(cleanUp([p("The drug is safe. Except in children it works.")], { op: "take_out", block: 0, text: "Except in children" })).toBe(`refused: ${RUN_STAYS}`);
     // A Greek letter or two in a Latin sentence is a symbol, not a translation.
-    expect(change([p("The angle θ φ is small.")], { op: "take_out", block: 0, text: "θ φ" })).toBe(`refused: ${RUN_STAYS}`);
+    expect(cleanUp([p("The angle θ φ is small.")], { op: "take_out", block: 0, text: "θ φ" })).toBe(`refused: ${RUN_STAYS}`);
   });
 
   it("merges only in the order the author wrote, with nothing between: a move can't make a new sentence", () => {
     const copy = [p("Smoking was linked"), p("to lung cancer."), p("Exercise was linked"), p("to longer life.")];
-    expect(change(copy, { op: "move", blocks: [3], after: 0 }, { op: "merge", blocks: [0, 3] })).toMatch(/order the author wrote them/);
-    expect(change(copy, { op: "move", blocks: [2], before: 0 }, { op: "merge", blocks: [2, 0] })).toMatch(/order the author wrote them/);
-    expect(change(copy, { op: "move", blocks: [3], after: 0 }, { op: "table", blocks: [0, 3], head: 0, rows: [["Smoking was", "linked"], ["to longer", "life."]] })).toMatch(/order the author wrote them/);
+    expect(cleanUp(copy, { op: "move", blocks: [3], after: 0 }, { op: "merge", blocks: [0, 3] })).toMatch(/order the author wrote them/);
+    expect(cleanUp(copy, { op: "move", blocks: [2], before: 0 }, { op: "merge", blocks: [2, 0] })).toMatch(/order the author wrote them/);
+    expect(cleanUp(copy, { op: "move", blocks: [3], after: 0 }, { op: "table", blocks: [0, 3], head: 0, rows: [["Smoking was", "linked"], ["to longer", "life."]] })).toMatch(/order the author wrote them/);
     // In order, next to each other: a paragraph cut in two is made one again.
-    expect((change(copy, { op: "merge", blocks: [0, 1] }) as Block[])[0]!.text).toBe("Smoking was linked to lung cancer.");
+    expect((cleanUp(copy, { op: "merge", blocks: [0, 1] }) as Block[])[0]!.text).toBe("Smoking was linked to lung cancer.");
   });
 
   it("keeps where blocks began from one change to the next: split, then move and merge, is refused", () => {
     const first = applyChange([p("Alice killed Bob.")], [{ op: "split", block: 0, startsWith: "Bob." }]);
     expect(first.blocks.map((b) => [b.text, b.origin])).toEqual([["Alice killed", [0, 0]], ["Bob.", [0, 13]]]);
     expect(first.applied).toEqual([{ op: "split", block: 0, at: 13 }]);
-    expect(change(first.blocks, { op: "move", blocks: [1], before: 0 }, { op: "merge", blocks: [1, 0] })).toMatch(/order the author wrote them/);
+    expect(cleanUp(first.blocks, { op: "move", blocks: [1], before: 0 }, { op: "merge", blocks: [1, 0] })).toMatch(/order the author wrote them/);
     const moved = applyChange(first.blocks, [{ op: "move", blocks: [1], before: 0 }]);
-    expect(change(moved.blocks, { op: "merge", blocks: [0, 1] })).toMatch(/order the author wrote them/);
+    expect(cleanUp(moved.blocks, { op: "merge", blocks: [0, 1] })).toMatch(/order the author wrote them/);
   });
 
   it("splits where its words are in the block as earlier operations leave it", () => {
@@ -274,5 +285,120 @@ describe("the checks keep the author's sentences as they are (RT2)", () => {
     expect(ChangeOpSchema.safeParse({ op: "remove", block: 1, html: "<script>alert(1)</script>" }).success).toBe(false);
     expect(ChangeOpSchema.safeParse({ op: "retype", block: 1, to: "script" }).success).toBe(false);
     expect(ChangeOpSchema.safeParse({ op: "take_out", block: 1, text: "a", pattern: ".*" }).success).toBe(false);
+  });
+});
+
+/** A table block from rows of cell texts, the first `head` of them headers. */
+function table(rows: string[][], head = 1, caption?: string): Block {
+  const t = { type: "table" as const, text: "", head, rows: rows.map((row, r) => row.map((text) => (r < head ? { text, header: true as const } : { text }))), ...(caption ? { caption } : {}) };
+  return { ...t, text: tableText(t) };
+}
+
+const cellsOf = (block: Block) => block.rows?.map((row) => row.map((cell) => cell.text));
+
+// A synthetic bilingual copy: each English passage with a Persian one beside it.
+const BILINGUAL = [
+  p("Bright lamps چراغ‌های روشن", "heading"),
+  p("The lamp is bright. چراغ روشن است. It lights the room."),
+  p("کتاب روی میز است."),
+  p("A short list item فهرست کوتاه", "item"),
+  table([["Place", "مکان", "Mass"], ["Hill", "تپه", "12 kg"], ["کوه", "کوه", "کوه"]]),
+  p("Notes in English only."),
+];
+
+describe("rules: one operation, applied by code to every block it fits (RT8)", () => {
+  it("takes out every run of a script from paragraphs, headings, list items and table cells, keeping the English", () => {
+    const done = applyChange(BILINGUAL, [{ op: "remove_script", script: "Arabic" }]);
+    expect(done.blocks.map((b) => b.text.split("\n")[0])).toEqual(["Bright lamps", "The lamp is bright. It lights the room.", "A short list item", "| Place | Mass |", "Notes in English only."]);
+    // The Persian column and the all-Persian row go; the Persian paragraph is taken out whole.
+    expect(cellsOf(done.blocks[3]!)).toEqual([["Place", "Mass"], ["Hill", "12 kg"]]);
+    expect(done.lines).toEqual(["Takes out text in Arabic script from 5 blocks"]);
+    // Kept as the edits it made: a new copy and the copy's marks read it as any change.
+    expect(done.applied.map((op) => op.op)).toEqual(["edit", "edit", "remove", "edit", "table"]);
+    expect(applyChange(BILINGUAL, done.applied).blocks.map((b) => b.text)).toEqual(done.blocks.map((b) => b.text));
+    // Not the tutor's words: only the author's taken out.
+    expect(done.blocks.some((b) => b.tutor)).toBe(false);
+  });
+
+  it("reads a language named for its script, and is inert data", () => {
+    expect(ChangeOpSchema.parse({ op: "remove_script", script: "Persian" })).toEqual({ op: "remove_script", script: "Arabic" });
+    expect(ChangeOpSchema.parse({ op: "remove_script", script: "farsi" })).toEqual({ op: "remove_script", script: "Arabic" });
+    expect(ChangeOpSchema.safeParse({ op: "remove_script", script: "[\\p{L}]+" }).success).toBe(false);
+    expect(ChangeOpSchema.safeParse({ op: "remove_repeated", text: "Page", pattern: "\\d+" }).success).toBe(false);
+  });
+
+  it("takes out a run read together with the next word, at the change of script", () => {
+    const done = applyChange([p("چهار لنز برای یک شبFour lenses for one night")], [{ op: "remove_script", script: "Arabic" }]);
+    expect(done.blocks[0]!.text).toBe("Four lenses for one night");
+  });
+
+  it("leaves a look-alike letter inside a word, a symbol, and a short word against another", () => {
+    // A Cyrillic "а" in a Latin word, and two in another: inside a word of another script.
+    const homoglyphs = [p("Pay with pаypаl or by card. Тhe end is near.")];
+    expect(() => applyChange(homoglyphs, [{ op: "remove_script", script: "Cyrillic" }])).toThrow(/nothing in the copy fits it/);
+    // One Greek letter is a symbol.
+    expect(() => applyChange([p("The angle θ is small.")], [{ op: "remove_script", script: "Greek" }])).toThrow(/nothing in the copy fits it/);
+    // A word of each script mixed in one: the run stays.
+    expect(() => applyChange([p("The brand naмe is odd.")], [{ op: "remove_script", script: "Cyrillic" }])).toThrow(/nothing in the copy fits it/);
+  });
+
+  it("works only within its range, and a clean-up doesn't take out the copy's main script", () => {
+    const done = applyChange(BILINGUAL, [{ op: "remove_script", script: "Arabic", from: 1, to: 2 }]);
+    expect(done.blocks.map((b) => b.text.split("\n")[0])).toEqual(["Bright lamps چراغ‌های روشن", "The lamp is bright. It lights the room.", "A short list item فهرست کوتاه", "| Place | مکان | Mass |", "Notes in English only."]);
+    expect(cleanUp(BILINGUAL, { op: "remove_script", script: "Latin" })).toMatch(/script most of the copy is in/);
+    expect(cleanUp(BILINGUAL, { op: "remove_script", script: "Arabic" })).toHaveLength(5);
+  });
+
+  it("takes out blocks repeated as page text, with any page number", () => {
+    const pages = [p("Journal of Lamps"), p("Page 12"), p("The lamp is bright."), p("Journal of Lamps"), p("Page 13"), p("It lights the room.")];
+    const heads = applyChange(pages, [{ op: "remove_repeated", text: "Journal of Lamps" }, { op: "remove_repeated", text: "Page 1", anyNumber: true }]);
+    expect(heads.blocks.map((b) => b.text)).toEqual(["The lamp is bright.", "It lights the room."]);
+    // A block found once isn't page text: it is taken out by name.
+    expect(change(pages, { op: "remove_repeated", text: "The lamp is bright." })).toMatch(/No two blocks of the copy read/);
+  });
+});
+
+describe("the learner's own edits (RT8)", () => {
+  it("takes a run out of a table's cell", () => {
+    const [done] = change([table([["Place", "Mass"], ["Hill تپه بلند", "12 kg"]])], { op: "take_out", block: 0, text: "تپه بلند" }) as Block[];
+    expect(cellsOf(done!)).toEqual([["Place", "Mass"], ["Hill", "12 kg"]]);
+    expect(done!.text).toBe("| Place | Mass |\n|---|---|\n| Hill | 12 kg |");
+  });
+
+  it("edits a table's cell and caption, marked as the tutor's when its words are new", () => {
+    const [done] = change([table([["Place", "Mass"], ["Hill", "12 kg"]], 1, "Masses")], { op: "edit", block: 0, cell: [1, 0], text: "Green hill" }, { op: "edit", block: 0, caption: "Masses by place" }) as Block[];
+    expect(cellsOf(done!)).toEqual([["Place", "Mass"], ["Green hill", "12 kg"]]);
+    expect(done!.caption).toBe("Masses by place");
+    expect(done!.tutor).toBe(true);
+    expect(change([table([["A", "B"], ["1", "2"]])], { op: "edit", block: 0, cell: [5, 0], text: "x" })).toMatch(/no cell in row 5, column 0/);
+    expect(change([table([["A", "B"], ["1", "2"]])], { op: "edit", block: 0, text: "x" })).toMatch(/an edit gives a cell/);
+  });
+
+  it("rewords a paragraph asked for, and adds a note after a block, both marked as the tutor's", () => {
+    const copy = [p("Notes", "heading"), p("The luminous apparatus illuminates the chamber.")];
+    const done = change(copy, { op: "edit", block: 1, text: "The lamp lights the room." }, { op: "add", after: 1, type: "paragraph", text: "Note: this is about lamps." }) as Block[];
+    expect(done.map((b) => [b.text, b.tutor ?? false])).toEqual([["Notes", false], ["The lamp lights the room.", true], ["Note: this is about lamps.", true]]);
+    // Only words taken out: still the author's.
+    expect((change(copy, { op: "edit", block: 1, text: "The apparatus illuminates the chamber." }) as Block[])[1]!.tutor).toBeUndefined();
+    expect(change(copy, { op: "edit", block: 1, text: "  " })).toMatch(/to take block 1 out, use "remove"/);
+    expect(change(copy, { op: "edit", block: 9, text: "x" })).toMatch(/Block 9 isn't in the copy/);
+  });
+
+  it("rebuilds a table with new words when asked for, and merges any text blocks", () => {
+    const [done] = change([table([["مکان", "Mass"], ["تپه", "12 kg"]])], { op: "table", blocks: [0], head: 1, rows: [["Place", "Mass"], ["Hill", "12 kg"]] }) as Block[];
+    expect(cellsOf(done!)).toEqual([["Place", "Mass"], ["Hill", "12 kg"]]);
+    expect(done!.tutor).toBe(true);
+    expect((change([p("x = 1", "code"), p("y = 2", "code")], { op: "merge", blocks: [0, 1] }) as Block[])[0]!.text).toBe("x = 1 y = 2");
+    expect(change([p("A"), table([["A", "B"], ["1", "2"]])], { op: "merge", blocks: [0, 1] })).toMatch(/A table isn't merged with text/);
+  });
+
+  it("takes out any run asked for by name, but a clean-up only what isn't the author's sentence", () => {
+    expect((change([p("The drug is safe except in rare cases.")], { op: "take_out", block: 0, text: "except in rare cases" }) as Block[])[0]!.text).toBe("The drug is safe.");
+    expect(cleanUp([p("The drug is safe except in rare cases.")], { op: "take_out", block: 0, text: "except in rare cases" })).toBe(`refused: ${RUN_STAYS}`);
+  });
+
+  it("refuses rewording and adding in a clean-up asked in general", () => {
+    expect(cleanUp([p("The lamp.")], { op: "edit", block: 0, text: "A lamp." })).toMatch(/A clean-up leaves the author's words/);
+    expect(cleanUp([p("The lamp.")], { op: "add", after: 0, type: "paragraph", text: "More." })).toMatch(/A clean-up leaves the author's words/);
   });
 });

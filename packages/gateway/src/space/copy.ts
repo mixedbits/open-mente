@@ -69,12 +69,16 @@ export interface CopySection {
   words: number;
   /** The block of the copy it starts at. */
   block: number;
+  /** The blocks its text is, in order (its heading's block is `block`, when it starts with one). */
+  blocks?: number[];
 }
 
 export interface Copy {
   id: number;
   title: string;
   sections: CopySection[];
+  /** The copy's blocks: the open copy sent whole marks each with its number, so a change can name it (RT8). */
+  blocks?: Block[];
 }
 
 export interface TutorCopy {
@@ -115,7 +119,7 @@ function copiesOf(store: Store, goalId: string): Copy[] {
     } catch {
       continue; // one unreadable copy doesn't hide the others
     }
-    copies.push({ id: row.id, title: row.title, sections: sectionsOf(blocks) });
+    copies.push({ id: row.id, title: row.title, sections: sectionsOf(blocks), blocks });
   }
   return copies;
 }
@@ -128,14 +132,40 @@ function mapLines(copy: Copy, firstPassage: number | null): string[] {
   });
 }
 
-/** A copy sent whole: its map, then each section as a numbered passage. */
+/** A block's mark in the open copy, by which a change names it (RT8): "{#12}", with its kind when it isn't a paragraph ("{#3 heading}"). */
+export function blockMark(i: number, type: Block["type"]): string {
+  return type === "paragraph" ? `{#${i}}` : `{#${i} ${type}}`;
+}
+
+/** The blocks' marks in a text: a quote copied across two blocks is checked without them. */
+export const withoutMarks = (text: string) => text.replace(/\{#\d+(?: [a-z]+)?\} ?/g, "");
+
+/** A section's text as the open copy is sent: each block on its own line after its mark. */
+function markedText(section: CopySection, blocks: Block[]): string {
+  return (section.blocks ?? []).map((i) => `${blockMark(i, blocks[i]!.type)} ${clean(blocks[i]!.text)}`).join("\n");
+}
+
+/** A section's heading line, with its heading block's mark in the open copy. */
+function headingMark(section: CopySection, blocks: Block[] | null): string {
+  const block = blocks?.[section.block];
+  return block?.type === "heading" ? ` ${blockMark(section.block, "heading")}` : "";
+}
+
+/**
+ * A copy sent whole: its map, then each section as a numbered passage. The open copy's blocks are marked with their
+ * numbers (RT8), so a change asked in the conversation can be read from the same start of the prompt, from the cache.
+ */
 function wholeCopy(copy: Copy, firstPassage: number, isOpen: boolean): { text: string; passages: Passage[] } {
   const name = flat(copy.title);
+  const marked = isOpen && copy.blocks ? copy.blocks : null;
   const intro = isOpen
-    ? `The document open beside the learner, "${name}", whole: its map, then each of its sections as a numbered passage.`
+    ? `The document open beside the learner, "${name}", whole: its map, then each of its sections as a numbered passage${marked ? ", each block in it on a line of its own after its number, as {#12}" : ""}.`
     : `Another document in this space, "${name}", whole: its map, then each of its sections as a numbered passage.`;
   const passages = copy.sections.map((s): Passage => ({ id: copy.id, title: copy.title, where: s.heading, passage: s.text }));
-  const fenced = passages.map((p, i) => `<<<passage ${firstPassage + i} — ${name}, ${flat(p.where ?? "")}\n${clean(p.passage)}\npassage>>>`);
+  const fenced = copy.sections.map((s, i) => {
+    const body = marked ? markedText(s, marked) : clean(s.text);
+    return `<<<passage ${firstPassage + i} — ${name}, ${flat(s.heading)}${headingMark(s, marked)}\n${body}\npassage>>>`;
+  });
   return { text: [intro, ...mapLines(copy, firstPassage), "", ...fenced].join("\n"), passages };
 }
 

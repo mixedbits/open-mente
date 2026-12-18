@@ -7,7 +7,9 @@ import { leaveKeptChanges, replayChanges, replayOffer } from "../library/copy-re
 import { getSnapshot, type Snapshot } from "../library/reader.ts";
 import { getSource } from "../library/library.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
-import { callSize, MOST_CALLS_A_PART, REQUEST_CALLS, REQUEST_WORDS, requestCalls } from "../space/change-request.ts";
+import { callSize, MOST_CALLS_A_PART, REQUEST_CALLS, REQUEST_WORDS, requestCalls, type CallTokens } from "../space/change-request.ts";
+import { cachedUntil, writesCache } from "../space/copy.ts";
+import { sharedCopyFor } from "../space/tutor.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { estimateCalls } from "../usage/estimate.ts";
 import { quickEstimate } from "../usage/features.ts";
@@ -70,7 +72,9 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
     if (sub === "/estimate" && method === "GET") {
       const query = new URL(req.url ?? "/", "http://gateway").searchParams;
       const request = { request: (query.get("request") ?? "").slice(0, REQUEST_WORDS), at: query.has("at") ? Number(query.get("at")) || 0 : null };
-      sendJson(res, 200, { offer: await requestOffer(deps, home, store, goal, source.id, request) });
+      // Priced with a question (the row above the box): the question puts the copy in the cache first (RT8).
+      const withQuestion = query.get("with") === "question";
+      sendJson(res, 200, { offer: await requestOffer(deps, home, store, goal, source.id, request, withQuestion) });
       return true;
     }
     if (sub === "/replay" && method === "POST") {
@@ -131,12 +135,31 @@ function replayState(store: Store, sourceId: number) {
   return { version: plan.version, fit: plan.fit, outcomes: plan.outcomes, changes: plan.changes, fitChanges: plan.fitChanges };
 }
 
+/** How the tutor's start of the prompt a change is asked after is paid for: read from the cache, written to it, or sent as it is. */
+type PrefixPaid = "read" | "write" | "sent";
+
 /**
- * The calls a request makes, for its estimate: each part once, or as many times as `MOST_CALLS_A_PART`, with
- * its whole prompt in (so the tutor's own conversations, sent with the copy, don't count) and its possible reply out.
+ * The calls a request makes, for its estimate: each part once, or as many times as `MOST_CALLS_A_PART` (a reply that
+ * can't be used asked again, a reply cut off asked for the rest), with its own prompt in and the tutor's start of the
+ * prompt as it will be paid for (RT8). Its reply out: as long as replies to changes are (the learner's recent ones,
+ * else a few rules and edits), and at the high end as long as a reply may be, every block written again.
  */
-function partsAsked(parts: { input: number; output: number }[]) {
-  return parts.map((p) => ({ purpose: "copy_changes" as const, calls: [1, MOST_CALLS_A_PART] as [number, number], wholeInput: p.input, extraOutput: p.output }));
+function partsAsked(parts: CallTokens[], prefix: PrefixPaid) {
+  return parts.map((p) => ({
+    purpose: "copy_changes" as const,
+    calls: [1, MOST_CALLS_A_PART] as [number, number],
+    wholeInput: p.input + (prefix === "sent" ? p.prefix : 0),
+    cache: { read: prefix === "read" ? p.prefix : 0, write: prefix === "write" ? p.prefix : 0 },
+    mayAddOutput: p.output,
+  }));
+}
+
+/** How the start of the prompt will be paid for: read when a question just put it in the cache or it is there now, else written where the model caches it. */
+function prefixPaid(ref: string, config: Parameters<typeof writesCache>[1], prefix: string, withQuestion: boolean): PrefixPaid {
+  const caches = writesCache(ref, config);
+  if (withQuestion && caches) return "read";
+  if (cachedUntil(ref, prefix) !== null) return "read";
+  return caches ? "write" : "sent";
 }
 
 /**
@@ -144,15 +167,16 @@ function partsAsked(parts: { input: number; output: number }[]) {
  * part of a copy too long for one, once more if its reply can't be used or is cut off, each with its text in and its
  * possible reply out. `tooLong` when it needs more calls than a request may make. Null when there is no model.
  */
-async function requestOffer(deps: CopyChangesDeps, home: string, store: Store, goal: Goal, sourceId: number, request: { request: string; at: number | null }) {
+async function requestOffer(deps: CopyChangesDeps, home: string, store: Store, goal: Goal, sourceId: number, request: { request: string; at: number | null }, withQuestion: boolean) {
   const config = await loadConfig(home);
   const model = chainFor(config, "tutor")[0];
   const snapshot = getSnapshot(store, sourceId);
   if (!model || !snapshot) return null;
-  const { scope, parts } = requestCalls(goal, snapshot.blocks, snapshot.title, request, callSize(config));
+  const shared = await sharedCopyFor({ streamer: deps.streamer, config, openrouter: deps.openrouterPrices }, store, goal.id, sourceId);
+  const { scope, parts } = requestCalls(goal, snapshot.blocks, snapshot.title, request, callSize(config), shared);
   if (parts.length > REQUEST_CALLS) return { estimate: null, model, calls: parts.length, scope, tooLong: true };
   const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
-  const asked = partsAsked(parts);
+  const asked = partsAsked(parts, shared ? prefixPaid(model, config, shared.prefix, withQuestion) : "sent");
   const estimate = await quickEstimate(() => estimateCalls(ctx, asked));
   return { estimate, model, calls: parts.length, scope, tooLong: false };
 }

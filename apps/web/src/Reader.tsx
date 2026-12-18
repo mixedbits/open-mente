@@ -16,6 +16,9 @@ import { VersionsMenu, VersionView } from "./Versions.tsx";
 import type { CopyState, CopyVersion, Note, NoteSummary, ReplayOffer, Snapshot, SnapshotBlock } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+/** What a block of the tutor's words says on hover (RT8). */
+export const TUTOR_WORDS = "Changed by the tutor at your request";
 /** What the copy is, for the versions menu: when it was saved, how long, and that highlights use it. */
 function copyAbout(snapshot: Snapshot): string {
   const saved = snapshot.via === "link" ? "A copy saved" : "Text you pasted";
@@ -586,8 +589,11 @@ export function Reader({
     const names: string[] = [];
     if (i === found && !(goto && goto.block !== null)) names.push("reader-found");
     if (changeMarks.has(i)) names.push("reader-changed");
+    if (snapshot.blocks[i]?.tutor) names.push("reader-tutor");
     return names.length ? names.join(" ") : undefined;
   };
+  /** A block whose words are the tutor's, written or reworded when asked (RT8): said on hover. */
+  const tutorTitle = (i: number) => (snapshot.blocks[i]?.tutor ? TUTOR_WORDS : undefined);
   return (
     <section className={`page reader ${notes.open ? "with-notes" : ""} ${original ? "as-original" : ""} ${original && fullWidth ? "full-width" : ""}`}>
       <div className="page-head">
@@ -651,7 +657,7 @@ export function Reader({
       {viewing && <VersionView version={viewing.version} blocks={viewing.blocks} busy={undoing} onRestore={() => void restore(viewing.version.id)} onClose={() => setViewing(null)} />}
       <div className="panel reader-body" ref={body} hidden={original || !!viewing}>
         {snapshot.blocks.map((b, i) => {
-          if (b.type === "table") return <ReaderTable key={i} className={at(i)} block={b} spans={marks.get(i)} mark={changeMark(i)} render={(text, spans) => rendered({ ...b, text }, spans)} />;
+          if (b.type === "table") return <ReaderTable key={i} className={at(i)} title={tutorTitle(i)} block={b} spans={marks.get(i)} mark={changeMark(i)} render={(text, spans) => rendered({ ...b, text }, spans)} />;
           const text = (
             <>
               {changeMark(i)}
@@ -667,11 +673,11 @@ export function Reader({
               </figure>
             );
           }
-          if (b.type === "heading") return <h2 key={i} className={at(i)}>{text}</h2>;
-          if (b.type === "quote") return <blockquote key={i} className={at(i)}>{text}</blockquote>;
-          if (b.type === "code") return <pre key={i} className={at(i)}>{changeMark(i)}{rendered(b, marks.get(i), false)}</pre>;
-          if (b.type === "item") return <p key={i} className={`reader-item ${at(i) ?? ""}`}>{text}</p>;
-          return <p key={i} className={at(i)}>{text}</p>;
+          if (b.type === "heading") return <h2 key={i} className={at(i)} title={tutorTitle(i)}>{text}</h2>;
+          if (b.type === "quote") return <blockquote key={i} className={at(i)} title={tutorTitle(i)}>{text}</blockquote>;
+          if (b.type === "code") return <pre key={i} className={at(i)} title={tutorTitle(i)}>{changeMark(i)}{rendered(b, marks.get(i), false)}</pre>;
+          if (b.type === "item") return <p key={i} className={`reader-item ${at(i) ?? ""}`} title={tutorTitle(i)}>{text}</p>;
+          return <p key={i} className={at(i)} title={tutorTitle(i)}>{text}</p>;
         })}
       </div>
       {/* While a note is being written, a new selection doesn't offer to replace it. */}

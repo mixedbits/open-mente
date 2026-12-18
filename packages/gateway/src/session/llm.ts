@@ -33,6 +33,12 @@ export interface JsonCallOpts {
    * any reply that can't be used). What it gives is checked by `schema`, and the result says it was `cut`.
    */
   salvageCut?: (text: string) => unknown;
+  /**
+   * A start of the prompt the same from one call to the next (a research copy, RT8): sent as a block of its own before
+   * `user`, asked for directly with its own cache breakpoint, as the research tutor's questions send it. A reply that
+   * can't be used is asked again with the note in `user`, after it, so the start is still read from the cache.
+   */
+  stablePrefix?: string;
 }
 
 export async function jsonCall<S extends z.ZodType>(
@@ -68,14 +74,14 @@ async function jsonCallInner<S extends z.ZodType>(
         messages: [
           {
             role: "user",
-            content: images.length ? [...images.map((d) => ({ type: "image" as const, data: d.toString("base64"), mimeType: "image/jpeg" })), { type: "text" as const, text: prompt }] : prompt,
+            content: contentOf(prompt, images, opts.stablePrefix),
             timestamp: Date.now(),
           },
         ],
       },
       () => {},
       deps.resolve ?? resolveTarget,
-      { maxTokens: opts.maxTokens ?? 16_000, ...(opts.effort ? { effort: opts.effort } : {}), ...(images.length ? { images: true } : {}), ...(deps.signal ? { signal: deps.signal } : {}), ...(opts.onThinking ? { onThinking: opts.onThinking } : {}) },
+      { maxTokens: opts.maxTokens ?? 16_000, ...(opts.stablePrefix ? { live: true, stablePrefix: true } : {}), ...(opts.effort ? { effort: opts.effort } : {}), ...(images.length ? { images: true } : {}), ...(deps.signal ? { signal: deps.signal } : {}), ...(opts.onThinking ? { onThinking: opts.onThinking } : {}) },
     );
     try {
       const parsed = schema.safeParse(extractJson(r.text));
@@ -97,4 +103,11 @@ async function jsonCallInner<S extends z.ZodType>(
     prompt = `${user}\n\nYour previous reply couldn't be used: ${lastError}${cut ? ". Write it more briefly." : ""}\nReturn the complete JSON object only, in a \`\`\`json code block.`;
   }
   throw new UnreadableReplyError(`The model's reply couldn't be used: ${lastError}`);
+}
+
+/** A call's message: the photos and the prompt, or a stable start of the prompt as a block of its own and the rest after it. */
+function contentOf(prompt: string, images: Buffer[], stablePrefix: string | undefined) {
+  if (images.length) return [...images.map((d) => ({ type: "image" as const, data: d.toString("base64"), mimeType: "image/jpeg" })), { type: "text" as const, text: prompt }];
+  if (stablePrefix) return [{ type: "text" as const, text: stablePrefix }, { type: "text" as const, text: prompt }];
+  return prompt;
 }

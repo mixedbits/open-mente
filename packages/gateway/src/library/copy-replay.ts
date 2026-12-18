@@ -161,6 +161,12 @@ function withBlocks(op: ChangeOp, placeOf: (id: number) => number | null): Chang
     if (!blocks) return null;
     return { ...op, blocks };
   }
+  if (op.op === "add") {
+    const after = placeOf(op.after);
+    return after === null ? null : { ...op, after };
+  }
+  // A rule is kept as the edits it made: it never comes here.
+  if (op.op === "remove_script" || op.op === "remove_repeated") return null;
   const block = placeOf(op.block);
   if (block === null) return null;
   return { ...op, block };

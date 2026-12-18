@@ -90,7 +90,7 @@ const PART_CHARS = 5500;
  * with no headings at all (most PDFs and pasted text) is split into parts, so each step still reads
  * its own stretch instead of the whole document.
  */
-export function sectionsOf(blocks: Block[]): { heading: string; text: string; words: number; /** The block it starts at. */ block: number }[] {
+export function sectionsOf(blocks: Block[]): { heading: string; text: string; words: number; /** The block it starts at. */ block: number; /** The blocks its text is, in order. */ blocks: number[] }[] {
   const out: Group[] = [];
   blocks.forEach((b, i) => {
     if (b.type === "heading") out.push({ heading: b.text.slice(0, 160), parts: [], at: [], block: i });
@@ -103,7 +103,7 @@ export function sectionsOf(blocks: Block[]): { heading: string; text: string; wo
   const withText = out.filter((s) => s.parts.length);
   const named = withText.length > 1 || (withText.length === 1 && withText[0]!.heading !== "Opening");
   const groups = named ? withText : parts(withText[0]?.parts ?? [], withText[0]?.at ?? [], blocks);
-  return groups.map((s) => ({ heading: s.heading, text: s.parts.join("\n"), words: wordCount(s.parts.join(" ")), block: s.block }));
+  return groups.map((s) => ({ heading: s.heading, text: s.parts.join("\n"), words: wordCount(s.parts.join(" ")), block: s.block, blocks: s.at }));
 }
 
 /** A section being gathered: its paragraphs, the block each came from, and the block the section starts at. */

@@ -276,7 +276,7 @@ async function makeReplyChange({ deps, store, home, req, res }: SpaceContext, go
   const { priced } = z.strictObject({ priced: PricedSchema }).parse(await readJsonBody(req));
   const config = await configWithModel(home);
   const abort = abortOnClose(res);
-  const message = await withUsage({ goalId: goal.id }, () => makeOfferedChange({ streamer: deps.streamer, config, signal: abort.signal }, store, goal, messageId, priced));
+  const message = await withUsage({ goalId: goal.id }, () => makeOfferedChange({ streamer: deps.streamer, config, signal: abort.signal, openrouter: deps.openrouterPrices }, store, goal, messageId, priced));
   sendJson(res, 200, { message });
 }
 

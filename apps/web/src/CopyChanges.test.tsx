@@ -3,9 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { askSpaceTutor, getChangeOffer, makeReplyChange, undoReplyChange, type ChangeOffer, type ConversationChange, type CopyVersion } from "./api.ts";
 import { BeforeTip, ChangeMark, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
-import { asksForChange, ChangeCostRow, ChangeResult, pricedNow, withChange } from "./SpaceTutor.tsx";
+import { asksForChange, ChangeCostRow, ChangeResult, footEstimate, groupRefused, pricedNow, withChange } from "./SpaceTutor.tsx";
 import { versionLabel, VersionsMenu, VersionView } from "./Versions.tsx";
 import readerSource from "./Reader.tsx?raw";
+import { ReaderTable } from "./ReaderTable.tsx";
 
 // A copy changed by the research tutor in its conversation (RT6): the change made at once, with Undo and the copy's
 // versions; the margin marks and highlights found again (RT3).
@@ -97,11 +98,16 @@ describe("a change asked for in the conversation", () => {
   it("shows the cost as a range above the box: the tutor's turn, and the change it may make", () => {
     const offer: ChangeOffer = { estimate: estimate(0.01, 0.03), model: "anthropic/claude", calls: 1, scope: "the whole copy", tooLong: false };
     const both = withChange(estimate(0.02, 0.05), offer.estimate);
-    expect(both!.costUsd).toEqual([0.02, 0.08]);
+    // The change at both ends (RT8): a rule as it usually is, to a reply that writes the copy again.
+    expect(both!.costUsd).toEqual([0.03, 0.08]);
     expect(withChange(null, offer.estimate)).toBeNull();
     const row = renderToStaticMarkup(<ChangeCostRow question={estimate(0.02, 0.05)} offer={offer} read />);
     expect(row).toContain("May change your copy, with Undo:");
-    expect(row).toMatch(/<span class="ask-cost" title="[^"]+">≈ \$0\.02–0\.08<\/span>/);
+    expect(row).toMatch(/<span class="ask-cost" title="[^"]+">≈ \$0\.03–0\.08<\/span>/);
+    // The cost under the box says the same once the change is read for these words: never the question's alone.
+    expect(footEstimate(estimate(0.02, 0.05), offer, true).costUsd).toEqual([0.03, 0.08]);
+    expect(footEstimate(estimate(0.02, 0.05), offer, false).costUsd).toEqual([0.02, 0.05]);
+    expect(footEstimate(estimate(0.02, 0.05), null, true).costUsd).toEqual([0.02, 0.05]);
     // Not read yet for the words written: "≈ …", and the question waits for it.
     expect(renderToStaticMarkup(<ChangeCostRow question={estimate(0.02, 0.05)} offer={offer} read={false} />)).toContain('<span class="ask-cost">≈ …</span>');
     // A section named; too long at once.
@@ -211,6 +217,21 @@ describe("a change made in the conversation", () => {
     expect(html).toMatch(/Make this change<span class="ask-cost">≈ …<\/span><\/button>/);
     expect(html).toContain("disabled");
   });
+
+  it("groups edits refused for the same reason, the list behind a disclosure (RT8)", () => {
+    const table = "Block 271 is a table: change a cell with \"edit\" and \"cell\", or rebuild it with \"table\".";
+    const refused = [
+      ...Array.from({ length: 37 }, () => ({ line: "Take out a run of text (block 271)", refused: table })),
+      { line: "Merge blocks (block 3, 9)", refused: "Blocks 3, 9 aren't next to each other in that order." },
+    ];
+    expect(groupRefused(refused).map((g) => [g.lines.length, g.reason])).toEqual([[37, table], [1, "Blocks 3, 9 aren't next to each other in that order."]]);
+    const html = renderToStaticMarkup(<ChangeResult change={{ ...MADE, made: { ...MADE.made!, refused } }} busy={false} {...on()} />);
+    expect(html).toContain("<summary>38 edits refused</summary>");
+    expect(html).toContain(`<summary>37 edits couldn&#x27;t be made: Block 271 is a table`);
+    expect(html).toContain("Merge blocks (block 3, 9): Blocks 3, 9 aren&#x27;t next to each other");
+    // Once each in the line, never a wall of the same reason.
+    expect(html.split("Block 271 is a table").length - 1).toBe(1);
+  });
 });
 
 describe("the copy's versions", () => {
@@ -298,3 +319,12 @@ describe("highlights on a changed copy", () => {
   });
 });
 
+describe("the tutor's words in the copy (RT8)", () => {
+  it("marks a block the tutor wrote or reworded, saying so on hover", () => {
+    expect(readerSource).toContain('names.push("reader-tutor")');
+    expect(readerSource).toContain('"Changed by the tutor at your request"');
+    const block = { type: "table" as const, text: "| A |\n|---|\n| 1 |", head: 1, rows: [[{ text: "A", header: true as const }], [{ text: "1" }]], tutor: true as const };
+    const html = renderToStaticMarkup(<ReaderTable block={block} className="reader-tutor" title="Changed by the tutor at your request" render={(text) => text} />);
+    expect(html).toContain('<div class="reader-table reader-tutor" title="Changed by the tutor at your request">');
+  });
+});

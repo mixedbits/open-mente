@@ -1,27 +1,62 @@
 import { z } from "zod";
 import type { Block } from "./reader.ts";
-import { tableText, type TableBlock, type TableCell } from "./tables.ts";
+import { isTable, tableText, type TableBlock, type TableCell } from "./tables.ts";
 
 /**
  * Changes to a reader's copy (RT2, D138, DESIGN §13k): a small set of operations on the copy's blocks, each naming
  * blocks by their number in the copy as it was when the change was proposed. The tutor proposes them as data; code
- * applies them and checks every one, so that what stays is the author's sentences, whole and in their order, apart
- * from what an operation may change. An operation that fails a check is refused, with a plain reason.
+ * applies them and checks every one, and an operation that fails a check is refused, with a plain reason. The copy is
+ * the learner's to change through the tutor (RT8, D146): what they ask for may reword, add or take out, and the tutor's
+ * own words are marked as its. A clean-up asked in general (`"clean_up"`) keeps RT2's stricter checks: what stays is
+ * the author's sentences, whole and in their order, apart from what an operation may take out of how it was read.
  */
 
 /** The kinds of block whose text is prose: they can be split, merged, retyped and repaired. */
 export const TEXT_TYPES = ["paragraph", "heading", "item", "quote"] as const;
-type TextType = (typeof TEXT_TYPES)[number];
+/** The kinds of block whose text can be changed in place: prose, and code. A table's cells and a figure's text are changed with "edit". */
+const PLAIN_TYPES = [...TEXT_TYPES, "code"] as const;
+type PlainType = (typeof PLAIN_TYPES)[number];
+
+/**
+ * How a change was asked: in the learner's own words (`"asked"`: their copy is theirs to change, RT8), or as a clean-up
+ * in general (`"clean_up"`: only how the copy was read, RT5's fixed words), where the author's text stays word for word.
+ */
+export type ChangeMode = "asked" | "clean_up";
+
+/** Scripts read together, as one: Chinese characters with Japanese kana, and Korean, which may have them too. */
+const SCRIPT_GROUPS: [string, RegExp][] = [["Han", /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Hangul}]/u]];
+/** The other scripts letters are told apart by (Unicode's script property, so any language in them is covered). */
+const SCRIPTS = [
+  "Latin", "Greek", "Cyrillic", "Armenian", "Hebrew", "Arabic", "Syriac", "Thaana", "Nko", "Devanagari", "Bengali", "Gurmukhi", "Gujarati",
+  "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala", "Thai", "Lao", "Tibetan", "Myanmar", "Georgian", "Ethiopic", "Cherokee",
+  "Canadian_Aboriginal", "Khmer", "Mongolian", "Tifinagh", "Javanese", "Balinese", "Yi", "Vai",
+].map((name): [string, RegExp] => [name, new RegExp(`\\p{Script=${name}}`, "u")]);
+const SCRIPT_NAMES = [...SCRIPT_GROUPS, ...SCRIPTS].map(([name]) => name) as [string, ...string[]];
+
+/** Languages a model may name in place of their script: Persian is written in the Arabic script. */
+const LANGUAGE_SCRIPTS: Record<string, string> = {
+  persian: "Arabic", farsi: "Arabic", urdu: "Arabic", pashto: "Arabic", russian: "Cyrillic", ukrainian: "Cyrillic", english: "Latin",
+  chinese: "Han", japanese: "Han", korean: "Han", hindi: "Devanagari", yiddish: "Hebrew", amharic: "Ethiopic",
+};
+
+/** A script by its name, any case, or by a language written in it. */
+const scriptName = z.preprocess((value) => {
+  if (typeof value !== "string") return value;
+  const lower = value.trim().toLowerCase();
+  return LANGUAGE_SCRIPTS[lower] ?? SCRIPT_NAMES.find((name) => name.toLowerCase() === lower) ?? value;
+}, z.enum(SCRIPT_NAMES));
 
 const blockId = z.number().int().min(0).max(100_000);
 const blockIds = z.array(blockId).min(1).max(200);
+/** How long a text an operation may hold: as long as a block of a copy can be, as changes kept are read again. */
+const LONG_TEXT = 200_000;
 
 export const ChangeOpSchema = z.discriminatedUnion("op", [
   /** Take out a whole block. */
   z.strictObject({ op: z.literal("remove"), block: blockId }),
   /** Take out whole sentences of a block, copied exactly. */
   z.strictObject({ op: z.literal("remove_sentence"), block: blockId, sentence: z.string().min(2).max(4000) }),
-  /** Take out a run inside a block, copied exactly: page text repeated on other pages, text in another script, or text between sentences. */
+  /** Take out a run inside a block (or a table's cell), copied exactly. */
   z.strictObject({ op: z.literal("take_out"), block: blockId, text: z.string().min(2).max(1000) }),
   /** Move blocks that are next to each other to before or after another. */
   z.strictObject({ op: z.literal("move"), blocks: blockIds, after: blockId.optional(), before: blockId.optional() }),
@@ -34,28 +69,43 @@ export const ChangeOpSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("merge"), blocks: z.array(blockId).min(2).max(200) }),
   /** What a block is. */
   z.strictObject({ op: z.literal("retype"), block: blockId, to: z.enum(TEXT_TYPES) }),
-  /** One table from blocks that hold a table's text: its caption and cells hold exactly those blocks' words. */
+  /** One table from blocks (a table's text read as lines, or a table rebuilt): asked for, any cells; in a clean-up, exactly those blocks' words. */
   z.strictObject({
     op: z.literal("table"),
     blocks: blockIds,
-    caption: z.string().max(600).optional(),
+    caption: z.string().max(LONG_TEXT).optional(),
     head: z.number().int().min(0).max(10),
-    rows: z.array(z.array(z.string().max(2000)).min(2).max(50)).min(2).max(1000),
+    rows: z.array(z.array(z.string().max(LONG_TEXT)).min(1).max(200)).min(1).max(10_000),
   }),
   /** Join a word split at a line end: "exam- ple" → "example"; with `hyphen`, "well- known" → "well-known". */
   z.strictObject({ op: z.literal("join"), block: blockId, word: z.string().min(3).max(200), hyphen: z.boolean().optional() }),
   /** Repair characters read wrongly from a PDF (a ligature, a broken encoding): code works out what they were. */
   z.strictObject({ op: z.literal("repair"), block: blockId, from: z.string().min(1).max(12) }),
+  /** A block's new text; for a table, a cell's (`cell`: row and column from 0, the header rows counted) or its caption (RT8). */
+  z.strictObject({ op: z.literal("edit"), block: blockId, text: z.string().max(LONG_TEXT).optional(), cell: z.tuple([z.number().int().min(0).max(10_000), z.number().int().min(0).max(200)]).optional(), caption: z.string().max(LONG_TEXT).optional() }),
+  /** A block of the tutor's, after another: a note the learner asked for (RT8). */
+  z.strictObject({ op: z.literal("add"), after: blockId, type: z.enum(TEXT_TYPES), text: z.string().min(1).max(20_000) }),
+  /**
+   * A rule (RT8): every run of text in a script taken out, in paragraphs, headings, list items, quotes and table cells,
+   * from blocks `from` to `to` (the whole copy without them). Applied by code, so the reply names it once.
+   */
+  z.strictObject({ op: z.literal("remove_script"), script: scriptName, from: blockId.optional(), to: blockId.optional() }),
+  /** A rule (RT8): every block whose whole text is this, as running heads and page numbers are; with `anyNumber`, any digits stand for its digits. */
+  z.strictObject({ op: z.literal("remove_repeated"), text: z.string().min(1).max(400), anyNumber: z.boolean().optional(), from: blockId.optional(), to: blockId.optional() }),
 ]);
 export type ChangeOp = z.infer<typeof ChangeOpSchema>;
+type RuleOp = Extract<ChangeOp, { op: "remove_script" | "remove_repeated" }>;
+
+/** Whether an operation is a rule, applied to every block it fits rather than to blocks it names. */
+export const isRule = (op: ChangeOp): op is RuleOp => op.op === "remove_script" || op.op === "remove_repeated";
 
 /** An operation that fails a check. Its message is the plain reason, for the learner. */
 export class ChangeRefused extends Error {}
 
-/** A block of the copy being changed, with the number it was proposed against (null: made by a split). Its block always has its origin. */
+/** A block of the copy being changed, with the number it was proposed against (null: made by a split, or added). Its block always has its origin. */
 type Placed = { id: number | null; block: Block & { origin: [number, number] } };
 
-/** What a change did: its operations as made (a split at its offset), their lines in plain words, and the text it took out. */
+/** What a change did: its operations as made (a split at its offset, a rule as the edits it made), their lines in plain words, and the text it took out. */
 export interface ChangeResult {
   blocks: Block[];
   applied: ChangeOp[];
@@ -69,10 +119,12 @@ export interface Outcome {
   line: string;
   /** Why it was refused; null when it was made. */
   refused: string | null;
+  /** A rule's: the blocks it changed. */
+  touched?: number[];
 }
 
 /** Make every operation, in order; the first that fails a check refuses the whole change. */
-export function applyChange(blocks: Block[], ops: ChangeOp[]): ChangeResult {
+export function applyChange(blocks: Block[], ops: ChangeOp[], mode: ChangeMode = "asked"): ChangeResult {
   if (!ops.length) throw new ChangeRefused("There is nothing to change.");
   const start = placed(blocks);
   let list = start;
@@ -80,9 +132,9 @@ export function applyChange(blocks: Block[], ops: ChangeOp[]): ChangeResult {
   const lines: string[] = [];
   const taken: string[] = [];
   for (const op of ops) {
-    const step = applyOp(list, op, start);
+    const step = applyOp(list, op, start, mode);
     list = step.list;
-    applied.push(step.applied);
+    applied.push(...step.applied);
     lines.push(step.line);
     taken.push(...step.taken);
   }
@@ -90,7 +142,7 @@ export function applyChange(blocks: Block[], ops: ChangeOp[]): ChangeResult {
 }
 
 /** Make the operations that pass their checks, in order, and say of each whether it was made or why not. */
-export function tryChange(blocks: Block[], ops: ChangeOp[]): ChangeResult & { outcomes: Outcome[] } {
+export function tryChange(blocks: Block[], ops: ChangeOp[], mode: ChangeMode = "asked"): ChangeResult & { outcomes: Outcome[] } {
   const start = placed(blocks);
   let list = start;
   const outcomes: Outcome[] = [];
@@ -99,12 +151,12 @@ export function tryChange(blocks: Block[], ops: ChangeOp[]): ChangeResult & { ou
   const taken: string[] = [];
   for (const op of ops) {
     try {
-      const step = applyOp(list, op, start);
+      const step = applyOp(list, op, start, mode);
       list = step.list;
-      applied.push(step.applied);
+      applied.push(...step.applied);
       lines.push(step.line);
       taken.push(...step.taken);
-      outcomes.push({ op, line: step.line, refused: null });
+      outcomes.push({ op, line: step.line, refused: null, ...(step.touched ? { touched: step.touched } : {}) });
     } catch (err) {
       if (!(err instanceof ChangeRefused)) throw err;
       outcomes.push({ op, line: describeOp(op), refused: err.message });
@@ -113,8 +165,10 @@ export function tryChange(blocks: Block[], ops: ChangeOp[]): ChangeResult & { ou
   return { blocks: list.map((p) => p.block), applied, lines, taken, outcomes };
 }
 
-/** The blocks an operation names. */
+/** The blocks an operation names: a rule's are the first and last of its range, or none for the whole copy. */
 export function blocksNamed(op: ChangeOp): number[] {
+  if (isRule(op)) return op.from === undefined || op.to === undefined ? [] : [op.from, op.to];
+  if (op.op === "add") return [op.after];
   if ("blocks" in op) return [...op.blocks, ...(op.op === "move" ? [op.after, op.before].filter((n) => n !== undefined) : [])];
   return [op.block];
 }
@@ -122,43 +176,50 @@ export function blocksNamed(op: ChangeOp): number[] {
 /** The copy's blocks, numbered, each with where it began: a copy never changed is as it was read. */
 const placed = (blocks: Block[]): Placed[] => blocks.map((block, id) => ({ id, block: { ...block, origin: block.origin ?? [id, 0] } }));
 
-type Step = { list: Placed[]; line: string; taken: string[] };
+type Step = { list: Placed[]; line: string; taken: string[]; touched?: number[] };
 
-/** One operation made: `start` is the copy as the change began. */
-function applyOp(list: Placed[], op: ChangeOp, start: Placed[]): Step & { applied: ChangeOp } {
+/** One operation made: `start` is the copy as the change began. What it made, as operations kept (a rule as its edits). */
+function applyOp(list: Placed[], op: ChangeOp, start: Placed[], mode: ChangeMode): Step & { applied: ChangeOp[] } {
   if (op.op === "split") {
     const { step, at } = splitBlock(list, op);
-    return { ...step, applied: { op: "split", block: op.block, at } };
+    return { ...step, applied: [{ op: "split", block: op.block, at }] };
   }
-  return { ...otherStep(list, op, start), applied: op };
+  if (isRule(op)) return ruleStep(list, op, start, mode);
+  return { ...otherStep(list, op, start, mode), applied: [op] };
 }
 
-function otherStep(list: Placed[], op: Exclude<ChangeOp, { op: "split" }>, start: Placed[]): Step {
+function otherStep(list: Placed[], op: Exclude<ChangeOp, { op: "split" } | RuleOp>, start: Placed[], mode: ChangeMode): Step {
   switch (op.op) {
     case "remove":
       return removeBlock(list, op.block);
     case "remove_sentence":
       return removeSentence(list, op.block, op.sentence);
     case "take_out":
-      return takeOut(list, op.block, op.text, start);
+      return takeOut(list, op.block, op.text, start, mode);
     case "move":
       return moveBlocks(list, op.blocks, op.after, op.before);
     case "merge":
-      return mergeBlocks(list, op.blocks);
+      return mergeBlocks(list, op.blocks, mode);
     case "retype":
       return retypeBlock(list, op.block, op.to);
     case "table":
-      return rebuildTable(list, op);
+      return rebuildTable(list, op, mode);
     case "join":
       return joinWord(list, op.block, op.word, op.hyphen ?? false);
     case "repair":
       return repairCharacters(list, op.block, op.from);
+    case "edit":
+      return editBlock(list, op, mode);
+    case "add":
+      return addBlock(list, op, mode);
   }
 }
 
 /** A line for an operation that couldn't be made. */
 export function describeOp(op: ChangeOp): string {
-  const names: Record<ChangeOp["op"], string> = {
+  if (op.op === "remove_script") return `Take out text in ${op.script} script${rangeText(op)}`;
+  if (op.op === "remove_repeated") return `Take out the blocks that read ${shortly(op.text)}${rangeText(op)}`;
+  const names: Record<Exclude<ChangeOp, RuleOp>["op"], string> = {
     remove: "Take out a block",
     remove_sentence: "Take out a sentence",
     take_out: "Take out a run of text",
@@ -169,9 +230,14 @@ export function describeOp(op: ChangeOp): string {
     table: "Rebuild a table",
     join: "Join a split word",
     repair: "Repair characters",
+    edit: "Edit a block",
+    add: "Add a block",
   };
   return `${names[op.op]} (block ${blocksNamed(op).join(", ")})`;
 }
+
+/** " (blocks 3 to 40)", or nothing for a rule on the whole copy. */
+const rangeText = (op: RuleOp) => (op.from === undefined || op.to === undefined ? "" : ` (blocks ${op.from} to ${op.to})`);
 
 // ---------- finding blocks ----------
 
@@ -191,14 +257,16 @@ function runOf(list: Placed[], ids: number[]): number {
   return first;
 }
 
-function textBlock(list: Placed[], id: number): { at: number; block: Placed["block"] & { type: TextType } } {
+/** A block whose text is changed in place: prose or code. A table's cells and a figure's text are changed with "edit". */
+function plainBlock(list: Placed[], id: number): { at: number; block: Placed["block"] & { type: PlainType } } {
   const at = indexOf(list, id);
   const block = list[at]!.block;
-  if (!isText(block)) throw new ChangeRefused(`Block ${id} is a ${block.type}: only paragraphs, headings, list items and quotes can be changed that way.`);
+  if (block.type === "table") throw new ChangeRefused(`Block ${id} is a table: change a cell with "edit" and "cell", or rebuild it with "table".`);
+  if (!isPlain(block)) throw new ChangeRefused(`Block ${id} is a figure: change its text with "edit".`);
   return { at, block };
 }
 
-const isText = (block: Block): block is Block & { type: TextType } => (TEXT_TYPES as readonly string[]).includes(block.type);
+const isPlain = (block: Block): block is Block & { type: PlainType } => (PLAIN_TYPES as readonly string[]).includes(block.type);
 
 const withBlock = (list: Placed[], at: number, block: Placed["block"]): Placed[] => list.map((p, i) => (i === at ? { id: p.id, block } : p));
 
@@ -282,15 +350,6 @@ function isAbbreviation(word: string): boolean {
 /** The plain reason a run inside a block is refused. */
 export const RUN_STAYS = "Only whole sentences, repeated page text or text in another script can be taken out of a passage.";
 
-/** Scripts read together, as one: Chinese characters with Japanese kana, and Korean, which may have them too. */
-const SCRIPT_GROUPS: [string, RegExp][] = [["Han", /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Hangul}]/u]];
-/** The other scripts letters are told apart by (Unicode's script property, so any language in them is covered). */
-const SCRIPTS = [
-  "Latin", "Greek", "Cyrillic", "Armenian", "Hebrew", "Arabic", "Syriac", "Thaana", "Nko", "Devanagari", "Bengali", "Gurmukhi", "Gujarati",
-  "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala", "Thai", "Lao", "Tibetan", "Myanmar", "Georgian", "Ethiopic", "Cherokee",
-  "Canadian_Aboriginal", "Khmer", "Mongolian", "Tifinagh", "Javanese", "Balinese", "Yi", "Vai",
-].map((name): [string, RegExp] => [name, new RegExp(`\\p{Script=${name}}`, "u")]);
-
 /** The script a letter is written in; "Other" for a script not told apart here. */
 function scriptOf(letter: string): string {
   const found = [...SCRIPT_GROUPS, ...SCRIPTS].find(([, pattern]) => pattern.test(letter));
@@ -312,9 +371,9 @@ function atStartOrEnd(text: string, run: string): boolean {
  * copy, numbers and all, and here at the start or the end of the block too. Where it is taken out it continues no
  * sentence: what is before it ends one (or there is nothing), and what follows starts one (or there is nothing).
  */
-function isRepeatedPageText(text: string, from: number, run: string, start: Placed[]): boolean {
+function isRepeatedPageText(text: string, from: number, run: string, start: Block[]): boolean {
   if (tokens(run).length < 2 || !atStartOrEnd(text, run)) return false;
-  if (start.filter((p) => atStartOrEnd(p.block.text, run)).length < 2) return false;
+  if (start.filter((b) => atStartOrEnd(b.text, run)).length < 2) return false;
   const before = text.slice(0, from).trimEnd();
   const after = text.slice(from + run.length).trimStart();
   const endsBefore = before === "" || (SENTENCE_END.test(before) && !isAbbreviation(tokens(before).at(-1) ?? ""));
@@ -418,7 +477,7 @@ function removeBlock(list: Placed[], id: number): Step {
 
 
 function removeSentence(list: Placed[], id: number, sentence: string): Step {
-  const { at, block } = textBlock(list, id);
+  const { at, block } = plainBlock(list, id);
   const wanted = sentence.trim();
   const places = block.text.split(wanted).length - 1;
   if (places !== 1) throw new ChangeRefused(places ? `That sentence is in block ${id} more than once.` : `Block ${id} doesn't have that sentence, word for word.`);
@@ -436,25 +495,46 @@ function removeSentence(list: Placed[], id: number, sentence: string): Step {
   return { list: withBlock(list, at, { ...block, text }), line: `Takes out a sentence: ${shortly(wanted)}`, taken: [wanted] };
 }
 
-function takeOut(list: Placed[], id: number, run: string, start: Placed[]): Step {
-  const { at, block } = textBlock(list, id);
+function takeOut(list: Placed[], id: number, run: string, start: Placed[], mode: ChangeMode): Step {
+  const at = indexOf(list, id);
+  const found = list[at]!.block;
+  if (isTable(found) && found.rows) return takeOutOfCell(list, at, found, run, start, mode);
+  const { block } = plainBlock(list, id);
   const wanted = run.trim();
   const places = wholePlaces(block.text, wanted);
   if (places.length !== 1) throw new ChangeRefused(places.length ? `“${wanted}” is in block ${id} more than once: it can't tell which.` : `Block ${id} doesn't have “${wanted}” as whole words.`);
   const from = places[0]!;
-  const kind = runKind(block.text, from, wanted, start);
-  if (!kind) throw new ChangeRefused(RUN_STAYS);
+  const kind = runKind(block.text, from, wanted, start, mode);
   const text = without(block.text, from, wanted.length);
   if (!text) throw new ChangeRefused(`That is all of block ${id}: take out the block instead.`);
   return { list: withBlock(list, at, { ...block, text }), line: `Takes out ${kind}: ${shortly(wanted)}`, taken: [wanted] };
 }
 
-/** What kind of run may be taken out of a passage, in words for its line; null when none. */
-function runKind(text: string, from: number, run: string, start: Placed[]): string | null {
-  if (isRepeatedPageText(text, from, run, start)) return "page text repeated in the copy";
+/** A run taken out of the one cell of a table that has it (RT8): a column or row it leaves empty goes too. */
+function takeOutOfCell(list: Placed[], at: number, table: TableBlock & Placed["block"], run: string, start: Placed[], mode: ChangeMode): Step {
+  const id = list[at]!.id;
+  const wanted = run.trim();
+  const found = table.rows.flatMap((row, r) => row.flatMap((cell, c) => wholePlaces(cell.text, wanted).map((from) => ({ r, c, from }))));
+  if (found.length !== 1) throw new ChangeRefused(found.length ? `“${wanted}” is in the cells of block ${id} more than once: it can't tell which.` : `No cell of block ${id} has “${wanted}” as whole words.`);
+  const { r, c, from } = found[0]!;
+  const cellText = table.rows[r]![c]!.text;
+  const kind = runKind(cellText, from, wanted, start, mode);
+  const rows = table.rows.map((row, i) => row.map((cell, j) => (i === r && j === c ? { ...cell, text: without(cellText, from, wanted.length) } : cell)));
+  const next = tableWith(table, rows, table.caption);
+  if (!next) throw new ChangeRefused(`That is all of block ${id}: take out the block instead.`);
+  return { list: withBlock(list, at, next), line: `Takes out ${kind}: ${shortly(wanted)}`, taken: [wanted] };
+}
+
+/**
+ * What kind of run is taken out of a passage, in words for its line. In a clean-up only runs that aren't the author's
+ * sentence may be (RT2); asked for in the learner's own words, any run may (RT8).
+ */
+function runKind(text: string, from: number, run: string, start: Placed[], mode: ChangeMode): string {
+  if (isRepeatedPageText(text, from, run, start.map((p) => p.block))) return "page text repeated in the copy";
   if (isInAnotherScript(text, from, run)) return "text in another script";
   if (isBetweenSentences(text, from, run)) return "text between sentences";
-  return null;
+  if (mode === "clean_up") throw new ChangeRefused(RUN_STAYS);
+  return "text";
 }
 
 function moveBlocks(list: Placed[], ids: number[], after: number | undefined, before: number | undefined): Step {
@@ -482,7 +562,7 @@ function splitOffset(text: string, op: Extract<ChangeOp, { op: "split" }>): numb
 
 function splitBlock(list: Placed[], op: Extract<ChangeOp, { op: "split" }>): { step: Step; at: number } {
   const id = op.block;
-  const { at, block } = textBlock(list, id);
+  const { at, block } = plainBlock(list, id);
   const offset = splitOffset(block.text, op);
   const left = block.text.slice(0, offset);
   const right = block.text.slice(offset);
@@ -500,21 +580,22 @@ function splitBlock(list: Placed[], op: Extract<ChangeOp, { op: "split" }>): { s
   return { step, at: offset };
 }
 
-function mergeBlocks(list: Placed[], ids: number[]): Step {
+function mergeBlocks(list: Placed[], ids: number[], mode: ChangeMode): Step {
   const first = runOf(list, ids);
   const merging = list.slice(first, first + ids.length).map((p) => p.block);
-  if (!merging.every(isText)) throw new ChangeRefused("Only paragraphs, headings, list items and quotes can be merged.");
-  checkAuthorsOrder(list, first, ids.length);
+  const other = merging.find((b) => !isPlain(b));
+  if (other) throw new ChangeRefused(other.type === "table" ? "A table isn't merged with text: rebuild it with \"table\", or change its cells with \"edit\"." : "A figure isn't merged with text: change its text with \"edit\".");
+  if (mode === "clean_up") checkAuthorsOrder(list, first, ids.length);
   const math = merging.some((b) => b.math);
   const block: Placed["block"] = { type: merging[0]!.type, text: merging.map((b) => b.text).join(" "), ...(math ? { math: true as const } : {}), origin: merging[0]!.origin };
   const next = [...list.slice(0, first), { id: ids[0]!, block }, ...list.slice(first + ids.length)];
   return { list: next, line: `Merges ${ids.length} blocks into one ${block.type}: ${shortly(block.text)}`, taken: [] };
 }
 
-const TYPE_NAMES: Record<TextType, string> = { paragraph: "a paragraph", heading: "a heading", item: "a list item", quote: "a quote" };
+const TYPE_NAMES: Record<PlainType, string> = { paragraph: "a paragraph", heading: "a heading", item: "a list item", quote: "a quote", code: "code" };
 
-function retypeBlock(list: Placed[], id: number, to: TextType): Step {
-  const { at, block } = textBlock(list, id);
+function retypeBlock(list: Placed[], id: number, to: (typeof TEXT_TYPES)[number]): Step {
+  const { at, block } = plainBlock(list, id);
   if (block.type === to) throw new ChangeRefused(`Block ${id} is already ${TYPE_NAMES[to]}.`);
   return { list: withBlock(list, at, { ...block, type: to }), line: `Makes ${TYPE_NAMES[block.type]} ${TYPE_NAMES[to]}: ${shortly(block.text)}`, taken: [] };
 }
@@ -525,24 +606,32 @@ function wordsForTable(block: Block): string[] {
   return tokens(block.text);
 }
 
-function rebuildTable(list: Placed[], op: Extract<ChangeOp, { op: "table" }>): Step {
+/**
+ * One table from blocks. Asked for in the learner's words (RT8) it may hold any cells, and is the tutor's where its
+ * words aren't those blocks'; in a clean-up it holds exactly their words, in the author's order, with no empty cell
+ * that wasn't there.
+ */
+function rebuildTable(list: Placed[], op: Extract<ChangeOp, { op: "table" }>, mode: ChangeMode): Step {
   const first = runOf(list, op.blocks);
   const from = list.slice(first, first + op.blocks.length).map((p) => p.block);
-  if (from.some((b) => !isText(b) && b.type !== "table")) throw new ChangeRefused("A table can only be made from paragraphs, list items, quotes, headings or a table.");
-  checkAuthorsOrder(list, first, op.blocks.length);
+  if (mode === "clean_up") checkAuthorsOrder(list, first, op.blocks.length);
   // Every body row has as many cells as the header (or the first row, with no header).
   const width = op.rows[0]!.length;
   if (op.rows.some((row) => row.length !== width)) throw new ChangeRefused("Every row of the table needs as many cells as its header.");
   if (op.head >= op.rows.length) throw new ChangeRefused("A table needs at least one row that isn't a header.");
   const caption = (op.caption ?? "").replace(/\s+/g, " ").trim();
   const cells = op.rows.map((row) => row.map((text) => text.replace(/\s+/g, " ").trim()));
-  if (cells.flat().some((text) => !text) && !from.some(hasEmptyCell)) throw new ChangeRefused("A table made from text can't have empty cells: they would move its values to other columns.");
   const had = from.flatMap(wordsForTable);
   const has = [...tokens(caption), ...cells.flat().flatMap(tokens)];
-  if (had.join(" ") !== has.join(" ")) throw new ChangeRefused(`The table's caption and cells must hold exactly the words of blocks ${op.blocks.join(", ")}, in their order: ${firstDifference(had, has)}`);
+  if (mode === "clean_up") {
+    if (cells.flat().some((text) => !text) && !from.some(hasEmptyCell)) throw new ChangeRefused("A table made from text can't have empty cells: they would move its values to other columns.");
+    if (had.join(" ") !== has.join(" ")) throw new ChangeRefused(`The table's caption and cells must hold exactly the words of blocks ${op.blocks.join(", ")}, in their order: ${firstDifference(had, has)}`);
+  }
+  if (!has.length) throw new ChangeRefused("A table needs some text: to take one out, use \"remove\".");
   const rows: TableCell[][] = cells.map((row, r) => row.map((text) => (r < op.head ? { text, header: true } : { text })));
   const math = from.some((b) => b.math);
-  const table: TableBlock = { type: "table", text: "", ...(math ? { math: true } : {}), ...(caption ? { caption } : {}), head: op.head, rows };
+  const tutor = from.some((b) => b.tutor) || !keepsWords(from.map((b) => wordsForTable(b).join(" ")).join(" "), has.join(" "));
+  const table: TableBlock = { type: "table", text: "", ...(math ? { math: true } : {}), ...(caption ? { caption } : {}), head: op.head, rows, ...(tutor ? { tutor: true as const } : {}) };
   const block: Placed["block"] = { ...table, text: tableText(table), origin: list[first]!.block.origin };
   const next = [...list.slice(0, first), { id: op.blocks[0]!, block }, ...list.slice(first + op.blocks.length)];
   return { list: next, line: `Rebuilds ${op.blocks.length === 1 ? "a block" : `${op.blocks.length} blocks`} as a table of ${rows.length} rows and ${width} columns`, taken: [] };
@@ -570,7 +659,7 @@ const AFTER_OPEN_HYPHEN = new Set([
 ]);
 
 function joinWord(list: Placed[], id: number, word: string, hyphen: boolean): Step {
-  const { at, block } = textBlock(list, id);
+  const { at, block } = plainBlock(list, id);
   const parts = /^(\p{L}+)-\s+(\p{L}+)$/u.exec(word.trim());
   if (!parts) throw new ChangeRefused("A join takes a word split by a hyphen and a space, as “exam- ple”: letters on both sides, nothing else.");
   const [split, left, right] = parts as unknown as [string, string, string];
@@ -632,7 +721,7 @@ function isPartOfLonger(text: string, from: string): boolean {
 }
 
 function repairCharacters(list: Placed[], id: number, from: string): Step {
-  const { at, block } = textBlock(list, id);
+  const { at, block } = plainBlock(list, id);
   // Only characters a reading gets wrong: never a digit, a space, or a letter of plain English text.
   if (/[\x00-\x7f]/.test(from) || /\p{N}/u.test(from)) throw new ChangeRefused("A repair only touches characters read wrongly: no digits, spaces or plain letters.");
   const to = repaired(from);
@@ -642,4 +731,283 @@ function repairCharacters(list: Placed[], id: number, from: string): Step {
   if (isPartOfLonger(block.text, from)) throw new ChangeRefused(`“${from}” is part of longer characters read wrongly in block ${id}: repair those whole.`);
   const text = block.text.split(from).join(to);
   return { list: withBlock(list, at, { ...block, text }), line: `Repairs “${from}” to “${to}”`, taken: [] };
+}
+
+// ---------- the learner's own edits (RT8) ----------
+
+/** Why a clean-up asked in general doesn't write or reword: only what the learner asks for by name does. */
+export const WORDS_STAY = "A clean-up leaves the author's words as they are: to reword or add, ask for it by name (“simplify the paragraph about …”).";
+
+/** The pieces of words a text holds: letters of one script, or digits. "شبFour" is two. */
+function wordPieces(text: string): string[] {
+  const pieces: string[] = [];
+  for (const word of text.match(/\p{L}+|\p{N}+/gu) ?? []) {
+    let piece = "";
+    for (const ch of word) {
+      if (piece && /\p{L}/u.test(ch) && scriptOf(ch) !== scriptOf(piece.at(-1)!)) {
+        pieces.push(piece);
+        piece = "";
+      }
+      piece += ch;
+    }
+    pieces.push(piece);
+  }
+  return pieces;
+}
+
+/** Whether a new text only keeps words of the old one, in their order: what is left after taking out isn't the tutor's own. */
+function keepsWords(old: string, next: string): boolean {
+  const had = wordPieces(old);
+  let i = 0;
+  for (const piece of wordPieces(next)) {
+    while (i < had.length && had[i] !== piece) i++;
+    if (i === had.length) return false;
+    i++;
+  }
+  return true;
+}
+
+/** A block with new text: the tutor's when its words aren't only the old ones, or were already. */
+function rewritten(block: Placed["block"], text: string): Placed["block"] {
+  const tutor = block.tutor === true || !keepsWords(block.text, text);
+  const { tutor: _was, ...rest } = block;
+  return { ...rest, text, ...(tutor ? { tutor: true as const } : {}) };
+}
+
+function editBlock(list: Placed[], op: Extract<ChangeOp, { op: "edit" }>, mode: ChangeMode): Step {
+  if (mode === "clean_up") throw new ChangeRefused(WORDS_STAY);
+  const at = indexOf(list, op.block);
+  const block = list[at]!.block;
+  if (isTable(block)) return editTable(list, at, block, op);
+  if (op.cell || op.caption !== undefined) throw new ChangeRefused(`Block ${op.block} is a ${block.type}: only a table has cells and a caption.`);
+  const text = (op.text ?? "").trim();
+  if (!text) throw new ChangeRefused(`An edit gives the block's new text: to take block ${op.block} out, use "remove".`);
+  if (text === block.text) throw new ChangeRefused(`Block ${op.block} already reads that way.`);
+  return { list: withBlock(list, at, rewritten(block, text)), line: `Changes ${articled(block.type)}: ${shortly(text)}`, taken: [] };
+}
+
+/** A table's cell or caption with new text: a cell may be left empty, and a column or row left wholly empty goes. */
+function editTable(list: Placed[], at: number, table: TableBlock & Placed["block"], op: Extract<ChangeOp, { op: "edit" }>): Step {
+  const id = op.block;
+  if (!table.rows) throw new ChangeRefused(`Block ${id} has no cells the app can change: rebuild it with "table".`);
+  const text = (op.text ?? "").replace(/\s+/g, " ").trim();
+  let rows = table.rows;
+  let caption = table.caption;
+  let line: string;
+  if (op.caption !== undefined && !op.cell) {
+    caption = op.caption.replace(/\s+/g, " ").trim();
+    line = `Changes a table's caption: ${shortly(caption || "(none)")}`;
+  } else if (op.cell && op.caption === undefined && op.text !== undefined) {
+    const [r, c] = op.cell;
+    if (!rows?.[r]?.[c]) throw new ChangeRefused(`Block ${id} has no cell in row ${r}, column ${c} (counted from 0, the header rows too).`);
+    rows = rows.map((row, i) => row.map((cell, j) => (i === r && j === c ? { ...cell, text } : cell)));
+    line = `Changes a table's cell: ${shortly(text || "(empty)")}`;
+  } else {
+    throw new ChangeRefused(`Block ${id} is a table: an edit gives a cell ("cell": [row, column], from 0) and its "text", or the "caption".`);
+  }
+  const before = [table.caption ?? "", ...(table.rows ?? []).flat().map((cell) => cell.text)].join(" ");
+  const after = [caption ?? "", ...(rows ?? []).flat().map((cell) => cell.text)].join(" ");
+  if (before === after) throw new ChangeRefused(`Block ${id} already reads that way.`);
+  const next = tableWith(table, rows ?? [], caption);
+  if (!next) throw new ChangeRefused(`That would leave block ${id} empty: take out the block instead.`);
+  const tutor = table.tutor === true || !keepsWords(before, after);
+  return { list: withBlock(list, at, { ...next, ...(tutor ? { tutor: true as const } : {}) }), line, taken: [] };
+}
+
+/** "a paragraph", "a table", "code". */
+const articled = (type: Block["type"]) => (type === "code" ? "code" : type === "item" ? "a list item" : `a ${type}`);
+
+function addBlock(list: Placed[], op: Extract<ChangeOp, { op: "add" }>, mode: ChangeMode): Step {
+  if (mode === "clean_up") throw new ChangeRefused(WORDS_STAY);
+  const at = indexOf(list, op.after);
+  const text = op.text.trim();
+  if (!text) throw new ChangeRefused("An added block needs its text.");
+  // It stands where the block before it began: it has no place of its own in what the author wrote.
+  const block: Placed["block"] = { type: op.type, text, tutor: true, origin: list[at]!.block.origin };
+  const next = [...list.slice(0, at + 1), { id: null, block }, ...list.slice(at + 1)];
+  return { list: next, line: `Adds ${articled(op.type)} after block ${op.after}: ${shortly(text)}`, taken: [] };
+}
+
+/**
+ * A table with new cells and caption, its text worked out again: a column or row left wholly empty by the change
+ * goes (where no cell spans others), and null when nothing is left in it.
+ */
+function tableWith(table: TableBlock & Placed["block"], rows: TableCell[][], caption: string | undefined): (TableBlock & Placed["block"]) | null {
+  let kept = rows;
+  if (!rows.flat().some((cell) => (cell.columns ?? 1) > 1 || (cell.rows ?? 1) > 1)) {
+    const wasEmpty = (cells: TableCell[]) => cells.every((cell) => !cell.text.trim());
+    const left = rows.map((_, r) => r).filter((r) => !wasEmpty(rows[r]!) || wasEmpty(table.rows[r] ?? []));
+    const rowsLeft = left.map((r) => rows[r]!);
+    const head = left.filter((r) => r < table.head).length;
+    const width = Math.max(0, ...rowsLeft.map((row) => row.length));
+    const columnEmpty = (cells: TableCell[][], c: number) => cells.every((row) => !row[c]?.text.trim());
+    const columns = Array.from({ length: width }, (_, c) => c).filter((c) => !columnEmpty(rowsLeft, c) || columnEmpty(table.rows, c));
+    kept = rowsLeft.map((row) => columns.map((c) => row[c]).filter((cell): cell is TableCell => cell !== undefined));
+    if (!kept.some((row) => row.length)) kept = [];
+    const next = { ...table, rows: kept, head: Math.min(head, Math.max(0, kept.length - 1)), ...(caption ? { caption } : {}) };
+    if (!caption) delete next.caption;
+    return finishTable(next);
+  }
+  const next = { ...table, rows, ...(caption ? { caption } : {}) };
+  if (!caption) delete next.caption;
+  return finishTable(next);
+}
+
+/** A table with its text worked out again; null when it holds no text. */
+function finishTable(table: TableBlock & Placed["block"]): (TableBlock & Placed["block"]) | null {
+  const hasText = !!table.caption?.trim() || table.rows.some((row) => row.some((cell) => cell.text.trim()));
+  if (!hasText) return null;
+  return { ...table, text: tableText(table) };
+}
+
+// ---------- rules (RT8): one operation, applied by code to every block it fits ----------
+
+/** What a rule makes of one block: the block changed, null when nothing is left of it, or the same block when it isn't touched. */
+type RuleEffect = { block: Placed["block"] | null; taken: string[] };
+
+function ruleStep(list: Placed[], op: RuleOp, start: Placed[], mode: ChangeMode): Step & { applied: ChangeOp[] } {
+  if ((op.from === undefined) !== (op.to === undefined)) throw new ChangeRefused("A rule's range gives both its first and last block.");
+  const effect = ruleEffect(op, start, mode);
+  const inRange = (p: Placed) => p.id !== null && (op.from === undefined || (p.id >= op.from && p.id <= op.to!));
+  const next: Placed[] = [];
+  const applied: ChangeOp[] = [];
+  const taken: string[] = [];
+  const touched: number[] = [];
+  for (const p of list) {
+    const result = inRange(p) ? effect(p.block) : { block: p.block, taken: [] };
+    if (result.block === p.block) {
+      next.push(p);
+      continue;
+    }
+    touched.push(p.id!);
+    taken.push(...result.taken);
+    // Kept as the edits it made, so the copy's versions, marks and a new copy read it as any other change.
+    if (result.block === null) applied.push({ op: "remove", block: p.id! });
+    else {
+      applied.push(editFor(p.id!, result.block));
+      next.push({ id: p.id, block: result.block });
+    }
+  }
+  if (!touched.length) throw new ChangeRefused(`${describeOp(op)}: nothing in the copy${op.from === undefined ? "" : " there"} fits it.`);
+  return { list: next, applied, line: `${ruleLine(op)} from ${touched.length === 1 ? "1 block" : `${touched.length} blocks`}`, taken, touched };
+}
+
+/** A rule's line, before what it was made on: "Takes out text in Arabic script". */
+export function ruleLine(op: RuleOp): string {
+  if (op.op === "remove_script") return `Takes out text in ${op.script} script`;
+  return `Takes out the blocks that read ${shortly(op.text)}`;
+}
+
+/** A block changed by a rule, as an operation kept: its new text, or a table rebuilt with its cells. */
+function editFor(id: number, block: Placed["block"]): ChangeOp {
+  if (!isTable(block)) return { op: "edit", block: id, text: block.text };
+  return { op: "table", blocks: [id], head: block.head, rows: block.rows.map((row) => row.map((cell) => cell.text)), ...(block.caption ? { caption: block.caption } : {}) };
+}
+
+/** What a rule does to each block. */
+function ruleEffect(op: RuleOp, start: Placed[], mode: ChangeMode): (block: Placed["block"]) => RuleEffect {
+  if (op.op === "remove_repeated") return repeatedEffect(op, start.map((p) => p.block));
+  if (mode === "clean_up" && op.script === mainScript(start.map((p) => p.block))) {
+    throw new ChangeRefused(`${op.script} is the script most of the copy is in: a clean-up doesn't take it out. Ask for it by name.`);
+  }
+  return (block) => withoutScript(block, op.script);
+}
+
+/** Whitespace made one space, and, with `anyNumber`, every run of digits one sign: "Page 12" and "Page 13" read the same. */
+function sameText(text: string, anyNumber: boolean): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return anyNumber ? flat.replace(/\p{N}+/gu, "#") : flat;
+}
+
+/** Every block whose whole text is the rule's: only when the copy has it as a whole block twice or more, as page text is. */
+function repeatedEffect(op: Extract<RuleOp, { op: "remove_repeated" }>, start: Block[]): (block: Placed["block"]) => RuleEffect {
+  const anyNumber = op.anyNumber === true;
+  const wanted = sameText(op.text, anyNumber);
+  if (!wanted) throw new ChangeRefused("A repeated block's text is needed.");
+  const same = (block: Block) => block.type !== "table" && block.type !== "figure" && sameText(block.text, anyNumber) === wanted;
+  if (start.filter(same).length < 2) throw new ChangeRefused(`No two blocks of the copy read ${shortly(op.text)}: take out one block with "remove".`);
+  return (block) => (same(block) ? { block: null, taken: [block.text] } : { block, taken: [] });
+}
+
+/** A block with every run of text in `script` taken out: prose, and a table's cells and caption. */
+function withoutScript(block: Placed["block"], script: string): RuleEffect {
+  if ((TEXT_TYPES as readonly string[]).includes(block.type)) {
+    const { text, runs } = stripScript(block.text, script);
+    if (!runs.length) return { block, taken: [] };
+    return { block: text ? { ...block, text } : null, taken: runs };
+  }
+  if (!isTable(block) || !block.rows) return { block, taken: [] };
+  const taken: string[] = [];
+  const strip = (text: string) => {
+    const done = stripScript(text, script);
+    taken.push(...done.runs);
+    return done.text;
+  };
+  const rows = block.rows.map((row) => row.map((cell) => ({ ...cell, text: strip(cell.text) })));
+  const caption = block.caption === undefined ? undefined : strip(block.caption);
+  if (!taken.length) return { block, taken: [] };
+  return { block: tableWith(block, rows, caption), taken };
+}
+
+/** Punctuation that closes what is before it: a run's own full stop or comma goes with it. */
+const CLOSING = /[\p{Po}]/u;
+const OPENS = /[\p{Ps}\p{Pi}]/u;
+const SHUTS = /[\p{Pe}\p{Pf}]/u;
+const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
+
+/**
+ * Every run of `script` in a text, taken out: from a letter or digit of that script to the last before a letter of
+ * any other, with its own closing punctuation (and brackets around it). A run inside a word of another script (letters
+ * of it on both sides: a look-alike letter, "pаypal") stays, as does a run of one letter (a symbol, "angle θ"); a run
+ * against a word of another script on one side only (a page read with a word of each run together, "یک شبFour") goes
+ * when it is more than one word or three letters.
+ */
+function stripScript(text: string, script: string): { text: string; runs: string[] } {
+  const chars = [...text];
+  // A digit has a script too: Unicode gives the Arabic-Indic digits the Arabic script.
+  const ours = (ch: string) => scriptOf(ch) === script;
+  const blocks = (ch: string) => /\p{L}/u.test(ch) && scriptOf(ch) !== script;
+  const spans: [number, number][] = [];
+  let i = 0;
+  while (i < chars.length) {
+    if (!ours(chars[i]!)) {
+      i++;
+      continue;
+    }
+    let end = i + 1;
+    for (let j = i + 1; j < chars.length && !blocks(chars[j]!); j++) if (ours(chars[j]!)) end = j + 1;
+    spans.push(widened(chars, i, end));
+    i = end;
+  }
+  const runs: string[] = [];
+  let out = text;
+  // From the last run to the first: what is before a run stays where it was. (Offsets in characters, as `without` takes.)
+  for (const [from, to] of spans.reverse()) {
+    if (!mayTakeOut(chars, from, to, script)) continue;
+    const at = chars.slice(0, from).join("").length;
+    const run = chars.slice(from, to).join("");
+    runs.unshift(run);
+    out = without(out, at, run.length);
+  }
+  return { text: out.trim(), runs };
+}
+
+/** A run with its closing punctuation after it, and the brackets or quotes around it when it has both. */
+function widened(chars: string[], from: number, to: number): [number, number] {
+  let end = to;
+  while (end < chars.length && CLOSING.test(chars[end]!)) end++;
+  if (from > 0 && end < chars.length && OPENS.test(chars[from - 1]!) && SHUTS.test(chars[end]!)) return [from - 1, end + 1];
+  return [from, end];
+}
+
+/** A run may go unless it is inside a word of another script, or one letter, or one short word set against another. */
+function mayTakeOut(chars: string[], from: number, to: number, script: string): boolean {
+  const run = chars.slice(from, to).join("");
+  const letters = [...run].filter((ch) => /\p{L}/u.test(ch) && scriptOf(ch) === script).length;
+  if (letters < 2) return false;
+  const gluedLeft = from > 0 && WORD_CHAR.test(chars[from - 1]!);
+  const gluedRight = to < chars.length && WORD_CHAR.test(chars[to]!);
+  if (gluedLeft && gluedRight) return false;
+  if (gluedLeft || gluedRight) return /\s/.test(run.trim()) || letters >= 3;
+  return true;
 }

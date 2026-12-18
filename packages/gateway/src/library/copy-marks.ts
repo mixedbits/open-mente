@@ -61,6 +61,15 @@ function followOp(list: Followed[], op: ChangeOp): Followed[] {
       const to = find(rest, target) + (op.after !== undefined ? 1 : 0);
       return [...rest.slice(0, to), ...moving, ...rest.slice(to)];
     }
+    case "add": {
+      // A block of the tutor's: it came from nothing the author wrote.
+      const at = find(list, op.after);
+      return [...list.slice(0, at + 1), { id: null, from: [], changed: true }, ...list.slice(at + 1)];
+    }
+    case "remove_script":
+    case "remove_repeated":
+      // Never kept: a rule is kept as the edits it made.
+      return list;
     default: {
       // Its text or kind changed in place: a run, a sentence, a join, a repair, a retype.
       const at = find(list, op.block);
