@@ -1737,16 +1737,19 @@ a subject:
 
 **Motion** is a list of lines played in order (`&` plays motions together), in steps the learner moves through.
 `timeline.ts` works out every keyframe as data; `mount` hands them to Web Animations, so a picture runs on the
-compositor with no loop of its own, pauses off screen, and shows each step's end under reduced motion.
+compositor with no loop of its own, pauses off screen, and shows each step's end under reduced motion. Motions on
+one line that change the same item are merged into one track, their changes added (a wheel rolls along a path and
+turns), since the browser would otherwise let the later one win. What is first shown by `draw` or `fade in` is hidden
+until then, whatever its step.
 
 **Pure where it can be:** `read` and `still` need no page, so the gateway can keep the still SVG and its words for
 the phone, paper and saved replies; `mount` takes an element and needs no framework.
 
-**Limits:** 20,000 characters, 400 lines, 2,000 statements (a repeat's pass counts), 300 shapes, 60 motions, 30
+**Limits:** 20,000 characters, 400 lines, 2,000 statements (a repeat's pass counts), 20,000 name look-ups (a `cell*` costs one per shape), 300 shapes, 60 motions, 30
 seconds of motion a step, 20 steps, repeats of 100, definitions 4 deep. A line that can't be read is left out with a
 note; the rest is drawn.
 
-**Size:** the core is 43 KB minified, 16 KB gzipped (2 KB of it the help, which the page doesn't import). It is in
+**Size:** the core is 45 KB minified, 17 KB gzipped (2 KB of it the help, which the page doesn't import). It is in
 the main bundle, so a sketch draws at once. Turned down: three.js (about 150 KB), elkjs (over 400 KB), Mermaid
 (about 250 KB, only its own kinds), and a model writing SVG or HTML (§13i, "Not this way").
 

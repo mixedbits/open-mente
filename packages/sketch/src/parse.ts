@@ -34,6 +34,8 @@ export const LIMITS = {
   size: 1000,
   seconds: 10,
   stepSeconds: 30,
+  /** Names looked up in all, a `cell*` costing one for each shape it looks through. */
+  lookups: 20_000,
 };
 
 const SHAPES = new Set(["rect", "circle", "ellipse", "dot", "text", "arc", "line", "arrow", "curve", "poly", "path"]);
@@ -91,12 +93,21 @@ class Reader {
   statements = 0;
   motionCount = 0;
   stepSeconds = new Map<number, number>();
+  lookups = 0;
+  reported = new Set<string>();
   auto = 0;
   line = 0;
   full = false;
 
   problem(message: string): void {
     if (this.scene.problems.length < 50) this.scene.problems.push({ line: this.line, message });
+  }
+
+  /** A limit reached is said once, not on every line after it. */
+  limitReached(message: string): void {
+    if (this.reported.has(message)) return;
+    this.reported.add(message);
+    this.problem(message);
   }
 
   /** Runs a list of lines, opening `def` and `repeat` blocks. */
@@ -114,6 +125,13 @@ class Reader {
         continue;
       }
       if (body.length) this.problem("only def and repeat lines have indented lines under them");
+      // A title, alt or step caption is the rest of its line, `#` and `;` included.
+      const header = scope.depth === 0 ? /^(title|alt|step)\s*(?::\s*(.*))?$/.exec(head.text) : null;
+      if (header) {
+        if (++this.statements > LIMITS.statements) return this.limitReached(`a sketch is read up to ${LIMITS.statements} statements`);
+        this.header(header[1]!, header[2] ?? "");
+        continue;
+      }
       for (const text of splitStatements(head.text)) this.statement(text, scope);
     }
   }
@@ -140,7 +158,7 @@ class Reader {
     if (count > LIMITS.repeat) return this.problem(`a repeat runs at most ${LIMITS.repeat} times`);
     for (let k = 0; k < count; k++) {
       // Each pass counts, so repeats inside repeats can't run on without making anything.
-      if (++this.statements > LIMITS.statements) return this.problem(`a sketch is read up to ${LIMITS.statements} statements`);
+      if (++this.statements > LIMITS.statements) return this.limitReached(`a sketch is read up to ${LIMITS.statements} statements`);
       const bindings = new Map(scope.bindings);
       bindings.set(m[1]!, { t: "num", v: from + k * by });
       this.block(body, { ...scope, bindings });
@@ -148,12 +166,7 @@ class Reader {
   }
 
   statement(text: string, scope: Scope): void {
-    if (++this.statements > LIMITS.statements) {
-      if (this.statements === LIMITS.statements + 1) this.problem(`a sketch is read up to ${LIMITS.statements} statements`);
-      return;
-    }
-    const header = /^(title|alt|step)\b\s*:?\s*(.*)$/.exec(text);
-    if (header && scope.depth === 0) return this.header(header[1]!, header[2]!);
+    if (++this.statements > LIMITS.statements) return this.limitReached(`a sketch is read up to ${LIMITS.statements} statements`);
     const tokens = lex(text, scope.bindings);
     if (typeof tokens === "string") return this.problem(tokens);
     const first = word(tokens[0]);
@@ -215,19 +228,24 @@ class Reader {
 
   /** Names written in a list, with `cell*` for every name that starts with `cell`. */
   names(tokens: Token[], scope: Scope): string[] {
-    const out: string[] = [];
+    const out = new Set<string>();
     for (const t of tokens) {
       if (t.t !== "word") continue;
+      this.lookups += t.v.endsWith("*") ? this.scene.items.length + 1 : 1;
+      if (this.lookups > LIMITS.lookups) {
+        this.limitReached(`a sketch looks up at most ${LIMITS.lookups} names`);
+        return [];
+      }
       if (t.v.endsWith("*")) {
         const start = scope.prefix + t.v.slice(0, -1);
-        out.push(...this.scene.items.filter((it) => it.name.startsWith(start) && !it.name.slice(start.length).includes(".")).map((it) => it.name));
+        for (const it of this.scene.items) if (it.name.startsWith(start) && !it.name.slice(start.length).includes(".")) out.add(it.name);
         continue;
       }
       const full = this.resolve(t.v, scope);
-      if (full) out.push(full);
+      if (full) out.add(full);
       else this.problem(`nothing is named "${t.v}"`);
     }
-    return out;
+    return [...out];
   }
 
   add(item: Item, scope: Scope): void {
@@ -257,7 +275,7 @@ class Reader {
       else break;
     }
     const style = defaultStyle(kind);
-    const mods = this.modifiers(tokens.slice(i), style);
+    const mods = this.modifiers(tokens.slice(i), style, kind === "path");
     if (!mods) return;
     const shape = this.geometry(kind, nums, pts, mods);
     if (!shape) return;
@@ -311,15 +329,13 @@ class Reader {
     }
   }
 
-  modifiers(tokens: Token[], style: Style): Modifiers | undefined {
+  modifiers(tokens: Token[], style: Style, wantsPath = false): Modifiers | undefined {
     const mods: Modifiers = {};
     for (let i = 0; i < tokens.length; i++) {
       const t = tokens[i]!;
       if (t.t === "str") {
-        if (mods.label === undefined) {
-          mods.path = t.v;
-          mods.label = cleanLabel(t.v);
-        }
+        if (wantsPath && mods.path === undefined) mods.path = t.v;
+        else if (mods.label === undefined) mods.label = cleanLabel(t.v);
         continue;
       }
       const w = word(t);
@@ -362,8 +378,9 @@ class Reader {
       else break;
     }
     if (ends.length < 2 || ends.length !== ops.length + 1) return this.problem("a link joins two names: a -> b");
-    const full = this.names(ends.map((v) => ({ t: "word", v })), scope);
-    if (full.length !== ends.length) return;
+    const full = ends.map((v) => this.names([{ t: "word", v }], scope)[0]);
+    if (full.some((f) => !f)) return;
+    if (full.some((f, k) => k > 0 && f === full[k - 1])) return this.problem("a link joins two different things");
     const style = defaultStyle("link");
     const mods = this.modifiers(tokens.slice(i), style);
     if (!mods) return;

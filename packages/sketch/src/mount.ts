@@ -117,8 +117,12 @@ export function mount(host: Element, scene: Scene, options: MountOptions = {}): 
     steps: plans.length,
     captions: plans.map((p) => p.caption),
     step: () => current,
-    go: (step) => play(Math.max(0, Math.min(plans.length - 1, step))),
+    go(step) {
+      started = true;
+      play(Math.max(0, Math.min(plans.length - 1, step)));
+    },
     show(step) {
+      started = true;
       const p = plans[Math.max(0, Math.min(plans.length - 1, step))];
       if (!p) return;
       stop();

@@ -33,6 +33,19 @@ export interface Track {
   dur: number;
 }
 
+/** An item track's states while it is planned (turned into frames at the end of its step). */
+interface Key {
+  offset?: number;
+  s: State;
+}
+
+interface ItemTrack {
+  name: string;
+  keys: Key[];
+  delay: number;
+  dur: number;
+}
+
 export interface StepPlan {
   caption: string;
   start: Map<string, State>;
@@ -72,6 +85,7 @@ class Planner {
   byName: Map<string, Item>;
   states = new Map<string, State>();
   tracks: Track[] = [];
+  items: ItemTrack[] = [];
 
   scene: Scene;
 
@@ -119,15 +133,15 @@ class Planner {
   change(names: string[], delay: number, dur: number, edit: (s: State, leaf: Item) => void): void {
     for (const leaf of this.leavesOf(names)) {
       const s = this.state(leaf.name);
-      const before = cssTransform(s);
-      const opacityBefore = s.opacity;
+      const before = { ...s };
       edit(s, leaf);
-      const frames: Frame[] = [
-        { transform: before, opacity: opacityBefore },
-        { transform: cssTransform(s), opacity: s.opacity },
-      ];
-      this.tracks.push({ name: leaf.name, part: "item", frames, delay, dur });
+      this.items.push({ name: leaf.name, keys: [{ s: before }, { s: { ...s } }], delay, dur });
     }
+  }
+
+  /** Sets where items turn or grow about, before the track that turns or grows them starts. */
+  setPivots(names: string[], edit: (s: State) => void): void {
+    for (const leaf of this.leavesOf(names)) edit(this.state(leaf.name));
   }
 
   draw(names: string[], delay: number, dur: number): void {
@@ -135,7 +149,7 @@ class Planner {
       const s = this.state(leaf.name);
       const fadeOnly = leaf.shape.kind === "text" || !!leaf.style.dash || leaf.shape.kind === "dot";
       const show = fadeOnly ? dur : Math.min(0.15, dur);
-      this.tracks.push({ name: leaf.name, part: "item", frames: [{ opacity: s.opacity }, { opacity: 1 }], delay, dur: show });
+      this.items.push({ name: leaf.name, keys: [{ s: { ...s } }, { s: { ...s, opacity: 1 } }], delay, dur: show });
       s.opacity = 1;
       if (fadeOnly) continue;
       this.tracks.push({ name: leaf.name, part: "stroke", frames: [{ strokeDasharray: "1", strokeDashoffset: 1 }, { strokeDasharray: "1", strokeDashoffset: 0 }], delay, dur });
@@ -197,11 +211,11 @@ class Planner {
     if (pts.length < 2 || !origin) return;
     for (const leaf of this.leavesOf(m.targets)) {
       const s = this.state(leaf.name);
-      const frames: Frame[] = pts.map((p) => cssFrame({ ...s, dx: p[0] - origin[0], dy: p[1] - origin[1] }, s.opacity));
+      const keys = pts.map((p): Key => ({ s: { ...s, dx: p[0] - origin[0], dy: p[1] - origin[1] } }));
       const last = pts[pts.length - 1]!;
       s.dx = last[0] - origin[0];
       s.dy = last[1] - origin[1];
-      this.tracks.push({ name: leaf.name, part: "item", frames, delay, dur: m.dur });
+      this.items.push({ name: leaf.name, keys, delay, dur: m.dur });
     }
   }
 
@@ -225,10 +239,10 @@ class Planner {
     pts = this.thin(pts);
     if (pts.length < 2) return;
     const s = this.state(m.dot);
-    const frames = pts.map((p) => cssFrame({ ...s, dx: p[0], dy: p[1] }, 1));
-    frames.push({ ...frames[frames.length - 1]!, opacity: 0 });
+    const keys = pts.map((p): Key => ({ s: { ...s, dx: p[0], dy: p[1], opacity: 1 } }));
+    keys.push({ s: { ...keys[keys.length - 1]!.s, opacity: 0 } });
     s.opacity = 0;
-    this.tracks.push({ name: m.dot, part: "item", frames, delay, dur: m.dur });
+    this.items.push({ name: m.dot, keys, delay, dur: m.dur });
   }
 
   pulse(names: string[], delay: number, dur: number): void {
@@ -238,7 +252,7 @@ class Planner {
       const c = s.s !== 1 ? ([s.qx, s.qy] as Pt) : (this.centreThen(names[0]!) ?? [0, 0]);
       const rest = { ...s, qx: c[0], qy: c[1] };
       const big = { ...rest, s: s.s * 1.15 };
-      this.tracks.push({ name: leaf.name, part: "item", frames: [cssFrame(rest, s.opacity), cssFrame(big, s.opacity), cssFrame(rest, s.opacity)], delay, dur });
+      this.items.push({ name: leaf.name, keys: [{ s: rest }, { s: big }, { s: rest }], delay, dur });
     }
   }
 
@@ -246,10 +260,10 @@ class Planner {
     const lit = new Set(this.leavesOf(names));
     for (const item of this.scene.items) {
       if (lit.has(item) || item.shape.kind === "group" || item.hidden) continue;
-      const o = this.state(item.name).opacity;
-      if (!o) continue;
-      const frames: Frame[] = [{ opacity: o }, { opacity: 0.25, offset: 0.2 }, { opacity: 0.25, offset: 0.8 }, { opacity: o }];
-      this.tracks.push({ name: item.name, part: "item", frames, delay, dur });
+      const s = this.state(item.name);
+      if (!s.opacity) continue;
+      const dim = { ...s, opacity: 0.25 };
+      this.items.push({ name: item.name, keys: [{ s: { ...s } }, { offset: 0.2, s: dim }, { offset: 0.8, s: dim }, { s: { ...s } }], delay, dur });
     }
     this.pulse(names, delay, Math.min(dur, 0.6));
   }
@@ -270,18 +284,21 @@ class Planner {
       case "rotate": {
         const about = m.about ?? this.centreNow(m.targets[0]!);
         if (!about) return;
+        this.setPivots(m.targets, (s) => {
+          // A new pivot only while the item isn't turned, so it doesn't jump.
+          if (s.rot % 360 === 0) [s.px, s.py] = [about[0] - s.dx, about[1] - s.dy];
+        });
         return this.change(m.targets, delay, m.dur, (s) => {
-          s.px = about[0] - s.dx;
-          s.py = about[1] - s.dy;
           s.rot += m.angle;
         });
       }
       case "scale": {
         const c = this.centreThen(m.targets[0]!);
         if (!c) return;
+        this.setPivots(m.targets, (s) => {
+          if (s.s === 1) [s.qx, s.qy] = c;
+        });
         return this.change(m.targets, delay, m.dur, (s) => {
-          s.qx = c[0];
-          s.qy = c[1];
           s.s *= m.factor;
         });
       }
@@ -300,30 +317,60 @@ class Planner {
     return new Map([...this.states].map(([k, s]) => [k, { ...s }]));
   }
 
-  /** Names a step's own motions reveal with draw or fade in: they start hidden. */
-  revealed(step: number): Set<string> {
-    const out = new Set<string>();
+  /** Items whose first motion is draw or fade in: hidden from the start until that motion, at its step. */
+  hiddenUntilRevealed(): Set<string> {
+    const seen = new Set<string>();
+    const hidden = new Set<string>();
     for (const line of this.scene.motions) {
-      if (line.step !== step) continue;
       for (const m of line.motions) {
-        if (m.verb === "draw" || m.verb === "fadein") for (const leaf of this.leavesOf(m.targets)) out.add(leaf.name);
+        for (const leaf of this.leavesOf(m.targets)) {
+          if (seen.has(leaf.name)) continue;
+          seen.add(leaf.name);
+          if (m.verb === "draw" || m.verb === "fadein") hidden.add(leaf.name);
+        }
       }
     }
-    return out;
+    return hidden;
+  }
+
+  /**
+   * Motions on one line play together; when two of them move the same item, its tracks become one, the changes
+   * added (a wheel rolls along a path and turns), since the browser would otherwise let the later track win.
+   */
+  mergeLine(from: number): void {
+    const line = this.items.slice(from);
+    const byName = new Map<string, ItemTrack[]>();
+    for (const t of line) byName.set(t.name, [...(byName.get(t.name) ?? []), t]);
+    const merged: ItemTrack[] = [];
+    for (const [name, tracks] of byName) {
+      if (tracks.length === 1) {
+        merged.push(tracks[0]!);
+        continue;
+      }
+      const start = Math.min(...tracks.map((t) => t.delay));
+      const dur = Math.max(...tracks.map((t) => t.delay + t.dur)) - start;
+      const keys = Array.from({ length: MERGED_KEYS + 1 }, (_, k): Key => {
+        const time = start + (dur * k) / MERGED_KEYS;
+        return { s: combine(tracks, time) };
+      });
+      merged.push({ name, keys, delay: start, dur });
+    }
+    this.items.splice(from, line.length, ...merged);
   }
 
   plan(): StepPlan[] {
     const plans: StepPlan[] = [];
-    for (const item of this.scene.items) this.state(item.name).opacity = item.hidden || item.step > 0 ? 0 : 1;
-    for (const name of this.revealed(0)) this.state(name).opacity = 0;
+    const waiting = this.hiddenUntilRevealed();
+    for (const item of this.scene.items) {
+      this.state(item.name).opacity = item.hidden || item.step > 0 || waiting.has(item.name) ? 0 : 1;
+    }
     this.scene.steps.forEach((caption, step) => {
       this.tracks = [];
-      const revealed = this.revealed(step);
+      this.items = [];
       let cursor = 0;
-      if (step > 0) for (const name of revealed) this.state(name).opacity = 0;
       const start = this.snapshot();
       if (step > 0) {
-        const arriving = this.scene.items.filter((it) => it.step === step && !it.hidden && it.shape.kind !== "group" && !revealed.has(it.name));
+        const arriving = this.scene.items.filter((it) => it.step === step && !it.hidden && it.shape.kind !== "group" && !waiting.has(it.name));
         if (arriving.length) {
           this.change(arriving.map((it) => it.name), 0, APPEAR, (s) => {
             s.opacity = 1;
@@ -333,18 +380,67 @@ class Planner {
       }
       for (const line of this.scene.motions) {
         if (line.step !== step) continue;
+        const from = this.items.length;
         for (const m of line.motions) this.motion(m, cursor);
+        if (line.motions.length > 1) this.mergeLine(from);
         cursor += Math.max(...line.motions.map((m) => m.dur));
       }
-      plans.push({ caption, start, tracks: this.tracks, end: this.snapshot(), length: cursor });
+      const itemTracks = this.items.map((t): Track => ({ name: t.name, part: "item", frames: t.keys.map(toFrame), delay: t.delay, dur: t.dur }));
+      plans.push({ caption, start, tracks: [...itemTracks, ...this.tracks], end: this.snapshot(), length: cursor });
     });
     return plans;
   }
 }
 
-function cssFrame(s: State, opacity: number): Frame {
-  return { transform: cssTransform(s), opacity };
+const MERGED_KEYS = 30;
+
+function offsets(keys: Key[]): number[] {
+  return keys.map((k, i) => k.offset ?? (keys.length > 1 ? i / (keys.length - 1) : 0));
 }
+
+function lerpState(a: State, b: State, u: number): State {
+  const mix = (x: number, y: number) => x + (y - x) * u;
+  return { dx: mix(a.dx, b.dx), dy: mix(a.dy, b.dy), rot: mix(a.rot, b.rot), px: mix(a.px, b.px), py: mix(a.py, b.py), s: mix(a.s, b.s), qx: mix(a.qx, b.qx), qy: mix(a.qy, b.qy), opacity: mix(a.opacity, b.opacity) };
+}
+
+/** A track's state at a time: its first before it starts, its last after it ends. */
+function stateAt(track: ItemTrack, time: number): State {
+  const u = Math.min(1, Math.max(0, (time - track.delay) / (track.dur || 1e-9)));
+  const at = offsets(track.keys);
+  for (let i = 1; i < track.keys.length; i++) {
+    if (u <= at[i]!) {
+      const span = at[i]! - at[i - 1]! || 1;
+      return lerpState(track.keys[i - 1]!.s, track.keys[i]!.s, (u - at[i - 1]!) / span);
+    }
+  }
+  return track.keys[track.keys.length - 1]!.s;
+}
+
+/**
+ * Tracks of one item at one moment, as one state: the first track's state, plus what each other track has changed
+ * since its own start. Each track began from the state the one before it left, so its start holds theirs.
+ */
+function combine(tracks: ItemTrack[], time: number): State {
+  const [first, ...rest] = tracks;
+  const out = { ...stateAt(first!, time) };
+  for (const t of rest) {
+    const now = stateAt(t, time);
+    const was = t.keys[0]!.s;
+    out.dx += now.dx - was.dx;
+    out.dy += now.dy - was.dy;
+    out.rot += now.rot - was.rot;
+    out.s *= now.s / (was.s || 1);
+    out.opacity = Math.min(1, Math.max(0, out.opacity + now.opacity - was.opacity));
+    if (now.rot !== was.rot) [out.px, out.py] = [now.px, now.py];
+    if (now.s !== was.s) [out.qx, out.qy] = [now.qx, now.qy];
+  }
+  return out;
+}
+
+function toFrame(k: Key): Frame {
+  return k.offset === undefined ? { transform: cssTransform(k.s), opacity: k.s.opacity } : { offset: k.offset, transform: cssTransform(k.s), opacity: k.s.opacity };
+}
+
 
 /** Each step's start, motions and end. */
 export function plan(scene: Scene): StepPlan[] {

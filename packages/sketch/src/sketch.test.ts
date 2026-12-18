@@ -196,3 +196,69 @@ describe("the still and the words", () => {
     }
   });
 });
+
+describe("found in review", () => {
+  const fast = (text: string) => {
+    const t0 = performance.now();
+    const scene = read(text);
+    plan(scene);
+    still(scene);
+    return { scene, ms: performance.now() - t0 };
+  };
+
+  it("opens each group once, however often it is listed", () => {
+    const lines = ['a = rect "A"', "g1 = group a a a a a a a a a a"];
+    for (let k = 2; k <= 12; k++) lines.push(`g${k} = group ${Array.from({ length: 10 }, () => `g${k - 1}`).join(" ")}`);
+    lines.push("row g12 a", "move g11 by (1, 1)");
+    expect(fast(lines.join("\n")).ms).toBeLessThan(500);
+  });
+
+  it("caps the names a sketch looks up", () => {
+    const text = "repeat $i 1..100:\n  c$i = dot\nrepeat $a 1..30:\n  repeat $b 1..30:\n    row " + Array.from({ length: 50 }, () => "c*").join(" ");
+    const { scene, ms } = fast(text);
+    expect(ms).toBeLessThan(1000);
+    expect(scene.problems.filter((p) => /looks up/.test(p.message)).length).toBe(1);
+  });
+
+  it("never draws NaN or Infinity", () => {
+    for (const text of ['a = rect "A"\na -> a', 'a = rect "A"\nb = ellipse 5 3\nb inside a\na -> b\nc = text "c"\nc inside a\nc -> a', 'path "M 0 0 L 1e999 0"']) {
+      const { svg } = still(read(text));
+      expect(svg).not.toMatch(/NaN|Infinity/);
+    }
+    expect(read('a = rect "A"\na -> a').problems[0]!.message).toMatch(/two different/);
+  });
+
+  it("takes a path's label from its second quotes", () => {
+    const scene = read('p = path "M 0 0 L 50 0" "Label"');
+    expect(item(scene, "p").label).toBe("Label");
+  });
+
+  it("adds motions on one item that play together", () => {
+    const end = (text: string) => plan(read(text))[0]!;
+    const both = end("a = dot at (0, 0)\nmove a by (10, 0) & move a by (0, 10)");
+    const track = both.tracks.filter((t) => t.name === "a" && t.part === "item");
+    expect(track.length).toBe(1);
+    expect(track[0]!.frames[15]!.transform).toMatch(/^translate\(5px, 5px\)/);
+    expect(both.end.get("a")).toMatchObject({ dx: 10, dy: 10 });
+
+    const rolling = end("c = line (0, 50) (100, 50)\nw = circle 5 at (0, 50)\nmove w along c 2s & rotate w 360 2s");
+    const frames = rolling.tracks.find((t) => t.name === "w")!.frames;
+    expect(frames[15]!.transform).toMatch(/^translate\(50px, 0px\).*rotate\(180deg\)/);
+
+    const fading = end("a = dot\nfade in a & move a by (40, 0)");
+    const f = fading.tracks.find((t) => t.name === "a")!.frames;
+    expect(f[0]!.opacity).toBe(0);
+    expect(f[f.length - 1]!.opacity).toBe(1);
+  });
+
+  it("keeps what is drawn in a later step hidden until then", () => {
+    const plans = plan(read('a = rect "A"\nstep: two\nb = dot\nstep: three\ndraw a'));
+    expect(plans.map((p) => [p.start.get("a")!.opacity, p.end.get("a")!.opacity])).toEqual([[0, 0], [0, 0], [0, 1]]);
+  });
+
+  it("keeps a caption whole, # and ; included", () => {
+    const scene = read("title: C# basics; part 1\nalt: A; B # C\nstep: First; then");
+    expect([scene.title, scene.alt, scene.steps[0]]).toEqual(["C# basics; part 1", "A; B # C", "First; then"]);
+  });
+});
+

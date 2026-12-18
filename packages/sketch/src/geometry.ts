@@ -9,6 +9,7 @@ export interface Box {
 
 const PATH_MAX = 2000;
 const STEPS_MAX = 400;
+const NUMBER_MAX = 10_000;
 
 /** Path data in the usual letters (M L H V Q C Z, capital absolute, small relative), made absolute. */
 export function parsePath(text: string): PathStep[] | string {
@@ -24,7 +25,9 @@ export function parsePath(text: string): PathStep[] | string {
   const num = (): number => {
     const t = parts[at++];
     if (t === undefined || !/\d/.test(t)) throw new Error("a path is missing a number");
-    return Number(t);
+    const v = Number(t);
+    if (!(Math.abs(v) <= NUMBER_MAX)) throw new Error(`a path's numbers are at most ${NUMBER_MAX}`);
+    return v;
   };
   const pt = (relative: boolean): Pt => {
     const x = num();
@@ -133,14 +136,13 @@ function localBox(shape: Shape, item: Item): Box | undefined {
 }
 
 /** The box an item covers on the page; a group's is its members'. */
-export function boxOf(item: Item, byName: ReadonlyMap<string, Item>, depth = 0): Box | undefined {
-  if (item.shape.kind === "group") {
-    if (depth > 8) return undefined;
-    const boxes = item.shape.members.map((m) => byName.get(m)).flatMap((m) => (m ? [boxOf(m, byName, depth + 1)] : []));
-    return union(boxes.filter((b): b is Box => !!b));
+export function boxOf(item: Item, byName: ReadonlyMap<string, Item>): Box | undefined {
+  const boxes: Box[] = [];
+  for (const leaf of leaves(item, byName)) {
+    const b = localBox(leaf.shape, leaf);
+    if (b) boxes.push({ x0: b.x0 + leaf.x, y0: b.y0 + leaf.y, x1: b.x1 + leaf.x, y1: b.y1 + leaf.y });
   }
-  const b = localBox(item.shape, item);
-  return b && { x0: b.x0 + item.x, y0: b.y0 + item.y, x1: b.x1 + item.x, y1: b.y1 + item.y };
+  return union(boxes);
 }
 
 export function union(boxes: Box[]): Box | undefined {
@@ -232,7 +234,8 @@ export function edgePoint(item: Item, box: Box, toward: Pt): Pt {
   const c = centre(box);
   const dx = toward[0] - c[0];
   const dy = toward[1] - c[1];
-  const len = Math.hypot(dx, dy) || 1;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-9) return c;
   const ux = dx / len;
   const uy = dy / len;
   const s = item.shape;
@@ -247,12 +250,17 @@ export function edgePoint(item: Item, box: Box, toward: Pt): Pt {
   return [c[0] + ux * t, c[1] + uy * t];
 }
 
-/** Every drawn item a group stands for (each once), or the item itself. */
-export function leaves(item: Item, byName: ReadonlyMap<string, Item>, out = new Set<Item>(), depth = 0): Set<Item> {
-  if (item.shape.kind !== "group") out.add(item);
-  else if (depth <= 8) for (const m of item.shape.members) {
+/** Every drawn item a group stands for, each once, or the item itself. Each group is opened once, however often it is listed. */
+export function leaves(item: Item, byName: ReadonlyMap<string, Item>, out = new Set<Item>(), opened = new Set<Item>()): Set<Item> {
+  if (item.shape.kind !== "group") {
+    out.add(item);
+    return out;
+  }
+  if (opened.has(item)) return out;
+  opened.add(item);
+  for (const m of item.shape.members) {
     const member = byName.get(m);
-    if (member) leaves(member, byName, out, depth + 1);
+    if (member) leaves(member, byName, out, opened);
   }
   return out;
 }

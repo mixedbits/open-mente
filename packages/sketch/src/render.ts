@@ -36,7 +36,7 @@ export function escapeXml(text: string): string {
 }
 
 function n(v: number): string {
-  return String(Math.round(v * 100) / 100);
+  return Number.isFinite(v) ? String(Math.round(v * 100) / 100) : "0";
 }
 
 function pathData(steps: PathStep[]): string {
