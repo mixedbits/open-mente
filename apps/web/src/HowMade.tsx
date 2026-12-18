@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Modal } from "./Modal.tsx";
 import * as api from "./api.ts";
@@ -38,17 +38,18 @@ const TITLE: Record<MadeTarget["what"], string> = {
 };
 
 /** "Written Dec 17 by claude-haiku-5-5 · How this was made". */
-export function MadeLineView({ version, what, onOpen }: { version: RecordVersion; what: MadeTarget["what"]; onOpen: () => void }) {
+export function MadeLineView({ version, what, onOpen, extra }: { version: RecordVersion; what: MadeTarget["what"]; onOpen: () => void; extra?: ReactNode }) {
   return (
     <p className="hint made-line">
       Written {madeDate(version.createdAt)} by {modelName(version.model)} ·{" "}
       <button type="button" className="link" onClick={onOpen}>{LINK_TEXT[what]}</button>
+      {extra && <> · {extra}</>}
     </p>
   );
 }
 
 /** The line, for anything a model made: nothing when no record was kept of how it was made. */
-export function MadeLine({ target }: { target: MadeTarget }) {
+export function MadeLine({ target, extra }: { target: MadeTarget; /** A control beside the link (a lesson's Versions, LC1). */ extra?: ReactNode }) {
   const open = useOpenHowMade();
   const [version, setVersion] = useState<RecordVersion | null>(null);
   useEffect(() => {
@@ -62,8 +63,8 @@ export function MadeLine({ target }: { target: MadeTarget }) {
       live = false;
     };
   }, [target.kind, target.id]);
-  if (!version) return null;
-  return <MadeLineView version={version} what={target.what} onOpen={() => open(target)} />;
+  if (!version) return extra ? <p className="hint made-line">{extra}</p> : null;
+  return <MadeLineView version={version} what={target.what} onOpen={() => open(target)} extra={extra} />;
 }
 
 /** Text in a monospace box; long text shows its start until it is opened. */

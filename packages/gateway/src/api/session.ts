@@ -12,6 +12,7 @@ import { cancelPreparing, currentSession, finishedLessons, prepareSession, rateC
 import { reportProblem } from "./session-report.ts";
 import { answerStudent, appealTeach, simplify, teach } from "./session-teach.ts";
 import { sessionView } from "./session-view.ts";
+import { readVersion, restoreVersion } from "./session-versions.ts";
 
 export type { SessionDeps } from "./session-context.ts";
 export { checkStudyable, whyNotStudyable } from "./session-goal.ts";
@@ -32,21 +33,34 @@ const LESSON_ROUTES: Record<string, (ctx: LessonContext) => Promise<void>> = {
   "teach-appeal": appealTeach,
   ask: askTutor,
   report: reportProblem,
+  restore: restoreVersion,
   complete: completeLesson,
 };
 
 /** `/api/goals/:id/session*`, `/api/goals/:id/reviews`, `/api/goals/:id/lessons`, `/api/sessions/:id/*`. */
 export async function handleSession(deps: SessionDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|session\/cancel|session\/parked\/remove|reviews|lessons)$/.exec(path);
-  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|teach-simplify|ask|report|more-checks|complete)$/.exec(path);
+  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|teach-simplify|ask|report|restore|more-checks|complete)$/.exec(path);
   const finishedRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)$/.exec(path);
-  if (!goalRoute && !sessionRoute && !finishedRoute) return false;
+  const versionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/versions\/(\d{1,4})$/.exec(path);
+  if (!goalRoute && !sessionRoute && !finishedRoute && !versionRoute) return false;
   const store = deps.store;
   const preparer = deps.preparer;
   if (!store || !preparer) throw new HttpError(503, "state_unavailable", "Lessons aren't available.");
   const ctx: SessionContext = { deps, store, preparer, home: deps.home ?? openmenteHome(), req, res };
   const method = req.method ?? "GET";
 
+  if (versionRoute) {
+    if (method !== "GET") return false;
+    let s: SessionRow;
+    try {
+      s = store.session(versionRoute[1]!);
+    } catch (err) {
+      toHttp(err);
+    }
+    sendJson(res, 200, readVersion(store, s, Number(versionRoute[2])));
+    return true;
+  }
   if (finishedRoute) {
     if (method !== "GET") return false;
     readFinishedLesson(ctx, finishedRoute[1]!);
@@ -108,7 +122,7 @@ async function goalRoutes(ctx: SessionContext, goalId: string, route: string, me
 
 /**
  * The `/api/sessions/:id/…` routes: all POST. "start" and "step" first; the rest need a lesson under way and the
- * configuration, except "ask" and "report", which a finished lesson takes too.
+ * configuration, except "ask", "report" and "restore", which a finished lesson takes too.
  */
 async function lessonRoutes(ctx: SessionContext, sessionId: string, action: string, method: string): Promise<boolean> {
   const { store } = ctx;
@@ -126,8 +140,8 @@ async function lessonRoutes(ctx: SessionContext, sessionId: string, action: stri
     return true;
   }
   // A finished lesson read again (LS3) is open-book: its tutor still answers, in the same conversation, and a problem
-  // in its explanation can still be reported (and corrected). Nothing else of it is done again.
-  const openBook = s.status === "done" && (action === "ask" || action === "report");
+  // in its explanation can still be reported (and corrected), and its versions brought back (LC1). Nothing else of it is done again.
+  const openBook = s.status === "done" && (action === "ask" || action === "report" || action === "restore");
   if (s.status !== "active" && !openBook) throw new HttpError(409, "not_active", "Start the lesson first.");
   if (action === "step") {
     await moveToStep(ctx, s);

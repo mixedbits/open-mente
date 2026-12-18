@@ -18,7 +18,7 @@ import { NOTHING_CHANGED, REQUEST_SYSTEM } from "./change-request.ts";
 import { cachedUntil, noteCached, tutorCopy } from "./copy.ts";
 import { askTutor } from "./tutor.ts";
 
-// Changes made by the research tutor in its conversation, and the copy's versions (RT6, D141): the tutor decides, code
+// Changes made by the research tutor in its conversation, and the copy's versions (RT6, D144): the tutor decides, code
 // checks every edit, the change is made at once as a version, and Undo or any version puts it back.
 
 /** Text read from a PDF: a running head inside a paragraph, a split word, a ligature read wrongly, and a table read as lines. */

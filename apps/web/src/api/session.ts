@@ -63,6 +63,22 @@ export type SessionStep = "warmup" | "learn" | "check" | "practice" | "wrapup";
 /** An age band (D100): what the page is laid out for. */
 export type Band = "k2" | "35" | "68" | "912";
 
+/** A change the tutor made to the lesson (LC1): the version it made, and what it did in a line. */
+export interface LessonChangeMade {
+  n: number;
+  summary: string;
+}
+
+/** A version of a lesson (LC1): as built, a change the tutor made, one brought back, or a correction after a report. */
+export interface LessonVersion {
+  n: number;
+  kind: "built" | "change" | "restore" | "report";
+  asked: string | null;
+  summary: string;
+  fromN: number | null;
+  madeAt: string;
+}
+
 export interface SessionView {
   id: string;
   /** The band of the goal's grade; null or absent: no grade. */
@@ -102,7 +118,10 @@ export interface SessionView {
   teach?: TeachState | null;
   /** `reached`: the furthest step so far; every step up to it can be revisited. */
   progress: { step: SessionStep | null; reached?: SessionStep | null; checks: CheckResult[]; reviews: number };
-  messages: { role: "user" | "assistant"; text: string; ts: string }[];
+  /** The conversation; a reply that changed the lesson (LC1) carries the version it made. */
+  messages: { role: "user" | "assistant"; text: string; ts: string; change?: LessonChangeMade }[];
+  /** The lesson's versions (LC1), oldest first: empty until the tutor first changes it. */
+  versions?: LessonVersion[];
   summary: SessionSummary | null;
   preparedAt: string | null;
   startedAt: string | null;
@@ -247,6 +266,10 @@ export async function askTutor(
   problem = false,
   /** The quote is a graph drawn in the Graph tab, as a graph block (GC6). */
   graph = false,
+  /** The tutor changed the lesson (LC1): the change, and the lesson as it is now. */
+  onChange?: (change: LessonChangeMade, session: SessionView) => void,
+  /** The words have stopped and the change is being made (proved, its figures checked). */
+  onChanging?: () => void,
 ): Promise<void> {
   const res = await fetch(`/api/sessions/${sessionId}/ask`, {
     method: "POST",
@@ -258,7 +281,21 @@ export async function askTutor(
   await readEvents(res, (name, data) => {
     if (name === "checking") onChecking?.();
     else if (name === "delta") onDelta((data as { text: string }).text);
-    else if (name === "error") error = (data as { message: string }).message;
+    else if (name === "changing") onChanging?.();
+    else if (name === "change") {
+      const made = data as { version: LessonVersion; session: SessionView };
+      onChange?.({ n: made.version.n, summary: made.version.summary }, made.session);
+    } else if (name === "error") error = (data as { message: string }).message;
   });
   if (error) throw new ApiError(error);
+}
+
+/** One version of a lesson (LC1), with the lesson's check questions as they are shown now. */
+export function lessonVersion(sessionId: string, n: number): Promise<{ n: number; lesson: Lesson }> {
+  return call(`/api/sessions/${sessionId}/versions/${n}`);
+}
+
+/** Bring a version of the lesson back (LC1), as a new version. `latest`: the latest version the page knows of. */
+export function restoreVersion(sessionId: string, n: number, latest: number, undo = false): Promise<{ session: SessionView }> {
+  return call(`/api/sessions/${sessionId}/restore`, { n, latest, ...(undo ? { undo: true } : {}) });
 }

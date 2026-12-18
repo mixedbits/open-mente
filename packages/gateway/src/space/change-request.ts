@@ -18,7 +18,7 @@ import { sectionsOf } from "./space.ts";
  * request goes with the blocks it concerns (the whole copy, or the sections it names or the one being read) in one
  * call (RT5): a copy too long for one call's input goes in as few large parts as fit. The tutor proposes RT2's
  * operations as data; code checks them all together, against the same copy. The tutor decides a request is a
- * reasonable change, and it is made at once as a version of the copy, with Undo (RT6, D141). The tutor's own
+ * reasonable change, and it is made at once as a version of the copy, with Undo (RT6, D144). The tutor's own
  * conversation is left as it is, so its prompt start stays the same.
  */
 

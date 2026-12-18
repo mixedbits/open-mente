@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { gradingKeyIdeas, teachPlaces } from "../session/lesson.ts";
 import type { SessionAssets } from "../session/prepare.ts";
 import { gradeSimplify, gradeTeachBack, keepExplanation, sentenceCount, studentQuestions, type Place } from "../session/teachback.ts";
 import type { SessionRow } from "../state/store.ts";
@@ -19,7 +20,8 @@ const TeachAnswerSchema = z.strictObject({ answers: z.array(z.string().trim().ma
 /** Places a teach-back gap can point back to: today's lesson sections, then the learner's sources for the concept. */
 function placesOf(assets: SessionAssets): Place[] {
   return [
-    ...(assets.lesson?.sections ?? []).map((x) => ({ kind: "lesson" as const, label: x.heading })),
+    // (The headings as built: a change in the conversation doesn't move where a gap points, LC1.)
+    ...(assets.lesson ? teachPlaces(assets.lesson) : []).map((label) => ({ kind: "lesson" as const, label })),
     ...(assets.sources ?? []).map((x) => ({ kind: "source" as const, label: `${x.title}${x.locator ? `, ${x.locator}` : ""}` })),
   ];
 }
@@ -41,7 +43,7 @@ async function gradeAttempt(ctx: LessonContext, attempt: TeachAttempt): Promise<
     gradeTeachBack(ctx.llm, goal, {
       concept,
       audience: audienceSafe(store, focus.conceptId),
-      keyIdeas: assets.lesson!.keyIdeas,
+      keyIdeas: gradingKeyIdeas(assets.lesson!),
       places: placesOf(assets),
       explanation: attempt.explanation,
       questions: attempt.questions,
@@ -108,7 +110,7 @@ export async function simplify(ctx: LessonContext): Promise<void> {
   if (n > 3) throw new HttpError(400, "too_long", `That's ${n} sentences. The short version is three at most.`);
   const focus = bp.focus;
   const g = await withUsage(teachUsage(ctx), () =>
-    gradeSimplify(ctx.llm, goal, { concept: store.conceptWithGoal(focus.conceptId).concept, audience: audienceSafe(store, focus.conceptId), keyIdeas: assets.lesson!.keyIdeas, short: body.short, analogy: body.analogy }),
+    gradeSimplify(ctx.llm, goal, { concept: store.conceptWithGoal(focus.conceptId).concept, audience: audienceSafe(store, focus.conceptId), keyIdeas: gradingKeyIdeas(assets.lesson!), short: body.short, analogy: body.analogy }),
   ).catch(graderError);
   const simplified: TeachSimplify = { short: body.short, analogy: body.analogy, score: g.score, feedback: g.feedback };
   const s = store.session(ctx.session.id);
@@ -129,7 +131,7 @@ export async function appealTeach(ctx: LessonContext): Promise<void> {
     gradeTeachBack({ ...ctx.llm, config: second.config }, goal, {
       concept: store.conceptWithGoal(focus.conceptId).concept,
       audience: audienceSafe(store, focus.conceptId),
-      keyIdeas: assets.lesson!.keyIdeas,
+      keyIdeas: gradingKeyIdeas(assets.lesson!),
       places: placesOf(assets),
       explanation: counted.explanation,
       questions: counted.questions,

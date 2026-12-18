@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { CopyVersion, SnapshotBlock } from "./api.ts";
 
 /**
- * A copy's versions (RT6, D141): one small control by Reader and Original opens the list. Each version shows when it
+ * A copy's versions (RT6, D144): one small control by Reader and Original opens the list. Each version shows when it
  * was made, what was asked and what it did, with **View** and **Restore**; the first is the copy as saved. A restore
  * is a version of its own, so it can be undone and nothing is lost. Saving a new copy of the page is here too.
  */
