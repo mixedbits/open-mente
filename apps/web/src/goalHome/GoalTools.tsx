@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { LuClipboardList, LuMessageCircleQuestion, LuNotebookPen } from "react-icons/lu";
+import { LuBookImage, LuClipboardList, LuMessageCircleQuestion, LuNotebookPen } from "react-icons/lu";
 import * as api from "../api.ts";
-import type { GoalSummary } from "../api.ts";
+import type { GoalSummary, SketchFrom } from "../api.ts";
 import { GoalTutor } from "../GoalTutor.tsx";
 import { PanelResizer, useLessonPanel } from "../LessonPanel.tsx";
 import { NotebookPane } from "../Notebooks.tsx";
+import { Sketchbook, type SketchLink } from "../Sketchbook.tsx";
 import { WorksheetMaker } from "../Worksheets.tsx";
 
 /** The tools in the strip down the page's right edge: which is open, the goal's notebook, and the panel they open in. */
@@ -25,18 +26,21 @@ export function useGoalTools(goal: GoalSummary["goal"], hasTutor: boolean) {
     };
   }, [goal.slug, hasTutor]);
   const notesShown = hasTutor && notesOpen && notebookId !== null;
-  const tutorPanel = useLessonPanel(hasTutor && (tutorOpen || notesShown));
+  // The sketches the tutors drew for the goal (SK8).
+  const [sketchbookOpen, setSketchbookOpen] = useState(false);
+  const panelShown = tutorOpen || notesShown || sketchbookOpen;
+  const tutorPanel = useLessonPanel(hasTutor && panelShown);
   // Read the page's worksheets again after one is deleted in the Worksheets dialog (WS7).
   const [sheetsRead, setSheetsRead] = useState(0);
   const [makingSheet, setMakingSheet] = useState(false);
-  return { tutorOpen, setTutorOpen, notesOpen, setNotesOpen, notebookId, notesShown, tutorPanel, sheetsRead, setSheetsRead, makingSheet, setMakingSheet };
+  return { tutorOpen, setTutorOpen, notesOpen, setNotesOpen, notebookId, notesShown, sketchbookOpen, setSketchbookOpen, panelShown, tutorPanel, sheetsRead, setSheetsRead, makingSheet, setMakingSheet };
 }
 
 type Tools = ReturnType<typeof useGoalTools>;
 type SheetConcept = { id: string; title: string };
 
 function ToolRail({ tools, sheetConcepts }: { tools: Tools; sheetConcepts: SheetConcept[] }) {
-  const { tutorOpen, setTutorOpen, notesOpen, setNotesOpen, notebookId, setMakingSheet } = tools;
+  const { tutorOpen, setTutorOpen, notesOpen, setNotesOpen, notebookId, sketchbookOpen, setSketchbookOpen, setMakingSheet } = tools;
   return (
     <nav className="lesson-rail" aria-label="Tools for this goal">
       <button
@@ -45,6 +49,7 @@ function ToolRail({ tools, sheetConcepts }: { tools: Tools; sheetConcepts: Sheet
         aria-pressed={tutorOpen}
         onClick={() => {
           setNotesOpen(false);
+          setSketchbookOpen(false);
           setTutorOpen(!tutorOpen);
         }}
       >
@@ -58,6 +63,7 @@ function ToolRail({ tools, sheetConcepts }: { tools: Tools; sheetConcepts: Sheet
           aria-pressed={notesOpen}
           onClick={() => {
             setTutorOpen(false);
+            setSketchbookOpen(false);
             setNotesOpen(!notesOpen);
           }}
         >
@@ -65,6 +71,19 @@ function ToolRail({ tools, sheetConcepts }: { tools: Tools; sheetConcepts: Sheet
           <span>Notes</span>
         </button>
       )}
+      <button
+        type="button"
+        className={sketchbookOpen ? "active" : ""}
+        aria-pressed={sketchbookOpen}
+        onClick={() => {
+          setTutorOpen(false);
+          setNotesOpen(false);
+          setSketchbookOpen(!sketchbookOpen);
+        }}
+      >
+        <LuBookImage aria-hidden="true" />
+        <span>Sketchbook</span>
+      </button>
       {sheetConcepts.length > 0 && (
         <button type="button" onClick={() => setMakingSheet(true)}>
           <LuClipboardList aria-hidden="true" />
@@ -97,6 +116,35 @@ function NotesDrawer({ tools }: { tools: Tools }) {
   );
 }
 
+/** The Sketchbook beside the goal's page (SK8): a sketch links to the goal's conversation, or to the finished lesson it was drawn in. */
+function SketchbookDrawer({ goal, tools, onReadLesson }: { goal: GoalSummary["goal"]; tools: Tools; onReadLesson: ((sessionId: string) => void) | undefined }) {
+  const { setSketchbookOpen, setTutorOpen } = tools;
+  const linkTo = (from: SketchFrom): SketchLink | null => {
+    if (from.kind === "goal") {
+      return {
+        label: "Go to the conversation",
+        go: () => {
+          setSketchbookOpen(false);
+          setTutorOpen(true);
+        },
+      };
+    }
+    if (from.kind === "lesson" && from.done && onReadLesson) return { label: "Read the lesson", go: () => onReadLesson(from.sessionId) };
+    return null;
+  };
+  return (
+    <aside className="tutor notes-drawer" aria-label="Sketchbook">
+      <div className="head-row">
+        <h2>Sketchbook</h2>
+        <button type="button" className="icon-btn" aria-label="Close" onClick={() => setSketchbookOpen(false)}>×</button>
+      </div>
+      <div className="notes-drawer-body">
+        <Sketchbook slug={goal.slug} linkTo={linkTo} />
+      </div>
+    </aside>
+  );
+}
+
 interface Props {
   goal: GoalSummary["goal"];
   tools: Tools;
@@ -106,16 +154,19 @@ interface Props {
   onChanged: () => void;
   /** A worksheet was put in the queue (WQ1): the note at the bottom of the window reads it again. */
   onQueued?: (() => void) | undefined;
+  /** Read a finished lesson again: where a sketch in the Sketchbook was drawn. */
+  onReadLesson?: ((sessionId: string) => void) | undefined;
 }
 
-export function GoalTools({ goal, tools, sheetConcepts, onWorksheet, onChanged, onQueued }: Props) {
-  const { tutorOpen, setTutorOpen, notesShown, tutorPanel, makingSheet, setMakingSheet, setSheetsRead } = tools;
+export function GoalTools({ goal, tools, sheetConcepts, onWorksheet, onChanged, onQueued, onReadLesson }: Props) {
+  const { tutorOpen, setTutorOpen, notesShown, sketchbookOpen, panelShown, tutorPanel, makingSheet, setMakingSheet, setSheetsRead } = tools;
   return (
     <>
       <ToolRail tools={tools} sheetConcepts={sheetConcepts} />
       {makingSheet && <WorksheetMaker slug={goal.slug} concepts={sheetConcepts} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} onDeleted={() => setSheetsRead((n) => n + 1)} onQueued={onQueued} />}
-      {(tutorOpen || notesShown) && <PanelResizer {...tutorPanel} />}
+      {panelShown && <PanelResizer {...tutorPanel} />}
       {notesShown && <NotesDrawer tools={tools} />}
+      {sketchbookOpen && <SketchbookDrawer goal={goal} tools={tools} onReadLesson={onReadLesson} />}
       {/* Hidden, not removed, when closed: a question half typed stays as it was. */}
       <aside className="tutor" hidden={!tutorOpen} aria-label="Ask the tutor">
         <div className="head-row">

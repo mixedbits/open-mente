@@ -25,3 +25,4 @@ export * from "./api/reportCards.ts";
 export * from "./api/records.ts";
 export * from "./api/prompts.ts";
 export * from "./api/promptSettings.ts";
+export * from "./api/sketchbook.ts";
