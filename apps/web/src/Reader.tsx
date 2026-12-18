@@ -10,7 +10,9 @@ import { NoteChoices } from "./NoteChoices.tsx";
 import { OriginalPage, type PageNote } from "./OriginalPage.tsx";
 import { keepFullWidth, keepOpeningAs, lettersOfCopy, opensAsOriginal, opensFullWidth, quoteForFrame, sectionQuotes, wordsInCopy, type WindowPlace } from "./originalPage.ts";
 import { blockHolds, blockOfHighlight, ReaderTable, spanInTable } from "./ReaderTable.tsx";
-import type { Note, NoteSummary, Snapshot } from "./api.ts";
+import { ChangesLine, FixText } from "./FixText.tsx";
+import { costText, modelsText } from "./CostEstimate.tsx";
+import type { CopyState, Estimate, Note, NoteSummary, Snapshot } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 /** A date the page gave for itself, if it reads as one. */
@@ -123,6 +125,27 @@ function rendered(block: Snapshot["blocks"][number], spans: [number, number][] |
   return out;
 }
 
+/** Where a selection's node is among the reader's blocks: its body has one element for each block of the copy. */
+function blockAt(body: HTMLElement, node: Node, offset: number, end: boolean): number {
+  if (node === body) return end ? offset - 1 : offset;
+  let inside: Node | null = node;
+  while (inside && inside.parentNode !== body) inside = inside.parentNode;
+  return inside ? Array.prototype.indexOf.call(body.children, inside) : -1;
+}
+
+/** The first and last block of the copy a selection is in (RT2). A selection that ends at the very start of a block doesn't take it in. */
+function blocksOfSelection(body: HTMLElement, range: Range): { from: number; to: number } | null {
+  const from = blockAt(body, range.startContainer, range.startOffset, false);
+  let to = blockAt(body, range.endContainer, range.endOffset, true);
+  if (to > from) {
+    const start = document.createRange();
+    start.setStart(body.children[to]!, 0);
+    start.setEnd(range.endContainer, range.endOffset);
+    if (!start.toString().trim()) to -= 1;
+  }
+  return from >= 0 && to >= from ? { from, to } : null;
+}
+
 /** Reader (the clean copy) or Original (the page as it looks, OV3). */
 function ViewSwitch({ original, onPick }: { original: boolean; onPick: (original: boolean) => void }) {
   return (
@@ -187,10 +210,18 @@ export function Reader({
   const [error, setError] = useState<string | null>(null);
   const [notebookId, setNotebookId] = useState<number | null>(null);
   const [highlights, setHighlights] = useState<NoteSummary[]>([]);
-  const [pick, setPick] = useState<{ text: string; x: number; y: number; top: number; bottom: number } | null>(null);
+  /** A selection, with the blocks of the copy it is in (none on the original). */
+  const [pick, setPick] = useState<{ text: string; x: number; y: number; top: number; bottom: number; blocks?: { from: number; to: number } | null } | null>(null);
+  /** The changes made to the copy (RT2), and, in a research space, what Fix the text costs. */
+  const [copyState, setCopyState] = useState<CopyState>({ changes: [], version: null });
+  const changes = copyState.changes;
+  const [fixOffer, setFixOffer] = useState<{ estimate: Estimate | null } | null>(null);
+  /** A selection being fixed: its dialog stays open while the page scrolls or the selection goes. */
+  const [fixing, setFixing] = useState<{ range: { from: number; to: number }; quote: string; x: number; top: number; bottom: number } | null>(null);
+  const [undoing, setUndoing] = useState(false);
   /** A passage being noted: its editor stays open while the page scrolls or the selection goes. */
   const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null } | null>(null);
-  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const [said, setSaid] = useState<{ ok: boolean; text: string; undo?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   // The goal's notebook beside the article: write while you read; a highlight shows up in it at once.
   const [notes, setNotes] = useState<{ open: boolean; refresh: number; noteId: number | null; openSeq: number }>({ open: false, refresh: 0, noteId: null, openSeq: 0 });
@@ -230,6 +261,14 @@ export function Reader({
         setHighlights(book.notes.filter((n) => n.quote && n.origin?.kind === "resource" && n.origin.resourceId === sourceId));
       })
       .catch((e) => live && setError((e as Error).message));
+    api
+      .getCopyChanges(sourceId)
+      .then((c) => {
+        if (!live) return;
+        setCopyState({ changes: c.changes, version: c.version });
+        setFixOffer(c.fix);
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -251,7 +290,7 @@ export function Reader({
       const r = range.getBoundingClientRect();
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
       // x is the middle of the selection: the buttons are centred on it when shown, however many there are.
-      setPick({ text: text.slice(0, 4000), x: r.left + r.width / 2, y: Math.max(8, r.top - 40), top: r.top, bottom: r.bottom });
+      setPick({ text: text.slice(0, 4000), x: r.left + r.width / 2, y: Math.max(8, r.top - 40), top: r.top, bottom: r.bottom, blocks: blocksOfSelection(body.current, range) });
     };
     // The buttons sit by the selection, so they go when the text moves under them. Something else
     // scrolling (the tutor's panel following a reply) leaves them where they are.
@@ -388,6 +427,28 @@ export function Reader({
     onNoted?.();
     setSaid({ ok: true, text: "Added to your notebook" });
   }
+  /** Make it was clicked: the copy as changed. */
+  function changed(snapshot: Snapshot, state: CopyState) {
+    setData((d) => (d ? { ...d, snapshot } : d));
+    setCopyState({ changes: state.changes, version: state.version });
+    setFixing(null);
+    setLastAdded(null);
+    setSaid({ ok: true, text: "Your copy is changed", undo: true });
+  }
+  async function undo() {
+    if (!data || undoing || !copyState.version) return;
+    setUndoing(true);
+    try {
+      const back = await api.undoCopyChange(data.source.id, copyState.version);
+      setData((d) => (d ? { ...d, snapshot: back.snapshot } : d));
+      setCopyState({ changes: back.changes, version: back.version });
+      setSaid({ ok: true, text: "Change undone" });
+    } catch (e) {
+      setSaid({ ok: false, text: (e as Error).message });
+    } finally {
+      setUndoing(false);
+    }
+  }
   async function refresh() {
     if (!data) return;
     setBusy(true);
@@ -395,6 +456,9 @@ export function Reader({
     try {
       await api.refreshSnapshot(data.source.id);
       setData(await api.getSnapshot(data.source.id));
+      // A new copy starts without the old one's changes.
+      const fresh = await api.getCopyChanges(data.source.id);
+      setCopyState({ changes: fresh.changes, version: fresh.version });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -441,6 +505,7 @@ export function Reader({
             <ConfirmButton className="link" disabled={busy} skip={snapshot.via !== "paste"} ask="Replace the text you pasted with a copy downloaded from the link?" yes="Replace it" onConfirm={() => void refresh()}>{busy ? "Saving a new copy…" : "Save a new copy"}</ConfirmButton>
           )}
           {!snapshot.original && snapshot.via === "link" && " Save a new copy to see the page as it looks."}
+          <ChangesLine changes={changes} busy={undoing} onUndo={() => void undo()} />
         </p>
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
@@ -481,7 +546,7 @@ export function Reader({
         })}
       </div>
       {/* While a note is being written, a new selection doesn't offer to replace it. */}
-      {pick && notebookId && !noting && (
+      {pick && notebookId && !noting && !fixing && (
         <div className="ask-selection" style={{ left: Math.max(8, Math.min(pick.x - (onAsk ? 190 : 70), window.innerWidth - (onAsk ? 400 : 160))), top: pick.y }} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
           {onAsk &&
             ([["Ask the tutor", false], ["Explain simply", true]] as const).map(([label, explain]) => (
@@ -499,6 +564,19 @@ export function Reader({
                 {explain && askCost && <span className="ask-cost">{askCost}</span>}
               </button>
             ))}
+          {fixOffer && pick.blocks && (
+            <button
+              type="button"
+              className="btn small secondary"
+              onClick={() => {
+                setFixing({ range: pick.blocks!, quote: pick.text, x: pick.x, top: pick.top, bottom: pick.bottom });
+                setPick(null);
+              }}
+            >
+              Fix the text
+              {fixOffer.estimate && <span className="ask-cost" title={modelsText(fixOffer.estimate)}>{costText(fixOffer.estimate)}</span>}
+            </button>
+          )}
           <button
             type="button"
             className={`btn small ${onAsk ? "secondary" : ""}`}
@@ -527,9 +605,23 @@ export function Reader({
           onCancel={() => setNoting(null)}
         />
       )}
+      {fixing && fixOffer && data && (
+        <FixText
+          key={`${fixing.range.from}-${fixing.range.to}`}
+          sourceId={data.source.id}
+          range={fixing.range}
+          quote={fixing.quote}
+          at={fixing}
+          cost={fixOffer.estimate ? costText(fixOffer.estimate) : null}
+          costTitle={fixOffer.estimate ? modelsText(fixOffer.estimate) : ""}
+          onMade={changed}
+          onCancel={() => setFixing(null)}
+        />
+      )}
       {said && (
         <div className="toast note-added" role="status">
           {said.ok ? <span className="toast-text"><strong>{said.text}</strong></span> : <span className="error-text">{said.text}</span>}
+          {said.undo && changes.length > 0 && <button type="button" className="btn ghost small" disabled={undoing} onClick={() => void undo()}>Undo</button>}
           {said.ok && lastAdded !== null && (
             <button type="button" className="btn ghost small" onClick={() => (onOpenNote ? onOpenNote(lastAdded) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId: lastAdded, openSeq: n.openSeq + 1 })))}>Open</button>
           )}

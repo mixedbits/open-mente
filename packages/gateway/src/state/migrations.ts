@@ -1214,4 +1214,18 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE worksheets ADD COLUMN request TEXT;
   ALTER TABLE lesson_queue ADD COLUMN again_of TEXT;
   `,
+  // 70 — changes to a reader's copy (RT2, D138): each change's operations, in order, as JSON, with the copy's blocks
+  // before it, so that Undo puts back the last. `lines`: what it did, in plain words. They belong to the copy: a new
+  // copy saved in its place starts without them.
+  `
+  CREATE TABLE snapshot_changes (
+    id         INTEGER PRIMARY KEY,
+    source_id  INTEGER NOT NULL REFERENCES snapshots(source_id) ON DELETE CASCADE,
+    ops        TEXT NOT NULL,
+    before     TEXT NOT NULL,
+    lines      TEXT NOT NULL,
+    made_at    TEXT NOT NULL
+  );
+  CREATE INDEX snapshot_changes_by_source ON snapshot_changes (source_id, id);
+  `,
 ];

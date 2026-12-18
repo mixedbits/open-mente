@@ -1680,14 +1680,24 @@ copy (a link imported with its Arabic translation embedded beside the English ca
   text already reads as the author wrote it.
 - A change is made of operations code applies to the copy's blocks: remove a block or a whole sentence; move a block
   or a run of blocks; split or merge blocks; change what a block is (heading, list item, paragraph, quote); rebuild a
-  table from lines of cells; join a word split by a line-end hyphen or a page break; take out a run of page
-  furniture inside a sentence (sharing buttons, a cookie line, a running head); repair characters read wrongly from
-  a PDF's text (a ligature, a broken encoding).
+  table from lines of cells; join a word split by a line-end hyphen or a page break; take out a run inside a
+  passage that isn't the author's sentence (a running head, text in another script, a site's "Click now"); repair
+  characters read wrongly from a PDF's text (a ligature, a broken encoding).
 - What the tutor doesn't do is write its own words into the author's text, or change what it says. Code checks every
   operation before the change is made: what stays is the author's sentences, whole and in their order within a block,
-  apart from the joins and runs named; a run taken out of a sentence is at least two words and has no number and no
-  negation in it; a repaired character never touches a digit or a word's letters otherwise; a rebuilt table has its
-  cells' text in the order it was read. A change that fails a check isn't made, and the tutor says why. Where the
+  apart from the joins and runs named. Only whole sentences, repeated page text or text in another script can be
+  taken out of a passage: page text repeated as running heads and feet are, at the start or the end of at least two
+  blocks of the copy (numbers and all), and at the start or end of its block where it is taken out, between the end
+  of one sentence and the start of another; a run whose letters are all in other scripts (by Unicode's script
+  property) than the words around it, as a translation set in the text; or a run between sentences, from a
+  sentence's end (or the passage's start) up to one starting with a capital, with no number and no sentence end of
+  its own ("Click now", "Advertisement"). A whole sentence ends at its full stop, not an abbreviation's, before
+  another sentence's start. Blocks are made one (merged, or rebuilt as a table) only next to each other and in the
+  order the author wrote them, with nothing of the copy between them, so a move can't make a new sentence; each
+  block keeps where it began through splits, moves and merges. A join never takes the hyphen before "and", "not",
+  "through" and their like. A repaired character never touches a digit or a word's letters otherwise; a rebuilt
+  table has its cells' text in the order it was read, and no empty cell unless the table had one. A change that
+  fails a check isn't made, and the tutor says why. Where the
   author seems wrong (a typo, a number that doesn't add up), the tutor says so in chat, or in a note if asked.
 - Per D135, a change needs the learner's click: the tutor proposes it in the panel (**A change for your copy**: what
   changes and how much, "38 paragraphs and 4 headings", the text taken out shown), and **Make it** applies it. Undo

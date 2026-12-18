@@ -113,3 +113,44 @@ export const getSnapshot = (sourceId: number) => call<{ source: { id: number; ti
 export const refreshSnapshot = (sourceId: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${sourceId}/snapshot`, {}).then(lib);
 /** Use pasted text as a resource's saved copy (for pages that can't be downloaded). */
 export const pasteSnapshot = (sourceId: number, text: string) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${sourceId}/snapshot`, { text }).then(lib);
+
+// Changes to a copy (RT2): the tutor proposes operations on selected blocks; Make it makes them; Undo puts back the last.
+/** An operation on a copy's blocks, as the gateway checks and makes it. Sent back as it came. */
+export type ChangeOp = { op: string; [field: string]: unknown };
+export interface CopyChange {
+  id: number;
+  /** What it did, in plain words. */
+  lines: string[];
+  madeAt: string;
+}
+export interface FixProposal {
+  /** The copy it was made for. */
+  version: string;
+  from: number;
+  to: number;
+  /** The tutor's words. */
+  reason: string;
+  /** What Make it makes: the operations that passed the checks. */
+  ops: ChangeOp[];
+  /** Each operation proposed, and why it was refused when it was. */
+  outcomes: { line: string; refused: string | null }[];
+  /** The text it takes out. */
+  taken: string[];
+  before: SnapshotBlock[];
+  after: SnapshotBlock[];
+}
+/** A copy's changes, and the version of the copy they lead to: Undo names it. */
+export interface CopyState {
+  changes: CopyChange[];
+  version: string | null;
+}
+/** The changes made to a copy, and, in a research space, what Fix the text costs. */
+export const getCopyChanges = (sourceId: number) => call<CopyState & { fix: { estimate: Estimate | null; model: string } | null }>(`/api/library/${sourceId}/changes`);
+/** Ask the tutor how to fix blocks `from` to `to`. Nothing is changed. */
+export const proposeFix = (sourceId: number, from: number, to: number, problem: string) =>
+  send<{ proposal: FixProposal }>("POST", `/api/library/${sourceId}/changes/propose`, { from, to, ...(problem.trim() ? { problem: problem.trim() } : {}) }).then((r) => r.proposal);
+/** Make it: the proposal's operations, checked again against the copy it was made for. */
+export const makeCopyChange = (sourceId: number, proposal: Pick<FixProposal, "ops" | "version">) =>
+  send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes`, { ops: proposal.ops, version: proposal.version });
+/** Undo the last change to the copy `version` names: one changed elsewhere since is refused. */
+export const undoCopyChange = (sourceId: number, version: string) => send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes/undo`, { version });

@@ -117,6 +117,8 @@ export interface Part {
   wholeInput?: number;
   /** Input tokens of a call read from the provider's cache, and written to it, when known (a copy sent whole, RT1): used in place of the usual. */
   cache?: { read: number; write: number };
+  /** Output tokens each call may write on top of the job's usual reply (text it may give back, as a fix to a copy can). */
+  extraOutput?: number;
 }
 
 /** Average tokens per finished call for a job: this model's history, else any model's, else the default. (A call that carried a PDF is left out: the file's pages are counted apart.) */
@@ -170,7 +172,12 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     if (role && ref) models[role] = ref;
     const usual = profileFor(ctx, part.purpose, ref);
     const usualInput = usual.profile.input + (part.extraInput ?? 0) + (usual.calibrated ? 0 : (part.extraUntilCalibrated ?? 0));
-    const profile = { ...usual.profile, input: part.wholeInput ?? usualInput, cacheRead: part.cache?.read ?? usual.profile.cacheRead };
+    const profile = {
+      ...usual.profile,
+      input: part.wholeInput ?? usualInput,
+      output: usual.profile.output + (part.extraOutput ?? 0),
+      cacheRead: part.cache?.read ?? usual.profile.cacheRead,
+    };
     const cacheWrite = part.cache?.write ?? 0;
     const c = usual.calibrated;
     calibrated &&= c;
