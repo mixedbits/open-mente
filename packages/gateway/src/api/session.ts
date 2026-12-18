@@ -13,7 +13,7 @@ import { reportProblem } from "./session-report.ts";
 import { answerStudent, appealTeach, simplify, teach } from "./session-teach.ts";
 import { sessionView } from "./session-view.ts";
 import { readVersion, restoreVersion } from "./session-versions.ts";
-import { lessonConversation, sendTurnEvents, tutorTurnsFor } from "./tutor-turns.ts";
+import { lessonConversation, sendTurnEvents, StopSchema, tutorTurnsFor } from "./tutor-turns.ts";
 
 export type { SessionDeps } from "./session-context.ts";
 export { checkStudyable, whyNotStudyable } from "./session-goal.ts";
@@ -91,7 +91,7 @@ async function tutorTurnRoutes(ctx: SessionContext, sessionId: string, route: st
     return true;
   }
   if (route === "stop" && method === "POST") {
-    sendJson(ctx.res, 200, { stopped: turns.stop(conversation) });
+    sendJson(ctx.res, 200, { stopped: turns.stop(conversation, StopSchema.parse(await readJsonBody(ctx.req))) });
     return true;
   }
   if (route.startsWith("turns/") && method === "GET") {

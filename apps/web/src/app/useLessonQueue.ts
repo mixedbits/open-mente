@@ -31,8 +31,9 @@ export function useLessonQueue(loading: boolean) {
     return api
       .getLessonQueue()
       .then((q) => {
+        if (n !== queueReads.current) return;
         setTutorsAtWork(q.turns ?? []);
-        if (n === queueReads.current) takeQueue(q);
+        takeQueue(q);
       })
       .catch(() => {});
   };

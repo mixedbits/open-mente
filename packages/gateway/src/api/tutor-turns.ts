@@ -1,4 +1,5 @@
 import type { ServerResponse } from "node:http";
+import { z } from "zod";
 import { CancelledError } from "../models/runtime.ts";
 import type { Store } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -27,10 +28,13 @@ export interface TurnInfo {
   kind: TurnKind;
   /** The question as the conversation shows it, or the change asked for. */
   asked: string;
-  /** The passage asked about, if any. */
+  /** The passage asked about, if any, and the copy it is from (a research space's). */
   quote: string | null;
+  sourceId: number | null;
   /** A change a reply offered: that reply. */
   messageId: number | null;
+  /** The page's own name for the turn, sent with it: Stop names it before the page knows its id. */
+  key: string | null;
 }
 
 /** What a page is told of a conversation's turn: the one under way, or the last one, when it failed. */
@@ -40,6 +44,7 @@ export interface TurnView {
   kind: TurnKind;
   asked: string;
   quote: string | null;
+  sourceId: number | null;
   messageId: number | null;
   /** Its change is being made. */
   changing: boolean;
@@ -60,6 +65,7 @@ export interface TurnRun {
 interface Running {
   id: number;
   conversation: string;
+  key: string | null;
   abort: AbortController;
   events: TurnEvent[];
   listeners: Set<TurnListener>;
@@ -71,6 +77,10 @@ interface Running {
 export const INTERRUPTED = "The app was closed before this finished, so nothing was changed.";
 /** What a second turn's stream says while it waits for the one under way. */
 export const WAITING = "The tutor is still on your last request; this one starts once it is done.";
+
+/** The page's name for a turn it asks (sent with it), and the turn Stop names: by that, or by the id it followed. */
+export const TurnKeySchema = z.string().min(1).max(64);
+export const StopSchema = z.strictObject({ turn: z.number().int().optional(), key: TurnKeySchema.optional() });
 
 /** The conversation beside a research space's copy. */
 export const spaceConversation = (goalId: string) => `space:${goalId}`;
@@ -84,35 +94,36 @@ export class TutorTurns {
   readonly #running = new Map<number, Running>();
   /** Each conversation's last turn, run or waiting: the next one waits for it. */
   readonly #tails = new Map<string, Promise<unknown>>();
-  /** When Stop was last pressed in each conversation: a turn asked before it is never started. */
-  readonly #stoppedAt = new Map<string, number>();
+  /** Turns Stop named by their page's key before they had started: they never start. */
+  readonly #stoppedKeys = new Set<string>();
 
   constructor(store: Store) {
     this.#store = store;
   }
 
   /**
-   * Start a turn in a conversation, after the one under way there, if any. `arrived`: when its request came (a Stop
-   * pressed after it, before the turn was started, stops it). `work` never needs to emit how it ended unless it
-   * succeeded ("done"); a failure is sent as "error" with `describe(err)`, a Stop as "stopped". Null: stopped already.
+   * Start a turn in a conversation, after the one under way there, if any. `work` never needs to emit how it ended
+   * unless it succeeded ("done"); a failure is sent as "error" with `describe(err)`, a Stop as "stopped". Null: Stop
+   * named it (by its key) before it was started.
    */
-  start(conversation: string, info: TurnInfo, arrived: number, work: (run: TurnRun) => Promise<void>, describe: (err: unknown) => string): Running | null {
-    if ((this.#stoppedAt.get(conversation) ?? -1) >= arrived) return null;
+  start(conversation: string, info: TurnInfo, work: (run: TurnRun) => Promise<void>, describe: (err: unknown) => string): Running | null {
+    if (info.key && this.#stoppedKeys.delete(info.key)) return null;
     // A new turn: the ones that ended before it are no longer said (a failure is said until the next turn).
     this.forget(conversation);
     const { lastInsertRowid } = this.#store.db.run(
-      "INSERT INTO tutor_turns (conversation, goal_id, kind, asked, quote, message_id, state, started_at) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?)",
+      "INSERT INTO tutor_turns (conversation, goal_id, kind, asked, quote, source_id, message_id, state, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?)",
       conversation,
       info.goalId,
       info.kind,
       info.asked,
       info.quote,
+      info.sourceId,
       info.messageId,
       now(),
     );
     const id = Number(lastInsertRowid);
     const abort = new AbortController();
-    const running: Running = { id, conversation, abort, events: [], listeners: new Set(), ended: Promise.resolve({ event: "stopped", data: {} }) };
+    const running: Running = { id, conversation, key: info.key, abort, events: [], listeners: new Set(), ended: Promise.resolve({ event: "stopped", data: {} }) };
     const emit = (event: string, data: unknown) => this.#emit(running, { event, data });
     const before = this.#tails.get(conversation);
     if (before) emit("queued", { message: WAITING });
@@ -210,16 +221,31 @@ export class TutorTurns {
     this.#running.get(id)?.listeners.delete(listener);
   }
 
-  /** Stop: the conversation's turn under way and those waiting are stopped, and nothing of them is kept. */
-  stop(conversation: string): number {
-    this.#stoppedAt.set(conversation, Date.now());
+  /**
+   * Stop: the turn the page named, by its id (one it followed) or its key (one it asked, whose id it may not know yet),
+   * is stopped, and nothing of it is kept; a turn asked after it goes on. A key no turn has yet is kept, so that turn
+   * never starts. Naming none stops every turn of the conversation.
+   */
+  stop(conversation: string, which: { turn?: number | undefined; key?: string | undefined } = {}): number {
+    const named = (r: Running) => {
+      if (which.turn !== undefined) return r.id === which.turn;
+      if (which.key !== undefined) return r.key === which.key;
+      return true;
+    };
     let stopped = 0;
     for (const running of this.#running.values()) {
-      if (running.conversation !== conversation) continue;
+      if (running.conversation !== conversation || !named(running)) continue;
       running.abort.abort();
       stopped++;
     }
+    if (which.key !== undefined && stopped === 0) this.#keepStoppedKey(which.key);
     return stopped;
+  }
+
+  #keepStoppedKey(key: string): void {
+    this.#stoppedKeys.add(key);
+    // Only the last few: a key whose request never came is forgotten.
+    if (this.#stoppedKeys.size > 100) this.#stoppedKeys.delete(this.#stoppedKeys.values().next().value!);
   }
 
   /** Whether a turn is under way or waiting in the conversation. */
@@ -232,7 +258,7 @@ export class TutorTurns {
     while (this.#tails.has(conversation)) await this.#tails.get(conversation)!.catch(() => {});
   }
 
-  /** The conversation's turn under way (the first, when one waits behind it), else its last one when it failed; else null. */
+  /** The conversation's turn under way (the first, when others wait behind it), else its last one when it failed; else null. */
   current(conversation: string): TurnView | null {
     const open = this.#store.db.get<TurnRow>("SELECT * FROM tutor_turns WHERE conversation = ? AND state IN ('queued','running') ORDER BY id LIMIT 1", conversation);
     if (open) return this.#view(open);
@@ -260,6 +286,7 @@ export class TutorTurns {
       kind: r.kind,
       asked: r.asked,
       quote: r.quote,
+      sourceId: r.source_id,
       messageId: r.message_id,
       changing: r.changing === 1,
       error: r.error,
@@ -268,7 +295,7 @@ export class TutorTurns {
   }
 }
 
-type TurnRow = { id: number; conversation: string; kind: TurnKind; asked: string; quote: string | null; message_id: number | null; state: string; changing: number; error: string | null };
+type TurnRow = { id: number; conversation: string; kind: TurnKind; asked: string; quote: string | null; source_id: number | null; message_id: number | null; state: string; changing: number; error: string | null };
 
 /** What a turn's calls spent, from the usage ledger. */
 function spentOn(store: Store, turnId: number): TurnView["spent"] {

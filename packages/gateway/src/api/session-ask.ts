@@ -8,8 +8,8 @@ import { drawsGeometry } from "../session/subject-fit.ts";
 import { WORKSHEET_SKILL_PACKS } from "../session/suggested.ts";
 import { tutorBrief } from "../standing/transcript.ts";
 import { withUsage } from "../usage/scope.ts";
-import { readJsonBody } from "./http.ts";
-import { lessonConversation, sendTurnEvents, tutorTurnsFor, type TurnRun } from "./tutor-turns.ts";
+import { HttpError, readJsonBody } from "./http.ts";
+import { lessonConversation, sendTurnEvents, tutorTurnsFor, TurnKeySchema, type TurnRun } from "./tutor-turns.ts";
 import { checkOpen, openCheckGuard } from "./practice-ask.ts";
 import { assetsOf, checksOf, type LessonContext } from "./session-context.ts";
 import type { Blueprint } from "../session/blueprint.ts";
@@ -27,6 +27,8 @@ const AskSchema = z.strictObject({
   about: z.enum(["problem", "graph"]).optional(),
   /** The learner says this is about graded work (DESIGN §11). */
   graded: z.boolean().optional(),
+  /** The page's name for the turn (JB1): Stop names it so before the page knows its id. */
+  key: TurnKeySchema.optional(),
 });
 
 const PROBLEM_NOTE = "\n\n(The lines starting with > just above are a problem of this lesson that the learner is working on and may not have answered yet; this question is about it. Help with a hint or a guiding question; don't work it out for them or give its answer.)";
@@ -222,13 +224,12 @@ type Asked = z.infer<typeof AskSchema>;
  * does, and then nothing of it is kept. One asked while another is under way waits for it.
  */
 export async function askTutor(ctx: LessonContext): Promise<void> {
-  const arrived = Date.now();
   const body = AskSchema.parse(await readJsonBody(ctx.req));
   // A closed-book check open refuses the question at once, before a turn is started (and again when it starts).
   withCheckGuard(ctx, "");
   const turns = tutorTurnsFor(ctx.store);
-  const info = { goalId: ctx.goal.id, kind: "reply" as const, asked: body.question, quote: body.quote ?? null, messageId: null };
-  const running = turns.start(lessonConversation(ctx.session.id), info, arrived, (run) => answer(lessonNow(ctx), body, run), askErrorMessage);
+  const info = { goalId: ctx.goal.id, kind: "reply" as const, asked: body.question, quote: body.quote ?? null, sourceId: null, messageId: null, key: body.key ?? null };
+  const running = turns.start(lessonConversation(ctx.session.id), info, (run) => answer(lessonNow(ctx), body, run), askErrorMessage);
   await sendTurnEvents(ctx.res, turns, running);
 }
 
@@ -240,6 +241,8 @@ function lessonNow(ctx: LessonContext): LessonContext {
 
 function askErrorMessage(err: unknown): string {
   if (err instanceof ModelCallError) return friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model");
+  // Refused when it started (a closed-book check opened while it waited): why.
+  if (err instanceof HttpError) return err.message;
   return "The tutor couldn't answer.";
 }
 

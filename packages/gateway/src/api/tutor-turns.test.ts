@@ -25,7 +25,7 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-const info = (asked: string): TurnInfo => ({ goalId, kind: "reply", asked, quote: null, messageId: null });
+const info = (asked: string, key: string | null = null): TurnInfo => ({ goalId, kind: "reply", asked, quote: null, sourceId: null, messageId: null, key });
 const describeErr = (err: unknown) => (err as Error).message;
 
 /** A turn's work that waits until it is let go. */
@@ -49,12 +49,12 @@ describe("tutor turns (JB1)", () => {
     const turns = new TutorTurns(store);
     const first = held();
     const order: string[] = [];
-    const a = turns.start(conversation, info("first"), Date.now(), async (run) => {
+    const a = turns.start(conversation, info("first"), async (run) => {
       await first.work();
       order.push("first");
       run.emit("done", {});
     }, describeErr)!;
-    const b = turns.start(conversation, info("second"), Date.now(), async (run) => {
+    const b = turns.start(conversation, info("second"), async (run) => {
       order.push("second");
       run.emit("done", {});
     }, describeErr)!;
@@ -70,16 +70,16 @@ describe("tutor turns (JB1)", () => {
     expect(turns.current(conversation)).toBeNull();
   });
 
-  it("Stop stops the one under way and those waiting; a turn asked before a Stop that came first never starts", async () => {
+  it("Stop with nothing named stops the one under way and those waiting", async () => {
     const turns = new TutorTurns(store);
     const first = held();
     // As a model call does: it ends when its signal aborts.
-    const a = turns.start(conversation, info("first"), Date.now(), async (run) => {
+    const a = turns.start(conversation, info("first"), async (run) => {
       await first.work();
       if (run.signal.aborted) throw new Error("Request was aborted.");
     }, describeErr)!;
     let secondRan = false;
-    const b = turns.start(conversation, info("second"), Date.now(), async () => {
+    const b = turns.start(conversation, info("second"), async () => {
       secondRan = true;
     }, describeErr)!;
     await first.started;
@@ -90,27 +90,71 @@ describe("tutor turns (JB1)", () => {
     expect(secondRan).toBe(false);
     // Nothing failed: a page that comes back has nothing to say.
     expect(turns.current(conversation)).toBeNull();
-    // Asked just before Stop was pressed, but started after it: not started at all.
-    expect(turns.start(conversation, info("late"), Date.now() - 1000, async () => {}, describeErr)).toBeNull();
+  });
+
+  it("Stop naming a turn stops only it: a question asked just after goes on, and one named before it started never starts", async () => {
+    const turns = new TutorTurns(store);
+    const first = held();
+    const a = turns.start(conversation, info("first", "k1"), async (run) => {
+      await first.work();
+      if (run.signal.aborted) throw new Error("Request was aborted.");
+    }, describeErr)!;
+    let secondRan = false;
+    const b = turns.start(conversation, info("asked right after", "k2"), async (run) => {
+      secondRan = true;
+      run.emit("done", {});
+    }, describeErr)!;
+    await first.started;
+    // The page's Stop for the first, by its key, arrives after the next question was sent.
+    expect(turns.stop(conversation, { key: "k1" })).toBe(1);
+    first.release();
+    expect((await a.ended).event).toBe("stopped");
+    expect((await b.ended).event).toBe("done");
+    expect(secondRan).toBe(true);
+    // By the id the page followed.
+    const c = turns.start(conversation, info("followed"), held().work, describeErr)!;
+    expect(turns.stop(conversation, { turn: c.id + 1 })).toBe(0);
+    expect(turns.stop(conversation, { turn: c.id })).toBe(1);
+    // Stop pressed before its request had come: that turn never starts.
+    expect(turns.stop(conversation, { key: "k3" })).toBe(0);
+    expect(turns.start(conversation, info("late", "k3"), async () => {}, describeErr)).toBeNull();
   });
 
   it("a failure is kept and said, with what it spent, until the next turn", async () => {
     const turns = new TutorTurns(store);
-    const a = turns.start(conversation, info("will fail"), Date.now(), async () => {
+    const a = turns.start(conversation, info("will fail"), async () => {
       store.db.run("INSERT INTO model_calls (ts, provider, model, input, output, cache_read, cache_write, duration_ms, status, fallback, background, cost_usd, turn_id) VALUES (?, 'anthropic', 'm', 1000, 200, 0, 0, 10, 'error', 0, 0, 0.012, ?)", new Date().toISOString(), a.id);
       throw new Error("The model couldn't be reached.");
     }, describeErr)!;
     expect(await a.ended).toEqual({ event: "error", data: { message: "The model couldn't be reached." } });
     expect(turns.current(conversation)).toMatchObject({ state: "failed", asked: "will fail", error: "The model couldn't be reached.", spent: { costUsd: 0.012, tokens: 1200, calls: 1 } });
-    const b = turns.start(conversation, info("next"), Date.now(), async (run) => run.emit("done", {}), describeErr)!;
+    const b = turns.start(conversation, info("next"), async (run) => run.emit("done", {}), describeErr)!;
     await b.ended;
     expect(turns.current(conversation)).toBeNull();
+  });
+
+  it("a turn's id is never used again: a failure after an earlier one says only what it spent itself", async () => {
+    const turns = new TutorTurns(store);
+    const failing = (cost: number) => async (run: { id: number }) => {
+      store.db.run("INSERT INTO model_calls (ts, provider, model, input, output, cache_read, cache_write, duration_ms, status, fallback, background, cost_usd, turn_id) VALUES (?, 'anthropic', 'm', 100, 0, 0, 0, 10, 'error', 0, 0, ?, ?)", new Date().toISOString(), cost, run.id);
+      throw new Error("Failed.");
+    };
+    const a = turns.start(conversation, info("first"), failing(0.5), describeErr)!;
+    await a.ended;
+    // The next turn deletes the ended one; its id isn't given again.
+    const b = turns.start(conversation, info("second"), failing(0.01), describeErr)!;
+    await b.ended;
+    expect(b.id).toBeGreaterThan(a.id);
+    expect(turns.current(conversation)).toMatchObject({ id: b.id, asked: "second", spent: { costUsd: 0.01, calls: 1 } });
+    // The first's id names no turn now.
+    expect(turns.find(conversation, a.id)).toBeNull();
+    expect(turns.endOf(conversation, a.id).event).toBe("stopped");
   });
 
   it("the sidebar is told which goals have a turn under way, and whether it is changing something", async () => {
     const turns = new TutorTurns(store);
     const first = held();
-    turns.start(conversation, info("change it"), Date.now(), async (run) => {
+    turns.start(conversation, info("change it"), async (run) => {
       run.changing();
       await first.work();
     }, describeErr);
@@ -125,7 +169,7 @@ describe("tutor turns (JB1)", () => {
     // The gateway was closed during a turn: its row says running, a call was recorded, and an offered change is claimed.
     const turns = new TutorTurns(store);
     const first = held();
-    const a = turns.start(conversation, info("keep only the English"), Date.now(), async (run) => {
+    const a = turns.start(conversation, info("keep only the English"), async (run) => {
       run.changing();
       await first.work();
     }, describeErr)!;

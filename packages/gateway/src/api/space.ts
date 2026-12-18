@@ -22,7 +22,7 @@ import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { withUsage } from "../usage/scope.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
-import { sendTurnEvents, spaceConversation, tutorTurnsFor, type TurnEvent } from "./tutor-turns.ts";
+import { sendTurnEvents, spaceConversation, StopSchema, tutorTurnsFor, TurnKeySchema, type TurnEvent } from "./tutor-turns.ts";
 import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prompts.ts";
 import { MAX_PAGE_BODY } from "./library.ts";
 import { friendlyModelError } from "./setup.ts";
@@ -53,6 +53,8 @@ const TutorSchema = z
     mayChange: PricedSchema.optional(),
     /** Send the reply sentence by sentence as it is written (server-sent events), not whole at the end. */
     stream: z.boolean().optional(),
+    /** The page's name for the turn (JB1): Stop names it so before the page knows its id. */
+    key: TurnKeySchema.optional(),
   })
   .refine((v) => !!v.question || !!v.selection, "Ask a question, or select a passage to ask about.")
   .refine((v) => !v.explain || (!!v.selection && !v.question), "To have a passage explained, select it and ask nothing else.");
@@ -142,7 +144,7 @@ async function handleOneSpace(ctx: SpaceContext, method: string, goalId: string,
   else if (sub === "/tutor" && method === "DELETE") clearTutorMessages(ctx, goal);
   else if (sub === "/tutor" && method === "POST") await askTheTutor(ctx, goal);
   else if (sub === "/tutor/turn" && method === "GET") sendJson(ctx.res, 200, { turn: tutorTurnsFor(ctx.store).current(spaceConversation(goal.id)) });
-  else if (sub === "/tutor/stop" && method === "POST") stopTurn(ctx, goal);
+  else if (sub === "/tutor/stop" && method === "POST") await stopTurn(ctx, goal);
   else if (sub === "/goals" && method === "GET") await sendSpaceGoals(ctx, goal, 200);
   else if (sub === "/goals" && method === "POST") await recommendSpaceGoals(ctx, goal);
   else if (sub === "/depth" && method === "POST") await changeDepth(ctx, goal);
@@ -283,14 +285,13 @@ async function checkTutorReply({ deps, store, home, req, res }: SpaceContext, go
  * Stop (`POST …/tutor/stop`) aborts its call. Answered with the reply as it is then, when the page is still there.
  */
 async function makeReplyChange({ deps, store, home, req, res }: SpaceContext, goalId: string, messageId: number): Promise<void> {
-  const arrived = Date.now();
   const goal = spaceGoal(store, goalId);
-  const { priced } = z.strictObject({ priced: PricedSchema }).parse(await readJsonBody(req));
+  const { priced, key } = z.strictObject({ priced: PricedSchema, key: TurnKeySchema.optional() }).parse(await readJsonBody(req));
   const config = await configWithModel(home);
   const change = offeredChange(store, goal, messageId);
   const turns = tutorTurnsFor(store);
-  const info = { goalId: goal.id, kind: "change" as const, asked: change.request, quote: null, messageId };
-  const running = turns.start(spaceConversation(goal.id), info, arrived, async (run) => {
+  const info = { goalId: goal.id, kind: "change" as const, asked: change.request, quote: null, sourceId: change.sourceId, messageId, key: key ?? null };
+  const running = turns.start(spaceConversation(goal.id), info, async (run) => {
     run.changing();
     try {
       const message = await withUsage({ goalId: goal.id }, () => makeOfferedChange({ streamer: deps.streamer, config, signal: run.signal }, store, goal, messageId, priced));
@@ -331,8 +332,9 @@ async function followTurn({ store, res }: SpaceContext, goalId: string, turnId: 
 }
 
 /** POST /space/tutor/stop — Stop (TS1): the turn under way here, and any waiting, are stopped; nothing of them is kept. */
-function stopTurn({ store, res }: SpaceContext, goal: Goal): void {
-  sendJson(res, 200, { stopped: tutorTurnsFor(store).stop(spaceConversation(goal.id)) });
+async function stopTurn({ store, req, res }: SpaceContext, goal: Goal): Promise<void> {
+  const which = StopSchema.parse(await readJsonBody(req));
+  sendJson(res, 200, { stopped: tutorTurnsFor(store).stop(spaceConversation(goal.id), which) });
 }
 
 /** POST /space/tutor/:message/undo — undo the change a reply made (RT6); the reply keeps that it was undone. */
@@ -472,12 +474,11 @@ type TutorTurn = Parameters<typeof askTutor>[3];
 /** POST /space/tutor — a question, or a selected passage, for the tutor: answered whole, or sentence by sentence. */
 async function askTheTutor(ctx: SpaceContext, goal: Goal): Promise<void> {
   const { deps, store, home, req, res } = ctx;
-  const arrived = Date.now();
   const input = TutorSchema.parse(await readJsonBody(req));
   const config = await configWithModel(home);
   const turnInput = { question: input.question ?? null, selection: input.selection ?? null, explain: input.explain ?? false, reading: input.reading ?? null, mayChange: input.mayChange ?? null };
   if (input.stream) {
-    await streamTutorTurn(ctx, goal, config, turnInput, arrived);
+    await streamTutorTurn(ctx, goal, config, turnInput, input.key ?? null);
     return;
   }
   const turn = await withUsage({ goalId: goal.id }, () => askTutor({ streamer: deps.streamer, config, openrouter: deps.openrouterPrices }, store, goal, turnInput));
@@ -489,10 +490,11 @@ async function askTheTutor(ctx: SpaceContext, goal: Goal): Promise<void> {
  * quote has been checked. The turn is the gateway's (JB1): leaving the page doesn't stop it, and it is kept when it
  * finishes; only Stop (`POST …/tutor/stop`) does, and then nothing of it is kept. It starts after one under way.
  */
-async function streamTutorTurn({ deps, store, res }: SpaceContext, goal: Goal, config: Config, turnInput: TutorTurn, arrived: number): Promise<void> {
+async function streamTutorTurn({ deps, store, res }: SpaceContext, goal: Goal, config: Config, turnInput: TutorTurn, key: string | null): Promise<void> {
   const turns = tutorTurnsFor(store);
-  const info = { goalId: goal.id, kind: "reply" as const, asked: askedQuestion(turnInput), quote: turnInput.selection?.text ?? null, messageId: null };
-  const running = turns.start(spaceConversation(goal.id), info, arrived, async (run) => {
+  const selection = turnInput.selection;
+  const info = { goalId: goal.id, kind: "reply" as const, asked: askedQuestion(turnInput), quote: selection?.text ?? null, sourceId: selection?.sourceId ?? null, messageId: null, key };
+  const running = turns.start(spaceConversation(goal.id), info, async (run) => {
     const llm = { streamer: deps.streamer, config, signal: run.signal, openrouter: deps.openrouterPrices };
     const turn = await withUsage({ goalId: goal.id }, () => askTutor(llm, store, goal, turnInput, (sentence) => run.emit("sentence", { sentence }), () => run.changing()));
     run.emit("done", { messages: [turn.asked, turn.reply] });

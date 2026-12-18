@@ -315,6 +315,9 @@ export function SpaceTutor({
     if (saved) setMessages(saved);
     onAnswered();
     if (turn.changing || turn.kind === "change") onCopyChanged();
+    // One that waited behind it (another window's) is followed next.
+    const next = await api.getSpaceTurn(slug).catch(() => null);
+    if (next && next.id !== turn.id) takeTurnBack(next);
   }
 
   /** A turn failed: said with what it spent, as the gateway kept it (JB1); else as the error. */
@@ -618,6 +621,8 @@ export function SpaceTutor({
           onAgain={() => {
             setFailed(null);
             setQuestion(failed.asked);
+            // With the passage it asked about, when it is known where it is from.
+            if (failed.quote && failed.sourceId !== null) setAbout({ sourceId: failed.sourceId, text: failed.quote });
             input.current?.focus();
           }}
         />

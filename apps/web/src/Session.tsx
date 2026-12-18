@@ -76,9 +76,15 @@ const handledShows = new Set<number>();
 /** A study session: warm-up reviews → lesson → check understanding → practice → wrap-up. */
 /** The lesson's conversation with the tutor as saved, read again after a Stop; null when the lesson open is another. */
 async function lessonMessages(slug: string, sessionId: string): Promise<SessionView["messages"] | null> {
+  const session = await lessonNow(slug, sessionId);
+  return session?.messages ?? null;
+}
+
+/** The lesson as kept, when it is still the one open; null when another is. */
+async function lessonNow(slug: string, sessionId: string): Promise<SessionView | null> {
   const { session } = await api.getSession(slug);
   if (session?.id !== sessionId) return null;
-  return session.messages;
+  return session;
 }
 
 export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, showNote = null, onExit, onGoalStarted, onOpenGoal, onWorksheet, onQueueChanged }: Props) {
@@ -655,7 +661,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             }, o.onChanging, o.onQueued);
             return made;
           }}
-          rejoin={lessonRejoin(session.id, lessonChanged)}
+          rejoin={lessonRejoin(session.id, lessonChanged, () => lessonNow(slug, session.id))}
           reread={() => lessonMessages(slug, session.id)}
           estimate={costs?.lessonTutor}
           renderChange={versions.changeLine}

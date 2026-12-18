@@ -167,6 +167,9 @@ export function TutorDrawer({
   const own = useStartedGoals(goalsFrom ? "" : slug);
   const started = goalsFrom?.started ?? own.started;
   const [messages, setMessages] = useState(initial);
+  /** The conversation as last shown: a turn followed after another (JB1) starts from it. */
+  const shownMessages = useRef(messages);
+  shownMessages.current = messages;
   const [question, setQuestion] = useState("");
   /** A formula is being written in the question box's editor. */
   const [writing, setWriting] = useState(false);
@@ -233,16 +236,26 @@ export function TutorDrawer({
   async function followBack(turn: TutorTurnView) {
     if (!rejoin) return;
     if (turn.changing) setChanging(true);
-    const ended = await showTurn(withoutStopped(messages), shownQuestion(turn.asked, turn.quote), async (onDelta, showing) => {
+    const ended = await showTurn(withoutStopped(shownMessages.current), shownQuestion(turn.asked, turn.quote), async (onDelta, showing) => {
       const { end, change } = await rejoin.follow(turn.id, onDelta, showing);
       if (end.ended === "error") throw new Error(end.message);
       if (end.ended === "stopped") throw new Error("The reply was stopped.");
       return change;
     });
-    if (ended !== "done" || !reread) return;
-    // As kept: it may have ended before the panel listened.
-    const saved = await reread().catch(() => null);
-    if (saved) setMessages(saved);
+    if (ended === "done" && reread) {
+      // As kept: it may have ended before the panel listened.
+      const saved = await reread().catch(() => null);
+      if (saved) setMessages(saved);
+    }
+    // One that waited behind it (another window's) is followed next.
+    const next = await rejoin.current().catch(() => null);
+    if (next && next.id !== turn.id) takeTurnBack(next);
+  }
+
+  /** Back to a turn (JB1): one that failed is said; one under way is followed. */
+  function takeTurnBack(turn: TutorTurnView) {
+    if (turn.state === "failed") setFailed(turn);
+    else void followBack(turn);
   }
 
   // Back to a conversation whose turn is still under way, or failed (JB1): it is followed, or said.
@@ -254,8 +267,7 @@ export function TutorDrawer({
       .catch(() => null)
       .then((turn) => {
         if (!live || !turn) return;
-        if (turn.state === "failed") setFailed(turn);
-        else void followBack(turn);
+        takeTurnBack(turn);
       });
     return () => {
       live = false;

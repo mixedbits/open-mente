@@ -5,7 +5,7 @@ import type { SessionSource } from "./library.ts";
 import type { PracticeItem } from "./practice.ts";
 import type { TeachState } from "./teach.ts";
 import type { UsageTotals } from "./usage.ts";
-import { followTurn, stopOnAbort, type TurnEnd, type TutorTurnView } from "./turns.ts";
+import { followTurn, newTurnKey, stopOnAbort, STOPPED_ELSEWHERE, type StopWhich, type TurnEnd, type TutorTurnView } from "./turns.ts";
 
 // ---------- study sessions (M5) ----------
 
@@ -275,17 +275,21 @@ export async function askTutor(
   onQueued?: () => void,
 ): Promise<void> {
   // The turn is the gateway's (JB1): leaving the page doesn't stop it; Stop tells the gateway.
-  const release = stopOnAbort(signal, () => stopLessonTutor(sessionId));
+  // Stop names this turn by its key, so a question asked just after it isn't stopped too.
+  const key = newTurnKey();
+  const release = stopOnAbort(signal, () => stopLessonTutor(sessionId, { key }));
   try {
     const res = await fetch(`/api/sessions/${sessionId}/ask`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ question, ...(quote ? { quote, ...aboutOf(problem, graph) } : {}), ...(graded ? { graded: true } : {}) }),
+      body: JSON.stringify({ question, ...(quote ? { quote, ...aboutOf(problem, graph) } : {}), ...(graded ? { graded: true } : {}), key }),
       ...(signal ? { signal } : {}),
     });
     let error: string | null = null;
     await readEvents(res, (name, data) => {
       if (name === "error") error = (data as { message: string }).message;
+      // Stopped from another window: not a reply; the question goes back in the box.
+      else if (name === "stopped") error = STOPPED_ELSEWHERE;
       else lessonTurnEvent(name, data, { onDelta, onChecking, onChange, onChanging, onQueued });
     });
     if (error) throw new ApiError(error);
@@ -318,10 +322,10 @@ function lessonTurnEvent(name: string, data: unknown, on: LessonTurnHandlers): v
 export const getLessonTurn = (sessionId: string) => call<{ turn: TutorTurnView | null }>(`/api/sessions/${sessionId}/ask/turn`).then((r) => r.turn);
 /** Follow a turn the page came back to, to its end: what it has written so far, then the rest. `signal`: Stop. */
 export function followLessonTurn(sessionId: string, turnId: number, on: LessonTurnHandlers, signal?: AbortSignal): Promise<TurnEnd> {
-  return followTurn(`/api/sessions/${sessionId}/ask/turns/${turnId}`, (name, data) => lessonTurnEvent(name, data, on), () => stopLessonTutor(sessionId), signal);
+  return followTurn(`/api/sessions/${sessionId}/ask/turns/${turnId}`, (name, data) => lessonTurnEvent(name, data, on), (which) => stopLessonTutor(sessionId, which), turnId, signal);
 }
-/** Stop (TS1, JB1): the lesson tutor's turn under way, and any waiting, are stopped; nothing of them is kept. */
-export const stopLessonTutor = (sessionId: string) => send<{ stopped: number }>("POST", `/api/sessions/${sessionId}/ask/stop`, {});
+/** Stop (TS1, JB1): the lesson tutor's turn named is stopped, and nothing of it is kept. */
+export const stopLessonTutor = (sessionId: string, which: StopWhich) => send<{ stopped: number }>("POST", `/api/sessions/${sessionId}/ask/stop`, which);
 
 /** One version of a lesson (LC1), with the lesson's check questions as they are shown now. */
 export function lessonVersion(sessionId: string, n: number): Promise<{ n: number; lesson: Lesson }> {

@@ -1,5 +1,5 @@
 import { ApiError, call, readEvents, send, sendAs } from "./http.ts";
-import { followTurn, stopOnAbort, type TurnEnd, type TutorTurnView } from "./turns.ts";
+import { followTurn, newTurnKey, stopOnAbort, STOPPED_ELSEWHERE, type StopWhich, type TurnEnd, type TutorTurnView } from "./turns.ts";
 import type { Goal } from "./goals.ts";
 import type { PromptChoice } from "./prompts.ts";
 import type { Estimate } from "./usage.ts";
@@ -186,14 +186,17 @@ export async function askSpaceTutor(
   onQueued: () => void = () => {},
 ): Promise<SpaceMessage[]> {
   // The turn is the gateway's (JB1): leaving the page doesn't stop it; Stop tells the gateway.
-  const release = stopOnAbort(signal, () => stopSpaceTutor(slug));
+  // Stop names this turn by its key, so a question asked just after it isn't stopped too.
+  const key = newTurnKey();
+  const release = stopOnAbort(signal, () => stopSpaceTutor(slug, { key }));
   try {
-    const res = await fetch(tutorPath(slug), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...turn, stream: true }), ...(signal ? { signal } : {}) });
+    const res = await fetch(tutorPath(slug), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...turn, stream: true, key }), ...(signal ? { signal } : {}) });
     let messages: SpaceMessage[] | null = null;
     let failed: string | null = null;
     await readEvents(res, (name, data) => {
       if (name === "done") messages = (data as { messages: SpaceMessage[] }).messages;
       else if (name === "error") failed = (data as { message: string }).message;
+      else if (name === "stopped") failed = STOPPED_ELSEWHERE;
       else spaceTurnEvent(name, data, { onSentence, onChanging, onQueued });
     });
     if (failed || !messages) throw new ApiError(failed ?? "The tutor's reply was cut off. Ask again.");
@@ -214,17 +217,18 @@ function spaceTurnEvent(name: string, data: unknown, on: { onSentence: (s: Tutor
 export const getSpaceTurn = (slug: string) => call<{ turn: TutorTurnView | null }>(`${tutorPath(slug)}/turn`).then((r) => r.turn);
 /** Follow a turn the page came back to, to its end: what it has said so far, then the rest. `signal`: Stop. */
 export function followSpaceTurn(slug: string, turnId: number, on: { onSentence: (s: TutorSentence) => void; onChanging: () => void; onQueued: () => void }, signal?: AbortSignal): Promise<TurnEnd> {
-  return followTurn(`${tutorPath(slug)}/turns/${turnId}`, (name, data) => spaceTurnEvent(name, data, on), () => stopSpaceTutor(slug), signal);
+  return followTurn(`${tutorPath(slug)}/turns/${turnId}`, (name, data) => spaceTurnEvent(name, data, on), (which) => stopSpaceTutor(slug, which), turnId, signal);
 }
-/** Stop (TS1, JB1): the research tutor's turn under way, and any waiting, are stopped; nothing of them is kept. */
-export const stopSpaceTutor = (slug: string) => sendAs<{ stopped: number }>("POST", `${tutorPath(slug)}/stop`, {});
+/** Stop (TS1, JB1): the research tutor's turn named is stopped, and nothing of it is kept. */
+export const stopSpaceTutor = (slug: string, which: StopWhich) => sendAs<{ stopped: number }>("POST", `${tutorPath(slug)}/stop`, which);
 
 /** Make the change a reply offered (RT6), as priced beside it: the reply comes back with what it did. `signal`: Stop. */
 export async function makeReplyChange(slug: string, messageId: number, priced: PricedChange, signal?: AbortSignal): Promise<SpaceMessage> {
   // Made by the gateway to the end if the page goes (JB1); Stop tells it.
-  const release = stopOnAbort(signal, () => stopSpaceTutor(slug));
+  const key = newTurnKey();
+  const release = stopOnAbort(signal, () => stopSpaceTutor(slug, { key }));
   try {
-    return (await send<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/change`, { priced }, signal)).message;
+    return (await send<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/change`, { priced, key }, signal)).message;
   } finally {
     release();
   }

@@ -160,7 +160,7 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
           }, o.onChanging, o.onQueued);
           return made;
         }}
-        rejoin={lessonRejoin(session.id, onLessonChanged)}
+        rejoin={lessonRejoin(session.id, onLessonChanged, async () => (await api.getPastLesson(session.id)).session)}
         reread={async () => (await api.getPastLesson(session.id)).session.messages}
         estimate={costs?.lessonTutor}
         renderChange={versions.changeLine}

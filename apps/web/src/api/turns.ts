@@ -13,6 +13,8 @@ export interface TutorTurnView {
   /** The question as the conversation shows it, or the change asked for. */
   asked: string;
   quote: string | null;
+  /** The copy the passage asked about is from (a research space's). */
+  sourceId: number | null;
   /** A change a reply offered: that reply. */
   messageId: number | null;
   /** Its change is being made. */
@@ -21,6 +23,17 @@ export interface TutorTurnView {
   /** What it spent: dollars (null when no call was priced) and tokens. */
   spent: { costUsd: number | null; tokens: number; calls: number };
 }
+
+/** Which turn Stop stops: the one asked with this key (its id may not be known yet), or the one followed by its id. */
+export type StopWhich = { key: string } | { turn: number };
+
+/** The page's own name for a turn it asks, sent with it, so Stop names that turn and no other (JB1). */
+export function newTurnKey(): string {
+  return crypto.randomUUID();
+}
+
+/** What the turn's stream says when it was stopped (from another window) before it finished. */
+export const STOPPED_ELSEWHERE = "The reply was stopped.";
 
 /** How a turn followed to its end ended. */
 export type TurnEnd = { ended: "done"; data: unknown } | { ended: "error"; message: string } | { ended: "stopped" };
@@ -41,8 +54,8 @@ export function stopOnAbort(signal: AbortSignal | undefined, stop: () => Promise
  * Follow a turn the page came back to: its events so far, then the rest, each passed to `onEvent`, until it ends.
  * `signal`: Stop, told to the gateway with `stop` (as for a turn asked here).
  */
-export async function followTurn(path: string, onEvent: (name: string, data: unknown) => void, stop: () => Promise<unknown>, signal?: AbortSignal): Promise<TurnEnd> {
-  const release = stopOnAbort(signal, stop);
+export async function followTurn(path: string, onEvent: (name: string, data: unknown) => void, stop: (which: StopWhich) => Promise<unknown>, turnId: number, signal?: AbortSignal): Promise<TurnEnd> {
+  const release = stopOnAbort(signal, () => stop({ turn: turnId }));
   try {
     const res = await fetch(path, signal ? { signal } : {});
     let end: TurnEnd = { ended: "stopped" };

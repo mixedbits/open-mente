@@ -16,9 +16,9 @@ afterEach(() => vi.unstubAllGlobals());
 const sse = (events: [string, unknown][]) => events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join("");
 
 /** A fetch that records each request, answers a stream with `events` (one that hangs until aborted when none), and anything else with `{}`. */
-function recordingFetch(requests: { path: string; method: string }[], events: [string, unknown][] | null) {
+function recordingFetch(requests: { path: string; method: string; body?: unknown }[], events: [string, unknown][] | null) {
   return async (path: string, init: RequestInit = {}) => {
-    requests.push({ path, method: init.method ?? "GET" });
+    requests.push({ path, method: init.method ?? "GET", body: init.body ? JSON.parse(String(init.body)) : undefined });
     if (path.endsWith("/stop")) return new Response(JSON.stringify({ stopped: 1 }), { status: 200 });
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -39,7 +39,7 @@ describe("Stop tells the gateway; leaving the page doesn't", () => {
   ];
   for (const [who, ask, stopPath] of cases) {
     it(who, async () => {
-      const requests: { path: string; method: string }[] = [];
+      const requests: { path: string; method: string; body?: unknown }[] = [];
       vi.stubGlobal("fetch", recordingFetch(requests, null));
       const stop = new AbortController();
       const asked = ask(stop.signal).catch(() => null);
@@ -47,6 +47,10 @@ describe("Stop tells the gateway; leaving the page doesn't", () => {
       stop.abort();
       await asked;
       await vi.waitFor(() => expect(requests.map((r) => `${r.method} ${r.path}`)).toContain(`POST ${stopPath}`));
+      // It names the turn it stops by the key sent with it, so a question asked just after goes on.
+      const key = (requests[0]!.body as { key: string }).key;
+      expect(key).toMatch(/\w{8}/);
+      expect(requests.find((r) => r.path === stopPath)!.body).toEqual({ key });
     });
   }
 
@@ -58,6 +62,24 @@ describe("Stop tells the gateway; leaving the page doesn't", () => {
     signal.abort();
     await new Promise((r) => setTimeout(r, 5));
     expect(requests.map((r) => r.path)).toEqual(["/api/sessions/s1/ask"]);
+  });
+
+  it("a turn stopped from another window is no reply: it fails, so the question goes back in the box", async () => {
+    vi.stubGlobal("fetch", recordingFetch([], [["turn", { id: 7 }], ["stopped", {}]]));
+    await expect(api.askTutor("s1", "Why?", () => {})).rejects.toThrow("The reply was stopped.");
+    vi.stubGlobal("fetch", recordingFetch([], [["turn", { id: 7 }], ["stopped", {}]]));
+    await expect(api.askSpaceTutor("paper", { question: "Why?" }, () => {})).rejects.toThrow("The reply was stopped.");
+  });
+
+  it("Stop on a turn followed back names it by its id", async () => {
+    const requests: { path: string; method: string; body?: unknown }[] = [];
+    vi.stubGlobal("fetch", recordingFetch(requests, null));
+    const stop = new AbortController();
+    const followed = api.followSpaceTurn("paper", 12, { onSentence: () => {}, onChanging: () => {}, onQueued: () => {} }, stop.signal).catch(() => null);
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    stop.abort();
+    await followed;
+    await vi.waitFor(() => expect(requests.find((r) => r.path.endsWith("/stop"))?.body).toEqual({ turn: 12 }));
   });
 
   it("a second request is told it waits for the first", async () => {
@@ -90,10 +112,20 @@ describe("coming back to a turn under way", () => {
     const changed = vi.fn();
     let words = "";
     const showing = { onChecking: () => {}, onChanging: () => {}, onQueued: () => {}, signal: new AbortController().signal };
-    const followed = await lessonRejoin("s1", changed).follow(5, (d) => (words += d), showing);
+    const followed = await lessonRejoin("s1", changed, async () => null).follow(5, (d) => (words += d), showing);
     expect(words).toBe("Added one.");
     expect(followed).toEqual({ end: { ended: "done", data: {} }, change: { n: 2, summary: "Another worked example" } });
     expect(changed).toHaveBeenCalledWith(session);
+  });
+
+  it("a lesson's turn that ended before the panel listened: the lesson is read again, with its change", async () => {
+    const kept = { id: "s1" } as unknown as api.SessionView;
+    vi.stubGlobal("fetch", recordingFetch([], [["done", {}]]));
+    const changed = vi.fn();
+    const showing = { onChecking: () => {}, onChanging: () => {}, onQueued: () => {}, signal: new AbortController().signal };
+    const followed = await lessonRejoin("s1", changed, async () => kept).follow(5, () => {}, showing);
+    expect(followed).toEqual({ end: { ended: "done", data: {} } });
+    expect(changed).toHaveBeenCalledWith(kept);
   });
 
   it("one that failed or was stopped while away ends so", async () => {
@@ -105,7 +137,7 @@ describe("coming back to a turn under way", () => {
 });
 
 describe("a turn that failed", () => {
-  const failed: TutorTurnView = { id: 3, state: "failed", kind: "reply", asked: "keep only the English", quote: null, messageId: null, changing: true, error: "The app was closed before this finished, so nothing was changed.", spent: { costUsd: 0.2134, tokens: 74_127, calls: 1 } };
+  const failed: TutorTurnView = { id: 3, state: "failed", kind: "reply", asked: "keep only the English", quote: null, sourceId: null, messageId: null, changing: true, error: "The app was closed before this finished, so nothing was changed.", spent: { costUsd: 0.2134, tokens: 74_127, calls: 1 } };
 
   it("says plainly what wasn't done, why, what it spent, and offers to ask it again", () => {
     const html = renderToStaticMarkup(<TurnFailed turn={failed} onAgain={() => {}} />);
