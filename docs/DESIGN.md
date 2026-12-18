@@ -1754,7 +1754,8 @@ a subject:
    edge (`a -> b`, straight, curved or square). A model places boxes badly by coordinates and well by relations.
 3. **Definitions**: `def` makes a shape of the writer's own with inputs, `repeat` with arithmetic (read by a small
    parser, never run) makes many. Libraries for subjects (SK6) are text in the language.
-4. **Solvers** (SK3–SK5): graph layout, 3D with hidden lines, geometry helpers: what a model can't work out well.
+4. **Solvers** (SK3–SK5): graph layout (`layout graph`, `layout tree`: layers or a tidy tree, links routed around
+   the boxes), 3D with hidden lines, geometry helpers: what a model can't work out well.
 
 **Motion** is a list of lines played in order (`&` plays motions together), in steps the learner moves through.
 `timeline.ts` works out every keyframe as data; `mount` hands them to Web Animations, so a picture runs on the

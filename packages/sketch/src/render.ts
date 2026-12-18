@@ -245,6 +245,7 @@ class Painter {
 
   /** Where a line's label goes: above the middle of the line. */
   lineLabelAt(item: Item): Pt | undefined {
+    if (item.shape.kind === "link" && item.shape.labelAt) return item.shape.labelAt;
     if (item.shape.kind === "arc") return arcLabelAt(item, item.shape.r, item.shape.from, item.shape.to);
     const steps = stepsOf(item.shape);
     if (!steps) return undefined;

@@ -177,6 +177,19 @@ export function curveSteps(pts: Pt[]): PathStep[] {
   return steps;
 }
 
+/** A polyline with its corners rounded, staying inside the corners it rounds (a laid-out link drawn `curved`). */
+export function roundedSteps(pts: Pt[], radius = 8): PathStep[] {
+  const steps: PathStep[] = [{ op: "M", to: pts[0]! }];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [a, b, c] = [pts[i - 1]!, pts[i]!, pts[i + 1]!];
+    const r = Math.min(radius, Math.hypot(b[0] - a[0], b[1] - a[1]) / 2, Math.hypot(c[0] - b[0], c[1] - b[1]) / 2);
+    steps.push({ op: "L", to: lerp(b, a, r / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1)) });
+    steps.push({ op: "Q", c: b, to: lerp(b, c, r / (Math.hypot(c[0] - b[0], c[1] - b[1]) || 1)) });
+  }
+  steps.push({ op: "L", to: pts[pts.length - 1]! });
+  return steps;
+}
+
 function lerp(a: Pt, b: Pt, t: number): Pt {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
@@ -217,6 +230,7 @@ export function stepsOf(shape: Shape): PathStep[] | undefined {
       if (shape.kind === "link" && shape.route === "curved" && shape.pts.length === 3) {
         return [{ op: "M", to: shape.pts[0]! }, { op: "Q", c: shape.pts[1]!, to: shape.pts[2]! }];
       }
+      if (shape.kind === "link" && shape.route === "curved" && shape.pts.length > 3) return roundedSteps(shape.pts);
       return shape.pts.map((p, i) => ({ op: i ? "L" : "M", to: p }));
     case "curve":
       return curveSteps(shape.pts);

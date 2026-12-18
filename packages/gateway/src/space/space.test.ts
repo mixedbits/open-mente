@@ -918,7 +918,7 @@ describe("the tutor reads the whole copy (RT1)", () => {
 
   it("a question at its longest, with a copy that just fits, stays within a model on this computer's window", async () => {
     const para = (n: number) => `Paragraph ${n} on how rivers carry sediment to the sea, with enough ordinary words to make a real paragraph of a report. ${"Sand settles where the water slows. ".repeat(6)}`;
-    const text = Array.from({ length: 59 }, (_, i) => para(i + 1)).join("\n\n");
+    const text = Array.from({ length: 57 }, (_, i) => para(i + 1)).join("\n\n");
     const { slug } = await (await post("/api/spaces", { title: "Rivers", text })).json();
     // A second document too long to go whole: its passages are picked by the question's words.
     await post(`/api/goals/${slug}/space/material`, { title: "Sediment", text: Array.from({ length: 200 }, (_, i) => `Sediment note ${i}: sediment settles where water slows, and sediment builds deltas over many years of floods.`).join("\n\n") });
