@@ -40,10 +40,20 @@ function angleAt(a: Pt, vertex: Pt, b: Pt): number {
   return turn > 180 ? 360 - turn : turn;
 }
 
-/** The unit vector from a to b. */
-function unit(a: Pt, b: Pt): Pt {
+/** The length from a to b, which must be more than none. */
+function armLength(a: Pt, b: Pt): number {
   const len = length(a, b);
   if (len < EPS) throw new Error("a line needs two different points");
+  return len;
+}
+
+function positiveRadius(r: number): void {
+  if (!(r > 0)) throw new Error("a circle's radius is a positive number");
+}
+
+/** The unit vector from a to b. */
+function unit(a: Pt, b: Pt): Pt {
+  const len = armLength(a, b);
   return [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
 }
 
@@ -77,6 +87,7 @@ function meet(a: Pt, b: Pt, c: Pt, d: Pt): Pt {
 
 /** The k-th point (1 or 2, in the order from a to b) where the line through a and b crosses a circle. */
 function cut(a: Pt, b: Pt, centre: Pt, r: number, k: number): Pt {
+  positiveRadius(r);
   const f = foot(a, b, centre);
   const gap = length(f, centre);
   if (gap > r + EPS) throw new Error("the line misses the circle");
@@ -86,6 +97,7 @@ function cut(a: Pt, b: Pt, centre: Pt, r: number, k: number): Pt {
 
 /** The k-th point (1 or 2) where a tangent from p touches a circle; p itself when p is on the circle. */
 function tangent(p: Pt, centre: Pt, r: number, k: number): Pt {
+  positiveRadius(r);
   const d = length(p, centre);
   if (d < r - EPS) throw new Error("the point is inside the circle: no tangent from it");
   const spread = degrees(Math.acos(Math.min(1, r / d)));
@@ -109,7 +121,9 @@ const n = (a: Value[], i: number) => a[i] as number;
 
 /** `angle(a, b)`: the direction from a to b; `angle(a, v, b)`: the angle at v. */
 function angleOf(a: Value[]): number {
+  armLength(p(a, 0), p(a, 1));
   if (a.length === 2) return heading(p(a, 0), p(a, 1));
+  armLength(p(a, 1), p(a, 2));
   return angleAt(p(a, 0), p(a, 1), p(a, 2));
 }
 
@@ -150,12 +164,13 @@ export function radiusForSide(sides: number, side: number): number {
   return side / (2 * Math.sin(Math.PI / sides));
 }
 
-/** The arc of an angle mark at `vertex` between the arms to a and b, the smaller way round; undefined if an arm has no length. */
+/** The arc of an angle mark at `vertex` between the arms to a and b, the smaller way round; undefined if an arm has no length or the arms point the same way. */
 export function angleArc(a: Pt, vertex: Pt, b: Pt): { from: number; to: number } | undefined {
   if (length(vertex, a) < EPS || length(vertex, b) < EPS) return undefined;
   const ha = heading(vertex, a);
   const hb = heading(vertex, b);
   const turn = (hb - ha + 360) % 360;
+  if (turn < EPS || 360 - turn < EPS) return undefined;
   if (turn <= 180) return { from: ha, to: ha + turn };
   return { from: hb, to: hb + 360 - turn };
 }

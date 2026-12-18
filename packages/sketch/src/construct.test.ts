@@ -345,3 +345,75 @@ describe("geometry helpers: limits and hostile text", () => {
     }
   });
 });
+
+describe("found in review", () => {
+  const timed = (text: string) => {
+    const t0 = performance.now();
+    const scene = read(text);
+    still(scene);
+    return { scene, ms: performance.now() - t0 };
+  };
+  const poly199 = "poly " + Array.from({ length: 199 }, (_, k) => `(${k}, ${k % 7})`).join(" ");
+
+  it("caps the $ names in reach, so many lets can't slow every line", () => {
+    const lets = Array.from({ length: 1400 }, (_, k) => `let $v${k}=1`);
+    const lines: string[] = [];
+    for (let k = 0; k < lets.length; k += 60) lines.push(lets.slice(k, k + 60).join(";"));
+    lines.push(`repeat $i 1..100:\n  repeat $j 1..100:\n    ${poly199}`);
+    const { scene, ms } = timed(lines.join("\n"));
+    expect(ms).toBeLessThan(500);
+    expect(scene.problems.filter((p) => /\$ names/.test(p.message)).length).toBe(1);
+  });
+
+  it("caps a def's inputs", () => {
+    const params = Array.from({ length: 1500 }, (_, k) => `$p${k}`).join(" ");
+    const { scene, ms } = timed(`def f ${params}:\n  dot\nrepeat $i 1..100:\n  repeat $j 1..100:\n    f ${Array.from({ length: 300 }, () => "1").join(" ")}`);
+    expect(ms).toBeLessThan(500);
+    expect(scene.problems[0]!.message).toMatch(/\$ names/);
+  });
+
+  it("keeps a hundred $ names, and refuses the next", () => {
+    const hundred = Array.from({ length: 100 }, (_, k) => `let $v${k} = ${k}`).join("\n");
+    expect(read(`${hundred}\nd = dot at ($v99, 0)`).problems).toEqual([]);
+    expect(read(`${hundred}\nlet $more = 1`).problems[0]!.message).toMatch(/at most 100 \$ names/);
+    expect(read(`${hundred}\nrepeat $i 1..2:\n  dot`).problems[0]!.message).toMatch(/at most 100 \$ names/);
+  });
+
+  it("refuses a regular shape larger than a number can be", () => {
+    expect(read("regular 60 side 9000").problems[0]!.message).toMatch(/radius up to 10000/);
+    expect(read("regular 60 side 9000").items).toEqual([]);
+    expect(read("regular 6 side 9000").problems).toEqual([]);
+  });
+
+  it("refuses an angle with an arm of no length", () => {
+    expect(value("angle((1, 1), (1, 1))")).toMatch(/two different points/);
+    expect(value("angle((1, 1), (1, 1), (5, 0))")).toMatch(/two different points/);
+    expect(value("angle((5, 0), (1, 1), (1, 1))")).toMatch(/two different points/);
+  });
+
+  it("refuses an angle mark whose arms point the same way", () => {
+    const scene = read("angle (10, 0) (0, 0) (20, 0)");
+    expect(scene.items).toEqual([]);
+    expect(scene.problems[0]!.message).toMatch(/angle mark/);
+  });
+
+  it("refuses a circle with no radius for tangents and cuts", () => {
+    for (const r of ["0", "-5"]) {
+      expect(value(`tangent((20, 0), (0, 0), ${r}, 1)`)).toBe("a circle's radius is a positive number");
+      expect(value(`cut((-20, 0), (20, 0), (0, 0), ${r}, 1)`)).toBe("a circle's radius is a positive number");
+    }
+  });
+
+  it("labels an arc over a full turn at the middle of what is drawn", () => {
+    // 0 to 450 draws 0 to 90: the label sits at 45, up and to the right.
+    const svg = still(read('arc 10 0 450 "x" at (0, 0)')).svg;
+    const [, x, y] = /<text x="([-\d.]+)" y="([-\d.]+)"/.exec(svg)!;
+    expect(Number(x)).toBeGreaterThan(0);
+    expect(Number(y)).toBeLessThan(0);
+    expect(Number(x)).toBeCloseTo(-Number(y), 1);
+  });
+
+  it("names the reserved words in the help", () => {
+    expect(SKETCH_HELP).toContain("`angle`, `regular` and `let` can't be names");
+  });
+});

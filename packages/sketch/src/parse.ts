@@ -1,4 +1,5 @@
 import { angleArc, hashSteps, radiusForSide, regularPoints, wedgePoints } from "./construct.ts";
+import { LIMIT as NUMBER_LIMIT } from "./expr.ts";
 import { moveBy, parsePath, textWidth } from "./geometry.ts";
 import { cleanLabel, computed, lex, splitStatements, type Token } from "./lexer.ts";
 import {
@@ -33,6 +34,8 @@ export const LIMITS = {
   depth: 4,
   points: 200,
   sides: 60,
+  /** `$` names a scope can see: its lets, def inputs and repeat counters, with those of the scopes around it. */
+  bindings: 100,
   size: 1000,
   seconds: 10,
   stepSeconds: 30,
@@ -106,6 +109,13 @@ class Reader {
     if (this.scene.problems.length < 50) this.scene.problems.push({ line: this.line, message });
   }
 
+  /** True, with a note, when a scope would see more `$` names than the limit. */
+  tooManyBindings(count: number): boolean {
+    if (count <= LIMITS.bindings) return false;
+    this.limitReached(`a sketch has at most ${LIMITS.bindings} $ names in reach at once (lets, def inputs and repeat counters)`);
+    return true;
+  }
+
   /** A limit reached is said once, not on every line after it. */
   limitReached(message: string): void {
     if (this.reported.has(message)) return;
@@ -145,6 +155,7 @@ class Reader {
     if (!/^[A-Za-z_]\w*$/.test(name) || RESERVED.has(name)) return this.problem(`"${name}" can't be the name of a def`);
     const params = words.slice(1).map((p) => p.replace(/^\$/, ""));
     if (params.some((p) => !/^[A-Za-z_]\w*$/.test(p))) return this.problem("a def's inputs are names: def box $label $colour:");
+    if (this.tooManyBindings(params.length)) return;
     this.defs.set(name, { params, body });
   }
 
@@ -164,6 +175,7 @@ class Reader {
       if (++this.statements > LIMITS.statements) return this.limitReached(`a sketch is read up to ${LIMITS.statements} statements`);
       const bindings = new Map(scope.bindings);
       bindings.set(m[1]!, { t: "num", v: from + k * by });
+      if (this.tooManyBindings(bindings.size)) return;
       this.block(body, { ...scope, bindings });
     }
   }
@@ -202,6 +214,8 @@ class Reader {
 
   /** `let $p = polar((0, 0), 30, 90)`: a number or point worked out once, for the lines after it in its scope. */
   bind(name: string, text: string, scope: Scope): void {
+    const added = scope.bindings.has(name) ? 0 : 1;
+    if (this.tooManyBindings(scope.bindings.size + added)) return;
     try {
       scope.bindings.set(name, computed(text, scope.bindings));
     } catch (e) {
@@ -336,8 +350,8 @@ class Reader {
       case "regular": {
         const sides = nums[0] ?? 0;
         const r = nums[1] ?? (mods.side ? radiusForSide(sides, mods.side) : 0);
-        const fits = Number.isInteger(sides) && sides >= 3 && sides <= LIMITS.sides && r > 0;
-        if (!fits) return void this.problem(`a regular shape is: regular sides radius, or regular sides side length (3 to ${LIMITS.sides} sides)`);
+        const fits = Number.isInteger(sides) && sides >= 3 && sides <= LIMITS.sides && r > 0 && r <= NUMBER_LIMIT;
+        if (!fits) return void this.problem(`a regular shape is: regular sides radius, or regular sides side length (3 to ${LIMITS.sides} sides, radius up to ${NUMBER_LIMIT})`);
         return { kind: "poly", pts: regularPoints(sides, r), heads: "none" };
       }
       case "angle": {
@@ -459,6 +473,7 @@ class Reader {
       const arg = args[k];
       if (arg) bindings.set(p, arg);
     });
+    if (this.tooManyBindings(bindings.size)) return;
     const full = scope.prefix + (name ?? this.autoName());
     const inner: Scope = { prefix: `${full}.`, bindings, depth: scope.depth + 1, made: [] };
     const line = this.line;

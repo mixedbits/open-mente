@@ -21,7 +21,8 @@ const FUNCTIONS: Record<string, (...a: number[]) => number> = {
   max: Math.max,
 };
 
-const LIMIT = 10_000;
+/** The largest number arithmetic gives, either way. */
+export const LIMIT = 10_000;
 
 function toRadians(degrees: number): number {
   return (degrees * Math.PI) / 180;

@@ -122,9 +122,17 @@ function fillOpacity(fill: Item["style"]["fill"]): number {
   return 0.3;
 }
 
-/** An arc's label: outside its middle, as on an angle mark. */
+/** The signed turn an arc's path covers: what is past a whole turn isn't drawn. */
+function drawnSpan(from: number, to: number): number {
+  const turn = Math.abs(to - from) % 360;
+  if (to >= from) return turn;
+  return -turn;
+}
+
+/** An arc's label: outside the middle of what is drawn. */
 function arcLabelAt(item: Item, r: number, from: number, to: number): Pt {
-  const mid = (((from + to) / 2) * Math.PI) / 180;
+  const span = drawnSpan(from, to);
+  const mid = ((from + span / 2) * Math.PI) / 180;
   const out = r + item.style.textSize * 0.8;
   return [out * Math.cos(mid), -out * Math.sin(mid)];
 }
