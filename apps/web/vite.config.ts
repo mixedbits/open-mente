@@ -14,9 +14,27 @@ function contentSecurityPolicy(): Plugin {
   };
 }
 
+/**
+ * In dev, the page is opened with the launch's token in its address (D152), as the desktop app opens it: `pnpm dev`
+ * makes one and gives it to the gateway and to this server (OPENMENTE_TOKEN), which prints the address to open.
+ */
+function addressWithToken(): Plugin {
+  return {
+    name: "openmente-token",
+    apply: "serve",
+    configureServer(server) {
+      const token = process.env.OPENMENTE_TOKEN;
+      server.httpServer?.once("listening", () => {
+        const tokenHere = token ?? "<the token the gateway printed>";
+        server.config.logger.info(`  ➜  Open the app at http://localhost:5173/#t=${tokenHere}`);
+      });
+    },
+  };
+}
+
 // In dev, the gateway runs separately on 18790 (`pnpm dev` at the repo root starts both).
 export default defineConfig({
-  plugins: [react(), contentSecurityPolicy()],
+  plugins: [react(), contentSecurityPolicy(), addressWithToken()],
   // Two pages: the app, and the page a phone opens to answer a lesson's questions (served to the phone by the gateway).
   build: { rollupOptions: { input: { main: "index.html", phone: "phone.html" } } },
   server: {

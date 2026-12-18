@@ -10,6 +10,7 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { Verifier } from "../verify/verifier.ts";
 import { shareOut } from "./worksheets.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // Each call writes five problems, all different, one of them wrong (its check disagrees). `failAt`: the call that fails.
 let call = 0;
@@ -54,7 +55,7 @@ beforeAll(async () => {
   topic = store.addConcept(goal.id, { title: "Speaking up", pack: "general", masteryCriteria: "Say it aloud" });
   paper = store.addConcept(goal.id, { title: "Doubling on paper", pack: "math", masteryCriteria: "Double a number" });
   verifier = new Verifier();
-  server = createGateway({ home, store, streamer, verifier, reveal: async (dir) => void revealed.push(dir) });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, verifier, reveal: async (dir) => void revealed.push(dir) });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 }, 180_000);
 afterAll(async () => {

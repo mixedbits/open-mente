@@ -11,6 +11,7 @@ import { statePath } from "../../state/db.ts";
 import { Store } from "../../state/store.ts";
 import { Verifier } from "../../verify/verifier.ts";
 import { isTrivialQuantityCheck } from "./items.ts";
+import { TEST_TOKEN } from "../../../scripts/test-token.ts";
 
 // Multiple-choice options keep the order they were written in here: the shuffle (choice.test.ts) would move the keys these tests script.
 beforeEach(() => void vi.spyOn(Math, "random").mockReturnValue(0.999));
@@ -64,7 +65,7 @@ beforeAll(async () => {
   const goal = store.createGoal({ kind: "exam", statement: "Pass AP Chemistry", deadline: "2027-05-10", weeklyHours: 4, targetLevel: "working", mode: "relaxed", language: "en" });
   conceptId = store.addConcept(goal.id, { title: "Stoichiometry and kinematics", pack: "science", masteryCriteria: "Solve unit-bearing problems" });
   verifier = new Verifier();
-  server = createGateway({ home, store, streamer, verifier });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, verifier });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 }, 180_000);
 afterAll(async () => {

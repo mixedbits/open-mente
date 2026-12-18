@@ -41,6 +41,8 @@ export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, Se
   webDir?: string;
   /** Links for answering a lesson from a phone (PH1). Without one, that isn't offered. */
   phone?: import("./phone/phone.ts").PhoneLinks;
+  /** The launch's token (D152): every `/api` request must carry it. */
+  token: string;
   /** The tests' stand-in for the web when a learner's link is read (RD1); the gateway itself has none (D151). */
   fetchPage?: import("./library/reader.ts").Fetch;
 }
@@ -84,10 +86,15 @@ export function resolveStaticPath(webDir: string, urlPath: string): string | nul
   return target === root || target.startsWith(root + sep) ? target : null;
 }
 
-/** The app's pages are sent with its policy (D151): they reach this gateway and nothing else. */
+/**
+ * The app's pages are sent with its policy (D151): they reach this gateway and nothing else. And with no Referer
+ * (D152): a picture's address can hold the launch's token.
+ */
+const PAGE_HEADERS = { "content-security-policy": APP_CSP, "referrer-policy": "no-referrer" };
+
 function pagePolicy(file: string): Record<string, string> {
   if (extname(file) !== ".html") return {};
-  return { "content-security-policy": APP_CSP };
+  return PAGE_HEADERS;
 }
 
 async function serveStatic(webDir: string, urlPath: string, res: ServerResponse): Promise<void> {
@@ -123,13 +130,13 @@ async function serveStatic(webDir: string, urlPath: string, res: ServerResponse)
 async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? "/", "http://localhost");
 
-  if (url.pathname === "/api/health") {
-    sendJson(res, 200, { ok: true, version: VERSION, runtime: runtimeName() });
-    return;
-  }
   if (url.pathname.startsWith("/api/")) {
-    const blocked = checkLocalRequest(req);
+    const blocked = checkLocalRequest(req, url, opts.token);
     if (blocked) throw blocked;
+    if (url.pathname === "/api/health") {
+      sendJson(res, 200, { ok: true, version: VERSION, runtime: runtimeName() });
+      return;
+    }
     if (url.pathname.startsWith("/api/setup/") && (await handleSetup(opts, req, res, url.pathname))) return;
     // Drawings made by code (LR4): the lines of a lesson's or problem's draw block, drawn. No model, nothing stored.
     if (url.pathname === "/api/drawings" && req.method === "GET") {
@@ -178,7 +185,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     return;
   }
   if (!opts.webDir) {
-    res.writeHead(200, { "content-type": MIME[".html"], "content-security-policy": APP_CSP });
+    res.writeHead(200, { "content-type": MIME[".html"], ...PAGE_HEADERS });
     res.end("<!doctype html><title>OpenMente</title><p>OpenMente gateway is running. No web UI configured.</p>");
     return;
   }

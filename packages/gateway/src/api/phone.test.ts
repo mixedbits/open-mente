@@ -17,6 +17,7 @@ import { lessonQuestions, phoneGrading, phoneQuestions } from "./phone.ts";
 import { setGatewayHost } from "../net/egress.ts";
 import { sessionView } from "./session-view.ts";
 import { SessionPreparer } from "../session/prepare.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -62,11 +63,11 @@ beforeEach(async () => {
   sessionId = store.createSession(goal.id, "h", { focus: { conceptId, title: "Limits", pack: "general", masteryCriteria: "Explains a limit" } });
   const lesson = { title: "Limits", intro: "x", sections: [], workedExamples: [], keyIdeas: ["k"], commonMistakes: [], cards: [], checkQuestions: [{ question: "Why does the limit ignore $f(a)$?", rubric: ["near, not at"] }, { kind: "choice", question: "Which limit exists?", options: ["A", "B", "C"], correct: 1, mistakes: [null, null, null], rubric: ["the key stays here"] }], tooBig: null };
   store.updateSession(sessionId, { status: "active", assets: { lesson, itemIds: [], models: {}, rejectedPractice: 0 } });
-  phone = new PhoneLinks({ webDir: join(home, "web"), questions: (id) => phoneQuestions(store, id), address: () => "127.0.0.1", ...phoneGrading(() => base), sees: async (role) => (await visionChain(await loadConfig(home), role)).length > 0, limits: { gapMs: 0 } });
+  phone = new PhoneLinks({ webDir: join(home, "web"), questions: (id) => phoneQuestions(store, id), address: () => "127.0.0.1", ...phoneGrading(() => base, TEST_TOKEN), sees: async (role) => (await visionChain(await loadConfig(home), role)).length > 0, limits: { gapMs: 0 } });
   recorded.length = 0;
   pictures.length = 0;
   setUsageRecorder((call) => void recorded.push(call as unknown as Record<string, unknown>));
-  server = createGateway({ store, home, streamer, phone, preparer: new SessionPreparer({ store, streamer, home }), resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) } as never);
+  server = createGateway({ token: TEST_TOKEN, store, home, streamer, phone, preparer: new SessionPreparer({ store, streamer, home }), resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) } as never);
   base = `http://127.0.0.1:${await listen(server, 0)}`;
   // The phone grades through the gateway's own routes, the one host its requests may reach (D151).
   setGatewayHost(new URL(base).host);
@@ -182,7 +183,7 @@ describe("the computer's side of answering from a phone", () => {
     expect(JSON.stringify(asked)).not.toContain("correct\":");
 
     // Answered from the phone: kept, with its grade held back; then it can't be answered again.
-    const answered = await phoneGrading(() => base).submit(key, asked.questions[0]!, "0");
+    const answered = await phoneGrading(() => base, TEST_TOKEN).submit(key, asked.questions[0]!, "0");
     expect(answered).toEqual({ score: 0, correct: null, feedback: null, recorded: true });
     expect(phoneQuestions(store, key)!.questions).toMatchObject([{ gradable: false, answered: true, result: null }]);
 
@@ -208,7 +209,7 @@ describe("the computer's side of answering from a phone", () => {
     const asked = phoneQuestions(store, key)!;
     expect(asked.questions).toMatchObject([{ key: `item:${inCheck}`, typed: true, worked: true, photo: true, exam: true, gradable: true }]);
     const working = "$\\ln\\frac{6x^2+1}{(x+3)^2}$\n$\\to \\ln 6$";
-    expect(await phoneGrading(() => base).submit(key, asked.questions[0]!, working)).toEqual({ score: 0, correct: null, feedback: null, recorded: true });
+    expect(await phoneGrading(() => base, TEST_TOKEN).submit(key, asked.questions[0]!, working)).toEqual({ score: 0, correct: null, feedback: null, recorded: true });
     // Graded by a model, kept with the check for when it is finished.
     const first = store.item(inCheck).attempts[0]!;
     expect([first.response, first.score, first.model !== null]).toEqual([working, 0.9, true]);

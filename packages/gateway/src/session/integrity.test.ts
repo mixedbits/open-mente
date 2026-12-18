@@ -13,6 +13,7 @@ import { Store } from "../state/store.ts";
 import { NO_OUTSIDE_HELP_REPLY, SAFE_FALLBACK } from "./integrity.ts";
 import { missedStudyTimes } from "./missed.ts";
 import { SessionPreparer } from "./prepare.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -46,7 +47,7 @@ beforeEach(async () => {
   await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
   store = new Store(statePath(home));
   const preparer = new SessionPreparer({ store, streamer, home, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) });
-  server = createGateway({ home, store, streamer, preparer });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, preparer });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {
@@ -106,7 +107,7 @@ describe("graded work", () => {
           : streamer.streamSimple(m, c),
     };
     await new Promise((r) => server.close(r));
-    server = createGateway({ home, store, streamer: broken, preparer: new SessionPreparer({ store, streamer: broken, home }) });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer: broken, preparer: new SessionPreparer({ store, streamer: broken, home }) });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
     const reply = await ask(id, "Write my thesis for the graded essay.", true);
     expect(reply).not.toContain("Here's your thesis");

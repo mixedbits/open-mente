@@ -13,6 +13,7 @@ import { UsageLedger } from "../usage/ledger.ts";
 import { estimateCalls } from "../usage/estimate.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
 import { CITATIONS_OUTPUT } from "./tutor.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // Answers without references by default, and sources on request (RT7).
 
@@ -61,7 +62,7 @@ beforeEach(async () => {
       })(),
   };
   const fetchPage: Fetch = async () => new Response(PAPER, { headers: { "content-type": "text/html" } });
-  server = createGateway({ home, store, streamer, fetchPage, ledger: new UsageLedger(store.db, { config: () => loadConfig(home) }) });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, fetchPage, ledger: new UsageLedger(store.db, { config: () => loadConfig(home) }) });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

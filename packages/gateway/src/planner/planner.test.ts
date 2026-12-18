@@ -18,6 +18,7 @@ import { plannerUserPrompt } from "./prompt.ts";
 import { buildBlueprint } from "../session/blueprint.ts";
 import { evidenceMastery, topicsAbove } from "../standing/view.ts";
 import { timeFit } from "./timefit.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const DRAFT: Draft = DraftSchema.parse({
   summary: "Vectors first, then matrices, then eigen-things, ending with SVD.",
@@ -265,7 +266,7 @@ describe("plan API and approval", () => {
     store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 360 }] });
     replies = [JSON.stringify(DRAFT)];
     const streamer = scripted(replies);
-    server = createGateway({ home, store, streamer });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
   });
   afterEach(async () => {

@@ -10,6 +10,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { Assessments, spread } from "./assessments.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // Multiple-choice options keep the order they were written in here: the shuffle (choice.test.ts) would move the keys these tests script.
 beforeEach(() => void vi.spyOn(Math, "random").mockReturnValue(0.999));
@@ -43,7 +44,7 @@ beforeEach(async () => {
   await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
   store = new Store(statePath(home));
   assessments = new Assessments({ store, streamer, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) });
-  server = createGateway({ home, store, streamer, assessments });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, assessments });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

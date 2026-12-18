@@ -9,6 +9,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
 import { documentForConcept, figuresDir, lessonDocumentTokens, planningSourcesWithDocument } from "./document.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -30,7 +31,7 @@ beforeEach(async () => {
   await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
   store = new Store(statePath(home));
   goal = store.createGoal({ kind: "competence", statement: "Understand introductory microeconomics", weeklyHours: 4, targetLevel: "proficient", mode: "relaxed", language: "en" });
-  server = createGateway({ home, store, streamer: { streamSimple: () => (async function* () {})() } as unknown as Streamer });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer: { streamSimple: () => (async function* () {})() } as unknown as Streamer });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

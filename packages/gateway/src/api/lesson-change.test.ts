@@ -15,6 +15,7 @@ import { Store } from "../state/store.ts";
 import { UsageLedger } from "../usage/ledger.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
 import type { Verifier } from "../verify/verifier.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // LC1: the lesson's tutor changes the lesson when asked, at once, with versions and Undo; checks never change.
 
@@ -106,7 +107,7 @@ beforeEach(async () => {
   setUsageRecorder(ledger.recorder);
   const resolve = async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" });
   const preparer = new SessionPreparer({ store, streamer, home, resolve });
-  server = createGateway({ home, store, streamer, preparer, ledger, verifier });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, preparer, ledger, verifier });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {
@@ -406,7 +407,7 @@ describe("a turn is the gateway's, not the page's (JB1)", () => {
     };
     await new Promise((r) => server.close(r));
     const resolve = async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" });
-    server = createGateway({ home, store, streamer: failing, preparer: new SessionPreparer({ store, streamer: failing, home, resolve }), ledger, verifier });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer: failing, preparer: new SessionPreparer({ store, streamer: failing, home, resolve }), ledger, verifier });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
     const sse = await (await post(`/api/sessions/${id}/ask`, { question: "add another worked example" })).text();
     expect(eventsOf(sse).at(-1)).toBe("error");

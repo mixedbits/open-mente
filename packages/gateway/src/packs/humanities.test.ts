@@ -13,6 +13,7 @@ import { Store } from "../state/store.ts";
 import { formatYear, gradeChronology, historyPack, HistoryItemSchema, shownOrder } from "./history/pack.ts";
 import { practicePack } from "./registry.ts";
 import { wordCount, writingPack, WritingItemSchema } from "./writing/pack.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const CHRON = HistoryItemSchema.parse({
   type: "chronology",
@@ -128,7 +129,7 @@ describe("second opinions", () => {
     home = await mkdtemp(join(tmpdir(), "om-appeal-"));
     await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/a", fallbacks: ["ollama/b"] } }), home);
     store = new Store(statePath(home));
-    server = createGateway({ home, store, streamer });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
   });
   afterEach(async () => {

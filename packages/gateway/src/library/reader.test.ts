@@ -8,6 +8,7 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { addSource, getSource, updateSource } from "./library.ts";
 import { addFromLink, extractArticle, fetchImages, fetchPage, getSnapshot, pasteSnapshot, quoteInSnapshot, ReaderError, snapshotImage, type Fetch } from "./reader.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const para = (n: number) => `Paragraph ${n}: the eigenvalues of a symmetric matrix are real, and its eigenvectors can be chosen orthogonal, which is why the spectral theorem matters so much in practice.`;
 const PAGE = `<!doctype html><html><head><title>Why symmetric matrices are nice | Example Blog</title>
@@ -221,7 +222,7 @@ describe("the reader over HTTP", () => {
   let base: string;
   const json = { "content-type": "application/json" };
   beforeEach(async () => {
-    server = createGateway({ home, store, streamer: { streamSimple: () => (async function* () {})() }, fetchPage: serves(PAGE) });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer: { streamSimple: () => (async function* () {})() }, fetchPage: serves(PAGE) });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
   });
   afterEach(async () => {

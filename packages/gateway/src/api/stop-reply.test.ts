@@ -16,6 +16,7 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { UsageLedger } from "../usage/ledger.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // Stop (TS1): the browser drops the request, the model call is cancelled, and nothing of the turn is kept.
 
@@ -84,7 +85,7 @@ beforeEach(async () => {
   setUsageRecorder(ledger.recorder);
   const resolve = async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" });
   const preparer = new SessionPreparer({ store, streamer, home, resolve });
-  server = createGateway({ home, store, streamer, preparer, ledger });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, preparer, ledger });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

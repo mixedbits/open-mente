@@ -7,6 +7,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { addNote, docText, goalNotebook, keepWrittenAnswer, listNotebooks, listNotes, notesPrompt, searchNotes, setTutorReads, textDoc, updateNote } from "./notes.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -120,7 +121,7 @@ describe("notebooks over HTTP", () => {
   let base: string;
   const json = { "content-type": "application/json" };
   beforeEach(async () => {
-    server = createGateway({ home, store, streamer: { streamSimple: () => (async function* () {})() } });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer: { streamSimple: () => (async function* () {})() } });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
   });
   afterEach(async () => {

@@ -20,6 +20,7 @@ import { UsageLedger } from "../usage/ledger.ts";
 import { cachedUntil, copyTokenLimit, LOCAL_WINDOW, tokensOf, tutorCopy } from "./copy.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { checkPath, linkPath, planningChars, planningRules, planningSources, sectionsOf, sectionText } from "./space.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const fill = (topic: string, n = 3) => Array.from({ length: n }, (_, i) => `<p>${topic} paragraph ${i + 1}: this part of the paper explains ${topic} at some length, with enough ordinary words to be a real paragraph that a reader would study.</p>`).join("");
 const PAPER = `<!doctype html><html><head><title>Attention Is Enough</title></head><body><article><h1>Attention Is Enough</h1>
@@ -119,7 +120,7 @@ beforeEach(async () => {
       })(),
   });
   const fetchPage: Fetch = async (url) => (url.includes("/html/2") ? new Response(SECOND, { headers: { "content-type": "text/html" } }) : url.includes("unreadable") ? new Response("<html><body><div id=app></div></body></html>", { headers: { "content-type": "text/html" } }) : new Response(PAPER, { headers: { "content-type": "text/html" } }));
-  server = createGateway({ home, store, streamer, fetchPage, ledger: new UsageLedger(store.db, { config: () => loadConfig(home) }) });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, fetchPage, ledger: new UsageLedger(store.db, { config: () => loadConfig(home) }) });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

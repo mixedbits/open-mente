@@ -19,6 +19,7 @@ import { WAIT_FOR_TURN } from "../api/space.ts";
 import { CLEAN_UP_DEFAULT } from "./clean-up.ts";
 import { cachedUntil, noteCached, tokensOf, tutorCopy } from "./copy.ts";
 import { askTutor, NOT_AS_PRICED, type PricedChange } from "./tutor.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // Changes made by the research tutor in its conversation, and the copy's versions (RT6, D144): the tutor decides, code
 // checks every edit, the change is made at once as a version, and Undo or any version puts it back.
@@ -90,7 +91,7 @@ beforeEach(async () => {
   };
   calls = [];
   setUsageRecorder((r) => calls.push(r));
-  server = createGateway({ home, store, streamer });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

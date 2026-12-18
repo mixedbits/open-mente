@@ -15,6 +15,7 @@ import { ConceptHistoryChart } from "./practice/ConceptHistory.tsx";
 import { pageNextStep } from "./goalHome/nextStep.ts";
 import { ObjectiveResults, objectiveResults, objectivesHeadline } from "./session/objectiveResults.tsx";
 import { batchStartingAt } from "./batches.ts";
+import { withToken } from "./api/token.ts";
 
 export { ItemCard };
 
@@ -61,7 +62,7 @@ function ArtUploads({ slug }: { slug: string }) {
       {works.length > 0 && (
         <ul className="art-thumbs">
           {works.map((w) => (
-            <li key={w.id}><img src={w.image} alt={label(w)} /><span>{label(w)}</span></li>
+            <li key={w.id}><img src={withToken(w.image)} alt={label(w)} /><span>{label(w)}</span></li>
           ))}
         </ul>
       )}

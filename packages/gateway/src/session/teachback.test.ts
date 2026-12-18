@@ -13,6 +13,7 @@ import { setUsageRecorder } from "../usage/scope.ts";
 import { SessionPreparer } from "./prepare.ts";
 import { readFile } from "node:fs/promises";
 import { audienceFor, gradeTeachBack, keepExplanation, keptExplanations, sentenceCount, studentQuestions, TEACH_RUBRIC } from "./teachback.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -148,7 +149,7 @@ describe("teach-back in a session", () => {
       },
     });
     const preparer = new SessionPreparer({ store, streamer: m.streamer, home });
-    server = createGateway({ home, store, streamer: m.streamer, preparer });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer: m.streamer, preparer });
     const base = `http://127.0.0.1:${await listen(server, 0)}`;
     const post = (action: string, body: unknown = {}) => fetch(`${base}/api/sessions/${id}/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { ...t, id, base, post, m, ledger };

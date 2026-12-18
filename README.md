@@ -214,7 +214,7 @@ with them the first time `pnpm dev` or the tests run.
 
 ```sh
 pnpm install
-pnpm dev            # gateway on :18790 + web UI on http://localhost:5173
+pnpm dev            # gateway on :18790 + web UI: open the address it prints (it has the launch's token)
 pnpm test
 pnpm typecheck
 pnpm desktop:dev    # run the desktop app
@@ -255,10 +255,11 @@ adds a Screenshots section to the PR description. UI pull requests should includ
 ### Gateway ↔ desktop contract
 
 The desktop app starts the gateway with `OPENMENTE_PORT=0`, `OPENMENTE_WEB_DIR=<bundled web UI>`,
-`OPENMENTE_EXIT_ON_STDIN_CLOSE=1`, and `OPENMENTE_CHECKER` and `OPENMENTE_CHECKER_DIR`, which point at the bundled math
-checker's program and its files.
+`OPENMENTE_EXIT_ON_STDIN_CLOSE=1`, `OPENMENTE_CHECKER` and `OPENMENTE_CHECKER_DIR`, which point at the bundled math
+checker's program and its files, and `OPENMENTE_TOKEN`, a token made for the launch that every `/api` request must
+carry (header `X-OpenMente-Token`).
 The gateway prints `OPENMENTE_READY {"port":N,"version":"…"}` on stdout once, when it is listening, and the
-shell then loads `http://127.0.0.1:N`. Later it prints an `OPENMENTE_NOTIFY {"title":"…","body":"…"}` line for
+shell then loads `http://127.0.0.1:N/#t=<token>`. Later it prints an `OPENMENTE_NOTIFY {"title":"…","body":"…"}` line for
 each reminder, which the shell shows as a notification.
 
 ### Unsigned builds on macOS

@@ -14,6 +14,7 @@ import { LADDERS, ladderFor } from "./ladders.ts";
 import { entriesToMeet, entryMastered, provisionalRung, standingView } from "./view.ts";
 import { fieldText, renderStanding } from "./text.ts";
 import { writeStandingFile } from "../workspace/write.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -246,7 +247,7 @@ describe("/api/standing", () => {
     goalWith("Learn topology", ["Open sets", "Compactness"]);
     const { streamer } = mathModel();
     const fields = new Fields({ store, streamer, config: async () => config, resolve });
-    server = createGateway({ home, store, streamer, fields });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer, fields });
     const base = `http://127.0.0.1:${await listen(server, 0)}`;
     const before = await (await fetch(`${base}/api/standing`)).json();
     expect(before).toMatchObject({ fields: [], pending: { untagged: 2 } });
@@ -336,7 +337,7 @@ describe("a subject's syllabus with the prompt chosen (PX4)", () => {
     await fields.prepare();
     const first = latestSyllabus();
     const sentFirst = syllabusCall(calls);
-    server = createGateway({ home, store, streamer, fields });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer, fields });
     const base = `http://127.0.0.1:${await listen(server, 0)}`;
     const prepare = (body: unknown) => fetch(`${base}/api/standing/prepare`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 

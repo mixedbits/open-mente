@@ -14,6 +14,7 @@ import { SessionPreparer } from "./prepare.ts";
 import { LessonQueue, type CheckpointBuilder } from "./queue.ts";
 import { whyNotStudyable } from "../api/session.ts";
 import { planBuilder } from "../planner/run-build.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // A milestone's checkpoint made through the queue (CQ1), and the starting-point check (PQ2). The questions themselves are written by
 // `Assessments.create` (assessments.test.ts); here the queue is given a builder that stands in for it.
@@ -72,7 +73,7 @@ beforeEach(async () => {
   const preparer = new SessionPreparer({ store, streamer, home });
   queue = new LessonQueue(store, preparer, { studyable: (g, c) => whyNotStudyable(store, g, c), buildPlan: planBuilder({ store, streamer, home }), buildCheckpoint, gapMs: 0 });
   queue.start();
-  server = createGateway({ home, store, streamer, preparer, lessonQueue: queue, assessments });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, preparer, lessonQueue: queue, assessments });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
   await start();
 });

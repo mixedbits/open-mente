@@ -22,6 +22,7 @@
  * Output: screenshots + the generated workspace files in e2e/results/<run>/ (git-ignored).
  */
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -182,6 +183,23 @@ function modelMiss(what: string): void {
 }
 const t0 = Date.now();
 
+/** The run's launch token (D152): the gateway takes no `/api` request without it, as the desktop app's does. */
+const token = randomBytes(32).toString("hex");
+const TOKEN_HEADER = "x-openmente-token";
+const withTokenHeader = { [TOKEN_HEADER]: token };
+
+/** Every `fetch` of this run to the gateway sends the token; requests elsewhere don't. */
+function sendTokenTo(gateway: string): void {
+  const platformFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    const address = input instanceof Request ? input.url : String(input);
+    if (!address.startsWith(`${gateway}/`)) return platformFetch(input, init);
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    headers.set(TOKEN_HEADER, token);
+    return platformFetch(input, { ...init, headers });
+  };
+}
+
 function startGateway(): Promise<{ proc: ChildProcess; url: string }> {
   const proc = spawn(process.execPath, [join(root, "packages", "gateway", "src", "main.ts")], {
     cwd: root,
@@ -190,6 +208,7 @@ function startGateway(): Promise<{ proc: ChildProcess; url: string }> {
       ANTHROPIC_API_KEY: apiKey(),
       OPENMENTE_HOME: home,
       OPENMENTE_PORT: "0",
+      OPENMENTE_TOKEN: token,
       // Answering from a phone listens on the local network; for this run, on this computer itself.
       OPENMENTE_PHONE_HOST: "127.0.0.1",
       // The pages this run saves are served from this computer, which a saved link otherwise never reads from (OV2).
@@ -889,6 +908,9 @@ const MADE_IN = new RegExp(`^Made in ${CLOCK}$`);
 console.log(`OpenMente e2e — model ${model}${planner ? `, planner ${planner}` : ""}${science ? ", science goal" : programming ? ", programming goal" : history ? ", history goal" : writing ? ", writing goal" : artGoal ? ", visual-art goal" : skill ? ", skill goal" : ""}`);
 console.log(`Results: ${out}\nCost: a few cents with Haiku; up to ~$1–2 with Opus for everything.\n`);
 const { proc, url } = await startGateway();
+sendTokenTo(url);
+/** The app's page, opened as the desktop app opens it: with the token in the fragment, which the page takes out. */
+const appUrl = `${url}/#t=${token}`;
 /** Has the tutors' transcript any notes yet (they are written in the background after a lesson)? */
 const hasTranscript = async () => (((await (await fetch(`${url}/api/transcript`)).json()) as { facts: unknown[] }).facts ?? []).length > 0;
 log(`gateway on ${url}`);
@@ -910,7 +932,8 @@ page.on("response", async (r) => {
 let failed = false;
 
 try {
-  await page.goto(url);
+  await page.goto(appUrl);
+  if (page.url().includes(token)) throw new Error("the page kept the token in its address");
 
   // Profile (model is already configured, so onboarding starts here)
   await page.getByRole("heading", { name: "Tell us about you" }).waitFor();
@@ -1329,7 +1352,7 @@ try {
   log(`lesson objectives: ${objectives.length}${objectives.length ? ` ("${objectives[0]!.replace(/\s+/g, " ").slice(0, 100)}")` : " (none written)"}`);
   // The lesson's named parts (LR3, D101): what the writer gave this time. The writer may leave any of them out.
   // Drawings made by code (LR4): the gateway draws a named one; the lesson may or may not have asked for any.
-  const fromGateway = (await (await page.request.get(`${new URL(page.url()).origin}/api/drawings?block=${encodeURIComponent("ten-frame 7\nnot a drawing")}`)).json()) as { drawings: { svg: string }[] };
+  const fromGateway = (await (await page.request.get(`${new URL(page.url()).origin}/api/drawings?block=${encodeURIComponent("ten-frame 7\nnot a drawing")}`, { headers: withTokenHeader })).json()) as { drawings: { svg: string }[] };
   if (fromGateway.drawings.length !== 1 || (fromGateway.drawings[0]!.svg.match(/<circle/g) ?? []).length !== 7) throw new Error("the gateway didn't draw a ten-frame with 7 counters");
   log(`drawings: a ten-frame is drawn by the gateway; this lesson shows ${await page.locator(".lesson img.drawing").count()}`);
   log(`lesson blocks: ${await page.locator(".lesson .explore-steps li").count()} step(s) to try first, ${await page.locator(".lesson .rule-box").count()} rule box(es), ${await page.locator(".lesson .margin-note").count()} margin note(s)`);
@@ -3266,7 +3289,7 @@ try {
     await app.addInitScript(() => {
       (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
     });
-    await app.goto(url);
+    await app.goto(appUrl);
     await openUsage(app);
     await app.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });
     await app.keyboard.press("ControlOrMeta+f");
@@ -3353,7 +3376,7 @@ try {
       const sheet = page.locator(".page.worksheet");
       await sheet.waitFor({ timeout: 240_000 });
       // Its PDF (WS2), typeset by the gateway: asked for directly here (the page's button also opens the folder it saves to).
-      const pdfBytes = Buffer.from(await (await page.request.get(`${opened.url()}/pdf`)).body());
+      const pdfBytes = Buffer.from(await (await page.request.get(`${opened.url()}/pdf`, { headers: withTokenHeader })).body());
       if (pdfBytes.subarray(0, 5).toString() !== "%PDF-" || pdfBytes.length < 5000) throw new Error("the worksheet's PDF isn't a PDF");
       writeFileSync(join(out, "16c-worksheet.pdf"), pdfBytes);
       if (!(await sheet.getByRole("button", { name: "Download PDF" }).isVisible())) throw new Error("the worksheet page has no Download PDF button");
@@ -3376,7 +3399,7 @@ try {
       await headerShown.getByText("Show your work. No calculators.").waitFor({ timeout: 15_000 });
       for (const part of ["Ms. Rivera · Period 3", "Class"]) await headerShown.getByText(part).first().waitFor({ timeout: 5_000 });
       if (await headerShown.getByText("Date", { exact: true }).count()) throw new Error("a blank taken off the header is still shown");
-      const headedPdf = Buffer.from(await (await page.request.get(`${opened.url()}/pdf`)).body());
+      const headedPdf = Buffer.from(await (await page.request.get(`${opened.url()}/pdf`, { headers: withTokenHeader })).body());
       if (headedPdf.subarray(0, 5).toString() !== "%PDF-") throw new Error("the worksheet's PDF isn't made with the changed header");
       writeFileSync(join(out, "16c2-worksheet-header.pdf"), headedPdf);
       await shot(page, "16b3-worksheet-header");

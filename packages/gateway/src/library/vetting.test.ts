@@ -10,6 +10,7 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { addSource, getSource, listSources, SourceInputSchema, updateSource } from "./library.ts";
 import { appealAssessment, assessSource, VETTING_RUBRIC, vettingQuestion } from "./vetting.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -115,7 +116,7 @@ describe("/api/library/:id/assess", () => {
     await saveConfig(config, home);
     const t = setup();
     const s = t.src();
-    server = createGateway({ home, store, streamer: grader([0.75]).streamer });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer: grader([0.75]).streamer });
     const base = `http://127.0.0.1:${await listen(server, 0)}`;
     const list = (await (await fetch(`${base}/api/goals/${t.goal.slug}/library`)).json()) as { sources: { vettingQuestion: string; needsVetting: boolean }[]; vettingRubric: string[] };
     expect(list.sources[0]).toMatchObject({ needsVetting: true, vettingQuestion: expect.stringContaining("Munkres, Topology") });

@@ -30,6 +30,7 @@ import { budgetStatus } from "./usage/budget.ts";
 import { notifyLine, Reminders } from "./session/reminders.ts";
 import { shownInPractice } from "./packs/math/pack.ts";
 import { goalDir } from "./workspace/write.ts";
+import { randomBytes } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -42,6 +43,9 @@ import { join } from "node:path";
  *   OPENMENTE_EXIT_ON_STDIN_CLOSE   "1" = exit when stdin closes (desktop sidecar: dies with its parent)
  *   OPENMENTE_QUEUE_GAP_MS          how long the queue rests between builds, in ms (default 5000; the e2e run uses 0)
  *   OPENMENTE_TEST_LOCAL_PAGES      "1" = pages served by this computer itself can be saved (only the e2e run, which serves its own)
+ *   OPENMENTE_TOKEN                 the launch's token, at least 32 characters (D152): every /api request must carry it. The
+ *                                   desktop app makes one each launch; without one, one is made here and the app's
+ *                                   address with it is printed on stderr
  *
  * Prints exactly one line `OPENMENTE_READY {"port":N,"version":"…"}` on stdout once listening.
  * The desktop shell waits for that line before showing the UI.
@@ -54,6 +58,19 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
   console.error(`[gateway] invalid OPENMENTE_PORT: ${process.env.OPENMENTE_PORT}`);
   process.exit(2);
 }
+
+/** The launch's token (D152): the one given, or one made here. Taken out of the environment, so no program started from here has it. */
+function launchToken(): { token: string; made: boolean } {
+  const given = process.env.OPENMENTE_TOKEN;
+  delete process.env.OPENMENTE_TOKEN;
+  if (!given) return { token: randomBytes(32).toString("hex"), made: true };
+  if (given.length < 32) {
+    console.error("[gateway] OPENMENTE_TOKEN is too short (at least 32 characters)");
+    process.exit(2);
+  }
+  return { token: given, made: false };
+}
+const { token, made: tokenMade } = launchToken();
 
 const home = openmenteHome();
 const store = new Store(statePath(home));
@@ -111,12 +128,12 @@ const exams = new StandingExams({ store, streamer, verifier, art });
 // Grading an answer submitted on the phone (PH4) goes through this gateway's own routes (set once it listens).
 let self = "";
 const phone = new PhoneLinks({
-  ...phoneGrading(() => self),
+  ...phoneGrading(() => self, token),
   webDir,
   questions: (id) => phoneQuestions(store, id),
   // Whether a photo can be read or graded here (PH9): by a model that can see it.
   sees: async (role) => (await visionChain(await loadConfig(home), role, { openrouter: openrouterPrices })).length > 0, ...(process.env.OPENMENTE_PHONE_HOST ? { address: () => process.env.OPENMENTE_PHONE_HOST ?? null } : {}) });
-const server = createGateway({ phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
+const server = createGateway({ token, phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 self = `http://127.0.0.1:${bound}`;
 setGatewayHost(`127.0.0.1:${bound}`);
@@ -137,6 +154,8 @@ const reminders = new Reminders({ store, config: () => loadConfig(home), notify:
 reminders.start();
 process.stdout.write(`OPENMENTE_READY ${JSON.stringify({ port: bound, version: VERSION })}\n`);
 console.error(`[gateway] listening on http://127.0.0.1:${bound}${webDir ? ` (web: ${webDir})` : ""}`);
+// Only a token made here is printed: the one given is the desktop app's, and its log is kept.
+if (tokenMade) console.error(`[gateway] open http://127.0.0.1:${bound}/#t=${token}`);
 
 function shutdown(reason: string): void {
   console.error(`[gateway] shutting down (${reason})`);

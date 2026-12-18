@@ -9,6 +9,7 @@ import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let modelCalls = 0;
 let aborted = 0;
@@ -34,7 +35,7 @@ beforeAll(async () => {
   await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/a", fallbacks: ["ollama/b"] } }), home);
   store = new Store(statePath(home));
   store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 60 }] });
-  server = createGateway({ home, store, streamer });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer });
   port = await listen(server, 0);
 });
 afterAll(async () => {
@@ -50,7 +51,7 @@ describe("roadmap building belongs to the gateway (D59)", () => {
   it("a closed request (a reload) doesn't stop it; the page can ask and listen again; Cancel stops it, skips the fallback and saves nothing", async () => {
     const goal = store.createGoal({ kind: "competence", statement: "Learn statistics", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
     const base = `http://127.0.0.1:${port}/api/goals/${goal.slug}`;
-    const req = request({ host: "127.0.0.1", port, method: "POST", path: `/api/goals/${goal.slug}/plan`, headers: { ...json, host: `127.0.0.1:${port}` } });
+    const req = request({ host: "127.0.0.1", port, method: "POST", path: `/api/goals/${goal.slug}/plan`, headers: { ...json, host: `127.0.0.1:${port}`, "x-openmente-token": TEST_TOKEN } });
     req.on("error", () => {});
     req.end("{}");
     await wait(100);

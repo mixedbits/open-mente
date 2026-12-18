@@ -13,6 +13,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
 import { UsageLedger } from "../usage/ledger.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const DRAFT = DraftSchema.parse({
   summary: "Vectors first, then matrices, then eigen-things.",
@@ -63,7 +64,7 @@ beforeEach(async () => {
         yield { type: "done", reason: "stop" };
       })(),
   };
-  server = createGateway({ home, store, streamer, ledger: new UsageLedger(store.db, { config: () => loadConfig(home) }) });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, ledger: new UsageLedger(store.db, { config: () => loadConfig(home) }) });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

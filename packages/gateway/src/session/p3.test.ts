@@ -14,6 +14,7 @@ import { Store } from "../state/store.ts";
 import { buildBlueprint } from "./blueprint.ts";
 import { notifyLine, Reminders } from "./reminders.ts";
 import { markSpace } from "../space/space.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -169,7 +170,7 @@ describe("reminder settings API", () => {
   let base: string;
   beforeEach(async () => {
     await saveConfig(ConfigSchema.parse({}), home);
-    server = createGateway({ home, store, streamer: { streamSimple: () => (async function* () {})() } });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer: { streamSimple: () => (async function* () {})() } });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
   });
   afterEach(async () => {

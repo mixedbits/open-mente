@@ -7,6 +7,7 @@ import { createGateway, listen } from "../server.ts";
 import { displayPath } from "./learner.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -19,6 +20,7 @@ beforeEach(async () => {
   store = new Store(statePath(home));
   revealed = [];
   server = createGateway({
+    token: TEST_TOKEN,
     home,
     store,
     streamer: { streamSimple: () => (async function* () {})() },

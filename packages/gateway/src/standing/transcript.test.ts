@@ -12,6 +12,7 @@ import { Store } from "../state/store.ts";
 import { Fields } from "./fields.ts";
 import { LADDERS } from "./ladders.ts";
 import { addFact, facts, FIELD_FACTS_MAX, Transcript, tutorBrief } from "./transcript.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -159,7 +160,7 @@ describe("/api/transcript", () => {
     addFact(store, { field: "Mathematics", kind: "note", text: "Keep me.", sessionId: null, goalId: null });
     addFact(store, { field: null, kind: "note", text: "Delete me.", sessionId: null, goalId: null }, new Date(Date.now() + 1000));
     const { streamer } = model();
-    server = createGateway({ home, store, streamer, fields: new Fields({ store, streamer, config: async () => config, resolve }) });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer, fields: new Fields({ store, streamer, config: async () => config, resolve }) });
     const base = `http://127.0.0.1:${await listen(server, 0)}`;
     const list = (await (await fetch(`${base}/api/transcript`)).json()) as { facts: { id: number; text: string }[] };
     expect(list.facts.map((f) => f.text)).toEqual(["Delete me.", "Keep me."]);

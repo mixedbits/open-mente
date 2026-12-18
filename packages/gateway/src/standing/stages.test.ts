@@ -19,6 +19,7 @@ import { createNextRungGoal, gap } from "./next.ts";
 import { fieldText, renderStanding } from "./text.ts";
 import { tutorBrief } from "./transcript.ts";
 import { standingView } from "./view.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 /** Where a learner's ladder starts (SN4, D132), and that everything that uses the level agrees on it. */
 
@@ -372,7 +373,7 @@ describe("the new rungs' syllabi", () => {
     expect(m.calls).toEqual([]);
 
     await saveConfig(config, home);
-    const server: Server = createGateway({ home, store, streamer: m.streamer, fields: m.fields });
+    const server: Server = createGateway({ token: TEST_TOKEN, home, store, streamer: m.streamer, fields: m.fields });
     try {
       const base = `http://127.0.0.1:${await listen(server, 0)}`;
       const page = (await (await fetch(`${base}/api/standing`)).json()) as { estimates: { setUpAll: unknown; setUp: Record<string, unknown> }; toSetUp: string[] };
