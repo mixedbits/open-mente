@@ -22,7 +22,7 @@ const PARALLEL = `use circuits
 title: Two lamps in parallel
 l1 = lamp "L1" at (110, 30)
 l2 = lamp "L2" at (110, 75)
-bat = cell "" at (110, 130)
+bat = cell1 "" at (110, 130)
 am = ammeter "" at (40, 130)
 c1 = corner at (60, 30); j1 = junction at (60, 75); c2 = corner at (10, 130)
 c3 = corner at (160, 30); j2 = junction at (160, 75); c4 = corner at (160, 130)

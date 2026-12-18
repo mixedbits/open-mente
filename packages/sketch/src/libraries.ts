@@ -5,10 +5,7 @@
  */
 
 const SYSTEMS = `
-def client $label:
-  rect "$label" round blue
-  line (0, 10) (0, 14) blue
-  line (-8, 14) (8, 14) blue
+def client $label: rect "$label" round blue
 def server $label: rect "$label" green fill
 def service $label: rect "$label" round teal fill
 def database $label:
@@ -17,12 +14,8 @@ def database $label:
   line (26, -10) (26, 10) orange
   path "M -26 10 Q 0 22 26 10" orange
   text "$label" at (0, 4) small
-def queue $label:
-  rect "$label" purple
-  repeat $i 0..2: rect 5 6 purple fill at ({$i * 7 - 7}, -15)
-def cache $label:
-  rect "$label" red round
-  path "M 2 -21 L -3 -15 L 1 -15 L -2 -11" red
+def queue $label: rect "$label" purple bold
+def cache $label: rect "$label" red round dashed
 def balancer $label: circle "$label" teal fill
 def user $label:
   circle 5 at (0, -12)
@@ -34,31 +27,33 @@ def cloud $label:
 `;
 
 const CHEMISTRY = `
-def atom $el: circle 8 "$el"
-def single $a $b: line {toward($a, $b, 9)} {toward($b, $a, 9)}
+def atom $el: circle 10 "$el"
+def single $a $b: line {toward($a, $b, 11)} {toward($b, $a, 11)}
 def double $a $b:
-  line {perp($a, $b, toward($a, $b, 9), 2)} {perp($a, $b, toward($b, $a, 9), 2)}
-  line {perp($a, $b, toward($a, $b, 9), -2)} {perp($a, $b, toward($b, $a, 9), -2)}
+  line {perp($a, $b, toward($a, $b, 11), 2)} {perp($a, $b, toward($b, $a, 11), 2)}
+  line {perp($a, $b, toward($a, $b, 11), -2)} {perp($a, $b, toward($b, $a, 11), -2)}
 def triple $a $b:
   single $a $b
-  line {perp($a, $b, toward($a, $b, 9), 3)} {perp($a, $b, toward($b, $a, 9), 3)}
-  line {perp($a, $b, toward($a, $b, 9), -3)} {perp($a, $b, toward($b, $a, 9), -3)}
-def wedge $a $b: line {toward($a, $b, 9)} {toward($b, $a, 9)} wedge
-def hash $a $b: line {toward($a, $b, 9)} {toward($b, $a, 9)} hash
+  line {perp($a, $b, toward($a, $b, 11), 3)} {perp($a, $b, toward($b, $a, 11), 3)}
+  line {perp($a, $b, toward($a, $b, 11), -3)} {perp($a, $b, toward($b, $a, 11), -3)}
+def wedge $a $b: line {toward($a, $b, 11)} {toward($b, $a, 11)} wedge
+def hash $a $b: line {toward($a, $b, 11)} {toward($b, $a, 11)} hash
 def _arm $t $x:
-  single (0, 0) {polar((0, 0), 36, $t)}
-  atom $x at {polar((0, 0), 36, $t)}
+  single (0, 0) {polar((0, 0), 40, $t)}
+  atom $x at {polar((0, 0), 40, $t)}
 def _front $t $x:
-  wedge (0, 0) {polar((0, 0), 36, $t)}
-  atom $x at {polar((0, 0), 36, $t)}
+  wedge (0, 0) {polar((0, 0), 40, $t)}
+  atom $x at {polar((0, 0), 40, $t)}
 def _back $t $x:
-  hash (0, 0) {polar((0, 0), 36, $t)}
-  atom $x at {polar((0, 0), 36, $t)}
-def _pair: dot 1.2 at (-3, -12); dot 1.2 at (3, -12)
+  hash (0, 0) {polar((0, 0), 40, $t)}
+  atom $x at {polar((0, 0), 40, $t)}
+def _pair $t:
+  dot 1.2 at {perp((0, 0), polar((0, 0), 1, $t), polar((0, 0), 15, $t), 3)}
+  dot 1.2 at {perp((0, 0), polar((0, 0), 1, $t), polar((0, 0), 15, $t), -3)}
 def linear $c $x: atom $c; _arm 0 $x; _arm 180 $x
-def bent $c $x: atom $c; _arm 217.75 $x; _arm 322.25 $x; _pair
+def bent $c $x: atom $c; _arm 217.75 $x; _arm 322.25 $x; _pair 55; _pair 125
 def trigonal $c $x: atom $c; _arm 90 $x; _arm 210 $x; _arm 330 $x
-def pyramidal $c $x: atom $c; _arm 199.5 $x; _front 304.75 $x; _back 344.75 $x; _pair
+def pyramidal $c $x: atom $c; _arm 199.5 $x; _front 304.75 $x; _back 344.75 $x; _pair 90
 def tetrahedral $c $x: atom $c; _arm 90 $x; _arm 199.5 $x; _front 304.75 $x; _back 344.75 $x
 def bipyramid $c $x: atom $c; _arm 90 $x; _arm 270 $x; _arm 180 $x; _front 330 $x; _back 30 $x
 def octahedral $c $x: atom $c; _arm 90 $x; _arm 270 $x; _front 210 $x; _front 330 $x; _back 30 $x; _back 150 $x
@@ -67,10 +62,11 @@ def benzene:
   circle 13
 def yields $label: arrow (-22, 0) (22, 0) "$label"
 def equilibrium $label:
-  line (-22, -2) (22, -2) "$label"
+  line (-22, -2) (22, -2)
   line (22, -2) (16, -7)
   line (22, 2) (-22, 2)
   line (-22, 2) (-16, 7)
+  text "$label" at (0, -12) small
 `;
 
 /** Each part's ends are \`a\` (left) and \`b\` (right), 20 from its centre, to link with \`--\`. */
@@ -89,7 +85,7 @@ def inductor $label:
   repeat $i 0..3: arc 4 0 180 at ({$i * 8 - 12}, 0)
   text "$label" at (0, -12) small
   a = dot 0.75 at (-20, 0); b = dot 0.75 at (20, 0)
-def cell $label:
+def cell1 $label:
   line (-20, 0) (-2, 0); line (2, 0) (20, 0)
   line (-2, -10) (-2, 10); line (2, -5) (2, 5) thick
   text "$label" at (0, -17) small

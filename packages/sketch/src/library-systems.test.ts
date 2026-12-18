@@ -57,6 +57,12 @@ describe("the systems library's gallery", () => {
     expect(svg).toContain(">HTTPS</text>");
   });
 
+  it("links meet a client, cache or queue at its box: nothing drawn beside it moves the ports", () => {
+    const { scene } = drawn(WEB_APP);
+    for (const name of ["c", "k"]) expect(scene.items.filter((it) => it.name.startsWith(`${name}.`)).map((it) => it.shape.kind)).toEqual(["rect"]);
+    expect(drawn('use systems\nq = queue "Jobs"').scene.items.filter((it) => it.name.startsWith("q.")).length).toBe(1);
+  });
+
   it("a queue between an API and a worker, top down, in steps", () => {
     const { scene } = drawn(QUEUE);
     const y = ["net", "api", "q", "w", "db"].map((n) => centreOf(scene, n)[1]);
