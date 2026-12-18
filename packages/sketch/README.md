@@ -54,6 +54,8 @@ node packages/sketch/bin/sketch.ts draw request.sketch > request.svg
 import { SKETCH_HELP } from "@openmente/sketch";
 ```
 
+`SKETCH_BRIEF` is its core, about a fifth as long, for a model told in every turn that it may draw.
+
 The [gallery](gallery/index.html) shows sketches beside their pictures ([sources and SVGs](gallery/)). Run
 `pnpm --filter @openmente/sketch gallery` to write it again.
 

@@ -12,6 +12,7 @@ import { Verifier } from "./verify/verifier.ts";
 import { SessionPreparer } from "./session/prepare.ts";
 import { LessonQueue } from "./session/queue.ts";
 import { planBuildsFor } from "./planner/builds.ts";
+import { recoverInterruptedTurns } from "./api/tutor-turns.ts";
 import { planBuilder } from "./planner/run-build.ts";
 import { whyNotStudyable } from "./api/session.ts";
 import { SessionScheduler } from "./session/scheduler.ts";
@@ -69,6 +70,8 @@ const verifier = new Verifier();
 const art = new ArtLibrary(store.db, home);
 Assessments.recoverInterrupted(store);
 StandingExams.recoverInterrupted(store);
+// A tutor's turn the app was closed during is marked failed, so its page says so and offers it again (JB1).
+recoverInterruptedTurns(store);
 const preparer = new SessionPreparer({ store, streamer, verifier, art, home });
 // Lessons the learner queued (QU1): built one after another, picked up where they were left.
 // A goal's roadmap is built through it too (QP1).

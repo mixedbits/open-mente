@@ -11,7 +11,7 @@ import { sketchBlocks } from "./sketch.ts";
 export type SketchKind = "space" | "goal" | "lesson";
 
 /** Where a sketch was drawn: the space's or the goal's conversation (its reply), or the tutor in one of the goal's lessons. */
-export type SketchFrom = { kind: "space"; messageId: number } | { kind: "goal"; messageId: number } | { kind: "lesson"; sessionId: string | null; title: string | null };
+export type SketchFrom = { kind: "space"; messageId: number } | { kind: "goal"; messageId: number } | { kind: "lesson"; sessionId: string | null; title: string | null; messageId: number };
 
 /** A sketch in the Sketchbook: its block's lines, its title or words, when, where, and whether where it was drawn is still there to go to. */
 export interface SketchbookEntry {
@@ -127,20 +127,30 @@ const LINKED = `CASE k.kind
   ELSE EXISTS (SELECT 1 FROM sessions s WHERE s.id = k.session_id AND s.status = 'done') END`;
 
 function fromOf(r: Row): SketchFrom {
-  if (r.kind === "lesson") return { kind: "lesson", sessionId: r.session_id, title: r.lesson_title };
+  if (r.kind === "lesson") return { kind: "lesson", sessionId: r.session_id, title: r.lesson_title, messageId: r.message_id };
   return { kind: r.kind, messageId: r.message_id };
 }
 
-/** A goal's or research space's sketches, newest reply first and a reply's in its order: the newest 200, and how many older ones there are. */
-export function sketchbookOf(store: Store, goalId: string): { sketches: SketchbookEntry[]; older: number } {
+/** In one lesson's own Sketchbook (SK13), where a sketch is linked to its reply in that lesson's conversation, while it is there. */
+const LINKED_IN_LESSON = "EXISTS (SELECT 1 FROM tutor_messages m WHERE m.id = k.message_id AND m.ts = k.message_at AND m.session_id = k.session_id)";
+
+/**
+ * A goal's or research space's sketches, newest reply first and a reply's in its order: the newest 200, and how many
+ * older ones there are. With `sessionId`, only those its tutor drew in that lesson (SK13).
+ */
+export function sketchbookOf(store: Store, goalId: string, sessionId: string | null = null): { sketches: SketchbookEntry[]; older: number } {
   copyEarlierReplies(store, goalId);
+  const inLesson = sessionId !== null;
+  const where = inLesson ? "k.goal_id = ? AND k.kind = 'lesson' AND k.session_id = ?" : "k.goal_id = ?";
+  const params = inLesson ? [goalId, sessionId] : [goalId];
+  const linked = inLesson ? LINKED_IN_LESSON : LINKED;
   const rows = store.db.all<Row>(
-    `SELECT k.id, k.kind, k.message_id, k.message_at, k.session_id, k.lesson_title, k.name, k.block, ${LINKED} AS linked
-       FROM sketches k WHERE k.goal_id = ? ORDER BY k.message_at DESC, k.kind, k.message_id DESC, k.n LIMIT ?`,
-    goalId,
+    `SELECT k.id, k.kind, k.message_id, k.message_at, k.session_id, k.lesson_title, k.name, k.block, ${linked} AS linked
+       FROM sketches k WHERE ${where} ORDER BY k.message_at DESC, k.kind, k.message_id DESC, k.n LIMIT ?`,
+    ...params,
     SKETCHBOOK_LIMIT,
   );
-  const total = store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sketches WHERE goal_id = ?", goalId)!.n;
+  const total = store.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM sketches k WHERE ${where}`, ...params)!.n;
   const sketches = rows.map((r) => ({ id: r.id, block: r.block, name: r.name, at: r.message_at, from: fromOf(r), linked: r.linked === 1 }));
   return { sketches, older: total - sketches.length };
 }

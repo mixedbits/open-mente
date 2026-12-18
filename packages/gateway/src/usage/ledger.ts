@@ -105,9 +105,9 @@ export class UsageLedger {
     const price = await resolvePrice(r.provider, r.model, await this.#config(), this.#openrouter).catch(() => null);
     this.#db.run(
       `INSERT INTO model_calls (ts, purpose, feature, role, provider, model, input, output, cache_read, cache_write, duration_ms,
-         status, fallback, background, goal_id, session_id, cost_usd, price_source, pdf_pages, learner_id)
+         status, fallback, background, goal_id, session_id, cost_usd, price_source, pdf_pages, turn_id, learner_id)
        -- Whose call it was (D99): the goal's learner, or with no goal the learner being shown. Kept on the row: goals get deleted.
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT learner_id FROM goals WHERE id = ?), (SELECT id FROM learners WHERE current = 1)))`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT learner_id FROM goals WHERE id = ?), (SELECT id FROM learners WHERE current = 1)))`,
       ts,
       r.purpose ?? null,
       r.feature ?? null,
@@ -127,6 +127,7 @@ export class UsageLedger {
       price ? costOf(price, r) : null,
       price?.source ?? null,
       r.pdfPages ?? null,
+      r.turnId ?? null,
       r.goalId ?? null,
     );
   }

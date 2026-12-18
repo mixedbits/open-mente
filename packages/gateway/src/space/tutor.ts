@@ -372,7 +372,7 @@ function sketchLines(question: string | null): string[] {
 }
 
 /** What the learner asked, or what a selection alone asks. */
-const askedQuestion = (input: TutorInput) => input.question?.trim() || (input.explain ? "Explain this simply." : "What does this mean?");
+export const askedQuestion = (input: TutorInput) => input.question?.trim() || (input.explain ? "Explain this simply." : "What does this mean?");
 
 /** The provider said the prompt is longer than the model reads. */
 function tooLong(err: unknown): boolean {
@@ -634,6 +634,18 @@ function saveChange(store: Store, goal: Goal, messageId: number, data: Data, cha
   return message(store.db.get<Row>(MESSAGE_ROW, messageId, goal.id)!);
 }
 
+/** A change a reply offered that can still be made: refused when there is none, or it is made or being made already. */
+export function offeredChange(store: Store, goal: Goal, messageId: number): ConversationChange {
+  const { change } = replyChange(store, goal, messageId);
+  refuseTaken(change);
+  return change;
+}
+
+function refuseTaken(change: ConversationChange): void {
+  if (change.made) throw new StateError("conflict", "This change was made already.");
+  if (change.making) throw new StateError("conflict", "This change is being made already.");
+}
+
 /**
  * Make the change a reply offered (RT6), as priced beside it. The reply keeps what it did. The offer is claimed before
  * the call, so a second click (another window) is refused and only one is spent; one already made is refused too.
@@ -641,8 +653,7 @@ function saveChange(store: Store, goal: Goal, messageId: number, data: Data, cha
 export async function makeOfferedChange(deps: ChangeDeps, store: Store, goal: Goal, messageId: number, priced: PricedChange): Promise<SpaceMessage> {
   const claimed = store.db.tx(() => {
     const { data, change } = replyChange(store, goal, messageId);
-    if (change.made) throw new StateError("conflict", "This change was made already.");
-    if (change.making) throw new StateError("conflict", "This change is being made already.");
+    refuseTaken(change);
     saveChange(store, goal, messageId, data, { ...change, making: true });
     return { data, change };
   });

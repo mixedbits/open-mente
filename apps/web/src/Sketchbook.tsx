@@ -130,8 +130,8 @@ function focusInPanel(list: HTMLElement | null, id: number | null) {
   heading?.focus();
 }
 
-/** The Sketchbook tab: read when it is opened, so a sketch just drawn is in it. */
-export function Sketchbook({ slug, linkTo }: { slug: string; linkTo: ListProps["linkTo"] }) {
+/** The Sketchbook tab: read when it is opened, so a sketch just drawn is in it. With `sessionId`, one lesson's sketches (SK13). */
+export function Sketchbook({ slug, sessionId, linkTo }: { slug: string; sessionId?: string; linkTo: ListProps["linkTo"] }) {
   const [book, setBook] = useState<Book | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ entry: DrawnEntry; opener: HTMLElement } | null>(null);
@@ -143,13 +143,13 @@ export function Sketchbook({ slug, linkTo }: { slug: string; linkTo: ListProps["
   useEffect(() => {
     let live = true;
     api
-      .getSketchbook(slug)
+      .getSketchbook(slug, sessionId)
       .then((b) => live && setBook(b))
       .catch((e: Error) => live && setError(e.message));
     return () => {
       live = false;
     };
-  }, [slug]);
+  }, [slug, sessionId]);
   useEffect(() => {
     if (focusNext.current === undefined) return;
     focusInPanel(panel.current, focusNext.current);
@@ -160,7 +160,7 @@ export function Sketchbook({ slug, linkTo }: { slug: string; linkTo: ListProps["
     setError(null);
     setStatus("");
     try {
-      const calls = { remove: (id: number) => api.removeFromSketchbook(slug, id), read: () => api.getSketchbook(slug) };
+      const calls = { remove: (id: number) => api.removeFromSketchbook(slug, id), read: () => api.getSketchbook(slug, sessionId) };
       const { book: again, focus } = await removeAndReread(list.map((s) => s.id), entry.id, calls);
       focusNext.current = focus;
       setStatus("Removed");

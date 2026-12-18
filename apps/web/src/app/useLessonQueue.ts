@@ -10,6 +10,8 @@ import { readDismissals, writeDismissals, type Dismissals } from "./dismissals.t
  */
 export function useLessonQueue(loading: boolean) {
   const [queue, setQueue] = useState<api.LessonQueueView | null>(null);
+  /** The goals a tutor's turn is under way in (JB1), as the queue's own read says. */
+  const [tutorsAtWork, setTutorsAtWork] = useState<api.TutorAtWork[]>([]);
   const queued = queue?.items.length ?? 0;
   // Kept on this computer: a toast dismissed doesn't come back when the app is opened again (until its item changes).
   const [queueDismissed, setQueueDismissed] = useState<Dismissals>(() => readDismissals());
@@ -28,14 +30,18 @@ export function useLessonQueue(loading: boolean) {
     const n = ++queueReads.current;
     return api
       .getLessonQueue()
-      .then((q) => n === queueReads.current && takeQueue(q))
+      .then((q) => {
+        if (n !== queueReads.current) return;
+        setTutorsAtWork(q.turns ?? []);
+        takeQueue(q);
+      })
       .catch(() => {});
   };
   const queueChanged = (q: api.LessonQueueView) => {
     queueReads.current++;
     takeQueue(q);
   };
-  const queueBusy = !!queue?.items.some((i) => i.state === "waiting" || i.state === "building");
+  const queueBusy = !!queue?.items.some((i) => i.state === "waiting" || i.state === "building") || tutorsAtWork.length > 0;
   useEffect(() => {
     if (loading) return;
     void readQueue();
@@ -55,7 +61,7 @@ export function useLessonQueue(loading: boolean) {
       return next;
     });
   const showOutput = (id: string) => setOutputsOpen((open) => new Set(open).add(id));
-  return { queue, queued, dismissQueued, showQueued, readQueue, queueChanged, queueToast, outputsOpen, toggleOutput, showOutput };
+  return { queue, queued, tutorsAtWork, dismissQueued, showQueued, readQueue, queueChanged, queueToast, outputsOpen, toggleOutput, showOutput };
 }
 
 export type LessonQueueState = ReturnType<typeof useLessonQueue>;

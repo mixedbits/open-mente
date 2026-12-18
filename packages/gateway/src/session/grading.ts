@@ -3,6 +3,7 @@ import type { Goal } from "../state/store.ts";
 import { atMost, optionalText, text, validItems } from "../lenient.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { GEOMETRY_HELP } from "../draw/geometry.ts";
+import { SKETCH_RULE } from "../draw/sketch.ts";
 import { DRAW_GRAPH_RULE, DRAW_VECTORS_RULE, MAKE_WORKSHEET_RULE, onTopicRule, SHOW_ARTWORKS_RULE, SUGGEST_GOALS_RULE } from "./suggested.ts";
 import { aboutLearnerLine } from "../learner/about.ts";
 import { audienceLines, bandOf } from "../learner/band.ts";
@@ -160,6 +161,8 @@ export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSumm
     SHOW_ARTWORKS_RULE,
     DRAW_VECTORS_RULE,
     DRAW_GRAPH_RULE,
+    // It may draw a sketch, also unasked, when a picture helps (SK13).
+    SKETCH_RULE,
     skills.geometry ? GEOMETRY_HELP : null,
     skills.worksheet ? MAKE_WORKSHEET_RULE : null,
     integrity || null,

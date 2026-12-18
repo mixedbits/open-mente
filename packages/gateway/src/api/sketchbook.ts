@@ -5,7 +5,8 @@ import { HttpError, sendJson } from "./http.ts";
 
 /**
  * The Sketchbook (SK8, SK10). `GET /api/goals/:id/sketches`: the sketches the tutors drew for a goal or a research
- * space, newest first (the newest 200, and how many older ones there are). `DELETE /api/goals/:id/sketches/:n`: take
+ * space, newest first (the newest 200, and how many older ones there are); with `?session=`, those a lesson's tutor
+ * drew in that lesson (SK13). `DELETE /api/goals/:id/sketches/:n`: take
  * one out. No model, and the conversations are left as they are.
  */
 export async function handleSketchbook(deps: { store?: Store }, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
@@ -20,7 +21,9 @@ export async function handleSketchbook(deps: { store?: Store }, req: IncomingMes
   try {
     const goal = store.getGoal((all ?? one)![1]!);
     if (listing) {
-      sendJson(res, 200, sketchbookOf(store, goal.id));
+      // `?session=<id>`: one lesson's own Sketchbook (SK13).
+      const session = new URL(req.url ?? "", "http://local").searchParams.get("session");
+      sendJson(res, 200, sketchbookOf(store, goal.id, session));
       return true;
     }
     if (!removeSketch(store, goal.id, Number(one![2]))) throw new HttpError(404, "not_found", "That sketch isn't in this sketchbook.");

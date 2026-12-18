@@ -85,6 +85,7 @@ export function App() {
         onHome={() => setView("home")}
         home={view === "home"}
         queued={lessonQueue.queued}
+        tutorsAtWork={lessonQueue.tutorsAtWork}
       >
         {toasts(app, actions)}
         <div className="page">

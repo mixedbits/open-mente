@@ -319,6 +319,7 @@ describe("Stop", () => {
       .catch(() => null);
     await started;
     stop.abort();
+    await post(`/api/sessions/${id}/ask/stop`, {});
     await pending;
     await new Promise((r) => setTimeout(r, 30));
     release();
@@ -327,6 +328,94 @@ describe("Stop", () => {
     expect(lessonOf(id)).toEqual(LESSON);
     expect(store.tutorMessages(id)).toEqual([]);
     expect(lessonVersions(store.db, id)).toEqual([]);
+  });
+});
+
+/** The events a stream sent, by name, in order. */
+const eventsOf = (sse: string) => [...sse.matchAll(/event: (\w+)\n/g)].map((m) => m[1]);
+const ANOTHER = { op: "example", problem: "Differentiate (3x+1)^2.", steps: "2(3x+1) times 3.", answer: "6*(3*x+1)", check: "diff((3*x+1)**2, x)", variables: ["x"] };
+const turnOf = async (id: string) => (await (await fetch(`${base}/api/sessions/${id}/ask/turn`)).json()).turn;
+
+describe("a turn is the gateway's, not the page's (JB1)", () => {
+  it("the page left while the change is proved: the change is still made and kept, and coming back follows it to the end", async () => {
+    const id = startedLesson();
+    let release!: () => void;
+    holdChecker = new Promise((r) => (release = r));
+    const started = new Promise<void>((r) => (checkerStarted = r));
+    replies = [`Added one.\n${fence({ summary: "Another worked example", ops: [ANOTHER] })}`];
+    const leave = new AbortController();
+    const pending = post(`/api/sessions/${id}/ask`, { question: "add another worked example" }, leave.signal)
+      .then((r) => r.text())
+      .catch(() => null);
+    await started;
+    leave.abort();
+    await pending;
+
+    // Back on the page: the turn is under way, making its change.
+    const turn = await turnOf(id);
+    expect(turn).toMatchObject({ state: "running", kind: "reply", asked: "add another worked example", changing: true, error: null });
+    const following = fetch(`${base}/api/sessions/${id}/ask/turns/${turn.id}`).then((r) => r.text());
+    await new Promise((r) => setTimeout(r, 20));
+    release();
+    const events = eventsOf(await following);
+    // What came before is sent again, then the rest.
+    expect(events[0]).toBe("turn");
+    expect(events).toContain("changing");
+    expect(events.slice(-2)).toEqual(["change", "done"]);
+    expect(lessonOf(id).workedExamples).toHaveLength(2);
+    expect(store.tutorMessages(id).map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(lessonVersions(store.db, id).map((v) => v.kind)).toEqual(["built", "change"]);
+    // Ended well: nothing to show when the page comes back again.
+    expect(await turnOf(id)).toBeNull();
+  });
+
+  it("a second question waits for the first, then reads the lesson as the first changed it", async () => {
+    const id = startedLesson();
+    let release!: () => void;
+    holdChecker = new Promise((r) => (release = r));
+    const started = new Promise<void>((r) => (checkerStarted = r));
+    replies = [
+      `Added one.\n${fence({ summary: "Another worked example", ops: [ANOTHER] })}`,
+      `Shorter.\n${fence({ summary: "History shortened", ops: [{ op: "edit", part: "s2.body", find: ", long before it had a name", replace: "" }] })}`,
+    ];
+    const first = post(`/api/sessions/${id}/ask`, { question: "add another worked example" }).then((r) => r.text());
+    await started;
+    const second = post(`/api/sessions/${id}/ask`, { question: "shorten the history" }).then((r) => r.text());
+    await new Promise((r) => setTimeout(r, 30));
+    // The second hasn't asked the model yet.
+    expect(systems).toHaveLength(1);
+    release();
+    const [, waited] = await Promise.all([first, second]);
+    expect(eventsOf(waited)).toContain("queued");
+    expect(eventsOf(waited).at(-1)).toBe("done");
+    // It was given the lesson with the first's example in it, and its change was made on that lesson (still the same when kept).
+    expect(systems.at(-1)).toContain("Differentiate (3x+1)^2.");
+    expect(lessonOf(id).workedExamples).toHaveLength(2);
+    expect(lessonOf(id).sections[1]!.body).toBe("Leibniz wrote the rule in a letter in 1676.");
+    expect(lessonVersions(store.db, id).map((v) => v.kind)).toEqual(["built", "change", "change"]);
+  });
+
+  it("a turn that failed is said when the page comes back, with what it spent, until the next question", async () => {
+    const id = startedLesson();
+    // The tutor's model fails: a reply that can't be written.
+    const failing: Streamer = {
+      streamSimple: () =>
+        (async function* (): AsyncGenerator<StreamEvent> {
+          yield { type: "error", reason: "error", error: { errorMessage: "overloaded" } } as unknown as StreamEvent;
+        })(),
+    };
+    await new Promise((r) => server.close(r));
+    const resolve = async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" });
+    server = createGateway({ home, store, streamer: failing, preparer: new SessionPreparer({ store, streamer: failing, home, resolve }), ledger, verifier });
+    base = `http://127.0.0.1:${await listen(server, 0)}`;
+    const sse = await (await post(`/api/sessions/${id}/ask`, { question: "add another worked example" })).text();
+    expect(eventsOf(sse).at(-1)).toBe("error");
+    await ledger.flush();
+    const turn = await turnOf(id);
+    expect(turn).toMatchObject({ state: "failed", asked: "add another worked example" });
+    expect(turn.error).toBeTruthy();
+    expect(turn.spent.calls).toBeGreaterThan(0);
+    expect(store.tutorMessages(id)).toEqual([]);
   });
 });
 

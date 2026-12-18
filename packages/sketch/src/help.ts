@@ -18,3 +18,16 @@ export const SKETCH_HELP =
   "3D (x right, y back, z up; each solid placed by its centre with `at (x, y, z)`): `box w d h` · `sphere r` · `cylinder r h` · `cone r h` · `plane w d` · `extrude h (x, y) (x, y) …` (an outline raised h) · `mesh (x, y, z) … faces (0, 1, 2) …`; add a colour, a label, `opacity 0.5`, `axis x` or `axis y` (which way a cylinder, cone, extrusion or plane points). A solid isn't named: write `box 20 20 20 at (0, 0, 10)`, not `b = box …`. `label \"Apex\" at (x, y, z)` labels a point. The learner turns the picture by dragging; `view 3d iso` gives an isometric camera, `camera 30 20` turns and tilts it (degrees), `orbit 8s` takes it once round. `views front top right iso` draws it as a technical drawing instead, hidden edges dashed (views draw no labels). " +
   "Libraries of defs, each given a label (`db = database \"Orders\"`): `use systems` (client, server, service, database, queue, cache, balancer, user, cloud) · `use chemistry` (atom; bonds between two points: single, double, triple, wedge, hash; shapes given the centre and outer atoms, as `tetrahedral \"C\" \"H\"`: linear, bent (two lone pairs, as water), trigonal, pyramidal, tetrahedral, bipyramid, octahedral; a ring: benzene; arrows: yields, equilibrium) · `use circuits` (resistor, capacitor, inductor, cell1, battery, lamp, switch, ammeter, voltmeter, diode, ground, with ends `.a` and `.b` 20 either side, wired with `--` via a corner or junction) · `use biology` (cell, nucleus, mitochondrion, membrane, neuron, dna; mitosis: interphase, prophase, metaphase, anaphase, telophase; food webs: producer, consumer, decomposer). " +
   "Keep it simple and clear: a few labelled shapes are worth more than detail. Labels are plain text (up to 80 characters). At most 300 shapes, 60 motions and 30 seconds of motion a step. A line the app can't read is left out.";
+
+/**
+ * The language's core, short (SK13): for a model told in every turn that it may draw, where the whole of
+ * `SKETCH_HELP` would cost too much to send each time. Everything in it is in the whole help too.
+ */
+export const SKETCH_BRIEF =
+  'To draw, write a fenced block with the language "sketch", on lines of its own, where the picture goes. Example:\n' +
+  '```sketch\ntitle: A request\nalt: A user sends a request to an API, which reads a database.\nuser = circle "User"\napi = rect "API" fill blue\ndb = rect "Database"\nuser -> api "HTTPS"\napi -> db\nstep: The request travels\nflow user -> api -> db\n```\n' +
+  'One statement a line. Shapes, named with `name =`: `rect "Label"` and `circle "Label"` (sized to their label), `ellipse rx ry`, `dot`, `text "words"`, `arrow (x, y) (x, y)`; add a colour (blue, red, green, orange, purple, teal, gray, yellow), `fill`, `dashed`, `round`. ' +
+  "Place them by relation, not coordinates: `row a b c`, `column a b c`, `b right of a` (also `left of`, `above`, `below`), `grid 3 a b c d e f`, `ring a b c d`. " +
+  'Links: `a -> b`, `a --> b` (dashed), `a <-> b`, `a -- b`, a label in quotes after it; linked shapes with no place are laid out for you (`layout tree` for a tree). ' +
+  "Motion, in steps the learner moves through: `step: caption`, then `draw a`, `fade in a`, `highlight a`, `flow a -> b`, `move a to b`. " +
+  "Always write `title:` and `alt:` (one sentence saying what it shows). A few labelled shapes are worth more than detail.";

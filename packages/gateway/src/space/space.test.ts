@@ -498,11 +498,11 @@ describe("research spaces (RS1)", () => {
     expect(turn.reply.sentences![0]).toMatchObject({ sourceId, where: "3 Positional Encoding" });
     expect(prompts).toHaveLength(1); // one model call
 
-    // Over the wire: sentence events, then the two saved turns.
+    // Over the wire: the turn's id (JB1), sentence events, then the two saved turns.
     replies.push(REPLY);
     const res = await post(`/api/goals/${slug}/space/tutor`, { question: "What does it say about positional encoding, once more?", stream: true });
     expect(res.headers.get("content-type")).toMatch(/text\/event-stream/);
-    const events = [...(await res.text()).matchAll(/event: (\w+)\ndata: (.*)\n/g)].map((m) => ({ event: m[1]!, data: JSON.parse(m[2]!) }));
+    const events = [...(await res.text()).matchAll(/event: (\w+)\ndata: (.*)\n/g)].map((m) => ({ event: m[1]!, data: JSON.parse(m[2]!) })).filter((e) => e.event !== "turn");
     expect(events.map((e) => e.event)).toEqual(["sentence", "sentence", "done"]);
     expect(events[0]!.data.sentence).toMatchObject({ text: "It explains positional encoding at length.", sourceId });
     expect(events[2]!.data.messages.map((m: { role: string }) => m.role)).toEqual(["user", "tutor"]);
@@ -522,12 +522,13 @@ describe("research spaces (RS1)", () => {
     expect(await failed.text()).toMatch(/event: error\ndata: \{"message":/);
     expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM space_messages")!.n).toBe(count);
 
-    // Stop (TS1): the request is dropped after a sentence has shown; the model call stops, and neither turn is saved.
+    // Stop (TS1): pressed after a sentence has shown (the request dropped, and Stop said to the gateway, JB1); the model call stops, and neither turn is saved.
     replies.push("__hang__");
     const stop = new AbortController();
     const stopped = post(`/api/goals/${slug}/space/tutor`, { question: "Will this be stopped?", stream: true }, stop.signal).then((r) => r.text()).catch(() => null);
     await vi.waitFor(() => expect(log).toContain("started"));
     stop.abort();
+    await post(`/api/goals/${slug}/space/tutor/stop`, {});
     await stopped;
     await vi.waitFor(() => expect(log).toContain("stopped"));
     await new Promise((r) => setTimeout(r, 30));
