@@ -1,6 +1,8 @@
-import { homedir } from "node:os";
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { Worker } from "node:worker_threads";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 
 export class VerifierError extends Error {
   readonly kind: "timeout" | "crashed" | "unavailable" | "python";
@@ -11,134 +13,127 @@ export class VerifierError extends Error {
 }
 
 export interface VerifierOptions {
-  /** Pyodide core files. The desktop app ships them; in dev the npm package finds its own. */
-  indexURL?: string | null;
-  /** Where wheels (sympy, mpmath) are read from / downloaded to once. */
-  packageCacheDir?: string;
-  /** First start downloads SymPy if it isn't cached yet. */
+  /** The built checker: its program, `checker.cwasm` and `lib/` (packages/checker/dist; the desktop app ships them). */
+  checkerDir?: string;
+  /** The checker's program, when it isn't in checkerDir (the desktop app ships it beside the gateway). */
+  checkerBin?: string;
   startTimeoutMs?: number;
 }
 
-interface Pending {
-  resolve: (v: unknown) => void;
-  reject: (e: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
+type CheckerFn = "om_check" | "om_grade" | "om_run_code" | "om_check_quantity" | "om_grade_quantity" | "om_balance" | "om_grade_balance";
+
+/** One line from the checker: a job's value, a Python error, or a job it stopped (out of time, or a trap). */
+interface Answer {
+  ready?: boolean;
+  value?: unknown;
+  error?: string;
+  failed?: "timeout" | "crashed";
+  message?: string;
 }
 
-/** The worker module, resolved so it works under Node (file URL) and in a Bun-compiled binary. */
-function workerEntry(): string | URL {
-  // `bun build --compile` embeds extra entrypoints by their path relative to the entrypoints'
-  // common root (src/), so the worker is "./verify/worker.ts" inside the binary.
-  return "Bun" in globalThis && import.meta.url.includes("$bunfs") ? "./verify/worker.ts" : new URL("./worker.ts", import.meta.url);
+/** How much longer than a job's own time the checker gets before it is thought stuck and stopped. */
+const STUCK_AFTER_MS = 5_000;
+
+/** Where `pnpm --filter @openmente/checker build` puts the checker, from this file in the repository. */
+function devCheckerDir(): string {
+  return fileURLToPath(new URL("../../../checker/dist/", import.meta.url));
+}
+
+function programName(): string {
+  return process.platform === "win32" ? "openmente-checker.exe" : "openmente-checker";
 }
 
 /**
- * Runs Python (SymPy) checks in a worker thread, one job at a time, with a hard timeout per job.
- * A timed-out or crashed worker is terminated and transparently respawned for the next job.
+ * Runs the math checker's Python (CPython for WASI with SymPy, under wasmtime) in the checker program, one job
+ * at a time. The program runs each job in a fresh WebAssembly instance and stops one that runs past its time; a
+ * checker that stops answering is ended and started again for the next job.
  */
 export class Verifier {
-  #worker: Worker | null = null;
+  #child: ChildProcessWithoutNullStreams | null = null;
   #ready: Promise<void> | null = null;
-  #pending = new Map<number, Pending>();
+  #waiting: ((answer: Answer) => void) | null = null;
   #queue: Promise<unknown> = Promise.resolve();
-  #nextId = 1;
-  readonly #opts: Required<VerifierOptions>;
+  readonly #dir: string;
+  readonly #bin: string;
+  readonly #startTimeoutMs: number;
 
   constructor(opts: VerifierOptions = {}) {
-    this.#opts = {
-      indexURL: opts.indexURL ?? process.env.OPENMENTE_PYODIDE_DIR ?? null,
-      packageCacheDir:
-        opts.packageCacheDir ?? process.env.OPENMENTE_PYODIDE_CACHE ?? join(process.env.OPENMENTE_HOME || join(homedir(), ".openmente"), "cache", "pyodide"),
-      startTimeoutMs: opts.startTimeoutMs ?? 120_000,
-    };
+    this.#dir = opts.checkerDir ?? process.env.OPENMENTE_CHECKER_DIR ?? devCheckerDir();
+    this.#bin = opts.checkerBin ?? process.env.OPENMENTE_CHECKER ?? join(this.#dir, programName());
+    this.#startTimeoutMs = opts.startTimeoutMs ?? 30_000;
   }
 
   private start(): Promise<void> {
     if (this.#ready) return this.#ready;
-    let worker: Worker;
-    try {
-      worker = new Worker(workerEntry(), {
-        workerData: { indexURL: this.#opts.indexURL, packageCacheDir: this.#opts.packageCacheDir },
-        env: {}, // no API keys or other secrets inside the sandbox
-        resourceLimits: { maxOldGenerationSizeMb: 512 },
-      });
-    } catch (err) {
-      return Promise.reject(new VerifierError("unavailable", `The math checker couldn't start: ${(err as Error).message}`));
+    const cwasm = join(this.#dir, "checker.cwasm");
+    if (!existsSync(this.#bin) || !existsSync(cwasm)) {
+      return Promise.reject(new VerifierError("unavailable", `The math checker isn't built (${this.#dir}): run pnpm --filter @openmente/checker build.`));
     }
-    this.#worker = worker;
+    // No environment: no API keys or other secrets reach the checker.
+    const child = spawn(this.#bin, ["serve", cwasm, join(this.#dir, "lib")], { env: {}, stdio: ["pipe", "pipe", "pipe"] });
+    this.#child = child;
+    child.stderr.resume();
+    // A checker that died is told by its exit; writing to it meanwhile must not throw here.
+    child.stdin.on("error", () => {});
+    createInterface({ input: child.stdout }).on("line", (line) => this.answered(line));
+    child.on("error", (err) => this.stop(new VerifierError("unavailable", `The math checker couldn't start: ${err.message}`)));
+    child.on("exit", () => {
+      if (this.#child === child) this.stop(new VerifierError("crashed", "The math checker stopped."));
+    });
     this.#ready = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.reset();
-        reject(new VerifierError("unavailable", "The math checker took too long to start."));
-      }, this.#opts.startTimeoutMs);
-      worker.on("message", (m: { kind: string; id?: number; value?: unknown; message?: string }) => {
-        if (m.kind === "ready") {
-          clearTimeout(timer);
-          resolve();
-        } else if (m.kind === "fatal") {
-          clearTimeout(timer);
-          this.reset();
-          reject(new VerifierError("unavailable", `The math checker couldn't start: ${m.message}`));
-        } else if (m.id !== undefined) {
-          const p = this.#pending.get(m.id);
-          if (!p) return;
-          this.#pending.delete(m.id);
-          clearTimeout(p.timer);
-          if (m.kind === "result") p.resolve(m.value);
-          else p.reject(new VerifierError("python", m.message ?? "Python error"));
-        }
-      });
-      worker.on("error", (err) => {
+      const timer = setTimeout(() => this.stop(new VerifierError("unavailable", "The math checker took too long to start.")), this.#startTimeoutMs);
+      this.#waiting = (answer) => {
         clearTimeout(timer);
-        this.failAll(new VerifierError("crashed", `The math checker crashed: ${err.message}`));
-        this.reset();
-        reject(err);
-      });
-      worker.on("exit", () => {
-        if (this.#worker === worker) {
-          this.failAll(new VerifierError("crashed", "The math checker stopped."));
-          this.reset();
-        }
-      });
+        if (answer.ready) resolve();
+        else reject(new VerifierError("unavailable", answer.message ?? "The math checker couldn't start."));
+      };
     });
     return this.#ready;
   }
 
-  private failAll(err: Error) {
-    for (const p of this.#pending.values()) {
-      clearTimeout(p.timer);
-      p.reject(err);
+  private answered(line: string) {
+    const waiting = this.#waiting;
+    this.#waiting = null;
+    if (!waiting) return;
+    let answer: Answer;
+    try {
+      answer = JSON.parse(line) as Answer;
+    } catch {
+      answer = { failed: "crashed", message: "The math checker's answer couldn't be read." };
     }
-    this.#pending.clear();
+    waiting(answer);
   }
 
-  private reset() {
-    const w = this.#worker;
-    this.#worker = null;
+  /** Ends the checker; the job waiting on it, if any, gets the error. The next job starts a new one. */
+  private stop(err: VerifierError) {
+    const child = this.#child;
+    const waiting = this.#waiting;
+    this.#child = null;
     this.#ready = null;
-    if (w) void w.terminate();
+    this.#waiting = null;
+    child?.kill();
+    waiting?.({ failed: err.kind === "timeout" ? "timeout" : "crashed", message: err.message });
   }
 
-  /** Call a prelude function (`om_check`, `om_grade`, `om_run_code`) with JSON arguments. */
-  call<T>(
-    fn: "om_check" | "om_grade" | "om_run_code" | "om_check_quantity" | "om_grade_quantity" | "om_balance" | "om_grade_balance",
-    args: unknown[],
-    timeoutMs = 10_000,
-  ): Promise<T> {
-    // Serialize: Pyodide is single-threaded, and a timeout must only kill its own job.
+  private runJob<T>(fn: CheckerFn, args: unknown[], timeoutMs: number): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const stuck = setTimeout(() => this.stop(new VerifierError("timeout", tookTooLong(timeoutMs))), timeoutMs + STUCK_AFTER_MS);
+      this.#waiting = (answer) => {
+        clearTimeout(stuck);
+        const failure = answerFailure(answer, timeoutMs);
+        if (failure) reject(failure);
+        else resolve(answer.value as T);
+      };
+      this.#child!.stdin.write(`${JSON.stringify({ timeoutMs, job: JSON.stringify({ fn, args }) })}\n`);
+    });
+  }
+
+  /** Call a checker function (`om_check`, `om_grade`, `om_run_code`, …) with JSON arguments. */
+  call<T>(fn: CheckerFn, args: unknown[], timeoutMs = 10_000): Promise<T> {
+    // One job at a time: the checker answers in order, and a stuck job must only fail itself.
     const run = async (): Promise<T> => {
       await this.start();
-      const worker = this.#worker!;
-      const id = this.#nextId++;
-      return new Promise<T>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          this.#pending.delete(id);
-          this.reset();
-          reject(new VerifierError("timeout", `Took longer than ${Math.round(timeoutMs / 1000)}s.`));
-        }, timeoutMs);
-        this.#pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
-        worker.postMessage({ id, fn, args });
-      });
+      return this.runJob<T>(fn, args, timeoutMs);
     };
     const result = this.#queue.then(run, run);
     this.#queue = result.catch(() => undefined);
@@ -146,10 +141,21 @@ export class Verifier {
   }
 
   async close(): Promise<void> {
-    this.failAll(new VerifierError("crashed", "Verifier closed."));
-    const w = this.#worker;
-    this.#worker = null;
-    this.#ready = null;
-    if (w) await w.terminate();
+    this.stop(new VerifierError("crashed", "Verifier closed."));
   }
+}
+
+function tookTooLong(timeoutMs: number): string {
+  return `Took longer than ${Math.round(timeoutMs / 1000)}s.`;
+}
+
+function answerFailure(answer: Answer, timeoutMs: number): VerifierError | null {
+  if (answer.failed === "timeout") return new VerifierError("timeout", tookTooLong(timeoutMs));
+  if (answer.failed) return new VerifierError("crashed", `The math checker stopped a job: ${firstLine(answer.message)}`);
+  if (answer.error !== undefined) return new VerifierError("python", answer.error);
+  return null;
+}
+
+function firstLine(text: string | undefined): string {
+  return (text ?? "").split("\n")[0] ?? "";
 }

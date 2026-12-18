@@ -37,11 +37,13 @@
       "icons/icon.ico"
     ],
     "externalBin": [
-      "binaries/openmente-gateway"
+      "binaries/openmente-gateway",
+      "binaries/openmente-checker"
     ],
     "resources": {
       "../../web/dist/": "web/",
-      "pyodide/": "pyodide/",
+      "../../../packages/checker/dist/lib/": "checker/lib/",
+      "../../../packages/checker/dist/checker.cwasm": "checker/checker.cwasm",
       "../../../packages/gateway/fonts/": "fonts/"
     },
     "macOS": {

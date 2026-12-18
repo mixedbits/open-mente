@@ -66,7 +66,7 @@ const streamer = createStreamer();
 const openrouterPrices = new OpenRouterPrices();
 const ledger = new UsageLedger(store.db, { config: () => loadConfig(home), openrouter: openrouterPrices });
 setUsageRecorder(ledger.recorder);
-// Started lazily on first use: Pyodide + SymPy take a second or two to load.
+// Started lazily on first use: the checker program (Python and SymPy in WebAssembly, packages/checker).
 const verifier = new Verifier();
 // Museum public-domain artworks and the learner's own images (visual-art pack).
 const art = new ArtLibrary(store.db, home);

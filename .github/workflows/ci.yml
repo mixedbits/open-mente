@@ -18,7 +18,16 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
+      # The math checker (packages/checker): a Rust program, and Python to build its snapshot.
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/checker
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
       - run: pnpm install --frozen-lockfile
+      - run: node packages/checker/build.mjs
       - run: pnpm --filter @openmente/gateway --filter @openmente/web --filter @openmente/sketch typecheck
       - run: pnpm --filter @openmente/gateway --filter @openmente/web --filter @openmente/sketch test
       - run: pnpm --filter @openmente/web build
@@ -35,7 +44,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/desktop/src-tauri
+          workspaces: |
+            apps/desktop/src-tauri
+            packages/checker
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
       - run: pnpm install --frozen-lockfile
       # tauri-build requires the sidecar binary to exist before Rust compiles.
       - run: pnpm --filter @openmente/desktop prepare-bundle

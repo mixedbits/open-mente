@@ -1,8 +1,10 @@
-/**
- * Science helpers for the verifier's Python: quantities with units (sympy.physics.units),
- * molar masses, and chemical equation balancing. Loaded before the sandbox block in PRELUDE.
- */
-export const SCIENCE_PRELUDE = String.raw`
+"""
+Science helpers for the checker: quantities with units (sympy.physics.units), molar masses, and chemical
+equation balancing.
+"""
+import math
+import sympy as sp
+from checks import parse_expr, _NS, _TRANSFORMS, _answer_side
 import re as _re
 from functools import reduce as _reduce
 import sympy.physics.units as _u
@@ -293,4 +295,3 @@ def om_grade_balance(reactants, products, response):
             return {"correct": True, "score": 1, "feedback": "Balanced."}
         return {"correct": True, "score": 1, "feedback": f"Balanced. The simplest form is {', '.join(map(str, want))}."}
     return {"correct": False, "score": 0, "feedback": "Not balanced yet. Count each element on both sides."}
-`;

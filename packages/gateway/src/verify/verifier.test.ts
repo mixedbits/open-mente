@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { Verifier, VerifierError } from "./verifier.ts";
 
-// One shared instance: Pyodide + SymPy take ~1–2 s to start (SymPy is cached after the first run).
+// One shared checker: its program starts in well under a second, and each job runs in a fresh instance.
 const v = new Verifier();
 afterAll(() => v.close());
 
@@ -9,7 +9,7 @@ type Check = { ok: boolean; reason: string | null };
 type Grade = { correct: boolean; parsed: string | null; feedback: string | null; unreadable?: boolean };
 type Run = { passed: number; total: number; error?: string; failures?: { test: string; error: string }[] };
 
-describe("verifier (Pyodide + SymPy)", { timeout: 180_000 }, () => {
+describe("verifier (Python + SymPy under wasmtime)", { timeout: 180_000 }, () => {
   it("verifies stated answers against an independent computation", async () => {
     expect(await v.call<Check>("om_check", ["numeric", "integrate(x**2, (x, 0, 3))", "9", [], 1e-9, 1e-9])).toMatchObject({ ok: true });
     expect(await v.call<Check>("om_check", ["numeric", "Rational(1, 3) + Rational(1, 6)", "0.5", [], 1e-9, 1e-9])).toMatchObject({ ok: true });

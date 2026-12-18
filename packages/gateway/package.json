@@ -6,7 +6,7 @@
   "type": "module",
   "main": "src/main.ts",
   "scripts": {
-    "dev": "OPENMENTE_PORT=18790 node --env-file-if-exists=../../.env.local --watch src/main.ts",
+    "dev": "node ../checker/build.mjs && OPENMENTE_PORT=18790 node --env-file-if-exists=../../.env.local --watch src/main.ts",
     "start": "node src/main.ts",
     "typecheck": "tsc -p .",
     "test": "vitest run",
@@ -26,7 +26,6 @@
     "linkedom": "^0.18.15",
     "mathjax-full": "3.2.2",
     "pdfkit": "0.21.0",
-    "pyodide": "314.0.8",
     "qrcode-generator": "1.4.4",
     "svg-to-pdfkit": "0.1.8",
     "ts-fsrs": "^6.0.1",

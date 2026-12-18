@@ -165,9 +165,8 @@ const newestSource = Math.max(
 if (!existsSync(webBuilt) || statSync(webBuilt).mtimeMs < newestSource) {
   execFileSync("pnpm", ["--filter", "@openmente/web", "build"], { cwd: root, stdio: "inherit" });
 }
-// Reuse the staged offline SymPy wheels if the desktop app has been built; else a shared cache.
-const staged = join(root, "apps", "desktop", "src-tauri", "pyodide");
-const pyCache = existsSync(join(staged, "pyodide-lock.json")) ? staged : join(root, "e2e", ".pyodide-cache");
+// The math checker the gateway runs (packages/checker/dist), built when missing or out of date.
+execFileSync(process.execPath, [join(root, "packages", "checker", "build.mjs")], { cwd: root, stdio: "inherit" });
 
 const log = (msg: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStart(4)}s] ${msg}`);
 
@@ -196,7 +195,6 @@ function startGateway(): Promise<{ proc: ChildProcess; url: string }> {
       // The pages this run saves are served from this computer, which a saved link otherwise never reads from (OV2).
       OPENMENTE_TEST_LOCAL_PAGES: "1",
       OPENMENTE_WEB_DIR: join(root, "apps", "web", "dist"),
-      OPENMENTE_PYODIDE_CACHE: pyCache,
       OPENMENTE_EXIT_ON_STDIN_CLOSE: "1",
       // No rest between the queue's builds: a learner's queue rests 5 s, a test doesn't need to.
       OPENMENTE_QUEUE_GAP_MS: "0",

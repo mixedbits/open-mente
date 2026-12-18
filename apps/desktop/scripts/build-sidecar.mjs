@@ -1,9 +1,11 @@
-// Compiles the gateway into a single Bun executable that Tauri bundles as a sidecar.
-// Tauri requires sidecar binaries to be suffixed with the Rust target triple.
+// Compiles the gateway into a single Bun executable that Tauri bundles as a sidecar, and builds the math checker
+// (packages/checker), whose program is bundled beside it. Tauri requires sidecar binaries to be suffixed with the
+// Rust target triple.
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildChecker } from "../../../packages/checker/build.mjs";
 
 const desktopDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = join(desktopDir, "..", "..");
@@ -35,9 +37,7 @@ execFileSync(
     "--minify",
     `--target=${bunTarget}`,
     join(repoRoot, "packages", "gateway", "src", "main.ts"),
-    // The math checker's worker is a second entrypoint; Bun embeds it in the same binary.
-    join(repoRoot, "packages", "gateway", "src", "verify", "worker.ts"),
-    // So is the worker that draws a worksheet's formulas (stopped when its time is up).
+    // The worker that draws a worksheet's formulas (stopped when its time is up).
     join(repoRoot, "packages", "gateway", "src", "worksheet", "math-worker.ts"),
     "--outfile",
     outfile,
@@ -45,3 +45,9 @@ execFileSync(
   { stdio: "inherit" },
 );
 console.log(`sidecar → ${outfile}`);
+
+// The checker is built for this computer, so a cross-build (TAURI_TARGET_TRIPLE set to another target) isn't supported.
+const checkerDist = buildChecker();
+const checkerOut = join(desktopDir, "src-tauri", "binaries", `openmente-checker-${triple}${ext}`);
+copyFileSync(join(checkerDist, `openmente-checker${ext}`), checkerOut);
+console.log(`checker → ${checkerOut}`);

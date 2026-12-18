@@ -140,7 +140,7 @@ flowchart TB
       library["Library and research spaces<br/>sources, saved pages, papers,<br/>notebooks"]
       sheets["Worksheets and drawings<br/>PDF laid out with PDFKit,<br/>formulas drawn by MathJax"]
       models["Model layer<br/>providers, roles, fallbacks,<br/>every call priced"]
-      verifier["Checker (Pyodide)<br/>Python and SymPy in a sandbox:<br/>proves answers, runs code"]
+      verifier["Checker (wasmtime)<br/>Python and SymPy in WebAssembly:<br/>proves answers, runs code"]
       state["State<br/>learners, goals, mastery,<br/>evidence, reviews"]
     end
 
@@ -200,6 +200,7 @@ flowchart TB
 | Path | What |
 |---|---|
 | `packages/gateway` | The long-lived gateway, in TypeScript. Runs on Node in dev; compiled to a single Bun binary for the desktop app. |
+| `packages/checker` | The math checker: Python and SymPy built for WebAssembly, run by a small Rust program on wasmtime, a fresh instance per check. |
 | `apps/web` | Web UI in React and Vite, served by the gateway. |
 | `apps/desktop` | Tauri v2 shell: starts the gateway as a sidecar, tray icon, launch at login. |
 | `e2e/` | The end-to-end run and the script that attaches its screenshots to a PR. |
@@ -208,7 +209,8 @@ flowchart TB
 
 ## Develop
 
-Requires Node 24.11+, pnpm, and a current Rust toolchain for the desktop app and its tests, which `pnpm test` runs.
+Requires Node 24.11+, pnpm, a current Rust toolchain and Python 3.10+. The math checker (`packages/checker`) is built
+with them the first time `pnpm dev` or the tests run.
 
 ```sh
 pnpm install
@@ -253,7 +255,8 @@ adds a Screenshots section to the PR description. UI pull requests should includ
 ### Gateway ↔ desktop contract
 
 The desktop app starts the gateway with `OPENMENTE_PORT=0`, `OPENMENTE_WEB_DIR=<bundled web UI>`,
-`OPENMENTE_EXIT_ON_STDIN_CLOSE=1`, and `OPENMENTE_PYODIDE_DIR` and `OPENMENTE_PYODIDE_CACHE`, which point at the bundled Python.
+`OPENMENTE_EXIT_ON_STDIN_CLOSE=1`, and `OPENMENTE_CHECKER` and `OPENMENTE_CHECKER_DIR`, which point at the bundled math
+checker's program and its files.
 The gateway prints `OPENMENTE_READY {"port":N,"version":"…"}` on stdout once, when it is listening, and the
 shell then loads `http://127.0.0.1:N`. Later it prints an `OPENMENTE_NOTIFY {"title":"…","body":"…"}` line for
 each reminder, which the shell shows as a notification.
