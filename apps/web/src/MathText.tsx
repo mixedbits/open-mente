@@ -3,6 +3,7 @@ import "katex/dist/katex.min.css";
 import { createContext, Fragment, lazy, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
 import { closesAt, mathEnd, mathParts, plainDollars } from "./inlineMath.ts";
 import { MovingFigure, type FigureDrawing, type Movable } from "./MovingFigure.tsx";
+import { SketchBlock } from "./SketchFigure.tsx";
 import { VectorDiagram } from "./VectorDiagram.tsx";
 
 // A graph a tutor wrote into its text: the reader of formulas and the plotting library are loaded when one is first shown.
@@ -365,6 +366,9 @@ export function MathText({ text, className, movable = false }: { text: string; c
         );
       } else if (/^```geometry[ \t]*\n/i.test(part)) {
         blocks.push(<GeometryDrawing key={`geo${pi}`} block={body.trim()} movable={movable} />);
+      } else if (/^```sketch[ \t]*\n/i.test(part)) {
+        // A sketch (SK2): drawn here by the sketchbook and set moving.
+        blocks.push(<SketchBlock key={`sk${pi}`} block={body.trim()} />);
       } else if (/^```draw[ \t]*\n/i.test(part)) {
         blocks.push(<Drawings key={`w${pi}`} block={body.trim()} before={drawBlocks.join("\n")} />);
         drawBlocks.push(body.trim());

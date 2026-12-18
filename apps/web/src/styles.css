@@ -413,6 +413,13 @@ dialog.modal:has(.prompt-editor) { width: min(900px, calc(100vw - 32px)); max-wi
 .math-text p { margin: 0; }
 /* A drawing made by code: on a white card of its own, in light and dark, never wider than the text. */
 .math-text .drawing { display: block; max-width: 100%; height: auto; margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; }
+/* A sketch (SK2): the sketchbook draws on paper white, so it reads the same in dark mode; as wide as the text allows. */
+.sketch { margin: 10px 0; }
+.sketch-picture { max-width: 36rem; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.sketch-picture svg { display: block; width: 100%; height: auto; }
+.sketch-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; font-size: 13.5px; }
+.sketch figcaption { margin-top: 4px; font-size: 13.5px; }
+.math-text .drawing.sketch { width: 100%; max-width: 36rem; background: #fff; }
 .math-text pre { margin: 0; padding: 12px 14px; background: var(--surface-2); border-radius: 8px; overflow-x: auto; font-size: 13.5px; }
 .math-display { display: block; overflow-x: auto; padding: 4px 0; }
 .item { gap: 14px; }
