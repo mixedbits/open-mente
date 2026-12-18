@@ -16,6 +16,8 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { UsageLedger } from "../usage/ledger.ts";
+import { cachedUntil, LOCAL_WINDOW, tokensOf } from "./copy.ts";
+import { resolveProvider } from "../models/providers.ts";
 import { checkPath, linkPath, planningChars, planningRules, planningSources, sectionsOf, sectionText } from "./space.ts";
 
 const fill = (topic: string, n = 3) => Array.from({ length: n }, (_, i) => `<p>${topic} paragraph ${i + 1}: this part of the paper explains ${topic} at some length, with enough ordinary words to be a real paragraph that a reader would study.</p>`).join("");
@@ -84,6 +86,10 @@ beforeEach(async () => {
         // The copies sent whole are a block of their own, at the start (RT1).
         prompts.push(typeof content === "string" ? content : content.map((c) => (c.type === "text" ? c.text : "")).join("\n\n"));
         systems.push(ctx.systemPrompt ?? "");
+        if (replies[0] === "__too_long__") {
+          replies.shift();
+          throw new Error("prompt is too long: 9000 tokens > 8000 maximum");
+        }
         if (replies[0] === "__fail__") {
           replies.shift();
           yield { type: "text_delta", delta: '{"sentences": [' };
@@ -868,6 +874,58 @@ describe("the tutor reads the whole copy (RT1)", () => {
     expect(rest).toMatch(/<<<passage 2 — A long report, Part 2:/);
     expect(rest).toContain("Zebras cross the river at dawn");
     expect(rest.length).toBeLessThan(40_000);
+
+    // A question that names nothing, with no place known: told so, and shown how the document begins.
+    replies.push({ sentences: [{ text: "A report on rivers.", passage: null, quote: null }] });
+    await tutor(slug, { question: "What is this about?" });
+    expect(blocks(1)[1]).toContain("No passage of the document is close to this question. If it is about the document as a whole, this is how the document begins:\n<<<passage 1 — A long report, Opening\nParagraph 1 of a long report");
+  });
+
+  it("a prompt the model says is too long is sent once more with the copy's parts", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
+    replies.push("__too_long__", { sentences: [{ text: "It is about attention.", passage: null, quote: null }] });
+    const turn = await tutor(slug, { question: "What does section 4 say?" });
+    expect(turn.messages[1].sentences[0].text).toBe("It is about attention.");
+    expect(contents.map((c) => c.stablePrefix)).toEqual([true, false]);
+    expect(blocks(1)[0]).toContain("is too long to give whole. Its map:");
+    expect(blocks(1)[1]).toMatch(/<<<passage 1 — Attention Is Enough, 3 Positional Encoding\n/);
+    // Once only.
+    replies.push("__too_long__", "__too_long__");
+    expect((await post(`/api/goals/${slug}/space/tutor`, { question: "And section 5?" })).status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("a question at its longest, with a copy that just fits, stays within a model on this computer's window", async () => {
+    const para = (n: number) => `Paragraph ${n} on how rivers carry sediment to the sea, with enough ordinary words to make a real paragraph of a report. ${"Sand settles where the water slows. ".repeat(6)}`;
+    const text = Array.from({ length: 70 }, (_, i) => para(i + 1)).join("\n\n");
+    const { slug } = await (await post("/api/spaces", { title: "Rivers", text })).json();
+    // A second document too long to go whole: its passages are picked by the question's words.
+    await post(`/api/goals/${slug}/space/material`, { title: "Sediment", text: Array.from({ length: 200 }, (_, i) => `Sediment note ${i}: sediment settles where water slows, and sediment builds deltas over many years of floods.`).join("\n\n") });
+    const goal = store.getGoal(slug);
+    for (let i = 0; i < 8; i++) store.db.run("INSERT INTO space_messages (goal_id, role, text, quote, data, created_at) VALUES (?, ?, ?, ?, NULL, ?)", goal.id, i % 2 ? "tutor" : "user", "A long turn about sediment. ".repeat(30), i % 2 ? null : "a quoted passage ".repeat(20), new Date().toISOString());
+    const sourceId = store.db.get<{ id: number }>("SELECT id FROM library_sources ORDER BY id")!.id;
+    const selection = text.slice(text.indexOf("Paragraph 3 "), text.indexOf("Paragraph 3 ") + 3990).trim();
+    replies.push({ sentences: [{ text: "Sediment settles.", passage: null, quote: null }] });
+    await tutor(slug, { question: `Where does the sediment settle, and why? ${"Please explain the sediment in detail. ".repeat(11)}`.slice(0, 500), selection: { sourceId, text: selection }, reading: { sourceId, block: 10 } });
+    expect(contents[0]!.stablePrefix).toBe(true); // the copy went whole: the case where the window is tightest
+    const sent = tokensOf(systems[0]!) + tokensOf(prompts[0]!);
+    expect(sent + 3500).toBeLessThanOrEqual(LOCAL_WINDOW);
+  });
+
+  it("only a copy sent with its own breakpoint counts as cached when the call reports it written", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
+    const goal = store.getGoal(slug);
+    const asked = async (model: string) => {
+      const config = ConfigSchema.parse({ models: { primary: `anthropic/${model}` } });
+      const resolve = async () => ({ provider: resolveProvider("anthropic")!, modelId: model, apiKey: "k" });
+      usage = { input: 500, output: 50, cacheRead: 0, cacheWrite: 5000 };
+      replies.push({ sentences: [{ text: "Attention.", passage: null, quote: null }] });
+      await askTutor({ streamer: testStreamer, config, resolve }, store, goal, { question: "What is this about?" });
+      return cachedUntil(`anthropic/${model}`, blocks(contents.length - 1)[0]);
+    };
+    // Through the library, the breakpoint is at the end of the question: what it wrote isn't the copy alone.
+    expect(await asked("claude-opus-4-8")).toBeNull();
+    // Asked directly, the copy has its own breakpoint.
+    expect(await asked("claude-opus-5-5")).not.toBeNull();
   });
 
   it("the estimate counts the copy at the cached price while the model has it cached", async () => {

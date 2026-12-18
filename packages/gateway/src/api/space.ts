@@ -9,13 +9,13 @@ import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { UnreadableReplyError } from "../session/llm.ts";
-import { askTutor, CHECK_CHARS, checkUnderstanding, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS } from "../space/tutor.ts";
+import { askTutor, CHECK_CHARS, checkUnderstanding, clearSpaceMessages, SELECTION_CHARS, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
 import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { DEFAULT_PROFILES, estimateCalls, estimatePlan, estimateSession, type EstimateContext, type Part } from "../usage/estimate.ts";
-import { cachedUntil, copyTokenLimit, SECTIONS_CHARS, tokensOf, tutorCopy, writesCache, type TutorCopy } from "../space/copy.ts";
+import { cachedUntil, copyTokenLimit, tokensOf, tutorCopy, writesCache, type TutorCopy } from "../space/copy.ts";
 import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -273,7 +273,7 @@ async function sendSpace({ deps, store, home, res }: SpaceContext, goal: Goal): 
 
 /** What the space's work would cost: the path at each depth, a question to the tutor, a check of a reply. Each is null when it took too long. */
 async function spaceEstimates(ctx: EstimateContext, store: Store, goal: Goal) {
-  const question = await questionPart(ctx.config, store, goal, null);
+  const question = await questionPart(ctx.config, store, goal, null, ctx.openrouter);
   const [depths, ask, check] = await Promise.all([
     // What the path would cost at each depth: planning it once from this material, then a session a concept.
     quickEstimate(async () => {
@@ -308,17 +308,22 @@ async function addMaterial({ deps, store, req, res }: SpaceContext, goal: Goal):
  * instructions, the recent turns, the notebook's open questions, a selection and passages picked by its words, and the
  * sections asked about when the copy is too long to send whole). A reply that can't be used is asked for once more.
  */
-async function questionPart(config: Config, store: Store, goal: Goal, open: number | null): Promise<{ part: Part; copy: TutorCopy; until: number | null }> {
+async function questionPart(config: Config, store: Store, goal: Goal, open: number | null, openrouter?: OpenRouterPrices): Promise<{ part: Part; copy: TutorCopy; until: number | null }> {
   const ref = chainFor(config, "tutor")[0];
-  const copy = tutorCopy(store, goal.id, open, await copyTokenLimit(config));
+  const copy = tutorCopy(store, goal.id, open, await copyTokenLimit(config, TUTOR_RESERVE_TOKENS, openrouter));
   const until = ref && copy.reads === "whole" ? cachedUntil(ref, copy.prefix) : null;
-  const copyTokens = tokensOf(copy.prefix.length);
-  const parts = copy.reads === "parts" ? tokensOf(SECTIONS_CHARS) : 0;
-  const rest = DEFAULT_PROFILES.tutor.input + tokensOf(TUTOR_CHARS) + parts;
-  const question = { purpose: "tutor" as const, calls: [1, 2] as [number, number] };
-  if (until !== null) return { part: { ...question, wholeInput: rest, cache: { read: copyTokens, write: 0 } }, copy, until };
-  if (ref && copy.reads === "whole" && writesCache(ref, config)) return { part: { ...question, wholeInput: rest, cache: { read: 0, write: copyTokens } }, copy, until };
-  return { part: { ...question, wholeInput: rest + copyTokens, cache: { read: 0, write: 0 } }, copy, until };
+  const writes = !!ref && copy.reads === "whole" && writesCache(ref, config);
+  const rest = DEFAULT_PROFILES.tutor.input + Math.ceil(TUTOR_CHARS / 4) + copy.sectionsTokens;
+  const input = copyInput(tokensOf(copy.prefix), until !== null, writes);
+  const part: Part = { purpose: "tutor", calls: [1, 2], wholeInput: rest + input.sent, cache: input.cache };
+  return { part, copy, until };
+}
+
+/** How the copies' tokens are paid for: read from the cache, written to it, or sent as plain input. */
+function copyInput(tokens: number, cached: boolean, writes: boolean): { sent: number; cache: { read: number; write: number } } {
+  if (cached) return { sent: 0, cache: { read: tokens, write: 0 } };
+  if (writes) return { sent: 0, cache: { read: 0, write: tokens } };
+  return { sent: tokens, cache: { read: 0, write: 0 } };
 }
 
 /**
@@ -330,9 +335,9 @@ async function sendAskEstimate({ deps, store, home, req, res }: SpaceContext, go
   const tutors = chainFor(config, "tutor");
   if (!tutors[0]) return sendJson(res, 200, { ask: null });
   const open = Number(new URL(req.url ?? "/", "http://gateway").searchParams.get("open")) || null;
-  const { part, copy, until } = await questionPart(config, store, goal, open);
+  const { part, copy, until } = await questionPart(config, store, goal, open, deps.openrouterPrices);
   const estimate = await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [part]));
-  const cached = until === null ? null : { tokens: tokensOf(copy.prefix.length), until: new Date(until).toISOString() };
+  const cached = until === null ? null : { tokens: tokensOf(copy.prefix), until: new Date(until).toISOString() };
   sendJson(res, 200, { ask: { estimate, model: tutors[0], local: allLocal(tutors), reads: copy.reads, cached } });
 }
 
@@ -362,7 +367,7 @@ async function askTheTutor(ctx: SpaceContext, goal: Goal): Promise<void> {
     await streamTutorTurn(ctx, goal, config, turnInput);
     return;
   }
-  const turn = await withUsage({ goalId: goal.id }, () => askTutor({ streamer: deps.streamer, config }, store, goal, turnInput));
+  const turn = await withUsage({ goalId: goal.id }, () => askTutor({ streamer: deps.streamer, config, openrouter: deps.openrouterPrices }, store, goal, turnInput));
   sendJson(res, 200, { messages: [turn.asked, turn.reply] });
 }
 
@@ -377,7 +382,7 @@ async function streamTutorTurn({ deps, store, res }: SpaceContext, goal: Goal, c
   res.on("close", () => abort.abort());
   try {
     const turn = await withUsage({ goalId: goal.id }, () =>
-      askTutor({ streamer: deps.streamer, config, signal: abort.signal }, store, goal, turnInput, (sentence) => send("sentence", { sentence })),
+      askTutor({ streamer: deps.streamer, config, signal: abort.signal, openrouter: deps.openrouterPrices }, store, goal, turnInput, (sentence) => send("sentence", { sentence })),
     );
     send("done", { messages: [turn.asked, turn.reply] });
   } catch (err) {

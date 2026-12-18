@@ -55,6 +55,9 @@ export function SpaceTutor({
   slug,
   request,
   current,
+  readingBlock,
+  ask,
+  onAnswered,
   onRead,
   onKept,
   onGoalStarted,
@@ -62,8 +65,14 @@ export function SpaceTutor({
 }: {
   slug: string;
   request: TutorRequest | null;
-  /** The document open beside the tutor: a kept reply with no quote of its own is filed under it. `block`: the block at the top of the view, which the tutor is told (RT1). */
-  current: { sourceId: number; title: string; block: number | null } | null;
+  /** The document open beside the tutor: a kept reply with no quote of its own is filed under it, and the tutor reads it first (RT1). */
+  current: { sourceId: number; title: string } | null;
+  /** The block of the document open at the top of the view, when the reader knows it: the tutor is told where the learner is. */
+  readingBlock: () => number | null;
+  /** A question about the document open: its estimate, how the copy is read, and whether it is cached (RT1). */
+  ask: SpaceAsk | null;
+  /** A turn was answered: what the next question costs may have changed (the copy may now be cached). */
+  onAnswered: () => void;
   onRead: (sourceId: number, passage?: string) => void;
   /** A reply was kept in the notebook. */
   onKept: () => void;
@@ -72,8 +81,6 @@ export function SpaceTutor({
   onOpenGoal: (slug: string) => void;
 }) {
   const [view, setView] = useState<SpaceView | null>(null);
-  /** A question about the document open: its estimate, how the copy is read, and whether it is cached (RT1). */
-  const [ask, setAsk] = useState<SpaceAsk | null>(null);
   const [messages, setMessages] = useState<SpaceMessage[] | null>(null);
   const [question, setQuestion] = useState("");
   /** A passage picked with "Ask the tutor", waiting for its question. */
@@ -101,22 +108,6 @@ export function SpaceTutor({
       live = false;
     };
   }, [slug]);
-  // What a question about the open document costs: again after each turn (the copy may now be cached), and when the cache would have lapsed.
-  const openId = current?.sourceId ?? null;
-  const turns = messages?.length ?? 0;
-  const [lapsed, setLapsed] = useState(0);
-  useEffect(() => {
-    let live = true;
-    api.getSpaceAsk(slug, openId).then((a) => live && setAsk(a)).catch(() => live && setAsk(null));
-    return () => {
-      live = false;
-    };
-  }, [slug, openId, turns, lapsed]);
-  useEffect(() => {
-    if (!ask?.cached) return;
-    const t = setTimeout(() => setLapsed((n) => n + 1), Math.max(0, Date.parse(ask.cached.until) - Date.now()) + 1000);
-    return () => clearTimeout(t);
-  }, [ask?.cached?.until]);
   // A new turn is brought into view; opening the space with a conversation already in it doesn't move the page.
   const shown = useRef(false);
   useEffect(() => {
@@ -124,6 +115,12 @@ export function SpaceTutor({
     else shown.current = messages !== null;
   }, [messages?.length, waiting, arriving.length]);
 
+  /** The document open, so the tutor reads it first, and where in it the learner is, when the reader knows. */
+  function readingNow(): { reading?: { sourceId: number; block?: number } } {
+    if (!current) return {};
+    const block = readingBlock();
+    return { reading: { sourceId: current.sourceId, ...(block === null ? {} : { block }) } };
+  }
   async function send(turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean }) {
     if (waiting) return;
     setError(null);
@@ -136,8 +133,8 @@ export function SpaceTutor({
     }
     try {
       // The document open, so the tutor reads it first, and where in it the learner is, when the page knows.
-      const reading = current ? { reading: { sourceId: current.sourceId, ...(current.block === null ? {} : { block: current.block }) } } : {};
-      const added = await api.askSpaceTutor(slug, { ...turn, ...reading }, (s) => setArriving((a) => [...a, s]));
+      const added = await api.askSpaceTutor(slug, { ...turn, ...readingNow() }, (s) => setArriving((a) => [...a, s]));
+      onAnswered();
       setMessages((m) => [...(m ?? []), ...added]);
       setArrived(added[added.length - 1]?.id ?? null);
     } catch (e) {
@@ -360,7 +357,7 @@ export function SpaceTutor({
             {/* What a question costs and where the passages go, always in sight. */}
             <span className="hint">
               {estimate && <CostHint estimate={estimate} per="question" />}
-              {who && (who.local ? ` · answered on this computer by ${who.model}` : ` · ${ask?.reads === "whole" ? "copy" : "passages"} sent to ${who.model}`)}
+              {who && ` · ${whereAnswered(who, ask?.reads ?? "parts")}`}
             </span>
             {messages && messages.length > 0 && <ConfirmButton className="link" ask="Clear this conversation? Replies you kept stay in your notebook." yes="Clear it" onConfirm={() => void startOver()}>Start over</ConfirmButton>}
           </div>
@@ -371,6 +368,13 @@ export function SpaceTutor({
       {view && !who && <p className="hint">Connect a model in Settings to ask.</p>}
     </div>
   );
+}
+
+/** Where a question is answered, beside its cost: "answered on this computer by …", or what is sent to whom. */
+function whereAnswered(who: { model: string; local: boolean }, reads: SpaceAsk["reads"]): string {
+  if (who.local) return `answered on this computer by ${who.model}`;
+  const what = reads === "whole" ? "copy" : "passages";
+  return `${what} sent to ${who.model}`;
 }
 
 /** Where what the tutor reads goes, said once under an empty conversation. */

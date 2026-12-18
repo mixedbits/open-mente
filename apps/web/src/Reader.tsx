@@ -292,7 +292,8 @@ export function Reader({
     if (original || !goto || goto.block === null || !loaded) return;
     (body.current?.children[goto.block] ?? body.current)?.scrollIntoView({ block: "start", behavior: "smooth" });
   }, [goto?.seq, loaded, original]);
-  // Where the learner is, for the tutor (RT1): the block at the top of the view, read once a frame while the page scrolls.
+  // Where the learner is, for the tutor (RT1): the block at the top of the view, measured at most once a frame while
+  // the page or the article's own container scrolls. Another panel scrolling (the tutor's) isn't the learner moving.
   const placeTo = useRef(onPlace);
   placeTo.current = onPlace;
   useEffect(() => {
@@ -303,8 +304,11 @@ export function Reader({
       const at = blockInView(body.current);
       if (at !== null) placeTo.current?.(at);
     };
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(report);
+    const onScroll = (e: Event) => {
+      const moved = e.target;
+      const article = body.current;
+      const aroundArticle = moved === document || (moved instanceof Node && !!article && moved.contains(article));
+      if (aroundArticle && !frame) frame = requestAnimationFrame(report);
     };
     report();
     window.addEventListener("scroll", onScroll, true);
