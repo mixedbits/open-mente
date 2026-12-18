@@ -10,6 +10,6 @@ allowBuilds:
   protobufjs: false
 
 overrides:
-  # The gateway opens no sockets of its own (D151): `ws` (pulled in by @google/genai, openai and pyodide) is a stand-in
+  # The gateway opens no sockets of its own (D151): `ws` (pulled in by @google/genai and openai) is a stand-in
   # whose sockets and servers refuse to be made.
   ws: link:./packages/gateway/no-ws

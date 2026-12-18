@@ -1,24 +1,106 @@
-/**
- * Python run once in the verifier's Pyodide instance. Defines the checking and grading helpers
- * the math pack calls. Kept as a TS string so it bundles into the compiled sidecar.
- *
- * Sandboxing: after setup, imports of `js`, `pyodide_js`, `pyodide.ffi`, `pyodide.http`,
- * `micropip` and `ctypes` are blocked, so generated or learner code can't reach the host
- * JavaScript environment. The worker also runs with an empty environment.
- */
-import { SCIENCE_PRELUDE } from "./science.py.ts";
-
-const CORE = String.raw`
+"""
+The checker's math: checking a generated item's answer, grading a learner's, and running code with its tests.
+Imported once, before the snapshot is taken (checker_app.py); every job then runs in a fresh copy of it.
+"""
 import json, math, random, sys, io, traceback, contextlib
 import sympy as sp
 from sympy.parsing.sympy_parser import (
     parse_expr, standard_transformations, implicit_multiplication_application, convert_xor,
 )
 
+import io as _io_t, re as _re_t, keyword as _keyword, tokenize as _tokenize, types as _types, unicodedata as _unicodedata
+import sympy.parsing.sympy_parser as _sympy_parser
+
 _TRANSFORMS = standard_transformations + (implicit_multiplication_application, convert_xor)
-_NS = {name: getattr(sp, name) for name in dir(sp) if not name.startswith("_")}
+# SymPy's parts that print an expression as text or turn text or printed code back into Python (the parser,
+# lambdify, the printers, plotting): with printed text, sliced and joined, any string can be made without writing one.
+_TEXT_AND_CODE_PARTS = ("sympy.printing", "sympy.parsing", "sympy.utilities", "sympy.interactive", "sympy.plotting",
+                        "sympy.testing")
+
+def _plain_sympy_name(name):
+    """A SymPy name math and checks are read with: public, not a module (a module leads on to os and sys), and not
+    from the parts that make text or run it."""
+    if name.startswith("_"):
+        return False
+    value = getattr(sp, name)
+    if isinstance(value, _types.ModuleType):
+        return False
+    return not str(getattr(value, "__module__", "") or "").startswith(_TEXT_AND_CODE_PARTS)
+
+_SYMPY_PUBLIC = {name: getattr(sp, name) for name in dir(sp) if _plain_sympy_name(name)}
+_NS = dict(_SYMPY_PUBLIC)
 _NS.update({"e": sp.E, "E": sp.E, "pi": sp.pi, "oo": sp.oo, "i": sp.I, "I": sp.I, "ln": sp.log,
             "arcsin": sp.asin, "arccos": sp.acos, "arctan": sp.atan})
+
+# --- Math text is read as math only (T41) ---
+# SymPy's parse_expr runs what it reads as Python, with Python's builtins at hand. Every string SymPy reads goes
+# through it (sympify, S("..."), a string given to diff()), so it is replaced: the text must be plainly math (numbers,
+# names, operators and brackets), and it is evaluated with SymPy's names and a few plain functions, no builtins.
+# Names that turn text into code, import, or open a way out; never read in math text.
+_UNSAFE_NAMES = frozenset({
+    "eval", "exec", "compile", "getattr", "setattr", "delattr", "globals", "locals", "vars", "open", "input",
+    "breakpoint", "help", "lambdify", "parse_expr", "eval_expr", "preview", "init_session", "init_printing", "var",
+    "import_module", "autowrap", "ufuncify", "codegen", "binary_function", "implemented_function",
+})
+_SAFE_TOKEN_TYPES = (_tokenize.NUMBER, _tokenize.NAME, _tokenize.OP, _tokenize.NEWLINE, _tokenize.NL, _tokenize.ENDMARKER)
+_UNSAFE_OPERATORS = frozenset({".", "...", ":", ";", ":=", "@", "@=", "->"})
+# What a "[" may follow to start a list or a matrix; after anything else it would index (cut text into letters).
+_LIST_STARTS_AFTER = frozenset({"(", "[", ",", "+", "-", "*", "/", "**", "^", "="})
+# lambda (a wavelength, a rate) is a letter in math, a keyword in Python: read under SymPy's spelling.
+_LAMBDA_WORD = _re_t.compile(r"\blambda\b")
+
+def _unsafe_name(name):
+    """A name math text may not use: one with a leading or double underscore, or one from the list."""
+    name = _unicodedata.normalize("NFKC", name)
+    return name.startswith("_") or "__" in name or name in _UNSAFE_NAMES
+
+def _require_plain_math(text):
+    """Refuse text that could be more than math once SymPy evaluates it: a string, an attribute, a keyword
+    (lambda, import), a name with a leading underscore or one that turns text into code."""
+    try:
+        tokens = list(_tokenize.generate_tokens(_io_t.StringIO(text).readline))
+    except (_tokenize.TokenError, SyntaxError) as err:
+        raise ValueError("not a formula") from err
+    previous = None
+    for tok in tokens:
+        if tok.type not in _SAFE_TOKEN_TYPES:
+            raise ValueError("not a formula")
+        if tok.type == _tokenize.OP and tok.string in _UNSAFE_OPERATORS:
+            raise ValueError("not a formula")
+        if tok.type == _tokenize.NAME and (_keyword.iskeyword(tok.string) or _unsafe_name(tok.string)):
+            raise ValueError("not a formula")
+        if tok.string == "[" and previous is not None and previous.string not in _LIST_STARTS_AFTER:
+            raise ValueError("not a formula")
+        if tok.type not in (_tokenize.NL, _tokenize.NEWLINE):
+            previous = tok
+
+# What parsed math is evaluated with: SymPy's public names, the plain functions SymPy's own parser lends from
+# Python (abs, round, pow, max, min, sum), and no other builtins.
+_PARSE_GLOBALS = dict(_SYMPY_PUBLIC)
+_PARSE_GLOBALS.update({"__builtins__": {}, "abs": abs, "round": round, "pow": pow, "sum": sum,
+                       "max": sp.Max, "min": sp.Min})
+_raw_parse_expr = _sympy_parser.parse_expr
+
+def _with_lambda_as_letter(text, local_dict):
+    """'2*lambda' as 2*lamda, with lamda the problem's symbol named lambda."""
+    if not _LAMBDA_WORD.search(text):
+        return text, local_dict
+    local = dict(local_dict or {})
+    local.setdefault("lamda", local.get("lambda", sp.Symbol("lambda")))
+    return _LAMBDA_WORD.sub("lamda", text), local
+
+def _inert_parse_expr(s, local_dict=None, transformations=standard_transformations, global_dict=None, evaluate=True):
+    """parse_expr for text that is plainly math, evaluated without builtins. Replaces SymPy's own everywhere."""
+    if not isinstance(s, str):
+        raise ValueError("expected text")
+    s, local_dict = _with_lambda_as_letter(s, local_dict)
+    _require_plain_math(s)
+    return _raw_parse_expr(s, local_dict=local_dict, transformations=transformations,
+                           global_dict=dict(_PARSE_GLOBALS), evaluate=evaluate)
+
+_sympy_parser.parse_expr = _inert_parse_expr
+sp.parse_expr = _inert_parse_expr
+parse_expr = _inert_parse_expr
 
 def _parse(text, local=None):
     """Parse learner-style math: 3/4, 2^3, 2x, sqrt(2), pi, e, matrices as [[1,2],[3,4]]."""
@@ -396,23 +478,3 @@ def om_run_code(code, tests, timeout_hint=None):
         except Exception as err:
             failures.append({"test": src, "error": f"{type(err).__name__}: {err}"})
     return {"passed": passed, "total": len(statements), "failures": failures[:5], "stdout": out.getvalue()[-2000:]}
-
-`;
-
-const SANDBOX = String.raw`
-# --- sandbox: no route from Python back into the host JavaScript environment ---
-_BLOCKED = ("js", "pyodide_js", "pyodide.ffi", "pyodide.http", "pyodide.webloop", "micropip", "ctypes", "_pyodide_core")
-
-class _Blocker:
-    def find_spec(self, name, path=None, target=None):
-        if name in _BLOCKED or any(name.startswith(b + ".") for b in _BLOCKED):
-            raise ImportError(f"{name} is not available here")
-        return None
-
-for _name in list(sys.modules):
-    if _name in _BLOCKED or any(_name.startswith(b + ".") for b in _BLOCKED):
-        sys.modules[_name] = None
-sys.meta_path.insert(0, _Blocker())
-`;
-
-export const PRELUDE = CORE + SCIENCE_PRELUDE + SANDBOX;

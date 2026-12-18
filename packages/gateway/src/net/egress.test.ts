@@ -306,7 +306,7 @@ describe("the ws package", () => {
   it("is a stand-in wherever the libraries load it: a socket or a server can't be made", async () => {
     const { createRequire } = await import("node:module");
     const fromGateway = createRequire(import.meta.url);
-    const holders = [fromGateway.resolve("pyodide"), createRequire(fromGateway.resolve("@openclaw/ai")).resolve("@google/genai")];
+    const holders = [createRequire(fromGateway.resolve("@openclaw/ai")).resolve("@google/genai")];
     for (const holder of holders) {
       const path = createRequire(holder).resolve("ws");
       expect(path).toContain("no-ws");

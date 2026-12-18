@@ -1,0 +1,6 @@
+package openmente:checker;
+
+// One job in, one answer out, both JSON text.
+world checker {
+  export run: func(job: string) -> string;
+}
