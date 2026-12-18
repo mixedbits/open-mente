@@ -198,13 +198,14 @@ describe("math answers written with a unit (MU1)", () => {
     reply = lesson;
   });
 
-  it("still drop a wrong number, or a unit the check says is wrong; one the checker can't read is shown unmarked", { timeout: 180_000 }, async () => {
+  it("still drop a wrong number, a unit the check says is wrong, or an answer that can't be read; show one whose check didn't run, unmarked", { timeout: 180_000 }, async () => {
     reply = {
       ...lesson,
       workedExamples: [
         example("A square of side 3 cm. Its area?", "12 cm^2", "3**2"),
         example("A square of side 3 cm, its area again.", "9 cm", "3**2*cm**2"),
         example("A bag of flour weighs 3.5 kg. Two bags?", "7 kilos and change", "2*Rational(7, 2)"),
+        example("A bag of flour weighs 3.5 kg. Three bags?", "10.5 kg", "nonsense("),
       ],
       checkQuestions: [
         problem("A rectangle is 4 cm by 5 cm. Its perimeter?", "20 cm^2", "2*(4 + 5)*cm"),
@@ -213,8 +214,21 @@ describe("math answers written with a unit (MU1)", () => {
       ],
     };
     const { lesson: out } = await make("math");
-    expect(out.workedExamples.map((e) => [e.answer, e.verified])).toEqual([["7 kilos and change", false]]);
+    expect(out.workedExamples.map((e) => [e.answer, e.verified])).toEqual([["10.5 kg", false]]);
     expect(out.checkQuestions.map((q) => [q.answer, q.verified])).toEqual([["9 cm^2", true]]);
+    reply = lesson;
+  });
+
+  it("prove a worked example's answer written with its name, and drop a wrong one", { timeout: 180_000 }, async () => {
+    reply = {
+      ...lesson,
+      workedExamples: [
+        { ...example("Solve $2x - 10 = 0$.", "x = 5", "solve(2*x - 10, x)"), variables: ["x"] },
+        { ...example("Solve $2x - 10 = 14$.", "x = 13", "solve(2*x - 24, x)"), variables: ["x"] },
+      ],
+    };
+    const { lesson: out } = await make("math");
+    expect(out.workedExamples.map((e) => [e.answer, e.verified])).toEqual([["x = 5", true]]);
     reply = lesson;
   });
 });

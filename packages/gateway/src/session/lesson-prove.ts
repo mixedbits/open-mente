@@ -51,12 +51,18 @@ async function computedExample(verifier: Verifier, ex: WrittenExample, answer: s
   try {
     const r = await verifier.call<{ ok: boolean; reason?: string | null }>("om_check", ["expression", check, answer, ex.variables, 1e-9, 1e-9]);
     if (r.ok) return { ...ex, verified: true };
-    if (answerDisagrees(r.reason)) return null;
-    // It couldn't be checked (an answer the checker can't read, a check that didn't run): shown, unmarked.
-    return { ...ex, verified: false };
+    // Only the check itself failing leaves the answer untested: shown, unmarked. A wrong answer, or one the
+    // checker can't read or compare, is dropped.
+    if (checkDidntRun(r.reason)) return { ...ex, verified: false };
+    return null;
   } catch {
     return { ...ex, verified: false };
   }
+}
+
+/** The example's check errored: nothing was computed to hold its answer to. */
+function checkDidntRun(reason: string | null | undefined): boolean {
+  return /^check didn't run/.test(reason ?? "");
 }
 
 /** The checker computed the answer and it is another: the stated one is wrong, not merely unread. */

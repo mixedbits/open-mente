@@ -181,6 +181,8 @@ export async function gradeMathItem(verifier: Verifier, item: MathItem, response
     item.type === "expression" ? item.variables : [],
     rel,
     1e-9,
+    // Whether the answer's unit, if it has one, was proved (MU1).
+    item.check,
   ]);
   if (r.feedback) return { correct: false, score: 0, feedback: r.feedback, grader: "deterministic", ...(r.unreadable ? { unreadable: true } : {}) };
   return {

@@ -84,61 +84,103 @@ _POWER_AFTER = r"\s*(?:\^|\*\*)\s*[23]|[²³]|\s+squared|\s+cubed"
 # One unit, maybe squared or cubed: "cm", "cm^2", "cm²", "square cm", "cubic feet", "m squared".
 _UNIT_FACTOR = _re_u.compile(rf"(?:({_POWER_BEFORE})\s+)?({_UNIT_NAME})(?![A-Za-z_])({_POWER_AFTER})?")
 _FACTOR_TEXT = rf"(?:(?:{_POWER_BEFORE})\s+)?(?:{_UNIT_NAME})(?![A-Za-z_])(?:{_POWER_AFTER})?"
-# Units at the end of an answer, not run on from a word: "cm^2", "km/h", "m/s^2", "dollars per hour".
-_UNIT_TAIL = _re_u.compile(rf"(?<![A-Za-z_])({_FACTOR_TEXT}(?:\s*(?:/|\bper\b)\s*{_FACTOR_TEXT})*)\s*$")
+# A unit at the end of an answer, not run on from a word, or a rate of one: "cm^2", "km/h", "m/s^2", "dollars per hour".
+_UNIT_TAIL = _re_u.compile(rf"(?<![A-Za-z_])({_FACTOR_TEXT}(?:\s*(?:/|\bper\b)\s*{_FACTOR_TEXT})?)\s*$")
 _UNIT_SEPARATOR = _re_u.compile(r"\s*(?:/|\bper\b)\s*")
+# A rate is a unit per a unit of time.
+_TIME_UNITS = ("s", "min", "h", "day")
+# What may stand before a unit: a number as written, with no letters but sqrt and pi.
+_NUMBER_TEXT = _re_u.compile(r"(?:[\d\s.+\-*/^()π√½¼¾²³−×·]|sqrt|pi)+")
 
 def _unit_power(before, after):
     """2 for "square" or "^2", 3 for "cubic" or "³", 1 for neither."""
-    power = 1
     if before:
-        power *= 3 if before.startswith("cu") else 2
+        return 3 if before.startswith("cu") else 2
     if after:
-        power *= 3 if ("3" in after or "³" in after or "cubed" in after) else 2
-    return power
+        return 3 if ("3" in after or "³" in after or "cubed" in after) else 2
+    return 1
 
-def _unit_expr(tail, variables):
-    """The units at the end of an answer as SymPy symbols (cm^2 -> cm**2, km/h -> km/h), or None when one is a variable."""
-    expr = sp.Integer(1)
-    for i, part in enumerate(_UNIT_SEPARATOR.split(tail)):
-        m = _UNIT_FACTOR.fullmatch(part)
-        if not m or m.group(2) in variables:
-            return None
-        factor = sp.Symbol(_UNIT_OF[m.group(2)]) ** _unit_power(m.group(1), m.group(3))
-        expr = expr / factor if i else expr * factor
-    return expr
+def _unit_factor(text, taken):
+    """(unit, SymPy symbol to its power) for one unit from the list, or None: not one, written with two powers
+    ("square cm^3"), or sharing a letter with the problem's own ("mg" where m or g is a variable or in the check)."""
+    m = _UNIT_FACTOR.fullmatch(text)
+    if not m or (m.group(1) and m.group(3)):
+        return None
+    name = m.group(2)
+    if name in taken or any(letter in taken for letter in name):
+        return None
+    unit = _UNIT_OF[name]
+    return unit, sp.Symbol(unit) ** _unit_power(m.group(1), m.group(3))
 
-def _split_unit(text, variables):
+def _unit_expr(tail, taken):
+    """The unit at the end of an answer as SymPy symbols (cm^2 -> cm**2, km/h -> km/h), or None when it isn't one."""
+    factors = [_unit_factor(part, taken) for part in _UNIT_SEPARATOR.split(tail)]
+    if any(f is None for f in factors):
+        return None
+    if len(factors) == 1:
+        return factors[0][1]
+    (top, top_expr), (per, per_expr) = factors
+    if per not in _TIME_UNITS or top in _TIME_UNITS:
+        return None
+    return top_expr / per_expr
+
+def _split_unit(text, taken):
     """(number, unit) for an answer that is a number and a unit from the list; (text, None) for any other."""
     t = text.strip() if isinstance(text, str) else ""
     if not t or len(t) > 2000:
         return text, None
     if t[0] in _CURRENCY_SIGNS:
+        if not _NUMBER_TEXT.fullmatch(t[1:]):
+            return text, None
         return t[1:], sp.Symbol(_UNIT_OF[t[0]])
     m = _UNIT_TAIL.search(t)
-    if not m or not t[:m.start()].strip():
+    if not m:
         return text, None
-    unit = _unit_expr(m.group(1), variables or [])
+    number = t[:m.start()]
+    if not number.strip() or not _NUMBER_TEXT.fullmatch(number):
+        return text, None
+    unit = _unit_expr(m.group(1), taken)
     if unit is None:
         return text, None
-    return t[:m.start()], unit
+    return number, unit
 
 def _is_number(value):
     return isinstance(value, sp.Expr) and not value.free_symbols
 
-def _parse_answer(text, variables):
-    """An answer as (value, unit): "20 cm^2" -> (20, cm**2). With no unit from the list, or when what comes before
-    it isn't a number, the whole answer is read as before: (value, None)."""
+def _taken_names(variables, *values):
+    """The problem's own names: its variables, and the one-letter symbols a check or an expected answer uses.
+    A unit with one of these letters is read as algebra ("2mg" where m and g are)."""
+    names = set(variables or [])
+    for value in values:
+        names |= {str(s) for s in getattr(value, "free_symbols", set()) if len(str(s)) == 1}
+    return names
+
+def _parse_answer(text, variables, taken):
+    """An answer as (value, unit): "20 cm^2" -> (20, cm**2). With no unit from the list after a number, the whole
+    answer is read as before: (value, None)."""
     local = _symbols(variables)
-    number, unit = _split_unit(text, variables)
+    number, unit = _split_unit(text, taken)
     if unit is not None:
-        try:
-            value = _parse(number, local)
-            if _is_number(value):
-                return value, unit
-        except Exception:
-            pass
+        value = _parse(number, local)
+        if _is_number(value):
+            return value, unit
     return _parse(text, local), None
+
+def _as_written_or_scaled(value, unit):
+    """The number as written, and for a percentage or an angle in degrees also as a fraction or in radians:
+    25% -> 25 or 1/4, 45° -> 45 or pi/4."""
+    if unit == sp.Symbol("percent"):
+        return [value, value / 100]
+    if unit == sp.Symbol("deg"):
+        return [value, value * sp.pi / 180]
+    return [value]
+
+def _lone_value(computed, expected):
+    """A check that solves for one value gives a list of one ([5]); an answer of one value is compared with it."""
+    many = (list, tuple, sp.FiniteSet, sp.Tuple)
+    if isinstance(computed, many) and len(computed) == 1 and not isinstance(expected, many):
+        return list(computed)[0]
+    return computed
 
 def _in_units(computed, variables):
     """A check computed with units from the list (20*cm**2, 20*centimeter**2): with them named as an answer's are.
@@ -219,17 +261,23 @@ def om_check(kind, check, stated, variables, rel, abs_):
     except Exception as err:
         return {"ok": False, "reason": f"check didn't run: {type(err).__name__}: {err}"}
     try:
-        expected, unit = _parse_answer(stated, variables)
+        # "x = 5" is the answer 5, as when grading.
+        answer = _answer_side(stated, sp.sstr(computed))
+        expected, unit = _parse_answer(answer, variables, _taken_names(variables, computed))
     except Exception as err:
         return {"ok": False, "reason": f"stated answer doesn't parse: {err}"}
-    # A unit is compared only when the check says which it expects (20 cm is not 20*cm**2); else the number alone.
+    computed = _lone_value(computed, expected)
+    # A unit is proved only when the check computes with units (20 cm is not 20*cm**2); else the number alone.
     in_units = _in_units(computed, variables) if unit is not None else None
-    if in_units is not None:
-        expected, computed = expected * unit, in_units
     try:
-        if in_units is None and kind == "numeric" and (getattr(expected, "free_symbols", None) or getattr(computed, "free_symbols", None)):
+        if in_units is not None:
+            ok = _equal(in_units, expected * unit, rel, abs_)
+        elif unit is not None:
+            ok = any(_equal(computed, value, rel, abs_) for value in _as_written_or_scaled(expected, unit))
+        elif kind == "numeric" and (getattr(expected, "free_symbols", None) or getattr(computed, "free_symbols", None)):
             return {"ok": False, "reason": "numeric answer contains variables"}
-        ok = _equal(computed, expected, rel, abs_)
+        else:
+            ok = _equal(computed, expected, rel, abs_)
     except Exception as err:
         return {"ok": False, "reason": f"couldn't compare: {err}"}
     return {"ok": bool(ok), "reason": None if ok else f"stated answer {stated} != computed {sp.sstr(computed)}"}
@@ -253,17 +301,36 @@ def _answer_side(response, expected):
         return response
     return sides[1].strip()
 
-def om_grade(kind, response, expected, variables, rel, abs_):
-    """Grade a learner's answer against the verified answer."""
+def _computed_or_none(check, variables):
+    """What an item's check computes, or None when there is none or it doesn't run."""
+    if not check:
+        return None
+    try:
+        return _eval_check(check, variables)
+    except Exception:
+        return None
+
+def _graded_with_unit(got, got_unit, want, want_unit, units_proved, rel, abs_):
+    """A learner's answer against an expected one with a unit. The unit counts only when the check computed with
+    units and the learner gave one; otherwise the numbers are compared, and an expected percentage or angle in
+    degrees also takes the fraction or the radians (50% takes 0.5, 45° takes pi/4)."""
+    if units_proved and got_unit is not None:
+        return _equal(got * got_unit, want * want_unit, rel, abs_)
+    if got_unit == want_unit:
+        return _equal(got, want, rel, abs_)
+    return any(_equal(got, value, rel, abs_) for value in _as_written_or_scaled(want, want_unit))
+
+def om_grade(kind, response, expected, variables, rel, abs_, check=None):
+    """Grade a learner's answer against the verified answer (and the item's check, which says whether its unit was proved)."""
     response = _answer_side(response, expected)
     unreadable = "I couldn't read that answer. Use ^ for powers, * for multiplication, sqrt(), pi."
-    # An expected answer with a unit (20 cm^2) takes one with or without it; the unit counts when both give one.
-    want, want_unit = _parse_answer(expected, variables)
+    computed = _computed_or_none(check, variables)
+    want, want_unit = _parse_answer(expected, variables, _taken_names(variables, computed))
     try:
         if want_unit is None:
             got, got_unit = _parse(response, _symbols(variables)), None
         else:
-            got, got_unit = _parse_answer(response, variables)
+            got, got_unit = _parse_answer(response, variables, _taken_names(variables, computed, want))
     except Exception as err:
         return {"correct": False, "parsed": None, "unreadable": True, "feedback": unreadable}
     # Read as something it can't mean: letters that aren't the problem's ("sqrt2" read as s*q*r*t*2, "five"), or a
@@ -276,10 +343,11 @@ def om_grade(kind, response, expected, variables, rel, abs_):
     many = (list, tuple, set, sp.FiniteSet, sp.Tuple)
     if isinstance(got, many) and not isinstance(want, many):
         return {"correct": False, "parsed": None, "unreadable": True, "feedback": "I couldn't read that answer: it reads as several numbers. Write one, with a decimal point (3.5, not 3,5)."}
-    if want_unit is not None and got_unit is not None:
-        got, want = got * got_unit, want * want_unit
     try:
-        ok = _equal(got, want, rel, abs_)
+        if want_unit is not None:
+            ok = _graded_with_unit(got, got_unit, want, want_unit, _in_units(computed, variables) is not None, rel, abs_)
+        else:
+            ok = _equal(got, want, rel, abs_)
     except Exception:
         ok = False
     return {"correct": bool(ok), "parsed": sp.sstr(got), "feedback": None}
