@@ -4,7 +4,7 @@ import { parseVectors } from "./vectors.ts";
 import { TutorArtworks } from "./TutorArtworks.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { Estimate, FixProposal, SpaceAsk, SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
+import type { ChangeOffer, FixProposal, SpaceAsk, SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
 import { CostHint, costText, modelsText } from "./CostEstimate.tsx";
 import { FixProposalView } from "./FixText.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
@@ -20,12 +20,26 @@ export interface TutorRequest {
   seq: number;
 }
 
+/** What a change to the copy is asked with. */
+const CHANGE_VERBS = String.raw`keep only|only keep|drop|remove|delete|take out|get rid of|strip|clean up|fix|merge|split|join|rebuild|move|put|turn`;
+/** The verb at the start, after a "please" or a "can you": "drop…", "please remove…", "can you fix…". */
+const LEADS_WITH_A_CHANGE = new RegExp(String.raw`^\s*(?:(?:please|kindly|now|also|and|then|can you|could you|would you|will you)[\s,]+)*(?:${CHANGE_VERBS})\b`, "i");
+const HAS_A_CHANGE = new RegExp(String.raw`\b(?:${CHANGE_VERBS})\b`, "i");
+/** The copy named: "the copy", "this text", "this page", "section 3", "the sidebar", "the translation". */
+const NAMES_THE_COPY = /\b(?:the|this|my) (?:copy|text|page|sidebar|translation)\b|\bsection \d+\b/i;
+/** A question about the reading ("why did they remove…"), unless it asks the tutor to do something ("how could you…"). */
+const ASKS_ABOUT = /^\s*(?:why|what|how|when|who)\b/i;
+const ASKS_THE_TUTOR = /\b(?:can|could) you\b/i;
+
 /**
- * A question that asks for the copy to be changed (RT3): "keep only the English", "drop the sidebar", "fix the broken
- * table in section 3". Such a question is offered **Propose this change** beside **Ask**.
+ * A question that asks for the copy to be changed (RT3): "keep only the English", "drop the sidebar", "can you fix the
+ * broken table in section 3". Such a question is offered **Propose this change** beside **Ask**.
  */
-const CHANGE_WORDS = /\b(keep only|only keep|drop|remove|delete|take out|get rid of|strip|clean up|fix|merge|split|join|rebuild|move)\b|\b(put|turn|make)\b.{1,60}\b(before|after|into|a table|a heading|a list)\b/i;
-export const asksForChange = (question: string) => CHANGE_WORDS.test(question);
+export function asksForChange(question: string): boolean {
+  if (ASKS_ABOUT.test(question) && !ASKS_THE_TUTOR.test(question)) return false;
+  if (LEADS_WITH_A_CHANGE.test(question)) return true;
+  return NAMES_THE_COPY.test(question) && HAS_A_CHANGE.test(question);
+}
 
 /** The document's words behind a reply, each once, in the order they are first used: what the numbers in the text count. */
 const citedIn = (sentences: TutorSentence[]) => sentences.filter((s) => s.quote && s.sourceId !== null).filter((s, k, all) => all.findIndex((x) => x.quote === s.quote) === k);
@@ -71,6 +85,7 @@ export function SpaceTutor({
   onGoalStarted,
   onOpenGoal,
   onCopyChanged,
+  copyEdits,
 }: {
   slug: string;
   request: TutorRequest | null;
@@ -90,6 +105,8 @@ export function SpaceTutor({
   onOpenGoal: (slug: string) => void;
   /** A change asked for here was made to the document open (RT3). */
   onCopyChanged: () => void;
+  /** Counts changes made to the copy, here or in the reader (made, or undone): what a change costs is read again. */
+  copyEdits: number;
 }) {
   const [view, setView] = useState<SpaceView | null>(null);
   const [messages, setMessages] = useState<SpaceMessage[] | null>(null);
@@ -109,7 +126,7 @@ export function SpaceTutor({
   const [arrived, setArrived] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** What a change asked for here costs, asked of the whole copy open (RT3); null when it can't be asked. */
-  const [changeOffer, setChangeOffer] = useState<{ estimate: Estimate | null } | null>(null);
+  const [changeOffer, setChangeOffer] = useState<{ asked: string; offer: ChangeOffer } | null>(null);
   /** A change asked for, and the tutor's proposal once it is made (nothing is changed until Make it). */
   const [changing, setChanging] = useState<{ sourceId: number; request: string; proposal: FixProposal | null } | null>(null);
   const [making, setMaking] = useState(false);
@@ -125,14 +142,22 @@ export function SpaceTutor({
       live = false;
     };
   }, [slug]);
+  // A question asking for a change: what it would cost, by what it asks of, read once typing pauses.
+  const asked = question.trim();
   useEffect(() => {
+    if (!current || !asksForChange(asked)) return setChangeOffer(null);
     let live = true;
-    setChangeOffer(null);
-    if (current) api.getCopyChanges(current.sourceId).then((c) => live && setChangeOffer(c.request)).catch(() => {});
+    const t = setTimeout(() => {
+      api
+        .getChangeOffer(current.sourceId, asked, readingBlock())
+        .then((offer) => live && setChangeOffer(offer ? { asked, offer } : null))
+        .catch(() => {});
+    }, 400);
     return () => {
       live = false;
+      clearTimeout(t);
     };
-  }, [current?.sourceId]);
+  }, [asked, current?.sourceId, copyEdits]);
   // A new turn is brought into view; opening the space with a conversation already in it doesn't move the page.
   const shown = useRef(false);
   useEffect(() => {
@@ -258,7 +283,7 @@ export function SpaceTutor({
   const estimate = ask?.estimate ?? who?.estimate ?? null;
   const ready = question.trim().length >= 2 || !!about;
   // A question asking for a change to the copy open is offered Propose this change, with its estimate.
-  const offersChange = !!current && !!changeOffer && !about && !changing && asksForChange(question);
+  const offer = changeOffer && changeOffer.asked === asked && !about && !changing ? changeOffer.offer : null;
   const sent = who ? sentNote(who, ask?.reads ?? "parts") : "";
   const empty = messages !== null && messages.length === 0 && !waiting;
   return (
@@ -429,15 +454,7 @@ export function SpaceTutor({
           <input ref={input} type="text" value={question} maxLength={500} placeholder={about ? "Your question about this passage" : "Ask about this document"} aria-label="Your question for the tutor" onChange={(e) => setQuestion(e.target.value)} />
           <button type="submit" className="btn" disabled={!ready || !!waiting || !who}>Ask</button>
         </div>
-        {offersChange && (
-          <div className="tutor-ask-row tutor-change">
-            <span className="hint">The tutor proposes a change to your copy; nothing changes until you say so.</span>
-            <button type="button" className="btn secondary small" disabled={!!waiting} onClick={() => void proposeChange()}>
-              Propose this change
-              {changeOffer.estimate && <span className="ask-cost" title={modelsText(changeOffer.estimate)}>{costText(changeOffer.estimate)}</span>}
-            </button>
-          </div>
-        )}
+        {offer && <ChangeOfferRow offer={offer} busy={!!waiting} onPropose={() => void proposeChange()} />}
         {!empty && (
           <div className="tutor-ask-row tutor-foot">
             {/* What a question costs and where the passages go, always in sight. */}
@@ -452,6 +469,26 @@ export function SpaceTutor({
       {who && ask && <CopyReads ask={ask} />}
       {empty && sent && <p className="hint">{sent}</p>}
       {view && !who && <p className="hint">Connect a model in Settings to ask.</p>}
+    </div>
+  );
+}
+
+/** Propose this change, with what it costs; or, asked of more than one go can take, a word to name a section. */
+export function ChangeOfferRow({ offer, busy, onPropose }: { offer: ChangeOffer; busy: boolean; onPropose: () => void }) {
+  if (offer.tooLong) {
+    return (
+      <div className="tutor-ask-row tutor-change">
+        <span className="hint">Too long to change at once; name a section.</span>
+      </div>
+    );
+  }
+  return (
+    <div className="tutor-ask-row tutor-change">
+      <span className="hint">The tutor proposes a change to {offer.scope === "the whole copy" ? "your copy" : offer.scope}; nothing changes until you say so.</span>
+      <button type="button" className="btn secondary small" disabled={busy} onClick={onPropose}>
+        Propose this change
+        {offer.estimate && <span className="ask-cost" title={modelsText(offer.estimate)}>{costText(offer.estimate)}</span>}
+      </button>
     </div>
   );
 }

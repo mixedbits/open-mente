@@ -144,6 +144,8 @@ export interface FixProposal {
   summary?: string;
   /** Each changed passage, before and after. */
   parts?: { before: SnapshotBlock[]; after: SnapshotBlock[] }[];
+  /** The parts of the copy whose reply couldn't be read, in a line; null when every part was read. */
+  missed?: string | null;
 }
 /** A copy's changes, and the version of the copy they lead to: Undo names it. */
 export interface CopyState {
@@ -154,9 +156,18 @@ export interface CopyState {
   /** Highlights on this copy that had to be found again: their words now, or null when their passage was taken out (RT3). */
   found: { noteId: number; quote: string | null }[];
 }
-/** The changes made to a copy, and, in a research space, what Fix the text and a change asked for in the conversation cost. */
-export const getCopyChanges = (sourceId: number) =>
-  call<CopyState & { fix: { estimate: Estimate | null; model: string } | null; request: { estimate: Estimate | null; model: string; calls: number } | null }>(`/api/library/${sourceId}/changes`);
+/** The changes made to a copy, and, in a research space, what Fix the text costs. */
+export const getCopyChanges = (sourceId: number) => call<CopyState & { fix: { estimate: Estimate | null; model: string } | null }>(`/api/library/${sourceId}/changes`);
+/** What Propose this change would cost for a request, by what it is asked of; `tooLong` when it would need too many calls (RT3). Null with no model. */
+export interface ChangeOffer {
+  estimate: Estimate | null;
+  model: string;
+  calls: number;
+  scope: string;
+  tooLong: boolean;
+}
+export const getChangeOffer = (sourceId: number, request: string, at: number | null) =>
+  call<{ offer: ChangeOffer | null }>(`/api/library/${sourceId}/changes/estimate?request=${encodeURIComponent(request)}${at === null ? "" : `&at=${at}`}`).then((r) => r.offer);
 /** Ask the tutor how to fix blocks `from` to `to`. Nothing is changed. */
 export const proposeFix = (sourceId: number, from: number, to: number, problem: string) =>
   send<{ proposal: FixProposal }>("POST", `/api/library/${sourceId}/changes/propose`, { from, to, ...(problem.trim() ? { problem: problem.trim() } : {}) }).then((r) => r.proposal);

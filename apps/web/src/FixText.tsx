@@ -59,6 +59,7 @@ export function FixProposalView({ proposal, busy, onMake, onClose }: { proposal:
         <>
           <strong>A change for your copy</strong>
           <p className="hint">{proposal.summary || changeSummary(proposal)}{proposal.scope ? `, asked of ${proposal.scope}` : ""}.</p>
+          {proposal.missed && <p className="hint" role="status">{proposal.missed}</p>}
           <ul className="fix-lines">
             {made.slice(0, MADE_SHOWN).map((o, i) => <li key={i}>{o.line}</li>)}
             {folded.length > 0 && (
@@ -88,6 +89,7 @@ export function FixProposalView({ proposal, busy, onMake, onClose }: { proposal:
           )}
         </>
       )}
+      {!hasChange && proposal.missed && <p className="hint" role="status">{proposal.missed}</p>}
       {refused.length > 0 && (
         <div className="fix-refused">
           <span className="hint">Not made, as they would change what the author wrote or couldn't be read:</span>

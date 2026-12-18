@@ -1,11 +1,11 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { requestCopyChange, undoAllCopyChanges, type FixProposal } from "./api.ts";
+import { getChangeOffer, requestCopyChange, undoAllCopyChanges, type ChangeOffer, type FixProposal } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { BeforeTip, ChangeMark, ChangesList, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
 import { ChangesLine, FixProposalView } from "./FixText.tsx";
-import { asksForChange } from "./SpaceTutor.tsx";
+import { asksForChange, ChangeOfferRow } from "./SpaceTutor.tsx";
 
 // A changed copy (RT3): changes asked for in the conversation, the margin marks, highlights found again, the list of changes.
 
@@ -22,12 +22,58 @@ function elementsOf<P>(node: ReactNode, type: unknown, found: ReactElement<P>[] 
 
 describe("a change asked for in the conversation", () => {
   it("is offered for a question that asks to change the copy, and not for another", () => {
-    for (const asked of ["Keep only the English", "drop the sidebar", "Fix the broken table in section 3", "please remove the cookie line", "put the methods after the results", "turn these lines into a table"]) {
-      expect(asksForChange(asked)).toBe(true);
-    }
-    for (const asked of ["What is this about?", "Why does sleep help memory?", "What should I know first?", "Explain the removal of outliers"]) {
-      expect(asksForChange(asked)).toBe(false);
-    }
+    const changes = [
+      "keep only the English",
+      "drop the sidebar",
+      "can you fix the broken table in section 3",
+      "remove the Arabic translation",
+      "Please take out the cookie line",
+      "put the methods after the results",
+      "In section 2, merge the two paragraphs cut in half",
+    ];
+    for (const asked of changes) expect(asksForChange(asked), asked).toBe(true);
+    // About the reading, not asking to change it: a change word inside a question, or anywhere but at the start.
+    const questions = [
+      "Why did the authors remove outliers?",
+      "What does 'drop-out' mean here?",
+      "How do I fix my sleep schedule?",
+      "Does the study split participants into groups?",
+      "Explain how memories merge during sleep",
+      "Is it better to move or to rest after learning?",
+      "What is this about?",
+      "Explain the removal of outliers",
+    ];
+    for (const asked of questions) expect(asksForChange(asked), asked).toBe(false);
+    // A question that asks the tutor to do it is one.
+    expect(asksForChange("What could you do: can you drop the sidebar?")).toBe(true);
+  });
+
+  it("offers Propose this change with its estimate for what it is asked of, and not when that is too long for one go", () => {
+    vi.stubGlobal("window", { innerWidth: 1200, innerHeight: 800 });
+    const estimate = { tokens: [1000, 2000], costUsd: [0.01, 0.02], unpriced: [], free: [], calibrated: false, models: { tutor: "anthropic/claude" } } as unknown as NonNullable<ChangeOffer["estimate"]>;
+    const offer: ChangeOffer = { estimate, model: "anthropic/claude", calls: 1, scope: "section 3, “Results”", tooLong: false };
+    const onPropose = vi.fn();
+    const row = ChangeOfferRow({ offer, busy: false, onPropose });
+    const html = renderToStaticMarkup(row);
+    expect(html).toContain("The tutor proposes a change to section 3, “Results”; nothing changes until you say so.");
+    expect(html).toMatch(/Propose this change<span class="ask-cost" title="[^"]+">[^<]+<\/span><\/button>/);
+    elementsOf<{ onClick: () => void }>(row, "button")[0]!.props.onClick();
+    expect(onPropose).toHaveBeenCalledTimes(1);
+    const tooLong = renderToStaticMarkup(<ChangeOfferRow offer={{ ...offer, estimate: null, calls: 45, scope: "the whole copy", tooLong: true }} busy={false} onPropose={onPropose} />);
+    expect(tooLong).toContain("Too long to change at once; name a section.");
+    expect(tooLong).not.toContain("<button");
+    vi.unstubAllGlobals();
+  });
+
+  it("asks what a change would cost with the request and the block being read", async () => {
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", async (path: string) => {
+      sent.push(path);
+      return Response.json({ offer: null });
+    });
+    expect(await getChangeOffer(7, "drop the sidebar & ads", 4)).toBeNull();
+    expect(sent).toEqual(["/api/library/7/changes/estimate?request=drop%20the%20sidebar%20%26%20ads&at=4"]);
+    vi.unstubAllGlobals();
   });
 
   const PROPOSAL: FixProposal = {
@@ -61,6 +107,10 @@ describe("a change asked for in the conversation", () => {
     expect(html).toMatch(/aria-label="Before".*Sleep helps\. النوم يساعد\..*aria-label="After".*Sleep helps\.<\/p>/s);
     expect(html).toContain("(taken out)");
     expect(html).toContain("Take out a run of text (block 1): Only whole sentences");
+    // A part whose reply couldn't be read is said beside the count.
+    const missed = renderToStaticMarkup(<FixProposalView proposal={{ ...PROPOSAL, missed: "Part of the copy wasn't read (blocks 0 to 19); ask again for it." }} busy={false} onMake={() => {}} onClose={() => {}} />);
+    expect(missed).toMatch(/from 10 paragraphs, asked of the whole copy\.<\/p><p class="hint" role="status">Part of the copy wasn&#x27;t read \(blocks 0 to 19\); ask again for it\.<\/p>/);
+    expect(html).not.toContain("wasn&#x27;t read");
   });
 
   it("asks with the request and the block being read, and nothing else", async () => {

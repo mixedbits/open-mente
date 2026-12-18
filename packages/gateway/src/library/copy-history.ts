@@ -87,17 +87,18 @@ export function undoAllChanges(store: Store, sourceId: number, version: string):
   });
 }
 
-/** A change as kept: the copy before it, and its operations as made. */
+/** A change as kept: the copy before it, its operations as made, and when. */
 export interface PastChange {
   before: Block[];
   ops: ChangeOp[];
+  madeAt: string;
 }
 
 /** The changes made to a copy, oldest first, each with the copy before it: the first one's is the copy as first read. */
 export function copyHistory(store: Store, sourceId: number): PastChange[] {
   return store.db
-    .all<{ ops: string; before: string }>("SELECT ops, before FROM snapshot_changes WHERE source_id = ? ORDER BY id", sourceId)
-    .map((r) => ({ before: JSON.parse(r.before) as Block[], ops: ChangeOpSchema.array().parse(JSON.parse(r.ops)) }));
+    .all<{ ops: string; before: string; made_at: string }>("SELECT ops, before, made_at FROM snapshot_changes WHERE source_id = ? ORDER BY id", sourceId)
+    .map((r) => ({ before: JSON.parse(r.before) as Block[], ops: ChangeOpSchema.array().parse(JSON.parse(r.ops)), madeAt: r.made_at }));
 }
 
 function currentCopy(store: Store, sourceId: number): Snapshot {

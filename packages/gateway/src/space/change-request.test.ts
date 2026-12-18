@@ -13,7 +13,7 @@ import { addNote, goalNotebook, textDoc } from "../notes/notes.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { REQUEST_BLOCKS, REQUEST_SYSTEM } from "./change-request.ts";
+import { CHANGE_OPS, PART_OPS, REQUEST_BLOCKS, REQUEST_SYSTEM } from "./change-request.ts";
 
 // Changes asked for in the conversation (RT3, D138): proposed part by part, checked by code, made on a click; marked,
 // with highlights found again, Undo and Undo all.
@@ -71,6 +71,13 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
+/** What Propose this change would cost for a request, by what it is asked of. */
+const offerFor = async (sourceId: number, request: string, at?: number) =>
+  (await (await fetch(`${base}/api/library/${sourceId}/changes/estimate?request=${encodeURIComponent(request)}${at === undefined ? "" : `&at=${at}`}`)).json()).offer;
+
+/** A copy of `n` short paragraphs, each with its Arabic translation after it. */
+const paragraphs = (n: number) => Array.from({ length: n }, (_, i) => `Paragraph ${i + 1} says that sleep after learning helps memory in its own way. النوم يساعد الذاكرة ${i + 1}.`).join("\n\n");
+
 async function space(text = PAGE): Promise<{ slug: string; sourceId: number }> {
   const made = await post("/api/spaces", { title: "Sleep and memory", text });
   expect(made.status).toBe(201);
@@ -108,9 +115,15 @@ describe("a change asked for in the conversation (RT3)", () => {
   it("offers Propose this change with its estimate: a call a part of the copy", async () => {
     const { sourceId } = await space();
     const got = await (await fetch(`${base}/api/library/${sourceId}/changes`)).json();
-    expect(got.request.calls).toBe(2);
-    expect(got.request.estimate).toMatchObject({ models: { tutor: "ollama/test" } });
-    expect(got.request.estimate.tokens[0]).toBeGreaterThan(0);
+    const whole = await offerFor(sourceId, "keep only the English");
+    expect(whole).toMatchObject({ calls: 2, scope: "the whole copy", tooLong: false, estimate: { models: { tutor: "ollama/test" } } });
+    expect(whole.estimate.tokens[0]).toBeGreaterThan(0);
+    // Asked of one section: fewer calls, and less.
+    const one = await offerFor(sourceId, "drop the sidebar in section 2");
+    expect(one).toMatchObject({ calls: 1, scope: "section 2, “Method”" });
+    expect(one.estimate.tokens[1]).toBeLessThan(whole.estimate.tokens[1]);
+    expect(await offerFor(sourceId, "drop the sidebar from this section", 1)).toMatchObject({ calls: 1, scope: "section 1, “Sleep and memory”" });
+    expect(prompts).toEqual([]);
     expect(got.marks).toEqual([]);
     expect(got.found).toEqual([]);
   });
@@ -184,10 +197,9 @@ describe("a change asked for in the conversation (RT3)", () => {
   });
 
   it("asks of a long copy in parts small enough for one reply each", async () => {
-    const paragraphs = Array.from({ length: 50 }, (_, i) => `Paragraph ${i + 1} says that sleep after learning helps memory in its own way. النوم يساعد الذاكرة ${i + 1}.`);
-    const { sourceId } = await space(paragraphs.join("\n\n"));
+    const { sourceId } = await space(paragraphs(50));
     const blocks = getSnapshot(store, sourceId)!.blocks;
-    expect((await (await fetch(`${base}/api/library/${sourceId}/changes`)).json()).request.calls).toBe(3);
+    expect((await offerFor(sourceId, "keep only the English")).calls).toBe(3);
     reply = (prompt) => {
       const numbers = [...prompt.matchAll(/<<<block (\d+) /g)].map((m) => Number(m[1]));
       return { reason: "The Arabic follows each paragraph.", ops: numbers.map((block) => ({ op: "take_out", block, text: `النوم يساعد الذاكرة ${block + 1}.` })) };
@@ -201,6 +213,58 @@ describe("a change asked for in the conversation (RT3)", () => {
     const made = await post(`/api/library/${sourceId}/changes`, { ops: proposal.ops, version: proposal.version });
     expect(made.status).toBe(200);
     expect((await made.json()).marks).toHaveLength(blocks.length);
+  });
+
+  it("isn't offered for a copy that needs more calls than a request may make", async () => {
+    const { sourceId } = await space(paragraphs(900));
+    const offer = await offerFor(sourceId, "keep only the English");
+    expect(offer).toMatchObject({ tooLong: true, estimate: null });
+    expect(offer.calls).toBeGreaterThan(40);
+  });
+
+  it("stops asking when a part fails, and fails with its error", async () => {
+    const { sourceId } = await space(paragraphs(320));
+    reply = (prompt) => {
+      if (prompt.includes("<<<block 0 ")) throw new Error("The model is overloaded");
+      return { reason: "Nothing.", ops: [] };
+    };
+    const res = await post(`/api/library/${sourceId}/changes/request`, { request: "keep only the English" });
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    // At most the calls already running when it failed: no part starts after it.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(prompts.length).toBeLessThanOrEqual(3);
+  });
+
+  it("takes a part's first operations when it proposes too many, and says the rest weren't", async () => {
+    const { sourceId } = await space(paragraphs(10));
+    reply = () => ({ reason: "Retyping.", ops: Array.from({ length: PART_OPS + 5 }, () => ({ op: "remove", block: 999 })) });
+    const { proposal } = await (await post(`/api/library/${sourceId}/changes/request`, { request: "keep only the English" })).json();
+    const refused = proposal.outcomes.filter((o: Outcome) => o.refused);
+    expect(refused.filter((o: Outcome) => o.refused === "It names a block outside the selection.")).toHaveLength(PART_OPS);
+    expect(refused.at(-1)).toEqual({ line: "5 more operations on blocks 0 to 9", refused: `Only ${PART_OPS} changes are taken for one part of the copy: ask again for this section.` });
+  });
+
+  it("proposes no more than Make it takes at once, and says the rest weren't", async () => {
+    const { sourceId } = await space(paragraphs(700));
+    // Three changes a block, each made: more than one change may hold.
+    reply = (prompt) => {
+      const numbers = [...prompt.matchAll(/<<<block (\d+) /g)].map((m) => Number(m[1]));
+      return { reason: "Retyping.", ops: numbers.flatMap((block) => ["heading", "item", "quote"].map((to) => ({ op: "retype", block, to }))) };
+    };
+    const { proposal } = await (await post(`/api/library/${sourceId}/changes/request`, { request: "make every paragraph a quote" })).json();
+    expect(proposal.ops).toHaveLength(CHANGE_OPS);
+    expect(proposal.outcomes.find((o: Outcome) => o.refused === "Too many changes for one go: ask for one section.")).toMatchObject({ line: "100 more changes" });
+  });
+
+  it("says which part of the copy wasn't read", async () => {
+    const { sourceId } = await space();
+    reply = (prompt) => (prompt.includes("<<<block 1 ") ? "not a reply" : keepTheEnglish(prompt));
+    const { proposal } = await (await post(`/api/library/${sourceId}/changes/request`, { request: "keep only the English" })).json();
+    expect(proposal.missed).toBe("Part of the copy wasn't read (blocks 0 to 4); ask again for it.");
+    expect(proposal.ops).toHaveLength(2);
+    // Every part read: nothing said.
+    reply = keepTheEnglish;
+    expect((await (await post(`/api/library/${sourceId}/changes/request`, { request: "keep only the English" })).json()).proposal.missed).toBeNull();
   });
 
   it("finds highlights again after the change, keeps one whose passage was taken out, and both come back after Undo", async () => {
@@ -255,7 +319,7 @@ describe("a change asked for in the conversation (RT3)", () => {
     const { sourceId } = await space();
     store.db.run("UPDATE goals SET space = 0");
     expect((await post(`/api/library/${sourceId}/changes/request`, { request: "keep only the English" })).status).toBe(404);
-    expect((await (await fetch(`${base}/api/library/${sourceId}/changes`)).json()).request).toBeNull();
+    expect((await fetch(`${base}/api/library/${sourceId}/changes/estimate?request=drop`)).status).toBe(404);
     expect(prompts).toEqual([]);
   });
 });

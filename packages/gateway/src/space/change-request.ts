@@ -4,7 +4,7 @@ import { copyVersion } from "../library/copy-history.ts";
 import { getSnapshot, type Block } from "../library/reader.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
-import { namedSections, sectionAt, type Copy } from "./copy.ts";
+import { namedSections, sectionAt, tokensOf, type Copy } from "./copy.ts";
 import { FIX_CHARS, OPERATIONS, readProposal, type FixOutcome, type FixProposal } from "./fix-text.ts";
 import { sectionsOf } from "./space.ts";
 
@@ -25,6 +25,11 @@ export const REQUEST_BATCHES = 40;
 export const REQUEST_WORDS = 600;
 /** How many calls run at once. */
 const AT_ONCE = 3;
+/** How long one part's reply may be, and how many of its operations are taken. */
+const PART_REPLY_TOKENS = 8000;
+export const PART_OPS = 60;
+/** How many operations one change may make: what **Make it** takes at once. */
+export const CHANGE_OPS = 2000;
 
 export interface ChangeRequest {
   /** What the learner asked for, in their words. */
@@ -41,11 +46,14 @@ export interface ChatProposal extends FixProposal {
   summary: string;
   /** Each changed passage, before and after. */
   parts: { before: Block[]; after: Block[] }[];
+  /** The parts of the copy whose reply couldn't be read, in a line; null when every part was read. */
+  missed: string | null;
 }
 
+// More than a part's operations are read, then cut to `PART_OPS` by code: a long reply isn't lost whole.
 const ReplySchema = z.object({
   reason: z.string().trim().min(1).transform((s) => s.slice(0, 600)),
-  ops: z.array(z.unknown()).max(60).default([]),
+  ops: z.array(z.unknown()).max(1000).default([]),
 });
 
 export const REQUEST_SYSTEM = `You change the reader's copy of a document in OpenMente, as the learner asks. The app made the copy from a web page, a PDF or pasted text; the original is kept apart and never changes. The learner may ask for anything about their copy: keep only the text in one language where a translation is set beside it, drop a sidebar or a site's buttons, rebuild a table read as lines, put a section elsewhere.
@@ -121,10 +129,17 @@ export function requestBatches(blocks: Block[], ranges: Range[]): { batches: Ran
   return { batches, tooLong };
 }
 
-/** How many calls a request of the whole copy makes: what **Propose this change** is estimated at. */
-export function wholeCopyCalls(blocks: Block[], title: string): number {
-  const { ranges } = requestScope(blocks, title, { request: "", at: null });
-  return requestBatches(blocks, ranges).batches.length;
+/**
+ * What a request would send, for its estimate: a call for each part of what it is asked of, each part's text in, and
+ * its reply out, at most the part's text and at most what a reply may be.
+ */
+export function requestCalls(blocks: Block[], title: string, request: ChangeRequest): { scope: string; parts: { input: number; output: number }[] } {
+  const { scope, ranges } = requestScope(blocks, title, request);
+  const parts = requestBatches(blocks, ranges).batches.map((batch) => {
+    const input = tokensOf(blocks.slice(batch.from, batch.to + 1).map((b) => b.text).join("\n"));
+    return { input, output: Math.min(input, PART_REPLY_TOKENS) };
+  });
+  return { scope, parts };
 }
 
 /** One call's prompt: one part of the copy, numbered as in the copy, and the learner's request. */
@@ -140,34 +155,46 @@ export function requestPrompt(goal: Goal, title: string, blocks: Block[], batch:
   ].join("\n");
 }
 
-/** What one part's call came back with. */
+/** What one part's call came back with: `failed` when its reply couldn't be read. */
 interface PartReply {
   reason: string | null;
   ops: ChangeOp[];
   unread: FixOutcome[];
+  failed: boolean;
 }
 
 async function askPart(deps: LlmDeps, goal: Goal, title: string, blocks: Block[], batch: Range, request: string): Promise<PartReply> {
   const user = requestPrompt(goal, title, blocks, batch, request);
   try {
-    const { value } = await jsonCall(deps, "tutor", "tutor", REQUEST_SYSTEM, user, ReplySchema, { maxTokens: 8000 });
-    const { ops, unread } = readProposal({ ...batch, problem: null }, value.ops);
-    return { reason: value.ops.length ? value.reason : null, ops, unread };
+    const { value } = await jsonCall(deps, "tutor", "tutor", REQUEST_SYSTEM, user, ReplySchema, { maxTokens: PART_REPLY_TOKENS });
+    const { ops, unread } = readProposal({ ...batch, problem: null }, value.ops.slice(0, PART_OPS));
+    const extra = value.ops.length - PART_OPS;
+    if (extra > 0) unread.push({ line: `${extra} more operations on blocks ${batch.from} to ${batch.to}`, refused: `Only ${PART_OPS} changes are taken for one part of the copy: ask again for this section.` });
+    return { reason: value.ops.length ? value.reason : null, ops, unread, failed: false };
   } catch (err) {
     // One part whose reply can't be read is said so; the other parts' changes still stand.
     if (!(err instanceof Error) || !/reply couldn't be used/.test(err.message)) throw err;
-    return { reason: null, ops: [], unread: [{ line: `Blocks ${batch.from} to ${batch.to}`, refused: "The tutor's reply for them couldn't be read." }] };
+    return { reason: null, ops: [], unread: [{ line: `Blocks ${batch.from} to ${batch.to}`, refused: "The tutor's reply for them couldn't be read." }], failed: true };
   }
 }
 
-/** Run `work` on each item, a few at a time, keeping their order. */
+/**
+ * Run `work` on each item, a few at a time, keeping their order. The first that fails stops the rest from starting
+ * (those already running finish), and the whole fails with its error.
+ */
 async function eachAFewAtATime<T, R>(items: T[], work: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = new Array(items.length);
   let next = 0;
+  let stopped = false;
   const worker = async () => {
-    while (next < items.length) {
+    while (next < items.length && !stopped) {
       const i = next++;
-      results[i] = await work(items[i]!);
+      try {
+        results[i] = await work(items[i]!);
+      } catch (err) {
+        stopped = true;
+        throw err;
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, items.length) }, worker));
@@ -184,10 +211,13 @@ export async function proposeRequested(deps: LlmDeps, store: Store, goal: Goal, 
   if (batches.length > REQUEST_BATCHES) throw new StateError("invalid", "This copy is too long to change whole from the conversation: name a section (“in section 3”).");
   const replies = await eachAFewAtATime(batches, (batch) => askPart(deps, goal, snapshot.title, blocks, batch, request.request));
 
-  // Checked together, against the same copy, as Make it will.
+  // Checked together, against the same copy, as Make it will; no more than Make it takes at once.
   const all = replies.flatMap((r) => r.ops);
   const tried = tryChange(blocks, all);
-  const made = tried.outcomes.filter((o) => o.refused === null);
+  const passing = tried.outcomes.filter((o) => o.refused === null);
+  const made = passing.slice(0, CHANGE_OPS);
+  const overLimit = passing.length - made.length;
+  const tooMany = overLimit > 0 ? [{ line: `${overLimit} more changes`, refused: "Too many changes for one go: ask for one section." }] : [];
   const passed = new Set(made.map((o) => o.op));
   const parts = batches.flatMap((batch, b) => changedPart(blocks, batch, replies[b]!.ops.filter((op) => passed.has(op))));
   const unread = replies.flatMap((r) => r.unread);
@@ -199,14 +229,22 @@ export async function proposeRequested(deps: LlmDeps, store: Store, goal: Goal, 
     to: blocks.length - 1,
     reason: reasons.length ? reasons.slice(0, 3).join(" ") : "Nothing in the copy needs changing for that.",
     ops: made.map((o) => o.op),
-    outcomes: [...tried.outcomes.map(({ line, refused }) => ({ line, refused })), ...unread, ...tooLongLines],
-    taken: tried.taken,
+    outcomes: [...tried.outcomes.filter((o) => o.refused !== null || passed.has(o.op)).map(({ line, refused }) => ({ line, refused })), ...tooMany, ...unread, ...tooLongLines],
+    // The text taken out by what is made: worked out again when some was left over the limit.
+    taken: overLimit > 0 ? tryChange(blocks, made.map((o) => o.op)).taken : tried.taken,
     before: parts.flatMap((p) => p.before),
     after: parts.flatMap((p) => p.after),
     scope,
     summary: summaryOf(made, blocks),
     parts,
+    missed: missedLine(batches.filter((_, b) => replies[b]!.failed)),
   };
+}
+
+/** "Part of the copy wasn't read (blocks 3 to 22); ask again for it.", or null when every part was read. */
+function missedLine(failed: Range[]): string | null {
+  if (!failed.length) return null;
+  return `Part of the copy wasn't read (blocks ${failed.map((r) => `${r.from} to ${r.to}`).join(", ")}); ask again for it.`;
 }
 
 const sameBlock = (a: Block, b: Block) => a.type === b.type && a.text === b.text;
