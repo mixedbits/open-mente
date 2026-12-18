@@ -10,6 +10,7 @@ import { FixProposalView } from "./FixText.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { InlineText } from "./MathText.tsx";
 import { SketchBlock } from "./SketchFigure.tsx";
+import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 
 /** Something asked for from the document: a selected passage to ask about, or to have explained simply. */
@@ -123,6 +124,10 @@ export function SpaceTutor({
   const [about, setAbout] = useState<{ sourceId: number; text: string } | null>(null);
   /** The turn being answered, shown while the tutor reads. */
   const [waiting, setWaiting] = useState<{ text: string; quote: string | null } | null>(null);
+  /** The turn last stopped (TS1): its question stays, with no reply, until the next is asked. */
+  const [stopped, setStopped] = useState<{ text: string; quote: string | null } | null>(null);
+  const input = useRef<HTMLInputElement | null>(null);
+  const replyStop = useReplyStop(() => input.current?.focus());
   /** The reply being written: its sentences so far, each already checked against the document. */
   const [arriving, setArriving] = useState<TutorSentence[]>([]);
   const [kept, setKept] = useState<ReadonlySet<number>>(new Set());
@@ -139,7 +144,6 @@ export function SpaceTutor({
   const [changing, setChanging] = useState<{ sourceId: number; request: string; proposal: FixProposal | null } | null>(null);
   const [making, setMaking] = useState(false);
   const [changeSaid, setChangeSaid] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement | null>(null);
   const end = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -183,7 +187,11 @@ export function SpaceTutor({
   async function send(turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean }) {
     if (waiting) return;
     setError(null);
-    setWaiting({ text: turn.question ?? (turn.explain ? "Explain this simply." : "What does this mean?"), quote: turn.selection?.text ?? null });
+    setStopped(null);
+    const asking = { text: askedText(turn), quote: turn.selection?.text ?? null };
+    const savedBefore = messages?.length ?? 0;
+    setWaiting(asking);
+    const signal = replyStop.begin();
     // What was typed and attached goes with the turn now: anything written while it's answered is for the next one.
     const typed = { question, about };
     if (!turn.explain) {
@@ -192,11 +200,15 @@ export function SpaceTutor({
     }
     try {
       // The document open, so the tutor reads it first, and where in it the learner is, when the page knows.
-      const added = await api.askSpaceTutor(slug, { ...turn, ...readingNow() }, (s) => setArriving((a) => [...a, s]));
+      const added = await api.askSpaceTutor(slug, { ...turn, ...readingNow() }, (s) => setArriving((a) => [...a, s]), signal);
       onAnswered();
       setMessages((m) => [...(m ?? []), ...added]);
       setArrived(added[added.length - 1]?.id ?? null);
     } catch (e) {
+      if (signal.aborted) {
+        showStopped(asking, savedBefore);
+        return;
+      }
       setError((e as Error).message);
       // Not sent: put it back, unless something newer was written meanwhile.
       if (!turn.explain) {
@@ -204,9 +216,25 @@ export function SpaceTutor({
         setAbout((a) => a ?? typed.about);
       }
     } finally {
+      replyStop.finish(signal);
       setWaiting(null);
       setArriving([]);
     }
+  }
+  /**
+   * Stopped: the sentences already shown go with it (nothing of a stopped turn is kept), and the question stays. A Stop
+   * that came just after the tutor kept the turn is found by reading the conversation again: the turn then shows as kept.
+   */
+  function showStopped(asking: { text: string; quote: string | null }, savedBefore: number) {
+    setStopped(asking);
+    void api
+      .getSpaceTutor(slug)
+      .catch(() => null)
+      .then((saved) => {
+        if (!keptAfterStop(savedBefore, saved)) return;
+        setMessages(saved);
+        setStopped((s) => (s === asking ? null : s));
+      });
   }
   // From the document: "Explain simply" is asked at once; "Ask the tutor" waits for the question.
   // While another turn is being answered (or with no model to ask), the passage is attached instead, so it isn't lost.
@@ -282,6 +310,7 @@ export function SpaceTutor({
     try {
       setMessages(await api.clearSpaceTutor(slug));
       setChecking(null);
+      setStopped(null);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -294,7 +323,8 @@ export function SpaceTutor({
   // A question asking for a change to the copy open is offered Propose this change, with its estimate.
   const offer = !about && !changing ? offerWhileTyping(changeOffer, asked) : null;
   const sent = who ? sentNote(who, ask?.reads ?? "parts") : "";
-  const empty = messages !== null && messages.length === 0 && !waiting;
+  const empty = messages !== null && messages.length === 0 && !waiting && !stopped;
+
   return (
     <div className="panel space-tutor">
       {empty && (
@@ -426,12 +456,17 @@ export function SpaceTutor({
           </>
         )}
         {changeSaid && <p className="hint" role="status">{changeSaid}</p>}
+        {stopped && !waiting && (
+          <>
+            <AskedBubble asked={stopped} />
+            <div className="tutor-reply">
+              <StoppedNote />
+            </div>
+          </>
+        )}
         {waiting && (
           <>
-            <div className="bubble user arriving">
-              {waiting.quote && <blockquote>{waiting.quote.length > 220 ? `${waiting.quote.slice(0, 220)}…` : waiting.quote}</blockquote>}
-              {waiting.text}
-            </div>
+            <AskedBubble asked={waiting} arriving />
             {/* Each sentence shows as soon as it is written and checked (RN2c); more are on the way. */}
             <div className="tutor-reply live">
               {arriving.length > 0 && <Prose sentences={arriving} live onRead={onRead} />}
@@ -444,6 +479,7 @@ export function SpaceTutor({
         )}
         <div ref={end} />
       </div>
+      <StopStatus stopped={!!stopped && !waiting} />
       {error && <p className="error-text" role="alert">{error}</p>}
       {/* Above the box too: the cache's note comes and goes after a reply (TI1). */}
       {who && ask && <CopyReads ask={ask} />}
@@ -467,8 +503,11 @@ export function SpaceTutor({
             so they push the conversation up instead of moving the box (TI1). */}
         {offer && <ChangeOfferRow offer={offer} busy={!!waiting} onPropose={() => void proposeChange()} />}
         <div className="tutor-ask-row">
-          <input ref={input} type="text" value={question} maxLength={500} placeholder={about ? "Your question about this passage" : "Ask about this document"} aria-label="Your question for the tutor" onChange={(e) => setQuestion(e.target.value)} />
-          <button type="submit" className="btn" disabled={!ready || !!waiting || !who}>Ask</button>
+          <input ref={input} type="text" value={question} maxLength={500} placeholder={about ? "Your question about this passage" : "Ask about this document"} aria-label="Your question for the tutor" onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => stopOnEscape(e, !!waiting, () => replyStop.stop())} />
+          {/* While the tutor answers, Stop takes Ask's place. */}
+          <SendOrStop busy={!!waiting} onStop={() => replyStop.stop()}>
+            <button type="submit" className="btn" disabled={!ready || !who}>Ask</button>
+          </SendOrStop>
         </div>
         {!empty && (
           <div className="tutor-ask-row tutor-foot">
@@ -495,6 +534,23 @@ export function SpaceTutor({
 export function offerWhileTyping(last: ChangeOffer | null, question: string): ChangeOffer | null {
   if (!asksForChange(question)) return null;
   return last;
+}
+
+/** What a turn asks, as the conversation shows it: the question typed, or what a passage picked from the document asks. */
+function askedText(turn: { question?: string; explain?: boolean }): string {
+  if (turn.question !== undefined) return turn.question;
+  if (turn.explain) return "Explain this simply.";
+  return "What does this mean?";
+}
+
+/** A question as it was asked, with the passage it was about. `arriving`: it was just sent. */
+export function AskedBubble({ asked, arriving = false }: { asked: { text: string; quote: string | null }; arriving?: boolean }) {
+  return (
+    <div className={arriving ? "bubble user arriving" : "bubble user"}>
+      {asked.quote && <blockquote>{asked.quote.length > 220 ? `${asked.quote.slice(0, 220)}…` : asked.quote}</blockquote>}
+      {asked.text}
+    </div>
+  );
 }
 
 /** Propose this change, with what it costs; or, asked of more than one go can take, a word to name a section. */

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LuCompass } from "react-icons/lu";
 import * as api from "./api.ts";
 import { PanelResizer, panelFitsBesideSidebar, useLessonPanel } from "./LessonPanel.tsx";
+import { stopsWithEither } from "./StopReply.tsx";
 import { TutorDrawer, type TutorSend } from "./TutorDrawer.tsx";
 
 /** A goal's name as a GOAL line's title is read. */
@@ -30,7 +31,14 @@ export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { stat
       ctrl.abort();
     };
   }, []);
-  const send: TutorSend = (question, onDelta) => api.askAdvisor(question, onDelta, leaving.current.signal);
+  const send: TutorSend = async (question, onDelta, o) => {
+    const stop = stopsWithEither(leaving.current.signal, o.signal);
+    try {
+      await api.askAdvisor(question, onDelta, stop.signal);
+    } finally {
+      stop.release();
+    }
+  };
   // What it proposes and the learner already has (a goal still being studied) offers Open goal: names compared as a
   // GOAL line's are read (spaces and a closing full stop aside), as the gateway compares them.
   const started = goals.filter((g) => g.status !== "done" && !g.space).map((g) => ({ title: goalName(g.statement), slug: g.slug }));
@@ -56,6 +64,7 @@ export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { stat
           title="Your advisor"
           intro={view.ask ? "Tell your advisor what you're curious about, or what you want to be able to do. It asks a few questions, then designs courses that fit; you choose which to start. Ask it for advice on your goals too." : "Connect a model in Settings to talk with your advisor."}
           canAsk={!!view.ask}
+          reread={async () => (await api.advisor()).messages}
           {...(view.ask?.estimate ? { estimate: view.ask.estimate } : {})}
           slug=""
           goalsFrom={{ started, start: (g) => api.startAdvisedGoal(g) }}

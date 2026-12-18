@@ -204,6 +204,10 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13.5px; font-weight: 600; }
 .reply-meta.ok::before { content: "✓"; color: var(--ok); font-weight: 700; }
 .thinking::after { content: "…"; animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }
+/* Stop, in the send button's place while a tutor answers (TS1): a filled square, as in other chats. */
+.stop-reply { min-width: 40px; }
+.stop-reply svg { fill: currentColor; width: 12px; height: 12px; }
+.tutor-stopped { margin: 0; font-style: italic; }
 details.advanced summary { cursor: pointer; font-size: 13px; color: var(--muted); width: fit-content; }
 details.advanced[open] summary { margin-bottom: 10px; }
 
