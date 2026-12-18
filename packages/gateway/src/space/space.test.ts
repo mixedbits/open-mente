@@ -7,7 +7,7 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Model } from "@openclaw/ai";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SKETCH_HELP } from "@openmente/sketch";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import { addSource, SourceInputSchema, sourcesFor, sourceTextsFor } from "../library/library.ts";
@@ -65,7 +65,7 @@ let contents: { content: unknown; stablePrefix: boolean }[];
 /** The usage the next replies report, when set. */
 let usage: EventUsage | undefined;
 const json = { "content-type": "application/json" };
-const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", headers: json, body: JSON.stringify(body) });
+const post = (path: string, body: unknown, signal?: AbortSignal) => fetch(`${base}${path}`, { method: "POST", headers: json, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "om-space-"));
@@ -90,6 +90,15 @@ beforeEach(async () => {
         if (replies[0] === "__too_long__") {
           replies.shift();
           throw new Error("prompt is too long: 9000 tokens > 8000 maximum");
+        }
+        if (replies[0] === "__hang__") {
+          // A sentence, then nothing more until the request is stopped (TS1).
+          replies.shift();
+          yield { type: "text_delta", delta: '{"sentences": [{"text": "A first sentence.", "passage": null, "quote": null},' };
+          log.push("started");
+          await new Promise<void>((resolve) => options?.signal?.addEventListener("abort", () => resolve(), { once: true }));
+          log.push("stopped");
+          throw new Error("Request was aborted.");
         }
         if (replies[0] === "__fail__") {
           replies.shift();
@@ -511,6 +520,17 @@ describe("research spaces (RS1)", () => {
     replies.push("__fail__");
     const failed = await post(`/api/goals/${slug}/space/tutor`, { question: "Will this fail?", stream: true });
     expect(await failed.text()).toMatch(/event: error\ndata: \{"message":/);
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM space_messages")!.n).toBe(count);
+
+    // Stop (TS1): the request is dropped after a sentence has shown; the model call stops, and neither turn is saved.
+    replies.push("__hang__");
+    const stop = new AbortController();
+    const stopped = post(`/api/goals/${slug}/space/tutor`, { question: "Will this be stopped?", stream: true }, stop.signal).then((r) => r.text()).catch(() => null);
+    await vi.waitFor(() => expect(log).toContain("started"));
+    stop.abort();
+    await stopped;
+    await vi.waitFor(() => expect(log).toContain("stopped"));
+    await new Promise((r) => setTimeout(r, 30));
     expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM space_messages")!.n).toBe(count);
   });
 

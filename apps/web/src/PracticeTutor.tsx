@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LuMessageCircleQuestion } from "react-icons/lu";
 import * as api from "./api.ts";
 import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
+import { stopsWithEither } from "./StopReply.tsx";
 import { TutorDrawer, type TutorSend } from "./TutorDrawer.tsx";
 
 /**
@@ -43,20 +44,26 @@ export function usePracticeTutor({
     setIsProblem(true);
     setOpen(true);
   };
-  const send: TutorSend = (question, onDelta, o) =>
-    api.askPracticeTutor(
-      slug,
-      {
-        question,
-        quote: o.quote,
-        problem: o.problem,
-        conceptId,
-        // What was said before, as the gateway takes it: the last ten messages that have text.
-        history: o.history.filter((m) => m.text.trim()).slice(-10).map((m) => ({ role: m.role, text: m.text.slice(0, 8000) })),
-      },
-      onDelta,
-      leaving.current.signal,
-    );
+  const send: TutorSend = async (question, onDelta, o) => {
+    const stop = stopsWithEither(leaving.current.signal, o.signal);
+    try {
+      await api.askPracticeTutor(
+        slug,
+        {
+          question,
+          quote: o.quote,
+          problem: o.problem,
+          conceptId,
+          // What was said before, as the gateway takes it: the last ten messages that have text.
+          history: o.history.filter((m) => m.text.trim()).slice(-10).map((m) => ({ role: m.role, text: m.text.slice(0, 8000) })),
+        },
+        onDelta,
+        stop.signal,
+      );
+    } finally {
+      stop.release();
+    }
+  };
   const node = (
     <>
       <nav className="lesson-rail" aria-label="Tools for this page">

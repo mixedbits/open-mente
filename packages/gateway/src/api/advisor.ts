@@ -10,7 +10,7 @@ import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { withUsage } from "../usage/scope.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
-import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { abortOnClose, HttpError, readJsonBody, sendJson } from "./http.ts";
 import { friendlyModelError } from "./setup.ts";
 
 export interface AdvisorDeps {
@@ -74,8 +74,7 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
   if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
   res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
   const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  const abort = new AbortController();
-  res.on("close", () => abort.abort());
+  const abort = abortOnClose(res);
   try {
     const transcript = advisorMessages(store, learner.id)
       .slice(-ADVISOR_HISTORY)
