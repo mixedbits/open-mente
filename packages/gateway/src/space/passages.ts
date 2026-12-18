@@ -107,7 +107,7 @@ export function snapshotPassages(blocks: Block[]): { heading: string | null; tex
 }
 
 /** Words of a question that say nothing about its subject (English; elsewhere a common word may count as telling). */
-const COMMON = new Set("what which when where does this that these those with from about have were will would could should they them their there then than into your some more most much many very also been being mean means explain tell give says".split(" "));
+export const COMMON = new Set("what which when where does this that these those with from about have were will would could should they them their there then than into your some more most much many very also been being mean means explain tell give says".split(" "));
 
 const wordsOf = (t: string) => t.normalize("NFKC").toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [];
 

@@ -80,7 +80,7 @@ describe("ledger", () => {
           await new Promise((_, reject) => options?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
         }
         yield { type: "text_delta", delta: "hi" };
-        yield { type: "done", reason: "stop", message: { usage: { input: 1000, output: 200, cacheRead: 500, cacheWrite: 0 } } };
+        yield { type: "done", reason: "stop", message: { usage: { input: 1000, output: 200, cacheRead: 500, cacheWrite: 800 } } };
       })(),
   });
 
@@ -101,12 +101,14 @@ describe("ledger", () => {
     streamWithFallback(s, ["anthropic/claude-opus-5-5", "anthropic/claude-haiku-5-5"], config, { messages: [] }, () => {}, async (r) => target(r), signal ? { signal } : {});
 
   it("records each call with its attribution, tokens and cost", async () => {
-    await withUsage({ goalId: "g1", sessionId: "s1" }, () => withUsage({ purpose: "lesson", role: "tutor" }, () => run(streamer({ "claude-opus-5-5": "ok" }))));
+    const result = await withUsage({ goalId: "g1", sessionId: "s1" }, () => withUsage({ purpose: "lesson", role: "tutor" }, () => run(streamer({ "claude-opus-5-5": "ok" }))));
+    // The caller sees what was read from and written to the cache (RT1: a copy read whole is then cached).
+    expect(result.usage).toEqual({ input: 1000, output: 200, cacheRead: 500, cacheWrite: 800 });
     await ledger.flush();
     const [call] = ledger.calls();
-    expect(call).toMatchObject({ purpose: "lesson", role: "tutor", goalId: "g1", sessionId: "s1", model: "anthropic/claude-opus-5-5", input: 1000, output: 200, cacheRead: 500, status: "ok", fallback: false, priceSource: "builtin" });
-    expect(call!.costUsd).toBeCloseTo((1000 * 4 + 200 * 20 + 500 * 0.2) / 1e6);
-    expect(usageTotals(store.db, { sessionId: "s1" })).toMatchObject({ calls: 1, tokens: 1700 });
+    expect(call).toMatchObject({ purpose: "lesson", role: "tutor", goalId: "g1", sessionId: "s1", model: "anthropic/claude-opus-5-5", input: 1000, output: 200, cacheRead: 500, cacheWrite: 800, status: "ok", fallback: false, priceSource: "builtin" });
+    expect(call!.costUsd).toBeCloseTo((1000 * 4 + 200 * 20 + 500 * 0.2 + 800 * 5) / 1e6);
+    expect(usageTotals(store.db, { sessionId: "s1" })).toMatchObject({ calls: 1, tokens: 2500 });
   });
 
   it("counts failed attempts and marks the fallback that answered", async () => {

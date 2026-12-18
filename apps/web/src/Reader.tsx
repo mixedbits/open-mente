@@ -133,6 +133,15 @@ function ViewSwitch({ original, onPick }: { original: boolean; onPick: (original
   );
 }
 
+/** The block of the copy at the top of the view: the first whose end is below the top quarter of the window. */
+function blockInView(article: HTMLElement | null): number | null {
+  if (!article) return null;
+  const line = window.innerHeight / 4;
+  const blocks = Array.from(article.children);
+  const at = blocks.findIndex((b) => b.getBoundingClientRect().bottom > line);
+  return at >= 0 ? at : null;
+}
+
 /**
  * The reader (RD1): a resource's saved copy, to read and highlight in. A highlight becomes a quote
  * card in the goal's notebook, linked to this resource; the gateway keeps it only if the passage is
@@ -147,6 +156,7 @@ export function Reader({
   onNoted,
   onAsk,
   askCost = null,
+  onPlace,
   onOpenNote,
   onBack,
   onNotebooks,
@@ -166,6 +176,8 @@ export function Reader({
   onAsk?: (text: string, explain: boolean) => void;
   /** What a question to the tutor costs, to show on "Explain simply", which asks at once. */
   askCost?: string | null;
+  /** Where the learner is (RT1): the block of the copy at the top of the view, as it changes. */
+  onPlace?: (block: number) => void;
   /** Open a note where the page around the reader keeps the notebook. */
   onOpenNote?: (noteId: number) => void;
   onBack: () => void;
@@ -280,6 +292,31 @@ export function Reader({
     if (original || !goto || goto.block === null || !loaded) return;
     (body.current?.children[goto.block] ?? body.current)?.scrollIntoView({ block: "start", behavior: "smooth" });
   }, [goto?.seq, loaded, original]);
+  // Where the learner is, for the tutor (RT1): the block at the top of the view, measured at most once a frame while
+  // the page or the article's own container scrolls. Another panel scrolling (the tutor's) isn't the learner moving.
+  const placeTo = useRef(onPlace);
+  placeTo.current = onPlace;
+  useEffect(() => {
+    if (!loaded || original) return;
+    let frame = 0;
+    const report = () => {
+      frame = 0;
+      const at = blockInView(body.current);
+      if (at !== null) placeTo.current?.(at);
+    };
+    const onScroll = (e: Event) => {
+      const moved = e.target;
+      const article = body.current;
+      const aroundArticle = moved === document || (moved instanceof Node && !!article && moved.contains(article));
+      if (aroundArticle && !frame) frame = requestAnimationFrame(report);
+    };
+    report();
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      cancelAnimationFrame(frame);
+    };
+  }, [loaded, original]);
   useEffect(() => {
     if (marksVersion && data) void readHighlights(data.source.goalSlug);
   }, [marksVersion]);
