@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { SketchbookEntry } from "./api.ts";
 import { MathText } from "./MathText.tsx";
 import { escClosesBar } from "./FindBar.tsx";
-import { drawnEntry, olderLine, SKETCHBOOK_EMPTY, SketchbookList, whereDrawn, type DrawnEntry } from "./Sketchbook.tsx";
+import { ConfirmButton } from "./Confirm.tsx";
+import { drawnEntry, focusAfterRemove, olderLine, removeAndReread, SKETCHBOOK_EMPTY, SketchbookList, whereDrawn, type DrawnEntry } from "./Sketchbook.tsx";
 import { EXPAND_AT_MOST, expandedLimit, showModalFrom, SketchDialog, sketchDialogEvents } from "./SketchFigure.tsx";
 
 // Expand and the Sketchbook (SK8, SK10): a sketch seen large in a dialog, and the sketches the tutors drew, listed.
@@ -162,8 +163,33 @@ describe("the Sketchbook (SK8, SK10)", () => {
     expect(onOpen).toHaveBeenCalledWith(sketch, button);
     buttons.find((b) => b.props.children === "Go to the conversation")!.props.onClick!();
     expect(go).toHaveBeenCalledTimes(1);
-    buttons.find((b) => b.props.children === "Remove from sketchbook")!.props.onClick!();
+    // Removing asks first (SK11): the app's ConfirmButton, which acts only once it is confirmed.
+    const confirm = elementsIn(tree).find((e) => e.type === ConfirmButton)! as unknown as ReactElement<{ onConfirm: () => void; ask: string; yes: string }>;
+    expect(confirm.props.ask).toBe("Remove this sketch? It can't be put back.");
+    expect(onRemove).not.toHaveBeenCalled();
+    confirm.props.onConfirm();
     expect(onRemove).toHaveBeenCalledWith(sketch);
+  });
+
+  it("gives focus, once one is removed, to the next card, else the one before, else the heading (SK11)", () => {
+    expect(focusAfterRemove([5, 4, 3], 4)).toBe(3);
+    expect(focusAfterRemove([5, 4, 3], 3)).toBe(4);
+    expect(focusAfterRemove([5], 5)).toBeNull();
+    expect(focusAfterRemove([5, 4], 9)).toBeNull();
+  });
+
+  it("reads the book again after a removal, so an older sketch moves up and the count is right (SK11)", async () => {
+    const log: string[] = [];
+    const after = { sketches: [], older: 3 };
+    const result = await removeAndReread([7, 6], 7, {
+      remove: async (id) => void log.push(`remove ${id}`),
+      read: async () => {
+        log.push("read");
+        return after;
+      },
+    });
+    expect(log).toEqual(["remove 7", "read"]);
+    expect(result).toEqual({ book: after, focus: 6 });
   });
 
   it("puts nothing a writer typed into the page as markup", () => {

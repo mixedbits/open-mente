@@ -44,11 +44,18 @@ export function splitStatements(line: string): string[] {
   return parts.map((p) => p.trim()).filter(Boolean);
 }
 
-function numbersOf(bindings: Bindings): Map<string, number | string | Pt> {
+/**
+ * The values arithmetic can read. `leftOut`: a def's inputs the line using it left out; arithmetic reads each as empty
+ * text, so `len($label)` is 0 (a name no def has is still an error).
+ */
+function numbersOf(bindings: Bindings, leftOut: ReadonlySet<string> = NONE): Map<string, number | string | Pt> {
   const out = new Map<string, number | string | Pt>();
+  for (const name of leftOut) out.set(name, "");
   for (const [k, tok] of bindings) out.set(k, tok.t === "num" || tok.t === "pt" ? tok.v : String(tok.v));
   return out;
 }
+
+const NONE: ReadonlySet<string> = new Set();
 
 function textOf(tok: Token): string {
   if (tok.t === "num") return String(round(tok.v));
@@ -99,8 +106,8 @@ function valueToken(text: string, vars: Vars): Token {
 }
 
 /** What a `let` works out to: a number, or a point from the geometry helpers. */
-export function computed(text: string, bindings: Bindings): Token {
-  return valueToken(text, numbersOf(bindings));
+export function computed(text: string, bindings: Bindings, leftOut?: ReadonlySet<string>): Token {
+  return valueToken(text, numbersOf(bindings, leftOut));
 }
 
 function point(inner: string, vars: Vars): number[] {
@@ -121,10 +128,10 @@ function point(inner: string, vars: Vars): number[] {
 }
 
 /** The tokens of one statement, or an error message. */
-export function lex(text: string, bindings: Bindings): Token[] | string {
+export function lex(text: string, bindings: Bindings, leftOut?: ReadonlySet<string>): Token[] | string {
   const tokens: Token[] = [];
   // The numbers and points arithmetic can read, made once for the whole line.
-  const vars = numbersOf(bindings);
+  const vars = numbersOf(bindings, leftOut);
   let i = 0;
   try {
     while (i < text.length) {

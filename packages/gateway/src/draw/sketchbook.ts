@@ -84,8 +84,9 @@ export function keepLessonSketches(store: Store, sessionId: string, messageId: n
 }
 
 /**
- * A goal's replies saved before the Sketchbook kept its own (SK8 read them from the conversations): copied in once, on
- * its first read. A lesson thrown away isn't copied.
+ * A goal's replies saved before the Sketchbook kept its own (SK8 read them from the conversations): copied in once,
+ * before it is first read or changed. A lesson thrown away keeps its sketches too, as one thrown away later does
+ * (SK11): the Sketchbook is a collection.
  */
 function copyEarlierReplies(store: Store, goalId: string): void {
   const kept = store.db.get<{ sketches_kept: number }>("SELECT sketches_kept FROM goals WHERE id = ?", goalId);
@@ -99,7 +100,7 @@ function copyEarlierReplies(store: Store, goalId: string): void {
     const goal = store.db.all<{ id: number; text: string; created_at: string }>("SELECT id, text, created_at FROM goal_messages WHERE goal_id = ? AND role = 'tutor' AND text LIKE '%```sketch%'", goalId);
     for (const r of goal) keepGoalSketches(store, goalId, r.id, r.created_at, r.text);
     const lessons = store.db.all<{ id: number; session_id: string; ts: string; text: string }>(
-      "SELECT m.id, m.session_id, m.ts, m.text FROM tutor_messages m JOIN sessions s ON s.id = m.session_id WHERE s.goal_id = ? AND s.status != 'discarded' AND m.role = 'assistant' AND m.text LIKE '%```sketch%'",
+      "SELECT m.id, m.session_id, m.ts, m.text FROM tutor_messages m JOIN sessions s ON s.id = m.session_id WHERE s.goal_id = ? AND m.role = 'assistant' AND m.text LIKE '%```sketch%'",
       goalId,
     );
     for (const r of lessons) keepLessonSketches(store, r.session_id, r.id, r.ts, r.text);
@@ -130,12 +131,12 @@ function fromOf(r: Row): SketchFrom {
   return { kind: r.kind, messageId: r.message_id };
 }
 
-/** A goal's or research space's sketches, newest first: the newest 200, and how many older ones there are. */
+/** A goal's or research space's sketches, newest reply first and a reply's in its order: the newest 200, and how many older ones there are. */
 export function sketchbookOf(store: Store, goalId: string): { sketches: SketchbookEntry[]; older: number } {
   copyEarlierReplies(store, goalId);
   const rows = store.db.all<Row>(
     `SELECT k.id, k.kind, k.message_id, k.message_at, k.session_id, k.lesson_title, k.name, k.block, ${LINKED} AS linked
-       FROM sketches k WHERE k.goal_id = ? ORDER BY k.message_at DESC, k.id DESC LIMIT ?`,
+       FROM sketches k WHERE k.goal_id = ? ORDER BY k.message_at DESC, k.kind, k.message_id DESC, k.n LIMIT ?`,
     goalId,
     SKETCHBOOK_LIMIT,
   );
@@ -146,5 +147,7 @@ export function sketchbookOf(store: Store, goalId: string): { sketches: Sketchbo
 
 /** Takes a sketch out of a goal's Sketchbook; its reply, if still there, keeps it. False when there is no such sketch. */
 export function removeSketch(store: Store, goalId: string, id: number): boolean {
+  // Copied in first, so copying in later can't bring it back.
+  copyEarlierReplies(store, goalId);
   return store.db.run("DELETE FROM sketches WHERE id = ? AND goal_id = ?", id, goalId).changes > 0;
 }
