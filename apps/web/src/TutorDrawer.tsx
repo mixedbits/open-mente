@@ -59,6 +59,20 @@ function quoted(text: string): { quote: string | null; rest: string } {
   return { quote: lines.slice(n).map((l) => l.replace(/^> ?/, "")).join("\n"), rest: lines.slice(0, n - 1).join("\n").trim() };
 }
 
+/** The place in the conversation of the latest reply that drew this sketch, or -1. */
+export function replyWithSketch(messages: TutorMessage[], block: string): number {
+  return messages.findLastIndex((m) => m.role === "assistant" && m.text.includes(block));
+}
+
+/** Scrolls a message of the conversation into view and gives it focus (nothing when it isn't there). */
+function showReply(log: HTMLElement | null, at: number) {
+  const bubble = at < 0 ? null : log?.querySelector<HTMLElement>(`[data-message="${at}"]`);
+  if (!bubble) return;
+  bubble.setAttribute("tabindex", "-1");
+  bubble.scrollIntoView({ block: "start" });
+  bubble.focus();
+}
+
 /** The tutor's panel: the conversation, what is being asked about, and the question box. Beside a lesson, and beside practice (PT2). */
 export function TutorDrawer({
   initial,
@@ -85,6 +99,7 @@ export function TutorDrawer({
   canAsk = true,
   reread,
   renderChange,
+  reveal = null,
 }: {
   /** The conversation so far. */
   initial: TutorMessage[];
@@ -126,6 +141,8 @@ export function TutorDrawer({
   reread?: () => Promise<TutorMessage[] | null>;
   /** The line under a reply that changed the lesson (LC1): what it did, Undo and Versions. */
   renderChange?: (change: LessonChangeMade) => ReactNode;
+  /** A reply to show, by a sketch it drew (the lesson's Sketchbook, SK13): scrolled to and focused; `seq` asks again. */
+  reveal?: { block: string; seq: number } | null;
 }) {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // A new highlight: the question box is where the learner types next, also when the drawer was already open.
@@ -172,6 +189,14 @@ export function TutorDrawer({
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [messages, open]);
+  // After the scroll to the end: a reply asked for from the Sketchbook is shown instead.
+  const logRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open || !reveal) return;
+    showReply(logRef.current, replyWithSketch(messages, reveal.block));
+    // (Only when asked: not each time the conversation changes.)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal, open]);
 
   async function ask() {
     // With a highlighted passage, an empty box means "explain this".
@@ -271,10 +296,10 @@ export function TutorDrawer({
         )}
         <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
       </div>
-      <div className="tutor-log">
+      <div className="tutor-log" ref={logRef}>
         {messages.length === 0 && <p className="hint">{intro}</p>}
         {messages.map((m, i) => (
-          <div key={i} className={`bubble ${m.role}`}>
+          <div key={i} className={`bubble ${m.role}`} data-message={i}>
             {m.text ? (
               m.role === "user" && quoted(m.text).quote ? (
                 <>

@@ -21,8 +21,11 @@ export interface Sketchbook {
 
 const sketchbookPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/sketches`;
 
-/** The sketches the tutors drew for a goal or research space, newest first. */
-export const getSketchbook = (slug: string) => call<Sketchbook>(sketchbookPath(slug));
+/** The sketches the tutors drew for a goal or research space, newest first; with `sessionId`, those its tutor drew in that lesson (SK13). */
+export function getSketchbook(slug: string, sessionId?: string): Promise<Sketchbook> {
+  const lesson = sessionId ? `?session=${encodeURIComponent(sessionId)}` : "";
+  return call<Sketchbook>(`${sketchbookPath(slug)}${lesson}`);
+}
 
 /** Takes a sketch out of the Sketchbook; the conversation it was drawn in keeps it. */
 export const removeFromSketchbook = (slug: string, id: number) => sendAs<{ ok: true }>("DELETE", `${sketchbookPath(slug)}/${id}`, {});

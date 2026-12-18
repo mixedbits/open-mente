@@ -9,7 +9,7 @@ import { anchorOf, fingerprint, useNoteMarks } from "../marks.ts";
 import { NoteChoices } from "../NoteChoices.tsx";
 import { ReportProblem } from "../ReportProblem.tsx";
 import { TutorDrawer } from "../TutorDrawer.tsx";
-import { GraphDrawer, NotesDrawer } from "./drawers.tsx";
+import { GraphDrawer, NotesDrawer, SketchbookDrawer } from "./drawers.tsx";
 import { LessonRail } from "./LessonRail.tsx";
 import { NoteAddedToast } from "./NoteAddedToast.tsx";
 import { SelectionButtons } from "./SelectionButtons.tsx";
@@ -31,7 +31,7 @@ interface PastLessonTools {
 /**
  * A finished lesson read again is open-book (LS3): as while it was taken, a passage selected in it can be put to the
  * lesson's own tutor (the same conversation, which knows the lesson), noted in the goal's notebook, graphed, or
- * reported as a problem (and the explanation corrected), and the passages noted from it are marked in its text. The strip at the side holds the tutor, the Notes and the Graph.
+ * reported as a problem (and the explanation corrected), and the passages noted from it are marked in its text. The strip at the side holds the tutor, the Notes, the Graph and the lesson's Sketchbook (SK13).
  * Its tutor changes it when asked, as during the lesson (LC1), and its versions can be read and brought back.
  * Reading it is free; a question to the tutor, or a report, costs what its call costs. Its check isn't taken again.
  */
@@ -53,7 +53,7 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
     // Placed again when a report corrects the lesson's text.
     { onOpen: panels.openNote, version: `${session?.id}:${fingerprint(JSON.stringify(session?.lesson ?? null))}` },
   );
-  const open = !!session && (tutorOpen || graph.open || (notes.open && !!notebookId));
+  const open = !!session && (tutorOpen || graph.open || panels.sketchbookOpen || (notes.open && !!notebookId));
   const panel = useLessonPanel(open);
   if (!session || !view) return { open: false, lessonText, node: null, versionsControl: null };
 
@@ -82,6 +82,7 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
   /** Graph the selection, a formula. */
   function graphPicked(picked: Picked) {
     setGraph((g) => ({ open: true, start: picked.text, seq: g.seq + 1, view: undefined }));
+    panels.setSketchbookOpen(false);
     setPick(null);
     setTutorOpen(false);
     setNotes((n) => ({ ...n, open: false }));
@@ -121,9 +122,11 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
         tutorOpen={tutorOpen}
         notesOpen={notes.open}
         graphOpen={graph.open}
+        sketchbookOpen={panels.sketchbookOpen}
         onTutor={panels.toggleTutor}
         onNotes={panels.toggleNotes}
         onGraph={panels.toggleGraph}
+        onSketchbook={panels.toggleSketchbook}
         onWorksheet={() => {}}
       />
       {pick && <SelectionButtons pick={pick} notebookId={notebookId} noting={!!noting} canReport={pick.lesson && !reporting} onAsk={askPicked} onNote={notePicked} onReport={reportPicked} onGraph={graphPicked} />}
@@ -148,6 +151,7 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
       {open && <PanelResizer {...panel} />}
       {notebookId && notes.open && <NotesDrawer notebookId={notebookId} notes={notes} notFound={marks.missing} onClose={() => setNotes((n) => ({ ...n, open: false }))} onChanged={() => setSavedSeq((n) => n + 1)} onShow={showPassage} />}
       {graph.open && <GraphDrawer graph={graph} onClose={() => setGraph((g) => ({ ...g, open: false }))} />}
+      {panels.sketchbookOpen && <SketchbookDrawer slug={slug} sessionId={session.id} onClose={() => panels.setSketchbookOpen(false)} onGoToReply={panels.showReplyWith} />}
       <TutorDrawer
         formulas
         initial={session.messages}
@@ -160,6 +164,7 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
           return made;
         }}
         reread={async () => (await api.getPastLesson(session.id)).session.messages}
+        reveal={panels.reveal}
         estimate={costs?.lessonTutor}
         renderChange={versions.changeLine}
         concept={focus?.title ?? null}

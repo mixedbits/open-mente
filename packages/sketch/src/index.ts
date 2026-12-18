@@ -10,7 +10,7 @@ import { layout } from "./layout.ts";
 import { parse } from "./parse.ts";
 import type { Scene } from "./types.ts";
 
-export { SKETCH_HELP } from "./help.ts";
+export { SKETCH_BRIEF, SKETCH_HELP } from "./help.ts";
 export { type Mounted, mount, type MountOptions } from "./mount.ts";
 export { LIMITS } from "./parse.ts";
 export { describe, LIGHT, type Palette, type RenderOptions, renderSvg, still } from "./render.ts";

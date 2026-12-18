@@ -1,7 +1,7 @@
-import { LuChartSpline, LuClipboardList, LuMessageCircleQuestion, LuNotebookPen } from "react-icons/lu";
+import { LuBookImage, LuChartSpline, LuClipboardList, LuMessageCircleQuestion, LuNotebookPen } from "react-icons/lu";
 
 /** The lesson's tools, in a strip down the side: each with its icon and name. */
-export function LessonRail({ tools, tutor = true, label = "Lesson tools", notebookId, worksheet, tutorOpen, notesOpen, graphOpen, onTutor, onNotes, onGraph, onWorksheet }: {
+export function LessonRail({ tools, tutor = true, label = "Lesson tools", notebookId, worksheet, tutorOpen, notesOpen, graphOpen, sketchbookOpen = false, onTutor, onNotes, onGraph, onSketchbook, onWorksheet }: {
   /** The lesson is under way and not finished: every tool is offered, not the notes alone. */
   tools: boolean;
   /** The tutor is offered with the other tools (not beside a closed-book check, CT1). */
@@ -15,9 +15,13 @@ export function LessonRail({ tools, tutor = true, label = "Lesson tools", notebo
   tutorOpen: boolean;
   notesOpen: boolean;
   graphOpen: boolean;
+  /** The lesson's Sketchbook is open (SK13). */
+  sketchbookOpen?: boolean;
   onTutor: () => void;
   onNotes: () => void;
   onGraph: () => void;
+  /** Open the sketches the tutor drew in this lesson (SK13); absent where there is none to show. */
+  onSketchbook?: () => void;
   onWorksheet: () => void;
 }) {
   return (
@@ -50,6 +54,16 @@ export function LessonRail({ tools, tutor = true, label = "Lesson tools", notebo
       >
         <LuChartSpline aria-hidden="true" />
         <span>Graph</span>
+      </button>}
+      {/* The sketches the tutor drew in this lesson (SK13). */}
+      {tools && onSketchbook && <button
+        type="button"
+        className={sketchbookOpen ? "active" : ""}
+        aria-pressed={sketchbookOpen}
+        onClick={onSketchbook}
+      >
+        <LuBookImage aria-hidden="true" />
+        <span>Sketchbook</span>
       </button>}
       {/* A worksheet on this lesson's concept (D103), where it has practice problems. */}
       {tools && worksheet && <button type="button" onClick={onWorksheet}>
