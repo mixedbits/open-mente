@@ -70,6 +70,8 @@ export interface SnapshotBlock {
   caption?: string;
   rows?: TableCell[][];
   head?: number;
+  /** Its words are the tutor's, written or reworded at the learner's request (RT8): marked in the reader. */
+  tutor?: true;
 }
 /** A table's cell: its text, formulas as TeX. */
 export interface TableCell {
@@ -147,8 +149,9 @@ export interface ChangeOffer {
   scope: string;
   tooLong: boolean;
 }
-export const getChangeOffer = (sourceId: number, request: string, at: number | null) =>
-  call<{ offer: ChangeOffer | null }>(`/api/library/${sourceId}/changes/estimate?request=${encodeURIComponent(request)}${at === null ? "" : `&at=${at}`}`).then((r) => r.offer);
+/** What a change would cost; `withQuestion`: asked with a question, which puts the copy in the model's cache first (RT8). */
+export const getChangeOffer = (sourceId: number, request: string, at: number | null, withQuestion = false) =>
+  call<{ offer: ChangeOffer | null }>(`/api/library/${sourceId}/changes/estimate?request=${encodeURIComponent(request)}${at === null ? "" : `&at=${at}`}${withQuestion ? "&with=question" : ""}`).then((r) => r.offer);
 /** Undo the last change to the copy `version` names: one changed elsewhere since is refused. */
 export const undoCopyChange = (sourceId: number, version: string) => send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes/undo`, { version });
 /** A version's text (RT6). */

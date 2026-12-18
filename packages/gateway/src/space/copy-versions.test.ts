@@ -14,9 +14,9 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, StateError } from "../state/store.ts";
 import { setUsageRecorder, type ModelCallRecord } from "../usage/scope.ts";
-import { NOTHING_CHANGED, REQUEST_SYSTEM } from "./change-request.ts";
+import { NOTHING_CHANGED, OUTSIDE_PART, REQUEST_SYSTEM, SHARED_INTRO } from "./change-request.ts";
 import { CLEAN_UP_DEFAULT } from "./clean-up.ts";
-import { cachedUntil, noteCached, tutorCopy } from "./copy.ts";
+import { cachedUntil, noteCached, tokensOf, tutorCopy } from "./copy.ts";
 import { askTutor, NOT_AS_PRICED, type PricedChange } from "./tutor.ts";
 
 // Changes made by the research tutor in its conversation, and the copy's versions (RT6, D144): the tutor decides, code
@@ -48,6 +48,8 @@ let holdChange: Promise<void> | null;
 let systems: string[];
 /** What each change call was sent. */
 let changePrompts: string[];
+/** Each call as sent: its instructions, its message's blocks, and how it was asked (live, with a stable start). */
+let sent: { system: string; blocks: string[]; live: boolean; stablePrefix: boolean }[];
 let calls: ModelCallRecord[];
 const json = { "content-type": "application/json" };
 const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", headers: json, body: JSON.stringify(body) });
@@ -62,15 +64,20 @@ beforeEach(async () => {
   store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 120 }] });
   systems = [];
   changePrompts = [];
+  sent = [];
   tutorReply = () => said("It says sleep helps memory.");
   changeReply = () => ({ reason: "Nothing here.", ops: [] });
   onChangeCall = () => {};
   holdChange = null;
   streamer = {
-    streamSimple: (_model: Model, ctx) =>
+    streamSimple: (_model: Model, ctx, options) =>
       (async function* (): AsyncGenerator<StreamEvent> {
         systems.push(ctx.systemPrompt ?? "");
-        const isChange = ctx.systemPrompt === REQUEST_SYSTEM;
+        const content = ctx.messages[0]?.content;
+        const blocks = typeof content === "string" ? [content] : (content ?? []).map((c) => ("text" in c ? c.text : ""));
+        sent.push({ system: ctx.systemPrompt ?? "", blocks, live: options?.live === true, stablePrefix: options?.stablePrefix === true });
+        // A change is asked on its own, or after the tutor's start of the prompt (RT8).
+        const isChange = ctx.systemPrompt === REQUEST_SYSTEM || JSON.stringify(ctx.messages).includes(SHARED_INTRO.slice(0, 40));
         if (isChange) {
           changePrompts.push(JSON.stringify(ctx.messages));
           onChangeCall();
@@ -95,6 +102,18 @@ afterEach(async () => {
 /** A space made from a PDF's text: its one source. */
 async function pdfSpace(): Promise<{ slug: string; sourceId: number }> {
   const made = await post("/api/spaces", { title: "Sleep and memory", text: PDF_TEXT });
+  expect(made.status).toBe(201);
+  const { slug } = await made.json();
+  const space = await (await fetch(`${base}/api/goals/${slug}/space`)).json();
+  return { slug, sourceId: space.material[0].sourceId };
+}
+
+/** An English paragraph long enough to make a space from pasted text. */
+const LONG_ENGLISH = "The rest of the text explains the lamps and the rooms at length, so that there is enough of it here to make a space from it, and to read. ".repeat(3).trim();
+
+/** A space made from pasted paragraphs: its one source. */
+async function pastedSpace(paragraphs: string[]): Promise<{ slug: string; sourceId: number }> {
+  const made = await post("/api/spaces", { title: "Lamps", text: paragraphs.join("\n\n") });
   expect(made.status).toBe(201);
   const { slug } = await made.json();
   const space = await (await fetch(`${base}/api/goals/${slug}/space`)).json();
@@ -127,7 +146,7 @@ describe("a change asked of the tutor (RT6)", () => {
     const { slug, sourceId } = await pdfSpace();
     const first = getSnapshot(store, sourceId)!;
     tutorReply = () => said("I'll take out the running head and the page's table lines.", true);
-    changeReply = () => ({ reason: "The running head.", ops: [{ op: "take_out", block: 1, text: "Journal of Sleep Research" }, { op: "take_out", block: 1, text: "was not found" }] });
+    changeReply = () => ({ reason: "The running head.", ops: [{ op: "take_out", block: 1, text: "Journal of Sleep Research" }, { op: "take_out", block: 1, text: "was never seen" }] });
     const reply = await ask(slug, sourceId, "take out the running head");
 
     // The tutor's turn, then the change call, priced as its own job.
@@ -138,7 +157,7 @@ describe("a change asked of the tutor (RT6)", () => {
     expect(reply.change.request).toBe("take out the running head");
     expect(reply.change.made.summary).toBe("Takes out text between sentences from 1 paragraph");
     // What code refused is listed with why.
-    expect(reply.change.made.refused).toEqual([{ line: "Take out a run of text (block 1)", refused: expect.stringMatching(/^Only whole sentences/) }]);
+    expect(reply.change.made.refused).toEqual([{ line: "Take out a run of text (block 1)", refused: "Block 1 doesn't have “was never seen” as whole words." }]);
     expect(reply.change.made.version).toBe(copyVersion(now.blocks));
     // A version, with what was asked and its line.
     const versions = copyVersions(store, sourceId);
@@ -171,7 +190,7 @@ describe("a change asked of the tutor (RT6)", () => {
   it("says when nothing passed, and makes no version", async () => {
     const { slug, sourceId } = await pdfSpace();
     tutorReply = () => said("I'll take that out.", true);
-    changeReply = () => ({ reason: "That claim.", ops: [{ op: "take_out", block: 1, text: "was not found in mice" }] });
+    changeReply = () => ({ reason: "That claim.", ops: [{ op: "take_out", block: 1, text: "was not found in rats" }] });
     const reply = await ask(slug, sourceId, "take out the claim about mice");
     expect(reply.change.made.summary).toBe(NOTHING_CHANGED);
     expect(reply.change.made.version).toBeNull();
@@ -207,7 +226,8 @@ describe("a change asked of the tutor (RT6)", () => {
     const { slug, sourceId } = await pdfSpace();
     const first = getSnapshot(store, sourceId)!;
     tutorReply = () => said("I'll clean it up.", "Clean up this copy, including the paragraph about the method");
-    changeReply = () => ({ reason: "The method paragraph.", ops: [{ op: "remove", block: 6 }] });
+    // Taking out the author's paragraph, rewording one, adding one: none is a clean-up's (RT8).
+    changeReply = () => ({ reason: "The method paragraph.", ops: [{ op: "remove", block: 6 }, { op: "edit", block: 2, text: "People slept and recalled more." }, { op: "add", after: 2, type: "paragraph", text: "A note." }] });
     const reply = await ask(slug, sourceId, "Clean up this copy");
     expect(reply.change.request).toBe("Clean up this copy");
     expect(changePrompts).toHaveLength(1);
@@ -215,7 +235,7 @@ describe("a change asked of the tutor (RT6)", () => {
     expect(changePrompts[0]).not.toContain("paragraph about the method");
     // The guard holds: the author's paragraph stays.
     expect(reply.change.made.version).toBeNull();
-    expect(reply.change.made.refused[0].refused).toMatch(/^A clean-up leaves the author's own text/);
+    expect(reply.change.made.refused.map((o: { refused: string }) => o.refused.slice(0, 40))).toEqual(["A clean-up leaves the author's words as ", "A clean-up leaves the author's words as ", "A clean-up leaves the author's own text:"]);
     expect(getSnapshot(store, sourceId)!.blocks).toEqual(first.blocks);
   });
 
@@ -307,9 +327,103 @@ describe("a change asked of the tutor (RT6)", () => {
     // The tutor's instructions: checked through the system prompt it was sent.
     return pdfSpace().then(async ({ slug, sourceId }) => {
       await ask(slug, sourceId, "What is this about?");
-      expect(systems[0]).toContain("The learner can change their copy of the document from this conversation, and you decide.");
+      expect(systems[0]).toContain("The learner can change their copy of the document from this conversation: it is theirs, and you decide.");
+      expect(systems[0]).toContain("simplify, reword or correct a passage; add a note");
       expect(systems[0]).toContain("Never say the copy or the page can't be changed, and never copy its text back as a stand-in for a change.");
     });
+  });
+});
+
+describe("a change read from the tutor's cache (RT8)", () => {
+  it("is asked after the tutor's own start of the prompt: the same instructions and copy, cached, its own words after", async () => {
+    const { slug, sourceId } = await pdfSpace();
+    tutorReply = () => said("I'll take out the running head.", true);
+    changeReply = () => ({ reason: "The running head.", ops: [{ op: "take_out", block: 1, text: "Journal of Sleep Research" }] });
+    await ask(slug, sourceId, "take out the running head");
+    const [question, change] = sent;
+    expect(change!.system).toBe(question!.system);
+    expect(change!.blocks[0]).toBe(question!.blocks[0]);
+    expect(change!.blocks[0]).toContain("{#1} Sleep after learning helps memory.");
+    expect([question!.live, question!.stablePrefix, change!.live, change!.stablePrefix]).toEqual([true, true, true, true]);
+    // The change's own instructions come after the copy, so the copy is read from the cache.
+    expect(change!.blocks[1]).toMatch(/^This turn isn't a question/);
+    expect(change!.blocks[1]).toContain("<<<request\ntake out the running head\nrequest>>>");
+  });
+
+  it("asks again after an unusable reply with the same start, its note after the copy", async () => {
+    const { slug, sourceId } = await pdfSpace();
+    tutorReply = () => said("I'll take out the running head.", true);
+    let n = 0;
+    changeReply = () => (n++ === 0 ? "not a reply" : { reason: "The running head.", ops: [{ op: "take_out", block: 1, text: "Journal of Sleep Research" }] });
+    const reply = await ask(slug, sourceId, "take out the running head");
+    expect(reply.change.made.summary).toBe("Takes out text between sentences from 1 paragraph");
+    const changes = sent.slice(1);
+    expect(changes).toHaveLength(2);
+    expect(changes[1]!.blocks[0]).toBe(changes[0]!.blocks[0]);
+    expect(changes[1]!.blocks[1]).toContain("Your previous reply couldn't be used");
+  });
+
+  it("removes a script with one rule, and is priced with its reply as a rule, up to a reply that writes the copy again", async () => {
+    const { slug, sourceId } = await pastedSpace(["# Lamps چراغ‌ها", "The lamp is bright. چراغ روشن است. It lights the room.", "کتاب روی میز است.", LONG_ENGLISH]);
+    const { offer } = await (await fetch(`${base}/api/library/${sourceId}/changes/estimate?request=${encodeURIComponent("remove the Persian")}&with=question`)).json();
+    expect(offer).toMatchObject({ calls: 1, scope: "the whole copy", tooLong: false });
+    // The copy's tokens are in it (read, as the question writes them first), and its high end is a reply that writes it again.
+    const prefix = tokensOf(tutorCopy(store, store.getGoal(slug).id, sourceId, 100_000).prefix);
+    expect(offer.estimate.tokens[0]).toBeGreaterThan(prefix * 0.6);
+    expect(offer.estimate.tokens[1] - offer.estimate.tokens[0]).toBeGreaterThan(prefix);
+    tutorReply = () => said("I'll take out the Persian.", true);
+    changeReply = () => ({ reason: "The Persian.", ops: [{ op: "remove_script", script: "Persian" }] });
+    const reply = await ask(slug, sourceId, "remove the Persian");
+    expect(reply.change.made.summary).toBe("Takes out text in Arabic script from 1 heading and 2 paragraphs");
+    expect(textsOf(getSnapshot(store, sourceId)!.blocks)).toEqual(["Lamps", "The lamp is bright. It lights the room.", LONG_ENGLISH]);
+    // Undo puts it back.
+    expect((await post(`/api/library/${sourceId}/changes/undo`, { version: reply.change.made.version })).status).toBe(200);
+    expect(getSnapshot(store, sourceId)!.blocks[2]!.text).toBe("کتاب روی میز است.");
+  });
+
+  it("keeps a reworded paragraph as the tutor's, within the section asked of", async () => {
+    const { slug, sourceId } = await pastedSpace(["# Lamps", "The luminous apparatus illuminates the chamber.", "# Rooms", "The chamber is illuminated by the luminous apparatus.", LONG_ENGLISH]);
+    tutorReply = () => said("I'll simplify it.", true);
+    // The reply reaches past the section asked of: that edit is refused, the one inside is made.
+    changeReply = () => ({ reason: "Simpler.", ops: [{ op: "edit", block: 1, text: "A lamp." }, { op: "edit", block: 3, text: "The lamp lights the room." }] });
+    const reply = await ask(slug, sourceId, "simplify section 2");
+    expect(reply.change.made.summary).toBe("Changes 1 block");
+    expect(reply.change.made.refused).toEqual([{ line: "An operation on block 1", refused: OUTSIDE_PART }]);
+    const now = getSnapshot(store, sourceId)!;
+    expect(now.blocks[3]).toMatchObject({ text: "The lamp lights the room.", tutor: true });
+    expect(now.blocks[1]!.text).toBe("The luminous apparatus illuminates the chamber.");
+    // Undo puts the author's words back.
+    expect((await post(`/api/library/${sourceId}/changes/undo`, { version: reply.change.made.version })).status).toBe(200);
+    expect(getSnapshot(store, sourceId)!.blocks[3]).toEqual({ type: "paragraph", text: "The chamber is illuminated by the luminous apparatus." });
+  });
+
+  it("shows the tutor its own words marked, and never keeps a quote of them as the document", async () => {
+    const { slug, sourceId } = await pastedSpace(["# Lamps", "The luminous apparatus illuminates the chamber.", "# Rooms", "The chamber is illuminated by the luminous apparatus.", LONG_ENGLISH]);
+    tutorReply = () => said("I'll simplify it.", true);
+    changeReply = () => ({ reason: "Simpler.", ops: [{ op: "edit", block: 3, text: "The lamp lights the room." }] });
+    await ask(slug, sourceId, "simplify section 2");
+    // Kept with how it was asked: the learner's own words.
+    expect(store.db.get<{ mode: string }>("SELECT mode FROM snapshot_changes WHERE source_id = ?", sourceId)!.mode).toBe("asked");
+    tutorReply = () => ({
+      sentences: [
+        { text: "The room is lit.", passage: 2, quote: "The lamp lights the room." },
+        { text: "The apparatus lights it.", passage: 1, quote: "The luminous apparatus illuminates the chamber." },
+      ],
+    });
+    const turn = await ask(slug, sourceId, "what does it say?", false);
+    expect(sent.at(-1)!.blocks[0]).toContain("{#3 tutor} The lamp lights the room.");
+    expect(sent.at(-1)!.blocks[0]).toContain("{#1} The luminous apparatus illuminates the chamber.");
+    // The tutor's words aren't the document: that sentence isn't kept as a quote of it.
+    expect(turn.sentences.map((x: { text: string }) => x.text)).toEqual(["The apparatus lights it."]);
+  });
+
+  it("keeps a clean-up asked in general as one, with its strict checks", async () => {
+    const { slug, sourceId } = await pdfSpace();
+    tutorReply = () => said("I'll tidy it.", true);
+    changeReply = () => ({ reason: "The running head.", ops: [{ op: "take_out", block: 1, text: "Journal of Sleep Research" }] });
+    const reply = await ask(slug, sourceId, "clean up this copy, thanks");
+    expect(reply.change.made.version).not.toBeNull();
+    expect(store.db.get<{ mode: string }>("SELECT mode FROM snapshot_changes WHERE source_id = ?", sourceId)!.mode).toBe("clean_up");
   });
 });
 
@@ -494,13 +608,14 @@ describe("a copy's versions (RT6)", () => {
     expect((await post(`/api/library/${sourceId}/changes/undo`, { version: once.version })).status).toBe(409);
   });
 
-  it("checks every edit again when it is made: one that changes the author's words, or on another copy, is refused", async () => {
+  it("checks every edit again when it is made: one whose text or block isn't there, or on another copy, is refused", async () => {
     const { sourceId } = await pdfSpace();
     const first = getSnapshot(store, sourceId)!;
     const tampered: ChangeOp[] = [
-      { op: "table", blocks: [3, 4, 5], head: 1, rows: [["Place", "Mass"], ["Alaska", "97 kg"], ["Spain", "70 kg"]] },
-      { op: "take_out", block: 1, text: "not found in" },
+      { op: "table", blocks: [3, 5], head: 1, rows: [["Place", "Mass"], ["Alaska", "97 kg"], ["Spain", "70 kg"]] },
+      { op: "take_out", block: 1, text: "not found in rats" },
       { op: "join", block: 1, word: "Sleep Research" },
+      { op: "edit", block: 60, text: "A paragraph of the tutor's." },
     ];
     for (const op of tampered) expect(() => make(sourceId, [op])).toThrow(/^This change can't be made: /);
     expect(() => makeChange(store, sourceId, [{ op: "remove", block: 6 }], "not-this-copy")).toThrow(StateError);

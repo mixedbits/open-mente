@@ -12,10 +12,11 @@ import { keepFullWidth, keepOpeningAs, lettersOfCopy, opensAsOriginal, opensFull
 import { blockHolds, blockOfHighlight, ReaderTable, spanInTable } from "./ReaderTable.tsx";
 import { ReplayOfferView } from "./CleanUp.tsx";
 import { ChangeMark, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
-import { VersionsMenu, VersionView } from "./Versions.tsx";
+import { TUTOR_WORDS, VersionsMenu, VersionView } from "./Versions.tsx";
 import type { CopyState, CopyVersion, Note, NoteSummary, ReplayOffer, Snapshot, SnapshotBlock } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
 /** What the copy is, for the versions menu: when it was saved, how long, and that highlights use it. */
 function copyAbout(snapshot: Snapshot): string {
   const saved = snapshot.via === "link" ? "A copy saved" : "Text you pasted";
@@ -153,6 +154,18 @@ function blocksOfSelection(body: HTMLElement, range: Range): { from: number; to:
   return from >= 0 && to >= from ? { from, to } : null;
 }
 
+/** Whether a selection takes in a block whose words are the tutor's, not the author's (RT8). */
+export function holdsTutorWords(blocks: SnapshotBlock[], range: { from: number; to: number } | null | undefined): boolean {
+  if (!range) return false;
+  return blocks.slice(range.from, range.to + 1).some((block) => block.tutor);
+}
+
+/** A highlight's source, as its note names it: said to be the tutor's words when they are, so it isn't taken for the author's. */
+export function highlightLabel(title: string, tutor: boolean): string {
+  if (!tutor) return title.slice(0, 200);
+  return `${title.slice(0, 170)} (the tutor's words)`;
+}
+
 /** Reader (the clean copy) or Original (the page as it looks, OV3). */
 function ViewSwitch({ original, onPick }: { original: boolean; onPick: (original: boolean) => void }) {
   return (
@@ -251,7 +264,7 @@ export function Reader({
   const [replay, setReplay] = useState<ReplayOffer | null>(null);
   const [replaying, setReplaying] = useState(false);
   /** A passage being noted: its editor stays open while the page scrolls or the selection goes. */
-  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null } | null>(null);
+  const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null; tutor: boolean } | null>(null);
   const [said, setSaid] = useState<{ ok: boolean; text: string; undo?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   // The goal's notebook beside the article: write while you read; a highlight shows up in it at once.
@@ -586,8 +599,11 @@ export function Reader({
     const names: string[] = [];
     if (i === found && !(goto && goto.block !== null)) names.push("reader-found");
     if (changeMarks.has(i)) names.push("reader-changed");
+    if (snapshot.blocks[i]?.tutor) names.push("reader-tutor");
     return names.length ? names.join(" ") : undefined;
   };
+  /** A block whose words are the tutor's, written or reworded when asked (RT8): said on hover. */
+  const tutorTitle = (i: number) => (snapshot.blocks[i]?.tutor ? TUTOR_WORDS : undefined);
   return (
     <section className={`page reader ${notes.open ? "with-notes" : ""} ${original ? "as-original" : ""} ${original && fullWidth ? "full-width" : ""}`}>
       <div className="page-head">
@@ -651,7 +667,7 @@ export function Reader({
       {viewing && <VersionView version={viewing.version} blocks={viewing.blocks} busy={undoing} onRestore={() => void restore(viewing.version.id)} onClose={() => setViewing(null)} />}
       <div className="panel reader-body" ref={body} hidden={original || !!viewing}>
         {snapshot.blocks.map((b, i) => {
-          if (b.type === "table") return <ReaderTable key={i} className={at(i)} block={b} spans={marks.get(i)} mark={changeMark(i)} render={(text, spans) => rendered({ ...b, text }, spans)} />;
+          if (b.type === "table") return <ReaderTable key={i} className={at(i)} title={tutorTitle(i)} block={b} spans={marks.get(i)} mark={changeMark(i)} render={(text, spans) => rendered({ ...b, text }, spans)} />;
           const text = (
             <>
               {changeMark(i)}
@@ -667,11 +683,11 @@ export function Reader({
               </figure>
             );
           }
-          if (b.type === "heading") return <h2 key={i} className={at(i)}>{text}</h2>;
-          if (b.type === "quote") return <blockquote key={i} className={at(i)}>{text}</blockquote>;
-          if (b.type === "code") return <pre key={i} className={at(i)}>{changeMark(i)}{rendered(b, marks.get(i), false)}</pre>;
-          if (b.type === "item") return <p key={i} className={`reader-item ${at(i) ?? ""}`}>{text}</p>;
-          return <p key={i} className={at(i)}>{text}</p>;
+          if (b.type === "heading") return <h2 key={i} className={at(i)} title={tutorTitle(i)}>{text}</h2>;
+          if (b.type === "quote") return <blockquote key={i} className={at(i)} title={tutorTitle(i)}>{text}</blockquote>;
+          if (b.type === "code") return <pre key={i} className={at(i)} title={tutorTitle(i)}>{changeMark(i)}{rendered(b, marks.get(i), false)}</pre>;
+          if (b.type === "item") return <p key={i} className={`reader-item ${at(i) ?? ""}`} title={tutorTitle(i)}>{text}</p>;
+          return <p key={i} className={at(i)} title={tutorTitle(i)}>{text}</p>;
         })}
       </div>
       {/* While a note is being written, a new selection doesn't offer to replace it. */}
@@ -700,7 +716,7 @@ export function Reader({
               // Where in the copy it is, worked out now (the selection is still there).
               const sel = window.getSelection();
               const anchor = body.current && sel && sel.rangeCount > 0 && body.current.contains(sel.anchorNode) && body.current.contains(sel.focusNode) ? anchorOf(body.current, sel.getRangeAt(0)) : null;
-              setNoting({ text: pick.text, x: pick.x, top: pick.top, bottom: pick.bottom, anchor });
+              setNoting({ text: pick.text, x: pick.x, top: pick.top, bottom: pick.bottom, anchor, tutor: holdsTutorWords(snapshot.blocks, pick.blocks) });
               setPick(null);
             }}
           >
@@ -716,7 +732,7 @@ export function Reader({
           quote={noting.text}
           at={noting}
           notebookId={notebookId}
-          origin={{ kind: "resource", label: data.source.title.slice(0, 200), resourceId: data.source.id, ...(noting.anchor ? { anchor: noting.anchor } : {}) }}
+          origin={{ kind: "resource", label: highlightLabel(data.source.title, noting.tutor), resourceId: data.source.id, ...(noting.anchor ? { anchor: noting.anchor } : {}) }}
           onSaved={noted}
           onCancel={() => setNoting(null)}
         />

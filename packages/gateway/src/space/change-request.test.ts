@@ -121,7 +121,7 @@ function keepTheEnglish() {
     ops: [
       { op: "take_out", block: 1, text: "النوم بعد التعلم يساعد الذاكرة." },
       { op: "remove", block: 2 },
-      { op: "take_out", block: 1, text: "helps memory." },
+      { op: "take_out", block: 1, text: "helps the heart." },
       { op: "merge", blocks: [4, 5] },
       { op: "take_out", block: 6, text: "شارك أربعة وعشرون شخصا في الدراسة." },
       { op: "remove", block: 7 },
@@ -172,9 +172,9 @@ describe("a change asked for in the conversation (RT3)", () => {
       { op: "take_out", block: 6, text: "شارك أربعة وعشرون شخصا في الدراسة." },
       { op: "remove", block: 7 },
     ]);
-    // What would change the author's words, or reach across two sections, is refused with its reason.
+    // What names text that isn't there, or reaches across two sections, is refused with its reason.
     const refused = proposal.outcomes.filter((o: Outcome) => o.refused);
-    expect(refused.map((o: Outcome) => o.refused)).toEqual([RUN_STAYS, OUTSIDE_PART]);
+    expect(refused.map((o: Outcome) => o.refused)).toEqual(["Block 1 doesn't have “helps the heart.” as whole words.", OUTSIDE_PART]);
     expect(proposal.reason).toBe("The Arabic translation is set beside the English: I would take it out.");
     // Each changed passage, before and after, without what stays as it is around it.
     expect(proposal.parts.map((p: { before: { text: string }[]; after: { text: string }[] }) => [texts(p.before), texts(p.after)])).toEqual([

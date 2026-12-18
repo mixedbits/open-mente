@@ -1441,6 +1441,8 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .fix-refused li { color: var(--muted); font-size: 13px; }
 /* A changed copy (RT3): a mark in the margin by each changed passage, what it read before, and the list of changes. */
 .reader-body .reader-changed { position: relative; }
+/* Words the tutor wrote or reworded at the learner's request (RT8): a faint underline; Original shows the page as saved. */
+.reader-body .reader-tutor, .reader-body .reader-tutor td, .reader-body .reader-tutor th { text-decoration: underline dotted color-mix(in srgb, var(--accent) 45%, transparent); text-underline-offset: 3px; }
 .change-mark { position: absolute; left: -20px; top: 0.55em; width: 10px; height: 10px; padding: 0; border: 2px solid var(--accent); border-radius: 50%; background: var(--surface); cursor: help; user-select: none; }
 .change-mark:hover, .change-mark:focus-visible { background: var(--accent); }
 @media (max-width: 700px) { .change-mark { left: -13px; width: 8px; height: 8px; } }

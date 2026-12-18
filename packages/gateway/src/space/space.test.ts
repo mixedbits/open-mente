@@ -700,7 +700,7 @@ describe("research spaces (RS1)", () => {
     expect(prompt).toContain("Don't remark on the selection");
     // The two words aren't offered as a passage to restate; the passages are the document's own (the whole copy).
     expect(prompt).not.toContain("(the learner selected this one)");
-    expect(prompt).toMatch(/<<<passage 4 — Attention Is Enough, 3 Positional Encoding\n/);
+    expect(prompt).toMatch(/<<<passage 4 — Attention Is Enough, 3 Positional Encoding \{#\d+ heading\}\n/);
 
     // Asked about with a question of their own: the question stands, with what it is about.
     replies.push({ sentences: [{ text: "Because order matters to meaning.", passage: null, quote: null }] });
@@ -747,7 +747,7 @@ describe("research spaces (RS1)", () => {
     expect(systems[0]).toContain("this rule comes before the others");
     expect(prompts[0]).toContain("Gist (able to say what it is and why it matters)");
     // The copy is short: it is sent whole, a section a passage, after its map.
-    expect(prompts[0]).toMatch(/<<<passage 4 — Attention Is Enough, 3 Positional Encoding\n/);
+    expect(prompts[0]).toMatch(/<<<passage 4 — Attention Is Enough, 3 Positional Encoding \{#\d+ heading\}\n/);
     expect(prompts[0]).toContain("Section 4: 3 Positional Encoding (about 87 words, passage 4)");
     expect(prompts[0]).not.toContain("The conversation so far");
 
@@ -765,7 +765,7 @@ describe("research spaces (RS1)", () => {
     // A question the document has nothing on still gets a turn, with the whole copy, and answers from its own knowledge.
     replies.push({ sentences: [{ text: "The document doesn't say; the capital is Ulaanbaatar.", passage: null, quote: null }] });
     const third = await (await post(`/api/goals/${slug}/space/tutor`, { question: "What is the capital of Mongolia?" })).json();
-    expect(prompts[2]).toContain("<<<passage 1 — Attention Is Enough, Opening\nAbstract opening");
+    expect(prompts[2]).toContain("<<<passage 1 — Attention Is Enough, Opening\n{#0} Abstract opening");
     expect(third.messages[1].sentences[0]).toMatchObject({ quote: null });
     expect((await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).messages).toHaveLength(6);
 

@@ -77,12 +77,15 @@ export function ReaderTable({
   block,
   spans = [],
   className = "",
+  title,
   mark = null,
   render,
 }: {
   block: SnapshotBlock;
   spans?: Span[];
   className?: string;
+  /** Said on hover: the tutor's words (RT8). */
+  title?: string | undefined;
   /** A mark in the margin, when a change touched the table (RT3). */
   mark?: ReactNode;
   render: (text: string, spans: Span[]) => ReactNode;
@@ -96,7 +99,7 @@ export function ReaderTable({
   };
   const caption = shown(block.caption ?? "");
   return (
-    <div className={`reader-table ${className}`}>
+    <div className={`reader-table ${className}`} title={title}>
       {mark}
       <table>
         {block.caption && <caption>{caption}</caption>}

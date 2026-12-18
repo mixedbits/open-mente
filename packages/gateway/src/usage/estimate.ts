@@ -62,10 +62,11 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   /** Fixing a lesson's geometry figures that disagree with their labels (GM3). Estimated, not yet measured. */
   figures: { input: 1000, output: 800, cacheRead: 0 },
   /**
-   * Changes to a research copy asked of a part of it (RT3, RT4): each call's input is its own prompt, counted where it
-   * is estimated; this is the reply around its operations. Estimated, not yet measured.
+   * A change to a research copy (RT3, RT8): each call's input is counted where it is estimated; this is its reply, a
+   * few rules and edits with the model's thinking (a rule names a kind of edit once for the whole copy). Estimated, not
+   * yet measured; the high end of a change's estimate adds a reply that writes every block again.
    */
-  copy_changes: { input: 2000, output: 300, cacheRead: 0 },
+  copy_changes: { input: 2000, output: 1500, cacheRead: 0 },
   /** **Sources** on a research tutor's answer (RT7): its input is counted where it is estimated; this is a quote for each of its sentences. Estimated, not yet measured. */
   tutor_sources: { input: 1500, output: 400, cacheRead: 0 },
 };
@@ -139,14 +140,26 @@ export interface Part {
   mayAddOutput?: number;
 }
 
+/**
+ * Jobs whose calls changed in kind on a day: only their calls since then, and only the latest few, say what one costs
+ * now. A change to a copy wrote an edit for every block until rules (RT8, made when this was written): its replies
+ * before them were tens of times longer, and would keep its estimate high for months.
+ */
+const RECENT_ONLY: Partial<Record<Purpose, { since: string; last: number }>> = {
+  copy_changes: { since: "2026-12-18T09:30:00.000Z", last: 10 },
+};
+
 /** Average tokens per finished call for a job: this model's history, else any model's, else the default. (A call that carried a PDF is left out: the file's pages are counted apart.) */
 function profileFor(ctx: EstimateContext, purpose: Exclude<Purpose, "test">, ref: string | undefined): { profile: TokenProfile; calibrated: boolean } {
-  const since = ctx.since ?? new Date(Date.now() - 90 * 86_400_000).toISOString();
+  const recent = RECENT_ONLY[purpose];
+  const days = ctx.since ?? new Date(Date.now() - 90 * 86_400_000).toISOString();
+  const since = recent && recent.since > days ? recent.since : days;
+  const latest = recent ? `ORDER BY ts DESC LIMIT ${recent.last}` : "";
   const parsed = ref ? parseModelRef(ref) : null;
   const avg = (byModel: boolean) =>
     ctx.db.get<{ n: number; input: number; output: number; cacheRead: number }>(
       `SELECT COUNT(*) AS n, AVG(input + cache_write) AS input, AVG(output) AS output, AVG(cache_read) AS cacheRead
-       FROM model_calls WHERE purpose = ? AND status = 'ok' AND pdf_pages IS NULL AND ts >= ? ${byModel ? "AND provider = ? AND model = ?" : ""}`,
+       FROM (SELECT * FROM model_calls WHERE purpose = ? AND status = 'ok' AND pdf_pages IS NULL AND ts >= ? ${byModel ? "AND provider = ? AND model = ?" : ""} ${latest})`,
       ...(byModel && parsed ? [purpose, since, parsed.provider, parsed.model] : [purpose, since]),
     );
   for (const row of [parsed ? avg(true) : undefined, avg(false)]) {

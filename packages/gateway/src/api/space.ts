@@ -294,7 +294,7 @@ async function makeReplyChange({ deps, store, home, req, res }: SpaceContext, go
   const running = turns.start(spaceConversation(goal.id), info, async (run) => {
     run.changing();
     try {
-      const message = await withUsage({ goalId: goal.id }, () => makeOfferedChange({ streamer: deps.streamer, config, signal: run.signal }, store, goal, messageId, priced));
+      const message = await withUsage({ goalId: goal.id }, () => makeOfferedChange({ streamer: deps.streamer, config, signal: run.signal, openrouter: deps.openrouterPrices }, store, goal, messageId, priced));
       run.emit("done", { message });
     } catch (err) {
       // Made already (another window), or no longer as priced: refused, nothing spent.

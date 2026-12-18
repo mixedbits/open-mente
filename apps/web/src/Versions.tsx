@@ -70,6 +70,16 @@ export function VersionsMenu({
   );
 }
 
+/** What a block of the tutor's words says on hover (RT8). */
+export const TUTOR_WORDS = "Changed by the tutor at your request";
+
+/** A version's block, its words marked as the tutor's when they are (RT8). */
+function VersionBlock({ block }: { block: SnapshotBlock }) {
+  const tutor = block.tutor ? { className: "reader-tutor", title: TUTOR_WORDS } : {};
+  if (block.type === "heading") return <h2 {...tutor}>{block.text}</h2>;
+  return <p {...tutor}>{block.text}</p>;
+}
+
 /** A version's text, read only, in place of the copy, with **Restore** and the way back. */
 export function VersionView({ version, blocks, busy, onRestore, onClose }: { version: CopyVersion; blocks: SnapshotBlock[]; busy: boolean; onRestore: () => void; onClose: () => void }) {
   return (
@@ -81,7 +91,9 @@ export function VersionView({ version, blocks, busy, onRestore, onClose }: { ver
           <button type="button" className="btn ghost small" onClick={onClose}>Back to your copy</button>
         </span>
       </div>
-      {blocks.map((b, i) => (b.type === "heading" ? <h2 key={i}>{b.text}</h2> : <p key={i}>{b.text}</p>))}
+      {blocks.map((b, i) => (
+        <VersionBlock key={i} block={b} />
+      ))}
     </section>
   );
 }

@@ -6,7 +6,7 @@ import type { Model } from "@openclaw/ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
 import { PROSE_STAYS } from "../library/copy-changes.ts";
-import { copyVersion, makeChange } from "../library/copy-history.ts";
+import { copyVersion, makeChange, modeOf } from "../library/copy-history.ts";
 import type { ChangeOp } from "../library/copy-changes.ts";
 import { keptChanges, replayPlan } from "../library/copy-replay.ts";
 import { getSnapshot, type Block, type Snapshot } from "../library/reader.ts";
@@ -73,10 +73,10 @@ describe("a clean-up asked of the tutor (RT5)", () => {
   });
 
   it("knows a clean-up asked in general from one that says what to clean, or a question", () => {
-    for (const general of [CLEAN_UP_THIS_COPY, "clean up this copy", "Tidy this up", "please clean up the text", "can you tidy up section 3?", "clean section 2", "clean up sections 2 and 3", "Clean it up, please", "cleanup"]) {
+    for (const general of [CLEAN_UP_THIS_COPY, "clean up this copy", "Tidy this up", "please clean up the text", "can you tidy up section 3?", "clean section 2", "clean up sections 2 and 3", "Clean it up, please", "cleanup", "clean up this copy, thanks", "Please clean up the formatting", "tidy up this article's text", "clean this up so it reads well", "fix the formatting"]) {
       expect(isGeneralCleanUp(general), general).toBe(true);
     }
-    for (const other of ["remove the Persian", "clean up the tables in section 2", "clean page 3", "clean up 3", "what is clean energy?", "Is this text clean?", "How did they clean the data?", "tidy up the argument", "fix the copy", ""]) {
+    for (const other of ["remove the Persian", "clean up the tables in section 2", "clean page 3", "clean up 3", "what is clean energy?", "Is this text clean?", "How did they clean the data?", "tidy up the argument", "fix the copy", "", "remove the sidebar", "reword section 2", "translate the table", "format the table", "clean up and simplify it"]) {
       expect(isGeneralCleanUp(other), other).toBe(false);
     }
   });
@@ -100,7 +100,7 @@ describe("a clean-up asked of the tutor (RT5)", () => {
   it("sends a 12,000-word copy of 193 sections in one call, and estimates one", async () => {
     const blocks = sectionBlocks(193);
     expect(wordCount(blocks)).toBeGreaterThan(12_000);
-    const { scope, parts } = requestCalls(goal, blocks, "Sleep and memory", { request: CLEAN_UP_THIS_COPY, at: null }, ANTHROPIC);
+    const { scope, parts } = requestCalls(goal, blocks, "Sleep and memory", { request: CLEAN_UP_THIS_COPY, at: null }, ANTHROPIC, null);
     expect(scope).toBe("the whole copy");
     expect(parts).toHaveLength(1);
     expect(parts[0]!.output).toBeLessThanOrEqual(ANTHROPIC.replyTokens);
@@ -467,6 +467,17 @@ describe("Save a new copy (RT4)", () => {
     expect(plan.outcomes[0]!.refused).not.toMatch(/isn't in the new copy/);
   });
 
+  it("checks each change again as it was asked: the learner's own words, or a clean-up", () => {
+    const block = (text: string): Block => ({ type: "paragraph", text });
+    const old = [block("The drug is safe except in rare cases.")];
+    const ops = [{ op: "take_out" as const, block: 0, text: "except in rare cases" }];
+    const now = [block("The drug is safe except in rare cases.")];
+    expect(replayPlan([{ ops, before: old, lines: ["Takes out text"], mode: "asked" }], now).fit).toBe(1);
+    expect(replayPlan([{ ops, before: old, lines: ["Takes out text"], mode: "clean_up" }], now).fit).toBe(0);
+    // Kept before modes were: worked out from what was asked.
+    expect([modeOf(null, "remove the bit about rare cases"), modeOf(null, "clean up this copy"), modeOf(null, null), modeOf("asked", "clean up this copy")]).toEqual(["asked", "clean_up", "clean_up", "asked"]);
+  });
+
   it("isn't made on a copy changed since it was offered, and can be left", async () => {
     const { sourceId } = await changedThenSavedAgain();
     const { replay } = await changesOf(sourceId);
@@ -510,7 +521,7 @@ describe("a clean-up of a long bilingual copy (RT6)", () => {
       const { scope, ranges } = requestScope(blocks, "A long bilingual chapter", { request, at: 300 });
       expect(scope, request).toBe("the whole copy");
       expect(ranges.reduce((n, r) => n + r.to - r.from + 1, 0), request).toBe(blocks.length);
-      expect(requestCalls(goal, blocks, "A long bilingual chapter", { request, at: 300 }, ANTHROPIC).parts, request).toHaveLength(1);
+      expect(requestCalls(goal, blocks, "A long bilingual chapter", { request, at: 300 }, ANTHROPIC, null).parts, request).toHaveLength(1);
     }
     const model = fakeModel(() => ({ text: replyText({ reason: "Nothing.", ops: [] }) }));
     const snapshot = { sourceId: 1, title: "A long bilingual chapter", blocks } as unknown as Snapshot;

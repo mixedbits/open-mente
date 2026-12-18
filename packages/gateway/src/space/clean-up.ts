@@ -13,20 +13,27 @@ export const CLEAN_UP_DEFAULT =
 /** The words a clean-up of the whole copy is asked with. */
 export const CLEAN_UP_THIS_COPY = "Clean up this copy";
 
-const CLEAN_UP_VERBS = new Set(["clean", "cleanup", "tidy"]);
+/** Words that ask for a clean-up: cleaning, tidying, or the copy's formatting. */
+const CLEAN_UP_VERBS = new Set(["clean", "cleanup", "tidy", "tidyup", "format", "formatting", "reformat"]);
 
-/** Words that say nothing about what to clean: politeness, the copy itself, a section by its number. */
+/**
+ * Words that say nothing about what to clean: politeness, the copy itself, a section by its number, how it should
+ * read in the end ("so it reads well"), and the copy's formatting or layout as a whole.
+ */
 const SAYS_NOTHING_MORE = new Set([
   ...CLEAN_UP_VERBS,
-  ...["please", "can", "could", "would", "will", "you", "now", "just", "also", "a", "bit", "for", "me"],
-  ...["up", "this", "that", "the", "my", "it", "whole", "entire", "all", "of", "and", "here", "current"],
-  ...["copy", "text", "document", "doc", "page", "article", "section", "sections", "part", "parts"],
+  ...["please", "pls", "can", "could", "would", "will", "you", "now", "just", "also", "a", "bit", "little", "for", "me", "us"],
+  ...["thanks", "thank", "thx", "ok", "okay", "hey", "hi", "i", "we", "d", "like", "want", "need", "let", "lets", "s", "again"],
+  ...["up", "this", "that", "the", "my", "it", "its", "whole", "entire", "all", "of", "and", "here", "current", "fix", "do", "some"],
+  ...["copy", "text", "document", "doc", "page", "article", "section", "sections", "part", "parts", "layout", "mess", "messy"],
+  ...["so", "to", "make", "reads", "read", "looks", "look", "well", "better", "nicely", "nice", "nicer", "properly", "cleaner", "readable", "easier", "easy"],
 ]);
 
 /**
- * A request for a clean-up in general: a cleaning verb, and nothing more than the copy or a section named ("clean up
- * this copy", "tidy this up", "clean section 2"). One that says what to clean ("clean up the tables", "remove the
- * Persian") is asked in its own words, as any request.
+ * A request for a clean-up in general: cleaning, tidying or formatting, and nothing more than the copy or a section
+ * named, said politely or with how it should read ("clean up this copy, thanks", "Please clean up the formatting",
+ * "tidy up this article's text", "clean this up so it reads well", "clean section 2"). One that names what to change
+ * ("clean up the tables", "remove the sidebar", "reword section 2") is asked in its own words, as any request.
  */
 export function isGeneralCleanUp(request: string): boolean {
   const words = request.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];

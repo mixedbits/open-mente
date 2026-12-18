@@ -149,7 +149,7 @@ describe("tables as a space reads them (OV4)", () => {
     for (let i = 0; i < 3; i++) for (let k = 0; k < 5; k++) expect(all.join("\n")).toContain(`cell ${i}-${k}`);
     const before: Block[] = [{ type: "heading", text: "Sizes" }, { type: "paragraph", text: "Place | Mass" }, { type: "paragraph", text: "Alaska | 79 kg" }];
     expect(snapshotPassages(before)).toEqual([{ heading: "Sizes", text: "Place | Mass\nAlaska | 79 kg" }]);
-    expect(sectionsOf(before)).toEqual([{ heading: "Sizes", text: "Place | Mass\nAlaska | 79 kg", words: 5, block: 0 }]);
+    expect(sectionsOf(before)).toEqual([{ heading: "Sizes", text: "Place | Mass\nAlaska | 79 kg", words: 5, block: 0, blocks: [1, 2] }]);
   });
 
   it("names a part of a document without headings by a table's words, not its bars", () => {
