@@ -14,7 +14,8 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, StateError } from "../state/store.ts";
 import { setUsageRecorder, type ModelCallRecord } from "../usage/scope.ts";
-import { NOT_INSTRUCTIONS, NOTHING_CHANGED, REQUEST_SYSTEM, SHARED_INTRO } from "./change-request.ts";
+import { HELD_SHOWN, NOT_INSTRUCTIONS, NOTHING_CHANGED, REQUEST_SYSTEM, SHARED_INTRO } from "./change-request.ts";
+import { WAIT_FOR_TURN } from "../api/space.ts";
 import { CLEAN_UP_DEFAULT } from "./clean-up.ts";
 import { cachedUntil, noteCached, tokensOf, tutorCopy } from "./copy.ts";
 import { askTutor, NOT_AS_PRICED, type PricedChange } from "./tutor.ts";
@@ -718,6 +719,52 @@ describe("what the learner didn't ask for is held back (PI2)", () => {
     expect(getSnapshot(store, sourceId)!.blocks[4]!.text).toBe("The room is big.");
     expect(getSnapshot(store, sourceId)!.blocks[8]!.text).toBe("The window is open.");
     expect(holdOf(reply)!.ops).toEqual([{ op: "edit", block: 8, text: "The window is closed." }]);
+    expect(holdOf(reply)!.items[0]!.line).toBe("Changes a paragraph: “The window is closed.” (outside section 4)");
+  });
+
+  it("holds the removals that ride on a language asked out: a negation taken out, an author's paragraph", async () => {
+    const { slug, sourceId } = await pastedSpace(["# One", "The lamp is not bright. چراغ روشن است.", "کتاب روی میز است.", "The room is large and the lamps are not on.", LONG_ENGLISH]);
+    tutorReply = () => said("I'll take out the Persian.", true);
+    changeReply = () => ({
+      reason: "The Persian.",
+      ops: [{ op: "remove_script", script: "Persian" }, { op: "take_out", block: 1, text: "not" }, { op: "remove", block: 3 }],
+    });
+    const reply = await ask(slug, sourceId, "remove the Farsi");
+    expect(textsOf(getSnapshot(store, sourceId)!.blocks)).toEqual(["One", "The lamp is not bright.", "The room is large and the lamps are not on.", LONG_ENGLISH]);
+    expect(holdOf(reply)!.ops).toEqual([{ op: "take_out", block: 1, text: "not" }, { op: "remove", block: 2 }]);
+    expect(holdOf(reply)!.items).toHaveLength(2);
+  });
+
+  it("holds no more than it shows: the rest are said in one line, and Make it makes only what was shown", async () => {
+    const paragraphs = Array.from({ length: 25 }, (_, i) => `Paragraph ${i + 1} is plain.`);
+    const { slug, sourceId } = await pastedSpace(["# One", ...paragraphs, LONG_ENGLISH]);
+    tutorReply = () => said("I'll take out the Persian.", true);
+    changeReply = () => ({ reason: "Reworded.", ops: paragraphs.map((_, i) => ({ op: "edit", block: i + 1, text: `Paragraph ${i + 1} is simple.` })) });
+    const reply = await ask(slug, sourceId, "remove the Farsi");
+    expect(holdOf(reply)!.ops).toHaveLength(HELD_SHOWN);
+    expect(holdOf(reply)!.items).toHaveLength(HELD_SHOWN);
+    expect(reply.change.made.refused).toEqual([{ line: "5 more edits weren't kept", refused: "Ask again for them." }]);
+    await post(`/api/goals/${slug}/space/tutor/${reply.id}/held`, {});
+    const now = textsOf(getSnapshot(store, sourceId)!.blocks);
+    expect(now.filter((t) => t.endsWith("is simple."))).toHaveLength(HELD_SHOWN);
+  });
+
+  it("waits to Make it while a turn is changing the copy", async () => {
+    const { slug, sourceId } = await pastedSpace(SECTIONS);
+    tutorReply = () => said("I'll take out the Persian.", true);
+    changeReply = () => ({ reason: "The Persian.", ops: [{ op: "remove_script", script: "Persian" }, { op: "edit", block: 6, text: "The door is open." }] });
+    const reply = await ask(slug, sourceId, "remove the Farsi");
+    let release!: () => void;
+    holdChange = new Promise((r) => (release = r));
+    const started = new Promise<void>((r) => (onChangeCall = r));
+    const mayChange = await pricedFor(sourceId, "join the split word");
+    const running = post(`/api/goals/${slug}/space/tutor`, { question: "join the split word", reading: { sourceId }, mayChange, stream: true }).then((r) => r.text());
+    await started;
+    const waiting = await post(`/api/goals/${slug}/space/tutor/${reply.id}/held`, {});
+    expect(waiting.status).toBe(409);
+    expect((await waiting.json()).message).toBe(WAIT_FOR_TURN);
+    release();
+    await running;
   });
 
   it("holds back a note added outside the section it was asked for", async () => {

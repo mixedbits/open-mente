@@ -749,7 +749,7 @@ export async function proposeInParts(deps: LlmDeps, goal: Goal, snapshot: Snapsh
 
   // What the learner didn't ask for is held back (PI2); the rest is checked together, against the same copy, as making
   // it will; no more than one change makes at once.
-  const sorted = sortedByAllowance(replies.flatMap((r) => r.ops), replies.flatMap((r) => r.outside), asked.allowance, blocks);
+  const sorted = sortedByAllowance(replies.flatMap((r) => r.ops), replies.flatMap((r) => r.outside), asked.allowance, blocks, snapshot.title);
   const all = sorted.allowed;
   const leftOut = asked.leavesAuthorText ? all.filter((op) => takesOutAuthorText(op, blocks)) : [];
   const tried = tryChange(blocks, all.filter((op) => !leftOut.includes(op)), mode);
@@ -789,54 +789,93 @@ export async function proposeInParts(deps: LlmDeps, goal: Goal, snapshot: Snapsh
   };
 }
 
+/** An operation held back, and what its line adds: where it is when that is outside the place asked of. */
+interface Holding {
+  op: ChangeOp;
+  note: string;
+}
+
 /**
- * The operations proposed, sorted by what the learner's words allow (PI2): those it allows, to be made; those it
- * doesn't, and those wholly outside the place asked of, held back. With nothing to allow by (a clean-up in general),
- * every operation is checked as before, and one outside the place asked of is refused.
+ * The operations proposed, sorted by what the learner's words allow (PI2): those it clearly allows, to be made; the
+ * rest held back. With nothing to allow by (a clean-up in general), every operation is checked as before, and one
+ * outside the place asked of is refused.
  */
-function sortedByAllowance(ops: ChangeOp[], outside: ChangeOp[], allowance: Allowance | null, blocks: Block[]): { allowed: ChangeOp[]; holding: ChangeOp[]; refused: FixOutcome[] } {
+function sortedByAllowance(ops: ChangeOp[], outside: ChangeOp[], allowance: Allowance | null, blocks: Block[], title: string): { allowed: ChangeOp[]; holding: Holding[]; refused: FixOutcome[] } {
   if (!allowance) return { allowed: ops, holding: [], refused: outside.map((op) => ({ line: describeOp(op), refused: OUTSIDE_PART })) };
+  const outsideNote = (op: ChangeOp) => sectionNote(op, blocks, title);
   const allowed: ChangeOp[] = [];
-  const holding: ChangeOp[] = [...outside];
+  const holding: Holding[] = outside.map((op) => ({ op, note: outsideNote(op) }));
   for (const op of ops) {
-    if (heldWhy(op, allowance, blocks) === null) allowed.push(op);
-    else holding.push(op);
+    const why = heldWhy(op, allowance, blocks);
+    if (why === null) allowed.push(op);
+    else holding.push({ op, note: why === "place" ? outsideNote(op) : "" });
   }
-  return { allowed, holding: holding.slice(0, CHANGE_OPS), refused: [] };
+  return { allowed, holding, refused: [] };
+}
+
+/** " (outside section 4)": where an operation is, by the section its first block is in. */
+function sectionNote(op: ChangeOp, blocks: Block[], title: string): string {
+  const first = blocksNamed(op)[0];
+  if (first === undefined) return "";
+  const at = sectionAt({ id: 0, title, sections: sectionsOf(blocks) }, first);
+  return at === null ? "" : ` (outside section ${at + 1})`;
 }
 
 /** Why a held operation can't be made: the change took out a block it names. */
 export const HELD_BLOCK_GONE = "The change took out a block it names.";
-/** How many held changes **Show** shows before and after: the rest by their line. */
-const HELD_SHOWN = 20;
-/** How much of a held change's text **Show** shows, before and after. */
-const HELD_TEXT = 2_000;
+/** How many changes are held back at most: each is shown whole, and **Make it** makes only what was shown. */
+export const HELD_SHOWN = 20;
+/** The longest text a held change may show, before or after: one longer isn't held. */
+const HELD_TEXT = 20_000;
+/** Why a held change wasn't kept: it is too long to show whole. */
+export const HELD_TOO_LONG = "It is too long to show whole: ask for it in a section.";
+
+/** "3 more edits weren't kept; ask again for them." */
+export const heldOverLine = (n: number) => `${n} more ${n === 1 ? "edit wasn't" : "edits weren't"} kept`;
+export const HELD_OVER = "Ask again for them.";
 
 /**
  * The operations held back, numbered again for the copy as the change leaves it, and checked against it: those that
- * would pass are held, with their lines and what they would change; the others are refused with why.
+ * would pass are held, at most `HELD_SHOWN`, each shown whole; the others are refused with why, and those past the
+ * limit said in one line. **Make it** makes exactly what is shown.
  */
-function holdBack(blocks: Block[], madeOps: ChangeOp[], mode: ChangeMode, holding: ChangeOp[]): { held: HeldChange | null; refused: FixOutcome[] } {
+function holdBack(blocks: Block[], madeOps: ChangeOp[], mode: ChangeMode, holding: Holding[]): { held: HeldChange | null; refused: FixOutcome[] } {
   const after = tryChange(blocks, madeOps, mode);
   const positions = new Map<number, number>();
   after.ids.forEach((id, at) => {
     if (id !== null) positions.set(id, at);
   });
   const refused: FixOutcome[] = [];
-  const renumbered: ChangeOp[] = [];
-  for (const op of holding) {
-    const again = renumberedOp(op, positions);
-    if (again) renumbered.push(again);
-    else refused.push({ line: describeOp(op), refused: HELD_BLOCK_GONE });
+  const renumbered: Holding[] = [];
+  for (const h of holding) {
+    const again = renumberedOp(h.op, positions);
+    if (again) renumbered.push({ op: again, note: h.note });
+    else refused.push({ line: describeOp(h.op), refused: HELD_BLOCK_GONE });
   }
-  const tried = tryChange(after.blocks, renumbered, "asked");
+  const notes = new Map(renumbered.map((h) => [h.op, h.note]));
+  const tried = tryChange(after.blocks, renumbered.map((h) => h.op), "asked");
   for (const o of tried.outcomes) {
     if (o.refused !== null) refused.push({ line: o.line, refused: o.refused });
   }
-  const passing = tried.outcomes.filter((o) => o.refused === null);
-  if (!passing.length) return { held: null, refused };
+  const items: HeldItem[] = [];
+  const kept: Outcome[] = [];
+  let over = 0;
+  for (const o of tried.outcomes.filter((x) => x.refused === null)) {
+    if (kept.length >= HELD_SHOWN) {
+      over++;
+      continue;
+    }
+    const item = heldItem(after.blocks, o, notes.get(o.op) ?? "");
+    if (item) {
+      kept.push(o);
+      items.push(item);
+    } else refused.push({ line: o.line, refused: HELD_TOO_LONG });
+  }
+  if (over) refused.push({ line: heldOverLine(over), refused: HELD_OVER });
+  if (!kept.length) return { held: null, refused };
+  // Checked again as Make it will make them: only those kept, in order.
   const version = copyVersion(madeOps.length ? after.blocks : blocks);
-  const held: HeldChange = { ops: passing.map((o) => o.op), version, items: heldItems(after.blocks, passing), summary: summaryOf(passing, after.blocks), madeVersion: null };
+  const held: HeldChange = { ops: kept.map((o) => o.op), version, items, summary: summaryOf(kept, after.blocks), madeVersion: null };
   return { held, refused };
 }
 
@@ -871,22 +910,16 @@ function renumberedRule(op: Extract<ChangeOp, { op: "remove_script" | "remove_re
   return { ...op, from: Math.min(...left), to: Math.max(...left) };
 }
 
-/** What **Show** shows of each change held: its line, and its text before and after, a rule's runs as one. */
-function heldItems(blocks: Block[], passing: Outcome[]): HeldItem[] {
-  const items = new Map<string, HeldItem>();
-  for (const [i, o] of passing.entries()) {
-    const shown = i < HELD_SHOWN ? changedPart(blocks, { from: 0, to: blocks.length - 1 }, [o.op])[0] : undefined;
-    const before = textOf(shown?.before ?? []);
-    const after = textOf(shown?.after ?? []);
-    const same = items.get(o.line);
-    if (same) items.set(o.line, { line: o.line, before: cutText(`${same.before}\n\n${before}`), after: cutText(`${same.after}\n\n${after}`) });
-    else items.set(o.line, { line: o.line, before: cutText(before), after: cutText(after) });
-  }
-  return [...items.values()];
+/** What **Show** shows of one change held: its line, and its text before and after, whole; null when too long to show. */
+function heldItem(blocks: Block[], o: Outcome, note: string): HeldItem | null {
+  const shown = changedPart(blocks, { from: 0, to: blocks.length - 1 }, [o.op])[0];
+  const before = textOf(shown?.before ?? []);
+  const after = textOf(shown?.after ?? []);
+  if (before.length > HELD_TEXT || after.length > HELD_TEXT) return null;
+  return { line: `${o.line}${note}`, before, after };
 }
 
 const textOf = (blocks: Block[]) => blocks.map((b) => b.text).join("\n\n");
-const cutText = (text: string) => (text.length > HELD_TEXT ? `${text.slice(0, HELD_TEXT)}…` : text).trim();
 
 /**
  * The outcomes to show: each made and each refused, but a rule asked for every block refused in a run where it found

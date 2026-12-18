@@ -38,10 +38,15 @@ const SCRIPT_NAMES = [...SCRIPT_GROUPS, ...SCRIPTS].map(([name]) => name) as [st
 const LANGUAGE_SCRIPTS: Record<string, string> = {
   persian: "Arabic", farsi: "Arabic", urdu: "Arabic", pashto: "Arabic", russian: "Cyrillic", ukrainian: "Cyrillic", english: "Latin",
   chinese: "Han", japanese: "Han", korean: "Han", hindi: "Devanagari", yiddish: "Hebrew", amharic: "Ethiopic",
+  // As a learner may write them in another language (PI2).
+  persa: "Arabic", persisch: "Arabic", persan: "Arabic", árabe: "Arabic", arabe: "Arabic", arabisch: "Arabic", "فارسی": "Arabic", "عربی": "Arabic",
+  "عربي": "Arabic", inglés: "Latin", englisch: "Latin", anglais: "Latin", inglese: "Latin", "انگلیسی": "Latin",
 };
 
-/** The words that name a script or a language written in one, lower case: "farsi", "arabic", "cyrillic". */
-export const SCRIPT_WORDS: ReadonlySet<string> = new Set([...Object.keys(LANGUAGE_SCRIPTS), ...SCRIPT_NAMES.map((name) => name.toLowerCase())]);
+/** The script a word names, lower case, itself or by a language written in it ("farsi": Arabic); null for any other word. */
+export function scriptNamedBy(word: string): string | null {
+  return LANGUAGE_SCRIPTS[word] ?? SCRIPT_NAMES.find((name) => name.toLowerCase() === word) ?? null;
+}
 
 /** A script by its name, any case, or by a language written in it. */
 const scriptName = z.preprocess((value) => {
@@ -380,6 +385,9 @@ function scriptOf(letter: string): string {
 
 const scriptsOf = (text: string) => new Set((text.match(/\p{L}/gu) ?? []).map(scriptOf));
 
+/** The scripts a text's letters are written in, by the names rules use ("Arabic", "Latin", "Han"). */
+export const scriptsIn = scriptsOf;
+
 /** Whether a run stands at the start or the end of a block's text (or is all of it), as whole words. */
 function atStartOrEnd(text: string, run: string): boolean {
   const places = wholePlaces(text, run);
@@ -430,7 +438,7 @@ export const PROSE_STAYS = "A clean-up leaves the author's own text: to take thi
 const FURNITURE_WORDS = 8;
 
 /** The script most of the copy's letters are written in. */
-function mainScript(blocks: Block[]): string | null {
+export function mainScript(blocks: Block[]): string | null {
   const counts = new Map<string, number>();
   for (const block of blocks) {
     for (const letter of block.text.match(/\p{L}/gu) ?? []) {

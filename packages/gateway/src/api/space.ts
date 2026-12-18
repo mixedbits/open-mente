@@ -348,12 +348,16 @@ function undoReplyChangeRoute({ store, res }: SpaceContext, goalId: string, mess
   sendJson(res, 200, { message: undoReplyChange(store, goal, messageId) });
 }
 
+export const WAIT_FOR_TURN = "Wait for the current request to finish, then make these.";
+
 /**
  * POST /space/tutor/:message/held — **Make it** on the changes a reply held back (PI2), with no call; …/held/undo takes
  * them back. The reply comes back with what they did, or that they expired as the copy changed since.
  */
 function heldChangeRoute({ store, res }: SpaceContext, goalId: string, messageId: number, undo: boolean): void {
   const goal = spaceGoal(store, goalId);
+  // A turn under way may be changing the copy: what was held waits for it, rather than expiring under it.
+  if (!undo && tutorTurnsFor(store).busy(spaceConversation(goal.id))) throw new StateError("conflict", WAIT_FOR_TURN);
   const message = undo ? undoHeldChange(store, goal, messageId) : makeHeldChange(store, goal, messageId);
   sendJson(res, 200, { message });
 }

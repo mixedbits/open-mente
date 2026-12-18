@@ -174,7 +174,7 @@ describe("a change asked for in the conversation (RT3)", () => {
     ]);
     // What names text that isn't there, or reaches across two sections, is refused with its reason.
     const refused = proposal.outcomes.filter((o: Outcome) => o.refused);
-    expect(refused.map((o: Outcome) => o.refused)).toEqual(["Block 1 doesn't have “helps the heart.” as whole words.", OUTSIDE_PART]);
+    expect(refused.map((o: Outcome) => o.refused)).toEqual([OUTSIDE_PART, "Block 1 doesn't have “helps the heart.” as whole words."]);
     expect(proposal.reason).toBe("The Arabic translation is set beside the English: I would take it out.");
     // Each changed passage, before and after, without what stays as it is around it.
     expect(proposal.parts.map((p: { before: { text: string }[]; after: { text: string }[] }) => [texts(p.before), texts(p.after)])).toEqual([
@@ -349,7 +349,9 @@ describe("a change asked for in the conversation (RT3)", () => {
     prompts = [];
     const asked = await requested(sourceId, "remove the Arabic and the sentence about mood");
     expect(prompts[0]).toContain("<<<request\nremove the Arabic and the sentence about mood\nrequest>>>");
-    expect(asked.ops).toEqual([{ op: "remove", block: 4 }, { op: "remove_sentence", block: 1, sentence: "It also helps mood." }]);
+    expect(asked.ops).toEqual([{ op: "remove_sentence", block: 1, sentence: "It also helps mood." }]);
+    // The newsletter block wasn't named: held back for Make it (PI2).
+    expect(asked.held?.ops).toEqual([{ op: "remove", block: 4 }]);
   });
 
   it("is stopped by its signal (the tutor's Stop): its call is aborted", async () => {
