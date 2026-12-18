@@ -1,3 +1,5 @@
+import type { Three } from "./three.ts";
+
 /** The shapes of a sketch once read: plain data, drawn by `render.ts` and moved by `timeline.ts`. */
 
 export type Pt = [number, number];
@@ -7,8 +9,8 @@ export type Colour = (typeof COLOURS)[number];
 
 export interface Style {
   stroke: Colour;
-  /** A colour, or `tint`: the stroke's colour, light. */
-  fill?: Colour | "tint";
+  /** A colour, or `tint`: the stroke's colour, light; `solid`: the stroke's colour (a wedge bond). */
+  fill?: Colour | "tint" | "solid";
   width: number;
   dash?: "dashed" | "dotted";
   opacity: number;
@@ -34,7 +36,7 @@ export type Shape =
   | { kind: "line" | "curve" | "poly"; pts: Pt[]; heads: Heads }
   | { kind: "path"; steps: PathStep[] }
   | { kind: "group"; members: string[]; instance: boolean }
-  | { kind: "link"; from: string; to: string; heads: Heads; route: Route; pts: Pt[] };
+  | { kind: "link"; from: string; to: string; heads: Heads; route: Route; pts: Pt[]; labelAt?: Pt };
 
 export type Heads = "none" | "end" | "start" | "both";
 export type Route = "straight" | "curved" | "square";
@@ -64,7 +66,9 @@ export type Placement =
   | { kind: "align"; names: string[]; edge: Edge }
   | { kind: "row" | "column"; names: string[]; gap: number; at?: Pt }
   | { kind: "grid"; names: string[]; columns: number; gap: number; at?: Pt }
-  | { kind: "ring"; names: string[]; r?: number; at?: Pt };
+  | { kind: "ring"; names: string[]; r?: number; at?: Pt }
+  /** `layout graph` or `layout tree`: no names means every shape with no place that a link joins to another. */
+  | { kind: "graph"; tree: boolean; dir: "down" | "right"; names: string[]; gap: number; at?: Pt };
 
 export type Motion =
   | { verb: "draw" | "fadein" | "fadeout" | "pulse" | "highlight"; targets: string[]; dur: number }
@@ -98,4 +102,6 @@ export interface Scene {
   /** The caption of each step; one entry (empty) when the sketch has no steps. */
   steps: string[];
   problems: Problem[];
+  /** Solids and how they are looked at, when the sketch has any (`three.ts`). */
+  three?: Three;
 }

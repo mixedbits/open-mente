@@ -1753,8 +1753,10 @@ a subject:
 2. **Placement**: `b right of a`, `inside`, `between`, `row`, `column`, `grid`, `ring`, `align`; links from edge to
    edge (`a -> b`, straight, curved or square). A model places boxes badly by coordinates and well by relations.
 3. **Definitions**: `def` makes a shape of the writer's own with inputs, `repeat` with arithmetic (read by a small
-   parser, never run) makes many. Libraries for subjects (SK6) are text in the language.
-4. **Solvers** (SK3–SK5): graph layout, 3D with hidden lines, geometry helpers: what a model can't work out well.
+   parser, never run) makes many. Libraries for subjects (SK6) are text in the language: `use chemistry` reads
+   a library's defs with the same reader and limits, costing the writer only its `use` line.
+4. **Solvers** (SK3–SK5): graph layout (`layout graph`, `layout tree`: layers or a tidy tree, links routed around
+   the boxes), 3D with hidden lines, geometry helpers: what a model can't work out well.
 
 **Motion** is a list of lines played in order (`&` plays motions together), in steps the learner moves through.
 `timeline.ts` works out every keyframe as data; `mount` hands them to Web Animations, so a picture runs on the
@@ -1765,6 +1767,10 @@ until then, whatever its step.
 
 **Pure where it can be:** `read` and `still` need no page, so the gateway can keep the still SVG and its words for
 the phone, paper and saved replies; `mount` takes an element and needs no framework.
+
+**For other agents** (SK7): the package's README and a gallery of sketches beside their pictures
+(`packages/sketch/gallery/`, written by a script from the sketches the tests draw); an agent with a shell runs
+`sketch help` for the language and `sketch draw` for a still SVG. Offering them over MCP waits for SB3.
 
 **Limits:** 20,000 characters, 400 lines, 2,000 statements (a repeat's pass counts), 20,000 name look-ups (a `cell*` costs one per shape), 300 shapes, 60 motions, 30
 seconds of motion a step, 20 steps, repeats of 100, definitions 4 deep. A line that can't be read is left out with a

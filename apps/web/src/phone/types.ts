@@ -24,8 +24,11 @@ export interface Question {
   exam?: boolean;
   /** An exam's question that has been answered. */
   answered?: boolean;
-  /** The geometry figures in its prompt, drawn by the computer (GM2), each with the block's statements it was drawn from. */
-  figures?: (GeometryDrawn & { block: string })[];
+  /**
+   * The geometry figures in its prompt, drawn by the computer (GM2), each with the block's statements it was drawn from;
+   * and its sketches' stills (SK2), marked `sketch`.
+   */
+  figures?: (GeometryDrawn & { block: string; sketch?: true })[];
 }
 
 export interface Draft {

@@ -1,0 +1,106 @@
+import { hasDrawing, read, type RenderOptions, SKETCH_HELP, still } from "@openmente/sketch";
+import type { Drawn } from "./drawings.ts";
+
+/**
+ * The sketchbook in the tutors (SK2, D139). A tutor is told the drawing language only in a turn that asks for a
+ * picture, after the learner's words: its instructions stay the same from one turn to the next, so a provider's cache
+ * of them (and of a research space's copies, RT1) still holds.
+ */
+
+/** Joined as one choice in a regular expression. */
+const anyOf = (words: string[]) => `(?:${words.join("|")})`;
+
+/** Where a request starts: the start of the turn or a sentence, or after "can you", "please", "you to", "let's", "help me". */
+const REQUEST_START = String.raw`(?:^\s*|[.!?;:]\s+|\b(?:can|could|would|will) you\s+(?:please\s+)?|\bplease\s+|\byou to\s+|\blet's\s+|\bhelp me\s+)`;
+
+/** English verbs that ask for a picture. Not "draw a conclusion", "draw on", "draw blood". */
+const DRAW_VERB = String.raw`(?:draw|sketch|visuali[sz]e|illustrate|diagram)(?!\s+(?:a\s+)?(?:conclusions?|inferences?|on|upon|blood|attention)\b)`;
+
+/** One of those verbs, said as a request: "draw the water cycle", "can you sketch it". Not "the author draws on Kant". */
+const ASKED_TO_DRAW = new RegExp(`${REQUEST_START}${DRAW_VERB}(?![\\p{L}])`, "iu");
+
+/** Verbs that ask for a thing to be made or shown, in the six languages. */
+const MAKE_VERBS = ["make", "give", "create", "do", "draw", "show", "haz", "hazme", "hacer", "muéstrame", "faire", "fais", "montre-moi", "mach", "zeig", "zeige", "fammi", "fai", "fare", "mostrami", "faça", "fazer"];
+/** What a picture is called, in the six languages. */
+const PICTURE_NOUNS = ["picture", "drawing", "diagram", "sketch", "chart", "illustration", "schema", "dibujo", "diagrama", "esquema", "dessin", "schéma", "bild", "zeichnung", "skizze", "diagramm", "disegno", "diagramma", "schizzo", "desenho"];
+const ARTICLES = ["a", "an", "the", "un", "una", "une", "el", "le", "la", "ein", "eine", "einen", "das", "die", "il", "lo", "um", "uma", "o"];
+
+/** A picture asked to be made or shown: "make me a diagram of the cell", "faire un schéma", "give us a quick sketch". */
+const ASKED_FOR_A_PICTURE = new RegExp(
+  String.raw`(?<!\p{L})${anyOf(MAKE_VERBS)}(?:\s+(?:me|us|mir|moi))?\s+(?:${anyOf(ARTICLES)}\s+)?(?:\p{L}+\s+)?${anyOf(PICTURE_NOUNS)}s?(?!\p{L})`,
+  "iu",
+);
+
+/**
+ * Words that ask for a picture wherever they are: "a picture of", "show me what a neuron looks like", a scheme in
+ * Spanish or French, and the verbs to draw or sketch in Spanish, Portuguese, French, German and Italian.
+ */
+const PICTURE_WORDS = [
+  "picture of",
+  String.raw`show (?:me|us) what\b.*\blooks? like`,
+  "esquema",
+  "schéma",
+  "dib[uú]ja(?:me|r|lo|la)?",
+  "desenh(?:e|a|ar)(?:-me)?",
+  "dessine(?:-moi|r)?",
+  "zeichnen?",
+  String.raw`skizzier\p{L}*`,
+  "disegna(?:re|mi)?",
+];
+const SAYS_PICTURE = new RegExp(String.raw`(?<!\p{L})${anyOf(PICTURE_WORDS)}(?!\p{L})`, "iu");
+
+/**
+ * Whether a learner's turn asks for something to be drawn: a verb to draw said as a request, a picture asked to be
+ * made or shown, or words that mean a picture. Only the noun ("the sketch in the paper", "a Zeichnung") or "show me"
+ * alone ("show me how to solve it") doesn't count.
+ */
+export function asksToDraw(text: string): boolean {
+  return ASKED_TO_DRAW.test(text) || ASKED_FOR_A_PICTURE.test(text) || SAYS_PICTURE.test(text);
+}
+
+/** What a turn that asks for a picture carries after the learner's words. */
+function sketchNote(placement: string): string {
+  const where = placement ? ` ${placement}` : "";
+  return `\n\n(If a picture would help answer this, you can draw one: ${SKETCH_HELP}${where})`;
+}
+
+/**
+ * The sketch help for a turn, to add after the learner's words: empty unless they ask for a picture. `placement`: where
+ * a tutor that replies in JSON puts the block.
+ */
+export function sketchHelpFor(asked: string, placement = ""): string {
+  if (!asksToDraw(asked)) return "";
+  return sketchNote(placement);
+}
+
+/**
+ * The help's tokens, at about four characters a token (with the longest placement): what a turn that asks for a
+ * picture adds to its input, counted at the high end of a tutor's estimate.
+ */
+export const SKETCH_HELP_TOKENS = Math.ceil((sketchNote("").length + 300) / 4);
+
+/** A sketch block in Markdown: its fence, on a line of its own, and its lines up to the closing fence. */
+const SKETCH_BLOCK = /```sketch[ \t]*\n([\s\S]*?)```/gi;
+
+/** The lines of each sketch block in a text, as written. */
+export function sketchBlocks(text: string): string[] {
+  return [...text.matchAll(SKETCH_BLOCK)].map((m) => m[1] ?? "");
+}
+
+/** The size the package gives the picture, from its own `<svg …>` (written by code, so always there). */
+function sizeOf(svg: string): { width: number; height: number } {
+  const size = /^<svg [^>]*width="([\d.]+)" height="([\d.]+)"/.exec(svg);
+  return { width: Number(size?.[1] ?? 200), height: Number(size?.[2] ?? 120) };
+}
+
+/**
+ * A sketch as a still picture, as it ends, with its words: for the phone and paper, where nothing moves. Null when
+ * nothing in it could be drawn. The SVG is built by the package from numbers and escaped labels only. `options`: how
+ * it is drawn (for paper, labels backed by a box: a PDF ignores `paint-order`).
+ */
+export function sketchIn(block: string, options: RenderOptions = {}): Drawn | null {
+  const scene = read(block);
+  if (!hasDrawing(scene)) return null;
+  const { svg, words } = still(scene, options);
+  return { svg, ...sizeOf(svg), alt: words || "A sketch." };
+}

@@ -1,4 +1,5 @@
-import { type Box, boxOf, centre, edgePoint, moveBy } from "./geometry.ts";
+import { type Box, boxOf, centre, edgePoint, leaves, moveBy, union } from "./geometry.ts";
+import { applyRoute, arrangeGraph, prepareGraphs, type Routed } from "./graph-layout.ts";
 import type { Item, Placement, Pt, Scene } from "./types.ts";
 
 /**
@@ -30,11 +31,13 @@ function boxes(names: string[], byName: Names): { item: Item; box: Box }[] {
   });
 }
 
-/** Shapes with no place given, side by side across the middle of the canvas. */
-function autoRow(scene: Scene, byName: Names): void {
+/** Shapes with no place given, side by side across the middle of the canvas; returns the row's box. */
+function autoRow(scene: Scene, byName: Names): Box | undefined {
   const loose = scene.items.filter((it) => !it.placed && !it.hidden && it.shape.kind !== "link");
-  if (!loose.length) return;
-  arrangeLine(loose.map((it) => it.name), byName, "row", GAP, [scene.width / 2, scene.height / 2]);
+  if (!loose.length) return undefined;
+  const names = loose.map((it) => it.name);
+  arrangeLine(names, byName, "row", GAP, [scene.width / 2, scene.height / 2]);
+  return union(boxes(names, byName).map(({ box }) => box));
 }
 
 /** A row or column: centred on `at` if given, else starting where its first item is. */
@@ -144,12 +147,24 @@ function place(p: Placement, byName: Names, scene: Scene): void {
       return grid(p, byName);
     case "ring":
       return ring(p, byName, scene);
+    case "graph":
+      return;
   }
 }
 
 function pull(from: Pt, toward: Pt, by: number): Pt {
   const d = Math.hypot(toward[0] - from[0], toward[1] - from[1]) || 1;
   return [from[0] + ((toward[0] - from[0]) / d) * by, from[1] + ((toward[1] - from[1]) / d) * by];
+}
+
+/**
+ * How far short of a shape a link ends: a little, so an arrowhead doesn't touch its outline; none at a dot, or a def
+ * that is only a dot (a wire's end, corner or junction), so lines joined through it meet.
+ */
+function marginAt(item: Item, byName: Names): number {
+  const parts = [...leaves(item, byName)];
+  const onlyDot = parts.length === 1 && parts[0]!.shape.kind === "dot";
+  return onlyDot ? 0 : MARGIN;
 }
 
 /** A link's points, from the edge of one shape to the edge of the other. */
@@ -162,9 +177,11 @@ function route(link: Item, byName: Names): Pt[] {
   if (!a || !b || !boxA || !boxB) return [];
   const ca = centre(boxA);
   const cb = centre(boxB);
-  if (link.shape.route === "square") return square(boxA, boxB);
-  const p0 = pull(edgePoint(a, boxA, cb), cb, MARGIN);
-  const p1 = pull(edgePoint(b, boxB, ca), ca, MARGIN);
+  const marginA = marginAt(a, byName);
+  const marginB = marginAt(b, byName);
+  if (link.shape.route === "square") return square(boxA, boxB, marginA, marginB);
+  const p0 = pull(edgePoint(a, boxA, cb), cb, marginA);
+  const p1 = pull(edgePoint(b, boxB, ca), ca, marginB);
   if (link.shape.route === "straight") return [p0, p1];
   const mid: Pt = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
   const bend = 0.2;
@@ -172,17 +189,17 @@ function route(link: Item, byName: Names): Pt[] {
 }
 
 /** Out of the side that faces the other shape, across, and in. */
-function square(a: Box, b: Box): Pt[] {
+function square(a: Box, b: Box, marginA: number, marginB: number): Pt[] {
   const [ax, ay] = centre(a);
   const [bx, by] = centre(b);
   if (Math.abs(bx - ax) >= Math.abs(by - ay)) {
-    const out = bx > ax ? a.x1 + MARGIN : a.x0 - MARGIN;
-    const into = bx > ax ? b.x0 - MARGIN : b.x1 + MARGIN;
+    const out = bx > ax ? a.x1 + marginA : a.x0 - marginA;
+    const into = bx > ax ? b.x0 - marginB : b.x1 + marginB;
     const mid = (out + into) / 2;
     return [[out, ay], [mid, ay], [mid, by], [into, by]];
   }
-  const out = by > ay ? a.y1 + MARGIN : a.y0 - MARGIN;
-  const into = by > ay ? b.y0 - MARGIN : b.y1 + MARGIN;
+  const out = by > ay ? a.y1 + marginA : a.y0 - marginA;
+  const into = by > ay ? b.y0 - marginB : b.y1 + marginB;
   const mid = (out + into) / 2;
   return [[ax, out], [ax, mid], [bx, mid], [bx, into]];
 }
@@ -190,11 +207,20 @@ function square(a: Box, b: Box): Pt[] {
 /** Fills in every position of a parsed scene. */
 export function layout(scene: Scene): Scene {
   const byName: Names = new Map(scene.items.map((it) => [it.name, it]));
-  autoRow(scene, byName);
-  for (const p of scene.placements) place(p, byName, scene);
+  prepareGraphs(scene, byName);
+  // Each layout with no `at` goes under the row of loose shapes and the layouts before it.
+  let above = autoRow(scene, byName);
+  const routes = new Map<string, Routed>();
+  for (const p of scene.placements) {
+    if (p.kind !== "graph") place(p, byName, scene);
+    else {
+      const covered = arrangeGraph(p, scene, byName, above, routes);
+      if (covered) above = union(above ? [above, covered] : [covered]);
+    }
+  }
   for (const it of scene.items) {
     if (it.shape.kind !== "link") continue;
-    it.shape.pts = route(it, byName);
+    if (!applyRoute(it, byName, routes)) it.shape.pts = route(it, byName);
     it.x = 0;
     it.y = 0;
   }

@@ -1,0 +1,7 @@
+use biology
+title: Parts of living things
+n = neuron "Neuron"
+d = dna "DNA"
+m = membrane "Cell membrane"
+mi = mitochondrion "Mitochondrion"
+row n d m mi gap 20 at (210, 50)

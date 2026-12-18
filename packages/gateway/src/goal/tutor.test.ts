@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Model } from "@openclaw/ai";
+import { SKETCH_HELP } from "@openmente/sketch";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
@@ -86,6 +87,28 @@ describe("the tutor on a goal's page (D94)", () => {
     const view = await (await fetch(`${base}/api/goals/${goal.slug}/tutor`)).json();
     expect(view.messages).toHaveLength(2);
     expect(view.ask.model).toBe("ollama/test");
+  });
+
+  it("is given the sketch help only in a turn that asks for a picture, after the learner's words, and keeps the sketch in its reply (SK2)", async () => {
+    const sketch = 'a = rect "Vectors"\nb = rect "Matrices"\nrow a b\na -> b';
+    replies.push({ reply: "They build on each other.", changes: [] }, { reply: `Like this:\n\n\`\`\`sketch\n${sketch}\n\`\`\``, changes: [] });
+    await post(`/api/goals/${goal.slug}/tutor`, { question: "How do the milestones fit together?" });
+    const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Can you sketch how they fit together?" })).json();
+    expect(systems[1]).toBe(systems[0]);
+    expect(systems[0]).not.toContain(SKETCH_HELP);
+    expect(prompts[0]).not.toContain(SKETCH_HELP);
+    expect(prompts[1]).toMatch(/Can you sketch how they fit together\?\n>>>\n\n\(If a picture would help answer this, you can draw one:/);
+    expect(prompts[1]).toContain(SKETCH_HELP);
+    expect(messages[1].text).toContain("```sketch\n" + sketch);
+  });
+
+  it("counts the recent turns in what a question costs, as they go with it", async () => {
+    const before = (await (await fetch(`${base}/api/goals/${goal.slug}/tutor`)).json()).ask.estimate;
+    replies.push({ reply: "A long answer. ".repeat(200), changes: [] });
+    await post(`/api/goals/${goal.slug}/tutor`, { question: "Tell me about the roadmap" });
+    const after = (await (await fetch(`${base}/api/goals/${goal.slug}/tutor`)).json()).ask.estimate;
+    // About 3,000 characters more, at four a token, times the low spread.
+    expect(after.tokens[0] - before.tokens[0]).toBeGreaterThan(400);
   });
 
   it("proposes a change, which changes nothing until it is applied; then the roadmap and the plan file follow", async () => {

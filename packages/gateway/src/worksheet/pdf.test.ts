@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PrintDocument } from "./document.ts";
 import { documentPdf, worksheetPdf } from "./pdf.ts";
 import type { Sheet, SheetItem } from "./sheet.ts";
@@ -79,6 +79,19 @@ const split = ({ pages }: Read) => {
   const join = (some: Read["pages"]) => some.map((p) => p.text).join(" ");
   return { questions: join(pages.slice(0, at)), key: join(pages.slice(at)) };
 };
+
+/** The text rendering modes a PDF's pages set (`n Tr`; 2 is fill and stroke). */
+async function textModes(pdf: Buffer): Promise<number[]> {
+  const doc = await getDocument({ data: new Uint8Array(pdf), verbosity: 0 }).promise;
+  const modes: number[] = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const ops = await (await doc.getPage(n)).getOperatorList();
+    ops.fnArray.forEach((fn, i) => {
+      if (fn === OPS.setTextRenderingMode) modes.push(ops.argsArray[i][0] as number);
+    });
+  }
+  return modes;
+}
 
 describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
   it("lays out each kind of problem, and never puts an answer on the question pages", async () => {
@@ -185,6 +198,15 @@ describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
     expect(split(figure).questions).not.toContain("polygon");
     expect(split(figure).key).toContain("24");
     expect(split(figure).key).not.toContain("8 cm");
+    // A sketch (SK2): drawn as it ends, and said in words; its lines aren't written out.
+    const sketch = await made({ items: [numeric('What does the API call?\n\n```sketch\napi = rect "Orders API"\ndb = rect "Ledger"\nrow api db\napi -> db\n```', "The ledger")] });
+    expect(split(sketch).questions).toContain("Orders API");
+    expect(split(sketch).questions).not.toContain("row api db");
+    expect(sketch.alts.some((a) => a.includes("Orders API to Ledger"))).toBe(true);
+    // A line's label is backed by a box, not stroked over in white: a PDF ignores paint-order, so a stroke would hide the letters.
+    const labelled = await worksheetPdf({ ...SHEET, items: [numeric('Which way?\n\n```sketch\na = rect "A"\nb = rect "B"\nrow a b gap 60\na -> b "HTTPS"\n```')] });
+    expect(split(await readPdf(labelled.pdf)).questions).toContain("HTTPS");
+    expect(await textModes(labelled.pdf)).not.toContain(2);
     for (const role of ["H1", "H2", "P", "L", "LI", "Formula", "Figure"]) expect(roles).toContain(role);
   });
 

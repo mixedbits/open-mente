@@ -1,4 +1,5 @@
 import { GivenFigures, MathText, type GeometryDrawn } from "../MathText.tsx";
+import { GivenSketches, type SketchDrawn } from "../SketchFigure.tsx";
 import { choiceAnswer } from "./choice.tsx";
 import { orderAnswer } from "./order.tsx";
 import { Result } from "./Result.tsx";
@@ -15,13 +16,22 @@ function answerArea(q: Question, phone: PhoneState) {
   return <p className="hint">{q.result ? "Answered on your computer. Try it again there if you like." : "This one is answered on your computer."}</p>;
 }
 
-/** What a question asks, its geometry figures drawn by the computer (GM2): the phone has no gateway to draw them. */
+/**
+ * What a question asks, its geometry figures drawn by the computer (GM2): the phone has no gateway to draw them. Its
+ * sketches come drawn too, as stills (SK2).
+ */
 function promptText(q: Question) {
   const figures = new Map<string, GeometryDrawn>();
-  for (const { block, ...drawn } of q.figures ?? []) figures.set(block, drawn);
+  const sketches = new Map<string, SketchDrawn>();
+  for (const { block, sketch, ...drawn } of q.figures ?? []) {
+    if (sketch) sketches.set(block, drawn);
+    else figures.set(block, drawn);
+  }
   return (
     <GivenFigures.Provider value={figures}>
-      <MathText text={q.prompt} />
+      <GivenSketches.Provider value={sketches}>
+        <MathText text={q.prompt} />
+      </GivenSketches.Provider>
     </GivenFigures.Provider>
   );
 }

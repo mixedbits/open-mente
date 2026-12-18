@@ -322,6 +322,198 @@ async function shot(page: Page, name: string, fullPage = false) {
   await page.screenshot({ path: join(out, `${name}.png`), fullPage });
 }
 
+// ---------- the prompts track (PX1–PX5) ----------
+
+/** PX1: a lesson under way says how it was made: a quiet line, and behind it the steps with their prompts. No model is called. */
+async function pxHowMadeLesson(page: Page) {
+  const line = page.locator(".made-line", { hasText: "How this was made" });
+  await line.waitFor({ timeout: 15_000 });
+  if (!/^Written .+ by .+ · How this was made$/.test((await line.innerText()).trim())) throw new Error(`the lesson's made line reads: ${await line.innerText()}`);
+  await line.scrollIntoViewIfNeeded();
+  await shot(page, "px-how-made-line");
+  await line.getByRole("button", { name: "How this was made" }).click();
+  const dialog = page.locator(".how-made");
+  await dialog.locator(".made-step").first().waitFor({ timeout: 15_000 });
+  if (!(await dialog.locator(".made-step-head .badge", { hasText: "Prompt" }).count())) throw new Error("how the lesson was made shows no model step");
+  if (!/Copy the prompt/.test(await dialog.innerText())) throw new Error("how the lesson was made offers no Copy the prompt");
+  await dialog.locator(".made-part summary", { hasText: "Instructions" }).first().click();
+  await dialog.locator(".made-part[open] .made-text").first().waitFor({ timeout: 5_000 });
+  await shot(page, "px-how-made");
+  await dialog.getByRole("button", { name: "← Back to the lesson" }).click();
+  await dialog.waitFor({ state: "detached", timeout: 5_000 });
+  log(`PX1: the lesson says how it was made (${(await page.locator(".made-line").first().innerText()).trim()}), its steps and prompt behind it`);
+}
+
+/** A model-spending button's estimate: "≈ $…" (or tokens, for a local model). */
+async function pxEstimate(where: Locator, what: string) {
+  const text = (await where.innerText()).trim();
+  if (!/^≈ /.test(text)) throw new Error(`${what} shows no estimate: ${JSON.stringify(text)}`);
+  return text;
+}
+
+/** Wait until a radio or button can be pressed; fail with why it can't. */
+async function pxEnabled(button: Locator, what: string) {
+  for (let i = 0; i < 50 && !(await button.isEnabled()); i++) await button.page().waitForTimeout(200);
+  if (!(await button.isEnabled())) throw new Error(`${what} is off: ${(await button.getAttribute("title")) ?? "(no reason given)"}`);
+}
+
+/** Append a sentence to the editor's last text box; its change is marked. */
+async function pxEditPrompt(editor: Locator, sentence: string) {
+  const box = editor.locator("textarea").last();
+  await box.waitFor({ timeout: 15_000 });
+  await box.fill(`${await box.inputValue()}\n\n${sentence}`);
+  await editor.locator(".prompt-diff ins", { hasText: sentence.split(" ")[0]! }).first().waitFor({ timeout: 5_000 });
+  // The estimate is of the prompt as it is now: worked out again a moment after the change.
+  const cost = editor.locator(".actions .hint", { hasText: /tokens in/ });
+  await cost.waitFor({ timeout: 15_000 });
+  return (await cost.innerText()).trim();
+}
+
+/**
+ * PX2–PX4 on a concept whose lesson is under way: the roadmap's made line; Build it again offers the choice of
+ * prompt and its editor (opened, then cancelled: a lesson build is the dearest); the practice page's ⌄ offers it too,
+ * and 5 problems are made with an edited prompt (one cheap call); their batch says how it was made: Edited.
+ */
+async function pxPromptChoice(page: Page, title: string) {
+  // PX2: the approved roadmap says how it was made.
+  await page.locator(".made-line", { hasText: "How this roadmap was made" }).waitFor({ timeout: 15_000 });
+
+  // PX3: Build it again, with the choice of prompt.
+  const row = page.locator("ol.concepts > li", { hasText: title }).first();
+  await row.getByRole("button", { name: /^More for / }).click();
+  await row.getByRole("menuitem", { name: /^Build it again/ }).click();
+  const panel = row.locator(".break-down");
+  const choice = panel.locator(".prompt-choice");
+  for (const name of ["Build it fresh", "Same as last time", "Edit…"]) await choice.getByRole("radio", { name }).waitFor({ timeout: 10_000 });
+  await pxEnabled(choice.getByRole("radio", { name: "Same as last time" }), "Same as last time, for a lesson built with a record");
+  if ((await choice.getByRole("radio", { name: "Build it fresh" }).getAttribute("aria-checked")) !== "true") throw new Error("Build it again doesn't start on Build it fresh");
+  const againCost = await pxEstimate(panel.locator(".actions .hint").first(), "Build it again");
+  await panel.scrollIntoViewIfNeeded();
+  await shot(page, "px-build-again");
+  await choice.getByRole("radio", { name: "Edit…" }).click();
+  const editor = page.locator(".prompt-editor");
+  await editor.getByRole("radio", { name: /^Last time's/ }).waitFor({ timeout: 10_000 });
+  const editCost = await pxEditPrompt(editor, "Use one everyday example throughout.");
+  if (!(await editor.getByRole("button", { name: "Build with this prompt" }).isEnabled())) throw new Error("the lesson's editor can't build");
+  // The end of the prompt: the sentence added, marked, and the estimate beside the build button.
+  await editor.locator(".actions").scrollIntoViewIfNeeded();
+  await shot(page, "px-edit");
+  await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+  await editor.waitFor({ state: "detached", timeout: 5_000 });
+  await panel.getByRole("button", { name: "Cancel", exact: true }).click();
+  await panel.waitFor({ state: "detached", timeout: 5_000 });
+  const queued = ((await (await fetch(`${url}/api/lesson-queue`)).json()) as { items: { conceptTitle: string }[] }).items.filter((q) => q.conceptTitle === title).length;
+  if (queued) throw new Error("cancelling the prompt editor and Build it again queued a lesson");
+  log(`PX3: Build it again offers Build it fresh / Same as last time / Edit… (${againCost}); the editor marks the change and estimates it (${editCost}); cancelled, nothing queued`);
+
+  // PX4: the practice page's ⌄ beside 5 problems offers the choice too; made with an edit, once.
+  await row.getByRole("button", { name: /^More for / }).click();
+  await row.getByRole("menuitem", { name: /^Practice/ }).click();
+  const next = page.locator(".panel.next");
+  await next.getByRole("button", { name: /^(5 more problems|Make 5 problems)$/ }).waitFor({ timeout: 30_000 });
+  const practiceCost = await pxEstimate(next.locator(".estimate-note"), "5 problems");
+  const linesBefore = await page.locator(".made-line").count();
+  await next.getByRole("button", { name: "Prompt for the problems" }).click();
+  const menu = page.getByRole("menu", { name: "Prompt for the problems" });
+  for (const name of [/^Same as last time/, /^Edit the prompt…/]) await menu.getByRole("menuitem", { name }).waitFor({ timeout: 10_000 });
+  await shot(page, "px-elsewhere");
+  await menu.getByRole("menuitem", { name: /^Edit the prompt…/ }).click();
+  const marker = "Set each problem in a kitchen, with real measurements.";
+  const practiceEditCost = await pxEditPrompt(editor, marker);
+  await editor.getByRole("button", { name: "Build with this prompt" }).click();
+  await editor.waitFor({ state: "detached", timeout: 15_000 });
+  await page.locator(".made-line").nth(linesBefore).waitFor({ timeout: 300_000 });
+  await next.getByRole("button", { name: "5 more problems" }).waitFor({ timeout: 60_000 });
+  log(`PX4: 5 problems (${practiceCost}) made with an edited prompt (${practiceEditCost})`);
+
+  // PX2: the new batch says how it was made: edited, with the sentence added.
+  const batchLine = page.locator(".made-line").nth(linesBefore);
+  await batchLine.scrollIntoViewIfNeeded();
+  await batchLine.getByRole("button", { name: "How these were made" }).click();
+  const dialog = page.locator(".how-made");
+  const summary = dialog.locator(".made-summary p");
+  await summary.waitFor({ timeout: 15_000 });
+  const how = (await summary.innerText()).trim();
+  if (!/^Edited/.test(how)) throw new Error(`the batch made with an edited prompt says: ${how}`);
+  // Its parts opened; long text shows its start, and the sentence is at the end of a part.
+  await dialog.evaluate((el) => el.querySelectorAll("details.made-part").forEach((d) => ((d as HTMLDetailsElement).open = true)));
+  // Each "Show all" goes once clicked: the next is the first again.
+  for (let i = 0; i < 20 && (await dialog.locator(".made-more").count()); i++) await dialog.locator(".made-more").first().click();
+  if (!(await dialog.evaluate((el, m) => (el.textContent ?? "").includes(m), marker))) throw new Error("the record of the edited batch doesn't have the sentence added");
+  await shot(page, "px-how-made-problems");
+  await dialog.getByRole("button", { name: /^← Back to the/ }).click();
+  await dialog.waitFor({ state: "detached", timeout: 5_000 });
+  log(`PX2: the batch says how it was made (${(await batchLine.innerText()).trim()}): ${how}`);
+  await page.getByRole("button", { name: /^← / }).first().click();
+  await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
+}
+
+/** PX5: Settings → Prompts. Checks are the app's; a lesson's parts for check questions are locked; a change is saved as yours, then put back. */
+/** The lesson's prompt as yours, as the gateway has it; null when it's the app's. */
+async function lessonYours(base: string): Promise<{ pieces: unknown[]; changedAt: string } | null> {
+  const { kinds } = (await (await fetch(`${base}/api/prompt-settings`)).json()) as { kinds: { id: string; yours: { pieces: unknown[]; changedAt: string } | null }[] };
+  return kinds.find((k) => k.id === "lesson")?.yours ?? null;
+}
+
+async function pxPromptSettings(page: Page) {
+  await page.locator("nav[aria-label='Settings']").getByRole("button", { name: "Prompts", exact: true }).click();
+  await page.getByRole("heading", { level: 1, name: "Prompts" }).waitFor({ timeout: 10_000 });
+  const kind = (name: string) => page.locator(".prompt-kind").filter({ has: page.locator(".prompt-kind-name strong", { hasText: new RegExp(`^${name}$`) }) });
+  for (const name of ["Roadmaps", "Lessons", "Suggested resources", "Checkpoints, starting checks and Standing exams", "Check questions added to a lesson"]) await kind(name).waitFor({ timeout: 10_000 });
+  for (const name of ["Checkpoints, starting checks and Standing exams", "Check questions added to a lesson"]) {
+    const tag = (await kind(name).locator(".prompt-kind-row .badge").innerText()).trim();
+    if (tag !== "The app's, always") throw new Error(`${name} should be the app's, always: ${tag}`);
+  }
+  // A check opens read only: its tag, and its text with no box to change it in.
+  const checks = kind("Checkpoints, starting checks and Standing exams");
+  await checks.locator(".prompt-kind-row").click();
+  await checks.locator(".prompt-read").first().waitFor({ timeout: 5_000 });
+  await checks.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await shot(page, "px-settings");
+  if (await checks.getByRole("button", { name: "Save as yours" }).count()) throw new Error("a check's prompt can be saved as yours");
+  if (await checks.locator("textarea").count()) throw new Error("a check's prompt has a box to change it in");
+  // The lesson's: its parts for check questions locked, the rest to change.
+  const lesson = kind("Lessons");
+  await lesson.locator(".prompt-kind-row").click();
+  const locked = lesson.locator(".prompt-locked");
+  await locked.first().waitFor({ timeout: 5_000 });
+  // Locked parts are shown as text, with no box to change them and no way to leave them out.
+  if ((await locked.locator("pre").count()) !== (await locked.count())) throw new Error("the lesson's locked parts can be changed");
+  const lockedChips = lesson.locator(".prompt-chip", { hasText: "The app's, for check questions" });
+  if (await lockedChips.getByRole("button", { name: /^Leave out / }).count()) throw new Error("a locked part of the lesson can be left out");
+  const lockedTexts = await locked.locator("pre").allInnerTexts();
+  await locked.first().scrollIntoViewIfNeeded();
+  await shot(page, "px-settings-locked");
+  const box = lesson.locator(".prompt-text:not(.prompt-locked):not(.prompt-form) textarea").first();
+  await box.fill(`${await box.inputValue()} Keep each paragraph short.`);
+  await lesson.getByRole("button", { name: "Save as yours" }).click();
+  const tag = lesson.locator(".prompt-kind-row .badge");
+  await lesson.locator(".prompt-kind-row .badge", { hasText: /^Yours$/ }).waitFor({ timeout: 10_000 });
+  await lesson.getByText(/^Yours, changed /).waitFor({ timeout: 5_000 });
+  await lesson.locator(".prompt-kind-row").scrollIntoViewIfNeeded();
+  await shot(page, "px-settings-yours");
+  // The saved prompt keeps the locked parts as the app wrote them.
+  const saved = await lessonYours(url);
+  if (!saved) throw new Error("the lesson's prompt isn't saved as yours");
+  const savedJson = JSON.stringify(saved.pieces);
+  for (const text of lockedTexts) {
+    if (!savedJson.includes(JSON.stringify(text.trim()).slice(1, -1))) throw new Error("a locked part of the lesson changed when saved");
+  }
+  // Saved again elsewhere (another tab): Put the app's back here is refused, and Reload shows the newer one.
+  const elsewhere = await fetch(`${url}/api/prompt-settings/lesson`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ pieces: saved.pieces, changedAt: saved.changedAt }) });
+  if (!elsewhere.ok) throw new Error(`saving the lesson's prompt elsewhere failed: ${elsewhere.status}`);
+  await lesson.getByRole("button", { name: "Put the app's back" }).click();
+  await lesson.getByRole("alert").getByRole("button", { name: "Reload" }).click();
+  await lesson.getByRole("alert").waitFor({ state: "hidden", timeout: 10_000 });
+  const putBack = lesson.getByRole("button", { name: "Put the app's back" });
+  if (!(await putBack.isVisible())) await lesson.locator(".prompt-kind-row").click();
+  await putBack.click();
+  await lesson.locator(".prompt-kind-row .badge", { hasText: /^The app's$/ }).waitFor({ timeout: 10_000 });
+  // As the gateway has it too: the app's again.
+  if (await lessonYours(url)) throw new Error("the lesson's prompt is still yours after Put the app's back");
+  log(`PX5: Settings → Prompts lists the kinds, checks the app's always, the lesson's check parts locked; saved as yours, then the app's again (${(await tag.innerText()).trim()})`);
+}
+
 /** QD1: a build's running time in the queue, as a clock ("0:07", "1:05"), and how long a finished one took. */
 const CLOCK = "\\d+:\\d\\d(:\\d\\d)?";
 const RUNNING_TIME = new RegExp(`^${CLOCK}$`);
@@ -761,6 +953,7 @@ try {
   if (!(await page.getByRole("heading", { name: "Read first" }).count())) throw new Error("The lesson doesn't show the assigned reading from the library");
   log("lesson is a guide to the assigned reading");
   await shot(page, "05-lesson");
+  await pxHowMadeLesson(page);
   // QL1: a lesson is built again from its concept's row on the goal's page, not from the lesson's tools.
   if (await page.locator(".lesson-rail").getByRole("button", { name: /New lesson/ }).count()) throw new Error("the lesson's tools still offer New lesson");
   // LD1: the lesson is written from the lesson-design brief: it opens with what the learner will be able to do.
@@ -2177,6 +2370,7 @@ try {
     log(`row menu: "${title}" built again through the queue; the old lesson stayed until the new one was started`);
     await page.getByRole("button", { name: /^← / }).first().click();
     await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
+    await pxPromptChoice(page, title);
   }
 
   // QU1: the lesson queue. Two lessons queued from the roadmap are built one after another in the background;
@@ -2684,6 +2878,7 @@ try {
   await shot(page, "09a-settings-learner");
   await page.setViewportSize(window0);
   log("settings: the gear opens the learner's page, and the sidebar's foot fits a 760 px window");
+  await pxPromptSettings(page);
 
   await openUsage(page);
   await page.getByRole("heading", { name: "By job" }).waitFor({ timeout: 30_000 });
@@ -3008,6 +3203,8 @@ try {
     let geometryRow = rows.first();
     for (const i of new Set(order)) {
       const row = rows.nth(i);
+      // A row with nothing to do (a step of a bigger concept) has no menu.
+      if (!(await row.getByRole("button", { name: /^More for / }).count())) continue;
       await row.getByRole("button", { name: /^More for / }).click();
       await row.getByRole("menuitem").first().waitFor({ timeout: 5_000 });
       const practises = await row.getByRole("menuitem", { name: /^Practice/ }).count();
@@ -3048,7 +3245,7 @@ try {
         await checked.scrollIntoViewIfNeeded();
         await shot(page, "geometry-figures-checked");
         log(`geometry: ${(await checked.innerText()).replace(/\s+/g, " ").slice(0, 120)}`);
-      } else log("geometry: How this was made shows no figure check");
+      } else throw new Error("How this was made shows no figure check, for a lesson with a figure");
       await page.keyboard.press("Escape");
       await made.waitFor({ state: "detached", timeout: 5_000 });
       // GM4: a free point's handle, moved with the arrow keys: the gateway draws the figure again, and a line says
@@ -3269,7 +3466,7 @@ try {
     // A passage selected in the document goes to the tutor: "Explain simply" asks at once, and the turn shows the passage.
     await room.locator(".reader-body p", { hasText: "how the hippocampus replays the day during slow-wave sleep, paragraph 2" }).click({ clickCount: 3 });
     // It asks at once, so it says what a question costs.
-    await page.locator(".ask-selection .ask-cost").first().waitFor({ timeout: 10_000 });
+    await page.locator(".ask-selection").getByRole("button", { name: /Explain simply/ }).locator(".ask-cost").waitFor({ timeout: 10_000 });
     await shot(page, "15d-space-selection");
     await page.locator(".ask-selection").getByRole("button", { name: /Explain simply/ }).click();
     await tutor.locator(".bubble.user blockquote", { hasText: "how the hippocampus replays" }).waitFor({ timeout: 10_000 });

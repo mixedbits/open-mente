@@ -1,0 +1,5 @@
+use biology
+title: An animal cell
+c = cell "Animal cell" at (100, 60)
+step: Its nucleus holds the DNA
+highlight c.nucleus
