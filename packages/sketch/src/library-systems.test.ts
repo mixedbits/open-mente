@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { QUEUE, WEB_APP } from "./gallery.ts";
 import { centreOf, drawn, linksOf } from "./gallery.test-helper.ts";
-import { boxOf } from "./geometry.ts";
+import { read } from "./index.ts";
+import { boxOf, textWidth } from "./geometry.ts";
+import type { Scene } from "./types.ts";
 
 /** The systems library's gallery: boxes for the parts of a system, laid out by `layout graph` (SK3). */
 
@@ -32,6 +34,30 @@ describe("the systems library's gallery", () => {
     const { scene } = drawn(WEB_APP);
     for (const name of ["c", "k"]) expect(scene.items.filter((it) => it.name.startsWith(`${name}.`)).map((it) => it.shape.kind)).toEqual(["rect"]);
     expect(drawn('use systems\nq = queue "Jobs"').scene.items.filter((it) => it.name.startsWith("q.")).length).toBe(1);
+  });
+
+  it("a database and a cloud are as wide as their labels, and no narrower than before for a short one (SK10)", () => {
+    const { scene } = drawn(QUEUE);
+    // The widest part of each that isn't its label: the database's top, the cloud's outline.
+    const partWidth = (s: Scene, name: string) => {
+      const byName = new Map(s.items.map((it) => [it.name, it]));
+      const parts = s.items.filter((it) => it.name.startsWith(`${name}.`) && it.shape.kind !== "text");
+      return Math.max(...parts.map((it) => { const b = boxOf(it, byName)!; return b.x1 - b.x0; }));
+    };
+    expect(partWidth(scene, "db")).toBeGreaterThan(textWidth("Order history", 9));
+    expect(partWidth(scene, "net")).toBeGreaterThan(textWidth("Public internet", 9));
+    const short = drawn('use systems\nd = database "DB"\nc = cloud "S3"').scene;
+    expect(partWidth(short, "d")).toBeCloseTo(52);
+    expect(partWidth(short, "c")).toBeGreaterThanOrEqual(60);
+    // A label of the longest kind keeps it within bounds.
+    const long = drawn(`use systems\nd = database "${"x".repeat(120)}"`).scene;
+    expect(partWidth(long, "d")).toBeLessThan(textWidth("x".repeat(80), 9) + 30);
+  });
+
+  it("len() gives a text input's length, and refuses a number's name that isn't one", () => {
+    expect(drawn('def tag $t:\n  rect {len($t) * 10} 10\na = tag "four"').scene.items.find((it) => it.name === "a._1")?.shape).toMatchObject({ kind: "rect", w: 40 });
+    expect(read('def tag $t:\n  rect {len($t)} 10\na = tag (1, 2)').problems.map((p) => p.message).join(" ")).toContain("isn't text here");
+    expect(read("rect {len(3)} 10").problems.map((p) => p.message).join(" ")).toContain("len($label)");
   });
 
   it("a queue between an API and a worker, top down, in steps", () => {

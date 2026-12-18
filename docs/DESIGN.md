@@ -1735,7 +1735,7 @@ copy (a link imported with its Arabic translation embedded beside the English ca
 - **Through the tutor (RT5).** Sent to the research tutor, a clean-up asked in general ("clean up this copy", "tidy this
   up", "clean section 2", "clean up sections 2 and 3": a cleaning word and nothing but the copy or a section by its
   number) is a clean-up: **Ask** reads **Clean up**, the row above the box says what it does with its estimate, and
-  Enter sends it, asked with the fixed words below and the section named, if any. Anything else is a question on
+  Enter sends it once that estimate is read for the words written (never on one for earlier words), asked with the fixed words below and the section named, if any. Anything else is a question on
   Enter, as before: one that seems to ask for a change ("remove the Persian", "clean page 3", "clean up the tables in
   section 2") is offered **Propose this change** with its estimate beside **Ask**, and is asked in the learner's words.
   The tutor reads as for a question, with the tutor's **Stop** (TS1: the same square button, Esc; closing the request

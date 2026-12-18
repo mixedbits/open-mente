@@ -2,15 +2,15 @@ import { ConfirmButton } from "./Confirm.tsx";
 import { useEffect, useRef, useState } from "react";
 import { LuBookImage, LuMessageCircleQuestion, LuNotebookPen, LuTarget } from "react-icons/lu";
 import * as api from "./api.ts";
-import type { GoalSummary, SketchFrom, SpaceAsk, SpaceDepth, SpaceView } from "./api.ts";
+import type { GoalSummary, SpaceAsk, SpaceDepth, SpaceView } from "./api.ts";
 import { costText } from "./CostEstimate.tsx";
 import { PanelResizer, panelFitsBesideSidebar, useLessonPanel } from "./LessonPanel.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
 import { Reader } from "./Reader.tsx";
 import { MaterialForm } from "./Space.tsx";
 import { usePageSaved } from "./SaveFromWindow.tsx";
-import { Sketchbook, type SketchLink } from "./Sketchbook.tsx";
-import { SpaceTutor, type TutorRequest } from "./SpaceTutor.tsx";
+import { Sketchbook, type DrawnEntry, type SketchLink } from "./Sketchbook.tsx";
+import { replyElementId, SpaceTutor, type TutorRequest } from "./SpaceTutor.tsx";
 import { SpaceGoals } from "./SpaceGoals.tsx";
 
 /** What each tool beside the document is called. */
@@ -114,10 +114,15 @@ export function SpaceRoom({
   /** Counts changes made or undone anywhere: what a change asked for costs is read again. */
   const [copyEdits, setCopyEdits] = useState(0);
   const askEstimate = ask?.estimate ?? view?.ask?.estimate ?? null;
-  /** Where a sketch in the Sketchbook was drawn (SK8): this space's conversation, in the tutor's tab. */
-  const sketchLink = (from: SketchFrom): SketchLink | null => {
+  /** Where a sketch in the Sketchbook was drawn (SK8, SK10): its reply in this space's conversation, while it is still there. */
+  const sketchLink = ({ from }: DrawnEntry): SketchLink | null => {
     if (from.kind !== "space") return null;
-    return { label: "Go to the conversation", go: () => setTab("tutor") };
+    const goToReply = () => {
+      setTab("tutor");
+      // Once the tutor's tab is showing.
+      requestAnimationFrame(() => document.getElementById(replyElementId(from.messageId))?.scrollIntoView({ block: "start" }));
+    };
+    return { label: "Go to the conversation", go: goToReply };
   };
 
   const load = () =>

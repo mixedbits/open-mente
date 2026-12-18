@@ -100,6 +100,14 @@ function reveal(range: Range): void {
   (scroller ?? window).scrollBy({ top: at.top + at.height / 2 - (top + bottom) / 2 });
 }
 
+/**
+ * Whether Esc closes the find bar: while it is open, and no dialog is (a dialog over the page closes first, as a
+ * sketch's expanded view or a question in the page; the bar stays for the next Esc).
+ */
+export function escClosesBar(barOpen: boolean, page: Pick<Document, "querySelector">): boolean {
+  return barOpen && !page.querySelector("dialog[open]");
+}
+
 export function FindBar() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -123,7 +131,7 @@ export function FindBar() {
   useEffect(() => {
     if (!inDesktopApp()) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen.current) {
+      if (e.key === "Escape" && escClosesBar(isOpen.current, document)) {
         e.preventDefault();
         return close();
       }

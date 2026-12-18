@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { LuBookImage, LuClipboardList, LuMessageCircleQuestion, LuNotebookPen } from "react-icons/lu";
 import * as api from "../api.ts";
-import type { GoalSummary, SketchFrom } from "../api.ts";
+import type { GoalSummary } from "../api.ts";
 import { GoalTutor } from "../GoalTutor.tsx";
 import { PanelResizer, useLessonPanel } from "../LessonPanel.tsx";
 import { NotebookPane } from "../Notebooks.tsx";
-import { Sketchbook, type SketchLink } from "../Sketchbook.tsx";
+import { Sketchbook, type DrawnEntry, type SketchLink } from "../Sketchbook.tsx";
 import { WorksheetMaker } from "../Worksheets.tsx";
 
 /** The tools in the strip down the page's right edge: which is open, the goal's notebook, and the panel they open in. */
@@ -119,7 +119,8 @@ function NotesDrawer({ tools }: { tools: Tools }) {
 /** The Sketchbook beside the goal's page (SK8): a sketch links to the goal's conversation, or to the finished lesson it was drawn in. */
 function SketchbookDrawer({ goal, tools, onReadLesson }: { goal: GoalSummary["goal"]; tools: Tools; onReadLesson: ((sessionId: string) => void) | undefined }) {
   const { setSketchbookOpen, setTutorOpen } = tools;
-  const linkTo = (from: SketchFrom): SketchLink | null => {
+  // Offered only while the reply, or the finished lesson, is still there.
+  const linkTo = ({ from }: DrawnEntry): SketchLink | null => {
     if (from.kind === "goal") {
       return {
         label: "Go to the conversation",
@@ -129,7 +130,8 @@ function SketchbookDrawer({ goal, tools, onReadLesson }: { goal: GoalSummary["go
         },
       };
     }
-    if (from.kind === "lesson" && from.done && onReadLesson) return { label: "Read the lesson", go: () => onReadLesson(from.sessionId) };
+    const sessionId = from.kind === "lesson" ? from.sessionId : null;
+    if (sessionId && onReadLesson) return { label: "Read the lesson", go: () => onReadLesson(sessionId) };
     return null;
   };
   return (

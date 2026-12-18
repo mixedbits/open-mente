@@ -58,6 +58,7 @@ export function evaluateValue(text: string, vars: Vars): Value | string {
     if (/^[\d.]/.test(t)) return Number(t);
     if (t.startsWith("$")) return variable(t.slice(1));
     if (t === "pi") return Math.PI;
+    if (t === "len") return lengthOf();
     if (Object.hasOwn(FUNCTIONS, t)) return FUNCTIONS[t]!(...args(t).map(numeric));
     if (Object.hasOwn(HELPERS, t)) return callHelper(t, args(t));
     throw new Error(`"${t}" can't be used in arithmetic`);
@@ -79,6 +80,15 @@ export function evaluateValue(text: string, vars: Vars): Value | string {
     const v = vars.get(name);
     if (typeof v === "string" || v === undefined) throw new Error(`$${name} isn't a number here`);
     return v;
+  }
+
+  /** `len($label)`: how many characters a def's text input has, to size a shape to its label. */
+  function lengthOf(): number {
+    const [open, name, close] = [take(), take(), take()];
+    if (open !== "(" || !name?.startsWith("$") || close !== ")") throw new Error("write len as: len($label)");
+    const v = vars.get(name.slice(1));
+    if (v === undefined || Array.isArray(v)) throw new Error(`${name} isn't text here`);
+    return String(v).length;
   }
 
   /** A function's inputs, in brackets after its name. */

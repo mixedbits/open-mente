@@ -62,14 +62,14 @@ a1 -&gt; db; a2 -&gt; db
 layout graph</pre></figcaption>
 </figure>
 <figure>
-  <img src="queue.svg" alt="Work through a queue. Labelled: Internet, Orders API, Jobs, Worker, Orders. Connections: _1 to Orders API; Orders API to Jobs; Jobs to Worker; Worker to _6. In 3 steps: An order arrives; A worker takes it.">
+  <img src="queue.svg" alt="Work through a queue. Labelled: Public internet, Orders API, Jobs, Worker, Order history. Connections: _1 to Orders API; Orders API to Jobs; Jobs to Worker; Worker to _6. In 3 steps: An order arrives; A worker takes it.">
   <figcaption><a href="queue.sketch">queue.sketch</a><pre>use systems
 title: Work through a queue
-net = cloud &quot;Internet&quot;
+net = cloud &quot;Public internet&quot;
 api = service &quot;Orders API&quot;
 q = queue &quot;Jobs&quot;
 w = server &quot;Worker&quot;
-db = database &quot;Orders&quot;
+db = database &quot;Order history&quot;
 net -&gt; api -&gt; q -&gt; w -&gt; db
 step: An order arrives
 flow net -&gt; api -&gt; q

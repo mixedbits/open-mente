@@ -1259,4 +1259,26 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX replaced_answers_by_attempt ON replaced_answers (attempt_id, id);
   `,
+  // 73 — the Sketchbook (SK10, D139): the sketches the tutors drew, kept apart from the conversations, so starting a
+  // conversation over keeps them. `message_id` and `message_at` name the reply it was drawn in (not a key: the
+  // sketch outlives it; the time tells a reply from a later one given the same id); `n` which of its sketches.
+  // `name` is the sketch's title, or its words. A goal's replies from before are copied in on its first read
+  // (`goals.sketches_kept`).
+  `
+  CREATE TABLE sketches (
+    id           INTEGER PRIMARY KEY,
+    goal_id      TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL CHECK (kind IN ('space','goal','lesson')),
+    message_id   INTEGER NOT NULL,
+    message_at   TEXT NOT NULL,
+    n            INTEGER NOT NULL,
+    session_id   TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    lesson_title TEXT,
+    name         TEXT NOT NULL,
+    block        TEXT NOT NULL,
+    UNIQUE (kind, message_id, message_at, n)
+  );
+  CREATE INDEX sketches_by_goal ON sketches (goal_id, message_at);
+  ALTER TABLE goals ADD COLUMN sketches_kept INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
