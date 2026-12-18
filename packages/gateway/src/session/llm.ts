@@ -43,7 +43,7 @@ export async function jsonCall<S extends z.ZodType>(
   user: string,
   schema: S,
   opts: JsonCallOpts = {},
-): Promise<{ value: z.infer<S>; model: string; cut?: boolean }> {
+): Promise<{ value: z.infer<S>; model: string; text: string; cut?: boolean }> {
   return withUsage({ role, purpose }, () => jsonCallInner(deps, role, system, user, schema, opts));
 }
 
@@ -54,7 +54,7 @@ async function jsonCallInner<S extends z.ZodType>(
   user: string,
   schema: S,
   opts: JsonCallOpts,
-): Promise<{ value: z.infer<S>; model: string; cut?: boolean }> {
+): Promise<{ value: z.infer<S>; model: string; text: string; cut?: boolean }> {
   let prompt = user;
   const images = opts.images ?? [];
   let lastError = "";
@@ -79,7 +79,7 @@ async function jsonCallInner<S extends z.ZodType>(
     );
     try {
       const parsed = schema.safeParse(extractJson(r.text));
-      if (parsed.success) return { value: parsed.data, model: r.ref };
+      if (parsed.success) return { value: parsed.data, model: r.ref, text: r.text };
       lastError = parsed.error.issues.slice(0, 8).map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
     } catch (err) {
       lastError = (err as Error).message;
@@ -88,7 +88,7 @@ async function jsonCallInner<S extends z.ZodType>(
     const cut = r.stopReason === "length";
     if (cut && opts.salvageCut) {
       const salvaged = schema.safeParse(opts.salvageCut(r.text));
-      if (salvaged.success) return { value: salvaged.data, model: r.ref, cut: true };
+      if (salvaged.success) return { value: salvaged.data, model: r.ref, text: r.text, cut: true };
     }
     // Otherwise say so, rather than what that did to the JSON ("Unterminated string").
     if (cut) lastError = `it was cut off at the ${(opts.maxTokens ?? 16_000).toLocaleString("en-US")}-token limit before it ended`;

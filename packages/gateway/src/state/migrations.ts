@@ -1241,4 +1241,22 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX snapshot_past_changes_by_source ON snapshot_past_changes (source_id, id);
   `,
+  // 72 — answers changed in an open check (CQ2): a checkpoint or starting-point check's answer can be changed until
+  // it is finished. The answer is replaced in its attempt (only the latest counts, once, at finish), and the one it
+  // replaced is kept here as a record, as a second opinion keeps the grade it replaced.
+  `
+  CREATE TABLE replaced_answers (
+    id           INTEGER PRIMARY KEY,
+    attempt_id   INTEGER NOT NULL REFERENCES attempts(id) ON DELETE CASCADE,
+    response     TEXT,
+    working      TEXT,
+    score        REAL NOT NULL,
+    correct      INTEGER NOT NULL,
+    feedback     TEXT,
+    model        TEXT,
+    ts           TEXT NOT NULL,
+    replaced_at  TEXT NOT NULL
+  );
+  CREATE INDEX replaced_answers_by_attempt ON replaced_answers (attempt_id, id);
+  `,
 ];

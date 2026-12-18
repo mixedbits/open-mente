@@ -22,6 +22,7 @@ import { handleGraphs } from "./api/graphs.ts";
 import { handleReportCards } from "./api/report-cards.ts";
 import { handleSpace } from "./api/space.ts";
 import { handleGoalTutor } from "./api/goal-tutor.ts";
+import { handleSketchbook } from "./api/sketchbook.ts";
 import { handleAdvisor } from "./api/advisor.ts";
 import { handleDocument } from "./api/document.ts";
 import { DRAWINGS_MAX, drawingsIn } from "./draw/drawings.ts";
@@ -147,6 +148,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (await handleStanding(opts, req, res, url.pathname)) return;
     if (await handleSpace(opts, req, res, url.pathname)) return;
     if (await handleGoalTutor(opts, req, res, url.pathname)) return;
+    if (await handleSketchbook(opts, req, res, url.pathname)) return;
     if (await handleAdvisor(opts, req, res, url.pathname)) return;
     if (await handleDocument(opts, req, res, url.pathname)) return;
     if (await handleCopyChanges(opts, req, res, url.pathname)) return;

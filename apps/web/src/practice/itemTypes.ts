@@ -21,3 +21,11 @@ export const MODEL_GRADED = new Set<PracticeItem["type"]>(["short", "essay", "re
 
 /** Answers checked by code from one line (a number, a formula, a quantity): in math and science, the check-in's box for the working sits above that line (PW1). */
 export const ANSWER_LINE = new Set<PracticeItem["type"]>(["numeric", "expression", "quantity"]);
+
+/**
+ * In an open checkpoint or starting-point check (CQ2), an answer given can be changed until the check is finished;
+ * how it did stays hidden until then. A standing exam takes one answer each.
+ */
+export function answerChangeable(item: PracticeItem): boolean {
+  return !!item.exam && !item.standingExam;
+}

@@ -1,5 +1,6 @@
 import { hasDrawing, mount, plan, read, still, type Mounted, type Scene } from "@openmente/sketch";
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { LuMaximize2 } from "react-icons/lu";
 
 /**
  * A sketch the tutor drew (SK2, D139): the lines of a `sketch` block, read by the sketchbook's grammar and drawn by its
@@ -40,7 +41,85 @@ export function SketchBlock({ block }: { block: string }) {
   const drawn = given?.get(block);
   if (drawn) return stillImage(drawn);
   if (given) return <StillSketch scene={scene} />;
-  return <MovingSketch key={block} scene={scene} />;
+  return <ExpandableSketch key={block} block={block} scene={scene} />;
+}
+
+/** The sketch under a research tutor's reply (SK2): drawn, or the note that it couldn't be when the reply's sketch was lost (SK9). */
+export function ReplySketch({ sketch, lost }: { sketch: string | null; lost: boolean }) {
+  if (sketch) return <SketchBlock block={sketch} />;
+  if (lost) return <p className="sketch-failed muted">{SKETCH_FAILED}</p>;
+  return null;
+}
+
+/** A sketch set moving, with Expand: the same sketch, large, in a dialog (SK8). */
+function ExpandableSketch({ block, scene }: { block: string; scene: Scene }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <MovingSketch scene={scene} onExpand={() => setExpanded(true)} />
+      {expanded && <SketchDialog block={block} onClose={() => setExpanded(false)} />}
+    </>
+  );
+}
+
+/** What a modal dialog needs of the page's <dialog>. */
+type DialogElement = Pick<HTMLDialogElement, "open" | "showModal" | "close">;
+
+/**
+ * Opens a dialog as a modal (the page behind it is inert, Esc closes it) and gives back how to close it: focus goes
+ * back to what had it when it opened, the Expand button or the Sketchbook's entry.
+ */
+export function showModalFrom(dialog: DialogElement, opener: Element | null): () => void {
+  if (!dialog.open) dialog.showModal();
+  return () => {
+    if (dialog.open) dialog.close();
+    const back = opener as HTMLElement | null;
+    if (typeof back?.focus === "function") back.focus();
+  };
+}
+
+/**
+ * How the sketch's dialog closes besides its Close button: Esc (the browser closes the dialog itself, and says so with
+ * its `close` event) and a click on the backdrop (on the dialog element itself, outside its content).
+ */
+export function sketchDialogEvents(onClose: () => void) {
+  return {
+    onClose: () => onClose(),
+    onClick: (e: Pick<MouseEvent, "target" | "currentTarget">) => {
+      if (e.target === e.currentTarget) onClose();
+    },
+  };
+}
+
+/** What a sketch's dialog is called: its title, or "A sketch". */
+export function sketchName(scene: Scene): string {
+  return scene.title?.trim() || "A sketch";
+}
+
+/**
+ * A sketch large, in a dialog sized to the window (SK8): still moving, with its steps and Replay. Named by the sketch's
+ * title and described by its words. Drawn by the sketchbook from the block, as in the text.
+ */
+export function SketchDialog({ block, onClose }: { block: string; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const scene = useMemo(() => read(block), [block]);
+  const words = useMemo(() => still(scene).words, [scene]);
+  const titleId = useId();
+  const wordsId = useId();
+  useEffect(() => {
+    if (!ref.current) return;
+    return showModalFrom(ref.current, document.activeElement);
+  }, []);
+  return (
+    <dialog ref={ref} className="sketch-dialog" aria-labelledby={titleId} aria-describedby={wordsId} {...sketchDialogEvents(onClose)}>
+      <div className="head-row">
+        <h2 id={titleId}>{sketchName(scene)}</h2>
+        <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
+      </div>
+      <p id={wordsId} className="visually-hidden">{words}</p>
+      {hasDrawing(scene) ? <MovingSketch scene={scene} /> : <p className="sketch-failed muted">{SKETCH_FAILED}</p>}
+    </dialog>
+  );
 }
 
 /** A sketch as it ends, drawn here: on the phone, for one the computer didn't send drawn. */
@@ -58,9 +137,9 @@ function stepLabel(step: number, steps: number): string {
 /**
  * A sketch drawn and set moving. Before it is mounted (and on a page drawn on the server) it is its still, as it ends.
  * Steps get Back and Next, and motion gets Replay; with reduced motion each step is shown as it ends, so there is no
- * Replay.
+ * Replay. `onExpand`: it has Expand, to see it large (SK8).
  */
-function MovingSketch({ scene }: { scene: Scene }) {
+function MovingSketch({ scene, onExpand }: { scene: Scene; onExpand?: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const mounted = useRef<Mounted | null>(null);
   const [reduced] = useState(prefersReducedMotion);
@@ -85,7 +164,7 @@ function MovingSketch({ scene }: { scene: Scene }) {
     <figure className="sketch">
       {/* The markup is built by the sketchbook from numbers and escaped labels only. */}
       <div ref={host} className="sketch-picture" role="img" aria-label={first.words} dangerouslySetInnerHTML={{ __html: first.svg }} />
-      {(steps > 1 || showReplay) && (
+      {(steps > 1 || showReplay || onExpand) && (
         <div className="sketch-controls">
           {steps > 1 && (
             <button type="button" onClick={() => mounted.current?.show(step - 1)} disabled={step === 0}>
@@ -101,6 +180,11 @@ function MovingSketch({ scene }: { scene: Scene }) {
           {showReplay && (
             <button type="button" onClick={() => mounted.current?.replay()}>
               Replay
+            </button>
+          )}
+          {onExpand && (
+            <button type="button" className="sketch-expand" aria-haspopup="dialog" onClick={onExpand}>
+              <LuMaximize2 aria-hidden="true" /> Expand
             </button>
           )}
         </div>

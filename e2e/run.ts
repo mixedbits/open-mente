@@ -28,6 +28,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Locator, type Page } from "playwright-core";
+import { hasDrawing, plan, read as readSketch } from "../packages/sketch/src/index.ts";
 
 /** A concept row's title: its first line, without the "Up next" label shown above it. */
 const rowTitle = async (row: Locator) =>
@@ -260,6 +261,192 @@ function makePdf(lines: string[], figure?: string): Buffer {
   return Buffer.from(out, "latin1");
 }
 
+// ---------- the research text track (RT1–RT4) ----------
+
+/** A pasted copy read wrongly: a running head at the start of three paragraphs, an Arabic sentence in an English one, a split word. */
+const RT_HEAD = "JOURNAL OF SLEEP STUDIES 214";
+const RT_ARABIC = "النوم يحمي الذكريات الجديدة من التشويش.";
+const RT_SPLIT = "exam- ple";
+const RT_TEXT = [
+  "# Sleep and memory",
+  `${RT_HEAD} Sleep after learning helps new memories last. People who sleep after studying recall more the next day than people who stay awake for the same hours.`,
+  `${RT_HEAD} During slow-wave sleep the hippocampus replays what happened during the day. This replay is thought to move memories into longer-term storage in the cortex.`,
+  `${RT_HEAD} Short naps help too. In one experiment, a group that napped for an hour recalled seventeen words, and a group that stayed awake recalled eleven.`,
+  `Sleep also protects memories from being disturbed. ${RT_ARABIC} A night of sleep makes a new memory harder to overwrite with similar material learned the next morning.`,
+  `This section gives an ${RT_SPLIT} of how the effect is measured: learners study word pairs in the evening, sleep or stay awake, and are tested twelve hours later.`,
+].join("\n\n");
+
+/** A button that spends model calls shows its estimate ("≈ $…", or tokens for a local model). */
+async function rtEstimate(where: Locator, what: string): Promise<string> {
+  const cost = where.locator(".ask-cost").first();
+  if (!(await cost.waitFor({ timeout: 15_000 }).then(() => true, () => false))) throw new Error(`${what} shows no estimate`);
+  const text = (await cost.innerText()).trim();
+  if (!/≈|tokens/.test(text)) throw new Error(`${what}'s estimate reads: ${text}`);
+  return text;
+}
+
+/** How many of the running heads the copy still has. */
+const rtHeads = (copy: string) => copy.split(RT_HEAD).length - 1;
+
+/**
+ * After Make it on a clean-up: one that took out the running heads leaves fewer than the 3 there were (the reader may
+ * take a moment to show the changed copy). One that proposed nothing about them is the model's choice.
+ */
+async function rtCleanedUp(page: Page, takesHeads: boolean) {
+  if (!takesHeads) return modelMiss("the clean-up didn't take out the running heads repeated at the start of 3 paragraphs");
+  await page.waitForFunction((head) => (document.querySelector(".space-room .reader-body")?.textContent ?? "").split(head).length - 1 < 3, RT_HEAD, { timeout: 15_000 }).catch(() => {});
+  const left = rtHeads(await rtCopy(page));
+  if (left === 3) throw new Error("the clean-up made took out the running heads, yet all 3 are still in the copy");
+}
+
+/** The copy's text as the reader shows it now. */
+const rtCopy = (page: Page) => page.locator(".space-room .reader-body").innerText();
+
+/**
+ * RT1–RT4 on a space made from a pasted copy with fixable problems: the tutor reads it whole; a split word fixed from a
+ * selection and undone; "keep only the English" asked in chat, proposed and made, marked in the margin and listed;
+ * the whole copy cleaned up; then Undo all puts the copy back as first read.
+ */
+async function rtResearchText(page: Page) {
+  const title = "Sleep notes, scanned";
+  const made = await fetch(`${url}/api/spaces`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title, text: RT_TEXT, depth: "working" }) });
+  if (!made.ok) throw new Error(`the research space wasn't made: ${made.status} ${await made.text()}`);
+  // The run's budget is spent by now, and a tutor that reads the whole copy is held to 2% of a budget (RT1): no budget
+  // for these steps, and the run's back at the end.
+  const settings = (body: object) => fetch(`${url}/api/usage/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const budget = ((await (await fetch(`${url}/api/usage/budget`)).json()) as { budgetUsd: number | null }).budgetUsd;
+  await settings({ monthlyBudgetUsd: null });
+  const window0 = page.viewportSize()!;
+  // Wide enough for the sidebar, the copy and the tutor side by side.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.reload();
+  await page.locator("nav").getByRole("button", { name: title }).click();
+  const room = page.locator(".space-room");
+  await room.locator(".reader-body p", { hasText: RT_SPLIT }).waitFor({ timeout: 15_000 });
+
+  // RT1: the tutor reads the whole copy.
+  // (The panel may still be open from the space before: the button closes it then.)
+  const tutor = room.locator(".space-tutor");
+  if (!(await tutor.waitFor({ timeout: 3_000 }).then(() => true, () => false))) await room.locator(".lesson-rail").getByRole("button", { name: "Ask the tutor" }).click();
+  await tutor.locator(".copy-reads", { hasText: "Reads the whole copy" }).waitFor({ timeout: 15_000 });
+  await shot(page, "rt-reads-whole");
+  log(`RT1: the tutor panel says: ${(await tutor.locator(".copy-reads").innerText()).trim()}`);
+
+  // RT2: Fix the text on a selection (the paragraph with the split word); Make it, then Undo.
+  const split = room.locator(".reader-body p", { hasText: RT_SPLIT });
+  await split.scrollIntoViewIfNeeded();
+  await split.click({ clickCount: 3 });
+  const fixButton = page.locator(".ask-selection").getByRole("button", { name: /^Fix the text/ });
+  const fixCost = await rtEstimate(fixButton, "Fix the text");
+  await fixButton.click();
+  const fix = page.getByRole("dialog", { name: "Fix the text" });
+  await fix.locator("textarea").fill("A word is split by a line-end hyphen.");
+  const proposeFix = fix.getByRole("button", { name: /^Propose a fix/ });
+  const proposeCost = await rtEstimate(proposeFix, "Propose a fix");
+  await proposeFix.click();
+  await fix.locator(".fix-proposal").or(fix.locator(".error-text")).first().waitFor({ timeout: 180_000 });
+  if (await fix.locator(".error-text").count()) throw new Error(`Fix the text failed: ${await fix.locator(".error-text").innerText()}`);
+  if (!(await fix.locator(".fix-compare").count())) {
+    modelMiss(`Fix the text proposed no change to the split word: ${(await fix.innerText()).replace(/\s+/g, " ").slice(0, 200)}`);
+    await fix.getByRole("button", { name: /^(Close|Not now)$/ }).click();
+  } else {
+    await shot(page, "rt-fix-proposal");
+    await fix.getByRole("button", { name: "Make it" }).click();
+    const toast = page.locator(".toast", { hasText: "Your copy is changed" });
+    await toast.waitFor({ timeout: 15_000 });
+    if ((await rtCopy(page)).includes(RT_SPLIT)) throw new Error(`the split word is still split after Make it: ${await split.innerText()}`);
+    // The word as joined: the model's choice of what to write, not checked by the app beyond taking out the hyphen.
+    if (!(await rtCopy(page)).includes("example")) modelMiss(`the split word wasn't joined into "example": ${await split.innerText()}`);
+    await room.locator(".copy-changes", { hasText: "1 change made to it" }).waitFor({ timeout: 10_000 });
+    await shot(page, "rt-fixed");
+    await toast.getByRole("button", { name: "Undo" }).click();
+    await room.locator(".copy-changes").waitFor({ state: "detached", timeout: 15_000 });
+    if (!(await rtCopy(page)).includes(RT_SPLIT)) throw new Error("Undo didn't put the split word back");
+    log(`RT2: Fix the text (${fixCost}; proposing ${proposeCost}) joined the split word; made, then undone`);
+  }
+
+  // RT3: a change asked for in chat: Propose this change (with its estimate), the proposal, Make it; marked and listed.
+  const box = tutor.getByRole("textbox", { name: "Your question for the tutor" });
+  await box.fill("keep only the English");
+  const offer = tutor.locator(".tutor-change").getByRole("button", { name: /^Propose this change/ });
+  await offer.waitFor({ timeout: 15_000 });
+  const changeCost = await rtEstimate(offer, "Propose this change");
+  await offer.click();
+  const proposal = tutor.locator(".change-proposal");
+  await proposal.locator(".fix-proposal").or(tutor.locator(".error-text")).first().waitFor({ timeout: 300_000 });
+  if (await tutor.locator(".error-text").count()) throw new Error(`Propose this change failed: ${await tutor.locator(".error-text").innerText()}`);
+  await proposal.scrollIntoViewIfNeeded();
+  await shot(page, "rt-chat-proposal");
+  if (!(await proposal.getByRole("button", { name: "Make it" }).count())) {
+    modelMiss(`asked to keep only the English, the tutor proposed no change: ${(await proposal.innerText()).replace(/\s+/g, " ").slice(0, 200)}`);
+  } else {
+    await proposal.getByRole("button", { name: "Make it" }).click();
+    const mark = room.locator(".reader-body .change-mark").first();
+    await mark.waitFor({ timeout: 15_000 });
+    if ((await rtCopy(page)).includes(RT_ARABIC)) throw new Error("the Arabic sentence is still in the copy after keeping only the English");
+    await mark.scrollIntoViewIfNeeded();
+    await mark.focus();
+    await page.locator(".change-mark-tip").waitFor({ timeout: 5_000 });
+    await shot(page, "rt-margin-mark");
+    await mark.blur();
+    await room.locator(".copy-changes").getByRole("button", { name: "See them" }).click();
+    const list = room.getByRole("region", { name: "Changes to your copy" });
+    await list.waitFor({ timeout: 5_000 });
+    await list.scrollIntoViewIfNeeded();
+    await shot(page, "rt-changes-list");
+    log(`RT3: "keep only the English" (${changeCost}) proposed and made: ${await room.locator(".reader-body .change-mark").count()} margin mark(s); listed: ${(await list.innerText()).replace(/\s+/g, " ").slice(0, 160)}`);
+    await list.getByRole("button", { name: "Close" }).click();
+  }
+
+  // RT5: Clean up this copy, with its estimate, asks the tutor: it reads the whole copy in one call, with Stop in the
+  // box, then proposes the clean-up in the conversation, with Make it.
+  const line = room.locator(".copy-clean-up");
+  const lineCost = await rtEstimate(line, "Clean up this copy");
+  await line.getByRole("button", { name: "Clean up this copy" }).click();
+  const cleanUp = tutor.locator(".change-proposal");
+  await cleanUp.locator(".tutor-reading").or(cleanUp.locator(".fix-proposal")).first().waitFor({ timeout: 15_000 });
+  if (await cleanUp.locator(".tutor-reading").count()) {
+    if (!(await tutor.getByRole("button", { name: "Stop the reply" }).count())) throw new Error("the tutor reads the copy for a clean-up with no Stop");
+    await shot(page, "rt-clean-up");
+  }
+  await cleanUp.locator(".fix-proposal").or(tutor.locator(".error-text")).first().waitFor({ timeout: 300_000 });
+  if (await tutor.locator(".error-text").count()) throw new Error(`the clean-up failed: ${await tutor.locator(".error-text").innerText()}`);
+  await cleanUp.scrollIntoViewIfNeeded();
+  await shot(page, "rt-clean-up-proposal");
+  const said = (await cleanUp.innerText()).replace(/\s+/g, " ").trim().slice(0, 200);
+  if (!(await cleanUp.getByRole("button", { name: "Make it" }).count())) {
+    modelMiss(`the clean-up found nothing to change in a copy with running heads: ${said}`);
+    await cleanUp.getByRole("button", { name: "Close" }).click();
+  } else {
+    // What it takes out, by the proposal's own lines (its before and after show the heads either way).
+    const takesHeads = (await cleanUp.locator(".fix-lines li", { hasText: RT_HEAD }).count()) > 0;
+    await cleanUp.getByRole("button", { name: "Make it" }).click();
+    await cleanUp.waitFor({ state: "detached", timeout: 15_000 });
+    await rtCleanedUp(page, takesHeads);
+  }
+  log(`RT5: Clean up this copy (${lineCost}), asked of the tutor: ${said}`);
+
+  // Undo all, asked in the page: the copy is back as first read.
+  const changes = room.locator(".copy-changes");
+  if (await changes.count()) {
+    await changes.getByRole("button", { name: "See them" }).click();
+    const list = room.getByRole("region", { name: "Changes to your copy" });
+    await list.getByRole("button", { name: "Undo all" }).click();
+    const confirm = list.getByRole("alertdialog");
+    await confirm.waitFor({ timeout: 5_000 });
+    await shot(page, "rt-undo-all");
+    await confirm.getByRole("button", { name: "Undo all" }).click();
+    await changes.waitFor({ state: "detached", timeout: 15_000 });
+  }
+  const back = await rtCopy(page);
+  const heads = rtHeads(back);
+  if (!back.includes(RT_ARABIC) || !back.includes(RT_SPLIT) || heads !== 3) throw new Error(`after Undo all the copy isn't as first read: Arabic ${back.includes(RT_ARABIC)}, split word ${back.includes(RT_SPLIT)}, running heads ${heads}`);
+  if (await room.locator(".reader-body .change-mark").count()) throw new Error("margin marks are left after Undo all");
+  log("RT: Undo all, confirmed in the page, put the copy back as first read");
+  await settings({ monthlyBudgetUsd: budget });
+  await page.setViewportSize(window0);
+}
+
 /** GI1: open the practice page of the concept just studied (from its row's menu) and read why its score is what it is; back to the goal. */
 async function whyThisScore(page: Page) {
   // The row of the lesson just done; if it is proficient now, the first proficient row not placed by the starting-point check.
@@ -309,6 +496,217 @@ async function whyThisScore(page: Page) {
   log(`why this score: ${(await why.locator("summary").innerText()).trim()} · ${(await why.locator(".working-list li").count())} answers listed`);
   await page.getByRole("button", { name: /^← / }).first().click();
   await page.locator(".plan-facts").waitFor({ timeout: 30_000 });
+}
+
+// ---------- the sketchbook track (SK1–SK7) ----------
+
+/** What a reply drew, by what the gateway kept of it: the page must show a block with something to draw. */
+type SketchOutcome = "drawn" | "missed";
+
+/**
+ * The sketch a reply's block made on the page (SK2), told apart: drawn; the model's miss (no block, or nothing in it
+ * the sketchbook can draw, said once); or the app's fault (something to draw, and the page shows no picture or says
+ * it couldn't be drawn), which fails the run.
+ */
+async function skOutcome(reply: Locator, block: string, what: string): Promise<SketchOutcome> {
+  const drawable = block.trim() !== "" && hasDrawing(readSketch(block));
+  const figure = await reply.locator("figure.sketch").count();
+  const failed = await reply.locator(".sketch-failed").count();
+  if (drawable && !figure) throw new Error(`${what}: the block has something to draw, yet the page shows ${failed ? "that it couldn't be drawn" : "no picture"}: ${block.slice(0, 300)}`);
+  if (figure) return "drawn";
+  if (!block.trim()) {
+    modelMiss(`${what}: the tutor drew no sketch: ${(await reply.innerText()).replace(/\s+/g, " ").slice(0, 200)}`);
+    return "missed";
+  }
+  const problems = readSketch(block).problems.map((p) => `line ${p.line}: ${p.message}`).join("; ");
+  modelMiss(`${what}: the sketch had nothing the sketchbook could draw (${problems})`);
+  return "missed";
+}
+
+/** The steps a sketch shows, gone through with Next and Back; null when it has one step. */
+async function skSteps(sketch: Locator, what: string): Promise<number | null> {
+  await sketch.locator(".sketch-picture svg").waitFor({ timeout: 10_000 });
+  const label = sketch.locator(".sketch-controls .muted");
+  if (!(await label.count())) return null;
+  const first = (await label.innerText()).trim();
+  const steps = /^Step 1 of (\d+)$/.exec(first);
+  if (!steps) throw new Error(`${what}'s sketch starts at "${first}"`);
+  if (!(await sketch.getByRole("button", { name: "Back" }).isDisabled())) throw new Error(`${what}'s sketch can go back from its first step`);
+  await sketch.getByRole("button", { name: "Next" }).click();
+  await sketch.locator(".sketch-controls .muted", { hasText: /^Step 2 of / }).waitFor({ timeout: 5_000 });
+  await sketch.getByRole("button", { name: "Back" }).click();
+  await sketch.locator(".sketch-controls .muted", { hasText: /^Step 1 of / }).waitFor({ timeout: 5_000 });
+  return Number(steps[1]);
+}
+
+/** The text a streamed tutor reply was written as: its deltas, joined (the response's events, read once it ended). */
+function streamedText(body: string): string {
+  let text = "";
+  let event = "";
+  for (const line of body.split("\n")) {
+    if (line.startsWith("event: ")) event = line.slice(7).trim();
+    else if (line.startsWith("data: ") && event === "delta") text += (JSON.parse(line.slice(6)) as { text: string }).text;
+  }
+  return text;
+}
+
+/** The last `sketch` block in a reply's text, without its fence; "" when there is none. */
+function sketchBlockIn(text: string): string {
+  const blocks = [...text.matchAll(/```sketch[ \t]*\n([\s\S]*?)```/g)];
+  return blocks.at(-1)?.[1]?.trim() ?? "";
+}
+
+/**
+ * SK2: asked to visualize, a math lesson's tutor draws a sketch in steps that moves. Its block is read from the reply as
+ * streamed, so a miss of the model's is told from one of the app's; a step with motion must set animations going.
+ */
+async function skLessonSketch(page: Page, drawer: Locator) {
+  const replies = await drawer.locator(".bubble.assistant").count();
+  await drawer.locator("textarea").fill("Visualize a limit for me as a sketch that moves in steps: a point sliding along the curve y = x + 2 toward x = 2, its height getting closer to 4. Two sentences of text at most.");
+  const [asked] = await Promise.all([
+    page.waitForResponse((r) => /\/api\/sessions\/[^/]+\/ask$/.test(new URL(r.url()).pathname) && r.request().method() === "POST", { timeout: 30_000 }),
+    drawer.getByRole("button", { name: "Send" }).click(),
+  ]);
+  const block = sketchBlockIn(streamedText(await asked.text()));
+  const reply = drawer.locator(".bubble.assistant").nth(replies);
+  await reply.waitFor({ timeout: 30_000 });
+  await reply.locator(".thinking").waitFor({ state: "detached", timeout: 60_000 });
+  await reply.locator("figure.sketch, .sketch-failed").first().waitFor({ timeout: 10_000 }).catch(() => {});
+  if ((await skOutcome(reply, block, "the lesson tutor's sketch")) === "missed") return;
+  const sketch = reply.locator("figure.sketch").first();
+  await sketch.scrollIntoViewIfNeeded();
+  const steps = await skSteps(sketch, "the lesson tutor's sketch");
+  if (steps === null) modelMiss("the lesson tutor's sketch has one step, asked for steps");
+  const replay = sketch.getByRole("button", { name: "Replay" });
+  if (!(await replay.count())) {
+    modelMiss("the lesson tutor's sketch has no motion (no Replay), asked for one that moves");
+  } else {
+    // The first step with motion, reached as the learner would: Replay for the first, Next for a later one. Its
+    // animations are counted at once, before any can finish.
+    const moving = plan(readSketch(block)).findIndex((p) => p.tracks.length > 0);
+    const animations = () => sketch.evaluate((el) => el.getAnimations({ subtree: true }).length);
+    let count = 0;
+    if (moving <= 0) {
+      await replay.click();
+      count = await animations();
+    } else {
+      for (let i = 1; i <= moving; i++) {
+        await sketch.getByRole("button", { name: "Next" }).click();
+        if (i === moving) count = await animations();
+      }
+    }
+    if (moving >= 0 && count === 0) throw new Error(`the lesson tutor's sketch has motion in step ${moving + 1}, yet no animation was set going there`);
+    log(`SK2: the lesson tutor's sketch moves: ${count} animation(s) set going in step ${Math.max(moving, 0) + 1}`);
+  }
+  await shot(page, "sk-lesson-sketch");
+  log(`SK2: the lesson tutor's sketch: ${steps ?? 1} step(s)${steps ? ", gone through with Next and Back" : ""}`);
+}
+
+/** The research space's last reply after a question, and the sketch block the gateway kept for it. */
+async function skAskSpace(page: Page, slug: string, question: string) {
+  const tutor = page.locator(".space-room .space-tutor");
+  const replies = await tutor.locator(".tutor-reply").count();
+  await tutor.getByRole("textbox", { name: "Your question for the tutor" }).fill(question);
+  await tutor.getByRole("button", { name: "Ask", exact: true }).click();
+  await page.waitForFunction((n) => !!document.querySelector(".space-tutor .error-text") || (document.querySelectorAll(".space-tutor .tutor-reply").length > n && !document.querySelector(".space-tutor .tutor-reading")), replies, { timeout: 180_000 });
+  if (await tutor.locator(".error-text").count()) throw new Error(`asking the research tutor failed: ${await tutor.locator(".error-text").innerText()}`);
+  const reply = tutor.locator(".tutor-reply").last();
+  const messages = ((await (await fetch(`${url}/api/goals/${encodeURIComponent(slug)}/space/tutor`)).json()) as { messages: { role: string; sketch?: string | null }[] }).messages;
+  const block = messages.filter((m) => m.role === "tutor").at(-1)?.sketch ?? "";
+  return { reply, sketch: reply.locator("figure.sketch").first(), block };
+}
+
+/**
+ * SK2–SK7 in a research space: a reply's sketch, drawn under it. A system design (`layout graph` or the `systems`
+ * library), a molecule (`use chemistry`) and a 3D part (`view 3d` or `views`; one of solids only must draw, SK7); a
+ * part in `view 3d` turns when dragged, and kept in the notebook, the reply keeps its sketch as a still.
+ */
+async function skResearchSketches(page: Page) {
+  const title = "Engineering and chemistry notes";
+  const text = [
+    "# 1 A small web service",
+    "Requests from the browser reach a load balancer, which sends each one to one of two app servers. The servers read from a cache first and fall back to a PostgreSQL database; slow jobs go on a queue, which a worker takes them from.",
+    "# 2 The water molecule",
+    "Water, H2O, has an oxygen atom bonded to two hydrogen atoms. Its two lone pairs push the bonds together, so the molecule is bent, with an angle of about 104.5 degrees between the bonds.",
+    "# 3 The bracket",
+    "The bracket is a steel block 60 mm long, 40 mm wide and 20 mm high, with a round hole 10 mm across drilled straight down through its centre. Its drawing shows it from the front, the top and the right.",
+  ].join("\n\n");
+  // The run's budget is spent by now: none for these questions, and the run's back at the end.
+  const settings = (body: object) => fetch(`${url}/api/usage/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const budget = ((await (await fetch(`${url}/api/usage/budget`)).json()) as { budgetUsd: number | null }).budgetUsd;
+  await settings({ monthlyBudgetUsd: null });
+  const made = await fetch(`${url}/api/spaces`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title, text, depth: "working" }) });
+  if (!made.ok) throw new Error(`the research space wasn't made: ${made.status} ${await made.text()}`);
+  const { slug } = (await made.json()) as { slug: string };
+  await page.reload();
+  await page.locator("nav").getByRole("button", { name: title }).click();
+  const room = page.locator(".space-room");
+  await room.locator(".reader-body p", { hasText: "load balancer" }).waitFor({ timeout: 15_000 });
+  const tutor = room.locator(".space-tutor");
+  if (!(await tutor.waitFor({ timeout: 3_000 }).then(() => true, () => false))) await room.locator(".lesson-rail").getByRole("button", { name: "Ask the tutor" }).click();
+  await tutor.getByRole("textbox", { name: "Your question for the tutor" }).waitFor({ timeout: 10_000 });
+
+  // A system design (SK3, SK6).
+  const system = await skAskSpace(page, slug, "Draw the system in section 1 as a diagram, with a request flowing through it.");
+  if ((await skOutcome(system.reply, system.block, "the system design")) === "drawn") {
+    const laidOut = /^\s*(layout graph|use systems)\b/m.test(system.block);
+    if (!laidOut) modelMiss(`the system design's sketch uses neither layout graph nor the systems library: ${system.block.slice(0, 160)}`);
+    const steps = await skSteps(system.sketch, "the system design");
+    await system.sketch.scrollIntoViewIfNeeded();
+    await shot(page, "sk-research-system");
+    log(`SK3/SK6: the system design: ${steps ?? 1} step(s); ${(system.block.match(/^\s*(layout graph|layout tree|use systems)\b/gm) ?? []).map((m) => m.trim()).join(", ") || "placed by hand"}`);
+  }
+  // A molecule (SK5, SK6).
+  const molecule = await skAskSpace(page, slug, "Sketch the water molecule from section 2.");
+  if ((await skOutcome(molecule.reply, molecule.block, "the molecule")) === "drawn") {
+    const chemistry = /^\s*use chemistry\b/m.test(molecule.block);
+    if (!chemistry) modelMiss(`the molecule's sketch doesn't use the chemistry library: ${molecule.block.slice(0, 160)}`);
+    await molecule.sketch.locator(".sketch-picture svg").waitFor({ timeout: 10_000 });
+    await molecule.sketch.scrollIntoViewIfNeeded();
+    await shot(page, "sk-research-molecule");
+    log(`SK6: the molecule drawn${chemistry ? " with use chemistry" : ", with no library"}`);
+  }
+  // A 3D object (SK4): one of solids only must draw (SK7); in `view 3d` it turns when dragged.
+  const part = await skAskSpace(page, slug, "Draw the bracket from section 3 in 3D, so I can turn it.");
+  if ((await skOutcome(part.reply, part.block, "the 3D part")) === "drawn") {
+    const scene = readSketch(part.block);
+    const three = scene.three && scene.three.solids.length ? scene.three : null;
+    if (!three) modelMiss(`the bracket's sketch has no solids: ${part.block.slice(0, 160)}`);
+    const solidsOnly = !!three && scene.items.length === 0;
+    const svg = part.sketch.locator(".sketch-picture svg");
+    await svg.waitFor({ timeout: 10_000 });
+    await part.sketch.scrollIntoViewIfNeeded();
+    let turning = "no solids to turn";
+    if (three && three.views.length) turning = `views ${three.views.join(" ")}: nothing to turn`;
+    else if (three && three.orbit > 0) turning = "it orbits by itself, so dragging isn't told apart from the orbit";
+    else if (three) {
+      // Dragged, the solids are drawn again from the turned camera.
+      await page.waitForTimeout(300);
+      const before = await svg.innerHTML();
+      const box = (await svg.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 10, { steps: 5 });
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+      if ((await svg.innerHTML()) === before) throw new Error("the sketch in view 3d wasn't turned by dragging it");
+      turning = "turned by dragging";
+    }
+    await shot(page, "sk-research-3d");
+    log(`SK4: the 3D part drawn${three ? ` (${three.views.length ? `views ${three.views.join(" ")}` : three.iso ? "view 3d iso" : "view 3d"}, ${three.solids.length} solid(s)${solidsOnly ? ", solids only" : ""})` : ""}; ${turning}`);
+    // SK2: kept in the notebook, the reply keeps its sketch, as the still (as a picture in the note).
+    await part.reply.getByRole("button", { name: "Keep in notebook" }).click();
+    await tutor.getByText("Kept in your notebook").last().waitFor({ timeout: 15_000 });
+    await room.locator(".lesson-rail").getByRole("button", { name: "Notes" }).click();
+    const notes = room.locator(".space-notes");
+    await notes.locator(".note-list button").first().click();
+    const kept = notes.locator('img[src^="data:image/svg+xml"]').first();
+    if (!(await kept.waitFor({ timeout: 10_000 }).then(() => true, () => false))) throw new Error("the reply kept in the notebook lost the sketch drawn under it");
+    await kept.scrollIntoViewIfNeeded();
+    await shot(page, "sk-note-sketch");
+    log("SK2: the reply kept in the notebook keeps its sketch, as a still");
+  }
+  await settings({ monthlyBudgetUsd: budget });
 }
 
 /** Usage & cost, by the sidebar's gear (SN2). */
@@ -1126,6 +1524,8 @@ try {
     await shot(page, "05f3-tutor-vectors");
     log(`tutor drew ${pictures} vector diagram${pictures === 1 ? "" : "s"}${turnable ? `, ${turnable} in space (turned by dragging)` : " (none in space)"}`);
   }
+  // The sketchbook (SK2, D139): asked to visualize, the lesson's tutor draws a sketch that moves (math and science).
+  if (!history && !writing && !programming && !artGoal && !skill) await skLessonSketch(page, drawer);
   // The tutor's worksheet skill (WS5), in a math or science lesson: asked for a worksheet, it offers one under its reply; the
   // button opens the form on what it offered, with the cost by its button. Closed without making it.
   if (!history && !writing && !programming && !artGoal && !skill) {
@@ -3570,6 +3970,9 @@ try {
     await room.locator(".lesson-rail").getByRole("button", { name: "Ask the tutor" }).click();
     log(`research space: opened on its document at the working level with no path; contents, a highlight in the notebook tab, a conversation with the tutor that ended with suggested goals, one started as "${goalName}" (${sentences} sentences, ${quoted} quoted in the first reply, one reply kept, a passage explained from a selection), and a second document added`);
   }
+  // The research text track (RT1–RT4, D138): a space of its own, from a pasted copy read wrongly.
+  await rtResearchText(page);
+
   // Learners (LR1, D99): another learner is added from the sidebar; the page becomes theirs (no goals yet,
   // their own notebooks), and switching back brings the first learner's goals back.
   {
@@ -3613,6 +4016,8 @@ try {
     await page.waitForFunction((n) => document.querySelectorAll(".sidebar ul.nav:not(.home-nav) .nav-title").length === n, mine, { timeout: 15_000 });
     log(`learners: "Maya, grade 4" added and shown with no goals of her own yet; edited from the switch, with a note about her that was kept; back to the first learner, whose ${mine} goal(s) return`);
   }
+  // The sketchbook in a research space (SK2–SK7, D139): a system design, a molecule and a part in 3D, drawn under replies.
+  await skResearchSketches(page);
 
 } catch (err) {
   failed = true;

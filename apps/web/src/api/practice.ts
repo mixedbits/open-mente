@@ -56,7 +56,7 @@ export interface PracticeItem {
   }[];
   /** Model-graded: you can ask for a second opinion. */
   appealable?: boolean;
-  /** Part of an open assessment: one answer, no hints or solutions, no grade until it's finished. */
+  /** Part of an open assessment: no hints or solutions, no grade until it's finished; one answer in a standing exam, changeable until finished in a check (CQ2). */
   exam?: boolean;
   /** Part of a standing exam not yet scored: a number, formula or quantity goes on the answer line, checked by code. */
   standingExam?: boolean;

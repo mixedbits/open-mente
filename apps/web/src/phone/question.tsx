@@ -37,7 +37,7 @@ function promptText(q: Question) {
 }
 
 /** An exam's question that has been answered (PH11): kept, and how it went is shown on the computer once the exam is finished. */
-const EXAM_ANSWERED = "Answered. You’ll see how it went when you finish on your computer.";
+const EXAM_ANSWERED = "Answered. You can change it on your computer until you finish, and see how it went then.";
 
 /** One question: what it asks, where it is answered, and how it went. */
 export function questionCard(q: Question, phone: PhoneState) {

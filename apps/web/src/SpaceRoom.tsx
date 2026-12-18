@@ -1,19 +1,20 @@
 import { ConfirmButton } from "./Confirm.tsx";
 import { useEffect, useRef, useState } from "react";
-import { LuMessageCircleQuestion, LuNotebookPen, LuTarget } from "react-icons/lu";
+import { LuBookImage, LuMessageCircleQuestion, LuNotebookPen, LuTarget } from "react-icons/lu";
 import * as api from "./api.ts";
-import type { GoalSummary, SpaceAsk, SpaceDepth, SpaceView } from "./api.ts";
+import type { GoalSummary, SketchFrom, SpaceAsk, SpaceDepth, SpaceView } from "./api.ts";
 import { costText } from "./CostEstimate.tsx";
 import { PanelResizer, panelFitsBesideSidebar, useLessonPanel } from "./LessonPanel.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
 import { Reader } from "./Reader.tsx";
 import { MaterialForm } from "./Space.tsx";
 import { usePageSaved } from "./SaveFromWindow.tsx";
+import { Sketchbook, type SketchLink } from "./Sketchbook.tsx";
 import { SpaceTutor, type TutorRequest } from "./SpaceTutor.tsx";
 import { SpaceGoals } from "./SpaceGoals.tsx";
 
 /** What each tool beside the document is called. */
-const TOOL_NAMES = { tutor: "Ask the tutor", notebook: "Notes", goals: "Goals" } as const;
+const TOOL_NAMES = { tutor: "Ask the tutor", notebook: "Notes", sketchbook: "Sketchbook", goals: "Goals" } as const;
 
 /**
  * What a question about the document open costs, and how the tutor reads it (RT1): read again when another document
@@ -83,7 +84,7 @@ export function SpaceRoom({
    * opens with the tutor beside the document where the window has room for it and the sidebar;
    * in a narrower one it opens on the document alone, as a lesson does, and a tool is one click away.
    */
-  const [tab, setTab] = useState<"tutor" | "notebook" | "goals">("tutor");
+  const [tab, setTab] = useState<keyof typeof TOOL_NAMES>("tutor");
   const [panelOpen, setPanelOpen] = useState(panelFitsBesideSidebar);
   const panel = useLessonPanel(panelOpen);
   /** A tool's button in the strip: opens its panel, or closes it when it is the one showing. */
@@ -113,6 +114,11 @@ export function SpaceRoom({
   /** Counts changes made or undone anywhere: what a change asked for costs is read again. */
   const [copyEdits, setCopyEdits] = useState(0);
   const askEstimate = ask?.estimate ?? view?.ask?.estimate ?? null;
+  /** Where a sketch in the Sketchbook was drawn (SK8): this space's conversation, in the tutor's tab. */
+  const sketchLink = (from: SketchFrom): SketchLink | null => {
+    if (from.kind !== "space") return null;
+    return { label: "Go to the conversation", go: () => setTab("tutor") };
+  };
 
   const load = () =>
     api
@@ -155,6 +161,10 @@ export function SpaceRoom({
         <button type="button" className={panelOpen && tab === "notebook" ? "active" : ""} aria-pressed={panelOpen && tab === "notebook"} onClick={() => toggle("notebook")}>
           <LuNotebookPen aria-hidden="true" />
           <span>Notes</span>
+        </button>
+        <button type="button" className={panelOpen && tab === "sketchbook" ? "active" : ""} aria-pressed={panelOpen && tab === "sketchbook"} onClick={() => toggle("sketchbook")}>
+          <LuBookImage aria-hidden="true" />
+          <span>Sketchbook</span>
         </button>
         <button type="button" className={panelOpen && tab === "goals" ? "active" : ""} aria-pressed={panelOpen && tab === "goals"} onClick={() => toggle("goals")}>
           <LuTarget aria-hidden="true" />
@@ -295,6 +305,8 @@ export function SpaceRoom({
               <SpaceGoals slug={goal.slug} version={goalsVersion} onGoalStarted={onGoalStarted} onOpenGoal={onOpenGoal} onSection={(id, block) => open(id, { block })} />
             </div>
           )}
+          {/* Read each time it is opened, so a sketch just drawn is in it. */}
+          {panelOpen && tab === "sketchbook" && <Sketchbook slug={goal.slug} linkTo={sketchLink} />}
           <div hidden={tab !== "notebook"} className="space-notes">
             {notebookId !== null && <NotebookPane notebookId={notebookId} refresh={notes.refresh} openNoteId={notes.noteId} openSeq={notes.openSeq} compact footer onShow={(note) => {
               // A passage of one of this space's documents: that document, at the passage.

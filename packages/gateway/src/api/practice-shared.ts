@@ -153,13 +153,23 @@ function secondOpinionOffered(row: ItemRow, pack: ReturnType<typeof practicePack
   return !!latestAnswer?.model;
 }
 
+/**
+ * The first answer's score as the browser sees it: null before any answer, and 0 while its exam is open, so an
+ * answered question still reads as answered and nothing of how it did shows (CQ2: an answer changed until it is right).
+ */
+function shownFirstScore(row: ItemRow): number | null {
+  const first = row.attempts[0];
+  if (!first) return null;
+  if (row.examOpen) return 0;
+  return first.score;
+}
+
 /** What the browser sees: the problem, and the answer/solution only once attempted or revealed. */
 export function publicItem(row: ItemRow) {
   const pack = practicePack(row.pack);
   const item = (pack ? pack.schema.parse(row.body) : row.body) as BaseItem;
   // Exam rules (M6): while its assessment is open, an answered question shows only that it was recorded.
   const done = row.attempts.length > 0 && !row.examOpen;
-  const first = row.attempts[0];
   // An identify question names its artist and date, so it keeps them hidden until answered right or revealed.
   const solutionShown = done && (row.type !== "identify" || row.attempts.some((a) => a.correct || a.kind === "reveal"));
   return {
@@ -170,7 +180,7 @@ export function publicItem(row: ItemRow) {
     exam: row.examOpen,
     standingExam: row.standingExam,
     appealable: secondOpinionOffered(row, pack, item),
-    firstScore: first ? first.score : null,
+    firstScore: shownFirstScore(row),
     // The batch it was made in, for how it was made (PX2).
     recordId: row.recordId,
     ...(solutionShown ? { solution: item.solution, ...(pack ? pack.revealView(item) : {}) } : {}),
