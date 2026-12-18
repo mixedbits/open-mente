@@ -1,4 +1,4 @@
-import { evaluate } from "./expr.ts";
+import { evaluate, evaluateValue, type Vars } from "./expr.ts";
 import type { Pt } from "./types.ts";
 
 /** One piece of a sketch's line. */
@@ -44,9 +44,9 @@ export function splitStatements(line: string): string[] {
   return parts.map((p) => p.trim()).filter(Boolean);
 }
 
-function numbersOf(bindings: Bindings): Map<string, number | string> {
-  const out = new Map<string, number | string>();
-  for (const [k, tok] of bindings) out.set(k, tok.t === "num" ? tok.v : String(tok.v));
+function numbersOf(bindings: Bindings): Map<string, number | string | Pt> {
+  const out = new Map<string, number | string | Pt>();
+  for (const [k, tok] of bindings) out.set(k, tok.t === "num" || tok.t === "pt" ? tok.v : String(tok.v));
   return out;
 }
 
@@ -85,13 +85,25 @@ function closing(text: string, open: number, left: string, right: string): numbe
   return -1;
 }
 
-function number(text: string, bindings: Bindings): number {
-  const v = evaluate(text, numbersOf(bindings));
+function number(text: string, vars: Vars): number {
+  const v = evaluate(text, vars);
   if (typeof v === "string") throw new Error(v);
   return v;
 }
 
-function point(inner: string, bindings: Bindings): number[] {
+function valueToken(text: string, vars: Vars): Token {
+  const v = evaluateValue(text, vars);
+  if (typeof v === "string") throw new Error(v);
+  if (Array.isArray(v)) return { t: "pt", v };
+  return { t: "num", v };
+}
+
+/** What a `let` works out to: a number, or a point from the geometry helpers. */
+export function computed(text: string, bindings: Bindings): Token {
+  return valueToken(text, numbersOf(bindings));
+}
+
+function point(inner: string, vars: Vars): number[] {
   const depthSplit: string[] = [];
   let depth = 0;
   let current = "";
@@ -105,12 +117,14 @@ function point(inner: string, bindings: Bindings): number[] {
   }
   depthSplit.push(current);
   if (depthSplit.length < 2 || depthSplit.length > 8) throw new Error("a point is two numbers: (x, y), or three in 3D: (x, y, z)");
-  return depthSplit.map((part) => number(part, bindings));
+  return depthSplit.map((part) => number(part, vars));
 }
 
 /** The tokens of one statement, or an error message. */
 export function lex(text: string, bindings: Bindings): Token[] | string {
   const tokens: Token[] = [];
+  // The numbers and points arithmetic can read, made once for the whole line.
+  const vars = numbersOf(bindings);
   let i = 0;
   try {
     while (i < text.length) {
@@ -131,7 +145,7 @@ export function lex(text: string, bindings: Bindings): Token[] | string {
       if (ch === "(") {
         const end = closing(text, i, "(", ")");
         if (end < 0) return "a bracket isn't closed";
-        const v = point(text.slice(i + 1, end), bindings);
+        const v = point(text.slice(i + 1, end), vars);
         tokens.push(v.length === 2 ? { t: "pt", v: [v[0]!, v[1]!] } : { t: "tup", v });
         i = end + 1;
         continue;
@@ -139,7 +153,7 @@ export function lex(text: string, bindings: Bindings): Token[] | string {
       if (ch === "{") {
         const end = closing(text, i, "{", "}");
         if (end < 0) return "a { isn't closed";
-        tokens.push({ t: "num", v: number(text.slice(i + 1, end), bindings) });
+        tokens.push(valueToken(text.slice(i + 1, end), vars));
         i = end + 1;
         continue;
       }
@@ -152,7 +166,7 @@ export function lex(text: string, bindings: Bindings): Token[] | string {
       const num = /^-?(?:\d+(?:\.\d+)?|\.\d+)(ms|s)?(?![\w.])/.exec(rest);
       if (num) {
         const unit = num[1] as "s" | "ms" | undefined;
-        tokens.push(unit ? { t: "num", v: number(num[0].slice(0, -unit.length), bindings), unit } : { t: "num", v: number(num[0], bindings) });
+        tokens.push(unit ? { t: "num", v: number(num[0].slice(0, -unit.length), vars), unit } : { t: "num", v: number(num[0], vars) });
         i += num[0].length;
         continue;
       }
