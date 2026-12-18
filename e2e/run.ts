@@ -449,6 +449,12 @@ async function pxPromptChoice(page: Page, title: string) {
 }
 
 /** PX5: Settings → Prompts. Checks are the app's; a lesson's parts for check questions are locked; a change is saved as yours, then put back. */
+/** The lesson's prompt as yours, as the gateway has it; null when it's the app's. */
+async function lessonYours(base: string): Promise<{ pieces: unknown[]; changedAt: string } | null> {
+  const { kinds } = (await (await fetch(`${base}/api/prompt-settings`)).json()) as { kinds: { id: string; yours: { pieces: unknown[]; changedAt: string } | null }[] };
+  return kinds.find((k) => k.id === "lesson")?.yours ?? null;
+}
+
 async function pxPromptSettings(page: Page) {
   await page.locator("nav[aria-label='Settings']").getByRole("button", { name: "Prompts", exact: true }).click();
   await page.getByRole("heading", { level: 1, name: "Prompts" }).waitFor({ timeout: 10_000 });
@@ -471,7 +477,11 @@ async function pxPromptSettings(page: Page) {
   await lesson.locator(".prompt-kind-row").click();
   const locked = lesson.locator(".prompt-locked");
   await locked.first().waitFor({ timeout: 5_000 });
-  if (await locked.locator("textarea").count()) throw new Error("the lesson's locked parts can be changed");
+  // Locked parts are shown as text, with no box to change them and no way to leave them out.
+  if ((await locked.locator("pre").count()) !== (await locked.count())) throw new Error("the lesson's locked parts can be changed");
+  const lockedChips = lesson.locator(".prompt-chip", { hasText: "The app's, for check questions" });
+  if (await lockedChips.getByRole("button", { name: /^Leave out / }).count()) throw new Error("a locked part of the lesson can be left out");
+  const lockedTexts = await locked.locator("pre").allInnerTexts();
   await locked.first().scrollIntoViewIfNeeded();
   await shot(page, "px-settings-locked");
   const box = lesson.locator(".prompt-text:not(.prompt-locked):not(.prompt-form) textarea").first();
@@ -482,11 +492,25 @@ async function pxPromptSettings(page: Page) {
   await lesson.getByText(/^Yours, changed /).waitFor({ timeout: 5_000 });
   await lesson.locator(".prompt-kind-row").scrollIntoViewIfNeeded();
   await shot(page, "px-settings-yours");
+  // The saved prompt keeps the locked parts as the app wrote them.
+  const saved = await lessonYours(url);
+  if (!saved) throw new Error("the lesson's prompt isn't saved as yours");
+  const savedJson = JSON.stringify(saved.pieces);
+  for (const text of lockedTexts) {
+    if (!savedJson.includes(JSON.stringify(text.trim()).slice(1, -1))) throw new Error("a locked part of the lesson changed when saved");
+  }
+  // Saved again elsewhere (another tab): Put the app's back here is refused, and Reload shows the newer one.
+  const elsewhere = await fetch(`${url}/api/prompt-settings/lesson`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ pieces: saved.pieces, changedAt: saved.changedAt }) });
+  if (!elsewhere.ok) throw new Error(`saving the lesson's prompt elsewhere failed: ${elsewhere.status}`);
   await lesson.getByRole("button", { name: "Put the app's back" }).click();
+  await lesson.getByRole("alert").getByRole("button", { name: "Reload" }).click();
+  await lesson.getByRole("alert").waitFor({ state: "hidden", timeout: 10_000 });
+  const putBack = lesson.getByRole("button", { name: "Put the app's back" });
+  if (!(await putBack.isVisible())) await lesson.locator(".prompt-kind-row").click();
+  await putBack.click();
   await lesson.locator(".prompt-kind-row .badge", { hasText: /^The app's$/ }).waitFor({ timeout: 10_000 });
   // As the gateway has it too: the app's again.
-  const kinds = ((await (await fetch(`${url}/api/prompt-settings`)).json()) as { kinds: { id: string; yours: unknown }[] }).kinds;
-  if (kinds.find((k) => k.id === "lesson")?.yours) throw new Error("the lesson's prompt is still yours after Put the app's back");
+  if (await lessonYours(url)) throw new Error("the lesson's prompt is still yours after Put the app's back");
   log(`PX5: Settings → Prompts lists the kinds, checks the app's always, the lesson's check parts locked; saved as yours, then the app's again (${(await tag.innerText()).trim()})`);
 }
 
@@ -3302,7 +3326,7 @@ try {
     // A passage selected in the document goes to the tutor: "Explain simply" asks at once, and the turn shows the passage.
     await room.locator(".reader-body p", { hasText: "how the hippocampus replays the day during slow-wave sleep, paragraph 2" }).click({ clickCount: 3 });
     // It asks at once, so it says what a question costs.
-    await page.locator(".ask-selection .ask-cost").first().waitFor({ timeout: 10_000 });
+    await page.locator(".ask-selection").getByRole("button", { name: /Explain simply/ }).locator(".ask-cost").waitFor({ timeout: 10_000 });
     await shot(page, "15d-space-selection");
     await page.locator(".ask-selection").getByRole("button", { name: /Explain simply/ }).click();
     await tutor.locator(".bubble.user blockquote", { hasText: "how the hippocampus replays" }).waitFor({ timeout: 10_000 });
