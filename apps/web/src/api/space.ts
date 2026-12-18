@@ -260,8 +260,10 @@ export const citeSpaceReply = (slug: string, messageId: number, open: number | n
 export const clearSpaceTutor = (slug: string) => sendAs<{ messages: SpaceMessage[] }>("DELETE", tutorPath(slug), {}).then((r) => r.messages);
 
 /** Start a space from a link, or from a document's text. No model is called. */
-export const createSpace = (input: ({ url: string } | { title: string; text: string }) & { /** How well you want to understand it. */ depth?: SpaceDepth["id"] }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);
+/** A file read on this computer, or pasted text. `leftOut`: what a PDF hid on its pages, left out of its text (PI1). */
+export type DocumentInput = { title: string; text: string; leftOut?: string[] };
+export const createSpace = (input: ({ url: string } | DocumentInput) & { /** How well you want to understand it. */ depth?: SpaceDepth["id"] }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);
 /** Add another link, file or pasted text to a space. No model is called. */
-export const addSpaceMaterial = (slug: string, input: { url: string } | { title: string; text: string }) => send<{ material: SpaceMaterial[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/material`, input);
+export const addSpaceMaterial = (slug: string, input: { url: string } | DocumentInput) => send<{ material: SpaceMaterial[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/material`, input);
 export const getSpace = (slug: string) => call<SpaceView>(`/api/goals/${encodeURIComponent(slug)}/space`);
 export const chooseSpaceDepth = (slug: string, depth: SpaceDepth["id"]) => send<{ depth: SpaceDepth["id"]; targetLevel: Goal["targetLevel"] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/depth`, { depth });

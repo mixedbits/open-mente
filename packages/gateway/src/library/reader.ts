@@ -1,7 +1,7 @@
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import { StateError, type Store } from "../state/store.ts";
-import { removeHidden, visibleTex, withoutInvisible, type Page } from "./hidden.ts";
+import { MAX_PASSAGE, MAX_PASSAGES, removeHidden, visibleTex, withoutInvisible, type Page } from "./hidden.ts";
 import { addSource, confirmSource, getSource, SourceInputSchema, type LibrarySource } from "./library.ts";
 import { isTooTangled, makeOriginal, pagePicture, type PageFiles, type SavedFile } from "./original.ts";
 import { download, DownloadError, webUrl, type Download, type Fetch } from "./safe-fetch.ts";
@@ -59,6 +59,16 @@ export interface Snapshot {
   words: number;
   /** Whether the page itself is saved too, as it looked (OV2). */
   original: boolean;
+  /** What was left out of the copy (PI1): kept for the learner to read, as plain text; never given to a tutor. */
+  leftOut: LeftOut;
+}
+
+/** What a copy left out of its page (PI1). */
+export interface LeftOut {
+  /** Text the page held but didn't show its reader: a passage for each hidden part. */
+  hidden: string[];
+  /** The descriptions of pictures the copy couldn't save, so doesn't show. */
+  pictures: string[];
 }
 export type SnapshotInfo = Pick<Snapshot, "site" | "retrievedAt" | "words" | "via">;
 
@@ -266,6 +276,10 @@ export interface Article {
   site: string | null;
   published: string | null;
   blocks: Block[];
+  /** What the page hid from its reader, left out of the copy (PI1). */
+  leftOut?: string[];
+  /** The descriptions of its pictures the copy doesn't show (PI1). */
+  picturesLeftOut?: string[];
 }
 
 /**
@@ -299,8 +313,9 @@ export function extractArticle(html: string, url: string): Article {
     host = null;
   }
   let parsed: ReturnType<Readability["parse"]> = null;
+  let leftOut: string[] = [];
   try {
-    removeHidden(document as unknown as Page);
+    leftOut = removeHidden(document as unknown as Page);
     keepTablesWithHeaders(document as unknown as Document);
     objectsAsPictures(document as unknown as Document);
     parsed = new Readability(document as unknown as Document, { charThreshold: 200 }).parse();
@@ -317,6 +332,7 @@ export function extractArticle(html: string, url: string): Article {
     site: clean(parsed.siteName) || host,
     published: clean(parsed.publishedTime) || null,
     blocks,
+    leftOut,
   };
 }
 
@@ -347,8 +363,10 @@ const MAX_IMAGES_BYTES = 20 * 1024 * 1024;
  * figure block gets the number of its saved image; one that can't be fetched keeps its place without
  * a picture. The remote address is dropped either way: the reader never loads anything from the web.
  */
-export async function fetchImages(blocks: Block[], pageUrl: string, fetchImpl?: Fetch, files: PageFiles = new Map()): Promise<{ blocks: Block[]; images: SavedImage[] }> {
+export async function fetchImages(blocks: Block[], pageUrl: string, fetchImpl?: Fetch, files: PageFiles = new Map()): Promise<{ blocks: Block[]; images: SavedImage[]; leftOut: string[] }> {
   const images: SavedImage[] = [];
+  /** The descriptions of pictures the copy doesn't show: a reader of the page doesn't see them either. */
+  const leftOut: string[] = [];
   let total = 0;
   let tries = 0;
   const deadline = Date.now() + IMAGES_DEADLINE_MS;
@@ -370,7 +388,7 @@ export async function fetchImages(blocks: Block[], pageUrl: string, fetchImpl?: 
     if (src && seen.has(src)) {
       const again = seen.get(src);
       if (again !== null && again !== undefined) out.push({ ...rest, image: again });
-      else if (rest.text) out.push(rest);
+      else if (rest.text) leftOut.push(rest.text);
       continue;
     }
     let saved: SavedImage | null = null;
@@ -387,9 +405,9 @@ export async function fetchImages(blocks: Block[], pageUrl: string, fetchImpl?: 
       total += saved.data.length;
       images.push(saved);
       out.push({ ...rest, image: images.length - 1 });
-    } else if (rest.text) out.push(rest); // a described figure keeps its description; an undescribed one that couldn't be saved is nothing
+    } else if (rest.text) leftOut.push(rest.text); // a picture that couldn't be saved isn't in the copy, nor is its description
   }
-  return { blocks: out, images };
+  return { blocks: out, images, leftOut };
 }
 
 /** Why a page couldn't be downloaded, and what to do about it. */
@@ -465,8 +483,8 @@ export async function readPage(html: string, url: string, fetchImpl?: Fetch): Pr
   const article = extractArticle(html, url);
   // Both show the article's figures: each is downloaded once.
   const files: PageFiles = new Map();
-  const [{ blocks, images }, original] = await Promise.all([fetchImages(article.blocks, url, fetchImpl, files), makeOriginal(html, url, fetchImpl, files)]);
-  return { article: { ...article, blocks }, images, original };
+  const [{ blocks, images, leftOut }, original] = await Promise.all([fetchImages(article.blocks, url, fetchImpl, files), makeOriginal(html, url, fetchImpl, files)]);
+  return { article: { ...article, blocks, picturesLeftOut: capped(leftOut) }, images, original };
 }
 
 /** The page at a link, as it is saved. */
@@ -475,8 +493,48 @@ export async function readLink(url: string, fetchImpl?: Fetch): Promise<ReadPage
   return readPage(page.html, page.url, fetchImpl);
 }
 
-type Row = { source_id: number; url: string | null; title: string; byline: string | null; site: string | null; published: string | null; retrieved_at: string; via: "link" | "paste"; blocks: string; words: number; original: number };
-const toSnapshot = (r: Row): Snapshot => ({ sourceId: r.source_id, url: r.url, title: r.title, byline: r.byline, site: r.site, published: r.published, retrievedAt: r.retrieved_at, via: r.via, blocks: JSON.parse(r.blocks) as Block[], words: r.words, original: r.original === 1 });
+type Row = { source_id: number; url: string | null; title: string; byline: string | null; site: string | null; published: string | null; retrieved_at: string; via: "link" | "paste"; blocks: string; words: number; original: number; left_out: string | null };
+
+/** Passages left out, as many and as long as are kept. */
+const capped = (passages: string[]) => passages.slice(0, MAX_PASSAGES).map((p) => p.slice(0, MAX_PASSAGE));
+
+const NOTHING_LEFT_OUT: LeftOut = { hidden: [], pictures: [] };
+
+/** Strings, of a value read back. */
+const stringsIn = (value: unknown): string[] => (Array.isArray(value) ? value.filter((p): p is string => typeof p === "string") : []);
+
+/** What a copy left out, as saved (nothing for a copy saved before PI1). */
+function leftOutOf(saved: string | null): LeftOut {
+  if (!saved) return NOTHING_LEFT_OUT;
+  try {
+    const read = JSON.parse(saved) as { hidden?: unknown; pictures?: unknown };
+    return { hidden: stringsIn(read.hidden), pictures: stringsIn(read.pictures) };
+  } catch {
+    return NOTHING_LEFT_OUT;
+  }
+}
+
+/** What an article left out, to be saved with its copy; null when nothing was. */
+function savedLeftOut(article: Article): string | null {
+  const leftOut: LeftOut = { hidden: capped(article.leftOut ?? []), pictures: capped(article.picturesLeftOut ?? []) };
+  if (!leftOut.hidden.length && !leftOut.pictures.length) return null;
+  return JSON.stringify(leftOut);
+}
+
+const toSnapshot = (r: Row): Snapshot => ({
+  sourceId: r.source_id,
+  url: r.url,
+  title: r.title,
+  byline: r.byline,
+  site: r.site,
+  published: r.published,
+  retrievedAt: r.retrieved_at,
+  via: r.via,
+  blocks: JSON.parse(r.blocks) as Block[],
+  words: r.words,
+  original: r.original === 1,
+  leftOut: leftOutOf(r.left_out),
+});
 
 export function getSnapshot(store: Store, sourceId: number): Snapshot | null {
   const r = store.db.get<Row>("SELECT *, EXISTS (SELECT 1 FROM snapshot_originals o WHERE o.source_id = snapshots.source_id) AS original FROM snapshots WHERE source_id = ?", sourceId);
@@ -508,9 +566,9 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
   store.db.tx(() => {
     const before = getSnapshot(store, sourceId);
     store.db.run(
-      `INSERT INTO snapshots (source_id, url, title, byline, site, published, retrieved_at, via, blocks, words) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO snapshots (source_id, url, title, byline, site, published, retrieved_at, via, blocks, words, left_out) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (source_id) DO UPDATE SET url = excluded.url, title = excluded.title, byline = excluded.byline, site = excluded.site, published = excluded.published,
-         retrieved_at = excluded.retrieved_at, via = excluded.via, blocks = excluded.blocks, words = excluded.words`,
+         retrieved_at = excluded.retrieved_at, via = excluded.via, blocks = excluded.blocks, words = excluded.words, left_out = excluded.left_out`,
       sourceId,
       url,
       article.title,
@@ -521,6 +579,7 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
       via,
       JSON.stringify(blocks),
       words(blocks),
+      savedLeftOut(article),
     );
     store.db.run("DELETE FROM snapshot_images WHERE source_id = ?", sourceId);
     // Only the images a kept figure shows (a long article's last figures can be cut with its text).

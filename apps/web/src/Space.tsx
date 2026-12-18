@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import type { Estimate, GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
+import type { DocumentInput, Estimate, GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
 import { CostHint, costText, modelsText, tokenRange } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { SaveFromWindow, usePageSaved, type SaveTo } from "./SaveFromWindow.tsx";
@@ -10,7 +10,14 @@ import { useQueue } from "./queueContext.ts";
 const savedDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const range = ([lo, hi]: [number, number]) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
 
-type MaterialInput = { url: string } | { title: string; text: string };
+type MaterialInput = { url: string } | DocumentInput;
+
+/** A file or pasted text, as it is sent: with what a PDF hid on its pages and was left out (PI1), when anything was. */
+function documentInput(doc: { title: string; text: string; leftOut?: string[] }): DocumentInput {
+  const input: DocumentInput = { title: doc.title.trim(), text: doc.text };
+  if (doc.leftOut?.length) input.leftOut = doc.leftOut;
+  return input;
+}
 
 /**
  * Something to study, three ways in: a link, a file, or pasted text. Used to start a space and to
@@ -19,7 +26,7 @@ type MaterialInput = { url: string } | { title: string; text: string };
 export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What the button says. */ submit: string; /** Where a page saved from a window goes. */ saveTo: SaveTo; onSubmit: (input: MaterialInput) => Promise<void>; onCancel: () => void }) {
   const [how, setHow] = useState<"link" | "file" | "text">("link");
   const [url, setUrl] = useState("");
-  const [file, setFile] = useState<{ title: string; text: string; truncated: number } | null>(null);
+  const [file, setFile] = useState<{ title: string; text: string; truncated: number; leftOut?: string[] } | null>(null);
   const [pasted, setPasted] = useState({ title: "", text: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +37,7 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
     setBusy(true);
     setError(null);
     try {
-      await onSubmit(doc ? { title: doc.title.trim(), text: doc.text } : { url: url.trim() });
+      await onSubmit(doc ? documentInput(doc) : { url: url.trim() });
     } catch (e) {
       // Here a PDF link has a better answer than the reader's own.
       const message = (e as Error).message;
@@ -83,7 +90,7 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
         <div className="field">
           <span>File <em>a PDF or text file; it's read on this computer</em></span>
           {!file ? (
-            <FileTextButton maxChars={600000} label="Choose a file" onText={(text, title, info) => setFile({ title, text, truncated: info?.truncated ?? 0 })} />
+            <FileTextButton maxChars={600000} label="Choose a file" onText={(text, title, info) => setFile({ title, text, truncated: info?.truncated ?? 0, leftOut: info?.leftOut })} />
           ) : (
             <p className="hint" role="status">
               Read {file.text.length.toLocaleString()} characters

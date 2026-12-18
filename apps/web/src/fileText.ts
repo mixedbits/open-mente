@@ -17,6 +17,8 @@ export interface FileText {
   pages?: number;
   /** A PDF locked against changes: it opens, but a model provider refuses it. */
   encrypted?: boolean;
+  /** A PDF's text that isn't seen on its pages (PI1), left out of `text`: a passage for each run of it. */
+  leftOut?: string[];
 }
 
 /** Cut at most `max` characters without splitting a character made of two UTF-16 units. */
@@ -26,26 +28,77 @@ function cut(text: string, max: number): string {
   return text.slice(0, code >= 0xd800 && code <= 0xdbff ? max - 1 : max);
 }
 
+/** A piece of a page's text as pdf.js gives it: where it starts (`transform`'s last two) and how big it is. */
+export interface PdfTextItem {
+  str: string;
+  transform: number[];
+  width: number;
+  height: number;
+}
+
+/** Letters smaller than this (in points), across or up, can't be read on a page. */
+const TINY_POINTS = 1;
+/** Letters squeezed narrower than this (in points, each) can't be read either. */
+const NARROWEST_LETTER = 0.3;
+/** What is kept of each run of unseen text, and how many runs are kept (as the gateway takes them). */
+const MAX_LEFT_OUT = 1000;
+const MAX_LEFT_OUT_RUNS = 500;
+
+/**
+ * Whether a piece of a PDF's text isn't seen on its page (PI1): all of it outside the page's box (`view`: its left,
+ * bottom, right and top), or letters too small to read, along the line (their size there, `hypot(a, b)`), up from it
+ * (their height, `|ad − bc| / hypot(a, b)`) or squeezed together. pdf.js doesn't say how a piece is painted, so text
+ * drawn invisibly or in the page's own colour can't be told from here.
+ */
+export function isUnseenPdfText(item: PdfTextItem, view: number[]): boolean {
+  const letters = item.str.trim().length;
+  if (!letters) return false;
+  const [left, bottom, right, top] = view as [number, number, number, number];
+  const [a, b, c, d, x, y] = item.transform as [number, number, number, number, number, number];
+  const along = Math.hypot(a, b);
+  const height = along ? Math.abs(a * d - b * c) / along : 0;
+  if (along < TINY_POINTS || height < TINY_POINTS) return true;
+  if (Math.abs(item.width) / letters < NARROWEST_LETTER) return true;
+  const outside = x + item.width < left || x > right || y + Math.max(item.height, height) < bottom || y > top;
+  return outside;
+}
+
+/** Keeps a run of unseen text, as long and as many as are kept. */
+export function keepLeftOut(leftOut: string[], run: string): void {
+  const text = run.trim();
+  if (text && leftOut.length < MAX_LEFT_OUT_RUNS) leftOut.push(text.slice(0, MAX_LEFT_OUT));
+}
+
 /**
  * Text in reading order: pdf.js's own items joined as they are (it emits the spaces itself, and
  * splits words where the font changes, so adding spaces would give "H 2 O"), lines by newlines,
  * pages by a blank line. Stops once `maxChars` is reached. Uses pdf.js's compatibility ("legacy")
  * build: the modern one needs JavaScript features older macOS webviews (11–15) don't have.
  */
-async function pdfText(data: ArrayBuffer, maxChars: number): Promise<{ text: string; pages: number; encrypted: boolean }> {
+async function pdfText(data: ArrayBuffer, maxChars: number): Promise<{ text: string; pages: number; encrypted: boolean; leftOut: string[] }> {
   const [pdfjs, worker] = await Promise.all([import("pdfjs-dist/legacy/build/pdf.mjs"), import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url")]);
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
   const task = pdfjs.getDocument({ data });
   try {
     const doc = await task.promise;
     const pages: string[] = [];
+    const leftOut: string[] = [];
     let total = 0;
     for (let n = 1; n <= doc.numPages && total <= maxChars; n++) {
-      const content = await (await doc.getPage(n)).getTextContent();
+      const page = await doc.getPage(n);
+      const content = await page.getTextContent();
       let line = "";
       const lines: string[] = [];
+      let unseen = "";
       for (const item of content.items) {
         if (!("str" in item)) continue;
+        if (isUnseenPdfText(item, page.view)) {
+          // (Bounded: a page can hold any amount of it.)
+          if (unseen.length <= MAX_LEFT_OUT) unseen += item.str + (item.hasEOL ? " " : "");
+          continue;
+        }
+        keepLeftOut(leftOut, unseen);
+        unseen = "";
         line += item.str;
         if (item.hasEOL) {
           lines.push(line.trimEnd());
@@ -53,12 +106,13 @@ async function pdfText(data: ArrayBuffer, maxChars: number): Promise<{ text: str
         }
       }
       if (line.trim()) lines.push(line.trimEnd());
-      const page = lines.join("\n").replace(/[ \t]+\n/g, "\n").trim();
-      pages.push(page);
-      total += page.length + 2;
+      keepLeftOut(leftOut, unseen);
+      const pageText = lines.join("\n").replace(/[ \t]+\n/g, "\n").trim();
+      pages.push(pageText);
+      total += pageText.length + 2;
     }
     const info = (await doc.getMetadata()).info as { EncryptFilterName?: string | null };
-    return { text: pages.filter(Boolean).join("\n\n"), pages: doc.numPages, encrypted: !!info.EncryptFilterName };
+    return { text: pages.filter(Boolean).join("\n\n"), pages: doc.numPages, encrypted: !!info.EncryptFilterName, leftOut };
   } finally {
     await task.destroy();
   }
@@ -77,9 +131,10 @@ export async function readFileText(file: File, maxChars: number, scans = false):
   let text: string;
   let pages: number | undefined;
   let encrypted = false;
+  let leftOut: string[] = [];
   if (pdf) {
     try {
-      ({ text, pages, encrypted } = await pdfText(await file.arrayBuffer(), maxChars));
+      ({ text, pages, encrypted, leftOut } = await pdfText(await file.arrayBuffer(), maxChars));
     } catch (err) {
       if ((err as Error).name === "PasswordException") throw new FileTextError("That PDF is password-protected.");
       throw new FileTextError("That PDF couldn't be read.");
@@ -92,5 +147,5 @@ export async function readFileText(file: File, maxChars: number, scans = false):
   }
   text = text.replace(/\r\n?/g, "\n").trim();
   const truncated = Math.max(0, text.length - maxChars);
-  return { text: cut(text, maxChars), truncated, ...(pages ? { pages, encrypted } : {}) };
+  return { text: cut(text, maxChars), truncated, ...(pages ? { pages, encrypted, leftOut } : {}) };
 }
