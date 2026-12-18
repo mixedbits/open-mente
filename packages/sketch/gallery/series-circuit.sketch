@@ -1,0 +1,13 @@
+use circuits
+title: A series circuit
+bat = battery "6 V" at (110, 120)
+sw = switch "S" at (50, 30)
+l = lamp "Lamp" at (110, 30)
+r = resistor "R" at (170, 30)
+c1 = corner at (10, 30); c2 = corner at (10, 120)
+c3 = corner at (210, 30); c4 = corner at (210, 120)
+bat.a -- c2 -- c1 -- sw.a
+sw.b -- l.a; l.b -- r.a
+r.b -- c3 -- c4 -- bat.b
+step: Close the switch: a current flows
+flow bat.b -> c4 -> c3

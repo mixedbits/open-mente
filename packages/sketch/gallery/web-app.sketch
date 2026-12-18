@@ -1,0 +1,15 @@
+use systems
+title: A three-tier web app
+u = user "Learner"
+c = client "Browser"
+lb = balancer "LB"
+a1 = server "App 1"
+a2 = server "App 2"
+k = cache "Redis"
+db = database "Postgres"
+u -> c
+c -> lb "HTTPS"
+lb -> a1; lb -> a2
+a1 -> k; a2 -> k
+a1 -> db; a2 -> db
+layout graph

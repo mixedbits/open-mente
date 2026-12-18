@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PLACING_AN_ORDER } from "./gallery.ts";
 import { type Box, boxOf, centre, textWidth } from "./geometry.ts";
 import { plan, read, SKETCH_HELP, still } from "./index.ts";
 import type { Item, Pt, Scene } from "./types.ts";
@@ -79,26 +80,9 @@ function labelsOnBoxes(scene: Scene): string[] {
   return found;
 }
 
-const SYSTEM = `title: Placing an order
-client = rect "Web client"
-api = rect "API gateway" fill blue
-auth = rect "Auth service"
-orders = rect "Orders service"
-stock = rect "Stock service"
-db = rect "Orders DB" round
-cache = circle "Cache"
-client -> api "HTTPS"
-api -> auth "check token"
-api -> orders
-api -> stock
-orders -> db "write"
-stock -> cache
-orders -> stock --> db
-layout graph down`;
-
 describe("layered graph layout", () => {
   it("lays out a system design in layers, top down, with nothing crossing a box", () => {
-    const scene = read(SYSTEM);
+    const scene = read(PLACING_AN_ORDER);
     expect(scene.problems).toEqual([]);
     const y = (n: string) => at(scene, n)[1];
     expect(y("client")).toBeLessThan(y("api"));
@@ -117,7 +101,7 @@ describe("layered graph layout", () => {
   });
 
   it("runs links orthogonally, from border to border, with arrowheads pointing in", () => {
-    const scene = read(SYSTEM);
+    const scene = read(PLACING_AN_ORDER);
     for (const link of links(scene)) {
       const pts = link.shape.pts;
       for (let k = 1; k < pts.length; k++) {
@@ -275,8 +259,8 @@ describe("layout with the rest of the language", () => {
   });
 
   it("draws the same picture every time", () => {
-    expect(still(read(SYSTEM)).svg).toBe(still(read(SYSTEM)).svg);
-    expect(still(read(`sketchy\n${SYSTEM}`)).svg).toBe(still(read(`sketchy\n${SYSTEM}`)).svg);
+    expect(still(read(PLACING_AN_ORDER)).svg).toBe(still(read(PLACING_AN_ORDER)).svg);
+    expect(still(read(`sketchy\n${PLACING_AN_ORDER}`)).svg).toBe(still(read(`sketchy\n${PLACING_AN_ORDER}`)).svg);
   });
 
   it("is taught in the help", () => {

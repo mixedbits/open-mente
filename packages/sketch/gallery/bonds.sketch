@@ -1,0 +1,11 @@
+use chemistry
+title: Double and triple bonds, and a ring
+let $c = (60, 40)
+let $o1 = (20, 40)
+let $o2 = (100, 40)
+atom "O" at $o1; atom "C" at $c; atom "O" at $o2
+double $o1 $c; double $c $o2
+let $n1 = (160, 40)
+let $n2 = (200, 40)
+atom "N" at $n1; atom "N" at $n2; triple $n1 $n2
+b = benzene at (260, 40)

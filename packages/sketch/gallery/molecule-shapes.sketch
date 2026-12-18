@@ -1,0 +1,6 @@
+use chemistry
+title: Water and methane
+w = bent "O" "H" at (40, 50)
+m = tetrahedral "C" "H" at (140, 60)
+a = pyramidal "N" "H" at (240, 50)
+row w m a gap 40

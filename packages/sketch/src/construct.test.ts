@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluateValue } from "./expr.ts";
+import { VSEPR_BY_HAND } from "./gallery.ts";
 import { LIMITS, read, SKETCH_HELP, still } from "./index.ts";
 import type { Item, Pt, Scene } from "./types.ts";
 
@@ -158,42 +159,6 @@ function item(scene: Scene, name: string): Item {
   return found;
 }
 
-/**
- * The five VSEPR shapes as plain definitions: bonds placed by `polar`, those out of the page as `wedge` and into it
- * as `hash`. Nothing here is special to chemistry.
- */
-const VSEPR = `size 400 200
-def bond $t: line {polar((0, 0), 8, $t)} {polar((0, 0), 30, $t)}
-def front $t: line {polar((0, 0), 8, $t)} {polar((0, 0), 30, $t)} wedge
-def back $t: line {polar((0, 0), 8, $t)} {polar((0, 0), 30, $t)} hash
-def atom $t $x: circle 6 "$x" small at {polar((0, 0), 37, $t)}
-def linear:
-  circle 8 "Be"
-  bond 0; bond 180; atom 0 "F"; atom 180 "F"
-def trigonal:
-  circle 8 "B"
-  repeat $k 0..2:
-    bond {90 + $k * 120}
-    atom {90 + $k * 120} "F"
-def tetrahedral:
-  circle 8 "C"
-  let $up = 90
-  let $side = $up + 109.5
-  let $away = ($up + $side) / 2 + 180
-  bond $up; bond $side; front {$away - 20}; back {$away + 20}
-  angle {polar((0, 0), 1, $up)} (0, 0) {polar((0, 0), 1, $side)} 14 "109.5°"
-def bipyramid:
-  circle 8 "P"
-  bond 90; bond 270; bond 180; front 330; back 30
-def octahedral:
-  circle 8 "S"
-  bond 90; bond 270; front 210; front 330; back 30; back 150
-a = linear at (40, 60)
-b = trigonal at (120, 60)
-c = tetrahedral at (200, 60)
-d = bipyramid at (280, 60)
-e = octahedral at (360, 60)`;
-
 /** The direction of each bond of a molecule, from its centre to the bond's far end. */
 function bondDirections(scene: Scene, molecule: string): { kind: string; angle: number }[] {
   const out: { kind: string; angle: number }[] = [];
@@ -224,7 +189,7 @@ function between(a: number, b: number): number {
 }
 
 describe("VSEPR shapes as plain definitions", () => {
-  const scene = read(VSEPR);
+  const scene = read(VSEPR_BY_HAND);
   const angles = (molecule: string, kind?: string) =>
     bondDirections(scene, molecule)
       .filter((b) => !kind || b.kind === kind)

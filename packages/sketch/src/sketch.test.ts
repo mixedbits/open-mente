@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluate } from "./expr.ts";
+import { A_REQUEST } from "./gallery.ts";
 import { boxOf, centre } from "./geometry.ts";
 import { LIMITS, plan, read, SKETCH_HELP, still } from "./index.ts";
 import type { Item, Scene } from "./types.ts";
@@ -14,21 +15,9 @@ const centreOf = (scene: Scene, name: string) => {
   return centre(boxOf(item(scene, name), byName)!);
 };
 
-const SYSTEM = `title: A request
-alt: A user calls the API, which reads the database.
-user = circle "User"
-api = rect "Orders API" fill blue
-db = rect "Database" round
-row user api db gap 30
-user -> api "HTTPS"
-api -> db
-step: The request travels
-flow user -> api -> db
-highlight db`;
-
 describe("reading a sketch", () => {
   it("reads shapes, a row and links, with no problems", () => {
-    const scene = read(SYSTEM);
+    const scene = read(A_REQUEST);
     expect(scene.problems).toEqual([]);
     expect(scene.title).toBe("A request");
     const [u, a, d] = ["user", "api", "db"].map((n) => centreOf(scene, n));
@@ -155,7 +144,7 @@ describe("motion", () => {
   });
 
   it("sends a dot along the links of a flow, and hides it after", () => {
-    const scene = read(SYSTEM);
+    const scene = read(A_REQUEST);
     const plans = plan(scene);
     const dot = scene.items.find((it) => it.hidden)!;
     const track = plans[1]!.tracks.find((t) => t.name === dot.name)!;
@@ -176,7 +165,7 @@ describe("motion", () => {
 
 describe("the still and the words", () => {
   it("draws the picture as it ends, with its words", () => {
-    const { svg, words } = still(read(SYSTEM));
+    const { svg, words } = still(read(A_REQUEST));
     expect(svg).toMatch(/^<svg[^>]+viewBox="0 0 /);
     expect(svg).toContain("<title>A request</title>");
     expect(words).toBe(
