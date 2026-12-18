@@ -75,6 +75,8 @@ export function SpaceRoom({
   const [adding, setAdding] = useState(false);
   /** A passage selected in the document and sent to the tutor. */
   const [request, setRequest] = useState<TutorRequest | null>(null);
+  /** Where the learner is in the document open (RT1): the block at the top of the view, which the tutor is told. */
+  const [reading, setReading] = useState<{ sourceId: number; block: number } | null>(null);
 
   const load = () =>
     api
@@ -186,6 +188,7 @@ export function SpaceRoom({
               embedded
               onNoted={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
               askCost={view?.ask?.estimate ? costText(view.ask.estimate) : null}
+              onPlace={(block) => setReading((r) => (r?.sourceId === sourceId && r.block === block ? r : { sourceId, block }))}
               onAsk={(text, explain) => {
                 setTab("tutor");
                 setPanelOpen(true);
@@ -217,7 +220,7 @@ export function SpaceRoom({
             <SpaceTutor
               slug={goal.slug}
               request={request}
-              current={current ? { sourceId: current.sourceId, title: current.title } : null}
+              current={current ? { sourceId: current.sourceId, title: current.title, block: reading?.sourceId === current.sourceId ? reading.block : null } : null}
               onRead={(id, passage) => open(id, passage ? { find: passage } : {})}
               onKept={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
               onGoalStarted={() => {

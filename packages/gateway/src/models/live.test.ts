@@ -23,14 +23,16 @@ function reply(stop: string) {
   return sse(stop === "overloaded" ? [...events.slice(0, 5), ["error", { error: { type: "overloaded_error", message: "Overloaded" } }]] : events);
 }
 
-async function run(stop: string) {
+async function run(stop: string, request: { content?: Parameters<typeof streamAnthropic>[1]["messages"][number]["content"]; stablePrefix?: boolean } = {}) {
   let sent: { url: string; body: Record<string, unknown> } | null = null;
   const fake = (async (url: unknown, init?: { body?: unknown }) => {
     sent = { url: String(url instanceof Request ? url.url : url), body: JSON.parse(String(init?.body)) };
     return new Response(reply(stop), { status: 200, headers: { "content-type": "text/event-stream" } });
   }) as typeof fetch;
   const events: StreamEvent[] = [];
-  for await (const e of streamAnthropic(model, { systemPrompt: "Be brief.", messages: [{ role: "user", content: "Why sleep?", timestamp: 0 }] }, { apiKey: "k", maxTokens: 300 }, fake)) events.push(e);
+  const content = request.content ?? "Why sleep?";
+  const options = { apiKey: "k", maxTokens: 300, ...(request.stablePrefix ? { stablePrefix: true } : {}) };
+  for await (const e of streamAnthropic(model, { systemPrompt: "Be brief.", messages: [{ role: "user", content, timestamp: 0 } as never] }, options, fake)) events.push(e);
   return { events, sent: sent! as { url: string; body: Record<string, unknown> } };
 }
 
@@ -57,6 +59,28 @@ describe("a Claude reply as it is written", () => {
     expect(events.slice(0, 2)).toEqual([{ type: "thinking_start" }, { type: "text_delta", delta: "Sleep " }]);
     expect(events.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringMatching(/overloaded/i), usage: { input: 40, cacheRead: 5 } } });
     expect(events).toHaveLength(3);
+  });
+
+  it("a stable start of the prompt (a copy read whole) gets a cache breakpoint of its own, and only when asked for", async () => {
+    const content = [
+      { type: "text" as const, text: "The whole copy." },
+      { type: "text" as const, text: "The question." },
+    ];
+    const marked = (await run("end_turn", { content, stablePrefix: true })).sent.body;
+    expect(marked.messages).toEqual([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "The whole copy.", cache_control: { type: "ephemeral" } },
+          { type: "text", text: "The question." },
+        ],
+      },
+    ]);
+    // The system prompt keeps its own: two breakpoints of the four allowed.
+    expect(marked.system).toEqual([{ type: "text", text: "Be brief.", cache_control: { type: "ephemeral" } }]);
+    // Not asked for, or nothing after the start: one text, no breakpoint.
+    expect((await run("end_turn", { content })).sent.body.messages).toEqual([{ role: "user", content: "The whole copy.\nThe question." }]);
+    expect((await run("end_turn", { content: "Why sleep?", stablePrefix: true })).sent.body.messages).toEqual([{ role: "user", content: "Why sleep?" }]);
   });
 
   it("only the models whose text is held back are asked directly", () => {

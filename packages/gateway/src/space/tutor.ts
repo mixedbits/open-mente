@@ -3,7 +3,8 @@ import { namedWorksIn, type NamedWork } from "../session/suggested.ts";
 import { getSnapshot, quoteFrom, quoteInSnapshot, quoteInText } from "../library/reader.ts";
 import { addNote, goalNotebook, KEEP_ANSWER_SCORE, notesPrompt, textDoc, updateNote } from "../notes/notes.ts";
 import { gradeOpenAnswer } from "../session/grading.ts";
-import { openingPassages, passagesFor } from "./passages.ts";
+import { openingPassages, passagesFor, type Passage } from "./passages.ts";
+import { copyTokenLimit, namedSections, noteCached, sectionAt, sectionPart, SECTIONS_CHARS, tutorCopy, type TutorCopy } from "./copy.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
 import { chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { escapeControlCharsInStrings, extractJson } from "../planner/draft.ts";
@@ -114,7 +115,7 @@ const ReplySchema = z.object({
   drawing: z.string().trim().max(1500).nullish().catch(null),
 });
 
-const SYSTEM = `You are a tutor sitting beside a learner who is reading a document. You are given numbered passages from it (sometimes one the learner selected), the conversation so far, and their question. Help them understand the document.
+const SYSTEM = `You are a tutor sitting beside a learner who is reading a document. You are given numbered passages from it: the whole of it, section by section after its map, or, for a long document, its map and the parts picked for the question (sometimes one the learner selected); then the conversation so far, and their question. Help them understand the document.
 
 Reply with one JSON object in a \`\`\`json code block:
 {"sentences": [{"text": "one sentence", "passage": 2, "quote": "words copied from passage 2"}, {"text": "one sentence of your own explanation", "passage": null, "quote": null}]}
@@ -154,20 +155,44 @@ export function termOf(selection: string): string | null {
   return term;
 }
 
+/** Where the learner is in the open copy, when the page said. */
+function readingLines(copy: TutorCopy, at: number | null): string[] {
+  if (!copy.open || at === null) return [];
+  const section = copy.open.sections[at]!;
+  const passage = copy.reads === "whole" ? ` (passage ${at + 1})` : "";
+  const line = (t: string) => t.replace(/[<>]{3,}/g, " ").replace(/\s+/g, " ");
+  return ["", `The learner is reading section ${at + 1}, "${line(section.heading)}"${passage}, of "${line(copy.open.title)}".`];
+}
+
+/** What is said above the passages picked for this question. */
+function passagesHeading(reads: TutorCopy["reads"], count: number, none: boolean): string {
+  if (reads === "whole") return count ? "More passages, for this question:" : "";
+  if (none && count) return "No passage of the document is close to this question. If it is about the document as a whole, this is how the document begins:";
+  if (none) return "No passage of the document is close to this question.";
+  return "The passages:";
+}
+
 export interface TutorInput {
   question: string | null;
   /** A passage the learner selected in one of the space's documents. */
   selection?: { sourceId: number; text: string } | null;
   /** "Explain simply": put the selection in plainer words. */
   explain?: boolean;
+  /** The document open beside the tutor, and the block of it at the top of the learner's view when the page knows it (RT1). */
+  reading?: { sourceId: number; block?: number | null | undefined } | null;
 }
 
+/** The text before a document's first heading, when a passage is picked by its words. */
+const where = (heading: string | null) => heading ?? OPENING;
+
 /**
- * One turn with the tutor beside a space's document (D66, RN2). The passages that share the
- * question's words are found on this computer; the tutor model is given them, the selection, the recent
- * turns and the notebook's open questions. What it says the document says must carry a quote, and
- * code keeps such a sentence only if the quote really is in a passage it was given and in the saved
- * copy. Its own explanations are kept as that, marked as not from the document.
+ * One turn with the tutor beside a space's document (D66, RN2, RT1). The copy that is open is sent whole, with its
+ * map, at the start of the prompt, and the space's other copies while they fit (`tutorCopy`); a copy too long for
+ * that is sent as its map, the section being read and the sections the question names, and the passages that share
+ * the question's words, found on this computer. Then the selection, the recent turns and the notebook's open
+ * questions. What it says the document says must carry a quote, and code keeps such a sentence only if the quote
+ * really is in a passage it was given and in the saved copy. Its own explanations are kept as that, marked as not
+ * from the document.
  */
 export async function askTutor(
   deps: LlmDeps,
@@ -177,33 +202,56 @@ export async function askTutor(
   /** Called with each sentence as soon as the model has written it and its quote has been checked: the reply is shown as it arrives. */
   onSentence: (s: TutorSentence) => void = () => {},
 ): Promise<{ asked: SpaceMessage; reply: SpaceMessage }> {
-  type Passage = { id: number; title: string; where: string | null; passage: string };
-  const passages: Passage[] = [];
   const selection = input.selection ?? null;
   const term = selection ? termOf(selection.text) : null;
+  const question = input.question?.trim() || (input.explain ? "Explain this simply." : "What does this mean?");
+  const reading = input.reading ?? null;
+  const copy = tutorCopy(store, goal.id, reading?.sourceId ?? selection?.sourceId ?? null, await copyTokenLimit(deps.config));
+  // The passages are numbered across the prompt: those of the copies sent whole first, then those of this question.
+  const passages: Passage[] = [...copy.passages];
+  let selected: number | null = null;
   if (selection) {
     const source = store.db.get<{ title: string }>("SELECT title FROM library_sources WHERE id = ? AND goal_id = ? AND status = 'active'", selection.sourceId, goal.id);
     const snapshot = source ? getSnapshot(store, selection.sourceId) : null;
     // Only words that are in the copy can be asked about as the document's.
     if (!source || !snapshot || !quoteInSnapshot(snapshot, selection.text)) throw new StateError("invalid", "That passage isn't in this space's document.");
-    // A whole passage is the first passage. A word or a short phrase isn't a passage: it names
+    // A whole passage is a passage of its own. A word or a short phrase isn't a passage: it names
     // something, and is asked about as that (below).
-    if (!term) passages.push({ id: selection.sourceId, title: source.title, where: null, passage: selection.text });
+    if (!term) {
+      selected = passages.length;
+      passages.push({ id: selection.sourceId, title: source.title, where: null, passage: selection.text });
+    }
   }
-  const question = input.question?.trim() || (input.explain ? "Explain this simply." : "What does this mean?");
+  const readingAt = copy.open && reading?.sourceId === copy.open.id && reading.block != null ? sectionAt(copy.open, reading.block) : null;
+  if (copy.reads === "parts" && copy.open) {
+    // Too long to send whole: the section being read and the sections the question names.
+    const open = copy.open;
+    const wanted = [...new Set([...(readingAt === null ? [] : [readingAt]), ...namedSections(input.question ?? "", open)])];
+    const share = Math.floor(SECTIONS_CHARS / Math.max(1, wanted.length));
+    for (const i of wanted) passages.push({ id: open.id, title: open.title, where: open.sections[i]!.heading, passage: sectionPart(open.sections[i]!.text, share) });
+  }
+  // The passages that share the question's words, from the copies not sent whole: as many as before RT1, a selection counting as one.
   const query = [input.question?.trim(), selection?.text.slice(0, 300)].filter(Boolean).join(" ");
-  for (const h of passagesFor(store, goal.id, query, PASSAGES)) if (passages.length < PASSAGES && !passages.some((p) => p.passage === h.passage)) passages.push({ id: h.id, title: h.title, where: h.where ?? OPENING, passage: h.passage });
-  // Nothing shares the question's words ("What is this about?" names nothing in the text): the tutor
-  // is told so and shown how the document begins, which is what a question about the whole of it needs.
-  const none = passages.length === 0;
-  if (none) for (const h of openingPassages(store, goal.id, PASSAGES)) passages.push({ id: h.id, title: h.title, where: h.where ?? OPENING, passage: h.passage });
+  const room = PASSAGES - (selected === null ? 0 : 1);
+  let picked = 0;
+  for (const h of passagesFor(store, goal.id, query, PASSAGES)) {
+    const fresh = !copy.whole.includes(h.id) && !passages.some((p) => p.passage === h.passage);
+    if (picked >= room || !fresh) continue;
+    passages.push({ id: h.id, title: h.title, where: where(h.where), passage: h.passage });
+    picked++;
+  }
+  // Nothing shares the question's words ("What is this about?" names nothing in the text) and no copy is
+  // sent whole: the tutor is told so and shown how the document begins, which is what a question about the whole of it needs.
+  const none = copy.reads === "parts" && passages.length === 0;
+  if (none) for (const h of openingPassages(store, goal.id, PASSAGES)) passages.push({ id: h.id, title: h.title, where: where(h.where), passage: h.passage });
 
   const clean = (t: string) => t.replace(/[<>]{3,}/g, " ");
   const flat = (t: string) => clean(t).replace(/\s+/g, " ");
   const before = spaceMessages(store, goal.id).slice(-HISTORY);
   const level = DEPTH_INFO[goal.depth ?? "conversational"];
   const notes = notesPrompt(store, goal, null);
-  const user = [
+  const fenced = (p: Passage, i: number) => `<<<passage ${i + 1}${i === selected ? " (the learner selected this one)" : ""} — ${flat(p.title)}${p.where ? `, ${clean(p.where)}` : ""}\n${clean(p.passage)}\npassage>>>`;
+  const rest = [
     `The document: ${clean(goal.statement)}. The learner wants to understand it at this level: ${level.label} (able to ${level.can}). Pitch the reply to that. Answer in this language: ${goal.language}.`,
     ...audienceLines(goal),
     ...optionalLine(aboutLearnerLine(goal)),
@@ -211,9 +259,10 @@ export async function askTutor(
     // A reply's suggested goals go along by name, so "why the second one?" has something to refer to.
     ...(before.length ? ["", "The conversation so far:", ...before.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${flat(m.text).slice(0, TURN_CHARS)}${m.quote ? ` (about: "${flat(m.quote).slice(0, 200)}")` : ""}${m.goals.length ? ` (goals suggested: ${m.goals.map((g) => flat(g.title)).join("; ")})` : ""}`)] : []),
     ...(notes ? ["", clean(notes).slice(0, NOTES_CHARS)] : []),
+    ...readingLines(copy, readingAt),
     "",
-    !none ? "The passages:" : passages.length ? "No passage of the document is close to this question. If it is about the document as a whole, this is how the document begins:" : "No passage of the document is close to this question.",
-    ...passages.map((p, i) => `<<<passage ${i + 1}${i === 0 && selection && !term ? " (the learner selected this one)" : ""} — ${clean(p.title).replace(/\s+/g, " ")}${p.where ? `, ${clean(p.where)}` : ""}\n${clean(p.passage)}\npassage>>>`),
+    passagesHeading(copy.reads, passages.length - copy.passages.length, none),
+    ...passages.slice(copy.passages.length).map((p, k) => fenced(p, copy.passages.length + k)),
     "",
     ...(input.explain
       ? [
@@ -224,6 +273,9 @@ export async function askTutor(
         ]
       : ["The learner's question:", question, ...(term ? [`(It is about the words "${flat(term)}", which they selected in the document: take them as the concept they name.)`] : [])]),
   ].join("\n");
+  // The copies start the prompt, as a block of their own, so it is the same from one question to the next.
+  const user = copy.prefix ? `${copy.prefix}\n\n${rest}` : rest;
+  const content = copy.prefix ? [{ type: "text" as const, text: copy.prefix }, { type: "text" as const, text: rest }] : rest;
   const sentences: TutorSentence[] = [];
   let dropped = 0;
   let taken = 0;
@@ -263,7 +315,7 @@ export async function askTutor(
       deps.streamer,
       chainFor(deps.config, "tutor"),
       deps.config,
-      { systemPrompt: SYSTEM, messages: [{ role: "user", content: user, timestamp: Date.now() }] },
+      { systemPrompt: SYSTEM, messages: [{ role: "user", content, timestamp: Date.now() }] },
       (delta) => {
         for (const raw of scanner.feed(delta)) {
           if (taken >= MAX_SENTENCES) return;
@@ -277,9 +329,11 @@ export async function askTutor(
         }
       },
       deps.resolve ?? resolveTarget,
-      { maxTokens: 3500, live: true, ...(deps.signal ? { signal: deps.signal } : {}) },
+      { maxTokens: 3500, live: true, stablePrefix: copy.reads === "whole", ...(deps.signal ? { signal: deps.signal } : {}) },
     ),
   );
+  // The copies are now in the model's cache, if it reported so: the next question's estimate says it.
+  if (copy.reads === "whole") noteCached(stream.ref, copy.prefix, stream.usage);
   let value: { goals?: unknown[] | null; artworks?: NamedWork[]; drawing?: string | null } = {};
   if (taken === 0) {
     // Nothing usable came through as it streamed (the reply wasn't in the asked-for shape): nothing

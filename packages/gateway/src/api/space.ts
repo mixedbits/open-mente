@@ -14,7 +14,8 @@ import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameL
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
-import { estimateCalls, estimatePlan, estimateSession, type EstimateContext } from "../usage/estimate.ts";
+import { DEFAULT_PROFILES, estimateCalls, estimatePlan, estimateSession, type EstimateContext, type Part } from "../usage/estimate.ts";
+import { cachedUntil, copyTokenLimit, SECTIONS_CHARS, tokensOf, tutorCopy, writesCache, type TutorCopy } from "../space/copy.ts";
 import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -41,6 +42,8 @@ const TutorSchema = z
     question: z.string().trim().min(2).max(500).optional(),
     selection: z.strictObject({ sourceId: z.number().int(), text: z.string().trim().min(3).max(SELECTION_CHARS) }).optional(),
     explain: z.boolean().optional(),
+    /** The document open beside the tutor, and the block of it at the top of the learner's view (RT1). */
+    reading: z.strictObject({ sourceId: z.number().int(), block: z.number().int().min(0).max(1_000_000).optional() }).optional(),
     /** Send the reply sentence by sentence as it is written (server-sent events), not whole at the end. */
     stream: z.boolean().optional(),
   })
@@ -70,11 +73,12 @@ type NewSpace = z.infer<typeof NewSpaceSchema> | z.infer<typeof HandedPageSchema
  * Research spaces (RS1): `POST /api/spaces` (from a link or a document's text; no model is called),
  * `GET /api/goals/:id/space` (the material's map, the depths with their estimates, the model that
  * would do the work), `POST /api/goals/:id/space/depth`, and `/api/goals/:id/space/tutor` (RN2: the
- * conversation with the tutor beside the document — GET it, POST a question, DELETE to start over).
+ * conversation with the tutor beside the document — GET it, POST a question, DELETE to start over), and
+ * `GET /api/goals/:id/space/ask?open=<sourceId>` (RT1: what a question about the open document costs, and how it reads it).
  * Also `/api/goals/:id/suggested-goals`, for any goal: the goals its tutor suggested that were started.
  */
 export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/tutor|\/goals)?$/.exec(path);
+  const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/tutor|\/goals|\/ask)?$/.exec(path);
   const check = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/check$/.exec(path);
   const suggested = /^\/api\/goals\/([A-Za-z0-9-]+)\/suggested-goals$/.exec(path);
   if (path !== "/api/spaces" && !one && !suggested && !check) return false;
@@ -104,6 +108,7 @@ async function handleOneSpace(ctx: SpaceContext, method: string, goalId: string,
   const goal = spaceGoal(ctx.store, goalId);
   if (!sub && method === "GET") await sendSpace(ctx, goal);
   else if (sub === "/material" && method === "POST") await addMaterial(ctx, goal);
+  else if (sub === "/ask" && method === "GET") await sendAskEstimate(ctx, goal);
   else if (sub === "/tutor" && method === "GET") sendTutorMessages(ctx, goal);
   else if (sub === "/tutor" && method === "DELETE") clearTutorMessages(ctx, goal);
   else if (sub === "/tutor" && method === "POST") await askTheTutor(ctx, goal);
@@ -268,14 +273,15 @@ async function sendSpace({ deps, store, home, res }: SpaceContext, goal: Goal): 
 
 /** What the space's work would cost: the path at each depth, a question to the tutor, a check of a reply. Each is null when it took too long. */
 async function spaceEstimates(ctx: EstimateContext, store: Store, goal: Goal) {
+  const question = await questionPart(ctx.config, store, goal, null);
   const [depths, ask, check] = await Promise.all([
     // What the path would cost at each depth: planning it once from this material, then a session a concept.
     quickEstimate(async () => {
       const plan = await estimatePlan(ctx, planningChars(store, goal));
       return Promise.all(DEPTHS.map(async (d) => ({ depth: d, plan, sessions: await estimateSession(ctx, DEPTH_INFO[d].concepts) })));
     }),
-    // One question to the tutor: it reads the passages picked for it, the recent turns and the notebook's open questions; a reply that can't be used is asked for once more.
-    quickEstimate(() => estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 2], extraInput: Math.ceil(TUTOR_CHARS / 4) }])),
+    // One question to the tutor about the first document (RT1).
+    quickEstimate(() => estimateCalls(ctx, [question.part])),
     // Explaining a reply back: one grading call, once more if its reply can't be used.
     quickEstimate(() => estimateCalls(ctx, [{ purpose: "grade", calls: [1, 2] }])),
   ]);
@@ -294,6 +300,40 @@ async function addMaterial({ deps, store, req, res }: SpaceContext, goal: Goal):
     });
   }
   sendJson(res, 201, { material: spaceMaterial(store, goal.id) });
+}
+
+/**
+ * One question to the tutor, as estimated (RT1): the copies that start the prompt, read from the model's cache while
+ * they are in it, else written to it (Claude asked directly) or sent as they are; and what the question adds (the
+ * instructions, the recent turns, the notebook's open questions, a selection and passages picked by its words, and the
+ * sections asked about when the copy is too long to send whole). A reply that can't be used is asked for once more.
+ */
+async function questionPart(config: Config, store: Store, goal: Goal, open: number | null): Promise<{ part: Part; copy: TutorCopy; until: number | null }> {
+  const ref = chainFor(config, "tutor")[0];
+  const copy = tutorCopy(store, goal.id, open, await copyTokenLimit(config));
+  const until = ref && copy.reads === "whole" ? cachedUntil(ref, copy.prefix) : null;
+  const copyTokens = tokensOf(copy.prefix.length);
+  const parts = copy.reads === "parts" ? tokensOf(SECTIONS_CHARS) : 0;
+  const rest = DEFAULT_PROFILES.tutor.input + tokensOf(TUTOR_CHARS) + parts;
+  const question = { purpose: "tutor" as const, calls: [1, 2] as [number, number] };
+  if (until !== null) return { part: { ...question, wholeInput: rest, cache: { read: copyTokens, write: 0 } }, copy, until };
+  if (ref && copy.reads === "whole" && writesCache(ref, config)) return { part: { ...question, wholeInput: rest, cache: { read: 0, write: copyTokens } }, copy, until };
+  return { part: { ...question, wholeInput: rest + copyTokens, cache: { read: 0, write: 0 } }, copy, until };
+}
+
+/**
+ * GET /space/ask?open=<sourceId> — a question about the document that is open (RT1): what it costs, whether the copy is
+ * read whole or in parts, and, while the copy is in the model's cache, how much of it is read at the cached price.
+ */
+async function sendAskEstimate({ deps, store, home, req, res }: SpaceContext, goal: Goal): Promise<void> {
+  const config = await loadConfig(home);
+  const tutors = chainFor(config, "tutor");
+  if (!tutors[0]) return sendJson(res, 200, { ask: null });
+  const open = Number(new URL(req.url ?? "/", "http://gateway").searchParams.get("open")) || null;
+  const { part, copy, until } = await questionPart(config, store, goal, open);
+  const estimate = await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [part]));
+  const cached = until === null ? null : { tokens: tokensOf(copy.prefix.length), until: new Date(until).toISOString() };
+  sendJson(res, 200, { ask: { estimate, model: tutors[0], local: allLocal(tutors), reads: copy.reads, cached } });
 }
 
 // /space/tutor — the conversation beside the document. A question's passages are found on this
@@ -317,7 +357,7 @@ async function askTheTutor(ctx: SpaceContext, goal: Goal): Promise<void> {
   const { deps, store, home, req, res } = ctx;
   const input = TutorSchema.parse(await readJsonBody(req));
   const config = await configWithModel(home);
-  const turnInput = { question: input.question ?? null, selection: input.selection ?? null, explain: input.explain ?? false };
+  const turnInput = { question: input.question ?? null, selection: input.selection ?? null, explain: input.explain ?? false, reading: input.reading ?? null };
   if (input.stream) {
     await streamTutorTurn(ctx, goal, config, turnInput);
     return;

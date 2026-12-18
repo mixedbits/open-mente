@@ -4,7 +4,7 @@ import { parseVectors } from "./vectors.ts";
 import { TutorArtworks } from "./TutorArtworks.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
+import type { SpaceAsk, SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { InlineText } from "./MathText.tsx";
@@ -47,8 +47,9 @@ function Prose({ sentences, cited = citedIn(sentences), live = false, onRead }: 
 /**
  * The tutor beside a space's document (D66, RN2): one running conversation. What it says the
  * document says carries a small number that opens the document at the words it rests on (checked against the saved copy);
- * a sentence without a quote is the tutor's own explanation. Passages are picked on this computer,
- * and only they, the recent turns and your open questions go to the model.
+ * a sentence without a quote is the tutor's own explanation. The copy open is sent whole while it fits
+ * (RT1); a longer one as its map and the parts asked about, picked on this computer. With them go the
+ * recent turns and your open questions.
  */
 export function SpaceTutor({
   slug,
@@ -61,8 +62,8 @@ export function SpaceTutor({
 }: {
   slug: string;
   request: TutorRequest | null;
-  /** The document open beside the tutor: a kept reply with no quote of its own is filed under it. */
-  current: { sourceId: number; title: string } | null;
+  /** The document open beside the tutor: a kept reply with no quote of its own is filed under it. `block`: the block at the top of the view, which the tutor is told (RT1). */
+  current: { sourceId: number; title: string; block: number | null } | null;
   onRead: (sourceId: number, passage?: string) => void;
   /** A reply was kept in the notebook. */
   onKept: () => void;
@@ -71,6 +72,8 @@ export function SpaceTutor({
   onOpenGoal: (slug: string) => void;
 }) {
   const [view, setView] = useState<SpaceView | null>(null);
+  /** A question about the document open: its estimate, how the copy is read, and whether it is cached (RT1). */
+  const [ask, setAsk] = useState<SpaceAsk | null>(null);
   const [messages, setMessages] = useState<SpaceMessage[] | null>(null);
   const [question, setQuestion] = useState("");
   /** A passage picked with "Ask the tutor", waiting for its question. */
@@ -98,6 +101,22 @@ export function SpaceTutor({
       live = false;
     };
   }, [slug]);
+  // What a question about the open document costs: again after each turn (the copy may now be cached), and when the cache would have lapsed.
+  const openId = current?.sourceId ?? null;
+  const turns = messages?.length ?? 0;
+  const [lapsed, setLapsed] = useState(0);
+  useEffect(() => {
+    let live = true;
+    api.getSpaceAsk(slug, openId).then((a) => live && setAsk(a)).catch(() => live && setAsk(null));
+    return () => {
+      live = false;
+    };
+  }, [slug, openId, turns, lapsed]);
+  useEffect(() => {
+    if (!ask?.cached) return;
+    const t = setTimeout(() => setLapsed((n) => n + 1), Math.max(0, Date.parse(ask.cached.until) - Date.now()) + 1000);
+    return () => clearTimeout(t);
+  }, [ask?.cached?.until]);
   // A new turn is brought into view; opening the space with a conversation already in it doesn't move the page.
   const shown = useRef(false);
   useEffect(() => {
@@ -116,7 +135,9 @@ export function SpaceTutor({
       setAbout(null);
     }
     try {
-      const added = await api.askSpaceTutor(slug, turn, (s) => setArriving((a) => [...a, s]));
+      // The document open, so the tutor reads it first, and where in it the learner is, when the page knows.
+      const reading = current ? { reading: { sourceId: current.sourceId, ...(current.block === null ? {} : { block: current.block }) } } : {};
+      const added = await api.askSpaceTutor(slug, { ...turn, ...reading }, (s) => setArriving((a) => [...a, s]));
       setMessages((m) => [...(m ?? []), ...added]);
       setArrived(added[added.length - 1]?.id ?? null);
     } catch (e) {
@@ -177,8 +198,10 @@ export function SpaceTutor({
   }
 
   const who = view?.ask;
+  /** What a question costs: about the document open, once known. */
+  const estimate = ask?.estimate ?? who?.estimate ?? null;
   const ready = question.trim().length >= 2 || !!about;
-  const sent = who ? (who.local ? `Passages are picked on this computer, and ${who.model} answers from them here.` : `Passages are picked on this computer. Only those, this conversation and your open questions are sent to ${who.model}.`) : "";
+  const sent = who ? sentNote(who, ask?.reads ?? "parts") : "";
   const empty = messages !== null && messages.length === 0 && !waiting;
   return (
     <div className="panel space-tutor">
@@ -194,7 +217,7 @@ export function SpaceTutor({
                   <button key={q} type="button" className="btn secondary small" disabled={!who} onClick={() => void send({ question: q })}>{q}</button>
                 ))}
               </div>
-              {who?.estimate && <span className="hint">Each of these asks at once: <CostHint estimate={who.estimate} per="question" /></span>}
+              {estimate && <span className="hint">Each of these asks at once: <CostHint estimate={estimate} per="question" /></span>}
             </>
           )}
         </div>
@@ -336,16 +359,45 @@ export function SpaceTutor({
           <div className="tutor-ask-row tutor-foot">
             {/* What a question costs and where the passages go, always in sight. */}
             <span className="hint">
-              {who?.estimate && <CostHint estimate={who.estimate} per="question" />}
-              {who && (who.local ? ` · answered on this computer by ${who.model}` : ` · passages sent to ${who.model}`)}
+              {estimate && <CostHint estimate={estimate} per="question" />}
+              {who && (who.local ? ` · answered on this computer by ${who.model}` : ` · ${ask?.reads === "whole" ? "copy" : "passages"} sent to ${who.model}`)}
             </span>
             {messages && messages.length > 0 && <ConfirmButton className="link" ask="Clear this conversation? Replies you kept stay in your notebook." yes="Clear it" onConfirm={() => void startOver()}>Start over</ConfirmButton>}
           </div>
         )}
       </form>
+      {who && ask && <CopyReads ask={ask} />}
       {empty && sent && <p className="hint">{sent}</p>}
       {view && !who && <p className="hint">Connect a model in Settings to ask.</p>}
     </div>
+  );
+}
+
+/** Where what the tutor reads goes, said once under an empty conversation. */
+function sentNote(who: { model: string; local: boolean }, reads: SpaceAsk["reads"]): string {
+  if (who.local) return reads === "whole" ? `${who.model} answers here, on this computer, from the copy you're reading.` : `Passages are picked on this computer, and ${who.model} answers from them here.`;
+  if (reads === "whole") return `The copy you're reading, this conversation and your open questions are sent to ${who.model}.`;
+  return `Passages are picked on this computer. Only those, this conversation and your open questions are sent to ${who.model}.`;
+}
+
+/** "Copy cached: about 12,300 tokens at the cached price": while the copy is in the model's cache. */
+export function cachedText(cached: SpaceAsk["cached"]): string | null {
+  if (!cached) return null;
+  return `Copy cached: about ${cached.tokens.toLocaleString("en-US")} tokens at the cached price`;
+}
+
+/** The panel's line on what the tutor reads of the document open (RT1), and whether the copy is cached. */
+export function CopyReads({ ask }: { ask: Pick<SpaceAsk, "reads" | "cached"> }) {
+  const whole = ask.reads === "whole";
+  const title = whole
+    ? "Each question sends this copy whole, with its map, and the space's other copies while they fit."
+    : "This copy is too long to send whole: each question sends its map, the section you're reading, the sections you name and the passages your words pick.";
+  const cached = whole ? cachedText(ask.cached) : null;
+  return (
+    <p className="hint copy-reads" title={title}>
+      {whole ? "Reads the whole copy" : "Reads the parts you ask about"}
+      {cached && ` · ${cached}`}
+    </p>
   );
 }
 

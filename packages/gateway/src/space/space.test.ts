@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import { addSource, SourceInputSchema, sourcesFor, sourceTextsFor } from "../library/library.ts";
 import { extractArticle, saveSnapshot, type Fetch } from "../library/reader.ts";
-import type { StreamEvent, Streamer } from "../models/runtime.ts";
+import type { EventUsage, StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
@@ -57,6 +57,10 @@ let replies: unknown[];
 let pieces: number | null;
 let log: string[];
 let testStreamer: Streamer;
+/** Each call's first message as sent, and whether its start was marked as stable (RT1). */
+let contents: { content: unknown; stablePrefix: boolean }[];
+/** The usage the next replies report, when set. */
+let usage: EventUsage | undefined;
 const json = { "content-type": "application/json" };
 const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", headers: json, body: JSON.stringify(body) });
 
@@ -70,11 +74,15 @@ beforeEach(async () => {
   replies = [];
   pieces = null;
   log = [];
+  contents = [];
+  usage = undefined;
   const streamer: Streamer = (testStreamer = {
-    streamSimple: (_model: Model, ctx) =>
+    streamSimple: (_model: Model, ctx, options) =>
       (async function* (): AsyncGenerator<StreamEvent> {
         const content = ctx.messages[0]!.content;
-        prompts.push(typeof content === "string" ? content : "");
+        contents.push({ content, stablePrefix: options?.stablePrefix === true });
+        // The copies sent whole are a block of their own, at the start (RT1).
+        prompts.push(typeof content === "string" ? content : content.map((c) => (c.type === "text" ? c.text : "")).join("\n\n"));
         systems.push(ctx.systemPrompt ?? "");
         if (replies[0] === "__fail__") {
           replies.shift();
@@ -91,7 +99,7 @@ beforeEach(async () => {
             yield { type: "text_delta", delta: text.slice(i, i + pieces) };
           }
         } else yield { type: "text_delta", delta: text };
-        yield { type: "done", reason: "stop" };
+        yield { type: "done", reason: "stop", ...(usage ? { message: { usage } } : {}) };
       })(),
   });
   const fetchPage: Fetch = async (url) => (url.includes("/html/2") ? new Response(SECOND, { headers: { "content-type": "text/html" } }) : url.includes("unreadable") ? new Response("<html><body><div id=app></div></body></html>", { headers: { "content-type": "text/html" } }) : new Response(PAPER, { headers: { "content-type": "text/html" } }));
@@ -662,9 +670,9 @@ describe("research spaces (RS1)", () => {
     const prompt = prompts.at(-1)!;
     expect(prompt).toContain('The learner selected the words "positional encoding" in the document and asks you to explain them simply. They name a concept');
     expect(prompt).toContain("Don't remark on the selection");
-    // The two words aren't offered as a passage to restate; the passages are the document's own, found by the term.
+    // The two words aren't offered as a passage to restate; the passages are the document's own (the whole copy).
     expect(prompt).not.toContain("(the learner selected this one)");
-    expect(prompt).toMatch(/<<<passage 1 — Attention Is Enough, 3 Positional Encoding\n/);
+    expect(prompt).toMatch(/<<<passage 4 — Attention Is Enough, 3 Positional Encoding\n/);
 
     // Asked about with a question of their own: the question stands, with what it is about.
     replies.push({ sentences: [{ text: "Because order matters to meaning.", passage: null, quote: null }] });
@@ -710,7 +718,9 @@ describe("research spaces (RS1)", () => {
     expect(systems[0]).toContain("Stay on what the learner is reading.");
     expect(systems[0]).toContain("this rule comes before the others");
     expect(prompts[0]).toContain("Gist (able to say what it is and why it matters)");
-    expect(prompts[0]).toMatch(/<<<passage 1 — Attention Is Enough, (3 Positional Encoding|4 Results)\n/);
+    // The copy is short: it is sent whole, a section a passage, after its map.
+    expect(prompts[0]).toMatch(/<<<passage 4 — Attention Is Enough, 3 Positional Encoding\n/);
+    expect(prompts[0]).toContain("Section 4: 3 Positional Encoding (about 87 words, passage 4)");
     expect(prompts[0]).not.toContain("The conversation so far");
 
     // A follow-up about a selected passage: the selection is the first passage, and the earlier turns go along.
@@ -718,16 +728,15 @@ describe("research spaces (RS1)", () => {
     const picked = "self-attention paragraph 2: this part of the paper explains self-attention at some length";
     const second = await (await post(`/api/goals/${slug}/space/tutor`, { selection: { sourceId, text: picked }, explain: true })).json();
     expect(second.messages[0]).toMatchObject({ role: "user", text: "Explain this simply.", quote: picked });
-    expect(second.messages[1].sentences).toEqual([{ text: "It means the section is long.", quote: "explains self-attention at some length", sourceId, title: "Attention Is Enough", where: null }]);
-    expect(prompts[1]).toContain("<<<passage 1 (the learner selected this one) — Attention Is Enough\nself-attention paragraph 2");
+    // The words are in the selection and in the section given whole: the section names where they are.
+    expect(second.messages[1].sentences).toEqual([{ text: "It means the section is long.", quote: "explains self-attention at some length", sourceId, title: "Attention Is Enough", where: "2 Self-Attention" }]);
+    expect(prompts[1]).toContain("<<<passage 7 (the learner selected this one) — Attention Is Enough\nself-attention paragraph 2");
     expect(prompts[1]).toContain("The conversation so far:\nLearner: What does it say about positional encoding and results?\nTutor: It explains positional encoding at length. It also reports results. An encoding");
     expect(prompts[1]).toContain("explain the selected passage simply");
 
-    // A question the document has nothing on still gets a turn: the tutor is told so and answers from its own knowledge.
+    // A question the document has nothing on still gets a turn, with the whole copy, and answers from its own knowledge.
     replies.push({ sentences: [{ text: "The document doesn't say; the capital is Ulaanbaatar.", passage: null, quote: null }] });
     const third = await (await post(`/api/goals/${slug}/space/tutor`, { question: "What is the capital of Mongolia?" })).json();
-    expect(prompts[2]).toContain("No passage of the document is close to this question.");
-    // It is shown how the document begins, in case the question is about the whole of it.
     expect(prompts[2]).toContain("<<<passage 1 — Attention Is Enough, Opening\nAbstract opening");
     expect(third.messages[1].sentences[0]).toMatchObject({ quote: null });
     expect((await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).messages).toHaveLength(6);
@@ -792,6 +801,92 @@ describe("research spaces (RS1)", () => {
     // Deleting the space leaves the goal that was started from it.
     store.deleteGoal(store.getGoal(slug).id);
     expect(store.getGoal(startedSlug).statement).toBe("Learn how neural networks are trained");
+  });
+});
+
+describe("the tutor reads the whole copy (RT1)", () => {
+  /** The two blocks of a question's first message: the copies, then the rest. */
+  const blocks = (i: number) => (contents[i]!.content as { type: string; text: string }[]).map((c) => c.text) as [string, string];
+  const tutor = (slug: string, body: unknown) => post(`/api/goals/${slug}/space/tutor`, body).then((r) => r.json());
+  const ask = (slug: string, open?: number) => fetch(`${base}/api/goals/${slug}/space/ask${open ? `?open=${open}` : ""}`).then((r) => r.json());
+
+  it("sends the open copy whole first, with its map, then the space's other copies, the same from one question to the next", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
+    await post(`/api/goals/${slug}/space/material`, { url: "https://papers.test/html/2" });
+    const [first, second] = store.db.all<{ id: number }>("SELECT id FROM library_sources ORDER BY id").map((r) => r.id);
+    replies.push({ sentences: [{ text: "It is about attention.", passage: null, quote: null }] }, { sentences: [{ text: "Results are good.", passage: 5, quote: "this part of the paper explains results at some length" }] });
+    await tutor(slug, { question: "What is this about?", reading: { sourceId: first, block: 0 } });
+    const reply = await tutor(slug, { question: "What does section 5 say?", reading: { sourceId: first, block: 14 } });
+
+    const [copy, rest] = blocks(0);
+    expect(contents.map((c) => c.stablePrefix)).toEqual([true, true]);
+    // The start is the same for both questions; what changes comes after it.
+    expect(blocks(1)[0]).toBe(copy);
+    expect(copy).toMatch(/^What follows is material from the documents/);
+    expect(copy).not.toContain("What is this about?");
+    // Map, then the passages, of the open copy; then the other copy, numbered on.
+    expect(copy.indexOf("Section 5: 4 Results (about 81 words, passage 5)")).toBeLessThan(copy.indexOf("<<<passage 1 — Attention Is Enough, Opening"));
+    expect(copy).toContain('Another document in this space, "Recurrence Revisited", whole');
+    expect(copy).toMatch(/Section 1: 1 Introduction \(about \d+ words, passage 7\)/);
+    expect(copy.indexOf("<<<passage 6 — Attention Is Enough, References")).toBeLessThan(copy.indexOf("<<<passage 7 — Recurrence Revisited, 1 Introduction"));
+    // The rest: the level, the conversation, where the learner is, then the question.
+    expect(rest).toContain("Gist (able to say what it is and why it matters)");
+    expect(blocks(1)[1]).toContain("The conversation so far:\nLearner: What is this about?");
+    expect(blocks(1)[1].indexOf("The conversation so far")).toBeLessThan(blocks(1)[1].indexOf('The learner is reading section 5, "4 Results" (passage 5), of "Attention Is Enough".'));
+    expect(blocks(1)[1].trim().endsWith("What does section 5 say?")).toBe(true);
+    // A quote is checked against the passages sent whole.
+    expect(reply.messages[1].sentences[0]).toMatchObject({ sourceId: first, where: "4 Results" });
+
+    // The other copy open (the page doesn't know where in it the learner is yet): it goes first.
+    replies.push({ sentences: [{ text: "Gates.", passage: null, quote: null }] });
+    await tutor(slug, { question: "What are gated units?", reading: { sourceId: second } });
+    expect(blocks(2)[1]).not.toContain("The learner is reading section");
+    expect(blocks(2)[0]).toMatch(/The document open beside the learner, "Recurrence Revisited", whole/);
+    expect(blocks(2)[0]).toContain('Another document in this space, "Attention Is Enough", whole');
+    expect((await ask(slug, second)).ask).toMatchObject({ reads: "whole", cached: null, model: "ollama/test" });
+  });
+
+  it("a copy too long to send whole gets its map, the section being read and the sections named, and the passages its words pick", async () => {
+    const para = (n: number) => `Paragraph ${n} of a long report about rivers and their sediment, written out at length so that the report is far too long for one question to carry whole. ${"Water moves sand downstream. ".repeat(20)}`;
+    const text = [...Array.from({ length: 60 }, (_, i) => para(i + 1)), "Zebras cross the river at dawn in this paragraph alone."].join("\n\n");
+    const { slug } = await (await post("/api/spaces", { title: "A long report", text })).json();
+    const sourceId = store.db.get<{ id: number }>("SELECT id FROM library_sources")!.id;
+    expect((await ask(slug, sourceId)).ask).toMatchObject({ reads: "parts", cached: null });
+
+    replies.push({ sentences: [{ text: "They cross at dawn.", passage: null, quote: null }] });
+    await tutor(slug, { question: "What does part 2 say about zebras?", reading: { sourceId, block: 30 } });
+    expect(contents[0]!.stablePrefix).toBe(false);
+    const [map, rest] = blocks(0);
+    expect(map).toContain('"A long report", is too long to give whole. Its map:');
+    expect(map).toMatch(/Section 2: Part 2: Paragraph \d+ of a long report/);
+    expect(map).not.toContain("<<<passage");
+    // The section being read is the first passage, then the one named, then those its words pick.
+    const reading = rest.match(/The learner is reading section (\d+), "Part \1:/)!;
+    expect(reading).not.toBeNull();
+    expect(rest).toContain("The passages:");
+    expect(rest).toMatch(new RegExp(`<<<passage 1 — A long report, Part ${reading[1]}:`));
+    expect(rest).toMatch(/<<<passage 2 — A long report, Part 2:/);
+    expect(rest).toContain("Zebras cross the river at dawn");
+    expect(rest.length).toBeLessThan(40_000);
+  });
+
+  it("the estimate counts the copy at the cached price while the model has it cached", async () => {
+    await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" }, usage: { prices: { "ollama/test": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } } } }), home);
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
+    const sourceId = store.db.get<{ id: number }>("SELECT id FROM library_sources")!.id;
+    const before = (await ask(slug, sourceId)).ask;
+    expect(before).toMatchObject({ reads: "whole", cached: null });
+    // The space's own page says what a question costs, the same way.
+    expect((await (await fetch(`${base}/api/goals/${slug}/space`)).json()).ask.estimate.costUsd).toEqual(before.estimate.costUsd);
+
+    // A reply that reports most of the copy read from the cache.
+    usage = { input: 2000, output: 100, cacheRead: 5000, cacheWrite: 0 };
+    replies.push({ sentences: [{ text: "Attention.", passage: null, quote: null }] });
+    await tutor(slug, { question: "What is this about?", reading: { sourceId, block: 0 } });
+    const after = (await ask(slug, sourceId)).ask;
+    expect(after.cached.tokens).toBeGreaterThan(500);
+    expect(Date.parse(after.cached.until)).toBeGreaterThan(Date.now());
+    expect(after.estimate.costUsd[1]).toBeLessThan(before.estimate.costUsd[1]);
   });
 });
 

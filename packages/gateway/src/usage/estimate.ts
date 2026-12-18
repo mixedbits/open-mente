@@ -115,6 +115,8 @@ export interface Part {
   extraUntilCalibrated?: number;
   /** All the input tokens of a call that the learner's history says nothing of (one carrying a PDF): used in place of the usual input. */
   wholeInput?: number;
+  /** Input tokens of a call read from the provider's cache, and written to it, when known (a copy sent whole, RT1): used in place of the usual. */
+  cache?: { read: number; write: number };
 }
 
 /** Average tokens per finished call for a job: this model's history, else any model's, else the default. (A call that carried a PDF is left out: the file's pages are counted apart.) */
@@ -168,11 +170,12 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     if (role && ref) models[role] = ref;
     const usual = profileFor(ctx, part.purpose, ref);
     const usualInput = usual.profile.input + (part.extraInput ?? 0) + (usual.calibrated ? 0 : (part.extraUntilCalibrated ?? 0));
-    const profile = { ...usual.profile, input: part.wholeInput ?? usualInput };
+    const profile = { ...usual.profile, input: part.wholeInput ?? usualInput, cacheRead: part.cache?.read ?? usual.profile.cacheRead };
+    const cacheWrite = part.cache?.write ?? 0;
     const c = usual.calibrated;
     calibrated &&= c;
     const spread = c ? SPREAD.calibrated : SPREAD.default;
-    const per = profile.input + profile.output + profile.cacheRead;
+    const per = profile.input + profile.output + profile.cacheRead + cacheWrite;
     const lo = part.calls[0] * multiplier[0] * spread[0];
     const hi = part.calls[1] * multiplier[1] * spread[1];
     tokens = [tokens[0] + per * lo, tokens[1] + per * hi];
@@ -188,7 +191,7 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
       continue;
     }
     if (!price.input && !price.output) free.add(ref);
-    const one = costOf(price, { ...profile, cacheWrite: 0 });
+    const one = costOf(price, { ...profile, cacheWrite });
     cost = [cost[0] + one * lo, cost[1] + one * hi];
   }
   return {
