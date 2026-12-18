@@ -116,6 +116,27 @@ function head(tip: Pt, from: Pt, width: number): string {
   return `M${n(tip[0])} ${n(tip[1])}L${n(left[0])} ${n(left[1])}L${n(right[0])} ${n(right[1])}Z`;
 }
 
+function fillOpacity(fill: Item["style"]["fill"]): number {
+  if (fill === "solid") return 1;
+  if (fill === "tint") return 0.15;
+  return 0.3;
+}
+
+/** The signed turn an arc's path covers: what is past a whole turn isn't drawn. */
+function drawnSpan(from: number, to: number): number {
+  const turn = Math.abs(to - from) % 360;
+  if (to >= from) return turn;
+  return -turn;
+}
+
+/** An arc's label: outside the middle of what is drawn. */
+function arcLabelAt(item: Item, r: number, from: number, to: number): Pt {
+  const span = drawnSpan(from, to);
+  const mid = ((from + span / 2) * Math.PI) / 180;
+  const out = r + item.style.textSize * 0.8;
+  return [out * Math.cos(mid), -out * Math.sin(mid)];
+}
+
 class Painter {
   palette: Palette;
   font: string;
@@ -130,8 +151,10 @@ class Painter {
   strokeAttrs(item: Item, drawable: boolean): string {
     const st = item.style;
     const colour = this.palette[st.stroke];
-    const fillColour = st.fill === "tint" ? colour : st.fill ? this.palette[st.fill] : undefined;
-    const fill = fillColour ? `fill="${fillColour}" fill-opacity="${st.fill === "tint" ? 0.15 : 0.3}"` : `fill="none"`;
+    let fillColour: string | undefined;
+    if (st.fill === "tint" || st.fill === "solid") fillColour = colour;
+    else if (st.fill) fillColour = this.palette[st.fill];
+    const fill = fillColour ? `fill="${fillColour}" fill-opacity="${fillOpacity(st.fill)}"` : `fill="none"`;
     const dash = st.dash === "dashed" ? ` stroke-dasharray="6 4"` : st.dash === "dotted" ? ` stroke-dasharray="1.5 3"` : "";
     const length = drawable && !st.dash ? ` pathLength="1"` : "";
     return `class="sk-d" stroke="${colour}" stroke-width="${n(st.width)}" stroke-linecap="round" stroke-linejoin="round" ${fill}${dash}${length}`;
@@ -206,6 +229,7 @@ class Painter {
   /** Where a line's label goes: above the middle of the line. */
   lineLabelAt(item: Item): Pt | undefined {
     if (item.shape.kind === "link" && item.shape.labelAt) return item.shape.labelAt;
+    if (item.shape.kind === "arc") return arcLabelAt(item, item.shape.r, item.shape.from, item.shape.to);
     const steps = stepsOf(item.shape);
     if (!steps) return undefined;
     const pts = sampleSteps(steps, 6);
@@ -238,10 +262,14 @@ class Painter {
       if (it.hidden || it.shape.kind === "group") continue;
       const b = boxOf(it, byName);
       if (b) boxes.push(b);
-      if (it.label && ("pts" in it.shape || it.shape.kind === "path")) {
+      if (it.label && ("pts" in it.shape || it.shape.kind === "path" || it.shape.kind === "arc")) {
         const at = this.lineLabelAt(it);
         const half = (it.label.length * it.style.textSize * 0.56) / 2;
-        if (at) boxes.push({ x0: at[0] - half, y0: at[1] - it.style.textSize, x1: at[0] + half, y1: at[1] + it.style.textSize });
+        if (at) {
+          const x = it.x + at[0];
+          const y = it.y + at[1];
+          boxes.push({ x0: x - half, y0: y - it.style.textSize, x1: x + half, y1: y + it.style.textSize });
+        }
       }
     }
     return union(boxes)!;

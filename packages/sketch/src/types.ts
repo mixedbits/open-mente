@@ -7,8 +7,8 @@ export type Colour = (typeof COLOURS)[number];
 
 export interface Style {
   stroke: Colour;
-  /** A colour, or `tint`: the stroke's colour, light. */
-  fill?: Colour | "tint";
+  /** A colour, or `tint`: the stroke's colour, light; `solid`: the stroke's colour (a wedge bond). */
+  fill?: Colour | "tint" | "solid";
   width: number;
   dash?: "dashed" | "dotted";
   opacity: number;
