@@ -68,11 +68,16 @@ function round(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
 
-/** `$name` in a word or a label, replaced by what it is bound to. */
-function interpolate(text: string, bindings: Bindings): string {
+/**
+ * `$name` in a word or a label, replaced by what it is bound to. `leftOut`: a def's inputs the line using it left out,
+ * read as nothing in a label (SK11), so a text with only one draws nothing.
+ */
+function interpolate(text: string, bindings: Bindings, leftOut: ReadonlySet<string> = NONE): string {
   return text.replace(/\$([A-Za-z_]\w*)/g, (whole, name: string) => {
     const tok = bindings.get(name);
-    return tok ? textOf(tok) : whole;
+    if (tok) return textOf(tok);
+    if (leftOut.has(name)) return "";
+    return whole;
   });
 }
 
@@ -145,7 +150,7 @@ export function lex(text: string, bindings: Bindings, leftOut?: ReadonlySet<stri
       if (ch === '"' || ch === "“") {
         const end = text.indexOf(ch === "“" ? "”" : '"', i + 1);
         if (end < 0) return "a label's quote isn't closed";
-        tokens.push({ t: "str", v: interpolate(text.slice(i + 1, end), bindings) });
+        tokens.push({ t: "str", v: interpolate(text.slice(i + 1, end), bindings, leftOut) });
         i = end + 1;
         continue;
       }
