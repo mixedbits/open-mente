@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { CopyVersion, SnapshotBlock } from "./api.ts";
+import type { CopyLeftOut, CopyVersion, SnapshotBlock } from "./api.ts";
 
 /**
  * A copy's versions (RT6, D144): one small control by Reader and Original opens the list. Each version shows when it
@@ -27,16 +27,13 @@ export function leftOutLabel(passages: number): string {
   return `Hidden text left out: ${count}`;
 }
 
-/**
- * What the page held but didn't show its readers, left out of the copy (PI1): counted, and opened to be read as plain
- * text. It is never given to the tutor.
- */
-export function LeftOut({ passages }: { passages: string[] }) {
+/** Passages as a list of plain text, under a heading that opens them. */
+function Passages({ summary, hint, passages }: { summary: string; hint: string; passages: string[] }) {
   if (!passages.length) return null;
   return (
     <details className="left-out">
-      <summary>{leftOutLabel(passages.length)}</summary>
-      <p className="hint">The page had this text but didn't show it (hidden text is where instructions for an AI are usually put). It isn't in your copy, and the tutor never reads it.</p>
+      <summary>{summary}</summary>
+      <p className="hint">{hint}</p>
       <ol>
         {passages.map((passage, i) => (
           <li key={i}>{passage}</li>
@@ -46,11 +43,34 @@ export function LeftOut({ passages }: { passages: string[] }) {
   );
 }
 
+/**
+ * What the copy left out of the page (PI1), each opened to be read as plain text, never given to the tutor: the text
+ * the page held but didn't show its readers, counted; and the descriptions of pictures that couldn't be saved.
+ */
+export function LeftOut({ leftOut }: { leftOut: CopyLeftOut }) {
+  return (
+    <>
+      <Passages
+        summary={leftOutLabel(leftOut.hidden.length)}
+        hint="The page had this text but didn't show it (hidden text is where instructions for an AI are usually put). It isn't in your copy, and the tutor never reads it."
+        passages={leftOut.hidden}
+      />
+      <Passages
+        summary="Pictures that couldn't be saved: their descriptions"
+        hint="The page's descriptions of pictures your copy doesn't show. They aren't in your copy, and the tutor never reads them."
+        passages={leftOut.pictures}
+      />
+    </>
+  );
+}
+
+const NOTHING_LEFT_OUT: CopyLeftOut = { hidden: [], pictures: [] };
+
 export function VersionsMenu({
   versions,
   open,
   about,
-  leftOut = [],
+  leftOut = NOTHING_LEFT_OUT,
   busy,
   saveNew,
   onToggle,
@@ -62,7 +82,7 @@ export function VersionsMenu({
   /** What the copy is, for the menu's tooltip: when it was saved, how long, and that highlights use it. */
   about: string;
   /** What the page hid from its readers, left out of the copy (PI1). */
-  leftOut?: string[];
+  leftOut?: CopyLeftOut;
   busy: boolean;
   /** **Save a new copy** from the page, when the copy has a link: the action, as the reader makes it. */
   saveNew: ReactNode;
@@ -91,7 +111,7 @@ export function VersionsMenu({
             ))}
           </ol>
           <p className="hint">{about}</p>
-          <LeftOut passages={leftOut} />
+          <LeftOut leftOut={leftOut} />
           {saveNew}
         </section>
       )}

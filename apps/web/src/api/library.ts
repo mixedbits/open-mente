@@ -98,8 +98,13 @@ export interface Snapshot {
   words: number;
   /** The page itself was saved with it, to be read as it looks (D135). */
   original: boolean;
-  /** Text the page held but didn't show its reader, left out of the copy (PI1): plain text, never given to the tutor. */
-  leftOut?: string[];
+  /** What the copy left out of the page (PI1): plain text, never given to the tutor. */
+  leftOut?: CopyLeftOut;
+}
+/** What a copy left out of its page (PI1): text it hid from its reader, and descriptions of pictures that couldn't be saved. */
+export interface CopyLeftOut {
+  hidden: string[];
+  pictures: string[];
 }
 /** Where the saved page is served from, for its frame. `version`: as for figures. */
 export const originalPageUrl = (sourceId: number, version: string) => `/api/library/${sourceId}/original?v=${encodeURIComponent(version)}`;

@@ -36,22 +36,37 @@ export interface PdfTextItem {
   height: number;
 }
 
-/** Letters smaller than this (in points) can't be read on a page. */
+/** Letters smaller than this (in points), across or up, can't be read on a page. */
 const TINY_POINTS = 1;
+/** Letters squeezed narrower than this (in points, each) can't be read either. */
+const NARROWEST_LETTER = 0.3;
+/** What is kept of each run of unseen text, and how many runs are kept (as the gateway takes them). */
+const MAX_LEFT_OUT = 1000;
+const MAX_LEFT_OUT_RUNS = 500;
 
 /**
  * Whether a piece of a PDF's text isn't seen on its page (PI1): all of it outside the page's box (`view`: its left,
- * bottom, right and top), or letters too small to read. pdf.js doesn't say how a piece is painted, so text drawn
- * invisibly or in the page's own colour can't be told from here.
+ * bottom, right and top), or letters too small to read, along the line (their size there, `hypot(a, b)`), up from it
+ * (their height, `|ad − bc| / hypot(a, b)`) or squeezed together. pdf.js doesn't say how a piece is painted, so text
+ * drawn invisibly or in the page's own colour can't be told from here.
  */
 export function isUnseenPdfText(item: PdfTextItem, view: number[]): boolean {
-  if (!item.str.trim()) return false;
+  const letters = item.str.trim().length;
+  if (!letters) return false;
   const [left, bottom, right, top] = view as [number, number, number, number];
-  const [, , c, d, x, y] = item.transform as [number, number, number, number, number, number];
-  const size = Math.hypot(c, d);
-  if (size < TINY_POINTS) return true;
-  const outside = x + item.width < left || x > right || y + Math.max(item.height, size) < bottom || y > top;
+  const [a, b, c, d, x, y] = item.transform as [number, number, number, number, number, number];
+  const along = Math.hypot(a, b);
+  const height = along ? Math.abs(a * d - b * c) / along : 0;
+  if (along < TINY_POINTS || height < TINY_POINTS) return true;
+  if (Math.abs(item.width) / letters < NARROWEST_LETTER) return true;
+  const outside = x + item.width < left || x > right || y + Math.max(item.height, height) < bottom || y > top;
   return outside;
+}
+
+/** Keeps a run of unseen text, as long and as many as are kept. */
+export function keepLeftOut(leftOut: string[], run: string): void {
+  const text = run.trim();
+  if (text && leftOut.length < MAX_LEFT_OUT_RUNS) leftOut.push(text.slice(0, MAX_LEFT_OUT));
 }
 
 /**
@@ -78,10 +93,11 @@ async function pdfText(data: ArrayBuffer, maxChars: number): Promise<{ text: str
       for (const item of content.items) {
         if (!("str" in item)) continue;
         if (isUnseenPdfText(item, page.view)) {
-          unseen += item.str + (item.hasEOL ? " " : "");
+          // (Bounded: a page can hold any amount of it.)
+          if (unseen.length <= MAX_LEFT_OUT) unseen += item.str + (item.hasEOL ? " " : "");
           continue;
         }
-        if (unseen.trim()) leftOut.push(unseen.trim());
+        keepLeftOut(leftOut, unseen);
         unseen = "";
         line += item.str;
         if (item.hasEOL) {
@@ -90,7 +106,7 @@ async function pdfText(data: ArrayBuffer, maxChars: number): Promise<{ text: str
         }
       }
       if (line.trim()) lines.push(line.trimEnd());
-      if (unseen.trim()) leftOut.push(unseen.trim());
+      keepLeftOut(leftOut, unseen);
       const pageText = lines.join("\n").replace(/[ \t]+\n/g, "\n").trim();
       pages.push(pageText);
       total += pageText.length + 2;

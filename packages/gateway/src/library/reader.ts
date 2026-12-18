@@ -1,7 +1,7 @@
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import { StateError, type Store } from "../state/store.ts";
-import { removeHidden, visibleTex, withoutInvisible, type Page } from "./hidden.ts";
+import { MAX_PASSAGE, MAX_PASSAGES, removeHidden, visibleTex, withoutInvisible, type Page } from "./hidden.ts";
 import { addSource, confirmSource, getSource, SourceInputSchema, type LibrarySource } from "./library.ts";
 import { isTooTangled, makeOriginal, pagePicture, type PageFiles, type SavedFile } from "./original.ts";
 import { download, DownloadError, webUrl, type Download, type Fetch } from "./safe-fetch.ts";
@@ -59,11 +59,16 @@ export interface Snapshot {
   words: number;
   /** Whether the page itself is saved too, as it looked (OV2). */
   original: boolean;
-  /**
-   * Text the page held but didn't show its reader, left out of the copy (PI1): a passage for each hidden part, and the
-   * description of each picture the copy doesn't show. Kept for the learner to read, as plain text; never given to a tutor.
-   */
-  leftOut: string[];
+  /** What was left out of the copy (PI1): kept for the learner to read, as plain text; never given to a tutor. */
+  leftOut: LeftOut;
+}
+
+/** What a copy left out of its page (PI1). */
+export interface LeftOut {
+  /** Text the page held but didn't show its reader: a passage for each hidden part. */
+  hidden: string[];
+  /** The descriptions of pictures the copy couldn't save, so doesn't show. */
+  pictures: string[];
 }
 export type SnapshotInfo = Pick<Snapshot, "site" | "retrievedAt" | "words" | "via">;
 
@@ -273,6 +278,8 @@ export interface Article {
   blocks: Block[];
   /** What the page hid from its reader, left out of the copy (PI1). */
   leftOut?: string[];
+  /** The descriptions of its pictures the copy doesn't show (PI1). */
+  picturesLeftOut?: string[];
 }
 
 /**
@@ -477,7 +484,7 @@ export async function readPage(html: string, url: string, fetchImpl?: Fetch): Pr
   // Both show the article's figures: each is downloaded once.
   const files: PageFiles = new Map();
   const [{ blocks, images, leftOut }, original] = await Promise.all([fetchImages(article.blocks, url, fetchImpl, files), makeOriginal(html, url, fetchImpl, files)]);
-  return { article: { ...article, blocks, leftOut: [...(article.leftOut ?? []), ...leftOut] }, images, original };
+  return { article: { ...article, blocks, picturesLeftOut: capped(leftOut) }, images, original };
 }
 
 /** The page at a link, as it is saved. */
@@ -488,15 +495,30 @@ export async function readLink(url: string, fetchImpl?: Fetch): Promise<ReadPage
 
 type Row = { source_id: number; url: string | null; title: string; byline: string | null; site: string | null; published: string | null; retrieved_at: string; via: "link" | "paste"; blocks: string; words: number; original: number; left_out: string | null };
 
-/** The passages a copy left out, as saved (none for a copy saved before PI1). */
-function leftOutOf(saved: string | null): string[] {
-  if (!saved) return [];
+/** Passages left out, as many and as long as are kept. */
+const capped = (passages: string[]) => passages.slice(0, MAX_PASSAGES).map((p) => p.slice(0, MAX_PASSAGE));
+
+const NOTHING_LEFT_OUT: LeftOut = { hidden: [], pictures: [] };
+
+/** Strings, of a value read back. */
+const stringsIn = (value: unknown): string[] => (Array.isArray(value) ? value.filter((p): p is string => typeof p === "string") : []);
+
+/** What a copy left out, as saved (nothing for a copy saved before PI1). */
+function leftOutOf(saved: string | null): LeftOut {
+  if (!saved) return NOTHING_LEFT_OUT;
   try {
-    const passages: unknown = JSON.parse(saved);
-    return Array.isArray(passages) ? passages.filter((p): p is string => typeof p === "string") : [];
+    const read = JSON.parse(saved) as { hidden?: unknown; pictures?: unknown };
+    return { hidden: stringsIn(read.hidden), pictures: stringsIn(read.pictures) };
   } catch {
-    return [];
+    return NOTHING_LEFT_OUT;
   }
+}
+
+/** What an article left out, to be saved with its copy; null when nothing was. */
+function savedLeftOut(article: Article): string | null {
+  const leftOut: LeftOut = { hidden: capped(article.leftOut ?? []), pictures: capped(article.picturesLeftOut ?? []) };
+  if (!leftOut.hidden.length && !leftOut.pictures.length) return null;
+  return JSON.stringify(leftOut);
 }
 
 const toSnapshot = (r: Row): Snapshot => ({
@@ -557,7 +579,7 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
       via,
       JSON.stringify(blocks),
       words(blocks),
-      article.leftOut?.length ? JSON.stringify(article.leftOut) : null,
+      savedLeftOut(article),
     );
     store.db.run("DELETE FROM snapshot_images WHERE source_id = ?", sourceId);
     // Only the images a kept figure shows (a long article's last figures can be cut with its text).
