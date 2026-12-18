@@ -1,3 +1,5 @@
+import type { Three } from "./three.ts";
+
 /** The shapes of a sketch once read: plain data, drawn by `render.ts` and moved by `timeline.ts`. */
 
 export type Pt = [number, number];
@@ -98,4 +100,6 @@ export interface Scene {
   /** The caption of each step; one entry (empty) when the sketch has no steps. */
   steps: string[];
   problems: Problem[];
+  /** Solids and how they are looked at, when the sketch has any (`three.ts`). */
+  three?: Three;
 }

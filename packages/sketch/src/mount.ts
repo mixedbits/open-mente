@@ -1,6 +1,7 @@
-import { renderSvg, type RenderOptions } from "./render.ts";
+import { FONT, LIGHT, renderSvg, type RenderOptions } from "./render.ts";
 import { cssTransform, plan, type State, type StepPlan } from "./timeline.ts";
 import type { Scene } from "./types.ts";
+import { turnThree } from "./views.ts";
 
 /**
  * A sketch drawn into a page and set moving: the first frame is `renderSvg`'s string, then each step's keyframes
@@ -44,6 +45,9 @@ export function mount(host: Element, scene: Scene, options: MountOptions = {}): 
   let visible = typeof IntersectionObserver !== "function";
   let started = false;
   let disposed = false;
+  const three = scene.three;
+  const palette = { ...LIGHT, ...options.palette };
+  const turning = three && turnThree(host, three, scene.width, scene.height, palette, options.font ?? FONT, reduced, () => visible);
 
   function setStates(states: ReadonlyMap<string, State>): void {
     for (const [name, el] of elements) {
@@ -77,6 +81,7 @@ export function mount(host: Element, scene: Scene, options: MountOptions = {}): 
     stop();
     current = step;
     options.onStep?.(step);
+    turning?.orbit();
     setStates(p.start);
     if (reduced || !p.tracks.length) return setStates(p.end);
     for (const t of p.tracks) {
@@ -134,6 +139,7 @@ export function mount(host: Element, scene: Scene, options: MountOptions = {}): 
     dispose() {
       disposed = true;
       stop();
+      turning?.stop();
       observer?.disconnect();
       host.textContent = "";
     },

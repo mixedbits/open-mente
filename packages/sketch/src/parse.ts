@@ -1,5 +1,6 @@
 import { moveBy, parsePath, textWidth } from "./geometry.ts";
 import { type Bindings, cleanLabel, lex, splitStatements, type Token } from "./lexer.ts";
+import { readThree, THREE_WORDS } from "./three.ts";
 import {
   type Colour,
   COLOURS,
@@ -178,7 +179,7 @@ class Reader {
     if (first === "use") return this.problem("libraries aren't available yet");
     if (first && MOTIONS.has(first)) return this.motionLine(tokens, scope);
     if (first && ARRANGE.has(first)) return this.arrange(tokens, scope);
-    if (first && BESIDE.has(word(tokens[1]) ?? "") && !SHAPES.has(first)) return this.beside(tokens, scope);
+    if (first && BESIDE.has(word(tokens[1]) ?? "") && !SHAPES.has(first) && first !== "views") return this.beside(tokens, scope);
 
     let name: string | undefined;
     let rest = tokens;
@@ -189,6 +190,7 @@ class Reader {
     }
     const kind = word(rest[0]);
     if (rest.some((t) => t.t === "op" && t.v in LINKS)) return this.links(name, rest, scope);
+    if (kind && THREE_WORDS.has(kind)) return readThree(this.scene, kind, rest.slice(1), (m) => this.problem(m));
     if (kind === "group") return this.group(name, rest.slice(1), scope);
     if (kind && this.defs.has(kind)) return this.instance(name, kind, rest.slice(1), scope);
     if (kind && SHAPES.has(kind)) return this.shape(name, kind, rest.slice(1), scope);

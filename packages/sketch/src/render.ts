@@ -1,6 +1,7 @@
 import { type Box, boxOf, sampleSteps, stepsOf, union } from "./geometry.ts";
 import { plan, type State, svgTransform } from "./timeline.ts";
 import type { Colour, Item, PathStep, Pt, Scene } from "./types.ts";
+import { drawThree } from "./views.ts";
 
 /**
  * A scene as an SVG string, built here from numbers and escaped labels only: nothing a writer typed becomes markup.
@@ -29,7 +30,7 @@ export interface RenderOptions {
 }
 
 const PAD = 8;
-const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+export const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 
 export function escapeXml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -251,7 +252,8 @@ class Painter {
     const w = b.x1 - b.x0 + PAD * 2;
     const h = b.y1 - b.y0 + PAD * 2;
     const title = this.scene.title ? `<title>${escapeXml(this.scene.title)}</title>` : "";
-    const body = this.scene.items.map((it) => this.item(it, states.get(it.name))).join("");
+    const three = this.scene.three ? `<g class="sk-3d">${drawThree(this.scene.three, this.scene.width, this.scene.height, this.palette, this.font)}</g>` : "";
+    const body = three + this.scene.items.map((it) => this.item(it, states.get(it.name))).join("");
     // The picture starts at 0 0, so a CSS transform's origin and the SVG's agree.
     return (
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(w)} ${n(h)}" width="${n(w)}" height="${n(h)}" role="img" class="sk">` +
@@ -285,6 +287,8 @@ export function describe(scene: Scene): string {
   if (scene.alt) parts.push(scene.alt + (/[.!?]$/.test(scene.alt) ? "" : "."));
   const links: string[] = [];
   const labels: string[] = [];
+  for (const s of scene.three?.solids ?? []) if (s.label && !labels.includes(s.label)) labels.push(s.label);
+  for (const l of scene.three?.labels ?? []) if (!labels.includes(l.text)) labels.push(l.text);
   for (const it of scene.items) {
     if (it.shape.kind === "link") {
       const a = nameOf(byName.get(it.shape.from), byName);
