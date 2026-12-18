@@ -85,6 +85,27 @@ describe("answering a lesson from a phone (PH1)", () => {
     expect(broken!.figures).toBeUndefined();
   });
 
+  it("sends a question's sketches as their stills, in the sealed reply, with nothing of the text as markup (SK2)", async () => {
+    const block = 'title: A </title><script>alert(1)</script>\nuser = circle "<img src=x onerror=alert(1)>"\napi = rect "API" fill blue\nrow user api\nuser -> api\nstep: Then\nflow user -> api';
+    lesson!.questions = [
+      { key: "item:sk", group: "Practice", prompt: `What happens here?\n\n\`\`\`sketch\n${block}\n\`\`\``, typed: true },
+      { key: "item:none", group: "Practice", prompt: "Look:\n\n```sketch\n%%% nothing here\n```", typed: true },
+    ];
+    const opened = await client((await phone.open("s1")).url).call({ op: "open" });
+    const [sketched, empty] = opened.questions as PhoneQuestion[];
+    expect(sketched!.figures).toHaveLength(1);
+    const still = sketched!.figures![0]!;
+    expect(still).toMatchObject({ block, sketch: true });
+    expect(still.svg).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    expect(still.width).toBeGreaterThan(0);
+    expect(still.alt).toContain("API");
+    // The writer's text is only ever escaped text in it.
+    expect(still.svg).not.toMatch(/<script|<img/i);
+    expect(still.svg).not.toMatch(/<[^>]*\sonerror=/i);
+    expect(still.svg).toContain("&#60;img src=x onerror=alert(1)&#62;");
+    expect(empty!.figures).toBeUndefined();
+  });
+
   it("serves the phone page and its scripts, and nothing else of the app", async () => {
     const { origin, pathname } = client((await phone.open("s1")).url);
     const page = await fetch(`${origin}${pathname}`);

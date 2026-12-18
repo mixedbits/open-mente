@@ -1,4 +1,5 @@
-import { type Box, boxOf, centre, edgePoint, moveBy } from "./geometry.ts";
+import { type Box, boxOf, centre, edgePoint, moveBy, union } from "./geometry.ts";
+import { applyRoute, arrangeGraph, prepareGraphs, type Routed } from "./graph-layout.ts";
 import type { Item, Placement, Pt, Scene } from "./types.ts";
 
 /**
@@ -30,11 +31,13 @@ function boxes(names: string[], byName: Names): { item: Item; box: Box }[] {
   });
 }
 
-/** Shapes with no place given, side by side across the middle of the canvas. */
-function autoRow(scene: Scene, byName: Names): void {
+/** Shapes with no place given, side by side across the middle of the canvas; returns the row's box. */
+function autoRow(scene: Scene, byName: Names): Box | undefined {
   const loose = scene.items.filter((it) => !it.placed && !it.hidden && it.shape.kind !== "link");
-  if (!loose.length) return;
-  arrangeLine(loose.map((it) => it.name), byName, "row", GAP, [scene.width / 2, scene.height / 2]);
+  if (!loose.length) return undefined;
+  const names = loose.map((it) => it.name);
+  arrangeLine(names, byName, "row", GAP, [scene.width / 2, scene.height / 2]);
+  return union(boxes(names, byName).map(({ box }) => box));
 }
 
 /** A row or column: centred on `at` if given, else starting where its first item is. */
@@ -144,6 +147,8 @@ function place(p: Placement, byName: Names, scene: Scene): void {
       return grid(p, byName);
     case "ring":
       return ring(p, byName, scene);
+    case "graph":
+      return;
   }
 }
 
@@ -190,11 +195,20 @@ function square(a: Box, b: Box): Pt[] {
 /** Fills in every position of a parsed scene. */
 export function layout(scene: Scene): Scene {
   const byName: Names = new Map(scene.items.map((it) => [it.name, it]));
-  autoRow(scene, byName);
-  for (const p of scene.placements) place(p, byName, scene);
+  prepareGraphs(scene, byName);
+  // Each layout with no `at` goes under the row of loose shapes and the layouts before it.
+  let above = autoRow(scene, byName);
+  const routes = new Map<string, Routed>();
+  for (const p of scene.placements) {
+    if (p.kind !== "graph") place(p, byName, scene);
+    else {
+      const covered = arrangeGraph(p, scene, byName, above, routes);
+      if (covered) above = union(above ? [above, covered] : [covered]);
+    }
+  }
   for (const it of scene.items) {
     if (it.shape.kind !== "link") continue;
-    it.shape.pts = route(it, byName);
+    if (!applyRoute(it, byName, routes)) it.shape.pts = route(it, byName);
     it.x = 0;
     it.y = 0;
   }

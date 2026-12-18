@@ -1,4 +1,5 @@
 import type { Db } from "../state/db.ts";
+import { SKETCH_HELP_TOKENS } from "../draw/sketch.ts";
 import { estimateCalls, type Estimate, type EstimateContext } from "./estimate.ts";
 import { usageTotals, type UsageTotals } from "./ledger.ts";
 import type { Feature, Purpose } from "./scope.ts";
@@ -88,8 +89,9 @@ export function quickEstimate<T>(work: () => Promise<T>): Promise<T | null> {
 export async function estimateActions(ctx: EstimateContext, secondOpinion?: EstimateContext["config"]): Promise<Record<string, Estimate>> {
   const one = (purpose: Exclude<Purpose, "test">, calls: [number, number] = [1, 1]) => ({ purpose, calls });
   const entries: [string, Parameters<typeof estimateCalls>[1]][] = [
-    // A tutor reply; graded-work questions are also checked, and rewritten (and checked) once if flagged (D26).
-    ["tutor", [one("tutor", [1, 2]), one("integrity", [0, 2])]],
+    // A tutor reply; graded-work questions are also checked, and rewritten (and checked) once if flagged (D26). A
+    // question that asks for a picture carries the sketch help (SK2).
+    ["tutor", [{ ...one("tutor", [1, 2]), mayAddInput: SKETCH_HELP_TOKENS }, one("integrity", [0, 2])]],
     // An answer graded by a model (open answers, writing, tasks, explain-it checks), or its second opinion.
     ["grade", [one("grade")]],
     // Reading a photo of handwritten work sent from the phone.

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Model } from "@openclaw/ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { SKETCH_HELP } from "@openmente/sketch";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import { addSource, SourceInputSchema, sourcesFor, sourceTextsFor } from "../library/library.ts";
 import { extractArticle, saveSnapshot, type Fetch } from "../library/reader.ts";
@@ -881,6 +882,27 @@ describe("the tutor reads the whole copy (RT1)", () => {
     expect(blocks(1)[1]).toContain("No passage of the document is close to this question. If it is about the document as a whole, this is how the document begins:\n<<<passage 1 — A long report, Opening\nParagraph 1 of a long report");
   });
 
+  it("gives the sketch help only with a question that asks for a picture, after the copies, and keeps the sketch drawn (SK2)", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
+    const sketch = 'enc = rect "Encoder"\ndec = rect "Decoder"\nrow enc dec\nenc -> dec';
+    replies.push({ sentences: [{ text: "It is about attention.", passage: null, quote: null }] }, { sentences: [{ text: "Here is the shape of it.", passage: null, quote: null }], sketch });
+    await tutor(slug, { question: "What is this about?" });
+    const drawn = await tutor(slug, { question: "Can you draw how the encoder and decoder connect?" });
+    expect(contents.map((c) => c.stablePrefix)).toEqual([true, true]);
+    // The instructions and the copies are the same for both: only the question's part carries the help.
+    expect(systems[1]).toBe(systems[0]);
+    expect(blocks(1)[0]).toBe(blocks(0)[0]);
+    expect(blocks(0)[1]).not.toContain(SKETCH_HELP);
+    expect(blocks(1)[1]).toContain(SKETCH_HELP);
+    expect(blocks(1)[1]).toContain('the reply also has "sketch"');
+    expect(drawn.messages[1].sketch).toBe(sketch);
+    expect(spaceMessages(store, store.getGoal(slug).id).at(-1)!.sketch).toBe(sketch);
+    // A sketch written with its fence around it is kept as its lines.
+    replies.push({ sentences: [{ text: "Again.", passage: null, quote: null }], sketch: "```sketch\n" + sketch + "\n```" });
+    const fencedReply = await tutor(slug, { question: "Sketch it again" });
+    expect(fencedReply.messages[1].sketch).toBe(sketch);
+  });
+
   it("a prompt the model says is too long is sent once more with the copy's parts", async () => {
     const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
     replies.push("__too_long__", { sentences: [{ text: "It is about attention.", passage: null, quote: null }] });
@@ -896,7 +918,7 @@ describe("the tutor reads the whole copy (RT1)", () => {
 
   it("a question at its longest, with a copy that just fits, stays within a model on this computer's window", async () => {
     const para = (n: number) => `Paragraph ${n} on how rivers carry sediment to the sea, with enough ordinary words to make a real paragraph of a report. ${"Sand settles where the water slows. ".repeat(6)}`;
-    const text = Array.from({ length: 70 }, (_, i) => para(i + 1)).join("\n\n");
+    const text = Array.from({ length: 55 }, (_, i) => para(i + 1)).join("\n\n");
     const { slug } = await (await post("/api/spaces", { title: "Rivers", text })).json();
     // A second document too long to go whole: its passages are picked by the question's words.
     await post(`/api/goals/${slug}/space/material`, { title: "Sediment", text: Array.from({ length: 200 }, (_, i) => `Sediment note ${i}: sediment settles where water slows, and sediment builds deltas over many years of floods.`).join("\n\n") });
@@ -905,8 +927,11 @@ describe("the tutor reads the whole copy (RT1)", () => {
     const sourceId = store.db.get<{ id: number }>("SELECT id FROM library_sources ORDER BY id")!.id;
     const selection = text.slice(text.indexOf("Paragraph 3 "), text.indexOf("Paragraph 3 ") + 3990).trim();
     replies.push({ sentences: [{ text: "Sediment settles.", passage: null, quote: null }] });
-    await tutor(slug, { question: `Where does the sediment settle, and why? ${"Please explain the sediment in detail. ".repeat(11)}`.slice(0, 500), selection: { sourceId, text: selection }, reading: { sourceId, block: 10 } });
+    const question = `Can you draw where the sediment settles, and why? ${"Please explain the sediment in detail. ".repeat(11)}`.slice(0, 500);
+    await tutor(slug, { question, selection: { sourceId, text: selection }, reading: { sourceId, block: 10 } });
     expect(contents[0]!.stablePrefix).toBe(true); // the copy went whole: the case where the window is tightest
+    // The question asks for a picture, so it carries the sketch help too (SK2): what the reserve keeps room for.
+    expect(prompts[0]).toContain(SKETCH_HELP);
     const sent = tokensOf(systems[0]!) + tokensOf(prompts[0]!);
     expect(sent + 3500).toBeLessThanOrEqual(LOCAL_WINDOW);
   });
