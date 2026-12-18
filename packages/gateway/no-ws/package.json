@@ -1,0 +1,12 @@
+{
+  "name": "ws",
+  "version": "8.23.1-none",
+  "private": true,
+  "description": "Stands in for the ws package (D151): the gateway opens no sockets of its own. Importing it works; making a socket or a server throws.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./index.cjs",
+  "exports": {
+    ".": { "import": "./index.mjs", "require": "./index.cjs" }
+  }
+}

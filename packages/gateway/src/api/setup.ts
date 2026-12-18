@@ -10,7 +10,7 @@ import { parseModelRef } from "../models/refs.ts";
 import { streamText, type Streamer } from "../models/runtime.ts";
 import { withUsage } from "../usage/scope.ts";
 import { readJsonBody, sendJson, HttpError } from "./http.ts";
-import { withTypedProviderUrl } from "../net/egress.ts";
+import { withLearnerProviders } from "../net/egress.ts";
 
 export interface SetupDeps {
   streamer: Streamer;
@@ -208,7 +208,10 @@ export async function handleSetup(
   };
   const route = `${req.method} ${path}`;
   if (!Object.hasOwn(routes, route)) return false;
-  await routes[route]!(ctx);
+  // Setup looks for the local servers and lists every provider's models, before any is set up (D151).
+  const { config } = await loadConfigSafe(ctx.home);
+  const builtIns = BUILT_IN_PROVIDERS.map((p) => (resolveProvider(p.id, config.models.providers) ?? p).baseUrl);
+  await withLearnerProviders(req, builtIns, () => routes[route]!(ctx));
   return true;
 }
 
@@ -237,7 +240,7 @@ async function listProviderModels({ home, fetchImpl, req, res }: SetupContext): 
   const takesNoKey = provider.kind === "local" && !provider.keyOptional;
   if (!takesNoKey) key = keyToList(provider, await keyFor(conn, provider, config, home));
   // The address typed may not be saved yet: model calls may reach it for this request (D151).
-  const models = await withTypedProviderUrl(req, provider.baseUrl, () => listModels(provider, key, fetchImpl)).catch(discoveryToHttp);
+  const models = await withLearnerProviders(req, [provider.baseUrl], () => listModels(provider, key, fetchImpl)).catch(discoveryToHttp);
   let kept = false;
   if (models.length > 0) kept = await keepListedConnection(home, provider, conn);
   sendJson(res, 200, { models, kept });
@@ -309,7 +312,7 @@ async function testModel({ deps, home, req, res }: SetupContext): Promise<void> 
   res.on("close", () => abort.abort());
   const started = Date.now();
   try {
-    const result = await withTypedProviderUrl(req, provider.baseUrl, () => withUsage({ purpose: "test" }, () => streamText(
+    const result = await withLearnerProviders(req, [provider.baseUrl], () => withUsage({ purpose: "test" }, () => streamText(
       deps.streamer,
       { provider, modelId: body.model, apiKey },
       { systemPrompt: TEST_PROMPT.systemPrompt, messages: [{ role: "user", content: TEST_PROMPT.question, timestamp: Date.now() }] },

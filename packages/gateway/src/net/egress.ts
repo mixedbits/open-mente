@@ -5,7 +5,8 @@ import { webFetch, type Fetch } from "../library/safe-fetch.ts";
 /**
  * Every request the gateway makes to another computer goes through here (PI4, D151), and each says why:
  *
- * - `model_provider`: a model call, or a provider's list of models, to the hosts of the providers set up;
+ * - `model_provider`: a model call, or a provider's list of models, to the providers set up (as their addresses say:
+ *   a hosted one over https, a local server only once it is set up);
  * - `learner_link`: a page the learner gave (typed, pasted, or saved and read again) and its own files, from the
  *   learner's request only (a route hands down its request: `learnerLinkFetch`);
  * - `art`: the museums' and Wikipedia's APIs and their image hosts;
@@ -55,14 +56,17 @@ export const PRICE_HOSTS: ReadonlySet<string> = new Set(["openrouter.ai"]);
 const MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
-/** Where the providers set up are: read again for every model call, so a change in Settings counts at once. */
-let providerHosts: () => Promise<Iterable<string>> = async () => [];
+/**
+ * The origins model calls may reach (scheme, host and port): read again for every model call, so a change in Settings
+ * counts at once.
+ */
+let providerOrigins: () => Promise<Iterable<string>> = async () => [];
 
 /** This gateway's own address, once it listens (the phone's grading goes through its routes). */
 let gatewayHost: string | null = null;
 
-/** A provider's address the learner typed in Setup and hasn't saved yet, for that request only. */
-const typedProviderHost = new AsyncLocalStorage<string>();
+/** Provider origins a learner's Setup request may reach besides those set up (a typed address, the local servers). */
+const learnerProviderOrigins = new AsyncLocalStorage<string[]>();
 
 function refuse(reason: string, url: URL | null, why: string): never {
   const host = url?.host ?? "(no address)";
@@ -75,34 +79,32 @@ function urlOf(input: string | URL | Request): URL | null {
   return URL.canParse(address) ? new URL(address) : null;
 }
 
+const originOf = (address: string): string | null => (URL.canParse(address) ? new URL(address).origin : null);
+
 const isFixedReason = (reason: unknown): reason is FixedReason =>
   reason === "model_provider" || reason === "art" || reason === "prices" || reason === "phone";
 
-async function allowedHosts(reason: FixedReason): Promise<Set<string>> {
-  if (reason === "art") return new Set(ART_HOSTS);
-  if (reason === "prices") return new Set(PRICE_HOSTS);
-  if (reason === "phone") return new Set(gatewayHost ? [gatewayHost] : []);
-  const hosts = new Set(await providerHosts());
-  const typed = typedProviderHost.getStore();
-  if (typed) hosts.add(typed);
-  return hosts;
+const httpsOrigins = (hosts: ReadonlySet<string>) => [...hosts].map((host) => `https://${host}`);
+
+/** The origins a reason may reach: the art and price hosts over https only, a provider as it was set up. */
+async function allowedOrigins(reason: FixedReason): Promise<Set<string>> {
+  if (reason === "art") return new Set(httpsOrigins(ART_HOSTS));
+  if (reason === "prices") return new Set(httpsOrigins(PRICE_HOSTS));
+  if (reason === "phone") return new Set(gatewayHost ? [`http://${gatewayHost}`] : []);
+  return new Set([...(await providerOrigins()), ...(learnerProviderOrigins.getStore() ?? [])]);
 }
 
-/** The art and price hosts are reached over https only. */
-function protocolAllowed(reason: FixedReason, url: URL): boolean {
-  if (reason === "art" || reason === "prices") return url.protocol === "https:";
-  return url.protocol === "https:" || url.protocol === "http:";
+/** Refused unless the address's origin is one the reason allows (on every redirect too). */
+function checkOrigin(reason: FixedReason, url: URL, origins: Set<string>): void {
+  if (origins.has(url.origin)) return;
+  const hostListed = [...origins].some((origin) => new URL(origin).host === url.host);
+  refuse(reason, url, hostListed ? `${url.protocol} isn't allowed` : "the host isn't on this reason's list");
 }
 
-async function checkRequest(reason: unknown, url: URL | null): Promise<URL> {
-  if (!isFixedReason(reason)) {
-    if (reason === "learner_link") refuse("learner_link", url, "a learner's link is fetched from the learner's own request only");
-    refuse("unnamed", url, "no reason given");
-  }
-  if (!url) refuse(reason, null, "not an address");
-  if (!protocolAllowed(reason, url)) refuse(reason, url, `${url.protocol} isn't allowed`);
-  if (!(await allowedHosts(reason)).has(url.host.toLowerCase())) refuse(reason, url, "the host isn't on this reason's list");
-  return url;
+function checkReason(reason: unknown, url: URL | null): asserts reason is FixedReason {
+  if (isFixedReason(reason)) return;
+  if (reason === "learner_link") refuse("learner_link", url, "a learner's link is fetched from the learner's own request only");
+  refuse("unnamed", url, "no reason given");
 }
 
 function redirectTarget(res: Response, from: URL): URL | null {
@@ -116,16 +118,19 @@ function methodOf(input: string | URL | Request, init: RequestInit | undefined):
 }
 
 /**
- * The request, following redirects only on the same host: a host on the list can't send the gateway to another.
- * A redirect of a request with a body is handed back as it is; one the caller refused (`redirect: "error"`) is refused.
+ * The request, following redirects only on the same host and to an allowed origin (so never from https to http): a
+ * host on the list can't send the gateway to another. A redirect of a request with a body, or one asked for with
+ * `redirect: "manual"`, is handed back as it is; one the caller refused (`redirect: "error"`) is refused.
  */
-async function fetchOnSameHost(reason: FixedReason, input: string | URL | Request, url: URL, init: RequestInit | undefined): Promise<Response> {
+async function fetchOnSameHost(reason: FixedReason, input: string | URL | Request, url: URL, init: RequestInit | undefined, origins: Set<string>): Promise<Response> {
   let at = url;
   let res = await platformFetch(input, { ...init, redirect: "manual" });
+  if (init?.redirect === "manual") return res;
   for (let hop = 0; hop < MAX_REDIRECTS; hop++) {
     const next = redirectTarget(res, at);
     if (!next) return res;
     if (next.host !== at.host) refuse(reason, next, `a redirect from ${at.host} to another host`);
+    checkOrigin(reason, next, origins);
     if (init?.redirect === "error") refuse(reason, next, "a redirect the request didn't allow");
     const method = methodOf(input, init);
     if (method !== "GET" && method !== "HEAD") return res;
@@ -139,8 +144,12 @@ async function fetchOnSameHost(reason: FixedReason, input: string | URL | Reques
 
 /** One request for a reason: refused unless the reason allows its host. */
 export async function gatedFetch(reason: FixedReason, input: string | URL | Request, init?: RequestInit): Promise<Response> {
-  const url = await checkRequest(reason, urlOf(input));
-  return fetchOnSameHost(reason, input, url, init);
+  const url = urlOf(input);
+  checkReason(reason, url);
+  if (!url) refuse(reason, null, "not an address");
+  const origins = await allowedOrigins(reason);
+  checkOrigin(reason, url, origins);
+  return fetchOnSameHost(reason, input, url, init, origins);
 }
 
 /** A fetch for one reason, to hand to code that takes one (the art library, the price list, the phone's grading). */
@@ -149,8 +158,9 @@ export function egressFetch(reason: FixedReason): typeof fetch {
 }
 
 /**
- * The way to fetch a page the learner gave, and that page's own files: only with the learner's request in hand
- * (a route's `req`), so no job a model drives can fetch a page. `transport`: the tests' stand-in for the web.
+ * The way to fetch a page the learner gave, and that page's own files. Called by routes alone, with their own
+ * request (`req`): nothing a model drives (a lesson being built, a reply, a clean-up) has one, so none can fetch a
+ * page. `transport`: the tests' stand-in for the web.
  */
 export function learnerLinkFetch(req: IncomingMessage, transport?: Fetch): Fetch {
   if (!(req instanceof IncomingMessage)) refuse("learner_link", null, "not called from a learner's request");
@@ -166,13 +176,16 @@ export function learnerLinkFetch(req: IncomingMessage, transport?: Fetch): Fetch
 }
 
 /**
- * Runs a Setup request with the provider address the learner typed allowed for model calls, before it is saved
- * (listing a provider's models, trying a model). Only with the learner's request in hand.
+ * Runs a Setup request with these provider addresses allowed for model calls too: one the learner typed and hasn't
+ * saved, or the local servers looked for before any is set up. Only with the learner's request in hand.
  */
-export function withTypedProviderUrl<T>(req: IncomingMessage, baseUrl: string | undefined, run: () => Promise<T>): Promise<T> {
+export function withLearnerProviders<T>(req: IncomingMessage, baseUrls: (string | undefined)[], run: () => Promise<T>): Promise<T> {
   if (!(req instanceof IncomingMessage)) refuse("model_provider", null, "not called from a learner's request");
-  if (!baseUrl || !URL.canParse(baseUrl)) return run();
-  return typedProviderHost.run(new URL(baseUrl).host.toLowerCase(), run);
+  const origins = baseUrls.flatMap((address) => {
+    const origin = address ? originOf(address) : null;
+    return origin ? [origin] : [];
+  });
+  return learnerProviderOrigins.run([...(learnerProviderOrigins.getStore() ?? []), ...origins], run);
 }
 
 /** Where this gateway listens, for the phone's grading through its own routes. */
@@ -189,16 +202,16 @@ class NoWebSocket {
 
 /**
  * Puts the gate in place of `globalThis.fetch` (and `WebSocket`), at startup: from then on a fetch that doesn't name
- * a reason is a model call, and reaches only `hosts()`, the providers' hosts. Returns how to take it away (tests).
+ * a reason is a model call, and reaches only `origins()`, the providers'. Returns how to take it away (tests).
  */
-export function installEgressGate(hosts: () => Promise<Iterable<string>>): () => void {
-  const before = { fetch: globalThis.fetch, WebSocket: globalThis.WebSocket, providerHosts };
-  providerHosts = hosts;
+export function installEgressGate(origins: () => Promise<Iterable<string>>): () => void {
+  const before = { fetch: globalThis.fetch, WebSocket: globalThis.WebSocket, providerOrigins };
+  providerOrigins = origins;
   globalThis.fetch = (input, init) => gatedFetch("model_provider", input, init);
   globalThis.WebSocket = NoWebSocket as unknown as typeof WebSocket;
   return () => {
     globalThis.fetch = before.fetch;
     globalThis.WebSocket = before.WebSocket;
-    providerHosts = before.providerHosts;
+    providerOrigins = before.providerOrigins;
   };
 }

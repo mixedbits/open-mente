@@ -167,15 +167,33 @@ export function resolveProvider(
   return undefined;
 }
 
+/** What says which providers are set up: the config's `models`. */
+export interface ModelsSetUp {
+  primary?: string | undefined;
+  fallbacks?: string[] | undefined;
+  roles?: Partial<Record<string, string | undefined>> | undefined;
+  providers?: Record<string, ProviderOverride> | undefined;
+}
+
+/** The providers a config uses or describes: those its models name, and those it has settings for. */
+function providersSetUp(models: ModelsSetUp): Set<string> {
+  const refs = [models.primary, ...(models.fallbacks ?? []), ...Object.values(models.roles ?? {})];
+  const named = refs.flatMap((ref) => (ref ? [ref.split("/")[0]!] : []));
+  return new Set([...named, ...Object.keys(models.providers ?? {})]);
+}
+
 /**
- * The hosts model calls may go to (D151): every built-in provider's, as overridden, and each custom provider's in the
- * config. Nothing else is reached for a model call.
+ * The origins model calls may reach (D151): the hosted built-in providers', over https as their addresses say; a
+ * local server's (Ollama, LM Studio, oMLX) only once it is set up; each custom provider's, as the learner gave it.
  */
-export function providerHosts(overrides: Record<string, ProviderOverride> = {}): string[] {
-  const ids = new Set([...BUILT_IN_PROVIDERS.map((p) => p.id), ...Object.keys(overrides)]);
+export function providerOrigins(models: ModelsSetUp = {}): string[] {
+  const overrides = models.providers ?? {};
+  const setUp = providersSetUp(models);
+  const hosted = BUILT_IN_PROVIDERS.filter((p) => p.kind !== "local").map((p) => p.id);
+  const ids = new Set([...hosted, ...setUp]);
   return [...ids].flatMap((id) => {
     const provider = resolveProvider(id, overrides);
     if (!provider || !URL.canParse(provider.baseUrl)) return [];
-    return [new URL(provider.baseUrl).host];
+    return [new URL(provider.baseUrl).origin];
   });
 }

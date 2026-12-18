@@ -8,3 +8,8 @@ allowBuilds:
   # Not needed at runtime (version checks / optional setup in @openclaw/ai's deps).
   "@google/genai": false
   protobufjs: false
+
+overrides:
+  # The gateway opens no sockets of its own (D151): `ws` (pulled in by @google/genai, openai and pyodide) is a stand-in
+  # whose sockets and servers refuse to be made.
+  ws: link:./packages/gateway/no-ws

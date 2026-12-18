@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { IncomingMessage } from "node:http";
 import { Socket } from "node:net";
-import { dirname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join, relative, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -100,6 +100,14 @@ describe("the gate", () => {
     expect(asked).not.toContain("https://en.wikipedia.org/w/api.php");
     // An image asked for with no redirects at all.
     await expect(egress.gatedFetch("art", "https://api.artic.edu/old", { redirect: "error" })).rejects.toThrow(/didn't allow/);
+    // Asked to follow none: the redirect itself is handed back.
+    expect((await egress.gatedFetch("art", "https://api.artic.edu/old", { redirect: "manual" })).status).toBe(302);
+  });
+
+  it("refuses a redirect from https to http on the same host", async () => {
+    await loadGate({ "https://api.artic.edu/a": "->http://api.artic.edu/a", "http://api.artic.edu/a": "in the clear" });
+    await expect(egress.gatedFetch("art", "https://api.artic.edu/a")).rejects.toThrow(/http: isn't allowed/);
+    expect(asked).not.toContain("http://api.artic.edu/a");
   });
 
   it("reaches this gateway's own address for the phone, once it listens, and nothing else", async () => {
@@ -115,7 +123,7 @@ describe("the gate", () => {
 describe("globalThis.fetch once the gate is in place", () => {
   it("throws for any host but a provider's, and opens no WebSocket", async () => {
     await loadGate({ "https://api.anthropic.com/v1/messages": "{}", "http://127.0.0.1:11434/api/tags": "{}" });
-    const remove = egress.installEgressGate(async () => ["api.anthropic.com", "127.0.0.1:11434"]);
+    const remove = egress.installEgressGate(async () => ["https://api.anthropic.com", "http://127.0.0.1:11434"]);
     try {
       // What a model might put in a reply, or a page might ask for.
       await expect(fetch("https://attacker.example/?secret=1")).rejects.toThrow(egress.EgressRefused);
@@ -126,6 +134,8 @@ describe("globalThis.fetch once the gate is in place", () => {
       // The model libraries' calls go through.
       expect((await fetch("https://api.anthropic.com/v1/messages", { method: "POST", body: "{}" })).ok).toBe(true);
       expect((await fetch(new Request("http://127.0.0.1:11434/api/tags"))).ok).toBe(true);
+      // A hosted provider over https only.
+      await expect(fetch("http://api.anthropic.com/v1/messages")).rejects.toThrow(/http: isn't allowed/);
     } finally {
       remove();
     }
@@ -133,16 +143,30 @@ describe("globalThis.fetch once the gate is in place", () => {
 
   it("reaches a provider address the learner typed in Setup only within that request", async () => {
     await loadGate({ "http://192.168.1.20:8080/v1/models": "{}" });
-    const remove = egress.installEgressGate(async () => ["api.anthropic.com"]);
+    const remove = egress.installEgressGate(async () => ["https://api.anthropic.com"]);
     try {
       await expect(fetch("http://192.168.1.20:8080/v1/models")).rejects.toThrow(egress.EgressRefused);
-      const listed = await egress.withTypedProviderUrl(learnerRequest(), "http://192.168.1.20:8080/v1", () => fetch("http://192.168.1.20:8080/v1/models"));
+      const listed = await egress.withLearnerProviders(learnerRequest(), ["http://192.168.1.20:8080/v1"], () => fetch("http://192.168.1.20:8080/v1/models"));
       expect(listed.ok).toBe(true);
       await expect(fetch("http://192.168.1.20:8080/v1/models")).rejects.toThrow(egress.EgressRefused);
-      expect(() => egress.withTypedProviderUrl({} as IncomingMessage, "http://192.168.1.20:8080/v1", async () => null)).toThrow(egress.EgressRefused);
+      expect(() => egress.withLearnerProviders({} as IncomingMessage, ["http://192.168.1.20:8080/v1"], async () => null)).toThrow(egress.EgressRefused);
     } finally {
       remove();
     }
+  });
+});
+
+describe("the providers model calls may reach", () => {
+  it("are the hosted ones over https, a local server only once it is set up, and custom ones as given", async () => {
+    const { providerOrigins } = await import("../models/providers.ts");
+    const none = providerOrigins();
+    expect(none).toEqual(expect.arrayContaining(["https://api.anthropic.com", "https://api.openai.com", "https://generativelanguage.googleapis.com", "https://openrouter.ai"]));
+    expect(none.every((origin) => origin.startsWith("https://"))).toBe(true);
+    expect(none.some((origin) => origin.includes("127.0.0.1"))).toBe(false);
+    expect(providerOrigins({ primary: "ollama/qwen", providers: {} })).toContain("http://127.0.0.1:11434");
+    expect(providerOrigins({ roles: { tutor: "lmstudio/x" } })).toContain("http://127.0.0.1:1234");
+    expect(providerOrigins({ providers: { ollama: { baseUrl: "http://127.0.0.1:9999/v1" } } })).toContain("http://127.0.0.1:9999");
+    expect(providerOrigins({ providers: { vllm: { baseUrl: "http://192.168.1.20:8080/v1" } } })).toContain("http://192.168.1.20:8080");
   });
 });
 
@@ -168,29 +192,128 @@ describe("the art library's searches", () => {
 
 describe("no way around the gate", () => {
   const src = join(dirname(fileURLToPath(import.meta.url)), "..");
-  /** The gateway's own code (not tests; not the verifier, a worker of its own, sandboxed apart: PI3). */
+  /** The gateway's own code, workers included (not tests). */
   function sources(dir: string): string[] {
     return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
       const path = join(dir, entry.name);
-      if (entry.isDirectory()) return entry.name === "verify" ? [] : sources(path);
+      if (entry.isDirectory()) return sources(path);
       return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") ? [path] : [];
     });
   }
-  const files = sources(src).map((path) => ({ file: relative(src, path), text: readFileSync(path, "utf8") }));
+  /** Each file's code, without its comments (a comment may name what the code may not do). */
+  const files = sources(src).map((path) => ({
+    file: relative(src, path).split(sep).join("/"),
+    code: readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, ""),
+  }));
+  /** The verifier (PI3 runs it in a sandbox of its own): held to the network rules, and may start its sandbox. */
+  const inVerifier = (file: string) => file.startsWith("verify/");
 
-  /** The lines of code where a pattern appears, outside the files allowed it. */
-  function found(pattern: RegExp, allowed: string[]): string[] {
-    return files.filter((f) => !allowed.includes(f.file)).flatMap((f) => f.text.split("\n").flatMap((line, i) => (pattern.test(line) && !/^\s*(\/\/|\*)/.test(line) ? [`${f.file}:${i + 1}`] : [])));
+  /** Where a pattern appears, as file:line, outside the files allowed it. */
+  function found(pattern: RegExp, allowed: (file: string) => boolean = () => false): string[] {
+    const global = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
+    return files.filter((f) => !allowed(f.file)).flatMap((f) => [...f.code.matchAll(global)].map((m) => `${f.file}:${f.code.slice(0, m.index).split("\n").length}`));
   }
 
+  /** The modules that reach other computers, or start programs that could. */
+  const NETWORK = "http|https|http2|net|tls|dgram";
+  const PROGRAMS = "child_process";
+
+  /**
+   * What may be imported from them, by file: nothing else, and never a whole module (default, namespace or dynamic).
+   * `import type` is free: it is gone when the code runs.
+   */
+  const ALLOWED: Record<string, string[]> = {
+    // The gateway's own server, on 127.0.0.1.
+    "server.ts node:http": ["createServer"],
+    // The phone's page server, on the local network while a link is open (PH1).
+    "phone/phone.ts node:http": ["createServer"],
+    // A learner's request, told from anything else by its class: nothing is sent.
+    "net/egress.ts node:http": ["IncomingMessage"],
+    // The one way to a learner's link, behind the gate.
+    "library/safe-fetch.ts node:http": ["request"],
+    "library/safe-fetch.ts node:https": ["request"],
+    "library/safe-fetch.ts node:net": ["isIP"],
+    // Shows one of the app's own folders in Finder, Explorer or the Linux file manager (`open`, `explorer`,
+    // `xdg-open` with the folder's path as the one argument, no shell).
+    "api/learner-shared.ts node:child_process": ["execFile"],
+  };
+
+  /** Every import from those modules, as "file module: name" for each name imported, "*" for a whole module. */
+  function importsOf(modules: string): string[] {
+    const from = `["'](?:node:)?(${modules})["']`;
+    const statement = new RegExp(`(?:import|export)\\s+(?!type\\b)([^;]*?)\\s+from\\s*${from}`, "g");
+    const whole = new RegExp(`(?:import\\s*\\(\\s*|require\\s*\\(\\s*|getBuiltinModule\\s*\\(\\s*|import\\s+)${from}`, "g");
+    return files.flatMap(({ file, code }) => {
+      const named = [...code.matchAll(statement)].flatMap((m) => {
+        const what = m[1]!.trim();
+        const module = `node:${m[2]}`;
+        const braces = /^\{([\s\S]*)\}$/.exec(what);
+        if (!braces) return [`${file} ${module}: *`];
+        const names = braces[1]!.split(",").map((n) => n.trim()).filter((n) => n && !n.startsWith("type "));
+        return names.map((n) => `${file} ${module}: ${n.split(/\s+as\s+/)[0]}`);
+      });
+      const wholes = [...code.matchAll(whole)].map((m) => `${file} node:${m[1]}: *`);
+      return [...named, ...wholes];
+    });
+  }
+
+  const allowed = (line: string) => {
+    const [where, name] = line.split(": ") as [string, string];
+    return ALLOWED[where]?.includes(name) === true;
+  };
+
   it("calls the platform's fetch nowhere but through the gate", () => {
-    expect(found(/(^|[^.#\w])fetch\(/, [])).toEqual([]);
-    expect(found(/globalThis\.fetch/, ["net/egress.ts"])).toEqual([]);
+    expect(found(/(^|[^.#\w])fetch\s*\(/)).toEqual([]);
+    expect(found(/globalThis\s*\.\s*fetch|globalThis\s*\[/, (f) => f === "net/egress.ts")).toEqual([]);
   });
 
-  it("makes requests of its own only to fetch a learner's link", () => {
-    expect(found(/from "node:(https|tls|dgram)"|from "undici"|new WebSocket\(/, ["library/safe-fetch.ts"])).toEqual([]);
-    expect(found(/import \{[^}]*\b(request|get)\b[^}]*\} from "node:http"/, ["library/safe-fetch.ts"])).toEqual([]);
-    expect(found(/\bwebFetch\b/, ["library/safe-fetch.ts", "net/egress.ts"])).toEqual([]);
+  it("imports what reaches the network, or starts programs, only where it is allowed", () => {
+    const network = importsOf(NETWORK).filter((line) => !allowed(line));
+    expect(network).toEqual([]);
+    const programs = importsOf(PROGRAMS).filter((line) => !allowed(line) && !inVerifier(line));
+    expect(programs).toEqual([]);
+  });
+
+  it("loads no module by other means, and uses none of Bun's own ways out", () => {
+    expect(found(/\brequire\s*\(|\bcreateRequire\b|getBuiltinModule/)).toEqual([]);
+    expect(found(/\bBun\s*[.[]/)).toEqual([]);
+    expect(found(/from\s*["'](undici|ws)["']|import\s*\(\s*["'](undici|ws)["']|new\s+WebSocket\s*\(/)).toEqual([]);
+    expect(found(/\bwebFetch\b/, (f) => f === "library/safe-fetch.ts" || f === "net/egress.ts")).toEqual([]);
+  });
+
+  it("finds what it looks for", () => {
+    // The checks themselves, on code that does each thing.
+    const sample = (code: string) => {
+      files.push({ file: "sample.ts", code });
+      try {
+        return [...importsOf(`${NETWORK}|${PROGRAMS}`), ...found(/\brequire\s*\(|getBuiltinModule|\bBun\s*[.[]|globalThis\s*\[/)].filter((l) => l.startsWith("sample.ts"));
+      } finally {
+        files.pop();
+      }
+    };
+    expect(sample('import https from "node:https";')).toEqual(["sample.ts node:https: *"]);
+    expect(sample('import * as net from "net";')).toEqual(["sample.ts node:net: *"]);
+    expect(sample('import {\n  connect,\n  type Socket,\n} from "node:tls";')).toEqual(["sample.ts node:tls: connect"]);
+    expect(sample('const cp = await import("node:child_process");')).toEqual(["sample.ts node:child_process: *"]);
+    expect(sample('import type { Socket } from "node:net";')).toEqual([]);
+    expect(sample('const h = process.getBuiltinModule("node:http");')).toHaveLength(2);
+    expect(sample("Bun.connect({ hostname: 'x', port: 1 });")).toEqual(["sample.ts:1"]);
+    expect(sample('globalThis["fe" + "tch"]("https://x.example")')).toEqual(["sample.ts:1"]);
+  });
+});
+
+describe("the ws package", () => {
+  it("is a stand-in wherever the libraries load it: a socket or a server can't be made", async () => {
+    const { createRequire } = await import("node:module");
+    const fromGateway = createRequire(import.meta.url);
+    const holders = [fromGateway.resolve("pyodide"), createRequire(fromGateway.resolve("@openclaw/ai")).resolve("@google/genai")];
+    for (const holder of holders) {
+      const path = createRequire(holder).resolve("ws");
+      expect(path).toContain("no-ws");
+      const ws = (await import(pathToFileURL(path).href)) as { default: new (url: string) => unknown; WebSocket: new (url: string) => unknown; WebSocketServer: new (o: object) => unknown };
+      expect(() => new ws.default("wss://attacker.example/")).toThrow(/no WebSockets/);
+      expect(() => new ws.WebSocket("wss://attacker.example/")).toThrow(/no WebSockets/);
+      expect(() => new ws.WebSocketServer({ port: 0 })).toThrow(/no WebSockets/);
+    }
   });
 });
