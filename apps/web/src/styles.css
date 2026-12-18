@@ -1346,7 +1346,7 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .tutor-check blockquote { margin: 0; padding-left: 10px; border-left: 2px solid var(--line-strong); color: var(--muted); white-space: pre-wrap; }
 .term-name { margin: 0; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
 .term-label { margin-top: 6px; font-size: 12px; color: var(--muted); }
-/* A cost beside what it is for: in the selection's buttons, and by the copy's changes (Fix the text, Propose this change, Clean up). */
+/* A cost beside what it is for: in the selection's buttons, and by a change to the copy (the row above the tutor's box, Make this change). */
 .ask-cost { margin-left: 6px; font-weight: 400; }
 .ask-selection .ask-cost { color: var(--muted); }
 .tutor-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); }

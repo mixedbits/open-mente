@@ -96,6 +96,11 @@ export interface TutorCopy {
 const clean = (t: string) => t.replace(/[<>]{3,}/g, " ");
 const flat = (t: string) => clean(t).replace(/\s+/g, " ").trim();
 
+/** Whether a source is one of the space's copies: a change is only made to the copy of the goal it is asked in (RT6). */
+export function isCopyOf(store: Store, goalId: string, sourceId: number): boolean {
+  return copiesOf(store, goalId).some((c) => c.id === sourceId);
+}
+
 /** The space's copies, in the order of its contents. */
 function copiesOf(store: Store, goalId: string): Copy[] {
   const rows = store.db.all<{ id: number; title: string; blocks: string }>(

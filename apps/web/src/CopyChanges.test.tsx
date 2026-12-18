@@ -1,9 +1,9 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { askSpaceTutor, getChangeOffer, makeReplyChange, type ChangeOffer, type ConversationChange, type CopyVersion } from "./api.ts";
+import { askSpaceTutor, getChangeOffer, makeReplyChange, undoReplyChange, type ChangeOffer, type ConversationChange, type CopyVersion } from "./api.ts";
 import { BeforeTip, ChangeMark, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
-import { asksForChange, ChangeCostRow, ChangeResult, withChange } from "./SpaceTutor.tsx";
+import { asksForChange, ChangeCostRow, ChangeResult, pricedNow, withChange } from "./SpaceTutor.tsx";
 import { versionLabel, VersionsMenu, VersionView } from "./Versions.tsx";
 import readerSource from "./Reader.tsx?raw";
 
@@ -120,6 +120,17 @@ describe("a change asked for in the conversation", () => {
     vi.unstubAllGlobals();
   });
 
+  it("makes a change at once only as priced, with an estimate shown for these words; else it is offered", () => {
+    const offer: ChangeOffer = { estimate: { tokens: [100, 200], costUsd: [0.01, 0.02], unpriced: [], free: [], calibrated: false, models: { tutor: "a/m" } } as unknown as ChangeOffer["estimate"], model: "a/m", calls: 1, scope: "the whole copy", tooLong: false };
+    const read = { asked: "remove farsi text", sourceId: 7, at: 12, offer };
+    expect(pricedNow(read, "remove farsi text")).toEqual({ sourceId: 7, at: 12, scope: "the whole copy", calls: 1 });
+    // Read for other words, no estimate worked out, or too long: not at once.
+    expect(pricedNow(read, "remove farsi")).toBeNull();
+    expect(pricedNow({ ...read, offer: { ...offer, estimate: null } }, "remove farsi text")).toBeNull();
+    expect(pricedNow({ ...read, offer: null }, "remove farsi text")).toBeNull();
+    expect(pricedNow({ ...read, offer: { ...offer, tooLong: true } }, "remove farsi text")).toBeNull();
+  });
+
   it("sends a question with whether its cost showed the change, says when the copy is being changed, and Stop aborts it", async () => {
     const sent: { path: string; body: unknown; signal: AbortSignal | null }[] = [];
     vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
@@ -128,16 +139,20 @@ describe("a change asked for in the conversation", () => {
     });
     const stop = new AbortController();
     const changing = vi.fn();
-    await askSpaceTutor("s", { question: "remove farsi text", reading: { sourceId: 7 }, mayChange: true }, () => {}, stop.signal, changing);
-    expect(sent[0]).toMatchObject({ path: "/api/goals/s/space/tutor", body: { question: "remove farsi text", reading: { sourceId: 7 }, mayChange: true, stream: true }, signal: stop.signal });
+    const priced = { sourceId: 7, at: 12, scope: "the whole copy", calls: 1 };
+    await askSpaceTutor("s", { question: "remove farsi text", reading: { sourceId: 7 }, mayChange: priced }, () => {}, stop.signal, changing);
+    expect(sent[0]).toMatchObject({ path: "/api/goals/s/space/tutor", body: { question: "remove farsi text", reading: { sourceId: 7 }, mayChange: priced, stream: true }, signal: stop.signal });
     expect(changing).toHaveBeenCalledTimes(1);
     // A change a reply offered is made on its button, and Stop aborts it too.
     vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
       sent.push({ path, body: JSON.parse(String(init.body)), signal: init.signal ?? null });
       return Response.json({ message: { id: 4 } });
     });
-    await makeReplyChange("s", 4, stop.signal);
-    expect(sent[1]).toMatchObject({ path: "/api/goals/s/space/tutor/4/change", signal: stop.signal });
+    await makeReplyChange("s", 4, priced, stop.signal);
+    expect(sent[1]).toMatchObject({ path: "/api/goals/s/space/tutor/4/change", body: { priced }, signal: stop.signal });
+    // Undo from the conversation is kept with the reply.
+    await undoReplyChange("s", 4);
+    expect(sent[2]).toMatchObject({ path: "/api/goals/s/space/tutor/4/undo" });
     vi.unstubAllGlobals();
   });
 });
@@ -163,7 +178,7 @@ describe("a change made in the conversation", () => {
 
   it("shows what changed in a line, with Undo and Versions, and what was refused folded", () => {
     const handlers = on();
-    const result = ChangeResult({ change: MADE, undone: false, busy: false, ...handlers });
+    const result = ChangeResult({ change: MADE, busy: false, ...handlers });
     const html = renderToStaticMarkup(result);
     expect(html).toContain("<strong>Takes out text in another script from 42 paragraphs; takes out 286 paragraphs</strong>");
     expect(html).toContain("<summary>1 edit refused</summary>");
@@ -180,18 +195,18 @@ describe("a change made in the conversation", () => {
   });
 
   it("says when it was undone, when nothing changed, and when it couldn't be made", () => {
-    const undone = renderToStaticMarkup(<ChangeResult change={MADE} undone busy={false} {...on()} />);
+    const undone = renderToStaticMarkup(<ChangeResult change={{ ...MADE, undone: true }} busy={false} {...on()} />);
     expect(undone).toContain("Undone: Takes out");
     expect(undone).not.toContain(">Undo<");
-    const nothing = renderToStaticMarkup(<ChangeResult change={{ ...MADE, made: { ...MADE.made!, summary: "Nothing in the copy was changed.", version: null, versionId: null } }} undone={false} busy={false} {...on()} />);
+    const nothing = renderToStaticMarkup(<ChangeResult change={{ ...MADE, made: { ...MADE.made!, summary: "Nothing in the copy was changed.", version: null, versionId: null } }} busy={false} {...on()} />);
     expect(nothing).toContain("Nothing in the copy was changed.");
     expect(nothing).not.toContain("<button");
-    const failed = renderToStaticMarkup(<ChangeResult change={{ ...MADE, made: null, error: "The model couldn't be reached to make it. Ask again." }} undone={false} busy={false} {...on()} />);
+    const failed = renderToStaticMarkup(<ChangeResult change={{ ...MADE, made: null, error: "The model couldn't be reached to make it. Ask again." }} busy={false} {...on()} />);
     expect(failed).toContain("Your copy wasn&#x27;t changed: The model couldn&#x27;t be reached");
   });
 
   it("offers one its question's cost didn't show, with its cost, once read", () => {
-    const html = renderToStaticMarkup(<ChangeResult change={{ ...MADE, made: null }} undone={false} busy={false} {...on()} />);
+    const html = renderToStaticMarkup(<ChangeResult change={{ ...MADE, made: null }} busy={false} {...on()} />);
     expect(html).toContain("The tutor can make this change: “remove farsi text”.");
     expect(html).toMatch(/Make this change<span class="ask-cost">≈ …<\/span><\/button>/);
     expect(html).toContain("disabled");

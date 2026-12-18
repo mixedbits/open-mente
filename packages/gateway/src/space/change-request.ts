@@ -88,7 +88,7 @@ const ReplySchema = z.object({
 
 export const REQUEST_SYSTEM = `You change the reader's copy of a document in OpenMente, as the learner asks. The app made the copy from a web page, a PDF or pasted text; the original is kept apart and never changes. The learner may ask for anything about their copy: keep only the text in one language where a translation is set beside it, drop a sidebar or a site's buttons, rebuild a table read as lines, put a section elsewhere, clean up how it was read.
 
-You are given the copy, or the part of it the request concerns, in runs of blocks (a section each), each block with its number and kind, and what the learner asks for. Propose operations on those blocks that do what they ask, as far as the operations below can. The app checks each one and shows the learner what would change; nothing changes until they say so. You never write your own words into the text or change what the author says. When nothing in these blocks is concerned by the request, propose nothing.
+You are given the copy, or the part of it the request concerns, in runs of blocks (a section each), each block with its number and kind, and what the learner asks for. Propose operations on those blocks that do what they ask, as far as the operations below can. The app checks each one, makes those that pass and shows the learner what changed, with Undo. You never write your own words into the text or change what the author says. When nothing in these blocks is concerned by the request, propose nothing.
 
 Reply with one JSON object in a \`\`\`json code block:
 {"reason": "one or two sentences to the learner: what you would change, or that nothing needs it", "ops": [ ... ]}

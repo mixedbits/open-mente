@@ -49,13 +49,13 @@ describe("the change offer read for the words written", () => {
 
   it("isn't started on an estimate for other words than those written", () => {
     // "clean section 2" was priced, then edited to "clean up this copy": the section's price isn't the whole copy's.
-    const last = { asked: "clean section 2", offer: section };
+    const last = { asked: "clean section 2", sourceId: 1, at: null, offer: section };
     expect(offerRead(last, "clean up this copy")).toEqual({ now: false, offer: null });
     expect(offerRead(null, "clean up this copy")).toEqual({ now: false, offer: null });
     // Read for these words: sent on it.
     expect(offerRead(last, "clean section 2")).toEqual({ now: true, offer: section });
     // Read, and none to be had: known, and said.
-    expect(offerRead({ asked: "clean up this copy", offer: null }, "clean up this copy")).toEqual({ now: true, offer: null });
+    expect(offerRead({ asked: "clean up this copy", sourceId: 1, at: null, offer: null }, "clean up this copy")).toEqual({ now: true, offer: null });
   });
 
   it("keeps the last row on screen meanwhile, so the box stays put", () => {

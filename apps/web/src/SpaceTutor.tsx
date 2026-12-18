@@ -4,7 +4,7 @@ import { parseVectors } from "./vectors.ts";
 import { TutorArtworks } from "./TutorArtworks.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { ChangeOffer, ConversationChange, Estimate, SpaceAsk, SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
+import type { ChangeOffer, ConversationChange, Estimate, PricedChange, SpaceAsk, SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
 import { CostHint, costText, modelsText } from "./CostEstimate.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { InlineText } from "./MathText.tsx";
@@ -173,11 +173,9 @@ export function SpaceTutor({
    * What a change asked for here costs (RT3), and the words it was read for: `offer` null when it couldn't be had.
    * A question that may change the copy is only sent on an offer read for its words (see offerRead).
    */
-  const [changeOffer, setChangeOffer] = useState<{ asked: string; offer: ChangeOffer | null } | null>(null);
+  const [changeOffer, setChangeOffer] = useState<ReadOffer | null>(null);
   /** The tutor is making the change its reply carries (RT6), or one a reply offered. */
   const [changingCopy, setChangingCopy] = useState(false);
-  /** Replies whose change was undone here. */
-  const [undone, setUndone] = useState<ReadonlySet<number>>(new Set());
   const [undoing, setUndoing] = useState(false);
   const end = useRef<HTMLDivElement | null>(null);
 
@@ -195,11 +193,14 @@ export function SpaceTutor({
   useEffect(() => {
     if (!current || !asksForChange(asked)) return setChangeOffer(null);
     let live = true;
+    const sourceId = current.sourceId;
     const t = setTimeout(() => {
+      // The place it was read for goes with the change, so it is made where it was priced.
+      const at = readingBlock();
       api
-        .getChangeOffer(current.sourceId, asked, readingBlock())
-        .then((offer) => live && setChangeOffer({ asked, offer }))
-        .catch(() => live && setChangeOffer({ asked, offer: null }));
+        .getChangeOffer(sourceId, asked, at)
+        .then((offer) => live && setChangeOffer({ asked, sourceId, at, offer }))
+        .catch(() => live && setChangeOffer({ asked, sourceId, at, offer: null }));
     }, 400);
     return () => {
       live = false;
@@ -219,7 +220,7 @@ export function SpaceTutor({
     const block = readingBlock();
     return { reading: { sourceId: current.sourceId, ...(block === null ? {} : { block }) } };
   }
-  async function send(turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean; mayChange?: boolean }) {
+  async function send(turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean; mayChange?: PricedChange }) {
     if (waiting || changingCopy) return;
     setError(null);
     setStopped(null);
@@ -286,13 +287,13 @@ export function SpaceTutor({
   }, [request?.seq]);
 
   /** Make the change a reply offered (RT6), its cost shown beside it. The tutor's Stop (TS1) stops it. */
-  async function makeOffered(reply: SpaceMessage) {
+  async function makeOffered(reply: SpaceMessage, priced: PricedChange) {
     if (waiting || changingCopy) return;
     setError(null);
     setChangingCopy(true);
     const signal = replyStop.begin();
     try {
-      const next = await api.makeReplyChange(slug, reply.id, signal);
+      const next = await api.makeReplyChange(slug, reply.id, priced, signal);
       setMessages((all) => (all ?? []).map((x) => (x.id === next.id ? next : x)));
       if (next.change?.made?.version) onCopyChanged();
     } catch (e) {
@@ -302,14 +303,14 @@ export function SpaceTutor({
       setChangingCopy(false);
     }
   }
-  /** Undo a change made here: the copy as it was before it, when it is still the copy the change left. */
+  /** Undo a change made here: the copy as it was before it, when it is still the copy the change left. The reply keeps that it was undone. */
   async function undoChange(reply: SpaceMessage, change: ConversationChange) {
     if (undoing || !change.made?.version) return;
     setUndoing(true);
     setError(null);
     try {
-      await api.undoCopyChange(change.sourceId, change.made.version);
-      setUndone((u) => new Set(u).add(reply.id));
+      const next = await api.undoReplyChange(slug, reply.id);
+      setMessages((all) => (all ?? []).map((x) => (x.id === next.id ? next : x)));
       onCopyChanged();
     } catch (e) {
       setError((e as Error).message);
@@ -380,8 +381,8 @@ export function SpaceTutor({
   const offer = mayAskForChange ? offerWhileTyping(changeOffer?.offer ?? null, asked) : null;
   /** Read for the words written now: only then is its cost shown, and the question sent. */
   const read = offerRead(changeOffer, asked);
-  /** The change is made at once only when its cost was shown with the question's. */
-  const mayChange = mayAskForChange && read.now && !!read.offer?.estimate && !read.offer.tooLong;
+  /** The change is made at once only when its cost was shown with the question's, and as priced then; else it is offered. */
+  const mayChange = mayAskForChange ? pricedNow(changeOffer, asked) : null;
   /** A question that may change the copy waits for its cost to be read for these words. */
   const canSend = !mayAskForChange || read.now;
   const sent = who ? sentNote(who, ask?.reads ?? "parts") : "";
@@ -464,11 +465,10 @@ export function SpaceTutor({
                 {m.change && (
                   <ChangeResult
                     change={m.change}
-                    undone={undone.has(m.id)}
                     busy={busy || undoing}
                     onUndo={() => void undoChange(m, m.change!)}
                     onVersions={onVersions}
-                    onMake={() => void makeOffered(m)}
+                    onMake={(priced) => void makeOffered(m, priced)}
                   />
                 )}
                 <SuggestedGoals
@@ -634,9 +634,28 @@ function OfferCost({ offer, read }: { offer: ChangeOffer | null; read: boolean }
  * exactly these words. The row kept on screen while typing (offerWhileTyping) may be for earlier words: "clean
  * section 2" edited to "clean up this copy" mustn't send the whole copy under the section's price.
  */
-export function offerRead(last: { asked: string; offer: ChangeOffer | null } | null, asked: string): { now: boolean; offer: ChangeOffer | null } {
+export function offerRead(last: ReadOffer | null, asked: string): { now: boolean; offer: ChangeOffer | null } {
   if (!last || last.asked !== asked) return { now: false, offer: null };
   return { now: true, offer: last.offer };
+}
+
+/** A change offer as read: for which words, which copy and where in it. */
+export interface ReadOffer {
+  asked: string;
+  sourceId: number;
+  at: number | null;
+  offer: ChangeOffer | null;
+}
+
+/**
+ * What a change asked in these words was priced as, when its cost was read for them and shown: null when there is no
+ * estimate (it couldn't be worked out, or it is too long), so the change is offered with its cost instead of made.
+ */
+export function pricedNow(last: ReadOffer | null, asked: string): PricedChange | null {
+  if (!last || last.asked !== asked) return null;
+  const offer = last.offer;
+  if (!offer?.estimate || offer.tooLong) return null;
+  return { sourceId: last.sourceId, at: last.at, scope: offer.scope, calls: offer.calls };
 }
 
 /**
@@ -672,8 +691,9 @@ function readingStatus(writing: boolean, changing: boolean): string {
  * A change to the copy under the reply that asked for it (RT6): what it did, in a line, with **Undo** and the copy's
  * **Versions**, and what was refused, folded; or, offered when its cost wasn't shown, **Make this change** with it.
  */
-export function ChangeResult({ change, undone, busy, onUndo, onVersions, onMake }: { change: ConversationChange; undone: boolean; busy: boolean; onUndo: () => void; onVersions: () => void; onMake: () => void }) {
+export function ChangeResult({ change, busy, onUndo, onVersions, onMake }: { change: ConversationChange; busy: boolean; onUndo: () => void; onVersions: () => void; onMake: (priced: PricedChange) => void }) {
   const made = change.made;
+  const undone = change.undone === true;
   if (change.error) return <p className="hint change-result">Your copy wasn't changed: {change.error}</p>;
   if (!made) return <OfferedChange change={change} busy={busy} onMake={onMake} />;
   return (
@@ -701,7 +721,7 @@ export function ChangeResult({ change, undone, busy, onUndo, onVersions, onMake 
 }
 
 /** A change the tutor took the question to ask for, offered with its cost: the question's cost didn't show it. */
-function OfferedChange({ change, busy, onMake }: { change: ConversationChange; busy: boolean; onMake: () => void }) {
+function OfferedChange({ change, busy, onMake }: { change: ConversationChange; busy: boolean; onMake: (priced: PricedChange) => void }) {
   const [offer, setOffer] = useState<{ read: boolean; offer: ChangeOffer | null }>({ read: false, offer: null });
   useEffect(() => {
     let live = true;
@@ -714,10 +734,12 @@ function OfferedChange({ change, busy, onMake }: { change: ConversationChange; b
     };
   }, [change.sourceId, change.request]);
   if (offer.offer?.tooLong) return <p className="hint change-result">Too long to change at once; ask for a section.</p>;
+  // Made as priced here: the gateway refuses it, spending nothing, if what it would read has changed since.
+  const priced = pricedNow(offer.read ? { asked: change.request, sourceId: change.sourceId, at: change.at, offer: offer.offer } : null, change.request);
   return (
     <div className="change-result">
       <span className="hint">The tutor can make this change: “{change.request}”.</span>
-      <button type="button" className="btn secondary small" disabled={busy || !offer.offer?.estimate} onClick={onMake}>
+      <button type="button" className="btn secondary small" disabled={busy || !priced} onClick={() => priced && onMake(priced)}>
         Make this change
         <OfferCost offer={offer.offer} read={offer.read} />
       </button>

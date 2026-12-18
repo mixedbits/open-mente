@@ -65,6 +65,16 @@ export interface ConversationChange {
   } | null;
   /** Why it couldn't be made. */
   error: string | null;
+  /** Undone from the conversation's line. */
+  undone?: boolean;
+}
+/** What a change was priced as when its cost was shown (RT6): the gateway makes it only as priced. */
+export interface PricedChange {
+  sourceId: number;
+  /** The block the estimate was read for. */
+  at: number | null;
+  scope: string;
+  calls: number;
 }
 export interface SpaceMessage {
   id: number;
@@ -163,8 +173,8 @@ export async function askSpaceTutor(
     explain?: boolean;
     /** The document open, and the block of it at the top of the view when known. */
     reading?: { sourceId: number; block?: number };
-    /** The cost shown included a change to the copy (RT6): one the tutor takes the question to ask for is made at once. */
-    mayChange?: boolean;
+    /** The cost shown included a change to the copy, priced as this (RT6): one the tutor takes the question to ask for is made at once. */
+    mayChange?: PricedChange;
   },
   onSentence: (s: TutorSentence) => void,
   /** Stops the reply (Stop pressed): the gateway stops the model, and the change's call too, and keeps nothing. */
@@ -184,9 +194,11 @@ export async function askSpaceTutor(
   if (failed || !messages) throw new ApiError(failed ?? "The tutor's reply was cut off. Ask again.");
   return messages;
 }
-/** Make the change a reply offered (RT6): the reply comes back with what it did. `signal`: Stop. */
-export const makeReplyChange = (slug: string, messageId: number, signal?: AbortSignal) =>
-  send<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/change`, {}, signal).then((r) => r.message);
+/** Make the change a reply offered (RT6), as priced beside it: the reply comes back with what it did. `signal`: Stop. */
+export const makeReplyChange = (slug: string, messageId: number, priced: PricedChange, signal?: AbortSignal) =>
+  send<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/change`, { priced }, signal).then((r) => r.message);
+/** Undo the change a reply made (RT6): the reply comes back marked as undone. */
+export const undoReplyChange = (slug: string, messageId: number) => send<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/undo`, {}).then((r) => r.message);
 /** Explain a tutor reply back and have it checked: the reply comes back with the check on it. */
 export const checkSpaceUnderstanding = (slug: string, messageId: number, explanation: string) =>
   sendAs<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/check`, { explanation }).then((r) => r.message);

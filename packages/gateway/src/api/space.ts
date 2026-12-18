@@ -10,7 +10,7 @@ import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { UnreadableReplyError } from "../session/llm.ts";
-import { askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeOfferedChange, clearSpaceMessages, SELECTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
+import { askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeOfferedChange, undoReplyChange, clearSpaceMessages, SELECTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
 import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
@@ -37,6 +37,9 @@ const NewSpaceSchema = z.union([
 /** A page as the desktop app's window has it (OV5): only its pictures and styles are downloaded. */
 const HandedPageSchema = z.strictObject({ url: z.string().trim().min(1).max(2000), html: z.string().min(1), depth });
 
+/** What a change to the copy was priced as when its cost was shown (RT6): it is made only as priced. */
+const PricedSchema = z.strictObject({ sourceId: z.number().int(), at: z.number().int().min(0).max(1_000_000).nullable(), scope: z.string().max(400), calls: z.number().int().min(1) });
+
 /** A turn with the tutor: a question, a selected passage to ask about, or a passage to have explained simply. */
 const TutorSchema = z
   .strictObject({
@@ -45,8 +48,8 @@ const TutorSchema = z
     explain: z.boolean().optional(),
     /** The document open beside the tutor, and the block of it at the top of the learner's view (RT1). */
     reading: z.strictObject({ sourceId: z.number().int(), block: z.number().int().min(0).max(1_000_000).optional() }).optional(),
-    /** The question's cost shown included a change to the copy (RT6): one the tutor takes it to ask for is made at once. */
-    mayChange: z.boolean().optional(),
+    /** The question's cost shown included a change to the copy, priced as this (RT6): one the tutor takes it to ask for is made at once. */
+    mayChange: PricedSchema.optional(),
     /** Send the reply sentence by sentence as it is written (server-sent events), not whole at the end. */
     stream: z.boolean().optional(),
   })
@@ -78,12 +81,13 @@ type NewSpace = z.infer<typeof NewSpaceSchema> | z.infer<typeof HandedPageSchema
  * would do the work), `POST /api/goals/:id/space/depth`, and `/api/goals/:id/space/tutor` (RN2: the
  * conversation with the tutor beside the document — GET it, POST a question, DELETE to start over), and
  * `GET /api/goals/:id/space/ask?open=<sourceId>` (RT1: what a question about the open document costs, and how it reads it;
- * RT7: and **Sources** on an answer), and `POST /api/goals/:id/space/tutor/:message/sources` (RT7).
+ * RT7: and **Sources** on an answer), and `POST /api/goals/:id/space/tutor/:message/sources` (RT7); a reply's change to
+ * the copy (RT6): `POST …/tutor/:message/change` (made as priced) and `…/undo`.
  * Also `/api/goals/:id/suggested-goals`, for any goal: the goals its tutor suggested that were started.
  */
 export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/tutor|\/goals|\/ask)?$/.exec(path);
-  const check = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/(check|change)$/.exec(path);
+  const check = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/(check|change|undo)$/.exec(path);
   const sources = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/sources$/.exec(path);
   const suggested = /^\/api\/goals\/([A-Za-z0-9-]+)\/suggested-goals$/.exec(path);
   if (path !== "/api/spaces" && !one && !suggested && !check && !sources) return false;
@@ -103,6 +107,10 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
     }
     if (check?.[3] === "change" && method === "POST") {
       await makeReplyChange(ctx, check[1]!, Number(check[2]));
+      return true;
+    }
+    if (check?.[3] === "undo" && method === "POST") {
+      undoReplyChangeRoute(ctx, check[1]!, Number(check[2]));
       return true;
     }
     if (sources && method === "POST") {
@@ -263,12 +271,19 @@ async function checkTutorReply({ deps, store, home, req, res }: SpaceContext, go
  * POST /space/tutor/:message/change — make the change to the copy a reply offered, as its cost was shown beside it
  * (RT6). Closing the request (Stop) aborts its call.
  */
-async function makeReplyChange({ deps, store, home, res }: SpaceContext, goalId: string, messageId: number): Promise<void> {
+async function makeReplyChange({ deps, store, home, req, res }: SpaceContext, goalId: string, messageId: number): Promise<void> {
   const goal = spaceGoal(store, goalId);
+  const { priced } = z.strictObject({ priced: PricedSchema }).parse(await readJsonBody(req));
   const config = await configWithModel(home);
   const abort = abortOnClose(res);
-  const message = await withUsage({ goalId: goal.id }, () => makeOfferedChange({ streamer: deps.streamer, config, signal: abort.signal }, store, goal, messageId));
+  const message = await withUsage({ goalId: goal.id }, () => makeOfferedChange({ streamer: deps.streamer, config, signal: abort.signal }, store, goal, messageId, priced));
   sendJson(res, 200, { message });
+}
+
+/** POST /space/tutor/:message/undo — undo the change a reply made (RT6); the reply keeps that it was undone. */
+function undoReplyChangeRoute({ store, res }: SpaceContext, goalId: string, messageId: number): void {
+  const goal = spaceGoal(store, goalId);
+  sendJson(res, 200, { message: undoReplyChange(store, goal, messageId) });
 }
 
 /** POST /space/tutor/:message/sources { open? } — **Sources** on a tutor answer (RT7): one call, for that answer's quotes. */
@@ -403,7 +418,7 @@ async function askTheTutor(ctx: SpaceContext, goal: Goal): Promise<void> {
   const { deps, store, home, req, res } = ctx;
   const input = TutorSchema.parse(await readJsonBody(req));
   const config = await configWithModel(home);
-  const turnInput = { question: input.question ?? null, selection: input.selection ?? null, explain: input.explain ?? false, reading: input.reading ?? null, mayChange: input.mayChange ?? false };
+  const turnInput = { question: input.question ?? null, selection: input.selection ?? null, explain: input.explain ?? false, reading: input.reading ?? null, mayChange: input.mayChange ?? null };
   if (input.stream) {
     await streamTutorTurn(ctx, goal, config, turnInput);
     return;

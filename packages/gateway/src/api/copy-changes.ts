@@ -140,7 +140,7 @@ function partsAsked(parts: { input: number; output: number }[]) {
 }
 
 /**
- * What **Propose this change** would cost for a request (RT3), by what it is asked of: one call (RT5), or one for each
+ * What a change asked of the tutor would cost (RT6), by what it is asked of: one call (RT5), or one for each
  * part of a copy too long for one, once more if its reply can't be used or is cut off, each with its text in and its
  * possible reply out. `tooLong` when it needs more calls than a request may make. Null when there is no model.
  */
