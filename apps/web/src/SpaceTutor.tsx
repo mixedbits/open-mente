@@ -43,6 +43,11 @@ export function asksForChange(question: string): boolean {
   return NAMES_THE_COPY.test(question) && HAS_A_CHANGE.test(question);
 }
 
+/** The id of a reply's element in the conversation: the Sketchbook goes to the reply a sketch was drawn in (SK10). */
+export function replyElementId(messageId: number): string {
+  return `space-reply-${messageId}`;
+}
+
 /** A reply's text as a note keeps it: its sentences, each quote after its sentence, then the sketch it drew (SK2) as its block. */
 export function keptText(reply: SpaceMessage): string {
   const sentences = (reply.sentences ?? []).map((s) => (s.quote ? `${s.text}\n\n“${s.quote}” (${s.title}${s.where ? `, ${s.where}` : ""})` : s.text));
@@ -357,7 +362,7 @@ export function SpaceTutor({
           const sentences = m.sentences ?? [];
           const cited = citedIn(sentences);
           return (
-            <div key={m.id} className={`tutor-reply ${m.id === arrived ? "arrived" : ""}`}>
+            <div key={m.id} id={replyElementId(m.id)} className={`tutor-reply ${m.id === arrived ? "arrived" : ""}`}>
               {m.term && sentences.length > 0 ? (
                 // A few selected words, explained (RN2f): a definition, then where the document uses the term.
                 <div className="term-card">

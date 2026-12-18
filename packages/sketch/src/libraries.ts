@@ -9,10 +9,11 @@ def client $label: rect "$label" round blue
 def server $label: rect "$label" green fill
 def service $label: rect "$label" round teal fill
 def database $label:
-  ellipse 26 6 at (0, -10) orange fill
-  line (-26, -10) (-26, 10) orange
-  line (26, -10) (26, 10) orange
-  path "M -26 10 Q 0 22 26 10" orange
+  let $w = {max(26, min(len($label), 80) * 2.6 + 6)}
+  ellipse $w 6 at (0, -10) orange fill
+  line (-$w, -10) (-$w, 10) orange
+  line ($w, -10) ($w, 10) orange
+  path "M -$w 10 Q 0 22 $w 10" orange
   text "$label" at (0, 4) small
 def queue $label: rect "$label" purple bold
 def cache $label: rect "$label" red round dashed
@@ -22,7 +23,10 @@ def user $label:
   path "M -9 3 Q -9 -5 0 -5 Q 9 -5 9 3 Z"
   text "$label" at (0, 12) small
 def cloud $label:
-  path "M -20 10 C -32 10 -32 -4 -20 -3 C -20 -14 -4 -16 0 -8 C 4 -16 22 -14 20 -3 C 32 -4 32 10 20 10 Z" gray
+  let $c = {max(20, min(len($label), 80) * 2.6 - 2)}
+  let $o = {$c + 12}
+  let $t = {$c + 2}
+  path "M -$c 10 C -$o 10 -$o -4 -$c -3 C -$c -14 -4 -16 0 -8 C 4 -16 $t -14 $c -3 C $o -4 $o 10 $c 10 Z" gray
   text "$label" at (0, 2) small
 `;
 

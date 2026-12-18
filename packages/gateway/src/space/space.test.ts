@@ -923,6 +923,21 @@ describe("the tutor reads the whole copy (RT1)", () => {
     expect(fencedReply.messages[1].sketch).toBe(sketch);
   });
 
+  it("keeps a sketch it drew in the Sketchbook, which keeps it when the conversation is started over (SK10)", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
+    const sketch = 'title: Encoder and decoder\nenc = rect "Encoder"\ndec = rect "Decoder"\nrow enc dec\nenc -> dec';
+    replies.push({ sentences: [{ text: "Here it is.", passage: null, quote: null }], sketch }, { sentences: [{ text: "This one can't be drawn.", passage: null, quote: null }], sketch: "%%% nothing\n= = =" });
+    const drawn = await tutor(slug, { question: "Draw the encoder and decoder" });
+    await tutor(slug, { question: "Draw it again" });
+    const book = async () => (await (await fetch(`${base}/api/goals/${slug}/sketches`)).json()) as { sketches: { name: string; linked: boolean; from: { kind: string; messageId: number } }[] };
+    const before = await book();
+    expect(before.sketches).toHaveLength(1);
+    expect(before.sketches[0]).toMatchObject({ name: "Encoder and decoder", linked: true, from: { kind: "space", messageId: drawn.messages[1].id } });
+    expect((await fetch(`${base}/api/goals/${slug}/space/tutor`, { method: "DELETE", headers: json, body: "{}" })).status).toBe(200);
+    const after = await book();
+    expect(after.sketches.map((s) => [s.name, s.linked])).toEqual([["Encoder and decoder", false]]);
+  });
+
   it("a prompt the model says is too long is sent once more with the copy's parts", async () => {
     const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
     replies.push("__too_long__", { sentences: [{ text: "It is about attention.", passage: null, quote: null }] });
