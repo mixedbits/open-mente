@@ -1,0 +1,117 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { textToDoc } from "./api/notes.ts";
+import { MathText } from "./MathText.tsx";
+import { GivenSketches, SKETCH_FAILED } from "./SketchFigure.tsx";
+
+const fenced = (lines: string) => "Here it is:\n\n```sketch\n" + lines + "\n```\n\nDone.";
+const shown = (lines: string) => renderToStaticMarkup(<MathText text={fenced(lines)} />);
+
+const STILL = 'title: The sun and the earth\nsun = circle "Sun" fill yellow\nearth = circle "Earth" fill blue\nrow sun earth';
+const STEPS = 'step: The request arrives\napi = rect "API"\ndb = rect "Database"\nrow api db\napi -> db\npulse api\nstep: It is stored\nflow api -> db';
+
+afterEach(() => vi.unstubAllGlobals());
+
+/** The names of every attribute of every tag in some markup; fails when a "<" isn't the start of a well-formed tag. */
+function attributeNames(html: string): string[] {
+  const names: string[] = [];
+  const tags = [...html.matchAll(/<\/?([a-zA-Z][\w:-]*)((?:\s+[\w:-]+(?:="[^"]*")?)*)\s*\/?>/g)];
+  expect(tags.length).toBe((html.match(/</g) ?? []).length);
+  for (const tag of tags) {
+    for (const attr of (tag[2] ?? "").matchAll(/\s+([\w:-]+)(?:="[^"]*")?/g)) names.push(attr[1]!);
+  }
+  return names;
+}
+
+describe("a sketch block in the text (SK2)", () => {
+  it("is drawn as a picture, said in words, with no controls when nothing moves", () => {
+    const html = shown(STILL);
+    expect(html).toContain('<figure class="sketch">');
+    expect(html).toMatch(/<div class="sketch-picture" role="img" aria-label="The sun and the earth\. Labelled: Sun, Earth\.">\s*<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    expect(html).not.toContain("<button");
+    // The block's lines aren't shown as text.
+    expect(html).not.toContain("row sun earth");
+    expect(html).toContain("<p>Done.</p>");
+  });
+
+  it("has Back, Next and Replay for its steps and motion, keyboard buttons, and says which step it is on", () => {
+    const html = shown(STEPS);
+    expect(html).toContain('<button type="button" disabled="">Back</button>');
+    expect(html).toContain("Step 1 of 2");
+    expect(html).toContain('<button type="button">Next</button>');
+    expect(html).toContain('<button type="button">Replay</button>');
+    expect(html).toContain('<figcaption aria-live="polite">The request arrives</figcaption>');
+    // One step that moves: Replay alone.
+    const once = shown('a = circle "A"\nb = circle "B"\nrow a b\nmove a to b');
+    expect(once).toContain(">Replay</button>");
+    expect(once).not.toContain(">Next</button>");
+  });
+
+  it("under reduced motion shows each step as it ends: Back and Next, no Replay", () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce") }));
+    const html = shown(STEPS);
+    expect(html).toContain(">Next</button>");
+    expect(html).not.toContain(">Replay</button>");
+    expect(html).toMatch(/<svg [^>]*>/);
+  });
+
+  it("says in a short line that it couldn't be drawn, without its text", () => {
+    const html = shown("%%% <b>not</b> a sketch\n= = =");
+    expect(html).toContain(SKETCH_FAILED.replace("'", "&#x27;"));
+    expect(html).not.toContain("not</b>");
+    expect(html).not.toContain("%%%");
+    expect(html).not.toContain("<svg");
+  });
+
+  it("puts nothing a writer typed into the page as markup", () => {
+    const hostile = [
+      "title: x</title><script>alert(1)</script>",
+      'alt: "><img src=x onerror=alert(1)>',
+      'a = rect "<img src=x onerror=alert(1)>" fill blue',
+      'b = text "</text><foreignObject><iframe src=javascript:alert(1)>"',
+      'c = circle "\' onmouseover=\'alert(1)"',
+      "d = path \"M 0 0 L 10 0\\\" onload=\\\"alert(1)\"",
+      "row a b c",
+      "step: <script>alert(2)</script>",
+      "pulse a",
+    ].join("\n");
+    const html = shown(hostile);
+    expect(html).toContain("<svg");
+    expect(html).not.toMatch(/<script|<img|<iframe|<foreignObject/i);
+    // Every tag is one of the sketchbook's or the page's own, with no handler and no link among its attributes.
+    const names = attributeNames(html);
+    expect(names.filter((n) => /^on|href|src/i.test(n))).toEqual([]);
+    // The words are there, as text.
+    expect(html).toContain("&lt;script&gt;alert(2)&lt;/script&gt;");
+  });
+
+  it("on the phone is the still the computer drew, or drawn here as it ends; nothing moves", () => {
+    const block = STEPS;
+    const given = new Map([[block, { svg: "<svg xmlns='http://www.w3.org/2000/svg'/>", width: 200, height: 120, alt: "An API and a database." }]]);
+    const html = renderToStaticMarkup(
+      <GivenSketches.Provider value={given}>
+        <MathText text={fenced(block)} />
+      </GivenSketches.Provider>,
+    );
+    expect(html).toContain('<img class="drawing sketch" src="data:image/svg+xml;charset=utf-8,');
+    expect(html).toContain('alt="An API and a database."');
+    expect(html).not.toContain("<button");
+    const drawnHere = renderToStaticMarkup(
+      <GivenSketches.Provider value={new Map()}>
+        <MathText text={fenced(STILL)} />
+      </GivenSketches.Provider>,
+    );
+    expect(drawnHere).toMatch(/<div class="sketch-picture" role="img" aria-label="[^"]+"><svg /);
+    expect(drawnHere).not.toContain("<button");
+  });
+});
+
+describe("a kept reply's sketch (SK2)", () => {
+  it("is kept in the note as its picture, with its words; one with nothing to draw stays as written", () => {
+    const doc = textToDoc(`Look:\n\n\`\`\`sketch\n${STILL}\n\`\`\`\n\n\`\`\`sketch\n%%% nothing\n\`\`\``) as { content: { type: string; attrs?: { src: string; alt: string } }[] };
+    expect(doc.content.map((n) => n.type)).toEqual(["paragraph", "image", "codeBlock"]);
+    const image = doc.content[1]!.attrs!;
+    expect(image.src.startsWith("data:image/svg+xml;charset=utf-8,%3Csvg")).toBe(true);
+    expect(image.alt).toContain("Sun");
+  });
+});

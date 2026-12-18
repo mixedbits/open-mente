@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { loadConfig } from "../config.ts";
+import { sketchHelpFor } from "../draw/sketch.ts";
 import { chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
 import { drawsGeometry } from "../session/subject-fit.ts";
@@ -106,16 +107,20 @@ function quoteNote(body: PracticeAsk): string {
   return "\n\n(The lines starting with > just above are a passage the learner highlighted on the page; this question is about it.)";
 }
 
-/** The one message the tutor is sent: the conversation so far, then the question (with what it quotes, each line after a `>`). */
+/**
+ * The one message the tutor is sent: the conversation so far, then the question (with what it quotes, each line after
+ * a `>`), and the sketch help when the question asks for a picture (SK2).
+ */
 function tutorMessage(body: PracticeAsk): string {
   let question = body.question;
   if (body.quote) {
     const quoted = body.quote.split("\n").map((l) => `> ${l}`).join("\n");
     question = `${body.question}\n\n${quoted}`;
   }
+  const after = `${quoteNote(body)}${sketchHelpFor(body.question)}`;
   const transcript = body.history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
-  if (!transcript) return `${question}${quoteNote(body)}`;
-  return `Conversation so far:\n${transcript}\n\nLearner: ${question}${quoteNote(body)}`;
+  if (!transcript) return `${question}${after}`;
+  return `Conversation so far:\n${transcript}\n\nLearner: ${question}${after}`;
 }
 
 /**

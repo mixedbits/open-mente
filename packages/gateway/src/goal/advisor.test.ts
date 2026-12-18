@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Model } from "@openclaw/ai";
+import { SKETCH_HELP } from "@openmente/sketch";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
@@ -57,6 +58,18 @@ afterEach(async () => {
 });
 
 describe("the advisor (AD1, AD2)", () => {
+  it("is given the sketch help only in a turn that asks for a picture, after the question; its instructions stay the same (SK2)", async () => {
+    replies.push("Tell me more.", "Here it is.");
+    await ask("What should I learn next?");
+    await ask("Can you draw a map of how my goals connect?");
+    expect(prompts[1]!.system).toBe(prompts[0]!.system);
+    expect(prompts[0]!.user).not.toContain(SKETCH_HELP);
+    expect(prompts[1]!.user).toMatch(/Learner: Can you draw a map of how my goals connect\?\n\n\(The learner asks for a picture\./);
+    // What is kept is the question alone.
+    const view = await (await fetch(`${base}/api/advisor`)).json();
+    expect(view.messages[2].text).toBe("Can you draw a map of how my goals connect?");
+  });
+
   it("answers as a tutor does, streamed, told it plans courses and shown the learner's goals; the turn is kept, with what a reply costs", async () => {
     replies.push("What draws you to music, and how much time do you have a week?");
     const { events, reply } = await ask("I'd like to learn something about music");

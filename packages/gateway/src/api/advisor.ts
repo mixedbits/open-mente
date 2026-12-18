@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
+import { SKETCH_HELP_TOKENS, sketchHelpFor } from "../draw/sketch.ts";
 import { ADVISOR_CHARS, ADVISOR_HISTORY, advisorMessages, advisorSystemPrompt, clearAdvisor, keepAdvisorTurn, startAdvisedGoal } from "../goal/advisor.ts";
 import { chainFor, ModelCallError, resolveTarget, streamWithFallback, type Streamer } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
@@ -57,7 +58,7 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
     // What goes with every question: the instructions with the learner's goals, and the recent turns, at about four characters a token.
     const history = learner ? advisorMessages(store, learner.id).slice(-ADVISOR_HISTORY).reduce((n, m) => n + m.text.length, 0) : 0;
     const extraInput = learner ? Math.ceil((advisorSystemPrompt(store, learner).length + history) / 4) : 0;
-    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [{ purpose: "tutor", calls: [1, 1], extraInput }])) : null;
+    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [{ purpose: "tutor", calls: [1, 1], extraInput, mayAddInput: SKETCH_HELP_TOKENS }])) : null;
     sendJson(res, 200, { messages: learner ? advisorMessages(store, learner.id) : [], ask: model ? { estimate, model } : null });
     return true;
   }
@@ -85,7 +86,8 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
         deps.streamer,
         chainFor(config, "tutor"),
         config,
-        { systemPrompt: advisorSystemPrompt(store, learner), messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\nLearner: ` : ""}${question}`, timestamp: Date.now() }] },
+        // A question that asks for a picture carries the sketch help after it (SK2).
+        { systemPrompt: advisorSystemPrompt(store, learner), messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\nLearner: ` : ""}${question}${sketchHelpFor(question)}`, timestamp: Date.now() }] },
         (d) => send("delta", { text: d }),
         resolveTarget,
         { maxTokens: 3000, signal: abort.signal, live: true },

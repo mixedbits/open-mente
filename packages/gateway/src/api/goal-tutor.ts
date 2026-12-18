@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
+import { SKETCH_HELP_TOKENS } from "../draw/sketch.ts";
 import { askGoalTutor, clearGoalMessages, GOAL_TUTOR_CHARS, goalMessages, otherGoalsForTutor, roadmapForTutor, settleProposal } from "../goal/tutor.ts";
 import { chainFor, type Streamer } from "../models/runtime.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
@@ -75,7 +76,7 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     const ids = new Map<string, string>();
     const promptTokens = 1200 + Math.ceil((roadmapForTutor(store, goal).text.length + otherGoalsForTutor(store, goal, ids).length) / 4);
     // One question: the roadmap and the recent turns go with it; a proposed change the roadmap refuses is asked for once more.
-    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [{ purpose: "tutor", calls: [1, 2], extraInput: promptTokens }])) : null;
+    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [{ purpose: "tutor", calls: [1, 2], extraInput: promptTokens, mayAddInput: SKETCH_HELP_TOKENS }])) : null;
     sendJson(res, 200, { messages: goalMessages(store, goal.id), ask: model ? { estimate, model } : null });
     return true;
   }

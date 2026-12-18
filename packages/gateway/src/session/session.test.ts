@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context, Model } from "@openclaw/ai";
+import { SKETCH_HELP } from "@openmente/sketch";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import { UsageLedger } from "../usage/ledger.ts";
@@ -61,6 +62,9 @@ const ITEMS = [1, 2, 3, 4, 5, 6, 7].map((k) => ({
   hints: [],
   difficulty: 1,
 }));
+
+/** The start of the sketch help, as a model call's messages carry it (JSON). */
+const SKETCH_HELP_START = JSON.stringify(SKETCH_HELP.slice(0, 80)).slice(1, -1);
 
 const calls: string[] = [];
 /** What each model call was sent, as JSON. */
@@ -250,6 +254,18 @@ describe("a study session", { timeout: 180_000 }, () => {
     // Asking about a graph from the Graph tab (GC6): the tutor is told the quote is a graph the learner drew.
     await (await post(`/api/sessions/${sessionId}/ask`, { question: "Why do they meet once?", quote: "```graph\ny = x^2\ny = 2x - 1\nfrom -3 to 3\n```", about: "graph" })).text();
     expect(messagesSeen.at(-1)).toContain("a graph the learner drew in the Graph tab");
+    // Only a question that asks for a picture carries the sketch help (SK2): after the question, the instructions as they were.
+    expect(messagesSeen.at(-1)).not.toContain(SKETCH_HELP_START);
+    const lessonSystem = systemsSeen.at(-1);
+    await (await post(`/api/sessions/${sessionId}/ask`, { question: "Can you draw how the inner function feeds the outer one?", quote: "the inner function" })).text();
+    expect(systemsSeen.at(-1)).toBe(lessonSystem);
+    expect(messagesSeen.at(-1)).toContain(SKETCH_HELP_START);
+    expect(messagesSeen.at(-1)).toMatch(/a passage the learner highlighted in this lesson; this question is about it\.\)\\n\\n\(The learner asks for a picture\./);
+    // What is kept of the question is the learner's own words.
+    expect(store.tutorMessages(sessionId).at(-2)!.text).toBe("Can you draw how the inner function feeds the outer one?\n\n> the inner function");
+    // A quoted passage that says "draw" isn't a request for a picture: only the learner's own words are read.
+    await (await post(`/api/sessions/${sessionId}/ask`, { question: "What does this mean?", quote: "Draw the graph of g first." })).text();
+    expect(messagesSeen.at(-1)).not.toContain(SKETCH_HELP_START);
 
     // The tutor beside practice, outside a lesson (PT2): streamed the same way; nothing is kept; a concept of another goal is refused.
     const keptBefore = store.tutorMessages(sessionId).length;
@@ -257,6 +273,11 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect(beside).toContain("event: delta");
     expect(beside).toContain("event: done");
     expect(store.tutorMessages(sessionId).length).toBe(keptBefore);
+    expect(messagesSeen.at(-1)).not.toContain(SKETCH_HELP_START);
+    const practiceSystem = systemsSeen.at(-1);
+    await (await post(`/api/goals/${goalSlug}/practice/ask`, { question: "Visualize the chain rule for me", conceptId: chain })).text();
+    expect(systemsSeen.at(-1)).toBe(practiceSystem);
+    expect(messagesSeen.at(-1)).toContain(SKETCH_HELP_START);
     expect((await post(`/api/goals/${goalSlug}/practice/ask`, { question: "x", conceptId: "no-such-concept" })).status).toBe(404);
     expect((await post(`/api/goals/no-such-goal/practice/ask`, { question: "x" })).status).toBe(404);
 

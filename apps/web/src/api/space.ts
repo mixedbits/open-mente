@@ -61,6 +61,8 @@ export interface SpaceMessage {
   artworks: { artist: string | null; title: string }[];
   /** For a reply: vectors the tutor asked to have drawn under it, as the lines of a block. */
   drawing?: string | null;
+  /** For a reply: a sketch the tutor drew under it when asked for a picture (SK2), as the lines of a block. */
+  sketch?: string | null;
   /** For a reply: the term it defines (a few selected words, explained). Shown as a definition. */
   term: string | null;
   /** The document that term was selected in. */

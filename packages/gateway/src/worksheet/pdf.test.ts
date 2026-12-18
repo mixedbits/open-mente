@@ -185,6 +185,11 @@ describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
     expect(split(figure).questions).not.toContain("polygon");
     expect(split(figure).key).toContain("24");
     expect(split(figure).key).not.toContain("8 cm");
+    // A sketch (SK2): drawn as it ends, and said in words; its lines aren't written out.
+    const sketch = await made({ items: [numeric('What does the API call?\n\n```sketch\napi = rect "Orders API"\ndb = rect "Ledger"\nrow api db\napi -> db\n```', "The ledger")] });
+    expect(split(sketch).questions).toContain("Orders API");
+    expect(split(sketch).questions).not.toContain("row api db");
+    expect(sketch.alts.some((a) => a.includes("Orders API to Ledger"))).toBe(true);
     for (const role of ["H1", "H2", "P", "L", "LI", "Formula", "Figure"]) expect(roles).toContain(role);
   });
 
