@@ -42,6 +42,10 @@ describe("sketch draw", () => {
 
   it("fails only when nothing could be drawn", () => {
     expect(run(["draw"], () => "nonsense here")).toMatchObject({ stdout: "", code: 1 });
+  });
+
+  it("refuses more than one file instead of drawing only the first", () => {
+    expect(run(["draw", "a.sketch", "b.sketch"], () => A_REQUEST)).toMatchObject({ stdout: "", code: 2 });
     expect(run(["draw"], () => "")).toEqual({ stdout: "", stderr: "Nothing could be drawn.\n", code: 1 });
   });
 

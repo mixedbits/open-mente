@@ -34,9 +34,9 @@ function draw(text: string): Outcome {
 
 /** One run of the command, given its arguments (after `sketch`) and a way to read the sketch's text. */
 export function run(args: string[], readText: (source: string | undefined) => string = readSource): Outcome {
-  const [command, source] = args;
-  if (command === "help") return { stdout: `${SKETCH_HELP}\n`, stderr: "", code: 0 };
-  if (command !== "draw") return { stdout: "", stderr: USAGE, code: 2 };
+  const [command, source, ...extra] = args;
+  if (command === "help" && source === undefined) return { stdout: `${SKETCH_HELP}\n`, stderr: "", code: 0 };
+  if (command !== "draw" || extra.length > 0) return { stdout: "", stderr: USAGE, code: 2 };
   let text: string;
   try {
     text = readText(source);

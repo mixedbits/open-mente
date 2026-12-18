@@ -56,7 +56,7 @@ export function galleryFiles(): Map<string, string> {
 
 function writeGallery(): void {
   mkdirSync(GALLERY_DIR, { recursive: true });
-  for (const old of readdirSync(GALLERY_DIR)) rmSync(join(GALLERY_DIR, old));
+  for (const old of readdirSync(GALLERY_DIR)) rmSync(join(GALLERY_DIR, old), { recursive: true });
   for (const [name, content] of galleryFiles()) writeFileSync(join(GALLERY_DIR, name), content);
 }
 

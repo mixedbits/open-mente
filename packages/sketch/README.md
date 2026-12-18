@@ -43,8 +43,8 @@ node packages/sketch/bin/sketch.ts help                  # the whole language
 node packages/sketch/bin/sketch.ts draw request.sketch > request.svg
 ```
 
-`draw` reads a file, or stdin when given `-` or nothing; it prints notes on lines it couldn't read to stderr, and
-exits non-zero only when nothing could be drawn.
+`draw` reads a file, or stdin when given `-` or nothing; it prints notes on lines it couldn't read to stderr. It exits
+1 when nothing could be drawn or the file can't be read, and 2 when the command isn't one of these.
 
 ## The language
 
