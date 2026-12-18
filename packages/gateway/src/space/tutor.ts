@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { asksToDraw, SKETCH_HELP_TOKENS, sketchHelpFor } from "../draw/sketch.ts";
-import { LOST_SKETCH, mentionsPicture, readReplyEnd, sketchInSentence, type ReplyEnd } from "./reply-end.ts";
+import { SKETCH_HELP_TOKENS, sketchHelpFor } from "../draw/sketch.ts";
+import { readReplyEnd, sketchInSentence } from "./reply-end.ts";
 import { namedWorksIn, type NamedWork } from "../session/suggested.ts";
 import { getSnapshot, quoteFrom, quoteInSnapshot, quoteInText } from "../library/reader.ts";
 import { addNote, goalNotebook, KEEP_ANSWER_SCORE, notesPrompt, textDoc, updateNote } from "../notes/notes.ts";
@@ -63,6 +63,8 @@ export interface SpaceMessage {
   drawing: string | null;
   /** For a reply: a sketch the tutor drew under it when asked for a picture (SK2), as the lines of a block. */
   sketch: string | null;
+  /** For a reply: true when it had a sketch that couldn't be read (SK9); shown as a picture that couldn't be drawn. */
+  sketchLost: boolean;
   /** For a reply: the term it defines, when the learner selected a few words and asked to have them explained (D71). Shown as a definition. */
   term: string | null;
   /** The document that term was selected in. */
@@ -93,10 +95,10 @@ export interface SuggestedGoal {
 }
 
 type Row = { id: number; role: "user" | "tutor"; text: string; quote: string | null; data: string | null; created_at: string };
-type Data = { sentences: TutorSentence[]; dropped: number; goals?: SuggestedGoal[]; artworks?: NamedWork[]; drawing?: string; sketch?: string; term?: string; termSourceId?: number; check?: UnderstandingCheck };
+type Data = { sentences: TutorSentence[]; dropped: number; goals?: SuggestedGoal[]; artworks?: NamedWork[]; drawing?: string; sketch?: string; sketchLost?: true; term?: string; termSourceId?: number; check?: UnderstandingCheck };
 const message = (r: Row): SpaceMessage => {
   const data = r.data ? (JSON.parse(r.data) as Data) : null;
-  return { id: r.id, role: r.role, text: r.text, quote: r.quote, sentences: data?.sentences ?? null, dropped: data?.dropped ?? 0, goals: data?.goals ?? [], artworks: data?.artworks ?? [], drawing: data?.drawing ?? null, sketch: data?.sketch ?? null, term: data?.term ?? null, termSourceId: data?.termSourceId ?? null, check: data?.check ?? null, createdAt: r.created_at };
+  return { id: r.id, role: r.role, text: r.text, quote: r.quote, sentences: data?.sentences ?? null, dropped: data?.dropped ?? 0, goals: data?.goals ?? [], artworks: data?.artworks ?? [], drawing: data?.drawing ?? null, sketch: data?.sketch ?? null, sketchLost: data?.sketchLost === true, term: data?.term ?? null, termSourceId: data?.termSourceId ?? null, check: data?.check ?? null, createdAt: r.created_at };
 };
 
 /** The conversation with the tutor in a space, oldest first. */
@@ -427,7 +429,13 @@ export async function askTutor(
   const replySize = `${replyText.length} characters, ${stopReason ?? "no stop reason"}`;
   if (end.readByField) console.debug(`space tutor: the reply's JSON didn't parse whole (${replySize}); its fields were read one at a time`);
   const value = { goals: ReplySchema.shape.goals.parse(end.goals), artworks: namedWorksIn(end.artworks), drawing: ReplySchema.shape.drawing.parse(end.drawing) };
-  const sketch = end.sketch ?? takeSketchFromSentences(sentences) ?? lostSketch(end, sentences, asksToDraw(input.question ?? ""), replySize);
+  // The sketch: from its field, else a block written in a sentence, else the block after the JSON (as asked).
+  let sketch = end.fieldSketch;
+  if (!sketch) sketch = takeSketchFromSentences(sentences);
+  if (!sketch) sketch = end.blockSketch;
+  // One the reply has a sign of but that couldn't be read is shown as a picture that couldn't be drawn.
+  const sketchLost = !sketch && end.sketchProblem !== null;
+  if (sketchLost) console.debug(`space tutor: sketch lost: ${end.sketchProblem} (reply ${replySize})`);
   // Suggested goals: each a short name, no repeats.
   const goals: { title: string; why: string }[] = [];
   for (const g of value.goals ?? []) {
@@ -442,7 +450,7 @@ export async function askTutor(
   // Both turns are kept together, or neither: a question whose answer failed isn't left hanging in the conversation.
   return store.db.tx(() => ({
     asked: add(store, goal.id, "user", question, selection?.text ?? null, null),
-    reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped, ...(goals.length ? { goals } : {}), ...(value.artworks?.length ? { artworks: value.artworks } : {}), ...(value.drawing ? { drawing: value.drawing } : {}), ...(sketch ? { sketch } : {}), ...(term && selection && input.explain ? { term, termSourceId: selection.sourceId } : {}) }),
+    reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped, ...(goals.length ? { goals } : {}), ...(value.artworks?.length ? { artworks: value.artworks } : {}), ...(value.drawing ? { drawing: value.drawing } : {}), ...(sketch ? { sketch } : {}), ...(sketchLost ? { sketchLost: true } : {}), ...(term && selection && input.explain ? { term, termSourceId: selection.sourceId } : {}) }),
   }));
 }
 
@@ -459,20 +467,6 @@ function takeSketchFromSentences(sentences: TutorSentence[]): string | null {
     return found.sketch;
   }
   return null;
-}
-
-/**
- * What is kept when no sketch could be read (SK9): when the reply has a sign of one (a sketch that couldn't be read,
- * or sentences speaking of a picture the learner asked for), the stand-in the app shows as a picture that couldn't be
- * drawn, so the reply doesn't promise one that isn't there; else nothing. Logged by what went wrong and the reply's
- * size, never its words.
- */
-function lostSketch(end: ReplyEnd, sentences: readonly TutorSentence[], askedForPicture: boolean, reply: string): string | null {
-  const promised = askedForPicture && mentionsPicture(sentences);
-  if (!end.sketchProblem && !promised) return null;
-  const why = end.sketchProblem ?? "the reply speaks of a picture but has no sketch";
-  console.debug(`space tutor: sketch lost: ${why} (reply ${reply})`);
-  return LOST_SKETCH;
 }
 
 /** How much of an explanation given back is read. */
