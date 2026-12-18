@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Config } from "../config.ts";
 import type { Block } from "../library/reader.ts";
 import { asksDirectly } from "../models/live.ts";
-import { resolveProvider } from "../models/providers.ts";
+import { BUILT_IN_PROVIDERS, resolveProvider } from "../models/providers.ts";
 import { parseModelRef } from "../models/refs.ts";
 import { chainFor } from "../models/runtime.ts";
 import type { Store } from "../state/store.ts";
@@ -19,15 +19,31 @@ import { sectionsOf } from "./space.ts";
 
 /** Scripts whose characters are about a token each. */
 const ONE_A_TOKEN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/gu;
-/** Scripts counted cautiously, at about two characters a token. */
-const TWO_A_TOKEN = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Devanagari}]/gu;
+/** Scripts tokenizers split finely, counted at about three characters for two tokens: Arabic and Persian, Hebrew, the Indic scripts, Georgian, Armenian and their like. */
+const DENSE = new RegExp(
+  `[${["Arabic", "Syriac", "Thaana", "Hebrew", "Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala", "Georgian", "Armenian", "Ethiopic", "Khmer", "Lao", "Myanmar", "Tibetan"].map((s) => `\\p{Script=${s}}`).join("")}]`,
+  "gu",
+);
+/** Scripts counted at about two characters a token. */
+const TWO_A_TOKEN = /[\p{Script=Cyrillic}\p{Script=Greek}]/gu;
+/** Latin letters with their marks (Vietnamese, Polish), and marks written apart: about three tokens for four characters. */
+const MARKED_LATIN = /(?![\x00-\x7F])[\p{Script=Latin}\p{Script=Inherited}]/gu;
+const ASCII = /[\x00-\x7F]/g;
 
-/** About how many tokens a text is: four characters a token for Latin text (as the app counts everywhere), fewer for other scripts. */
+/**
+ * About how many tokens a text is, counted on the safe side: four characters a token for plain ASCII (as the app counts
+ * everywhere); a character a token for Chinese, Japanese, Korean and Thai; three characters for two tokens for Arabic, Persian, Hebrew,
+ * the Indic scripts and their like; two characters a token for Cyrillic and Greek; three tokens for four marked Latin
+ * letters; and a token for any other character (a script it doesn't know, a sign, an emoji's halves).
+ */
 export function tokensOf(text: string): number {
   const one = text.match(ONE_A_TOKEN)?.length ?? 0;
+  const dense = text.match(DENSE)?.length ?? 0;
   const two = text.match(TWO_A_TOKEN)?.length ?? 0;
-  const rest = text.length - one - two;
-  return Math.ceil(one + two / 2 + rest / 4);
+  const marked = text.match(MARKED_LATIN)?.length ?? 0;
+  const ascii = text.match(ASCII)?.length ?? 0;
+  const other = Math.max(0, text.length - one - dense - two - marked - ascii);
+  return Math.ceil(one + other + (dense * 2) / 3 + two / 2 + (marked * 3) / 4 + ascii / 4);
 }
 
 /**
@@ -228,8 +244,7 @@ export async function copyTokenLimit(config: Config, reserveTokens: number, open
   const ref = chainFor(config, "tutor")[0];
   const parsed = ref ? parseModelRef(ref) : null;
   if (!parsed) return 0;
-  const local = resolveProvider(parsed.provider, config.models.providers)?.kind === "local";
-  const window = local ? LOCAL_WINDOW : HOSTED_WINDOW;
+  const window = tutorIsLocal(config) ? LOCAL_WINDOW : HOSTED_WINDOW;
   let limit = Math.max(0, Math.min(Math.floor(window * WINDOW_SHARE), window - reserveTokens));
   const budget = config.usage.monthlyBudgetUsd;
   if (budget !== undefined) {
@@ -237,6 +252,31 @@ export async function copyTokenLimit(config: Config, reserveTokens: number, open
     if (price && price.input > 0) limit = Math.min(limit, Math.floor((budget * BUDGET_SHARE * 1e6) / price.input));
   }
   return limit;
+}
+
+/**
+ * The context window assumed for the tutor's model, in tokens: the app keeps no catalog of models. One on this computer
+ * is often set up with 16,000; a custom OpenAI-compatible endpoint may serve anything, so it is taken as small (32,000);
+ * every model Anthropic serves reads 200,000; any other hosted model is taken as reading 128,000.
+ */
+export function tutorWindow(config: Config): number {
+  const ref = chainFor(config, "tutor")[0];
+  const parsed = ref ? parseModelRef(ref) : null;
+  const provider = parsed ? resolveProvider(parsed.provider, config.models.providers) : undefined;
+  if (!provider) return CUSTOM_WINDOW;
+  if (provider.kind === "local") return LOCAL_WINDOW;
+  const builtIn = BUILT_IN_PROVIDERS.find((p) => p.id === provider.id);
+  if (!builtIn || builtIn.baseUrl !== provider.baseUrl) return CUSTOM_WINDOW;
+  if (provider.id === "anthropic") return 200_000;
+  return 128_000;
+}
+const CUSTOM_WINDOW = 32_000;
+
+/** Whether the tutor's model runs on this computer, where the window is assumed far smaller. */
+export function tutorIsLocal(config: Config): boolean {
+  const ref = chainFor(config, "tutor")[0];
+  const parsed = ref ? parseModelRef(ref) : null;
+  return !!parsed && resolveProvider(parsed.provider, config.models.providers)?.kind === "local";
 }
 
 /** Whether a model is sent the start of the prompt with a cache breakpoint of its own (Claude, asked directly), so its first question writes the cache. */

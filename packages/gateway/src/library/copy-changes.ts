@@ -331,7 +331,7 @@ function isBetweenSentences(text: string, from: number, run: string): boolean {
 // ---------- the author's own text, taken out whole ----------
 
 /** Why a clean-up asked in general refuses to take out the author's text (RT4). */
-export const PROSE_STAYS = "A clean-up leaves the author's sentences; ask for this in chat to take it out.";
+export const PROSE_STAYS = "A clean-up leaves the author's own text: to take this out, ask for it by name (“take out the paragraph about …”).";
 
 /** Furniture is short: fewer words than this, and no sentence end of its own ("Advertisement", "Share this", "Figure 3"). */
 const FURNITURE_WORDS = 8;

@@ -43,19 +43,30 @@ describe("the parts of a copy a question needs (RT1)", () => {
 });
 
 describe("counting tokens", () => {
-  it("counts Latin text at four characters a token, other scripts more", () => {
+  it("counts plain text at four characters a token, other scripts more, on the safe side", () => {
     expect(tokensOf("a".repeat(400))).toBe(100);
     // Chinese, Japanese, Korean and Thai: about a token a character.
     expect(tokensOf("注意力机制")).toBe(5);
     expect(tokensOf("ひらがなカタカナ")).toBe(8);
     expect(tokensOf("한국어")).toBe(3);
     expect(tokensOf("ภาษาไทย")).toBe(7);
-    // Arabic, Hebrew, Cyrillic, Greek and Devanagari: about two characters a token.
-    expect(tokensOf("مرحبا بكم")).toBe(Math.ceil(8 / 2 + 1 / 4));
+    // Arabic, Persian, Hebrew, the Indic scripts, Georgian and Armenian: three characters for two tokens.
+    expect(tokensOf("مرحبا بكم")).toBe(Math.ceil((8 * 2) / 3 + 1 / 4));
+    expect(tokensOf("سلام دنیا")).toBe(Math.ceil((8 * 2) / 3 + 1 / 4));
+    expect(tokensOf("שלום")).toBe(3);
+    expect(tokensOf("हिंदी")).toBe(4);
+    expect(tokensOf("தமிழ்")).toBe(4);
+    expect(tokensOf("বাংলা")).toBe(4);
+    expect(tokensOf("ქართული")).toBe(5);
+    expect(tokensOf("Հայերեն")).toBe(5);
+    // Cyrillic and Greek: two characters a token.
     expect(tokensOf("привет")).toBe(3);
     expect(tokensOf("ελληνικά")).toBe(4);
-    expect(tokensOf("שלום")).toBe(2);
-    expect(tokensOf("हिंदी")).toBe(3);
+    // Latin with many marks (Vietnamese): about two and a half characters a token.
+    expect(17 / tokensOf("Tiếng Việt có dấu")).toBeLessThanOrEqual(2.5);
+    // What it doesn't know: a token a character.
+    expect(tokensOf("ᚠᚢᚦᚨᚱᚲ")).toBe(6);
+    expect(tokensOf("“—”")).toBe(3);
   });
 });
 
