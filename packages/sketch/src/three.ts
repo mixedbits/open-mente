@@ -141,6 +141,12 @@ function readLabel(three: Three, args: Token[], problem: Problem): void {
   three.labels.push({ text: cleanLabel(text.v), at });
 }
 
+/** A token as it was written, near enough to name it in a problem. */
+function shown(t: Token): string {
+  if (t.t === "pt" || t.t === "tup") return `(${t.v.join(", ")})`;
+  return String(t.v);
+}
+
 /** A token as a 3D point, if it is one within the limits. */
 function point3(t: Token | undefined): Vec3 | undefined {
   if (t?.t !== "tup" || t.v.length !== 3) return undefined;
@@ -193,7 +199,7 @@ function solidArgs(args: Token[], problem: Problem): SolidArgs | undefined {
       out.opacity = Math.min(1, Math.max(0.1, next.v));
       i++;
     } else if (w && (COLOURS as readonly string[]).includes(w)) out.colour = w as Colour;
-    else return void problem(`"${t.t === "word" || t.t === "str" ? t.v : String(t.v)}" can't be read in a 3D shape`);
+    else return void problem(`"${shown(t)}" can't be read in a 3D shape`);
   }
   return out;
 }

@@ -11,8 +11,13 @@ const DEG = Math.PI / 180;
 /** Turned more than this, two faces meet at an edge worth drawing in a view. */
 const CREASE = Math.cos(30 * DEG);
 const LABEL_SPACE = 14;
-/** Tests of an edge against a face one view may make; past it, the rest of the edges are drawn whole, as seen. */
-const VIEW_WORK = 60_000;
+/**
+ * Face corners one view may test edges against; past it, the rest of the edges are drawn whole, as seen. The same
+ * bound holds for leaving out hidden edges under seen ones.
+ */
+const VIEW_WORK = 200_000;
+/** Pieces of edges one view draws at most. */
+const VIEW_SEGMENTS = 1_500;
 
 /** Where the camera looks from: screen right, screen up, and toward the viewer. */
 interface Basis {
@@ -319,42 +324,58 @@ export function viewSegments(three: Three, camera: Camera): Segment[] {
     const normals = solid.faces.map((f) => normalOf(f.map((k) => solid.verts[k]!)));
     const facing = normals.map((nm) => dot(nm, basis.d) > 1e-9);
     solid.faces.forEach((f, k) => {
-      const flat = flatOf(f.map((i) => flipDepth(pts[i]!)), solid.closed);
+      const flat = flatOf(
+        f.map((i) => flipDepth(pts[i]!)),
+        solid.closed,
+      );
       if (flat) flats.push({ flat, solid: s, face: k });
     });
     for (const { i, j, faces } of edgesOf(solid, facing, normals)) edges.push({ a: pts[i]!, b: pts[j]!, solid: s, faces });
   });
   for (const e of edges) {
+    if (out.length >= VIEW_SEGMENTS) break;
     // An edge seen end-on is a point: nothing to draw.
     if (Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]) < radius * 1e-6) continue;
-    const cuts = [0, 1];
     const lo: [number, number] = [Math.min(e.a[0], e.b[0]), Math.min(e.a[1], e.b[1])];
     const hi: [number, number] = [Math.max(e.a[0], e.b[0]), Math.max(e.a[1], e.b[1])];
-    const near = flats.filter(({ flat, solid, face }) => {
-      if (work > VIEW_WORK || (solid === e.solid && e.faces.includes(face))) return false;
-      return flat.box[0] <= hi[0] && flat.box[2] >= lo[0] && flat.box[1] <= hi[1] && flat.box[3] >= lo[1];
-    });
-    for (const { flat } of near) {
-      flat.pts.forEach((c, i) => {
-        const t = crossing(e.a, e.b, c, flat.pts[(i + 1) % flat.pts.length]!);
-        if (t !== undefined) cuts.push(t);
-      });
+    const near: Flat[] = [];
+    let corners = 0;
+    for (const { flat, solid, face } of flats) {
+      if (++work > VIEW_WORK) break;
+      if (solid === e.solid && e.faces.includes(face)) continue;
+      const overlaps = flat.box[0] <= hi[0] && flat.box[2] >= lo[0] && flat.box[1] <= hi[1] && flat.box[3] >= lo[1];
+      if (!overlaps) continue;
+      near.push(flat);
+      corners += flat.pts.length;
     }
-    work += flats.length + near.length;
+    const cuts = [0, 1];
+    work += corners;
+    if (work <= VIEW_WORK) cuts.push(...crossings(e.a, e.b, near));
     cuts.sort((x, y) => x - y);
-    const pieces: Segment[] = [];
+    const edgeStart = out.length;
     for (let k = 1; k < cuts.length; k++) {
       const t0 = cuts[k - 1]!;
       const t1 = cuts[k]!;
       if (t1 - t0 < 1e-9) continue;
       const mid = along(e.a, e.b, (t0 + t1) / 2);
-      work += near.length;
-      const hidden = work <= VIEW_WORK && near.some(({ flat }) => hides(flat, mid, tolerance));
-      appendPiece(pieces, along(e.a, e.b, t0), along(e.a, e.b, t1), hidden);
+      work += corners;
+      const hidden = work <= VIEW_WORK && near.some((flat) => hides(flat, mid, tolerance));
+      appendPiece(out, along(e.a, e.b, t0), along(e.a, e.b, t1), hidden, out.length === edgeStart);
     }
-    out.push(...pieces);
   }
-  return tidy(out, radius * 1e-3);
+  return tidy(out.slice(0, VIEW_SEGMENTS), radius * 1e-3);
+}
+
+/** Where along a→b (0 to 1) it crosses the outlines of the given faces. */
+function crossings(a: Vec3, b: Vec3, flats: Flat[]): number[] {
+  const out: number[] = [];
+  for (const flat of flats) {
+    flat.pts.forEach((c, i) => {
+      const t = crossing(a, b, c, flat.pts[(i + 1) % flat.pts.length]!);
+      if (t !== undefined) out.push(t);
+    });
+  }
+  return out;
 }
 
 /** Whether a face is in front of a point on the drawing (depth toward the viewer). */
@@ -371,10 +392,10 @@ function along(a: Vec3, b: Vec3, t: number): Vec3 {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 
-/** Adds a piece of an edge, joined to the piece before it when both are seen or both hidden. */
-function appendPiece(out: Segment[], from: Vec3, to: Vec3, hidden: boolean): void {
+/** Adds a piece of an edge, joined to the piece of the same edge before it when both are seen or both hidden. */
+function appendPiece(out: Segment[], from: Vec3, to: Vec3, hidden: boolean, first: boolean): void {
   const last = out[out.length - 1];
-  if (last && last.hidden === hidden && last.to[0] === from[0] && last.to[1] === from[1]) {
+  if (!first && last && last.hidden === hidden) {
     last.to = [to[0], to[1]];
     return;
   }
@@ -405,22 +426,34 @@ function onSeen(p: [number, number], seen: Segment[], tolerance: number): boolea
   });
 }
 
+/** Segments with the same ends, near enough and either way round, once each. */
+function once(segments: Segment[], tolerance: number): Segment[] {
+  const keys = new Set<string>();
+  return segments.filter((s) => {
+    const key = [placeKey(s.from, tolerance), placeKey(s.to, tolerance)].sort().join(" ");
+    if (keys.has(key)) return false;
+    keys.add(key);
+    return true;
+  });
+}
+
 /**
- * Edges that fall on each other (the back of a box behind its front) drawn once: a seen edge already drawn is left
- * out, and so is a hidden edge under a seen one, as in a drawing by hand.
+ * Edges that fall on each other (the back of a box behind its front) drawn once: a seen or hidden edge already drawn
+ * is left out, and so is a hidden edge under a seen one, as in a drawing by hand (while the view's work allows).
  */
 function tidy(segments: Segment[], tolerance: number): Segment[] {
-  const seen: Segment[] = [];
-  const keys = new Set<string>();
-  for (const s of segments) {
-    if (s.hidden) continue;
-    const ends = [placeKey(s.from, tolerance), placeKey(s.to, tolerance)].sort().join(" ");
-    if (keys.has(ends)) continue;
-    keys.add(ends);
-    seen.push(s);
-  }
-  const hidden = segments.filter((s) => {
-    if (!s.hidden) return false;
+  const seen = once(
+    segments.filter((s) => !s.hidden),
+    tolerance,
+  );
+  const hiddenOnce = once(
+    segments.filter((s) => s.hidden),
+    tolerance,
+  );
+  let work = 0;
+  const hidden = hiddenOnce.filter((s) => {
+    work += seen.length * 3;
+    if (work > VIEW_WORK) return true;
     const middle: [number, number] = [(s.from[0] + s.to[0]) / 2, (s.from[1] + s.to[1]) / 2];
     return !(onSeen(s.from, seen, tolerance) && onSeen(s.to, seen, tolerance) && onSeen(middle, seen, tolerance));
   });
@@ -518,17 +551,19 @@ export function orbitCamera(from: Camera, elapsed: number, seconds: number): Cam
  * Turns the camera once round, a frame at a time. Polygons can't be moved by Web Animations (only transform, opacity
  * and dash offset are), so each frame is projected again: a few hundred faces take well under a millisecond, where
  * frames worked out ahead would put every frame's faces in the page at once. Nothing runs under reduced motion; it
- * stops when the picture is off screen, and returns how to stop it.
+ * pauses while the picture is off screen, and returns how to stop it.
  */
 export function runOrbit(from: Camera, seconds: number, reduced: boolean, visible: () => boolean, draw: (camera: Camera) => void): () => void {
   if (reduced || seconds <= 0 || typeof requestAnimationFrame !== "function") return () => {};
-  let start: number | undefined;
+  let last: number | undefined;
+  let elapsed = 0;
   let id = 0;
+  // Only time on screen counts: off screen the loop waits, drawing nothing, and goes on from where it was.
   const tick = (now: number) => {
-    start ??= now;
-    if (!visible()) return;
-    const elapsed = (now - start) / 1000;
-    draw(orbitCamera(from, elapsed, seconds));
+    const shown = visible();
+    if (shown && last !== undefined) elapsed += (now - last) / 1000;
+    last = now;
+    if (shown) draw(orbitCamera(from, elapsed, seconds));
     if (elapsed < seconds) id = requestAnimationFrame(tick);
   };
   id = requestAnimationFrame(tick);
@@ -540,6 +575,9 @@ export interface Turning {
   orbit(): void;
   stop(): void;
 }
+
+export const TURN_HINT = "Drag the picture, or use the arrow keys, to turn it.";
+let hints = 0;
 
 /** Lets the learner turn a 3D view by dragging or with the arrow keys; drawn again at most once a frame. */
 export function turnThree(
@@ -589,8 +627,13 @@ export function turnThree(
     stopOrbit();
     turnTo(next);
   };
+  // The sketch's title stays its name; how to turn it is its description.
+  const hint = svg.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "desc");
+  hint.id = `sk-turn-${++hints}`;
+  hint.textContent = TURN_HINT;
+  svg.prepend(hint);
+  svg.setAttribute("aria-describedby", hint.id);
   svg.setAttribute("tabindex", "0");
-  svg.setAttribute("aria-label", "A 3D picture: drag it, or use the arrow keys, to turn it");
   svg.style.touchAction = "none";
   svg.style.cursor = "grab";
   svg.addEventListener("pointerdown", onDown);

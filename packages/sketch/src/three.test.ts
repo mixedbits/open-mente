@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { read, SKETCH_HELP, still } from "./index.ts";
 import { LIMITS_3D, type Solid, type Three, type Vec3 } from "./three.ts";
-import { dragCamera, keyCamera, orbitCamera, runOrbit, viewSegments } from "./views.ts";
+import { LIGHT } from "./render.ts";
+import { dragCamera, keyCamera, orbitCamera, runOrbit, TURN_HINT, turnThree, viewSegments } from "./views.ts";
 
 const threeOf = (text: string): Three => {
   const scene = read(text);
@@ -101,6 +102,12 @@ describe("views like a technical drawing", () => {
     expect(svg).not.toContain("<polygon");
   });
 
+  it("draws a hidden edge once, however many edges fall on it", () => {
+    const three = threeOf("views front\nbox 10 at (0, 20, 0)\nbox 30 2 30");
+    const hidden = viewSegments(three, { yaw: 0, pitch: 0 }).filter((s) => s.hidden);
+    expect(hidden.length).toBe(4);
+  });
+
   it("draws a cylinder's outline from the side and a circle from the end", () => {
     const three = threeOf("views front top\ncylinder 10 30");
     const front = viewSegments(three, { yaw: 0, pitch: 0 }).filter((s) => !s.hidden);
@@ -154,21 +161,68 @@ describe("turning", () => {
     });
   });
 
-  it("stops an orbit off screen, and draws the still from the camera given", () => {
+  it("waits while an orbit is off screen, then goes on from where it was", () => {
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => frames.push(f));
     const drawn: number[] = [];
+    const shown = [true, false, true, true];
     runOrbit(
       { yaw: 0, pitch: 20 },
       4,
       false,
-      () => false,
+      () => shown[0]!,
       (c) => drawn.push(c.yaw),
     );
-    frames.shift()?.(0);
-    expect(drawn).toEqual([]);
-    expect(frames.length).toBe(0);
+    for (const t of [0, 1000, 2000, 3000]) {
+      frames.shift()!(t);
+      shown.shift();
+    }
+    // Hidden from 0 to 1 s: that second doesn't count.
+    expect(drawn).toEqual([0, 90, 180]);
+    expect(frames.length).toBe(1);
     expect(still(read("box 10\ncamera 10 20\norbit")).svg).toBe(still(read("box 10\ncamera 10 20")).svg);
+  });
+
+  it("keeps the title as the picture's name, and describes how to turn it", () => {
+    const attributes = new Map<string, string>();
+    const added: { id: string; textContent: string }[] = [];
+    const svg = {
+      ownerDocument: { createElementNS: () => ({ id: "", textContent: "" }) },
+      prepend: (child: { id: string; textContent: string }) => added.push(child),
+      setAttribute: (key: string, value: string) => attributes.set(key, value),
+      style: {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    const host = { querySelector: (selector: string) => (selector === "svg" ? svg : {}) } as unknown as Element;
+    const turning = turnThree(host, threeOf("box 10"), 200, 120, LIGHT, "sans-serif", true, () => true);
+    expect(turning).toBeDefined();
+    expect(attributes.has("aria-label")).toBe(false);
+    expect(added[0]!.textContent).toBe(TURN_HINT);
+    expect(attributes.get("aria-describedby")).toBe(added[0]!.id);
+    expect(attributes.get("tabindex")).toBe("0");
+    expect(still(read("title: A cube\nbox 10")).svg).toContain("<title>A cube</title>");
+  });
+});
+
+describe("3D lines among the rest", () => {
+  it("keeps a def named after a 3D word a def", () => {
+    for (const word of ["box", "plane", "label"]) {
+      const text = `def ${word} $name:\n  rect 40 20\n  text "$name"\napi = ${word} "API" at (50, 50)`;
+      const scene = read(text);
+      expect(scene.problems, word).toEqual([]);
+      expect(scene.three, word).toBeUndefined();
+      expect(still(scene).svg).toBe(still(read(text.replaceAll(word, "part"))).svg);
+    }
+  });
+
+  it("refuses a named solid, a solid in a def, and a 3D point in a flat shape", () => {
+    expect(read('a = box 20 "A"').problems[0]!.message).toBe("3D shapes can't be named yet");
+    expect(read("def part:\n  box 10\np = part").problems[0]!.message).toBe("3D shapes can't be inside a def yet");
+    const flat = read("circle 3 at (1, 2, 3)\nmove a to (1, 2, 3)");
+    expect(flat.items).toEqual([]);
+    expect(flat.problems.map((p) => p.message)).toEqual(["a point is two numbers here: (x, y)", "a point is two numbers here: (x, y)"]);
+    expect(read("mesh (0, 0, 0) (1, 0, 0) (0, 1, 0) faces (0, 1)").problems[0]!.message).toBe('"(0, 1)" can\'t be read in a 3D shape');
   });
 });
 
@@ -276,7 +330,9 @@ describe("3D limits and hostile text", () => {
   });
 
   it("draws views of fewer faces, in bounded time however they overlap", () => {
-    expect(read("views front\n" + Array.from({ length: 4 }, () => "sphere 5").join("\n")).problems[0]!.message).toMatch(/at most 500 3D faces in views/);
+    expect(read("views front\n" + Array.from({ length: 4 }, () => "sphere 5").join("\n")).problems[0]!.message).toMatch(
+      /at most 500 3D faces in views/,
+    );
     expect(read(Array.from({ length: 4 }, () => "sphere 5").join("\n") + "\nviews front").problems[0]!.message).toMatch(/at most 500 faces/);
     // A strip of 58 triangles zig-zagging, repeated a little apart: every edge passes behind every face.
     const pts = Array.from({ length: 60 }, (_, k) => `(${k}, ${k % 2 ? 5 : 0}, ${(k * 7) % 13})`).join(" ");
@@ -287,6 +343,29 @@ describe("3D limits and hostile text", () => {
     const { svg } = still(scene);
     expect(performance.now() - t0).toBeLessThan(300);
     expect(svg).toContain('data-view="iso"');
+  });
+
+  it("bounds the work and the drawing of many views of tangled meshes", () => {
+    let seed = 5;
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const meshes = Array.from({ length: 6 }, () => {
+      const pts = Array.from(
+        { length: 60 },
+        () => `(${Math.round(rand() * 100 - 50)}, ${Math.round(rand() * 100 - 50)}, ${Math.round(rand() * 100 - 50)})`,
+      );
+      const faces = Array.from({ length: 80 }, () => {
+        const a = Math.floor(rand() * 60);
+        return `(${a}, ${(a + 1 + Math.floor(rand() * 29)) % 60}, ${(a + 30 + Math.floor(rand() * 29)) % 60})`;
+      });
+      return `mesh ${pts.join(" ")} faces ${faces.join(" ")}`;
+    });
+    const scene = read(`size 600 400\nviews front top right left back bottom iso\n${meshes.join("\n")}`);
+    expect(scene.problems).toEqual([]);
+    expect(scene.three!.faces).toBe(480);
+    const t0 = performance.now();
+    const { svg } = still(scene);
+    expect(performance.now() - t0).toBeLessThan(150);
+    expect(svg.length).toBeLessThan(300_000);
   });
 
   it("is taught in the help", () => {
@@ -303,6 +382,7 @@ describe("3D limits and hostile text", () => {
       "orbit",
       "camera",
       "label",
+      "no labels",
     ]) {
       expect(SKETCH_HELP).toContain(word);
     }
