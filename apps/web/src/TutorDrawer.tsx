@@ -23,7 +23,7 @@ export type TutorMessage = SessionView["messages"][number] & { stopped?: boolean
 export type TutorSend = (
   question: string,
   onDelta: (text: string) => void,
-  opts: { graded: boolean; onChecking: () => void; /** Stops the reply (Stop pressed). */ signal: AbortSignal; quote: string | null; /** The quote is a problem being worked on. */ problem: boolean; /** The quote is a graph from the Graph tab (GC6). */ graph: boolean; /** The conversation before this question. */ history: TutorMessage[] },
+  opts: { graded: boolean; onChecking: () => void; /** Stops the reply (Stop pressed). */ signal: AbortSignal; quote: string | null; /** The quote is a problem being worked on. */ problem: boolean; /** The quote is a graph from the Graph tab (GC6). */ graph: boolean; /** The conversation before this question. */ history: TutorMessage[]; /** The lesson's tutor is making a change it wrote (LC1). */ onChanging: () => void },
 ) => Promise<LessonChangeMade | void>;
 
 
@@ -141,6 +141,8 @@ export function TutorDrawer({
   const [writing, setWriting] = useState(false);
   const [graded, setGraded] = useState(false);
   const [checking, setChecking] = useState(false);
+  /** The reply's words are in and the change it asked for is being made (LC1). */
+  const [changing, setChanging] = useState(false);
   const [busy, setBusy] = useState(false);
   const replyStop = useReplyStop(() => inputRef.current?.focus());
   const [error, setError] = useState<string | null>(null);
@@ -197,7 +199,7 @@ export function TutorDrawer({
           text += d;
           setMessages([...base, { role: "assistant", text, ts: "" }]);
         },
-        { graded, onChecking: () => setChecking(true), signal, quote: about, problem: aboutProblem, graph: aboutGraph, history: before },
+        { graded, onChecking: () => setChecking(true), onChanging: () => setChanging(true), signal, quote: about, problem: aboutProblem, graph: aboutGraph, history: before },
       );
       if (change) setMessages([...base, { role: "assistant", text, ts: "", change }]);
     } catch (e) {
@@ -216,6 +218,7 @@ export function TutorDrawer({
       replyStop.finish(signal);
       setBusy(false);
       setChecking(false);
+      setChanging(false);
     }
   }
 
@@ -309,7 +312,8 @@ export function TutorDrawer({
                       </li>
                     </ul>
                   )}
-                  {/* The change this reply made to the lesson (LC1). */}
+                  {/* The change this reply asked for, being made, then what it did (LC1). */}
+                  {m.role === "assistant" && changing && busy && i === messages.length - 1 && <p className="hint muted thinking" role="status">Making the change</p>}
                   {m.role === "assistant" && m.change && renderChange?.(m.change)}
                   {/* Only a reply that has finished: one still being written would be kept as a fragment. */}
                   {m.role === "assistant" && onKeep && i > 0 && !(busy && i === messages.length - 1) && (

@@ -268,6 +268,8 @@ export async function askTutor(
   graph = false,
   /** The tutor changed the lesson (LC1): the change, and the lesson as it is now. */
   onChange?: (change: LessonChangeMade, session: SessionView) => void,
+  /** The words have stopped and the change is being made (proved, its figures checked). */
+  onChanging?: () => void,
 ): Promise<void> {
   const res = await fetch(`/api/sessions/${sessionId}/ask`, {
     method: "POST",
@@ -279,6 +281,7 @@ export async function askTutor(
   await readEvents(res, (name, data) => {
     if (name === "checking") onChecking?.();
     else if (name === "delta") onDelta((data as { text: string }).text);
+    else if (name === "changing") onChanging?.();
     else if (name === "change") {
       const made = data as { version: LessonVersion; session: SessionView };
       onChange?.({ n: made.version.n, summary: made.version.summary }, made.session);

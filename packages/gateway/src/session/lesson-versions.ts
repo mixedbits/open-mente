@@ -35,6 +35,17 @@ export function withText(lesson: VerifiedLesson, text: LessonText): VerifiedLess
   return { ...lesson, ...text };
 }
 
+/**
+ * The lesson with what grading reads frozen as it was built (LC1): the key ideas the graders hold answers to, and the
+ * headings a teach-back's gaps point back to. Taken from version 1 when there is one (a lesson changed before this was
+ * kept), else from the lesson as it is, before its first change. Once frozen, it stays through every change and restore.
+ */
+export function withGradingFrozen(db: Db, sessionId: string, lesson: VerifiedLesson): VerifiedLesson {
+  if (lesson.grading) return lesson;
+  const built = versionText(db, sessionId, 1) ?? lesson;
+  return { ...lesson, grading: { keyIdeas: built.keyIdeas, places: built.sections.map((s) => s.heading) } };
+}
+
 interface VersionRow {
   n: number;
   kind: VersionKind;

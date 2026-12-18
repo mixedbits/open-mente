@@ -102,13 +102,16 @@ describe("the list of versions", () => {
 describe("the calls", () => {
   const sse = (events: [string, unknown][]) => new Response(events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
 
-  it("a change in the tutor's reply reaches the page with the lesson as it is now", async () => {
+  it("a change in the tutor's reply is said to be in the making, then reaches the page with the lesson as it is now", async () => {
     const session = { id: "s1", versions: VERSIONS } as unknown as SessionView;
-    vi.stubGlobal("fetch", async () => sse([["delta", { text: "Done." }], ["change", { version: VERSIONS[2], versions: 3, session }], ["done", {}]]));
+    vi.stubGlobal("fetch", async () => sse([["delta", { text: "Done." }], ["changing", {}], ["change", { version: VERSIONS[2], versions: 3, session }], ["done", {}]]));
     const words: string[] = [];
     const onChange = vi.fn();
-    await api.askTutor("s1", "use metric units", (d) => words.push(d), undefined, false, undefined, null, false, false, onChange);
+    const onChanging = vi.fn();
+    await api.askTutor("s1", "use metric units", (d) => words.push(d), undefined, false, undefined, null, false, false, onChange, onChanging);
     expect(words).toEqual(["Done."]);
+    // "Making the change" shows while it is proved, after the words stop.
+    expect(onChanging).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith({ n: 3, summary: "Metric units throughout" }, session);
   });
 

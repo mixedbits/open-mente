@@ -34,9 +34,21 @@ describe("the change block in a streamed reply", () => {
     expect(shown.join("")).toBe("A code fence: ``");
   });
 
-  it("splits the words from the block", () => {
-    expect(splitReply(`Words.\n${CHANGE_FENCE}\n{}`)).toEqual({ prose: "Words.", block: "\n{}" });
-    expect(splitReply("Only words.")).toEqual({ prose: "Only words.", block: null });
+  it("splits the words from the block, and the words after it", () => {
+    expect(splitReply(`Words.\n${CHANGE_FENCE}\n{}`)).toEqual({ before: "Words.", block: "\n{}", after: "" });
+    expect(splitReply("Only words.")).toEqual({ before: "Only words.", block: null, after: "" });
+    // A fence inside one of the block's strings isn't its end.
+    const change = JSON.stringify({ summary: "Code", ops: [{ op: "intro", text: "Run this:\n```\nprint(1)\n```\nthen read on." }] }).replace("\\n```\\nprint", "\n```\nprint");
+    const split = splitReply(`Done.\n${CHANGE_FENCE}\n${change}\n\`\`\`\nMore words.`);
+    expect(split.after).toBe("More words.");
+  });
+
+  it("holds back a fence of tildes, with spaces, in any case", () => {
+    const shown: string[] = [];
+    const words = holdBackChange((d) => shown.push(d));
+    for (const piece of "Done.\n~~~ Lesson-Change\n{}".match(/[\s\S]{1,2}/g)!) words.push(piece);
+    words.flush();
+    expect(shown.join("")).toBe("Done.\n");
   });
 });
 

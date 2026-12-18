@@ -156,7 +156,7 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
           await api.askTutor(session.id, q, onDelta, o.signal, false, o.onChecking, o.quote, o.problem, o.graph, (change, next) => {
             made = change;
             onLessonChanged(next);
-          });
+          }, o.onChanging);
           return made;
         }}
         reread={async () => (await api.getPastLesson(session.id)).session.messages}

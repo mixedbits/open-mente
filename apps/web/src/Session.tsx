@@ -651,7 +651,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             await api.askTutor(session.id, q, onDelta, o.signal, o.graded, o.onChecking, o.quote, o.problem, o.graph, (change, next) => {
               made = change;
               lessonChanged(next);
-            });
+            }, o.onChanging);
             return made;
           }}
           reread={() => lessonMessages(slug, session.id)}

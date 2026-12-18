@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { sameText } from "../session/lesson-change.ts";
-import { keepVersion, lessonVersions, versionText, withText } from "../session/lesson-versions.ts";
+import { keepVersion, lessonVersions, versionText, withGradingFrozen, withText } from "../session/lesson-versions.ts";
 import type { SessionRow, Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { assetsOf, checksOf, type LessonContext } from "./session-context.ts";
@@ -43,10 +43,13 @@ export async function restoreVersion(ctx: LessonContext): Promise<void> {
     const versions = lessonVersions(store.db, s.id);
     const last = versions.at(-1);
     if (!last || last.n !== body.latest) throw new HttpError(409, "conflict", "The lesson changed meanwhile. Look at its versions again.");
+    // Undo brings back the version just before the latest, and is named for what it undoes.
+    if (body.undo && body.n !== last.n - 1) throw new HttpError(409, "conflict", "Undo brings back the version just before the latest.");
     const text = versionText(store.db, s.id, body.n);
     if (!text || !now.lesson) throw new HttpError(404, "not_found", "There is no such version of this lesson.");
     if (sameText(text, now.lesson)) throw new HttpError(409, "conflict", "The lesson already reads as that version.");
-    const lesson = withText(now.lesson, text);
+    // What grading reads stays as built (LC1): a version brings back text only.
+    const lesson = withText(withGradingFrozen(store.db, s.id, now.lesson), text);
     store.updateSession(s.id, { assets: { ...now, lesson } });
     const summary = restoreSummary(body.n, body.undo, last.summary);
     return keepVersion(store.db, s.id, now.lesson, lesson, { kind: "restore", summary, fromN: body.n }, new Date().toISOString());
