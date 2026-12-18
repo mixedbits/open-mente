@@ -86,20 +86,29 @@ for _name in [n for n in sys.modules if _not_here(n)]:
 sys.meta_path.insert(0, _Blocker())
 
 
+# Taken now, so code a job runs can't swap what writes its answer (the checker program reads the answer again too).
+_loads = json.loads
+_dumps = json.dumps
+_UNWRITABLE = '{"error": "The answer couldn\'t be written."}'
+
+
 def _answer(job):
-    request = json.loads(job)
+    request = _loads(job)
     fn = _FUNCTIONS[request["fn"]]
-    return {"value": fn(*request["args"])}
+    return _dumps({"value": fn(*request["args"])})
 
 
 def _failure(err):
-    return {"error": f"{type(err).__name__}: {err}"}
+    try:
+        return _dumps({"error": f"{type(err).__name__}: {err}"})
+    except BaseException:
+        return _UNWRITABLE
 
 
 @wit.guest
 class Checker(wit.WorldExports):
     def run(self, job: str) -> str:
         try:
-            return json.dumps(_answer(job))
+            return _answer(job)
         except BaseException as err:
-            return json.dumps(_failure(err))
+            return _failure(err)

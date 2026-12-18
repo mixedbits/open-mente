@@ -12,6 +12,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use serde_json::Value;
 use wasmtime::component::{Component, Linker, ResourceTable};
 use wasmtime::error::Context;
 use wasmtime::{bail, format_err, Config, Engine, Error, Result, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline};
@@ -66,6 +67,8 @@ impl WasiView for Job {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Request {
+    /// Given back with the answer, so an answer is never taken for another job's.
+    id: u64,
     timeout_ms: u64,
     /// The job as JSON text, passed to Python as it is: `{"fn": ..., "args": [...]}`.
     job: String,
@@ -98,12 +101,13 @@ impl Checker {
         Ok(Self { engine, pre, lib_dir: lib_dir.to_path_buf() })
     }
 
-    /// Runs one job in a fresh instance; the answer line to write back.
+    /// Runs one job in a fresh instance; the answer to write back, as one line.
     fn run(&self, request: &Request) -> String {
-        match self.run_in_fresh_instance(request) {
-            Ok(answer) => answer,
-            Err(err) => failure_line(&err),
-        }
+        let answer = match self.run_in_fresh_instance(request) {
+            Ok(text) => guest_answer(&text),
+            Err(err) => failure(&err),
+        };
+        with_id(answer, request.id)
     }
 
     fn run_in_fresh_instance(&self, request: &Request) -> Result<String> {
@@ -131,14 +135,30 @@ impl Checker {
     }
 }
 
+/// What the guest answered, read as JSON: code a job runs may have tampered with how it is written, so anything
+/// but one JSON object is a failed job, and what is written back is always serialized here, on one line.
+fn guest_answer(text: &str) -> Value {
+    match serde_json::from_str::<Value>(text) {
+        Ok(answer @ Value::Object(_)) => answer,
+        _ => serde_json::json!({ "failed": "crashed", "message": "the job's answer couldn't be read" }),
+    }
+}
+
 /// A job that didn't finish: out of time, or stopped by a trap (memory, stack, a bug).
-fn failure_line(err: &Error) -> String {
+fn failure(err: &Error) -> Value {
     let kind = match err.downcast_ref::<Trap>() {
         Some(Trap::Interrupt) => "timeout",
         _ => "crashed",
     };
     let message = format!("{err:#}");
-    serde_json::json!({ "failed": kind, "message": message }).to_string()
+    serde_json::json!({ "failed": kind, "message": message })
+}
+
+fn with_id(mut answer: Value, id: u64) -> String {
+    if let Value::Object(fields) = &mut answer {
+        fields.insert("id".to_string(), Value::from(id));
+    }
+    answer.to_string()
 }
 
 fn serve(cwasm: &Path, lib_dir: &Path) -> Result<()> {
@@ -159,7 +179,7 @@ fn serve(cwasm: &Path, lib_dir: &Path) -> Result<()> {
         }
         let answer = match serde_json::from_str::<Request>(&line) {
             Ok(request) => checker.run(&request),
-            Err(err) => failure_line(&format_err!("bad request: {err}")),
+            Err(err) => failure(&format_err!("bad request: {err}")).to_string(),
         };
         writeln!(stdout, "{answer}")?;
         stdout.flush()?;

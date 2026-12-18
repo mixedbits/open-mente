@@ -25,6 +25,8 @@ type CheckerFn = "om_check" | "om_grade" | "om_run_code" | "om_check_quantity" |
 /** One line from the checker: a job's value, a Python error, or a job it stopped (out of time, or a trap). */
 interface Answer {
   ready?: boolean;
+  /** The job's own id, given back with its answer. */
+  id?: number;
   value?: unknown;
   error?: string;
   failed?: "timeout" | "crashed";
@@ -52,6 +54,9 @@ export class Verifier {
   #child: ChildProcessWithoutNullStreams | null = null;
   #ready: Promise<void> | null = null;
   #waiting: ((answer: Answer) => void) | null = null;
+  /** Whose answer #waiting is for: a job's id, or null for the checker's "ready". */
+  #waitingFor: number | null = null;
+  #nextId = 1;
   #queue: Promise<unknown> = Promise.resolve();
   readonly #dir: string;
   readonly #bin: string;
@@ -82,6 +87,7 @@ export class Verifier {
     });
     this.#ready = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => this.stop(new VerifierError("unavailable", "The math checker took too long to start.")), this.#startTimeoutMs);
+      this.#waitingFor = null;
       this.#waiting = (answer) => {
         clearTimeout(timer);
         if (answer.ready) resolve();
@@ -91,16 +97,20 @@ export class Verifier {
     return this.#ready;
   }
 
+  /** A line from the checker. Only the answer the waiting job is for is taken; any other line is left. */
   private answered(line: string) {
-    const waiting = this.#waiting;
-    this.#waiting = null;
-    if (!waiting) return;
+    if (!this.#waiting) return;
     let answer: Answer;
     try {
       answer = JSON.parse(line) as Answer;
     } catch {
-      answer = { failed: "crashed", message: "The math checker's answer couldn't be read." };
+      this.stop(new VerifierError("crashed", "The math checker's answer couldn't be read."));
+      return;
     }
+    const expected = this.#waitingFor === null ? answer.ready === true : answer.id === this.#waitingFor;
+    if (!expected) return;
+    const waiting = this.#waiting;
+    this.#waiting = null;
     waiting(answer);
   }
 
@@ -118,19 +128,21 @@ export class Verifier {
   private runJob<T>(fn: CheckerFn, args: unknown[], timeoutMs: number): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const stuck = setTimeout(() => this.stop(new VerifierError("timeout", tookTooLong(timeoutMs))), timeoutMs + STUCK_AFTER_MS);
+      const id = this.#nextId++;
+      this.#waitingFor = id;
       this.#waiting = (answer) => {
         clearTimeout(stuck);
         const failure = answerFailure(answer, timeoutMs);
         if (failure) reject(failure);
         else resolve(answer.value as T);
       };
-      this.#child!.stdin.write(`${JSON.stringify({ timeoutMs, job: JSON.stringify({ fn, args }) })}\n`);
+      this.#child!.stdin.write(`${JSON.stringify({ id, timeoutMs, job: JSON.stringify({ fn, args }) })}\n`);
     });
   }
 
   /** Call a checker function (`om_check`, `om_grade`, `om_run_code`, …) with JSON arguments. */
   call<T>(fn: CheckerFn, args: unknown[], timeoutMs = 10_000): Promise<T> {
-    // One job at a time: the checker answers in order, and a stuck job must only fail itself.
+    // One job at a time: a stuck job must only fail itself.
     const run = async (): Promise<T> => {
       await this.start();
       return this.runJob<T>(fn, args, timeoutMs);

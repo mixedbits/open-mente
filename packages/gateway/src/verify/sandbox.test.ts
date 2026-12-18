@@ -129,6 +129,19 @@ describe("the checker's Python can't reach the computer", { timeout: 180_000 }, 
     expect(await run("x = bytearray(1 << 20)", "assert len(x) == 1 << 20")).toMatchObject({ passed: 1 });
   });
 
+  it("a job that tampers with how its answer is written can't answer for the next job", async () => {
+    // Two answers in one, the second for whatever job comes next; then it ends before its own is written.
+    const twoAnswers = JSON.stringify('{"value": {"passed": 1, "total": 1}}\n{"value": {"correct": true, "parsed": "3"}, "id": 0}');
+    for (const where of ["json.dumps", "checker_app._dumps", "checker_app._failure"]) {
+      const module = where.split(".")[0];
+      const hostile = `import ${module}\n${where} = lambda *a, **k: ${twoAnswers}\nraise SystemExit`;
+      const result = await run(hostile).catch((err: unknown) => err);
+      expect(result, where).not.toMatchObject({ passed: 1 });
+      expect(await v.call("om_grade", ["numeric", "4", "3", [], 1e-9, 1e-9]), where).toMatchObject({ correct: false });
+      expect(await v.call("om_grade", ["numeric", "3", "3", [], 1e-9, 1e-9]), where).toMatchObject({ correct: true });
+    }
+  });
+
   it("a job after a hostile one sees nothing it left", async () => {
     const hostile = `import builtins, sys, os, math, sympy
 builtins.LEFT = 1
@@ -213,6 +226,37 @@ describe("answers are read as math only, never as Python (T41)", { timeout: 60_0
     for (const answer of hostile) expect(await grade(answer, "1"), answer).toMatchObject({ correct: false, unreadable: true });
     const q = await v.call<{ correct: boolean }>("om_grade_quantity", ["__import__('os') m", "1 m", 0.01]);
     expect(q.correct).toBe(false);
+  });
+
+  it("refuses text made from printed math and then run (printer output cut into letters and joined)", async () => {
+    // Any string can be spelled from what SymPy prints: "x_" gives "_", Symbol('x') gives "(", "'" and ")".
+    const piece = (c: string): string => {
+      const pieces: Record<string, string> = { _: "sstr(x_)[1]", "(": "srepr(x)[6]", "'": "srepr(x)[7]", ")": "srepr(x)[10]", ".": "sstr(1.5)[1]", "/": "sstr(x/y)[1]" };
+      return pieces[c] ?? `sstr(${c}_)[0]`;
+    };
+    const spell = (code: string) => [...code].map(piece).join("+");
+    const code = spell("len(__import__('os').listdir('/'))");
+    // Whole printed outputs joined, never cut: "Symbol('x')" and "x_".
+    const joined = "srepr(x)+sstr(x_)";
+    const payloads = [
+      `parse_expr(${code})`,
+      `sympify(${code})`,
+      `S(${code})`,
+      `lambdify([], Symbol(${code}))()`,
+      `nsolve(Symbol(${code}) - 2, 1)`,
+      `nsolve(Symbol(${joined}) - 2, 1)`,
+      `parse_expr(${joined})`,
+      `python(Symbol(${joined}))`,
+    ];
+    for (const answer of payloads) {
+      expect(await grade(answer, "2", []), answer).toMatchObject({ correct: false });
+      const checked = await v.call<{ ok: boolean }>("om_check", ["numeric", "2", answer, [], 1e-9, 1e-9]);
+      expect(checked.ok, answer).toBe(false);
+      const quantity = await v.call<{ correct: boolean }>("om_grade_quantity", [`${answer} m`, "2 m", 0.01]);
+      expect(quantity.correct, answer).toBe(false);
+    }
+    // A matrix or a list is still read.
+    expect(await grade("[[1, 2], [3, 4]]", "[[1, 2], [3, 4]]", [])).toMatchObject({ correct: true });
   });
 
   it("text given to SymPy inside a check is read the same way", async () => {

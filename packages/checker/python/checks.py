@@ -12,9 +12,22 @@ import io as _io_t, re as _re_t, keyword as _keyword, tokenize as _tokenize, typ
 import sympy.parsing.sympy_parser as _sympy_parser
 
 _TRANSFORMS = standard_transformations + (implicit_multiplication_application, convert_xor)
-# SymPy's public names, without its modules: a module leads on to os and sys.
-_SYMPY_PUBLIC = {name: getattr(sp, name) for name in dir(sp)
-                 if not name.startswith("_") and not isinstance(getattr(sp, name), _types.ModuleType)}
+# SymPy's parts that print an expression as text or turn text or printed code back into Python (the parser,
+# lambdify, the printers, plotting): with printed text, sliced and joined, any string can be made without writing one.
+_TEXT_AND_CODE_PARTS = ("sympy.printing", "sympy.parsing", "sympy.utilities", "sympy.interactive", "sympy.plotting",
+                        "sympy.testing")
+
+def _plain_sympy_name(name):
+    """A SymPy name math and checks are read with: public, not a module (a module leads on to os and sys), and not
+    from the parts that make text or run it."""
+    if name.startswith("_"):
+        return False
+    value = getattr(sp, name)
+    if isinstance(value, _types.ModuleType):
+        return False
+    return not str(getattr(value, "__module__", "") or "").startswith(_TEXT_AND_CODE_PARTS)
+
+_SYMPY_PUBLIC = {name: getattr(sp, name) for name in dir(sp) if _plain_sympy_name(name)}
 _NS = dict(_SYMPY_PUBLIC)
 _NS.update({"e": sp.E, "E": sp.E, "pi": sp.pi, "oo": sp.oo, "i": sp.I, "I": sp.I, "ln": sp.log,
             "arcsin": sp.asin, "arccos": sp.acos, "arctan": sp.atan})
@@ -26,11 +39,13 @@ _NS.update({"e": sp.E, "E": sp.E, "pi": sp.pi, "oo": sp.oo, "i": sp.I, "I": sp.I
 # Names that turn text into code, import, or open a way out; never read in math text.
 _UNSAFE_NAMES = frozenset({
     "eval", "exec", "compile", "getattr", "setattr", "delattr", "globals", "locals", "vars", "open", "input",
-    "breakpoint", "help", "lambdify", "eval_expr", "preview", "init_session", "init_printing", "var",
+    "breakpoint", "help", "lambdify", "parse_expr", "eval_expr", "preview", "init_session", "init_printing", "var",
     "import_module", "autowrap", "ufuncify", "codegen", "binary_function", "implemented_function",
 })
 _SAFE_TOKEN_TYPES = (_tokenize.NUMBER, _tokenize.NAME, _tokenize.OP, _tokenize.NEWLINE, _tokenize.NL, _tokenize.ENDMARKER)
 _UNSAFE_OPERATORS = frozenset({".", "...", ":", ";", ":=", "@", "@=", "->"})
+# What a "[" may follow to start a list or a matrix; after anything else it would index (cut text into letters).
+_LIST_STARTS_AFTER = frozenset({"(", "[", ",", "+", "-", "*", "/", "**", "^", "="})
 # lambda (a wavelength, a rate) is a letter in math, a keyword in Python: read under SymPy's spelling.
 _LAMBDA_WORD = _re_t.compile(r"\blambda\b")
 
@@ -46,6 +61,7 @@ def _require_plain_math(text):
         tokens = list(_tokenize.generate_tokens(_io_t.StringIO(text).readline))
     except (_tokenize.TokenError, SyntaxError) as err:
         raise ValueError("not a formula") from err
+    previous = None
     for tok in tokens:
         if tok.type not in _SAFE_TOKEN_TYPES:
             raise ValueError("not a formula")
@@ -53,6 +69,10 @@ def _require_plain_math(text):
             raise ValueError("not a formula")
         if tok.type == _tokenize.NAME and (_keyword.iskeyword(tok.string) or _unsafe_name(tok.string)):
             raise ValueError("not a formula")
+        if tok.string == "[" and previous is not None and previous.string not in _LIST_STARTS_AFTER:
+            raise ValueError("not a formula")
+        if tok.type not in (_tokenize.NL, _tokenize.NEWLINE):
+            previous = tok
 
 # What parsed math is evaluated with: SymPy's public names, the plain functions SymPy's own parser lends from
 # Python (abs, round, pow, max, min, sum), and no other builtins.
