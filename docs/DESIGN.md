@@ -185,6 +185,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D136 | 2026-12-17 | Geometry figures are drawn by code from a construction a writer names (GM1) | Asked for: "a toolkit for drawing geometry", from kindergarten to graduate, after a lesson on the area of polygons and the volume of boxes had formulas and no drawings, and "not like a graph that looks a little weird when you draw with vectors". A `geometry` block holds statements a textbook would use to build the figure: points given or constructed (midpoints, feet, intersections, a triangle's centres, reflections, rotations, translations, dilations), segments, rays, lines, polygons and regular polygons, circles, arcs, sectors, tangents, bisectors, conics, axes and a grid when asked, the marks (lengths, heights, angles, right angles, equal and parallel sides), hyperbolic lines in the Poincaré disk, solids in perspective with hidden edges dashed, and nets. The gateway draws it (`draw/geometry.ts`), as it draws LR4's drawings: the same picture on screen, in a worksheet's PDF and in words for a screen reader; nothing a model wrote is part of the SVG but short labels from a small set of characters, escaped. Lesson writers are told of it only for a concept about geometry (LQ5), and so are the lesson's and practice's tutors. Not a plugin (D129): it is drawn on the gateway for paper as well as the page. |
 | D137 | 2026-12-17 | The prompts behind what a model makes are kept, shown and can be chosen when it is built again (PX1–PX5; planned) | Asked for: see the prompts that make lessons, goals and practice, linked from each page, and on building again choose the prompt from last time, an edited one, or one built from scratch; "as much control as they want" without having to think about it; chat as today. Every build keeps a record of its steps (each call's instructions and request, or what code checked), by version, with the material that was sent stored once by its hash. A page shows **How this was made**; building again offers **Build it fresh** (default, as today), **Same as last time** and **Edit…**. An edit changes what is asked, never what is accepted: every check on what comes back still runs. Settings gets the app's prompt for each kind, which can be changed for every later build and put back. Checks and exams are made from the app's prompt only, and made again only before they are started. §13j |
 | D138 | 2026-12-17 | The research tutor reads the whole copy of what is open and has full control of it; the original never changes (RT1–RT4; planned; keeps D135's click) | Asked for: give the research tutor the full text, which the app made, and let it edit the copy on the learner's behalf as it corrects a lesson (a clean-up, something malformed or that doesn't make sense), never the original; then, asked whether the author's own mistakes may be changed: the tutor points them out, but "i want the tutor to have full control", e.g. a link imported with its Arabic translation embedded beside the English. A question sends the whole copy first, with a cache breakpoint, while it fits; a longer one gets its map, the section being read and the sections named. A change is operations on the copy's blocks (remove, move, split, merge, retype, rebuild a table, join a split word, take out page furniture), checked by code to keep the author's sentences as they are; the tutor proposes it and the learner's click makes it (D135), with Undo. A PDF or a paste keeps its first reading as its original. The copy can be cleaned up whole, and a new copy keeps the changes that still fit. §13k |
+| D139 | 2026-12-17 | The sketchbook: one small drawing language, any subject, drawn and moved by code (SK1) | Asked for: give the tutor "a sketchbook and a drawing language that is super fast", with basic, performant animations, triggered by asking it to draw or visualize, portable so other agents can use it, versatile (system designs, molecules, three views of shapes were examples, not the list), and bundled with the app because it is small. The model writes shapes, labels, where things go relative to each other, its own definitions and motions; code lays them out and draws SVG, animating only transform, opacity and dash offset with the browser's Web Animations. Subjects are libraries written in the language, not code. Nothing written is run or becomes markup (D98, D101, D136). §13l. |
 
 ## 4. Architecture
 
@@ -1716,6 +1717,41 @@ copy (a link imported with its Arabic translation embedded beside the English ca
   together, to make with one click.
 - **Save a new copy** of a copy with changes asks first: the changes that still fit the new copy can be made again,
   or left; the old copy isn't kept.
+
+## 13l. The sketchbook (SK1–SK7; D139)
+
+**Why.** The drawing blocks there are (`graph`, `vectors`, `geometry`, LR4's drawings) are exact and each for one
+kind of figure. Asked for: a sketchbook for the tutor, for anything it is asked to draw or visualize, quick to write
+and to draw, with simple motion, that other agents can use too.
+
+**The language** (`packages/sketch`, `SKETCH_HELP` has all of it): one statement a line. Four layers, none about
+a subject:
+
+1. **Shapes**: rect, circle, ellipse, dot, text, arc, line, arrow, curve, poly, path (a checked path grammar), with
+   labels, nine colours, fills, widths, dashes and a seeded hand-drawn look.
+2. **Placement**: `b right of a`, `inside`, `between`, `row`, `column`, `grid`, `ring`, `align`; links from edge to
+   edge (`a -> b`, straight, curved or square). A model places boxes badly by coordinates and well by relations.
+3. **Definitions**: `def` makes a shape of the writer's own with inputs, `repeat` with arithmetic (read by a small
+   parser, never run) makes many. Libraries for subjects (SK6) are text in the language.
+4. **Solvers** (SK3–SK5): graph layout, 3D with hidden lines, geometry helpers: what a model can't work out well.
+
+**Motion** is a list of lines played in order (`&` plays motions together), in steps the learner moves through.
+`timeline.ts` works out every keyframe as data; `mount` hands them to Web Animations, so a picture runs on the
+compositor with no loop of its own, pauses off screen, and shows each step's end under reduced motion. Motions on
+one line that change the same item are merged into one track, their changes added (a wheel rolls along a path and
+turns), since the browser would otherwise let the later one win. What is first shown by `draw` or `fade in` is hidden
+until then, whatever its step.
+
+**Pure where it can be:** `read` and `still` need no page, so the gateway can keep the still SVG and its words for
+the phone, paper and saved replies; `mount` takes an element and needs no framework.
+
+**Limits:** 20,000 characters, 400 lines, 2,000 statements (a repeat's pass counts), 20,000 name look-ups (a `cell*` costs one per shape), 300 shapes, 60 motions, 30
+seconds of motion a step, 20 steps, repeats of 100, definitions 4 deep. A line that can't be read is left out with a
+note; the rest is drawn.
+
+**Size:** the core is 45 KB minified, 17 KB gzipped (2 KB of it the help, which the page doesn't import). It is in
+the main bundle, so a sketch draws at once. Turned down: three.js (about 150 KB), elkjs (over 400 KB), Mermaid
+(about 250 KB, only its own kinds), and a model writing SVG or HTML (§13i, "Not this way").
 
 ## 14. Open questions
 
