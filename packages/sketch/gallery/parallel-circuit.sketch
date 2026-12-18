@@ -1,0 +1,14 @@
+use circuits
+title: Two lamps in parallel
+l1 = lamp "L1" at (110, 30)
+l2 = lamp "L2" at (110, 75)
+bat = cell1 "" at (110, 130)
+am = ammeter "" at (40, 130)
+c1 = corner at (60, 30); j1 = junction at (60, 75); c2 = corner at (10, 130)
+c3 = corner at (160, 30); j2 = junction at (160, 75); c4 = corner at (160, 130)
+c5 = corner at (10, 75)
+l1.a -- c1 -- j1 -- l2.a
+l1.b -- c3 -- j2 -- l2.b
+j2 -- c4 -- bat.b
+bat.a -- am.b
+am.a -- c2 -- c5 -- j1

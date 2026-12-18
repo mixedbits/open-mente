@@ -1,3 +1,4 @@
+import { hasDrawing, read, still } from "@openmente/sketch";
 import { mathParts } from "../inlineMath.ts";
 import { call, sendAs } from "./http.ts";
 
@@ -55,9 +56,20 @@ export interface NoteHit {
 export type NoteInput = Partial<Pick<Note, "title" | "doc" | "tutorReads" | "notebookId" | "answered">> & { quote?: string; origin?: NoteOrigin; kind?: "note" | "question" };
 
 /**
+ * A sketch kept in a note (SK2): its still, as it ends, as an image with its words (a note doesn't move). Null for a
+ * block with nothing to draw. The SVG is built by the sketchbook from numbers and escaped labels only.
+ */
+function sketchImage(block: string): Record<string, unknown> | null {
+  const scene = read(block);
+  if (!hasDrawing(scene)) return null;
+  const { svg, words } = still(scene);
+  return { type: "image", attrs: { src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, alt: words } };
+}
+
+/**
  * Text written as a tutor writes it (paragraphs, lists, fenced code, **bold**, formulas between
- * `$…$`) as a note's document, so a reply kept in the notebook looks like the reply. Anything it
- * doesn't recognise stays as plain text.
+ * `$…$`) as a note's document, so a reply kept in the notebook looks like the reply. A sketch is
+ * kept as its picture (SK2). Anything it doesn't recognise stays as plain text.
  */
 export function textToDoc(text: string): Record<string, unknown> {
   type Node = Record<string, unknown>;
@@ -92,11 +104,14 @@ export function textToDoc(text: string): Record<string, unknown> {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     if (/^\s*```/.test(line)) {
-      // Fenced code: kept exactly, formulas and all.
+      // Fenced code: kept exactly, formulas and all; a sketch as its picture.
       flush();
+      const sketch = /^\s*```sketch\s*$/i.test(line);
       const code: string[] = [];
       for (i++; i < lines.length && !/^\s*```/.test(lines[i]!); i++) code.push(lines[i]!);
-      content.push({ type: "codeBlock", ...(code.join("\n") ? { content: [{ type: "text", text: code.join("\n") }] } : {}) });
+      const picture = sketch ? sketchImage(code.join("\n")) : null;
+      if (picture) content.push(picture);
+      else content.push({ type: "codeBlock", ...(code.join("\n") ? { content: [{ type: "text", text: code.join("\n") }] } : {}) });
       continue;
     }
     const bullet = /^\s*[-*•]\s+(.*)$/.exec(line);

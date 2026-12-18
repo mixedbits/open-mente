@@ -125,6 +125,8 @@ export interface Part {
   cache?: { read: number; write: number };
   /** Output tokens each call may write on top of the job's usual reply (text it may give back, as a fix to a copy can). */
   extraOutput?: number;
+  /** Input tokens a call carries only sometimes (the sketch help, in a turn that asks for a picture, SK2): counted at the high end. */
+  mayAddInput?: number;
 }
 
 /** Average tokens per finished call for a job: this model's history, else any model's, else the default. (A call that carried a PDF is left out: the file's pages are counted apart.) */
@@ -189,9 +191,10 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     calibrated &&= c;
     const spread = c ? SPREAD.calibrated : SPREAD.default;
     const per = profile.input + profile.output + profile.cacheRead + cacheWrite;
+    const mayAdd = part.mayAddInput ?? 0;
     const lo = part.calls[0] * multiplier[0] * spread[0];
     const hi = part.calls[1] * multiplier[1] * spread[1];
-    tokens = [tokens[0] + per * lo, tokens[1] + per * hi];
+    tokens = [tokens[0] + per * lo, tokens[1] + (per + mayAdd) * hi];
 
     if (!ref) continue;
     if (!prices.has(ref)) {
@@ -205,7 +208,8 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     }
     if (!price.input && !price.output) free.add(ref);
     const one = costOf(price, { ...profile, cacheWrite });
-    cost = [cost[0] + one * lo, cost[1] + one * hi];
+    const most = costOf(price, { ...profile, input: profile.input + mayAdd, cacheWrite });
+    cost = [cost[0] + one * lo, cost[1] + most * hi];
   }
   return {
     tokens: [Math.round(tokens[0]), Math.round(tokens[1])],

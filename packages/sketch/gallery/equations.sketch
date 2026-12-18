@@ -1,0 +1,10 @@
+use chemistry
+title: Two reactions
+r = text "2 H₂ + O₂"
+y = yields "spark"
+p = text "2 H₂O"
+row r y p at (100, 30)
+n = text "N₂ + 3 H₂"
+e = equilibrium ""
+h = text "2 NH₃"
+row n e h at (100, 70)

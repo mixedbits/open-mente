@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sketchHelpFor } from "../draw/sketch.ts";
 import { ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { notesPrompt } from "../notes/notes.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
@@ -33,6 +34,8 @@ interface TutorTurn {
   question: string;
   /** What the tutor is told about the quote after the question (empty with no quote). */
   quoteNote: string;
+  /** The sketch help, when the question asks for a picture (SK2); else empty. */
+  sketchHelp: string;
   /** The conversation so far, as text. */
   transcript: string;
   system: string;
@@ -75,11 +78,11 @@ function withCheckGuard(ctx: LessonContext, prompt: string): string {
   return [prompt, guard].join("\n");
 }
 
-/** The message the tutor's model gets: the conversation so far, the question, and the note about its quote. */
+/** The message the tutor's model gets: the conversation so far, the question, the note about its quote, and the sketch help when it asks for a picture. */
 function tutorMessage(turn: TutorTurn): string {
   const { transcript } = turn;
   const before = transcript ? `Conversation so far:\n${transcript}\n\nLearner: ` : "";
-  return `${before}${turn.question}${turn.quoteNote}`;
+  return `${before}${turn.question}${turn.quoteNote}${turn.sketchHelp}`;
 }
 
 /** One call to the tutor's model. `extra` is added to its instructions; `live` streams the words as they are written. */
@@ -167,7 +170,8 @@ export async function askTutor(ctx: LessonContext): Promise<void> {
   res.on("close", () => abort.abort());
   try {
     const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
-    const turn: TutorTurn = { ctx, question, quoteNote: quoteNoteFor(quote, about), transcript, system, send, abort };
+    // The learner's own words are read for a request to draw, not the passage they quote.
+    const turn: TutorTurn = { ctx, question, quoteNote: quoteNoteFor(quote, about), sketchHelp: sketchHelpFor(asked), transcript, system, send, abort };
     const reply = await tutorReply(turn, graded);
     store.addTutorMessage(sessionId, "assistant", reply);
     send("done", {});

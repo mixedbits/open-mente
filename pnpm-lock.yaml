@@ -209,6 +209,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@openmente/sketch':
+        specifier: workspace:*
+        version: link:../../packages/sketch
       '@tiptap/core':
         specifier: 3.35.1
         version: 3.35.1(@tiptap/pm@3.35.1)
@@ -291,6 +294,9 @@ importers:
       '@openclaw/ai':
         specifier: ^2026.11.12
         version: 2026.11.12(@opentelemetry/api@1.10.0)(google-auth-library@10.9.1)(ws@8.23.1)
+      '@openmente/sketch':
+        specifier: workspace:*
+        version: link:../sketch
       bidi-js:
         specifier: 1.1.0
         version: 1.1.0

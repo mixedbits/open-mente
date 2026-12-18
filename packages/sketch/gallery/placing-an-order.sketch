@@ -1,0 +1,16 @@
+title: Placing an order
+client = rect "Web client"
+api = rect "API gateway" fill blue
+auth = rect "Auth service"
+orders = rect "Orders service"
+stock = rect "Stock service"
+db = rect "Orders DB" round
+cache = circle "Cache"
+client -> api "HTTPS"
+api -> auth "check token"
+api -> orders
+api -> stock
+orders -> db "write"
+stock -> cache
+orders -> stock --> db
+layout graph down

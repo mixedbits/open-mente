@@ -9,7 +9,11 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc -p .",
-    "test": "vitest run"
+    "typecheck": "tsc -p . && tsc -p tsconfig.node.json",
+    "test": "vitest run",
+    "gallery": "node scripts/gallery.ts"
+  },
+  "bin": {
+    "sketch": "bin/sketch.ts"
   }
 }

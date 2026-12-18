@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { evaluate } from "./expr.ts";
+import { A_REQUEST } from "./gallery.ts";
 import { boxOf, centre } from "./geometry.ts";
-import { LIMITS, plan, read, SKETCH_HELP, still } from "./index.ts";
+import { hasDrawing, LIMITS, plan, read, SKETCH_HELP, still } from "./index.ts";
 import type { Item, Scene } from "./types.ts";
 
 const item = (scene: Scene, name: string): Item => {
@@ -14,21 +15,17 @@ const centreOf = (scene: Scene, name: string) => {
   return centre(boxOf(item(scene, name), byName)!);
 };
 
-const SYSTEM = `title: A request
-alt: A user calls the API, which reads the database.
-user = circle "User"
-api = rect "Orders API" fill blue
-db = rect "Database" round
-row user api db gap 30
-user -> api "HTTPS"
-api -> db
-step: The request travels
-flow user -> api -> db
-highlight db`;
-
 describe("reading a sketch", () => {
+  it("has a drawing when it has flat shapes or solids, and none when nothing could be read", () => {
+    expect(hasDrawing(read('a = rect "A"'))).toBe(true);
+    expect(hasDrawing(read("view 3d\nbox 10"))).toBe(true);
+    expect(hasDrawing(read("views front\nbox 10"))).toBe(true);
+    expect(hasDrawing(read("%%% nothing"))).toBe(false);
+    expect(hasDrawing(read(""))).toBe(false);
+  });
+
   it("reads shapes, a row and links, with no problems", () => {
-    const scene = read(SYSTEM);
+    const scene = read(A_REQUEST);
     expect(scene.problems).toEqual([]);
     expect(scene.title).toBe("A request");
     const [u, a, d] = ["user", "api", "db"].map((n) => centreOf(scene, n));
@@ -155,7 +152,7 @@ describe("motion", () => {
   });
 
   it("sends a dot along the links of a flow, and hides it after", () => {
-    const scene = read(SYSTEM);
+    const scene = read(A_REQUEST);
     const plans = plan(scene);
     const dot = scene.items.find((it) => it.hidden)!;
     const track = plans[1]!.tracks.find((t) => t.name === dot.name)!;
@@ -176,12 +173,21 @@ describe("motion", () => {
 
 describe("the still and the words", () => {
   it("draws the picture as it ends, with its words", () => {
-    const { svg, words } = still(read(SYSTEM));
+    const { svg, words } = still(read(A_REQUEST));
     expect(svg).toMatch(/^<svg[^>]+viewBox="0 0 /);
     expect(svg).toContain("<title>A request</title>");
     expect(words).toBe(
       "A request. A user calls the API, which reads the database. Labelled: User, Orders API, Database. Connections: User to Orders API (HTTPS); Orders API to Database. In 2 steps: The request travels.",
     );
+  });
+
+  it("can back a line's label with a box instead of a stroke, for a reader that ignores paint-order (a PDF's)", () => {
+    const text = 'a = rect "A"\nb = rect "B"\nrow a b gap 60\na -> b "HTTPS"';
+    const stroked = still(read(text)).svg;
+    expect(stroked).toMatch(/paint-order="stroke"[^>]*>HTTPS</);
+    const boxed = still(read(text), { halo: "rect" }).svg;
+    expect(boxed).not.toContain("paint-order");
+    expect(boxed).toMatch(/<rect [^>]*fill="#ffffff" fill-opacity="0.85"\/><text [^>]*>HTTPS<\/text>/);
   });
 
   it("draws a sketchy picture the same every time", () => {

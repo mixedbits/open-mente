@@ -1,0 +1,13 @@
+use systems
+title: Work through a queue
+net = cloud "Internet"
+api = service "Orders API"
+q = queue "Jobs"
+w = server "Worker"
+db = database "Orders"
+net -> api -> q -> w -> db
+step: An order arrives
+flow net -> api -> q
+step: A worker takes it
+flow q -> w -> db
+layout graph down

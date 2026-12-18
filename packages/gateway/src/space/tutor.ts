@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SKETCH_HELP_TOKENS, sketchHelpFor } from "../draw/sketch.ts";
 import { namedWorksIn, type NamedWork } from "../session/suggested.ts";
 import { getSnapshot, quoteFrom, quoteInSnapshot, quoteInText } from "../library/reader.ts";
 import { addNote, goalNotebook, KEEP_ANSWER_SCORE, notesPrompt, textDoc, updateNote } from "../notes/notes.ts";
@@ -59,6 +60,8 @@ export interface SpaceMessage {
   artworks: NamedWork[];
   /** For a reply: vectors the tutor asked to have drawn under it (X2), as the lines of a block. */
   drawing: string | null;
+  /** For a reply: a sketch the tutor drew under it when asked for a picture (SK2), as the lines of a block. */
+  sketch: string | null;
   /** For a reply: the term it defines, when the learner selected a few words and asked to have them explained (D71). Shown as a definition. */
   term: string | null;
   /** The document that term was selected in. */
@@ -89,10 +92,10 @@ export interface SuggestedGoal {
 }
 
 type Row = { id: number; role: "user" | "tutor"; text: string; quote: string | null; data: string | null; created_at: string };
-type Data = { sentences: TutorSentence[]; dropped: number; goals?: SuggestedGoal[]; artworks?: NamedWork[]; drawing?: string; term?: string; termSourceId?: number; check?: UnderstandingCheck };
+type Data = { sentences: TutorSentence[]; dropped: number; goals?: SuggestedGoal[]; artworks?: NamedWork[]; drawing?: string; sketch?: string; term?: string; termSourceId?: number; check?: UnderstandingCheck };
 const message = (r: Row): SpaceMessage => {
   const data = r.data ? (JSON.parse(r.data) as Data) : null;
-  return { id: r.id, role: r.role, text: r.text, quote: r.quote, sentences: data?.sentences ?? null, dropped: data?.dropped ?? 0, goals: data?.goals ?? [], artworks: data?.artworks ?? [], drawing: data?.drawing ?? null, term: data?.term ?? null, termSourceId: data?.termSourceId ?? null, check: data?.check ?? null, createdAt: r.created_at };
+  return { id: r.id, role: r.role, text: r.text, quote: r.quote, sentences: data?.sentences ?? null, dropped: data?.dropped ?? 0, goals: data?.goals ?? [], artworks: data?.artworks ?? [], drawing: data?.drawing ?? null, sketch: data?.sketch ?? null, term: data?.term ?? null, termSourceId: data?.termSourceId ?? null, check: data?.check ?? null, createdAt: r.created_at };
 };
 
 /** The conversation with the tutor in a space, oldest first. */
@@ -110,6 +113,13 @@ function add(store: Store, goalId: string, role: Row["role"], text: string, quot
 }
 
 const MAX_SENTENCES = 12;
+
+/** A sketch's lines without the fence a model may still put around them ("```sketch" first, "```" last). */
+function unfenced(lines: string): string {
+  const opened = lines.replace(/^```sketch[ \t]*\n/i, "");
+  const closed = opened.replace(/\n?```$/, "");
+  return closed.trim();
+}
 const SentenceSchema = z.object({ text: z.string().trim().min(1).max(700), passage: z.number().int().nullish(), quote: z.string().trim().max(600).nullish() });
 const ReplySchema = z.object({
   sentences: z.array(SentenceSchema).min(1).max(MAX_SENTENCES),
@@ -118,7 +128,12 @@ const ReplySchema = z.object({
   artworks: z.unknown().optional().transform(namedWorksIn),
   /** Vectors to draw under the reply (X2): the lines of a `vectors` block, as text. */
   drawing: z.string().trim().max(1500).nullish().catch(null),
+  /** A sketch to draw under the reply, when the learner asked for a picture (SK2): the lines of a `sketch` block, as text. */
+  sketch: z.string().trim().max(8000).transform(unfenced).nullish().catch(null),
 });
+
+/** Where this tutor puts a picture it is asked for (SK2): it replies in JSON, a sentence at a time. */
+const SKETCH_PLACEMENT = 'Here the picture isn\'t put in a sentence: the reply also has "sketch", a string with the block\'s lines (without the fence), joined by \\n.';
 
 const SYSTEM = `You are a tutor sitting beside a learner who is reading a document. You are given numbered passages from it: the whole of it, section by section after its map, or, for a long document, its map and the parts picked for the question (sometimes one the learner selected); then the conversation so far, and their question. Help them understand the document.
 
@@ -140,9 +155,10 @@ Rules:
 
 /**
  * What a question needs besides the copies, at most, in tokens: the instructions, what the question adds (`TUTOR_CHARS`
- * and its lines, counted as Latin text, about four characters a token) and the reply. The copies get the rest of the window.
+ * and its lines, counted as Latin text, about four characters a token, with the sketch help a question that asks for a
+ * picture carries, SK2) and the reply. The copies get the rest of the window.
  */
-export const TUTOR_RESERVE_TOKENS = tokensOf(SYSTEM) + Math.ceil((TUTOR_CHARS + QUESTION_LINES_CHARS) / 4) + REPLY_TOKENS;
+export const TUTOR_RESERVE_TOKENS = tokensOf(SYSTEM) + Math.ceil((TUTOR_CHARS + QUESTION_LINES_CHARS) / 4) + SKETCH_HELP_TOKENS + REPLY_TOKENS;
 
 /** Sentence punctuation, quotes and spaces: what can sit around a term without being part of it. */
 const AROUND = String.raw`\s.,;:!?"'“”‘’«»—–`;
@@ -283,12 +299,18 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
               `The learner selected the words "${flat(term)}" in the document and asks you to explain them simply. They name a concept: say in plain words what it is (your own explanation), then, where the passages show it, how this document uses it (with a quote). Explain the concept itself. Don't remark on the selection: not that it is short, a fragment, or cut from a sentence. This reply also has "goals", with one entry: a goal for learning this concept properly, which the learner can start from the definition. Don't mention it in the sentences.`
             : "The learner asks you to explain the selected passage simply: say what it means in plainer words, then what in it matters. Don't remark on the selection itself (its length, or where it starts and ends).",
         ]
-      : ["The learner's question:", question, ...(term ? [`(It is about the words "${flat(term)}", which they selected in the document: take them as the concept they name.)`] : [])]),
+      : ["The learner's question:", question, ...(term ? [`(It is about the words "${flat(term)}", which they selected in the document: take them as the concept they name.)`] : []), ...sketchLines(input.question)]),
   ].join("\n");
   // The copies start the prompt, as a block of their own, so it is the same from one question to the next.
   const user = copy.prefix ? `${copy.prefix}\n\n${rest}` : rest;
   const content = copy.prefix ? [{ type: "text" as const, text: copy.prefix }, { type: "text" as const, text: rest }] : rest;
   return { copy, passages, user, content };
+}
+
+/** The sketch help, after a question that asks for a picture (SK2): in the question's part of the prompt, so the copies before it stay the same. */
+function sketchLines(question: string | null): string[] {
+  const help = sketchHelpFor(question ?? "", SKETCH_PLACEMENT).trim();
+  return help ? [help] : [];
 }
 
 /** What the learner asked, or what a selection alone asks. */
@@ -393,7 +415,7 @@ export async function askTutor(
   }
   // The copies are now in the model's cache, if it reported so: the next question's estimate says it.
   if (prompt.copy.reads === "whole") noteCached(stream.ref, prompt.copy.prefix, stream.usage, writesCache(stream.ref, deps.config));
-  let value: { goals?: unknown[] | null; artworks?: NamedWork[]; drawing?: string | null } = {};
+  let value: { goals?: unknown[] | null; artworks?: NamedWork[]; drawing?: string | null; sketch?: string | null } = {};
   if (taken === 0) {
     // Nothing usable came through as it streamed (the reply wasn't in the asked-for shape): nothing
     // has been shown, so it is asked for again whole, as before.
@@ -403,8 +425,8 @@ export async function askTutor(
   } else {
     // The goals and artworks come after the sentences; if the reply's end can't be read, there are none.
     try {
-      const whole = extractJson(stream.text) as { goals?: unknown; artworks?: unknown; drawing?: unknown };
-      value = { goals: ReplySchema.shape.goals.parse(whole.goals), artworks: namedWorksIn(whole.artworks), drawing: ReplySchema.shape.drawing.parse(whole.drawing) };
+      const whole = extractJson(stream.text) as { goals?: unknown; artworks?: unknown; drawing?: unknown; sketch?: unknown };
+      value = { goals: ReplySchema.shape.goals.parse(whole.goals), artworks: namedWorksIn(whole.artworks), drawing: ReplySchema.shape.drawing.parse(whole.drawing), sketch: ReplySchema.shape.sketch.parse(whole.sketch) };
     } catch {
       value = {};
     }
@@ -421,7 +443,7 @@ export async function askTutor(
   // Both turns are kept together, or neither: a question whose answer failed isn't left hanging in the conversation.
   return store.db.tx(() => ({
     asked: add(store, goal.id, "user", question, selection?.text ?? null, null),
-    reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped, ...(goals.length ? { goals } : {}), ...(value.artworks?.length ? { artworks: value.artworks } : {}), ...(value.drawing ? { drawing: value.drawing } : {}), ...(term && selection && input.explain ? { term, termSourceId: selection.sourceId } : {}) }),
+    reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped, ...(goals.length ? { goals } : {}), ...(value.artworks?.length ? { artworks: value.artworks } : {}), ...(value.drawing ? { drawing: value.drawing } : {}), ...(value.sketch ? { sketch: value.sketch } : {}), ...(term && selection && input.explain ? { term, termSourceId: selection.sourceId } : {}) }),
   }));
 }
 

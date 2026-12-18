@@ -1,0 +1,14 @@
+use biology
+title: Mitosis
+size 460 90
+step: Interphase: the cell copies its DNA
+i = interphase "Interphase"
+step: Prophase: the chromosomes condense
+p = prophase "Prophase"
+step: Metaphase: they line up across the middle
+m = metaphase "Metaphase"
+step: Anaphase: the copies are pulled apart
+a = anaphase "Anaphase"
+step: Telophase: two nuclei form, and the cell divides
+t = telophase "Telophase"
+row i p m a t gap 12 at (230, 60)

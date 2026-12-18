@@ -1,6 +1,7 @@
 import { type Box, boxOf, sampleSteps, stepsOf, union } from "./geometry.ts";
 import { plan, type State, svgTransform } from "./timeline.ts";
 import type { Colour, Item, PathStep, Pt, Scene } from "./types.ts";
+import { drawThree } from "./views.ts";
 
 /**
  * A scene as an SVG string, built here from numbers and escaped labels only: nothing a writer typed becomes markup.
@@ -26,10 +27,15 @@ export const LIGHT: Palette = {
 export interface RenderOptions {
   palette?: Partial<Palette>;
   font?: string;
+  /**
+   * How a line's label stands out from the line under it: a stroke of paper colour behind the letters (the default),
+   * or a paper-coloured box behind it, for a reader that ignores `paint-order` (a PDF's).
+   */
+  halo?: "stroke" | "rect";
 }
 
 const PAD = 8;
-const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+export const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 
 export function escapeXml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -116,22 +122,54 @@ function head(tip: Pt, from: Pt, width: number): string {
   return `M${n(tip[0])} ${n(tip[1])}L${n(left[0])} ${n(left[1])}L${n(right[0])} ${n(right[1])}Z`;
 }
 
+function fillOpacity(fill: Item["style"]["fill"]): number {
+  if (fill === "solid") return 1;
+  if (fill === "tint") return 0.15;
+  return 0.3;
+}
+
+/** The signed turn an arc's path covers: what is past a whole turn isn't drawn. */
+function drawnSpan(from: number, to: number): number {
+  const turn = Math.abs(to - from) % 360;
+  if (to >= from) return turn;
+  return -turn;
+}
+
+/** An arc's label: outside the middle of what is drawn. */
+function arcLabelAt(item: Item, r: number, from: number, to: number): Pt {
+  const span = drawnSpan(from, to);
+  const mid = ((from + span / 2) * Math.PI) / 180;
+  const out = r + item.style.textSize * 0.8;
+  return [out * Math.cos(mid), -out * Math.sin(mid)];
+}
+
 class Painter {
   palette: Palette;
   font: string;
+  halo: "stroke" | "rect";
   scene: Scene;
 
   constructor(scene: Scene, options: RenderOptions) {
     this.scene = scene;
     this.palette = { ...LIGHT, ...options.palette };
     this.font = options.font ?? FONT;
+    this.halo = options.halo ?? "stroke";
+  }
+
+  /** A paper-coloured box behind a label centred at `at`. */
+  backing(at: Pt, label: string, size: number): string {
+    const width = label.length * size * 0.58 + 4;
+    const height = size * 1.2;
+    return `<rect x="${n(at[0] - width / 2)}" y="${n(at[1] - height / 2)}" width="${n(width)}" height="${n(height)}" rx="2" fill="${this.palette.paper}" fill-opacity="0.85"/>`;
   }
 
   strokeAttrs(item: Item, drawable: boolean): string {
     const st = item.style;
     const colour = this.palette[st.stroke];
-    const fillColour = st.fill === "tint" ? colour : st.fill ? this.palette[st.fill] : undefined;
-    const fill = fillColour ? `fill="${fillColour}" fill-opacity="${st.fill === "tint" ? 0.15 : 0.3}"` : `fill="none"`;
+    let fillColour: string | undefined;
+    if (st.fill === "tint" || st.fill === "solid") fillColour = colour;
+    else if (st.fill) fillColour = this.palette[st.fill];
+    const fill = fillColour ? `fill="${fillColour}" fill-opacity="${fillOpacity(st.fill)}"` : `fill="none"`;
     const dash = st.dash === "dashed" ? ` stroke-dasharray="6 4"` : st.dash === "dotted" ? ` stroke-dasharray="1.5 3"` : "";
     const length = drawable && !st.dash ? ` pathLength="1"` : "";
     return `class="sk-d" stroke="${colour}" stroke-width="${n(st.width)}" stroke-linecap="round" stroke-linejoin="round" ${fill}${dash}${length}`;
@@ -141,8 +179,11 @@ class Painter {
     const st = item.style;
     const colour = item.shape.kind === "text" ? this.palette[st.stroke] : this.palette.ink;
     const weight = st.bold ? ` font-weight="600"` : "";
-    const haloAttrs = halo ? ` stroke="${this.palette.paper}" stroke-width="3" paint-order="stroke"` : "";
-    return `<text x="${n(at[0])}" y="${n(at[1])}" font-size="${n(st.textSize)}" font-family="${escapeXml(this.font)}" text-anchor="middle" dominant-baseline="central" fill="${colour}"${weight}${haloAttrs}>${escapeXml(label)}</text>`;
+    const boxed = halo && this.halo === "rect";
+    const stroked = halo && this.halo === "stroke";
+    const haloAttrs = stroked ? ` stroke="${this.palette.paper}" stroke-width="3" paint-order="stroke"` : "";
+    const backing = boxed ? this.backing(at, label, st.textSize) : "";
+    return `${backing}<text x="${n(at[0])}" y="${n(at[1])}" font-size="${n(st.textSize)}" font-family="${escapeXml(this.font)}" text-anchor="middle" dominant-baseline="central" fill="${colour}"${weight}${haloAttrs}>${escapeXml(label)}</text>`;
   }
 
   /** The shape's own elements, around its origin. */
@@ -205,6 +246,8 @@ class Painter {
 
   /** Where a line's label goes: above the middle of the line. */
   lineLabelAt(item: Item): Pt | undefined {
+    if (item.shape.kind === "link" && item.shape.labelAt) return item.shape.labelAt;
+    if (item.shape.kind === "arc") return arcLabelAt(item, item.shape.r, item.shape.from, item.shape.to);
     const steps = stepsOf(item.shape);
     if (!steps) return undefined;
     const pts = sampleSteps(steps, 6);
@@ -237,10 +280,14 @@ class Painter {
       if (it.hidden || it.shape.kind === "group") continue;
       const b = boxOf(it, byName);
       if (b) boxes.push(b);
-      if (it.label && ("pts" in it.shape || it.shape.kind === "path")) {
+      if (it.label && ("pts" in it.shape || it.shape.kind === "path" || it.shape.kind === "arc")) {
         const at = this.lineLabelAt(it);
         const half = (it.label.length * it.style.textSize * 0.56) / 2;
-        if (at) boxes.push({ x0: at[0] - half, y0: at[1] - it.style.textSize, x1: at[0] + half, y1: at[1] + it.style.textSize });
+        if (at) {
+          const x = it.x + at[0];
+          const y = it.y + at[1];
+          boxes.push({ x0: x - half, y0: y - it.style.textSize, x1: x + half, y1: y + it.style.textSize });
+        }
       }
     }
     return union(boxes)!;
@@ -251,7 +298,8 @@ class Painter {
     const w = b.x1 - b.x0 + PAD * 2;
     const h = b.y1 - b.y0 + PAD * 2;
     const title = this.scene.title ? `<title>${escapeXml(this.scene.title)}</title>` : "";
-    const body = this.scene.items.map((it) => this.item(it, states.get(it.name))).join("");
+    const three = this.scene.three ? `<g class="sk-3d">${drawThree(this.scene.three, this.scene.width, this.scene.height, this.palette, this.font)}</g>` : "";
+    const body = three + this.scene.items.map((it) => this.item(it, states.get(it.name))).join("");
     // The picture starts at 0 0, so a CSS transform's origin and the SVG's agree.
     return (
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(w)} ${n(h)}" width="${n(w)}" height="${n(h)}" role="img" class="sk">` +
@@ -285,6 +333,8 @@ export function describe(scene: Scene): string {
   if (scene.alt) parts.push(scene.alt + (/[.!?]$/.test(scene.alt) ? "" : "."));
   const links: string[] = [];
   const labels: string[] = [];
+  for (const s of scene.three?.solids ?? []) if (s.label && !labels.includes(s.label)) labels.push(s.label);
+  for (const l of scene.three?.labels ?? []) if (!labels.includes(l.text)) labels.push(l.text);
   for (const it of scene.items) {
     if (it.shape.kind === "link") {
       const a = nameOf(byName.get(it.shape.from), byName);

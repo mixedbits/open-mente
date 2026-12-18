@@ -1,5 +1,9 @@
-import { moveBy, parsePath, textWidth } from "./geometry.ts";
-import { type Bindings, cleanLabel, lex, splitStatements, type Token } from "./lexer.ts";
+import { angleArc, hashSteps, radiusForSide, regularPoints, wedgePoints } from "./construct.ts";
+import { LIMIT as NUMBER_LIMIT } from "./expr.ts";
+import { leaves, moveBy, parsePath, textWidth } from "./geometry.ts";
+import { cleanLabel, computed, lex, splitStatements, type Token } from "./lexer.ts";
+import { LIBRARIES, libraryText } from "./libraries.ts";
+import { readThree, THREE_WORDS } from "./three.ts";
 import {
   type Colour,
   COLOURS,
@@ -31,6 +35,9 @@ export const LIMITS = {
   repeat: 100,
   depth: 4,
   points: 200,
+  sides: 60,
+  /** `$` names a scope can see: its lets, def inputs and repeat counters, with those of the scopes around it. */
+  bindings: 100,
   size: 1000,
   seconds: 10,
   stepSeconds: 30,
@@ -38,7 +45,7 @@ export const LIMITS = {
   lookups: 20_000,
 };
 
-const SHAPES = new Set(["rect", "circle", "ellipse", "dot", "text", "arc", "line", "arrow", "curve", "poly", "path"]);
+const SHAPES = new Set(["rect", "circle", "ellipse", "dot", "text", "arc", "line", "arrow", "curve", "poly", "path", "regular", "angle"]);
 const MOTIONS = new Set(["draw", "fade", "move", "along", "rotate", "scale", "pulse", "highlight", "flow", "wait"]);
 const ARRANGE = new Set(["row", "column", "grid", "ring", "align"]);
 const BESIDE = new Set(["right", "left", "above", "below", "inside", "between"]);
@@ -50,7 +57,7 @@ const LINKS: Record<string, { heads: Heads; dash?: "dashed" }> = {
   "<->": { heads: "both" },
   "--": { heads: "none" },
 };
-const RESERVED = new Set([...SHAPES, ...MOTIONS, ...ARRANGE, "def", "repeat", "group", "size", "title", "alt", "step", "sketchy", "use"]);
+const RESERVED = new Set([...SHAPES, ...MOTIONS, ...ARRANGE, "def", "repeat", "group", "size", "title", "alt", "step", "sketchy", "use", "let", "layout"]);
 const DEFAULT_DURATION: Record<string, number> = {
   draw: 1,
   fadein: 0.6,
@@ -74,15 +81,20 @@ interface SourceLine {
 interface Def {
   params: string[];
   body: SourceLine[];
+  /** The library it is from, if any: its body finds the defs of that library first. */
+  library?: string;
 }
 
 /** Where a statement is being read: inside which instances (for names) and with what `$` bindings. */
 interface Scope {
   prefix: string;
-  bindings: Bindings;
+  /** A `let` adds to its own scope's bindings. */
+  bindings: Map<string, Token>;
   depth: number;
   /** The items made directly in this scope, for its instance's group. */
   made: string[];
+  /** Inside a library's def: the library, whose defs its lines use first. */
+  library?: string;
 }
 
 class Reader {
@@ -98,9 +110,26 @@ class Reader {
   auto = 0;
   line = 0;
   full = false;
+  /** What `layout` lines have laid out: each shape once, and all of them together at most `LIMITS.items`. */
+  laidOut = new Set<string>();
+  laidOutCount = 0;
+  layoutAll = false;
+  /** The libraries brought in by `use`, each read once. */
+  used = new Set<string>();
+  /** Each library's own defs, by library, once it is used. */
+  libraryDefs = new Map<string, Map<string, Def>>();
+  /** The library being read, while it is: its defs go to its own table. */
+  readingLibrary: string | undefined;
 
   problem(message: string): void {
     if (this.scene.problems.length < 50) this.scene.problems.push({ line: this.line, message });
+  }
+
+  /** True, with a note, when a scope would see more `$` names than the limit. */
+  tooManyBindings(count: number): boolean {
+    if (count <= LIMITS.bindings) return false;
+    this.limitReached(`a sketch has at most ${LIMITS.bindings} $ names in reach at once (lets, def inputs and repeat counters)`);
+    return true;
   }
 
   /** A limit reached is said once, not on every line after it. */
@@ -142,6 +171,11 @@ class Reader {
     if (!/^[A-Za-z_]\w*$/.test(name) || RESERVED.has(name)) return this.problem(`"${name}" can't be the name of a def`);
     const params = words.slice(1).map((p) => p.replace(/^\$/, ""));
     if (params.some((p) => !/^[A-Za-z_]\w*$/.test(p))) return this.problem("a def's inputs are names: def box $label $colour:");
+    if (this.tooManyBindings(params.length)) return;
+    if (this.readingLibrary) {
+      this.libraryDefs.get(this.readingLibrary)!.set(name, { params, body, library: this.readingLibrary });
+      return;
+    }
     this.defs.set(name, { params, body });
   }
 
@@ -161,24 +195,29 @@ class Reader {
       if (++this.statements > LIMITS.statements) return this.limitReached(`a sketch is read up to ${LIMITS.statements} statements`);
       const bindings = new Map(scope.bindings);
       bindings.set(m[1]!, { t: "num", v: from + k * by });
+      if (this.tooManyBindings(bindings.size)) return;
       this.block(body, { ...scope, bindings });
     }
   }
 
   statement(text: string, scope: Scope): void {
     if (++this.statements > LIMITS.statements) return this.limitReached(`a sketch is read up to ${LIMITS.statements} statements`);
+    const binding = /^let\s+\$?([A-Za-z_]\w*)\s*=(.+)$/.exec(text);
+    if (binding) return this.bind(binding[1]!, binding[2]!, scope);
     const tokens = lex(text, scope.bindings);
     if (typeof tokens === "string") return this.problem(tokens);
+    if (tokens.some((t) => t.t === "tup") && !this.isThreeLine(tokens, scope)) return this.problem("a point is two numbers here: (x, y)");
     const first = word(tokens[0]);
     if (first === "size") return this.size(tokens);
     if (first === "sketchy" && tokens.length === 1) {
       this.scene.sketchy = true;
       return;
     }
-    if (first === "use") return this.problem("libraries aren't available yet");
+    if (first === "use") return this.use(tokens.slice(1), scope);
     if (first && MOTIONS.has(first)) return this.motionLine(tokens, scope);
     if (first && ARRANGE.has(first)) return this.arrange(tokens, scope);
-    if (first && BESIDE.has(word(tokens[1]) ?? "") && !SHAPES.has(first)) return this.beside(tokens, scope);
+    if (first === "layout") return this.layoutLine(tokens, scope);
+    if (first && BESIDE.has(word(tokens[1]) ?? "") && !SHAPES.has(first) && first !== "views") return this.beside(tokens, scope);
 
     let name: string | undefined;
     let rest = tokens;
@@ -189,10 +228,80 @@ class Reader {
     }
     const kind = word(rest[0]);
     if (rest.some((t) => t.t === "op" && t.v in LINKS)) return this.links(name, rest, scope);
+    if (kind && this.isThreeLine(tokens, scope)) return this.three(name, kind, rest.slice(1), scope);
     if (kind === "group") return this.group(name, rest.slice(1), scope);
-    if (kind && this.defs.has(kind)) return this.instance(name, kind, rest.slice(1), scope);
+    const def = kind ? this.defFor(kind, scope) : undefined;
+    if (def) return this.instance(name, def, rest.slice(1), scope);
     if (kind && SHAPES.has(kind)) return this.shape(name, kind, rest.slice(1), scope);
     this.problem(`"${kind ?? text}" isn't a shape, a motion or a def`);
+  }
+
+  /**
+   * `use chemistry`: the library's defs, read from its text by this same reader. A library is defs only, so reading it
+   * costs no statements (its lines count when its defs are used) and doesn't count against the writer's lines; each
+   * library is read once a sketch, so the work it adds is bounded by the libraries' own size.
+   */
+  use(tokens: Token[], scope: Scope): void {
+    if (scope.depth > 0) return this.problem("use goes at the top of a sketch, not inside a def");
+    if (!tokens.length) return this.problem(`use names a library: ${Object.keys(LIBRARIES).join(", ")}`);
+    for (const t of tokens) {
+      const name = word(t) ?? describe(t);
+      const text = libraryText(name);
+      if (text === undefined) this.problem(`there is no library "${name}"; there are ${Object.keys(LIBRARIES).join(", ")}`);
+      else if (!this.used.has(name)) this.readLibrary(name, text);
+    }
+  }
+
+  /**
+   * Reads a library into its own table, its lines numbered as the `use` line (a note from it is about that line), then
+   * offers its defs by name, except its helpers (`_arm`) and a name the writer's own def already has.
+   */
+  readLibrary(name: string, text: string): void {
+    this.used.add(name);
+    this.libraryDefs.set(name, new Map());
+    const line = this.line;
+    const lines = sourceLines(text).map((l) => ({ ...l, line }));
+    this.readingLibrary = name;
+    this.block(lines, { prefix: "", bindings: new Map(), depth: 0, made: [] });
+    this.readingLibrary = undefined;
+    this.line = line;
+    const kept: string[] = [];
+    for (const [defName, def] of this.libraryDefs.get(name)!) {
+      if (defName.startsWith("_")) continue;
+      if (this.defs.has(defName)) kept.push(defName);
+      else this.defs.set(defName, def);
+    }
+    if (kept.length) this.problem(`${name}'s ${kept.join(", ")} isn't used: the name is already a def here`);
+  }
+
+  /** The def a name means here: inside a library's def, that library's own first; else the sketch's. */
+  defFor(name: string, scope: Scope): Def | undefined {
+    const own = scope.library ? this.libraryDefs.get(scope.library)?.get(name) : undefined;
+    return own ?? this.defs.get(name);
+  }
+
+  /** A line that starts (after any `name =`) with a 3D word that isn't the name of a def. */
+  isThreeLine(tokens: Token[], scope: Scope): boolean {
+    const named = tokens[1]?.t === "op" && tokens[1].v === "=";
+    const lead = word(tokens[named ? 2 : 0]);
+    return !!lead && THREE_WORDS.has(lead) && !this.defFor(lead, scope);
+  }
+
+  three(name: string | undefined, kind: string, args: Token[], scope: Scope): void {
+    if (name) return this.problem("3D shapes can't be named yet");
+    if (scope.depth > 0) return this.problem("3D shapes can't be inside a def yet");
+    readThree(this.scene, kind, args, (m) => this.problem(m));
+  }
+
+  /** `let $p = polar((0, 0), 30, 90)`: a number or point worked out once, for the lines after it in its scope. */
+  bind(name: string, text: string, scope: Scope): void {
+    const added = scope.bindings.has(name) ? 0 : 1;
+    if (this.tooManyBindings(scope.bindings.size + added)) return;
+    try {
+      scope.bindings.set(name, computed(text, scope.bindings));
+    } catch (e) {
+      this.problem((e as Error).message);
+    }
   }
 
   header(kind: string, value: string): void {
@@ -277,16 +386,22 @@ class Reader {
     const style = defaultStyle(kind);
     const mods = this.modifiers(tokens.slice(i), style, kind === "path");
     if (!mods) return;
-    const shape = this.geometry(kind, nums, pts, mods);
+    let shape = this.geometry(kind, nums, pts, mods);
     if (!shape) return;
+    if (mods.bond) {
+      if (shape.kind !== "line" || shape.pts.length !== 2) return this.problem("wedge and hash are for a line between two points");
+      shape = bondShape(shape.pts, mods.bond, style);
+    }
+    // An angle mark sits at its vertex.
+    const at = kind === "angle" && !mods.at ? pts[1] : mods.at;
     const item: Item = {
       name: scope.prefix + (name ?? this.autoName()),
       shape,
       style,
       label: mods.label,
-      x: mods.at?.[0] ?? 0,
-      y: mods.at?.[1] ?? 0,
-      placed: !!mods.at || scope.depth > 0 || "pts" in shape || shape.kind === "path",
+      x: at?.[0] ?? 0,
+      y: at?.[1] ?? 0,
+      placed: !!at || scope.depth > 0 || writtenInPlace(kind, shape),
       step: this.step,
     };
     fitToLabel(item, nums.length > 0);
@@ -306,12 +421,26 @@ class Reader {
       case "dot":
         return { kind: "dot", r: nums[0] ?? 2.5 };
       case "text":
+        // An empty label (a def's label input given as "") draws nothing, and isn't a mistake.
+        if (mods.label === "") return undefined;
         if (!mods.label) return void this.problem('text needs its words in quotes: text "Hello"');
         return { kind: "text" };
       case "arc": {
         const [r, from, to] = nums;
         if (r === undefined || r <= 0 || from === undefined || to === undefined) return void this.problem("an arc is: arc radius from to (degrees)");
         return { kind: "arc", r, from, to };
+      }
+      case "regular": {
+        const sides = nums[0] ?? 0;
+        const r = nums[1] ?? (mods.side ? radiusForSide(sides, mods.side) : 0);
+        const fits = Number.isInteger(sides) && sides >= 3 && sides <= LIMITS.sides && r > 0 && r <= NUMBER_LIMIT;
+        if (!fits) return void this.problem(`a regular shape is: regular sides radius, or regular sides side length (3 to ${LIMITS.sides} sides, radius up to ${NUMBER_LIMIT})`);
+        return { kind: "poly", pts: regularPoints(sides, r), heads: "none" };
+      }
+      case "angle": {
+        const arc = pts.length === 3 ? angleArc(pts[0]!, pts[1]!, pts[2]!) : undefined;
+        if (!arc) return void this.problem("an angle mark is: angle (a) (vertex) (b), two arms with length, then its radius if you like");
+        return { kind: "arc", r: nums[0] ?? 10, ...arc };
       }
       case "path": {
         if (!mods.path) return void this.problem('a path needs its steps in quotes: path "M 0 0 L 10 10"');
@@ -358,6 +487,11 @@ class Reader {
       else if (w === "small") style.textSize = 9;
       else if (w === "large") style.textSize = 16;
       else if (w === "both") mods.both = true;
+      else if (w === "wedge" || w === "hash") mods.bond = w;
+      else if (w === "side" && next?.t === "num" && next.v > 0) {
+        mods.side = next.v;
+        i++;
+      }
       else if (w === "curved" || w === "square" || w === "straight") mods.route = w;
       else if (w === "opacity" && next?.t === "num") {
         style.opacity = clamp(next.v, 0, 1);
@@ -410,9 +544,8 @@ class Reader {
     this.add({ name: scope.prefix + name, shape: { kind: "group", members, instance: false }, style: defaultStyle("group"), x: 0, y: 0, placed: true, step: this.step }, scope);
   }
 
-  instance(name: string | undefined, kind: string, tokens: Token[], scope: Scope): void {
+  instance(name: string | undefined, def: Def, tokens: Token[], scope: Scope): void {
     if (scope.depth >= LIMITS.depth) return this.problem(`defs can be used inside each other ${LIMITS.depth} deep at most`);
-    const def = this.defs.get(kind)!;
     const atIndex = tokens.findIndex((t) => word(t) === "at");
     const args = atIndex < 0 ? tokens : tokens.slice(0, atIndex);
     const at = atIndex < 0 ? undefined : tokens[atIndex + 1];
@@ -422,18 +555,34 @@ class Reader {
       const arg = args[k];
       if (arg) bindings.set(p, arg);
     });
+    if (this.tooManyBindings(bindings.size)) return;
     const full = scope.prefix + (name ?? this.autoName());
-    const inner: Scope = { prefix: `${full}.`, bindings, depth: scope.depth + 1, made: [] };
+    const inner: Scope = { prefix: `${full}.`, bindings, depth: scope.depth + 1, made: [], library: def.library };
     const line = this.line;
-    this.block(def.body, inner);
+    // A library's lines are noted on the line that used its def, not on lines of the library's own text.
+    const body = def.library ? def.body.map((l) => ({ ...l, line })) : def.body;
+    this.block(body, inner);
     this.line = line;
     const members = inner.made.filter((m) => !m.slice(inner.prefix.length).includes("."));
-    this.add({ name: full, shape: { kind: "group", members, instance: true }, style: defaultStyle("group"), x: 0, y: 0, placed: scope.depth > 0, step: this.step }, scope);
+    // A library's def given points and drawn only at points (a bond between two atoms) stays where they are, as a
+    // line does; any other def is placed like a shape.
+    const givenPoints = args.some((t) => t.t === "pt");
+    const inPlace = def.library !== undefined && givenPoints && this.drawnAtPoints(members);
+    this.add({ name: full, shape: { kind: "group", members, instance: true }, style: defaultStyle("group"), x: 0, y: 0, placed: scope.depth > 0 || inPlace, step: this.step }, scope);
     const group = this.byName.get(full);
     if (group && at?.t === "pt") {
       group.placed = true;
       moveBy(group, at.v, this.byName);
     }
+  }
+
+  /** Whether every part these items draw is a shape given by points (a line, a wedge, a hash), drawn where written. */
+  drawnAtPoints(names: string[]): boolean {
+    const parts = names.flatMap((n) => {
+      const item = this.byName.get(n);
+      return item ? [...leaves(item, this.byName)] : [];
+    });
+    return parts.length > 0 && parts.every((it) => "pts" in it.shape || it.shape.kind === "path");
   }
 
   beside(tokens: Token[], scope: Scope): void {
@@ -491,6 +640,58 @@ class Reader {
     this.scene.placements.push(placement);
     const anchored = kind === "align" || ((kind === "row" || kind === "column" || kind === "grid") && !at);
     for (const n of anchored ? names.slice(1) : names) this.markPlaced(n);
+  }
+
+  /** `layout graph` or `layout tree`, with `down` or `right`, `gap`, `at`, and the names to lay out (if not, every linked shape with no place). */
+  layoutLine(tokens: Token[], scope: Scope): void {
+    if (scope.depth > 0) return this.problem("layout can't be used inside a def; lay out the instances instead");
+    const kind = word(tokens[1]);
+    if (kind !== "graph" && kind !== "tree") return this.problem("layout is: layout graph, or layout tree");
+    let dir: "down" | "right" = kind === "tree" ? "down" : "right";
+    let gap = 20;
+    let at: Pt | undefined;
+    const nameTokens: Token[] = [];
+    for (let i = 2; i < tokens.length; i++) {
+      const t = tokens[i]!;
+      const next = tokens[i + 1];
+      const w = word(t);
+      if (w === "down" || w === "right") dir = w;
+      else if (w === "gap" && next?.t === "num") {
+        gap = clamp(next.v, 0, 200);
+        i++;
+      } else if (w === "at" && next?.t === "pt") {
+        at = next.v;
+        i++;
+      } else nameTokens.push(t);
+    }
+    const names = nameTokens.length ? this.names(nameTokens, scope) : [];
+    if (nameTokens.length && !names.length) return;
+    if (!this.countLayout(names)) return;
+    this.scene.placements.push({ kind: "graph", tree: kind === "tree", dir, names, gap, at });
+    for (const n of names) this.markPlaced(n);
+  }
+
+  /** Whether a `layout` line has something new to lay out, within the cap; says why not if it hasn't. */
+  countLayout(names: string[]): boolean {
+    if (!names.length) {
+      if (this.layoutAll) {
+        this.limitReached("a layout line whose shapes are already laid out is left out");
+        return false;
+      }
+      this.layoutAll = true;
+      return true;
+    }
+    if (names.every((n) => this.laidOut.has(n))) {
+      this.limitReached("a layout line whose shapes are already laid out is left out");
+      return false;
+    }
+    if (this.laidOutCount + names.length > LIMITS.items) {
+      this.limitReached(`layout lines lay out at most ${LIMITS.items} shapes in all`);
+      return false;
+    }
+    this.laidOutCount += names.length;
+    for (const n of names) this.laidOut.add(n);
+    return true;
   }
 
   markPlaced(name: string): void {
@@ -594,6 +795,9 @@ interface Modifiers {
   path?: string;
   both?: boolean;
   route?: Route;
+  /** A regular shape's side length. */
+  side?: number;
+  bond?: "wedge" | "hash";
 }
 
 function word(t: Token | undefined): string | undefined {
@@ -615,6 +819,20 @@ function clamp(v: number, lo: number, hi: number): number {
 
 function defaultStyle(kind: string): Style {
   return { stroke: "ink", width: kind === "link" ? 1.25 : 1.5, opacity: 1, round: false, bold: false, textSize: 12, fill: kind === "dot" ? "tint" : undefined };
+}
+
+/** Shapes given by points are drawn where they are written; a regular shape and the rest are placed by layout. */
+function writtenInPlace(kind: string, shape: Shape): boolean {
+  if (kind === "regular") return false;
+  return "pts" in shape || shape.kind === "path";
+}
+
+/** A wedge (a solid triangle, so its style is filled) or a hash (strokes across) from a line's first point to its second. */
+function bondShape(pts: Pt[], bond: "wedge" | "hash", style: Style): Shape {
+  const width = 2 + style.width * 3;
+  if (bond === "hash") return { kind: "path", steps: hashSteps(pts[0]!, pts[1]!, width) };
+  style.fill = "solid";
+  return { kind: "poly", pts: wedgePoints(pts[0]!, pts[1]!, width), heads: "none" };
 }
 
 /** A rect, circle or ellipse given no size is made to fit its label. */
