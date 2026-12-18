@@ -36,8 +36,31 @@ const AUTOSTART_MARKER: &str = "autostart-initialized";
 struct GatewayState {
     child: Mutex<Option<CommandChild>>,
     quitting: AtomicBool,
-    /// The address of the app's page, once the gateway has said where it listens.
+    /// The address of the app's page, once the gateway has said where it listens (with the token in its fragment).
     page: Mutex<Option<Url>>,
+    /// This launch's token (D152): the gateway takes no `/api` request without it.
+    token: String,
+}
+
+/// The header the gateway reads the token from.
+pub const TOKEN_HEADER: &str = "x-openmente-token";
+
+/// A new launch token (D152): 32 random bytes, as hex.
+pub fn new_token() -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("the system's random source");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The app's page, with the token in its fragment: the page reads it from there and takes it out of the address. A
+/// fragment is never sent to the gateway, nor in a Referer.
+pub fn app_page(port: u16, token: &str) -> Url {
+    Url::parse(&format!("http://127.0.0.1:{port}/#t={token}")).expect("valid URL")
+}
+
+/// An address as it is written to the log: without its query or fragment, which can hold the token.
+pub fn for_the_log(url: &Url) -> String {
+    format!("{}{}", url.origin().ascii_serialization(), url.path())
 }
 
 #[derive(Deserialize)]
@@ -100,13 +123,13 @@ fn build_main_window(app: &AppHandle) -> tauri::Result<()> {
         // Once the app's page is up, the window never stays on the splash: if it lands there again (for whatever
         // reason), it goes back to the app. Every page the window loads is written to the log, to find out why.
         .on_page_load(move |window, payload| {
-            eprintln!("[desktop] page {:?}: {}", payload.event(), payload.url());
+            eprintln!("[desktop] page {:?}: {}", payload.event(), for_the_log(payload.url()));
             if !is_splash(payload.url()) {
                 return;
             }
             let page = returner.state::<GatewayState>().page.lock().unwrap().clone();
             if let Some(page) = page {
-                eprintln!("[desktop] the window is on the splash again: back to {page}");
+                eprintln!("[desktop] the window is on the splash again: back to {}", for_the_log(&page));
                 let _ = window.navigate(page);
             }
         })
@@ -154,10 +177,13 @@ fn spawn_gateway(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .with_file_name(format!("openmente-checker{}", std::env::consts::EXE_SUFFIX));
     // The fonts of a worksheet's PDF.
     let fonts_dir = resources.join("fonts");
+    let token = app.state::<GatewayState>().token.clone();
     let (mut events, child) = app
         .shell()
         .sidecar("openmente-gateway")?
         .env("OPENMENTE_PORT", "0")
+        // In the environment, not the arguments: another user on this computer can read a program's arguments.
+        .env("OPENMENTE_TOKEN", &token)
         .env("OPENMENTE_WEB_DIR", web_dir)
         .env("OPENMENTE_CHECKER", checker_bin)
         .env("OPENMENTE_CHECKER_DIR", checker_dir)
@@ -175,7 +201,7 @@ fn spawn_gateway(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     // A chunk can hold several lines.
                     for line in String::from_utf8_lossy(&bytes).lines() {
                         if let Some(port) = parse_ready_line(line) {
-                            let url = Url::parse(&format!("http://127.0.0.1:{port}/")).expect("valid URL");
+                            let url = app_page(port, &token);
                             *app.state::<GatewayState>().page.lock().unwrap() = Some(url.clone());
                             if let Some(window) = app.get_webview_window("main") {
                                 let _ = window.navigate(url);
@@ -290,7 +316,7 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![HIDDEN_ARG])))
-        .manage(GatewayState::default())
+        .manage(GatewayState { token: new_token(), ..Default::default() })
         .setup(|app| {
             let handle = app.handle().clone();
             init_autostart_once(&handle);
@@ -325,7 +351,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_external, is_splash, parse_notify_line, parse_ready_line, stays_in_app, Notify};
+    use super::{app_page, for_the_log, is_external, is_splash, new_token, parse_notify_line, parse_ready_line, stays_in_app, Notify};
     use tauri::Url;
 
     #[test]
@@ -370,6 +396,28 @@ mod tests {
         // Before the gateway has said where it listens, only the splash.
         assert!(stays_in_app(&Url::parse("tauri://localhost/").unwrap(), None));
         assert!(!stays_in_app(&Url::parse("http://127.0.0.1:51234/").unwrap(), None));
+    }
+
+    #[test]
+    fn each_launch_has_a_new_token_of_32_random_bytes() {
+        let (one, two) = (new_token(), new_token());
+        assert_eq!(one.len(), 64);
+        assert!(one.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(one, two);
+    }
+
+    #[test]
+    fn the_page_has_the_token_in_its_fragment_and_the_log_never_does() {
+        let token = new_token();
+        let page = app_page(51234, &token);
+        assert_eq!(page.as_str(), format!("http://127.0.0.1:51234/#t={token}"));
+        assert_eq!(page.fragment(), Some(format!("t={token}").as_str()));
+        // Still the app's own page.
+        assert!(stays_in_app(&page, Some(&page)));
+        assert!(stays_in_app(&Url::parse("http://127.0.0.1:51234/goals/x").unwrap(), Some(&page)));
+        assert_eq!(for_the_log(&page), "http://127.0.0.1:51234/");
+        let picture = Url::parse(&format!("http://127.0.0.1:51234/api/figures/f/image?t={token}")).unwrap();
+        assert_eq!(for_the_log(&picture), "http://127.0.0.1:51234/api/figures/f/image");
     }
 
     #[test]

@@ -17,6 +17,7 @@ import { writeGoalWorkspace, writeStandingFile } from "../workspace/write.ts";
 import { statePath } from "./db.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { Store, type GoalInput, type Profile } from "./store.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // Tuesday 2026-12-01, 18:30 in New York.
 const NOW = new Date("2026-12-01T23:30:00Z");
@@ -169,7 +170,7 @@ describe("/api/learners", () => {
   let base: string;
   beforeEach(async () => {
     await saveConfig(ConfigSchema.parse({}), home);
-    server = createGateway({ home, store, streamer: {} as never });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer: {} as never });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
   });
   afterEach(() => new Promise<void>((r) => server.close(() => r())));

@@ -13,6 +13,7 @@ import { budgetStatus } from "./budget.ts";
 import { DEFAULT_PROFILES, estimateCalls, estimatePlan, estimateSession, estimateTestMessage, sessionsFor, TEST_MESSAGE } from "./estimate.ts";
 import { UsageLedger } from "./ledger.ts";
 import type { ModelCallRecord } from "./scope.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const cfg = (raw: unknown = {}): Config => ConfigSchema.parse(raw);
 const NOW = new Date("2026-12-15T12:00:00Z");
@@ -152,7 +153,7 @@ describe("estimate & budget API", () => {
   beforeEach(async () => {
     await saveConfig(config, home);
     store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 90 }] });
-    server = createGateway({ home, store, ledger: new UsageLedger(store.db, { config: () => loadConfig(home) }), now: () => NOW, streamer: { streamSimple: () => (async function* () {})() } });
+    server = createGateway({ token: TEST_TOKEN, home, store, ledger: new UsageLedger(store.db, { config: () => loadConfig(home) }), now: () => NOW, streamer: { streamSimple: () => (async function* () {})() } });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
   });
   afterEach(async () => {

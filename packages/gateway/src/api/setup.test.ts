@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { friendlyModelError } from "./setup.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let server: Server;
@@ -73,7 +74,7 @@ const credentialsFile = () => readFile(join(home, "credentials.json"), "utf8").c
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "om-setup-"));
-  server = createGateway({ home, streamer: fakeStreamer, fetch: fakeFetch, env: {} });
+  server = createGateway({ token: TEST_TOKEN, home, streamer: fakeStreamer, fetch: fakeFetch, env: {} });
   port = await listen(server, 0);
   base = `http://127.0.0.1:${port}`;
 });
@@ -85,10 +86,10 @@ afterEach(async () => {
 const post = (path: string, body: unknown) =>
   fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-/** Raw request so we can forge Host/Origin headers (fetch won't let us). */
-function rawGet(path: string, headers: Record<string, string>): Promise<number> {
+/** Raw request so we can forge Host/Origin headers (fetch won't let us). No token unless the headers have one. */
+function raw(path: string, headers: Record<string, string>, method = "GET"): Promise<number> {
   return new Promise((resolve, reject) => {
-    request({ host: "127.0.0.1", port, path, headers }, (res) => {
+    request({ host: "127.0.0.1", port, path, headers, method }, (res) => {
       res.resume();
       resolve(res.statusCode ?? 0);
     })
@@ -96,6 +97,9 @@ function rawGet(path: string, headers: Record<string, string>): Promise<number> 
       .end();
   });
 }
+
+/** The headers of a request from the app's page: this address, with the launch's token. */
+const fromApp = (extra: Record<string, string> = {}) => ({ host: `127.0.0.1:${port}`, "x-openmente-token": TEST_TOKEN, ...extra });
 
 describe("setup API", () => {
   it("starts unconfigured", async () => {
@@ -131,7 +135,7 @@ describe("setup API", () => {
   it("keeps how long Ollama keeps a model loaded, without cancelling what's being made", async () => {
     let changed = 0;
     await new Promise((r) => server.close(r));
-    server = createGateway({ home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
+    server = createGateway({ token: TEST_TOKEN, home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
     const ollama = async () => (await (await fetch(`${base}/api/setup/state`)).json()).providers.find((p: { id: string }) => p.id === "ollama");
     expect(await ollama()).toMatchObject({ keepAlive: "" });
@@ -154,7 +158,7 @@ describe("setup API", () => {
   it("keeps Ollama's thinking turned off, without cancelling what's being made", async () => {
     let changed = 0;
     await new Promise((r) => server.close(r));
-    server = createGateway({ home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
+    server = createGateway({ token: TEST_TOKEN, home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
     const provider = async (id: string) => (await (await fetch(`${base}/api/setup/state`)).json()).providers.find((p: { id: string }) => p.id === id);
     expect(await provider("ollama")).toMatchObject({ thinking: true });
@@ -240,7 +244,7 @@ describe("setup API", () => {
   it("doesn't change the key or address of a provider in use: that's Save's job, after a test", async () => {
     let changed = 0;
     await new Promise((r) => server.close(r));
-    server = createGateway({ home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
+    server = createGateway({ token: TEST_TOKEN, home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
     await post("/api/setup/save", { provider: "anthropic", model: "claude-x", apiKey: "sk-works" });
     await post("/api/setup/save", { provider: "omlx", model: "Qwen3-8B-4bit", apiKey: "om-key" });
@@ -346,7 +350,7 @@ describe("setup API", () => {
   it("says when the models changed, so what was being created with the old ones is cancelled (D107)", async () => {
     let changed = 0;
     await new Promise((r) => server.close(r));
-    server = createGateway({ home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
+    server = createGateway({ token: TEST_TOKEN, home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
     await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b" });
     expect(changed).toBe(1);
@@ -379,10 +383,54 @@ describe("friendlyModelError", () => {
 
 describe("local request guard", () => {
   it("blocks DNS-rebinding hosts and cross-site origins", async () => {
-    expect(await rawGet("/api/setup/state", { host: `127.0.0.1:${port}` })).toBe(200);
-    expect(await rawGet("/api/setup/state", { host: `localhost:${port}`, origin: "http://localhost:5173" })).toBe(200);
-    expect(await rawGet("/api/setup/state", { host: `evil.example:${port}` })).toBe(403);
-    expect(await rawGet("/api/setup/state", { host: `127.0.0.1:${port}`, origin: "https://evil.example" })).toBe(403);
+    expect(await raw("/api/setup/state", fromApp())).toBe(200);
+    expect(await raw("/api/setup/state", fromApp({ host: `localhost:${port}`, origin: `http://localhost:${port}` }))).toBe(200);
+    expect(await raw("/api/setup/state", fromApp({ host: `evil.example:${port}` }))).toBe(403);
+    expect(await raw("/api/setup/state", fromApp({ origin: "https://evil.example" }))).toBe(403);
+  });
+
+  it("asks every request for the launch's token (D152), health too", async () => {
+    expect(await raw("/api/setup/state", { host: `127.0.0.1:${port}` })).toBe(401);
+    expect(await raw("/api/health", { host: `127.0.0.1:${port}` })).toBe(401);
+    expect(await raw("/api/setup/state", fromApp({ "x-openmente-token": "wrong" }))).toBe(403);
+    expect(await raw("/api/setup/state", fromApp({ "x-openmente-token": `${TEST_TOKEN}x` }))).toBe(403);
+    expect(await raw("/api/setup/state", fromApp({ "x-openmente-token": "" }))).toBe(403);
+    expect(await raw("/api/health", fromApp())).toBe(200);
+    const unkeyed = await fetch(`${base}/api/setup/state`, { headers: { "x-openmente-token": "wrong" } });
+    expect(await unkeyed.json()).toMatchObject({ ok: false, error: "wrong_token" });
+  });
+
+  it("refuses another page on this computer, even with the token", async () => {
+    // Another program's page: another port, or the other loopback name.
+    expect(await raw("/api/setup/state", fromApp({ origin: "http://127.0.0.1:5173" }))).toBe(403);
+    expect(await raw("/api/setup/state", fromApp({ origin: `http://localhost:${port}` }))).toBe(403);
+    expect(await raw("/api/setup/state", fromApp({ origin: "null" }))).toBe(403);
+    expect(await raw("/api/setup/state", fromApp({ origin: `http://127.0.0.1:${port}` }))).toBe(200);
+  });
+
+  it("refuses a cross-site request that sends no Origin (a picture or a script tag)", async () => {
+    for (const site of ["cross-site", "same-site"]) {
+      expect(await raw("/api/setup/state", { host: `127.0.0.1:${port}`, "sec-fetch-site": site })).toBe(403);
+      expect(await raw("/api/setup/state", fromApp({ "sec-fetch-site": site }))).toBe(403);
+      expect(await raw(`/api/figures/x/image?t=${TEST_TOKEN}`, { host: `127.0.0.1:${port}`, "sec-fetch-site": site })).toBe(403);
+    }
+    expect(await raw("/api/setup/state", fromApp({ "sec-fetch-site": "same-origin" }))).toBe(200);
+    expect(await raw("/api/setup/state", fromApp({ "sec-fetch-site": "none" }))).toBe(200);
+  });
+
+  it("takes the token in the address only for what the page loads as an element, and only to read it", async () => {
+    const host = { host: `127.0.0.1:${port}` };
+    // Not an element's route: the address's token is not looked at.
+    expect(await raw(`/api/setup/state?t=${TEST_TOKEN}`, host)).toBe(401);
+    expect(await raw(`/api/health?t=${TEST_TOKEN}`, host)).toBe(401);
+    // An element's route: the token is taken (no such picture here, so not found), a wrong one refused.
+    for (const path of ["/api/figures/x/image", "/api/art/x/image", "/api/library/1/snapshot/image/0", "/api/library/1/original", "/api/sessions/s/phone/photo/check:0"]) {
+      expect([401, 403], path).not.toContain(await raw(`${path}?t=${TEST_TOKEN}`, host));
+      expect(await raw(`${path}?t=wrong`, host), path).toBe(403);
+      expect(await raw(path, host), path).toBe(401);
+    }
+    // Only to read it: a request that changes something sends the header.
+    expect(await raw(`/api/sessions/s/phone/photo/check:0?t=${TEST_TOKEN}`, { ...host, "content-type": "application/json" }, "DELETE")).toBe(401);
   });
 
   it("requires JSON for state-changing requests", async () => {

@@ -13,6 +13,7 @@ import { Store } from "../state/store.ts";
 import { UsageLedger, usageTotals } from "./ledger.ts";
 import { costOf, OpenRouterPrices, resolvePrice } from "./prices.ts";
 import { setUsageRecorder, withUsage } from "./scope.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const cfg = (raw: unknown = {}): Config => ConfigSchema.parse(raw);
 
@@ -176,7 +177,7 @@ describe("usage API", () => {
     slug = goal.slug;
     const ledger = new UsageLedger(store.db, { config: () => loadConfig(home) });
     await ledger.record({ provider: "anthropic", model: "claude-opus-5-5", input: 1e6, output: 0, cacheRead: 0, cacheWrite: 0, durationMs: 1, status: "ok", fallback: false, goalId: goal.id });
-    server = createGateway({ home, store, ledger, streamer: { streamSimple: () => (async function* () {})() } });
+    server = createGateway({ token: TEST_TOKEN, home, store, ledger, streamer: { streamSimple: () => (async function* () {})() } });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
   });
   afterEach(async () => {

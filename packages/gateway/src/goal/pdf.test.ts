@@ -21,6 +21,7 @@ import { setUsageRecorder } from "../usage/scope.ts";
 import { goalPdf, hasOutline, pdfsDir, savePdf } from "./pdf.ts";
 import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 import { resolvePromptChoice } from "../api/prompts.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 /**
  * A goal's PDF, from its upload to the request the planner's model gets (D133). The real model library is used: the
@@ -155,7 +156,7 @@ beforeEach(async () => {
   store = new Store(statePath(home));
   ledger = new UsageLedger(store.db, { config: () => loadConfig(home) });
   setUsageRecorder(ledger.recorder);
-  gateway = createGateway({ home, store, ledger, streamer: createStreamer(), openrouterPrices: models });
+  gateway = createGateway({ token: TEST_TOKEN, home, store, ledger, streamer: createStreamer(), openrouterPrices: models });
   base = `http://127.0.0.1:${await listen(gateway, 0)}`;
 });
 

@@ -12,6 +12,7 @@ import { Store } from "../state/store.ts";
 import { whyNotStudyable } from "../api/session.ts";
 import { SessionPreparer } from "./prepare.ts";
 import { LessonQueue } from "./queue.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // What a queue item's build wrote, as the Queue page is given it (QO1).
 
@@ -68,7 +69,7 @@ beforeAll(async () => {
   const preparer = new SessionPreparer({ store, streamer, home });
   queue = new LessonQueue(store, preparer, { studyable: (g, c) => whyNotStudyable(store, g, c), buildPlan: async () => ({ type: "cancelled" }), gapMs: 0 });
   queue.start();
-  server = createGateway({ home, store, streamer, preparer, lessonQueue: queue });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, preparer, lessonQueue: queue });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterAll(async () => {

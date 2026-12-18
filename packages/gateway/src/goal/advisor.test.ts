@@ -12,6 +12,7 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { UsageLedger } from "../usage/ledger.ts";
 import { goalDir } from "../workspace/write.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -48,7 +49,7 @@ beforeEach(async () => {
         yield { type: "done", reason: "stop" };
       })(),
   };
-  server = createGateway({ home, store, streamer, ledger: new UsageLedger(store.db, { config: () => loadConfig(home) }) });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, ledger: new UsageLedger(store.db, { config: () => loadConfig(home) }) });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

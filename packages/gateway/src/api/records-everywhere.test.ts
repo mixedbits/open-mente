@@ -11,6 +11,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
 import type { RecordView } from "./records.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // How the rest of what a model makes was made (PX2): a batch of problems, a worksheet, a check, suggested resources.
 
@@ -56,7 +57,7 @@ beforeAll(async () => {
   goal = store.createGoal({ kind: "competence", statement: "French Revolution", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
   conceptId = store.addConcept(goal.id, { title: "Old Regime", pack: "history", masteryCriteria: "Explain the Old Regime" });
   assessments = new Assessments({ store, streamer, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) });
-  server = createGateway({ home, store, streamer, assessments });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, assessments });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterAll(async () => {

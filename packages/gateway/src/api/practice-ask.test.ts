@@ -10,6 +10,7 @@ import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // The tutor beside an open check (CT1), and the tutor beside practice while a check is open.
 
@@ -33,7 +34,7 @@ beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "om-practice-ask-"));
   await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
   store = new Store(statePath(home));
-  server = createGateway({ home, store, streamer, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) } as never);
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) } as never);
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

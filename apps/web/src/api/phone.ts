@@ -1,4 +1,5 @@
 import { call, send, sendAs } from "./http.ts";
+import { withToken } from "./token.ts";
 
 /** An answer typed on the phone for one of a lesson's questions: a draft until it is submitted on the computer. */
 export interface PhoneDraft {
@@ -35,7 +36,7 @@ export interface PhoneSees {
 export const submitPhonePhoto = (target: string, key: string) =>
   send<{ result: { score: number; correct: boolean | null; feedback: string | null }; status: Awaited<ReturnType<typeof discardPhonePhoto>> }>("POST", `${phonePath(target)}/submit/${encodeURIComponent(key)}`, {});
 /** Where the computer shows a question's photo from (this computer only). */
-export const phonePhotoUrl = (target: string, key: string, at: string) => `${phonePath(target)}/photo/${encodeURIComponent(key)}?at=${encodeURIComponent(at)}`;
+export const phonePhotoUrl = (target: string, key: string, at: string) => withToken(`${phonePath(target)}/photo/${encodeURIComponent(key)}?at=${encodeURIComponent(at)}`);
 /** Have the photo read: what is written in it, as text and formulas, copied and not corrected. One model call. */
 export const readPhonePhoto = (target: string, key: string) => send<{ text: string; /** Which photo was read. */ at: string | null }>("POST", `${phonePath(target)}/read/${encodeURIComponent(key)}`, {});
 /** Forget the photo the learner was shown (`at`); the reply is what the phone has sent, as it is now. */

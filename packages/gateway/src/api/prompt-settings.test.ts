@@ -20,6 +20,7 @@ import { Store, type Goal } from "../state/store.ts";
 import type { PromptPiece } from "./prompts.ts";
 import { whyNotStudyable } from "./session.ts";
 import { worksheetBuilder } from "./worksheet-make.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // Settings → Prompts (PX5): a kind's instructions changed for every later fresh build of it, never for checks, and put back.
 
@@ -76,7 +77,7 @@ beforeAll(async () => {
     gapMs: 0,
   });
   queue.start();
-  server = createGateway({ home, store, streamer, assessments, preparer, lessonQueue: queue });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, assessments, preparer, lessonQueue: queue });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterAll(async () => {

@@ -10,6 +10,7 @@ import { buildBlueprint, inputsHash } from "../session/blueprint.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { addSource, confirmSource, deleteSource, listSources, SourceInputSchema, sourcesFor, sourcesPrompt, suggestSources, updateSource } from "./library.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -143,7 +144,7 @@ describe("/api/…/library", () => {
   it("adds, lists, confirms and deletes", async () => {
     await saveConfig(config, home);
     const { goal, ids } = goalWith(["Open sets"]);
-    server = createGateway({ home, store, streamer: { streamSimple: () => (async function* () {})() } });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer: { streamSimple: () => (async function* () {})() } });
     const base = `http://127.0.0.1:${await listen(server, 0)}`;
     const post = (path: string, body: unknown = {}) => fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const made = await post(`/api/goals/${goal.slug}/library`, { kind: "paper", title: "A paper", concepts: [{ conceptId: ids[0], locator: "§2" }] });

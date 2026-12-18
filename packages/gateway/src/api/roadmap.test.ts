@@ -13,6 +13,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { Verifier } from "../verify/verifier.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const DRAFT = DraftSchema.parse({
   summary: "Basics first, then functions.",
@@ -36,7 +37,7 @@ describe("rebuild roadmap (R1)", () => {
     home = await mkdtemp(join(tmpdir(), "om-roadmap-"));
     await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
     store = new Store(statePath(home));
-    server = createGateway({ home, store, streamer: { streamSimple: () => (async function* () {})() } });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer: { streamSimple: () => (async function* () {})() } });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
   });
   afterEach(async () => {

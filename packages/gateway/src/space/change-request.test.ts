@@ -17,6 +17,7 @@ import { Store } from "../state/store.ts";
 import { CHANGE_OPS, OUTSIDE_PART, proposeRequested, REQUEST_SYSTEM, sizeFor } from "./change-request.ts";
 import { CLEAN_UP_DEFAULT, CLEAN_UP_THIS_COPY } from "./clean-up.ts";
 import { tokensOf } from "./copy.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // Changes asked for in the conversation (RT3, D138): proposed in one call (RT5), checked by code, made on a click;
 // marked, with highlights found again, Undo and Undo all. The model here is on this computer: a call holds less.
@@ -74,7 +75,7 @@ beforeEach(async () => {
         yield { type: "done", reason: "stop" };
       })(),
   };
-  server = createGateway({ home, store, streamer });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

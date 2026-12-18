@@ -12,6 +12,7 @@ import { Verifier } from "../../verify/verifier.ts";
 import { isTrivialCheck, MathItemSchema } from "./items.ts";
 import { hasProgramming, mathPack, shownInPractice } from "./pack.ts";
 import { MATH_SYSTEM } from "./prompt.ts";
+import { TEST_TOKEN } from "../../../scripts/test-token.ts";
 
 const ITEMS = [
   // valid numeric
@@ -69,7 +70,7 @@ beforeAll(async () => {
   const goal = store.createGoal({ kind: "competence", statement: "Calculus refresh", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
   conceptId = store.addConcept(goal.id, { title: "Integrals and derivatives", pack: "math", masteryCriteria: "Compute basic integrals and derivatives" });
   verifier = new Verifier();
-  server = createGateway({ home, store, streamer, verifier });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, verifier });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 }, 180_000);
 afterAll(async () => {

@@ -33,7 +33,7 @@ use tauri::{
     AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
-use crate::{show_main, GatewayState};
+use crate::{show_main, GatewayState, TOKEN_HEADER};
 
 /// Where the app's page points `window.open` to ask for a window, on its own address: `/save-from-window?url=…` with
 /// `goal=…` (a goal or space to add the page to) or `depth=…` (a new space of this depth, made from the page).
@@ -357,6 +357,7 @@ async fn save(app: &AppHandle, to: &SaveTo, read: Option<String>) -> Result<serd
     const NO_ANSWER: &str = "OpenMente didn't answer. Try again.";
     let page = parse_page(&read.ok_or("The page couldn't be read. Try again.")?)?;
     let app_page = app.state::<GatewayState>().page.lock().unwrap().clone().ok_or(NO_ANSWER)?;
+    let token = app.state::<GatewayState>().token.clone();
     let (path, body) = match to {
         SaveTo::Goal(goal) => (format!("api/goals/{goal}/library/page"), json!({ "url": page.url.as_str(), "html": page.html })),
         SaveTo::NewSpace { depth } => ("api/spaces".to_string(), json!({ "url": page.url.as_str(), "html": page.html, "depth": depth })),
@@ -368,6 +369,7 @@ async fn save(app: &AppHandle, to: &SaveTo, read: Option<String>) -> Result<serd
         .build()
         .map_err(|_| NO_ANSWER)?
         .post(app_page.join(&path).map_err(|_| NO_ANSWER)?)
+        .header(TOKEN_HEADER, token)
         .json(&body)
         .send()
         .await

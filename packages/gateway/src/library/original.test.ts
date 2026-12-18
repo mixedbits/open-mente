@@ -11,6 +11,7 @@ import { Store } from "../state/store.ts";
 import { deleteSource, updateSource } from "./library.ts";
 import { makeOriginal } from "./original.ts";
 import { addFromHtml, addFromLink, extractArticle, getSnapshot, pasteSnapshot, readPage, refreshSnapshot, snapshotOriginal, type Fetch } from "./reader.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const URL_ = "https://site.test/post/one";
 const PNG = Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.alloc(600, 7)]);
@@ -370,7 +371,7 @@ describe("the original saved with the reader's copy (OV2)", () => {
   });
 
   it("is served as a page that can do nothing, with a new nonce each time", async () => {
-    server = createGateway({ home, store, streamer: { streamSimple: () => (async function* () {})() }, fetchPage: site(page("<script>alert(1)</script>")) });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer: { streamSimple: () => (async function* () {})() }, fetchPage: site(page("<script>alert(1)</script>")) });
     const base = `http://127.0.0.1:${await listen(server, 0)}`;
     const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const g = goal();
@@ -407,7 +408,7 @@ describe("the original saved with the reader's copy (OV2)", () => {
 
   it("is saved with a new research space, from its link or from the page handed over", async () => {
     store.saveProfile?.({ name: "Ada", language: "en", timezone: "UTC", slots: [] } as never);
-    server = createGateway({ home, store, streamer: { streamSimple: () => (async function* () {})() }, fetchPage: site(page("")) });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer: { streamSimple: () => (async function* () {})() }, fetchPage: site(page("")) });
     const base = `http://127.0.0.1:${await listen(server, 0)}`;
     const create = (body: unknown) => fetch(`${base}/api/spaces`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     expect((await create({ url: URL_ })).status).toBe(201);

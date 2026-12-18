@@ -15,6 +15,7 @@ import { Store } from "../state/store.ts";
 import { estimateConnection, estimateExam, featureUsage, LIBRARY_FEATURES, STANDING_FEATURES } from "./features.ts";
 import { UsageLedger } from "./ledger.ts";
 import { setUsageRecorder } from "./scope.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -128,7 +129,7 @@ describe("usage in the feature APIs", () => {
     const fields = new Fields({ store, streamer, config: async () => config, resolve });
     await fields.prepare();
     await ledger.flush();
-    server = createGateway({ home, store, streamer, fields });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer, fields });
     const base = `http://127.0.0.1:${await listen(server, 0)}`;
     const standing = (await (await fetch(`${base}/api/standing`)).json()) as { usage: { total: { calls: number; tokens: number }; byFeature: Record<string, { calls: number }> }; estimates: { exam: object; sorting: unknown } };
     expect(standing.usage.total.calls).toBeGreaterThanOrEqual(3);

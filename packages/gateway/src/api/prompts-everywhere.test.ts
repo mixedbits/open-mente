@@ -24,6 +24,7 @@ import { Store, type Goal } from "../state/store.ts";
 import type { PromptPiece } from "./prompts.ts";
 import { whyNotStudyable } from "./session.ts";
 import { conceptsForWorksheet, freshWorksheetPrompts, MakeSchema, worksheetBuilder } from "./worksheet-make.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // The choice of prompt everywhere else (PX4): a concept's practice, a raised target's additions, a space's goals,
 // suggested resources, a worksheet made again and a check made again before it is started.
@@ -109,7 +110,7 @@ beforeAll(async () => {
     gapMs: 0,
   });
   queue.start();
-  server = createGateway({ home, store, streamer, assessments, preparer, lessonQueue: queue });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, assessments, preparer, lessonQueue: queue });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterAll(async () => {

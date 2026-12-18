@@ -1,4 +1,5 @@
 import { call, send, sendAs } from "./http.ts";
+import { withToken } from "./token.ts";
 import type { PromptChoice } from "./prompts.ts";
 import type { FeatureUsage } from "./standing.ts";
 import type { Estimate } from "./usage.ts";
@@ -83,7 +84,7 @@ export interface TableCell {
 }
 /** Where a saved figure is served from (this computer; nothing is loaded from the web). */
 /** `version` (when the copy was saved) keeps a new copy's figures from being shown as the old one's. */
-export const snapshotImageUrl = (sourceId: number, image: number, version: string) => `/api/library/${sourceId}/snapshot/image/${image}?v=${encodeURIComponent(version)}`;
+export const snapshotImageUrl = (sourceId: number, image: number, version: string) => withToken(`/api/library/${sourceId}/snapshot/image/${image}?v=${encodeURIComponent(version)}`);
 export interface Snapshot {
   sourceId: number;
   url: string | null;
@@ -107,7 +108,7 @@ export interface CopyLeftOut {
   pictures: string[];
 }
 /** Where the saved page is served from, for its frame. `version`: as for figures. */
-export const originalPageUrl = (sourceId: number, version: string) => `/api/library/${sourceId}/original?v=${encodeURIComponent(version)}`;
+export const originalPageUrl = (sourceId: number, version: string) => withToken(`/api/library/${sourceId}/original?v=${encodeURIComponent(version)}`);
 export interface SavedArticle {
   sourceId: number;
   title: string;

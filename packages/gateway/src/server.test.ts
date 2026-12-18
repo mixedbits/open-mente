@@ -5,6 +5,7 @@ import type { Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createGateway, listen, resolveStaticPath } from "./server.ts";
 import { APP_CSP } from "./net/csp.ts";
+import { TEST_TOKEN } from "../scripts/test-token.ts";
 
 let dir: string;
 let server: Server;
@@ -17,7 +18,7 @@ beforeAll(async () => {
   await writeFile(join(dir, "web", "assets", "app.js"), "console.log(1)");
 await writeFile(join(dir, "web", "assets", "worker.mjs"), "console.log(1)");
   await writeFile(join(dir, "secret.txt"), "nope");
-  server = createGateway({ webDir: join(dir, "web"), home: join(dir, "home"), streamer: { streamSimple: () => (async function* () {})() } });
+  server = createGateway({ token: TEST_TOKEN, webDir: join(dir, "web"), home: join(dir, "home"), streamer: { streamSimple: () => (async function* () {})() } });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 
@@ -93,6 +94,8 @@ describe("gateway", () => {
     for (const page of ["/", "/goals/some-goal"]) {
       const res = await fetch(`${base}${page}`);
       expect(res.headers.get("content-security-policy")).toBe(APP_CSP);
+      // No Referer from the app's pages (D152): a picture's address can hold the launch's token.
+      expect(res.headers.get("referrer-policy")).toBe("no-referrer");
     }
     expect((await fetch(`${base}/assets/app.js`)).headers.get("content-security-policy")).toBeNull();
     const directives = new Map(APP_CSP.split("; ").map((d) => [d.split(" ")[0]!, d.split(" ").slice(1)]));

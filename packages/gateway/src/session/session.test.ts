@@ -16,6 +16,7 @@ import { Verifier } from "../verify/verifier.ts";
 import { buildBlueprint, inputsHash, nextSlot } from "./blueprint.ts";
 import { SessionPreparer } from "./prepare.ts";
 import { SessionScheduler } from "./scheduler.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const LESSON = {
   title: "The chain rule",
@@ -125,7 +126,7 @@ beforeAll(async () => {
   verifier = new Verifier();
   preparer = new SessionPreparer({ store, streamer, verifier, home, now: () => NOW });
   const scheduler = { kick: (id: string) => kicked.push(id) } as unknown as SessionScheduler;
-  server = createGateway({ home, store, streamer, verifier, preparer, scheduler });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, verifier, preparer, scheduler });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 }, 180_000);
 afterAll(async () => {

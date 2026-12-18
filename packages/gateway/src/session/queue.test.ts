@@ -17,6 +17,7 @@ import { planBuildsFor } from "../planner/builds.ts";
 import { DraftSchema } from "../planner/draft.ts";
 import type { PlanBuilder } from "../planner/run-build.ts";
 import { timeFit } from "../planner/timefit.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const LESSON = {
   title: "Lesson",
@@ -110,7 +111,7 @@ beforeAll(async () => {
   preparer = new SessionPreparer({ store, streamer, home });
   queue = new LessonQueue(store, preparer, queueOpts());
   queue.start();
-  server = createGateway({ home, store, streamer, preparer, lessonQueue: queue });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, preparer, lessonQueue: queue });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 /** The queues a test made besides the one above. They share its store, so each is stopped when its test ends. */

@@ -21,6 +21,7 @@ import { mainPromptOf, recordById } from "../state/build-records.ts";
 import { Store } from "../state/store.ts";
 import { resolvePromptChoice, type PromptPiece } from "./prompts.ts";
 import { whyNotStudyable } from "./session.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // Building a lesson or a roadmap again with the prompt chosen (PX3): fresh, same as last time, or edited.
 
@@ -101,7 +102,7 @@ beforeAll(async () => {
     gapMs: 0,
   });
   queue.start();
-  server = createGateway({ home, store, streamer, preparer, lessonQueue: queue });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, preparer, lessonQueue: queue });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterAll(async () => {

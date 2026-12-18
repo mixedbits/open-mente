@@ -10,6 +10,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { SessionPreparer } from "./prepare.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const LESSON = {
   title: "Photosynthesis",
@@ -59,7 +60,7 @@ beforeAll(async () => {
   // A non-practice pack keeps this test to the lesson step (no SymPy needed).
   store.addConcept(goal.id, { title: "Photosynthesis", pack: "general", masteryCriteria: "Explain the light and dark reactions" });
   preparer = new SessionPreparer({ store, streamer, home });
-  server = createGateway({ home, store, streamer, preparer });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, preparer });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterAll(async () => {

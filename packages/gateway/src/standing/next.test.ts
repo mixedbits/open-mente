@@ -13,6 +13,7 @@ import { Fields } from "./fields.ts";
 import { LADDERS } from "./ladders.ts";
 import { createNextRungGoal, gap, plannerKnown } from "./next.ts";
 import { standingView } from "./view.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -153,7 +154,7 @@ describe("/api/standing/next-goal", () => {
     const f = fields();
     await f.prepare();
     ids.forEach(master);
-    server = createGateway({ home, store, streamer: model(), fields: f });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer: model(), fields: f });
     const base = `http://127.0.0.1:${await listen(server, 0)}`;
     const standing = (await (await fetch(`${base}/api/standing`)).json()) as { gaps: Record<string, { rungName: string; needed: number }> };
     expect(Object.values(standing.gaps)[0]).toMatchObject({ rungName: "Advanced high school", needed: 2 });

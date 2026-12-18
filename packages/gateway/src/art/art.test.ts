@@ -13,6 +13,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { ArtLibrary, sameWork } from "./library.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]);
 let fetches: string[] = [];
@@ -197,7 +198,7 @@ describe("art API", () => {
   let base: string;
   beforeEach(async () => {
     await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
-    server = createGateway({ home, store, art, streamer: { streamSimple: () => (async function* () {})() } });
+    server = createGateway({ token: TEST_TOKEN, home, store, art, streamer: { streamSimple: () => (async function* () {})() } });
     base = `http://127.0.0.1:${await listen(server, 0)}`;
   });
   afterEach(async () => {
@@ -342,7 +343,7 @@ describe("a work a tutor names (D89)", () => {
   });
 
   it("answers the page's question with the image's address, or nothing", async () => {
-    const server = createGateway({ home, store, art, streamer: { streamSimple: () => (async function* () {})() } });
+    const server = createGateway({ token: TEST_TOKEN, home, store, art, streamer: { streamSimple: () => (async function* () {})() } });
     const base = `http://127.0.0.1:${await listen(server, 0)}`;
     try {
       const ask = (body: unknown) => fetch(`${base}/api/art/find`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

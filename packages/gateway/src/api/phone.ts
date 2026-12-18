@@ -10,7 +10,7 @@ import { offersTeachBack } from "../learner/band.ts";
 import { friendlyModelError } from "./setup.ts";
 import type { SessionAssets } from "../session/prepare.ts";
 import { StateError, type Store } from "../state/store.ts";
-import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { HttpError, readJsonBody, sendJson, TOKEN_HEADER } from "./http.ts";
 import { practiceItems, publicItem, workedItem } from "./practice.ts";
 import { practicePack } from "../packs/registry.ts";
 import { egressFetch } from "../net/egress.ts";
@@ -166,15 +166,16 @@ export function phoneQuestions(store: Store, key: string): { title: string; ques
 
 /**
  * Grading an answer submitted on the phone (PH4), and reading a photo the phone asks to have read
- * (PH5), through this gateway's own routes at `base()`, exactly as Submit and Read my handwriting
+ * (PH5), through this gateway's own routes at `base()` with the launch's `token`, exactly as Submit and Read my handwriting
  * on the computer do: the same graders and reader, evidence, usage records and integrity rules.
  * And what one model grading and one reading cost, for the phone to show by its buttons.
  */
-export function phoneGrading(base: () => string): { submit: PhoneSubmit; gradeCost: () => Promise<unknown>; read: PhoneRead; readCost: () => Promise<unknown>; photoCost: () => Promise<unknown> } {
+export function phoneGrading(base: () => string, token: string): { submit: PhoneSubmit; gradeCost: () => Promise<unknown>; read: PhoneRead; readCost: () => Promise<unknown>; photoCost: () => Promise<unknown> } {
   const cached = new Map<string, { at: number; value: unknown }>();
   const toGateway = egressFetch("phone");
   const local = async <T>(path: string, body?: unknown): Promise<T> => {
-    const res = await toGateway(`${base()}${path}`, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const headers = { [TOKEN_HEADER]: token, "content-type": "application/json" };
+    const res = await toGateway(`${base()}${path}`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) });
     const data = (await res.json().catch(() => ({}))) as T & { message?: string };
     if (!res.ok) throw new Error(data.message ?? `It couldn't be graded (${res.status}).`);
     return data;

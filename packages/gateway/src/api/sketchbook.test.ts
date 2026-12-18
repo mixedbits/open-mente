@@ -10,6 +10,7 @@ import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // The Sketchbook (SK8, SK10): the sketches the tutors drew, kept apart from the conversations.
 
@@ -21,7 +22,7 @@ let base: string;
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "om-sk10-"));
   store = new Store(statePath(home), () => new Date("2026-12-01T12:00:00Z"));
-  server = createGateway({ home, store, env: {}, streamer: { streamSimple: () => (async function* () {})() }, reveal: async () => {} });
+  server = createGateway({ token: TEST_TOKEN, home, store, env: {}, streamer: { streamSimple: () => (async function* () {})() }, reveal: async () => {} });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

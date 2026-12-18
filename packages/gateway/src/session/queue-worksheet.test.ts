@@ -12,6 +12,7 @@ import { SessionPreparer } from "./prepare.ts";
 import { LessonQueue, type WorksheetBuilder } from "./queue.ts";
 import { whyNotStudyable } from "../api/session.ts";
 import { planBuilder } from "../planner/run-build.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // A worksheet made through the queue (WQ1). Its problems are written by `writeWorksheet` (worksheets.test.ts covers the
 // writing); here the queue is given a builder that stands in for it.
@@ -55,7 +56,7 @@ beforeEach(async () => {
   const preparer = new SessionPreparer({ store, streamer, home });
   queue = new LessonQueue(store, preparer, { studyable: (g, c) => whyNotStudyable(store, g, c), buildPlan: planBuilder({ store, streamer, home }), buildWorksheet, gapMs: 0 });
   queue.start();
-  server = createGateway({ home, store, streamer, preparer, lessonQueue: queue });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, preparer, lessonQueue: queue });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

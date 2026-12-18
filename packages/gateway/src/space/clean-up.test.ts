@@ -19,6 +19,7 @@ import { ModelCallError } from "../models/runtime.ts";
 import { callSize, cutReply, proposeRequested, MOST_CALLS_A_PART, OUTSIDE_PART, proposeInParts, REQUEST_SYSTEM, REQUEST_WORDS, requestCalls, requestParts, requestScope, resumeAfterCut, sizeFor, windowTooSmall, asksForSmallerReply, SMALL_REPLY, TOO_LONG, type CallSize } from "./change-request.ts";
 import { CLEAN_UP_DEFAULT, CLEAN_UP_THIS_COPY, isGeneralCleanUp } from "./clean-up.ts";
 import { tokensOf } from "./copy.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // A clean-up asked of the tutor, in one call (RT5, D138); and a new copy offered the old copy's changes that still fit
 // (RT4).
@@ -284,7 +285,7 @@ beforeEach(async () => {
         yield { type: "done", reason: "stop" };
       })(),
   };
-  server = createGateway({ home, store, streamer });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

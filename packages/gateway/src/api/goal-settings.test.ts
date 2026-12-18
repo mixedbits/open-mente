@@ -10,6 +10,7 @@ import { timeFit } from "../planner/timefit.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -30,7 +31,7 @@ beforeEach(async () => {
   await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/qwen3:8b" } }), home);
   store = new Store(statePath(home), () => new Date("2026-12-01T12:00:00Z"));
   store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 120 }] });
-  server = createGateway({ home, store, fetch: fakeFetch, env: {}, streamer: { streamSimple: () => (async function* () {})() }, reveal: async () => {} });
+  server = createGateway({ token: TEST_TOKEN, home, store, fetch: fakeFetch, env: {}, streamer: { streamSimple: () => (async function* () {})() }, reveal: async () => {} });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

@@ -7,6 +7,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { goalDir } from "../workspace/write.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // A report card as a PDF (GI6b): saved in the goal's folder, by the milestone and the learner's name.
 
@@ -21,7 +22,7 @@ beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "om-gi6b-"));
   store = new Store(statePath(home));
   store.saveProfile({ name: "Maya", language: "en", timezone: "UTC", slots: [] });
-  server = createGateway({ home, store, reveal: async (dir: string) => void shown.push(dir) } as never);
+  server = createGateway({ token: TEST_TOKEN, home, store, reveal: async (dir: string) => void shown.push(dir) } as never);
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {

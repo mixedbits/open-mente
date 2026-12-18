@@ -13,6 +13,7 @@ import { Connections } from "./connections.ts";
 import { Fields } from "./fields.ts";
 import { LADDERS } from "./ladders.ts";
 import { standingView } from "./view.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
 let store: Store;
@@ -202,7 +203,7 @@ describe("/api/connections", () => {
   it("writes a question, takes an answer, and lists the link", async () => {
     await saveConfig(config, home);
     const t = await learner();
-    server = createGateway({ home, store, streamer: t.m.streamer, connections: t.connections });
+    server = createGateway({ token: TEST_TOKEN, home, store, streamer: t.m.streamer, connections: t.connections });
     const base = `http://127.0.0.1:${await listen(server, 0)}`;
     const post = (path: string, body: unknown = {}) => fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     expect(await (await fetch(`${base}/api/connections`)).json()).toMatchObject({ open: null, answered: [], available: 8 });

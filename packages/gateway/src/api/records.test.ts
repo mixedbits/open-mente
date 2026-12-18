@@ -17,6 +17,7 @@ import { Store } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
 import { whyNotStudyable } from "./session.ts";
 import type { RecordView } from "./records.ts";
+import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // How a lesson or a roadmap was made (PX1): recorded as it is built, kept when it is saved, read by the page.
 
@@ -74,7 +75,7 @@ beforeAll(async () => {
   goalId = goal.id;
   conceptId = store.addConcept(goal.id, { title: "Osmosis", pack: "general", masteryCriteria: "Explain osmosis" });
   preparer = new SessionPreparer({ store, streamer, home });
-  server = createGateway({ home, store, streamer, preparer });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, preparer });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterAll(async () => {

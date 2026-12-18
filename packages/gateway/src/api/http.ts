@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 /**
@@ -52,29 +53,71 @@ function hostnameOf(hostHeader: string): string {
   return hostHeader.startsWith("[") ? hostHeader.slice(0, hostHeader.indexOf("]") + 1) : hostHeader.split(":")[0]!;
 }
 
+/** The header the app's page, and the gateway's other clients on this computer, send the launch's token in (D152). */
+export const TOKEN_HEADER = "x-openmente-token";
+
 /**
- * The gateway binds to loopback, but a web page in the user's browser can still send
- * requests to it. Block the two ways that happens:
- * - DNS rebinding: Host must be a loopback name, not an attacker's domain.
- * - Cross-site requests: if a browser sends Origin, it must be a loopback origin; state-changing
- *   requests must be JSON (which forces a CORS preflight we never approve).
+ * The routes the page loads as elements (a picture, the saved page's frame), which can't send a header: their token
+ * may come in the address instead, as `?t=`. GET only.
  */
-export function checkLocalRequest(req: IncomingMessage): HttpError | null {
+const TOKEN_IN_ADDRESS_ROUTES = [
+  /^\/api\/art\/[^/]+\/image$/,
+  /^\/api\/figures\/[^/]+\/image$/,
+  /^\/api\/library\/\d+\/snapshot\/image\/\d+$/,
+  /^\/api\/library\/\d+\/original$/,
+  // A photo the phone sent, under a lesson's, a worksheet's, a practice page's or a check's address.
+  /^\/api\/.+\/phone\/photo\/[^/]+$/,
+];
+
+/** Whether the token in the address is taken for this request. */
+function takesTokenInAddress(req: IncomingMessage, url: URL): boolean {
+  return req.method === "GET" && TOKEN_IN_ADDRESS_ROUTES.some((route) => route.test(url.pathname));
+}
+
+/** The token the request carries: its header, or for an element's route its address. Null when it has none. */
+function tokenOf(req: IncomingMessage, url: URL): string | null {
+  const header = req.headers[TOKEN_HEADER];
+  if (typeof header === "string") return header;
+  const inAddress = url.searchParams.get("t");
+  if (inAddress !== null && takesTokenInAddress(req, url)) return inAddress;
+  return null;
+}
+
+/** Compared in constant time: both are hashed first, so their lengths don't matter either. */
+export function sameToken(given: string, token: string): boolean {
+  const digest = (text: string) => createHash("sha256").update(text).digest();
+  return timingSafeEqual(digest(given), digest(token));
+}
+
+/**
+ * The gateway binds to loopback, but other programs on this computer, and web pages in the user's browser, can still
+ * send requests to it. Each `/api` request must:
+ * - be made to a loopback name (Host), not an attacker's domain (DNS rebinding);
+ * - come from the page it was served with, if a browser says where from: Origin, when sent, is this address exactly
+ *   (scheme, host and port), and Sec-Fetch-Site, when sent, is `same-origin` or `none` (another site's picture or
+ *   script tag sends no Origin, but does send that);
+ * - carry the launch's token (D152), which only the app's page and the gateway's own clients have;
+ * - be JSON when it changes something (which forces a CORS preflight we never approve).
+ */
+export function checkLocalRequest(req: IncomingMessage, url: URL, token: string): HttpError | null {
   const host = req.headers.host;
   if (!host || !LOOPBACK_HOSTS.has(hostnameOf(host))) {
     return new HttpError(403, "forbidden_host", "Requests must be made to the local gateway address.");
   }
   const origin = req.headers.origin;
-  if (origin !== undefined) {
-    let originHost: string;
-    try {
-      originHost = new URL(origin).hostname;
-    } catch {
-      return new HttpError(403, "forbidden_origin", "Bad Origin header.");
-    }
-    if (!LOOPBACK_HOSTS.has(originHost) && !LOOPBACK_HOSTS.has(`[${originHost}]`)) {
-      return new HttpError(403, "forbidden_origin", "Cross-site requests are not allowed.");
-    }
+  if (origin !== undefined && origin !== `http://${host}`) {
+    return new HttpError(403, "forbidden_origin", "Cross-site requests are not allowed.");
+  }
+  const site = req.headers["sec-fetch-site"];
+  if (site !== undefined && site !== "same-origin" && site !== "none") {
+    return new HttpError(403, "forbidden_site", "Cross-site requests are not allowed.");
+  }
+  const given = tokenOf(req, url);
+  if (given === null) {
+    return new HttpError(401, "token_required", "This request has no key. Open OpenMente from the app.");
+  }
+  if (!sameToken(given, token)) {
+    return new HttpError(403, "wrong_token", "This request's key is wrong. Open OpenMente from the app.");
   }
   if (req.method !== "GET" && req.method !== "HEAD") {
     const type = req.headers["content-type"] ?? "";
