@@ -426,6 +426,26 @@ dialog.modal:has(.prompt-editor) { width: min(900px, calc(100vw - 32px)); max-wi
 .sketch-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; font-size: 13.5px; }
 .sketch figcaption { margin-top: 4px; font-size: 13.5px; }
 .math-text .drawing.sketch { width: 100%; max-width: 36rem; background: #fff; }
+/* A sketch large (SK8): a dialog sized to the window, the picture as big as it allows, still moving. */
+.sketch-expand { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+dialog.sketch-dialog { width: calc(100vw - 48px); max-width: none; height: calc(100vh - 48px); max-height: none; padding: 16px 20px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--fg); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
+dialog.sketch-dialog[open] { display: flex; flex-direction: column; }
+dialog.sketch-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+.sketch-dialog .head-row h2 { margin: 0; font-size: 18px; }
+.sketch-dialog .sketch { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 8px 0 0; }
+.sketch-dialog .sketch-picture { flex: 1; min-height: 0; max-width: none; display: flex; align-items: center; justify-content: center; }
+.sketch-dialog .sketch-picture svg { width: 100%; height: 100%; }
+/* The Sketchbook (SK8): each sketch a small still beside its name, its date and where it was drawn. */
+.sketchbook-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sketchbook-list li { display: grid; gap: 2px; }
+.sketchbook-list li > .link { justify-self: start; font-size: 13px; }
+.sketchbook-open { display: grid; grid-template-columns: 88px 1fr; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+.sketchbook-open:hover { border-color: var(--line-strong); background: var(--surface-2); }
+.sketchbook-thumb { display: block; width: 88px; height: 64px; padding: 2px; background: #fff; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.sketchbook-thumb svg { display: block; width: 100%; height: 100%; }
+.sketchbook-text { display: grid; gap: 2px; min-width: 0; }
+.sketchbook-text .note-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sketchbook-text .muted { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .math-text pre { margin: 0; padding: 12px 14px; background: var(--surface-2); border-radius: 8px; overflow-x: auto; font-size: 13.5px; }
 .math-display { display: block; overflow-x: auto; padding: 4px 0; }
 .item { gap: 14px; }

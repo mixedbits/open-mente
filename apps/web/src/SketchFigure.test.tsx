@@ -26,11 +26,12 @@ function attributeNames(html: string): string[] {
 }
 
 describe("a sketch block in the text (SK2)", () => {
-  it("is drawn as a picture, said in words, with no controls when nothing moves", () => {
+  it("is drawn as a picture, said in words, with no step controls when nothing moves: Expand alone (SK8)", () => {
     const html = shown(STILL);
     expect(html).toContain('<figure class="sketch">');
     expect(html).toMatch(/<div class="sketch-picture" role="img" aria-label="The sun and the earth\. Labelled: Sun, Earth\.">\s*<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
-    expect(html).not.toContain("<button");
+    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(html).toMatch(/<button type="button" class="sketch-expand" aria-haspopup="dialog">.*Expand<\/button>/);
     // The block's lines aren't shown as text.
     expect(html).not.toContain("row sun earth");
     expect(html).toContain("<p>Done.</p>");

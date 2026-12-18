@@ -133,9 +133,9 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   };
 
   return (
-    <section className={`page ${hasTutor ? `workspace ${tools.tutorOpen || tools.notesShown ? "with-tutor" : ""}` : ""}`}>
+    <section className={`page ${hasTutor ? `workspace ${tools.panelShown ? "with-tutor" : ""}` : ""}`}>
       {/* The goal's tutor is where every tutor is (D88): a tool in the strip down the right edge, its conversation in the panel docked beside it. */}
-      {hasTutor && <GoalTools goal={goal} tools={tools} sheetConcepts={sheetConcepts} onWorksheet={onWorksheet} onChanged={onChanged} onQueued={worksheetQueued} />}
+      {hasTutor && <GoalTools goal={goal} tools={tools} sheetConcepts={sheetConcepts} onWorksheet={onWorksheet} onChanged={onChanged} onQueued={worksheetQueued} onReadLesson={onReadLesson} />}
       <GoalHeader summary={summary} onEdit={onEdit} onOpenGoal={onOpenGoal} openRedo={roadmapRedo.openRedo} />
       {summary.extension && <ExtensionPanel goal={goal} extension={summary.extension} onEdit={onEdit} />}
 
