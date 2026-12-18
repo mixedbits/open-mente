@@ -565,7 +565,8 @@ export class Store {
 
   /**
    * Record an answer or a reveal. Only the first one per item counts as mastery evidence, so
-   * retrying after seeing feedback (or the solution) can't inflate the estimate.
+   * retrying after seeing feedback (or the solution) can't inflate the estimate. In an open checkpoint or
+   * starting-point check, a new answer replaces the one given (CQ2): it counts once, when the check is finished.
    */
   recordAttempt(
     itemId: string,
