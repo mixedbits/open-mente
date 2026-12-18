@@ -1,4 +1,4 @@
-import { evaluate } from "./expr.ts";
+import { evaluate, evaluateValue } from "./expr.ts";
 import type { Pt } from "./types.ts";
 
 /** One piece of a sketch's line. */
@@ -42,9 +42,9 @@ export function splitStatements(line: string): string[] {
   return parts.map((p) => p.trim()).filter(Boolean);
 }
 
-function numbersOf(bindings: Bindings): Map<string, number | string> {
-  const out = new Map<string, number | string>();
-  for (const [k, tok] of bindings) out.set(k, tok.t === "num" ? tok.v : String(tok.v));
+function numbersOf(bindings: Bindings): Map<string, number | string | Pt> {
+  const out = new Map<string, number | string | Pt>();
+  for (const [k, tok] of bindings) out.set(k, tok.t === "num" || tok.t === "pt" ? tok.v : String(tok.v));
   return out;
 }
 
@@ -86,6 +86,14 @@ function number(text: string, bindings: Bindings): number {
   const v = evaluate(text, numbersOf(bindings));
   if (typeof v === "string") throw new Error(v);
   return v;
+}
+
+/** What a `{…}` or a `let` works out to: a number, or a point from the geometry helpers. */
+export function computed(text: string, bindings: Bindings): Token {
+  const v = evaluateValue(text, numbersOf(bindings));
+  if (typeof v === "string") throw new Error(v);
+  if (Array.isArray(v)) return { t: "pt", v };
+  return { t: "num", v };
 }
 
 function point(inner: string, bindings: Bindings): Pt {
@@ -135,7 +143,7 @@ export function lex(text: string, bindings: Bindings): Token[] | string {
       if (ch === "{") {
         const end = closing(text, i, "{", "}");
         if (end < 0) return "a { isn't closed";
-        tokens.push({ t: "num", v: number(text.slice(i + 1, end), bindings) });
+        tokens.push(computed(text.slice(i + 1, end), bindings));
         i = end + 1;
         continue;
       }
