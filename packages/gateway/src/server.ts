@@ -16,6 +16,7 @@ import { handleArt, type ArtDeps } from "./api/art.ts";
 import { handleAssessments, type AssessmentDeps } from "./api/assessments.ts";
 import { handleStanding, type StandingDeps } from "./api/standing.ts";
 import { handleLibrary } from "./api/library.ts";
+import { handleCopyChanges } from "./api/copy-changes.ts";
 import { handleNotes } from "./api/notes.ts";
 import { handleGraphs } from "./api/graphs.ts";
 import { handleReportCards } from "./api/report-cards.ts";
@@ -29,6 +30,7 @@ import { handleExplanations } from "./api/explanations.ts";
 import { handleConnections, type ConnectionsApiDeps } from "./api/connections.ts";
 import { handleRecords } from "./api/records.ts";
 import { handlePrompts } from "./api/prompts.ts";
+import { handlePromptSettings } from "./api/prompt-settings.ts";
 
 export const VERSION = "0.1.0";
 
@@ -147,6 +149,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (await handleGoalTutor(opts, req, res, url.pathname)) return;
     if (await handleAdvisor(opts, req, res, url.pathname)) return;
     if (await handleDocument(opts, req, res, url.pathname)) return;
+    if (await handleCopyChanges(opts, req, res, url.pathname)) return;
     if (await handleLibrary(opts, req, res, url.pathname)) return;
     if (await handleNotes(opts, req, res, url)) return;
     if (await handleGraphs(opts, req, res, url.pathname)) return;
@@ -155,6 +158,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (await handleConnections(opts, req, res, url.pathname)) return;
     if (await handleRecords(opts, req, res, url)) return;
     if (await handlePrompts(opts, req, res, url)) return;
+    if (await handlePromptSettings(opts, req, res, url.pathname)) return;
     if (await handleLearner(opts, req, res, url.pathname)) return;
     sendJson(res, 404, { ok: false, error: "not_found" });
     return;

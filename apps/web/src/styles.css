@@ -303,6 +303,23 @@ dialog.modal:has(.prompt-editor) { width: min(900px, calc(100vw - 32px)); max-wi
 .prompt-diff { margin: 0; padding: 6px 8px; border-radius: 8px; background: var(--surface-2); font-size: 12.5px; white-space: pre-wrap; max-height: 160px; overflow: auto; }
 .prompt-diff ins { background: var(--ok-soft); color: var(--ok); text-decoration: none; }
 .prompt-diff del { color: var(--err); }
+/* Settings → Prompts (PX5): each kind's instructions, the part asking for the form marked. */
+.prompt-kinds { display: grid; gap: 8px; }
+.prompt-kind { display: grid; gap: 8px; }
+.prompt-kind-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: left; cursor: pointer; }
+.prompt-kind-row.open { border-color: var(--accent); }
+.prompt-kind-name { display: grid; gap: 2px; }
+.prompt-kind-body { display: grid; gap: 10px; padding: 0 4px 8px; }
+.prompt-kind-body .hint { margin: 0; }
+.prompt-form { padding: 6px 8px; border-left: 3px solid var(--accent); border-radius: 6px; background: var(--accent-soft); }
+.prompt-slot { display: grid; gap: 2px; justify-items: start; }
+.prompt-locked { padding: 6px 8px; border-left: 3px solid var(--line-strong); border-radius: 6px; background: var(--surface-2); }
+.prompt-read { margin: 0; white-space: pre-wrap; font-family: var(--mono, ui-monospace, monospace); font-size: 12.5px; max-height: 320px; overflow: auto; }
+.prompt-compare { display: grid; gap: 10px; }
+.prompt-compare h4 { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
+.prompt-compare .prompt-diff { max-height: 320px; }
+.alert.warn { background: var(--accent-soft); color: var(--accent-text); }
+.warn-text { color: var(--accent-text); }
 .queue-output-message { display: grid; gap: 4px; }
 /* The one line about a queue item (QD1): what it is doing, then, quieter, how long its build has run or took. */
 .queue-progress { min-width: 0; color: var(--muted); }
@@ -1375,6 +1392,34 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .highlight-note .note-body { min-height: 72px; max-height: 180px; overflow-y: auto; }
 .highlight-note-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .highlight-note-foot select { height: 32px; width: auto; max-width: 180px; }
+/* Fix the text (RT2): the selected text before and after the tutor's change. */
+.fix-text textarea { width: 100%; margin-top: 4px; }
+.fix-proposal { display: grid; gap: 8px; }
+.fix-proposal p, .fix-proposal ul { margin: 0; }
+.fix-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-height: 300px; overflow-y: auto; }
+.fix-compare section { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.fix-block { margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+pre.fix-block { white-space: pre-wrap; }
+.fix-refused li { color: var(--muted); font-size: 13px; }
+/* The author's own text a change takes out whole (RT4): above the rest, before Make it. */
+.fix-author-text { padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--surface); }
+.fix-author-text ul { margin: 4px 0 0; padding-left: 18px; font-size: 13.5px; overflow-wrap: anywhere; }
+/* A changed copy (RT3): a mark in the margin by each changed passage, what it read before, and the list of changes. */
+.reader-body .reader-changed { position: relative; }
+.change-mark { position: absolute; left: -20px; top: 0.55em; width: 10px; height: 10px; padding: 0; border: 2px solid var(--accent); border-radius: 50%; background: var(--surface); cursor: help; user-select: none; }
+.change-mark:hover, .change-mark:focus-visible { background: var(--accent); }
+@media (max-width: 700px) { .change-mark { left: -13px; width: 8px; height: 8px; } }
+/* A table or code scrolls sideways, which would clip a mark outside it: the mark sits inside its left edge. */
+.reader-body .reader-table.reader-changed { padding-left: 18px; }
+.reader-body .reader-table.reader-changed > .change-mark, .reader-body pre.reader-changed > .change-mark { left: 3px; }
+.change-mark-tip { position: fixed; z-index: 53; width: min(360px, calc(100vw - 16px)); max-height: 210px; overflow-y: auto; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.change-mark-tip p { margin: 4px 0 0; }
+.copy-changes-list { display: grid; gap: 8px; margin-top: 8px; }
+.copy-changes-list ol { margin: 0; padding-left: 18px; display: grid; gap: 8px; max-height: 280px; overflow-y: auto; }
+.copy-changes-list p { margin: 0; }
+.taken-out { display: grid; gap: 6px; margin-top: 8px; }
+.taken-out figure { margin: 0; }
+.tutor-change { align-items: center; justify-content: space-between; gap: 8px; }
 .report-problem textarea { width: 100%; }
 .report-outcome { display: grid; gap: 6px; font-size: 14px; }
 .report-edit { display: grid; gap: 2px; padding-left: 10px; border-left: 2px solid var(--line-strong); }

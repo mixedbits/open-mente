@@ -29,6 +29,7 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
   handwriting: "tutor",
   checks: "tutor",
   figures: "tutor",
+  copy_changes: "tutor",
   test: null,
 };
 
@@ -59,6 +60,11 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   checks: { input: 1200, output: 1100, cacheRead: 0 },
   /** Fixing a lesson's geometry figures that disagree with their labels (GM3). Estimated, not yet measured. */
   figures: { input: 1000, output: 800, cacheRead: 0 },
+  /**
+   * Changes to a research copy asked of a part of it (RT3, RT4): each call's input is its own prompt, counted where it
+   * is estimated; this is the reply around its operations. Estimated, not yet measured.
+   */
+  copy_changes: { input: 2000, output: 300, cacheRead: 0 },
 };
 
 /** Model calls per study session: [low, high]. Replaced by history once two sessions are done. */
@@ -115,6 +121,10 @@ export interface Part {
   extraUntilCalibrated?: number;
   /** All the input tokens of a call that the learner's history says nothing of (one carrying a PDF): used in place of the usual input. */
   wholeInput?: number;
+  /** Input tokens of a call read from the provider's cache, and written to it, when known (a copy sent whole, RT1): used in place of the usual. */
+  cache?: { read: number; write: number };
+  /** Output tokens each call may write on top of the job's usual reply (text it may give back, as a fix to a copy can). */
+  extraOutput?: number;
 }
 
 /** Average tokens per finished call for a job: this model's history, else any model's, else the default. (A call that carried a PDF is left out: the file's pages are counted apart.) */
@@ -168,11 +178,17 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     if (role && ref) models[role] = ref;
     const usual = profileFor(ctx, part.purpose, ref);
     const usualInput = usual.profile.input + (part.extraInput ?? 0) + (usual.calibrated ? 0 : (part.extraUntilCalibrated ?? 0));
-    const profile = { ...usual.profile, input: part.wholeInput ?? usualInput };
+    const profile = {
+      ...usual.profile,
+      input: part.wholeInput ?? usualInput,
+      output: usual.profile.output + (part.extraOutput ?? 0),
+      cacheRead: part.cache?.read ?? usual.profile.cacheRead,
+    };
+    const cacheWrite = part.cache?.write ?? 0;
     const c = usual.calibrated;
     calibrated &&= c;
     const spread = c ? SPREAD.calibrated : SPREAD.default;
-    const per = profile.input + profile.output + profile.cacheRead;
+    const per = profile.input + profile.output + profile.cacheRead + cacheWrite;
     const lo = part.calls[0] * multiplier[0] * spread[0];
     const hi = part.calls[1] * multiplier[1] * spread[1];
     tokens = [tokens[0] + per * lo, tokens[1] + per * hi];
@@ -188,7 +204,7 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
       continue;
     }
     if (!price.input && !price.output) free.add(ref);
-    const one = costOf(price, { ...profile, cacheWrite: 0 });
+    const one = costOf(price, { ...profile, cacheWrite });
     cost = [cost[0] + one * lo, cost[1] + one * hi];
   }
   return {

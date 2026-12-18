@@ -5,6 +5,7 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import { planningPdf } from "../goal/pdf.ts";
 import { suggestPrompt } from "../library/library.ts";
 import type { ChosenPrompt, PromptPair } from "../models/chosen-prompt.ts";
+import type { PromptOverrides } from "../prompts/overrides.ts";
 import { freshPracticePrompt } from "../packs/practice-prompt.ts";
 import { packFor } from "../packs/registry.ts";
 import { extensionFeedback, extensionPrompt } from "../planner/extend.ts";
@@ -40,6 +41,17 @@ export interface PromptsDeps {
   openrouterPrices?: OpenRouterPrices;
   /** The checker: a worksheet's concepts whose practice needs it can't be on one without it. */
   verifier?: Verifier;
+}
+
+/** The deps with the instructions changed in Settings read (PX5): fresh prompts are made with them. */
+interface ReadyDeps extends PromptsDeps {
+  overrides: PromptOverrides;
+}
+
+/** The deps, with the instructions changed in Settings read once for the request. */
+async function ready(deps: PromptsDeps): Promise<ReadyDeps> {
+  const config = await loadConfig(deps.home ?? openmenteHome());
+  return { ...deps, overrides: config.prompts };
 }
 
 /**
@@ -196,7 +208,7 @@ const PDF_NOT_SENDABLE =
   "The draft you have was planned from the goal's PDF itself, which can't be sent now (its file is gone, or the planning model doesn't read PDFs): build it fresh, or edit a fresh prompt.";
 
 /** Can the goal's PDF be sent with the planner's prompt now, as it was with the version's? */
-async function pdfSendable(deps: PromptsDeps, store: Store, goal: Goal): Promise<boolean> {
+async function pdfSendable(deps: ReadyDeps, store: Store, goal: Goal): Promise<boolean> {
   const home = deps.home ?? openmenteHome();
   const config = await loadConfig(home);
   return (await planningPdf(store, home, { config, openrouter: deps.openrouterPrices }, goal)) !== null;
@@ -206,9 +218,9 @@ async function pdfSendable(deps: PromptsDeps, store: Store, goal: Goal): Promise
  * Why a version's prompt can't be sent again as it was, or null when it can: one sent with a PDF needs the PDF; a
  * syllabus's must ask for the levels there are to write now; a concept's problems on artworks are found each time.
  */
-async function whyNotAgain(deps: PromptsDeps, store: Store, target: PromptTarget, prompt: PromptText | null): Promise<NotAgain | null> {
+async function whyNotAgain(deps: ReadyDeps, store: Store, target: PromptTarget, prompt: PromptText | null): Promise<NotAgain | null> {
   if (target.kind === "practice" && gathers(store, target.conceptId)) return { code: "gathered", reason: GATHERED_FRESH };
-  if (target.kind === "syllabus") return syllabusWhyNot(store, target.subfieldId, prompt);
+  if (target.kind === "syllabus") return syllabusWhyNot(store, target.subfieldId, prompt, deps.overrides);
   if (!prompt?.pdf || target.kind !== "plan") return null;
   if (await pdfSendable(deps, store, target.goal)) return null;
   return { code: "pdf_not_sendable", reason: PDF_NOT_SENDABLE };
@@ -221,8 +233,8 @@ interface NotAgain {
 }
 
 /** Why a syllabus's version can't be sent again: none of its levels is left to write, or it wrote other levels than those now. */
-function syllabusWhyNot(store: Store, subfieldId: string, prompt: PromptText | null): NotAgain | null {
-  const fresh = freshSyllabusPrompt(store, subfieldId);
+function syllabusWhyNot(store: Store, subfieldId: string, prompt: PromptText | null, overrides: PromptOverrides): NotAgain | null {
+  const fresh = freshSyllabusPrompt(store, subfieldId, overrides);
   if (!fresh) return { code: "nothing_to_write", reason: NOTHING_TO_WRITE };
   if (prompt && prompt.user !== fresh.prompt.user) {
     return { code: "other_levels", reason: "The last prompt kept for this subject wrote other levels than the ones to write now: set it up fresh, or edit a fresh prompt." };
@@ -233,28 +245,28 @@ function syllabusWhyNot(store: Store, subfieldId: string, prompt: PromptText | n
 const NOTHING_TO_WRITE = "Its levels are all written: setting it up only matches your concepts to them, with no prompt to choose.";
 
 /** The prompt a fresh build would send now, made without calling a model. Throws why there is none to edit. */
-function freshPrompt(deps: PromptsDeps, store: Store, target: PromptTarget): PromptText {
+function freshPrompt(deps: ReadyDeps, store: Store, target: PromptTarget): PromptText {
   switch (target.kind) {
     case "plan":
-      return freshPlanPrompt(store, target.goal, null);
+      return freshPlanPrompt(store, target.goal, null, deps.overrides);
     case "lesson":
       return freshLessonPrompt(deps, target.goal, target.conceptId);
     case "extension":
-      return freshExtensionPrompt(store, target);
+      return freshExtensionPrompt(store, target, deps.overrides);
     case "practice":
-      return orRefused(freshPracticePrompt(store, target.conceptId, target.difficulty ?? 2), GATHERED_FRESH);
+      return orRefused(freshPracticePrompt(store, target.conceptId, target.difficulty ?? 2, deps.overrides), GATHERED_FRESH);
     case "worksheet":
       return freshWorksheetPrompt(deps, store, target);
     case "checkpoint":
       throw new HttpError(400, "not_editable", CHECKS_NOT_EDITED);
     case "space_goals":
       if (offeredSections(store, target.goal.id).length === 0) throw new HttpError(409, "conflict", "This space has no document to recommend goals from.");
-      return recommendPrompt(store, target.goal);
+      return recommendPrompt(store, target.goal, deps.overrides);
     case "suggestions":
       if (store.concepts(target.goal.id).length === 0) throw new HttpError(409, "conflict", "Build and approve the roadmap first: resources are suggested for its concepts.");
-      return suggestPrompt(store, target.goal);
+      return suggestPrompt(store, target.goal, deps.overrides);
     case "syllabus":
-      return orRefused(freshSyllabusPrompt(store, target.subfieldId)?.prompt ?? null, NOTHING_TO_WRITE);
+      return orRefused(freshSyllabusPrompt(store, target.subfieldId, deps.overrides)?.prompt ?? null, NOTHING_TO_WRITE);
   }
 }
 
@@ -263,31 +275,31 @@ function orRefused(prompt: PromptText | null, why: string): PromptText {
   return prompt;
 }
 
-function freshLessonPrompt(deps: PromptsDeps, goal: Goal, conceptId: string): PromptText {
+function freshLessonPrompt(deps: ReadyDeps, goal: Goal, conceptId: string): PromptText {
   if (!deps.preparer) throw new HttpError(503, "state_unavailable", "Lessons aren't available.");
-  const prompt = deps.preparer.freshLessonPrompt(goal.id, conceptId, null);
+  const prompt = deps.preparer.freshLessonPrompt(goal.id, conceptId, null, deps.overrides);
   if (!prompt) throw new HttpError(409, "not_studyable", "A lesson can't be made about this concept now.");
   return prompt;
 }
 
-function freshExtensionPrompt(store: Store, target: Extract<PromptTarget, { kind: "extension" }>): PromptText {
+function freshExtensionPrompt(store: Store, target: Extract<PromptTarget, { kind: "extension" }>, overrides: PromptOverrides): PromptText {
   const base = store.currentPlan(target.goal.id);
   if (!base || base.status !== "approved") throw new HttpError(409, "no_plan", "Approve a roadmap first.");
-  return extensionPrompt(extensionInputs(store, target.goal, base, target.targetLevel, target.targetNote, null));
+  return extensionPrompt(extensionInputs(store, target.goal, base, target.targetLevel, target.targetNote, null), overrides);
 }
 
 /** A worksheet's request, as it was asked for, with its concepts checked again (they may have changed since). */
-function worksheetAsked(deps: PromptsDeps, store: Store, target: Extract<PromptTarget, { kind: "worksheet" }>) {
+function worksheetAsked(deps: ReadyDeps, store: Store, target: Extract<PromptTarget, { kind: "worksheet" }>) {
   const body = MakeSchema.parse(worksheetRequest(store, store.worksheet(target.worksheetId)));
   const concepts = conceptsForWorksheet({ store, verifier: deps.verifier }, target.goal, body);
   return { body, concepts };
 }
 
 /** A worksheet's one problem writer's prompt, fresh: only a worksheet about one concept has one to edit. */
-function freshWorksheetPrompt(deps: PromptsDeps, store: Store, target: Extract<PromptTarget, { kind: "worksheet" }>): PromptText {
+function freshWorksheetPrompt(deps: ReadyDeps, store: Store, target: Extract<PromptTarget, { kind: "worksheet" }>): PromptText {
   const { body, concepts } = worksheetAsked(deps, store, target);
   if (concepts.length !== 1) throw new HttpError(409, "several_concepts", "A worksheet over several concepts writes each one's problems with its own prompt: make it fresh or the same as last time.");
-  return orRefused(freshWorksheetPrompts(store, target.goal, body, concepts).get(concepts[0]!.id) ?? null, GATHERED_FRESH);
+  return orRefused(freshWorksheetPrompts(store, target.goal, body, concepts, deps.overrides).get(concepts[0]!.id) ?? null, GATHERED_FRESH);
 }
 
 /** The queue's items building this again with a chosen prompt (one that failed, to be edited again). */
@@ -405,7 +417,7 @@ function textLength(pieces: EditedPieces["system"]): number {
  * An edited prompt put back together: its material only what the prompt it could start from was sent (the version
  * named, a fresh one, or an edit of it in the queue), never typed in; its own text within bounds. A check's is refused.
  */
-function assembleEdit(deps: PromptsDeps, store: Store, target: PromptTarget, edit: EditedPieces): PromptText {
+function assembleEdit(deps: ReadyDeps, store: Store, target: PromptTarget, edit: EditedPieces): PromptText {
   if (target.kind === "checkpoint") throw new HttpError(400, "not_editable", CHECKS_NOT_EDITED);
   if (textLength(edit.system) + textLength(edit.user) > EDITED_TEXT_MAX) throw new HttpError(413, "too_long", "The edited prompt is too long.");
   const starts: PromptText[] = [freshPrompt(deps, store, target), ...itemPrompts(store, target).map((i) => i.prompt)];
@@ -422,15 +434,15 @@ function assembleEdit(deps: PromptsDeps, store: Store, target: PromptTarget, edi
 }
 
 /** An edited prompt as it is sent: a worksheet's for its one concept; a syllabus's for the levels there are to write now. */
-function editedPrompt(deps: PromptsDeps, store: Store, target: PromptTarget, edit: EditedPieces): ChosenPrompt {
+function editedPrompt(deps: ReadyDeps, store: Store, target: PromptTarget, edit: EditedPieces): ChosenPrompt {
   const { system, user } = assembleEdit(deps, store, target, edit);
   const chosen: ChosenPrompt = { how: "edited", fromRecordId: edit.fromRecordId, system, user };
   return withWhatItIsFor(deps, store, target, chosen);
 }
 
 /** A chosen prompt with what it is for: a worksheet's one concept, a syllabus's levels to write now. */
-function withWhatItIsFor(deps: PromptsDeps, store: Store, target: PromptTarget, chosen: ChosenPrompt): ChosenPrompt {
-  if (target.kind === "syllabus") return { ...chosen, rungs: freshSyllabusPrompt(store, target.subfieldId)!.rungs };
+function withWhatItIsFor(deps: ReadyDeps, store: Store, target: PromptTarget, chosen: ChosenPrompt): ChosenPrompt {
+  if (target.kind === "syllabus") return { ...chosen, rungs: freshSyllabusPrompt(store, target.subfieldId, deps.overrides)!.rungs };
   if (target.kind !== "worksheet") return chosen;
   // (Only a worksheet about one concept is edited: the fresh prompt it is checked against says so.)
   const conceptId = worksheetAsked(deps, store, target).concepts[0]!.id;
@@ -462,7 +474,7 @@ function withAsked(store: Store, target: PromptTarget, user: string, asked: stri
  * again as it was (a PDF that can't be sent now, a syllabus's other levels) is refused. A worksheet's or a check's is
  * each concept's.
  */
-async function samePrompt(deps: PromptsDeps, store: Store, target: PromptTarget, fromRecordId: number, asked: string | null): Promise<ChosenPrompt> {
+async function samePrompt(deps: ReadyDeps, store: Store, target: PromptTarget, fromRecordId: number, asked: string | null): Promise<ChosenPrompt> {
   const record = recordOfTarget(store, target, fromRecordId);
   if (byConcept(target.kind)) {
     const prompts = conceptPromptsOf(store, record);
@@ -488,8 +500,8 @@ async function samePrompt(deps: PromptsDeps, store: Store, target: PromptTarget,
  */
 export async function resolvePromptChoice(deps: PromptsDeps, store: Store, target: PromptTarget, choice: PromptChoice | undefined, asked: string | null): Promise<ChosenPrompt | null> {
   if (!choice || choice.how === "fresh") return null;
-  if (choice.how === "same") return samePrompt(deps, store, target, choice.fromRecordId, asked);
-  return editedPrompt(deps, store, target, choice);
+  if (choice.how === "same") return samePrompt(await ready(deps), store, target, choice.fromRecordId, asked);
+  return editedPrompt(await ready(deps), store, target, choice);
 }
 
 /** About four characters a token, as the app's estimates count text. */
@@ -498,7 +510,7 @@ function tokensOf(prompt: PromptText): number {
 }
 
 /** The calls a build of each kind makes with its main prompt, and what they are for: the estimate counts them by its length. */
-function promptCalls(deps: PromptsDeps, store: Store, target: PromptTarget): { purpose: "practice" | "goals" | "sources" | "standing"; calls: [number, number] } {
+function promptCalls(deps: ReadyDeps, store: Store, target: PromptTarget): { purpose: "practice" | "goals" | "sources" | "standing"; calls: [number, number] } {
   if (target.kind === "practice") return { purpose: "practice", calls: [1, 3] };
   if (target.kind === "worksheet") {
     // A worksheet's one concept is written a few problems at a time, each part as a practice set is.
@@ -510,7 +522,7 @@ function promptCalls(deps: PromptsDeps, store: Store, target: PromptTarget): { p
   return { purpose: "standing", calls: [1, 2] };
 }
 
-async function estimateFor(deps: PromptsDeps, store: Store, target: PromptTarget, tokens: number): Promise<Estimate | null> {
+async function estimateFor(deps: ReadyDeps, store: Store, target: PromptTarget, tokens: number): Promise<Estimate | null> {
   const config = await loadConfig(deps.home ?? openmenteHome());
   if (!config.models.primary) return null;
   const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
@@ -543,7 +555,7 @@ function versionOf(store: Store, recordId: number | null): number | null {
   return recordOwner(store.db, recordId)?.version ?? null;
 }
 
-async function promptToEdit(deps: PromptsDeps, store: Store, target: PromptTarget, start: string, itemId: string | null): Promise<PromptToEdit | { available: false; reason: string }> {
+async function promptToEdit(deps: ReadyDeps, store: Store, target: PromptTarget, start: string, itemId: string | null): Promise<PromptToEdit | { available: false; reason: string }> {
   if (start === "fresh") return toEdit("fresh", freshPrompt(deps, store, target), null, null);
   if (start === "item") {
     const item = itemPrompts(store, target).find((i) => i.id === itemId);
@@ -560,7 +572,7 @@ async function promptToEdit(deps: PromptsDeps, store: Store, target: PromptTarge
 }
 
 /** Why **Edit…** isn't offered for a target (a check; a worksheet over several concepts; nothing to write), or null when it is. */
-function whyNoEdit(deps: PromptsDeps, store: Store, target: PromptTarget): string | null {
+function whyNoEdit(deps: ReadyDeps, store: Store, target: PromptTarget): string | null {
   try {
     freshPrompt(deps, store, target);
     return null;
@@ -648,10 +660,11 @@ function learnerNameOf(store: Store, target: PromptTarget): string | null {
  *      input counted from their length.
  * No model is called.
  */
-export async function handlePrompts(deps: PromptsDeps, req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+export async function handlePrompts(given: PromptsDeps, req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   if (!url.pathname.startsWith("/api/prompts/")) return false;
-  const store = deps.store;
+  const store = given.store;
   if (!store) throw new HttpError(503, "state_unavailable", "Prompts aren't available.");
+  const deps = await ready(given);
   try {
     const read = /^\/api\/prompts\/([a-z_]+)$/.exec(url.pathname);
     const kind = KINDS.find((k) => k === read?.[1]);

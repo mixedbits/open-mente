@@ -12,7 +12,7 @@ import { recordModelStep } from "./build-record.ts";
 
 /** The minimal slice of the `@openclaw/ai` runtime we use; injectable for tests. */
 export interface Streamer {
-  streamSimple(model: Model, context: Context, options?: SimpleStreamOptions & { live?: boolean }): AsyncIterable<StreamEvent>;
+  streamSimple(model: Model, context: Context, options?: SimpleStreamOptions & { live?: boolean; stablePrefix?: boolean }): AsyncIterable<StreamEvent>;
 }
 
 /** Token usage as `@openclaw/ai` reports it (hosted APIs and Ollama both report it). */
@@ -36,10 +36,10 @@ export function createStreamer(): Streamer {
   registerBuiltInApiProviders(registry);
   const runtime = createLlmRuntime(registry);
   return {
-    streamSimple: (model, context, { live, ...options } = {}) =>
+    streamSimple: (model, context, { live, stablePrefix, ...options } = {}) =>
       // Text to be read as it is written: Claude's is held back by the library, so it is asked for directly.
       live && heldBack(model)
-        ? streamAnthropic(model, context, options)
+        ? streamAnthropic(model, context, { ...options, ...(stablePrefix ? { stablePrefix } : {}) })
         : (runtime.streamSimple(model, context, options) as unknown as AsyncIterable<StreamEvent>),
   };
 }
@@ -95,7 +95,7 @@ export interface StreamResult {
   text: string;
   /** "stop" | "length" | "toolUse" — "length" means max tokens ran out. */
   stopReason?: string | undefined;
-  usage?: { input: number; output: number } | undefined;
+  usage?: { input: number; output: number; cacheRead: number; cacheWrite: number } | undefined;
 }
 
 export interface StreamOptions {
@@ -115,6 +115,11 @@ export interface StreamOptions {
    * those only: on any other model asking for an effort can turn thinking on.
    */
   effort?: "low";
+  /**
+   * The first message's first block is the same from one call to the next (a document read whole, RT1): on Claude
+   * asked directly it gets a cache breakpoint of its own. Other models ignore it.
+   */
+  stablePrefix?: boolean;
 }
 
 /** What is changed in the request the library has made, just before it goes out; null: nothing. */
@@ -165,6 +170,7 @@ export async function streamText(
       ...(options.effort && heldBack(model) ? { reasoning: options.effort } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.live ? { live: true } : {}),
+      ...(options.stablePrefix ? { stablePrefix: true } : {}),
       ...(onPayload ? { onPayload } : {}),
     })) {
       if (event.type.startsWith("thinking") && !thinkingSeen) {
@@ -184,7 +190,7 @@ export async function streamText(
         stopReason = event.reason;
         if ("message" in event && event.message?.usage) {
           reported = event.message.usage;
-          usage = { input: event.message.usage.input, output: event.message.usage.output };
+          usage = { input: event.message.usage.input, output: event.message.usage.output, cacheRead: finite(event.message.usage.cacheRead), cacheWrite: finite(event.message.usage.cacheWrite) };
         }
       }
     }

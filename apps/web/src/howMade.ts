@@ -45,9 +45,26 @@ export function howText(how: string, fromVersion: number | null | undefined): st
   return how;
 }
 
+/** The template a fresh build's instructions came from, when it was one changed in Settings (PX5): its first step that says. */
+function changedTemplate(record: BuildRecordView): NonNullable<ModelStep["template"]> | null {
+  for (const step of record.steps) {
+    if (step.kind === "model" && step.template?.whose === "yours") return step.template;
+  }
+  return null;
+}
+
+/** How a version was made, with the instructions changed in Settings when they were used: "Built fresh, from your lesson prompt (changed Dec 17)". */
+function howMadeText(record: BuildRecordView): string {
+  const how = howText(record.how, record.fromVersion);
+  const template = record.how === "fresh" ? changedTemplate(record) : null;
+  if (!template) return how;
+  const changed = template.changedAt ? ` (changed ${madeDate(template.changedAt)})` : "";
+  return `${how}, from your ${template.name} prompt${changed}`;
+}
+
 /** The summary under the versions: "Built fresh · claude-haiku-5-5 · 3 calls · $0.04". */
 export function summaryLine(record: BuildRecordView): string {
-  const parts = [howText(record.how, record.fromVersion), modelName(record.model), `${record.calls} ${record.calls === 1 ? "call" : "calls"}`];
+  const parts = [howMadeText(record), modelName(record.model), `${record.calls} ${record.calls === 1 ? "call" : "calls"}`];
   if (record.costUsd !== null) parts.push(formatUsd(record.costUsd));
   return parts.join(" · ");
 }

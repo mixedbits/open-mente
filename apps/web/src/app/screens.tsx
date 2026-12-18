@@ -4,6 +4,7 @@ import { ConnectModel } from "../ConnectModel.tsx";
 import { Home } from "../Home.tsx";
 import { LessonQueue } from "../LessonQueue.tsx";
 import { ModelSettings } from "../ModelSettings.tsx";
+import { PromptSettings } from "../PromptSettings.tsx";
 import { ProfileForm } from "../ProfileForm.tsx";
 import { SpaceNew } from "../Space.tsx";
 import { Standing } from "../Standing.tsx";
@@ -158,6 +159,8 @@ export function screenFor(app: AppState, actions: AppActions): ReactElement | nu
       return <Usage onDone={() => void actions.load(goal?.goal.slug)} onBudgetChanged={setBudget} />;
     case "models":
       return <ModelSettings onChangePrimary={() => setView("connect")} onDone={() => void actions.load(goal?.goal.slug)} />;
+    case "prompts":
+      return <PromptSettings />;
     case "home":
       return homeScreen(app, actions);
     case "goal":

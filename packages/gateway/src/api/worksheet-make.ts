@@ -12,6 +12,7 @@ import { keepRecord } from "../state/build-records.ts";
 import type { Goal, Store, WorksheetRow } from "../state/store.ts";
 import { VerifierError, type Verifier } from "../verify/verifier.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
+import type { PromptOverrides } from "../prompts/overrides.ts";
 import { HttpError, readJsonBody } from "./http.ts";
 import { modelErrorMessage, openEventStream, type EventStream, type PracticeContext } from "./practice-shared.ts";
 import { shareOut, view, WORKSHEET_CONCEPTS_MAX, WORKSHEET_MAX, WRITE_AT_ONCE } from "./worksheet-shared.ts";
@@ -124,6 +125,7 @@ async function writeShare(deps: WorksheetDeps, { goal, config, body, onProgress,
   while (left > 0 && !signal.aborted) {
     const want = Math.min(WRITE_AT_ONCE, left);
     const result = await generateItems(pack, ctx, {
+      use: "practice",
       concept,
       count: want,
       difficulty: 2,
@@ -147,16 +149,16 @@ async function writeShare(deps: WorksheetDeps, { goal, config, body, onProgress,
 
 /**
  * Each concept's problem writer's prompt a worksheet asked for like this would send now (PX4), made without calling a
- * model: what **Edit…** starts from; null for a concept whose pack gathers its material first (art).
+ * model, with the practice prompts in use (`overrides`, PX5): what **Edit…** starts from; null for a concept whose pack gathers its material first (art).
  */
-export function freshWorksheetPrompts(store: Store, goal: Goal, body: MakeRequest, concepts: Concept[]): Map<string, PromptPair | null> {
+export function freshWorksheetPrompts(store: Store, goal: Goal, body: MakeRequest, concepts: Concept[], overrides: PromptOverrides | undefined): Map<string, PromptPair | null> {
   const shares = shareOut(body.count, concepts.length);
   const prompts = new Map<string, PromptPair | null>();
   for (const [i, concept] of concepts.entries()) {
     const pack = packFor(concept)!;
     const ctx = { goal, sourceTexts: sourceTextsFor(store, concept.id) };
-    const opts = { concept, count: Math.min(WRITE_AT_ONCE, shares[i]!), difficulty: 2, avoid: madeAlready(store, concept.id), ...(body.wording ? { wording: body.wording } : {}) };
-    prompts.set(concept.id, practicePrompt(pack, ctx, opts));
+    const opts = { use: "practice" as const, concept, count: Math.min(WRITE_AT_ONCE, shares[i]!), difficulty: 2, avoid: madeAlready(store, concept.id), ...(body.wording ? { wording: body.wording } : {}) };
+    prompts.set(concept.id, practicePrompt(pack, ctx, opts, overrides));
   }
   return prompts;
 }

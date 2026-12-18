@@ -338,6 +338,8 @@ importers:
         specifier: ^6.5.438
         version: 6.5.438
 
+  packages/sketch: {}
+
 packages:
 
   '@anthropic-ai/sdk@0.137.0':

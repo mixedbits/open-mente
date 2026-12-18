@@ -59,6 +59,7 @@ export function NotebookPane({
   onChanged,
   onShow,
   notFound,
+  takenOut,
 }: {
   notebookId: number;
   openNoteId?: number | null;
@@ -73,6 +74,8 @@ export function NotebookPane({
   onShow?: (note: NoteSummary) => string | void | Promise<string | void>;
   /** Notes whose passage isn't in the text shown beside the notebook any more (NB6b). */
   notFound?: ReadonlySet<number>;
+  /** Notes whose passage a change to the copy took out (RT3): kept, with their words. */
+  takenOut?: ReadonlySet<number>;
 }) {
   const [book, setBook] = useState<Notebook | null>(null);
   /** Why a note's passage couldn't be shown. */
@@ -298,7 +301,7 @@ export function NotebookPane({
               {note.origin && (
                 <figcaption className="muted">
                   Highlighted in {note.origin.kind === "session" ? "a lesson on " : ""}{note.origin.label}
-                  {onShow && ((note.origin.kind === "resource" && note.origin.resourceId !== undefined) || (note.origin.kind === "session" && note.origin.sessionId)) && !notFound?.has(note.id) && (
+                  {onShow && ((note.origin.kind === "resource" && note.origin.resourceId !== undefined) || (note.origin.kind === "session" && note.origin.sessionId)) && !notFound?.has(note.id) && !takenOut?.has(note.id) && (
                     <>
                       {" · "}
                       <button
@@ -319,6 +322,7 @@ export function NotebookPane({
               {notFound?.has(note.id) && (
                 <p className="hint note-not-found">Not found in the current text: it was corrected or written again since. Your note is kept.</p>
               )}
+              {takenOut?.has(note.id) && <p className="hint note-not-found">Its passage was taken out of the copy. Your note is kept, with its words.</p>}
             </figure>
           )}
           <Suspense fallback={<p className="muted thinking">Opening the editor…</p>}>

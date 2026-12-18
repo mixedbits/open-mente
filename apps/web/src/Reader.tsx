@@ -10,7 +10,11 @@ import { NoteChoices } from "./NoteChoices.tsx";
 import { OriginalPage, type PageNote } from "./OriginalPage.tsx";
 import { keepFullWidth, keepOpeningAs, lettersOfCopy, opensAsOriginal, opensFullWidth, quoteForFrame, sectionQuotes, wordsInCopy, type WindowPlace } from "./originalPage.ts";
 import { blockHolds, blockOfHighlight, ReaderTable, spanInTable } from "./ReaderTable.tsx";
-import type { Note, NoteSummary, Snapshot } from "./api.ts";
+import { ChangesLine, FixProposalView, FixText } from "./FixText.tsx";
+import { CleanUpForm, CleanUpLine, ReplayOfferView } from "./CleanUp.tsx";
+import { ChangeMark, ChangesList, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
+import { costText, modelsText } from "./CostEstimate.tsx";
+import type { ChangeOffer, CleanUpStatus, CopyState, Estimate, Note, NoteSummary, ReplayOffer, Snapshot } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 /** A date the page gave for itself, if it reads as one. */
@@ -123,6 +127,27 @@ function rendered(block: Snapshot["blocks"][number], spans: [number, number][] |
   return out;
 }
 
+/** Where a selection's node is among the reader's blocks: its body has one element for each block of the copy. */
+function blockAt(body: HTMLElement, node: Node, offset: number, end: boolean): number {
+  if (node === body) return end ? offset - 1 : offset;
+  let inside: Node | null = node;
+  while (inside && inside.parentNode !== body) inside = inside.parentNode;
+  return inside ? Array.prototype.indexOf.call(body.children, inside) : -1;
+}
+
+/** The first and last block of the copy a selection is in (RT2). A selection that ends at the very start of a block doesn't take it in. */
+function blocksOfSelection(body: HTMLElement, range: Range): { from: number; to: number } | null {
+  const from = blockAt(body, range.startContainer, range.startOffset, false);
+  let to = blockAt(body, range.endContainer, range.endOffset, true);
+  if (to > from) {
+    const start = document.createRange();
+    start.setStart(body.children[to]!, 0);
+    start.setEnd(range.endContainer, range.endOffset);
+    if (!start.toString().trim()) to -= 1;
+  }
+  return from >= 0 && to >= from ? { from, to } : null;
+}
+
 /** Reader (the clean copy) or Original (the page as it looks, OV3). */
 function ViewSwitch({ original, onPick }: { original: boolean; onPick: (original: boolean) => void }) {
   return (
@@ -133,6 +158,20 @@ function ViewSwitch({ original, onPick }: { original: boolean; onPick: (original
   );
 }
 
+/** The block of the copy at the top of the view: the first whose end is below the top quarter of the window. */
+function blockInView(article: HTMLElement | null): number | null {
+  if (!article) return null;
+  const line = window.innerHeight / 4;
+  const blocks = Array.from(article.children);
+  const at = blocks.findIndex((b) => b.getBoundingClientRect().bottom > line);
+  return at >= 0 ? at : null;
+}
+
+/** A copy's changes as the reader keeps them: none yet. */
+const NO_CHANGES: CopyState = { changes: [], version: null, marks: [], found: [] };
+/** The copy's state alone, from a reply that carries more (the copy, offers). */
+const stateOf = ({ changes, version, marks, found }: CopyState): CopyState => ({ changes, version, marks, found });
+
 /**
  * The reader (RD1): a resource's saved copy, to read and highlight in. A highlight becomes a quote
  * card in the goal's notebook, linked to this resource; the gateway keeps it only if the passage is
@@ -140,13 +179,16 @@ function ViewSwitch({ original, onPick }: { original: boolean; onPick: (original
  */
 export function Reader({
   sourceId,
-  find = null,
+  find: findAsked = null,
   goto = null,
   embedded = false,
   marksVersion = 0,
+  copyChanged = 0,
+  onCopyChanged,
   onNoted,
   onAsk,
   askCost = null,
+  onPlace,
   onOpenNote,
   onBack,
   onNotebooks,
@@ -160,12 +202,18 @@ export function Reader({
   embedded?: boolean;
   /** Changes when the notebook changed outside the reader: the marks are read again. */
   marksVersion?: number;
+  /** Changes when the copy was changed outside the reader (a change asked for in the conversation, RT3): it is read again. */
+  copyChanged?: number;
+  /** The copy was changed here (made, or undone). */
+  onCopyChanged?: () => void;
   /** A highlight was added. */
   onNoted?: () => void;
   /** In a space: take the selected passage to the tutor, to ask about it or to have it explained simply. */
   onAsk?: (text: string, explain: boolean) => void;
   /** What a question to the tutor costs, to show on "Explain simply", which asks at once. */
   askCost?: string | null;
+  /** Where the learner is (RT1): the block of the copy at the top of the view, as it changes. */
+  onPlace?: (block: number) => void;
   /** Open a note where the page around the reader keeps the notebook. */
   onOpenNote?: (noteId: number) => void;
   onBack: () => void;
@@ -175,10 +223,35 @@ export function Reader({
   const [error, setError] = useState<string | null>(null);
   const [notebookId, setNotebookId] = useState<number | null>(null);
   const [highlights, setHighlights] = useState<NoteSummary[]>([]);
-  const [pick, setPick] = useState<{ text: string; x: number; y: number; top: number; bottom: number } | null>(null);
+  /** A selection, with the blocks of the copy it is in (none on the original). */
+  const [pick, setPick] = useState<{ text: string; x: number; y: number; top: number; bottom: number; blocks?: { from: number; to: number } | null } | null>(null);
+  /** The changes made to the copy (RT2), and, in a research space, what Fix the text costs. */
+  const [copyState, setCopyState] = useState<CopyState>(NO_CHANGES);
+  const changes = copyState.changes;
+  /** The list of the copy's changes is open (RT3). */
+  const [listing, setListing] = useState(false);
+  /** The highlights as the changed copy has them: found again at their words now, or kept apart when their passage was taken out (RT3). */
+  const now = useMemo(() => highlightsNow(highlights, copyState.found), [highlights, copyState.found]);
+  /** A passage to point out: a highlight's is looked for at its words now, when a change made it be found again. */
+  const find = (() => {
+    const note = findAsked === null ? undefined : highlights.find((n) => n.quote === findAsked);
+    const again = note ? copyState.found.find((f) => f.noteId === note.id) : undefined;
+    return again?.quote ?? findAsked;
+  })();
+  const [fixOffer, setFixOffer] = useState<{ estimate: Estimate | null } | null>(null);
+  /** A selection being fixed: its dialog stays open while the page scrolls or the selection goes. */
+  const [fixing, setFixing] = useState<{ range: { from: number; to: number }; quote: string; x: number; top: number; bottom: number } | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  /** In a research space (RT4): the clean-up's estimate and where it is; what to clean is being asked, or its proposal is open. */
+  const [cleanUp, setCleanUp] = useState<{ offer: ChangeOffer | null; status: CleanUpStatus | null } | null>(null);
+  const [cleanUpOpen, setCleanUpOpen] = useState<"ask" | "proposal" | null>(null);
+  const [makingCleanUp, setMakingCleanUp] = useState(false);
+  /** The old copy's changes offered to this one (RT4), and Make it on them under way. */
+  const [replay, setReplay] = useState<ReplayOffer | null>(null);
+  const [replaying, setReplaying] = useState(false);
   /** A passage being noted: its editor stays open while the page scrolls or the selection goes. */
   const [noting, setNoting] = useState<{ text: string; x: number; top: number; bottom: number; anchor: Anchor | null } | null>(null);
-  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const [said, setSaid] = useState<{ ok: boolean; text: string; undo?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   // The goal's notebook beside the article: write while you read; a highlight shows up in it at once.
   const [notes, setNotes] = useState<{ open: boolean; refresh: number; noteId: number | null; openSeq: number }>({ open: false, refresh: 0, noteId: null, openSeq: 0 });
@@ -218,6 +291,16 @@ export function Reader({
         setHighlights(book.notes.filter((n) => n.quote && n.origin?.kind === "resource" && n.origin.resourceId === sourceId));
       })
       .catch((e) => live && setError((e as Error).message));
+    api
+      .getCopyChanges(sourceId)
+      .then((c) => {
+        if (!live) return;
+        setCopyState(stateOf(c));
+        setFixOffer(c.fix);
+        setCleanUp(c.cleanUp);
+        setReplay(c.replay);
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -239,7 +322,7 @@ export function Reader({
       const r = range.getBoundingClientRect();
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
       // x is the middle of the selection: the buttons are centred on it when shown, however many there are.
-      setPick({ text: text.slice(0, 4000), x: r.left + r.width / 2, y: Math.max(8, r.top - 40), top: r.top, bottom: r.bottom });
+      setPick({ text: text.slice(0, 4000), x: r.left + r.width / 2, y: Math.max(8, r.top - 40), top: r.top, bottom: r.bottom, blocks: blocksOfSelection(body.current, range) });
     };
     // The buttons sit by the selection, so they go when the text moves under them. Something else
     // scrolling (the tutor's panel following a reply) leaves them where they are.
@@ -280,9 +363,67 @@ export function Reader({
     if (original || !goto || goto.block === null || !loaded) return;
     (body.current?.children[goto.block] ?? body.current)?.scrollIntoView({ block: "start", behavior: "smooth" });
   }, [goto?.seq, loaded, original]);
+  // Where the learner is, for the tutor (RT1): the block at the top of the view, measured at most once a frame while
+  // the page or the article's own container scrolls. Another panel scrolling (the tutor's) isn't the learner moving.
+  const placeTo = useRef(onPlace);
+  placeTo.current = onPlace;
+  useEffect(() => {
+    if (!loaded || original) return;
+    let frame = 0;
+    const report = () => {
+      frame = 0;
+      const at = blockInView(body.current);
+      if (at !== null) placeTo.current?.(at);
+    };
+    const onScroll = (e: Event) => {
+      const moved = e.target;
+      const article = body.current;
+      const aroundArticle = moved === document || (moved instanceof Node && !!article && moved.contains(article));
+      if (aroundArticle && !frame) frame = requestAnimationFrame(report);
+    };
+    report();
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      cancelAnimationFrame(frame);
+    };
+  }, [loaded, original]);
   useEffect(() => {
     if (marksVersion && data) void readHighlights(data.source.goalSlug);
   }, [marksVersion]);
+  // Changed outside the reader: the copy and its changes are read again, where the learner is.
+  useEffect(() => {
+    if (!copyChanged) return;
+    let live = true;
+    Promise.all([api.getSnapshot(sourceId), api.getCopyChanges(sourceId)])
+      .then(([d, c]) => {
+        if (!live) return;
+        setData(d);
+        setCopyState(stateOf(c));
+        setCleanUp(c.cleanUp);
+        setReplay(c.replay);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [copyChanged]);
+  // A clean-up running is asked how far it is, every second or so, until it is ready (RT4).
+  const cleaning = cleanUp?.status?.state === "running";
+  useEffect(() => {
+    if (!cleaning) return;
+    let live = true;
+    const t = setInterval(() => {
+      api
+        .getCleanUp(sourceId)
+        .then((status) => live && setCleanUp((c) => (c ? { ...c, status } : c)))
+        .catch(() => {});
+    }, 1000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [cleaning, sourceId]);
   useEffect(() => {
     if (!said) return;
     const t = setTimeout(() => setSaid(null), 6000);
@@ -295,15 +436,15 @@ export function Reader({
   const noteMarks = useNoteMarks(
     body,
     // A passage highlighted in this copy (it has its anchor) is reported when it can't be found any more.
-    highlights.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor })),
+    now.marked.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor })),
     { paint: false, onOpen: (noteId) => (onOpenNote ? onOpenNote(noteId) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId, openSeq: n.openSeq + 1 }))), version: copyVersion },
   );
 
   // The original (OV3): its notes and what to go to, in the words its frame looks for.
   const copy = useMemo(() => lettersOfCopy(data?.snapshot.blocks ?? []), [data]);
   const pageNotes = useMemo(
-    () => highlights.map((n): PageNote => ({ id: n.id, quote: quoteForFrame(copy, n.quote ?? ""), words: n.origin?.by === "tutor" ? "" : n.text.trim() })),
-    [highlights, copy],
+    () => now.marked.map((n): PageNote => ({ id: n.id, quote: quoteForFrame(copy, n.quote ?? ""), words: n.origin?.by === "tutor" ? "" : n.text.trim() })),
+    [now, copy],
   );
   const goesTo = (() => {
     if (askedNote) return { quotes: [askedNote.quote], seq: askedNote.seq };
@@ -351,6 +492,82 @@ export function Reader({
     onNoted?.();
     setSaid({ ok: true, text: "Added to your notebook" });
   }
+  /** Make it was clicked: the copy as changed. A clean-up proposed for the copy before is for it no longer. */
+  function changed(snapshot: Snapshot, state: CopyState) {
+    setData((d) => (d ? { ...d, snapshot } : d));
+    setCopyState(stateOf(state));
+    readCleanUp();
+    setFixing(null);
+    setLastAdded(null);
+    setSaid({ ok: true, text: "Your copy is changed", undo: true });
+    onCopyChanged?.();
+  }
+  /** Undo the last change, or, with `all`, every change (RT3): the copy as first read. */
+  async function undo(all = false) {
+    if (!data || undoing || !copyState.version) return;
+    setUndoing(true);
+    try {
+      const back = all ? await api.undoAllCopyChanges(data.source.id, copyState.version) : await api.undoCopyChange(data.source.id, copyState.version);
+      setData((d) => (d ? { ...d, snapshot: back.snapshot } : d));
+      setCopyState(stateOf(back));
+      readCleanUp();
+      setSaid({ ok: true, text: all ? "All changes undone: the copy is as first read" : "Change undone" });
+      onCopyChanged?.();
+    } catch (e) {
+      setSaid({ ok: false, text: (e as Error).message });
+    } finally {
+      setUndoing(false);
+    }
+  }
+  /** The clean-up as the gateway has it now: after a change, one running was stopped, and one ready says it is out of date or is gone. */
+  function readCleanUp() {
+    setCleanUpOpen(null);
+    if (!cleanUp) return;
+    api
+      .getCleanUp(sourceId)
+      .then((status) => setCleanUp((c) => (c ? { ...c, status } : c)))
+      .catch(() => {});
+  }
+  /** Cancel a clean-up running (no call starts after), or let go of one ready or failed. */
+  async function stopCleanUp() {
+    if (!data) return;
+    setCleanUpOpen(null);
+    setCleanUp((c) => (c ? { ...c, status: null } : c));
+    await api.stopCleanUp(data.source.id).catch((e) => setSaid({ ok: false, text: (e as Error).message }));
+  }
+  /** Make it, on a clean-up's proposal. */
+  async function makeCleanUp() {
+    const status = cleanUp?.status;
+    if (!data || status?.state !== "ready") return;
+    setMakingCleanUp(true);
+    try {
+      const made = await api.makeCopyChange(data.source.id, status.proposal);
+      changed(made.snapshot, made);
+    } catch (e) {
+      setSaid({ ok: false, text: (e as Error).message });
+    } finally {
+      setMakingCleanUp(false);
+    }
+  }
+  /** Make it, on the old copy's changes that still fit (RT4). */
+  async function makeReplay() {
+    if (!data || !replay) return;
+    setReplaying(true);
+    try {
+      const made = await api.replayCopyChanges(data.source.id, replay.version);
+      changed(made.snapshot, made);
+      setReplay(null);
+    } catch (e) {
+      setSaid({ ok: false, text: (e as Error).message });
+    } finally {
+      setReplaying(false);
+    }
+  }
+  async function leaveReplay() {
+    if (!data) return;
+    setReplay(null);
+    await api.leaveCopyChanges(data.source.id).catch((e) => setSaid({ ok: false, text: (e as Error).message }));
+  }
   async function refresh() {
     if (!data) return;
     setBusy(true);
@@ -358,6 +575,12 @@ export function Reader({
     try {
       await api.refreshSnapshot(data.source.id);
       setData(await api.getSnapshot(data.source.id));
+      // A new copy starts without the old one's changes: those that still fit are offered again (RT4).
+      const fresh = await api.getCopyChanges(data.source.id);
+      setCopyState(stateOf(fresh));
+      setCleanUp(fresh.cleanUp);
+      setReplay(fresh.replay);
+      setCleanUpOpen(null);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -374,9 +597,17 @@ export function Reader({
     );
   }
   const { source, snapshot } = data;
-  const marks = placeMarks(snapshot.blocks, highlights);
+  const marks = placeMarks(snapshot.blocks, now.marked);
+  const changeMarks = marksByBlock(copyState.marks);
+  /** A changed block's mark in the margin, with what it read before (RT3). */
+  const changeMark = (i: number) => (changeMarks.has(i) ? <ChangeMark before={changeMarks.get(i)!} /> : null);
   const when = published(snapshot.published);
-  const at = (i: number) => (i === found && !(goto && goto.block !== null) ? "reader-found" : undefined);
+  const at = (i: number) => {
+    const names: string[] = [];
+    if (i === found && !(goto && goto.block !== null)) names.push("reader-found");
+    if (changeMarks.has(i)) names.push("reader-changed");
+    return names.length ? names.join(" ") : undefined;
+  };
   return (
     <section className={`page reader ${notes.open ? "with-notes" : ""} ${original ? "as-original" : ""} ${original && fullWidth ? "full-width" : ""}`}>
       <div className="page-head">
@@ -404,7 +635,37 @@ export function Reader({
             <ConfirmButton className="link" disabled={busy} skip={snapshot.via !== "paste"} ask="Replace the text you pasted with a copy downloaded from the link?" yes="Replace it" onConfirm={() => void refresh()}>{busy ? "Saving a new copy…" : "Save a new copy"}</ConfirmButton>
           )}
           {!snapshot.original && snapshot.via === "link" && " Save a new copy to see the page as it looks."}
+          <ChangesLine changes={changes} busy={undoing} onUndo={() => void undo()} onList={() => setListing((l) => !l)} />
+          {cleanUp && (
+            <CleanUpLine
+              offer={cleanUp.offer}
+              status={cleanUp.status}
+              onOpen={() => setCleanUpOpen("ask")}
+              onCancel={() => void stopCleanUp()}
+              onSee={() => setCleanUpOpen("proposal")}
+              onLeave={() => void stopCleanUp()}
+            />
+          )}
         </p>
+        {listing && <ChangesList changes={changes} busy={undoing} onUndo={() => void undo()} onUndoAll={() => void undo(true)} onClose={() => setListing(false)} />}
+        {cleanUp && cleanUpOpen === "ask" && !cleanUp.status && (
+          <CleanUpForm
+            sourceId={source.id}
+            general={cleanUp.offer}
+            onStarted={(status) => {
+              setCleanUp((c) => (c ? { ...c, status } : c));
+              setCleanUpOpen(null);
+            }}
+            onClose={() => setCleanUpOpen(null)}
+          />
+        )}
+        {cleanUpOpen === "proposal" && cleanUp?.status?.state === "ready" && (
+          <section className="panel copy-changes-list" aria-label="A clean-up of your copy">
+            <FixProposalView proposal={cleanUp.status.proposal} busy={makingCleanUp} onMake={() => void makeCleanUp()} onClose={() => setCleanUpOpen(null)} />
+          </section>
+        )}
+        {replay && <ReplayOfferView replay={replay} busy={replaying} onMake={() => void makeReplay()} onLeave={() => void leaveReplay()} />}
+        <TakenOutHighlights highlights={now.takenOut} />
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       {original && (
@@ -426,11 +687,17 @@ export function Reader({
       )}
       <div className="panel reader-body" ref={body} hidden={original}>
         {snapshot.blocks.map((b, i) => {
-          if (b.type === "table") return <ReaderTable key={i} className={at(i)} block={b} spans={marks.get(i)} render={(text, spans) => rendered({ ...b, text }, spans)} />;
-          const text = rendered(b, marks.get(i));
+          if (b.type === "table") return <ReaderTable key={i} className={at(i)} block={b} spans={marks.get(i)} mark={changeMark(i)} render={(text, spans) => rendered({ ...b, text }, spans)} />;
+          const text = (
+            <>
+              {changeMark(i)}
+              {rendered(b, marks.get(i))}
+            </>
+          );
           if (b.type === "figure") {
             return (
               <figure key={i} className={at(i)}>
+                {changeMark(i)}
                 {b.image !== undefined && <img src={api.snapshotImageUrl(source.id, b.image, snapshot.retrievedAt)} alt={b.text || "Figure"} loading="lazy" />}
                 {b.text && <figcaption className="muted">{b.text}</figcaption>}
               </figure>
@@ -438,13 +705,13 @@ export function Reader({
           }
           if (b.type === "heading") return <h2 key={i} className={at(i)}>{text}</h2>;
           if (b.type === "quote") return <blockquote key={i} className={at(i)}>{text}</blockquote>;
-          if (b.type === "code") return <pre key={i} className={at(i)}>{rendered(b, marks.get(i), false)}</pre>;
+          if (b.type === "code") return <pre key={i} className={at(i)}>{changeMark(i)}{rendered(b, marks.get(i), false)}</pre>;
           if (b.type === "item") return <p key={i} className={`reader-item ${at(i) ?? ""}`}>{text}</p>;
           return <p key={i} className={at(i)}>{text}</p>;
         })}
       </div>
       {/* While a note is being written, a new selection doesn't offer to replace it. */}
-      {pick && notebookId && !noting && (
+      {pick && notebookId && !noting && !fixing && (
         <div className="ask-selection" style={{ left: Math.max(8, Math.min(pick.x - (onAsk ? 190 : 70), window.innerWidth - (onAsk ? 400 : 160))), top: pick.y }} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
           {onAsk &&
             ([["Ask the tutor", false], ["Explain simply", true]] as const).map(([label, explain]) => (
@@ -462,6 +729,19 @@ export function Reader({
                 {explain && askCost && <span className="ask-cost">{askCost}</span>}
               </button>
             ))}
+          {fixOffer && pick.blocks && (
+            <button
+              type="button"
+              className="btn small secondary"
+              onClick={() => {
+                setFixing({ range: pick.blocks!, quote: pick.text, x: pick.x, top: pick.top, bottom: pick.bottom });
+                setPick(null);
+              }}
+            >
+              Fix the text
+              {fixOffer.estimate && <span className="ask-cost" title={modelsText(fixOffer.estimate)}>{costText(fixOffer.estimate)}</span>}
+            </button>
+          )}
           <button
             type="button"
             className={`btn small ${onAsk ? "secondary" : ""}`}
@@ -490,9 +770,23 @@ export function Reader({
           onCancel={() => setNoting(null)}
         />
       )}
+      {fixing && fixOffer && data && (
+        <FixText
+          key={`${fixing.range.from}-${fixing.range.to}`}
+          sourceId={data.source.id}
+          range={fixing.range}
+          quote={fixing.quote}
+          at={fixing}
+          cost={fixOffer.estimate ? costText(fixOffer.estimate) : null}
+          costTitle={fixOffer.estimate ? modelsText(fixOffer.estimate) : ""}
+          onMade={changed}
+          onCancel={() => setFixing(null)}
+        />
+      )}
       {said && (
         <div className="toast note-added" role="status">
           {said.ok ? <span className="toast-text"><strong>{said.text}</strong></span> : <span className="error-text">{said.text}</span>}
+          {said.undo && changes.length > 0 && <button type="button" className="btn ghost small" disabled={undoing} onClick={() => void undo()}>Undo</button>}
           {said.ok && lastAdded !== null && (
             <button type="button" className="btn ghost small" onClick={() => (onOpenNote ? onOpenNote(lastAdded) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId: lastAdded, openSeq: n.openSeq + 1 })))}>Open</button>
           )}
@@ -514,6 +808,7 @@ export function Reader({
               footer
               onChanged={() => data && void readHighlights(data.source.goalSlug)}
               notFound={new Set(noteMarks.missing)}
+              takenOut={new Set(now.takenOut.map((n) => n.id))}
               onShow={(note) => {
                 // A passage of this copy: brought into view here.
                 if (original && note.quote && note.origin?.kind === "resource" && note.origin.resourceId === data?.source.id) {

@@ -132,6 +132,7 @@ async function writeAndStoreProblems(
   // Every step of writing them is recorded (PX2), and kept with the batch once it is saved.
   const built = await withBuildRecord(() =>
     generateItems(pack, packCtx, {
+      use: "practice",
       concept,
       count: body.count,
       difficulty: body.difficulty,

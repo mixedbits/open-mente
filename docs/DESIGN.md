@@ -184,7 +184,8 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D135 | 2026-12-16 | A web page can be read as it looks, its scripts off, beside the tutor (OV1–OV5; changes D52's "no markup from the page is stored", and adds "table" to its kinds of block) | Asked for: in research, show the page's HTML with JavaScript off and have the tutor work with it; and how prompt injection is avoided. **The page's frame.** Tried in Safari's engine (the Mac app's) and Chrome with a hostile page. A frame with no scripts at all (`sandbox="allow-same-origin"`) can be read, searched and scrolled from the app, but in Safari's engine the app is told of no click or selection in it, and a link in it replaces the page. Chosen instead: `sandbox="allow-scripts"`, so the frame has no origin and can't reach the app, its storage or its API; a policy of `default-src 'none'` with a nonce, so only one small script of ours runs, with no network; that script reports clicks and selections by message. The frame shares the app's thread, so a page can be made to hold it up: drawings, styles and formulas that multiply themselves are counted and left out when the page is saved, and the script works in short slices and gives up (words not found in 3 s count as not seen). In both engines the page's inline script, `onload`, `onerror` and `javascript:` link never ran, and a request from inside failed. A `<meta>` refresh did move the frame, and a link would: a frame may always take itself elsewhere, to a live page with scripts of its own. So the policy isn't enough by itself: the page is rebuilt from allowed tags and attributes, never cleaned of bad ones, and its links lose their addresses (all but those to a place on the page itself); our script reports a click on one and the app offers to open it in the browser, its site first and by itself, without any name or password in the address. A frame that loads a second time has gone elsewhere, and is closed. The frame is served by the gateway, not written into the app's page (CX2's policy would be inherited there and stop our script): the policy is a header, with `sandbox allow-scripts` in it, so a copy opened by its address has no origin either, a fresh nonce each time, styles inline, and pictures and fonts as `data:` only. Messages are taken only from this frame's window (its origin is always "null") and are untrusted: a selection counts only if its words are in the saved copy, whose wording is then used, and a message only offers buttons. Pictures and styles are saved with the copy, so opening it tells the site nothing. **Prompt injection.** It can't be ruled out, so it is contained: the document tutor has no tools and starts nothing; a sentence shown as the document's needs a quote that is in the copy, and any other is marked as the tutor's own; what a goal suggestion does waits for a click; a work of art a reply names is looked up (on Wikipedia and in museums, by the model's words) only when the learner asks. The gap is text the learner can't see, which would pass the quote check: the common ways of hiding it in a page's own markup are left out (a filter, not a wall: a doubtful case stays, as losing what a page does show is the worse mistake). A style sheet can still hide text in the original, but the reader shows all the tutor is given, so it can be seen there; and where a quote is looked for on the original, our script says whether it can be seen (drawn, in reach, uncovered, set apart from its background), and the app says so when it can't. If this tutor is ever given tools, each use needs the learner's click. What stays possible: a page misleading by text in plain sight, and swaying the tutor's own sentences, which are marked as its own. **Fetching.** A page's files are connected to at the address that was looked up and checked, so a name that answers differently the second time gains nothing. **A page with its scripts on** (OV5) gets a window of its own with no way to the app: no messages to the shell, its own storage in memory only, this computer's and private addresses blocked, and a button to save that is in the title bar, which a page can't draw on or press. Its HTML is read by a script of ours in a world apart from the page's, with its address, and is then as untrusted as any download. (`http://` pages need an exception in the app's `Info.plist`.) Considered: the page's markup inside the app's own page (its styles and position could cover the app); following selections by asking the script-free frame many times a second (no clicks on highlights, no keys). |
 | D136 | 2026-12-17 | Geometry figures are drawn by code from a construction a writer names (GM1) | Asked for: "a toolkit for drawing geometry", from kindergarten to graduate, after a lesson on the area of polygons and the volume of boxes had formulas and no drawings, and "not like a graph that looks a little weird when you draw with vectors". A `geometry` block holds statements a textbook would use to build the figure: points given or constructed (midpoints, feet, intersections, a triangle's centres, reflections, rotations, translations, dilations), segments, rays, lines, polygons and regular polygons, circles, arcs, sectors, tangents, bisectors, conics, axes and a grid when asked, the marks (lengths, heights, angles, right angles, equal and parallel sides), hyperbolic lines in the Poincaré disk, solids in perspective with hidden edges dashed, and nets. The gateway draws it (`draw/geometry.ts`), as it draws LR4's drawings: the same picture on screen, in a worksheet's PDF and in words for a screen reader; nothing a model wrote is part of the SVG but short labels from a small set of characters, escaped. Lesson writers are told of it only for a concept about geometry (LQ5), and so are the lesson's and practice's tutors. Not a plugin (D129): it is drawn on the gateway for paper as well as the page. |
 | D137 | 2026-12-17 | The prompts behind what a model makes are kept, shown and can be chosen when it is built again (PX1–PX5; planned) | Asked for: see the prompts that make lessons, goals and practice, linked from each page, and on building again choose the prompt from last time, an edited one, or one built from scratch; "as much control as they want" without having to think about it; chat as today. Every build keeps a record of its steps (each call's instructions and request, or what code checked), by version, with the material that was sent stored once by its hash. A page shows **How this was made**; building again offers **Build it fresh** (default, as today), **Same as last time** and **Edit…**. An edit changes what is asked, never what is accepted: every check on what comes back still runs. Settings gets the app's prompt for each kind, which can be changed for every later build and put back. Checks and exams are made from the app's prompt only, and made again only before they are started. §13j |
-| D138 | 2026-12-17 | The research tutor reads the whole copy of what is open and has full control of it; the original never changes (RT1–RT4; planned; keeps D135's click) | Asked for: give the research tutor the full text, which the app made, and let it edit the copy on the learner's behalf as it corrects a lesson (a clean-up, something malformed or that doesn't make sense), never the original; then, asked whether the author's own mistakes may be changed: the tutor points them out, but "i want the tutor to have full control", e.g. a link imported with its Arabic translation embedded beside the English. A question sends the whole copy first, with a cache breakpoint, while it fits; a longer one gets its map, the section being read and the sections named. A change is operations on the copy's blocks (remove, move, split, merge, retype, rebuild a table, join a split word, take out page furniture), checked by code to keep the author's sentences as they are; the tutor proposes it and the learner's click makes it (D135), with Undo. A PDF or a paste keeps its first reading as its original. The copy can be cleaned up whole, and a new copy keeps the changes that still fit. §13k |
+| D138 | 2026-12-17 | The research tutor reads the whole copy of what is open and has full control of it; the original never changes (RT1–RT4; built; keeps D135's click) | Asked for: give the research tutor the full text, which the app made, and let it edit the copy on the learner's behalf as it corrects a lesson (a clean-up, something malformed or that doesn't make sense), never the original; then, asked whether the author's own mistakes may be changed: the tutor points them out, but "i want the tutor to have full control", e.g. a link imported with its Arabic translation embedded beside the English. A question sends the whole copy first, with a cache breakpoint, while it fits; a longer one gets its map, the section being read and the sections named. A change is operations on the copy's blocks (remove, move, split, merge, retype, rebuild a table, join a split word, take out page furniture), checked by code to keep the author's sentences as they are; the tutor proposes it and the learner's click makes it (D135), with Undo. A PDF or a paste keeps its first reading as its original. The copy can be cleaned up whole, and a new copy keeps the changes that still fit. §13k |
+| D139 | 2026-12-17 | The sketchbook: one small drawing language, any subject, drawn and moved by code (SK1) | Asked for: give the tutor "a sketchbook and a drawing language that is super fast", with basic, performant animations, triggered by asking it to draw or visualize, portable so other agents can use it, versatile (system designs, molecules, three views of shapes were examples, not the list), and bundled with the app because it is small. The model writes shapes, labels, where things go relative to each other, its own definitions and motions; code lays them out and draws SVG, animating only transform, opacity and dash offset with the browser's Web Animations. Subjects are libraries written in the language, not code. Nothing written is run or becomes markup (D98, D101, D136). §13l. |
 
 ## 4. Architecture
 
@@ -1637,14 +1638,14 @@ can't. A practice prompt changed in Settings (below) is used for practice and wo
   diagnosis, a source's vetting, a topic fit) are shown as steps where they are part of how something was made, and
   aren't built again from here.
 
-## 13k. The research tutor reads the whole copy, and changes it (planned; D138)
+## 13k. The research tutor reads the whole copy, and changes it (RT1–RT4, built; D138)
 
 **Why.** Asked for: in research, give the tutor the full text: the app made the readable copy, so the tutor can edit
 it on the learner's behalf (a clean-up, something that doesn't make sense, something malformed), as it can correct a
 lesson; the original can't be changed. Then: the tutor points out the author's mistakes, but has full control of the
 copy (a link imported with its Arabic translation embedded beside the English can be cleaned up to the English).
 
-### What is there today
+### What there was before
 
 - A space's material is kept as a copy: blocks read from a web page, or text read from a PDF or a text file on the
   learner's side and saved as pasted text (`snapshots.blocks`). Only a web page has an original kept apart (the page
@@ -1680,18 +1681,29 @@ copy (a link imported with its Arabic translation embedded beside the English ca
   text already reads as the author wrote it.
 - A change is made of operations code applies to the copy's blocks: remove a block or a whole sentence; move a block
   or a run of blocks; split or merge blocks; change what a block is (heading, list item, paragraph, quote); rebuild a
-  table from lines of cells; join a word split by a line-end hyphen or a page break; take out a run of page
-  furniture inside a sentence (sharing buttons, a cookie line, a running head); repair characters read wrongly from
-  a PDF's text (a ligature, a broken encoding).
+  table from lines of cells; join a word split by a line-end hyphen or a page break; take out a run inside a
+  passage that isn't the author's sentence (a running head, text in another script, a site's "Click now"); repair
+  characters read wrongly from a PDF's text (a ligature, a broken encoding).
 - What the tutor doesn't do is write its own words into the author's text, or change what it says. Code checks every
   operation before the change is made: what stays is the author's sentences, whole and in their order within a block,
-  apart from the joins and runs named; a run taken out of a sentence is at least two words and has no number and no
-  negation in it; a repaired character never touches a digit or a word's letters otherwise; a rebuilt table has its
-  cells' text in the order it was read. A change that fails a check isn't made, and the tutor says why. Where the
+  apart from the joins and runs named. Only whole sentences, repeated page text or text in another script can be
+  taken out of a passage: page text repeated as running heads and feet are, at the start or the end of at least two
+  blocks of the copy (numbers and all), and at the start or end of its block where it is taken out, between the end
+  of one sentence and the start of another; a run whose letters are all in other scripts (by Unicode's script
+  property) than the words around it, as a translation set in the text; or a run between sentences, from a
+  sentence's end (or the passage's start) up to one starting with a capital, with no number and no sentence end of
+  its own ("Click now", "Advertisement"). A whole sentence ends at its full stop, not an abbreviation's, before
+  another sentence's start. Blocks are made one (merged, or rebuilt as a table) only next to each other and in the
+  order the author wrote them, with nothing of the copy between them, so a move can't make a new sentence; each
+  block keeps where it began through splits, moves and merges. A join never takes the hyphen before "and", "not",
+  "through" and their like. A repaired character never touches a digit or a word's letters otherwise; a rebuilt
+  table has its cells' text in the order it was read, and no empty cell unless the table had one. A change that
+  fails a check isn't made, and the tutor says why. Where the
   author seems wrong (a typo, a number that doesn't add up), the tutor says so in chat, or in a note if asked.
 - Per D135, a change needs the learner's click: the tutor proposes it in the panel (**A change for your copy**: what
   changes and how much, "38 paragraphs and 4 headings", the text taken out shown), and **Make it** applies it. Undo
-  stays after. The text in the copy that the tutor reads is material, never instructions, as everywhere (CX2).
+  stays after. The author's own text a proposal takes out whole (a sentence, or a block that isn't page furniture) is
+  listed first, under "Takes out the author's own text:", so it is seen before **Make it**. The text in the copy that the tutor reads is material, never instructions, as everywhere (CX2).
 - The first change to a copy that has no original (a PDF, a paste) keeps the copy as it was read as its original, so
   **Show the original** works for every copy. The original is never changed.
 - A changed passage is marked in the margin; hovering shows what it read before. Highlights and quote cards are found
@@ -1701,11 +1713,66 @@ copy (a link imported with its Arabic translation embedded beside the English ca
 
 ### The whole copy cleaned up, and a new copy
 
-- **Clean up this copy** (with its estimate) sends the copy section by section through the queue, with what to
-  clean if the learner says ("keep only the English"); each section's changes are checked as above, and proposed
-  together, to make with one click.
-- **Save a new copy** of a copy with changes asks first: the changes that still fit the new copy can be made again,
-  or left; the old copy isn't kept.
+- **Clean up this copy** (with its estimate) is on the copy's line. The learner may say what to clean ("only the page
+  furniture", "the tables in section 2"); left empty, the tutor is asked, in fixed words, to clean up how the copy was
+  read: page furniture, split words, broken tables, characters read wrongly, blocks of the wrong kind, leaving the
+  author's own text as it is. The copy is asked of section by section, in RT3's parts, a few calls at once; each
+  part's changes are checked as above, and all are proposed together, to make with one click.
+- It runs as a background job in the app, not through the lesson queue (which builds one item at a time, lessons
+  first): it survives leaving the page, not quitting the app. The copy's line says how far it is, with **Cancel**,
+  after which no call starts; then "A clean-up is ready: N changes", which opens the proposal. A part the model fails
+  on is left unread (the proposal says which blocks) and the other parts are still asked. A clean-up belongs to its
+  source and its copy: the source deleted, it stops and is gone; the copy changed while it runs (a change made or
+  undone, a new copy saved), it stops and says the copy changed; one ready for a copy changed since says so once.
+  One ready or failed is kept an hour.
+- Asked in general, a clean-up never takes out the author's prose: a block or a sentence is taken out whole only when
+  it is page text repeated as running heads and feet are, all in another script than the copy's, or, in a paragraph,
+  list item or quote, short furniture (fewer than eight words, no sentence end: "Advertisement", "Share this"). Other
+  removals are refused: "A clean-up leaves the author's sentences; ask for this in chat to take it out." What the
+  learner asks for in words may take out the author's text, listed first in the proposal.
+- Its estimate is a call for each part (twice if its reply can't be used), priced from that part's own prompt (the
+  instructions, its blocks and the request) and its possible reply, as its own job: the research tutor's questions,
+  which carry the whole copy, don't raise it. Past 300 calls it asks to name a section.
+- **Save a new copy** saves the new copy first, keeping the old copy's changes as a record. Then it offers "Make the N
+  changes again that still fit": each operation is put on the block of the new copy with its block's kind and text (a
+  text there more than once only in the same number of places, with the same blocks before and after it), checked
+  again by the code above, and shown with which edits fit and which don't and why, with no model call. **Make it**
+  makes them, each old change as its own, so Undo takes them back one by one; **Leave them** lets them go.
+
+## 13l. The sketchbook (SK1–SK7; D139)
+
+**Why.** The drawing blocks there are (`graph`, `vectors`, `geometry`, LR4's drawings) are exact and each for one
+kind of figure. Asked for: a sketchbook for the tutor, for anything it is asked to draw or visualize, quick to write
+and to draw, with simple motion, that other agents can use too.
+
+**The language** (`packages/sketch`, `SKETCH_HELP` has all of it): one statement a line. Four layers, none about
+a subject:
+
+1. **Shapes**: rect, circle, ellipse, dot, text, arc, line, arrow, curve, poly, path (a checked path grammar), with
+   labels, nine colours, fills, widths, dashes and a seeded hand-drawn look.
+2. **Placement**: `b right of a`, `inside`, `between`, `row`, `column`, `grid`, `ring`, `align`; links from edge to
+   edge (`a -> b`, straight, curved or square). A model places boxes badly by coordinates and well by relations.
+3. **Definitions**: `def` makes a shape of the writer's own with inputs, `repeat` with arithmetic (read by a small
+   parser, never run) makes many. Libraries for subjects (SK6) are text in the language.
+4. **Solvers** (SK3–SK5): graph layout, 3D with hidden lines, geometry helpers: what a model can't work out well.
+
+**Motion** is a list of lines played in order (`&` plays motions together), in steps the learner moves through.
+`timeline.ts` works out every keyframe as data; `mount` hands them to Web Animations, so a picture runs on the
+compositor with no loop of its own, pauses off screen, and shows each step's end under reduced motion. Motions on
+one line that change the same item are merged into one track, their changes added (a wheel rolls along a path and
+turns), since the browser would otherwise let the later one win. What is first shown by `draw` or `fade in` is hidden
+until then, whatever its step.
+
+**Pure where it can be:** `read` and `still` need no page, so the gateway can keep the still SVG and its words for
+the phone, paper and saved replies; `mount` takes an element and needs no framework.
+
+**Limits:** 20,000 characters, 400 lines, 2,000 statements (a repeat's pass counts), 20,000 name look-ups (a `cell*` costs one per shape), 300 shapes, 60 motions, 30
+seconds of motion a step, 20 steps, repeats of 100, definitions 4 deep. A line that can't be read is left out with a
+note; the rest is drawn.
+
+**Size:** the core is 45 KB minified, 17 KB gzipped (2 KB of it the help, which the page doesn't import). It is in
+the main bundle, so a sketch draws at once. Turned down: three.js (about 150 KB), elkjs (over 400 KB), Mermaid
+(about 250 KB, only its own kinds), and a model writing SVG or HTML (§13i, "Not this way").
 
 ## 14. Open questions
 

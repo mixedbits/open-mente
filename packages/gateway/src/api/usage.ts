@@ -5,7 +5,7 @@ import { estimateGoalPlan, goalPdfChoice, pdfChoice } from "../goal/plan-estimat
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { chainFor } from "../models/runtime.ts";
-import { ConfigSchema, loadConfig, openmenteHome, ROLES, saveConfig, type Config } from "../config.ts";
+import { ConfigSchema, loadConfig, openmenteHome, ROLES, updateConfig, type Config } from "../config.ts";
 import { parseModelRef } from "../models/refs.ts";
 import type { Goal, Store } from "../state/store.ts";
 import { budgetStatus } from "../usage/budget.ts";
@@ -244,13 +244,14 @@ async function sendBudget({ deps, store, home, res }: UsageContext): Promise<voi
 /** PUT /api/usage/settings — the monthly budget, and whether lessons are prepared ahead. */
 async function saveSettings({ deps, store, home, req, res }: UsageContext): Promise<void> {
   const body = SettingsBody.parse(await readJsonBody(req));
-  const config = await loadConfig(home);
-  const usage = { ...config.usage };
-  if (body.monthlyBudgetUsd === null) delete usage.monthlyBudgetUsd;
-  else if (body.monthlyBudgetUsd !== undefined) usage.monthlyBudgetUsd = body.monthlyBudgetUsd;
-  if (body.prepareAhead !== undefined) usage.prepareAhead = body.prepareAhead;
-  await saveConfig({ ...config, usage }, home);
-  sendJson(res, 200, budgetStatus(store.db, { ...config, usage }, store.budgetTimezone(), now(deps)));
+  const saved = await updateConfig((config) => {
+    const usage = { ...config.usage };
+    if (body.monthlyBudgetUsd === null) delete usage.monthlyBudgetUsd;
+    else if (body.monthlyBudgetUsd !== undefined) usage.monthlyBudgetUsd = body.monthlyBudgetUsd;
+    if (body.prepareAhead !== undefined) usage.prepareAhead = body.prepareAhead;
+    return { ...config, usage };
+  }, home);
+  sendJson(res, 200, budgetStatus(store.db, saved, store.budgetTimezone(), now(deps)));
 }
 
 /** GET /api/usage — what was used over a range of days, with the latest calls. */
@@ -279,10 +280,11 @@ async function sendPrices({ deps, ledger, home, res }: UsageContext): Promise<vo
 /** PUT /api/usage/prices — the learner's own price for a model, or none again. */
 async function savePrice({ home, req, res }: UsageContext): Promise<void> {
   const body = PriceBody.parse(await readJsonBody(req));
-  const config = await loadConfig(home);
-  const prices = { ...config.usage.prices };
-  if (body.price) prices[body.ref] = body.price;
-  else delete prices[body.ref];
-  await saveConfig({ ...config, usage: { ...config.usage, prices } }, home);
+  await updateConfig((config) => {
+    const prices = { ...config.usage.prices };
+    if (body.price) prices[body.ref] = body.price;
+    else delete prices[body.ref];
+    return { ...config, usage: { ...config.usage, prices } };
+  }, home);
   sendJson(res, 200, { ok: true });
 }

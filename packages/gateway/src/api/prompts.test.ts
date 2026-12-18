@@ -160,7 +160,7 @@ interface ToEdit {
 
 describe("the prompt a fresh build sends, made without building (PX3)", () => {
   it("is the lesson writer's prompt exactly", async () => {
-    const made = preparer.freshLessonPrompt(goalId, conceptId, null)!;
+    const made = preparer.freshLessonPrompt(goalId, conceptId, null, {})!;
     await preparer.prepare(goalId, undefined, conceptId);
     expect(sent[0]).toEqual(made);
     expect(made.user).toContain("<<<source\nWater moves");
@@ -169,7 +169,7 @@ describe("the prompt a fresh build sends, made without building (PX3)", () => {
   it("is the planner's prompt exactly", async () => {
     const g = store.createGoal({ kind: "competence", statement: "Linear algebra", weeklyHours: 6, targetLevel: "proficient", mode: "strict", language: "en" });
     replies = [DRAFT];
-    const made = freshPlanPrompt(store, g, "Fewer concepts");
+    const made = freshPlanPrompt(store, g, "Fewer concepts", {});
     const end = await runPlanBuild({ store, streamer, home }, await loadConfig(home), g, "Fewer concepts", new AbortController().signal, () => {});
     expect(end.type).toBe("done");
     expect(sent[0]).toEqual(made);
@@ -200,7 +200,7 @@ describe("the prompt to edit (PX3)", () => {
 describe("building a lesson again with the prompt chosen (PX3)", () => {
   it("fresh: as before, its focus in the request, kept as built fresh", async () => {
     await rebuild({ how: "fresh" }, "osmosis in plants");
-    expect(sent[0]).toEqual(preparer.freshLessonPrompt(goalId, conceptId, "osmosis in plants"));
+    expect(sent[0]).toEqual(preparer.freshLessonPrompt(goalId, conceptId, "osmosis in plants", {}));
     expect(latestLesson()).toMatchObject({ how: "fresh", from_record_id: null });
   });
 

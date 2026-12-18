@@ -278,17 +278,17 @@ describe("a subject's syllabus with the prompt chosen (PX4)", () => {
 
   it("fresh is the prompt it always was: what it sends is what the editor's fresh prompt is", async () => {
     const { fields, subfieldId, calls } = await sorted();
-    const fresh = freshSyllabusPrompt(store, subfieldId)!;
+    const fresh = freshSyllabusPrompt(store, subfieldId, {})!;
     await fields.prepare();
     expect(syllabusCall(calls)).toEqual(fresh.prompt);
     expect(latestSyllabus()).toMatchObject({ how: "fresh", from_record_id: null });
     // Every level is written now: nothing is left to choose a prompt for.
-    expect(freshSyllabusPrompt(store, subfieldId)).toBeNull();
+    expect(freshSyllabusPrompt(store, subfieldId, {})).toBeNull();
   });
 
   it("edited sends the edit for the levels it was chosen for, and refuses other levels", async () => {
     const { fields, subfieldId, calls } = await sorted();
-    const fresh = freshSyllabusPrompt(store, subfieldId)!;
+    const fresh = freshSyllabusPrompt(store, subfieldId, {})!;
     const other = { how: "edited" as const, fromRecordId: null, system: fresh.prompt.system, user: "Other levels", rungs: "3-top" };
     await expect(fields.writeSyllabus(subfieldId, 0, other)).rejects.toThrow("The levels to write changed");
     await fields.prepare(store.currentLearner()!.id, subfieldId, { how: "edited", fromRecordId: null, system: fresh.prompt.system, user: `${fresh.prompt.user}\nStress proofs.`, rungs: fresh.rungs });
@@ -306,7 +306,7 @@ describe("a subject's syllabus with the prompt chosen (PX4)", () => {
     const fields = new Fields({ store, streamer, config: async () => config, resolve });
     await fields.classifyGoal(store.db.get<{ id: string }>("SELECT id FROM goals")!.id);
     const subfieldId = store.db.get<{ id: string }>("SELECT id FROM subfields")!.id;
-    const fresh = freshSyllabusPrompt(store, subfieldId)!;
+    const fresh = freshSyllabusPrompt(store, subfieldId, {})!;
     await fields.prepare(store.currentLearner()!.id, subfieldId, { how: "edited", fromRecordId: null, system: fresh.prompt.system, user: `${fresh.prompt.user}\nBREAK`, rungs: fresh.rungs });
     expect(fields.state.failed[subfieldId]).toBeTruthy();
     calls.length = 0;
@@ -318,7 +318,7 @@ describe("a subject's syllabus with the prompt chosen (PX4)", () => {
 
   it("a job with a prompt chosen isn't merged with one waiting: it goes first, and the other only matches", async () => {
     const { fields, subfieldId, calls } = await sorted();
-    const fresh = freshSyllabusPrompt(store, subfieldId)!;
+    const fresh = freshSyllabusPrompt(store, subfieldId, {})!;
     // A run for everyone is asked for, and before it starts, this subject with an edit.
     const everyone = fields.prepare();
     const mine = fields.prepare(store.currentLearner()!.id, subfieldId, { how: "edited", fromRecordId: null, system: fresh.prompt.system, user: `${fresh.prompt.user}\nStress proofs.`, rungs: fresh.rungs });

@@ -41,6 +41,8 @@ export interface ModelStep {
   /** At today's price; null when the model's price isn't known. */
   costUsd: number | null;
   status: "ok" | "error" | "cancelled";
+  /** A fresh build's instructions came from (PX5): the app's template, or one changed in Settings, and when. */
+  template?: { whose: "app" | "yours"; kind: string; name: string; changedAt?: string };
 }
 
 /** A check by code: what it checked, and what it found. */

@@ -30,6 +30,12 @@ export interface Block {
   caption?: string;
   rows?: TableCell[][];
   head?: number;
+  /**
+   * Where a changed copy's block began in the copy before its first change (RT2): that block's number, and how far
+   * into its text. Kept through splits, moves and merges, so blocks are only merged in the order the author wrote
+   * them. Absent in a copy never changed: its number, at 0.
+   */
+  origin?: [number, number];
 }
 
 /** An image saved with a copy. */
@@ -517,8 +523,11 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
     // Only the images a kept figure shows (a long article's last figures can be cut with its text).
     const shown = new Set(blocks.map((b) => b.image).filter((n) => n !== undefined));
     images.forEach((img, seq) => shown.has(seq) && store.db.run("INSERT INTO snapshot_images (source_id, seq, type, data) VALUES (?, ?, ?, ?)", sourceId, seq, img.type, img.data));
-    // The page as it looked goes with this copy, not with the one before.
+    // The page as it looked goes with this copy, not with the one before; so do the changes made to it (RT2). Those
+    // changes are kept as a record, so the new copy can be offered the ones that still fit (RT4).
     store.db.run("DELETE FROM snapshot_originals WHERE source_id = ?", sourceId);
+    keepChangesAsRecord(store, sourceId);
+    store.db.run("DELETE FROM snapshot_changes WHERE source_id = ?", sourceId);
     if (original !== null) store.db.run("INSERT INTO snapshot_originals (source_id, html) VALUES (?, ?)", sourceId, original);
     // The passage facts are checked against follows the snapshot, unless it's text the learner pasted themselves.
     // (Compared trimmed: saving the resource's form trims what it re-sends.)
@@ -527,6 +536,16 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
     if (fromSnapshot) store.db.run("UPDATE library_sources SET excerpt = ? WHERE id = ?", passage(blocks), sourceId);
   });
   return getSnapshot(store, sourceId)!;
+}
+
+/** The copy's changes, kept as the record of the copy before (RT4): only when it had some, so a copy saved again with none keeps the record there was. */
+function keepChangesAsRecord(store: Store, sourceId: number): void {
+  if (!store.db.get("SELECT 1 FROM snapshot_changes WHERE source_id = ?", sourceId)) return;
+  store.db.run("DELETE FROM snapshot_past_changes WHERE source_id = ?", sourceId);
+  store.db.run(
+    "INSERT INTO snapshot_past_changes (source_id, ops, before, lines, made_at) SELECT source_id, ops, before, lines, made_at FROM snapshot_changes WHERE source_id = ? ORDER BY id",
+    sourceId,
+  );
 }
 
 /** Add a web article to a goal's resources from its link, with its snapshot. The same link again refreshes the copy. */
