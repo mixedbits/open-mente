@@ -1,4 +1,5 @@
 import { mkdtemp, rm } from "node:fs/promises";
+import { NO_SKETCH_OF_THE_PROBLEM } from "../session/integrity.ts";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -63,6 +64,8 @@ describe("the tutor beside an open check (CT1)", () => {
     const system = asked[0]!.systemPrompt ?? "";
     expect(system).toContain("Never answer, solve, start, check or hint at any of the check's questions");
     expect(system).toContain("- Why did the Estates-General meet in 1789?");
+    // The tutors may draw unasked (SK13): not a sketch of a check's question.
+    expect(system).toContain(NO_SKETCH_OF_THE_PROBLEM);
     // Nothing of how to answer it goes to the tutor.
     expect(system).not.toContain("To fix the debt");
     expect(system).not.toContain("the king called it");
@@ -88,6 +91,7 @@ describe("the tutor beside an open check (CT1)", () => {
     expect(system).toContain("A check of this goal is waiting");
     expect(system).toContain("- Why did the Estates-General meet in 1789?");
     expect(system).toContain("plainly one of them reworded or split into parts");
+    expect(system).toContain(NO_SKETCH_OF_THE_PROBLEM);
     expect(system).not.toContain("To fix the debt");
     expect(system).not.toContain("the king called it");
   });
@@ -97,6 +101,7 @@ describe("the tutor beside an open check (CT1)", () => {
     store.db.run("UPDATE assessments SET status = 'done' WHERE id = ?", assessmentId);
     expect((await ask(goal.slug, {})).status).toBe(200);
     expect(asked[0]!.systemPrompt ?? "").not.toContain("A check of this goal is waiting");
+    expect(asked[0]!.systemPrompt ?? "").not.toContain(NO_SKETCH_OF_THE_PROBLEM);
   });
 
   it("leaves the tutor beside practice waiting while a check waits where checks are closed-book", async () => {

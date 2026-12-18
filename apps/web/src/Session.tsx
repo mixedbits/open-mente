@@ -15,7 +15,7 @@ import { useQueue } from "./queueContext.ts";
 import type { OfferedWorksheet } from "./suggested.ts";
 import { TutorDrawer } from "./TutorDrawer.tsx";
 import { checkStep } from "./session/checkStep.tsx";
-import { GraphDrawer, NotesDrawer } from "./session/drawers.tsx";
+import { GraphDrawer, NotesDrawer, SketchbookDrawer } from "./session/drawers.tsx";
 import { learnStep } from "./session/learnStep.tsx";
 import { LessonBeingBuilt } from "./session/LessonBeingBuilt.tsx";
 import { lessonOverview } from "./session/lessonOverview.tsx";
@@ -375,7 +375,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   // The open tool is a panel docked beside the lesson (D88): the page makes room for the one that is shown.
   const tools = active && !summary;
   const notesShown = !!session && !!notebookId && notes.open;
-  const panelOpen = (tools && (tutorOpen || graph.open)) || notesShown;
+  const panelOpen = (tools && (tutorOpen || graph.open || panels.sketchbookOpen)) || notesShown;
   const panel = useLessonPanel(panelOpen);
   /** A note whose passage is to be shown once the explanation is on the page. */
   const [pendingShow, setPendingShow] = useState<number | null>(null);
@@ -491,6 +491,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   /** Graph the selection, a formula. */
   function graphPicked(picked: Picked) {
     setGraph((g) => ({ open: true, start: picked.text, seq: g.seq + 1, view: undefined }));
+    panels.setSketchbookOpen(false);
     setPick(null);
     setTutorOpen(false);
     setNotes((n) => ({ ...n, open: false }));
@@ -576,9 +577,11 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             tutorOpen={tutorOpen}
             notesOpen={notes.open}
             graphOpen={graph.open}
+            sketchbookOpen={panels.sketchbookOpen}
             onTutor={panels.toggleTutor}
             onNotes={panels.toggleNotes}
             onGraph={panels.toggleGraph}
+            onSketchbook={panels.toggleSketchbook}
             onWorksheet={() => { setSheetOffer(null); setMakingSheet(true); }}
           />
         )}
@@ -649,6 +652,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       {session && active && !summary && graph.open && (
         <GraphDrawer graph={graph} onClose={() => setGraph((g) => ({ ...g, open: false }))} keep={{ slug, sessionId: session.id }} onAsk={askAboutGraph} />
       )}
+      {session && tools && panels.sketchbookOpen && (
+        <SketchbookDrawer slug={slug} sessionId={session.id} onClose={() => panels.setSketchbookOpen(false)} onGoToReply={panels.showReplyWith} />
+      )}
       {session && active && (
         <TutorDrawer
           formulas={writesFormulas(session)}
@@ -663,6 +669,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           }}
           rejoin={lessonRejoin(session.id, lessonChanged, () => lessonNow(slug, session.id))}
           reread={() => lessonMessages(slug, session.id)}
+          reveal={panels.reveal}
           estimate={costs?.lessonTutor}
           renderChange={versions.changeLine}
           concept={bp?.focus?.title ?? null}

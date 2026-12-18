@@ -87,6 +87,43 @@ function quoted(text: string): { quote: string | null; rest: string } {
   return { quote: lines.slice(n).map((l) => l.replace(/^> ?/, "")).join("\n"), rest: lines.slice(0, n - 1).join("\n").trim() };
 }
 
+/** A sketch in the lesson's Sketchbook, to find the reply it was drawn in (SK13): the reply's id, the sketch's lines, and when it was saved. */
+export interface SketchReply {
+  messageId: number;
+  block: string;
+  at: string;
+}
+
+/** A sketch block in a reply's text: its lines up to the closing fence. */
+const SKETCH_FENCE = /```sketch[ \t]*\n([\s\S]*?)```/gi;
+
+/** Whether a message is a reply holding this very sketch, whole (not one that only starts with it). */
+function drewExactly(m: TutorMessage, block: string): boolean {
+  if (m.role !== "assistant") return false;
+  return [...m.text.matchAll(SKETCH_FENCE)].some((f) => (f[1] ?? "").trim() === block);
+}
+
+/**
+ * The place in the conversation of the reply a sketch was drawn in, or -1: by the reply's id; else (a turn asked on this
+ * page has no id yet) a reply holding the same sketch whole, the one saved when it was, else the latest.
+ */
+export function replyWithSketch(messages: TutorMessage[], sketch: SketchReply): number {
+  const byId = messages.findIndex((m) => m.role === "assistant" && m.id === sketch.messageId);
+  if (byId >= 0) return byId;
+  const same = messages.findIndex((m) => m.ts === sketch.at && drewExactly(m, sketch.block));
+  if (same >= 0) return same;
+  return messages.findLastIndex((m) => drewExactly(m, sketch.block));
+}
+
+/** Scrolls a message of the conversation into view and gives it focus (nothing when it isn't there). */
+function showReply(log: HTMLElement | null, at: number) {
+  const bubble = at < 0 ? null : log?.querySelector<HTMLElement>(`[data-message="${at}"]`);
+  if (!bubble) return;
+  bubble.setAttribute("tabindex", "-1");
+  bubble.scrollIntoView({ block: "start" });
+  bubble.focus();
+}
+
 /** The tutor's panel: the conversation, what is being asked about, and the question box. Beside a lesson, and beside practice (PT2). */
 export function TutorDrawer({
   initial,
@@ -113,6 +150,7 @@ export function TutorDrawer({
   canAsk = true,
   reread,
   renderChange,
+  reveal = null,
   rejoin,
 }: {
   /** The conversation so far. */
@@ -155,6 +193,8 @@ export function TutorDrawer({
   reread?: () => Promise<TutorMessage[] | null>;
   /** The line under a reply that changed the lesson (LC1): what it did, Undo and Versions. */
   renderChange?: (change: LessonChangeMade) => ReactNode;
+  /** A reply to show, by a sketch it drew (the lesson's Sketchbook, SK13): scrolled to and focused; `seq` asks again. */
+  reveal?: (SketchReply & { seq: number }) | null;
   /** The conversation's turns as the gateway runs them (JB1), where it keeps them: followed back to, and failures said. */
   rejoin?: TutorRejoin;
 }) {
@@ -210,6 +250,17 @@ export function TutorDrawer({
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [messages, open]);
+  // After the scroll to the end: a reply asked for from the Sketchbook is shown instead.
+  const logRef = useRef<HTMLDivElement | null>(null);
+  /** The last reveal shown: the tutor opened again later stays at the end. */
+  const revealed = useRef(0);
+  useEffect(() => {
+    if (!open || !reveal || reveal.seq === revealed.current) return;
+    revealed.current = reveal.seq;
+    showReply(logRef.current, replyWithSketch(messages, reveal));
+    // (Only when asked: not each time the conversation changes.)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal, open]);
 
   async function ask() {
     // With a highlighted passage, an empty box means "explain this".
@@ -389,10 +440,10 @@ export function TutorDrawer({
         )}
         <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
       </div>
-      <div className="tutor-log">
+      <div className="tutor-log" ref={logRef}>
         {messages.length === 0 && <p className="hint">{intro}</p>}
         {messages.map((m, i) => (
-          <div key={i} className={`bubble ${m.role}`}>
+          <div key={i} className={`bubble ${m.role}`} data-message={i}>
             {m.text ? (
               m.role === "user" && quoted(m.text).quote ? (
                 <>

@@ -3,7 +3,7 @@ import { sketchHelpFor } from "../draw/sketch.ts";
 import { CancelledError, ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { notesPrompt } from "../notes/notes.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
-import { checkGradedReply, GRADED_RULES, NO_OUTSIDE_HELP_REPLY, SAFE_FALLBACK } from "../session/integrity.ts";
+import { checkGradedReply, GRADED_RULES, NO_OUTSIDE_HELP_REPLY, SAFE_FALLBACK, TUTOR_REPLY_TOKENS } from "../session/integrity.ts";
 import { drawsGeometry } from "../session/subject-fit.ts";
 import { WORKSHEET_SKILL_PACKS } from "../session/suggested.ts";
 import { tutorBrief } from "../standing/transcript.ts";
@@ -138,7 +138,7 @@ function withChangeRules(ctx: LessonContext, system: string, gate: "yes" | "afte
 }
 
 /** A reply that may carry a change holds the change's text too. */
-const replyTokens = (changes: boolean) => (changes ? 10_000 : 4000);
+const replyTokens = (changes: boolean) => (changes ? 10_000 : TUTOR_REPLY_TOKENS);
 
 /** One call to the tutor's model. `extra` is added to its instructions; `live` streams the words as they are written. */
 function callTutor(turn: TutorTurn, extra: string | null, onDelta: (d: string) => void, live = false) {
