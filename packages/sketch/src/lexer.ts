@@ -7,6 +7,8 @@ export type Token =
   | { t: "num"; v: number; unit?: "s" | "ms" }
   | { t: "str"; v: string }
   | { t: "pt"; v: Pt }
+  /** Three to eight numbers: a 3D point, or a mesh's face. */
+  | { t: "tup"; v: number[] }
   | { t: "op"; v: string };
 
 /** What `$name` stands for: a `repeat`'s counter or a `def`'s argument. */
@@ -51,6 +53,7 @@ function numbersOf(bindings: Bindings): Map<string, number | string | Pt> {
 function textOf(tok: Token): string {
   if (tok.t === "num") return String(round(tok.v));
   if (tok.t === "pt") return `(${round(tok.v[0])}, ${round(tok.v[1])})`;
+  if (tok.t === "tup") return `(${tok.v.map(round).join(", ")})`;
   return tok.v;
 }
 
@@ -100,7 +103,7 @@ export function computed(text: string, bindings: Bindings): Token {
   return valueToken(text, numbersOf(bindings));
 }
 
-function point(inner: string, vars: Vars): Pt {
+function point(inner: string, vars: Vars): number[] {
   const depthSplit: string[] = [];
   let depth = 0;
   let current = "";
@@ -113,8 +116,8 @@ function point(inner: string, vars: Vars): Pt {
     } else current += ch;
   }
   depthSplit.push(current);
-  if (depthSplit.length !== 2) throw new Error("a point is two numbers: (x, y)");
-  return [number(depthSplit[0]!, vars), number(depthSplit[1]!, vars)];
+  if (depthSplit.length < 2 || depthSplit.length > 8) throw new Error("a point is two numbers: (x, y), or three in 3D: (x, y, z)");
+  return depthSplit.map((part) => number(part, vars));
 }
 
 /** The tokens of one statement, or an error message. */
@@ -142,7 +145,8 @@ export function lex(text: string, bindings: Bindings): Token[] | string {
       if (ch === "(") {
         const end = closing(text, i, "(", ")");
         if (end < 0) return "a bracket isn't closed";
-        tokens.push({ t: "pt", v: point(text.slice(i + 1, end), vars) });
+        const v = point(text.slice(i + 1, end), vars);
+        tokens.push(v.length === 2 ? { t: "pt", v: [v[0]!, v[1]!] } : { t: "tup", v });
         i = end + 1;
         continue;
       }
@@ -166,7 +170,7 @@ export function lex(text: string, bindings: Bindings): Token[] | string {
         i += num[0].length;
         continue;
       }
-      const word = /^[A-Za-z_$][\w.$]*\*?/.exec(rest);
+      const word = /^(?:3d\b|[A-Za-z_$][\w.$]*\*?)/.exec(rest);
       if (word) {
         tokens.push(wordToken(word[0], bindings));
         i += word[0].length;

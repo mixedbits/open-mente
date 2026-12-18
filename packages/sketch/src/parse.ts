@@ -2,6 +2,7 @@ import { angleArc, hashSteps, radiusForSide, regularPoints, wedgePoints } from "
 import { LIMIT as NUMBER_LIMIT } from "./expr.ts";
 import { moveBy, parsePath, textWidth } from "./geometry.ts";
 import { cleanLabel, computed, lex, splitStatements, type Token } from "./lexer.ts";
+import { readThree, THREE_WORDS } from "./three.ts";
 import {
   type Colour,
   COLOURS,
@@ -190,6 +191,7 @@ class Reader {
     if (binding) return this.bind(binding[1]!, binding[2]!, scope);
     const tokens = lex(text, scope.bindings);
     if (typeof tokens === "string") return this.problem(tokens);
+    if (tokens.some((t) => t.t === "tup") && !this.isThreeLine(tokens)) return this.problem("a point is two numbers here: (x, y)");
     const first = word(tokens[0]);
     if (first === "size") return this.size(tokens);
     if (first === "sketchy" && tokens.length === 1) {
@@ -200,7 +202,7 @@ class Reader {
     if (first && MOTIONS.has(first)) return this.motionLine(tokens, scope);
     if (first && ARRANGE.has(first)) return this.arrange(tokens, scope);
     if (first === "layout") return this.layoutLine(tokens, scope);
-    if (first && BESIDE.has(word(tokens[1]) ?? "") && !SHAPES.has(first)) return this.beside(tokens, scope);
+    if (first && BESIDE.has(word(tokens[1]) ?? "") && !SHAPES.has(first) && first !== "views") return this.beside(tokens, scope);
 
     let name: string | undefined;
     let rest = tokens;
@@ -211,10 +213,24 @@ class Reader {
     }
     const kind = word(rest[0]);
     if (rest.some((t) => t.t === "op" && t.v in LINKS)) return this.links(name, rest, scope);
+    if (kind && this.isThreeLine(tokens)) return this.three(name, kind, rest.slice(1), scope);
     if (kind === "group") return this.group(name, rest.slice(1), scope);
     if (kind && this.defs.has(kind)) return this.instance(name, kind, rest.slice(1), scope);
     if (kind && SHAPES.has(kind)) return this.shape(name, kind, rest.slice(1), scope);
     this.problem(`"${kind ?? text}" isn't a shape, a motion or a def`);
+  }
+
+  /** A line that starts (after any `name =`) with a 3D word that isn't the name of a def. */
+  isThreeLine(tokens: Token[]): boolean {
+    const named = tokens[1]?.t === "op" && tokens[1].v === "=";
+    const lead = word(tokens[named ? 2 : 0]);
+    return !!lead && THREE_WORDS.has(lead) && !this.defs.has(lead);
+  }
+
+  three(name: string | undefined, kind: string, args: Token[], scope: Scope): void {
+    if (name) return this.problem("3D shapes can't be named yet");
+    if (scope.depth > 0) return this.problem("3D shapes can't be inside a def yet");
+    readThree(this.scene, kind, args, (m) => this.problem(m));
   }
 
   /** `let $p = polar((0, 0), 30, 90)`: a number or point worked out once, for the lines after it in its scope. */
