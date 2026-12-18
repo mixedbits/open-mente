@@ -23,13 +23,22 @@ export type AssessmentStart = { id: string } | { kind: "diagnostic"; following?:
 
 const pct = (s: number) => `${Math.round(s * 100)}%`;
 
+/** When a question's latest answer was given ("" when it has none). */
+function answeredAt(item: PracticeItem): string {
+  return [...item.attempts].reverse().find((t) => t.kind === "answer")?.ts ?? "";
+}
+
 /**
- * A question's card is made afresh when the check is finished, and when its answer changes (CQ2): an answer changed on
- * the phone shows in its box here.
+ * The questions whose answer changed somewhere else (the phone, PH11) between two readings of the check: their cards
+ * are made afresh so the box shows it. A card's own answers don't remake it, so focus stays where it is (CQ2).
  */
-function cardKey(item: PracticeItem, status: string | undefined): string {
-  const given = [...item.attempts].reverse().find((t) => t.kind === "answer");
-  return `${item.id}-${status}-${given?.ts ?? ""}`;
+export function remadeCards(made: Record<string, number>, before: PracticeItem[], after: PracticeItem[]): Record<string, number> {
+  const next = { ...made };
+  for (const item of after) {
+    const was = before.find((x) => x.id === item.id);
+    if (was && answeredAt(was) !== answeredAt(item)) next[item.id] = (next[item.id] ?? 0) + 1;
+  }
+  return next;
 }
 
 /** What Finish says: scoring, waiting for an answer still being graded, or ready. */
@@ -101,6 +110,21 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
   const answered = items.filter((i) => i.attempts.some((t) => t.kind === "answer")).length;
   // Answers being graded now: the check isn't finished under them, or they would come back too late to count.
   const [grading, setGrading] = useState(0);
+  // How often each question's card was made afresh for an answer given elsewhere.
+  const [remade, setRemade] = useState<Record<string, number>>({});
+
+  /** Read the check again after an answer on the phone: a card whose answer changed there shows it. */
+  async function readAfterPhone(check: AssessmentView) {
+    const next = await api.getAssessment(check.id);
+    setRemade((r) => remadeCards(r, check.items, next.items));
+    setA(next);
+  }
+
+  /** A question as the check keeps it now, after an answer sent here wasn't taken (CQ2). */
+  async function readQuestion(itemId: string): Promise<PracticeItem | undefined> {
+    if (!a) return undefined;
+    return (await api.getAssessment(a.id)).items.find((x) => x.id === itemId);
+  }
 
   /** Back to the check a new one was to replace, once the new one couldn't be made. */
   async function backTo(check: AssessmentView) {
@@ -129,7 +153,7 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
 
   return (
     // Answer on my phone (PH11): an open checkpoint's questions, each once there (changed here, CQ2); one answered there is read again here.
-    <PhoneAnswers target={a?.status === "open" ? `/api/assessments/${a.id}` : null} onGraded={() => a && void api.getAssessment(a.id).then(setA).catch(() => {})}>
+    <PhoneAnswers target={a?.status === "open" ? `/api/assessments/${a.id}` : null} onGraded={() => a && void readAfterPhone(a).catch(() => {})}>
     {(phoneButton) => (
     <section className={`page assessment workspace ${tools.open ? "with-tutor" : ""}`}>
       {tools.node}
@@ -238,7 +262,7 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
 
       {a?.status === "done" && items.length > 0 && <h2 className="section-title">Your answers</h2>}
       {items.map((item: PracticeItem, i) => (
-        <ItemCard key={cardKey(item, a?.status)} item={item} n={i + 1} onUpdate={(u) => setA((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} band={a?.band ?? null} onGrading={(on) => setGrading((n) => n + (on ? 1 : -1))} />
+        <ItemCard key={`${item.id}-${a?.status}-${remade[item.id] ?? 0}`} item={item} n={i + 1} onUpdate={(u) => setA((s) => (s ? { ...s, items: s.items.map((x) => (x.id === u.id ? u : x)) } : s))} band={a?.band ?? null} onGrading={(on) => setGrading((n) => n + (on ? 1 : -1))} readAgain={() => readQuestion(item.id)} />
       ))}
 
       {a?.status === "open" && (

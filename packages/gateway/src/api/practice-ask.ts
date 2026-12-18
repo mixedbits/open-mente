@@ -67,7 +67,7 @@ function checkTutorInstructions(store: Store, goal: Goal, questions: string[]): 
   const aboutLearner = [tutorBrief(store, goal, null), notesPrompt(store, goal, null)].filter(Boolean).join("\n\n");
   return [
     tutorSystemPrompt(goal, null, null, aboutLearner || null, { geometry: drawsGeometry(goal, null) }),
-    "The learner is taking a check of what they have learned (one answer to each question, no hints). You may explain the ideas of the subject in general and remind them of a definition they ask about.",
+    "The learner is taking a check of what they have learned (no hints; answers can be changed until it is finished). You may explain the ideas of the subject in general and remind them of a definition they ask about.",
     checkQuestionsRule(questions),
   ].join("\n");
 }

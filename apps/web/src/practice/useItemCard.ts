@@ -15,6 +15,8 @@ export interface ItemCardProps {
   band?: api.Band | null;
   /** Told when an answer starts being graded and when it is done (a check waits for it before it is finished). */
   onGrading?: ((grading: boolean) => void) | undefined;
+  /** An open check's question as it is kept now (CQ2): read again when a changed answer isn't taken. */
+  readAgain?: (() => Promise<PracticeItem | undefined>) | undefined;
 }
 
 /** In an open exam, the answer already given, as it was sent; null when there is none (or the exam is over). */
@@ -61,8 +63,18 @@ function firstGuess(item: PracticeItem): { artist: string; year: string } {
   }
 }
 
+/**
+ * After an answer sent to a check wasn't taken (CQ2): what the boxes hold again (the answer the check kept), and the
+ * line that says which answer that is, after why it wasn't taken.
+ */
+export function keptAnswer(kept: PracticeItem, why: string) {
+  const guess = firstGuess(kept);
+  const note = givenAnswer(kept) === null ? "No answer is kept for this question yet." : "The answer kept is the one now in the box.";
+  return { response: firstResponse(kept), order: firstOrder(kept), coefs: firstCoefs(kept), artist: guess.artist, year: guess.year, message: `${why} ${note}` };
+}
+
 /** Everything a problem's card holds: the answer being written, how the last one was graded, and what Submit and Show solution do. */
-export function useItemCard({ item, n, onUpdate, onAsk, band = null, onGrading }: ItemCardProps) {
+export function useItemCard({ item, n, onUpdate, onAsk, band = null, onGrading, readAgain }: ItemCardProps) {
   const costs = useActionEstimates();
   // Math and science (not for the youngest): the check-in's answer box, with the formula editor and symbols (PW1).
   // For an answer checked by code, it holds the working, above the answer line; for a written one, the answer itself.
@@ -84,6 +96,8 @@ export function useItemCard({ item, n, onUpdate, onAsk, band = null, onGrading }
   const [busy, setBusy] = useState(false);
   const [hints, setHints] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  // An answer just changed here (CQ2): the note under it says so.
+  const [changed, setChanged] = useState(false);
   const attempted = item.attempts.length > 0;
   // Answered in an exam that takes one answer each (a standing exam): nothing more is sent. A check's answer can be changed (CQ2).
   const locked = !!item.exam && attempted && !answerChangeable(item);
@@ -107,13 +121,29 @@ export function useItemCard({ item, n, onUpdate, onAsk, band = null, onGrading }
       // Submitted: the phone's photo for it is done with (PH10).
       photoSubmitted(`item:${item.id}`);
       setResult(r);
+      setChanged(answerChangeable(item) && attempted);
       onUpdate(r.item);
     } catch (e) {
       setError((e as Error).message);
+      if (answerChangeable(item)) await showKeptAnswer((e as Error).message);
     } finally {
       setBusy(false);
       onGrading?.(false);
     }
+  }
+
+  /** A changed answer wasn't taken (CQ2): put the one kept back in the box, and say so. */
+  async function showKeptAnswer(why: string) {
+    const kept = await readAgain?.().catch(() => undefined);
+    if (!kept) return;
+    const shown = keptAnswer(kept, why);
+    setResponse(shown.response);
+    setOrder(shown.order);
+    setCoefs(shown.coefs);
+    setArtistGuess(shown.artist);
+    setYearGuess(shown.year);
+    onUpdate(kept);
+    setError(shown.message);
   }
 
   async function reveal() {
@@ -139,7 +169,7 @@ export function useItemCard({ item, n, onUpdate, onAsk, band = null, onGrading }
   return {
     item, n, onUpdate, onAsk, costs, formulas, worked, withWorking,
     working, setWorking, response, setResponse, order, setOrder, artistGuess, setArtistGuess, yearGuess, setYearGuess,
-    words, unchanged, coefs, setCoefs, result, setResult, busy, hints, setHints, error, attempted, locked,
+    words, unchanged, coefs, setCoefs, result, setResult, busy, hints, setHints, error, attempted, locked, changed,
     check, reveal, appealed, last, choiceDone, sameAsGiven,
   };
 }

@@ -223,6 +223,9 @@ describe("review fixes", () => {
 });
 
 describe("changing an answer before finishing (CQ2)", () => {
+  // The grader is scripted per test here.
+  afterEach(() => vi.restoreAllMocks());
+
   /** A short answer graded by a model, put in the open check as one of its questions. */
   function shortQuestion(assessmentId: string, conceptId: string): string {
     const id = store.addItem(conceptId, "history", "short", { type: "short", prompt: "Why did the Estates-General meet?", rubric: ["the debt", "the crisis"], solution: "The crown's debt.", hints: [], difficulty: 2 }, 2, "ollama/test");
@@ -293,5 +296,67 @@ describe("changing an answer before finishing (CQ2)", () => {
     expect((await late.json()).message).toMatch(/newer answer/);
     expect(store.item(id).attempts).toHaveLength(1);
     expect(store.item(id).attempts[0]).toMatchObject({ response: "The crown's debt and the crisis", score: 0.9 });
+  });
+
+  it("nothing sent while the check is open says how an answer did, however often it is changed", async () => {
+    const { goal, a, m1 } = roadmap("relaxed");
+    const { assessment } = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "checkpoint", milestoneId: m1 })).text());
+    const short = shortQuestion(assessment.id, a);
+    vi.spyOn(streamer, "streamSimple").mockImplementation(() =>
+      (async function* (): AsyncGenerator<StreamEvent> {
+        yield { type: "text_delta", delta: "```json\n" + JSON.stringify({ score: 0.95, feedback: "Right: the debt." }) + "\n```" };
+        yield { type: "done", reason: "stop" };
+      })(),
+    );
+    const sentBack: unknown[] = [];
+    for (const it of assessment.items as { id: string }[]) {
+      sentBack.push(await (await post(`/api/items/${it.id}/attempt`, { response: "0" })).json());
+      sentBack.push(await (await post(`/api/items/${it.id}/attempt`, { response: "1" })).json()); // changed to the right one
+    }
+    sentBack.push(await (await post(`/api/items/${short}/attempt`, { response: "The crown's debt" })).json());
+    sentBack.push(await (await fetch(`${base}/api/assessments/${assessment.id}`)).json());
+    sentBack.push(await (await fetch(`${base}/api/goals/${goal.slug}/assessments`)).json());
+
+    /** Every place a grade or the right answer could be: none says anything. */
+    const leaks: string[] = [];
+    const walk = (v: unknown, path: string) => {
+      if (Array.isArray(v)) return v.forEach((x, i) => walk(x, `${path}[${i}]`));
+      if (!v || typeof v !== "object") return;
+      for (const [k, x] of Object.entries(v)) {
+        const at = `${path}.${k}`;
+        if ((k === "score" || k === "firstScore") && x !== 0 && x !== null) leaks.push(at);
+        if (k === "correct" && x !== false) leaks.push(at);
+        if (k === "feedback" && x !== null && x !== "") leaks.push(at);
+        if (["solution", "correctIndex", "timeline", "answer", "coefficients", "rubric", "mastery", "appeal"].includes(k) && x !== null && x !== undefined) leaks.push(at);
+        if (k === "result" && x !== null) leaks.push(at);
+        walk(x, at);
+      }
+    };
+    walk(sentBack, "");
+    expect(leaks).toEqual([]);
+  });
+
+  it("a newer answer that fails to be graded doesn't throw out the older one", async () => {
+    const { goal, a, m1 } = roadmap("relaxed");
+    const { assessment } = sseDone(await (await post(`/api/goals/${goal.slug}/assessments`, { kind: "checkpoint", milestoneId: m1 })).text());
+    const id = shortQuestion(assessment.id, a);
+    let release: () => void = () => {};
+    const slow = new Promise<void>((r) => (release = r));
+    vi.spyOn(streamer, "streamSimple").mockImplementation((_m, c: Context) =>
+      (async function* (): AsyncGenerator<StreamEvent> {
+        const user = String(c.messages[0]!.content);
+        if (user.includes("broken")) throw new Error("the grader is down");
+        await slow;
+        yield { type: "text_delta", delta: "```json\n" + JSON.stringify({ score: 0.7, feedback: "Graded." }) + "\n```" };
+        yield { type: "done", reason: "stop" };
+      })(),
+    );
+    const older = post(`/api/items/${id}/attempt`, { response: "The crown's debt" });
+    await vi.waitFor(() => expect(vi.mocked(streamer.streamSimple)).toHaveBeenCalledTimes(1));
+    expect((await post(`/api/items/${id}/attempt`, { response: "A broken answer" })).status).not.toBe(200);
+    release();
+    expect((await older).status).toBe(200);
+    expect(store.item(id).attempts).toHaveLength(1);
+    expect(store.item(id).attempts[0]).toMatchObject({ response: "The crown's debt", score: 0.7 });
   });
 });

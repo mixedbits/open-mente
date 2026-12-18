@@ -88,29 +88,57 @@ function checkExamAllows(store: Store, row: ItemRow, reveal: boolean): void {
 const inOpenCheck = (row: ItemRow) => row.examOpen && !row.standingExam;
 
 /**
- * The latest answer sent to each question of an open check while it is graded (CQ2), by the number it was sent with:
- * an earlier answer whose grade comes back after a later one was sent (from the phone, say) doesn't replace it.
+ * The answers sent to an open check's questions while they are graded (CQ2), by the number each was sent with. Of two
+ * answers to one question graded at once (the phone and the computer), the one sent last is kept: an earlier one is
+ * refused while a later one is still being graded or once it is recorded. A later one that fails doesn't count.
  */
-const answersBeingGraded = new Map<string, number>();
-let answersSent = 0;
+class CheckAnswers {
+  #sent = 0;
+  readonly #items = new Map<string, { grading: Set<number>; recorded: number }>();
 
-/** Note an answer sent to a check's question; the number to check it by once it is graded. */
-function sendCheckAnswer(itemId: string): number {
-  answersSent += 1;
-  answersBeingGraded.set(itemId, answersSent);
-  return answersSent;
-}
+  /** Note an answer sent to a question; the number to check it by once it is graded. */
+  send(itemId: string): number {
+    this.#sent += 1;
+    const entry = this.#items.get(itemId) ?? { grading: new Set<number>(), recorded: 0 };
+    entry.grading.add(this.#sent);
+    this.#items.set(itemId, entry);
+    return this.#sent;
+  }
 
-/** Refuse a graded answer to a check's question when a later one has been sent for it meanwhile. */
-function checkStillLatest(itemId: string, sent: number): void {
-  if (answersBeingGraded.get(itemId) !== sent) {
-    throw new HttpError(409, "exam", "A newer answer to this question was sent while this one was being graded, so the newer one is kept.");
+  /** Refuse a graded answer when a later one is still being graded, or has been recorded. */
+  checkLatest(itemId: string, sent: number): void {
+    const entry = this.#items.get(itemId);
+    const laterGrading = [...(entry?.grading ?? [])].some((n) => n > sent);
+    const laterRecorded = (entry?.recorded ?? 0) > sent;
+    if (laterGrading || laterRecorded) {
+      throw new HttpError(409, "exam", "A newer answer to this question was sent while this one was being graded, so the newer one is kept.");
+    }
+  }
+
+  /** The answer sent as `sent` is recorded. */
+  recorded(itemId: string, sent: number): void {
+    const entry = this.#items.get(itemId);
+    if (entry) entry.recorded = Math.max(entry.recorded, sent);
+  }
+
+  /** Done with an answer (recorded or not); a question with none left being graded is forgotten. */
+  done(itemId: string, sent: number): void {
+    const entry = this.#items.get(itemId);
+    if (!entry) return;
+    entry.grading.delete(sent);
+    if (entry.grading.size === 0) this.#items.delete(itemId);
   }
 }
 
-/** Done with an answer sent to a check's question (recorded or not). */
-function doneWithCheckAnswer(itemId: string, sent: number): void {
-  if (answersBeingGraded.get(itemId) === sent) answersBeingGraded.delete(itemId);
+/** One record of answers being graded per gateway (per store), so that two in one process don't share it. */
+const checkAnswersByStore = new WeakMap<Store, CheckAnswers>();
+function checkAnswersFor(store: Store): CheckAnswers {
+  let found = checkAnswersByStore.get(store);
+  if (!found) {
+    found = new CheckAnswers();
+    checkAnswersByStore.set(store, found);
+  }
+  return found;
 }
 
 /** What is recorded of one go at a problem: what was written, and how it was graded. */
@@ -191,9 +219,13 @@ export async function answerOrReveal(ctx: PracticeContext, itemId: string, revea
     if (row.examOpen) checkExamAllows(store, row, reveal);
     const body = await readJsonBody(req, PHOTO_BODY);
     // An answer to an open check's question (CQ2): it may replace one given, so only the latest sent is kept.
-    const sent = !reveal && inOpenCheck(row) ? sendCheckAnswer(row.id) : null;
-    let graded: Graded;
+    const checkAnswers = checkAnswersFor(store);
+    const sent = !reveal && inOpenCheck(row) ? checkAnswers.send(row.id) : null;
+    let counted: boolean;
+    let mastery: ReturnType<Store["recordAttempt"]>["mastery"];
+    let feedback: GradeResult;
     try {
+      let graded: Graded;
       if (reveal) {
         // Looking at the solution before answering counts as not knowing it (first time only).
         graded = { response: null, working: null, feedback: { correct: false, score: 0, feedback: "Solution shown.", grader: "deterministic" } };
@@ -203,21 +235,22 @@ export async function answerOrReveal(ctx: PracticeContext, itemId: string, revea
       // Grading takes a while: an exam finished meanwhile, a standing exam's question answered meanwhile, or a newer
       // answer sent meanwhile on another device (the phone, PH11), takes no answer for it. (Checked and recorded with no wait in between.)
       if (row.examOpen) checkExamStillTakes(store, row.id);
-      if (sent !== null) checkStillLatest(row.id, sent);
+      if (sent !== null) checkAnswers.checkLatest(row.id, sent);
+      feedback = graded.feedback;
+      ({ counted, mastery } = store.recordAttempt(row.id, {
+        kind: reveal ? "reveal" : "answer",
+        response: graded.response,
+        working: graded.working,
+        score: feedback.score,
+        correct: feedback.correct,
+        feedback: feedback.feedback,
+        grader: feedback.grader,
+        model: feedback.model ?? null,
+      }));
+      if (sent !== null) checkAnswers.recorded(row.id, sent);
     } finally {
-      if (sent !== null) doneWithCheckAnswer(row.id, sent);
+      if (sent !== null) checkAnswers.done(row.id, sent);
     }
-    const { response, working, feedback } = graded;
-    const { counted, mastery } = store.recordAttempt(row.id, {
-      kind: reveal ? "reveal" : "answer",
-      response,
-      working,
-      score: feedback.score,
-      correct: feedback.correct,
-      feedback: feedback.feedback,
-      grader: feedback.grader,
-      model: feedback.model ?? null,
-    });
     await writeGoalWorkspace(store, home, goal.id);
     // During an exam the grade is kept back until the assessment is finished.
     if (row.examOpen) sendJson(res, 200, { recorded: true, correct: false, score: 0, feedback: "", counted, item: publicItem(store.item(row.id)) });
