@@ -10,7 +10,7 @@ import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { UnreadableReplyError } from "../session/llm.ts";
-import { askedQuestion, askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeOfferedChange, offeredChange, undoReplyChange, clearSpaceMessages, SELECTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
+import { askedQuestion, askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeHeldChange, makeOfferedChange, offeredChange, undoHeldChange, undoReplyChange, clearSpaceMessages, SELECTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
 import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
@@ -30,11 +30,13 @@ import { learnerLinkFetch } from "../net/egress.ts";
 
 /** How well the learner wants to understand it (D66): chosen when the space is made, changed from its page. */
 const depth = z.enum(DEPTHS).optional();
+/** What a PDF hid on its pages, left out of its text when it was read (PI1): kept for the learner to read, never for a tutor. */
+const leftOut = z.array(z.string().max(1000)).max(500).optional();
 const NewSpaceSchema = z.union([
   // A link: the page is downloaded and its readable text kept (RD1a).
   z.strictObject({ url: z.string().trim().min(1).max(2000), depth }),
   // A document read on the learner's side (a PDF or text file): its text, and what to call it.
-  z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().min(400, "That document has too little text to study.").max(600_000), depth }),
+  z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().min(400, "That document has too little text to study.").max(600_000), leftOut, depth }),
 ]);
 /** A page as the desktop app's window has it (OV5): only its pictures and styles are downloaded. */
 const HandedPageSchema = z.strictObject({ url: z.string().trim().min(1).max(2000), html: z.string().min(1), depth });
@@ -96,8 +98,9 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
   const turn = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/turns\/(\d+)$/.exec(path);
   const check = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/(check|change|undo)$/.exec(path);
   const sources = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/sources$/.exec(path);
+  const held = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/held(\/undo)?$/.exec(path);
   const suggested = /^\/api\/goals\/([A-Za-z0-9-]+)\/suggested-goals$/.exec(path);
-  if (path !== "/api/spaces" && !one && !suggested && !check && !sources && !turn) return false;
+  if (path !== "/api/spaces" && !one && !suggested && !check && !sources && !turn && !held) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Research spaces aren't available.");
   const ctx: SpaceContext = { deps, store, home: deps.home ?? openmenteHome(), req, res };
@@ -118,6 +121,10 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
     }
     if (check?.[3] === "undo" && method === "POST") {
       undoReplyChangeRoute(ctx, check[1]!, Number(check[2]));
+      return true;
+    }
+    if (held && method === "POST") {
+      heldChangeRoute(ctx, held[1]!, Number(held[2]), held[3] !== undefined);
       return true;
     }
     if (sources && method === "POST") {
@@ -226,7 +233,7 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
 /** What a new space is made from: the page at its link, or the text it was given. */
 async function readNewSpace(body: NewSpace, fetchPageImpl: Fetch): Promise<ReadPage & { url: string | null }> {
   if (!("url" in body)) {
-    const article = { title: body.title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text) };
+    const article = { title: body.title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text), leftOut: body.leftOut };
     return { article, images: [], original: null, url: null };
   }
   const page = "html" in body ? await readHandedPage(body.html, body.url, fetchPageImpl) : await readLink(body.url, fetchPageImpl);
@@ -344,6 +351,20 @@ function undoReplyChangeRoute({ store, res }: SpaceContext, goalId: string, mess
   sendJson(res, 200, { message: undoReplyChange(store, goal, messageId) });
 }
 
+export const WAIT_FOR_TURN = "Wait for the current request to finish, then make these.";
+
+/**
+ * POST /space/tutor/:message/held — **Make it** on the changes a reply held back (PI2), with no call; …/held/undo takes
+ * them back. The reply comes back with what they did, or that they expired as the copy changed since.
+ */
+function heldChangeRoute({ store, res }: SpaceContext, goalId: string, messageId: number, undo: boolean): void {
+  const goal = spaceGoal(store, goalId);
+  // A turn under way may be changing the copy: what was held waits for it, rather than expiring under it.
+  if (!undo && tutorTurnsFor(store).busy(spaceConversation(goal.id))) throw new StateError("conflict", WAIT_FOR_TURN);
+  const message = undo ? undoHeldChange(store, goal, messageId) : makeHeldChange(store, goal, messageId);
+  sendJson(res, 200, { message });
+}
+
 /** POST /space/tutor/:message/sources { open? } — **Sources** on a tutor answer (RT7): one call, for that answer's quotes. */
 async function sourcesForReply({ deps, store, home, req, res }: SpaceContext, goalId: string, messageId: number): Promise<void> {
   const goal = spaceGoal(store, goalId);
@@ -403,7 +424,7 @@ async function addMaterial({ deps, store, req, res }: SpaceContext, goal: Goal):
     const title = body.title;
     store.db.tx(() => {
       const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: "text", title, concepts: [] }));
-      saveSnapshot(store, source.id, { title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text) }, "paste", null);
+      saveSnapshot(store, source.id, { title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text), leftOut: body.leftOut }, "paste", null);
     });
   }
   sendJson(res, 201, { material: spaceMaterial(store, goal.id) });

@@ -1345,4 +1345,10 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE snapshot_past_changes ADD COLUMN asked TEXT;
   ALTER TABLE snapshot_past_changes ADD COLUMN mode TEXT CHECK (mode IN ('asked','clean_up'));
   `,
+  // 78 — what a saved page's copy left out (PI1): `{ hidden, pictures }`, JSON arrays of plain text (the passages the page
+  // hid from its reader, the descriptions of pictures that couldn't be saved), for the learner to read; never given to a
+  // tutor. Null when nothing was left out (and for copies saved before).
+  `
+  ALTER TABLE snapshots ADD COLUMN left_out TEXT;
+  `,
 ];

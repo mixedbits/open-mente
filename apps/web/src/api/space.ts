@@ -63,11 +63,23 @@ export interface ConversationChange {
     /** The copy after it, which Undo names; null when nothing was changed. */
     version: string | null;
     versionId: number | null;
+    /** What you didn't ask for, held back (PI2); none on a change made before. */
+    held?: HeldChange | null;
   } | null;
   /** Why it couldn't be made. */
   error: string | null;
   /** Undone from the conversation's line. */
   undone?: boolean;
+}
+/** What a change held back that you didn't ask for (PI2): made only from **Make it**, with no call, on the copy it was held for. */
+export interface HeldChange {
+  items: { line: string; before: string; after: string }[];
+  summary: string;
+  /** Made from **Make it**: the copy after it, which its Undo names. */
+  madeVersion: string | null;
+  undone?: boolean;
+  /** The copy changed before it was made: it can't be any more. */
+  expired?: boolean;
 }
 /** What a change was priced as when its cost was shown (RT6): the gateway makes it only as priced. */
 export interface PricedChange {
@@ -235,6 +247,10 @@ export async function makeReplyChange(slug: string, messageId: number, priced: P
 }
 /** Undo the change a reply made (RT6): the reply comes back marked as undone. */
 export const undoReplyChange = (slug: string, messageId: number) => send<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/undo`, {}).then((r) => r.message);
+/** **Make it** on what a reply's change held back (PI2): no call; the reply comes back with what it did, or that it expired. */
+export const makeHeldChange = (slug: string, messageId: number) => send<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/held`, {}).then((r) => r.message);
+/** Undo what **Make it** made (PI2): the reply comes back marked as undone. */
+export const undoHeldChange = (slug: string, messageId: number) => send<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/held/undo`, {}).then((r) => r.message);
 /** Explain a tutor reply back and have it checked: the reply comes back with the check on it. */
 export const checkSpaceUnderstanding = (slug: string, messageId: number, explanation: string) =>
   sendAs<{ message: SpaceMessage }>("POST", `${tutorPath(slug)}/${messageId}/check`, { explanation }).then((r) => r.message);
@@ -244,8 +260,10 @@ export const citeSpaceReply = (slug: string, messageId: number, open: number | n
 export const clearSpaceTutor = (slug: string) => sendAs<{ messages: SpaceMessage[] }>("DELETE", tutorPath(slug), {}).then((r) => r.messages);
 
 /** Start a space from a link, or from a document's text. No model is called. */
-export const createSpace = (input: ({ url: string } | { title: string; text: string }) & { /** How well you want to understand it. */ depth?: SpaceDepth["id"] }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);
+/** A file read on this computer, or pasted text. `leftOut`: what a PDF hid on its pages, left out of its text (PI1). */
+export type DocumentInput = { title: string; text: string; leftOut?: string[] };
+export const createSpace = (input: ({ url: string } | DocumentInput) & { /** How well you want to understand it. */ depth?: SpaceDepth["id"] }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);
 /** Add another link, file or pasted text to a space. No model is called. */
-export const addSpaceMaterial = (slug: string, input: { url: string } | { title: string; text: string }) => send<{ material: SpaceMaterial[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/material`, input);
+export const addSpaceMaterial = (slug: string, input: { url: string } | DocumentInput) => send<{ material: SpaceMaterial[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/material`, input);
 export const getSpace = (slug: string) => call<SpaceView>(`/api/goals/${encodeURIComponent(slug)}/space`);
 export const chooseSpaceDepth = (slug: string, depth: SpaceDepth["id"]) => send<{ depth: SpaceDepth["id"]; targetLevel: Goal["targetLevel"] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/depth`, { depth });

@@ -1468,6 +1468,10 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .versions-menu li { display: grid; gap: 2px; font-size: 14px; }
 .versions-menu li.current { padding-left: 8px; border-left: 3px solid var(--accent); }
 .versions-menu p { margin: 0; }
+.left-out { font-size: 14px; }
+.left-out summary { cursor: pointer; }
+.left-out ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 6px; max-height: 240px; overflow-y: auto; }
+.left-out li { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
 .version-view { display: grid; gap: 12px; }
 .report-problem textarea { width: 100%; }
 .report-outcome { display: grid; gap: 6px; font-size: 14px; }

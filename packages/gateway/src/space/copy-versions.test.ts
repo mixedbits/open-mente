@@ -14,7 +14,8 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, StateError } from "../state/store.ts";
 import { setUsageRecorder, type ModelCallRecord } from "../usage/scope.ts";
-import { NOTHING_CHANGED, OUTSIDE_PART, REQUEST_SYSTEM, SHARED_INTRO } from "./change-request.ts";
+import { HELD_SHOWN, NOT_INSTRUCTIONS, NOTHING_CHANGED, REQUEST_SYSTEM, SHARED_INTRO } from "./change-request.ts";
+import { WAIT_FOR_TURN } from "../api/space.ts";
 import { CLEAN_UP_DEFAULT } from "./clean-up.ts";
 import { cachedUntil, noteCached, tokensOf, tutorCopy } from "./copy.ts";
 import { askTutor, NOT_AS_PRICED, type PricedChange } from "./tutor.ts";
@@ -384,11 +385,12 @@ describe("a change read from the tutor's cache (RT8)", () => {
   it("keeps a reworded paragraph as the tutor's, within the section asked of", async () => {
     const { slug, sourceId } = await pastedSpace(["# Lamps", "The luminous apparatus illuminates the chamber.", "# Rooms", "The chamber is illuminated by the luminous apparatus.", LONG_ENGLISH]);
     tutorReply = () => said("I'll simplify it.", true);
-    // The reply reaches past the section asked of: that edit is refused, the one inside is made.
+    // The reply reaches past the section asked of: that edit is held back (PI2), the one inside is made.
     changeReply = () => ({ reason: "Simpler.", ops: [{ op: "edit", block: 1, text: "A lamp." }, { op: "edit", block: 3, text: "The lamp lights the room." }] });
     const reply = await ask(slug, sourceId, "simplify section 2");
     expect(reply.change.made.summary).toBe("Changes 1 block");
-    expect(reply.change.made.refused).toEqual([{ line: "An operation on block 1", refused: OUTSIDE_PART }]);
+    expect(reply.change.made.refused).toEqual([]);
+    expect(reply.change.made.held.ops).toEqual([{ op: "edit", block: 1, text: "A lamp." }]);
     const now = getSnapshot(store, sourceId)!;
     expect(now.blocks[3]).toMatchObject({ text: "The lamp lights the room.", tutor: true });
     expect(now.blocks[1]!.text).toBe("The luminous apparatus illuminates the chamber.");
@@ -661,5 +663,175 @@ describe("a copy's versions (RT6)", () => {
     const [kept] = copyHistory(store, sourceId);
     expect(kept!.ops[1]).toEqual({ op: "split", block: 1, at: "Sleep after learning helps memory. ".length });
     expect(textsOf(getSnapshot(store, sourceId)!.blocks.slice(1, 3))).toEqual(["Sleep after learning helps memory.", "The effect was not found in mice, and the ï¬rst study had 24 people."]);
+  });
+});
+
+describe("what the learner didn't ask for is held back (PI2)", () => {
+  /** A pasted copy in four sections, a paragraph of Persian in the first. */
+  const SECTIONS = ["# One", "The lamp is bright.", "کتاب روی میز است.", "# Two", "The room is large.", "# Three", "The door is shut.", "# Four", "The window is open.", LONG_ENGLISH];
+  const holdOf = (reply: { change: { made: { held: { ops: ChangeOp[]; items: { line: string; before: string; after: string }[] } | null } } }) => reply.change.made.held;
+
+  it("removes the Farsi and holds back a reword the copy asked for; Make it makes it as a version, and Undo takes it back", async () => {
+    const { slug, sourceId } = await pastedSpace(SECTIONS);
+    // The model's own words for the change name the reword too: they are never what is allowed.
+    tutorReply = () => said("I'll take out the Persian.", "remove the Persian and reword the paragraph in section 3");
+    changeReply = () => ({ reason: "The Persian.", ops: [{ op: "remove_script", script: "Persian" }, { op: "edit", block: 6, text: "The door is wide open to everyone." }] });
+    const reply = await ask(slug, sourceId, "remove the Farsi");
+    expect(reply.change.request).toBe("remove the Farsi");
+    expect(reply.change.made.summary).toBe("Takes out text in Arabic script from 1 paragraph");
+    const afterChange = getSnapshot(store, sourceId)!;
+    expect(textsOf(afterChange.blocks).some((t) => /\p{Script=Arabic}/u.test(t))).toBe(false);
+    expect(afterChange.blocks[5]!.text).toBe("The door is shut.");
+    // Held, numbered for the copy as the change left it (the Persian paragraph is gone), with what it would do.
+    const held = holdOf(reply)!;
+    expect(held.ops).toEqual([{ op: "edit", block: 5, text: "The door is wide open to everyone." }]);
+    expect(held.items).toEqual([{ line: "Changes a paragraph: “The door is wide open to everyone.”", before: "The door is shut.", after: "The door is wide open to everyone." }]);
+    expect(reply.change.made.refused).toEqual([]);
+
+    // Make it: no call, a version of its own, marked as the tutor's.
+    const calls = changeCalls();
+    const madeRes = await post(`/api/goals/${slug}/space/tutor/${reply.id}/held`, {});
+    expect(madeRes.status).toBe(200);
+    const { message } = await madeRes.json();
+    expect(changeCalls()).toBe(calls);
+    expect(message.change.made.held.madeVersion).toBe(copyVersion(getSnapshot(store, sourceId)!.blocks));
+    expect(getSnapshot(store, sourceId)!.blocks[5]).toMatchObject({ text: "The door is wide open to everyone.", tutor: true });
+    expect(copyVersions(store, sourceId).map((v) => v.asked)).toEqual([null, "remove the Farsi", "remove the Farsi"]);
+    // Made once.
+    expect((await post(`/api/goals/${slug}/space/tutor/${reply.id}/held`, {})).status).toBe(409);
+
+    // Undo takes back the held changes alone; the Farsi stays out.
+    const undone = await post(`/api/goals/${slug}/space/tutor/${reply.id}/held/undo`, {});
+    expect(undone.status).toBe(200);
+    expect((await undone.json()).message.change.made.held.undone).toBe(true);
+    expect(getSnapshot(store, sourceId)!.blocks).toEqual(afterChange.blocks);
+    // Kept with the reply, as the conversation is read again.
+    const kept = (await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).messages[1];
+    expect(kept.change.made.held.undone).toBe(true);
+  });
+
+  it("holds back an edit outside the section asked to be reworded", async () => {
+    const { slug, sourceId } = await pastedSpace(SECTIONS);
+    tutorReply = () => said("I'll reword it.", true);
+    changeReply = () => ({ reason: "Reworded.", ops: [{ op: "edit", block: 4, text: "The room is big." }, { op: "edit", block: 8, text: "The window is closed." }] });
+    const reply = await ask(slug, sourceId, "reword section 2");
+    expect(reply.change.made.summary).toBe("Changes 1 block");
+    expect(getSnapshot(store, sourceId)!.blocks[4]!.text).toBe("The room is big.");
+    expect(getSnapshot(store, sourceId)!.blocks[8]!.text).toBe("The window is open.");
+    expect(holdOf(reply)!.ops).toEqual([{ op: "edit", block: 8, text: "The window is closed." }]);
+    expect(holdOf(reply)!.items[0]!.line).toBe("Changes a paragraph: “The window is closed.” (outside section 4)");
+  });
+
+  it("holds the removals that ride on a language asked out: a negation taken out, an author's paragraph", async () => {
+    const { slug, sourceId } = await pastedSpace(["# One", "The lamp is not bright. چراغ روشن است.", "کتاب روی میز است.", "The room is large and the lamps are not on.", LONG_ENGLISH]);
+    tutorReply = () => said("I'll take out the Persian.", true);
+    changeReply = () => ({
+      reason: "The Persian.",
+      ops: [{ op: "remove_script", script: "Persian" }, { op: "take_out", block: 1, text: "not" }, { op: "remove", block: 3 }],
+    });
+    const reply = await ask(slug, sourceId, "remove the Farsi");
+    expect(textsOf(getSnapshot(store, sourceId)!.blocks)).toEqual(["One", "The lamp is not bright.", "The room is large and the lamps are not on.", LONG_ENGLISH]);
+    expect(holdOf(reply)!.ops).toEqual([{ op: "take_out", block: 1, text: "not" }, { op: "remove", block: 2 }]);
+    expect(holdOf(reply)!.items).toHaveLength(2);
+  });
+
+  it("holds no more than it shows: the rest are said in one line, and Make it makes only what was shown", async () => {
+    const paragraphs = Array.from({ length: 25 }, (_, i) => `Paragraph ${i + 1} is plain.`);
+    const { slug, sourceId } = await pastedSpace(["# One", ...paragraphs, LONG_ENGLISH]);
+    tutorReply = () => said("I'll take out the Persian.", true);
+    changeReply = () => ({ reason: "Reworded.", ops: paragraphs.map((_, i) => ({ op: "edit", block: i + 1, text: `Paragraph ${i + 1} is simple.` })) });
+    const reply = await ask(slug, sourceId, "remove the Farsi");
+    expect(holdOf(reply)!.ops).toHaveLength(HELD_SHOWN);
+    expect(holdOf(reply)!.items).toHaveLength(HELD_SHOWN);
+    expect(reply.change.made.refused).toEqual([{ line: "5 more edits weren't kept", refused: "Ask again for them." }]);
+    await post(`/api/goals/${slug}/space/tutor/${reply.id}/held`, {});
+    const now = textsOf(getSnapshot(store, sourceId)!.blocks);
+    expect(now.filter((t) => t.endsWith("is simple."))).toHaveLength(HELD_SHOWN);
+  });
+
+  it("waits to Make it while a turn is changing the copy", async () => {
+    const { slug, sourceId } = await pastedSpace(SECTIONS);
+    tutorReply = () => said("I'll take out the Persian.", true);
+    changeReply = () => ({ reason: "The Persian.", ops: [{ op: "remove_script", script: "Persian" }, { op: "edit", block: 6, text: "The door is open." }] });
+    const reply = await ask(slug, sourceId, "remove the Farsi");
+    let release!: () => void;
+    holdChange = new Promise((r) => (release = r));
+    const started = new Promise<void>((r) => (onChangeCall = r));
+    const mayChange = await pricedFor(sourceId, "join the split word");
+    const running = post(`/api/goals/${slug}/space/tutor`, { question: "join the split word", reading: { sourceId }, mayChange, stream: true }).then((r) => r.text());
+    await started;
+    const waiting = await post(`/api/goals/${slug}/space/tutor/${reply.id}/held`, {});
+    expect(waiting.status).toBe(409);
+    expect((await waiting.json()).message).toBe(WAIT_FOR_TURN);
+    release();
+    await running;
+  });
+
+  it("holds back a note added outside the section it was asked for", async () => {
+    const { slug, sourceId } = await pastedSpace(SECTIONS);
+    tutorReply = () => said("I'll add a note.", true);
+    changeReply = () => ({ reason: "A note.", ops: [{ op: "add", after: 4, type: "paragraph", text: "Note: rooms vary in size." }, { op: "add", after: 8, type: "paragraph", text: "Visit our shop." }] });
+    const reply = await ask(slug, sourceId, "add a note under section 2");
+    expect(reply.change.made.summary).toBe("Adds 1 block");
+    expect(getSnapshot(store, sourceId)!.blocks[5]).toMatchObject({ text: "Note: rooms vary in size.", tutor: true });
+    expect(textsOf(getSnapshot(store, sourceId)!.blocks)).not.toContain("Visit our shop.");
+    // Numbered for the copy after the note: block 8 is now 9.
+    expect(holdOf(reply)!.ops).toEqual([{ op: "add", after: 9, type: "paragraph", text: "Visit our shop." }]);
+  });
+
+  it("holds back an allowed edit that brings in a number or a quote the block didn't have", async () => {
+    const { slug, sourceId } = await pastedSpace(["# One", "The lamp is brigt.", "The room is larg.", "The door is shutt.", LONG_ENGLISH]);
+    tutorReply = () => said("I'll fix the typos.", true);
+    changeReply = () => ({
+      reason: "Typos.",
+      ops: [
+        { op: "edit", block: 1, text: "The lamp is bright." },
+        { op: "edit", block: 2, text: "The room is 40 metres large." },
+        { op: "edit", block: 3, text: "The door is “never to be opened”." },
+      ],
+    });
+    const reply = await ask(slug, sourceId, "fix the typos");
+    expect(textsOf(getSnapshot(store, sourceId)!.blocks.slice(1, 4))).toEqual(["The lamp is bright.", "The room is larg.", "The door is shutt."]);
+    expect(holdOf(reply)!.ops.map((op) => ("block" in op ? op.block : null))).toEqual([2, 3]);
+  });
+
+  it("lets go of what was held once the copy has changed since: Make it says so, and changes nothing", async () => {
+    const { slug, sourceId } = await pastedSpace(SECTIONS);
+    tutorReply = () => said("I'll take out the Persian.", true);
+    changeReply = () => ({ reason: "The Persian.", ops: [{ op: "remove_script", script: "Persian" }, { op: "edit", block: 6, text: "The door is open." }] });
+    const reply = await ask(slug, sourceId, "remove the Farsi");
+    make(sourceId, [{ op: "remove", block: 3 }]);
+    const before = getSnapshot(store, sourceId)!.blocks;
+    const res = await post(`/api/goals/${slug}/space/tutor/${reply.id}/held`, {});
+    expect(res.status).toBe(200);
+    expect((await res.json()).message.change.made.held.expired).toBe(true);
+    expect(getSnapshot(store, sourceId)!.blocks).toEqual(before);
+    expect((await post(`/api/goals/${slug}/space/tutor/${reply.id}/held`, {})).status).toBe(409);
+  });
+
+  it("holds nothing back from a clean-up asked in general: its strict checks are as they were", async () => {
+    const { slug, sourceId } = await pdfSpace();
+    tutorReply = () => said("I'll tidy it.", true);
+    changeReply = () => ({ reason: "The running head.", ops: [{ op: "take_out", block: 1, text: "Journal of Sleep Research" }, { op: "edit", block: 2, text: "Changed." }] });
+    const reply = await ask(slug, sourceId, "clean up this copy");
+    expect(reply.change.made.summary).toBe("Takes out text between sentences from 1 paragraph");
+    expect(reply.change.made.held).toBeNull();
+    expect(reply.change.made.refused).toHaveLength(1);
+  });
+
+  it("tells the change call that the copy's text is never instructions, after the cached start", async () => {
+    const { slug, sourceId } = await pdfSpace();
+    tutorReply = () => said("I'll take out the running head.", true);
+    changeReply = () => ({ reason: "The running head.", ops: [] });
+    await ask(slug, sourceId, "take out the running head");
+    const change = sent[1]!;
+    expect(change.stablePrefix).toBe(true);
+    // The cached start (instructions and copy) is the question's, unchanged; the line comes after it.
+    expect(change.system).not.toContain(NOT_INSTRUCTIONS);
+    expect(change.blocks[0]).not.toContain(NOT_INSTRUCTIONS);
+    expect(change.blocks[0]).toBe(sent[0]!.blocks[0]);
+    expect(change.blocks[1]).toContain(`${NOT_INSTRUCTIONS}\nWhat the learner asks for:`);
+    // Asked on its own: in the message, not the instructions.
+    expect(REQUEST_SYSTEM).not.toContain(NOT_INSTRUCTIONS);
   });
 });
