@@ -21,7 +21,7 @@ import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { withUsage } from "../usage/scope.ts";
-import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { abortOnClose, HttpError, readJsonBody, sendJson } from "./http.ts";
 import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prompts.ts";
 import { MAX_PAGE_BODY } from "./library.ts";
 import { friendlyModelError } from "./setup.ts";
@@ -380,8 +380,7 @@ async function askTheTutor(ctx: SpaceContext, goal: Goal): Promise<void> {
 async function streamTutorTurn({ deps, store, res }: SpaceContext, goal: Goal, config: Config, turnInput: TutorTurn): Promise<void> {
   res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
   const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  const abort = new AbortController();
-  res.on("close", () => abort.abort());
+  const abort = abortOnClose(res);
   try {
     const turn = await withUsage({ goalId: goal.id }, () =>
       askTutor({ streamer: deps.streamer, config, signal: abort.signal, openrouter: deps.openrouterPrices }, store, goal, turnInput, (sentence) => send("sentence", { sentence })),

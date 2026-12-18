@@ -181,6 +181,8 @@ export async function gradeMathItem(verifier: Verifier, item: MathItem, response
     item.type === "expression" ? item.variables : [],
     rel,
     1e-9,
+    // Run only for an answer with a unit (MU1), within the same default timeout as when the item was proved.
+    item.check,
   ]);
   if (r.feedback) return { correct: false, score: 0, feedback: r.feedback, grader: "deterministic", ...(r.unreadable ? { unreadable: true } : {}) };
   return {
