@@ -13,7 +13,7 @@ import { addNote, goalNotebook, textDoc } from "../notes/notes.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { CHANGE_OPS, LOCAL_CALL, OUTSIDE_PART, REQUEST_SYSTEM } from "./change-request.ts";
+import { CHANGE_OPS, OUTSIDE_PART, REQUEST_SYSTEM, sizeFor } from "./change-request.ts";
 import { CLEAN_UP_DEFAULT } from "./clean-up.ts";
 import { tokensOf } from "./copy.ts";
 
@@ -224,7 +224,7 @@ describe("a change asked for in the conversation (RT3)", () => {
     const { sourceId } = await space(paragraphs(400));
     const blocks = getSnapshot(store, sourceId)!.blocks;
     const copyTokens = blocks.reduce((n, b, i) => n + tokensOf(`<<<block ${i} ${b.type}\n${b.text}\nblock>>>`), 0);
-    const fewest = Math.ceil(copyTokens / LOCAL_CALL.copyTokens);
+    const fewest = Math.ceil(copyTokens / sizeFor(16_000).copyTokens);
     expect(fewest).toBeGreaterThan(1);
     expect((await offerFor(sourceId, "keep only the English")).calls).toBe(fewest);
     await post(`/api/library/${sourceId}/changes/request`, { request: "keep only the English", at: null });

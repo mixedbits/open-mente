@@ -357,7 +357,7 @@ export function SpaceTutor({
   /** The tutor is answering, or reading the copy for a change: Stop takes the send button's place. */
   const busy = !!waiting || changeReading;
   // A question asking for a change to the copy open is offered Propose this change, with its estimate; a clean-up
-  // asked in general is sent as one, with its estimate on the send button (RT5).
+  // asked in general is sent on Enter as a clean-up, with its estimate in a row above the box (RT5).
   const cleaning = sendsAs(asked, !!about, !!current) === "clean-up";
   const offer = !about && !changeReading ? offerWhileTyping(changeOffer, asked) : null;
   /** A clean-up can't be sent when the copy is too long for it: the offer's row says to name a section. */
@@ -532,12 +532,13 @@ export function SpaceTutor({
         )}
         {/* Rows that come and go while you type sit above the box: in the side panel the box is held at the bottom,
             so they push the conversation up instead of moving the box (TI1). */}
+        {cleaning && !cleanUpTooLong && <CleanUpRow offer={offer} />}
         {offer && (!cleaning || cleanUpTooLong) && <ChangeOfferRow offer={offer} busy={busy} onPropose={() => void proposeChange(asked, true)} />}
         <div className="tutor-ask-row">
           <input ref={input} type="text" value={question} maxLength={500} placeholder={about ? "Your question about this passage" : "Ask about this document"} aria-label="Your question for the tutor" onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => stopOnEscape(e, busy, () => replyStop.stop())} />
           {/* While the tutor answers, or reads the copy for a change, Stop takes the send button's place. */}
           <SendOrStop busy={busy} onStop={() => replyStop.stop()}>
-            <SendButton cleaning={cleaning} offer={offer} disabled={!ready || !who || cleanUpTooLong} />
+            <SendButton cleaning={cleaning} disabled={!ready || !who || cleanUpTooLong} />
           </SendOrStop>
         </div>
         {!empty && (
@@ -584,16 +585,31 @@ export function AskedBubble({ asked, arriving = false }: { asked: { text: string
   );
 }
 
-/** The send button: **Ask**, or, for a clean-up asked in general, **Clean up** with its estimate (RT5). */
-export function SendButton({ cleaning, offer, disabled }: { cleaning: boolean; offer: ChangeOffer | null; disabled: boolean }) {
+/**
+ * The send button: **Ask**, or **Clean up** when what is written asks for a clean-up in general (RT5). Its cost is in
+ * the row above the box: on the button it made the box wrap, or squeezed it, in a narrow panel.
+ */
+export function SendButton({ cleaning, disabled }: { cleaning: boolean; disabled: boolean }) {
   if (!cleaning) {
     return <button type="submit" className="btn" disabled={disabled}>Ask</button>;
   }
   return (
     <button type="submit" className="btn" disabled={disabled} title="The tutor proposes a clean-up of your copy; nothing changes until you say so">
       Clean up
-      {offer?.estimate && <span className="ask-cost" title={modelsText(offer.estimate)}>{costText(offer.estimate)}</span>}
     </button>
+  );
+}
+
+/** What sending a clean-up does, and its cost, above the box: the cost once read, or that it couldn't be worked out. */
+export function CleanUpRow({ offer }: { offer: ChangeOffer | null }) {
+  return (
+    <div className="tutor-ask-row tutor-change">
+      <span className="hint">
+        Clean up: the tutor proposes a clean-up of your copy; nothing changes until you say so.{" "}
+        {offer?.estimate && <span className="ask-cost" title={modelsText(offer.estimate)}>{costText(offer.estimate)}</span>}
+        {offer && !offer.estimate && "(The estimate couldn't be worked out.)"}
+      </span>
+    </div>
   );
 }
 

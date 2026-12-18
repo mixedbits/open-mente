@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api.ts";
 import { leaveCopyChanges, replayCopyChanges, type ChangeOffer, type FixProposal, type ReplayOffer } from "./api.ts";
 import { FixProposalView } from "./FixText.tsx";
-import { CLEAN_UP_THIS_COPY, CleanUpShortcut, ReplayOfferView } from "./CleanUp.tsx";
+import { CLEAN_UP_THIS_COPY, CleanUpShortcut, isGeneralCleanUp, ReplayOfferView } from "./CleanUp.tsx";
 
 // Clean up this copy as a shortcut to the tutor (RT5), and the old copy's changes offered to a new copy (RT4).
 
@@ -43,15 +43,34 @@ describe("Clean up this copy, in the copy's line (RT5)", () => {
     const onAsk = vi.fn();
     const line = CleanUpShortcut({ offer: OFFER, onAsk });
     const html = renderToStaticMarkup(line);
-    expect(html).toMatch(/Clean up this copy<\/button><span class="ask-cost" title="[^"]+">≈[^<]+<\/span>/);
+    expect(html).toMatch(/Clean up this copy<\/button> <span class="ask-cost" title="[^"]+">≈[^<]+<\/span>/);
     expect(html).toContain("Asks the tutor to clean up how this copy was read");
     // No status of its own: no parts, no Cancel.
     expect(html).not.toMatch(/parts|Cancel|Cleaning up/);
     expect([...buttons(line).keys()]).toEqual(["Clean up this copy"]);
     buttons(line).get("Clean up this copy")!.props.onClick();
     expect(onAsk).toHaveBeenCalledTimes(1);
-    // No price shown when there is none to give: too long for the calls a request may make.
-    expect(renderToStaticMarkup(<CleanUpShortcut offer={{ ...OFFER, estimate: null, tooLong: true }} onAsk={onAsk} />)).not.toContain("ask-cost");
+    // It says that a proposal open in the conversation is replaced.
+    expect(html).toContain("in place of a proposal open there");
+  });
+
+  it("says when the estimate can't be had, or that the copy is too long for one go", () => {
+    const none = renderToStaticMarkup(<CleanUpShortcut offer={{ ...OFFER, estimate: null }} onAsk={() => {}} />);
+    expect(none).not.toContain("ask-cost");
+    expect(none).toContain("the estimate couldn&#x27;t be worked out");
+    expect(renderToStaticMarkup(<CleanUpShortcut offer={null} onAsk={() => {}} />)).toContain("the estimate couldn&#x27;t be worked out");
+    const tooLong = renderToStaticMarkup(<CleanUpShortcut offer={{ ...OFFER, estimate: null, tooLong: true }} onAsk={() => {}} />);
+    expect(tooLong).not.toContain("ask-cost");
+    expect(tooLong).toContain("too long at once: name a section in the tutor");
+  });
+
+  it("is a clean-up asked in general, by the same rule as the gateway's", () => {
+    for (const general of ["Clean up this copy", "tidy this up", "Tidy up.", "please clean the text", "clean section 2", "clean up sections 2 and 3", "could you clean up the whole document"]) {
+      expect(isGeneralCleanUp(general), general).toBe(true);
+    }
+    for (const named of ["clean page 3", "clean up 3", "clean up the tables in section 2", "The text says the data should be clean.", "Is this text clean?", "drop the sidebar"]) {
+      expect(isGeneralCleanUp(named), named).toBe(false);
+    }
   });
 
   it("sends the words the tutor reads as a clean-up", () => {

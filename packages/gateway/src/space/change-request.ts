@@ -3,11 +3,12 @@ import type { Config } from "../config.ts";
 import { authorTextTaken, blocksNamed, ChangeOpSchema, describeOp, PROSE_STAYS, takesOutAuthorText, tryChange, type ChangeOp, type Outcome } from "../library/copy-changes.ts";
 import { copyVersion } from "../library/copy-history.ts";
 import { getSnapshot, type Block, type Snapshot } from "../library/reader.ts";
-import { CancelledError } from "../models/runtime.ts";
+import { CancelledError, ModelCallError } from "../models/runtime.ts";
+import { escapeControlCharsInStrings } from "../planner/draft.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { CLEAN_UP_DEFAULT, isGeneralCleanUp } from "./clean-up.ts";
-import { namedSections, sectionAt, tokensOf, tutorIsLocal, type Copy } from "./copy.ts";
+import { namedSections, sectionAt, tokensOf, tutorWindow, type Copy } from "./copy.ts";
 import { OPERATIONS, type FixOutcome, type FixProposal } from "./fix-text.ts";
 import { sectionsOf } from "./space.ts";
 
@@ -26,17 +27,30 @@ export interface CallSize {
   copyTokens: number;
   replyTokens: number;
 }
+/** How much of the model's window one call may fill, its copy, instructions and reply together: the counting is rough. */
+const WINDOW_SHARE = 0.8;
+/** The longest reply asked for: what the providers' current models all write. A model that writes less says so, and is asked again with `SMALL_REPLY`. */
+const MOST_REPLY_TOKENS = 32_000;
+/** The reply asked for again of a model that said the first was more than it writes. */
+export const SMALL_REPLY = 8_192;
+/** Room for the instructions, the request at its longest and the lines around the blocks. */
+const PROMPT_ROOM = 1_000;
+
 /**
- * A hosted model (every one the app lists reads at least 200,000 tokens, RT1): a copy as long as the app keeps
- * (600,000 characters, about 150,000 tokens of Latin text) goes in one call or two, and the reply may be as long as
- * the providers' current models all write (32,000 tokens), within the window with the copy and the instructions.
+ * How much of the copy one call is given, and how long its reply may be, for a model reading `window` tokens: the copy,
+ * the instructions and the reply within 80% of it, the reply a quarter of that, at most 32,000 tokens. 200,000 (any of
+ * Anthropic's): 32,000 for the reply, about 126,000 for the copy; 128,000 (another hosted model): 25,600 and about
+ * 74,000; 32,000 (a custom endpoint): 6,400 and about 17,000; 16,000 (one on this computer): 3,200 and about 7,000.
  */
-export const HOSTED_CALL: CallSize = { copyTokens: 140_000, replyTokens: 32_000 };
-/** A model on this computer, assumed to read 16,000 tokens (RT1): the copy and the reply share them. */
-export const LOCAL_CALL: CallSize = { copyTokens: 6_000, replyTokens: 6_000 };
+export function sizeFor(window: number): CallSize {
+  const budget = Math.floor(window * WINDOW_SHARE);
+  const replyTokens = Math.min(MOST_REPLY_TOKENS, Math.floor(budget / 4));
+  const copyTokens = budget - replyTokens - tokensOf(REQUEST_SYSTEM) - PROMPT_ROOM;
+  return { copyTokens, replyTokens };
+}
 
 export function callSize(config: Config): CallSize {
-  return tutorIsLocal(config) ? LOCAL_CALL : HOSTED_CALL;
+  return sizeFor(tutorWindow(config));
 }
 
 /** How many calls one request may make: a copy that needs more (a long one, on a model on this computer) is asked about a section at a time. */
@@ -83,7 +97,7 @@ ${OPERATIONS}
 
 Rules:
 - Operations are made in order. A block keeps its number after earlier operations; the second part of a split has none.
-- List the operations in the order of the blocks they name, from the first block to the last.
+- List the operations in block order: each starts at the same block as the one before it or a later one, from the first block to the last.
 - Only the blocks given, and an operation names blocks of one run only. "ops" is [] when nothing is concerned.
 - Text in another script set beside the author's (a translation): a block all in that script is taken out with "remove"; a run of it inside a block with "take_out", copied exactly, one run for each.
 - "reason" is in the learner's language.
@@ -233,14 +247,15 @@ function readPartOps(part: Part, proposed: unknown[]): { ops: ChangeOp[]; unread
 
 /**
  * A reply cut off at its length limit: its reason, and each operation written whole before the cut; null when no
- * operation was (it is asked again then, as any reply that can't be read).
+ * operation was (it is asked again then, as any reply that can't be read). Thinking written out is left aside first.
  */
 export function cutReply(text: string): { reason: string; ops: unknown[] } | null {
-  const opsAt = /"ops"\s*:\s*\[/.exec(text);
+  const said = text.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/<think>[\s\S]*$/i, "");
+  const opsAt = /"ops"\s*:\s*\[/.exec(said);
   if (!opsAt) return null;
-  const ops = wholeObjects(text.slice(opsAt.index + opsAt[0].length));
+  const ops = wholeObjects(said.slice(opsAt.index + opsAt[0].length));
   if (!ops.length) return null;
-  return { reason: reasonIn(text) ?? "The reply was cut off before it ended.", ops };
+  return { reason: reasonIn(said) ?? "The reply was cut off before it ended.", ops };
 }
 
 /** The objects of a JSON list written whole, from its start: the list may be cut off. */
@@ -271,12 +286,16 @@ function wholeObjects(list: string): unknown[] {
   return found.filter((o) => o !== null);
 }
 
+/** JSON as models write it: a line break left raw inside a string is read as one escaped (as `extractJson` does). */
 function parsedOrNull(json: string): unknown {
-  try {
-    return JSON.parse(json) as unknown;
-  } catch {
-    return null;
+  for (const attempt of [json, escapeControlCharsInStrings(json)]) {
+    try {
+      return JSON.parse(attempt) as unknown;
+    } catch {
+      // tried again with its line breaks escaped, then given up
+    }
   }
+  return null;
 }
 
 /** The "reason" of a reply, when it was written whole. */
@@ -290,44 +309,152 @@ function partFrom(part: Part, from: number): Part {
   return part.filter((run) => run.to >= from).map((run) => ({ from: Math.max(run.from, from), to: run.to }));
 }
 
-/** One call for one part: what it proposed, and, when the reply was cut off, the block it stopped at (null when it ended). */
-async function askOnce(deps: LlmDeps, goal: Goal, title: string, blocks: Block[], part: Part, request: string, size: CallSize): Promise<{ reply: PartReply; stoppedAt: number | null }> {
+/** The part before block `to`. */
+function partBefore(part: Part, to: number): Part {
+  return part.filter((run) => run.from < to).map((run) => ({ from: run.from, to: Math.min(run.to, to - 1) }));
+}
+
+/** The blocks an operation works on: a move's are the blocks it moves, not the one it puts them by. */
+function sourceBlocks(op: ChangeOp): number[] {
+  if (op.op === "move") return op.blocks;
+  return blocksNamed(op);
+}
+
+/**
+ * Where to take up a reply cut off at its length. Its operations are trusted only while they go in block order (each
+ * starting at or after the one before, a move by the blocks it moves): the block the last of those starts at is asked
+ * again, as more for it may have been cut, and everything after it; an operation after them that goes back puts that
+ * point back to its own block. What is kept: the operations before that, wholly on earlier blocks, and any the
+ * app can't read among them (said once). The rest is asked again, so nothing is said of it twice.
+ */
+export function resumeAfterCut(raw: unknown[], partStart: number): { kept: unknown[]; from: number } {
+  const firsts = raw.map((r) => {
+    const op = ChangeOpSchema.safeParse(r).data;
+    return op ? Math.min(...sourceBlocks(op)) : null;
+  });
+  let from = partStart;
+  let inOrder = raw.length;
+  for (let i = 0; i < firsts.length; i++) {
+    const first = firsts[i];
+    if (first === null || first === undefined) continue;
+    if (first < from) {
+      inOrder = i;
+      break;
+    }
+    from = first;
+  }
+  // An operation out of order says the reply was still at work further back: nothing from its block on is known covered.
+  for (const first of firsts.slice(inOrder)) {
+    if (first !== null && first !== undefined) from = Math.max(partStart, Math.min(from, first));
+  }
+  const before = (r: unknown) => {
+    const op = ChangeOpSchema.safeParse(r).data;
+    return !op || sourceBlocks(op).every((id) => id < from);
+  };
+  return { kept: raw.slice(0, inOrder).filter(before), from };
+}
+
+/** A provider saying the prompt is more than the model reads. */
+const WINDOW_TOO_SMALL = /context length|context window|context limit|prompt is too long|input is too long|too many tokens|context_length_exceeded|maximum context/i;
+/** A provider saying the reply asked for is more than the model writes. */
+const REPLY_TOO_LONG = /max_tokens|max_completion_tokens|max_output_tokens|maximum (?:number of )?(?:output|completion) tokens/i;
+
+export function windowTooSmall(err: unknown): boolean {
+  return err instanceof ModelCallError && WINDOW_TOO_SMALL.test(err.message);
+}
+
+export function asksForSmallerReply(err: unknown): boolean {
+  return err instanceof ModelCallError && REPLY_TOO_LONG.test(err.message) && !WINDOW_TOO_SMALL.test(err.message);
+}
+
+/** One call: with the reply asked for, or, when the model says that is more than it writes, once more with a smaller one. */
+async function askForOps(deps: LlmDeps, user: string, size: CallSize) {
+  const call = (maxTokens: number) => jsonCall(deps, "tutor", "copy_changes", REQUEST_SYSTEM, user, ReplySchema, { maxTokens, salvageCut: cutReply });
+  try {
+    return await call(size.replyTokens);
+  } catch (err) {
+    if (!asksForSmallerReply(err) || size.replyTokens <= SMALL_REPLY) throw err;
+    return call(SMALL_REPLY);
+  }
+}
+
+/** One call for one part: what it proposed, and, when the reply was cut off, the block to ask again from (null when it ended). */
+async function askOnce(deps: LlmDeps, goal: Goal, title: string, blocks: Block[], part: Part, request: string, size: CallSize): Promise<{ reply: PartReply; resumeFrom: number | null }> {
   const user = requestPrompt(goal, title, blocks, part, request);
   try {
-    const { value, cut } = await jsonCall(deps, "tutor", "copy_changes", REQUEST_SYSTEM, user, ReplySchema, { maxTokens: size.replyTokens, salvageCut: cutReply });
-    const { ops, unread } = readPartOps(part, value.ops);
-    const reason = value.ops.length ? value.reason : null;
-    if (!cut) return { reply: { reason, ops, unread, missed: [] }, stoppedAt: null };
-    // Cut off: the operations up to the block it was at stand; that block and the rest are asked again.
-    const stoppedAt = ops.length ? Math.max(...blocksNamed(ops.at(-1)!)) : part[0]!.from;
-    const before = ops.filter((op) => blocksNamed(op).every((id) => id < stoppedAt));
-    return { reply: { reason, ops: before, unread, missed: [] }, stoppedAt };
+    const { value, cut } = await askForOps(deps, user, size);
+    if (!cut) {
+      const { ops, unread } = readPartOps(part, value.ops);
+      return { reply: { reason: value.ops.length ? value.reason : null, ops, unread, missed: [] }, resumeFrom: null };
+    }
+    const { kept, from } = resumeAfterCut(value.ops, part[0]!.from);
+    const { ops, unread } = readPartOps(part, kept);
+    return { reply: { reason: value.reason, ops, unread, missed: [] }, resumeFrom: from };
   } catch (err) {
     // A reply that can't be read is said so; the other parts' changes still stand.
     if (err instanceof Error && /reply couldn't be used/.test(err.message)) {
-      return { reply: { reason: null, ops: [], unread: [], missed: part }, stoppedAt: null };
+      return { reply: { reason: null, ops: [], unread: [], missed: part }, resumeFrom: null };
     }
     throw err;
   }
 }
 
-/**
- * Ask the tutor about one part. A reply cut off at its length is asked once more for the rest, from the block it
- * stopped at; cut off again, what it didn't reach is said to be unread.
- */
-async function askPart(deps: LlmDeps, goal: Goal, title: string, blocks: Block[], part: Part, request: string, size: CallSize): Promise<PartReply> {
-  const first = await askOnce(deps, goal, title, blocks, part, request, size);
-  if (first.stoppedAt === null) return first.reply;
-  const rest = partFrom(part, first.stoppedAt);
-  const second = await askOnce(deps, goal, title, blocks, rest, request, size);
-  const unreached = second.stoppedAt === null ? [] : partFrom(rest, second.stoppedAt);
+/** Replies for pieces of one part, as one. */
+function joinReplies(replies: PartReply[]): PartReply {
   return {
-    reason: first.reply.reason ?? second.reply.reason,
-    ops: [...first.reply.ops, ...second.reply.ops],
-    unread: [...first.reply.unread, ...second.reply.unread],
-    missed: [...second.reply.missed, ...unreached],
+    reason: replies.map((r) => r.reason).find((r) => r !== null) ?? null,
+    ops: replies.flatMap((r) => r.ops),
+    unread: replies.flatMap((r) => r.unread),
+    missed: replies.flatMap((r) => r.missed),
   };
 }
+
+/**
+ * Ask about one part. A reply cut off at its length is asked once more for the rest, from where it can be trusted to
+ * have got to (`resumeAfterCut`); cut off again, what it didn't reach is said to be unread.
+ */
+async function askWithRest(deps: LlmDeps, goal: Goal, title: string, blocks: Block[], part: Part, request: string, size: CallSize): Promise<PartReply> {
+  const first = await askOnce(deps, goal, title, blocks, part, request, size);
+  if (first.resumeFrom === null) return first.reply;
+  const rest = partFrom(part, first.resumeFrom);
+  const second = await askOnce(deps, goal, title, blocks, rest, request, size);
+  const unreached = second.resumeFrom === null ? [] : partFrom(rest, second.resumeFrom);
+  return joinReplies([first.reply, second.reply, { reason: null, ops: [], unread: [], missed: unreached }]);
+}
+
+/** How many times a part the model says is too long for it is cut in half and asked again. */
+const MOST_HALVINGS = 2;
+
+/** A part cut in two at its middle block; null when it is one block. */
+function halvesOf(part: Part): [Part, Part] | null {
+  const numbers = part.flatMap(blocksOf);
+  if (numbers.length < 2) return null;
+  const middle = numbers[Math.floor(numbers.length / 2)]!;
+  return [partBefore(part, middle), partFrom(part, middle)];
+}
+
+/**
+ * Ask the tutor about one part. One the model says is more than it reads (the counting is rough, and a model's window
+ * isn't known) is cut in half and each half asked, up to `MOST_HALVINGS` deep.
+ */
+async function askPart(deps: LlmDeps, goal: Goal, title: string, blocks: Block[], part: Part, request: string, size: CallSize, halvings = 0): Promise<PartReply> {
+  try {
+    return await askWithRest(deps, goal, title, blocks, part, request, size);
+  } catch (err) {
+    const halves = halvesOf(part);
+    if (!windowTooSmall(err) || halvings >= MOST_HALVINGS || !halves) throw err;
+    const replies: PartReply[] = [];
+    for (const half of halves) replies.push(await askPart(deps, goal, title, blocks, half, request, size, halvings + 1));
+    return joinReplies(replies);
+  }
+}
+
+/**
+ * The calls one part may take, for the estimate's high end: a call and its retry when its reply can't be read, and the
+ * same again for the rest of a reply cut off. A call the provider refuses (too long for the model, a reply longer than
+ * it writes) costs nothing, and halves asked instead hold the part's text once between them.
+ */
+export const MOST_CALLS_A_PART = 4;
 
 /**
  * Run `work` on each item, a few at a time, keeping their order. The first that fails stops the rest from starting

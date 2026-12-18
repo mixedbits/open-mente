@@ -31,5 +31,15 @@ const SAYS_NOTHING_MORE = new Set([
 export function isGeneralCleanUp(request: string): boolean {
   const words = request.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   if (!words.some((w) => CLEAN_UP_VERBS.has(w))) return false;
-  return words.every((w) => SAYS_NOTHING_MORE.has(w) || /^\d{1,3}$/.test(w));
+  return words.every((w, i) => (isNumber(w) ? numbersASection(words, i) : SAYS_NOTHING_MORE.has(w)));
+}
+
+const isNumber = (word: string) => /^\d{1,3}$/.test(word);
+const NAMES_A_SECTION = new Set(["section", "sections", "part", "parts", "and"]);
+
+/** A number that is a section's ("section 2", "sections 2 and 3"), not a page's or anything else ("page 3" says what to clean). */
+function numbersASection(words: string[], i: number): boolean {
+  const before = words[i - 1];
+  if (before === undefined) return false;
+  return NAMES_A_SECTION.has(before) || isNumber(before);
 }

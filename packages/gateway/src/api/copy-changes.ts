@@ -8,7 +8,7 @@ import { leaveKeptChanges, replayChanges, replayOffer } from "../library/copy-re
 import { getSnapshot, type Snapshot } from "../library/reader.ts";
 import { getSource } from "../library/library.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
-import { callSize, CHANGE_OPS, proposeRequested, REQUEST_CALLS, REQUEST_WORDS, requestCalls } from "../space/change-request.ts";
+import { callSize, CHANGE_OPS, MOST_CALLS_A_PART, proposeRequested, REQUEST_CALLS, REQUEST_WORDS, requestCalls } from "../space/change-request.ts";
 import { CLEAN_UP_THIS_COPY } from "../space/clean-up.ts";
 import { FIX_CHARS, FIX_PROBLEM_CHARS, FIX_SYSTEM, proposeFix } from "../space/fix-text.ts";
 import { tokensOf } from "../space/copy.ts";
@@ -178,11 +178,11 @@ function replayState(store: Store, sourceId: number) {
 }
 
 /**
- * The calls a request makes, for its estimate: each part once, or twice if its reply can't be used, with
+ * The calls a request makes, for its estimate: each part once, or as many times as `MOST_CALLS_A_PART`, with
  * its whole prompt in (so the tutor's own conversations, sent with the copy, don't count) and its possible reply out.
  */
 function partsAsked(parts: { input: number; output: number }[]) {
-  return parts.map((p) => ({ purpose: "copy_changes" as const, calls: [1, 2] as [number, number], wholeInput: p.input, extraOutput: p.output }));
+  return parts.map((p) => ({ purpose: "copy_changes" as const, calls: [1, MOST_CALLS_A_PART] as [number, number], wholeInput: p.input, extraOutput: p.output }));
 }
 
 /**
