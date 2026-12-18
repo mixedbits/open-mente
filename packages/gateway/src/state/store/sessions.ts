@@ -1,6 +1,7 @@
 // Study sessions (lessons), the ones set aside, and the tutor's messages in them.
 // Each exported function is the body of the `Store` method of the same name, which is where it is documented.
 import { randomUUID } from "node:crypto";
+import { keepLessonSketches } from "../../draw/sketchbook.ts";
 import { StateError } from "../errors.ts";
 import type { SessionStatus, SessionRow } from "../store-types.ts";
 import type { StoreContext } from "./context.ts";
@@ -150,8 +151,11 @@ export function doneSessions(ctx: StoreContext, goalId: string): number {
   return ctx.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sessions WHERE goal_id = ? AND status = 'done'", goalId)!.n;
 }
 
+/** Keeps a message of a lesson's conversation; a reply's sketches go in the goal's Sketchbook too (SK10). */
 export function addTutorMessage(ctx: StoreContext, sessionId: string, role: "user" | "assistant", text: string): void {
-  ctx.db.run("INSERT INTO tutor_messages (session_id, role, text, ts) VALUES (?, ?, ?, ?)", sessionId, role, text, ctx.iso());
+  const at = ctx.iso();
+  const { lastInsertRowid } = ctx.db.run("INSERT INTO tutor_messages (session_id, role, text, ts) VALUES (?, ?, ?, ?)", sessionId, role, text, at);
+  if (role === "assistant") keepLessonSketches(ctx.store, sessionId, lastInsertRowid, at, text);
 }
 
 export function tutorMessages(ctx: StoreContext, sessionId: string): { role: "user" | "assistant"; text: string; ts: string }[] {

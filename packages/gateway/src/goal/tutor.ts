@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { sketchHelpFor } from "../draw/sketch.ts";
+import { keepGoalSketches } from "../draw/sketchbook.ts";
 import { CancelledError } from "../models/runtime.ts";
 import type { LlmDeps } from "../session/llm.ts";
 import { jsonCall } from "../session/llm.ts";
@@ -60,6 +61,8 @@ export function clearGoalMessages(store: Store, goalId: string): void {
 
 function add(store: Store, goalId: string, role: "user" | "tutor", text: string, data: Data | null, now: string): GoalMessage {
   const { lastInsertRowid } = store.db.run("INSERT INTO goal_messages (goal_id, role, text, data, created_at) VALUES (?, ?, ?, ?, ?)", goalId, role, text, data ? JSON.stringify(data) : null, now);
+  // Its sketches go in the Sketchbook too, which keeps them when the conversation is cleared (SK10).
+  if (role === "tutor") keepGoalSketches(store, goalId, Number(lastInsertRowid), now, text);
   return message(store.db.get<Row>(`${SELECT} WHERE id = ?`, Number(lastInsertRowid))!);
 }
 

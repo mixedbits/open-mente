@@ -92,11 +92,11 @@ layout graph`;
 
 export const QUEUE = `use systems
 title: Work through a queue
-net = cloud "Internet"
+net = cloud "Public internet"
 api = service "Orders API"
 q = queue "Jobs"
 w = server "Worker"
-db = database "Orders"
+db = database "Order history"
 net -> api -> q -> w -> db
 step: An order arrives
 flow net -> api -> q

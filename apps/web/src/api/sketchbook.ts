@@ -1,15 +1,28 @@
-import { call } from "./http.ts";
+import { call, sendAs } from "./http.ts";
 
-/** Where a sketch was drawn (SK8): the space's tutor, the goal's tutor, or the tutor in one of its lessons. */
-export type SketchFrom = { kind: "space" } | { kind: "goal" } | { kind: "lesson"; sessionId: string; title: string | null; done: boolean };
+/** Where a sketch was drawn (SK8): the space's or the goal's conversation (its reply), or the tutor in one of its lessons. */
+export type SketchFrom = { kind: "space"; messageId: number } | { kind: "goal"; messageId: number } | { kind: "lesson"; sessionId: string | null; title: string | null };
 
-/** A sketch the tutor drew (SK8): its block's lines, its title if it has one, when, and where. */
+/** A sketch in the Sketchbook (SK8, SK10): its block's lines, its title or words, when, where, and whether where it was drawn is still there. */
 export interface SketchbookEntry {
+  id: number;
   block: string;
-  title: string | null;
+  name: string;
   at: string;
   from: SketchFrom;
+  linked: boolean;
 }
 
+/** A goal's or research space's Sketchbook: the newest sketches, and how many older ones aren't listed. */
+export interface Sketchbook {
+  sketches: SketchbookEntry[];
+  older: number;
+}
+
+const sketchbookPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/sketches`;
+
 /** The sketches the tutors drew for a goal or research space, newest first. */
-export const getSketchbook = (slug: string) => call<{ sketches: SketchbookEntry[] }>(`/api/goals/${encodeURIComponent(slug)}/sketches`).then((r) => r.sketches);
+export const getSketchbook = (slug: string) => call<Sketchbook>(sketchbookPath(slug));
+
+/** Takes a sketch out of the Sketchbook; the conversation it was drawn in keeps it. */
+export const removeFromSketchbook = (slug: string, id: number) => sendAs<{ ok: true }>("DELETE", `${sketchbookPath(slug)}/${id}`, {});

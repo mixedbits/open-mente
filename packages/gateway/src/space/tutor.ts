@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SKETCH_HELP_TOKENS, sketchHelpFor } from "../draw/sketch.ts";
+import { keepSpaceSketch } from "../draw/sketchbook.ts";
 import { readReplyEnd, sketchInSentence } from "./reply-end.ts";
 import { namedWorksIn, type NamedWork } from "../session/suggested.ts";
 import { getSnapshot, quoteFrom, quoteInSnapshot, quoteInText } from "../library/reader.ts";
@@ -111,7 +112,10 @@ export function clearSpaceMessages(store: Store, goalId: string): void {
 }
 
 function add(store: Store, goalId: string, role: Row["role"], text: string, quote: string | null, data: Data | null): SpaceMessage {
-  const { lastInsertRowid } = store.db.run("INSERT INTO space_messages (goal_id, role, text, quote, data, created_at) VALUES (?, ?, ?, ?, ?, ?)", goalId, role, text, quote, data ? JSON.stringify(data) : null, new Date().toISOString());
+  const at = new Date().toISOString();
+  const { lastInsertRowid } = store.db.run("INSERT INTO space_messages (goal_id, role, text, quote, data, created_at) VALUES (?, ?, ?, ?, ?, ?)", goalId, role, text, quote, data ? JSON.stringify(data) : null, at);
+  // A sketch it drew goes in the Sketchbook too, which keeps it when the conversation is started over (SK10).
+  if (role === "tutor") keepSpaceSketch(store, goalId, Number(lastInsertRowid), at, data?.sketch);
   return message(store.db.get<Row>("SELECT id, role, text, quote, data, created_at FROM space_messages WHERE id = ?", Number(lastInsertRowid))!);
 }
 

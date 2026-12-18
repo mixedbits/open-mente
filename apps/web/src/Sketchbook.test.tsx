@@ -3,10 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { SketchbookEntry } from "./api.ts";
 import { MathText } from "./MathText.tsx";
-import { drawnEntry, SKETCHBOOK_EMPTY, SketchbookList, whereDrawn } from "./Sketchbook.tsx";
-import { showModalFrom, SketchDialog, sketchDialogEvents } from "./SketchFigure.tsx";
+import { escClosesBar } from "./FindBar.tsx";
+import { drawnEntry, olderLine, SKETCHBOOK_EMPTY, SketchbookList, whereDrawn, type DrawnEntry } from "./Sketchbook.tsx";
+import { EXPAND_AT_MOST, expandedLimit, showModalFrom, SketchDialog, sketchDialogEvents } from "./SketchFigure.tsx";
 
-// Expand and the Sketchbook (SK8): a sketch seen large in a dialog, and the sketches the tutors drew, listed.
+// Expand and the Sketchbook (SK8, SK10): a sketch seen large in a dialog, and the sketches the tutors drew, listed.
 
 const STILL = 'title: The sun and the earth\nsun = circle "Sun" fill yellow\nearth = circle "Earth" fill blue\nrow sun earth';
 const STEPS = 'title: A request\nstep: The request arrives\napi = rect "API"\ndb = rect "Database"\nrow api db\napi -> db\npulse api\nstep: It is stored\nflow api -> db';
@@ -34,7 +35,7 @@ describe("Expand on a sketch (SK8)", () => {
   });
 
   it("opens the sketch in a dialog named by its title and described by its words, still with its steps and Replay, and no Expand", () => {
-    const html = renderToStaticMarkup(<SketchDialog block={STEPS} onClose={() => {}} />);
+    const html = renderToStaticMarkup(<SketchDialog block={STEPS} opener={null} onClose={() => {}} />);
     const named = /<dialog class="sketch-dialog" aria-labelledby="([^"]+)" aria-describedby="([^"]+)">/.exec(html);
     expect(named).not.toBeNull();
     expect(html).toContain(`<h2 id="${named![1]}">A request</h2>`);
@@ -44,85 +45,130 @@ describe("Expand on a sketch (SK8)", () => {
     expect(html).toContain(">Replay</button>");
     expect(html).not.toContain("sketch-expand");
     expect(html).toContain("<svg");
+    // Its content, padding and all, is inside a body that fills it: only the backdrop is the dialog itself (SK10).
+    expect(html).toMatch(/<dialog [^>]*><div class="sketch-dialog-body" style="[^"]*--sketch-max-w/);
   });
 
   it("is called a sketch when it has no title, and says so when nothing in it can be drawn", () => {
-    expect(renderToStaticMarkup(<SketchDialog block={'a = circle "A"'} onClose={() => {}} />)).toMatch(/<h2 id="[^"]+">A sketch<\/h2>/);
-    const broken = renderToStaticMarkup(<SketchDialog block={"%%% <b>no</b>"} onClose={() => {}} />);
+    expect(renderToStaticMarkup(<SketchDialog block={'a = circle "A"'} opener={null} onClose={() => {}} />)).toMatch(/<h2 id="[^"]+">A sketch<\/h2>/);
+    const broken = renderToStaticMarkup(<SketchDialog block={"%%% <b>no</b>"} opener={null} onClose={() => {}} />);
     expect(broken).toContain("sketch-failed");
     expect(broken).not.toContain("<b>");
   });
 
-  it("opens as a modal and, closed, gives focus back to what opened it", () => {
+  it("opens as a modal and, closed, gives focus back to the button that opened it", () => {
     const dialog = { open: false, showModal: vi.fn(() => void (dialog.open = true)), close: vi.fn(() => void (dialog.open = false)) };
-    const opener = { focus: vi.fn() } as unknown as Element;
+    const opener = { focus: vi.fn() } as unknown as HTMLElement;
     const close = showModalFrom(dialog, opener);
     expect(dialog.showModal).toHaveBeenCalledTimes(1);
     expect(dialog.open).toBe(true);
     close();
     expect(dialog.close).toHaveBeenCalledTimes(1);
-    expect((opener as unknown as { focus: () => void }).focus).toHaveBeenCalledTimes(1);
-    // Closed already (Esc closed it): not closed again; focus still goes back. Nothing had focus: nothing to give back.
-    showModalFrom(dialog, null)();
+    expect(opener.focus).toHaveBeenCalledTimes(1);
+    // Closed already (Esc closed it): not closed again; focus still goes back.
+    showModalFrom(dialog, opener);
     dialog.open = false;
-    expect(() => showModalFrom(dialog, opener)).not.toThrow();
+    showModalFrom(dialog, null)();
+    expect(dialog.close).toHaveBeenCalledTimes(2);
   });
 
-  it("closes on Esc (the browser's close) and on the backdrop, not on a click inside", () => {
+  it("closes on Esc (the browser's close) and on a click begun and ended on the backdrop; not inside, nor a drag let go outside (SK10)", () => {
     const onClose = vi.fn();
     const events = sketchDialogEvents(onClose);
     events.onClose();
     expect(onClose).toHaveBeenCalledTimes(1);
     const dialog = {} as EventTarget;
-    events.onClick({ target: dialog, currentTarget: dialog } as never);
+    const inside = {} as EventTarget;
+    const on = (target: EventTarget) => ({ target, currentTarget: dialog }) as never;
+    events.onPointerDown(on(dialog));
+    events.onClick(on(dialog));
     expect(onClose).toHaveBeenCalledTimes(2);
-    events.onClick({ target: {} as EventTarget, currentTarget: dialog } as never);
+    events.onPointerDown(on(inside));
+    events.onClick(on(inside));
     expect(onClose).toHaveBeenCalledTimes(2);
+    // A 3D sketch turned by dragging, let go over the backdrop: the click lands on the dialog, but began inside.
+    events.onPointerDown(on(inside));
+    events.onClick(on(dialog));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("draws it at most four times its own size (SK10)", () => {
+    expect(EXPAND_AT_MOST).toBe(4);
+    expect(expandedLimit('<svg role="img" height="136" width="370.5" viewBox="0 0 370.5 136">')).toEqual({ "--sketch-max-w": "1482px", "--sketch-max-h": "544px" });
+  });
+
+  it("Esc closes an open dialog before the find bar (SK10)", () => {
+    const page = (dialogOpen: boolean) => ({ querySelector: (q: string) => (q === "dialog[open]" && dialogOpen ? ({} as Element) : null) });
+    expect(escClosesBar(true, page(false))).toBe(true);
+    expect(escClosesBar(true, page(true))).toBe(false);
+    expect(escClosesBar(false, page(false))).toBe(false);
   });
 });
 
-const entry = (block: string, from: SketchbookEntry["from"], at = "2026-12-10T10:00:00Z"): SketchbookEntry => ({ block, title: null, at, from });
+let nextId = 1;
+const entry = (block: string, from: SketchbookEntry["from"], { at = "2026-12-10T10:00:00Z", linked = true, name = "A sketch" } = {}): DrawnEntry =>
+  drawnEntry({ id: nextId++, block, name, at, from, linked });
+const none = { onOpen: () => {}, onRemove: () => {}, linkTo: () => null };
 
-describe("the Sketchbook (SK8)", () => {
+describe("the Sketchbook (SK8, SK10)", () => {
   it("says in one line what goes there when it is empty", () => {
-    const html = renderToStaticMarkup(<SketchbookList sketches={[]} onOpen={() => {}} linkTo={() => null} />);
+    const html = renderToStaticMarkup(<SketchbookList sketches={[]} older={0} {...none} />);
     expect(html).toBe(`<p class="muted sketchbook-empty">${escaped(SKETCHBOOK_EMPTY)}</p>`);
   });
 
-  it("lists each sketch as a small still with its title, date and where it was drawn, and a link where the page can go", () => {
+  it("lists each sketch as a card with a still, its name, date and where it was drawn, a link inside it while that is still there, and Remove", () => {
     const sketches = [
-      entry(STILL, { kind: "space" }),
-      entry('a = circle "Alpha"', { kind: "lesson", sessionId: "s1", title: "Orbits", done: true }, "2026-12-09T10:00:00Z"),
-    ].map(drawnEntry);
-    const html = renderToStaticMarkup(<SketchbookList sketches={sketches} onOpen={() => {}} linkTo={(from) => (from.kind === "space" ? { label: "Go to the conversation", go: () => {} } : null)} />);
-    expect(html.match(/<li>/g)).toHaveLength(2);
-    expect(html.match(/class="sketchbook-thumb" aria-hidden="true"><svg /g)).toHaveLength(2);
+      entry(STILL, { kind: "space", messageId: 4 }, { name: "The sun and the earth" }),
+      entry('a = circle "Alpha"', { kind: "lesson", sessionId: "s1", title: "Orbits" }, { at: "2026-12-09T10:00:00Z", name: "Labelled: Alpha." }),
+      entry(STILL, { kind: "space", messageId: 2 }, { linked: false, name: "Started over" }),
+    ];
+    const linkTo = (s: DrawnEntry) => (s.from.kind === "space" ? { label: "Go to the conversation", go: () => {} } : null);
+    const html = renderToStaticMarkup(<SketchbookList sketches={sketches} older={0} {...none} linkTo={linkTo} />);
+    expect(html.match(/<li class="sketchbook-card">/g)).toHaveLength(3);
+    expect(html.match(/class="sketchbook-thumb" aria-hidden="true"><svg /g)).toHaveLength(3);
     expect(html).toContain('<span class="note-name">The sun and the earth</span>');
-    // No title: its words.
-    expect(html).toMatch(/<span class="note-name">[^<]*Alpha[^<]*<\/span>/);
+    expect(html).toContain('<span class="note-name">Labelled: Alpha.</span>');
     expect(html).toContain("This space&#x27;s tutor");
     expect(html).toContain("Lesson: Orbits");
     expect(html).toContain("2026");
+    // Only where the reply is still there; inside the card.
     expect(html.match(/Go to the conversation/g)).toHaveLength(1);
-    expect(whereDrawn({ kind: "goal" })).toBe("The goal's tutor");
-    expect(whereDrawn({ kind: "lesson", sessionId: "s", title: null, done: false })).toBe("A lesson");
+    expect(html).toMatch(/<li class="sketchbook-card">(?:(?!<\/li>).)*Go to the conversation(?:(?!<\/li>).)*<\/li>/);
+    expect(html.match(/>Remove from sketchbook</g)).toHaveLength(3);
+    expect(html).not.toContain("older");
+    expect(whereDrawn({ kind: "goal", messageId: 1 })).toBe("The goal's tutor");
+    expect(whereDrawn({ kind: "lesson", sessionId: null, title: null })).toBe("A lesson");
   });
 
-  it("opens a sketch when it is picked, and follows its link", () => {
+  it("says when older sketches aren't shown", () => {
+    const html = renderToStaticMarkup(<SketchbookList sketches={[entry(STILL, { kind: "goal", messageId: 1 })]} older={12} {...none} />);
+    expect(html).toContain('<p class="muted sketchbook-older">12 older sketches aren&#x27;t shown.</p>');
+    expect(olderLine(1)).toBe("1 older sketch isn't shown.");
+    expect(olderLine(0)).toBeNull();
+  });
+
+  it("opens a sketch when it is picked, with the button as the opener, follows its link, and takes it out", () => {
     const onOpen = vi.fn();
+    const onRemove = vi.fn();
     const go = vi.fn();
-    const sketches = [entry(STILL, { kind: "goal" })].map(drawnEntry);
-    const tree = SketchbookList({ sketches, onOpen, linkTo: () => ({ label: "Go to the conversation", go }) });
+    const sketch = entry(STILL, { kind: "goal", messageId: 1 });
+    const list = SketchbookList({ sketches: [sketch], older: 0, onOpen, onRemove, linkTo: () => ({ label: "Go to the conversation", go }) });
+    // The card is a component of its own: made here with its props, as React would.
+    const card = elementsIn(list).find((e) => (e.props as { entry?: unknown }).entry === sketch)!;
+    const tree = (card.type as (p: unknown) => ReactNode)(card.props);
     const buttons = elementsIn(tree).filter((e) => e.type === "button");
-    buttons.find((b) => b.props.className === "sketchbook-open")!.props.onClick!();
-    expect(onOpen).toHaveBeenCalledWith(sketches[0]);
-    buttons.find((b) => b.props.className === "link")!.props.onClick!();
+    const button = {} as HTMLElement;
+    (buttons.find((b) => b.props.className === "sketchbook-open")!.props.onClick as unknown as (e: { currentTarget: HTMLElement }) => void)({ currentTarget: button });
+    expect(onOpen).toHaveBeenCalledWith(sketch, button);
+    buttons.find((b) => b.props.children === "Go to the conversation")!.props.onClick!();
     expect(go).toHaveBeenCalledTimes(1);
+    buttons.find((b) => b.props.children === "Remove from sketchbook")!.props.onClick!();
+    expect(onRemove).toHaveBeenCalledWith(sketch);
   });
 
   it("puts nothing a writer typed into the page as markup", () => {
-    const hostile = entry('title: x</title><script>alert(1)</script>\na = rect "<img src=x onerror=alert(1)>"', { kind: "goal" });
-    const html = renderToStaticMarkup(<SketchbookList sketches={[drawnEntry(hostile)]} onOpen={() => {}} linkTo={() => null} />);
+    const hostile = entry('title: x</title><script>alert(1)</script>\na = rect "<img src=x onerror=alert(1)>"', { kind: "goal", messageId: 1 }, { name: "x</title><script>alert(1)</script>" });
+    const html = renderToStaticMarkup(<SketchbookList sketches={[hostile]} older={0} {...none} />);
     expect(html).not.toContain("<script");
     expect(html).not.toContain("<img");
     expect(html).toContain("&lt;script&gt;");

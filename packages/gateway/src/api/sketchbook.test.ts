@@ -3,12 +3,15 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ConfigSchema } from "../config.ts";
+import { SKETCHBOOK_LIMIT, type SketchbookEntry } from "../draw/sketchbook.ts";
+import { askGoalTutor, clearGoalMessages } from "../goal/tutor.ts";
+import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import type { SketchbookEntry } from "./sketchbook.ts";
 
-// The sketchbook (SK8): the sketches the tutors drew, found in the replies already saved.
+// The Sketchbook (SK8, SK10): the sketches the tutors drew, kept apart from the conversations.
 
 let home: string;
 let store: Store;
@@ -16,7 +19,7 @@ let server: Server;
 let base: string;
 
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), "om-sk8-"));
+  home = await mkdtemp(join(tmpdir(), "om-sk10-"));
   store = new Store(statePath(home), () => new Date("2026-12-01T12:00:00Z"));
   server = createGateway({ home, store, env: {}, streamer: { streamSimple: () => (async function* () {})() }, reveal: async () => {} });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
@@ -29,20 +32,23 @@ afterEach(async () => {
 
 const newGoal = (statement: string) => store.createGoal({ kind: "competence", statement, weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
 const fenced = (lines: string) => "```sketch\n" + lines + "\n```";
-const sketches = async (slug: string) => ((await (await fetch(`${base}/api/goals/${slug}/sketches`)).json()) as { sketches: SketchbookEntry[] }).sketches;
+type Book = { sketches: SketchbookEntry[]; older: number };
+const book = async (slug: string): Promise<Book> => (await fetch(`${base}/api/goals/${slug}/sketches`)).json() as Promise<Book>;
+const remove = (slug: string, id: number) => fetch(`${base}/api/goals/${slug}/sketches/${id}`, { method: "DELETE", headers: { "content-type": "application/json" }, body: "{}" });
 
 const SUN = 'title: The sun\nsun = circle "Sun" fill yellow';
 const CELL = 'title: A cell\nc = circle "Cell"';
 const CUBE = 'title: A cube\nview 3d\nbox 20 "Cube"';
 const BROKEN = "%%% not a sketch\n= = =";
 
+/** Replies saved before the Sketchbook kept its own: straight into the conversations' tables. */
 function spaceReply(goalId: string, data: unknown, at: string) {
   store.db.run("INSERT INTO space_messages (goal_id, role, text, quote, data, created_at) VALUES (?, 'tutor', 'A reply.', NULL, ?, ?)", goalId, JSON.stringify(data), at);
 }
 function goalReply(goalId: string, text: string, at: string, role = "tutor") {
   store.db.run("INSERT INTO goal_messages (goal_id, role, text, data, created_at) VALUES (?, ?, ?, NULL, ?)", goalId, role, text, at);
 }
-function lessonReply(sessionId: string, text: string, at: string, role = "assistant") {
+function oldLessonReply(sessionId: string, text: string, at: string, role = "assistant") {
   store.db.run("INSERT INTO tutor_messages (session_id, role, text, ts) VALUES (?, ?, ?, ?)", sessionId, role, text, at);
 }
 function lesson(goalId: string, title: string, status: string): string {
@@ -51,50 +57,84 @@ function lesson(goalId: string, title: string, status: string): string {
   return id;
 }
 
-describe("the sketchbook's sketches (SK8)", () => {
-  it("finds the sketches in each tutor's saved replies, newest first, with where each was drawn", async () => {
+/** A goal tutor's model that replies with this text. */
+function replying(reply: string) {
+  const streamer: Streamer = {
+    streamSimple: () =>
+      (async function* (): AsyncGenerator<StreamEvent> {
+        yield { type: "text_delta", delta: JSON.stringify({ reply, changes: [] }) };
+        yield { type: "done", reason: "stop" };
+      })(),
+  };
+  const config = ConfigSchema.parse({ models: { primary: "ollama/test" } });
+  const resolve = async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" });
+  return { streamer, config, resolve };
+}
+
+describe("the Sketchbook's sketches (SK10)", () => {
+  it("keeps a sketch when a lesson's tutor or the goal's tutor saves a reply, and keeps it when the conversation is cleared", async () => {
     const goal = newGoal("Learn astronomy");
-    goalReply(goal.id, `Here:\n\n${fenced(SUN)}\n\nAnd:\n\n${fenced(CELL)}`, "2026-12-02T10:00:00Z");
     const done = lesson(goal.id, "Orbits", "done");
-    lessonReply(done, `A cube:\n\n${fenced(CUBE)}`, "2026-12-03T10:00:00Z");
-    const space = newGoal('Understand "Cells"');
-    spaceReply(space.id, { sentences: [], dropped: 0, sketch: CELL }, "2026-12-04T10:00:00Z");
-
-    const found = await sketches(goal.slug);
-    expect(found.map((s) => s.title)).toEqual(["A cube", "The sun", "A cell"]);
-    expect(found[0]!.from).toEqual({ kind: "lesson", sessionId: done, title: "Orbits", done: true });
-    expect(found[1]!.from).toEqual({ kind: "goal" });
-    expect(found[0]!.block).toBe(CUBE);
-    expect(found[0]!.at).toBe("2026-12-03T10:00:00Z");
-
-    const inSpace = await sketches(space.slug);
-    expect(inSpace).toEqual([{ block: CELL, title: "A cell", at: "2026-12-04T10:00:00Z", from: { kind: "space" } }]);
+    store.addTutorMessage(done, "user", fenced(SUN)); // the learner's words aren't a sketch the tutor drew
+    store.addTutorMessage(done, "assistant", `A cube:\n\n${fenced(CUBE)}\n\n${fenced(BROKEN)}`);
+    const { reply } = await askGoalTutor(replying(`Here:\n\n${fenced(CELL)}`), store, goal, "Draw a cell");
+    const kept = await book(goal.slug);
+    expect(kept.sketches.map((s) => s.name)).toEqual(["A cell", "A cube"]);
+    expect(kept.sketches[0]).toMatchObject({ block: CELL, from: { kind: "goal", messageId: reply.id }, linked: true });
+    expect(kept.sketches[1]).toMatchObject({ from: { kind: "lesson", sessionId: done, title: "Orbits" }, linked: true });
+    expect(kept.older).toBe(0);
+    clearGoalMessages(store, goal.id);
+    const after = await book(goal.slug);
+    expect(after.sketches.map((s) => [s.name, s.linked])).toEqual([["A cell", false], ["A cube", true]]);
+    // A new reply given the cleared one's id is another reply: the old sketch doesn't link to it, and the new one is kept.
+    await askGoalTutor(replying(`Again:\n\n${fenced(SUN)}`), store, goal, "Draw the sun");
+    const again = await book(goal.slug);
+    expect(again.sketches.map((s) => [s.name, s.linked])).toEqual([["The sun", true], ["A cell", false], ["A cube", true]]);
   });
 
-  it("leaves out a sketch that couldn't be drawn, the learner's words, and lessons thrown away; keeps one of solids only", async () => {
+  it("copies a goal's earlier replies in on its first read, once: a sketch taken out stays out", async () => {
     const goal = newGoal("Learn geometry");
     goalReply(goal.id, `${fenced(BROKEN)}\n\n${fenced(CUBE)}`, "2026-12-02T10:00:00Z");
     goalReply(goal.id, fenced(SUN), "2026-12-02T11:00:00Z", "user");
-    const thrown = lesson(goal.id, "Angles", "discarded");
-    lessonReply(thrown, fenced(SUN), "2026-12-03T10:00:00Z");
+    oldLessonReply(lesson(goal.id, "Angles", "discarded"), fenced(SUN), "2026-12-03T10:00:00Z");
     const active = lesson(goal.id, "Shapes", "active");
-    lessonReply(active, fenced(SUN), "2026-12-03T11:00:00Z", "user");
-    lessonReply(active, fenced(CELL), "2026-12-03T12:00:00Z");
-    spaceReply(goal.id, { sentences: [], dropped: 0, sketch: BROKEN }, "2026-12-04T10:00:00Z");
+    oldLessonReply(active, fenced(CELL), "2026-12-03T12:00:00Z");
+    spaceReply(goal.id, { sentences: [], dropped: 0, sketch: SUN }, "2026-12-04T10:00:00Z");
+    spaceReply(goal.id, { sentences: [], dropped: 0, sketch: BROKEN }, "2026-12-04T11:00:00Z");
 
-    const found = await sketches(goal.slug);
-    expect(found.map((s) => s.title)).toEqual(["A cell", "A cube"]);
-    expect(found[0]!.from).toEqual({ kind: "lesson", sessionId: active, title: "Shapes", done: false });
+    const first = await book(goal.slug);
+    expect(first.sketches.map((s) => s.name)).toEqual(["The sun", "A cell", "A cube"]);
+    // A lesson not finished can't be read again yet: no link.
+    expect(first.sketches[1]).toMatchObject({ from: { kind: "lesson", sessionId: active, title: "Shapes" }, linked: false });
+    expect((await remove(goal.slug, first.sketches[0]!.id)).status).toBe(200);
+    expect((await book(goal.slug)).sketches.map((s) => s.name)).toEqual(["A cell", "A cube"]);
+    expect((await remove(goal.slug, first.sketches[0]!.id)).status).toBe(404);
   });
 
-  it("keeps to the goal asked about, and says when there is no such goal", async () => {
+  it("keeps to the goal asked about, goes with it, and says when there is no such goal", async () => {
     const one = newGoal("Learn chemistry");
     const other = newGoal("Learn biology");
     goalReply(other.id, fenced(SUN), "2026-12-02T10:00:00Z");
-    lessonReply(lesson(other.id, "Cells", "done"), fenced(CELL), "2026-12-02T11:00:00Z");
-    spaceReply(other.id, { sentences: [], dropped: 0, sketch: CUBE }, "2026-12-02T12:00:00Z");
-    expect(await sketches(one.slug)).toEqual([]);
-    expect(await sketches(other.slug)).toHaveLength(3);
+    store.addTutorMessage(lesson(other.id, "Cells", "done"), "assistant", fenced(CELL));
+    expect((await book(one.slug)).sketches).toEqual([]);
+    const theirs = (await book(other.slug)).sketches;
+    expect(theirs).toHaveLength(2);
+    // Not taken out through another goal.
+    expect((await remove(one.slug, theirs[0]!.id)).status).toBe(404);
     expect((await fetch(`${base}/api/goals/no-such-goal/sketches`)).status).toBe(404);
+    store.deleteGoal(other.id);
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sketches")!.n).toBe(0);
+  });
+
+  it(`lists the newest ${SKETCHBOOK_LIMIT} and counts the older ones`, async () => {
+    const goal = newGoal("Learn drawing");
+    const session = lesson(goal.id, "Lines", "done");
+    store.db.tx(() => {
+      for (let i = 0; i < SKETCHBOOK_LIMIT + 5; i++) store.addTutorMessage(session, "assistant", fenced(`title: Sketch ${i}\na = circle "A"`));
+    });
+    const listed = await book(goal.slug);
+    expect(listed.sketches).toHaveLength(SKETCHBOOK_LIMIT);
+    expect(listed.older).toBe(5);
+    expect(listed.sketches[0]!.name).toBe(`Sketch ${SKETCHBOOK_LIMIT + 4}`);
   });
 });
