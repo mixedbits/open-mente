@@ -4,7 +4,7 @@ import { parseVectors } from "./vectors.ts";
 import { TutorArtworks } from "./TutorArtworks.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { ChangeOffer, ConversationChange, Estimate, PricedChange, SpaceAsk, SpaceMessage, SpaceView, TutorSentence, TutorTurnView } from "./api.ts";
+import type { ChangeOffer, ConversationChange, Estimate, HeldChange, PricedChange, SpaceAsk, SpaceMessage, SpaceView, TutorSentence, TutorTurnView } from "./api.ts";
 import { CostHint, costText, modelsText } from "./CostEstimate.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { InlineText } from "./MathText.tsx";
@@ -377,11 +377,19 @@ export function SpaceTutor({
   }
   /** Undo a change made here: the copy as it was before it, when it is still the copy the change left. The reply keeps that it was undone. */
   async function undoChange(reply: SpaceMessage, change: ConversationChange) {
-    if (undoing || !change.made?.version) return;
+    if (!change.made?.version) return;
+    await changeHere(() => api.undoReplyChange(slug, reply.id));
+  }
+  /** Make what a reply's change held back (PI2), or undo it: no call, so nothing to stop. */
+  const makeHeld = (reply: SpaceMessage) => changeHere(() => api.makeHeldChange(slug, reply.id));
+  const undoHeld = (reply: SpaceMessage) => changeHere(() => api.undoHeldChange(slug, reply.id));
+  /** Change the copy from a reply's line, one at a time: the reply comes back as it is now. */
+  async function changeHere(act: () => Promise<SpaceMessage>) {
+    if (undoing) return;
     setUndoing(true);
     setError(null);
     try {
-      const next = await api.undoReplyChange(slug, reply.id);
+      const next = await act();
       setMessages((all) => (all ?? []).map((x) => (x.id === next.id ? next : x)));
       onCopyChanged();
     } catch (e) {
@@ -542,6 +550,8 @@ export function SpaceTutor({
                     onUndo={() => void undoChange(m, m.change!)}
                     onVersions={onVersions}
                     onMake={(priced) => void makeOffered(m, priced)}
+                    onMakeHeld={() => void makeHeld(m)}
+                    onUndoHeld={() => void undoHeld(m)}
                   />
                 )}
                 <SuggestedGoals
@@ -811,19 +821,23 @@ export function readingStatus(writing: boolean, changing: boolean, queued: boole
  * A change to the copy under the reply that asked for it (RT6): what it did, in a line, with **Undo** and the copy's
  * **Versions**, and what was refused, folded; or, offered when its cost wasn't shown, **Make this change** with it.
  */
-export function ChangeResult({ change, busy, onUndo, onVersions, onMake }: { change: ConversationChange; busy: boolean; onUndo: () => void; onVersions: () => void; onMake: (priced: PricedChange) => void }) {
+export function ChangeResult({ change, busy, onUndo, onVersions, onMake, onMakeHeld, onUndoHeld }: { change: ConversationChange; busy: boolean; onUndo: () => void; onVersions: () => void; onMake: (priced: PricedChange) => void; onMakeHeld: () => void; onUndoHeld: () => void }) {
   const made = change.made;
   const undone = change.undone === true;
+  const held = made?.held ?? null;
+  // What was held back, once made, is undone first: the change's own Undo waits for it.
+  const heldStands = !!held?.madeVersion && !held.undone;
   if (change.error) return <p className="hint change-result">Your copy wasn't changed: {change.error}</p>;
   if (!made) return <OfferedChange change={change} busy={busy} onMake={onMake} />;
   return (
     <div className="change-result" role="status">
       <span>
         <strong>{undone ? `Undone: ${made.summary}` : made.summary}</strong>
-        {made.version && !undone && <button type="button" className="link" disabled={busy} onClick={onUndo}>Undo</button>}
+        {made.version && !undone && !heldStands && <button type="button" className="link" disabled={busy} onClick={onUndo}>Undo</button>}
         {made.version && <button type="button" className="link" onClick={onVersions}>Versions</button>}
       </span>
       {made.missed && <span className="hint">{made.missed}</span>}
+      {held && <HeldBack held={held} busy={busy} changedSince={undone} onMake={onMakeHeld} onUndo={onUndoHeld} />}
       {made.authorText.length > 0 && (
         <details className="hint">
           <summary>{made.authorText.length === 1 ? "Took out 1 passage of the author's own text" : `Took out ${made.authorText.length} passages of the author's own text`}</summary>
@@ -837,6 +851,51 @@ export function ChangeResult({ change, busy, onUndo, onVersions, onMake }: { cha
         </details>
       )}
     </div>
+  );
+}
+
+/**
+ * What a change held back that the learner didn't ask for (PI2): one line, **Show** (each before and after, as plain
+ * text) and **Make it**; once made, what it did with **Undo**; once the copy has changed, that it can't be made.
+ */
+export function HeldBack({ held, busy, changedSince, onMake, onUndo }: { held: HeldChange; busy: boolean; changedSince: boolean; onMake: () => void; onUndo: () => void }) {
+  if (held.madeVersion) {
+    return (
+      <span className="hint">
+        {held.undone ? `Undone: ${held.summary}` : `Made what was held back: ${held.summary}`}
+        {!held.undone && <button type="button" className="link" disabled={busy} onClick={onUndo}>Undo</button>}
+      </span>
+    );
+  }
+  const what = `Held back ${held.items.length} you didn't ask for: ${heldLine(held)}`;
+  if (held.expired || changedSince) return <span className="hint">{what} The copy has changed since, so it can't be made.</span>;
+  return (
+    <div className="hint">
+      <span>{what}</span>
+      <details>
+        <summary>Show</summary>
+        <ul>{held.items.map((item, i) => <li key={i}><HeldItem item={item} /></li>)}</ul>
+      </details>
+      <button type="button" className="link" disabled={busy} onClick={onMake}>Make it</button>
+    </div>
+  );
+}
+
+/** "Changes a paragraph: “…”.", or the first with how many more. */
+function heldLine(held: HeldChange): string {
+  const first = held.items[0]?.line ?? "";
+  const more = held.items.length > 1 ? ` and ${held.items.length - 1} more` : "";
+  return `${first}${more}.`;
+}
+
+/** One change held back, before and after, as plain text. */
+function HeldItem({ item }: { item: HeldChange["items"][number] }) {
+  return (
+    <>
+      {item.line}
+      <p>Before: {item.before || "(nothing)"}</p>
+      <p>After: {item.after || "(nothing)"}</p>
+    </>
   );
 }
 

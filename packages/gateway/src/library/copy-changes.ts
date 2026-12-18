@@ -40,6 +40,9 @@ const LANGUAGE_SCRIPTS: Record<string, string> = {
   chinese: "Han", japanese: "Han", korean: "Han", hindi: "Devanagari", yiddish: "Hebrew", amharic: "Ethiopic",
 };
 
+/** The words that name a script or a language written in one, lower case: "farsi", "arabic", "cyrillic". */
+export const SCRIPT_WORDS: ReadonlySet<string> = new Set([...Object.keys(LANGUAGE_SCRIPTS), ...SCRIPT_NAMES.map((name) => name.toLowerCase())]);
+
 /** A script by its name, any case, or by a language written in it. */
 const scriptName = z.preprocess((value) => {
   if (typeof value !== "string") return value;
@@ -142,8 +145,11 @@ export function applyChange(blocks: Block[], ops: ChangeOp[], mode: ChangeMode =
   return { blocks: list.map((p) => p.block), applied, lines, taken };
 }
 
-/** Make the operations that pass their checks, in order, and say of each whether it was made or why not. */
-export function tryChange(blocks: Block[], ops: ChangeOp[], mode: ChangeMode = "asked"): ChangeResult & { outcomes: Outcome[] } {
+/**
+ * Make the operations that pass their checks, in order, and say of each whether it was made or why not. `ids`: for
+ * each block after it, the number it had before (null: made by a split, or added).
+ */
+export function tryChange(blocks: Block[], ops: ChangeOp[], mode: ChangeMode = "asked"): ChangeResult & { outcomes: Outcome[]; ids: (number | null)[] } {
   const start = placed(blocks);
   let list = start;
   const outcomes: Outcome[] = [];
@@ -163,7 +169,7 @@ export function tryChange(blocks: Block[], ops: ChangeOp[], mode: ChangeMode = "
       outcomes.push({ op, line: describeOp(op), refused: err.message });
     }
   }
-  return { blocks: list.map((p) => p.block), applied, lines, taken, outcomes };
+  return { blocks: list.map((p) => p.block), applied, lines, taken, outcomes, ids: list.map((p) => p.id) };
 }
 
 /** The blocks an operation names: a rule's are the first and last of its range, or none for the whole copy. */

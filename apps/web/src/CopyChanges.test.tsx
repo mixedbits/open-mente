@@ -1,9 +1,9 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { askSpaceTutor, getChangeOffer, makeReplyChange, undoReplyChange, type ChangeOffer, type ConversationChange, type CopyVersion } from "./api.ts";
+import { askSpaceTutor, getChangeOffer, makeHeldChange, makeReplyChange, undoHeldChange, undoReplyChange, type ChangeOffer, type ConversationChange, type CopyVersion, type HeldChange } from "./api.ts";
 import { BeforeTip, ChangeMark, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
-import { asksForChange, ChangeCostRow, ChangeResult, footEstimate, groupRefused, pricedNow, withChange } from "./SpaceTutor.tsx";
+import { asksForChange, ChangeCostRow, ChangeResult, footEstimate, groupRefused, HeldBack, pricedNow, withChange } from "./SpaceTutor.tsx";
 import { TUTOR_WORDS, versionLabel, VersionsMenu, VersionView } from "./Versions.tsx";
 import { highlightLabel, holdsTutorWords } from "./Reader.tsx";
 import readerSource from "./Reader.tsx?raw";
@@ -160,6 +160,10 @@ describe("a change asked for in the conversation", () => {
     // Undo from the conversation is kept with the reply.
     await undoReplyChange("s", 4);
     expect(sent[2]).toMatchObject({ path: "/api/goals/s/space/tutor/4/undo" });
+    // What a change held back is made, and undone, with no call (PI2).
+    await makeHeldChange("s", 4);
+    await undoHeldChange("s", 4);
+    expect(sent.slice(3).map((r) => r.path)).toEqual(["/api/goals/s/space/tutor/4/held", "/api/goals/s/space/tutor/4/held/undo"]);
     vi.unstubAllGlobals();
   });
 });
@@ -181,7 +185,7 @@ describe("a change made in the conversation", () => {
       versionId: 3,
     },
   };
-  const on = () => ({ onUndo: vi.fn(), onVersions: vi.fn(), onMake: vi.fn() });
+  const on = () => ({ onUndo: vi.fn(), onVersions: vi.fn(), onMake: vi.fn(), onMakeHeld: vi.fn(), onUndoHeld: vi.fn() });
 
   it("shows what changed in a line, with Undo and Versions, and what was refused folded", () => {
     const handlers = on();
@@ -217,6 +221,32 @@ describe("a change made in the conversation", () => {
     expect(html).toContain("The tutor can make this change: “remove farsi text”.");
     expect(html).toMatch(/Make this change<span class="ask-cost">≈ …<\/span><\/button>/);
     expect(html).toContain("disabled");
+  });
+
+  it("says in one line what it held back, with Show and Make it, and once made, Undo for it first (PI2)", () => {
+    const held: HeldChange = { items: [{ line: "Changes a paragraph: “The door is open.”", before: "The door is shut.", after: "The door is open." }], summary: "Changes 1 block", madeVersion: null };
+    const handlers = on();
+    const result = ChangeResult({ change: { ...MADE, made: { ...MADE.made!, held } }, busy: false, ...handlers });
+    const html = renderToStaticMarkup(result);
+    expect(html).toContain("Held back 1 you didn&#x27;t ask for: Changes a paragraph: “The door is open.”.");
+    expect(html).toContain("<summary>Show</summary>");
+    expect(html).toContain("<p>Before: The door is shut.</p><p>After: The door is open.</p>");
+    const [back] = elementsOf<{ onMake: () => void }>(result, HeldBack);
+    back!.props.onMake();
+    expect(handlers.onMakeHeld).toHaveBeenCalledTimes(1);
+    const make = elementsOf<{ onClick: () => void; children: ReactNode }>(HeldBack({ held, busy: false, changedSince: false, onMake: handlers.onMakeHeld, onUndo: vi.fn() }), "button");
+    expect(make.map((button) => button.props.children)).toEqual(["Make it"]);
+    // Made: its own Undo, and the change's waits for it.
+    const made = renderToStaticMarkup(<ChangeResult change={{ ...MADE, made: { ...MADE.made!, held: { ...held, madeVersion: "v3" } } }} busy={false} {...on()} />);
+    expect(made).toContain("Made what was held back: Changes 1 block");
+    expect(made.split(">Undo<").length - 1).toBe(1);
+    expect(made).not.toContain("Make it");
+    // Expired, or the change undone: it can't be made.
+    for (const change of [{ ...MADE, made: { ...MADE.made!, held: { ...held, expired: true } } }, { ...MADE, undone: true, made: { ...MADE.made!, held } }]) {
+      const html = renderToStaticMarkup(<ChangeResult change={change} busy={false} {...on()} />);
+      expect(html).toContain("The copy has changed since, so it can&#x27;t be made.");
+      expect(html).not.toContain("Make it");
+    }
   });
 
   it("groups edits refused for the same reason, the list behind a disclosure (RT8)", () => {

@@ -10,7 +10,7 @@ import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { UnreadableReplyError } from "../session/llm.ts";
-import { askedQuestion, askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeOfferedChange, offeredChange, undoReplyChange, clearSpaceMessages, SELECTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
+import { askedQuestion, askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeHeldChange, makeOfferedChange, offeredChange, undoHeldChange, undoReplyChange, clearSpaceMessages, SELECTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
 import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
@@ -95,8 +95,9 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
   const turn = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/turns\/(\d+)$/.exec(path);
   const check = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/(check|change|undo)$/.exec(path);
   const sources = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/sources$/.exec(path);
+  const held = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/held(\/undo)?$/.exec(path);
   const suggested = /^\/api\/goals\/([A-Za-z0-9-]+)\/suggested-goals$/.exec(path);
-  if (path !== "/api/spaces" && !one && !suggested && !check && !sources && !turn) return false;
+  if (path !== "/api/spaces" && !one && !suggested && !check && !sources && !turn && !held) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Research spaces aren't available.");
   const ctx: SpaceContext = { deps, store, home: deps.home ?? openmenteHome(), req, res };
@@ -117,6 +118,10 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
     }
     if (check?.[3] === "undo" && method === "POST") {
       undoReplyChangeRoute(ctx, check[1]!, Number(check[2]));
+      return true;
+    }
+    if (held && method === "POST") {
+      heldChangeRoute(ctx, held[1]!, Number(held[2]), held[3] !== undefined);
       return true;
     }
     if (sources && method === "POST") {
@@ -341,6 +346,16 @@ async function stopTurn({ store, req, res }: SpaceContext, goal: Goal): Promise<
 function undoReplyChangeRoute({ store, res }: SpaceContext, goalId: string, messageId: number): void {
   const goal = spaceGoal(store, goalId);
   sendJson(res, 200, { message: undoReplyChange(store, goal, messageId) });
+}
+
+/**
+ * POST /space/tutor/:message/held — **Make it** on the changes a reply held back (PI2), with no call; …/held/undo takes
+ * them back. The reply comes back with what they did, or that they expired as the copy changed since.
+ */
+function heldChangeRoute({ store, res }: SpaceContext, goalId: string, messageId: number, undo: boolean): void {
+  const goal = spaceGoal(store, goalId);
+  const message = undo ? undoHeldChange(store, goal, messageId) : makeHeldChange(store, goal, messageId);
+  sendJson(res, 200, { message });
 }
 
 /** POST /space/tutor/:message/sources { open? } — **Sources** on a tutor answer (RT7): one call, for that answer's quotes. */

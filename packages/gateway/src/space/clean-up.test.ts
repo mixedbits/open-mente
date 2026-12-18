@@ -60,7 +60,7 @@ function fakeModel(answer: (prompt: string, call: number) => { text: string; cut
 }
 const replyText = (value: unknown) => "```json\n" + JSON.stringify(value) + "\n```";
 const blocksIn = (prompt: string) => [...prompt.matchAll(/<<<block (\d+) /g)].map((m) => Number(m[1]));
-const asked = (blocks: Block[], request: string) => ({ ...requestScope(blocks, "Sleep and memory", { request, at: null }), request, leavesAuthorText: false });
+const asked = (blocks: Block[], request: string) => ({ ...requestScope(blocks, "Sleep and memory", { request, at: null }), request, leavesAuthorText: false, allowance: null });
 const blockOf = (op: { op: string }) => ("block" in op ? (op as { block: number }).block : -1);
 const retype = (block: number) => ({ op: "retype", block, to: "quote" });
 
@@ -525,7 +525,7 @@ describe("a clean-up of a long bilingual copy (RT6)", () => {
     }
     const model = fakeModel(() => ({ text: replyText({ reason: "Nothing.", ops: [] }) }));
     const snapshot = { sourceId: 1, title: "A long bilingual chapter", blocks } as unknown as Snapshot;
-    const whole = { ...requestScope(blocks, snapshot.title, { request: CLEAN_UP_THIS_COPY, at: null }), request: CLEAN_UP_DEFAULT, leavesAuthorText: true };
+    const whole = { ...requestScope(blocks, snapshot.title, { request: CLEAN_UP_THIS_COPY, at: null }), request: CLEAN_UP_DEFAULT, leavesAuthorText: true, allowance: null };
     await proposeInParts({ streamer: model.streamer, config: hosted, resolve }, goal, snapshot, whole, ANTHROPIC);
     expect(model.prompts).toHaveLength(1);
     expect(blocksIn(model.prompts[0]!)).toEqual(blocks.map((_, i) => i));
