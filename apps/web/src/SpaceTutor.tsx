@@ -139,7 +139,7 @@ export function SpaceTutor({
   const [arrived, setArrived] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** What a change asked for here costs, asked of the whole copy open (RT3); null when it can't be asked. */
-  const [changeOffer, setChangeOffer] = useState<{ asked: string; offer: ChangeOffer } | null>(null);
+  const [changeOffer, setChangeOffer] = useState<ChangeOffer | null>(null);
   /** A change asked for, and the tutor's proposal once it is made (nothing is changed until Make it). */
   const [changing, setChanging] = useState<{ sourceId: number; request: string; proposal: FixProposal | null } | null>(null);
   const [making, setMaking] = useState(false);
@@ -154,7 +154,8 @@ export function SpaceTutor({
       live = false;
     };
   }, [slug]);
-  // A question asking for a change: what it would cost, by what it asks of, read once typing pauses.
+  // A question asking for a change: what it would cost, by what it asks of, read once typing pauses. The last one read
+  // stays until then (see offerWhileTyping).
   const asked = question.trim();
   useEffect(() => {
     if (!current || !asksForChange(asked)) return setChangeOffer(null);
@@ -162,7 +163,7 @@ export function SpaceTutor({
     const t = setTimeout(() => {
       api
         .getChangeOffer(current.sourceId, asked, readingBlock())
-        .then((offer) => live && setChangeOffer(offer ? { asked, offer } : null))
+        .then((offer) => live && setChangeOffer(offer))
         .catch(() => {});
     }, 400);
     return () => {
@@ -320,7 +321,7 @@ export function SpaceTutor({
   const estimate = ask?.estimate ?? who?.estimate ?? null;
   const ready = question.trim().length >= 2 || !!about;
   // A question asking for a change to the copy open is offered Propose this change, with its estimate.
-  const offer = changeOffer && changeOffer.asked === asked && !about && !changing ? changeOffer.offer : null;
+  const offer = !about && !changing ? offerWhileTyping(changeOffer, asked) : null;
   const sent = who ? sentNote(who, ask?.reads ?? "parts") : "";
   const empty = messages !== null && messages.length === 0 && !waiting && !stopped;
 
@@ -480,6 +481,8 @@ export function SpaceTutor({
       </div>
       <StopStatus stopped={!!stopped && !waiting} />
       {error && <p className="error-text" role="alert">{error}</p>}
+      {/* Above the box too: the cache's note comes and goes after a reply (TI1). */}
+      {who && ask && <CopyReads ask={ask} />}
       <form
         className="tutor-ask"
         onSubmit={(e) => {
@@ -496,6 +499,9 @@ export function SpaceTutor({
             <blockquote>{about.text.length > 200 ? `${about.text.slice(0, 200)}…` : about.text}</blockquote>
           </div>
         )}
+        {/* Rows that come and go while you type sit above the box: in the side panel the box is held at the bottom,
+            so they push the conversation up instead of moving the box (TI1). */}
+        {offer && <ChangeOfferRow offer={offer} busy={!!waiting} onPropose={() => void proposeChange()} />}
         <div className="tutor-ask-row">
           <input ref={input} type="text" value={question} maxLength={500} placeholder={about ? "Your question about this passage" : "Ask about this document"} aria-label="Your question for the tutor" onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => stopOnEscape(e, !!waiting, () => replyStop.stop())} />
           {/* While the tutor answers, Stop takes Ask's place. */}
@@ -503,7 +509,6 @@ export function SpaceTutor({
             <button type="submit" className="btn" disabled={!ready || !who}>Ask</button>
           </SendOrStop>
         </div>
-        {offer && <ChangeOfferRow offer={offer} busy={!!waiting} onPropose={() => void proposeChange()} />}
         {!empty && (
           <div className="tutor-ask-row tutor-foot">
             {/* What a question costs and where the passages go, always in sight. */}
@@ -515,11 +520,20 @@ export function SpaceTutor({
           </div>
         )}
       </form>
-      {who && ask && <CopyReads ask={ask} />}
       {empty && sent && <p className="hint">{sent}</p>}
       {view && !who && <p className="hint">Connect a model in Settings to ask.</p>}
     </div>
   );
+}
+
+/**
+ * The change offer to show while a question is typed: the last one read, as long as the words still ask for a change.
+ * Dropped on each key until the new words were read (400 ms after typing stops), the row came and went under the
+ * box, and the box moved up and down with it (TI1).
+ */
+export function offerWhileTyping(last: ChangeOffer | null, question: string): ChangeOffer | null {
+  if (!asksForChange(question)) return null;
+  return last;
 }
 
 /** What a turn asks, as the conversation shows it: the question typed, or what a passage picked from the document asks. */

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { cachedText, CopyReads } from "./SpaceTutor.tsx";
+import type { ChangeOffer } from "./api.ts";
+import { cachedText, CopyReads, offerWhileTyping } from "./SpaceTutor.tsx";
 
 // What the research tutor reads of the document open, said in its panel (RT1).
 
@@ -21,5 +22,23 @@ describe("the line on what the tutor reads", () => {
   it("says nothing of the cache when the copy isn't in it", () => {
     expect(cachedText(null)).toBeNull();
     expect(cachedText({ tokens: 900, until: "2026-12-17T12:05:00.000Z" })).toBe("Copy cached: about 900 tokens at the cached price");
+  });
+});
+
+// The box a question is typed in stays put (TI1): the row offering a change didn't come and go with each key.
+describe("the change offer while a question is typed", () => {
+  const offer: ChangeOffer = { estimate: null, model: "anthropic/claude", calls: 1, scope: "the whole copy", tooLong: false };
+
+  it("keeps the last offer read while the words still ask for a change, before the new ones are read", () => {
+    // Read for "please remove paragraph"; the next keys are typed before it is read again.
+    for (const typed of ["please remove paragraph ", "please remove paragraph 3", "please remove paragraph 3 from the text"]) {
+      expect(offerWhileTyping(offer, typed), typed).toBe(offer);
+    }
+  });
+
+  it("drops it once the words no longer ask for a change, and shows none before one is read", () => {
+    expect(offerWhileTyping(offer, "Why did they remove paragraph 3?")).toBeNull();
+    expect(offerWhileTyping(offer, "")).toBeNull();
+    expect(offerWhileTyping(null, "please remove paragraph 3")).toBeNull();
   });
 });
