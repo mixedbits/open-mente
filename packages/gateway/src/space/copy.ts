@@ -96,6 +96,11 @@ export interface TutorCopy {
 const clean = (t: string) => t.replace(/[<>]{3,}/g, " ");
 const flat = (t: string) => clean(t).replace(/\s+/g, " ").trim();
 
+/** Whether a source is one of the space's copies: a change is only made to the copy of the goal it is asked in (RT6). */
+export function isCopyOf(store: Store, goalId: string, sourceId: number): boolean {
+  return copiesOf(store, goalId).some((c) => c.id === sourceId);
+}
+
 /** The space's copies, in the order of its contents. */
 function copiesOf(store: Store, goalId: string): Copy[] {
   const rows = store.db.all<{ id: number; title: string; blocks: string }>(
@@ -199,28 +204,37 @@ export function sectionAt(copy: Copy, block: number): number | null {
 
 const wordsOf = (t: string) => t.normalize("NFKC").toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
-/** The words of a heading that say what it is about: not its number, and not a word every question has. */
-function tellingWords(heading: string): string[] {
-  return wordsOf(heading).filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !COMMON.has(w));
+/** The words of a heading that say what it is about: not its number, not a word every question has, and none of `ignored`. */
+function tellingWords(heading: string, ignored: ReadonlySet<string>): string[] {
+  return wordsOf(heading).filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !COMMON.has(w) && !ignored.has(w));
+}
+
+/** The sections of a copy a question names by number ("section 3", "sections 2 and 4", "part 3", "§3"), by index, at most a few. */
+export function numberedSections(question: string, copy: Copy): number[] {
+  const named: number[] = [];
+  for (const m of question.matchAll(/(?:\bsections?|\bparts?|§)\s*(\d{1,3}(?:\s*(?:,|&|\band\b|\bor\b)\s*\d{1,3})*)/giu)) {
+    for (const n of m[1]!.match(/\d+/g) ?? []) addSection(named, Number(n) - 1, copy);
+  }
+  return named;
+}
+
+/** Adds a section's index to those named, once, while there is room. */
+function addSection(named: number[], i: number, copy: Copy): void {
+  if (i >= 0 && i < copy.sections.length && !named.includes(i) && named.length < NAMED_MAX) named.push(i);
 }
 
 /**
- * The sections of a copy a question names (by index, at most a few): by number ("section 3", "sections 2 and 4",
- * "part 3", "§3"), or by a heading whose telling words are all in the question.
+ * The sections of a copy a question names (by index, at most a few): by number, or by a heading whose telling words
+ * are all in the question. Words in `ignored` don't name a heading: a change request says "copy" or "text" of the
+ * whole copy, not of a section headed "The copy we used".
  */
-export function namedSections(question: string, copy: Copy): number[] {
-  const named: number[] = [];
-  const add = (i: number) => {
-    if (i >= 0 && i < copy.sections.length && !named.includes(i) && named.length < NAMED_MAX) named.push(i);
-  };
-  for (const m of question.matchAll(/(?:\bsections?|\bparts?|§)\s*(\d{1,3}(?:\s*(?:,|&|\band\b|\bor\b)\s*\d{1,3})*)/giu)) {
-    for (const n of m[1]!.match(/\d+/g) ?? []) add(Number(n) - 1);
-  }
+export function namedSections(question: string, copy: Copy, ignored: ReadonlySet<string> = new Set()): number[] {
+  const named = numberedSections(question, copy);
   const asked = wordsOf(question);
   copy.sections.forEach((s, i) => {
-    const words = tellingWords(s.heading);
+    const words = tellingWords(s.heading, ignored);
     const all = words.length > 0 && words.every((w) => asked.some((a) => a.startsWith(w)));
-    if (all) add(i);
+    if (all) addSection(named, i, copy);
   });
   return named;
 }

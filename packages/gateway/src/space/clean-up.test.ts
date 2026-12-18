@@ -6,7 +6,8 @@ import type { Model } from "@openclaw/ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
 import { PROSE_STAYS } from "../library/copy-changes.ts";
-import { copyVersion } from "../library/copy-history.ts";
+import { copyVersion, makeChange } from "../library/copy-history.ts";
+import type { ChangeOp } from "../library/copy-changes.ts";
 import { keptChanges, replayPlan } from "../library/copy-replay.ts";
 import { getSnapshot, type Block, type Snapshot } from "../library/reader.ts";
 import { resolveProvider } from "../models/providers.ts";
@@ -15,10 +16,9 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
 import { ModelCallError } from "../models/runtime.ts";
-import { callSize, cutReply, MOST_CALLS_A_PART, OUTSIDE_PART, proposeInParts, REQUEST_SYSTEM, REQUEST_WORDS, requestCalls, requestParts, requestScope, resumeAfterCut, sizeFor, windowTooSmall, asksForSmallerReply, SMALL_REPLY, TOO_LONG, type CallSize } from "./change-request.ts";
+import { callSize, cutReply, proposeRequested, MOST_CALLS_A_PART, OUTSIDE_PART, proposeInParts, REQUEST_SYSTEM, REQUEST_WORDS, requestCalls, requestParts, requestScope, resumeAfterCut, sizeFor, windowTooSmall, asksForSmallerReply, SMALL_REPLY, TOO_LONG, type CallSize } from "./change-request.ts";
 import { CLEAN_UP_DEFAULT, CLEAN_UP_THIS_COPY, isGeneralCleanUp } from "./clean-up.ts";
 import { tokensOf } from "./copy.ts";
-import { FIX_SYSTEM } from "./fix-text.ts";
 
 // A clean-up asked of the tutor, in one call (RT5, D138); and a new copy offered the old copy's changes that still fit
 // (RT4).
@@ -247,6 +247,7 @@ let store: Store;
 let server: Server;
 let base: string;
 let prompts: string[];
+let streamer: Streamer;
 /** The faked model: its reply to each prompt. */
 let reply: (prompt: string) => unknown;
 const json = { "content-type": "application/json" };
@@ -272,7 +273,7 @@ beforeEach(async () => {
   store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 120 }] });
   prompts = [];
   reply = () => ({ reason: "Nothing here.", ops: [] });
-  const streamer: Streamer = {
+  streamer = {
     streamSimple: (_model: Model, ctx) =>
       (async function* (): AsyncGenerator<StreamEvent> {
         const content = ctx.messages[0]!.content;
@@ -301,15 +302,21 @@ async function space(text = PAGE): Promise<{ slug: string; sourceId: number }> {
 }
 
 const changesOf = async (sourceId: number) => (await fetch(`${base}/api/library/${sourceId}/changes`)).json();
+/** A change the tutor proposes for a request, as the conversation asks it (RT6 makes what passes). */
+const proposalFor = async (sourceId: number, request: string) => {
+  const goal = store.getGoal(store.db.get<{ goal_id: string }>("SELECT goal_id FROM library_sources WHERE id = ?", sourceId)!.goal_id);
+  return proposeRequested({ streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }) }, store, goal, sourceId, { request, at: null });
+};
+/** Make a change to the copy as it is now. */
+const make = (sourceId: number, ops: ChangeOp[]) => makeChange(store, sourceId, ops, copyVersion(getSnapshot(store, sourceId)!.blocks));
 const requestOfferFor = async (sourceId: number, request: string) =>
   (await (await fetch(`${base}/api/library/${sourceId}/changes/estimate?request=${encodeURIComponent(request)}`)).json()).offer.estimate;
 
 
 describe("a clean-up asked in the conversation, as the app has it", () => {
-  it("is priced as its own job, with every call that can happen, and isn't inflated by the tutor's own questions or Fix the text's", async () => {
+  it("is priced as its own job, with every call that can happen, and isn't inflated by the tutor's own questions", async () => {
     const { sourceId } = await space();
-    const first = await changesOf(sourceId);
-    const before = { cleanUp: first.cleanUp.estimate, fix: first.fix.estimate, request: await requestOfferFor(sourceId, "keep only the English") };
+    const before = { cleanUp: await requestOfferFor(sourceId, CLEAN_UP_THIS_COPY), request: await requestOfferFor(sourceId, "keep only the English") };
     // The high end counts each of the calls one part may take (and the default spread, 0.6 to 1.8).
     expect(before.cleanUp.tokens[1] / before.cleanUp.tokens[0]).toBeCloseTo((MOST_CALLS_A_PART * 1.8) / 0.6, 0);
     for (let i = 0; i < 6; i++) {
@@ -318,10 +325,7 @@ describe("a clean-up asked in the conversation, as the app has it", () => {
         new Date().toISOString(),
       );
     }
-    const after = await changesOf(sourceId);
-    expect(after.cleanUp.estimate).toEqual(before.cleanUp);
-    expect(after.fix.estimate).toEqual(before.fix);
-    expect(before.fix.tokens[0]).toBeGreaterThan(tokensOf(FIX_SYSTEM));
+    expect(await requestOfferFor(sourceId, CLEAN_UP_THIS_COPY)).toEqual(before.cleanUp);
     expect(await requestOfferFor(sourceId, "keep only the English")).toEqual(before.request);
     expect(before.cleanUp.tokens[0]).toBeGreaterThan(tokensOf(REQUEST_SYSTEM));
   });
@@ -329,7 +333,7 @@ describe("a clean-up asked in the conversation, as the app has it", () => {
   it("asked in general, takes out short furniture but never the author's sentences or paragraphs, and says how to ask", async () => {
     const { sourceId } = await space(PAGE.replace("Page 3", "Advertisement"));
     reply = () => ({ reason: "Furniture, and text I'd drop.", ops: [{ op: "remove", block: 4 }, { op: "remove_sentence", block: 1, sentence: "It also helps mood." }, { op: "remove", block: 6 }] });
-    const { proposal } = await (await post(`/api/library/${sourceId}/changes/request`, { request: "Clean up this copy" })).json();
+    const proposal = await proposalFor(sourceId, "Clean up this copy");
     expect(proposal.ops).toEqual([{ op: "remove", block: 4 }]);
     expect(proposal.outcomes.filter((o: { refused: string | null }) => o.refused === PROSE_STAYS)).toHaveLength(2);
     expect(PROSE_STAYS).toBe("A clean-up leaves the author's own text: to take this out, ask for it by name (“take out the paragraph about …”).");
@@ -339,25 +343,23 @@ describe("a clean-up asked in the conversation, as the app has it", () => {
   it("takes out the author's text when the learner says so, and lists it first", async () => {
     const { sourceId } = await space();
     reply = () => ({ reason: "As asked.", ops: [{ op: "remove", block: 6 }] });
-    const { proposal } = await (await post(`/api/library/${sourceId}/changes/request`, { request: "drop the paragraph about the twenty-four people" })).json();
+    const proposal = await proposalFor(sourceId, "drop the paragraph about the twenty-four people");
     expect(proposal.ops).toEqual([{ op: "remove", block: 6 }]);
     expect(proposal.authorText).toEqual(["Twenty-four people learned word pairs in the evening and were tested the next morning after a night of sleep."]);
   });
 
-  it("lists the author's own text taken out in every proposal: Fix the text and a request in chat", async () => {
+  it("lists the author's own text a request takes out, not page furniture", async () => {
     const { sourceId } = await space();
     reply = () => ({ reason: "As asked.", ops: [{ op: "remove_sentence", block: 1, sentence: "It also helps mood." }, { op: "remove", block: 4 }] });
-    const fixed = (await (await post(`/api/library/${sourceId}/changes/propose`, { from: 1, to: 4 })).json()).proposal;
-    expect(fixed.ops).toHaveLength(2);
+    const asked = await proposalFor(sourceId, "drop the sentence about mood and the page number");
+    expect(asked.ops).toHaveLength(2);
     // The page number is furniture, not the author's.
-    expect(fixed.authorText).toEqual(["It also helps mood."]);
-    const asked = (await (await post(`/api/library/${sourceId}/changes/request`, { request: "drop the sentence about mood" })).json()).proposal;
     expect(asked.authorText).toEqual(["It also helps mood."]);
   });
 
   it("sends “clean page 3” in the learner's own words", async () => {
     const { sourceId } = await space();
-    await post(`/api/library/${sourceId}/changes/request`, { request: "clean page 3" });
+    await proposalFor(sourceId, "clean page 3");
     expect(prompts[0]).toContain("<<<request\nclean page 3\nrequest>>>");
     expect(prompts[0]).not.toContain(CLEAN_UP_DEFAULT);
   });
@@ -380,19 +382,12 @@ describe("Save a new copy (RT4)", () => {
   /** PAGE with four changes made, in two goes; then a new copy saved in its place. */
   async function changedThenSavedAgain(text = NEW_PAGE) {
     const made = await space();
-    const first = getSnapshot(store, made.sourceId)!;
-    const one = await post(`/api/library/${made.sourceId}/changes`, {
-      ops: [
-        { op: "take_out", block: 1, text: "Journal of Sleep 12" },
-        { op: "take_out", block: 2, text: "Journal of Sleep 12" },
-        { op: "join", block: 3, word: "exam- ple" },
-      ],
-      version: copyVersion(first.blocks),
-    });
-    expect(one.status).toBe(200);
-    const second = getSnapshot(store, made.sourceId)!;
-    const two = await post(`/api/library/${made.sourceId}/changes`, { ops: [{ op: "remove", block: 4 }, { op: "merge", blocks: [6, 7] }], version: copyVersion(second.blocks) });
-    expect(two.status).toBe(200);
+    make(made.sourceId, [
+      { op: "take_out", block: 1, text: "Journal of Sleep 12" },
+      { op: "take_out", block: 2, text: "Journal of Sleep 12" },
+      { op: "join", block: 3, word: "exam- ple" },
+    ]);
+    make(made.sourceId, [{ op: "remove", block: 4 }, { op: "merge", blocks: [6, 7] }]);
     expect((await post(`/api/library/${made.sourceId}/snapshot`, { text })).status).toBe(200);
     return made;
   }
@@ -400,7 +395,8 @@ describe("Save a new copy (RT4)", () => {
   it("keeps the old copy's changes as a record, and the new copy starts without them", async () => {
     const { sourceId } = await changedThenSavedAgain();
     const got = await changesOf(sourceId);
-    expect(got.changes).toEqual([]);
+    // A new copy starts its versions again: only the copy as saved.
+    expect(got.versions).toHaveLength(1);
     const kept = keptChanges(store, sourceId);
     expect(kept.map((k) => k.ops.length)).toEqual([3, 2]);
     expect(kept[0]!.lines).toHaveLength(3);
@@ -427,7 +423,7 @@ describe("Save a new copy (RT4)", () => {
     expect(made.status).toBe(200);
     const body = await made.json();
     // Each old change that fits is made as its own, so Undo takes them back one by one.
-    expect(body.changes).toHaveLength(2);
+    expect(body.versions).toHaveLength(3);
     const texts = body.snapshot.blocks.map((b: Block) => b.text);
     expect(texts.join("\n")).not.toContain("Journal of Sleep 12");
     expect(texts).not.toContain("Page 3");
@@ -474,10 +470,56 @@ describe("Save a new copy (RT4)", () => {
   it("isn't made on a copy changed since it was offered, and can be left", async () => {
     const { sourceId } = await changedThenSavedAgain();
     const { replay } = await changesOf(sourceId);
-    await post(`/api/library/${sourceId}/changes`, { ops: [{ op: "remove", block: 7 }], version: replay.version });
+    make(sourceId, [{ op: "remove", block: 7 }]);
     expect((await post(`/api/library/${sourceId}/changes/replay`, { version: replay.version })).status).toBe(409);
     expect((await del(`/api/library/${sourceId}/changes/replay`)).status).toBe(200);
     expect((await changesOf(sourceId)).replay).toBeNull();
     expect(keptChanges(store, sourceId)).toEqual([]);
+  });
+});
+
+/**
+ * A copy shaped like a long bilingual web page (RT6): 784 blocks in 189 sections, every heading in Persian and English
+ * run together, a Persian paragraph beside each English one, list items and a few tables, about 12,000 English words.
+ * One section is headed "The copy we used": "Clean up this copy" was taken to name it, and only its 7 blocks were sent.
+ */
+function bilingualCopy(): Block[] {
+  const persian = (n: number) => `این جملهٔ نمونه شمارهٔ ${n} است و دربارهٔ داده و سیستم‌ها حرف می‌زند. `.repeat(1 + (n % 3)).trim();
+  const english = (n: number) => `Sentence ${n} of the sample says how a data system trades one cost for another, and why it matters. `.repeat(1 + (n % 4)).trim();
+  const blocks: Block[] = [];
+  for (let s = 0; s < 189; s++) {
+    const heading = s === 126 ? "کدام نسخه؟The copy we used" : `بخش ${s + 1}Section heading ${s + 1}`;
+    blocks.push({ type: "heading", text: heading });
+    // Some sections have a second, short heading pair, as the page's own sub-heads.
+    if (s % 40 === 0) blocks.push({ type: "heading", text: `زیر${s}` });
+    for (let p = 0; p < (s % 2 === 0 ? 2 : 1); p++) {
+      blocks.push({ type: "paragraph", text: persian(s + p) });
+      blocks.push({ type: "paragraph", text: english(s + p) });
+    }
+    if (s % 4 === 0) blocks.push({ type: "item", text: `Item ${s}: one point to remember about the trade-off.` });
+    if (s % 31 === 0) blocks.push({ type: "table", text: `| Option | Cost |\n|---|---|\n| One node | ${s} |\n| Replicas | ${s * 2} |` });
+  }
+  return blocks;
+}
+
+describe("a clean-up of a long bilingual copy (RT6)", () => {
+  it("sends the whole copy in one call, as estimated, though a heading says “copy”", async () => {
+    const blocks = bilingualCopy();
+    expect(blocks.length).toBeGreaterThan(700);
+    for (const request of [CLEAN_UP_THIS_COPY, "Clean up this copy, remove arabic or farsi text", "remove the Persian text from this copy", "keep only the English text"]) {
+      const { scope, ranges } = requestScope(blocks, "A long bilingual chapter", { request, at: 300 });
+      expect(scope, request).toBe("the whole copy");
+      expect(ranges.reduce((n, r) => n + r.to - r.from + 1, 0), request).toBe(blocks.length);
+      expect(requestCalls(goal, blocks, "A long bilingual chapter", { request, at: 300 }, ANTHROPIC).parts, request).toHaveLength(1);
+    }
+    const model = fakeModel(() => ({ text: replyText({ reason: "Nothing.", ops: [] }) }));
+    const snapshot = { sourceId: 1, title: "A long bilingual chapter", blocks } as unknown as Snapshot;
+    const whole = { ...requestScope(blocks, snapshot.title, { request: CLEAN_UP_THIS_COPY, at: null }), request: CLEAN_UP_DEFAULT, leavesAuthorText: true };
+    await proposeInParts({ streamer: model.streamer, config: hosted, resolve }, goal, snapshot, whole, ANTHROPIC);
+    expect(model.prompts).toHaveLength(1);
+    expect(blocksIn(model.prompts[0]!)).toEqual(blocks.map((_, i) => i));
+    // A section named by its number is still asked alone; by its heading's words too, but not by the words for the copy.
+    expect(requestScope(blocks, "A long bilingual chapter", { request: "clean section 3", at: null }).scope).toBe("section 3, “بخش 3Section heading 3”");
+    expect(requestScope(blocks, "A long bilingual chapter", { request: "fix the table under which copy", at: null }).scope).toBe("the whole copy");
   });
 });

@@ -1,12 +1,11 @@
 import { useId, useState, type FocusEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { ConfirmButton } from "./Confirm.tsx";
 import type { CopyState } from "./api.ts";
 
 /**
  * What a changed copy shows of its changes (RT3, D138): a mark in the margin by each changed passage, with what it read
- * before; the highlights found again, or kept when their passage was taken out; and the list of changes, with Undo
- * for the last and Undo all.
+ * before; and the highlights found again, or kept when their passage was taken out. Its versions are listed by the
+ * Versions menu (RT6).
  */
 
 /**
@@ -84,8 +83,6 @@ export function TakenOutHighlights({ highlights }: { highlights: { id: number; q
   );
 }
 
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-
 /** How many of a change's lines are listed before the rest are folded away. */
 const LINES_SHOWN = 4;
 
@@ -103,35 +100,5 @@ export function ChangeLines({ lines }: { lines: string[] }) {
         </li>
       )}
     </ul>
-  );
-}
-
-/**
- * The copy's changes, newest first: when, what, and by whom. **Undo** takes back the last; **Undo all** puts back the
- * copy as first read, asked in the page first. The original is never changed.
- */
-export function ChangesList({ changes, busy, onUndo, onUndoAll, onClose }: { changes: CopyState["changes"]; busy: boolean; onUndo: () => void; onUndoAll: () => void; onClose: () => void }) {
-  if (!changes.length) return null;
-  const count = changes.length === 1 ? "the change" : `all ${changes.length} changes`;
-  return (
-    <section className="panel copy-changes-list" aria-label="Changes to your copy">
-      <div className="head-row">
-        <strong>Changes to your copy</strong>
-        <button type="button" className="btn ghost small" onClick={onClose}>Close</button>
-      </div>
-      <ol>
-        {[...changes].reverse().map((c) => (
-          <li key={c.id}>
-            <span className="hint">{when(c.madeAt)} · by the tutor, on your click</span>
-            <ChangeLines lines={c.lines} />
-          </li>
-        ))}
-      </ol>
-      <p className="hint">The original stays as it is.</p>
-      <div className="row-end">
-        <button type="button" className="btn ghost small" disabled={busy} onClick={onUndo}>Undo the last</button>
-        <ConfirmButton className="btn ghost small" disabled={busy} ask={`Undo ${count}, back to the copy as first read?`} yes="Undo all" onConfirm={onUndoAll}>Undo all</ConfirmButton>
-      </div>
-    </section>
   );
 }

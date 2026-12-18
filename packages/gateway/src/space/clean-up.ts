@@ -2,15 +2,15 @@
  * A clean-up asked of the research tutor in the conversation (RT5, D138, DESIGN §13k): "clean up this copy", "tidy
  * this up", "clean section 2". It is a change request like any other (RT3), sent in one call, with fixed words that
  * ask only for what a reading gets wrong: page furniture, split words, broken tables, characters read wrongly, blocks of
- * the wrong kind. Asked in general like this, nothing of the author's is taken out whole. Nothing changes until
- * **Make it** (D135).
+ * the wrong kind. Asked in general like this, nothing of the author's is taken out whole. The tutor makes it at once,
+ * as a version of the copy that Undo takes back (RT6).
  */
 
 /** What a clean-up asks for when the learner names nothing more: how the copy was read, never what the author wrote. */
 export const CLEAN_UP_DEFAULT =
   "Clean up how this copy was read, and nothing else: take out page furniture (running heads and feet, page numbers, a site's menus, buttons and notices), join words split at a line end, rebuild tables that came out as lines, repair characters read wrongly, and give blocks read as the wrong kind their kind (a heading read as a paragraph, a list item read as a paragraph). Leave the author's own text as it is.";
 
-/** The words the shortcut by the copy's line sends to the conversation. */
+/** The words a clean-up of the whole copy is asked with. */
 export const CLEAN_UP_THIS_COPY = "Clean up this copy";
 
 const CLEAN_UP_VERBS = new Set(["clean", "cleanup", "tidy"]);
@@ -43,3 +43,4 @@ function numbersASection(words: string[], i: number): boolean {
   if (before === undefined) return false;
   return NAMES_A_SECTION.has(before) || isNumber(before);
 }
+

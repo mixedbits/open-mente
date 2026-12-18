@@ -289,23 +289,38 @@ async function rtEstimate(where: Locator, what: string): Promise<string> {
 const rtHeads = (copy: string) => copy.split(RT_HEAD).length - 1;
 
 /**
- * After Make it on a clean-up: one that took out the running heads leaves fewer than the 3 there were (the reader may
- * take a moment to show the changed copy). One that proposed nothing about them is the model's choice.
+ * A change asked of the research tutor (RT6): the words typed, the cost row read for them (the tutor turn and the change
+ * as a range), then Ask; the reply and its change line. `whileChanging` runs if the tutor is seen changing the copy.
  */
-async function rtCleanedUp(page: Page, takesHeads: boolean) {
-  if (!takesHeads) return modelMiss("the clean-up didn't take out the running heads repeated at the start of 3 paragraphs");
-  await page.waitForFunction((head) => (document.querySelector(".space-room .reader-body")?.textContent ?? "").split(head).length - 1 < 3, RT_HEAD, { timeout: 15_000 }).catch(() => {});
-  const left = rtHeads(await rtCopy(page));
-  if (left === 3) throw new Error("the clean-up made took out the running heads, yet all 3 are still in the copy");
+async function rtAskChange(page: Page, tutor: Locator, words: string, whileChanging?: () => Promise<void>) {
+  const results = await tutor.locator(".change-result").count();
+  const replies = await tutor.locator(".tutor-reply:not(.live)").count();
+  await tutor.getByRole("textbox", { name: "Your question for the tutor" }).fill(words);
+  // The row shows "≈ …" until the words are read; Ask waits for the cost.
+  await tutor.locator(".tutor-change .ask-cost").waitFor({ timeout: 15_000 });
+  await page.waitForFunction(() => !document.querySelector(".space-tutor .tutor-change .ask-cost")?.textContent?.includes("…"), undefined, { timeout: 15_000 });
+  const cost = await rtEstimate(tutor.locator(".tutor-change"), `"${words}"`);
+  const ask = tutor.getByRole("button", { name: "Ask", exact: true });
+  await ask.click();
+  if (whileChanging) {
+    const changing = tutor.locator(".tutor-reading", { hasText: "Changing your copy" });
+    if (await changing.waitFor({ timeout: 180_000 }).then(() => true, () => false)) await whileChanging();
+  }
+  await page.waitForFunction((n) => !!document.querySelector(".space-tutor .error-text") || (document.querySelectorAll(".space-tutor .tutor-reply:not(.live)").length > n && !document.querySelector(".space-tutor .tutor-reading")), replies, { timeout: 300_000 });
+  if (await tutor.locator(".error-text").count()) throw new Error(`asking the tutor "${words}" failed: ${await tutor.locator(".error-text").innerText()}`);
+  const made = (await tutor.locator(".change-result").count()) > results;
+  const result = tutor.locator(".change-result").last();
+  const said = made ? await result.innerText() : await tutor.locator(".tutor-reply").last().innerText();
+  return { made: made && (await result.getByRole("button", { name: "Undo" }).count()) > 0, result, cost, said: said.replace(/\s+/g, " ").trim().slice(0, 200) };
 }
 
 /** The copy's text as the reader shows it now. */
 const rtCopy = (page: Page) => page.locator(".space-room .reader-body").innerText();
 
 /**
- * RT1–RT4 on a space made from a pasted copy with fixable problems: the tutor reads it whole; a split word fixed from a
- * selection and undone; "keep only the English" asked in chat, proposed and made, marked in the margin and listed;
- * the whole copy cleaned up; then Undo all puts the copy back as first read.
+ * RT1–RT6 on a space made from a pasted copy with fixable problems: the tutor reads it whole; a split word joined when
+ * asked and undone from the conversation; "keep only the English" asked and made at once, marked in the margin; the
+ * whole copy cleaned up when asked; then restoring the first version puts the copy back as first read.
  */
 async function rtResearchText(page: Page) {
   const title = "Sleep notes, scanned";
@@ -332,55 +347,30 @@ async function rtResearchText(page: Page) {
   await shot(page, "rt-reads-whole");
   log(`RT1: the tutor panel says: ${(await tutor.locator(".copy-reads").innerText()).trim()}`);
 
-  // RT2: Fix the text on a selection (the paragraph with the split word); Make it, then Undo.
-  const split = room.locator(".reader-body p", { hasText: RT_SPLIT });
-  await split.scrollIntoViewIfNeeded();
-  await split.click({ clickCount: 3 });
-  const fixButton = page.locator(".ask-selection").getByRole("button", { name: /^Fix the text/ });
-  const fixCost = await rtEstimate(fixButton, "Fix the text");
-  await fixButton.click();
-  const fix = page.getByRole("dialog", { name: "Fix the text" });
-  await fix.locator("textarea").fill("A word is split by a line-end hyphen.");
-  const proposeFix = fix.getByRole("button", { name: /^Propose a fix/ });
-  const proposeCost = await rtEstimate(proposeFix, "Propose a fix");
-  await proposeFix.click();
-  await fix.locator(".fix-proposal").or(fix.locator(".error-text")).first().waitFor({ timeout: 180_000 });
-  if (await fix.locator(".error-text").count()) throw new Error(`Fix the text failed: ${await fix.locator(".error-text").innerText()}`);
-  if (!(await fix.locator(".fix-compare").count())) {
-    modelMiss(`Fix the text proposed no change to the split word: ${(await fix.innerText()).replace(/\s+/g, " ").slice(0, 200)}`);
-    await fix.getByRole("button", { name: /^(Close|Not now)$/ }).click();
-  } else {
-    await shot(page, "rt-fix-proposal");
-    await fix.getByRole("button", { name: "Make it" }).click();
-    const toast = page.locator(".toast", { hasText: "Your copy is changed" });
-    await toast.waitFor({ timeout: 15_000 });
-    if ((await rtCopy(page)).includes(RT_SPLIT)) throw new Error(`the split word is still split after Make it: ${await split.innerText()}`);
-    // The word as joined: the model's choice of what to write, not checked by the app beyond taking out the hyphen.
-    if (!(await rtCopy(page)).includes("example")) modelMiss(`the split word wasn't joined into "example": ${await split.innerText()}`);
-    await room.locator(".copy-changes", { hasText: "1 change made to it" }).waitFor({ timeout: 10_000 });
-    await shot(page, "rt-fixed");
-    await toast.getByRole("button", { name: "Undo" }).click();
-    await room.locator(".copy-changes").waitFor({ state: "detached", timeout: 15_000 });
-    if (!(await rtCopy(page)).includes(RT_SPLIT)) throw new Error("Undo didn't put the split word back");
-    log(`RT2: Fix the text (${fixCost}; proposing ${proposeCost}) joined the split word; made, then undone`);
-  }
-
-  // RT3: a change asked for in chat: Propose this change (with its estimate), the proposal, Make it; marked and listed.
+  // RT2–RT6: changes are asked of the tutor, which makes the reasonable ones at once; the conversation shows each in a
+  // line with Undo and Versions.
   const box = tutor.getByRole("textbox", { name: "Your question for the tutor" });
-  await box.fill("keep only the English");
-  const offer = tutor.locator(".tutor-change").getByRole("button", { name: /^Propose this change/ });
-  await offer.waitFor({ timeout: 15_000 });
-  const changeCost = await rtEstimate(offer, "Propose this change");
-  await offer.click();
-  const proposal = tutor.locator(".change-proposal");
-  await proposal.locator(".fix-proposal").or(tutor.locator(".error-text")).first().waitFor({ timeout: 300_000 });
-  if (await tutor.locator(".error-text").count()) throw new Error(`Propose this change failed: ${await tutor.locator(".error-text").innerText()}`);
-  await proposal.scrollIntoViewIfNeeded();
-  await shot(page, "rt-chat-proposal");
-  if (!(await proposal.getByRole("button", { name: "Make it" }).count())) {
-    modelMiss(`asked to keep only the English, the tutor proposed no change: ${(await proposal.innerText()).replace(/\s+/g, " ").slice(0, 200)}`);
+
+  // The split word, joined; then Undo from the conversation.
+  const joined = await rtAskChange(page, tutor, "join the word split by a line-end hyphen");
+  if (!joined.made) {
+    modelMiss(`asked to join the split word, the tutor changed nothing: ${joined.said}`);
   } else {
-    await proposal.getByRole("button", { name: "Make it" }).click();
+    if ((await rtCopy(page)).includes(RT_SPLIT)) throw new Error("the split word is still split after the tutor joined it");
+    // The word as joined: the model's choice of what to write, not checked by the app beyond taking out the hyphen.
+    if (!(await rtCopy(page)).includes("example")) modelMiss(`the split word wasn't joined into "example"`);
+    await shot(page, "rt-fixed");
+    await joined.result.getByRole("button", { name: "Undo" }).click();
+    await joined.result.locator("strong", { hasText: /^Undone:/ }).waitFor({ timeout: 15_000 });
+    await page.waitForFunction((split) => (document.querySelector(".space-room .reader-body")?.textContent ?? "").includes(split), RT_SPLIT, { timeout: 15_000 });
+  }
+  log(`RT2: "join the split word" (${joined.cost}): ${joined.said}`);
+
+  // "keep only the English": made, and marked in the margin.
+  const english = await rtAskChange(page, tutor, "keep only the English");
+  if (!english.made) {
+    modelMiss(`asked to keep only the English, the tutor changed nothing: ${english.said}`);
+  } else {
     const mark = room.locator(".reader-body .change-mark").first();
     await mark.waitFor({ timeout: 15_000 });
     if ((await rtCopy(page)).includes(RT_ARABIC)) throw new Error("the Arabic sentence is still in the copy after keeping only the English");
@@ -389,60 +379,37 @@ async function rtResearchText(page: Page) {
     await page.locator(".change-mark-tip").waitFor({ timeout: 5_000 });
     await shot(page, "rt-margin-mark");
     await mark.blur();
-    await room.locator(".copy-changes").getByRole("button", { name: "See them" }).click();
-    const list = room.getByRole("region", { name: "Changes to your copy" });
-    await list.waitFor({ timeout: 5_000 });
-    await list.scrollIntoViewIfNeeded();
-    await shot(page, "rt-changes-list");
-    log(`RT3: "keep only the English" (${changeCost}) proposed and made: ${await room.locator(".reader-body .change-mark").count()} margin mark(s); listed: ${(await list.innerText()).replace(/\s+/g, " ").slice(0, 160)}`);
-    await list.getByRole("button", { name: "Close" }).click();
   }
+  log(`RT3: "keep only the English" (${english.cost}): ${english.said}; ${await room.locator(".reader-body .change-mark").count()} margin mark(s)`);
 
-  // RT5: Clean up this copy, with its estimate, asks the tutor: it reads the whole copy in one call, with Stop in the
-  // box, then proposes the clean-up in the conversation, with Make it.
-  const line = room.locator(".copy-clean-up");
-  const lineCost = await rtEstimate(line, "Clean up this copy");
-  await line.getByRole("button", { name: "Clean up this copy" }).click();
-  const cleanUp = tutor.locator(".change-proposal");
-  await cleanUp.locator(".tutor-reading").or(cleanUp.locator(".fix-proposal")).first().waitFor({ timeout: 15_000 });
-  if (await cleanUp.locator(".tutor-reading").count()) {
-    if (!(await tutor.getByRole("button", { name: "Stop the reply" }).count())) throw new Error("the tutor reads the copy for a clean-up with no Stop");
+  // A clean-up of the whole copy, asked of the tutor: read in one call, with Stop in the box while it changes the copy.
+  const heads0 = rtHeads(await rtCopy(page));
+  const cleanUp = await rtAskChange(page, tutor, "Clean up this copy", async () => {
+    if (!(await tutor.getByRole("button", { name: "Stop the reply" }).count())) throw new Error("the tutor changes the copy with no Stop");
     await shot(page, "rt-clean-up");
-  }
-  await cleanUp.locator(".fix-proposal").or(tutor.locator(".error-text")).first().waitFor({ timeout: 300_000 });
-  if (await tutor.locator(".error-text").count()) throw new Error(`the clean-up failed: ${await tutor.locator(".error-text").innerText()}`);
-  await cleanUp.scrollIntoViewIfNeeded();
-  await shot(page, "rt-clean-up-proposal");
-  const said = (await cleanUp.innerText()).replace(/\s+/g, " ").trim().slice(0, 200);
-  if (!(await cleanUp.getByRole("button", { name: "Make it" }).count())) {
-    modelMiss(`the clean-up found nothing to change in a copy with running heads: ${said}`);
-    await cleanUp.getByRole("button", { name: "Close" }).click();
-  } else {
-    // What it takes out, by the proposal's own lines (its before and after show the heads either way).
-    const takesHeads = (await cleanUp.locator(".fix-lines li", { hasText: RT_HEAD }).count()) > 0;
-    await cleanUp.getByRole("button", { name: "Make it" }).click();
-    await cleanUp.waitFor({ state: "detached", timeout: 15_000 });
-    await rtCleanedUp(page, takesHeads);
-  }
-  log(`RT5: Clean up this copy (${lineCost}), asked of the tutor: ${said}`);
+  });
+  if (!cleanUp.made) modelMiss(`the clean-up changed nothing in a copy with running heads: ${cleanUp.said}`);
+  else if (heads0 > 0 && !(await page.waitForFunction(([head, n]) => (document.querySelector(".space-room .reader-body")?.textContent ?? "").split(head as string).length - 1 < (n as number), [RT_HEAD, heads0] as const, { timeout: 15_000 }).then(() => true, () => false))) modelMiss("the clean-up didn't take out the running heads repeated at the start of 3 paragraphs");
+  await cleanUp.result.scrollIntoViewIfNeeded();
+  await shot(page, "rt-clean-up-made");
+  log(`RT5: Clean up this copy (${cleanUp.cost}), asked of the tutor: ${cleanUp.said}`);
 
-  // Undo all, asked in the page: the copy is back as first read.
-  const changes = room.locator(".copy-changes");
-  if (await changes.count()) {
-    await changes.getByRole("button", { name: "See them" }).click();
-    const list = room.getByRole("region", { name: "Changes to your copy" });
-    await list.getByRole("button", { name: "Undo all" }).click();
-    const confirm = list.getByRole("alertdialog");
-    await confirm.waitFor({ timeout: 5_000 });
-    await shot(page, "rt-undo-all");
-    await confirm.getByRole("button", { name: "Undo all" }).click();
-    await changes.waitFor({ state: "detached", timeout: 15_000 });
+  // The copy's versions, from the change line: restoring the first puts the copy back as first read, as a new version.
+  const versions = room.locator(".versions");
+  if (cleanUp.made || english.made) {
+    await (cleanUp.made ? cleanUp : english).result.getByRole("button", { name: "Versions" }).click();
+    const menu = room.getByRole("region", { name: "Versions of your copy" });
+    await menu.waitFor({ timeout: 5_000 });
+    await shot(page, "rt-versions");
+    const first = menu.locator("li", { hasText: "Saved from the page" }).or(menu.locator("li", { hasText: "Text you pasted" })).first();
+    await first.getByRole("button", { name: "Restore" }).click();
+    await page.waitForFunction((arabic) => (document.querySelector(".space-room .reader-body")?.textContent ?? "").includes(arabic), RT_ARABIC, { timeout: 15_000 });
   }
   const back = await rtCopy(page);
   const heads = rtHeads(back);
-  if (!back.includes(RT_ARABIC) || !back.includes(RT_SPLIT) || heads !== 3) throw new Error(`after Undo all the copy isn't as first read: Arabic ${back.includes(RT_ARABIC)}, split word ${back.includes(RT_SPLIT)}, running heads ${heads}`);
-  if (await room.locator(".reader-body .change-mark").count()) throw new Error("margin marks are left after Undo all");
-  log("RT: Undo all, confirmed in the page, put the copy back as first read");
+  if (!back.includes(RT_ARABIC) || !back.includes(RT_SPLIT) || heads !== 3) throw new Error(`after restoring the first version the copy isn't as first read: Arabic ${back.includes(RT_ARABIC)}, split word ${back.includes(RT_SPLIT)}, running heads ${heads}`);
+  log(`RT6: the first version restored from ${(await versions.getByRole("button").first().innerText()).trim()}: the copy is back as first read`);
+  await box.fill("");
   await settings({ monthlyBudgetUsd: budget });
   await page.setViewportSize(window0);
 }
