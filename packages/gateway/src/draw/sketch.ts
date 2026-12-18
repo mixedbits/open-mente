@@ -1,4 +1,4 @@
-import { read, type RenderOptions, SKETCH_HELP, still } from "@openmente/sketch";
+import { hasDrawing, read, type RenderOptions, SKETCH_HELP, still } from "@openmente/sketch";
 import type { Drawn } from "./drawings.ts";
 
 /**
@@ -100,7 +100,7 @@ function sizeOf(svg: string): { width: number; height: number } {
  */
 export function sketchIn(block: string, options: RenderOptions = {}): Drawn | null {
   const scene = read(block);
-  if (scene.items.length === 0) return null;
+  if (!hasDrawing(scene)) return null;
   const { svg, words } = still(scene, options);
   return { svg, ...sizeOf(svg), alt: words || "A sketch." };
 }

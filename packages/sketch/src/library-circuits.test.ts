@@ -1,42 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { CIRCUIT_PARTS, PARALLEL_CIRCUIT, SERIES_CIRCUIT } from "./gallery.ts";
 import { centreOf, distance, drawn, linksOf } from "./gallery.test-helper.ts";
 import type { Pt, Scene } from "./types.ts";
 
 /** The circuits library's gallery: parts with two ends, wired with links through corners and junctions. */
-
-const SERIES = `use circuits
-title: A series circuit
-bat = battery "6 V" at (110, 120)
-sw = switch "S" at (50, 30)
-l = lamp "Lamp" at (110, 30)
-r = resistor "R" at (170, 30)
-c1 = corner at (10, 30); c2 = corner at (10, 120)
-c3 = corner at (210, 30); c4 = corner at (210, 120)
-bat.a -- c2 -- c1 -- sw.a
-sw.b -- l.a; l.b -- r.a
-r.b -- c3 -- c4 -- bat.b
-step: Close the switch: a current flows
-flow bat.b -> c4 -> c3`;
-
-const PARALLEL = `use circuits
-title: Two lamps in parallel
-l1 = lamp "L1" at (110, 30)
-l2 = lamp "L2" at (110, 75)
-bat = cell1 "" at (110, 130)
-am = ammeter "" at (40, 130)
-c1 = corner at (60, 30); j1 = junction at (60, 75); c2 = corner at (10, 130)
-c3 = corner at (160, 30); j2 = junction at (160, 75); c4 = corner at (160, 130)
-c5 = corner at (10, 75)
-l1.a -- c1 -- j1 -- l2.a
-l1.b -- c3 -- j2 -- l2.b
-j2 -- c4 -- bat.b
-bat.a -- am.b
-am.a -- c2 -- c5 -- j1`;
-
-const PARTS = `use circuits
-title: The parts
-r = resistor "R"; c = capacitor "C"; i = inductor "L"; d = diode "D"; v = voltmeter "V"; g = ground
-row r c i d v g gap 14 at (160, 30)`;
 
 /** Where a wire's end is: the centre of the end, corner or junction it names. */
 function endAt(scene: Scene, name: string): Pt {
@@ -60,7 +27,7 @@ function wiresAt(scene: Scene, name: string): number {
 
 describe("the circuits library's gallery", () => {
   it("a series circuit: one loop through the battery, switch, lamp and resistor, every wire on its ends", () => {
-    const { scene } = drawn(SERIES);
+    const { scene } = drawn(SERIES_CIRCUIT);
     expectWiresJoined(scene);
     expect(linksOf(scene).length).toBe(8);
     for (const end of ["bat.a", "bat.b", "sw.a", "sw.b", "l.a", "l.b", "r.a", "r.b"]) expect(wiresAt(scene, end)).toBe(1);
@@ -78,7 +45,7 @@ describe("the circuits library's gallery", () => {
   });
 
   it("a parallel circuit: two branches between two junctions, three wires at each", () => {
-    const { scene } = drawn(PARALLEL);
+    const { scene } = drawn(PARALLEL_CIRCUIT);
     expectWiresJoined(scene);
     expect(wiresAt(scene, "j1")).toBe(3);
     expect(wiresAt(scene, "j2")).toBe(3);
@@ -87,7 +54,7 @@ describe("the circuits library's gallery", () => {
   });
 
   it("each part has its two ends and its symbol", () => {
-    const { scene, svg } = drawn(PARTS);
+    const { scene, svg } = drawn(CIRCUIT_PARTS);
     for (const part of ["r", "c", "i", "d", "v"]) {
       const [a, b] = [centreOf(scene, `${part}.a`), centreOf(scene, `${part}.b`)];
       expect(b[0] - a[0]).toBeCloseTo(40);

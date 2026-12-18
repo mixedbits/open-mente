@@ -1,0 +1,11 @@
+title: A request
+alt: A user calls the API, which reads the database.
+user = circle "User"
+api = rect "Orders API" fill blue
+db = rect "Database" round
+row user api db gap 30
+user -> api "HTTPS"
+api -> db
+step: The request travels
+flow user -> api -> db
+highlight db

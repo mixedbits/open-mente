@@ -21,3 +21,9 @@ export type { Problem, Scene } from "./types.ts";
 export function read(text: string): Scene {
   return layout(parse(text));
 }
+
+/** Whether a scene has anything to draw: flat shapes, or solids (a 3D sketch has no flat items). */
+export function hasDrawing(scene: Scene): boolean {
+  const solids = scene.three?.solids.length ?? 0;
+  return scene.items.length > 0 || solids > 0;
+}

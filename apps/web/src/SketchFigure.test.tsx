@@ -65,6 +65,13 @@ describe("a sketch block in the text (SK2)", () => {
     expect(html).not.toContain("<svg");
   });
 
+  it("draws a sketch of solids only (it has no flat shapes)", () => {
+    const html = shown('title: A cube\nview 3d\nbox 20 "Cube"');
+    expect(html).not.toContain(SKETCH_FAILED.replace("'", "&#x27;"));
+    expect(html).toContain('<figure class="sketch">');
+    expect(html).toContain("<polygon");
+  });
+
   it("puts nothing a writer typed into the page as markup", () => {
     const hostile = [
       "title: x</title><script>alert(1)</script>",
@@ -115,6 +122,11 @@ describe("a kept reply's sketch (SK2)", () => {
     const image = doc.content[1]!.attrs!;
     expect(image.src.startsWith("data:image/svg+xml;charset=utf-8,%3Csvg")).toBe(true);
     expect(image.alt).toContain("Sun");
+  });
+
+  it("keeps a sketch of solids only as its picture", () => {
+    const doc = textToDoc("```sketch\nview 3d\nbox 20\n```") as { content: { type: string }[] };
+    expect(doc.content.map((n) => n.type)).toEqual(["image"]);
   });
 
   it("is kept from a research tutor's reply as its picture, after the reply's sentences", () => {

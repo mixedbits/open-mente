@@ -1,4 +1,4 @@
-import { read, still } from "@openmente/sketch";
+import { hasDrawing, read, still } from "@openmente/sketch";
 import { mathParts } from "../inlineMath.ts";
 import { call, sendAs } from "./http.ts";
 
@@ -61,7 +61,7 @@ export type NoteInput = Partial<Pick<Note, "title" | "doc" | "tutorReads" | "not
  */
 function sketchImage(block: string): Record<string, unknown> | null {
   const scene = read(block);
-  if (scene.items.length === 0) return null;
+  if (!hasDrawing(scene)) return null;
   const { svg, words } = still(scene);
   return { type: "image", attrs: { src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, alt: words } };
 }

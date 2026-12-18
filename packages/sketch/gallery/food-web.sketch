@@ -1,0 +1,10 @@
+use biology
+title: A food web
+g = producer "Grass"
+r = consumer "Rabbit"
+h = consumer "Grasshopper"
+b = consumer "Bird"
+f = consumer "Fox"
+d = decomposer "Fungi"
+g -> r; g -> h; h -> b; r -> f; b -> f; f -> d
+layout graph down

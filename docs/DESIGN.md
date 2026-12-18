@@ -1768,6 +1768,10 @@ until then, whatever its step.
 **Pure where it can be:** `read` and `still` need no page, so the gateway can keep the still SVG and its words for
 the phone, paper and saved replies; `mount` takes an element and needs no framework.
 
+**For other agents** (SK7): the package's README and a gallery of sketches beside their pictures
+(`packages/sketch/gallery/`, written by a script from the sketches the tests draw); an agent with a shell runs
+`sketch help` for the language and `sketch draw` for a still SVG. Offering them over MCP waits for SB3.
+
 **Limits:** 20,000 characters, 400 lines, 2,000 statements (a repeat's pass counts), 20,000 name look-ups (a `cell*` costs one per shape), 300 shapes, 60 motions, 30
 seconds of motion a step, 20 steps, repeats of 100, definitions 4 deep. A line that can't be read is left out with a
 note; the rest is drawn.

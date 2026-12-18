@@ -1,0 +1,4 @@
+use circuits
+title: The parts
+r = resistor "R"; c = capacitor "C"; i = inductor "L"; d = diode "D"; v = voltmeter "V"; g = ground
+row r c i d v g gap 14 at (160, 30)

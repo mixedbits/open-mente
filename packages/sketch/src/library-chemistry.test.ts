@@ -1,39 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { BONDS, EQUATIONS, MOLECULE_SHAPES } from "./gallery.ts";
 import { distance, drawn, partsOf } from "./gallery.test-helper.ts";
 import { textWidth } from "./geometry.ts";
 import type { Item, Pt, Scene } from "./types.ts";
 
 /** The chemistry library's gallery: molecules from atoms and bonds, the VSEPR shapes, and equations. */
-
-const SHAPES = `use chemistry
-title: Water and methane
-w = bent "O" "H" at (40, 50)
-m = tetrahedral "C" "H" at (140, 60)
-a = pyramidal "N" "H" at (240, 50)
-row w m a gap 40`;
-
-const BONDS = `use chemistry
-title: Double and triple bonds, and a ring
-let $c = (60, 40)
-let $o1 = (20, 40)
-let $o2 = (100, 40)
-atom "O" at $o1; atom "C" at $c; atom "O" at $o2
-double $o1 $c; double $c $o2
-let $n1 = (160, 40)
-let $n2 = (200, 40)
-atom "N" at $n1; atom "N" at $n2; triple $n1 $n2
-b = benzene at (260, 40)`;
-
-const EQUATIONS = `use chemistry
-title: Two reactions
-r = text "2 H₂ + O₂"
-y = yields "spark"
-p = text "2 H₂O"
-row r y p at (100, 30)
-n = text "N₂ + 3 H₂"
-e = equilibrium ""
-h = text "2 NH₃"
-row n e h at (100, 70)`;
 
 /** Each atom of a molecule: its element and where its centre is. */
 function atomsOf(scene: Scene, molecule: string): { el: string; at: Pt }[] {
@@ -63,7 +34,7 @@ function kindsOf(parts: Item[]): string[] {
 
 describe("the chemistry library's gallery", () => {
   it("water is bent at 104.5°, with two lone pairs; methane has four bonds, one wedged and one hashed", () => {
-    const { scene } = drawn(SHAPES);
+    const { scene } = drawn(MOLECULE_SHAPES);
     const water = atomsOf(scene, "w");
     const o = water.find((a) => a.el === "O")!;
     const [h1, h2] = water.filter((a) => a.el === "H");

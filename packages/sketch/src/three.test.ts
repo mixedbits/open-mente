@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { STEPPED_BLOCK } from "./gallery.ts";
 import { read, SKETCH_HELP, still } from "./index.ts";
 import { LIMITS_3D, type Solid, type Three, type Vec3 } from "./three.ts";
 import { LIGHT } from "./render.ts";
@@ -77,10 +78,8 @@ mesh (0, 0, 0) (10, 0, 0) (0, 10, 0) (0, 0, 10) faces (0, 2, 1) (0, 1, 3) (0, 3,
 
 describe("views like a technical drawing", () => {
   // A tall block in front of a low one: from the front, the low block's top edge is hidden.
-  const STEPPED = "views front top right\nbox 40 10 20 at (0, -5, 10)\nbox 40 10 10 at (0, 5, 5)";
-
   it("dashes the edge hidden behind the front of a stepped block", () => {
-    const three = threeOf(STEPPED);
+    const three = threeOf(STEPPED_BLOCK);
     const front = viewSegments(three, { yaw: 0, pitch: 0 });
     const hidden = front.filter((s) => s.hidden);
     expect(hidden.length).toBeGreaterThan(0);
@@ -95,7 +94,7 @@ describe("views like a technical drawing", () => {
   });
 
   it("lays the views out with their names, hidden lines dashed", () => {
-    const { svg } = still(read(STEPPED));
+    const { svg } = still(read(STEPPED_BLOCK));
     for (const name of ["Front", "Top", "Right"]) expect(svg).toContain(`>${name}</text>`);
     const front = /<g data-view="front">(.*?)<\/g>/.exec(svg)![1]!;
     expect(front).toContain('stroke-dasharray="4 3"');
