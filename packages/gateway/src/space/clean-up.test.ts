@@ -16,6 +16,7 @@ import { Store } from "../state/store.ts";
 import { REQUEST_SYSTEM, REQUEST_WORDS, type ChatProposal } from "./change-request.ts";
 import { CLEAN_UP_CALLS, CLEAN_UP_DEFAULT, CleanUps, cleanUpsOf, COPY_CHANGED, KEPT_MS, READY_OUTDATED } from "./clean-up.ts";
 import { tokensOf } from "./copy.ts";
+import { FIX_SYSTEM } from "./fix-text.ts";
 
 // The whole copy cleaned up, and a new copy (RT4, D138): a clean-up runs in the background, part by part, and proposes
 // its changes together, made on a click; a new copy is offered the old copy's changes that still fit.
@@ -361,9 +362,10 @@ describe("Clean up this copy (RT4)", () => {
     expect(asked.authorText).toEqual(["It also helps mood."]);
   });
 
-  it("isn't inflated by the tutor's own questions in its estimate", async () => {
+  it("isn't inflated by the tutor's own questions in its estimate, nor is Fix the text's", async () => {
     const { sourceId } = await space();
-    const before = { cleanUp: (await changesOf(sourceId)).cleanUp.offer.estimate, request: await requestOfferFor(sourceId, "keep only the English") };
+    const first = await changesOf(sourceId);
+    const before = { cleanUp: first.cleanUp.offer.estimate, fix: first.fix.estimate, request: await requestOfferFor(sourceId, "keep only the English") };
     // The tutor's questions carry the whole copy, cached: many of them, large.
     for (let i = 0; i < 6; i++) {
       store.db.run(
@@ -371,7 +373,11 @@ describe("Clean up this copy (RT4)", () => {
         new Date().toISOString(),
       );
     }
-    expect((await changesOf(sourceId)).cleanUp.offer.estimate).toEqual(before.cleanUp);
+    const after = await changesOf(sourceId);
+    expect(after.cleanUp.offer.estimate).toEqual(before.cleanUp);
+    // Fix the text too: priced from its own prompt, the instructions with a selection at its longest.
+    expect(after.fix.estimate).toEqual(before.fix);
+    expect(before.fix.tokens[0]).toBeGreaterThan(tokensOf(FIX_SYSTEM));
     expect(await requestOfferFor(sourceId, "keep only the English")).toEqual(before.request);
     // Each part is priced from its own prompt: the instructions, its blocks and the request.
     expect(before.cleanUp.tokens[0]).toBeGreaterThan(tokensOf(REQUEST_SYSTEM));

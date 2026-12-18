@@ -136,7 +136,7 @@ export async function proposeFix(deps: LlmDeps, store: Store, goal: Goal, source
   const snapshot = getSnapshot(store, sourceId);
   if (!snapshot) throw new StateError("not_found", "This resource has no saved copy.");
   const user = fixRequest(goal, snapshot.title, snapshot.blocks, request);
-  const { value } = await jsonCall(deps, "tutor", "tutor", FIX_SYSTEM, user, ReplySchema, { maxTokens: 6000 });
+  const { value } = await jsonCall(deps, "tutor", "copy_changes", FIX_SYSTEM, user, ReplySchema, { maxTokens: 6000 });
   const { ops, unread } = readProposal(request, value.ops);
   const tried = tryChange(snapshot.blocks, ops);
   const made = tried.outcomes.filter((o) => o.refused === null).map((o) => o.op);

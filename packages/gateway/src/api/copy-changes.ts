@@ -10,7 +10,8 @@ import { getSource } from "../library/library.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { CHANGE_OPS, proposeRequested, REQUEST_BATCHES, REQUEST_WORDS, requestCalls } from "../space/change-request.ts";
 import { CLEAN_UP_CALLS, CLEAN_UP_TOO_LONG, cleanUpCalls, cleanUpsOf, copyNow, proposeCleanUp } from "../space/clean-up.ts";
-import { FIX_CHARS, FIX_PROBLEM_CHARS, proposeFix } from "../space/fix-text.ts";
+import { FIX_CHARS, FIX_PROBLEM_CHARS, FIX_SYSTEM, proposeFix } from "../space/fix-text.ts";
+import { tokensOf } from "../space/copy.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { estimateCalls } from "../usage/estimate.ts";
 import { quickEstimate } from "../usage/features.ts";
@@ -240,15 +241,19 @@ function failureText(err: unknown): string {
   return "The clean-up failed.";
 }
 
-/** What **Fix the text** would cost with the tutor's model (null when there is none): one call, once more if its reply can't be used. */
+/**
+ * What **Fix the text** would cost with the tutor's model (null when there is none): one call, once more if its reply
+ * can't be used, as a change to the copy (not a tutor question). Priced from its own prompt, for the longest selection
+ * and what is wrong said at its longest, and a reply that gives much of the selection back (a table's cells).
+ */
 async function fixOffer(deps: CopyChangesDeps, home: string, store: Store) {
   const config = await loadConfig(home);
   const model = chainFor(config, "tutor")[0];
   if (!model) return null;
   const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
-  // As for the longest selection there may be, and a reply that gives much of it back (a table's cells).
-  const extra = Math.ceil(FIX_CHARS / 4);
-  const estimate = await quickEstimate(() => estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 2], extraInput: extra, extraOutput: extra }]));
+  const selection = Math.ceil(FIX_CHARS / 4);
+  const prompt = tokensOf(FIX_SYSTEM) + selection + Math.ceil(FIX_PROBLEM_CHARS / 4);
+  const estimate = await quickEstimate(() => estimateCalls(ctx, [{ purpose: "copy_changes", calls: [1, 2], wholeInput: prompt, extraOutput: selection }]));
   return { estimate, model };
 }
 
