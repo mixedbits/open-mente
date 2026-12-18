@@ -13,6 +13,7 @@ import { reportProblem } from "./session-report.ts";
 import { answerStudent, appealTeach, simplify, teach } from "./session-teach.ts";
 import { sessionView } from "./session-view.ts";
 import { readVersion, restoreVersion } from "./session-versions.ts";
+import { lessonConversation, sendTurnEvents, tutorTurnsFor } from "./tutor-turns.ts";
 
 export type { SessionDeps } from "./session-context.ts";
 export { checkStudyable, whyNotStudyable } from "./session-goal.ts";
@@ -43,13 +44,15 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
   const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|teach-simplify|ask|report|restore|more-checks|complete)$/.exec(path);
   const finishedRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)$/.exec(path);
   const versionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/versions\/(\d{1,4})$/.exec(path);
-  if (!goalRoute && !sessionRoute && !finishedRoute && !versionRoute) return false;
+  const turnRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/ask\/(turn|stop|turns\/(\d+))$/.exec(path);
+  if (!goalRoute && !sessionRoute && !finishedRoute && !versionRoute && !turnRoute) return false;
   const store = deps.store;
   const preparer = deps.preparer;
   if (!store || !preparer) throw new HttpError(503, "state_unavailable", "Lessons aren't available.");
   const ctx: SessionContext = { deps, store, preparer, home: deps.home ?? openmenteHome(), req, res };
   const method = req.method ?? "GET";
 
+  if (turnRoute) return tutorTurnRoutes(ctx, turnRoute[1]!, turnRoute[2]!, method);
   if (versionRoute) {
     if (method !== "GET") return false;
     let s: SessionRow;
@@ -68,6 +71,35 @@ export async function handleSession(deps: SessionDeps, req: IncomingMessage, res
   }
   if (goalRoute) return goalRoutes(ctx, goalRoute[1]!, goalRoute[2]!, method);
   return lessonRoutes(ctx, sessionRoute![1]!, sessionRoute![2]!, method);
+}
+
+/**
+ * The lesson tutor's turns, the gateway's (JB1): `GET …/ask/turn` (the one under way, or the last that failed),
+ * `GET …/ask/turns/:id` (its events so far and the rest, as server-sent events), `POST …/ask/stop` (Stop: the turn
+ * under way and any waiting are stopped, and nothing of them is kept).
+ */
+async function tutorTurnRoutes(ctx: SessionContext, sessionId: string, route: string, method: string): Promise<boolean> {
+  try {
+    ctx.store.session(sessionId);
+  } catch (err) {
+    toHttp(err);
+  }
+  const turns = tutorTurnsFor(ctx.store);
+  const conversation = lessonConversation(sessionId);
+  if (route === "turn" && method === "GET") {
+    sendJson(ctx.res, 200, { turn: turns.current(conversation) });
+    return true;
+  }
+  if (route === "stop" && method === "POST") {
+    sendJson(ctx.res, 200, { stopped: turns.stop(conversation) });
+    return true;
+  }
+  if (route.startsWith("turns/") && method === "GET") {
+    const id = Number(route.slice("turns/".length));
+    await sendTurnEvents(ctx.res, turns, turns.find(conversation, id), turns.endOf(conversation, id));
+    return true;
+  }
+  return false;
 }
 
 /** GET /api/sessions/:id — a finished lesson, read again as it was taken (LS1): nothing is written or asked of a model. */

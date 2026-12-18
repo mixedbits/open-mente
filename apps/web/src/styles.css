@@ -208,6 +208,8 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13.5px; font-weight: 600; }
 .stop-reply { min-width: 40px; }
 .stop-reply svg { fill: currentColor; width: 12px; height: 12px; }
 .tutor-stopped { margin: 0; font-style: italic; }
+/* A tutor's turn that failed (JB1): what, why, what it spent, and a way to try again. */
+.turn-failed { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 6px 0; color: var(--err); font-size: 14px; overflow-wrap: anywhere; }
 details.advanced summary { cursor: pointer; font-size: 13px; color: var(--muted); width: fit-content; }
 details.advanced[open] summary { margin-bottom: 10px; }
 
@@ -247,6 +249,8 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .nav button:hover { background: var(--line); }
 .nav button.active { background: var(--surface); box-shadow: var(--shadow); font-weight: 600; }
 .nav .nav-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The tutor is still at work on this goal (JB1): a change to its copy or lesson, or a reply, goes on while away. */
+.nav .nav-busy { font-size: 12px; font-weight: 400; color: var(--muted); }
 /* What an element's title says, drawn by the page while the pointer rests on it (tips.ts). */
 .tip { position: fixed; z-index: 1000; max-width: 340px; padding: 6px 9px; border-radius: 7px; background: var(--fg); color: var(--bg); font-size: 12.5px; font-weight: 400; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); }
 .mini-bar { height: 3px; border-radius: 3px; background: var(--line-strong); overflow: hidden; }

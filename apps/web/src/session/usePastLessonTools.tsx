@@ -16,6 +16,7 @@ import { SelectionButtons } from "./SelectionButtons.tsx";
 import { useGoalNotes } from "./useGoalNotes.ts";
 import { useHighlight, type Picked } from "./useHighlight.ts";
 import { useSidePanels } from "./useSidePanels.ts";
+import { lessonRejoin } from "./lessonRejoin.ts";
 
 /** The tools of a finished lesson read again, and where its text is (for its marks). */
 interface PastLessonTools {
@@ -156,9 +157,10 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
           await api.askTutor(session.id, q, onDelta, o.signal, false, o.onChecking, o.quote, o.problem, o.graph, (change, next) => {
             made = change;
             onLessonChanged(next);
-          }, o.onChanging);
+          }, o.onChanging, o.onQueued);
           return made;
         }}
+        rejoin={lessonRejoin(session.id, onLessonChanged)}
         reread={async () => (await api.getPastLesson(session.id)).session.messages}
         estimate={costs?.lessonTutor}
         renderChange={versions.changeLine}

@@ -5,6 +5,7 @@ import type { SessionSource } from "./library.ts";
 import type { PracticeItem } from "./practice.ts";
 import type { TeachState } from "./teach.ts";
 import type { UsageTotals } from "./usage.ts";
+import { followTurn, stopOnAbort, type TurnEnd, type TutorTurnView } from "./turns.ts";
 
 // ---------- study sessions (M5) ----------
 
@@ -270,25 +271,57 @@ export async function askTutor(
   onChange?: (change: LessonChangeMade, session: SessionView) => void,
   /** The words have stopped and the change is being made (proved, its figures checked). */
   onChanging?: () => void,
+  /** The tutor is still on an earlier question: this one waits for it (JB1). */
+  onQueued?: () => void,
 ): Promise<void> {
-  const res = await fetch(`/api/sessions/${sessionId}/ask`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ question, ...(quote ? { quote, ...aboutOf(problem, graph) } : {}), ...(graded ? { graded: true } : {}) }),
-    ...(signal ? { signal } : {}),
-  });
-  let error: string | null = null;
-  await readEvents(res, (name, data) => {
-    if (name === "checking") onChecking?.();
-    else if (name === "delta") onDelta((data as { text: string }).text);
-    else if (name === "changing") onChanging?.();
-    else if (name === "change") {
-      const made = data as { version: LessonVersion; session: SessionView };
-      onChange?.({ n: made.version.n, summary: made.version.summary }, made.session);
-    } else if (name === "error") error = (data as { message: string }).message;
-  });
-  if (error) throw new ApiError(error);
+  // The turn is the gateway's (JB1): leaving the page doesn't stop it; Stop tells the gateway.
+  const release = stopOnAbort(signal, () => stopLessonTutor(sessionId));
+  try {
+    const res = await fetch(`/api/sessions/${sessionId}/ask`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ question, ...(quote ? { quote, ...aboutOf(problem, graph) } : {}), ...(graded ? { graded: true } : {}) }),
+      ...(signal ? { signal } : {}),
+    });
+    let error: string | null = null;
+    await readEvents(res, (name, data) => {
+      if (name === "error") error = (data as { message: string }).message;
+      else lessonTurnEvent(name, data, { onDelta, onChecking, onChange, onChanging, onQueued });
+    });
+    if (error) throw new ApiError(error);
+  } finally {
+    release();
+  }
 }
+
+/** What the lesson tutor's turn says as it goes (JB1: also to a page that came back to it). */
+export interface LessonTurnHandlers {
+  onDelta: (t: string) => void;
+  onChecking?: (() => void) | undefined;
+  onChange?: ((change: LessonChangeMade, session: SessionView) => void) | undefined;
+  onChanging?: (() => void) | undefined;
+  onQueued?: (() => void) | undefined;
+}
+
+function lessonTurnEvent(name: string, data: unknown, on: LessonTurnHandlers): void {
+  if (name === "checking") on.onChecking?.();
+  else if (name === "delta") on.onDelta((data as { text: string }).text);
+  else if (name === "changing") on.onChanging?.();
+  else if (name === "queued") on.onQueued?.();
+  else if (name === "change") {
+    const made = data as { version: LessonVersion; session: SessionView };
+    on.onChange?.({ n: made.version.n, summary: made.version.summary }, made.session);
+  }
+}
+
+/** The lesson tutor's turn under way, or its last one when it failed (JB1); null when there is neither. */
+export const getLessonTurn = (sessionId: string) => call<{ turn: TutorTurnView | null }>(`/api/sessions/${sessionId}/ask/turn`).then((r) => r.turn);
+/** Follow a turn the page came back to, to its end: what it has written so far, then the rest. `signal`: Stop. */
+export function followLessonTurn(sessionId: string, turnId: number, on: LessonTurnHandlers, signal?: AbortSignal): Promise<TurnEnd> {
+  return followTurn(`/api/sessions/${sessionId}/ask/turns/${turnId}`, (name, data) => lessonTurnEvent(name, data, on), () => stopLessonTutor(sessionId), signal);
+}
+/** Stop (TS1, JB1): the lesson tutor's turn under way, and any waiting, are stopped; nothing of them is kept. */
+export const stopLessonTutor = (sessionId: string) => send<{ stopped: number }>("POST", `/api/sessions/${sessionId}/ask/stop`, {});
 
 /** One version of a lesson (LC1), with the lesson's check questions as they are shown now. */
 export function lessonVersion(sessionId: string, n: number): Promise<{ n: number; lesson: Lesson }> {

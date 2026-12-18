@@ -1311,4 +1311,28 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE snapshot_changes ADD COLUMN summary TEXT;
   ALTER TABLE snapshot_changes ADD COLUMN restores INTEGER;
   `,
+  // 76 — a tutor's turns as jobs of the gateway (JB1, D145): a question to the research or the lesson tutor, and a
+  // change it makes, run to the end whether or not the page that asked is still there; only Stop ends one early.
+  // `conversation`: 'space:<goal id>' or 'lesson:<session id>'; one turn runs at a time in each, the next waits.
+  // `kind`: a question ('reply') or a change a reply offered ('change', `message_id` its reply). `changing`: the change
+  // is being made. A turn the gateway was closed during is marked failed when it starts again. `model_calls.turn_id`:
+  // the turn a call was made for, so what a failed turn spent can be said.
+  `
+  CREATE TABLE tutor_turns (
+    id            INTEGER PRIMARY KEY,
+    conversation  TEXT NOT NULL,
+    goal_id       TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    kind          TEXT NOT NULL CHECK (kind IN ('reply','change')),
+    asked         TEXT NOT NULL,
+    quote         TEXT,
+    message_id    INTEGER,
+    state         TEXT NOT NULL CHECK (state IN ('queued','running','done','failed','stopped')),
+    changing      INTEGER NOT NULL DEFAULT 0,
+    error         TEXT,
+    started_at    TEXT NOT NULL,
+    ended_at      TEXT
+  );
+  CREATE INDEX tutor_turns_by_conversation ON tutor_turns (conversation, id);
+  ALTER TABLE model_calls ADD COLUMN turn_id INTEGER;
+  `,
 ];

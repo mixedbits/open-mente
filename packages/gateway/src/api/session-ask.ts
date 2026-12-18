@@ -8,9 +8,11 @@ import { drawsGeometry } from "../session/subject-fit.ts";
 import { WORKSHEET_SKILL_PACKS } from "../session/suggested.ts";
 import { tutorBrief } from "../standing/transcript.ts";
 import { withUsage } from "../usage/scope.ts";
-import { abortOnClose, readJsonBody } from "./http.ts";
+import { readJsonBody } from "./http.ts";
+import { lessonConversation, sendTurnEvents, tutorTurnsFor, type TurnRun } from "./tutor-turns.ts";
 import { checkOpen, openCheckGuard } from "./practice-ask.ts";
 import { assetsOf, checksOf, type LessonContext } from "./session-context.ts";
+import type { Blueprint } from "../session/blueprint.ts";
 import { sessionView } from "./session-view.ts";
 import { CHANGE_RULES, holdBackChange, lessonForTutor, makeChange, readChange, sameText, splitReply, type MadeChange, type SplitReply } from "../session/lesson-change.ts";
 import { keepVersion, lessonVersions, textOf, withGradingFrozen, withText, type LessonVersion } from "../session/lesson-versions.ts";
@@ -46,7 +48,8 @@ interface TutorTurn {
   /** The tutor may change the lesson in this turn (LC1): its instructions and the lesson's text are in `system`. */
   changes: boolean;
   send: (event: string, data: unknown) => void;
-  abort: AbortController;
+  /** Stop (JB1: only Stop; a page that goes away stops nothing). */
+  signal: AbortSignal;
   /** The model that wrote the reply. */
   model?: string;
   /** Passes on words held back as perhaps the start of a change's fence. */
@@ -149,7 +152,7 @@ function callTutor(turn: TutorTurn, extra: string | null, onDelta: (d: string) =
       },
       onDelta,
       resolveTarget,
-      { maxTokens: replyTokens(turn.changes), signal: turn.abort.signal, live },
+      { maxTokens: replyTokens(turn.changes), signal: turn.signal, live },
     ),
   );
 }
@@ -176,8 +179,8 @@ async function checkedGradedReply(turn: TutorTurn): Promise<string> {
   const usage = { goalId: goal.id, sessionId: ctx.session.id };
   turn.send("checking", {});
   let draft = (await callTutor(turn, GRADED_RULES, () => {})).text.trim();
-  // The check stops too if the learner closes the drawer.
-  const checker = { ...ctx.llm, signal: turn.abort.signal };
+  // Stop stops the check too.
+  const checker = { ...ctx.llm, signal: turn.signal };
   let verdict = await withUsage(usage, () => checkGradedReply(checker, goal, question, draft));
   let rewritten = false;
   if (verdict.ghostwritten) {
@@ -211,11 +214,39 @@ async function tutorReply(turn: TutorTurn, graded: boolean | undefined): Promise
   return checkedGradedReply(turn);
 }
 
-/** POST /ask — the tutor answers a question in context, streamed. */
+type Asked = z.infer<typeof AskSchema>;
+
+/**
+ * POST /ask — the tutor answers a question in context, streamed. The turn is the gateway's (JB1): leaving the page or
+ * closing the drawer doesn't stop it, and it is kept when it finishes, with its change; only Stop (`POST /ask/stop`)
+ * does, and then nothing of it is kept. One asked while another is under way waits for it.
+ */
 export async function askTutor(ctx: LessonContext): Promise<void> {
-  const { store, res } = ctx;
+  const arrived = Date.now();
+  const body = AskSchema.parse(await readJsonBody(ctx.req));
+  // A closed-book check open refuses the question at once, before a turn is started (and again when it starts).
+  withCheckGuard(ctx, "");
+  const turns = tutorTurnsFor(ctx.store);
+  const info = { goalId: ctx.goal.id, kind: "reply" as const, asked: body.question, quote: body.quote ?? null, messageId: null };
+  const running = turns.start(lessonConversation(ctx.session.id), info, arrived, (run) => answer(lessonNow(ctx), body, run), askErrorMessage);
+  await sendTurnEvents(ctx.res, turns, running);
+}
+
+/** The lesson as it is when a turn starts: one that waited reads what the turn before it changed. */
+function lessonNow(ctx: LessonContext): LessonContext {
+  const session = ctx.store.session(ctx.session.id);
+  return { ...ctx, session, assets: assetsOf(session), bp: session.blueprint as Blueprint };
+}
+
+function askErrorMessage(err: unknown): string {
+  if (err instanceof ModelCallError) return friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model");
+  return "The tutor couldn't answer.";
+}
+
+/** One question answered, and its change made, for the turn `run`. */
+async function answer(ctx: LessonContext, { question: asked, quote, graded, about }: Asked, run: TurnRun): Promise<void> {
+  const { store } = ctx;
   const sessionId = ctx.session.id;
-  const { question: asked, quote, graded, about } = AskSchema.parse(await readJsonBody(ctx.req));
   // Worked out before anything is kept or streamed: a closed-book check open refuses the question.
   const gate = changeGate(ctx, graded);
   const changes = gate === "yes";
@@ -224,27 +255,18 @@ export async function askTutor(ctx: LessonContext): Promise<void> {
   // and given to the tutor as the thing being asked about.
   const question = withQuote(asked, quote);
   const history = store.tutorMessages(sessionId).slice(-10);
-  res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
-  const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  const abort = abortOnClose(res);
-  try {
-    const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
-    // The learner's own words are read for a request to draw, not the passage they quote.
-    const turn: TutorTurn = { ctx, question, quoteNote: quoteNoteFor(quote, about), sketchHelp: sketchHelpFor(asked), transcript, system, changes, send, abort };
-    const reply = await tutorReply(turn, graded);
-    const split: SplitReply = changes ? splitReply(reply) : { before: reply, block: null, after: "" };
-    // The words have stopped while the change is proved and checked: the page says it is being made.
-    if (split.block !== null) send("changing", {});
-    const made = split.block !== null ? await changeOf(turn, split.block) : null;
-    // Stopped (Stop pressed, or the page left): nothing is kept, so no question is left without its answer, and no change.
-    if (abort.signal.aborted) throw new CancelledError();
-    keepTurn(turn, asked, split, made);
-    send("done", {});
-  } catch (err) {
-    const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : "The tutor couldn't answer.";
-    if (!abort.signal.aborted) send("error", { message: msg });
-  }
-  res.end();
+  const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
+  // The learner's own words are read for a request to draw, not the passage they quote.
+  const turn: TutorTurn = { ctx, question, quoteNote: quoteNoteFor(quote, about), sketchHelp: sketchHelpFor(asked), transcript, system, changes, send: run.emit, signal: run.signal };
+  const reply = await tutorReply(turn, graded);
+  const split: SplitReply = changes ? splitReply(reply) : { before: reply, block: null, after: "" };
+  // The words have stopped while the change is proved and checked: the page says it is being made.
+  if (split.block !== null) run.changing();
+  const made = split.block !== null ? await changeOf(turn, split.block) : null;
+  // Stopped: nothing is kept, so no question is left without its answer, and no change.
+  if (run.signal.aborted) throw new CancelledError();
+  keepTurn(turn, asked, split, made);
+  run.emit("done", {});
 }
 
 /** The change a reply's block asks for, made as at build time (proved, figures checked); null when it can't be read. */
@@ -254,7 +276,7 @@ async function changeOf(turn: TutorTurn, block: string): Promise<(MadeChange & {
   if (!change || !ctx.assets.lesson) return null;
   const focus = ctx.bp.focus;
   const concept = focus ? (ctx.store.concepts(ctx.goal.id).find((c) => c.id === focus.conceptId) ?? null) : null;
-  const deps = { ...ctx.llm, signal: turn.abort.signal, verifier: ctx.deps.verifier };
+  const deps = { ...ctx.llm, signal: turn.signal, verifier: ctx.deps.verifier };
   const made = await withUsage({ goalId: ctx.goal.id, sessionId: ctx.session.id }, () => makeChange(deps, concept, ctx.assets.lesson!, change));
   return { ...made, summary: change.summary };
 }

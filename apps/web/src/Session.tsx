@@ -37,6 +37,7 @@ import { useHighlight, type Picked } from "./session/useHighlight.ts";
 import { useSidePanels, type GraphPanelState } from "./session/useSidePanels.ts";
 import { warmupStep } from "./session/warmupStep.tsx";
 import { wrapUpStep } from "./session/wrapUpStep.tsx";
+import { lessonRejoin } from "./session/lessonRejoin.ts";
 
 export { LessonView, StretchTask } from "./session/LessonView.tsx";
 export { prepText } from "./session/steps.ts";
@@ -651,9 +652,10 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             await api.askTutor(session.id, q, onDelta, o.signal, o.graded, o.onChecking, o.quote, o.problem, o.graph, (change, next) => {
               made = change;
               lessonChanged(next);
-            }, o.onChanging);
+            }, o.onChanging, o.onQueued);
             return made;
           }}
+          rejoin={lessonRejoin(session.id, lessonChanged)}
           reread={() => lessonMessages(slug, session.id)}
           estimate={costs?.lessonTutor}
           renderChange={versions.changeLine}

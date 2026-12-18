@@ -4,13 +4,14 @@ import { parseVectors } from "./vectors.ts";
 import { TutorArtworks } from "./TutorArtworks.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { ChangeOffer, ConversationChange, Estimate, PricedChange, SpaceAsk, SpaceMessage, SpaceView, TutorSentence } from "./api.ts";
+import type { ChangeOffer, ConversationChange, Estimate, PricedChange, SpaceAsk, SpaceMessage, SpaceView, TutorSentence, TutorTurnView } from "./api.ts";
 import { CostHint, costText, modelsText } from "./CostEstimate.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { InlineText } from "./MathText.tsx";
 import { ReplySketch } from "./SketchFigure.tsx";
 import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
+import { TurnFailed, WAITING_TEXT } from "./TurnFailed.tsx";
 
 /** Something asked for from the document: a selected passage to ask about, or to have explained simply. */
 export interface TutorRequest {
@@ -176,6 +177,10 @@ export function SpaceTutor({
   const [changeOffer, setChangeOffer] = useState<ReadOffer | null>(null);
   /** The tutor is making the change its reply carries (RT6), or one a reply offered. */
   const [changingCopy, setChangingCopy] = useState(false);
+  /** The turn waits for the tutor's last request to finish (JB1). */
+  const [queued, setQueued] = useState(false);
+  /** The last turn failed: what it was, why, and what it spent (JB1). */
+  const [failed, setFailed] = useState<TutorTurnView | null>(null);
   const [undoing, setUndoing] = useState(false);
   const end = useRef<HTMLDivElement | null>(null);
 
@@ -183,6 +188,11 @@ export function SpaceTutor({
     let live = true;
     api.getSpace(slug).then((v) => live && setView(v)).catch(() => {});
     api.getSpaceTutor(slug).then((m) => live && setMessages(m)).catch((e: Error) => live && setError(e.message));
+    // A turn left running is followed to its end (JB1); one that failed is said.
+    api
+      .getSpaceTurn(slug)
+      .then((turn) => live && turn && takeTurnBack(turn))
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -224,6 +234,7 @@ export function SpaceTutor({
     if (waiting || changingCopy) return;
     setError(null);
     setStopped(null);
+    setFailed(null);
     const asking = { text: askedText(turn), quote: turn.selection?.text ?? null };
     const savedBefore = messages?.length ?? 0;
     setWaiting(asking);
@@ -236,7 +247,7 @@ export function SpaceTutor({
     }
     try {
       // The document open, so the tutor reads it first, and where in it the learner is, when the page knows.
-      const added = await api.askSpaceTutor(slug, { ...turn, ...readingNow() }, (s) => setArriving((a) => [...a, s]), signal, () => setChangingCopy(true));
+      const added = await api.askSpaceTutor(slug, { ...turn, ...readingNow() }, onSentence, signal, onChanging, () => setQueued(true));
       onAnswered();
       setMessages((m) => [...(m ?? []), ...added]);
       setArrived(added[added.length - 1]?.id ?? null);
@@ -246,8 +257,8 @@ export function SpaceTutor({
         showStopped(asking, savedBefore);
         return;
       }
-      setError((e as Error).message);
-      // Not sent: put it back, unless something newer was written meanwhile.
+      showFailure((e as Error).message);
+      // Not kept: put it back, unless something newer was written meanwhile.
       if (!turn.explain) {
         setQuestion((q) => q || typed.question);
         setAbout((a) => a ?? typed.about);
@@ -257,7 +268,64 @@ export function SpaceTutor({
       setWaiting(null);
       setArriving([]);
       setChangingCopy(false);
+      setQueued(false);
     }
+  }
+  /** A sentence of the reply, shown as it arrives. */
+  function onSentence(s: TutorSentence) {
+    setQueued(false);
+    setArriving((a) => [...a, s]);
+  }
+  /** The change is being made: it no longer waits. */
+  function onChanging() {
+    setQueued(false);
+    setChangingCopy(true);
+  }
+
+  /** Back to a turn (JB1): one that failed is said; one under way is followed. */
+  function takeTurnBack(turn: TutorTurnView) {
+    if (turn.state === "failed") setFailed(turn);
+    else void followBack(turn);
+  }
+
+  /**
+   * A turn left running (JB1), followed when the page is back: the question and its reply as it comes (what had come
+   * first, then the rest), or "Changing your copy" for a change offered; then the conversation as kept.
+   */
+  async function followBack(turn: TutorTurnView) {
+    const asking = { text: turn.asked, quote: turn.quote };
+    if (turn.kind === "reply") setWaiting(asking);
+    if (turn.changing || turn.kind === "change") setChangingCopy(true);
+    const signal = replyStop.begin();
+    try {
+      const end = await api.followSpaceTurn(slug, turn.id, { onSentence, onChanging, onQueued: () => setQueued(true) }, signal);
+      if (end.ended === "error") showFailure(end.message);
+    } catch (e) {
+      if (signal.aborted && turn.kind === "reply") setStopped(asking);
+      if (!signal.aborted) setError((e as Error).message);
+    } finally {
+      replyStop.finish(signal);
+      setWaiting(null);
+      setArriving([]);
+      setChangingCopy(false);
+      setQueued(false);
+    }
+    // As kept: the reply, with what its change did (Undo, Versions); it may have ended before the page listened.
+    const saved = await api.getSpaceTutor(slug).catch(() => null);
+    if (saved) setMessages(saved);
+    onAnswered();
+    if (turn.changing || turn.kind === "change") onCopyChanged();
+  }
+
+  /** A turn failed: said with what it spent, as the gateway kept it (JB1); else as the error. */
+  function showFailure(message: string) {
+    void api
+      .getSpaceTurn(slug)
+      .catch(() => null)
+      .then((turn) => {
+        if (turn?.state === "failed") setFailed(turn);
+        else setError(message);
+      });
   }
   /**
    * Stopped: the sentences already shown go with it (nothing of a stopped turn is kept), and the question stays. A Stop
@@ -297,7 +365,7 @@ export function SpaceTutor({
       setMessages((all) => (all ?? []).map((x) => (x.id === next.id ? next : x)));
       if (next.change?.made?.version) onCopyChanged();
     } catch (e) {
-      if (!signal.aborted) setError((e as Error).message);
+      if (!signal.aborted) showFailure((e as Error).message);
     } finally {
       replyStop.finish(signal);
       setChangingCopy(false);
@@ -364,6 +432,7 @@ export function SpaceTutor({
       setMessages(await api.clearSpaceTutor(slug));
       setChecking(null);
       setStopped(null);
+      setFailed(null);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -528,7 +597,7 @@ export function SpaceTutor({
               {arriving.length > 0 && <Prose sentences={arriving} live onRead={onRead} />}
               <div className="tutor-reading" role="status">
                 <span className="dots" aria-hidden="true"><i /><i /><i /></span>
-                {readingStatus(arriving.length > 0, changingCopy)}
+                {readingStatus(arriving.length > 0, changingCopy, queued)}
               </div>
             </div>
           </>
@@ -543,6 +612,16 @@ export function SpaceTutor({
       </div>
       <StopStatus stopped={!!stopped && !waiting} />
       {error && <p className="error-text" role="alert">{error}</p>}
+      {failed && !busy && (
+        <TurnFailed
+          turn={failed}
+          onAgain={() => {
+            setFailed(null);
+            setQuestion(failed.asked);
+            input.current?.focus();
+          }}
+        />
+      )}
       {/* Above the box too: the cache's note comes and goes after a reply (TI1). */}
       {who && ask && <CopyReads ask={ask} />}
       <form
@@ -681,7 +760,8 @@ export function ChangeCostRow({ question, offer, read }: { question: Estimate | 
 }
 
 /** What the tutor is doing while a turn is answered. */
-function readingStatus(writing: boolean, changing: boolean): string {
+export function readingStatus(writing: boolean, changing: boolean, queued: boolean): string {
+  if (queued) return WAITING_TEXT;
   if (changing) return "Changing your copy";
   if (writing) return "Writing";
   return "Reading the document";
