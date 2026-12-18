@@ -63,7 +63,7 @@ Reply with one JSON object in a \`\`\`json code block:
 The operations, naming blocks by the numbers given:
 - {"op": "remove", "block": 12}: take out a whole block (a site's buttons, a cookie line, a page number on a line of its own).
 - {"op": "remove_sentence", "block": 12, "sentence": "..."}: take out whole sentences, copied exactly.
-- {"op": "take_out", "block": 12, "text": "..."}: take out a run inside the text, copied exactly, when it is page text repeated in other blocks (a running head or foot), text in another script than the words around it (a translation set in the text), or text standing between sentences (a site's "Click now" before a sentence starts). Nothing else: the author's sentences stay whole.
+- {"op": "take_out", "block": 12, "text": "..."}: take out a run inside the text, copied exactly, when it is page text repeated at the start or end of other blocks (a running head or foot), text in another script than the words around it (a translation set in the text), or text standing between sentences (a site's "Click now" before a sentence starts). Nothing else: the author's sentences stay whole.
 - {"op": "move", "blocks": [14, 15], "after": 11}, or "before" in place of "after": move blocks that are next to each other.
 - {"op": "split", "block": 12, "startsWith": "..."}: split a block in two; "startsWith" is the start of the second part, copied exactly from the block as earlier operations leave it.
 - {"op": "merge", "blocks": [12, 13]}: one block from blocks next to each other, in the author's order (a paragraph cut in two).

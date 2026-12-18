@@ -287,10 +287,26 @@ function scriptOf(letter: string): string {
 
 const scriptsOf = (text: string) => new Set((text.match(/\p{L}/gu) ?? []).map(scriptOf));
 
-/** The run is page text repeated: a running head or foot, as whole words in at least two blocks of the copy, starting as a title does. */
-function isRepeatedPageText(run: string, start: Placed[]): boolean {
-  if (tokens(run).length < 2 || !/^[\p{Lu}\p{N}]/u.test(run)) return false;
-  return start.filter((p) => wholePlaces(p.block.text, run).length > 0).length >= 2;
+/** Whether a run stands at the start or the end of a block's text (or is all of it), as whole words. */
+function atStartOrEnd(text: string, run: string): boolean {
+  const places = wholePlaces(text, run);
+  const startsAt = text.length - text.trimStart().length;
+  const endsAt = text.trimEnd().length - run.length;
+  return places.includes(startsAt) || places.includes(endsAt);
+}
+
+/**
+ * The run is page text repeated, as running heads and feet are: at the start or the end of at least two blocks of the
+ * copy, numbers and all, and here at the start or the end of the block too. Where it is taken out it continues no
+ * sentence: what is before it ends one (or there is nothing), and what follows starts one (or there is nothing).
+ */
+function isRepeatedPageText(text: string, from: number, run: string, start: Placed[]): boolean {
+  if (tokens(run).length < 2 || !atStartOrEnd(text, run)) return false;
+  if (start.filter((p) => atStartOrEnd(p.block.text, run)).length < 2) return false;
+  const before = text.slice(0, from).trimEnd();
+  const after = text.slice(from + run.length).trimStart();
+  const endsBefore = before === "" || (SENTENCE_END.test(before) && !isAbbreviation(tokens(before).at(-1) ?? ""));
+  return endsBefore && (after === "" || STARTS_SENTENCE.test(after));
 }
 
 /** The run is in another script than the words around it (a translation set in the text): none of its letters' scripts is theirs. */
@@ -357,7 +373,7 @@ function takeOut(list: Placed[], id: number, run: string, start: Placed[]): Step
 
 /** What kind of run may be taken out of a passage, in words for its line; null when none. */
 function runKind(text: string, from: number, run: string, start: Placed[]): string | null {
-  if (isRepeatedPageText(run, start)) return "page text repeated in the copy";
+  if (isRepeatedPageText(text, from, run, start)) return "page text repeated in the copy";
   if (isInAnotherScript(text, from, run)) return "text in another script";
   if (isBetweenSentences(text, from, run)) return "text between sentences";
   return null;

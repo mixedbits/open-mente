@@ -1686,8 +1686,9 @@ copy (a link imported with its Arabic translation embedded beside the English ca
 - What the tutor doesn't do is write its own words into the author's text, or change what it says. Code checks every
   operation before the change is made: what stays is the author's sentences, whole and in their order within a block,
   apart from the joins and runs named. Only whole sentences, repeated page text or text in another script can be
-  taken out of a passage: a run of page text repeated in at least two blocks of the copy, starting as a title does
-  (running heads and feet, numbers and all); a run whose letters are all in other scripts (by Unicode's script
+  taken out of a passage: page text repeated as running heads and feet are, at the start or the end of at least two
+  blocks of the copy (numbers and all), and at the start or end of its block where it is taken out, between the end
+  of one sentence and the start of another; a run whose letters are all in other scripts (by Unicode's script
   property) than the words around it, as a translation set in the text; or a run between sentences, from a
   sentence's end (or the passage's start) up to one starting with a capital, with no number and no sentence end of
   its own ("Click now", "Advertisement"). A whole sentence ends at its full stop, not an abbreviation's, before

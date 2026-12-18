@@ -37,14 +37,28 @@ describe("the operations (RT2)", () => {
     expect(ad!.text).toBe("The drug is safe. It works.");
   });
 
-  it("takes out page text repeated in the copy, numbers and all", () => {
+  it("takes out page text repeated at the start or end of blocks, numbers and all", () => {
     const pages = [
-      p("The cells Journal of Sleep Research 12 divide quickly."),
-      p("Most of them Journal of Sleep Research 12 survive."),
-      p("None Journal of Sleep Research 12 were lost."),
+      p("Journal of Medicine 2024 The cells divide quickly."),
+      p("Journal of Medicine 2024 Most of them survive."),
+      p("Journal of Medicine 2024 None were lost."),
     ];
-    const done = change(pages, ...[0, 1, 2].map((block): ChangeOp => ({ op: "take_out", block, text: "Journal of Sleep Research 12" }))) as Block[];
+    const done = change(pages, ...[0, 1, 2].map((block): ChangeOp => ({ op: "take_out", block, text: "Journal of Medicine 2024" }))) as Block[];
     expect(done.map((b) => b.text)).toEqual(["The cells divide quickly.", "Most of them survive.", "None were lost."]);
+    // A footer at the end of blocks, and one standing as a whole block.
+    const feet = [p("The cells divide. Downloaded from medjournal.example"), p("Downloaded from medjournal.example")];
+    expect((change(feet, { op: "take_out", block: 0, text: "Downloaded from medjournal.example" }) as Block[])[0]!.text).toBe("The cells divide.");
+  });
+
+  it("keeps an author's phrase that repeats: it isn't page text", () => {
+    const copy = [p("The drug is not safe."), p("It is not safe for children."), p("not safe at all")];
+    expect(change(copy, { op: "take_out", block: 0, text: "not safe" })).toBe(`refused: ${RUN_STAYS}`);
+    // At the start of two blocks, but where it is taken out it goes on into the sentence.
+    const starts = [p("Not safe for children, the drug was withdrawn."), p("Not safe for children, it says.")];
+    expect(change(starts, { op: "take_out", block: 0, text: "Not safe for children," })).toBe(`refused: ${RUN_STAYS}`);
+    // In the middle of the block where it is taken out: it stays.
+    const middle = [p("Journal of Medicine The cells divide."), p("Journal of Medicine Most survive."), p("They saw Journal of Medicine The end.")];
+    expect(change(middle, { op: "take_out", block: 2, text: "Journal of Medicine" })).toBe(`refused: ${RUN_STAYS}`);
   });
 
   it("takes out text in another script than the words around it, in any script", () => {
