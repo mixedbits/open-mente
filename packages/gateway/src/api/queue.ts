@@ -8,6 +8,8 @@ import type { AssessmentDeps } from "./assessments.ts";
 import { conceptsForWorksheet, MakeSchema } from "./worksheet-make.ts";
 import { worksheetRequest } from "./worksheet-shared.ts";
 import { planBuildsFor } from "../planner/builds.ts";
+import type { Store } from "../state/store.ts";
+import { tutorTurnsFor } from "./tutor-turns.ts";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { checkCanBuild } from "./plan-build.ts";
 import type { LessonQueue } from "../session/queue.ts";
@@ -100,7 +102,8 @@ export async function handleQueue(deps: SessionDeps & AssessmentDeps, req: Incom
   if (!queue || !store) throw new HttpError(503, "state_unavailable", "The lesson queue isn't available.");
   const method = req.method ?? "GET";
   try {
-    if (path === "/api/lesson-queue" && method === "GET") return void sendJson(res, 200, queue.view()), true;
+    // With the tutor's turns under way (JB1): the sidebar marks their goals, so a change left running is seen to go on.
+    if (path === "/api/lesson-queue" && method === "GET") return void sendJson(res, 200, { ...queue.view(), turns: turnsUnderWay(store) }), true;
     if (path === "/api/lesson-queue" && method === "POST") {
       const { goal: ref, conceptId, context, front, rebuild, prompt: choice } = AddSchema.parse(await readJsonBody(req, PROMPT_BODY_MAX));
       const goal = store.getGoal(ref);
@@ -227,4 +230,16 @@ function streamOutput(queue: LessonQueue, id: string, res: ServerResponse): void
     if (type === "end") res.end();
   });
   res.on("close", stop);
+}
+
+/** The goals a tutor's turn is under way in (JB1), by slug, once each: changing the copy or the lesson, or answering. */
+function turnsUnderWay(store: Store): { goal: string; changing: boolean }[] {
+  const turns: { goal: string; changing: boolean }[] = [];
+  for (const turn of tutorTurnsFor(store).underWay()) {
+    const slug = store.getGoal(turn.goalId).slug;
+    const seen = turns.find((t) => t.goal === slug);
+    if (seen) seen.changing ||= turn.changing;
+    else turns.push({ goal: slug, changing: turn.changing });
+  }
+  return turns;
 }

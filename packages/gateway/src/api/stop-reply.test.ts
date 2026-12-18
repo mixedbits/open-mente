@@ -32,6 +32,8 @@ let hang: boolean;
 let onStarted: () => void;
 /** Calls that saw their signal abort. */
 let cancelled: number;
+/** While set, the next call writes a few words, then waits for it before it finishes (JB1: the page leaves meanwhile). */
+let holdReply: Promise<void> | null;
 
 /** Resolves when the signal aborts. */
 const abortOf = (signal: AbortSignal | undefined) =>
@@ -45,6 +47,16 @@ const streamer: Streamer = {
     (async function* (): AsyncGenerator<StreamEvent> {
       const content = c.messages[0]!.content;
       asked.push(typeof content === "string" ? content : "");
+      if (holdReply) {
+        const held = holdReply;
+        holdReply = null;
+        yield { type: "text_delta", delta: "The first words, " };
+        onStarted();
+        await held;
+        yield { type: "text_delta", delta: "and the rest." };
+        yield { type: "done", reason: "stop" };
+        return;
+      }
       if (hang) {
         hang = false;
         yield { type: "text_delta", delta: "The first words" };
@@ -63,6 +75,7 @@ beforeEach(async () => {
   asked = [];
   hang = false;
   cancelled = 0;
+  holdReply = null;
   home = await mkdtemp(join(tmpdir(), "om-stop-"));
   await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
   store = new Store(statePath(home));
@@ -85,10 +98,10 @@ const post = (path: string, body: unknown, signal?: AbortSignal) =>
   fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
 
 /**
- * Ask, and press Stop once the model has started: the request is dropped, as the browser drops it.
- * Resolves once the gateway has finished with the stopped turn.
+ * Ask, and press Stop once the model has started: the request is dropped, as the browser drops it, and where the turn is
+ * the gateway's (JB1) Stop is said to it at `stopPath`. Resolves once the gateway has finished with the stopped turn.
  */
-async function askThenStop(path: string, body: unknown): Promise<void> {
+async function askThenStop(path: string, body: unknown, stopPath?: string): Promise<void> {
   hang = true;
   const started = new Promise<void>((r) => (onStarted = r));
   const stop = new AbortController();
@@ -97,6 +110,7 @@ async function askThenStop(path: string, body: unknown): Promise<void> {
     .catch(() => null);
   await started;
   stop.abort();
+  if (stopPath) await post(stopPath, {});
   await pending;
   // The model call ends as cancelled, and is in the usage ledger like any other (what it spent is counted): one call, no more.
   await vi.waitFor(async () => {
@@ -133,7 +147,7 @@ describe("Stop: the model call is cancelled and nothing is kept", () => {
     const id = store.createSession(goal.id, "h", { goalId: goal.id, focus: null, remediation: [], minutes: 60, plan: {}, practiceCount: 0, mode: "relaxed", nextSlot: null });
     store.updateSession(id, { status: "active", startedAt: true, assets: { lesson: null, itemIds: [], models: {}, rejectedPractice: 0 } });
 
-    await askThenStop(`/api/sessions/${id}/ask`, { question: "A question I stop" });
+    await askThenStop(`/api/sessions/${id}/ask`, { question: "A question I stop" }, `/api/sessions/${id}/ask/stop`);
     expect(store.tutorMessages(id)).toEqual([]);
 
     expect(await (await post(`/api/sessions/${id}/ask`, { question: "Why multiply?" })).text()).toContain("event: done");
@@ -148,7 +162,7 @@ describe("Stop: the model call is cancelled and nothing is kept", () => {
     store.updateSession(id, { status: "active", startedAt: true, assets: { lesson: null, itemIds: [], models: {}, rejectedPractice: 0 } });
     const journal = store.journal(goal.id).length;
 
-    await askThenStop(`/api/sessions/${id}/ask`, { question: "Is my thesis arguable?", graded: true });
+    await askThenStop(`/api/sessions/${id}/ask`, { question: "Is my thesis arguable?", graded: true }, `/api/sessions/${id}/ask/stop`);
     expect(asked).toHaveLength(1); // the checker was never called
     expect(store.tutorMessages(id)).toEqual([]);
     expect(store.journal(goal.id)).toHaveLength(journal);
@@ -173,5 +187,31 @@ describe("Stop: the model call is cancelled and nothing is kept", () => {
     const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "And then?" })).json();
     expect(messages.map((m: { text: string }) => m.text)).toEqual(["And then?", "A finished answer."]);
     expect(asked.at(-1)).not.toContain("Why are matrices first?");
+  });
+});
+
+describe("leaving the page doesn't stop the lesson's tutor (JB1)", () => {
+  it("the reply is finished and kept after the connection drops, and the page that comes back finds it", async () => {
+    const goal = store.createGoal({ kind: "competence", statement: "Calculus", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    store.addConcept(goal.id, { title: "Chain rule", pack: "math", masteryCriteria: "Differentiate compositions" });
+    const id = store.createSession(goal.id, "h", { goalId: goal.id, focus: null, remediation: [], minutes: 60, plan: {}, practiceCount: 0, mode: "relaxed", nextSlot: null });
+    store.updateSession(id, { status: "active", startedAt: true, assets: { lesson: null, itemIds: [], models: {}, rejectedPractice: 0 } });
+    let release!: () => void;
+    holdReply = new Promise((r) => (release = r));
+    const started = new Promise<void>((r) => (onStarted = r));
+    const leave = new AbortController();
+    const pending = post(`/api/sessions/${id}/ask`, { question: "Why multiply?" }, leave.signal)
+      .then((r) => r.text())
+      .catch(() => null);
+    await started;
+    leave.abort();
+    await pending;
+    const { turn } = await (await fetch(`${base}/api/sessions/${id}/ask/turn`)).json();
+    expect(turn).toMatchObject({ state: "running", asked: "Why multiply?" });
+    release();
+    await vi.waitFor(() => expect(store.tutorMessages(id).map((m) => m.text)).toEqual(["Why multiply?", "The first words, and the rest."]));
+    await ledger.flush();
+    expect(ledger.calls().map((c) => c.status)).toEqual(["ok"]);
+    expect(cancelled).toBe(0);
   });
 });

@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Model } from "@openclaw/ai";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
 import type { ChangeOp } from "../library/copy-changes.ts";
 import { copyHistory, copyVersion, copyVersions, makeChange } from "../library/copy-history.ts";
@@ -43,6 +43,8 @@ let tutorReply: () => unknown;
 let changeReply: () => unknown;
 /** Called when a change's call starts: Stop is pressed there in one test. */
 let onChangeCall: () => void;
+/** While set, a change's call waits for it before it answers (JB1: the page leaves meanwhile). */
+let holdChange: Promise<void> | null;
 let systems: string[];
 /** What each change call was sent. */
 let changePrompts: string[];
@@ -63,6 +65,7 @@ beforeEach(async () => {
   tutorReply = () => said("It says sleep helps memory.");
   changeReply = () => ({ reason: "Nothing here.", ops: [] });
   onChangeCall = () => {};
+  holdChange = null;
   streamer = {
     streamSimple: (_model: Model, ctx) =>
       (async function* (): AsyncGenerator<StreamEvent> {
@@ -71,6 +74,7 @@ beforeEach(async () => {
         if (isChange) {
           changePrompts.push(JSON.stringify(ctx.messages));
           onChangeCall();
+          if (holdChange) await holdChange;
         }
         yield { type: "text_delta", delta: fenced(isChange ? changeReply() : tutorReply()) };
         yield { type: "done", reason: "stop" };
@@ -306,6 +310,111 @@ describe("a change asked of the tutor (RT6)", () => {
       expect(systems[0]).toContain("The learner can change their copy of the document from this conversation, and you decide.");
       expect(systems[0]).toContain("Never say the copy or the page can't be changed, and never copy its text back as a stand-in for a change.");
     });
+  });
+});
+
+/** The events a stream sent, by name, in order. */
+const eventsOf = (sse: string) => [...sse.matchAll(/event: (\w+)\n/g)].map((m) => m[1]);
+const turnOf = async (slug: string) => (await (await fetch(`${base}/api/goals/${slug}/space/tutor/turn`)).json()).turn;
+
+describe("a change is the gateway's, not the page's (JB1)", () => {
+  /** Ask for a change as the box does, streamed, and leave the page once its call has started; `release` lets the call answer. */
+  async function askThenLeave(slug: string, sourceId: number, question: string): Promise<{ release: () => void }> {
+    let release!: () => void;
+    holdChange = new Promise((r) => (release = r));
+    const changeStarted = new Promise<void>((r) => (onChangeCall = r));
+    const mayChange = await pricedFor(sourceId, question);
+    const leave = new AbortController();
+    const pending = fetch(`${base}/api/goals/${slug}/space/tutor`, { method: "POST", headers: json, body: JSON.stringify({ question, reading: { sourceId }, mayChange, stream: true }), signal: leave.signal })
+      .then((r) => r.text())
+      .catch(() => null);
+    await changeStarted;
+    leave.abort();
+    await pending;
+    return { release };
+  }
+
+  it("the page left while the copy is changed: the change is still made and kept, and coming back follows it", async () => {
+    const { slug, sourceId } = await pdfSpace();
+    tutorReply = () => said("I'll take out the running head.", true);
+    changeReply = () => ({ reason: "The running head.", ops: [{ op: "take_out", block: 1, text: "Journal of Sleep Research" }] });
+    const { release } = await askThenLeave(slug, sourceId, "take out the running head");
+
+    // Back on the page: the turn is under way, changing the copy.
+    const turn = await turnOf(slug);
+    expect(turn).toMatchObject({ state: "running", kind: "reply", asked: "take out the running head", changing: true });
+    const following = fetch(`${base}/api/goals/${slug}/space/tutor/turns/${turn.id}`).then((r) => r.text());
+    await new Promise((r) => setTimeout(r, 20));
+    release();
+    const events = eventsOf(await following);
+    expect(events[0]).toBe("turn");
+    expect(events).toContain("sentence");
+    expect(events.slice(-2)).toEqual(["changing", "done"]);
+
+    // Kept: the question, the reply with what it did (Undo, Versions), and the copy changed.
+    const { messages } = await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json();
+    expect(messages).toHaveLength(2);
+    expect(messages[1].change.made.version).toBe(copyVersion(getSnapshot(store, sourceId)!.blocks));
+    expect(getSnapshot(store, sourceId)!.blocks[1]!.text).not.toContain("Journal of Sleep Research");
+    expect(await turnOf(slug)).toBeNull();
+  });
+
+  it("Stop still cancels it: nothing is made and nothing kept", async () => {
+    const { slug, sourceId } = await pdfSpace();
+    const first = getSnapshot(store, sourceId)!;
+    tutorReply = () => said("I'll take out the running head.", true);
+    changeReply = () => ({ reason: "The running head.", ops: [{ op: "take_out", block: 1, text: "Journal of Sleep Research" }] });
+    const { release } = await askThenLeave(slug, sourceId, "take out the running head");
+    expect((await (await post(`/api/goals/${slug}/space/tutor/stop`, {})).json()).stopped).toBe(1);
+    release();
+    await vi.waitFor(async () => expect(await turnOf(slug)).toBeNull());
+    expect(getSnapshot(store, sourceId)!.blocks).toEqual(first.blocks);
+    expect((await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).messages).toEqual([]);
+  });
+
+  it("a second change waits for the first, and is made on the copy the first left", async () => {
+    const { slug, sourceId } = await pdfSpace();
+    tutorReply = () => said("I'll do it.", true);
+    const head = { reason: "The running head.", ops: [{ op: "take_out", block: 1, text: "Journal of Sleep Research" }] };
+    const word = { reason: "A split word.", ops: [{ op: "join", block: 2, word: "exam- ple" }] };
+    changeReply = () => (changePrompts.length === 1 ? head : word);
+    const { release } = await askThenLeave(slug, sourceId, "take out the running head");
+    // Asked while the first is made: priced on the copy as it is now.
+    const mayChange = await pricedFor(sourceId, "join the split word");
+    const second = post(`/api/goals/${slug}/space/tutor`, { question: "join the split word", reading: { sourceId }, mayChange, stream: true }).then((r) => r.text());
+    await new Promise((r) => setTimeout(r, 30));
+    // The second hasn't asked the model yet.
+    expect(changePrompts).toHaveLength(1);
+    release();
+    const events = eventsOf(await second);
+    expect(events).toContain("queued");
+    expect(events.at(-1)).toBe("done");
+    const now = getSnapshot(store, sourceId)!;
+    expect(now.blocks[1]!.text).not.toContain("Journal of Sleep Research");
+    expect(now.blocks[2]!.text).toContain("every example we tried");
+    // Two versions, each Undo-able on its own; the second made on the copy the first left (its version check held).
+    expect(copyVersions(store, sourceId).filter((v) => v.asked).map((v) => v.asked)).toEqual(["take out the running head", "join the split word"]);
+  });
+
+  it("Make this change, left running, is made, and the reply then says what it did", async () => {
+    const { slug, sourceId } = await pdfSpace();
+    tutorReply = () => said("I'll join the split word.", true);
+    changeReply = () => ({ reason: "A split word.", ops: [{ op: "join", block: 2, word: "exam- ple" }] });
+    const reply = await ask(slug, sourceId, "could you join that split word?", false);
+    const priced = await pricedFor(sourceId, "could you join that split word?");
+    let release!: () => void;
+    holdChange = new Promise((r) => (release = r));
+    const changeStarted = new Promise<void>((r) => (onChangeCall = r));
+    const leave = new AbortController();
+    const pending = fetch(`${base}/api/goals/${slug}/space/tutor/${reply.id}/change`, { method: "POST", headers: json, body: JSON.stringify({ priced }), signal: leave.signal }).catch(() => null);
+    await changeStarted;
+    leave.abort();
+    await pending;
+    expect(await turnOf(slug)).toMatchObject({ state: "running", kind: "change", messageId: reply.id, changing: true });
+    release();
+    await vi.waitFor(async () => expect(await turnOf(slug)).toBeNull());
+    const { messages } = await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json();
+    expect(messages[1].change).toMatchObject({ making: false, made: { summary: "Joins 1 split word" } });
   });
 });
 
