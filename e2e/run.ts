@@ -284,6 +284,20 @@ async function rtEstimate(where: Locator, what: string): Promise<string> {
   return text;
 }
 
+/** How many of the running heads the copy still has. */
+const rtHeads = (copy: string) => copy.split(RT_HEAD).length - 1;
+
+/**
+ * After Make it on a clean-up: one that took out the running heads leaves fewer than the 3 there were (the reader may
+ * take a moment to show the changed copy). One that proposed nothing about them is the model's choice.
+ */
+async function rtCleanedUp(page: Page, takesHeads: boolean) {
+  if (!takesHeads) return modelMiss("the clean-up didn't take out the running heads repeated at the start of 3 paragraphs");
+  await page.waitForFunction((head) => (document.querySelector(".space-room .reader-body")?.textContent ?? "").split(head).length - 1 < 3, RT_HEAD, { timeout: 15_000 }).catch(() => {});
+  const left = rtHeads(await rtCopy(page));
+  if (left === 3) throw new Error("the clean-up made took out the running heads, yet all 3 are still in the copy");
+}
+
 /** The copy's text as the reader shows it now. */
 const rtCopy = (page: Page) => page.locator(".space-room .reader-body").innerText();
 
@@ -340,6 +354,8 @@ async function rtResearchText(page: Page) {
     const toast = page.locator(".toast", { hasText: "Your copy is changed" });
     await toast.waitFor({ timeout: 15_000 });
     if ((await rtCopy(page)).includes(RT_SPLIT)) throw new Error(`the split word is still split after Make it: ${await split.innerText()}`);
+    // The word as joined: the model's choice of what to write, not checked by the app beyond taking out the hyphen.
+    if (!(await rtCopy(page)).includes("example")) modelMiss(`the split word wasn't joined into "example": ${await split.innerText()}`);
     await room.locator(".copy-changes", { hasText: "1 change made to it" }).waitFor({ timeout: 10_000 });
     await shot(page, "rt-fixed");
     await toast.getByRole("button", { name: "Undo" }).click();
@@ -406,8 +422,11 @@ async function rtResearchText(page: Page) {
     await cleanUp.locator(".fix-proposal").waitFor({ timeout: 10_000 });
     await cleanUp.scrollIntoViewIfNeeded();
     await shot(page, "rt-clean-up-proposal");
+    // What it takes out, by the proposal's own lines (its before and after show the heads either way).
+    const takesHeads = (await cleanUp.locator(".fix-lines li", { hasText: RT_HEAD }).count()) > 0;
     await cleanUp.getByRole("button", { name: "Make it" }).click();
     await cleanUp.waitFor({ state: "detached", timeout: 15_000 });
+    await rtCleanedUp(page, takesHeads);
   }
   log(`RT4: Clean up this copy (${lineCost}; ${startCost} to start): ${said}`);
 
@@ -424,7 +443,7 @@ async function rtResearchText(page: Page) {
     await changes.waitFor({ state: "detached", timeout: 15_000 });
   }
   const back = await rtCopy(page);
-  const heads = back.split(RT_HEAD).length - 1;
+  const heads = rtHeads(back);
   if (!back.includes(RT_ARABIC) || !back.includes(RT_SPLIT) || heads !== 3) throw new Error(`after Undo all the copy isn't as first read: Arabic ${back.includes(RT_ARABIC)}, split word ${back.includes(RT_SPLIT)}, running heads ${heads}`);
   if (await room.locator(".reader-body .change-mark").count()) throw new Error("margin marks are left after Undo all");
   log("RT: Undo all, confirmed in the page, put the copy back as first read");
