@@ -1,16 +1,20 @@
 import { type Box, boxOf, centre, edgePoint, leaves, moveBy, union } from "./geometry.ts";
 import { applyRoute, arrangeGraph, prepareGraphs, type Routed } from "./graph-layout.ts";
+import { placeLinkLabels, roomAnyWay, roomBetween } from "./labels.ts";
 import type { Item, Placement, Pt, Scene } from "./types.ts";
 
 /**
  * Puts things where the sketch says, relative to each other: what has no place is set in a row across the middle,
- * then each placement line is applied in order, then links are routed between the shapes they join.
+ * then each placement line is applied in order, then links are routed between the shapes they join and their labels
+ * placed. A gap given is the least: linked shapes side by side are spread for the labels between them.
  */
 
 const GAP = 12;
 const MARGIN = 2;
 
 type Names = ReadonlyMap<string, Item>;
+/** The links of the scene being laid out: what the gaps between shapes make room for. */
+type Links = Item[];
 
 function size(b: Box): Pt {
   return [b.x1 - b.x0, b.y1 - b.y0];
@@ -32,33 +36,47 @@ function boxes(names: string[], byName: Names): { item: Item; box: Box }[] {
 }
 
 /** Shapes with no place given, side by side across the middle of the canvas; returns the row's box. */
-function autoRow(scene: Scene, byName: Names): Box | undefined {
+function autoRow(scene: Scene, byName: Names, links: Links): Box | undefined {
   const loose = scene.items.filter((it) => !it.placed && !it.hidden && it.shape.kind !== "link");
   if (!loose.length) return undefined;
   const names = loose.map((it) => it.name);
-  arrangeLine(names, byName, "row", GAP, [scene.width / 2, scene.height / 2]);
+  arrangeLine(names, byName, links, "row", GAP, [scene.width / 2, scene.height / 2]);
   return union(boxes(names, byName).map(({ box }) => box));
 }
 
 /** A row or column: centred on `at` if given, else starting where its first item is. */
-function arrangeLine(names: string[], byName: Names, kind: "row" | "column", gap: number, at?: Pt): void {
+function arrangeLine(names: string[], byName: Names, links: Links, kind: "row" | "column", gap: number, at?: Pt): void {
   const list = boxes(names, byName);
   const first = list[0];
   if (!first) return;
   const axis = kind === "row" ? 0 : 1;
-  const total = list.reduce((sum, { box }) => sum + size(box)[axis], 0) + gap * (list.length - 1);
+  // The gap before each item: the one given, or more for the labels of links to the item before it.
+  const gaps = list.map(({ item }, k) => (k ? Math.max(gap, roomBetween(list[k - 1]!.item.name, item.name, axis, links)) : 0));
+  const total = list.reduce((sum, { box }) => sum + size(box)[axis], 0) + gaps.reduce((sum, g) => sum + g, 0);
   const firstCentre = centre(first.box);
   const cross = at ? at[1 - axis]! : firstCentre[1 - axis]!;
   let cursor = at ? at[axis]! - total / 2 : first.box[axis ? "y0" : "x0"];
-  for (const { item, box } of list) {
+  list.forEach(({ item, box }, k) => {
+    cursor += gaps[k]!;
     const length = size(box)[axis]!;
     const mid = cursor + length / 2;
     moveCentreTo(item, axis === 0 ? [mid, cross] : [cross, mid], byName);
-    cursor += length + gap;
-  }
+    cursor += length;
+  });
 }
 
-function grid(p: Extract<Placement, { kind: "grid" }>, byName: Names): void {
+/** The most room any two neighbours in a grid need, across (a row's) or down (a column's). */
+function gridRoom(names: string[], columns: number, axis: 0 | 1, links: Links): number {
+  let room = 0;
+  const step = axis === 0 ? 1 : columns;
+  for (let k = step; k < names.length; k++) {
+    const sameRow = axis === 1 || k % columns !== 0;
+    if (sameRow) room = Math.max(room, roomBetween(names[k - step]!, names[k]!, axis, links));
+  }
+  return room;
+}
+
+function grid(p: Extract<Placement, { kind: "grid" }>, byName: Names, links: Links): void {
   const list = boxes(p.names, byName);
   const first = list[0];
   if (!first) return;
@@ -66,22 +84,35 @@ function grid(p: Extract<Placement, { kind: "grid" }>, byName: Names): void {
   const cellH = Math.max(...list.map(({ box }) => size(box)[1]));
   const columns = Math.min(p.columns, list.length);
   const rows = Math.ceil(list.length / columns);
-  const width = columns * cellW + (columns - 1) * p.gap;
-  const height = rows * cellH + (rows - 1) * p.gap;
+  const names = list.map(({ item }) => item.name);
+  const gapX = Math.max(p.gap, gridRoom(names, columns, 0, links));
+  const gapY = Math.max(p.gap, gridRoom(names, columns, 1, links));
+  const width = columns * cellW + (columns - 1) * gapX;
+  const height = rows * cellH + (rows - 1) * gapY;
   const left = p.at ? p.at[0] - width / 2 : first.box.x0;
   const top = p.at ? p.at[1] - height / 2 : first.box.y0;
   list.forEach(({ item }, k) => {
     const col = k % columns;
     const row = Math.floor(k / columns);
-    moveCentreTo(item, [left + col * (cellW + p.gap) + cellW / 2, top + row * (cellH + p.gap) + cellH / 2], byName);
+    moveCentreTo(item, [left + col * (cellW + gapX) + cellW / 2, top + row * (cellH + gapY) + cellH / 2], byName);
   });
 }
 
-function ring(p: Extract<Placement, { kind: "ring" }>, byName: Names, scene: Scene): void {
+/** The radius at which a ring's neighbours are `apart` from edge to edge (the chord between their centres). */
+function radiusFor(count: number, apart: number): number {
+  if (count < 2) return 0;
+  return apart / (2 * Math.sin(Math.PI / count));
+}
+
+function ring(p: Extract<Placement, { kind: "ring" }>, byName: Names, scene: Scene, links: Links): void {
   const list = boxes(p.names, byName);
   if (!list.length) return;
   const biggest = Math.max(...list.map(({ box }) => Math.max(...size(box))));
-  const r = p.r ?? Math.max(30, (list.length * (biggest + GAP)) / (2 * Math.PI));
+  // Neighbours linked round the ring are spread for their labels; a radius given is the least.
+  const names = list.map(({ item }) => item.name);
+  const room = Math.max(0, ...names.map((name, k) => roomAnyWay(name, names[(k + 1) % names.length]!, links)));
+  const forLabels = room ? radiusFor(list.length, biggest + room) : 0;
+  const r = Math.max(p.r ?? Math.max(30, (list.length * (biggest + GAP)) / (2 * Math.PI)), forLabels);
   const at = p.at ?? [scene.width / 2, scene.height / 2];
   list.forEach(({ item }, k) => {
     const a = -Math.PI / 2 + (2 * Math.PI * k) / list.length;
@@ -89,17 +120,19 @@ function ring(p: Extract<Placement, { kind: "ring" }>, byName: Names, scene: Sce
   });
 }
 
-function beside(p: Extract<Placement, { kind: "beside" }>, byName: Names): void {
+function beside(p: Extract<Placement, { kind: "beside" }>, byName: Names, links: Links): void {
   const [subject, anchor] = boxes([p.subject, p.anchor], byName);
   if (!subject || !anchor || subject.item === anchor.item) return;
   const [w, h] = size(subject.box);
   const [ax, ay] = centre(anchor.box);
   const a = anchor.box;
+  const axis = p.side === "right" || p.side === "left" ? 0 : 1;
+  const gap = Math.max(p.gap, roomBetween(subject.item.name, anchor.item.name, axis, links));
   const to: Record<typeof p.side, Pt> = {
-    right: [a.x1 + p.gap + w / 2, ay],
-    left: [a.x0 - p.gap - w / 2, ay],
-    above: [ax, a.y0 - p.gap - h / 2],
-    below: [ax, a.y1 + p.gap + h / 2],
+    right: [a.x1 + gap + w / 2, ay],
+    left: [a.x0 - gap - w / 2, ay],
+    above: [ax, a.y0 - gap - h / 2],
+    below: [ax, a.y1 + gap + h / 2],
   };
   moveCentreTo(subject.item, to[p.side], byName);
 }
@@ -122,10 +155,10 @@ function align(p: Extract<Placement, { kind: "align" }>, byName: Names): void {
   }
 }
 
-function place(p: Placement, byName: Names, scene: Scene): void {
+function place(p: Placement, byName: Names, scene: Scene, links: Links): void {
   switch (p.kind) {
     case "beside":
-      return beside(p, byName);
+      return beside(p, byName, links);
     case "inside": {
       const [subject, anchor] = boxes([p.subject, p.anchor], byName);
       if (subject && anchor) moveCentreTo(subject.item, centre(anchor.box), byName);
@@ -142,11 +175,11 @@ function place(p: Placement, byName: Names, scene: Scene): void {
       return align(p, byName);
     case "row":
     case "column":
-      return arrangeLine(p.names, byName, p.kind, p.gap, p.at);
+      return arrangeLine(p.names, byName, links, p.kind, p.gap, p.at);
     case "grid":
-      return grid(p, byName);
+      return grid(p, byName, links);
     case "ring":
-      return ring(p, byName, scene);
+      return ring(p, byName, scene, links);
     case "graph":
       return;
   }
@@ -204,15 +237,24 @@ function square(a: Box, b: Box, marginA: number, marginB: number): Pt[] {
   return [[ax, out], [ax, mid], [bx, mid], [bx, into]];
 }
 
+/**
+ * Whether a motion moves something to a point written in the sketch: its shapes are kept where the writer worked them
+ * out (the gaps given, not spread for labels), so it still arrives where it was meant to.
+ */
+function movesToPoints(scene: Scene): boolean {
+  return scene.motions.some((line) => line.motions.some((m) => m.verb === "move" && m.to !== undefined));
+}
+
 /** Fills in every position of a parsed scene. */
 export function layout(scene: Scene): Scene {
   const byName: Names = new Map(scene.items.map((it) => [it.name, it]));
+  const links = movesToPoints(scene) ? [] : scene.items.filter((it) => it.shape.kind === "link");
   prepareGraphs(scene, byName);
   // Each layout with no `at` goes under the row of loose shapes and the layouts before it.
-  let above = autoRow(scene, byName);
+  let above = autoRow(scene, byName, links);
   const routes = new Map<string, Routed>();
   for (const p of scene.placements) {
-    if (p.kind !== "graph") place(p, byName, scene);
+    if (p.kind !== "graph") place(p, byName, scene, links);
     else {
       const covered = arrangeGraph(p, scene, byName, above, routes);
       if (covered) above = union(above ? [above, covered] : [covered]);
@@ -224,5 +266,6 @@ export function layout(scene: Scene): Scene {
     it.x = 0;
     it.y = 0;
   }
+  placeLinkLabels(scene, byName);
   return scene;
 }

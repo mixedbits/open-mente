@@ -2,6 +2,8 @@ import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PrintDocument } from "./document.ts";
+import { sketchIn } from "../draw/sketch.ts";
+import { textsOf } from "./layout.ts";
 import { documentPdf, worksheetPdf } from "./pdf.ts";
 import type { Sheet, SheetItem } from "./sheet.ts";
 
@@ -257,6 +259,17 @@ describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
     // Nothing that acts: no script, no link, no file inside.
     expect(pdf.toString("latin1")).not.toMatch(/\/(JS|JavaScript|OpenAction|Launch|URI|EmbeddedFile|AA)\b\s*[<(/\d]/);
     expect(Date.now() - t).toBeLessThan(10_000);
+  });
+
+  it("finds a sketch's wrapped label's letters, so it is set in a font that has them (SK12)", () => {
+    const drawn = sketchIn('a = rect "데이터베이스 서버와 복제본 그리고 백업 저장소"')!;
+    expect(drawn.svg).toContain("<tspan");
+    expect(textsOf(drawn.svg).join("")).toContain("데이터베이스");
+  });
+
+  it.runIf(onMac)("prints a sketch's wrapped label in another script (SK12)", async () => {
+    const read = await made({ language: "ko", band: null, items: [numeric('어느 쪽?\n\n```sketch\na = rect "데이터베이스 서버와 복제본 그리고 백업 저장소"\n```')] });
+    expect(split(read).questions).toContain("데이터베이스");
   });
 
   it.runIf(onMac)("prints a number in Arabic digits the way it reads, in the question and in the key", async () => {

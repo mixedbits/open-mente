@@ -1,4 +1,4 @@
-import { type Box, boxOf, centre, moveBy, textWidth, union } from "./geometry.ts";
+import { type Box, boxOf, centre, moveBy, pillSize, union } from "./geometry.ts";
 import type { Item, Placement, Pt, Scene } from "./types.ts";
 
 /**
@@ -444,8 +444,7 @@ interface Stretch {
 /** A label's size across and along the layers. */
 function labelSize(link: Link, dir: Graph["dir"]): [number, number] {
   if (!link.label) return [0, 0];
-  const w = textWidth(link.label, link.style.textSize) + LABEL_PAD;
-  const h = link.style.textSize * 1.2;
+  const [w, h] = pillSize(link);
   return dir === "down" ? [w, h] : [h, w];
 }
 

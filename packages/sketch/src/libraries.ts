@@ -9,25 +9,25 @@ def client $label: rect "$label" round blue
 def server $label: rect "$label" green fill
 def service $label: rect "$label" round teal fill
 def database $label:
-  let $w = {max(26, min(len($label), 80) * 2.6 + 6)}
-  ellipse $w 6 at (0, -10) orange fill
-  line (-$w, -10) (-$w, 10) orange
-  line ($w, -10) ($w, 10) orange
-  path "M -$w 10 Q 0 22 $w 10" orange
-  text "$label" at (0, 4) small
+  let $w = {max(30, min(len($label), 80) * 3.4 + 12)}
+  ellipse $w 6 at (0, -12) orange fill
+  line (-$w, -12) (-$w, 12) orange
+  line ($w, -12) ($w, 12) orange
+  path "M -$w 12 Q 0 24 $w 12" orange
+  text "$label" at (0, 3)
 def queue $label: rect "$label" purple bold
 def cache $label: rect "$label" red round dashed
 def balancer $label: circle "$label" teal fill
 def user $label:
   circle 5 at (0, -12)
   path "M -9 3 Q -9 -5 0 -5 Q 9 -5 9 3 Z"
-  text "$label" at (0, 12) small
+  text "$label" at (0, 14)
 def cloud $label:
-  let $c = {max(20, min(len($label), 80) * 2.6 - 2)}
+  let $c = {max(22, min(len($label), 80) * 3.4)}
   let $o = {$c + 12}
   let $t = {$c + 2}
-  path "M -$c 10 C -$o 10 -$o -4 -$c -3 C -$c -14 -4 -16 0 -8 C 4 -16 $t -14 $c -3 C $o -4 $o 10 $c 10 Z" gray
-  text "$label" at (0, 2) small
+  path "M -$c 13 C -$o 13 -$o -6 -$c -5 C -$c -19 -4 -22 0 -12 C 4 -22 $t -19 $c -5 C $o -6 $o 13 $c 13 Z" gray
+  text "$label" at (0, 3)
 `;
 
 const CHEMISTRY = `

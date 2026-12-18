@@ -419,13 +419,17 @@ dialog.modal:has(.prompt-editor) { width: min(900px, calc(100vw - 32px)); max-wi
 .math-text p { margin: 0; }
 /* A drawing made by code: on a white card of its own, in light and dark, never wider than the text. */
 .math-text .drawing { display: block; max-width: 100%; height: auto; margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; }
-/* A sketch (SK2): the sketchbook draws on paper white, so it reads the same in dark mode; as wide as the text allows. */
+/* A sketch (SK2): the sketchbook draws on paper white, so it reads the same in dark mode. Drawn a quarter larger than
+   its own size where there is room (its text then the page's size), centred; where there isn't, it shrinks, never
+   below 92% (its text at least 11px), and scrolls across (SK12). --sketch-w: its own width, set by the page. Its width
+   is contained, so the picture's least width can't widen the reply, card or column it is in: it scrolls inside. */
 .sketch { margin: 10px 0; }
-.sketch-picture { max-width: 36rem; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
-.sketch-picture svg { display: block; width: 100%; height: auto; }
+.sketch-picture { box-sizing: border-box; max-width: 100%; overflow-x: auto; contain: inline-size; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.sketch-picture svg { display: block; margin: 0 auto; width: calc(var(--sketch-w, 400) * 1.25px); max-width: 100%; min-width: calc(var(--sketch-w, 400) * 0.92px); height: auto; }
+.sketch-scroll { max-width: 100%; overflow-x: auto; contain: inline-size; }
 .sketch-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; font-size: 13.5px; }
 .sketch figcaption { margin-top: 4px; font-size: 13.5px; }
-.math-text .drawing.sketch { width: 100%; max-width: 36rem; background: #fff; }
+.math-text .drawing.sketch { width: calc(var(--sketch-w, 400) * 1.25px); max-width: 100%; min-width: calc(var(--sketch-w, 400) * 0.92px); background: #fff; }
 /* A sketch large (SK8): a dialog sized to the window, the picture as big as it allows, still moving. */
 .sketch-expand { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 dialog.sketch-dialog { width: calc(100vw - 48px); max-width: none; height: calc(100vh - 48px); max-height: none; padding: 0; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--fg); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
@@ -434,9 +438,9 @@ dialog.sketch-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .sketch-dialog-body { box-sizing: border-box; height: 100%; padding: 16px 20px; display: flex; flex-direction: column; }
 .sketch-dialog .head-row h2 { margin: 0; font-size: 18px; }
 .sketch-dialog .sketch { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 8px 0 0; }
-.sketch-dialog .sketch-picture { flex: 1; min-height: 0; max-width: none; display: flex; align-items: center; justify-content: center; }
+.sketch-dialog .sketch-picture { flex: 1; min-height: 0; max-width: none; overflow: auto; display: flex; align-items: safe center; justify-content: safe center; }
 /* At most four times its own size (SK10), centred: a small sketch's labels don't grow huge. */
-.sketch-dialog .sketch-picture svg { width: 100%; height: 100%; max-width: var(--sketch-max-w, none); max-height: var(--sketch-max-h, none); }
+.sketch-dialog .sketch-picture svg { width: 100%; height: 100%; max-width: var(--sketch-max-w, none); max-height: var(--sketch-max-h, none); min-width: calc(var(--sketch-w, 400) * 0.92px); }
 /* The Sketchbook (SK8): each sketch a card, a small still beside its name, its date and where it was drawn. */
 .sketchbook-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .sketchbook-card { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }

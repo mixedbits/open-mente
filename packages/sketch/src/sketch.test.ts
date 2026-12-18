@@ -181,23 +181,21 @@ describe("the still and the words", () => {
     );
   });
 
-  it("can back a line's label with a box instead of a stroke, for a reader that ignores paint-order (a PDF's)", () => {
-    const text = 'a = rect "A"\nb = rect "B"\nrow a b gap 60\na -> b "HTTPS"';
-    const stroked = still(read(text)).svg;
-    expect(stroked).toMatch(/paint-order="stroke"[^>]*>HTTPS</);
-    const boxed = still(read(text), { halo: "rect" }).svg;
-    expect(boxed).not.toContain("paint-order");
-    expect(boxed).toMatch(/<rect [^>]*fill="#ffffff" fill-opacity="0.85"\/><text [^>]*>HTTPS<\/text>/);
+  it("backs a line's label with a paper-coloured pill, a shape, since a PDF ignores paint-order (SK12)", () => {
+    const svg = still(read('a = rect "A"\nb = rect "B"\nrow a b gap 60\na -> b "HTTPS"')).svg;
+    expect(svg).not.toContain("paint-order");
+    expect(svg).toMatch(/<rect [^>]*rx="[\d.]+" fill="#ffffff"\/><text [^>]*>HTTPS<\/text>/);
   });
 
-  it("draws a sketchy picture the same every time", () => {
-    const text = "sketchy\na = rect 40 20\nb = circle 10\na -> b";
-    expect(still(read(text)).svg).toBe(still(read(text)).svg);
-    expect(still(read(text)).svg).not.toContain("<rect");
+  it("draws a sketch that asks for the hand-drawn look as any other: clean strokes (SK12, D143)", () => {
+    const text = "a = rect 40 20\nb = circle 10\na -> b";
+    expect(read(`sketchy\n${text}`).problems).toEqual([]);
+    expect(still(read(`sketchy\n${text}`)).svg).toBe(still(read(text)).svg);
+    expect(still(read(text)).svg).toContain("<rect");
   });
 
   it("teaches every motion and placement it reads", () => {
-    for (const word of ["draw", "fade in", "move", "along", "rotate", "scale", "pulse", "highlight", "flow", "wait", "right of", "inside", "between", "row", "grid", "ring", "align", "def", "repeat", "step:", "sketchy"]) {
+    for (const word of ["draw", "fade in", "move", "along", "rotate", "scale", "pulse", "highlight", "flow", "wait", "right of", "inside", "between", "row", "grid", "ring", "align", "def", "repeat", "step:"]) {
       expect(SKETCH_HELP).toContain(word);
     }
   });

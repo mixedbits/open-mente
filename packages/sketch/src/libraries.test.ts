@@ -126,7 +126,7 @@ describe("use: libraries written in the language (SK6)", () => {
     expect(itemOf(vec, "v").placed).toBe(false);
     const arrow = vec.items.find((it) => it.name.startsWith("v."))!;
     // Set in the row across the middle with r, where main sets it too.
-    expect([arrow.x, arrow.y]).toEqual([64, 50]);
+    expect([arrow.x, arrow.y]).toEqual([59, 50]);
   });
 
   it("draws an empty text label as nothing", () => {

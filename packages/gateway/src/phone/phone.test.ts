@@ -102,7 +102,9 @@ describe("answering a lesson from a phone (PH1)", () => {
     // The writer's text is only ever escaped text in it.
     expect(still.svg).not.toMatch(/<script|<img/i);
     expect(still.svg).not.toMatch(/<[^>]*\sonerror=/i);
-    expect(still.svg).toContain("&#60;img src=x onerror=alert(1)&#62;");
+    // A long label is wrapped at its spaces (SK12), each line escaped.
+    expect(still.svg).toContain(">&#60;img src=x</tspan>");
+    expect(still.svg).toContain(">onerror=alert(1)&#62;</tspan>");
     expect(empty!.figures).toBeUndefined();
   });
 

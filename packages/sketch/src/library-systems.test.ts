@@ -37,7 +37,7 @@ describe("the systems library's gallery", () => {
     expect(drawn('use systems\nq = queue "Jobs"').scene.items.filter((it) => it.name.startsWith("q.")).length).toBe(1);
   });
 
-  it("a database and a cloud are as wide as their labels, and no narrower than before for a short one (SK10)", () => {
+  it("a database and a cloud are as wide as their labels, and no narrower than an unlabelled one for a short one (SK10, SK12)", () => {
     const { scene } = drawn(QUEUE);
     // The widest part of each that isn't its label: the database's top, the cloud's outline.
     const partWidth = (s: Scene, name: string) => {
@@ -45,17 +45,17 @@ describe("the systems library's gallery", () => {
       const parts = s.items.filter((it) => it.name.startsWith(`${name}.`) && it.shape.kind !== "text");
       return Math.max(...parts.map((it) => { const b = boxOf(it, byName)!; return b.x1 - b.x0; }));
     };
-    expect(partWidth(scene, "db")).toBeGreaterThan(textWidth("Order history", 9));
-    expect(partWidth(scene, "net")).toBeGreaterThan(textWidth("Public internet", 9));
+    expect(partWidth(scene, "db")).toBeGreaterThan(textWidth("Order history", 12));
+    expect(partWidth(scene, "net")).toBeGreaterThan(textWidth("Public internet", 12));
     const short = drawn('use systems\nd = database "DB"\nc = cloud "S3"').scene;
-    expect(partWidth(short, "d")).toBeCloseTo(52);
+    expect(partWidth(short, "d")).toBeCloseTo(60);
     expect(partWidth(short, "c")).toBeGreaterThanOrEqual(60);
     // A label of the longest kind keeps it within bounds.
     const long = drawn(`use systems\nd = database "${"x".repeat(120)}"`).scene;
-    expect(partWidth(long, "d")).toBeLessThan(textWidth("x".repeat(80), 9) + 30);
+    expect(partWidth(long, "d")).toBeLessThan(textWidth("x".repeat(80), 12) + 40);
   });
 
-  it("a database or cloud given no label draws whole, as wide as before (SK11)", () => {
+  it("a database or cloud given no label draws whole, at its least width (SK11, SK12)", () => {
     const { scene, svg } = drawn("use systems\nd = database\nc = cloud");
     const byName = new Map(scene.items.map((it) => [it.name, it]));
     const width = (name: string) => {
@@ -68,7 +68,7 @@ describe("the systems library's gallery", () => {
     expect(scene.items.filter((it) => it.shape.kind === "text")).toEqual([]);
     expect(svg).not.toContain("$label");
     expect(svg).not.toContain("<text");
-    expect(width("d")).toBeCloseTo(52);
+    expect(width("d")).toBeCloseTo(60);
     expect(width("c")).toBeGreaterThanOrEqual(60);
     // Only these two of the libraries' defs read an input's length.
     expect(LIBRARIES.systems!.match(/len\(\$\w+\)/g)).toEqual(["len($label)", "len($label)"]);
