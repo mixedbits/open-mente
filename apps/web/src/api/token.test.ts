@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fetchWithToken, readToken, TOKEN_HEADER, withToken, type TokenPlace } from "./token.ts";
+import { fetchWithToken, readToken, TOKEN_HEADER, withoutToken, withToken, type TokenPlace } from "./token.ts";
 
 // The launch's token (D152).
 
@@ -87,5 +87,21 @@ describe("an element's address", () => {
 
   it("is left as it is without a token", () => {
     expect(withToken("/api/figures/f1/image", null)).toBe("/api/figures/f1/image");
+  });
+});
+
+describe("a picture's address as it is kept (a figure pasted into a note)", () => {
+  const origin = "http://127.0.0.1:51234";
+  it("loses the token, and becomes the page's own path", () => {
+    expect(withoutToken(`${origin}/api/figures/f1/image?t=abc123`, origin)).toBe("/api/figures/f1/image");
+    expect(withoutToken(`${origin}/api/library/7/snapshot/image/2?v=2026&t=abc123`, origin)).toBe("/api/library/7/snapshot/image/2?v=2026");
+    expect(withoutToken("/api/art/x/image?t=abc123", origin)).toBe("/api/art/x/image");
+  });
+
+  it("leaves any other address as it is", () => {
+    expect(withoutToken("data:image/png;base64,AAAA", origin)).toBe("data:image/png;base64,AAAA");
+    expect(withoutToken("https://example.com/a.png?t=1", origin)).toBe("https://example.com/a.png?t=1");
+    expect(withoutToken("http://127.0.0.1:9999/api/figures/f/image?t=1", origin)).toBe("http://127.0.0.1:9999/api/figures/f/image?t=1");
+    expect(withoutToken(`${origin}/logo.svg?t=1`, origin)).toBe(`${origin}/logo.svg?t=1`);
   });
 });

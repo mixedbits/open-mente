@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import type { Server } from "node:http";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
@@ -312,5 +312,27 @@ describe("the computer's side of answering from a phone", () => {
 
     expect(await (await fetch(`${base}/api/sessions/${sessionId}/phone`, { method: "DELETE", headers: json, body: "{}" })).json()).toEqual({ open: false });
     await expect(fetch(link.url)).rejects.toThrow();
+  });
+});
+
+describe("grading from the phone through the gateway's own routes (D152)", () => {
+  it("sends the launch's token itself", async () => {
+    // A stand-in for the gateway that keeps what it was sent. The tests' own fetch adds their token to a request that
+    // has none, so the phone's is a token of its own: only the phone's code can have sent it.
+    const own = "phone-own-token-0123456789abcdef0123456789";
+    const sent: (string | undefined)[] = [];
+    const stand = createServer((req, res) => {
+      sent.push(req.headers["x-openmente-token"] as string | undefined);
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ actions: { grade: { usd: 0.01 } } }));
+    });
+    const standBase = `http://127.0.0.1:${await listen(stand, 0)}`;
+    setGatewayHost(new URL(standBase).host);
+    try {
+      await phoneGrading(() => standBase, own).gradeCost();
+      expect(sent).toEqual([own]);
+    } finally {
+      setGatewayHost(new URL(base).host);
+      await new Promise((r) => stand.close(r));
+    }
   });
 });

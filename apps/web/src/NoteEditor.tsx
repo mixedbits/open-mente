@@ -8,6 +8,7 @@ import katex from "katex";
 import { useEffect, useRef, useState } from "react";
 import { loadMathLive } from "./MathAnswer.tsx";
 import { katexMacros } from "./MathText.tsx";
+import { withToken, withoutToken } from "./api/token.ts";
 
 /** Something a note can link to with `@`: a concept or a resource of the notebook's goal. */
 export interface NoteLink {
@@ -282,6 +283,26 @@ function Toolbar({ editor, onImage, canLink }: { editor: Editor; onImage: (file:
  * shortcuts; `@` links a concept or resource as a chip; formulas are edited in the math editor;
  * images can be pasted, dropped or chosen. `onChange` gets the document after every edit.
  */
+/**
+ * A note's pictures never keep the launch's token (D152): a figure copied from a lesson and pasted here has it in its
+ * address, taken out as it is read; it is put back only when the picture is shown.
+ */
+const KeptImage = Image.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      src: {
+        default: null,
+        parseHTML: (el: HTMLElement) => {
+          const src = el.getAttribute("src");
+          return src === null ? null : withoutToken(src, window.location.origin);
+        },
+        renderHTML: (attrs: { src?: string | null }) => (attrs.src ? { src: withToken(attrs.src) } : {}),
+      },
+    };
+  },
+});
+
 export default function NoteEditor({ doc, links, onChange, autoFocus = false }: { doc: Record<string, unknown>; links: NoteLink[]; onChange: (doc: Record<string, unknown>) => void; autoFocus?: boolean }) {
   const linksRef = useRef(links);
   linksRef.current = links;
@@ -302,7 +323,7 @@ export default function NoteEditor({ doc, links, onChange, autoFocus = false }: 
     extensions: [
       StarterKit.configure({ heading: { levels: [2, 3] }, link: { openOnClick: false, autolink: true } }),
       Placeholder.configure({ placeholder: "Write a note… Type @ to link a concept or resource." }),
-      Image.configure({ allowBase64: true, inline: false }),
+      KeptImage.configure({ allowBase64: true, inline: false }),
       MathNode,
       Mention.configure({
         HTMLAttributes: { class: "note-chip" },

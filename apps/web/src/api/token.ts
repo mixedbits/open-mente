@@ -58,3 +58,20 @@ export function withToken(path: string, token: string | null = launchToken): str
   const joiner = path.includes("?") ? "&" : "?";
   return `${path}${joiner}t=${encodeURIComponent(token)}`;
 }
+
+/**
+ * A picture's address as it may be kept (in a note, say): a copy of the page's own picture, pasted, has the token in
+ * its address; it is taken out, and the address made the page's own path (shown again with the token of the day,
+ * `withToken`). Any other address is left as it is.
+ */
+export function withoutToken(src: string, origin: string): string {
+  let url: URL;
+  try {
+    url = new URL(src, origin);
+  } catch {
+    return src;
+  }
+  if (url.origin !== origin || !url.pathname.startsWith("/api/")) return src;
+  url.searchParams.delete("t");
+  return url.pathname + url.search;
+}
