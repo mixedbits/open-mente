@@ -94,6 +94,13 @@ describe("verifier (Pyodide + SymPy)", { timeout: 180_000 }, () => {
     expect(await g("25%", "0.25%", "Rational(1, 4)")).toMatchObject({ correct: true });
     for (const resp of ["45°", "45", "pi/4", "45 degrees"]) expect(await g(resp, "45°", "pi/4"), resp).toMatchObject({ correct: true });
     for (const resp of ["pi/3", "45 rad", "45 cm"]) expect(await g(resp, "45°", "pi/4"), resp).toMatchObject({ correct: false });
+    // Written with the % or ° sign, only the scaled reading counts; without a unit, either.
+    for (const resp of ["0.5%", "0.5 percent"]) expect(await g(resp, "50%", "Rational(1, 2)"), resp).toMatchObject({ correct: false });
+    expect(await g("0.5%", "50%", "50")).toMatchObject({ correct: false });
+    for (const resp of ["45°", "45"]) expect(await g(resp, "45°", "45"), resp).toMatchObject({ correct: true });
+    const near = (resp: string) => v.call<Grade>("om_grade", ["numeric", resp, "45°", [], 1e-3, 1e-9, "pi/4"]);
+    expect(await near("0.785")).toMatchObject({ correct: true });
+    for (const resp of ["0.785°", "0.785 degrees"]) expect(await near(resp), resp).toMatchObject({ correct: false });
     // Algebra stays algebra.
     expect(await g("2gm", "2mg", "2*m*g", ["m", "g"])).toMatchObject({ correct: true });
     expect(await g("2", "2mg", "2*m*g", ["m", "g"])).toMatchObject({ correct: false });

@@ -324,7 +324,16 @@ def _graded_with_unit(got, got_unit, want, want_unit, computed, variables, rel, 
         return False
     if not _is_number(computed):
         return _equal(got, want, rel, abs_)
-    return any(_equal(reading, computed, rel, abs_) for reading in _as_written_or_scaled(got, want_unit))
+    return any(_equal(reading, computed, rel, abs_) for reading in _learner_readings(got, got_unit, want, computed, want_unit, rel, abs_))
+
+def _learner_readings(got, got_unit, want, computed, want_unit, rel, abs_):
+    """What a learner's number may stand for against an expected percentage or angle in degrees. Without a unit,
+    either reading (0.5 or 50 for 50%; pi/4 or 45 for 45°). With the % or ° sign, the scaled one (0.5% is 0.005,
+    0.785° is no pi/4), and the number as written only when the check computed in that unit (50 for 50%)."""
+    readings = _as_written_or_scaled(got, want_unit)
+    if got_unit is None or len(readings) == 1 or _equal(want, computed, rel, abs_):
+        return readings
+    return readings[1:]
 
 def om_grade(kind, response, expected, variables, rel, abs_, check=None):
     """Grade a learner's answer against the verified answer. The item's check is run only for an expected answer
