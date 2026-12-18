@@ -10,13 +10,18 @@ import { NoteChoices } from "./NoteChoices.tsx";
 import { OriginalPage, type PageNote } from "./OriginalPage.tsx";
 import { keepFullWidth, keepOpeningAs, lettersOfCopy, opensAsOriginal, opensFullWidth, quoteForFrame, sectionQuotes, wordsInCopy, type WindowPlace } from "./originalPage.ts";
 import { blockHolds, blockOfHighlight, ReaderTable, spanInTable } from "./ReaderTable.tsx";
-import { ChangesLine, FixText } from "./FixText.tsx";
-import { CleanUpShortcut, ReplayOfferView } from "./CleanUp.tsx";
-import { ChangeMark, ChangesList, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
-import { costText, modelsText } from "./CostEstimate.tsx";
-import type { ChangeOffer, CopyState, Estimate, Note, NoteSummary, ReplayOffer, Snapshot } from "./api.ts";
+import { ReplayOfferView } from "./CleanUp.tsx";
+import { ChangeMark, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
+import { VersionsMenu, VersionView } from "./Versions.tsx";
+import type { CopyState, CopyVersion, Note, NoteSummary, ReplayOffer, Snapshot, SnapshotBlock } from "./api.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+/** What the copy is, for the versions menu: when it was saved, how long, and that highlights use it. */
+function copyAbout(snapshot: Snapshot): string {
+  const saved = snapshot.via === "link" ? "A copy saved" : "Text you pasted";
+  const looks = !snapshot.original && snapshot.via === "link" ? " Save a new copy to see the page as it looks." : "";
+  return `${saved} on ${day(snapshot.retrievedAt)} · ${snapshot.words.toLocaleString()} words. Highlights and quotes use this copy, even if the page changes.${looks}`;
+}
 /** A date the page gave for itself, if it reads as one. */
 const published = (p: string | null) => {
   if (!p) return null;
@@ -168,9 +173,9 @@ function blockInView(article: HTMLElement | null): number | null {
 }
 
 /** A copy's changes as the reader keeps them: none yet. */
-const NO_CHANGES: CopyState = { changes: [], version: null, marks: [], found: [] };
+const NO_CHANGES: CopyState = { versions: [], version: null, marks: [], found: [] };
 /** The copy's state alone, from a reply that carries more (the copy, offers). */
-const stateOf = ({ changes, version, marks, found }: CopyState): CopyState => ({ changes, version, marks, found });
+const stateOf = ({ versions, version, marks, found }: CopyState): CopyState => ({ versions, version, marks, found });
 
 /**
  * The reader (RD1): a resource's saved copy, to read and highlight in. A highlight becomes a quote
@@ -185,7 +190,7 @@ export function Reader({
   marksVersion = 0,
   copyChanged = 0,
   onCopyChanged,
-  onCleanUp,
+  versionsAsked = 0,
   onNoted,
   onAsk,
   askCost = null,
@@ -207,8 +212,8 @@ export function Reader({
   copyChanged?: number;
   /** The copy was changed here (made, or undone). */
   onCopyChanged?: () => void;
-  /** In a space (RT5): **Clean up this copy** was clicked, to be asked of the tutor in its conversation. */
-  onCleanUp?: () => void;
+  /** Counts asks to open the copy's versions from outside the reader (a change in the tutor's conversation, RT6). */
+  versionsAsked?: number;
   /** A highlight was added. */
   onNoted?: () => void;
   /** In a space: take the selected passage to the tutor, to ask about it or to have it explained simply. */
@@ -228,11 +233,11 @@ export function Reader({
   const [highlights, setHighlights] = useState<NoteSummary[]>([]);
   /** A selection, with the blocks of the copy it is in (none on the original). */
   const [pick, setPick] = useState<{ text: string; x: number; y: number; top: number; bottom: number; blocks?: { from: number; to: number } | null } | null>(null);
-  /** The changes made to the copy (RT2), and, in a research space, what Fix the text costs. */
+  /** The copy's versions and changed blocks (RT2, RT6). */
   const [copyState, setCopyState] = useState<CopyState>(NO_CHANGES);
-  const changes = copyState.changes;
-  /** The list of the copy's changes is open (RT3). */
-  const [listing, setListing] = useState(false);
+  /** The versions menu is open (RT6), and a version being viewed in place of the copy. */
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [viewing, setViewing] = useState<{ version: CopyVersion; blocks: SnapshotBlock[] } | null>(null);
   /** The highlights as the changed copy has them: found again at their words now, or kept apart when their passage was taken out (RT3). */
   const now = useMemo(() => highlightsNow(highlights, copyState.found), [highlights, copyState.found]);
   /** A passage to point out: a highlight's is looked for at its words now, when a change made it be found again. */
@@ -241,12 +246,7 @@ export function Reader({
     const again = note ? copyState.found.find((f) => f.noteId === note.id) : undefined;
     return again?.quote ?? findAsked;
   })();
-  const [fixOffer, setFixOffer] = useState<{ estimate: Estimate | null } | null>(null);
-  /** A selection being fixed: its dialog stays open while the page scrolls or the selection goes. */
-  const [fixing, setFixing] = useState<{ range: { from: number; to: number }; quote: string; x: number; top: number; bottom: number } | null>(null);
   const [undoing, setUndoing] = useState(false);
-  /** In a research space (RT5): what "Clean up this copy" asked of the tutor would cost. */
-  const [cleanUp, setCleanUp] = useState<ChangeOffer | null>(null);
   /** The old copy's changes offered to this one (RT4), and Make it on them under way. */
   const [replay, setReplay] = useState<ReplayOffer | null>(null);
   const [replaying, setReplaying] = useState(false);
@@ -297,8 +297,6 @@ export function Reader({
       .then((c) => {
         if (!live) return;
         setCopyState(stateOf(c));
-        setFixOffer(c.fix);
-        setCleanUp(c.cleanUp);
         setReplay(c.replay);
       })
       .catch(() => {});
@@ -401,14 +399,18 @@ export function Reader({
         if (!live) return;
         setData(d);
         setCopyState(stateOf(c));
-        setCleanUp(c.cleanUp);
         setReplay(c.replay);
+        setViewing(null);
       })
       .catch(() => {});
     return () => {
       live = false;
     };
   }, [copyChanged]);
+  // Asked from outside (a change in the tutor's conversation): the versions menu opens.
+  useEffect(() => {
+    if (versionsAsked) setVersionsOpen(true);
+  }, [versionsAsked]);
   useEffect(() => {
     if (!said) return;
     const t = setTimeout(() => setSaid(null), 6000);
@@ -477,25 +479,51 @@ export function Reader({
     onNoted?.();
     setSaid({ ok: true, text: "Added to your notebook" });
   }
-  /** Make it was clicked: the copy as changed. */
-  function changed(snapshot: Snapshot, state: CopyState) {
+  /** The copy changed here (the old copy's changes made again, or a version restored). */
+  function changed(snapshot: Snapshot, state: CopyState, text = "Your copy is changed") {
     setData((d) => (d ? { ...d, snapshot } : d));
     setCopyState(stateOf(state));
-    setFixing(null);
+    setViewing(null);
     setLastAdded(null);
-    setSaid({ ok: true, text: "Your copy is changed", undo: true });
+    setSaid({ ok: true, text, undo: true });
     onCopyChanged?.();
   }
-  /** Undo the last change, or, with `all`, every change (RT3): the copy as first read. */
-  async function undo(all = false) {
+  /** Undo the last change, a restore too. */
+  async function undo() {
     if (!data || undoing || !copyState.version) return;
     setUndoing(true);
     try {
-      const back = all ? await api.undoAllCopyChanges(data.source.id, copyState.version) : await api.undoCopyChange(data.source.id, copyState.version);
+      const back = await api.undoCopyChange(data.source.id, copyState.version);
       setData((d) => (d ? { ...d, snapshot: back.snapshot } : d));
       setCopyState(stateOf(back));
-      setSaid({ ok: true, text: all ? "All changes undone: the copy is as first read" : "Change undone" });
+      setSaid({ ok: true, text: "Change undone" });
       onCopyChanged?.();
+    } catch (e) {
+      setSaid({ ok: false, text: (e as Error).message });
+    } finally {
+      setUndoing(false);
+    }
+  }
+  /** A version's text, in place of the copy (RT6). */
+  async function viewVersion(id: number) {
+    if (!data) return;
+    const version = copyState.versions.find((v) => v.id === id);
+    if (!version) return;
+    try {
+      setViewing({ version, blocks: await api.getCopyVersion(data.source.id, id) });
+      setVersionsOpen(false);
+    } catch (e) {
+      setSaid({ ok: false, text: (e as Error).message });
+    }
+  }
+  /** Put back a version, as a version of its own: Undo takes it back. */
+  async function restore(id: number) {
+    if (!data || undoing || !copyState.version) return;
+    setUndoing(true);
+    try {
+      const back = await api.restoreCopyVersion(data.source.id, id, copyState.version);
+      changed(back.snapshot, back, "Version restored");
+      setVersionsOpen(false);
     } catch (e) {
       setSaid({ ok: false, text: (e as Error).message });
     } finally {
@@ -531,8 +559,8 @@ export function Reader({
       // A new copy starts without the old one's changes: those that still fit are offered again (RT4).
       const fresh = await api.getCopyChanges(data.source.id);
       setCopyState(stateOf(fresh));
-      setCleanUp(fresh.cleanUp);
       setReplay(fresh.replay);
+      setVersionsOpen(false);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -566,6 +594,25 @@ export function Reader({
         <div className="head-row">
           {!embedded && <button type="button" className="btn ghost small" onClick={onBack}>← Back</button>}
           {snapshot.original && <ViewSwitch original={original} onPick={show} />}
+          {copyState.versions.length > 0 && (
+            <VersionsMenu
+              versions={copyState.versions}
+              open={versionsOpen}
+              about={copyAbout(snapshot)}
+              busy={undoing || busy}
+              saveNew={
+                source.url && (
+                  // Text the learner pasted (often because the page couldn't be downloaded) isn't replaced without asking.
+                  <ConfirmButton className="btn ghost small" disabled={busy} skip={snapshot.via !== "paste"} ask="Replace the text you pasted with a copy downloaded from the link?" yes="Replace it" onConfirm={() => void refresh()}>
+                    {busy ? "Saving a new copy…" : "Save a new copy from the page"}
+                  </ConfirmButton>
+                )
+              }
+              onToggle={() => setVersionsOpen((o) => !o)}
+              onView={(id) => void viewVersion(id)}
+              onRestore={(id) => void restore(id)}
+            />
+          )}
           {original && (
             <button type="button" className="btn ghost small" onClick={() => widen(!fullWidth)}>
               {fullWidth ? "Narrow" : "Full width"}
@@ -580,17 +627,6 @@ export function Reader({
         {/* In a space the page around the reader names the document. */}
         {!embedded && <h1>{snapshot.title}</h1>}
         <p className="muted">{[snapshot.byline, embedded ? null : snapshot.site, when].filter(Boolean).join(" · ")}</p>
-        <p className="hint reader-copy">
-          {snapshot.via === "link" ? "A copy saved" : "Text you pasted"} on {day(snapshot.retrievedAt)} · {snapshot.words.toLocaleString()} words. Highlights and quotes use this copy, even if the page changes.{" "}
-          {source.url && (
-            // Text the learner pasted (often because the page couldn't be downloaded) isn't replaced without asking.
-            <ConfirmButton className="link" disabled={busy} skip={snapshot.via !== "paste"} ask="Replace the text you pasted with a copy downloaded from the link?" yes="Replace it" onConfirm={() => void refresh()}>{busy ? "Saving a new copy…" : "Save a new copy"}</ConfirmButton>
-          )}
-          {!snapshot.original && snapshot.via === "link" && " Save a new copy to see the page as it looks."}
-          <ChangesLine changes={changes} busy={undoing} onUndo={() => void undo()} onList={() => setListing((l) => !l)} />
-          {cleanUp && onCleanUp && <CleanUpShortcut offer={cleanUp} onAsk={onCleanUp} />}
-        </p>
-        {listing && <ChangesList changes={changes} busy={undoing} onUndo={() => void undo()} onUndoAll={() => void undo(true)} onClose={() => setListing(false)} />}
         {replay && <ReplayOfferView replay={replay} busy={replaying} onMake={() => void makeReplay()} onLeave={() => void leaveReplay()} />}
         <TakenOutHighlights highlights={now.takenOut} />
       </div>
@@ -612,7 +648,8 @@ export function Reader({
           These words aren't in your saved copy, which leaves some of a page out, so they can't be asked about or noted.
         </p>
       )}
-      <div className="panel reader-body" ref={body} hidden={original}>
+      {viewing && <VersionView version={viewing.version} blocks={viewing.blocks} busy={undoing} onRestore={() => void restore(viewing.version.id)} onClose={() => setViewing(null)} />}
+      <div className="panel reader-body" ref={body} hidden={original || !!viewing}>
         {snapshot.blocks.map((b, i) => {
           if (b.type === "table") return <ReaderTable key={i} className={at(i)} block={b} spans={marks.get(i)} mark={changeMark(i)} render={(text, spans) => rendered({ ...b, text }, spans)} />;
           const text = (
@@ -638,7 +675,7 @@ export function Reader({
         })}
       </div>
       {/* While a note is being written, a new selection doesn't offer to replace it. */}
-      {pick && notebookId && !noting && !fixing && (
+      {pick && notebookId && !noting && (
         <div className="ask-selection" style={{ left: Math.max(8, Math.min(pick.x - (onAsk ? 190 : 70), window.innerWidth - (onAsk ? 400 : 160))), top: pick.y }} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
           {onAsk &&
             ([["Ask the tutor", false], ["Explain simply", true]] as const).map(([label, explain]) => (
@@ -656,19 +693,6 @@ export function Reader({
                 {explain && askCost && <span className="ask-cost">{askCost}</span>}
               </button>
             ))}
-          {fixOffer && pick.blocks && (
-            <button
-              type="button"
-              className="btn small secondary"
-              onClick={() => {
-                setFixing({ range: pick.blocks!, quote: pick.text, x: pick.x, top: pick.top, bottom: pick.bottom });
-                setPick(null);
-              }}
-            >
-              Fix the text
-              {fixOffer.estimate && <span className="ask-cost" title={modelsText(fixOffer.estimate)}>{costText(fixOffer.estimate)}</span>}
-            </button>
-          )}
           <button
             type="button"
             className={`btn small ${onAsk ? "secondary" : ""}`}
@@ -697,23 +721,10 @@ export function Reader({
           onCancel={() => setNoting(null)}
         />
       )}
-      {fixing && fixOffer && data && (
-        <FixText
-          key={`${fixing.range.from}-${fixing.range.to}`}
-          sourceId={data.source.id}
-          range={fixing.range}
-          quote={fixing.quote}
-          at={fixing}
-          cost={fixOffer.estimate ? costText(fixOffer.estimate) : null}
-          costTitle={fixOffer.estimate ? modelsText(fixOffer.estimate) : ""}
-          onMade={changed}
-          onCancel={() => setFixing(null)}
-        />
-      )}
       {said && (
         <div className="toast note-added" role="status">
           {said.ok ? <span className="toast-text"><strong>{said.text}</strong></span> : <span className="error-text">{said.text}</span>}
-          {said.undo && changes.length > 0 && <button type="button" className="btn ghost small" disabled={undoing} onClick={() => void undo()}>Undo</button>}
+          {said.undo && copyState.versions.length > 1 && <button type="button" className="btn ghost small" disabled={undoing} onClick={() => void undo()}>Undo</button>}
           {said.ok && lastAdded !== null && (
             <button type="button" className="btn ghost small" onClick={() => (onOpenNote ? onOpenNote(lastAdded) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId: lastAdded, openSeq: n.openSeq + 1 })))}>Open</button>
           )}

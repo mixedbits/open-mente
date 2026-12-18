@@ -3,7 +3,7 @@ import { keepWrittenAnswer } from "../notes/notes.ts";
 import { gradeChoice } from "../packs/choice.ts";
 import { hasProgramming } from "../packs/math/pack.ts";
 import { gradeOpenAnswer, type GradePhoto } from "../session/grading.ts";
-import { MAX_CHECKS, moreChecks, type CheckQuestion } from "../session/lesson.ts";
+import { gradingKeyIdeas, MAX_CHECKS, moreChecks, type CheckQuestion } from "../session/lesson.ts";
 import { itemWeight } from "../state/mastery.ts";
 import type { SessionRow } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -69,7 +69,7 @@ async function gradeCheck(ctx: LessonContext, q: CheckQuestion, choice: Choice, 
   const { goal, assets } = ctx;
   try {
     if (choice) return { ...gradeChoice(choice, answer), misconception: null, model: null };
-    return await withUsage({ goalId: goal.id, sessionId: ctx.session.id }, () => gradeOpenAnswer(ctx.llm, goal, { ...q, kind: q.kind === "problem" ? "problem" : "explain" }, answer, assets.lesson!.keyIdeas, photo));
+    return await withUsage({ goalId: goal.id, sessionId: ctx.session.id }, () => gradeOpenAnswer(ctx.llm, goal, { ...q, kind: q.kind === "problem" ? "problem" : "explain" }, answer, gradingKeyIdeas(assets.lesson!), photo));
   } catch (err) {
     graderError(err);
   }
@@ -123,7 +123,7 @@ export async function appealCheck(ctx: LessonContext): Promise<void> {
   if (!second.model) throw new HttpError(409, "no_model", "Connect a model first.");
   let grade;
   try {
-    grade = await withUsage({ goalId: goal.id, sessionId: ctx.session.id }, () => gradeOpenAnswer({ ...ctx.llm, config: second.config }, goal, { ...q, kind: q.kind === "problem" ? "problem" : "explain" }, prior.answer, assets.lesson!.keyIdeas));
+    grade = await withUsage({ goalId: goal.id, sessionId: ctx.session.id }, () => gradeOpenAnswer({ ...ctx.llm, config: second.config }, goal, { ...q, kind: q.kind === "problem" ? "problem" : "explain" }, prior.answer, gradingKeyIdeas(assets.lesson!)));
   } catch (err) {
     graderError(err);
   }

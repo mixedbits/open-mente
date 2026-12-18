@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { Estimate, SessionView } from "./api.ts";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import type { Estimate, LessonChangeMade, SessionView } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { isGraphBlock } from "./graphSaved.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
@@ -16,12 +16,15 @@ const QUESTION_MAX = 4000;
 /** A message of a conversation with the tutor; `stopped`: a reply stopped before it finished (TS1), shown here only. */
 export type TutorMessage = SessionView["messages"][number] & { stopped?: boolean };
 
-/** How a question reaches a tutor: the lesson's (kept with the lesson), or the one beside practice (kept by the page). */
+/**
+ * How a question reaches a tutor: the lesson's (kept with the lesson), or the one beside practice (kept by the page).
+ * The lesson's tutor resolves with the change it made to the lesson, if any (LC1).
+ */
 export type TutorSend = (
   question: string,
   onDelta: (text: string) => void,
-  opts: { graded: boolean; onChecking: () => void; /** Stops the reply (Stop pressed). */ signal: AbortSignal; quote: string | null; /** The quote is a problem being worked on. */ problem: boolean; /** The quote is a graph from the Graph tab (GC6). */ graph: boolean; /** The conversation before this question. */ history: TutorMessage[] },
-) => Promise<void>;
+  opts: { graded: boolean; onChecking: () => void; /** Stops the reply (Stop pressed). */ signal: AbortSignal; quote: string | null; /** The quote is a problem being worked on. */ problem: boolean; /** The quote is a graph from the Graph tab (GC6). */ graph: boolean; /** The conversation before this question. */ history: TutorMessage[]; /** The lesson's tutor is making a change it wrote (LC1). */ onChanging: () => void },
+) => Promise<LessonChangeMade | void>;
 
 
 /** What is asked when a quote is sent with an empty box. */
@@ -81,6 +84,7 @@ export function TutorDrawer({
   onClear,
   canAsk = true,
   reread,
+  renderChange,
 }: {
   /** The conversation so far. */
   initial: TutorMessage[];
@@ -120,6 +124,8 @@ export function TutorDrawer({
   canAsk?: boolean;
   /** The conversation as saved, read again after a Stop (null: can't tell); absent where the conversation isn't kept. */
   reread?: () => Promise<TutorMessage[] | null>;
+  /** The line under a reply that changed the lesson (LC1): what it did, Undo and Versions. */
+  renderChange?: (change: LessonChangeMade) => ReactNode;
 }) {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // A new highlight: the question box is where the learner types next, also when the drawer was already open.
@@ -135,6 +141,8 @@ export function TutorDrawer({
   const [writing, setWriting] = useState(false);
   const [graded, setGraded] = useState(false);
   const [checking, setChecking] = useState(false);
+  /** The reply's words are in and the change it asked for is being made (LC1). */
+  const [changing, setChanging] = useState(false);
   const [busy, setBusy] = useState(false);
   const replyStop = useReplyStop(() => inputRef.current?.focus());
   const [error, setError] = useState<string | null>(null);
@@ -184,15 +192,16 @@ export function TutorDrawer({
     setMessages([...base, { role: "assistant", text: "", ts: "" }]);
     let text = "";
     try {
-      await send(
+      const change = await send(
         q,
         (d) => {
           setChecking(false);
           text += d;
           setMessages([...base, { role: "assistant", text, ts: "" }]);
         },
-        { graded, onChecking: () => setChecking(true), signal, quote: about, problem: aboutProblem, graph: aboutGraph, history: before },
+        { graded, onChecking: () => setChecking(true), onChanging: () => setChanging(true), signal, quote: about, problem: aboutProblem, graph: aboutGraph, history: before },
       );
+      if (change) setMessages([...base, { role: "assistant", text, ts: "", change }]);
     } catch (e) {
       if (signal.aborted) {
         showStopped(base, before.length);
@@ -209,6 +218,7 @@ export function TutorDrawer({
       replyStop.finish(signal);
       setBusy(false);
       setChecking(false);
+      setChanging(false);
     }
   }
 
@@ -302,6 +312,9 @@ export function TutorDrawer({
                       </li>
                     </ul>
                   )}
+                  {/* The change this reply asked for, being made, then what it did (LC1). */}
+                  {m.role === "assistant" && changing && busy && i === messages.length - 1 && <p className="hint muted thinking" role="status">Making the change</p>}
+                  {m.role === "assistant" && m.change && renderChange?.(m.change)}
                   {/* Only a reply that has finished: one still being written would be kept as a fragment. */}
                   {m.role === "assistant" && onKeep && i > 0 && !(busy && i === messages.length - 1) && (
                     <button type="button" className="link keep-reply" disabled={kept.has(i)} onClick={() => void keep(i)}>

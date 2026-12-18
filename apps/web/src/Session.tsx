@@ -29,6 +29,7 @@ import { preparingPanel } from "./session/preparingPanel.tsx";
 import { SelectionButtons } from "./session/SelectionButtons.tsx";
 import { SessionSteps } from "./session/SessionSteps.tsx";
 import { MadeLine } from "./HowMade.tsx";
+import { useLessonVersions } from "./session/LessonVersions.tsx";
 import { laterStep, lessonSteps, usable, writesFormulas } from "./session/steps.ts";
 import { summaryPanel } from "./session/summaryPanel.tsx";
 import { useGoalNotes } from "./session/useGoalNotes.ts";
@@ -82,6 +83,9 @@ async function lessonMessages(slug: string, sessionId: string): Promise<SessionV
 export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, showNote = null, onExit, onGoalStarted, onOpenGoal, onWorksheet, onQueueChanged }: Props) {
   const costs = useActionEstimates();
   const [session, setSession] = useState<SessionView | null>(null);
+  // The lesson as the tutor changed it, or a version brought back (LC1): its text and its versions.
+  const lessonChanged = (next: SessionView) => setSession((now) => (now && now.id === next.id ? { ...now, lesson: next.lesson, versions: next.versions ?? [] } : now));
+  const versions = useLessonVersions(session, lessonChanged);
   const [dueCards, setDueCards] = useState<DueCard[]>([]);
   const [preparing, setPreparing] = useState(false);
   const [prep, setPrep] = useState<PrepareProgress | null>(null);
@@ -575,7 +579,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         {bp?.refresh && !summary && <span className="badge soft">Refresher</span>}
         {bp?.focus && <p className="lede"><InlineText text={bp.focus.masteryCriteria} /></p>}
         {!summary && step && <SessionSteps steps={steps} step={step} reached={reached} active={active} session={session} items={items} reviewItems={reviewItems} practiceCost={costs?.practice} onGo={(s) => void go(s)} />}
-        {!summary && session?.lesson && <MadeLine target={{ kind: "lesson", id: session.id, what: "lesson" }} />}
+        {!summary && session?.lesson && <MadeLine target={{ kind: "lesson", id: session.id, what: "lesson" }} extra={versions.control} />}
       </div>
 
       {/* When no session could be prepared, the panel below says why: once is enough. */}
@@ -608,6 +612,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           onClose={() => setReporting(null)}
         />
       )}
+      {versions.dialog}
       <NoteChoices at={marks.choices} onOpen={openNote} onClose={marks.closeChoices} />
       {marks.tip && <div className="note-mark-tip" role="tooltip" style={{ left: Math.max(8, Math.min(marks.tip.x + 12, window.innerWidth - 300)), top: Math.min(marks.tip.y + 18, window.innerHeight - 110) }}>{marks.tip.text}</div>}
       {noting && notebookId && session && (
@@ -641,8 +646,17 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         <TutorDrawer
           formulas={writesFormulas(session)}
           initial={session.messages}
-          send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, o.signal, o.graded, o.onChecking, o.quote, o.problem, o.graph)}
+          send={async (q, onDelta, o) => {
+            let made: api.LessonChangeMade | undefined;
+            await api.askTutor(session.id, q, onDelta, o.signal, o.graded, o.onChecking, o.quote, o.problem, o.graph, (change, next) => {
+              made = change;
+              lessonChanged(next);
+            }, o.onChanging);
+            return made;
+          }}
           reread={() => lessonMessages(slug, session.id)}
+          estimate={costs?.lessonTutor}
+          renderChange={versions.changeLine}
           concept={bp?.focus?.title ?? null}
           slug={slug}
           onGoalStarted={onGoalStarted}

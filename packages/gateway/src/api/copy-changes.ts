@@ -1,22 +1,17 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
-import { ChangeOpSchema } from "../library/copy-changes.ts";
-import { copyChanges, copyHistory, copyVersion, makeChange, undoAllChanges, undoChange } from "../library/copy-history.ts";
+import { copyHistory, copyVersion, copyVersions, restoreVersion, undoChange, versionBlocks } from "../library/copy-history.ts";
 import { changeMarks, highlightFinder } from "../library/copy-marks.ts";
 import { leaveKeptChanges, replayChanges, replayOffer } from "../library/copy-replay.ts";
 import { getSnapshot, type Snapshot } from "../library/reader.ts";
 import { getSource } from "../library/library.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
-import { callSize, CHANGE_OPS, MOST_CALLS_A_PART, proposeRequested, REQUEST_CALLS, REQUEST_WORDS, requestCalls } from "../space/change-request.ts";
-import { CLEAN_UP_THIS_COPY } from "../space/clean-up.ts";
-import { FIX_CHARS, FIX_PROBLEM_CHARS, FIX_SYSTEM, proposeFix } from "../space/fix-text.ts";
-import { tokensOf } from "../space/copy.ts";
+import { callSize, MOST_CALLS_A_PART, REQUEST_CALLS, REQUEST_WORDS, requestCalls } from "../space/change-request.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { estimateCalls } from "../usage/estimate.ts";
 import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
-import { withUsage } from "../usage/scope.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { friendlyModelError } from "./setup.ts";
 
@@ -27,31 +22,19 @@ export interface CopyChangesDeps {
   openrouterPrices?: OpenRouterPrices;
 }
 
-const ProposeSchema = z.strictObject({
-  from: z.number().int().min(0),
-  to: z.number().int().min(0),
-  problem: z.string().trim().max(FIX_PROBLEM_CHARS).optional(),
-});
-const RequestSchema = z.strictObject({
-  request: z.string().trim().min(2).max(REQUEST_WORDS),
-  at: z.number().int().min(0).nullable().optional(),
-});
-const MakeSchema = z.strictObject({ ops: z.array(ChangeOpSchema).min(1).max(CHANGE_OPS), version: z.string().min(1).max(64) });
 const UndoSchema = z.strictObject({ version: z.string().min(1).max(64) });
 
 /**
- * Changes to a reader's copy (RT2, D138): `GET /api/library/:id/changes` (the changes made, and what **Fix the text**
- * costs, in a research space), `POST …/changes/propose` { from, to, problem } (the tutor proposes; nothing changes),
- * `POST …/changes` { ops, version } (**Make it**: checked again and made), `POST …/changes/undo` (the last one undone).
- * RT3: `POST …/changes/request` { request, at } (a change asked for in the conversation, proposed part by part; nothing
- * changes), `GET …/changes/estimate?request=…&at=…` (what that request would cost, by what it is asked of),
- * `POST …/changes/undo-all` { version } (the copy as first read again).
+ * Changes to a reader's copy (RT2, D138, RT6): `GET /api/library/:id/changes` (the copy's versions, its changed blocks,
+ * the highlights found again, the old copy's changes offered), `POST …/changes/undo` { version } (the last change
+ * undone), `GET …/changes/estimate?request=…&at=…` (what a change asked of the tutor would cost, by what it is asked of).
+ * The research tutor makes a change asked for in its conversation (RT6); nothing else here asks a model.
+ * Versions (RT6): `GET …/changes/versions/:v` (a version's blocks), `POST …/changes/versions/:v/restore` { version }
+ * (put back, as a version of its own).
  * RT4: `POST …/changes/replay` { version } (the old copy's changes that fit, made), `DELETE …/changes/replay` (left).
- * RT5: a clean-up is a request ("Clean up this copy"), in one call; `GET …/changes` says what that would cost. Closing
- * a request's connection (Stop) aborts its call.
  */
 export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const route = /^\/api\/library\/(\d+)\/changes(\/propose|\/request|\/estimate|\/undo|\/undo-all|\/replay)?$/.exec(path);
+  const route = /^\/api\/library\/(\d+)\/changes(\/estimate|\/undo|\/replay|\/versions\/(\d+)(\/restore)?)?$/.exec(path);
   if (!route) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Resources aren't available.");
@@ -61,44 +44,33 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
     const source = getSource(store, Number(route[1]));
     const goal = store.getGoal(source.goalId);
     const sub = route[2];
+    const versionId = route[3] === undefined ? null : Number(route[3]);
     if (!sub && method === "GET") {
-      const state = copyState(store, source.id);
-      if (!goal.space) {
-        sendJson(res, 200, { ...state, fix: null, cleanUp: null, replay: null });
-        return true;
-      }
-      // What the shortcut by the copy's line costs: "Clean up this copy", asked in the conversation (RT5).
-      const cleanUp = await requestOffer(deps, home, store, goal, source.id, { request: CLEAN_UP_THIS_COPY, at: null });
-      sendJson(res, 200, { ...state, fix: await fixOffer(deps, home, store), cleanUp, replay: replayState(store, source.id) });
+      sendJson(res, 200, { ...copyState(store, source.id), replay: goal.space ? replayState(store, source.id) : null });
+      return true;
+    }
+    if (versionId !== null && !route[4] && method === "GET") {
+      sendJson(res, 200, { blocks: versionBlocks(store, source.id, versionId) });
       return true;
     }
     // The research tutor's: in a space only.
-    if (!goal.space) throw new HttpError(404, "not_found", "Fix the text is offered in a research space.");
-    if (sub === "/propose" && method === "POST") {
-      const body = ProposeSchema.parse(await readJsonBody(req));
-      const config = await loadConfig(home);
-      if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-      const request = { from: body.from, to: body.to, problem: body.problem || null };
-      const proposal = await withUsage({ goalId: goal.id }, () => proposeFix({ streamer: deps.streamer, config }, store, goal, source.id, request));
-      sendJson(res, 200, { proposal });
+    if (!goal.space) throw new HttpError(404, "not_found", "Changes are asked of the tutor in a research space.");
+    if (versionId !== null && route[4] && method === "POST") {
+      const { version } = UndoSchema.parse(await readJsonBody(req));
+      const snapshot = restoreVersion(store, source.id, versionId, version);
+      sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
+      return true;
+    }
+    if (sub === "/undo" && method === "POST") {
+      const { version } = UndoSchema.parse(await readJsonBody(req));
+      const snapshot = undoChange(store, source.id, version);
+      sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
       return true;
     }
     if (sub === "/estimate" && method === "GET") {
       const query = new URL(req.url ?? "/", "http://gateway").searchParams;
       const request = { request: (query.get("request") ?? "").slice(0, REQUEST_WORDS), at: query.has("at") ? Number(query.get("at")) || 0 : null };
       sendJson(res, 200, { offer: await requestOffer(deps, home, store, goal, source.id, request) });
-      return true;
-    }
-    if (sub === "/request" && method === "POST") {
-      const body = RequestSchema.parse(await readJsonBody(req));
-      const config = await loadConfig(home);
-      if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
-      const request = { request: body.request, at: body.at ?? null };
-      // Stop in the conversation closes the request: its call is aborted, and no other starts.
-      const abort = new AbortController();
-      res.on("close", () => abort.abort());
-      const proposal = await withUsage({ goalId: goal.id }, () => proposeRequested({ streamer: deps.streamer, config, signal: abort.signal }, store, goal, source.id, request));
-      sendJson(res, 200, { proposal });
       return true;
     }
     if (sub === "/replay" && method === "POST") {
@@ -112,24 +84,6 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
       sendJson(res, 200, { replay: null });
       return true;
     }
-    if (!sub && method === "POST") {
-      const { ops, version } = MakeSchema.parse(await readJsonBody(req, 4 * 1024 * 1024));
-      const snapshot = makeChange(store, source.id, ops, version);
-      sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
-      return true;
-    }
-    if (sub === "/undo" && method === "POST") {
-      const { version } = UndoSchema.parse(await readJsonBody(req));
-      const snapshot = undoChange(store, source.id, version);
-      sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
-      return true;
-    }
-    if (sub === "/undo-all" && method === "POST") {
-      const { version } = UndoSchema.parse(await readJsonBody(req));
-      const snapshot = undoAllChanges(store, source.id, version);
-      sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
-      return true;
-    }
   } catch (err) {
     throw asHttpError(err);
   }
@@ -137,7 +91,7 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
 }
 
 /**
- * The changes as the reader lists them (what each did, and when), and which copy they lead to: Undo names it. With
+ * The copy's versions (RT6: when, what was asked, what each did), and which copy is current: Undo and a restore name it. With
  * them (RT3), the changed blocks with what they read before, and the highlights on this copy that had to be found
  * again: each with its words now, or none when its passage was taken out.
  */
@@ -145,7 +99,7 @@ function copyState(store: Store, sourceId: number) {
   const snapshot = getSnapshot(store, sourceId);
   const history = copyHistory(store, sourceId);
   return {
-    changes: copyChanges(store, sourceId).map(({ id, lines, madeAt }) => ({ id, lines, madeAt })),
+    versions: copyVersions(store, sourceId),
     version: snapshot ? copyVersion(snapshot.blocks) : null,
     marks: snapshot ? changeMarks(history, snapshot.blocks) : [],
     found: snapshot && history.length ? highlightsFound(store, snapshot, history) : [],
@@ -186,23 +140,7 @@ function partsAsked(parts: { input: number; output: number }[]) {
 }
 
 /**
- * What **Fix the text** would cost with the tutor's model (null when there is none): one call, once more if its reply
- * can't be used, as a change to the copy (not a tutor question). Priced from its own prompt, for the longest selection
- * and what is wrong said at its longest, and a reply that gives much of the selection back (a table's cells).
- */
-async function fixOffer(deps: CopyChangesDeps, home: string, store: Store) {
-  const config = await loadConfig(home);
-  const model = chainFor(config, "tutor")[0];
-  if (!model) return null;
-  const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
-  const selection = Math.ceil(FIX_CHARS / 4);
-  const prompt = tokensOf(FIX_SYSTEM) + selection + Math.ceil(FIX_PROBLEM_CHARS / 4);
-  const estimate = await quickEstimate(() => estimateCalls(ctx, [{ purpose: "copy_changes", calls: [1, 2], wholeInput: prompt, extraOutput: selection }]));
-  return { estimate, model };
-}
-
-/**
- * What **Propose this change** would cost for a request (RT3), by what it is asked of: one call (RT5), or one for each
+ * What a change asked of the tutor would cost (RT6), by what it is asked of: one call (RT5), or one for each
  * part of a copy too long for one, once more if its reply can't be used or is cut off, each with its text in and its
  * possible reply out. `tooLong` when it needs more calls than a request may make. Null when there is no model.
  */

@@ -1,14 +1,14 @@
 import { z } from "zod";
 import type { Config } from "../config.ts";
 import { authorTextTaken, blocksNamed, ChangeOpSchema, describeOp, PROSE_STAYS, takesOutAuthorText, tryChange, type ChangeOp, type Outcome } from "../library/copy-changes.ts";
-import { copyVersion } from "../library/copy-history.ts";
+import { copyVersion, lastVersionId, makeChange } from "../library/copy-history.ts";
 import { getSnapshot, type Block, type Snapshot } from "../library/reader.ts";
 import { CancelledError, ModelCallError } from "../models/runtime.ts";
 import { escapeControlCharsInStrings } from "../planner/draft.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { CLEAN_UP_DEFAULT, isGeneralCleanUp } from "./clean-up.ts";
-import { namedSections, sectionAt, tokensOf, tutorWindow, type Copy } from "./copy.ts";
+import { namedSections, numberedSections, sectionAt, tokensOf, tutorWindow, type Copy } from "./copy.ts";
 import { OPERATIONS, type FixOutcome, type FixProposal } from "./fix-text.ts";
 import { sectionsOf } from "./space.ts";
 
@@ -17,9 +17,9 @@ import { sectionsOf } from "./space.ts";
  * copy ("keep only the English", "drop the sidebar", "fix the table in section 3", "clean up this copy") and the
  * request goes with the blocks it concerns (the whole copy, or the sections it names or the one being read) in one
  * call (RT5): a copy too long for one call's input goes in as few large parts as fit. The tutor proposes RT2's
- * operations as data; code checks them all together, against the same copy, and they are shown as one proposal.
- * Nothing changes until the learner clicks **Make it** (D135). The tutor's own conversation is left as it is, so its
- * prompt start stays the same.
+ * operations as data; code checks them all together, against the same copy. The tutor decides a request is a
+ * reasonable change, and it is made at once as a version of the copy, with Undo (RT6, D144). The tutor's own
+ * conversation is left as it is, so its prompt start stays the same.
  */
 
 /** How much of the copy one call is given, in tokens, and how long its reply may be. */
@@ -58,7 +58,7 @@ export const REQUEST_CALLS = 40;
 export const REQUEST_WORDS = 600;
 /** How many calls run at once, for a copy in parts. */
 const AT_ONCE = 3;
-/** How many operations one change may make: what **Make it** takes at once. */
+/** How many operations one change may make at once. */
 export const CHANGE_OPS = 2000;
 
 export interface ChangeRequest {
@@ -88,7 +88,7 @@ const ReplySchema = z.object({
 
 export const REQUEST_SYSTEM = `You change the reader's copy of a document in OpenMente, as the learner asks. The app made the copy from a web page, a PDF or pasted text; the original is kept apart and never changes. The learner may ask for anything about their copy: keep only the text in one language where a translation is set beside it, drop a sidebar or a site's buttons, rebuild a table read as lines, put a section elsewhere, clean up how it was read.
 
-You are given the copy, or the part of it the request concerns, in runs of blocks (a section each), each block with its number and kind, and what the learner asks for. Propose operations on those blocks that do what they ask, as far as the operations below can. The app checks each one and shows the learner what would change; nothing changes until they say so. You never write your own words into the text or change what the author says. When nothing in these blocks is concerned by the request, propose nothing.
+You are given the copy, or the part of it the request concerns, in runs of blocks (a section each), each block with its number and kind, and what the learner asks for. Propose operations on those blocks that do what they ask, as far as the operations below can. The app checks each one, makes those that pass and shows the learner what changed, with Undo. You never write your own words into the text or change what the author says. When nothing in these blocks is concerned by the request, propose nothing.
 
 Reply with one JSON object in a \`\`\`json code block:
 {"reason": "one or two sentences to the learner: what you would change, or that nothing needs it", "ops": [ ... ]}
@@ -121,11 +121,23 @@ function sectionRange(copy: Copy, i: number, count: number): Range {
 /** "this section", "this part", "here": the section being read. */
 const SECTION_BEING_READ = /\b(this|current) (section|part)\b|\bhere\b/i;
 
+/** Words a request uses for the copy itself: they never name a section by its heading ("clean up this copy" isn't about a section headed "The copy we used"). */
+const WORDS_FOR_THE_COPY = new Set(["copy", "copies", "text", "texts", "document", "page", "pages", "article", "whole", "entire"]);
+
+/**
+ * The sections a request names: a clean-up asked in general by number only (its other words say nothing about what to
+ * clean, RT5); any other request by number or a heading's words, except the words for the copy itself.
+ */
+function sectionsAsked(request: string, copy: Copy): number[] {
+  if (isGeneralCleanUp(request)) return numberedSections(request, copy);
+  return namedSections(request, copy, WORDS_FOR_THE_COPY);
+}
+
 /** What a request is asked of: the sections it names, else the one being read if it says so, else the whole copy, section by section. */
 export function requestScope(blocks: Block[], title: string, request: ChangeRequest): { scope: string; ranges: Range[] } {
   const copy: Copy = { id: 0, title, sections: sectionsOf(blocks) };
   if (!copy.sections.length) return { scope: "the whole copy", ranges: [{ from: 0, to: blocks.length - 1 }] };
-  let picked = namedSections(request.request, copy);
+  let picked = sectionsAsked(request.request, copy);
   if (!picked.length && request.at !== null && SECTION_BEING_READ.test(request.request)) {
     const reading = sectionAt(copy, request.at);
     if (reading !== null) picked = [reading];
@@ -520,6 +532,44 @@ export interface Asked {
   leavesAuthorText: boolean;
 }
 
+/** What a change asked of the tutor did (RT6): made at once, as a version of the copy, or nothing when nothing passed. */
+export interface ChangeMade {
+  /** What it was asked of: "the whole copy", or a section by its number and heading. */
+  scope: string;
+  /** What it changed, counted: "Takes out text in another script from 42 paragraphs"; or that nothing was changed. */
+  summary: string;
+  /** The tutor's words on it. */
+  reason: string;
+  /** What code refused, and why. */
+  refused: FixOutcome[];
+  /** The blocks whose reply couldn't be read, in a line; null when every block was read. */
+  missed: string | null;
+  /** The author's own text it took out whole, each sentence or block. */
+  authorText: string[];
+  /** The copy after it, which Undo names; null when nothing was changed. */
+  version: string | null;
+  /** The version it saved; null when nothing was changed. */
+  versionId: number | null;
+}
+
+export const NOTHING_CHANGED = "Nothing in the copy was changed.";
+
+/**
+ * Ask the tutor for a change the learner asked for in the conversation, check it all, and make what passed at once
+ * (RT6): one version of the copy, with what was asked and its line, which Undo takes back. `deps.signal` (Stop) aborts
+ * the call, and nothing is made.
+ */
+export async function makeRequested(deps: LlmDeps, store: Store, goal: Goal, sourceId: number, request: ChangeRequest): Promise<ChangeMade> {
+  const proposal = await proposeRequested(deps, store, goal, sourceId, request);
+  if (deps.signal?.aborted) throw new CancelledError();
+  const refused = proposal.outcomes.filter((o) => o.refused !== null);
+  const made = { scope: proposal.scope, reason: proposal.reason, refused, missed: proposal.missed, authorText: proposal.authorText };
+  if (!proposal.ops.length) return { ...made, summary: NOTHING_CHANGED, version: null, versionId: null };
+  const summary = proposal.summary || `${proposal.ops.length} edits`;
+  const snapshot = makeChange(store, sourceId, proposal.ops, proposal.version, new Date(), { asked: request.request.slice(0, REQUEST_WORDS), summary });
+  return { ...made, summary, version: copyVersion(snapshot.blocks), versionId: lastVersionId(store, sourceId) };
+}
+
 export const TOO_LONG = "This copy is too long to change whole from the conversation: name a section (“in section 3”).";
 
 /**
@@ -532,7 +582,7 @@ export async function proposeInParts(deps: LlmDeps, goal: Goal, snapshot: Snapsh
   if (parts.length > REQUEST_CALLS) throw new StateError("invalid", TOO_LONG);
   const replies = await eachAFewAtATime(parts, (part) => askPart(deps, goal, snapshot.title, blocks, part, asked.request, size), deps.signal);
 
-  // Checked together, against the same copy, as Make it will; no more than Make it takes at once.
+  // Checked together, against the same copy, as making it will; no more than one change makes at once.
   const all = replies.flatMap((r) => r.ops);
   const leftOut = asked.leavesAuthorText ? all.filter((op) => takesOutAuthorText(op, blocks)) : [];
   const tried = tryChange(blocks, all.filter((op) => !leftOut.includes(op)));

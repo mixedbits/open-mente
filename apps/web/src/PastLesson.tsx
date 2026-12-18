@@ -19,7 +19,7 @@ export function PastLesson({ sessionId, backTo = null, onBack, onOpen, onOpenGoa
   const [view, setView] = useState<PastLessonView | null>(null);
   // Open-book (LS3): the lesson's tutor, the goal's Notes and the Graph beside it, and its text to highlight, as while it was taken.
   // A problem reported in it corrects its explanation: the page shows the lesson as it is now.
-  const tools = usePastLessonTools(view, onOpenGoal, (next) => setView((v) => (v && v.session.id === next.id ? { ...v, session: { ...v.session, lesson: next.lesson, reports: next.reports ?? [] } } : v)));
+  const tools = usePastLessonTools(view, onOpenGoal, (next) => setView((v) => (v && v.session.id === next.id ? { ...v, session: { ...v.session, lesson: next.lesson, reports: next.reports ?? [], versions: next.versions ?? [] } } : v)));
   const [others, setOthers] = useState<FinishedLesson[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -63,7 +63,7 @@ export function PastLesson({ sessionId, backTo = null, onBack, onOpen, onOpenGoa
       <p className="muted past-lesson-meta">
         The lesson you took{view.endedAt ? ` on ${dayOf(view.endedAt)}` : ""}, as it was. Reading it again is free. Select a passage to ask the tutor about it, note it or report a problem in it.
       </p>
-      <MadeLine target={{ kind: "lesson", id: s.id, what: "lesson" }} />
+      <MadeLine target={{ kind: "lesson", id: s.id, what: "lesson" }} extra={tools.versionsControl} />
       {others.length > 1 && (
         <label className="past-lesson-pick">
           <span className="muted">Lessons on this concept</span>{" "}

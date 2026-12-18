@@ -6,6 +6,7 @@ import { addSource, confirmSource, getSource, SourceInputSchema, type LibrarySou
 import { isTooTangled, makeOriginal, pagePicture, type PageFiles, type SavedFile } from "./original.ts";
 import { download, DownloadError, webUrl, type Download, type Fetch } from "./safe-fetch.ts";
 import { captionedTables, readTable, wordCount, type TableCell } from "./tables.ts";
+import { lineageIds } from "./copy-history.ts";
 
 export type { Fetch } from "./safe-fetch.ts";
 
@@ -542,10 +543,10 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
 function keepChangesAsRecord(store: Store, sourceId: number): void {
   if (!store.db.get("SELECT 1 FROM snapshot_changes WHERE source_id = ?", sourceId)) return;
   store.db.run("DELETE FROM snapshot_past_changes WHERE source_id = ?", sourceId);
-  store.db.run(
-    "INSERT INTO snapshot_past_changes (source_id, ops, before, lines, made_at) SELECT source_id, ops, before, lines, made_at FROM snapshot_changes WHERE source_id = ? ORDER BY id",
-    sourceId,
-  );
+  // The changes that made the copy as it was (RT6): not those a restore put aside.
+  for (const id of lineageIds(store, sourceId)) {
+    store.db.run("INSERT INTO snapshot_past_changes (source_id, ops, before, lines, made_at) SELECT source_id, ops, before, lines, made_at FROM snapshot_changes WHERE id = ?", id);
+  }
 }
 
 /** Add a web article to a goal's resources from its link, with its snapshot. The same link again refreshes the copy. */

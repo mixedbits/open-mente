@@ -6,16 +6,30 @@ import { wordCount } from "./tables.ts";
 
 /**
  * The changes made to a reader's copy (RT2, D138): kept in order, each with the copy before it, so **Undo** puts back
- * the last. The original is never changed; a copy that has none (a PDF or a paste) keeps its first reading as its
- * original at its first change, so it can be shown as it was read.
+ * the last. Each is a version of the copy (RT6), with what was asked and a line that sums it up; any version can be
+ * restored, and a restore is a change of its own, so it can be undone and nothing is lost. The original is never
+ * changed; a copy that has none (a PDF or a paste) keeps its first reading as its original at its first change, so it
+ * can be shown as it was read.
  */
 
-export interface CopyChange {
+/** What a change was asked for with, and its line (RT6): kept with it as a version. */
+export interface ChangeNote {
+  asked: string | null;
+  summary: string | null;
+}
+const NO_NOTE: ChangeNote = { asked: null, summary: null };
+
+/** A version of the copy: as first read (id 0), or after a change (its id). */
+export interface CopyVersion {
   id: number;
-  ops: ChangeOp[];
-  /** What it did, in plain words. */
-  lines: string[];
-  madeAt: string;
+  at: string;
+  /** What the learner asked for, in their words; null for the copy as first read or a change made another way. */
+  asked: string | null;
+  /** What it did, in a line: "Takes out text in another script from 42 paragraphs", "Restores the copy as first read". */
+  summary: string;
+  /** The version a restore put back; null for any other. */
+  restores: number | null;
+  current: boolean;
 }
 
 /** Which copy a change was proposed against: a change is only made to that copy. */
@@ -23,15 +37,77 @@ export function copyVersion(blocks: Block[]): string {
   return createHash("sha256").update(JSON.stringify(blocks)).digest("hex").slice(0, 24);
 }
 
-/** The changes made to a copy, oldest first. */
-export function copyChanges(store: Store, sourceId: number): CopyChange[] {
-  return store.db
-    .all<{ id: number; ops: string; lines: string; made_at: string }>("SELECT id, ops, lines, made_at FROM snapshot_changes WHERE source_id = ? ORDER BY id", sourceId)
-    .map((r) => ({ id: r.id, ops: ChangeOpSchema.array().parse(JSON.parse(r.ops)), lines: JSON.parse(r.lines) as string[], madeAt: r.made_at }));
+type ChangeRow = { id: number; ops: string; before: string; lines: string; made_at: string; asked: string | null; summary: string | null; restores: number | null };
+
+function changeRows(store: Store, sourceId: number): ChangeRow[] {
+  return store.db.all<ChangeRow>("SELECT id, ops, before, lines, made_at, asked, summary, restores FROM snapshot_changes WHERE source_id = ? ORDER BY id", sourceId);
 }
 
-/** Make a change the learner clicked **Make it** on. Its operations are checked again here, against the copy as it is now. */
-export function makeChange(store: Store, sourceId: number, ops: ChangeOp[], version: string, now = new Date()): Snapshot {
+/** A version's line: its summary, else what it did, else what it restored. */
+function summaryOf(row: ChangeRow): string {
+  if (row.summary) return row.summary;
+  const lines = JSON.parse(row.lines) as string[];
+  if (lines.length === 1) return lines[0]!;
+  return `${lines.length} edits`;
+}
+
+/** The copy's versions, oldest first: the copy as first read, then one for each change (a restore too). */
+export function copyVersions(store: Store, sourceId: number): CopyVersion[] {
+  const snapshot = currentCopy(store, sourceId);
+  const rows = changeRows(store, sourceId);
+  const first: CopyVersion = { id: 0, at: snapshot.retrievedAt, asked: null, summary: snapshot.via === "paste" ? "Text you pasted" : "Saved from the page", restores: null, current: rows.length === 0 };
+  const changes = rows.map((r, i): CopyVersion => ({ id: r.id, at: r.made_at, asked: r.asked, summary: summaryOf(r), restores: r.restores, current: i === rows.length - 1 }));
+  return [first, ...changes];
+}
+
+/** The version the copy is now: its last change's, or 0 for the copy as first read. */
+export function lastVersionId(store: Store, sourceId: number): number {
+  return store.db.get<{ id: number }>("SELECT id FROM snapshot_changes WHERE source_id = ? ORDER BY id DESC LIMIT 1", sourceId)?.id ?? 0;
+}
+
+/** A version's blocks: the copy before the change after it, or the copy now for the last. */
+export function versionBlocks(store: Store, sourceId: number, id: number): Block[] {
+  const snapshot = currentCopy(store, sourceId);
+  const rows = changeRows(store, sourceId);
+  const at = id === 0 ? -1 : rows.findIndex((r) => r.id === id);
+  if (id !== 0 && at < 0) throw new StateError("not_found", "That version of the copy isn't kept.");
+  const next = rows[at + 1];
+  return next ? (JSON.parse(next.before) as Block[]) : snapshot.blocks;
+}
+
+/**
+ * Put back an earlier version of the copy, when it is still the copy `version` names. It is saved as a version of its
+ * own, with no operations, so Undo takes it back.
+ */
+export function restoreVersion(store: Store, sourceId: number, id: number, version: string, now = new Date()): Snapshot {
+  return store.db.tx(() => {
+    const snapshot = currentCopy(store, sourceId);
+    if (copyVersion(snapshot.blocks) !== version) throw new StateError("conflict", "Changed elsewhere; reload to see it.");
+    const blocks = versionBlocks(store, sourceId, id);
+    if (copyVersion(blocks) === version) throw new StateError("conflict", "The copy is already this version.");
+    const summary = id === 0 ? "Restores the copy as first read" : `Restores the version of ${versionDay(store, id)}`;
+    store.db.run(
+      "INSERT INTO snapshot_changes (source_id, ops, before, lines, made_at, asked, summary, restores) VALUES (?, '[]', ?, ?, ?, NULL, ?, ?)",
+      sourceId,
+      JSON.stringify(snapshot.blocks),
+      JSON.stringify([summary]),
+      now.toISOString(),
+      summary,
+      id,
+    );
+    putBlocks(store, sourceId, snapshot.blocks, blocks);
+    return getSnapshot(store, sourceId)!;
+  });
+}
+
+/** When a change was made, as a restore's line names it: "2026-12-17 07:20". */
+function versionDay(store: Store, id: number): string {
+  const row = store.db.get<{ made_at: string }>("SELECT made_at FROM snapshot_changes WHERE id = ?", id);
+  return row ? row.made_at.slice(0, 16).replace("T", " ") : `change ${id}`;
+}
+
+/** Make a change: its operations are checked again here, against the copy as it is now. `note`: what was asked, and its line (RT6). */
+export function makeChange(store: Store, sourceId: number, ops: ChangeOp[], version: string, now = new Date(), note: ChangeNote = NO_NOTE): Snapshot {
   return store.db.tx(() => {
     const snapshot = currentCopy(store, sourceId);
     if (copyVersion(snapshot.blocks) !== version) throw new StateError("conflict", "The copy has changed since this was proposed. Ask for the fix again.");
@@ -45,13 +121,15 @@ export function makeChange(store: Store, sourceId: number, ops: ChangeOp[], vers
     if (!result.blocks.some((b) => b.text)) throw new StateError("invalid", "This change would leave the copy with no text.");
     if (!snapshot.original) store.db.run("INSERT INTO snapshot_originals (source_id, html) VALUES (?, ?)", sourceId, readingAsPage(snapshot.title, snapshot.blocks));
     store.db.run(
-      "INSERT INTO snapshot_changes (source_id, ops, before, lines, made_at) VALUES (?, ?, ?, ?, ?)",
+      "INSERT INTO snapshot_changes (source_id, ops, before, lines, made_at, asked, summary) VALUES (?, ?, ?, ?, ?, ?, ?)",
       sourceId,
       // As made: a split at the offset it was made at.
       JSON.stringify(result.applied),
       JSON.stringify(snapshot.blocks),
       JSON.stringify(result.lines),
       now.toISOString(),
+      note.asked,
+      note.summary,
     );
     putBlocks(store, sourceId, snapshot.blocks, result.blocks);
     return getSnapshot(store, sourceId)!;
@@ -71,22 +149,6 @@ export function undoChange(store: Store, sourceId: number, version: string): Sna
   });
 }
 
-/**
- * Put back the copy as it was first read, before any change (RT3): one step, when it is still the copy `version`
- * names. Every change is let go of; the original stays as it is.
- */
-export function undoAllChanges(store: Store, sourceId: number, version: string): Snapshot {
-  return store.db.tx(() => {
-    const snapshot = currentCopy(store, sourceId);
-    if (copyVersion(snapshot.blocks) !== version) throw new StateError("conflict", "Changed elsewhere; reload to see it.");
-    const first = store.db.get<{ before: string }>("SELECT before FROM snapshot_changes WHERE source_id = ? ORDER BY id LIMIT 1", sourceId);
-    if (!first) throw new StateError("conflict", "This copy has no change to undo.");
-    putBlocks(store, sourceId, snapshot.blocks, JSON.parse(first.before) as Block[]);
-    store.db.run("DELETE FROM snapshot_changes WHERE source_id = ?", sourceId);
-    return getSnapshot(store, sourceId)!;
-  });
-}
-
 /** A change as kept: the copy before it, its operations as made, and when. */
 export interface PastChange {
   before: Block[];
@@ -94,11 +156,29 @@ export interface PastChange {
   madeAt: string;
 }
 
-/** The changes made to a copy, oldest first, each with the copy before it: the first one's is the copy as first read. */
+/**
+ * The changes that made the copy as it is now, oldest first, each with the copy before it: the first one's is the copy
+ * as first read. A restore puts back the changes of the version it restored in place of those since (RT6).
+ */
 export function copyHistory(store: Store, sourceId: number): PastChange[] {
-  return store.db
-    .all<{ ops: string; before: string; made_at: string }>("SELECT ops, before, made_at FROM snapshot_changes WHERE source_id = ? ORDER BY id", sourceId)
-    .map((r) => ({ before: JSON.parse(r.before) as Block[], ops: ChangeOpSchema.array().parse(JSON.parse(r.ops)), madeAt: r.made_at }));
+  const rows = changeRows(store, sourceId);
+  return lineageOf(rows).map((r) => ({ before: JSON.parse(r.before) as Block[], ops: ChangeOpSchema.array().parse(JSON.parse(r.ops)), madeAt: r.made_at }));
+}
+
+/** The ids of the changes that made the copy as it is now, oldest first (a restore's own row isn't one). */
+export function lineageIds(store: Store, sourceId: number): number[] {
+  return lineageOf(changeRows(store, sourceId)).map((r) => r.id);
+}
+
+/** The rows that made each version: a change adds itself to the version before it; a restore takes the restored version's. */
+function lineageOf(rows: ChangeRow[]): ChangeRow[] {
+  const made = new Map<number, ChangeRow[]>([[0, []]]);
+  let last: ChangeRow[] = [];
+  for (const row of rows) {
+    last = row.restores === null ? [...last, row] : [...(made.get(row.restores) ?? [])];
+    made.set(row.id, last);
+  }
+  return last;
 }
 
 function currentCopy(store: Store, sourceId: number): Snapshot {

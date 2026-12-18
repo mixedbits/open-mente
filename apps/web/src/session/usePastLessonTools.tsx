@@ -1,4 +1,5 @@
 import type { ReactNode, RefObject } from "react";
+import { useLessonVersions } from "./LessonVersions.tsx";
 import * as api from "../api.ts";
 import type { PastLessonView, SessionView } from "../api.ts";
 import { useActionEstimates } from "../CostEstimate.tsx";
@@ -23,12 +24,15 @@ interface PastLessonTools {
   /** The lesson's explanation: what is highlighted in it is marked there. */
   lessonText: RefObject<HTMLDivElement | null>;
   node: ReactNode;
+  /** The lesson's Versions control (LC1), beside "How this was made"; null while it has none. */
+  versionsControl: ReactNode;
 }
 
 /**
  * A finished lesson read again is open-book (LS3): as while it was taken, a passage selected in it can be put to the
  * lesson's own tutor (the same conversation, which knows the lesson), noted in the goal's notebook, graphed, or
  * reported as a problem (and the explanation corrected), and the passages noted from it are marked in its text. The strip at the side holds the tutor, the Notes and the Graph.
+ * Its tutor changes it when asked, as during the lesson (LC1), and its versions can be read and brought back.
  * Reading it is free; a question to the tutor, or a report, costs what its call costs. Its check isn't taken again.
  */
 export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slug: string) => void, onLessonChanged: (session: SessionView) => void): PastLessonTools {
@@ -40,6 +44,7 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
   const { notebookId, saved, lessonText, setSavedSeq, added, setAdded } = useGoalNotes(slug, notes);
   const { quote, setQuoteText, setQuote, pick, setPick, noting, setNoting, reporting, setReporting } = useHighlight();
   const costs = useActionEstimates();
+  const versions = useLessonVersions(session, onLessonChanged);
   // Passages noted from this lesson's text (or an earlier lesson on the same concept) are marked in it.
   const here = saved.filter((n) => n.quote && n.origin?.kind === "session" && (n.origin.sessionId === session?.id || (!!focus && n.origin.conceptId === focus.conceptId)));
   const marks = useNoteMarks(
@@ -50,7 +55,7 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
   );
   const open = !!session && (tutorOpen || graph.open || (notes.open && !!notebookId));
   const panel = useLessonPanel(open);
-  if (!session || !view) return { open: false, lessonText, node: null };
+  if (!session || !view) return { open: false, lessonText, node: null, versionsControl: null };
 
   const origin = { kind: "session" as const, label: focus?.title ?? view.goal.statement, sessionId: session.id, ...(focus ? { conceptId: focus.conceptId } : {}) };
 
@@ -125,6 +130,7 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
       {reporting && (
         <ReportProblem key={reporting.text} sessionId={session.id} quote={reporting.text} at={reporting} estimate={costs?.report} onDone={onLessonChanged} onClose={() => setReporting(null)} />
       )}
+      {versions.dialog}
       <NoteChoices at={marks.choices} onOpen={panels.openNote} onClose={marks.closeChoices} />
       {marks.tip && <div className="note-mark-tip" role="tooltip" style={{ left: Math.max(8, Math.min(marks.tip.x + 12, window.innerWidth - 300)), top: Math.min(marks.tip.y + 18, window.innerHeight - 110) }}>{marks.tip.text}</div>}
       {noting && notebookId && (
@@ -145,11 +151,20 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
       <TutorDrawer
         formulas
         initial={session.messages}
-        send={(q, onDelta, o) => api.askTutor(session.id, q, onDelta, o.signal, false, o.onChecking, o.quote, o.problem, o.graph)}
+        send={async (q, onDelta, o) => {
+          let made: api.LessonChangeMade | undefined;
+          await api.askTutor(session.id, q, onDelta, o.signal, false, o.onChecking, o.quote, o.problem, o.graph, (change, next) => {
+            made = change;
+            onLessonChanged(next);
+          }, o.onChanging);
+          return made;
+        }}
         reread={async () => (await api.getPastLesson(session.id)).session.messages}
+        estimate={costs?.lessonTutor}
+        renderChange={versions.changeLine}
         concept={focus?.title ?? null}
         gradedOption={false}
-        intro="Ask about this lesson: select a passage to ask about it, note it, or graph a formula."
+        intro="Ask about this lesson, or ask the tutor to change it: select a passage to ask about it, note it, or graph a formula."
         slug={slug}
         onGoalStarted={() => {}}
         onOpenGoal={onOpenGoal}
@@ -163,5 +178,5 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
       />
     </>
   );
-  return { open, lessonText, node };
+  return { open, lessonText, node, versionsControl: versions.control };
 }

@@ -30,6 +30,7 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
   checks: "tutor",
   figures: "tutor",
   copy_changes: "tutor",
+  tutor_sources: "tutor",
   test: null,
 };
 
@@ -65,6 +66,8 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
    * is estimated; this is the reply around its operations. Estimated, not yet measured.
    */
   copy_changes: { input: 2000, output: 300, cacheRead: 0 },
+  /** **Sources** on a research tutor's answer (RT7): its input is counted where it is estimated; this is a quote for each of its sentences. Estimated, not yet measured. */
+  tutor_sources: { input: 1500, output: 400, cacheRead: 0 },
 };
 
 /** Model calls per study session: [low, high]. Replaced by history once two sessions are done. */
@@ -125,8 +128,15 @@ export interface Part {
   cache?: { read: number; write: number };
   /** Output tokens each call may write on top of the job's usual reply (text it may give back, as a fix to a copy can). */
   extraOutput?: number;
+  /**
+   * The same, only until the estimate goes by the learner's history, which already says it: less when negative (a
+   * research tutor's reply, no longer cited unless asked, RT7).
+   */
+  extraOutputUntilCalibrated?: number;
   /** Input tokens a call carries only sometimes (the sketch help, in a turn that asks for a picture, SK2): counted at the high end. */
   mayAddInput?: number;
+  /** Output tokens a call writes only sometimes (a change to the lesson at the end of a tutor's reply, LC1): counted at the high end. */
+  mayAddOutput?: number;
 }
 
 /** Average tokens per finished call for a job: this model's history, else any model's, else the default. (A call that carried a PDF is left out: the file's pages are counted apart.) */
@@ -183,7 +193,7 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     const profile = {
       ...usual.profile,
       input: part.wholeInput ?? usualInput,
-      output: usual.profile.output + (part.extraOutput ?? 0),
+      output: Math.max(0, usual.profile.output + (part.extraOutput ?? 0) + (usual.calibrated ? 0 : (part.extraOutputUntilCalibrated ?? 0))),
       cacheRead: part.cache?.read ?? usual.profile.cacheRead,
     };
     const cacheWrite = part.cache?.write ?? 0;
@@ -192,9 +202,10 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     const spread = c ? SPREAD.calibrated : SPREAD.default;
     const per = profile.input + profile.output + profile.cacheRead + cacheWrite;
     const mayAdd = part.mayAddInput ?? 0;
+    const mayWrite = part.mayAddOutput ?? 0;
     const lo = part.calls[0] * multiplier[0] * spread[0];
     const hi = part.calls[1] * multiplier[1] * spread[1];
-    tokens = [tokens[0] + per * lo, tokens[1] + (per + mayAdd) * hi];
+    tokens = [tokens[0] + per * lo, tokens[1] + (per + mayAdd + mayWrite) * hi];
 
     if (!ref) continue;
     if (!prices.has(ref)) {
@@ -208,7 +219,7 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     }
     if (!price.input && !price.output) free.add(ref);
     const one = costOf(price, { ...profile, cacheWrite });
-    const most = costOf(price, { ...profile, input: profile.input + mayAdd, cacheWrite });
+    const most = costOf(price, { ...profile, input: profile.input + mayAdd, output: profile.output + mayWrite, cacheWrite });
     cost = [cost[0] + one * lo, cost[1] + most * hi];
   }
   return {

@@ -131,7 +131,29 @@ export type VerifiedLesson = Omit<Lesson, "workedExamples" | "checkQuestions"> &
   reading?: LessonReading;
   /** The entry of the learner's syllabus or exam specification this concept covers, as the roadmap recorded it (LD1): never the lesson writer's own. */
   standard?: string;
+  /**
+   * What grading reads of the lesson, kept as it was built once its text is first changed in the conversation (LC1):
+   * the key ideas the graders hold answers to, and the sections' headings a teach-back's gaps point back to. Absent:
+   * the lesson's own, never changed.
+   */
+  grading?: LessonGrading;
 };
+
+/** What grading reads of a lesson (LC1): see `VerifiedLesson.grading`. */
+export interface LessonGrading {
+  keyIdeas: string[];
+  places: string[];
+}
+
+/** The key ideas the graders hold answers to: as built, whatever the conversation has changed since (LC1). */
+export function gradingKeyIdeas(lesson: VerifiedLesson): string[] {
+  return lesson.grading?.keyIdeas ?? lesson.keyIdeas;
+}
+
+/** The places in the lesson a teach-back's gaps point back to: its sections' headings, as built (LC1). */
+export function teachPlaces(lesson: VerifiedLesson): string[] {
+  return lesson.grading?.places ?? lesson.sections.map((s) => s.heading);
+}
 
 /** How many check questions a lesson can hold, with the ones asked for while checking. */
 export const MAX_CHECKS = 12;

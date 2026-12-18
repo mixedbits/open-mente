@@ -1,13 +1,14 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getChangeOffer, requestCopyChange, undoAllCopyChanges, type ChangeOffer, type FixProposal } from "./api.ts";
-import { ConfirmButton } from "./Confirm.tsx";
-import { BeforeTip, ChangeMark, ChangesList, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
-import { ChangesLine, FixProposalView } from "./FixText.tsx";
-import { asksForChange, ChangeOfferRow, ChangeTurn, CleanUpRow, SendButton, sendsAs } from "./SpaceTutor.tsx";
+import { askSpaceTutor, getChangeOffer, makeReplyChange, undoReplyChange, type ChangeOffer, type ConversationChange, type CopyVersion } from "./api.ts";
+import { BeforeTip, ChangeMark, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
+import { asksForChange, ChangeCostRow, ChangeResult, pricedNow, withChange } from "./SpaceTutor.tsx";
+import { versionLabel, VersionsMenu, VersionView } from "./Versions.tsx";
+import readerSource from "./Reader.tsx?raw";
 
-// A changed copy (RT3): changes asked for in the conversation, the margin marks, highlights found again, the list of changes.
+// A copy changed by the research tutor in its conversation (RT6): the change made at once, with Undo and the copy's
+// versions; the margin marks and highlights found again (RT3).
 
 /** The elements of a type in what a component returned, without rendering the components inside it. */
 function elementsOf<P>(node: ReactNode, type: unknown, found: ReactElement<P>[] = []): ReactElement<P>[] {
@@ -19,6 +20,9 @@ function elementsOf<P>(node: ReactNode, type: unknown, found: ReactElement<P>[] 
   if (node.type === type) found.push(node as ReactElement<P>);
   return elementsOf((node.props as { children?: ReactNode }).children, type, found);
 }
+
+const estimate = (low: number, high: number) =>
+  ({ tokens: [low * 100_000, high * 100_000], costUsd: [low, high], unpriced: [], free: [], calibrated: false, models: { tutor: "anthropic/claude" } }) as unknown as NonNullable<ChangeOffer["estimate"]>;
 
 describe("a change asked for in the conversation", () => {
   it("is offered for a question that asks to change the copy, and not for another", () => {
@@ -69,19 +73,8 @@ describe("a change asked for in the conversation", () => {
     expect(asksForChange("What could you do: can you drop the sidebar?")).toBe(true);
   });
 
-  it("is sent as a clean-up only when it asks for one in general; anything else is a question", () => {
-    for (const asked of ["  clean up this copy ", "Clean up this copy", "tidy this up", "Tidy up.", "please clean the text", "clean section 2", "clean up sections 2 and 3"]) {
-      expect(sendsAs(asked, false, true), asked).toBe("clean-up");
-    }
-    // A passage attached, or no document open: a question.
-    expect(sendsAs("clean up this copy", true, true)).toBe("question");
-    expect(sendsAs("clean up this copy", false, false)).toBe("question");
-    // Asks for more than a clean-up in general: Ask asks it, and Propose this change is offered beside it.
-    for (const asked of ["clean up the tables in section 2", "clean page 3", "drop the sidebar", "remove the Persian", "keep only the English"]) {
-      expect(sendsAs(asked, false, true), asked).toBe("question");
-    }
-    expect(asksForChange("clean page 3")).toBe(true);
-    // Questions about the text stay questions.
+  it("sends the questions about the text to the tutor, which decides, with the change counted in their cost", () => {
+    // The reviewer's sentences: questions about the text. The tutor decides; the ones with a change word are priced with the change too.
     const questions = [
       "Can you explain what the text says about split infinitives?",
       "Where does the text put the emphasis?",
@@ -93,45 +86,27 @@ describe("a change asked for in the conversation", () => {
       "Put simply, what does section 2 argue?",
       "Does the translation drop any meaning?",
       "The text says the data should be clean.",
-      "What is this about?",
     ];
-    for (const asked of questions) expect(sendsAs(asked, false, true), asked).toBe("question");
+    // Each has a word that may ask for a change, so its cost shows the change too, at the high end: no question is
+    // sent as a change by its words, and the tutor answers these as the questions they are.
+    expect(questions.filter((q) => asksForChange(q))).toEqual(questions);
+    // The owner's words, and others like them: priced with the change, which the tutor makes.
+    for (const asked of ["remove farsi text", "please remove the Persian", "delete the sidebar", "keep only the English", "Clean up this copy"]) expect(asksForChange(asked), asked).toBe(true);
   });
 
-  it("sends a clean-up with Clean up, its cost in the row above the box, and a question with Ask", () => {
-    const estimate = { tokens: [1000, 2000], costUsd: [0.01, 0.02], unpriced: [], free: [], calibrated: false, models: { tutor: "anthropic/claude" } } as unknown as NonNullable<ChangeOffer["estimate"]>;
-    const offer: ChangeOffer = { estimate, model: "anthropic/claude", calls: 1, scope: "the whole copy", tooLong: false };
-    expect(renderToStaticMarkup(<SendButton cleaning={false} disabled={false} />)).toBe('<button type="submit" class="btn">Ask</button>');
-    expect(renderToStaticMarkup(<SendButton cleaning disabled={false} />)).toMatch(/^<button type="submit" class="btn"[^>]*>Clean up<\/button>$/);
-    const row = renderToStaticMarkup(<CleanUpRow offer={offer} read />);
-    expect(row).toContain("the tutor proposes a clean-up of your copy; nothing changes until you say so.");
-    expect(row).toMatch(/<span class="ask-cost" title="[^"]+">≈[^<]+<\/span>/);
-    // Not read yet for these words: "≈ …"; none to be had: it says so.
-    expect(renderToStaticMarkup(<CleanUpRow offer={null} read={false} />)).toContain('<span class="ask-cost">≈ …</span>');
-    expect(renderToStaticMarkup(<CleanUpRow offer={{ ...offer, estimate: null }} read />)).toContain("The estimate couldn&#x27;t be worked out.");
-    expect(renderToStaticMarkup(<CleanUpRow offer={null} read />)).toContain("The estimate couldn&#x27;t be worked out.");
-    // A clean-up of a section names it.
-    expect(renderToStaticMarkup(<CleanUpRow offer={{ ...offer, scope: "section 2, “Methods”" }} read />)).toContain("a clean-up of section 2, “Methods”;");
-  });
-
-  it("offers Propose this change beside Ask, with what it is asked of and its cost, or says to name a section", () => {
-    const estimate = { tokens: [1000, 2000], costUsd: [0.01, 0.02], unpriced: [], free: [], calibrated: false, models: { tutor: "anthropic/claude" } } as unknown as NonNullable<ChangeOffer["estimate"]>;
-    const offer: ChangeOffer = { estimate, model: "anthropic/claude", calls: 1, scope: "section 3, “Results”", tooLong: false };
-    const onPropose = vi.fn();
-    const row = ChangeOfferRow({ offer, read: true, busy: false, onPropose });
-    const html = renderToStaticMarkup(row);
-    expect(html).toContain("The tutor proposes a change to section 3, “Results”; nothing changes until you say so.");
-    expect(html).toContain("Propose this change");
-    expect(html).toContain('class="ask-cost"');
-    elementsOf<{ onClick: () => void }>(row, "button")[0]!.props.onClick();
-    expect(onPropose).toHaveBeenCalledTimes(1);
-    // Read for earlier words: kept on screen, unpriced, and can't be sent until read for these.
-    const stale = ChangeOfferRow({ offer, read: false, busy: false, onPropose });
-    expect(renderToStaticMarkup(stale)).toContain('<span class="ask-cost">≈ …</span>');
-    expect(elementsOf<{ disabled: boolean }>(stale, "button")[0]!.props.disabled).toBe(true);
-    const tooLong = renderToStaticMarkup(<ChangeOfferRow offer={{ ...offer, estimate: null, calls: 45, scope: "the whole copy", tooLong: true }} read busy={false} onPropose={onPropose} />);
-    expect(tooLong).toContain("Too long to change at once; name a section.");
-    expect(tooLong).not.toContain("<button");
+  it("shows the cost as a range above the box: the tutor's turn, and the change it may make", () => {
+    const offer: ChangeOffer = { estimate: estimate(0.01, 0.03), model: "anthropic/claude", calls: 1, scope: "the whole copy", tooLong: false };
+    const both = withChange(estimate(0.02, 0.05), offer.estimate);
+    expect(both!.costUsd).toEqual([0.02, 0.08]);
+    expect(withChange(null, offer.estimate)).toBeNull();
+    const row = renderToStaticMarkup(<ChangeCostRow question={estimate(0.02, 0.05)} offer={offer} read />);
+    expect(row).toContain("May change your copy, with Undo:");
+    expect(row).toMatch(/<span class="ask-cost" title="[^"]+">≈ \$0\.02–0\.08<\/span>/);
+    // Not read yet for the words written: "≈ …", and the question waits for it.
+    expect(renderToStaticMarkup(<ChangeCostRow question={estimate(0.02, 0.05)} offer={offer} read={false} />)).toContain('<span class="ask-cost">≈ …</span>');
+    // A section named; too long at once.
+    expect(renderToStaticMarkup(<ChangeCostRow question={null} offer={{ ...offer, scope: "section 2, “Methods”" }} read />)).toContain("May change section 2, “Methods”");
+    expect(renderToStaticMarkup(<ChangeCostRow question={null} offer={{ ...offer, tooLong: true }} read />)).toContain("Too long to change at once; name a section.");
   });
 
   it("asks what a change would cost with the request and the block being read", async () => {
@@ -145,68 +120,140 @@ describe("a change asked for in the conversation", () => {
     vi.unstubAllGlobals();
   });
 
-  const PROPOSAL: FixProposal = {
-    version: "v1",
-    from: 0,
-    to: 9,
-    reason: "The Arabic translation is set beside the English: I would take it out.",
-    ops: Array.from({ length: 10 }, (_, i) => ({ op: "take_out", block: i, text: "النوم" })),
-    outcomes: [
-      ...Array.from({ length: 10 }, (_, i) => ({ line: `Takes out text in another script: “النوم ${i}”`, refused: null })),
-      { line: "Take out a run of text (block 1)", refused: "Only whole sentences, repeated page text or text in another script can be taken out of a passage." },
-    ],
-    taken: ["النوم"],
-    before: [],
-    after: [],
-    scope: "the whole copy",
-    summary: "Takes out text in another script from 10 paragraphs",
-    parts: [
-      { before: [{ type: "paragraph", text: "Sleep helps. النوم يساعد." }], after: [{ type: "paragraph", text: "Sleep helps." }] },
-      { before: [{ type: "paragraph", text: "النوم بعد التعلم" }], after: [] },
-    ],
-  };
-
-  it("shows one proposal: what it changes, counted, each changed passage before and after, and what was refused", () => {
-    const html = renderToStaticMarkup(<FixProposalView proposal={PROPOSAL} busy={false} onMake={() => {}} onClose={() => {}} />);
-    expect(html).toContain("Takes out text in another script from 10 paragraphs, asked of the whole copy.");
-    // The first lines, and the rest folded away.
-    expect(html).toContain("<li>Takes out text in another script: “النوم 7”</li>");
-    expect(html).toContain("<summary>2 more</summary>");
-    expect(html.match(/class="fix-compare"/g)).toHaveLength(2);
-    expect(html).toMatch(/aria-label="Before".*Sleep helps\. النوم يساعد\..*aria-label="After".*Sleep helps\.<\/p>/s);
-    expect(html).toContain("(taken out)");
-    expect(html).toContain("Take out a run of text (block 1): Only whole sentences");
-    // A part whose reply couldn't be read is said beside the count.
-    const missed = renderToStaticMarkup(<FixProposalView proposal={{ ...PROPOSAL, missed: "Part of the copy wasn't read (blocks 0 to 19); ask again for it." }} busy={false} onMake={() => {}} onClose={() => {}} />);
-    expect(missed).toMatch(/from 10 paragraphs, asked of the whole copy\.<\/p><p class="hint" role="status">Part of the copy wasn&#x27;t read \(blocks 0 to 19\); ask again for it\.<\/p>/);
-    expect(html).not.toContain("wasn&#x27;t read");
+  it("makes a change at once only as priced, with an estimate shown for these words; else it is offered", () => {
+    const offer: ChangeOffer = { estimate: { tokens: [100, 200], costUsd: [0.01, 0.02], unpriced: [], free: [], calibrated: false, models: { tutor: "a/m" } } as unknown as ChangeOffer["estimate"], model: "a/m", calls: 1, scope: "the whole copy", tooLong: false };
+    const read = { asked: "remove farsi text", sourceId: 7, at: 12, offer };
+    expect(pricedNow(read, "remove farsi text")).toEqual({ sourceId: 7, at: 12, scope: "the whole copy", calls: 1 });
+    // Read for other words, no estimate worked out, or too long: not at once.
+    expect(pricedNow(read, "remove farsi")).toBeNull();
+    expect(pricedNow({ ...read, offer: { ...offer, estimate: null } }, "remove farsi text")).toBeNull();
+    expect(pricedNow({ ...read, offer: null }, "remove farsi text")).toBeNull();
+    expect(pricedNow({ ...read, offer: { ...offer, tooLong: true } }, "remove farsi text")).toBeNull();
   });
 
-  it("asks with the request and the block being read, and nothing else; Stop aborts the request", async () => {
+  it("sends a question with whether its cost showed the change, says when the copy is being changed, and Stop aborts it", async () => {
     const sent: { path: string; body: unknown; signal: AbortSignal | null }[] = [];
     vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
       sent.push({ path, body: JSON.parse(String(init.body)), signal: init.signal ?? null });
-      return Response.json({ proposal: PROPOSAL });
+      return new Response("event: sentence\ndata: {\"sentence\":{\"text\":\"I'll take out the Persian.\",\"quote\":null,\"sourceId\":null,\"title\":null,\"where\":null}}\n\nevent: changing\ndata: {}\n\nevent: done\ndata: {\"messages\":[]}\n\n");
     });
-    expect(await requestCopyChange(7, "keep only the English", 12)).toEqual(PROPOSAL);
-    expect(sent).toEqual([{ path: "/api/library/7/changes/request", body: { request: "keep only the English", at: 12 }, signal: null }]);
     const stop = new AbortController();
-    await requestCopyChange(7, "Clean up this copy", null, stop.signal);
-    expect(sent[1]!.signal).toBe(stop.signal);
+    const changing = vi.fn();
+    const priced = { sourceId: 7, at: 12, scope: "the whole copy", calls: 1 };
+    await askSpaceTutor("s", { question: "remove farsi text", reading: { sourceId: 7 }, mayChange: priced }, () => {}, stop.signal, changing);
+    expect(sent[0]).toMatchObject({ path: "/api/goals/s/space/tutor", body: { question: "remove farsi text", reading: { sourceId: 7 }, mayChange: priced, stream: true }, signal: stop.signal });
+    expect(changing).toHaveBeenCalledTimes(1);
+    // A change a reply offered is made on its button, and Stop aborts it too.
+    vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+      sent.push({ path, body: JSON.parse(String(init.body)), signal: init.signal ?? null });
+      return Response.json({ message: { id: 4 } });
+    });
+    await makeReplyChange("s", 4, priced, stop.signal);
+    expect(sent[1]).toMatchObject({ path: "/api/goals/s/space/tutor/4/change", body: { priced }, signal: stop.signal });
+    // Undo from the conversation is kept with the reply.
+    await undoReplyChange("s", 4);
+    expect(sent[2]).toMatchObject({ path: "/api/goals/s/space/tutor/4/undo" });
     vi.unstubAllGlobals();
   });
+});
 
-  it("shows in the conversation: the words, the tutor reading (the box's Stop stops it), then the proposal with Make it", () => {
-    const on = { onMake: vi.fn(), onClose: vi.fn() };
-    const html = renderToStaticMarkup(<ChangeTurn request="Clean up this copy" proposal={null} making={false} {...on} />);
-    expect(html).toContain('<div class="bubble user">Clean up this copy</div>');
-    expect(html).toMatch(/class="tutor-reading" role="status">.*Reading the document/);
+describe("a change made in the conversation", () => {
+  const MADE: ConversationChange = {
+    request: "remove farsi text",
+    sourceId: 7,
+    at: null,
+    error: null,
+    made: {
+      scope: "the whole copy",
+      summary: "Takes out text in another script from 42 paragraphs; takes out 286 paragraphs",
+      reason: "The Persian translation is set beside the English.",
+      refused: [{ line: "Take out a run of text (block 1)", refused: "Only whole sentences, repeated page text or text in another script can be taken out of a passage." }],
+      missed: null,
+      authorText: ["A Persian paragraph."],
+      version: "v2",
+      versionId: 3,
+    },
+  };
+  const on = () => ({ onUndo: vi.fn(), onVersions: vi.fn(), onMake: vi.fn() });
+
+  it("shows what changed in a line, with Undo and Versions, and what was refused folded", () => {
+    const handlers = on();
+    const result = ChangeResult({ change: MADE, busy: false, ...handlers });
+    const html = renderToStaticMarkup(result);
+    expect(html).toContain("<strong>Takes out text in another script from 42 paragraphs; takes out 286 paragraphs</strong>");
+    expect(html).toContain("<summary>1 edit refused</summary>");
+    expect(html).toContain("Take out a run of text (block 1): Only whole sentences");
+    expect(html).toContain("Took out 1 passage of the author&#x27;s own text");
+    // No Make it: it is made.
     expect(html).not.toContain("Make it");
-    expect(html).not.toContain("<button");
-    const ready = renderToStaticMarkup(<ChangeTurn request="Clean up this copy" proposal={PROPOSAL} making={false} {...on} />);
-    expect(ready).toContain("Takes out text in another script from 10 paragraphs, asked of the whole copy.");
-    expect(ready).toContain("Make it");
-    expect(ready).not.toContain("Reading the document");
+    const [undo, versions] = elementsOf<{ onClick: () => void; children: ReactNode }>(result, "button");
+    expect([undo!.props.children, versions!.props.children]).toEqual(["Undo", "Versions"]);
+    undo!.props.onClick();
+    versions!.props.onClick();
+    expect(handlers.onUndo).toHaveBeenCalledTimes(1);
+    expect(handlers.onVersions).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when it was undone, when nothing changed, and when it couldn't be made", () => {
+    const undone = renderToStaticMarkup(<ChangeResult change={{ ...MADE, undone: true }} busy={false} {...on()} />);
+    expect(undone).toContain("Undone: Takes out");
+    expect(undone).not.toContain(">Undo<");
+    const nothing = renderToStaticMarkup(<ChangeResult change={{ ...MADE, made: { ...MADE.made!, summary: "Nothing in the copy was changed.", version: null, versionId: null } }} busy={false} {...on()} />);
+    expect(nothing).toContain("Nothing in the copy was changed.");
+    expect(nothing).not.toContain("<button");
+    const failed = renderToStaticMarkup(<ChangeResult change={{ ...MADE, made: null, error: "The model couldn't be reached to make it. Ask again." }} busy={false} {...on()} />);
+    expect(failed).toContain("Your copy wasn&#x27;t changed: The model couldn&#x27;t be reached");
+  });
+
+  it("offers one its question's cost didn't show, with its cost, once read", () => {
+    const html = renderToStaticMarkup(<ChangeResult change={{ ...MADE, made: null }} busy={false} {...on()} />);
+    expect(html).toContain("The tutor can make this change: “remove farsi text”.");
+    expect(html).toMatch(/Make this change<span class="ask-cost">≈ …<\/span><\/button>/);
+    expect(html).toContain("disabled");
+  });
+});
+
+describe("the copy's versions", () => {
+  const VERSIONS: CopyVersion[] = [
+    { id: 0, at: "2026-12-17T06:00:00Z", asked: null, summary: "Saved from the page", restores: null, current: false },
+    { id: 4, at: "2026-12-17T07:20:00Z", asked: "remove farsi text", summary: "Takes out 286 paragraphs", restores: null, current: false },
+    { id: 5, at: "2026-12-17T07:30:00Z", asked: null, summary: "Restores the copy as first read", restores: 0, current: true },
+  ];
+
+  it("lists each version, newest first, with what was asked and what it did, View and Restore", () => {
+    const handlers = { onToggle: vi.fn(), onView: vi.fn(), onRestore: vi.fn() };
+    const menu = VersionsMenu({ versions: VERSIONS, open: true, about: "A copy saved on 17 Dec 2026 · 11,933 words.", busy: false, saveNew: <button type="button">Save a new copy from the page</button>, ...handlers });
+    const html = renderToStaticMarkup(menu);
+    expect(versionLabel(VERSIONS)).toBe("Version 3");
+    expect(html).toContain("Version 3 ▾");
+    expect(html.indexOf("Restores the copy as first read")).toBeLessThan(html.indexOf("“remove farsi text”"));
+    expect(html.indexOf("“remove farsi text”")).toBeLessThan(html.indexOf("Saved from the page"));
+    expect(html).toContain("Takes out 286 paragraphs");
+    expect(html).toContain("Save a new copy from the page");
+    const buttons = elementsOf<{ onClick: () => void; children: ReactNode }>(menu, "button");
+    // The current version has View only; each other has View and Restore.
+    expect(buttons.map((b) => b.props.children).filter((c) => c === "View" || c === "Restore")).toEqual(["View", "View", "Restore", "View", "Restore"]);
+    buttons.filter((b) => b.props.children === "Restore")[1]!.props.onClick();
+    expect(handlers.onRestore).toHaveBeenCalledWith(0);
+    buttons.filter((b) => b.props.children === "View")[1]!.props.onClick();
+    expect(handlers.onView).toHaveBeenCalledWith(4);
+    // Closed, it is one small control.
+    const closed = renderToStaticMarkup(VersionsMenu({ versions: VERSIONS, open: false, about: "x", busy: false, saveNew: null, ...handlers }));
+    expect(closed).toBe('<div class="versions"><button type="button" class="btn ghost small" aria-expanded="false" title="x">Version 3 ▾</button></div>');
+  });
+
+  it("shows a version's text in place of the copy, with Restore", () => {
+    const onRestore = vi.fn();
+    const view = VersionView({ version: VERSIONS[1]!, blocks: [{ type: "heading", text: "The scene" }, { type: "paragraph", text: "The pager goes off." }], busy: false, onRestore, onClose: () => {} });
+    const html = renderToStaticMarkup(view);
+    expect(html).toContain("<h2>The scene</h2><p>The pager goes off.</p>");
+    elementsOf<{ onClick: () => void; children: ReactNode }>(view, "button").find((b) => b.props.children === "Restore")!.props.onClick();
+    expect(onRestore).toHaveBeenCalledTimes(1);
+  });
+
+  it("replaces the copy's status line: no change count, See them, clean-up link or Fix the text left in the reader", () => {
+    for (const gone of ["reader-copy", "See them", "made to it", "Clean up this copy", "Fix the text", "ChangesList", "undoAll"]) expect(readerSource, gone).not.toContain(gone);
+    expect(readerSource).toContain("<VersionsMenu");
   });
 });
 
@@ -251,50 +298,3 @@ describe("highlights on a changed copy", () => {
   });
 });
 
-describe("the list of changes", () => {
-  const CHANGES = [
-    { id: 1, lines: ["Joins “exam- ple” into “example”"], madeAt: "2026-12-17T10:00:00Z" },
-    { id: 2, lines: ["Takes out text in another script: “A”", "Takes out text in another script: “B”", "Takes out a paragraph: “C”", "Takes out a paragraph: “D”", "Takes out a paragraph: “E”", "Takes out a paragraph: “F”"], madeAt: "2026-12-17T11:00:00Z" },
-  ];
-
-  it("lists each change, newest first, by the tutor on the learner's click, with long ones folded", () => {
-    const html = renderToStaticMarkup(<ChangesList changes={CHANGES} busy={false} onUndo={() => {}} onUndoAll={() => {}} onClose={() => {}} />);
-    expect(html.indexOf("Takes out text in another script: “A”")).toBeLessThan(html.indexOf("Joins “exam- ple”"));
-    expect(html.match(/by the tutor, on your click/g)).toHaveLength(2);
-    expect(html).toContain("<summary>2 more</summary>");
-    expect(html).toContain("The original stays as it is.");
-    expect(renderToStaticMarkup(<ChangesList changes={[]} busy={false} onUndo={() => {}} onUndoAll={() => {}} onClose={() => {}} />)).toBe("");
-  });
-
-  it("has Undo for the last, and Undo all asked in the page first", () => {
-    const onUndo = vi.fn();
-    const onUndoAll = vi.fn();
-    const list = ChangesList({ changes: CHANGES, busy: false, onUndo, onUndoAll, onClose: () => {} });
-    const undo = elementsOf<{ onClick: () => void; children: ReactNode }>(list, "button").find((b) => b.props.children === "Undo the last")!;
-    undo.props.onClick();
-    expect(onUndo).toHaveBeenCalledTimes(1);
-    const [all] = elementsOf<{ ask: string; yes: string; onConfirm: () => void }>(list, ConfirmButton);
-    expect(all!.props.ask).toBe("Undo all 2 changes, back to the copy as first read?");
-    expect(all!.props.yes).toBe("Undo all");
-    expect(onUndoAll).not.toHaveBeenCalled();
-    all!.props.onConfirm();
-    expect(onUndoAll).toHaveBeenCalledTimes(1);
-  });
-
-  it("is opened from the copy's line", () => {
-    const html = renderToStaticMarkup(<ChangesLine changes={CHANGES} busy={false} onUndo={() => {}} onList={() => {}} />);
-    expect(html).toContain("2 changes made to it.");
-    expect(html).toContain(">See them</button>");
-  });
-
-  it("Undo all names the copy it undoes, and says when it was changed elsewhere", async () => {
-    const sent: { path: string; body: unknown }[] = [];
-    vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
-      sent.push({ path, body: JSON.parse(String(init.body)) });
-      return Response.json({ ok: false, error: "conflict", message: "Changed elsewhere; reload to see it." }, { status: 409 });
-    });
-    await expect(undoAllCopyChanges(7, "v2")).rejects.toThrow("Changed elsewhere; reload to see it.");
-    expect(sent).toEqual([{ path: "/api/library/7/changes/undo-all", body: { version: "v2" } }]);
-    vi.unstubAllGlobals();
-  });
-});
