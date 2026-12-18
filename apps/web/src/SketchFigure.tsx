@@ -1,4 +1,4 @@
-import { mount, plan, read, still, type Mounted, type Scene } from "@openmente/sketch";
+import { hasDrawing, mount, plan, read, still, type Mounted, type Scene } from "@openmente/sketch";
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 /**
@@ -36,7 +36,7 @@ function stillImage(drawn: SketchDrawn) {
 export function SketchBlock({ block }: { block: string }) {
   const given = useContext(GivenSketches);
   const scene = useMemo(() => read(block), [block]);
-  if (scene.items.length === 0) return <p className="sketch-failed muted">{SKETCH_FAILED}</p>;
+  if (!hasDrawing(scene)) return <p className="sketch-failed muted">{SKETCH_FAILED}</p>;
   const drawn = given?.get(block);
   if (drawn) return stillImage(drawn);
   if (given) return <StillSketch scene={scene} />;

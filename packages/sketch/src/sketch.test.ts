@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { evaluate } from "./expr.ts";
 import { A_REQUEST } from "./gallery.ts";
 import { boxOf, centre } from "./geometry.ts";
-import { LIMITS, plan, read, SKETCH_HELP, still } from "./index.ts";
+import { hasDrawing, LIMITS, plan, read, SKETCH_HELP, still } from "./index.ts";
 import type { Item, Scene } from "./types.ts";
 
 const item = (scene: Scene, name: string): Item => {
@@ -16,6 +16,14 @@ const centreOf = (scene: Scene, name: string) => {
 };
 
 describe("reading a sketch", () => {
+  it("has a drawing when it has flat shapes or solids, and none when nothing could be read", () => {
+    expect(hasDrawing(read('a = rect "A"'))).toBe(true);
+    expect(hasDrawing(read("view 3d\nbox 10"))).toBe(true);
+    expect(hasDrawing(read("views front\nbox 10"))).toBe(true);
+    expect(hasDrawing(read("%%% nothing"))).toBe(false);
+    expect(hasDrawing(read(""))).toBe(false);
+  });
+
   it("reads shapes, a row and links, with no problems", () => {
     const scene = read(A_REQUEST);
     expect(scene.problems).toEqual([]);

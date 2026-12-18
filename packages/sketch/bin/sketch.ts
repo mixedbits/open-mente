@@ -4,7 +4,7 @@
  * sketch and prints its still SVG. The text only goes through `read` and `still`; nothing in it is run.
  */
 import { readFileSync } from "node:fs";
-import { type Problem, read, type Scene, SKETCH_HELP, still } from "../src/index.ts";
+import { hasDrawing, type Problem, read, SKETCH_HELP, still } from "../src/index.ts";
 
 const USAGE = "Usage: sketch help          print the sketch language\n       sketch draw [file|-]  read a sketch (a file, or stdin) and print its SVG\n";
 
@@ -25,16 +25,10 @@ function noteLines(problems: Problem[]): string {
   return problems.map((p) => `line ${p.line}: ${p.message}\n`).join("");
 }
 
-/** Flat shapes, or solids (a 3D sketch has no flat items). */
-function hasSomethingToDraw(scene: Scene): boolean {
-  const solids = scene.three?.solids.length ?? 0;
-  return scene.items.length > 0 || solids > 0;
-}
-
 function draw(text: string): Outcome {
   const scene = read(text);
   const notes = noteLines(scene.problems);
-  if (!hasSomethingToDraw(scene)) return { stdout: "", stderr: `${notes}Nothing could be drawn.\n`, code: 1 };
+  if (!hasDrawing(scene)) return { stdout: "", stderr: `${notes}Nothing could be drawn.\n`, code: 1 };
   return { stdout: `${still(scene).svg}\n`, stderr: notes, code: 0 };
 }
 

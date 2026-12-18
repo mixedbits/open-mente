@@ -73,6 +73,12 @@ describe("a sketch's still (SK2)", () => {
     expect(drawn!.alt).toContain("Sun to Earth");
   });
 
+  it("is drawn for a sketch of solids only (it has no flat shapes)", () => {
+    const drawn = sketchIn('title: A cube\nview 3d\nbox 20 "Cube"');
+    expect(drawn).not.toBeNull();
+    expect(drawn!.svg).toContain("<polygon");
+  });
+
   it("is nothing for a block with nothing to draw", () => {
     expect(sketchIn("%%% not a sketch")).toBeNull();
     expect(sketchIn("")).toBeNull();
