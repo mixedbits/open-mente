@@ -517,8 +517,9 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
     // Only the images a kept figure shows (a long article's last figures can be cut with its text).
     const shown = new Set(blocks.map((b) => b.image).filter((n) => n !== undefined));
     images.forEach((img, seq) => shown.has(seq) && store.db.run("INSERT INTO snapshot_images (source_id, seq, type, data) VALUES (?, ?, ?, ?)", sourceId, seq, img.type, img.data));
-    // The page as it looked goes with this copy, not with the one before.
+    // The page as it looked goes with this copy, not with the one before; so do the changes made to it (RT2).
     store.db.run("DELETE FROM snapshot_originals WHERE source_id = ?", sourceId);
+    store.db.run("DELETE FROM snapshot_changes WHERE source_id = ?", sourceId);
     if (original !== null) store.db.run("INSERT INTO snapshot_originals (source_id, html) VALUES (?, ?)", sourceId, original);
     // The passage facts are checked against follows the snapshot, unless it's text the learner pasted themselves.
     // (Compared trimmed: saving the resource's form trims what it re-sends.)
