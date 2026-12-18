@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Model } from "@openclaw/ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
+import { PROSE_STAYS } from "../library/copy-changes.ts";
 import { copyVersion } from "../library/copy-history.ts";
 import { keptChanges, replayPlan } from "../library/copy-replay.ts";
 import { getSnapshot, type Block } from "../library/reader.ts";
@@ -12,8 +13,9 @@ import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { REQUEST_WORDS } from "./change-request.ts";
-import { CLEAN_UP_CALLS, CLEAN_UP_DEFAULT } from "./clean-up.ts";
+import { REQUEST_SYSTEM, REQUEST_WORDS, type ChatProposal } from "./change-request.ts";
+import { CLEAN_UP_CALLS, CLEAN_UP_DEFAULT, CleanUps, cleanUpsOf, COPY_CHANGED, KEPT_MS, READY_OUTDATED } from "./clean-up.ts";
+import { tokensOf } from "./copy.ts";
 
 // The whole copy cleaned up, and a new copy (RT4, D138): a clean-up runs in the background, part by part, and proposes
 // its changes together, made on a click; a new copy is offered the old copy's changes that still fit.
@@ -88,6 +90,9 @@ const offerFor = async (sourceId: number, instructions: string) =>
 /** A copy of `n` sections, each a heading and a paragraph: a part each. */
 const sections = (n: number, words = "of the text, long enough to read as one paragraph of a real document about sleep.") =>
   Array.from({ length: n }, (_, i) => `# Part ${i + 1}\n\nParagraph ${i + 1} ${words}`).join("\n\n");
+
+const requestOfferFor = async (sourceId: number, request: string) =>
+  (await (await fetch(`${base}/api/library/${sourceId}/changes/estimate?request=${encodeURIComponent(request)}`)).json()).offer.estimate;
 
 /** Wait until the clean-up is no longer running. */
 async function finished(sourceId: number) {
@@ -229,21 +234,147 @@ describe("Clean up this copy (RT4)", () => {
     await post(`/api/library/${sourceId}/changes`, { ops: [{ op: "remove", block: 4 }], version: proposal.version });
     const late = await post(`/api/library/${sourceId}/changes`, { ops: proposal.ops, version: proposal.version });
     expect(late.status).toBe(409);
-    // And it is no longer offered: it was for the copy before.
+    // It says so once, then is no longer offered: it was for the copy before.
+    expect(await statusOf(sourceId)).toEqual({ state: "failed", error: READY_OUTDATED, instructions: null });
     expect(await statusOf(sourceId)).toBeNull();
   });
 
-  it("says so when a part fails", async () => {
-    const { sourceId } = await space();
-    reply = () => {
-      throw new Error("The model is overloaded");
+  it("keeps the parts already answered when the model fails on one, and says which blocks weren't read", async () => {
+    const { sourceId } = await space(sections(4));
+    reply = (prompt) => {
+      if (prompt.includes("<<<block 0 ")) throw new Error("The model is overloaded");
+      const block = Number(/<<<block (\d+) paragraph/.exec(prompt)![1]);
+      return { reason: "A page number.", ops: [{ op: "split", block, startsWith: "of the text" }] };
     };
     await post(`/api/library/${sourceId}/changes/clean-up`, {});
-    const failed = await finished(sourceId);
-    expect(failed.state).toBe("failed");
-    expect(failed.error).toBeTruthy();
-    await del(`/api/library/${sourceId}/changes/clean-up`);
+    const ready = await finished(sourceId);
+    expect(ready.state).toBe("ready");
+    expect(prompts.length).toBeGreaterThanOrEqual(4);
+    expect(ready.proposal.ops).toHaveLength(3);
+    expect(ready.proposal.missed).toBe("Part of the copy wasn't read (blocks 0 to 1); ask again for it.");
+  });
+
+  it("stops when the copy is changed while it runs, and says so", async () => {
+    const { sourceId } = await space(sections(12));
+    const open = closeGate();
+    await post(`/api/library/${sourceId}/changes/clean-up`, {});
+    await new Promise((r) => setTimeout(r, 20));
+    const asked = prompts.length;
+    const version = copyVersion(getSnapshot(store, sourceId)!.blocks);
+    expect((await post(`/api/library/${sourceId}/changes`, { ops: [{ op: "split", block: 1, startsWith: "of the text" }], version })).status).toBe(200);
+    expect(await statusOf(sourceId)).toEqual({ state: "failed", error: COPY_CHANGED, instructions: null });
+    open();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(prompts).toHaveLength(asked);
+    // It stays said until closed.
+    expect((await statusOf(sourceId)).error).toBe(COPY_CHANGED);
+  });
+
+  it("stops when a new copy is saved while it runs", async () => {
+    const { sourceId } = await space(sections(12));
+    const open = closeGate();
+    await post(`/api/library/${sourceId}/changes/clean-up`, {});
+    await new Promise((r) => setTimeout(r, 20));
+    const asked = prompts.length;
+    expect((await post(`/api/library/${sourceId}/snapshot`, { text: sections(13) })).status).toBe(200);
+    expect((await statusOf(sourceId)).error).toBe(COPY_CHANGED);
+    open();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(prompts).toHaveLength(asked);
+  });
+
+  it("goes with its source: deleted while it runs, no call starts after, and the job is gone", async () => {
+    const { sourceId } = await space(sections(12));
+    const open = closeGate();
+    await post(`/api/library/${sourceId}/changes/clean-up`, {});
+    await new Promise((r) => setTimeout(r, 20));
+    const asked = prompts.length;
+    expect((await post(`/api/library/${sourceId}/delete`, {})).status).toBe(200);
+    open();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(prompts).toHaveLength(asked);
+    expect(cleanUpsOf(store).status(sourceId)).toBeNull();
+    // Cancel is still answered for a source that is gone.
+    expect((await del(`/api/library/${sourceId}/changes/clean-up`)).status).toBe(200);
+  });
+
+  it("isn't shown on a new source given the number of a deleted one", async () => {
+    const { sourceId } = await space(sections(12));
+    const open = closeGate();
+    await post(`/api/library/${sourceId}/changes/clean-up`, {});
+    await new Promise((r) => setTimeout(r, 20));
+    // Gone without the route that stops it (a goal deleted with its sources), and its number given again.
+    store.db.run("DELETE FROM library_sources WHERE id = ?", sourceId);
+    await new Promise((r) => setTimeout(r, 5));
+    const again = await space(sections(12));
+    expect(again.sourceId).toBe(sourceId);
     expect(await statusOf(sourceId)).toBeNull();
+    const asked = prompts.length;
+    open();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(prompts).toHaveLength(asked);
+  });
+
+  it("lets go of a clean-up ready or failed an hour after", async () => {
+    const cleanUps = new CleanUps();
+    const copy = { source: "goal:1", version: "v1" };
+    const proposal = { version: "v1", ops: [] } as unknown as ChatProposal;
+    cleanUps.start(1, () => copy, null, async () => proposal, () => "failed", 0);
+    await new Promise((r) => setTimeout(r, 1));
+    const ready = cleanUps.status(1, Date.now());
+    expect(ready?.state).toBe("ready");
+    expect(cleanUps.status(1, Date.now() + KEPT_MS + 1000)).toBeNull();
+  });
+
+  it("asked in general, takes out page furniture but never the author's sentences or paragraphs", async () => {
+    const { sourceId } = await space(PAGE.replace("Page 3", "Advertisement"));
+    reply = (prompt) => {
+      if (!prompt.includes("<<<block 1 ")) return { reason: "Nothing.", ops: [{ op: "remove", block: 6 }] };
+      return { reason: "Furniture, and text I'd drop.", ops: [{ op: "remove", block: 4 }, { op: "remove_sentence", block: 1, sentence: "It also helps mood." }] };
+    };
+    await post(`/api/library/${sourceId}/changes/clean-up`, {});
+    const { proposal } = await finished(sourceId);
+    expect(proposal.ops).toEqual([{ op: "remove", block: 4 }]);
+    const refused = proposal.outcomes.filter((o: { refused: string | null }) => o.refused === PROSE_STAYS);
+    expect(refused).toHaveLength(2);
+    expect(PROSE_STAYS).toBe("A clean-up leaves the author's sentences; ask for this in chat to take it out.");
+    expect(proposal.authorText).toEqual([]);
+  });
+
+  it("takes out the author's text when the learner says so, and lists it first", async () => {
+    const { sourceId } = await space();
+    reply = (prompt) => (prompt.includes("<<<block 6 ") ? { reason: "As asked.", ops: [{ op: "remove", block: 6 }] } : { reason: "Nothing.", ops: [] });
+    await post(`/api/library/${sourceId}/changes/clean-up`, { instructions: "drop the paragraph about the twenty-four people" });
+    const { proposal } = await finished(sourceId);
+    expect(proposal.ops).toEqual([{ op: "remove", block: 6 }]);
+    expect(proposal.authorText).toEqual(["Twenty-four people learned word pairs in the evening and were tested the next morning after a night of sleep."]);
+  });
+
+  it("lists the author's own text taken out in every proposal: Fix the text and a request in chat", async () => {
+    const { sourceId } = await space();
+    reply = () => ({ reason: "As asked.", ops: [{ op: "remove_sentence", block: 1, sentence: "It also helps mood." }, { op: "remove", block: 4 }] });
+    const fixed = (await (await post(`/api/library/${sourceId}/changes/propose`, { from: 1, to: 4 })).json()).proposal;
+    expect(fixed.ops).toHaveLength(2);
+    // The page number is furniture, not the author's.
+    expect(fixed.authorText).toEqual(["It also helps mood."]);
+    const asked = (await (await post(`/api/library/${sourceId}/changes/request`, { request: "drop the sentence about mood" })).json()).proposal;
+    expect(asked.authorText).toEqual(["It also helps mood."]);
+  });
+
+  it("isn't inflated by the tutor's own questions in its estimate", async () => {
+    const { sourceId } = await space();
+    const before = { cleanUp: (await changesOf(sourceId)).cleanUp.offer.estimate, request: await requestOfferFor(sourceId, "keep only the English") };
+    // The tutor's questions carry the whole copy, cached: many of them, large.
+    for (let i = 0; i < 6; i++) {
+      store.db.run(
+        "INSERT INTO model_calls (ts, purpose, role, provider, model, input, output, cache_read, duration_ms, status) VALUES (?, 'tutor', 'tutor', 'ollama', 'test', 60000, 900, 40000, 1000, 'ok')",
+        new Date().toISOString(),
+      );
+    }
+    expect((await changesOf(sourceId)).cleanUp.offer.estimate).toEqual(before.cleanUp);
+    expect(await requestOfferFor(sourceId, "keep only the English")).toEqual(before.request);
+    // Each part is priced from its own prompt: the instructions, its blocks and the request.
+    expect(before.cleanUp.tokens[0]).toBeGreaterThan(tokensOf(REQUEST_SYSTEM));
   });
 
   it("isn't started for a copy that needs more calls than a clean-up may make", async () => {
@@ -316,6 +447,7 @@ describe("Save a new copy (RT4)", () => {
     expect(replay.version).toBe(copyVersion(before));
     // The running heads and the page number fit; the split word's paragraph was reworded; the merge now has a block between.
     expect(replay.fit).toBe(3);
+    expect(replay).toMatchObject({ changes: 2, fitChanges: 2 });
     const refused = replay.outcomes.filter((o: { refused: string | null }) => o.refused !== null);
     expect(refused).toHaveLength(2);
     expect(refused[0].refused).toMatch(/isn't in the new copy/);
@@ -346,6 +478,18 @@ describe("Save a new copy (RT4)", () => {
     expect(replayPlan(kept, [block("Running head"), block("One."), block("Two.")]).outcomes[0]!.refused).toMatch(/isn't in the new copy/);
     // As often, but after another block: not put on it.
     expect(replayPlan(kept, [block("Running head"), block("One."), block("Three."), block("Running head"), block("Two.")]).fit).toBe(0);
+  });
+
+  it("doesn't put an operation on a repeated text whose neighbours aren't the same on both sides", () => {
+    const block = (text: string): Block => ({ type: "paragraph", text });
+    const old = ["Intro", "Dup", "X", "Intro", "Dup", "Y"].map(block);
+    const kept = [{ ops: [{ op: "remove" as const, block: 1 }], before: old, lines: ["Takes out a paragraph: Dup"] }];
+    const plan = replayPlan(kept, ["Intro", "Dup", "Y", "Intro", "Dup", "X"].map(block));
+    expect(plan.fit).toBe(0);
+    expect(plan.outcomes[0]!.refused).toMatch(/isn't in the new copy/);
+    // The same on both sides: it fits.
+    expect(replayPlan(kept, old).fit).toBe(1);
+    expect(replayPlan(kept, old)).toMatchObject({ changes: 1, fitChanges: 1 });
   });
 
   it("checks every operation again on the new copy", () => {

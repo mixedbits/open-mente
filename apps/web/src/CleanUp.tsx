@@ -144,6 +144,15 @@ export function scopeLine(offer: ChangeOffer): string {
   return `Goes through ${what} section by section, in ${parts}. It runs while you read; nothing changes until you say so.`;
 }
 
+/** The estimate for what is written, or why it couldn't be had: said, not swallowed, so a start isn't left waiting on it unexplained. */
+export async function priceCleanUp(sourceId: number, asked: string): Promise<{ asked: string; offer: ChangeOffer | null } | { error: string }> {
+  try {
+    return { asked, offer: await api.getCleanUpOffer(sourceId, asked) };
+  } catch (e) {
+    return { error: `The estimate couldn't be worked out: ${(e as Error).message}` };
+  }
+}
+
 /** What to clean, with the estimate worked out again for what is written; and the start. `general`: the estimate for a general clean-up. */
 export function CleanUpForm({ sourceId, general, onStarted, onClose }: { sourceId: number; general: ChangeOffer | null; onStarted: (status: CleanUpStatus) => void; onClose: () => void }) {
   const [instructions, setInstructions] = useState("");
@@ -152,13 +161,15 @@ export function CleanUpForm({ sourceId, general, onStarted, onClose }: { sourceI
   const [error, setError] = useState<string | null>(null);
   const asked = instructions.trim();
   useEffect(() => {
+    setError(null);
     if (!asked) return setPriced({ asked: "", offer: general });
     let live = true;
     const t = setTimeout(() => {
-      api
-        .getCleanUpOffer(sourceId, asked)
-        .then((offer) => live && setPriced({ asked, offer }))
-        .catch(() => {});
+      void priceCleanUp(sourceId, asked).then((priced) => {
+        if (!live) return;
+        if ("error" in priced) setError(priced.error);
+        else setPriced(priced);
+      });
     }, 400);
     return () => {
       live = false;
@@ -192,22 +203,27 @@ export function ReplayOfferView({ replay, busy, onMake, onLeave }: { replay: Rep
   const misfits = replay.outcomes.filter((o) => o.refused !== null);
   return (
     <section className="panel copy-changes-list" aria-label="The old copy's changes">
-      <strong>Your old copy had {changesWord(replay.outcomes.length)}</strong>
+      <strong>Your old copy had {changesWord(replay.changes)}</strong>
       <p className="hint">
-        {fits.length ? `Make the ${changesWord(fits.length)} again that still fit this copy?` : "None of them fit this copy."} No model call.
+        {replay.fitChanges ? `Make the ${changesWord(replay.fitChanges)} again that still fit this copy?` : "None of them fit this copy."} No model call.
       </p>
-      {fits.length > 0 && <ChangeLines lines={fits.map((o) => o.line)} />}
+      {fits.length > 0 && (
+        <>
+          <span className="hint">Edits that fit:</span>
+          <ChangeLines lines={fits.map((o) => o.line)} />
+        </>
+      )}
       {misfits.length > 0 && (
         <div className="fix-refused">
-          <span className="hint">Not made again:</span>
+          <span className="hint">Edits that don't fit:</span>
           <ul>
             {misfits.map((o, i) => <li key={i}>{o.line}: {o.refused}</li>)}
           </ul>
         </div>
       )}
       <div className="row-end">
-        <button type="button" className="btn ghost small" disabled={busy} onClick={onLeave}>{fits.length ? "Leave them" : "Close"}</button>
-        {fits.length > 0 && <button type="button" className="btn small" disabled={busy} onClick={onMake}>{busy ? "Making it…" : "Make it"}</button>}
+        <button type="button" className="btn ghost small" disabled={busy} onClick={onLeave}>{replay.fitChanges ? "Leave them" : "Close"}</button>
+        {replay.fitChanges > 0 && <button type="button" className="btn small" disabled={busy} onClick={onMake}>{busy ? "Making it…" : "Make it"}</button>}
       </div>
     </section>
   );

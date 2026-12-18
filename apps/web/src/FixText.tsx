@@ -52,9 +52,16 @@ export function FixProposalView({ proposal, busy, onMake, onClose }: { proposal:
   // A change asked for in the conversation (RT3) comes as its changed passages; one on a selection as the selection.
   const parts = proposal.parts ?? [{ before: proposal.before, after: proposal.after }];
   const folded = made.slice(MADE_SHOWN);
+  const authorText = proposal.authorText ?? [];
   return (
     <div className="fix-proposal">
       <p>{proposal.reason}</p>
+      {hasChange && authorText.length > 0 && (
+        <div className="fix-author-text" role="note">
+          <strong>Takes out the author's own text:</strong>
+          <ul>{authorText.map((text, i) => <li key={i}>{text}</li>)}</ul>
+        </div>
+      )}
       {hasChange && (
         <>
           <strong>A change for your copy</strong>

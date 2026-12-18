@@ -2,7 +2,8 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getCleanUpOffer, leaveCopyChanges, replayCopyChanges, startCleanUp, stopCleanUp, type ChangeOffer, type CleanUpStatus, type FixProposal, type ReplayOffer } from "./api.ts";
-import { CleanUpAsk, CleanUpLine, GENERAL_CLEAN_UP, partsDone, ReplayOfferView, scopeLine } from "./CleanUp.tsx";
+import { FixProposalView } from "./FixText.tsx";
+import { CleanUpAsk, CleanUpLine, GENERAL_CLEAN_UP, partsDone, priceCleanUp, ReplayOfferView, scopeLine } from "./CleanUp.tsx";
 
 // The whole copy cleaned up, and a new copy (RT4): the copy's line, its estimate, Cancel, the proposal, and the old
 // copy's changes offered again.
@@ -111,6 +112,13 @@ describe("what to clean", () => {
     expect(scopeLine(OFFER)).toContain("nothing changes until you say so");
   });
 
+  it("says so when the estimate can't be had", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ message: "The gateway isn't answering." }, { status: 500 }));
+    expect(await priceCleanUp(7, "the tables")).toEqual({ error: "The estimate couldn't be worked out: The gateway isn't answering." });
+    vi.stubGlobal("fetch", async () => Response.json({ offer: OFFER }));
+    expect(await priceCleanUp(7, "the tables")).toEqual({ asked: "the tables", offer: OFFER });
+  });
+
   it("asks the gateway for the estimate, the start and Cancel", async () => {
     const sent: { path: string; method: string; body: unknown }[] = [];
     vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
@@ -134,6 +142,8 @@ describe("the old copy's changes, offered to a new copy", () => {
   const REPLAY: ReplayOffer = {
     version: "v2",
     fit: 2,
+    changes: 2,
+    fitChanges: 1,
     outcomes: [
       { line: "Takes out page furniture: “Journal of Sleep 12”", refused: null },
       { line: "Joins “exam- ple”", refused: "Its text isn't in the new copy as it was, or can't be told apart there." },
@@ -146,8 +156,10 @@ describe("the old copy's changes, offered to a new copy", () => {
     const onLeave = vi.fn();
     const view = ReplayOfferView({ replay: REPLAY, busy: false, onMake, onLeave });
     const html = renderToStaticMarkup(view);
-    expect(html).toContain("Your old copy had 3 changes");
-    expect(html).toContain("Make the 2 changes again that still fit this copy? No model call.");
+    // Changes counted as the old copy had them, not their edits.
+    expect(html).toContain("Your old copy had 2 changes");
+    expect(html).toContain("Make the 1 change again that still fit this copy? No model call.");
+    expect(html).toContain("Edits that fit:");
     expect(html).toContain("<li>Takes out page furniture: “Journal of Sleep 12”</li>");
     expect(html).toContain("Joins “exam- ple”: Its text isn&#x27;t in the new copy");
     expect(onMake).not.toHaveBeenCalled();
@@ -158,7 +170,7 @@ describe("the old copy's changes, offered to a new copy", () => {
   });
 
   it("offers only Close when none fit", () => {
-    const none = { ...REPLAY, fit: 0, outcomes: REPLAY.outcomes.map((o) => ({ ...o, refused: "No." })) };
+    const none = { ...REPLAY, fit: 0, fitChanges: 0, outcomes: REPLAY.outcomes.map((o) => ({ ...o, refused: "No." })) };
     const view = ReplayOfferView({ replay: none, busy: false, onMake: () => {}, onLeave: () => {} });
     expect(renderToStaticMarkup(view)).toContain("None of them fit this copy. No model call.");
     expect([...buttons(view).keys()]).toEqual(["Close"]);
@@ -176,5 +188,15 @@ describe("the old copy's changes, offered to a new copy", () => {
       { path: "/api/library/7/changes/replay", method: "POST", body: { version: "v2" } },
       { path: "/api/library/7/changes/replay", method: "DELETE", body: {} },
     ]);
+  });
+});
+
+describe("the author's own text in a proposal", () => {
+  it("is listed first, under its own heading, before Make it", () => {
+    const html = renderToStaticMarkup(
+      <FixProposalView proposal={{ ...PROPOSAL, outcomes: [{ line: "Takes out a sentence: It also helps mood.", refused: null }], authorText: ["It also helps mood."] }} busy={false} onMake={() => {}} onClose={() => {}} />,
+    );
+    expect(html).toMatch(/Takes out the author&#x27;s own text:<\/strong><ul><li>It also helps mood\.<\/li><\/ul>.*A change for your copy.*Make it/s);
+    expect(renderToStaticMarkup(<FixProposalView proposal={{ ...PROPOSAL, authorText: [] }} busy={false} onMake={() => {}} onClose={() => {}} />)).not.toContain("author&#x27;s own text");
   });
 });

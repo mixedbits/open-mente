@@ -1,4 +1,5 @@
-import type { Block, Snapshot } from "../library/reader.ts";
+import { copyVersion } from "../library/copy-history.ts";
+import { getSnapshot, type Block, type Snapshot } from "../library/reader.ts";
 import type { LlmDeps } from "../session/llm.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { callsFor, proposeInParts, requestScope, type ChatProposal, type Range } from "./change-request.ts";
@@ -28,16 +29,28 @@ export function cleanUpScope(blocks: Block[], title: string, instructions: strin
   return requestScope(blocks, title, { request: instructions ?? "", at: null });
 }
 
-/** What a clean-up would send, for its estimate: a call for each part, its text in and its possible reply out. */
-export function cleanUpCalls(blocks: Block[], title: string, instructions: string | null): { scope: string; parts: { input: number; output: number }[] } {
+/** What a clean-up would send, for its estimate: a call for each part, its whole prompt in and its possible reply out. */
+export function cleanUpCalls(goal: Goal, blocks: Block[], title: string, instructions: string | null): { scope: string; parts: { input: number; output: number }[] } {
   const { scope, ranges } = cleanUpScope(blocks, title, instructions);
-  return { scope, parts: callsFor(blocks, ranges) };
+  return { scope, parts: callsFor(goal, title, blocks, ranges, instructions ?? CLEAN_UP_DEFAULT) };
 }
 
-/** Clean up a copy, part by part, and check it all. Nothing is changed. */
+/**
+ * Clean up a copy, part by part, and check it all. Nothing is changed. A part the model fails on is left unread and the
+ * rest still asked: the parts already answered aren't thrown away. Asked in general, it takes nothing of the author's
+ * out whole.
+ */
 export function proposeCleanUp(deps: LlmDeps, goal: Goal, snapshot: Snapshot, instructions: string | null, onPart: (done: number, total: number) => void): Promise<ChatProposal> {
   const { scope, ranges } = cleanUpScope(snapshot.blocks, snapshot.title, instructions);
-  const asked = { scope, ranges, request: instructions ?? CLEAN_UP_DEFAULT, maxCalls: CLEAN_UP_CALLS, tooMany: CLEAN_UP_TOO_LONG };
+  const asked = {
+    scope,
+    ranges,
+    request: instructions ?? CLEAN_UP_DEFAULT,
+    maxCalls: CLEAN_UP_CALLS,
+    tooMany: CLEAN_UP_TOO_LONG,
+    keepsGoing: true,
+    leavesAuthorText: instructions === null,
+  };
   return proposeInParts(deps, goal, snapshot, asked, onPart);
 }
 
@@ -47,63 +60,131 @@ export type CleanUpStatus =
   | { state: "ready"; proposal: ChatProposal; instructions: string | null }
   | { state: "failed"; error: string; instructions: string | null };
 
+/** Which source a clean-up is of, and which of its copies: `source` is null when it is gone, and differs when its number was given to another. */
+export interface CopyNow {
+  source: string | null;
+  version: string | null;
+}
+
 interface Job {
   status: CleanUpStatus;
   abort: AbortController;
+  /** The source and the copy it was started on. */
+  source: string;
+  version: string;
+  /** The source and its copy as they are now. */
+  current: () => CopyNow;
+  /** When it was ready or failed: it is kept an hour after. */
+  endedAt: number | null;
 }
+
+export const COPY_CHANGED = "The copy changed since; start again.";
+export const READY_OUTDATED = "The copy changed since this clean-up; start again.";
+/** How long a clean-up ready or failed is kept for the learner to come back to. */
+export const KEPT_MS = 60 * 60 * 1000;
 
 /**
  * The clean-ups of one store's copies, by source. Kept in memory: a clean-up survives the page being left, not the app
- * being stopped. One at a time for a copy.
+ * being stopped. One at a time for a copy. A clean-up belongs to its source and its copy: its source deleted (or its
+ * number given to a new one), it is gone; its copy changed, one running is stopped and says so, and one ready says so
+ * once and is gone.
  */
 export class CleanUps {
   readonly #jobs = new Map<number, Job>();
 
-  /** Where the copy's clean-up is. A ready one made for another copy than `version` (the copy changed since) is let go of. */
-  status(sourceId: number, version: string | null): CleanUpStatus | null {
+  /** Where the copy's clean-up is. */
+  status(sourceId: number, now = Date.now()): CleanUpStatus | null {
     const job = this.#jobs.get(sourceId);
     if (!job) return null;
-    if (job.status.state === "ready" && job.status.proposal.version !== version) {
-      this.#jobs.delete(sourceId);
+    const copy = job.current();
+    if (copy.source !== job.source || this.#expired(job, now)) {
+      this.stop(sourceId);
       return null;
     }
+    if (copy.version === job.version) return job.status;
+    if (job.status.state === "ready") {
+      // Said once: the proposal is for a copy there no longer is.
+      this.#jobs.delete(sourceId);
+      return { state: "failed", error: READY_OUTDATED, instructions: job.status.instructions };
+    }
+    this.#stopChanged(job, now);
     return job.status;
   }
 
   /**
-   * Start a clean-up: `run` asks the tutor, with the signal Cancel aborts and a way to say how far it is. `errorText`
-   * says why it failed, for the learner.
+   * Start a clean-up of the copy `current` reads: `run` asks the tutor, with the signal Cancel aborts and a way to say
+   * how far it is. `errorText` says why it failed, for the learner.
    */
   start(
     sourceId: number,
+    current: () => CopyNow,
     instructions: string | null,
     run: (signal: AbortSignal, onPart: (done: number, total: number) => void) => Promise<ChatProposal>,
     errorText: (err: unknown) => string,
+    now = Date.now(),
   ): CleanUpStatus {
-    if (this.#jobs.get(sourceId)?.status.state === "running") throw new StateError("conflict", "This copy is already being cleaned up.");
-    const job: Job = { status: { state: "running", done: 0, total: 0, instructions }, abort: new AbortController() };
+    this.#dropExpired(now);
+    if (this.status(sourceId, now)?.state === "running") throw new StateError("conflict", "This copy is already being cleaned up.");
+    const copy = current();
+    if (copy.source === null || copy.version === null) throw new StateError("not_found", "This resource has no saved copy.");
+    const job: Job = { status: { state: "running", done: 0, total: 0, instructions }, abort: new AbortController(), source: copy.source, version: copy.version, current, endedAt: null };
     this.#jobs.set(sourceId, job);
-    const current = () => this.#jobs.get(sourceId) === job;
+    const mine = () => this.#jobs.get(sourceId) === job && job.status.state === "running";
     const onPart = (done: number, total: number) => {
-      if (current()) job.status = { state: "running", done, total, instructions };
+      if (!mine()) return;
+      job.status = { state: "running", done, total, instructions };
+      // Between parts: a copy changed, or a source gone, stops the parts not yet asked.
+      this.status(sourceId);
     };
     run(job.abort.signal, onPart).then(
       (proposal) => {
-        if (current()) job.status = { state: "ready", proposal, instructions };
+        if (!mine()) return;
+        job.status = { state: "ready", proposal, instructions };
+        job.endedAt = Date.now();
       },
       (err: unknown) => {
-        if (current()) job.status = { state: "failed", error: errorText(err), instructions };
+        if (!mine()) return;
+        job.status = { state: "failed", error: errorText(err), instructions };
+        job.endedAt = Date.now();
       },
     );
     return job.status;
   }
 
-  /** Cancel a clean-up that is running (no call is started after this), or let go of one ready or failed. */
+  /** The copy was changed (made, undone, saved anew): a clean-up running on it is stopped, and says so. */
+  copyChanged(sourceId: number): void {
+    const job = this.#jobs.get(sourceId);
+    if (job?.status.state === "running" && job.current().version !== job.version) this.#stopChanged(job, Date.now());
+  }
+
+  /** A change was made: when it is the clean-up's own proposal, the clean-up is done. */
+  made(sourceId: number, version: string, ops: unknown[]): void {
+    const job = this.#jobs.get(sourceId);
+    if (job?.status.state !== "ready") return;
+    const proposal = job.status.proposal;
+    if (proposal.version === version && JSON.stringify(proposal.ops) === JSON.stringify(ops)) this.#jobs.delete(sourceId);
+  }
+
+  /** Cancel a clean-up that is running (no call is started after this), or let go of one ready or failed; also when its source is deleted. */
   stop(sourceId: number): void {
     const job = this.#jobs.get(sourceId);
     if (!job) return;
     this.#jobs.delete(sourceId);
     job.abort.abort();
+  }
+
+  #stopChanged(job: Job, now: number): void {
+    job.abort.abort();
+    job.status = { state: "failed", error: COPY_CHANGED, instructions: job.status.instructions };
+    job.endedAt = now;
+  }
+
+  #expired(job: Job, now: number): boolean {
+    return job.endedAt !== null && now - job.endedAt > KEPT_MS;
+  }
+
+  #dropExpired(now: number): void {
+    for (const [sourceId, job] of this.#jobs) if (this.#expired(job, now)) this.#jobs.delete(sourceId);
   }
 }
 
@@ -117,4 +198,12 @@ export function cleanUpsOf(store: Store): CleanUps {
     cleanUpsByStore.set(store, cleanUps);
   }
   return cleanUps;
+}
+
+/** Which source this is and which copy it has, for its clean-up: a source's number may be given again once it is deleted. */
+export function copyNow(store: Store, sourceId: number): CopyNow {
+  const source = store.db.get<{ goal_id: string; created_at: string }>("SELECT goal_id, created_at FROM library_sources WHERE id = ?", sourceId);
+  if (!source) return { source: null, version: null };
+  const snapshot = getSnapshot(store, sourceId);
+  return { source: `${source.goal_id}:${source.created_at}`, version: snapshot ? copyVersion(snapshot.blocks) : null };
 }

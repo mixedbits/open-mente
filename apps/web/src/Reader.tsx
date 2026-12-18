@@ -496,7 +496,7 @@ export function Reader({
   function changed(snapshot: Snapshot, state: CopyState) {
     setData((d) => (d ? { ...d, snapshot } : d));
     setCopyState(stateOf(state));
-    forgetReadyCleanUp();
+    readCleanUp();
     setFixing(null);
     setLastAdded(null);
     setSaid({ ok: true, text: "Your copy is changed", undo: true });
@@ -510,7 +510,7 @@ export function Reader({
       const back = all ? await api.undoAllCopyChanges(data.source.id, copyState.version) : await api.undoCopyChange(data.source.id, copyState.version);
       setData((d) => (d ? { ...d, snapshot: back.snapshot } : d));
       setCopyState(stateOf(back));
-      forgetReadyCleanUp();
+      readCleanUp();
       setSaid({ ok: true, text: all ? "All changes undone: the copy is as first read" : "Change undone" });
       onCopyChanged?.();
     } catch (e) {
@@ -519,9 +519,14 @@ export function Reader({
       setUndoing(false);
     }
   }
-  function forgetReadyCleanUp() {
-    setCleanUp((c) => (c && c.status?.state === "ready" ? { ...c, status: null } : c));
+  /** The clean-up as the gateway has it now: after a change, one running was stopped, and one ready says it is out of date or is gone. */
+  function readCleanUp() {
     setCleanUpOpen(null);
+    if (!cleanUp) return;
+    api
+      .getCleanUp(sourceId)
+      .then((status) => setCleanUp((c) => (c ? { ...c, status } : c)))
+      .catch(() => {});
   }
   /** Cancel a clean-up running (no call starts after), or let go of one ready or failed. */
   async function stopCleanUp() {
@@ -575,6 +580,7 @@ export function Reader({
       setCopyState(stateOf(fresh));
       setCleanUp(fresh.cleanUp);
       setReplay(fresh.replay);
+      setCleanUpOpen(null);
     } catch (e) {
       setError((e as Error).message);
     } finally {

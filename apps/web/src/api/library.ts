@@ -136,6 +136,8 @@ export interface FixProposal {
   outcomes: { line: string; refused: string | null }[];
   /** The text it takes out. */
   taken: string[];
+  /** The author's own text it takes out whole, each sentence or block (RT4): shown first. */
+  authorText?: string[];
   before: SnapshotBlock[];
   after: SnapshotBlock[];
   /** A change asked for in the conversation (RT3): what it was asked of ("the whole copy", a section). */
@@ -201,8 +203,12 @@ export const stopCleanUp = (sourceId: number) => sendAs<{ cleanUp: null }>("DELE
 /** The old copy's changes offered to a new copy: each operation, and why it doesn't fit (null when it does). No model call. */
 export interface ReplayOffer {
   version: string;
+  /** How many of the old copy's edits fit, and each edit with why it doesn't (null when it does). */
   fit: number;
   outcomes: { line: string; refused: string | null }[];
+  /** How many changes the old copy had, and how many of them fit, whole or in part. */
+  changes: number;
+  fitChanges: number;
 }
 /** Make the old copy's changes that fit, when the copy is still the one `version` names. */
 export const replayCopyChanges = (sourceId: number, version: string) => send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes/replay`, { version });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { blocksNamed, ChangeOpSchema, tryChange, type ChangeOp } from "../library/copy-changes.ts";
+import { authorTextTaken, blocksNamed, ChangeOpSchema, tryChange, type ChangeOp } from "../library/copy-changes.ts";
 import { copyVersion } from "../library/copy-history.ts";
 import { getSnapshot, type Block } from "../library/reader.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
@@ -43,6 +43,8 @@ export interface FixProposal {
   outcomes: FixOutcome[];
   /** The text taken out. */
   taken: string[];
+  /** The author's own text it takes out whole, each sentence or block (RT4): shown first, before **Make it**. */
+  authorText: string[];
   /** The selected blocks as they are, and as they would be. */
   before: Block[];
   after: Block[];
@@ -148,6 +150,7 @@ export async function proposeFix(deps: LlmDeps, store: Store, goal: Goal, source
     ops: made,
     outcomes: [...tried.outcomes.map(({ line, refused }) => ({ line, refused })), ...unread],
     taken: tried.taken,
+    authorText: authorTextTaken(made, snapshot.blocks),
     before: snapshot.blocks.slice(request.from, request.to + 1),
     after,
   };

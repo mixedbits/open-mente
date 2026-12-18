@@ -25,8 +25,11 @@ export interface ReplayPlan {
   steps: ChangeOp[][];
   /** Every operation of the old changes, in order: its line, and why it doesn't fit (null when it does). */
   outcomes: { line: string; refused: string | null }[];
-  /** How many fit. */
+  /** How many operations fit. */
   fit: number;
+  /** How many changes the old copy had, and how many of them fit, whole or in part. */
+  changes: number;
+  fitChanges: number;
 }
 
 const NOT_FOUND = "Its text isn't in the new copy as it was, or can't be told apart there.";
@@ -71,7 +74,7 @@ export function replayPlan(kept: KeptChange[], blocks: Block[]): ReplayPlan {
       copy = tried.blocks;
     }
   }
-  return { version, steps, outcomes, fit: outcomes.filter((o) => o.refused === null).length };
+  return { version, steps, outcomes, fit: outcomes.filter((o) => o.refused === null).length, changes: kept.length, fitChanges: steps.length };
 }
 
 /** The offer for a copy: null when there is no record of an old copy's changes. */
@@ -118,13 +121,15 @@ function placesByKey(blocks: Block[]): Map<string, number[]> {
 
 /**
  * Where a block of the old copy is in the new one: the block with the same kind and text. A text found as often in both
- * (a running head on every page) is matched in order, and only when the block before each is the same too. Text found
- * a different number of times, or no text, is not found: an operation is never put on a block it may not have meant.
+ * (a running head on every page) is matched in order, and only when the blocks before and after each are the same too.
+ * Text found a different number of times, or no text, is not found: an operation is never put on a block it may not
+ * have meant.
  */
 function blockFinder(old: Block[], now: Block[]): (id: number) => number | null {
   const oldPlaces = placesByKey(old);
   const nowPlaces = placesByKey(now);
   const before = (blocks: Block[], i: number) => (i > 0 ? keyOf(blocks[i - 1]!) : "");
+  const after = (blocks: Block[], i: number) => (i + 1 < blocks.length ? keyOf(blocks[i + 1]!) : "");
   return (id) => {
     const block = old[id];
     if (!block || !block.text.trim()) return null;
@@ -133,7 +138,8 @@ function blockFinder(old: Block[], now: Block[]): (id: number) => number | null 
     if (there.length !== here.length) return null;
     const k = there.indexOf(id);
     const match = here[k]!;
-    if (there.length > 1 && before(old, id) !== before(now, match)) return null;
+    if (there.length === 1) return match;
+    if (before(old, id) !== before(now, match) || after(old, id) !== after(now, match)) return null;
     return match;
   };
 }
