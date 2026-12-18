@@ -138,19 +138,46 @@ export interface FixProposal {
   taken: string[];
   before: SnapshotBlock[];
   after: SnapshotBlock[];
+  /** A change asked for in the conversation (RT3): what it was asked of ("the whole copy", a section). */
+  scope?: string;
+  /** What it changes, counted: "Takes out text in another script from 42 paragraphs". */
+  summary?: string;
+  /** Each changed passage, before and after. */
+  parts?: { before: SnapshotBlock[]; after: SnapshotBlock[] }[];
+  /** The parts of the copy whose reply couldn't be read, in a line; null when every part was read. */
+  missed?: string | null;
 }
 /** A copy's changes, and the version of the copy they lead to: Undo names it. */
 export interface CopyState {
   changes: CopyChange[];
   version: string | null;
+  /** The blocks changes touched, with what each read before (RT3). */
+  marks: { block: number; before: string }[];
+  /** Highlights on this copy that had to be found again: their words now, or null when their passage was taken out (RT3). */
+  found: { noteId: number; quote: string | null }[];
 }
 /** The changes made to a copy, and, in a research space, what Fix the text costs. */
 export const getCopyChanges = (sourceId: number) => call<CopyState & { fix: { estimate: Estimate | null; model: string } | null }>(`/api/library/${sourceId}/changes`);
+/** What Propose this change would cost for a request, by what it is asked of; `tooLong` when it would need too many calls (RT3). Null with no model. */
+export interface ChangeOffer {
+  estimate: Estimate | null;
+  model: string;
+  calls: number;
+  scope: string;
+  tooLong: boolean;
+}
+export const getChangeOffer = (sourceId: number, request: string, at: number | null) =>
+  call<{ offer: ChangeOffer | null }>(`/api/library/${sourceId}/changes/estimate?request=${encodeURIComponent(request)}${at === null ? "" : `&at=${at}`}`).then((r) => r.offer);
 /** Ask the tutor how to fix blocks `from` to `to`. Nothing is changed. */
 export const proposeFix = (sourceId: number, from: number, to: number, problem: string) =>
   send<{ proposal: FixProposal }>("POST", `/api/library/${sourceId}/changes/propose`, { from, to, ...(problem.trim() ? { problem: problem.trim() } : {}) }).then((r) => r.proposal);
 /** Make it: the proposal's operations, checked again against the copy it was made for. */
 export const makeCopyChange = (sourceId: number, proposal: Pick<FixProposal, "ops" | "version">) =>
   send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes`, { ops: proposal.ops, version: proposal.version });
+/** A change asked for in the conversation (RT3): proposed part by part. `at`: the block being read. Nothing is changed. */
+export const requestCopyChange = (sourceId: number, request: string, at: number | null) =>
+  send<{ proposal: FixProposal }>("POST", `/api/library/${sourceId}/changes/request`, { request, at }).then((r) => r.proposal);
+/** Undo all: the copy as first read again, when it is still the copy `version` names (RT3). */
+export const undoAllCopyChanges = (sourceId: number, version: string) => send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes/undo-all`, { version });
 /** Undo the last change to the copy `version` names: one changed elsewhere since is refused. */
 export const undoCopyChange = (sourceId: number, version: string) => send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes/undo`, { version });

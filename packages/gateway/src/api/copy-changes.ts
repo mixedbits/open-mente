@@ -2,10 +2,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { ChangeOpSchema } from "../library/copy-changes.ts";
-import { copyChanges, copyVersion, makeChange, undoChange } from "../library/copy-history.ts";
-import { getSnapshot } from "../library/reader.ts";
+import { copyChanges, copyHistory, copyVersion, makeChange, undoAllChanges, undoChange } from "../library/copy-history.ts";
+import { changeMarks, highlightFinder } from "../library/copy-marks.ts";
+import { getSnapshot, type Snapshot } from "../library/reader.ts";
 import { getSource } from "../library/library.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
+import { CHANGE_OPS, proposeRequested, REQUEST_BATCHES, REQUEST_WORDS, requestCalls } from "../space/change-request.ts";
 import { FIX_CHARS, FIX_PROBLEM_CHARS, proposeFix } from "../space/fix-text.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { estimateCalls } from "../usage/estimate.ts";
@@ -27,16 +29,23 @@ const ProposeSchema = z.strictObject({
   to: z.number().int().min(0),
   problem: z.string().trim().max(FIX_PROBLEM_CHARS).optional(),
 });
-const MakeSchema = z.strictObject({ ops: z.array(ChangeOpSchema).min(1).max(30), version: z.string().min(1).max(64) });
+const RequestSchema = z.strictObject({
+  request: z.string().trim().min(2).max(REQUEST_WORDS),
+  at: z.number().int().min(0).nullable().optional(),
+});
+const MakeSchema = z.strictObject({ ops: z.array(ChangeOpSchema).min(1).max(CHANGE_OPS), version: z.string().min(1).max(64) });
 const UndoSchema = z.strictObject({ version: z.string().min(1).max(64) });
 
 /**
  * Changes to a reader's copy (RT2, D138): `GET /api/library/:id/changes` (the changes made, and what **Fix the text**
  * costs, in a research space), `POST …/changes/propose` { from, to, problem } (the tutor proposes; nothing changes),
  * `POST …/changes` { ops, version } (**Make it**: checked again and made), `POST …/changes/undo` (the last one undone).
+ * RT3: `POST …/changes/request` { request, at } (a change asked for in the conversation, proposed part by part; nothing
+ * changes), `GET …/changes/estimate?request=…&at=…` (what that request would cost, by what it is asked of),
+ * `POST …/changes/undo-all` { version } (the copy as first read again).
  */
 export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const route = /^\/api\/library\/(\d+)\/changes(\/propose|\/undo)?$/.exec(path);
+  const route = /^\/api\/library\/(\d+)\/changes(\/propose|\/request|\/estimate|\/undo|\/undo-all)?$/.exec(path);
   if (!route) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Resources aren't available.");
@@ -61,8 +70,23 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
       sendJson(res, 200, { proposal });
       return true;
     }
+    if (sub === "/estimate" && method === "GET") {
+      const query = new URL(req.url ?? "/", "http://gateway").searchParams;
+      const request = { request: (query.get("request") ?? "").slice(0, REQUEST_WORDS), at: query.has("at") ? Number(query.get("at")) || 0 : null };
+      sendJson(res, 200, { offer: await requestOffer(deps, home, store, source.id, request) });
+      return true;
+    }
+    if (sub === "/request" && method === "POST") {
+      const body = RequestSchema.parse(await readJsonBody(req));
+      const config = await loadConfig(home);
+      if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+      const request = { request: body.request, at: body.at ?? null };
+      const proposal = await withUsage({ goalId: goal.id }, () => proposeRequested({ streamer: deps.streamer, config }, store, goal, source.id, request));
+      sendJson(res, 200, { proposal });
+      return true;
+    }
     if (!sub && method === "POST") {
-      const { ops, version } = MakeSchema.parse(await readJsonBody(req, 512 * 1024));
+      const { ops, version } = MakeSchema.parse(await readJsonBody(req, 4 * 1024 * 1024));
       const snapshot = makeChange(store, source.id, ops, version);
       sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
       return true;
@@ -73,19 +97,48 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
       sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
       return true;
     }
+    if (sub === "/undo-all" && method === "POST") {
+      const { version } = UndoSchema.parse(await readJsonBody(req));
+      const snapshot = undoAllChanges(store, source.id, version);
+      sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
+      return true;
+    }
   } catch (err) {
     throw asHttpError(err);
   }
   throw new HttpError(405, "method_not_allowed", "Method not allowed.");
 }
 
-/** The changes as the reader lists them (what each did, and when), and which copy they lead to: Undo names it. */
+/**
+ * The changes as the reader lists them (what each did, and when), and which copy they lead to: Undo names it. With
+ * them (RT3), the changed blocks with what they read before, and the highlights on this copy that had to be found
+ * again: each with its words now, or none when its passage was taken out.
+ */
 function copyState(store: Store, sourceId: number) {
   const snapshot = getSnapshot(store, sourceId);
+  const history = copyHistory(store, sourceId);
   return {
     changes: copyChanges(store, sourceId).map(({ id, lines, madeAt }) => ({ id, lines, madeAt })),
     version: snapshot ? copyVersion(snapshot.blocks) : null,
+    marks: snapshot ? changeMarks(history, snapshot.blocks) : [],
+    found: snapshot && history.length ? highlightsFound(store, snapshot, history) : [],
   };
+}
+
+/** The highlights on a changed copy whose words aren't in it as they were: where each is now, or null when its passage was taken out. */
+function highlightsFound(store: Store, snapshot: Snapshot, history: ReturnType<typeof copyHistory>) {
+  const notes = store.db.all<{ id: number; quote: string; anchor: string | null; created_at: string }>(
+    "SELECT id, quote, json_extract(origin, '$.anchor') AS anchor, created_at FROM notes WHERE quote IS NOT NULL AND json_extract(origin, '$.kind') = 'resource' AND json_extract(origin, '$.resourceId') = ?",
+    snapshot.sourceId,
+  );
+  const findAgain = highlightFinder(history, snapshot.blocks);
+  const found: { noteId: number; quote: string | null }[] = [];
+  for (const note of notes) {
+    const anchor = note.anchor ? (JSON.parse(note.anchor) as { before: string; after: string }) : null;
+    const again = findAgain({ quote: note.quote, anchor, madeAt: note.created_at });
+    if (again) found.push({ noteId: note.id, quote: again.quote });
+  }
+  return found;
 }
 
 /** What **Fix the text** would cost with the tutor's model (null when there is none): one call, once more if its reply can't be used. */
@@ -98,6 +151,24 @@ async function fixOffer(deps: CopyChangesDeps, home: string, store: Store) {
   const extra = Math.ceil(FIX_CHARS / 4);
   const estimate = await quickEstimate(() => estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 2], extraInput: extra, extraOutput: extra }]));
   return { estimate, model };
+}
+
+/**
+ * What **Propose this change** would cost for a request (RT3), by what it is asked of: a call for each part, once more
+ * if its reply can't be used, each with its part's text in and its possible reply out. `tooLong` when it needs more
+ * calls than a request may make. Null when there is no model.
+ */
+async function requestOffer(deps: CopyChangesDeps, home: string, store: Store, sourceId: number, request: { request: string; at: number | null }) {
+  const config = await loadConfig(home);
+  const model = chainFor(config, "tutor")[0];
+  const snapshot = getSnapshot(store, sourceId);
+  if (!model || !snapshot) return null;
+  const { scope, parts } = requestCalls(snapshot.blocks, snapshot.title, request);
+  if (parts.length > REQUEST_BATCHES) return { estimate: null, model, calls: parts.length, scope, tooLong: true };
+  const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
+  const asked = parts.map((p) => ({ purpose: "tutor" as const, calls: [1, 2] as [number, number], extraInput: p.input, extraOutput: p.output }));
+  const estimate = await quickEstimate(() => estimateCalls(ctx, asked));
+  return { estimate, model, calls: parts.length, scope, tooLong: false };
 }
 
 function statusOf(code: StateError["code"]): number {

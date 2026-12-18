@@ -53,14 +53,8 @@ const ReplySchema = z.object({
   ops: z.array(z.unknown()).max(30).default([]),
 });
 
-export const FIX_SYSTEM = `You fix the reader's copy of a document in OpenMente. The app made the copy from a web page, a PDF or pasted text, and reading it can go wrong: a table read as lines, a word split by a line-end hyphen, a running head or page number inside a paragraph, letters read wrongly from a PDF ("ï¬" for "fi", "â€™" for "’"), a paragraph cut in two, a heading read as a paragraph, a site's buttons or cookie line among the text.
-
-You are given some blocks of the copy, each with its number and kind, and what the learner says is wrong, if they said. Propose operations on those blocks. The app checks each one and shows the learner what would change; nothing changes until they say so. You never write your own words into the text or change what the author says. Where the author seems to have made a mistake (a typo, a number that doesn't add up), say so in "reason" and leave the text. Judge what the learner says on its merits: if the text already reads as the author wrote it, say so and propose nothing.
-
-Reply with one JSON object in a \`\`\`json code block:
-{"reason": "1 to 3 sentences to the learner: what you would change and why, or why the text stands", "ops": [ ... ]}
-
-The operations, naming blocks by the numbers given:
+/** The operations the tutor may propose, as its instructions name them (RT2; a request in chat proposes the same, RT3). */
+export const OPERATIONS = `The operations, naming blocks by the numbers given:
 - {"op": "remove", "block": 12}: take out a whole block (a site's buttons, a cookie line, a page number on a line of its own).
 - {"op": "remove_sentence", "block": 12, "sentence": "..."}: take out whole sentences, copied exactly.
 - {"op": "take_out", "block": 12, "text": "..."}: take out a run inside the text, copied exactly, when it is page text repeated at the start or end of other blocks (a running head or foot), text in another script than the words around it (a translation set in the text), or text standing between sentences (a site's "Click now" before a sentence starts). Nothing else: the author's sentences stay whole.
@@ -70,7 +64,16 @@ The operations, naming blocks by the numbers given:
 - {"op": "retype", "block": 12, "to": "paragraph" | "heading" | "item" | "quote"}.
 - {"op": "table", "blocks": [12, 13, 14], "caption": "...", "head": 1, "rows": [["cell", "cell"], ["cell", "cell"]]}: one table from blocks that hold a table's text. The caption and cells hold exactly those blocks' words, in their order; "head" is how many rows at the top are headers; every row has the same number of cells.
 - {"op": "join", "block": 12, "word": "exam- ple"}: join a word split at a line end. Add "hyphen": true when the hyphen belongs to the word ("well- known" → "well-known").
-- {"op": "repair", "block": 12, "from": "â€™"}: repair characters read wrongly; the app works out what they were.
+- {"op": "repair", "block": 12, "from": "â€™"}: repair characters read wrongly; the app works out what they were.`;
+
+export const FIX_SYSTEM = `You fix the reader's copy of a document in OpenMente. The app made the copy from a web page, a PDF or pasted text, and reading it can go wrong: a table read as lines, a word split by a line-end hyphen, a running head or page number inside a paragraph, letters read wrongly from a PDF ("ï¬" for "fi", "â€™" for "’"), a paragraph cut in two, a heading read as a paragraph, a site's buttons or cookie line among the text.
+
+You are given some blocks of the copy, each with its number and kind, and what the learner says is wrong, if they said. Propose operations on those blocks. The app checks each one and shows the learner what would change; nothing changes until they say so. You never write your own words into the text or change what the author says. Where the author seems to have made a mistake (a typo, a number that doesn't add up), say so in "reason" and leave the text. Judge what the learner says on its merits: if the text already reads as the author wrote it, say so and propose nothing.
+
+Reply with one JSON object in a \`\`\`json code block:
+{"reason": "1 to 3 sentences to the learner: what you would change and why, or why the text stands", "ops": [ ... ]}
+
+${OPERATIONS}
 
 Rules:
 - Operations are made in order. A block keeps its number after earlier operations; the second part of a split has none.
