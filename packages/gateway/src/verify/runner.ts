@@ -44,10 +44,10 @@ function refuse(what: string) {
 
 /**
  * Take away what JavaScript here could use to reach the computer, should Python ever get to it: Pyodide runs
- * Python's os.system() as a shell command through child_process, for one. Once Pyodide has loaded (some of what
- * it imports builds on these modules' classes), every function of the modules above refuses, and so do
- * process.binding (but for the file flags) and process.dlopen. Defence in depth: the wall is the process's
- * sandbox (sandbox.ts).
+ * Python's os.system() as a shell command through child_process, for one. Once Pyodide, SymPy and the prelude
+ * have loaded (some of what Pyodide imports builds on these modules' classes), and before any job: every function
+ * of the modules above refuses, fetch and WebSocket refuse, and process.getBuiltinModule, binding, dlopen and env
+ * are gone. Defence in depth: the wall is the process's sandbox (sandbox.ts).
  */
 function closeHostDoors() {
   // The pipes to the verifier are net sockets, made when first used: made now, before net refuses.
@@ -62,12 +62,14 @@ function closeHostDoors() {
     }
   }
   syncBuiltinESMExports();
-  const proc = process as unknown as { binding: unknown; dlopen: unknown };
-  proc.binding = fileFlagsOnly;
-  proc.dlopen = refuse("process.dlopen");
+  const proc = process as unknown as Record<string, unknown>;
+  for (const name of ["getBuiltinModule", "binding", "dlopen", "env"]) delete proc[name];
+  const global = globalThis as Record<string, unknown>;
+  global.fetch = refuse("fetch");
+  global.WebSocket = refuse("WebSocket");
 }
 
-/** process.binding, for the file flags Pyodide reads as it starts (NODEFS), and nothing else. */
+/** process.binding while Pyodide starts: the file flags it reads (NODEFS), and nothing else. */
 function fileFlagsOnly(name: string) {
   if (name !== "constants") throw new Error(`process.binding("${name}") is not available here`);
   return { fs: fsConstants, os: osConstants };
@@ -100,12 +102,12 @@ async function startPython(setup: Setup): Promise<PyodideAPI> {
   });
   // Cached by the verifier before start: the runner has no network.
   await py.loadPackage(["sympy"], { messageCallback: () => {}, errorCallback: () => {} });
-  closeHostDoors();
   // No way back from Python to this process's JavaScript: the modules that lead there are unregistered here,
   // and the prelude drops what's left of them on the Python side.
   py.unregisterJsModule("js");
   py.unregisterJsModule("pyodide_js");
   py.runPython(PRELUDE);
+  closeHostDoors();
   return py;
 }
 

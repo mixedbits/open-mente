@@ -476,7 +476,14 @@ def _learner_builtins():
     return allowed
 
 def om_run_code(code, tests, timeout_hint=None):
-    """Run code then assert-style tests; each top-level test statement counts separately."""
+    """Run code then assert-style tests; each top-level test statement counts separately. The import machinery is
+    put back afterwards, so code that tampered with it doesn't break the jobs after it."""
+    try:
+        return _run_learner_code(code, tests)
+    finally:
+        sys.meta_path[:] = _SANDBOX_META_PATH
+
+def _run_learner_code(code, tests):
     import ast
     ns = {"__name__": "__learner__", "__builtins__": _learner_builtins()}
     out = io.StringIO()
@@ -545,6 +552,7 @@ for _module in (_os_s, _posix):
         setattr(_module, _key, _no_programs)
 sys.meta_path[:] = [f for f in sys.meta_path if type(f).__name__ != "JsFinder"]
 sys.meta_path.insert(0, _Blocker())
+_SANDBOX_META_PATH = list(sys.meta_path)
 del _name, _module, _key, _value
 `;
 

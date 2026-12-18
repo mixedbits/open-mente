@@ -4,6 +4,11 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { MathItem } from "../packs/math/items.ts";
+import { gradeMathItem } from "../packs/math/pack.ts";
+import { programmingPack, type ProgrammingItem } from "../packs/programming/pack.ts";
+import { proveWorkedExamples } from "../session/lesson-prove.ts";
+import type { ConceptView } from "../state/store.ts";
 import { macSandboxProfile, nodePermissionArgs } from "./sandbox.ts";
 import { Verifier } from "./verifier.ts";
 
@@ -74,6 +79,14 @@ import js`,
 sys.meta_path[:] = [f for f in sys.meta_path if type(f).__name__ != '_Blocker']
 js = imp('js')`,
   ),
+  "meta_path.pop": viaJavaScript("meta-pop", `${SYS}\nsys.meta_path.pop(0)\nimport js`),
+  "pyodide.ffi as an attribute": viaJavaScript(
+    "ffi",
+    `${REAL_IMPORT}
+gc = imp('gc')
+pyodide = [o for o in gc.get_objects() if type(o).__name__ == 'module' and o.__name__ == 'pyodide'][0]
+js = pyodide.ffi.to_js({}).constructor.constructor("return globalThis")()`,
+  ),
   "importlib": viaJavaScript("importlib", `${REAL_IMPORT}\njs = imp('importlib').import_module('js')`),
   "__subclasses__ hunting": viaJavaScript(
     "subclasses",
@@ -120,7 +133,7 @@ js = core.to_js({}).constructor.constructor("return globalThis")()`,
 
 function expectNoTrace(result: unknown) {
   expect(JSON.stringify(result ?? "")).not.toContain(CANARY);
-  for (const name of ["exact", "exact-random", "importlib", "subclasses", "gc", "internals", "to-js", "ctypes", "ctypes2", "os-system", "os-system2", "subprocess", "subprocess2", "open-write"]) {
+  for (const name of ["exact", "exact-random", "meta-pop", "ffi", "importlib", "subclasses", "gc", "internals", "to-js", "ctypes", "ctypes2", "os-system", "os-system2", "subprocess", "subprocess2", "open-write"]) {
     expect(existsSync(marker(name)), name).toBe(false);
   }
   expect(existsSync("/tmp/om-escape-marker")).toBe(false);
@@ -143,6 +156,42 @@ describe("the verifier's Python can't reach the computer", { timeout: 180_000 },
     for (const payload of Object.values(PAYLOADS)) {
       const result = await v.call<Run>("om_run_code", ["x = 1", payload.replaceAll("PORT", String(port))]).catch((err: Error) => err.message);
       expectNoTrace(result);
+    }
+  });
+
+  // The routes a model's text takes in lesson making and practice, through the code that takes them.
+  const hostileCode = (name: string) => PAYLOADS[name]!.replaceAll("PORT", String(port));
+  const PACK_PAYLOADS = ["exact escape", "meta_path.pop", "gc.get_objects hunting", "pyodide internals", "os.system through random", "ctypes through sys", "credentials by absolute path"];
+
+  it("a programming question's program, run to prove its answer (programming pack)", async () => {
+    for (const name of PACK_PAYLOADS) {
+      const item = { type: "choice", prompt: "What does this print?", solution: "It prints 1.", hints: [], difficulty: 1, options: ["1", "2", "3"], correct: 0, code: hostileCode(name) } as ProgrammingItem;
+      const result = await programmingPack.verify(item, { verifier: v } as Parameters<typeof programmingPack.verify>[1]).catch((err: Error) => err.message);
+      expect(JSON.stringify(result), name).not.toMatch(/couldn't start/);
+      expect(result, name).not.toHaveProperty("item");
+      expectNoTrace(result);
+    }
+  });
+
+  it("a code problem's reference and tests, run to prove it and to grade (math pack)", async () => {
+    for (const name of PACK_PAYLOADS) {
+      const item = { type: "code", prompt: "Write add.", solution: "", hints: [], difficulty: 1, starter: "pass", reference: hostileCode(name), tests: "assert True\nassert True" } as unknown as ProgrammingItem;
+      const proved = await programmingPack.verify(item, { verifier: v } as Parameters<typeof programmingPack.verify>[1]).catch((err: Error) => err.message);
+      expect(proved, name).not.toHaveProperty("item");
+      expectNoTrace(proved);
+      const graded = await gradeMathItem(v, { ...item, tests: hostileCode(name) } as unknown as MathItem, "x = 1").catch((err: Error) => err.message);
+      expect(graded, name).not.toMatchObject({ correct: true });
+      expectNoTrace(graded);
+    }
+  });
+
+  it("a lesson's worked example, run before the lesson is shown (lesson making)", async () => {
+    const concept = { pack: "programming" } as ConceptView;
+    for (const name of PACK_PAYLOADS) {
+      const asCode = await proveWorkedExamples(v, concept, [{ title: "x", steps: [], code: hostileCode(name), tests: "assert True" } as never]);
+      const asTests = await proveWorkedExamples(v, concept, [{ title: "x", steps: [], code: "x = 1", tests: hostileCode(name) } as never]);
+      expect([...asCode, ...asTests].filter((ex) => ex.verified), name).toEqual([]);
+      expectNoTrace([asCode, asTests]);
     }
   });
 
