@@ -2,9 +2,12 @@
  * Python run once in the verifier's Pyodide instance. Defines the checking and grading helpers
  * the math pack calls. Kept as a TS string so it bundles into the compiled sidecar.
  *
- * Sandboxing: after setup, imports of `js`, `pyodide_js`, `pyodide.ffi`, `pyodide.http`,
- * `micropip` and `ctypes` are blocked, so generated or learner code can't reach the host
- * JavaScript environment. The worker also runs with an empty environment.
+ * Sandboxing: the runner process is the wall (sandbox.ts: its own process, an empty environment, and on macOS
+ * an OS sandbox with no network, no other programs and no files but its own). This Python takes away the doors
+ * it can: math text is checked to be plainly math before SymPy evaluates it, a check can't reach a module or a
+ * name with an underscore, learner code can't import the modules that lead out, and the modules that lead back
+ * to JavaScript are removed once setup is done. Python can often find its way round such limits; they are
+ * defence in depth, not the sandbox.
  */
 import { SCIENCE_PRELUDE } from "./science.py.ts";
 
@@ -15,10 +18,66 @@ from sympy.parsing.sympy_parser import (
     parse_expr, standard_transformations, implicit_multiplication_application, convert_xor,
 )
 
+import io as _io_t, keyword as _keyword, tokenize as _tokenize, types as _types, unicodedata as _unicodedata
+import sympy.parsing.sympy_parser as _sympy_parser
+
 _TRANSFORMS = standard_transformations + (implicit_multiplication_application, convert_xor)
-_NS = {name: getattr(sp, name) for name in dir(sp) if not name.startswith("_")}
+# SymPy's public names, without its modules: a module leads on to os and sys.
+_SYMPY_PUBLIC = {name: getattr(sp, name) for name in dir(sp)
+                 if not name.startswith("_") and not isinstance(getattr(sp, name), _types.ModuleType)}
+_NS = dict(_SYMPY_PUBLIC)
 _NS.update({"e": sp.E, "E": sp.E, "pi": sp.pi, "oo": sp.oo, "i": sp.I, "I": sp.I, "ln": sp.log,
             "arcsin": sp.asin, "arccos": sp.acos, "arctan": sp.atan})
+
+# --- Math text is parsed inertly (T41) ---
+# SymPy's parse_expr runs what it reads as Python, with Python's builtins at hand. Every string SymPy reads goes
+# through it (sympify, S("..."), a string given to diff()), so it is replaced: the text must be plainly math, and it
+# is evaluated with SymPy's names only, no builtins.
+# Names that turn text into code, import, or open a way out; never read in math text or a check.
+_UNSAFE_NAMES = frozenset({
+    "eval", "exec", "compile", "getattr", "setattr", "delattr", "globals", "locals", "vars", "open", "input",
+    "breakpoint", "help", "lambdify", "eval_expr", "preview", "init_session", "init_printing", "var",
+    "import_module", "autowrap", "ufuncify", "codegen", "binary_function", "implemented_function",
+})
+_SAFE_TOKEN_TYPES = (_tokenize.NUMBER, _tokenize.NAME, _tokenize.OP, _tokenize.NEWLINE, _tokenize.NL, _tokenize.ENDMARKER)
+_UNSAFE_OPERATORS = frozenset({".", "...", ":", ";", ":=", "@", "@=", "->"})
+
+def _unsafe_name(name):
+    """A name math text and checks may not use: one with a leading or double underscore, or one from the list."""
+    name = _unicodedata.normalize("NFKC", name)
+    return name.startswith("_") or "__" in name or name in _UNSAFE_NAMES
+
+def _require_plain_math(text):
+    """Refuse text that could be more than math once SymPy evaluates it: a string, an attribute, a keyword
+    (lambda, import), a name with a leading underscore or one that turns text into code."""
+    try:
+        tokens = list(_tokenize.generate_tokens(_io_t.StringIO(text).readline))
+    except (_tokenize.TokenError, SyntaxError) as err:
+        raise ValueError("not a formula") from err
+    for tok in tokens:
+        if tok.type not in _SAFE_TOKEN_TYPES:
+            raise ValueError("not a formula")
+        if tok.type == _tokenize.OP and tok.string in _UNSAFE_OPERATORS:
+            raise ValueError("not a formula")
+        if tok.type == _tokenize.NAME and (_keyword.iskeyword(tok.string) or _unsafe_name(tok.string)):
+            raise ValueError("not a formula")
+
+# What parsed math is evaluated with: SymPy's public names, and no builtins.
+_PARSE_GLOBALS = dict(_SYMPY_PUBLIC)
+_PARSE_GLOBALS.update({"__builtins__": {}, "max": sp.Max, "min": sp.Min})
+_raw_parse_expr = _sympy_parser.parse_expr
+
+def _inert_parse_expr(s, local_dict=None, transformations=standard_transformations, global_dict=None, evaluate=True):
+    """parse_expr for text that is plainly math, evaluated without builtins. Replaces SymPy's own everywhere."""
+    if not isinstance(s, str):
+        raise ValueError("expected text")
+    _require_plain_math(s)
+    return _raw_parse_expr(s, local_dict=local_dict, transformations=transformations,
+                           global_dict=dict(_PARSE_GLOBALS), evaluate=evaluate)
+
+_sympy_parser.parse_expr = _inert_parse_expr
+sp.parse_expr = _inert_parse_expr
+parse_expr = _inert_parse_expr
 
 def _parse(text, local=None):
     """Parse learner-style math: 3/4, 2^3, 2x, sqrt(2), pi, e, matrices as [[1,2],[3,4]]."""
@@ -201,14 +260,32 @@ class _AutoSymbols(dict):
         self[key] = sym
         return sym
 
+def _require_safe_check(code):
+    """A check is a Python expression written by a model: it may not name anything with an underscore (the way to
+    an object's internals) or a name that turns text into code. A bar, not the wall: the runner process is that."""
+    import ast
+    for node in ast.walk(ast.parse(code, "<check>", "eval")):
+        if isinstance(node, ast.Name) and _unsafe_name(node.id):
+            raise ValueError(f"{node.id} isn't allowed in a check")
+        if isinstance(node, ast.Attribute) and _unsafe_name(node.attr):
+            raise ValueError(f"{node.attr} isn't allowed in a check")
+
+# A check may write sp.Rational(1, 2): SymPy's public names, without its modules.
+_SP = _types.SimpleNamespace(**_SYMPY_PUBLIC)
+
+def _run_check(code, ns):
+    """Evaluate a check in ns, with no builtins."""
+    if len(code) > 4000:
+        raise ValueError("check too long")
+    _require_safe_check(code)
+    ns["sp"] = _SP
+    return eval(compile(code, "<check>", "eval"), {"__builtins__": {}}, ns)
+
 def _eval_check(code, variables=None):
     """Evaluate a SymPy expression (the item's independent computation of its answer)."""
     ns = _AutoSymbols(_NS)
-    ns["sp"] = sp
     ns.update(_symbols(variables))
-    if len(code) > 4000:
-        raise ValueError("check too long")
-    return eval(compile(code, "<check>", "eval"), {"__builtins__": {}}, ns)
+    return _run_check(code, ns)
 
 def _close(a, b, rel, abs_):
     a, b = complex(sp.N(a, 30)), complex(sp.N(b, 30))
@@ -373,10 +450,35 @@ def om_grade(kind, response, expected, variables, rel, abs_, check=None):
         ok = False
     return {"correct": bool(ok), "parsed": sp.sstr(got), "feedback": None}
 
+# Learner code may import the standard library, but not the modules that reach the interpreter, the system or
+# the network. A bar, not the wall: the runner process is that.
+_LEARNER_BLOCKED = frozenset({
+    "sys", "os", "posix", "gc", "importlib", "builtins", "inspect", "ctypes", "subprocess", "socket", "ssl",
+    "select", "selectors", "urllib", "http", "signal", "threading", "multiprocessing", "marshal", "code",
+    "codeop", "runpy", "pickle", "shutil", "pathlib", "tempfile", "asyncio", "js", "pyodide", "pyodide_js",
+    "micropip", "sympy", "mpmath",
+})
+_real_import = __import__
+
+def _learner_import(name, globals=None, locals=None, fromlist=(), level=0):
+    top = name.split(".")[0]
+    if level or top.startswith("_") or top in _LEARNER_BLOCKED:
+        raise ImportError(f"{name} is not available here")
+    return _real_import(name, globals, locals, fromlist, level)
+
+def _learner_builtins():
+    """Python's builtins with a guarded import, and without input() (stdin is the runner's)."""
+    import builtins
+    allowed = dict(vars(builtins))
+    allowed["__import__"] = _learner_import
+    for name in ("input", "breakpoint", "help", "exit", "quit"):
+        allowed.pop(name, None)
+    return allowed
+
 def om_run_code(code, tests, timeout_hint=None):
     """Run code then assert-style tests; each top-level test statement counts separately."""
     import ast
-    ns = {"__name__": "__learner__"}
+    ns = {"__name__": "__learner__", "__builtins__": _learner_builtins()}
     out = io.StringIO()
     try:
         with contextlib.redirect_stdout(out):
@@ -401,18 +503,49 @@ def om_run_code(code, tests, timeout_hint=None):
 
 const SANDBOX = String.raw`
 # --- sandbox: no route from Python back into the host JavaScript environment ---
-_BLOCKED = ("js", "pyodide_js", "pyodide.ffi", "pyodide.http", "pyodide.webloop", "micropip", "ctypes", "_pyodide_core")
+# Runs last. The runner has already unregistered the js and pyodide_js modules; here every module that leads back
+# to JavaScript is dropped, Pyodide's finder for JavaScript modules is removed, and importing them again fails.
+_BLOCKED = ("js", "pyodide_js", "pyodide", "_pyodide", "_pyodide_core", "micropip", "ctypes", "_ctypes")
+
+def _blocked_module(name):
+    return name.split(".")[0] in _BLOCKED
 
 class _Blocker:
     def find_spec(self, name, path=None, target=None):
-        if name in _BLOCKED or any(name.startswith(b + ".") for b in _BLOCKED):
+        if _blocked_module(name):
             raise ImportError(f"{name} is not available here")
         return None
 
-for _name in list(sys.modules):
-    if _name in _BLOCKED or any(_name.startswith(b + ".") for b in _BLOCKED):
-        sys.modules[_name] = None
+def _leads_to_javascript(value):
+    """A JavaScript object (from it, its constructor's constructor is JavaScript's Function), or one of Pyodide's
+    functions or converters that makes one."""
+    if isinstance(value, type):
+        return False
+    if any("Js" in c.__name__ for c in type(value).__mro__):
+        return True
+    return "_pyodide_core" in (getattr(value, "__module__", None), type(value).__module__)
+
+# Pyodide's own modules stay alive after they're dropped (the runner's runPython uses pyodide.code), so what in
+# them leads to JavaScript is taken out of them.
+for _module in [m for n, m in sys.modules.items() if _blocked_module(n) and isinstance(m, _types.ModuleType)]:
+    for _key, _value in list(vars(_module).items()):
+        if _leads_to_javascript(_value):
+            delattr(_module, _key)
+for _name in [n for n in sys.modules if _blocked_module(n)]:
+    del sys.modules[_name]
+
+# Pyodide runs os.system() and its kin as commands on the host: they refuse.
+def _no_programs(*args, **kwargs):
+    raise OSError("running programs is not available here")
+
+import os as _os_s, posix as _posix
+for _module in (_os_s, _posix):
+    for _key in [k for k in dir(_module) if k in ("system", "popen", "fork", "forkpty", "posix_spawn", "posix_spawnp")
+                 or k.startswith(("spawn", "exec"))]:
+        setattr(_module, _key, _no_programs)
+sys.meta_path[:] = [f for f in sys.meta_path if type(f).__name__ != "JsFinder"]
 sys.meta_path.insert(0, _Blocker())
+del _name, _module, _key, _value
 `;
 
 export const PRELUDE = CORE + SCIENCE_PRELUDE + SANDBOX;

@@ -88,7 +88,8 @@ def _science_ns():
     ns = dict(_NS)
     ns.update(_LONG)
     ns.update(_UNITS)
-    ns["units"] = _u
+    # units.meter in a check: the module's names, not the module (a module leads on to os and sys).
+    ns["units"] = _types.SimpleNamespace(**{n: getattr(_u, n) for n in dir(_u) if not n.startswith("_") and not isinstance(getattr(_u, n), _types.ModuleType)})
     ns["molar_mass"] = molar_mass
     ns["convert_to"] = _convert_to
     ns["celsius"] = celsius
@@ -186,9 +187,7 @@ def _unit_part(q):
 
 def om_check_quantity(check, stated, rel):
     try:
-        ns = _science_ns()
-        ns["sp"] = sp
-        computed = eval(compile(check, "<check>", "eval"), {"__builtins__": {}}, ns)
+        computed = _run_check(check, _science_ns())
     except Exception as err:
         return {"ok": False, "reason": f"check didn't run: {type(err).__name__}: {err}"}
     try:
