@@ -83,8 +83,10 @@ function stageStandardLibrary(out) {
 }
 
 function buildHost() {
-  run("cargo", ["build", "--release", "--locked", "--manifest-path", join(here, "Cargo.toml")]);
-  return join(here, "target", "release", `openmente-checker${exe}`);
+  // Its own target folder, so a CARGO_TARGET_DIR set for the desktop build doesn't move the binary.
+  const targetDir = join(here, "target");
+  run("cargo", ["build", "--release", "--locked", "--manifest-path", join(here, "Cargo.toml"), "--target-dir", targetDir]);
+  return join(targetDir, "release", `openmente-checker${exe}`);
 }
 
 export function buildChecker({ force = false } = {}) {
