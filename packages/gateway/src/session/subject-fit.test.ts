@@ -55,6 +55,17 @@ describe("the lesson writer is told only the rules its concept can use (LQ5)", (
     expect(lessonSystem(goal("Learn calculus"), concept("math", "Limits"))).not.toContain("Matrix(");
   });
 
+  it("a lesson and practice on statistics are told the check's statistics names; others aren't (PS1)", () => {
+    const stats = "Prob(event), Expect(X)";
+    const practice = (g: Goal, c: ConceptView) => mathUserPrompt({ goal: g, concept: c, count: 3, difficulty: 2, types: ["numeric"], avoid: [] });
+    expect(lessonSystem(goal("Learn AP Statistics"), concept("math", "The normal distribution"))).toContain(stats);
+    expect(lessonSystem(goal("Learn statistics"), concept("general", "Hypothesis testing with t-tests"))).toContain(stats);
+    expect(practice(goal("Learn AP Statistics"), concept("math", "Binomial probability"))).toContain(stats);
+    expect(lessonSystem(goal("Learn calculus"), concept("math", "Limits"))).not.toContain(stats);
+    expect(practice(goal("Learn calculus"), concept("math", "Limits"))).not.toContain(stats);
+    expect(lessonSystem(goal("Learn statistics"), concept("history", "The history of statistics"))).not.toContain(stats);
+  });
+
   it("in another language, where the words can't be read, sends what the subject may need", () => {
     expect(rulesFor(goal("Aprender álgebra", null, "es"), concept("math", "Ecuaciones"))).toEqual([VECTORS, GRAPHS, COUNTING, SYMPY]);
   });

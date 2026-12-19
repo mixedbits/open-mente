@@ -3,7 +3,7 @@ import type { ConceptView, Goal } from "../../state/store.ts";
 import type { MathItemType } from "./items.ts";
 import { audienceLines } from "../../learner/band.ts";
 import { DRAWINGS_HELP } from "../../draw/drawings.ts";
-import { subjectFit } from "../../session/subject-fit.ts";
+import { STATS_CHECK_RULE, subjectFit } from "../../session/subject-fit.ts";
 import { GEOMETRY_HELP } from "../../draw/geometry.ts";
 
 export const MATH_SYSTEM = `You write practice problems for OpenMente, a personal math tutor. Every problem is checked by a computer before the learner sees it, so each must carry its own proof of correctness.
@@ -42,6 +42,7 @@ function conceptRules(goal: Goal, concept: ConceptView): string[] {
     rules.push('A matrix as an "answer" is written [[1,2],[3,4]], and its "check" may use Matrix(...).det(), .eigenvals() and the like.');
     rules.push(`${DRAW_VECTORS_RULE} In a problem it goes in "prompt" (the vectors the problem gives) or in "solution" (the result drawn), never the answer in the prompt's picture.`);
   }
+  if (fit.statistics) rules.push(STATS_CHECK_RULE);
   if (fit.geometry) rules.push(`Geometry figures, in a "prompt" or a "solution" only (never in an option, an answer or a hint). ${GEOMETRY_HELP} A problem may give one geometry figure in its "prompt", labelled with what the problem gives, never with its answer or anything that gives the answer away (the length asked for is labelled with a letter or "?"). A problem whose figure has its answer in it is dropped.`);
   if (fit.counting) rules.push(`Drawings, in a "prompt" or a "solution" only (never in an option, an answer or a hint). ${DRAWINGS_HELP} The drawing can be what the question is about ("How many counters are in the frame?").`);
   return rules;

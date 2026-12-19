@@ -206,6 +206,41 @@ describe("verifier (Python + SymPy under wasmtime)", { timeout: 180_000 }, () =>
     expect((await v.call<Run>("om_run_code", ["import asyncio", "assert True"])).error).toMatch(/ModuleNotFoundError/);
   });
 
+  it("proves statistics answers with sympy.stats's names in checks, as Prob and Expect beside E as Euler's number (PS1)", async () => {
+    const check = (code: string, stated: string) => v.call<Check>("om_check", ["numeric", code, stated, [], 1e-3, 1e-4]);
+    // A normal probability, an expected value, a two-sided t-test p-value.
+    expect(await check("Prob(Normal('X', 100, 15) < 130)", "0.9772")).toMatchObject({ ok: true });
+    expect(await check("Expect(Binomial('B', 20, Rational(3, 10)))", "6")).toMatchObject({ ok: true });
+    expect(await check("2*(1 - cdf(StudentT('T', 14))(2.145))", "0.05")).toMatchObject({ ok: true });
+    // And the rest of what a statistics course states.
+    expect(await check("Prob(Normal('Z', 0, 1) > 1.96)", "0.025")).toMatchObject({ ok: true });
+    expect(await check("variance(Binomial('B', 20, Rational(3, 10)))", "21/5")).toMatchObject({ ok: true });
+    expect(await check("Prob(Eq(Binomial('B', 10, Rational(1, 2)), 5))", "63/256")).toMatchObject({ ok: true });
+    expect(await check("Prob(Eq(Poisson('K', 3), 2))", "9*exp(-3)/2")).toMatchObject({ ok: true });
+    expect(await check("1 - cdf(ChiSquared('C', 3))(7.815)", "0.05")).toMatchObject({ ok: true });
+    expect(await check("std(Uniform('U', 0, 12))", "2*sqrt(3)")).toMatchObject({ ok: true });
+    expect(await check("quantile(Normal('Z', 0, 1))(0.975)", "1.96")).toMatchObject({ ok: true });
+    // A wrong answer is refused; E is still Euler's number and P still a symbol.
+    expect((await check("Prob(Normal('Z', 0, 1) > 1.96)", "0.05")).reason).toMatch(/!= computed/);
+    expect(await check("E**2", "exp(2)")).toMatchObject({ ok: true });
+    expect(await v.call<Check>("om_check", ["expression", "P*V", "P V", ["P", "V"], 1e-9, 1e-9])).toMatchObject({ ok: true });
+    // Text given to them is read as math only, sampling has no library to run on, and answers can't use them.
+    for (const code of ["Normal('Z', '__import__(\"os\").getcwd()', 1)", "Die('D', 'open(\"/python/os.py\").read()')"]) {
+      expect((await check(code, "1")).reason, code).toMatch(/not a formula/);
+    }
+    expect((await check("cdf(Normal('Z', 0, 1))('__import__(\"os\")')", "1")).reason).toMatch(/SympifyError/);
+    expect((await check("Prob(Normal('Z', 0, 1) > 1, numsamples=10)", "1")).reason).toMatch(/Failed to import scipy/);
+    // A check is still Python (until CD1): through a function's globals it reaches what any SymPy function's reach,
+    // and the instance is the wall: no home folder, no programs, nothing writable.
+    const os = `Prob.__globals__["__builtins__"]["__import__"]("os")`;
+    expect((await check(`${os}.listdir("/Users")`, "1")).reason).toMatch(/No such file or directory/);
+    expect((await check(`${os}.system("ls")`, "1")).reason).toMatch(/has no attribute 'system'/);
+    expect((await check(`Prob.__globals__["__builtins__"]["open"]("/python/x", "w")`, "1")).reason).toMatch(/not permitted/);
+    for (const answer of ["Prob(1)", "Expect(2)", "variance(3)"]) {
+      expect(await v.call<Grade>("om_grade", ["numeric", answer, "1", [], 1e-9, 1e-9]), answer).toMatchObject({ correct: false, unreadable: true });
+    }
+  });
+
   it("blocks access to the host JavaScript environment", async () => {
     const r = await v.call<Run>("om_run_code", ["import js", "assert True"]);
     expect(r.error).toMatch(/not available here|halted|ImportError/);

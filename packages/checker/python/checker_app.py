@@ -44,6 +44,8 @@ def _warm_up():
     checks.om_check("expression", "Matrix([[1, 2], [3, 4]]).inv()", "[[-2, 1], [3/2, -1/2]]", [], 1e-9, 1e-9)
     checks.om_check("numeric", "summation(1/2**k, (k, 0, oo))", "2", [], 1e-9, 1e-9)
     checks.om_check("numeric", "Rational(1, 2)*5*8", "20 cm^2", [], 1e-9, 1e-9)
+    checks.om_check("numeric", "Prob(Normal('Z', 0, 1) > 1.96)", "0.025", [], 1e-2, 1e-3)
+    checks.om_check("numeric", "2*(1 - cdf(StudentT('T', 10))(2.228))", "0.05", [], 1e-2, 1e-3)
     checks.om_grade("expression", "2x cos(x^2)", "2*x*cos(x**2)", x, 1e-9, 1e-9)
     checks.om_grade("numeric", "45°", "45°", [], 1e-9, 1e-9, "pi/4")
     checks.om_run_code("def add(a, b):\n    return a + b", "assert add(1, 2) == 3")

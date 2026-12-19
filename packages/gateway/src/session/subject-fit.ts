@@ -13,6 +13,8 @@ export interface SubjectFit {
   quantitative: boolean;
   vectors: boolean;
   graphs: boolean;
+  /** Probability and statistics: checks may use sympy.stats (PS1). */
+  statistics: boolean;
   /** Geometry figures: shapes, solids, constructions (GM1). */
   geometry: boolean;
   /** Ten-frames, number lines, fraction bars and the like. */
@@ -24,6 +26,11 @@ export interface SubjectFit {
 const QUANTITATIVE = /\b(?:math\w*|algebra|calculus|geometry|statistic\w*|probabilit\w*|engineering|financ\w*|accounting|econom\w*|physics|chemistry|quantitative|numerical|calculat\w*|graphs?|curves?|equations?|formulas?)\b/i;
 const VECTORS =
   /\b(?:vectors?|matri(?:x|ces)|linear (?:algebra|maps?|transformations?|combinations?|independence|systems?)|eigen\w*|determinants?|span|basis|bases|subspaces?|orthogonal\w*|projections?|(?:dot|cross|inner) products?|gradients?|jacobians?|hessians?|divergence|curl|multivariable|forces?|free-body|newton\w*|velocit\w*|accelerat\w*|displacements?|momentum|torques?|projectiles?|electric|magnetic|fields?|planes?|three-dimensional|3d|complex numbers?|components?|kinematics|two dimensions|2d|equilibrium|circular motion|markov|transition matri\w*|row (?:reduction|echelon)|gaussian elimination|transformations?|coordinate plane|ordered pairs?|plot\w*|points?)\b/i;
+const STATISTICS =
+  /\b(?:statistic\w*|probabilit\w*|distributions?|random variables?|expected values?|variances?|standard deviations?|z-scores?|t-tests?|t-distributions?|chi-squared?|p-values?|hypothesis test\w*|confidence intervals?|binomial|poisson|bernoulli|normal curves?|bell curves?)\b/i;
+/** What a check may use for probability and statistics (PS1). E is Euler's number, so expectation is Expect. */
+export const STATS_CHECK_RULE =
+  "A \"check\" may use SymPy's statistics by these names: Normal('X', mean, sd), Binomial('X', n, p), Bernoulli('X', p), Poisson('X', rate), Geometric('X', p), Uniform('X', a, b), DiscreteUniform('X', [values]), Die('X', 6), Exponential('X', rate), StudentT('X', df), ChiSquared('X', df); Prob(event), Expect(X), variance(X), std(X), density(X), cdf(X), quantile(X), given(X, condition). Probability is Prob and expectation Expect (E is Euler's number). An event is written with <, >, <=, >= or Eq(X, k). For a t or chi-square tail use the cdf, not Prob: a two-sided t-test p-value is 2*(1 - cdf(StudentT('T', 14))(2.145)). Examples: Prob(Normal('X', 100, 15) < 130), Expect(Binomial('B', 20, Rational(3, 10))), Prob(Eq(Poisson('K', 3), 2)), quantile(Normal('Z', 0, 1))(0.975).";
 const GEOMETRY =
   /\b(?:geometr\w*|shapes?|triangles?|rectangles?|squares?|circles?|polygons?|quadrilaterals?|parallelograms?|trapezo\w*|rhomb\w*|pentagons?|hexagons?|octagons?|angles?|perimeters?|areas?|volumes?|circumferences?|radius|radii|diameters?|arcs?|chords?|tangents?|sectors?|prisms?|cylinders?|cones?|spheres?|hemispheres?|pyramids?|cubes?|cuboids?|solids?|nets?|polyhedr\w*|tetrahedr\w*|pythagor\w*|congruen\w*|similar(?:ity)?|symmetr\w*|reflections?|rotations?|translations?|dilations?|transformations?|parallel|perpendicular|bisect\w*|constructions?|compass|inscribed|circumscribed|incircle|circumcircle|centroid|trigonometr\w*|sines?|cosines?|unit circle|conics?|ellipses?|parabolas?|hyperbol\w*|euclid\w*|non-euclidean|poincar\w*|tessellat\w*|tilings?|loci|locus|coordinate geometry|distance formula|midpoints?)\b/i;
 const COUNTING =
@@ -42,6 +49,7 @@ export function subjectFit(goal: Pick<Goal, "statement" | "language" | "audience
     quantitative,
     vectors: quantitative && pastK2 && says(VECTORS),
     graphs: quantitative && pastK2,
+    statistics: quantitative && says(STATISTICS),
     geometry: quantitative && says(GEOMETRY),
     // At school up to grade 8 any math may use them; past that, only a concept about such things.
     counting: pack === "math" && ((band !== null && band !== "912") || says(COUNTING)),
