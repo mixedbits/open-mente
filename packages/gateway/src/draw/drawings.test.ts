@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 import { readMarkdown } from "../worksheet/markdown.ts";
 import { drawingSvg, drawingsIn, parseDrawing } from "./drawings.ts";
 
+/** Where a number `w` wide written at x begins, by its text-anchor. */
+function leftEdge(anchor: string, x: number, w: number): number {
+  if (anchor === "end") return x - w;
+  if (anchor === "start") return x;
+  return x - w / 2;
+}
+
 /** The texts of a picture's group of texts of a size. */
 function group(svg: string, size: number): string {
   const found = [...svg.matchAll(/<g font-size="([\d.]+)"[^>]*>(.*?)<\/g>/g)].find((m) => Number(m[1]) === size);
@@ -160,6 +167,9 @@ describe("drawings made by code (LR4, D101)", () => {
       "number-line -999 999 -999 999 -1 0 1",
       "number-line -50 50 -50 -49",
       "number-line 0 10 3 7",
+      "number-line 0 100 20 22 26 30 33 40 44",
+      "number-line 0 20 0 1 19 20",
+      "number-line -999 999 -999 -900 -850 900 999",
     ];
     for (const line of lines) {
       const { svg, width } = drawingSvg(parseDrawing(line)!);
@@ -172,7 +182,7 @@ describe("drawings made by code (LR4, D101)", () => {
       for (const size of [15, 22.5]) {
         const boxes = numbers.map((n) => {
           const w = n.chars * 0.6 * size;
-          const left = n.anchor === "middle" ? n.x - w / 2 : n.anchor === "end" ? n.x - w : n.x;
+          const left = leftEdge(n.anchor, n.x, w);
           return { left, right: left + w, top: n.y - 0.72 * size, bottom: n.y };
         });
         const discs = dots.map((d) => ({ left: d.x - d.r, right: d.x + d.r, top: d.y - d.r, bottom: d.y + d.r }));
@@ -183,6 +193,11 @@ describe("drawings made by code (LR4, D101)", () => {
           expect(box.top, `${line} at ${size}`).toBeGreaterThanOrEqual(0);
           for (let j = i + 1; j < boxes.length; j++) expect(apart(box, boxes[j]!), `${line}: numbers ${i} and ${j} at ${size}`).toBe(true);
           for (const disc of discs) expect(apart(box, disc), `${line}: number ${i} and a dot at ${size}`).toBe(true);
+          // The dot nearest its number's middle, of those under or beside it, is its own.
+          const middle = box.bottom - 0.36 * size;
+          const near = dots.map((d, k) => ({ k, off: Math.abs(d.y - middle) })).filter(({ k }) => dots[k]!.x >= box.left - 10 && dots[k]!.x <= box.right + 10);
+          near.sort((a, b) => a.off - b.off);
+          expect(near[0]?.k, `${line}: number ${i}'s nearest dot at ${size}`).toBe(i);
         });
       }
     }
