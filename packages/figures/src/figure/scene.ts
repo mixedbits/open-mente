@@ -29,6 +29,8 @@ export type BuiltPart = {
   instances?: Instance[];
   /** Where the part is filled, with few enough points for hit tests to stay cheap. */
   filled: Pt[][];
+  /** The box of each filled polygon, so a far one is skipped without walking its edges. */
+  filledBoxes: Box[];
   holes: Pt[][];
   box: Box;
 };
@@ -37,7 +39,7 @@ const HIT_POINTS = 48;
 const GRID = 9;
 /** Beyond this many pixels from any edge, a spot is as clear as it needs to be. */
 const CLEAR_ENOUGH = 14;
-const SCATTER_TRIES = 24;
+const SCATTER_TRIES = 16;
 
 function simplified(polygons: readonly Pt[][]): Pt[][] {
   return polygons.map((polygon) => decimate(polygon, HIT_POINTS));
@@ -46,7 +48,17 @@ function simplified(polygons: readonly Pt[][]): Pt[][] {
 function contains(built: BuiltPart, p: Pt): boolean {
   if (!boxContains(built.box, p)) return false;
   if (built.holes.some((hole) => pointInPolygon(p, hole))) return false;
-  return built.filled.some((polygon) => pointInPolygon(p, polygon));
+  return built.filled.some((polygon, i) => boxContains(built.filledBoxes[i]!, p) && pointInPolygon(p, polygon));
+}
+
+/** The distance from a point to a part's nearest edge, or `limit` if none is nearer than that. */
+function clearanceWithin(built: BuiltPart, p: Pt, limit: number): number {
+  let nearest = limit;
+  built.filled.forEach((polygon, i) => {
+    if (nearBox(built.filledBoxes[i]!, p, nearest)) nearest = Math.min(nearest, distanceToEdge(p, polygon));
+  });
+  for (const hole of built.holes) nearest = Math.min(nearest, distanceToEdge(p, hole));
+  return nearest;
 }
 
 function clearance(built: BuiltPart, p: Pt): number {
@@ -54,6 +66,10 @@ function clearance(built: BuiltPart, p: Pt): number {
   for (const polygon of built.filled) nearest = Math.min(nearest, distanceToEdge(p, polygon));
   for (const hole of built.holes) nearest = Math.min(nearest, distanceToEdge(p, hole));
   return nearest;
+}
+
+function nearBox(box: Box, p: Pt, margin: number): boolean {
+  return p.x > box.x - margin && p.x < box.x + box.w + margin && p.y > box.y - margin && p.y < box.y + box.h + margin;
 }
 
 function instancesAlong(repeat: Extract<Repeat, { mode: "along" }>, placement: Placement): Instance[] {
@@ -82,7 +98,10 @@ function instancesInside(
       if (!contains(target, candidate)) continue;
       if (obstacles.some((obstacle) => contains(obstacle, candidate))) continue;
       let room = clearance(target, candidate) - radius;
-      for (const obstacle of obstacles) room = Math.min(room, clearance(obstacle, candidate) - radius);
+      for (const obstacle of obstacles) {
+        // Only an obstacle near enough to matter is measured; the rest can't be what limits the room here.
+        if (nearBox(obstacle.box, candidate, radius * 3)) room = Math.min(room, clearanceWithin(obstacle, candidate, radius * 3) - radius);
+      }
       for (const placed of instances) room = Math.min(room, distance(placed.at, candidate) / 2 - radius);
       if (room > bestRoom) {
         bestRoom = room;
@@ -90,7 +109,7 @@ function instancesInside(
       }
     }
     // A copy that would sit on another, or hang over the edge, is left out: the count is the most there may be.
-    if (!best || bestRoom < -radius * 0.1) continue;
+    if (!best || bestRoom < -radius * 0.15) continue;
     const angle = repeat.turn ? random() * Math.PI * 2 : 0;
     instances.push({ at: best, angle, size: 0.88 + random() * 0.24 });
   }
@@ -102,15 +121,16 @@ function builtRepeat(part: Part, shapeAtOrigin: Geometry, instances: Instance[])
   const outline = simplified(shapeAtOrigin.polygons)[0] ?? [];
   for (const instance of instances) filled.push(decimate(outline, 20).map((p) => placePoint(p, instance)));
   const geometry = { ...shapeAtOrigin, hints: instances.map((instance) => instance.at) };
-  return { part, geometry, instances, filled, holes: [], box: boundsOf(filled.flat()) };
+  return { part, geometry, instances, filled, filledBoxes: filled.map(boundsOf), holes: [], box: boundsOf(filled.flat()) };
 }
 
 /** Every part of a scene as it will be drawn, in the scene's order. */
-export function buildParts(scene: Scene, placement: Placement): BuiltPart[] {
+export function buildParts(scene: Scene, placement: Placement, scatter: boolean = true): BuiltPart[] {
   const built: (BuiltPart | undefined)[] = scene.parts.map((part) => {
     if (part.repeat) return undefined;
     const geometry = buildGeometry(part.shape, placement);
-    return { part, geometry, filled: simplified(geometry.polygons), holes: simplified(geometry.holes), box: geometry.box };
+    const filled = simplified(geometry.polygons);
+    return { part, geometry, filled, filledBoxes: filled.map(boundsOf), holes: simplified(geometry.holes), box: geometry.box };
   });
 
   // Repeats come second: a scattered one needs the part it sits in, and the parts it must keep off, to exist.
@@ -123,12 +143,13 @@ export function buildParts(scene: Scene, placement: Placement): BuiltPart[] {
       instances = instancesAlong(repeat, placement);
     } else {
       const target = built[repeat.target];
-      if (target) {
+      if (target && scatter) {
         const obstacles: BuiltPart[] = [];
         built.forEach((other, otherIndex) => {
           if (other && otherIndex !== repeat.target && other.part.inside === repeat.target) obstacles.push(other);
         });
-        const radius = Math.max(atOrigin.box.w, atOrigin.box.h) / 2;
+        // A copy's size for spacing: between its half length and half width, so long thin copies can sit side by side.
+        const radius = (atOrigin.box.w + atOrigin.box.h) / 4;
         instances = instancesInside(repeat, target, obstacles, radius);
       }
     }
@@ -151,15 +172,10 @@ function visible(built: readonly BuiltPart[], index: number, p: Pt): boolean {
 }
 
 function roomAround(built: readonly BuiltPart[], index: number, p: Pt): number {
-  let room = clearance(built[index]!, p);
+  let room = Math.min(clearance(built[index]!, p), CLEAR_ENOUGH);
   for (let later = index + 1; later < built.length && room > 0; later++) {
     const other = built[later]!;
-    const near =
-      p.x > other.box.x - CLEAR_ENOUGH &&
-      p.x < other.box.x + other.box.w + CLEAR_ENOUGH &&
-      p.y > other.box.y - CLEAR_ENOUGH &&
-      p.y < other.box.y + other.box.h + CLEAR_ENOUGH;
-    if (near) room = Math.min(room, clearance(other, p));
+    if (nearBox(other.box, p, room)) room = clearanceWithin(other, p, room);
   }
   return room;
 }
@@ -218,6 +234,7 @@ export function chooseAnchor(
   frame: Box,
   placement: Placement,
   arrows: readonly Pt[][],
+  taken: readonly Pt[],
 ): Pt {
   const part = built[index]!;
   if (part.part.anchor) {
@@ -242,7 +259,9 @@ export function chooseAnchor(
     const towardLabel = ((candidate.x - centreX) / Math.max(1, part.box.w)) * side * 8;
     // A shape's own hints are where an illustrator would point; they win unless clearly more cramped.
     const hinted = order < hints.length ? 2 : 0;
-    const score = Math.min(room, CLEAR_ENOUGH) + towardLabel + hinted;
+    // Two leaders ending on nearly the same spot can't be told apart.
+    const crowded = taken.some((other) => distance(other, candidate) < CLEAR_ENOUGH) ? 7 : 0;
+    const score = Math.min(room, CLEAR_ENOUGH) + towardLabel + hinted - crowded;
     if (score > bestScore) {
       bestScore = score;
       best = candidate;
@@ -260,7 +279,8 @@ export function sceneExtent(scene: Scene): Box | undefined {
   const include = (box: Box): void => {
     extent = extent ? unionBox(extent, box) : box;
   };
-  for (const part of buildParts(scene, { scale: 1, dx: 0, dy: 0 })) {
+  // Copies scattered inside a part lie within it, so they add nothing to the extent and are not placed here.
+  for (const part of buildParts(scene, { scale: 1, dx: 0, dy: 0 }, false)) {
     if (part.filled.length > 0) include(part.box);
   }
   for (const flow of scene.flows) {

@@ -1,0 +1,7 @@
+{"title":"A hot spring","parts":[
+{"rect":[0,0,100,30],"material":"air"},
+{"id":"ground","band":[[[0,28],[50,30],[100,27]],[[0,70],[100,70]]],"material":"rock","cut":true,"label":"Rock"},
+{"id":"pool","ellipse":[50,60,24,7],"material":"magma","label":"Magma","note":"heats the water"},
+{"tube":[[50,56],[48,40],[50,29]],"width":[5,3],"material":"water","label":"Vent"},
+{"ellipse":[0,0,2.4,1.6],"material":"vapour","repeat":{"along":[[50,24],[47,14],[52,4]],"count":4},"label":"Steam"}],
+"flows":[{"path":[[30,34],[34,50],[44,56]],"color":["blue","red"],"label":"Water sinks and heats"}]}

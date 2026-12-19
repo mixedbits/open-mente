@@ -520,11 +520,13 @@ function sideLabels(scene: Scene, extent: Box, frame: Box, scale: number, room: 
   const sides = chooseSides(positions, frame, room.sides);
   let step = 0;
   const steps: { at: Pt; number: number; colour: string }[] = [];
+  const anchors: Pt[] = [];
   const requests: CalloutRequest[] = sources.map((source, i) => {
     const side = sides[i]!;
     if (source.partIndex !== undefined) {
       const lean = side === "left" ? -1 : 1;
-      const anchor = chooseAnchor(drawing.built, source.partIndex, lean, frame, drawing.placement, arrows);
+      const anchor = chooseAnchor(drawing.built, source.partIndex, lean, frame, drawing.placement, arrows, anchors);
+      anchors.push(anchor);
       return { name: source.name, note: source.note, anchor, side };
     }
     step++;
@@ -625,7 +627,7 @@ function keyedLabels(scene: Scene, extent: Box, frame: Box, scale: number, keyX:
 
   const markers: Marker[] = sources.map((source, i) => {
     if (source.partIndex !== undefined) {
-      const at = chooseAnchor(drawing.built, source.partIndex, 0, frame, drawing.placement, arrows);
+      const at = chooseAnchor(drawing.built, source.partIndex, 0, frame, drawing.placement, arrows, []);
       return { at, number: i + 1, colour: MARKER_COLOUR };
     }
     const flow = flowOf(source, scene, drawing);

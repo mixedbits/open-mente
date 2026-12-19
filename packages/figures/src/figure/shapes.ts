@@ -83,6 +83,25 @@ function roundedRectPath(x: number, y: number, w: number, h: number, r: number):
   );
 }
 
+/** The rounded rectangle as points, its corners cut the way the curve cuts them, for hit tests. */
+function roundedRectPolygon(x: number, y: number, w: number, h: number, r: number): Pt[] {
+  if (r <= 0) return [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+  const centres = [
+    { x: x + w - r, y: y + r, from: -90 },
+    { x: x + w - r, y: y + h - r, from: 0 },
+    { x: x + r, y: y + h - r, from: 90 },
+    { x: x + r, y: y + r, from: 180 },
+  ];
+  const points: Pt[] = [];
+  for (const centre of centres) {
+    for (let k = 0; k <= 3; k++) {
+      const angle = degreesToRadians(centre.from + k * 30);
+      points.push({ x: centre.x + Math.cos(angle) * r, y: centre.y + Math.sin(angle) * r });
+    }
+  }
+  return points;
+}
+
 /** A point on a circle at an angle measured the way a protractor reads: 0 to the right, 90 straight up. */
 function onCircle(centre: Pt, radius: number, degrees: number): Pt {
   const angle = degreesToRadians(degrees);
@@ -274,8 +293,8 @@ export function buildGeometry(shape: Shape, placement: Placement): Geometry {
       const corner = map({ x: shape.x, y: shape.y });
       const w = shape.w * scale;
       const h = shape.h * scale;
-      const polygon = [corner, { x: corner.x + w, y: corner.y }, { x: corner.x + w, y: corner.y + h }, { x: corner.x, y: corner.y + h }];
-      return area(roundedRectPath(corner.x, corner.y, w, h, shape.r * scale), [polygon]);
+      const r = shape.r * scale;
+      return area(roundedRectPath(corner.x, corner.y, w, h, r), [roundedRectPolygon(corner.x, corner.y, w, h, r)]);
     }
     case "capsule": {
       const a = map(shape.a);
