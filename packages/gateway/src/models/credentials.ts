@@ -1,31 +1,83 @@
-import { openmenteHome, type Config, type SecretRef } from "../config.ts";
-import { FileKeyStore, type KeyStore } from "./key-store.ts";
+import { readFile } from "node:fs/promises";
+import { credentialsPath, openmenteHome, writePrivateJson, type Config, type SecretRef } from "../config.ts";
+import { KeyCommandError, runKeyCommand } from "./key-command.ts";
 import type { ProviderInfo } from "./providers.ts";
 
-/** The store the desktop app chose (D153); none: the credentials file in the home given. */
-let chosen: Promise<KeyStore> | null = null;
-
-/** Use `store` for every key from now on (the gateway's entry point, once it knows where keys are kept). */
-export function useKeyStore(store: Promise<KeyStore> | null): void {
-  chosen = store;
+/**
+ * API keys (D154): saved ones in `~/.openmente/credentials.json` (0600, its folder 0700), referred to from the config
+ * as `{source:"store"}`; or read from an environment variable (`{source:"env", id}`) or a command's output
+ * (`{source:"command", command: [argv…]}`), which are never written to disk.
+ */
+interface CredentialFile {
+  version: 1;
+  apiKeys: Record<string, string>;
 }
 
-/** Where keys are kept now. */
-export function keyStore(home = openmenteHome()): Promise<KeyStore> {
-  return chosen ?? Promise.resolve(new FileKeyStore(home));
+async function readStore(home: string): Promise<CredentialFile> {
+  try {
+    const parsed = JSON.parse(await readFile(credentialsPath(home), "utf8")) as Partial<CredentialFile>;
+    return { version: 1, apiKeys: parsed.apiKeys ?? {} };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, apiKeys: {} };
+    throw err;
+  }
 }
 
 export async function storeApiKey(provider: string, apiKey: string, home = openmenteHome()): Promise<void> {
-  await (await keyStore(home)).set(provider, apiKey);
+  const store = await readStore(home);
+  store.apiKeys[provider] = apiKey;
+  await writePrivateJson(credentialsPath(home), store);
 }
 
-async function resolveSecret(ref: SecretRef, provider: string, home: string): Promise<string | undefined> {
+/** Takes a provider's saved key out of the file (its key now comes from elsewhere). */
+export async function forgetApiKey(provider: string, home = openmenteHome()): Promise<void> {
+  const store = await readStore(home);
+  if (!Object.hasOwn(store.apiKeys, provider)) return;
+  delete store.apiKeys[provider];
+  await writePrivateJson(credentialsPath(home), store);
+}
+
+/**
+ * Keys read from commands, by the command, for the gateway's lifetime (D154): a password manager may ask for a
+ * fingerprint each run. Only in memory; a failure isn't kept, so the next use runs the command again.
+ */
+const commandKeys = new Map<string, Promise<string>>();
+
+/** A command's key: the one read before, or a fresh run (`fresh`, or none read yet). */
+function keyFromCommand(command: readonly string[], fresh: boolean): Promise<string> {
+  const id = JSON.stringify(command);
+  const kept = commandKeys.get(id);
+  if (kept && !fresh) return kept;
+  const run = runKeyCommand(command);
+  commandKeys.set(id, run);
+  run.catch(() => {
+    if (commandKeys.get(id) === run) commandKeys.delete(id);
+  });
+  return run;
+}
+
+/** Forgets every key read from a command (tests). */
+export function forgetCommandKeys(): void {
+  commandKeys.clear();
+}
+
+/**
+ * The key a reference points to; undefined when there is none (an unset variable, nothing saved). A command that
+ * fails throws a `KeyCommandError`. `fresh`: run a command again rather than use the key it gave before.
+ */
+export async function readSecret(ref: SecretRef, provider: string, home = openmenteHome(), options: { fresh?: boolean } = {}): Promise<string | undefined> {
   if (ref.source === "env") return process.env[ref.id] || undefined;
+  if (ref.source === "command") return keyFromCommand(ref.command, options.fresh ?? false);
+  return (await readStore(home)).apiKeys[provider];
+}
+
+/** As `readSecret`, a failed command as no key, logged with its reason only. */
+async function resolveSecret(ref: SecretRef, provider: string, home: string): Promise<string | undefined> {
   try {
-    return await (await keyStore(home)).get(provider);
+    return await readSecret(ref, provider, home);
   } catch (err) {
-    // As if there were none: the person is asked for it again, and nothing waits on a store that can't answer.
-    console.error(`[keys] the key for ${provider} couldn't be read: ${(err as Error).message}`);
+    if (!(err instanceof KeyCommandError)) throw err;
+    console.error(`[keys] the key command for ${provider} failed (${err.reason})`);
     return undefined;
   }
 }

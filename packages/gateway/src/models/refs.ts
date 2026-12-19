@@ -4,7 +4,7 @@ export interface ModelRef {
   model: string;
 }
 
-/** A provider's id: lower-case letters, digits, `_` and `-`, at most 64 characters (the desktop host's keychain takes no other, D153). */
+/** A provider's id: lower-case letters, digits, `_` and `-`, at most 64 characters. */
 export const PROVIDER_ID = /^[a-z0-9][a-z0-9_-]*$/;
 export const MAX_PROVIDER_ID = 64;
 
