@@ -1,5 +1,6 @@
 import { CAPTION_GAP, type Rendered, roleOf } from "./diagram.ts";
 import { arrowHead, caption, cardFace, heading, icon, openFigure, openHead, textAt } from "./paint.ts";
+import { quoted, type Report } from "./report.ts";
 import type { SequenceSpec, SequenceStep } from "./spec.ts";
 import { n, roundedRect } from "./svg.ts";
 import { measure, widest, wrap } from "./text.ts";
@@ -8,14 +9,30 @@ import { SPACE, type Theme, TYPE } from "./theme.ts";
 /**
  * Sequence diagrams: participants across the top (and again at the foot), time running down. Columns are spaced by
  * the widest message between them; a participant is shown active from a call it receives until it replies.
+ *
+ * A diagram too wide for the width it is shown at is made narrower before it is left to be shrunk: names go on two
+ * lines, the lanes share out the room there is, and each message's label is wrapped to the lanes it runs between.
  */
 
-const CARD = { height: 40, badge: 24, pad: 9, gap: 8, right: 14 } as const;
+const CARD = { height: 40, tall: 52, badge: 24, pad: 9, gap: 8, right: 14, line: 15 } as const;
 const LABEL_SIZE = 11.5;
+/** Between the lines of a message's label when it is wrapped. */
+const LABEL_LINE = 14;
+const LABEL_LINES = 3;
 const ROW = 40;
 const SELF_ROW = 54;
 const BAR = 8;
 const NOTE = { pad: 10, line: 15, max: 220 } as const;
+/** Room a message keeps beyond its label: the arrowhead, the activation bars, a little air. */
+const LABEL_ROOM = 44;
+/** The same for a message to oneself, whose label sits right of a loop. */
+const SELF_ROOM = 74;
+/** The least room a wrapped label is given, and the room of one that hangs off the last lane. */
+const LABEL_MIN = 64;
+const LABEL_HANGING = 120;
+/** The widest line of a participant's name when names are wrapped to make the diagram narrower. */
+const NAME_NARROW = 84;
+const NAME_WIDEST = 150;
 
 interface Lane {
   x: number;
@@ -29,17 +46,51 @@ interface Bar {
   depth: number;
 }
 
-function cardWidth(label: string): number {
-  return Math.ceil(CARD.pad + CARD.badge + CARD.gap + measure(label, TYPE.node, 600) + CARD.right);
+/** How the diagram is set out: each participant's name and card, the room between lanes, each step's label lines. */
+interface Plan {
+  names: string[][];
+  widths: number[];
+  cardHeight: number;
+  gaps: number[];
+  /** For each step, its label as lines; empty for a note. */
+  labels: string[][];
 }
 
-/** The room each pair of neighbouring lanes needs: for their cards, and for every message that runs between them. */
-function laneGaps(spec: SequenceSpec, widths: number[]): number[] {
+function cardWidth(lines: readonly string[]): number {
+  return Math.ceil(CARD.pad + CARD.badge + CARD.gap + widest(lines, TYPE.node, 600) + CARD.right);
+}
+
+/** The least room between each pair of neighbouring lanes: what their cards need. */
+function cardGaps(widths: readonly number[]): number[] {
   const gaps: number[] = [];
   for (let k = 0; k + 1 < widths.length; k++) gaps.push(Math.max(96, (widths[k]! + widths[k + 1]!) / 2 + 24));
+  return gaps;
+}
+
+function labelWidth(label: string): number {
+  return measure(label, LABEL_SIZE, 500);
+}
+
+/** The width of the widest word of `text`: the narrowest it can be wrapped to without cutting a word. */
+function widestWord(text: string, size: number, weight: 500 | 600): number {
+  let most = 0;
+  for (const word of text.split(" ")) most = Math.max(most, measure(word, size, weight));
+  return most;
+}
+
+function widestLabelWord(label: string): number {
+  return widestWord(label, LABEL_SIZE, 500);
+}
+
+/**
+ * The room each pair of neighbouring lanes needs: for their cards, and for every message that runs between them,
+ * `textWidth` saying how wide a message's label has to be.
+ */
+function laneGaps(spec: SequenceSpec, widths: readonly number[], textWidth: (label: string) => number): number[] {
+  const gaps = cardGaps(widths);
   for (const step of spec.steps) {
     if (step.type !== "message") continue;
-    const need = measure(step.label, LABEL_SIZE, 500) + 44;
+    const need = textWidth(step.label) + LABEL_ROOM;
     if (step.from === step.to) {
       // A message to oneself loops out to the right of its lane.
       if (step.from < gaps.length) gaps[step.from] = Math.max(gaps[step.from]!, need + 30);
@@ -55,32 +106,116 @@ function laneGaps(spec: SequenceSpec, widths: number[]): number[] {
   return gaps;
 }
 
+function sum(values: readonly number[]): number {
+  let total = 0;
+  for (const value of values) total += value;
+  return total;
+}
+
+/** The width of the lanes and their cards, margins included; what hangs right of the last lane is not counted. */
+function lanesWidth(widths: readonly number[], gaps: readonly number[]): number {
+  const first = widths[0] ?? 0;
+  const last = widths[widths.length - 1] ?? 0;
+  return 2 * SPACE.margin + first / 2 + sum(gaps) + last / 2;
+}
+
+/** The room a message's label has between the lanes it joins. */
+function labelRoom(step: Extract<SequenceStep, { type: "message" }>, gaps: readonly number[]): number {
+  if (step.from === step.to) {
+    const gap = gaps[step.from];
+    if (gap === undefined) return LABEL_HANGING;
+    return Math.max(LABEL_MIN, gap - SELF_ROOM);
+  }
+  let span = 0;
+  for (let k = Math.min(step.from, step.to); k < Math.max(step.from, step.to); k++) span += gaps[k]!;
+  return Math.max(LABEL_MIN, span - LABEL_ROOM);
+}
+
+/**
+ * Sets the diagram out for `maxWidth`. As wide as its names and labels ask when that fits; otherwise with names on
+ * two lines, the lanes sharing the room in proportion to what their messages ask for, and labels wrapped to fit.
+ */
+function planFor(spec: SequenceSpec, maxWidth: number, report: Report): Plan {
+  const wholeNames = spec.participants.map((p) => [p.label]);
+  const wholeWidths = wholeNames.map(cardWidth);
+  const wholeGaps = laneGaps(spec, wholeWidths, labelWidth);
+  const oneLine = spec.steps.map((step) => (step.type === "message" ? [step.label] : []));
+  if (lanesWidth(wholeWidths, wholeGaps) <= maxWidth) {
+    return { names: wholeNames, widths: wholeWidths, cardHeight: CARD.height, gaps: wholeGaps, labels: oneLine };
+  }
+  const names = spec.participants.map((p) => {
+    // A name's longest word sets how narrow it can go.
+    const room = Math.max(NAME_NARROW, Math.min(NAME_WIDEST, Math.ceil(widestWord(p.label, TYPE.node, 600))));
+    return wrap(p.label, room, TYPE.node, 600, 2);
+  });
+  const widths = names.map(cardWidth);
+  const cardHeight = names.some((lines) => lines.length > 1) ? CARD.tall : CARD.height;
+  for (let k = 0; k < names.length; k++) {
+    const who = spec.participants[k]!;
+    if (names[k]!.join(" ") !== who.label) report.must(`participant "${quoted(who.id)}"`, "its name is too long for two lines and was cut; shorten it");
+  }
+  const asked = laneGaps(spec, widths, labelWidth);
+  // Wrapped, a label is still as wide as its longest word.
+  const least = laneGaps(spec, widths, widestLabelWord);
+  const spare = maxWidth - lanesWidth(widths, least);
+  const wanted = sum(asked) - sum(least);
+  // The share of what each gap asks for beyond its cards that the room allows.
+  let share = 1;
+  if (wanted > 0) share = Math.max(0, Math.min(1, spare / wanted));
+  const gaps = least.map((gap, k) => gap + (asked[k]! - gap) * share);
+  const labels = spec.steps.map((step) => {
+    if (step.type !== "message") return [];
+    const lines = wrap(step.label, labelRoom(step, gaps), LABEL_SIZE, 500, LABEL_LINES);
+    if (lines.join(" ") !== step.label) report.must(`message "${quoted(step.label)}"`, `is too long for ${LABEL_LINES} lines between its lanes and was cut; shorten it`);
+    return lines;
+  });
+  return { names, widths, cardHeight, gaps, labels };
+}
+
 function noteLines(text: string): string[] {
   return wrap(text, NOTE.max, LABEL_SIZE, 400, 3);
 }
 
-function stepHeight(step: SequenceStep): number {
-  if (step.type === "note") return noteLines(step.text).length * NOTE.line + 2 * NOTE.pad + 16;
-  if (step.from === step.to) return SELF_ROW;
-  return ROW;
+/** How much taller a step is for the lines of its label beyond the first. */
+function extraLines(lines: readonly string[]): number {
+  return Math.max(0, lines.length - 1) * LABEL_LINE;
 }
 
-function paintCard(theme: Theme, id: string, label: string, kind: string, cx: number, y: number, w: number): string {
+function stepHeight(step: SequenceStep, lines: readonly string[]): number {
+  if (step.type === "note") return noteLines(step.text).length * NOTE.line + 2 * NOTE.pad + 16;
+  if (step.from === step.to) return SELF_ROW + extraLines(lines);
+  return ROW + extraLines(lines);
+}
+
+/** How far below the top of its step a message's line is drawn: its label's extra lines stand above it. */
+function lineDrop(step: SequenceStep, lines: readonly string[]): number {
+  if (step.type === "note") return 0;
+  if (step.from === step.to) return extraLines(lines) / 2;
+  return extraLines(lines);
+}
+
+function paintCard(theme: Theme, id: string, lines: readonly string[], label: string, kind: string, cx: number, y: number, w: number, h: number): string {
   const role = roleOf(kind, label);
   const hue = theme.hues[role.hue];
   const x = cx - w / 2;
-  const badgeY = y + (CARD.height - CARD.badge) / 2;
+  const badgeY = y + (h - CARD.badge) / 2;
+  const textX = x + CARD.pad + CARD.badge + CARD.gap;
+  const top = y + h / 2 - ((lines.length - 1) * CARD.line) / 2;
+  let text = "";
+  for (let k = 0; k < lines.length; k++) {
+    text += textAt(textX, top + k * CARD.line, lines[k] ?? "", { size: TYPE.node, weight: 600, fill: theme.text });
+  }
   return (
-    cardFace(theme, id, x, y, w, CARD.height, hue, 10) +
+    cardFace(theme, id, x, y, w, h, hue, 10) +
     `<path d="${roundedRect(x + CARD.pad, badgeY, CARD.badge, CARD.badge, 7)}" fill="${hue.tint}"/>` +
     icon(role.icon, x + CARD.pad + 4, badgeY + 4, 16, hue.ink) +
-    textAt(x + CARD.pad + CARD.badge + CARD.gap, y + CARD.height / 2, label, { size: TYPE.node, weight: 600, fill: theme.text })
+    text
   );
 }
 
-export function renderSequence(spec: SequenceSpec, theme: Theme, id: string): Rendered {
-  const widths = spec.participants.map((p) => cardWidth(p.label));
-  const gaps = laneGaps(spec, widths);
+export function renderSequence(spec: SequenceSpec, theme: Theme, id: string, maxWidth: number, report: Report): Rendered {
+  const plan = planFor(spec, maxWidth, report);
+  const { widths, gaps, cardHeight } = plan;
   const head = heading(theme, spec.title, spec.subtitle, SPACE.margin, SPACE.margin);
 
   const lanes: Lane[] = [];
@@ -92,9 +227,10 @@ export function renderSequence(spec: SequenceSpec, theme: Theme, id: string): Re
   const lastLane = lanes[lanes.length - 1]!;
   let right = lastLane.x + lastLane.w / 2;
   // Room past the last lane for what hangs to its right: a loop to itself and its label, or a note.
-  for (const step of spec.steps) {
+  for (let k = 0; k < spec.steps.length; k++) {
+    const step = spec.steps[k]!;
     if (step.type === "message" && step.from === step.to && step.from === lanes.length - 1) {
-      right = Math.max(right, lastLane.x + 44 + measure(step.label, LABEL_SIZE, 500));
+      right = Math.max(right, lastLane.x + LABEL_ROOM + widest(plan.labels[k]!, LABEL_SIZE, 500));
     }
     if (step.type === "note") {
       const noteWidth = widest(noteLines(step.text), LABEL_SIZE) + 2 * NOTE.pad;
@@ -105,16 +241,18 @@ export function renderSequence(spec: SequenceSpec, theme: Theme, id: string): Re
   const width = Math.max(right, SPACE.margin + head.width) + SPACE.margin;
 
   const top = SPACE.margin + head.height;
-  const firstRow = top + CARD.height + 34;
+  const firstRow = top + cardHeight + 34;
   const rows: number[] = [];
   let cursor = firstRow;
-  for (const step of spec.steps) {
-    rows.push(cursor);
-    cursor += stepHeight(step);
+  for (let k = 0; k < spec.steps.length; k++) {
+    const step = spec.steps[k]!;
+    const lines = plan.labels[k]!;
+    rows.push(cursor + lineDrop(step, lines));
+    cursor += stepHeight(step, lines);
   }
   const foot = cursor - 10;
-  const under = caption(theme, spec.caption, SPACE.margin, foot + CARD.height + CAPTION_GAP, width - 2 * SPACE.margin);
-  let height = foot + CARD.height + SPACE.margin;
+  const under = caption(theme, spec.caption, SPACE.margin, foot + cardHeight + CAPTION_GAP, width - 2 * SPACE.margin);
+  let height = foot + cardHeight + SPACE.margin;
   if (under.height > 0) height += CAPTION_GAP + under.height;
 
   // Who is active when: a call opens a bar on its target, the target's reply closes it.
@@ -131,7 +269,7 @@ export function renderSequence(spec: SequenceSpec, theme: Theme, id: string): Re
     if (step.kind === "sync" && step.from !== step.to) open[step.to]!.push({ from: y, depth: open[step.to]!.length });
     const fromX = lanes[step.from]!.x + edgeOffset(open[step.from]!.length, step.to >= step.from);
     const toX = lanes[step.to]!.x + edgeOffset(open[step.to]!.length, step.from > step.to);
-    messages.push(paintMessage(theme, step, fromX, toX, y));
+    messages.push(paintMessage(theme, step, plan.labels[k]!, fromX, toX, y));
     if (step.kind === "reply") {
       const bar = open[step.from]!.pop();
       if (bar !== undefined) bars.push({ lane: step.from, from: bar.from, to: y, depth: bar.depth });
@@ -146,7 +284,7 @@ export function renderSequence(spec: SequenceSpec, theme: Theme, id: string): Re
   parts.push(head.svg);
   parts.push(under.svg);
   for (const lane of lanes) {
-    parts.push(`<path d="M${n(lane.x)} ${n(top + CARD.height)}V${n(foot)}" stroke="${theme.cardBorder}" stroke-width="1.25"/>`);
+    parts.push(`<path d="M${n(lane.x)} ${n(top + cardHeight)}V${n(foot)}" stroke="${theme.cardBorder}" stroke-width="1.25"/>`);
   }
   bars.sort((p, q) => p.depth - q.depth);
   for (const bar of bars) {
@@ -160,8 +298,8 @@ export function renderSequence(spec: SequenceSpec, theme: Theme, id: string): Re
   parts.push(`<g filter="url(#${id}-lift)">`);
   for (let k = 0; k < lanes.length; k++) {
     const who = spec.participants[k]!;
-    parts.push(paintCard(theme, id, who.label, who.kind, lanes[k]!.x, top, lanes[k]!.w));
-    parts.push(paintCard(theme, id, who.label, who.kind, lanes[k]!.x, foot, lanes[k]!.w));
+    parts.push(paintCard(theme, id, plan.names[k]!, who.label, who.kind, lanes[k]!.x, top, lanes[k]!.w, cardHeight));
+    parts.push(paintCard(theme, id, plan.names[k]!, who.label, who.kind, lanes[k]!.x, foot, lanes[k]!.w, cardHeight));
   }
   parts.push("</g></svg>");
   return { svg: parts.join(""), width, height };
@@ -198,19 +336,31 @@ function paintNote(theme: Theme, text: string, cx: number, y: number): string {
   return out;
 }
 
-function paintMessage(theme: Theme, step: Extract<SequenceStep, { type: "message" }>, fromX: number, toX: number, y: number): string {
+type Message = Extract<SequenceStep, { type: "message" }>;
+
+/** A label's lines, the last at `y` and the others above it. */
+function linesEndingAt(lines: readonly string[], x: number, y: number, style: Parameters<typeof textAt>[3]): string {
+  let out = "";
+  for (let k = 0; k < lines.length; k++) {
+    out += textAt(x, y - (lines.length - 1 - k) * LABEL_LINE, lines[k] ?? "", style);
+  }
+  return out;
+}
+
+function paintMessage(theme: Theme, step: Message, lines: readonly string[], fromX: number, toX: number, y: number): string {
   const colour = theme.textMuted;
   const dash = step.kind === "reply" ? ' stroke-dasharray="5 4"' : "";
   const label = { size: LABEL_SIZE, weight: 500 as const, fill: theme.text, halo: theme.canvas };
   if (step.from === step.to) {
-    // Out to the right, down a little, and back: the label sits beside the loop.
+    // Out to the right, down a little, and back: the label sits beside the loop, centred on it.
     const reach = 30;
     const drop = 22;
     const path = `M${n(fromX)} ${n(y)}H${n(fromX + reach - 8)}a8 8 0 0 1 8 8v${n(drop - 16)}a8 8 0 0 1 -8 8H${n(fromX + 7)}`;
+    const lastLine = y + drop / 2 + extraLines(lines) / 2;
     return (
       `<path d="${path}" fill="none" stroke="${colour}" stroke-width="1.5"${dash}/>` +
       arrowHead(fromX + 1, y + drop, Math.PI, colour) +
-      textAt(fromX + reach + 8, y + drop / 2, step.label, label)
+      linesEndingAt(lines, fromX + reach + 8, lastLine, label)
     );
   }
   const sign = toX > fromX ? 1 : -1;
@@ -225,6 +375,6 @@ function paintMessage(theme: Theme, step: Extract<SequenceStep, { type: "message
   return (
     `<path d="M${n(fromX)} ${n(y)}H${n(end)}" fill="none" stroke="${colour}" stroke-width="1.5"${dash}/>` +
     head +
-    textAt((fromX + toX) / 2, y - 10, step.label, { ...label, anchor: "middle" })
+    linesEndingAt(lines, (fromX + toX) / 2, y - 10, { ...label, anchor: "middle" })
   );
 }

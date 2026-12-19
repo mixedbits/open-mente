@@ -62,7 +62,7 @@ const DEFAULT_WIDTH = 860;
 function drawSpec(spec: FigureSpec, theme: Theme, id: string, maxWidth: number, report: Report): Drawn {
   if (spec.type === "figure") return renderIllustration(spec, theme, id, maxWidth, report);
   if ("nodes" in spec) return renderDiagram(spec, theme, id, maxWidth, report);
-  if ("participants" in spec) return renderSequence(spec, theme, id);
+  if ("participants" in spec) return renderSequence(spec, theme, id, maxWidth, report);
   return renderChart(spec, theme, id, maxWidth, report);
 }
 
