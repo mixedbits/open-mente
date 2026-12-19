@@ -11,8 +11,8 @@ import { angleBetween, frame2d, planeAxes, plainFormula, project3d, reach3d, sho
 const HUES = 6;
 /** A field's colour: blue alone, the quieter text colour beside arrows or points. */
 const fieldHue = (spec: VectorSpec) => (spec.vectors.length ? "muted" : "v0");
-/** A field's formulas as written, kept on one line when the key wraps (its spaces are no-break spaces). */
-const formula = (parts: readonly string[]) => `(${parts.join(", ")})`.replace(/ /g, "\u00a0");
+/** A field's formulas as written, kept on one line when the key wraps (a break could otherwise follow a minus). */
+const formula = (parts: readonly string[]) => <span className="key-formula">({parts.join(", ")})</span>;
 const hue = (i: number) => `v${i % HUES}`;
 const SIZE = 340;
 const PAD = 34;
