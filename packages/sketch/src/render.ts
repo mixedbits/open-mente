@@ -79,8 +79,6 @@ function pathData(steps: PathStep[]): string {
     .join("");
 }
 
-export { headLength };
-
 /** How far a line with a head stops short of its end, so it ends inside the head and never shows past its tip. */
 function headInset(width: number): number {
   return headLength(width) * 0.5;
@@ -338,7 +336,6 @@ class Painter {
     }
   }
 
-  /** Lines, curves, polygons, paths and links, with their arrowheads. */
   /**
    * A wire's shape: a link with no heads that meets a dot (a circuit's terminal or corner) is run on into the line it
    * joins there. Drawn from the dot's edge with round ends, the two lines pinched where they met.
@@ -368,6 +365,7 @@ class Painter {
     return this.dotNamed(s.from) !== undefined || this.dotNamed(s.to) !== undefined;
   }
 
+  /** Lines, curves, polygons, paths and links, with their arrowheads. */
   stroked(item: Item, given: string): string {
     const wire = this.meetsDot(item.shape);
     const s = wire ? this.joined(item.shape, item.style.width) : item.shape;

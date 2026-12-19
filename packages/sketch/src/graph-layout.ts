@@ -13,7 +13,9 @@ import type { Item, Placement, Pt, Scene } from "./types.ts";
  * Links are routed square, in channels: each side of a shape gives its links their own ports, spread evenly and in the
  * order of where they go, so they don't cross at the shape; across each gap between layers, runs that would overlap
  * get tracks of their own, ordered so runs cross as little as they can. A link goes out of its shape, along to its
- * track, across, and on into the next layer: it never crosses a box (the gaps hold none) and never turns back.
+ * track, across, and on into the next layer, never turning back. It crosses no box, since the gaps hold none, with two
+ * exceptions, routed like a loose link instead (straight from shape to shape) and free to cross one: a link left without
+ * bends once `MAX_BENDS` are spent, and a tree's link that isn't one of its branches.
  * Labels are placed afterwards, beside their links (`labels.ts`); the gaps are made deep enough for them.
  *
  * Everything is worked out across (`u`) and along (`v`) the layers, then turned to the page: `down` puts layers one
@@ -383,7 +385,10 @@ function nearestPlaces(wished: number[], seps: number[], weights: number[]): num
     }
   });
   const places: number[] = [];
-  for (const pool of pools) for (let k = 0; k < pool.count; k++) places.push(pool.sum / pool.weight + offsets[places.length]!);
+  for (const pool of pools) {
+    const mean = pool.sum / pool.weight;
+    for (let k = 0; k < pool.count; k++) places.push(mean + offsets[places.length]!);
+  }
   return places;
 }
 
@@ -541,12 +546,24 @@ function spreadSide(node: Node, list: number[], ends: number[], toward: (k: numb
  * Where along its side an end may move, keeping clear of the side's other ends and its order among them: most of a
  * box's side; a round shape, a dot or a bend stays where it is.
  */
-function freeRange(node: Node, at: number, others: number[]): [number, number] {
+function freeRange(node: Node, at: number, side: number[], ends: number[], self: number): [number, number] {
   if (metAtMiddle(node)) return [at, at];
   const reach = node.w * STRAIGHT_REACH;
-  const lower = others.filter((u) => u < at).map((u) => u + PORT_MIN);
-  const upper = others.filter((u) => u > at).map((u) => u - PORT_MIN);
-  return [Math.max(node.u - reach, ...lower), Math.min(node.u + reach, ...upper)];
+  const [below, above] = neighbours(at, side, ends, self);
+  return [Math.max(node.u - reach, below + PORT_MIN), Math.min(node.u + reach, above - PORT_MIN)];
+}
+
+/** The nearest ends below and above `at` among a side's edges other than `self` (±Infinity when there is none). */
+function neighbours(at: number, side: number[], ends: number[], self: number): [number, number] {
+  let below = -Infinity;
+  let above = Infinity;
+  for (const j of side) {
+    if (j === self) continue;
+    const u = ends[j]!;
+    if (u < at) below = Math.max(below, u);
+    if (u > at) above = Math.min(above, u);
+  }
+  return [below, above];
 }
 
 /** The place in both ranges nearest `wish`, if they meet. */
@@ -563,8 +580,6 @@ function meetIn(a: [number, number], b: [number, number], wish: number): number 
  * evenly spread.
  */
 function straighten(nodes: Node[], edges: Edge[], ports: Ports, leaving: number[][], entering: number[][]): void {
-  const othersOut = (n: number, k: number) => leaving[n]!.filter((j) => j !== k).map((j) => ports.out[j]!);
-  const othersIn = (n: number, k: number) => entering[n]!.filter((j) => j !== k).map((j) => ports.into[j]!);
   edges.forEach(({ chain }, k) => {
     if (chain.length < 2) return;
     const first = chain[0]!;
@@ -572,8 +587,8 @@ function straighten(nodes: Node[], edges: Edge[], ports: Ports, leaving: number[
     const short = chain.length === 2;
     // The first gap: from the first node to the next, where a bend's place is fixed.
     const nextAt = short ? ports.into[k]! : nodes[chain[1]!]!.u;
-    const a = freeRange(nodes[first]!, ports.out[k]!, othersOut(first, k));
-    const b = short ? freeRange(nodes[last]!, nextAt, othersIn(last, k)) : ([nextAt, nextAt] as [number, number]);
+    const a = freeRange(nodes[first]!, ports.out[k]!, leaving[first]!, ports.out, k);
+    const b = short ? freeRange(nodes[last]!, nextAt, entering[last]!, ports.into, k) : ([nextAt, nextAt] as [number, number]);
     const shared = meetIn(a, b, (ports.out[k]! + nextAt) / 2);
     if (shared !== undefined) {
       ports.out[k] = shared;
@@ -582,7 +597,7 @@ function straighten(nodes: Node[], edges: Edge[], ports: Ports, leaving: number[
     if (short) return;
     // The last gap: from the bend before the last node into it.
     const beforeAt = nodes[chain[chain.length - 2]!]!.u;
-    const c = freeRange(nodes[last]!, ports.into[k]!, othersIn(last, k));
+    const c = freeRange(nodes[last]!, ports.into[k]!, entering[last]!, ports.into, k);
     const into = meetIn([beforeAt, beforeAt], c, beforeAt);
     if (into !== undefined) ports.into[k] = into;
   });
@@ -650,13 +665,12 @@ function byGap(stretches: Stretch[]): Map<number, Stretch[]> {
  * end moves along its side to the nearest place clear of every run leaving, between the side's neighbouring ports so
  * their order stays; it stays put when there is no such place.
  */
-function clearOfLeaving(gap: Stretch[], arriving: Stretch, range: [number, number], ports: number[]): number {
+function clearOfLeaving(gap: Stretch[], arriving: Stretch, range: [number, number], side: number[], ends: number[], self: number): number {
   const clear = (u: number): boolean => gap.every((other) => other === arriving || Math.abs(other.from - u) >= TRACK);
   if (clear(arriving.to)) return arriving.to;
-  const lower = ports.filter((p) => p < arriving.to).map((p) => p + TRACK);
-  const upper = ports.filter((p) => p > arriving.to).map((p) => p - TRACK);
-  const lo = Math.max(range[0], ...lower);
-  const hi = Math.min(range[1], ...upper);
+  const [below, above] = neighbours(arriving.to, side, ends, self);
+  const lo = Math.max(range[0], below + TRACK);
+  const hi = Math.min(range[1], above - TRACK);
   let best: number | undefined;
   for (let u = Math.ceil(lo); u <= hi; u += 1) {
     const nearer = best === undefined || Math.abs(u - arriving.to) < Math.abs(best - arriving.to);
@@ -678,9 +692,9 @@ function separateEnds(nodes: Node[], edges: Edge[], ports: Ports, stretches: Str
     const node = nodes[last]!;
     if (metAtMiddle(node)) return;
     const arriving = stretches[k]![stretches[k]!.length - 1]!;
-    const others = entering[last]!.filter((j) => j !== k).map((j) => ports.into[j]!);
     const reach = node.w * STRAIGHT_REACH;
-    const u = clearOfLeaving(gaps.get(arriving.layer)!, arriving, [node.u - reach, node.u + reach], others);
+    const range: [number, number] = [node.u - reach, node.u + reach];
+    const u = clearOfLeaving(gaps.get(arriving.layer)!, arriving, range, entering[last]!, ports.into, k);
     ports.into[k] = u;
     arriving.to = u;
   });
@@ -774,19 +788,30 @@ function labelAlong(link: Link, dir: Graph["dir"]): number {
   return dir === "down" ? h : w;
 }
 
+/** The most labels of links between the same two shapes a gap is made deep enough to stack one past another. */
+const MAX_STACK = 8;
+
 /**
  * How deep each gap is: enough for its tracks and a stub out of each shape; with a label, enough for it beside its
- * link clear of an arrowhead: by the middle of a link straight across, or beside a stub past the tracks.
+ * link clear of an arrowhead: by the middle of a link straight across, or beside a stub past the tracks. Labelled
+ * links between the same two shapes run close together, too close for their labels side by side: the gap is deep
+ * enough for those labels one past another (up to `MAX_STACK`).
  */
 function gapDepths(layerCount: number, tracks: number[], edges: Edge[], stretches: Stretch[][], p: Graph): number[] {
   const gaps = Array.from({ length: layerCount }, (_, k) => Math.max(p.gap + 20, tracksDepth(tracks[k]!) + STUBS));
+  const sharing = new Map<string, number>();
+  const keyOf = (edge: Edge) => `${edge.chain[0]} ${edge.chain[1]}`;
+  edges.forEach((edge) => {
+    if (edge.chain.length >= 2 && edge.link.label) sharing.set(keyOf(edge), (sharing.get(keyOf(edge)) ?? 0) + 1);
+  });
   edges.forEach((edge, k) => {
     const first = stretches[k]![0];
     const along = labelAlong(edge.link, p.dir);
     if (!first || !along) return;
+    const stack = Math.min(sharing.get(keyOf(edge)) ?? 1, MAX_STACK);
     const beside = along + 2 * LABEL_PAD;
-    const straight = beside + 2 * HEAD_ROOM;
-    const turning = tracksDepth(tracks[first.layer]!) + 2 * beside + HEAD_ROOM;
+    const straight = stack * beside + 2 * HEAD_ROOM;
+    const turning = tracksDepth(tracks[first.layer]!) + (stack + 1) * beside + HEAD_ROOM;
     gaps[first.layer] = Math.max(gaps[first.layer]!, first.track < 0 ? straight : turning);
   });
   return gaps;
@@ -813,6 +838,13 @@ function border(node: Node, band: Band, u: number, side: 1 | -1): number {
   return mid + side * half * Math.sqrt(Math.max(0, 1 - along * along));
 }
 
+/** Whether three points lie on one line down or across the page. */
+function inLine(a: Pt, b: Pt, c: Pt): boolean {
+  const down = a[0] === b[0] && b[0] === c[0];
+  const across = a[1] === b[1] && b[1] === c[1];
+  return down || across;
+}
+
 /** Drops repeated points and points in the middle of a straight run. */
 function simplify(pts: Pt[]): Pt[] {
   const out: Pt[] = [];
@@ -820,8 +852,7 @@ function simplify(pts: Pt[]): Pt[] {
     const last = out[out.length - 1];
     if (last && Math.abs(last[0] - p[0]) < 1e-6 && Math.abs(last[1] - p[1]) < 1e-6) continue;
     const before = out[out.length - 2];
-    const straight = before && last && ((before[0] === last[0] && last[0] === p[0]) || (before[1] === last[1] && last[1] === p[1]));
-    if (straight) out.pop();
+    if (before && last && inLine(before, last, p)) out.pop();
     out.push(p);
   }
   return out;

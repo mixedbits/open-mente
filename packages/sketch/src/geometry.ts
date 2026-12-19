@@ -160,6 +160,11 @@ export const TARGET_GAP = 2.5;
 
 /** Whether a segment passes through the inside of a box shrunk by `by` (clipped, Liang–Barsky). */
 export function segmentHitsBox(a: Pt, b: Pt, box: Box, by: number): boolean {
+  // Wholly to one side of the box: no need to clip. A square segment that isn't goes through.
+  const leftOrRight = Math.max(a[0], b[0]) <= box.x0 + by || Math.min(a[0], b[0]) >= box.x1 - by;
+  const aboveOrBelow = Math.max(a[1], b[1]) <= box.y0 + by || Math.min(a[1], b[1]) >= box.y1 - by;
+  if (leftOrRight || aboveOrBelow) return false;
+  if (a[0] === b[0] || a[1] === b[1]) return true;
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
   const sides: [number, number][] = [

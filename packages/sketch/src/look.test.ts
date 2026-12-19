@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DARK, headLength, LIGHT } from "./render.ts";
+import { headLength } from "./geometry.ts";
+import { DARK, LIGHT } from "./render.ts";
 import { read, still } from "./index.ts";
 import { labelBoxAt } from "./labels.ts";
 

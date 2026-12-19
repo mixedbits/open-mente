@@ -84,6 +84,13 @@ export function labelBoxAt(item: Item, at: Pt): Box {
   return { x0: at[0] - w / 2, y0: at[1] - h / 2, x1: at[0] + w / 2, y1: at[1] + h / 2 };
 }
 
+/** The point `left` along a segment `l` long (at most its end), and the segment's direction. */
+function pointOn(a: Pt, b: Pt, l: number, left: number): { at: Pt; dir: Pt } {
+  if (!l) return { at: a, dir: [1, 0] };
+  const t = Math.min(1, left / l);
+  return { at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], dir: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] };
+}
+
 /** The point a share of the way along a run of points, and the direction there. */
 function along(pts: Pt[], share: number): { at: Pt; dir: Pt } {
   const lengths = pts.slice(1).map((p, k) => Math.hypot(p[0] - pts[k]![0], p[1] - pts[k]![1]));
@@ -92,10 +99,7 @@ function along(pts: Pt[], share: number): { at: Pt; dir: Pt } {
     const l = lengths[k]!;
     const a = pts[k]!;
     const b = pts[k + 1]!;
-    if (left <= l || k === lengths.length - 1) {
-      const t = l ? Math.min(1, left / l) : 0;
-      return { at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], dir: l ? [(b[0] - a[0]) / l, (b[1] - a[1]) / l] : [1, 0] };
-    }
+    if (left <= l || k === lengths.length - 1) return pointOn(a, b, l, left);
     left -= l;
   }
   return { at: pts[0]!, dir: [1, 0] };
@@ -129,7 +133,7 @@ function besideAt(at: Pt, side: Pt, size: Pt, gap: number): Pt {
 }
 
 /** The points a line is drawn through, its curves sampled. */
-function drawnPoints(item: Item): Pt[] {
+export function drawnPoints(item: Item): Pt[] {
   // A link drawn straight or square is its points (the usual case: no steps to build).
   if (item.shape.kind === "link" && item.shape.route !== "curved") return item.shape.pts;
   const steps = stepsOf(item.shape);
@@ -236,36 +240,162 @@ function* spots(link: Item, pts: Pt[]): Generator<Pt> {
   }
 }
 
-/** What a label must keep off, and the lines it should keep off if it can. */
-interface Obstacles {
+/**
+ * The most tests of a label's spot against a thing near it, over all of a sketch's labels: a cap on the work, so a
+ * dense sketch can't hold up its reader. Far above what any readable sketch needs; each label may spend its share of
+ * what is left, and past that keeps the best spot it has found.
+ */
+export const LABEL_WORK = 20_000;
+/** The least side of a cell of the grid things are found by, and the most cells across or down. */
+const CELL = 48;
+const MAX_CELLS = 64;
+
+/** A coarse grid over the picture: the things in each cell, so a spot is tested only against what is near it. */
+interface Grid {
+  x0: number;
+  y0: number;
+  size: number;
+  cells: Map<number, number[]>;
+}
+
+function makeGrid(extent: Box): Grid {
+  const size = Math.max(CELL, (extent.x1 - extent.x0) / MAX_CELLS, (extent.y1 - extent.y0) / MAX_CELLS);
+  return { x0: extent.x0, y0: extent.y0, size, cells: new Map() };
+}
+
+/** The cell a coordinate falls in, along one axis; anything past the grid's edge is in its edge cell. */
+function cellAt(v: number, origin: number, size: number): number {
+  return Math.min(MAX_CELLS - 1, Math.max(0, Math.floor((v - origin) / size)));
+}
+
+function addToCell(grid: Grid, cx: number, cy: number, id: number): void {
+  const key = cy * MAX_CELLS + cx;
+  const cell = grid.cells.get(key);
+  if (cell === undefined) grid.cells.set(key, [id]);
+  else if (cell[cell.length - 1] !== id) cell.push(id);
+}
+
+/** Puts a thing in every cell its box covers. */
+function addBox(grid: Grid, id: number, box: Box): void {
+  const cx0 = cellAt(box.x0, grid.x0, grid.size);
+  const cx1 = cellAt(box.x1, grid.x0, grid.size);
+  const cy0 = cellAt(box.y0, grid.y0, grid.size);
+  const cy1 = cellAt(box.y1, grid.y0, grid.size);
+  for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) addToCell(grid, cx, cy, id);
+}
+
+/** Puts a line in the cells it passes: those of its box when it runs square, else those it is seen in, a quarter cell at a time. */
+function addLine(grid: Grid, id: number, a: Pt, b: Pt): void {
+  const square = a[0] === b[0] || a[1] === b[1];
+  if (square) {
+    addBox(grid, id, boxOfLine(a, b));
+    return;
+  }
+  const steps = Math.ceil((4 * Math.hypot(b[0] - a[0], b[1] - a[1])) / grid.size);
+  for (let k = 0; k <= steps; k++) {
+    const x = a[0] + ((b[0] - a[0]) * k) / steps;
+    const y = a[1] + ((b[1] - a[1]) * k) / steps;
+    addToCell(grid, cellAt(x, grid.x0, grid.size), cellAt(y, grid.y0, grid.size), id);
+  }
+}
+
+function boxOfLine(a: Pt, b: Pt): Box {
+  return { x0: Math.min(a[0], b[0]), y0: Math.min(a[1], b[1]), x1: Math.max(a[0], b[0]), y1: Math.max(a[1], b[1]) };
+}
+
+/** What a label must keep off, and the lines it should keep off if it can, each found through a grid. */
+class Obstacles {
   /** Shapes, labels and arrowheads: a label covering any of these is a fault. */
-  solid: Box[];
+  solids: Box[] = [];
   /** Every link's stretches: a label crossing one hides part of it. */
-  lines: [Pt, Pt][];
+  lines: [Pt, Pt][] = [];
+  solidGrid: Grid;
+  lineGrid: Grid;
+  /** The query each thing was last tested in, so one in several cells is tested once. */
+  solidSeen: number[] = [];
+  lineSeen: number[] = [];
+  query = 0;
+  /** Tests done so far, against `LABEL_WORK`. */
+  work = 0;
+
+  constructor(extent: Box) {
+    this.solidGrid = makeGrid(extent);
+    this.lineGrid = makeGrid(extent);
+  }
+
+  addSolid(box: Box): void {
+    addBox(this.solidGrid, this.solids.length, box);
+    this.solids.push(box);
+    this.solidSeen.push(-1);
+  }
+
+  addLine(a: Pt, b: Pt): void {
+    addLine(this.lineGrid, this.lines.length, a, b);
+    this.lines.push([a, b]);
+    this.lineSeen.push(-1);
+  }
+
+  /** The ids in the cells a box covers, each once. */
+  near(grid: Grid, seen: number[], box: Box): number[] {
+    this.query++;
+    const found: number[] = [];
+    const cx0 = cellAt(box.x0, grid.x0, grid.size);
+    const cx1 = cellAt(box.x1, grid.x0, grid.size);
+    const cy0 = cellAt(box.y0, grid.y0, grid.size);
+    const cy1 = cellAt(box.y1, grid.y0, grid.size);
+    for (let cy = cy0; cy <= cy1; cy++) {
+      for (let cx = cx0; cx <= cx1; cx++) {
+        for (const id of grid.cells.get(cy * MAX_CELLS + cx) ?? []) {
+          if (seen[id] === this.query) continue;
+          seen[id] = this.query;
+          found.push(id);
+        }
+      }
+    }
+    return found;
+  }
+
+  /** How much of the solid things a box covers, reckoning no further than past `enough`. */
+  covered(box: Box, enough: number): number {
+    let sum = 0;
+    for (const id of this.near(this.solidGrid, this.solidSeen, box)) {
+      this.work++;
+      sum += overlap(box, this.solids[id]!);
+      if (sum > enough) break;
+    }
+    return sum;
+  }
+
+  /** How many lines a box crosses, counting no further than `enough`. */
+  linesCrossed(box: Box, enough: number): number {
+    let count = 0;
+    for (const id of this.near(this.lineGrid, this.lineSeen, box)) {
+      this.work++;
+      const [a, b] = this.lines[id]!;
+      if (segmentHitsBox(a, b, box, 0)) count++;
+      if (count >= enough) break;
+    }
+    return count;
+  }
 }
 
-/** How much of the solid things a box covers. */
-function covered(box: Box, solid: Box[]): number {
-  return solid.reduce((sum, b) => sum + overlap(box, b), 0);
-}
-
-/** How many lines a box crosses. */
-function linesCrossed(box: Box, lines: [Pt, Pt][]): number {
-  let count = 0;
-  for (const [a, b] of lines) if (segmentHitsBox(a, b, box, 0)) count++;
-  return count;
-}
-
-/** The best spot for a label: covering the least, then crossing the fewest lines, then the earliest tried. */
-function bestSpot(link: Item, pts: Pt[], obstacles: Obstacles): Pt | undefined {
+/**
+ * The best spot for a label: covering the least, then crossing the fewest lines, then the earliest tried. Once the
+ * work it may spend (up to `until`) is spent, the best so far, or the first spot untested.
+ */
+function bestSpot(link: Item, pts: Pt[], obstacles: Obstacles, until: number): Pt | undefined {
   let best: Pt | undefined;
   let leastCover = Infinity;
   let fewestLines = Infinity;
+  const [w, h] = drawnLabelSize(link);
   for (const spot of spots(link, pts)) {
-    const box = labelBoxAt(link, spot);
-    const cover = covered(box, obstacles.solid);
+    if (obstacles.work >= until) return best ?? spot;
+    const box = { x0: spot[0] - w / 2, y0: spot[1] - h / 2, x1: spot[0] + w / 2, y1: spot[1] + h / 2 };
+    const cover = obstacles.covered(box, leastCover);
     if (cover > leastCover) continue;
-    const lines = linesCrossed(box, obstacles.lines);
+    // A spot covering as much as the best so far is only better if it crosses fewer lines: no need to count past that.
+    const enough = cover < leastCover ? Infinity : fewestLines;
+    const lines = obstacles.linesCrossed(box, enough);
     const better = cover < leastCover || lines < fewestLines;
     if (!better) continue;
     best = spot;
@@ -290,22 +420,42 @@ function solidBoxes(scene: Scene, byName: Names): Box[] {
   return boxes;
 }
 
-/** Each stretch of every link. */
-function linkLines(links: { pts: Pt[] }[]): [Pt, Pt][] {
-  const lines: [Pt, Pt][] = [];
-  for (const { pts } of links) for (let k = 1; k < pts.length; k++) lines.push([pts[k - 1]!, pts[k]!]);
-  return lines;
+/** The box round every solid thing and every link's points, a margin out for labels beside them. */
+function extentOf(solids: Box[], links: { pts: Pt[] }[]): Box {
+  const extent = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const take = (x: number, y: number): void => {
+    extent.x0 = Math.min(extent.x0, x);
+    extent.y0 = Math.min(extent.y0, y);
+    extent.x1 = Math.max(extent.x1, x);
+    extent.y1 = Math.max(extent.y1, y);
+  };
+  for (const b of solids) {
+    take(b.x0, b.y0);
+    take(b.x1, b.y1);
+  }
+  for (const { pts } of links) for (const p of pts) take(p[0], p[1]);
+  return grow(extent, 2 * CELL);
 }
 
-/** Gives each labelled link a spot beside it that covers no shape, label or arrowhead, if there is one along it. */
-export function placeLinkLabels(scene: Scene, byName: Names): void {
-  if (!scene.items.some((it) => it.shape.kind === "link" && it.label && !it.hidden)) return;
+/**
+ * Gives each labelled link a spot beside it that covers no shape, label or arrowhead, if there is one along it.
+ * Returns the tests it took (at most `LABEL_WORK`, and one spot's worth more).
+ */
+export function placeLinkLabels(scene: Scene, byName: Names): number {
+  if (!scene.items.some((it) => it.shape.kind === "link" && it.label && !it.hidden)) return 0;
   const links = scene.items.filter((it) => it.shape.kind === "link" && !it.hidden).map((item) => ({ item, pts: drawnPoints(item) }));
-  const obstacles: Obstacles = { solid: solidBoxes(scene, byName), lines: linkLines(links) };
-  for (const { item, pts } of links) {
-    if (item.shape.kind !== "link" || !item.label || pts.length < 2) continue;
-    const at = bestSpot(item, pts, obstacles);
+  const solids = solidBoxes(scene, byName);
+  const obstacles = new Obstacles(extentOf(solids, links));
+  for (const box of solids) obstacles.addSolid(box);
+  for (const { pts } of links) for (let k = 1; k < pts.length; k++) obstacles.addLine(pts[k - 1]!, pts[k]!);
+  const labelled = links.filter(({ item, pts }) => item.label && pts.length >= 2);
+  labelled.forEach(({ item, pts }, k) => {
+    if (item.shape.kind !== "link") return;
+    // Each label may spend its share of what work is left, so a dense sketch's last labels still get theirs.
+    const share = (LABEL_WORK - obstacles.work) / (labelled.length - k);
+    const at = bestSpot(item, pts, obstacles, obstacles.work + share);
     item.shape.labelAt = at;
-    if (at) obstacles.solid.push(grow(labelBoxAt(item, at), CLEARANCE));
-  }
+    if (at) obstacles.addSolid(grow(labelBoxAt(item, at), CLEARANCE));
+  });
+  return obstacles.work;
 }

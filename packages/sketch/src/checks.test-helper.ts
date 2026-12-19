@@ -1,5 +1,5 @@
-import { type Box, boxOf, labelSize, sampleSteps, segmentHitsBox, stepsOf } from "./geometry.ts";
-import { arrowheadBoxes, labelBoxAt, lineLabelAt } from "./labels.ts";
+import { type Box, boxOf, labelSize, segmentHitsBox } from "./geometry.ts";
+import { arrowheadBoxes, drawnPoints, labelBoxAt, lineLabelAt } from "./labels.ts";
 import type { Item, Pt, Scene } from "./types.ts";
 
 /**
@@ -17,15 +17,6 @@ function linksOf(scene: Scene): Item[] {
   return scene.items.filter((it) => it.shape.kind === "link" && !it.hidden);
 }
 
-/** The points a link is drawn through, its curves sampled. */
-function polylineOf(link: Item): Pt[] {
-  const steps = stepsOf(link.shape);
-  if (!steps) return [];
-  const curved = steps.some((s) => s.op === "Q" || s.op === "C");
-  if (!curved && link.shape.kind === "link") return link.shape.pts;
-  return sampleSteps(steps, 8);
-}
-
 /** Where two segments cross, as shares along each; undefined when they are parallel. */
 function meet(a: Pt, b: Pt, c: Pt, d: Pt): [number, number] | undefined {
   const r: Pt = [b[0] - a[0], b[1] - a[1]];
@@ -37,17 +28,31 @@ function meet(a: Pt, b: Pt, c: Pt, d: Pt): [number, number] | undefined {
   return [t, u];
 }
 
-/** Whether two segments cross inside both (touching at an end doesn't count). */
+/** Whether two parallel segments lie along one line and share a stretch of it: one drawn over the other. */
+function runTogether(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (len < 1e-9) return false;
+  const dir: Pt = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+  // How far `c` is off the line through `a` and `b`: apart by under half a pixel is drawn over.
+  const off = Math.abs((c[0] - a[0]) * dir[1] - (c[1] - a[1]) * dir[0]);
+  if (off > 0.5) return false;
+  const alongOf = (p: Pt) => (p[0] - a[0]) * dir[0] + (p[1] - a[1]) * dir[1];
+  const lo = Math.max(0, Math.min(alongOf(c), alongOf(d)));
+  const hi = Math.min(len, Math.max(alongOf(c), alongOf(d)));
+  return hi - lo > 1e-6;
+}
+
+/** Whether two segments cross inside both (touching at an end doesn't count), or run one over the other. */
 function segmentsCross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
   const at = meet(a, b, c, d);
-  if (!at) return false;
+  if (!at) return runTogether(a, b, c, d);
   const inside = (v: number) => v > 1e-6 && v < 1 - 1e-6;
   return inside(at[0]) && inside(at[1]);
 }
 
 /** How many times links cross each other. */
 export function linkCrossings(scene: Scene): number {
-  const lines = linksOf(scene).map(polylineOf);
+  const lines = linksOf(scene).map(drawnPoints);
   let count = 0;
   for (let i = 0; i < lines.length; i++) {
     for (let j = i + 1; j < lines.length; j++) {
@@ -78,7 +83,7 @@ export function linksThroughShapes(scene: Scene): string[] {
   for (const link of linksOf(scene)) {
     if (link.shape.kind !== "link") continue;
     const ends = [rootOf(link.shape.from), rootOf(link.shape.to)];
-    const pts = polylineOf(link);
+    const pts = drawnPoints(link);
     for (const it of drawnShapes(scene)) {
       if (ends.includes(rootOf(it.name))) continue;
       const box = boxOf(it, byName)!;
@@ -102,6 +107,24 @@ export function lineLabels(scene: Scene): { item: Item; box: Box }[] {
     if (!at) return [];
     return [{ item, box: labelBoxAt(item, [item.x + at[0], item.y + at[1]]) }];
   });
+}
+
+/** Every line label that a line (its own or another's) runs through. */
+export function labelsOnLines(scene: Scene): string[] {
+  const labels = lineLabels(scene);
+  const found: string[] = [];
+  for (const line of scene.items) {
+    if (line.hidden || !("pts" in line.shape)) continue;
+    const pts = drawnPoints(line).map((p): Pt => [p[0] + line.x, p[1] + line.y]);
+    for (const { item, box } of labels) {
+      for (let k = 1; k < pts.length; k++) {
+        if (!segmentHitsBox(pts[k - 1]!, pts[k]!, box, 0)) continue;
+        found.push(`"${item.label}" on ${line.name}`);
+        break;
+      }
+    }
+  }
+  return found;
 }
 
 /** Every line label that covers another label, a shape (its outline or its own label) or an arrowhead. */

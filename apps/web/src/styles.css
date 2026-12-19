@@ -473,7 +473,6 @@ dialog.sketch-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   .sk [stroke="#6d6558"] { stroke: #a39b8e; } .sk [fill="#6d6558"] { fill: #a39b8e; }
   .sk [stroke="#b58105"] { stroke: #e8c15a; } .sk [fill="#b58105"] { fill: #e8c15a; }
   .sk [stroke="#ffffff"] { stroke: #1b1814; } .sk [fill="#ffffff"] { fill: #1b1814; }
-  .sk [stroke="#575047"] { stroke: #c4bbad; } .sk [fill="#575047"] { fill: #c4bbad; }
 }
 .math-text pre { margin: 0; padding: 12px 14px; background: var(--surface-2); border-radius: 8px; overflow-x: auto; font-size: 13.5px; }
 .math-display { display: block; overflow-x: auto; padding: 4px 0; }
