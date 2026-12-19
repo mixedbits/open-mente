@@ -22,7 +22,7 @@ import { type Camera, cameraAt, dot, type View } from "./vec.ts";
 export type SolidFigure = { svg: string; width: number; height: number };
 
 /**
- * Where the camera stands when the learner has turned the scene, in degrees; and, while they are still turning
+ * Where the camera stands when whoever is looking has turned the scene, in degrees; and, while they are still turning
  * it, where its labels were in the frame before.
  */
 export type Turn = { azimuth: number; elevation: number; kept?: Kept };
@@ -518,7 +518,7 @@ function pictureWithNet(netIndex: number, x: number, y: number, inner: number, c
 }
 
 /**
- * Draws a 3D scene that has been read from its spec. With `turn`, it is drawn from where the learner has turned it
+ * Draws a 3D scene that has been read from its spec. With `turn`, it is drawn from where it has been turned
  * to, at a size that does not change as it turns.
  */
 export function renderSolid(scene: Scene3, theme: Theme, id: string, maxWidth: number, report: Report, turn?: Turn): SolidFigure {

@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { type Engine, readSuite, runSuite } from "../conformance/run.ts";
+import { withTables } from "../scripts/spec.ts";
 import { ROLE_WORDS } from "./diagram.ts";
-import { FORMAT_VERSION, OBJECTS, PART_FORMATS, PART_SHAPE_ALIASES, PART_SHAPES, ROLE_KINDS, SOLID_COMMON, SOLID_SHAPE_ALIASES, SOLID_SHAPE_OPTIONS, SOLID_SHAPES, VERSIONS_READ } from "./format.ts";
+import { ALL_TYPES, FORMAT_VERSION, OBJECTS, PART_FORMATS, PART_SHAPE_ALIASES, PART_SHAPES, ROLE_KINDS, SOLID_COMMON, SOLID_SHAPE_ALIASES, SOLID_SHAPE_OPTIONS, SOLID_SHAPES, VERSIONS_READ } from "./format.ts";
 import * as engine from "./index.ts";
 import { checkSpec, FIGURE_SCHEMA, normalise, parseSpec, renderFigure, type RenderResult } from "./index.ts";
 import { readJson } from "./repair.ts";
@@ -735,6 +736,38 @@ describe("angles", () => {
     expect(drawn.height).toBe(still.height);
     const stepped = renderFigure({ type: "figure", parts: [{ id: "bar", rect: [50, 48, 30, 4], material: "red" }], steps: [{ turn: { bar: 90 } }] }, { step: 1 });
     expect(stepped.ok && stepped.svg).toMatch(/rotate\(-90\)/);
+  });
+});
+
+describe("the format in writing", () => {
+  it("has its tables in SPEC.md as the format's own tables have them", () => {
+    const spec = readFileSync(new URL("SPEC.md", PACKAGE), "utf8");
+    expect(withTables(spec), "run `node scripts/spec.ts`").toBe(spec);
+    for (const type of ALL_TYPES) expect(spec, type).toContain(`\`${type}\``);
+  });
+
+  it("has the compatibility rule and what is frozen in the README and in SPEC.md", () => {
+    for (const file of ["README.md", "SPEC.md"]) {
+      const text = readFileSync(new URL(file, PACKAGE), "utf8").replace(/\s+/g, " ");
+      expect(text, file).toContain("Within version 1 the format only grows");
+      expect(text, file).toContain("A spec that is valid stays valid and keeps its meaning");
+      expect(text, file).toMatch(/is version 2/);
+      for (const frozen of ['"from>to"', '"id.top"', '"id.+-+"', "anticlockwise", "y to the right, z up", "0–100"]) {
+        if (file === "README.md") expect(text, `${file}: ${frozen}`).toContain(frozen);
+      }
+    }
+  });
+
+  it("counts the suite's cases in CONFORMANCE.md as the suite has them", () => {
+    const text = readFileSync(new URL("CONFORMANCE.md", PACKAGE), "utf8");
+    const suite = readSuite();
+    for (const prefix of ["example/", "motion/", "live/", "live3d/", "case/"]) {
+      const count = suite.cases.filter((one) => one.id.startsWith(prefix)).length;
+      expect(text, prefix).toContain(`| \`${prefix}…\` | ${count} |`);
+    }
+    const shown = suite.cases.find((one) => one.id === "case/part-left-out")!.expect;
+    expect(text).toContain(`"size": [${shown.size!.join(", ")}]`);
+    expect(text).toContain(`"elements": ${shown.elements}`);
   });
 });
 

@@ -1,0 +1,79 @@
+# Figures
+
+A drawing engine for models. A model writes a small JSON spec that says **what** is in a figure; the engine decides
+where everything goes and how it looks, and gives back an SVG and notes on what a second look would catch.
+
+- Diagrams: `architecture`, `state`, `flow`, `sequence`.
+- Charts: `bar`, `line`, `area`, `scatter`, `pie`, `donut`, `histogram`, `plot`.
+- Illustrations: `figure`, a labelled picture of a thing built from rough shapes with a material each.
+- 3D: `solid`, shaded solids placed by size and relation, with dimensions, vectors, cut-aways, three views and nets.
+- Any of them can be played in steps.
+
+No runtime dependencies. Nothing in a spec is run or becomes markup: it is parsed as JSON, validated against closed
+lists and hard limits, and all text is escaped.
+
+## Use
+
+```ts
+import { renderFigure, needsRevision, FIGURES_HELP } from "./src/index.ts";
+
+const result = renderFigure(`{"version": 1, "type": "flow",
+  "nodes": [{"id": "a", "label": "Start", "kind": "start"}, {"id": "b", "label": "Done", "kind": "end"}],
+  "edges": [{"from": "a", "to": "b"}]}`);
+
+if (result.ok) {
+  result.svg; // the picture
+  result.mustFix; // what makes it wrong to show as it is
+  result.advice; // what could be better
+} else {
+  result.errors; // why the spec was refused
+}
+needsRevision(result); // whether to ask the writer again, once
+```
+
+- `renderFigure(spec, options)` takes JSON text or the parsed value, and never throws on a bad spec.
+- `FIGURES_HELP` is what a model is given before it draws ([`HELP.md`](HELP.md), under 7,000 characters);
+  `FIGURES_BRIEF` is a few lines for a prompt that only needs to say drawing is possible.
+- `normalise(spec)` gives the spec in the format's own strict form; `checkSpec(value)` checks one against the
+  schema; `FIGURE_SCHEMA` is the schema.
+- `mount(element, figure)` from `runtime/mount.ts` shows a figure in a page, plays its steps and lets a 3D one be
+  turned.
+
+## The format, and what may change
+
+The format is **version 1** and is fixed: [`SPEC.md`](SPEC.md) lists every key and every name, and
+[`schema/figure.v1.schema.json`](schema/figure.v1.schema.json) is its JSON Schema (draft 2020-12).
+
+A spec may say `"version": 1`; one that says nothing is version 1.
+
+**The compatibility rule.** Within version 1 the format only grows: a new type, a new optional key, a new name in a
+closed list, a limit that is raised. A spec that is valid stays valid and keeps its meaning, and what it draws
+changes only by polish. Anything that breaks that (a key or a name removed or renamed, a meaning, a unit or a
+default changed, a reference form changed) is version 2, which a version 1 reader refuses with a message that says
+which versions it reads.
+
+Frozen in version 1: the type names; the key names; the shape of every value; the members of every closed list; the
+ways one thing names another (`"from>to"`, `"id.top"`, `"id.+-+"`); the 0–100 box of an illustration, with y down;
+the axes of a 3D figure (x toward the viewer, y to the right, z up); angles in degrees, anticlockwise; the defaults.
+
+The reader is lenient where the schema is strict: it reads other spellings, mends common slips in the JSON, ignores
+a key it does not know and leaves out what it cannot read, each with a warning. `normalise` turns what it read into
+the strict form.
+
+## Checking an implementation
+
+[`conformance/`](conformance) holds every example, every spec a model wrote in the live runs, and cases written to
+be wrong in one way, each with what is expected of it. [`CONFORMANCE.md`](CONFORMANCE.md) says how to run it.
+
+## Working on it
+
+```
+pnpm test          unit tests, the schema against the reader, the conformance suite
+pnpm typecheck
+pnpm bench         median draw time of every example
+pnpm mount-test    the player in a real browser
+pnpm help          writes src/help.ts from HELP.md
+pnpm schema        writes schema/figure.v1.schema.json from the format's tables
+pnpm spec          writes the tables of SPEC.md
+pnpm conformance   runs the suite; `-- --write` records a change that is meant
+```

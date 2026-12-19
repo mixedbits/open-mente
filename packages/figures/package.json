@@ -16,6 +16,9 @@
     "shots": "node scripts/shots.ts",
     "png": "node scripts/png.ts",
     "help": "node scripts/help.ts",
-    "mount-test": "node scripts/mount-test.ts"
+    "mount-test": "node scripts/mount-test.ts",
+    "schema": "node scripts/schema.ts",
+    "spec": "node scripts/spec.ts",
+    "conformance": "node conformance/run.ts"
   }
 }

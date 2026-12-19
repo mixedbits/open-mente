@@ -14,7 +14,7 @@ const live = readdirSync(LIVE)
   .sort()
   .map((name) => ({ name, text: readFileSync(LIVE + name, "utf8") }));
 
-/** The width of the card a tutor's figure is shown in. */
+/** The width of the card a figure is shown in by the host the live run was made for. */
 const CARD = 680;
 
 type Drawn = Extract<RenderResult, { ok: true }>;

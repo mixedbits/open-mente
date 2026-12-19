@@ -12,6 +12,7 @@
   "include": [
     "scripts",
     "runtime",
+    "conformance",
     "src/**/*.test.ts"
   ]
 }
