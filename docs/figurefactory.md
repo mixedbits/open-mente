@@ -5,13 +5,15 @@ It lives in its own repository, [mixedbits/figurefactory](https://github.com/mix
 for someone who wants a model to draw with it from their own program.
 
 **Status (2026-12-19): planned.** The repository is empty and nothing is published. The names below (`draw`,
-`draw_figure`, `render`, the package name `figurefactory`) are the plan's; each is fixed by the row that builds it.
+`draw_figure`, `figure_help`, `render`, the package name `figurefactory`) are the plan's; each is fixed by the row
+that builds it.
 
 ## The idea
 
 The model writes a small JSON spec that says what is in the picture. The engine decides where everything goes and how
-it looks, and gives back a picture and notes. The model never writes coordinates for a diagram, and never colours,
-fonts or sizes.
+it looks, and gives back a picture and notes. For diagrams and charts the model writes no coordinates, colours, fonts
+or sizes. For illustrations it gives rough outlines in a 0–100 box and a material name; for solids, sizes and a
+material.
 
 Everything runs on the user's computer. There is no hosted service, and no drawing leaves the machine.
 
@@ -36,41 +38,48 @@ Everything runs on the user's computer. There is no hosted service, and no drawi
 }
 ```
 
-Kinds: diagrams (`architecture`, `state`, `flow`, `sequence`), charts (`bar`, `line`, `area`, `scatter`, `pie`,
-`donut`, `histogram`, `plot`), illustrations (`figure`) and 3D (`solid`). Any kind can have steps.
+A spec's `type` names its kind. Kinds: diagrams (`architecture`, `state`, `flow`, `sequence`), charts (`bar`, `line`,
+`area`, `scatter`, `pie`, `donut`, `histogram`, `plot`), illustrations (`figure`) and 3D (`solid`). Any kind can have
+steps.
 
 What comes back:
 
 - the picture: an SVG, or a PNG where the host needs one;
 - notes, in two lists: **must-fix** (the picture is wrong or unreadable) and **advice** (it could be better);
-- for a spec that can't be drawn: an error that says why, and no picture.
+- for a spec that is refused (it can't be read or drawn): notes that say why, and no picture.
 
-Ask the model again once, and only when there is a must-fix note. Give it the notes, and the picture if it can read
-images.
+Ask the model again once, when there is a must-fix note or the spec was refused, and not otherwise. Give it the
+notes, and the picture if there is one and it can read images.
 
 ## The five doors
 
 All five lead to the same engine. Pick by what your model and your program can do.
 
-| Door | Use it when | The model does | Your program does |
+| Door | Use it when | The model | Your program |
 |---|---|---|---|
-| **MCP server** | your harness speaks MCP | calls `draw` with a spec; calls `help` for the kind it wants | starts the local server (stdio, one command) and shows the image `draw` returns |
-| **Skill** | your agent loads skills and has a shell | reads the short instructions, then runs the command-line tool | installs the skill folder |
-| **Command-line tool** | your agent has a shell | runs `help [kind]`, `check`, `render` | installs the tool; shows the file `render` writes |
-| **Tool definition and JSON Schema** | your model has function calling, or a structured-output mode | calls `draw_figure` with a spec, or writes a spec under the schema | declares the function, runs the library on the arguments, returns the notes (and the picture, if the model reads images), shows the picture |
-| **Plain text block** | your model has no tools | writes a fenced `figure` block in its reply | finds the block and draws it: with the Markdown plugin (remark, markdown-it), the web component, or the library itself |
+| **MCP server** | your harness speaks MCP | calls `draw` and `help` | starts the local server, shows the image |
+| **Skill** | your agent loads skills and has a shell | reads the instructions, runs the tool | installs the folder |
+| **Command-line tool** | your agent has a shell | runs `help`, `check`, `render` | installs the tool, shows the file |
+| **Tool definition and schema** | your model has function calling | calls `draw_figure` | runs the library |
+| **Plain text block** | your model has no tools | writes a fenced `figure` block | finds the block and draws it |
 
 In more detail:
 
-- **MCP server.** `draw` takes a spec and returns a PNG image, the notes and the path of the saved file. The model
-  sees its own drawing and can revise it. `help` returns the instructions for one kind; `examples` returns example
-  specs.
+- **MCP server.** A local server over stdio, started with one command. `draw` takes a spec and returns a PNG image,
+  the notes and the path of the saved file. The model sees its own drawing and can revise it, and the host shows the
+  image. Without the rasteriser, `draw` returns the saved SVG's path and the notes, and says how to add PNG. `help`
+  returns the instructions for one kind; `examples` returns example specs.
 - **Skill.** A folder: short instructions, and the command-line tool. No server.
 - **Command-line tool.** `render` reads a spec from a file or stdin and writes an SVG or a PNG. `help` prints the
   brief; `help sequence` prints one kind's instructions. `check` validates a spec and prints the notes.
-- **Tool definition and JSON Schema.** A ready-made `draw_figure` function definition, and the JSON Schema of the
-  spec. With a constrained-output mode, the schema keeps a small local model to specs that parse.
-- **Plain text block.** The host sends the instructions with the request, and the reply holds the spec:
+- **Tool definition and JSON Schema.** Two ready-made function definitions and the JSON Schema of the spec.
+  `draw_figure` takes a spec. `figure_help` takes a kind and returns that kind's instructions. Your program declares
+  them, runs the library on the arguments, gives the model back the notes (and the picture, if it reads images) and
+  shows the picture. A host that doesn't declare `figure_help` sends the whole help. With a constrained-output mode,
+  the schema keeps a small local model to specs that parse.
+- **Plain text block.** The host sends the instructions with the request, and the reply holds the spec. The host
+  finds the block and draws it: with the Markdown plugin (remark, markdown-it), the web component, or the library
+  itself. The plugin's output is a still that needs no script; the web component needs scripts.
 
   ````
   ```figure
@@ -78,17 +87,18 @@ In more detail:
   ```
   ````
 
-  OpenMente's tutors draw this way.
+  OpenMente's tutors will draw this way (FE4).
 
 ## Instructions for the model
 
 The model needs to know the format, and the whole help is about 7,000 characters. Send as little of it as the door
 allows:
 
-- With a tool (MCP, function calling): the tool's description is the brief, about 850 characters. The model calls
-  `help` with a kind and gets that kind's instructions only.
+- With a tool (MCP's `help`, function calling's `figure_help`): the tool's description is the brief, about 850
+  characters. The model asks for a kind and gets that kind's instructions only.
 - With a shell: the same, through `help [kind]`.
-- With no tool call: send the brief always, and the whole help with a request that asks for a picture.
+- With no tool call, or function calling without `figure_help`: send the brief always, and the whole help with a
+  request that asks for a picture.
 
 ## SVG, PNG, motion and 3D
 
