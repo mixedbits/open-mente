@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readMarkdown } from "../worksheet/markdown.ts";
-import { geometryIn, parseGeometry } from "./geometry.ts";
+import { geometryIn, geometryToMove, parseGeometry } from "./geometry.ts";
 
 const near = (p: [number, number] | undefined, q: [number, number]) => {
   expect(p).toBeDefined();
@@ -201,6 +201,45 @@ describe("geometry figures made by code (GM1)", () => {
     expect(paper).toContain("#1f1a12");
     expect(paper.match(/class="hb"/g)!.length).toBe(paper.match(/<text /g)!.length - 1);
     expect(paper).toContain(">The triangle&#39;s angles<");
+  });
+
+  it("sets names and measures where they read: outside, clear of the lines, further off a handle (GM5)", () => {
+    type Xy = [number, number];
+    const dots = (svg: string) => [...svg.matchAll(/<circle cx="([-\d.]+)" cy="([-\d.]+)" r="[\d.]+" class="p"\/>/g)].map((m): Xy => [Number(m[1]), Number(m[2])]);
+    // A text's middle, from its baseline.
+    const textAt = (svg: string, s: string): Xy => {
+      const m = new RegExp(`<text x="([-\\d.]+)" y="([-\\d.]+)"[^>]*>${s}</text>`).exec(svg)!;
+      const size = /class="n"/.test(m[0]) ? 17 : 13;
+      return [Number(m[1]), Number(m[2]) - size * 0.36];
+    };
+    const off = (p: Xy, a: Xy, b: Xy) => {
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
+    };
+    // A right angle's vertex: its name in the widest opening, down and to the left, outside the triangle.
+    const right = geometryIn("A = (0, 0)\nB = (4, 0)\nC = (0, 3)\npolygon A B C")!.svg;
+    const [a] = dots(right);
+    const name = textAt(right, "A");
+    expect(name[0]).toBeLessThan(a![0]);
+    expect(name[1]).toBeGreaterThan(a![1]);
+    // A point beside a line: its name is turned off it.
+    const crowded = geometryIn("B = (0, 0)\nA = (5, 0)\nC = (3, 4)\nray B A\nray B C\nP = (2, 3)\nperpendicular to B A through P dashed")!.svg;
+    const [b, , c, p] = dots(crowded);
+    expect(off(textAt(crowded, "P"), b!, c!)).toBeGreaterThan(8);
+    expect(off(textAt(crowded, "P"), p!, [p![0], p![1] + 100])).toBeGreaterThan(5);
+    // An angle's measure is kept off a line through the angle (here the median AM).
+    const median = ["A = (0, 0)", "B = (6, 0)", "C = (2, 4)", "polygon A B C", "M = midpoint B C", "segment A M", "angle B A C: 63°"].join("\n");
+    const still = geometryIn(median)!.svg;
+    const [pa, , , pm] = dots(still);
+    expect(off(textAt(still, "63°"), pa!, pm!)).toBeGreaterThan(10);
+    // With handles over the points, their names are further off.
+    const moving = geometryToMove(median).drawing!.svg;
+    const gapOf = (svg: string) => Math.hypot(textAt(svg, "C")[0] - dots(svg)[2]![0], textAt(svg, "C")[1] - dots(svg)[2]![1]);
+    expect(gapOf(moving)).toBeGreaterThan(gapOf(still) + 2);
+    // A long title fits its picture.
+    const title = "A".repeat(80);
+    expect(geometryIn(`title: ${title}\nA = (0, 0)\nB = (1, 0)\nsegment A B`)!.width).toBeGreaterThanOrEqual(24 + 80 * 15 * 0.62);
   });
 
   it("is drawn on a worksheet, and a block it can't draw is shown as written", () => {

@@ -24,7 +24,7 @@ describe("figures to move (GM4)", () => {
     }
     // Under a title, the figure is lower on the page.
     const titled = geometryToMove(`title: A right triangle\n${TRIANGLE}`).movable!;
-    expect(titled.points[0]!.page[1]).toBeCloseTo(movable!.points[0]!.page[1] + 30, 1);
+    expect(titled.points[0]!.page[1]).toBeCloseTo(movable!.points[0]!.page[1] + 36, 1);
     // About 50 steps across: 0.05 for a figure 4 across, 0.1 for one 10 across.
     expect(movable!.step).toBe(0.05);
     expect(geometryToMove("A = (0, 0)\nB = (10, 0)\nsegment A B").movable!.step).toBe(0.1);
