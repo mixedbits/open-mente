@@ -36,6 +36,11 @@ export interface MarkInfo {
   /** The key whose pose this one takes: what is clipped inside a part moves with it. */
   carrier?: string;
   /**
+   * The key of the one group around everything this key names, when it names several pieces drawn apart. It is
+   * that group which fades and dims: dimmed one by one, each piece would show through the piece over it.
+   */
+  wrapper?: string;
+  /**
    * A leader from a label to a spot on a part: it turns and stretches about `from` to keep its end on the part.
    * `lift` is how far the part's drawing sits below where its own coordinates say, which the leader's do not.
    */
@@ -134,6 +139,7 @@ export interface MarkOptions {
   when?: "with" | "after";
   origin?: Pt;
   carrier?: string;
+  wrapper?: string;
   leader?: { from: Pt; to: Pt; lift: number };
   link?: { from: LinkPoint; to: LinkPoint; inner: string };
 }

@@ -133,8 +133,9 @@ describe("steps", () => {
     const result = drawn(spec);
     expect(result.warnings).toEqual([]);
     const [heat, cool] = timelineOf(result).steps;
-    expect(heat!.a.some((action) => action[1] === "p2" && action[4] === 1)).toBe(true);
-    expect(cool!.a.some((action) => action[1] === "p2" && action[4] === 0)).toBe(true);
+    expect(heat!.a.some((action) => action[1] === "p2~w" && action[4] === 1)).toBe(true);
+    expect(cool!.a.some((action) => action[1] === "p2~w" && action[4] === 0)).toBe(true);
+    // The soup is clipped inside the pot: it fades as the one group around its pieces.
     // The label still names the part it was written on.
     expect(drawn(spec, { step: 1 }).svg).toContain(">Soup<");
   });

@@ -204,7 +204,9 @@ class Builder {
     for (const key of this.marks.order) {
       const info = this.marks.infos.get(key)!;
       const root = info.parent ?? key;
-      if (this.plan.hidden.has(root) || isOverlay(key)) init.push([key, 0]);
+      if (!this.plan.hidden.has(root) && !isOverlay(key)) continue;
+      const faded = info.wrapper ?? key;
+      if (!init.some((entry) => entry[0] === faded)) init.push([faded, 0]);
     }
     return init;
   }
@@ -215,8 +217,9 @@ class Builder {
   }
 
   private fade(key: string, start: number, duration: number, opacity: number): void {
-    if (!this.marks.infos.has(key)) return;
-    this.add([OPACITY, key, start, duration, opacity], start + duration);
+    const info = this.marks.infos.get(key);
+    if (info === undefined) return;
+    this.add([OPACITY, info.wrapper ?? key, start, duration, opacity], start + duration);
   }
 
   /** `key`, all that follows it and whatever stands in for it, to `opacity`. */

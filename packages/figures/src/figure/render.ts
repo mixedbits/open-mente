@@ -252,12 +252,13 @@ class PartPainter {
   /**
    * A piece of body `root` that belongs to part `index`, clipped to what that part is inside. When the figure is
    * played and the body has clipped parts (`split`), each piece is marked on its own, inside its clip, so the part
-   * can move within what holds it; the clip itself is marked to move with the part that holds it.
+   * can move within what holds it; the clip itself is marked to move with the part that holds it. One group around
+   * all the pieces (`~w`) is what fades.
    */
   private placed(index: number, root: number, split: boolean, markup: string): string {
     if (!split) return this.clipped(index, markup);
     if (!markup) return markup;
-    const own = mark(`p${root}`, markup, { origin: this.middle(root) });
+    const own = mark(`p${root}`, markup, { origin: this.middle(root), wrapper: `p${root}~w` });
     const parent = this.built[index]!.part.inside;
     if (parent === undefined) return own;
     const holder = this.built[parent]!.part.fuse ?? parent;
@@ -308,7 +309,8 @@ class PartPainter {
       const body = this.body(root, members, split);
       const link = this.built[root]!.part.link;
       if (link !== undefined && marking() !== undefined) markup += this.linked(root, link, body);
-      else markup += split ? body : mark(`p${root}`, body, { origin: this.middle(root) });
+      else if (split) markup += mark(`p${root}~w`, body);
+      else markup += mark(`p${root}`, body, { origin: this.middle(root) });
     }
     return markup;
   }
