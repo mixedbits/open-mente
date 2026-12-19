@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import * as api from "../api.ts";
-import { atLeastProficient, type ConceptView, type QueueItem } from "../api.ts";
+import { atLeastProficient, type ConceptView } from "../api.ts";
 import { CostHint, costText } from "../CostEstimate.tsx";
 import { QueueProgress } from "../QueueProgress.tsx";
 import { RowMenu } from "../RowMenu.tsx";
@@ -9,6 +9,7 @@ import { itemActions, itemProgress } from "../queueItems.ts";
 import type { RowTools } from "./rowTools.ts";
 
 /** What starting a lesson built again does to the one it replaces (QL1). */
+const READ_HINT = "Read the lesson you took, as it was: free, nothing is written again";
 const REBUILT_START = "Opens the new lesson, built again. The one it replaces is thrown away when you start the new one (what you answered in it stays counted)";
 
 type Item = { label: string; hint?: string; onSelect: () => void };
@@ -96,8 +97,8 @@ function bigTopicActions(c: ConceptView, read: (() => void) | null, readItem: It
   return (
     <>
       {atLeastProficient(c.status) && read && (
-        <button type="button" className="btn secondary small" title="Read the lesson you took, as it was: free, nothing is written again" onClick={read}>
-          Review
+        <button type="button" className="btn secondary small" title={READ_HINT} onClick={read}>
+          Read lesson
         </button>
       )}
       <RowMenu label={`More for ${c.title}`} items={readItem} />
@@ -139,8 +140,8 @@ function failedLesson(state: Extract<RowState, { kind: "failed" }>, { c, rows, c
 }
 
 function builtLesson(state: Extract<RowState, { kind: "built" }>, { c, rows, study, practice, readItem, links, removeParked, rebuild }: RowParts): Action {
-  const { onStartQueued, setReviewing } = rows;
-  const { dueByConcept, queueChange } = rows.lessons;
+  const { onStartQueued } = rows;
+  const { queueChange } = rows.lessons;
   const item = state.item;
   let title = "Opens the lesson as it was built: nothing is written again";
   if (item?.rebuild) title = REBUILT_START;
@@ -149,10 +150,7 @@ function builtLesson(state: Extract<RowState, { kind: "built" }>, { c, rows, stu
       Start lesson
     </button>
   );
-  const dueHere = dueByConcept.get(c.id)?.length ?? 0;
   const items: Item[] = [
-    // A refresher on a proficient or mastered concept: its due cards are reviewed from here.
-    ...(dueHere ? [{ label: "Review", hint: `${dueHere} card${dueHere === 1 ? "" : "s"} due`, onSelect: () => setReviewing(c.id) }] : []),
     ...practice,
     ...rebuild,
     // Built again and not wanted after all: out of the queue, and the lesson there was is this row's again.
@@ -187,61 +185,41 @@ function lessonAction(state: RowState, parts: RowParts): Action {
       return openLesson(parts);
     case "due":
     case "mastered":
-      // Its button, Review, is set by reviewButton.
+      // Its button is set by proficientRow: Read lesson, else Review.
       return { main: null, items: [...readItem, refresherItem(parts), ...practice] };
     case "locked":
       return { main: null, items: [...readItem, ...links] };
   }
 }
 
-/** What a proficient or mastered concept's Review does, and its hint: the first of these that applies. */
-/** The hint on a built refresher's Start lesson: one built again says the lesson it replaces is thrown away once started. */
-function refresherStartHint(item: QueueItem | null): string {
-  if (item?.rebuild) return REBUILT_START;
-  return "Start your refresher lesson: it is built, nothing is written again";
+/** "N cards due". */
+function dueText(due: number): string {
+  return `${due} card${due === 1 ? "" : "s"} due`;
 }
 
-function reviewAction(state: RowState, parts: RowParts, read: (() => void) | null, due: number): [(() => void) | null, string] {
-  const { c, rows, cost, study } = parts;
-  const { reviewing, setReviewing, onStartQueued, onPractice } = rows;
+/**
+ * What a proficient or mastered concept's Review button does, and its hint, when it has no lesson to continue, start or
+ * read: the cards due, else practice, else a refresher built in the background.
+ */
+function reviewAction(state: RowState, parts: RowParts, due: number): [(() => void) | null, string] {
+  const { c, rows, cost } = parts;
+  const { reviewing, setReviewing, onPractice } = rows;
   const { queue } = rows.lessons;
   const busy = state.kind === "queued" || state.kind === "building";
-  if (due) return [() => setReviewing(reviewing === c.id ? null : c.id), `${due} card${due === 1 ? "" : "s"} due`];
-  if (state.kind === "open") return [study, "Continue the lesson in progress, where you left off"];
-  if (state.kind === "built") return [() => (state.item && onStartQueued ? onStartQueued(state.item) : study()), refresherStartHint(state.item)];
-  if (read) return [read, "Read the lesson you took, as it was: free, nothing is written again"];
+  if (due) return [() => setReviewing(reviewing === c.id ? null : c.id), dueText(due)];
   if (c.practice) return [() => onPractice(c.id), "Problems on this concept, without a lesson"];
   if (busy) return [null, refresherStatus(state, rows.lessons.queueView) ?? ""];
   return [() => queue(c), `Build a refresher lesson in the background${cost}`];
 }
 
-/**
- * The label of a proficient or mastered concept's button: "Continue lesson" with a lesson in progress and "Start
- * lesson" with one built, as on any other row (CP1); "Review" otherwise, and whenever cards are due (they come first).
- */
-function reviewLabel(state: RowState, due: number): string {
-  if (due) return "Review";
-  if (state.kind === "open") return "Continue lesson";
-  if (state.kind === "built") return "Start lesson";
-  return "Review";
-}
-
-/**
- * A proficient or mastered concept's button (RV3). What it does: the cards due, else the lesson in progress
- * (continued) or built (started), else the lesson taken, else practice, else a refresher built in the background.
- * It says Review, except for a lesson in progress or built, which it names as other rows do (see reviewLabel).
- * The rest stays in the menu.
- */
-function reviewButton(state: RowState, parts: RowParts, read: (() => void) | null) {
+/** A proficient or mastered concept's Review button (RV3), for a row with no lesson to continue, start or read. */
+function reviewButton(state: RowState, parts: RowParts, due: number) {
   const { c, rows } = parts;
   const { estimate, reviewing } = rows;
-  const { dueByConcept, queueView } = rows.lessons;
   const busy = state.kind === "queued" || state.kind === "building";
-  const status = refresherStatus(state, queueView);
-  // Cards due come first, even with a refresher lesson open, queued or built.
-  const due = dueByConcept.get(c.id)?.length ?? 0;
-  const [onReview, title] = reviewAction(state, parts, read, due);
-  const willBuild = onReview !== null && !due && !read && !c.practice && !["open", "built"].includes(state.kind);
+  const status = refresherStatus(state, rows.lessons.queueView);
+  const [onReview, title] = reviewAction(state, parts, due);
+  const willBuild = onReview !== null && !due && !c.practice;
   return (
     <span className={willBuild ? "row-build" : undefined}>
       <button
@@ -252,11 +230,32 @@ function reviewButton(state: RowState, parts: RowParts, read: (() => void) | nul
         {...(due ? { "aria-expanded": reviewing === c.id } : {})}
         onClick={() => onReview?.()}
       >
-        {reviewLabel(state, due)}
+        Review
       </button>
       {willBuild && estimate && <CostHint estimate={estimate.session} />}
     </span>
   );
+}
+
+/**
+ * A proficient or mastered concept's row (RV4): its lesson comes first, as on any other row: Continue lesson while one
+ * is in progress, Start lesson once one is built, else Read lesson for the one taken. Review (the cards due) is then
+ * in the menu. With no lesson to read, the button is Review.
+ */
+function proficientRow(state: RowState, parts: RowParts, lesson: Action, read: (() => void) | null): Action {
+  const { c, rows, readItem } = parts;
+  const due = rows.lessons.dueByConcept.get(c.id)?.length ?? 0;
+  const reviewItem: Item[] = due ? [{ label: "Review", hint: dueText(due), onSelect: () => rows.setReviewing(c.id) }] : [];
+  if (state.kind === "open" || state.kind === "built") return { main: lesson.main, items: [...reviewItem, ...lesson.items] };
+  if (read) {
+    const main = (
+      <button type="button" className="btn secondary small" title={READ_HINT} onClick={read}>
+        Read lesson
+      </button>
+    );
+    return { main, items: [...reviewItem, ...lesson.items.filter((item) => !readItem.includes(item))] };
+  }
+  return { main: reviewButton(state, parts, due), items: lesson.items };
 }
 
 /** The end of a concept's row: its main action, and the menu of the rest. */
@@ -283,12 +282,12 @@ export function RowActions({ c, rows }: { c: ConceptView; rows: RowTools }) {
   const queuedLesson = state.kind === "built" && !!state.item;
   const rebuild = canRebuild(state) ? rebuildItems(c, rows, queuedLesson, state.kind === "open") : [];
   const parts: RowParts = { c, rows, cost, study, practice, readItem, links: linkItems(c, rows), removeParked: removeParkedItems(c, rows), rebuild };
-  const lesson = lessonAction(state, parts);
-  const main = atLeastProficient(c.status) ? reviewButton(state, parts, read) : lesson.main;
+  let action = lessonAction(state, parts);
+  if (atLeastProficient(c.status)) action = proficientRow(state, parts, action, read);
   return (
     <>
-      {main}
-      <RowMenu label={`More for ${c.title}`} items={lesson.items} />
+      {action.main}
+      <RowMenu label={`More for ${c.title}`} items={action.items} />
     </>
   );
 }

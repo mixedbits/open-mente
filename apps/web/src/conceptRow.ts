@@ -13,10 +13,10 @@ import { itemProgress } from "./queueItems.ts";
  *
  * A lesson being built again (QL1, "Build it again" in the menu of `built` and `open`) leaves the row to the lesson
  * it replaces while it waits and is built; once it is ready the row is `built`, with the new lesson to start.
- * Proficient or mastered, a `built` or `open` row says Start lesson or Continue lesson too, unless cards are due
- * (Review, CP1). In `open`, "Build it again" warns that starting the new lesson throws away the one in progress.
- * - `due`: proficient or mastered, with flashcards due. Main: Review.
- * - `mastered`: proficient or mastered. Main: Read lesson, when there is one to read.
+ * Proficient or mastered, a `built` or `open` row says Start lesson or Continue lesson too (CP1, RV4); the cards due are
+ * reviewed from its menu. In `open`, "Build it again" warns that starting the new lesson throws away the one in progress.
+ * - `due`: proficient or mastered, with flashcards due. Main: Read lesson, with Review in the menu; Review with no lesson to read.
+ * - `mastered`: proficient or mastered. Main: Read lesson, when there is one to read; else Review.
  * - `locked`: waiting for a checkpoint (strict mode). No button.
  */
 export type RowState =
