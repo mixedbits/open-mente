@@ -10,7 +10,7 @@ import { statePath } from "../../state/db.ts";
 import { Store } from "../../state/store.ts";
 import { Verifier } from "../../verify/verifier.ts";
 import { isTrivialCheck, MathItemSchema } from "./items.ts";
-import { hasProgramming, mathPack, shownInPractice } from "./pack.ts";
+import { gradeMathItem, hasProgramming, mathPack, shownInPractice, verifyItem } from "./pack.ts";
 import { MATH_SYSTEM } from "./prompt.ts";
 import { TEST_TOKEN } from "../../../scripts/test-token.ts";
 
@@ -86,6 +86,48 @@ describe("items", () => {
   it("spots checks that merely restate the answer", () => {
     expect(isTrivialCheck(MathItemSchema.parse(ITEMS[2]))).toBe(true);
     expect(isTrivialCheck(MathItemSchema.parse(ITEMS[0]))).toBe(false);
+  });
+});
+
+describe("the form a problem asks its answer in (MU2)", { timeout: 180_000 }, () => {
+  const expression = (fields: Record<string, unknown>) => {
+    const item = MathItemSchema.parse({ type: "expression", variables: ["x"], solution: "Multiply out.", hints: [], difficulty: 1, ...fields });
+    if (item.type !== "expression") throw new Error("not an expression item");
+    return item;
+  };
+  const expand = { prompt: "Expand $(x + 1)^2$.", answer: "x^2 + 2x + 1", check: "expand((x + 1)**2)" };
+
+  it("is read from the item, and is none when it isn't one the checker knows", () => {
+    expect(expression({ ...expand, form: "expanded" }).form).toBe("expanded");
+    expect(expression(expand).form ?? null).toBeNull();
+    for (const form of ["tidy", "", 3, { a: 1 }, "__import__('os')"]) expect(expression({ ...expand, form }).form, String(form)).toBeNull();
+    expect(MATH_SYSTEM).toMatch(/"form" is for an expression problem whose point is the form of its answer/);
+  });
+
+  it("refuses an item whose own answer isn't in the form it asks for", async () => {
+    expect(await verifyItem(verifier, expression({ ...expand, form: "expanded" }))).toBeNull();
+    expect(await verifyItem(verifier, expression({ ...expand, answer: "(x + 1)^2", form: "expanded" }))).toMatch(/isn't expanded/);
+    expect(await verifyItem(verifier, expression({ ...expand, answer: "(x + 1)^2" }))).toBeNull();
+  });
+
+  it("marks an equal answer in another form wrong, and says why; without a form any equal answer is right", async () => {
+    const asked = expression({ ...expand, form: "expanded" });
+    expect(await gradeMathItem(verifier, asked, "x^2 + 2x + 1")).toMatchObject({ correct: true, score: 1 });
+    const unexpanded = await gradeMathItem(verifier, asked, "(x+1)^2");
+    expect(unexpanded).toMatchObject({ correct: false, score: 0, grader: "deterministic" });
+    expect(unexpanded.feedback).toMatch(/isn't expanded/);
+    expect(unexpanded.unreadable).toBeUndefined();
+    expect(await gradeMathItem(verifier, expression(expand), "(x+1)^2")).toMatchObject({ correct: true });
+    const factor = expression({ prompt: "Factor $x^2 - 5x + 6$.", answer: "(x - 2)(x - 3)", check: "factor(x**2 - 5*x + 6)", form: "factored" });
+    expect(await gradeMathItem(verifier, factor, "(x - 3)(x - 2)")).toMatchObject({ correct: true });
+    expect((await gradeMathItem(verifier, factor, "x^2 - 5x + 6")).feedback).toMatch(/isn't factored/);
+  });
+
+  it("reads an equation's solutions written one by one as the expected set", async () => {
+    const solve = expression({ prompt: "Solve $x^2 - 5x + 6 = 0$.", answer: "[2, 3]", check: "solve(x**2 - 5*x + 6, x)" });
+    for (const response of ["x = 2, x = 3", "x = 3 or x = 2", "x ∈ {2, 3}", "2, 3"]) expect(await gradeMathItem(verifier, solve, response), response).toMatchObject({ correct: true });
+    expect(await gradeMathItem(verifier, solve, "x = 2")).toMatchObject({ correct: false });
+    expect(await verifyItem(verifier, expression({ ...solve, answer: "x = 2, x = 3" }))).toBeNull();
   });
 });
 

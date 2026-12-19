@@ -173,6 +173,168 @@ describe("verifier (Python + SymPy under wasmtime)", { timeout: 180_000 }, () =>
     expect(bad.feedback).toMatch(/couldn't read/);
   });
 
+  it("reads the solutions of an equation written one by one as the set of their values (MU2)", async () => {
+    const g = (resp: string, exp: string, vars: string[] = ["x"]) => v.call<Grade>("om_grade", ["expression", resp, exp, vars, 1e-9, 1e-9]);
+    const check = (code: string, stated: string, vars: string[] = ["x"]) => v.call<Check>("om_check", ["expression", code, stated, vars, 1e-9, 1e-9]);
+    const written = ["x = 2, x = 3", "x = 3, x = 2", "x = 2 or x = 3", "x=2 and x=3", "x = 2; x = 3", "x ∈ {2, 3}", "x in {3, 2}", "x = 2, 3", "x = {2, 3}", "x_1 = 2, x_2 = 3", "x1 = 2, x2 = 3", "x = 2 ∨ x = 3", "x = 2,\nx = 3", "2, 3", "{2, 3}", "[3, 2]"];
+    // A worked example's or an item's stated answer, against the check that solves the equation.
+    for (const stated of written) expect(await check("solve(x**2 - 5*x + 6, x)", stated), stated).toMatchObject({ ok: true });
+    for (const stated of ["x = 2, x = 4", "x = 2 or x = 3 or x = 4", "x = 2, x = 3, x = 5"]) expect((await check("solve(x**2 - 5*x + 6, x)", stated)).reason, stated).toMatch(/!= computed/);
+    expect((await check("solve(x**2 - 5*x + 6, x)", "x = 2")).ok).toBe(false);
+    // A learner's answer, against an expected set however it was stated.
+    for (const expected of ["2, 3", "{2, 3}", "[2, 3]", "x = 2, x = 3", "x = 2 or x = 3"]) {
+      for (const resp of written) expect(await g(resp, expected), `${resp} for ${expected}`).toMatchObject({ correct: true });
+    }
+    expect(await g("x = 2, x = 3", "2, 3")).toMatchObject({ correct: true, parsed: "(2, 3)" });
+    expect(await g("x = 1/2 or x = -sqrt(2)", "-sqrt(2), 1/2")).toMatchObject({ correct: true });
+    // One solution of two, a wrong one, or one too many is wrong (and read: it is counted).
+    for (const resp of ["x = 2", "2", "x = 2, x = 4", "x = 2, x = 3, x = 4", "x = 2 or x = -3", "x ∈ {2}", "x ∈ {2, 3, 4}"]) {
+      const r = await g(resp, "2, 3");
+      expect(r, resp).toMatchObject({ correct: false });
+      expect(r.unreadable, resp).toBeUndefined();
+    }
+    // The same solution written twice is one solution: a double root, or a repeat.
+    expect(await g("x = 2, x = 2, x = 3", "2, 3")).toMatchObject({ correct: true });
+    expect(await g("x = 2, x = 2", "2")).toMatchObject({ correct: true });
+    expect(await check("solve(x**2 - 4*x + 4, x)", "x = 2 or x = 2")).toMatchObject({ ok: true });
+    // Several solutions where one value is expected is a wrong answer, not an unreadable one.
+    const several = await g("x = 2, x = 3", "2");
+    expect(several).toMatchObject({ correct: false });
+    expect(several.unreadable).toBeUndefined();
+    // A comma for a decimal point is still asked for again.
+    expect(await g("3,5", "7/2")).toMatchObject({ unreadable: true });
+    // One value named is still its right-hand side, and an ordered answer stays ordered where it was.
+    expect(await g("x = 5", "5")).toMatchObject({ correct: true });
+    expect(await g("[[2, 3]]", "[[2, 3]]")).toMatchObject({ correct: true });
+    expect(await g("[[3, 2]]", "[[2, 3]]")).toMatchObject({ correct: false });
+    // Values for different variables (a system) are not a set of solutions: read as before, not as {2, 3}.
+    for (const resp of ["x = 2, y = 3", "x = 2 and y = 3", "y = 3, x = 2"]) {
+      expect(await g(resp, "2, 3", ["x", "y"]), resp).toMatchObject({ correct: false, unreadable: true });
+      expect((await check("solve(x**2 - 5*x + 6, x)", resp)).ok, resp).toBe(false);
+    }
+    // Not an equation's solutions: the name again on the right, an inequality, a part with no value.
+    for (const resp of ["x = 2, x = x + 1", "x = 2, x > 3", "x = 2, x =", "x = 2 or", ", x = 2", "x = 2,, x = 3", "x == 2, x == 3"]) {
+      expect((await g(resp, "2, 3")).correct, resp).toBe(false);
+    }
+    // Hostile answers stay data: each part goes through the math-only parser, and long or nested ones are refused at once.
+    const hostile = [
+      "x = __import__('os').system('true'), x = 3",
+      "x = 2 or x = ().__class__.__mro__",
+      "x = eval('2'), x = 3",
+      "x ∈ {__import__('os')}",
+      "x = 2; import os",
+      "x = 2 or exec('1')",
+      `x ∈ ${"{".repeat(600)}2${"}".repeat(600)}`,
+      `x = ${"(".repeat(900)}2${")".repeat(900)}, x = 3`,
+      Array.from({ length: 150 }, (_, k) => `x=${k}`).join(","),
+      Array.from({ length: 21 }, (_, k) => `x = ${k % 2 ? 2 : 3}`).join(", "),
+      Array.from({ length: 5000 }, (_, k) => `x = ${k}`).join(" or "),
+      `x = 2${" ".repeat(5000)}, x = 3`,
+      `x = 2 ${"or ".repeat(600)}x = 3`,
+    ];
+    for (const text of hostile) {
+      const t0 = Date.now();
+      expect((await g(text, "2, 3")).correct, text.slice(0, 60)).toBe(false);
+      expect((await check("solve(x**2 - 5*x + 6, x)", text)).ok, text.slice(0, 60)).toBe(false);
+      expect(Date.now() - t0, text.slice(0, 60)).toBeLessThan(3000);
+    }
+  });
+
+  it("holds an answer to the form the problem asks for: expanded, factored or simplified (MU2)", async () => {
+    const g = (resp: string, exp: string, form: string | null, vars: string[] = ["x"]) => v.call<Grade>("om_grade", ["expression", resp, exp, vars, 1e-9, 1e-9, null, form]);
+    const check = (code: string, stated: string, form: string | null, vars: string[] = ["x"]) => v.call<Check>("om_check", ["expression", code, stated, vars, 1e-9, 1e-9, form]);
+    // Expand (x + 1)^2: equal isn't enough.
+    for (const resp of ["x^2 + 2x + 1", "1 + 2x + x^2", "x*x + 2*x + 1", "x² + 2x + 1", "x^2 + x + x + 1", "y = x^2 + 2x + 1"]) expect(await g(resp, "x^2 + 2x + 1", "expanded"), resp).toMatchObject({ correct: true });
+    for (const resp of ["(x+1)^2", "(x + 1)(x + 1)", "x(x + 2) + 1", "(x + 1)*x + x + 1"]) {
+      const r = await g(resp, "x^2 + 2x + 1", "expanded");
+      expect(r, resp).toMatchObject({ correct: false });
+      expect(r.feedback, resp).toMatch(/isn't expanded/);
+      expect(r.unreadable, resp).toBeUndefined();
+    }
+    // A wrong answer is wrong as before, whatever its form; an unreadable one is still asked for again.
+    expect(await g("x^2 + 1", "x^2 + 2x + 1", "expanded")).toMatchObject({ correct: false, feedback: null, parsed: "x**2 + 1" });
+    expect(await g("(x+2)^2", "x^2 + 2x + 1", "expanded")).toMatchObject({ correct: false, feedback: null });
+    expect(await g("x^2 + 2x + 1 +", "x^2 + 2x + 1", "expanded")).toMatchObject({ unreadable: true });
+    // With no form asked for, or one that isn't known, any equal answer is right, as before.
+    for (const form of [null, "", "tidy", "__import__('os')"]) expect(await g("(x+1)^2", "x^2 + 2x + 1", form), String(form)).toMatchObject({ correct: true });
+    expect(await v.call<Grade>("om_grade", ["expression", "(x+1)^2", "x^2 + 2x + 1", ["x"], 1e-9, 1e-9])).toMatchObject({ correct: true });
+    // Several variables, a fraction's parts, and numbers (which have no form to judge).
+    expect(await g("a^2 - b^2", "a^2 - b^2", "expanded", ["a", "b"])).toMatchObject({ correct: true });
+    expect(await g("(a - b)(a + b)", "a^2 - b^2", "expanded", ["a", "b"])).toMatchObject({ correct: false });
+    expect(await g("x/2 + 1/2", "(x + 1)/2", "expanded")).toMatchObject({ correct: true });
+    // A number before a bracket: the same as the sum once read, so told from the answer as written.
+    for (const resp of ["3x + 12", "12 + 3x", "3*x + 12", "y = 3x + 12"]) expect(await g(resp, "3x + 12", "expanded"), resp).toMatchObject({ correct: true });
+    for (const resp of ["3(x + 4)", "(x + 4)*3", "3(x + 4) + 0", "2(x + 4) + x + 4", "y = 3(x + 4)", "(6x + 24)/2"]) expect((await g(resp, "3x + 12", "expanded")).feedback, resp).toMatch(/isn't expanded/);
+    expect(await g("x^2 - 2x + 1", "x^2 - 2x + 1", "expanded")).toMatchObject({ correct: true });
+    expect(await g("x^2 - (2x - 1)", "x^2 - 2x + 1", "expanded")).toMatchObject({ correct: false });
+    expect(await v.call<Grade>("om_grade", ["numeric", "2*(3 + 4)", "14", [], 1e-9, 1e-9, null, "expanded"])).toMatchObject({ correct: true });
+
+    // Factor x^2 - 5x + 6.
+    for (const resp of ["(x - 2)(x - 3)", "(x-3)*(x-2)", "(2 - x)(3 - x)", "(3 - x)*(2 - x)", "-(2 - x)(x - 3)"]) expect(await g(resp, "(x - 2)(x - 3)", "factored"), resp).toMatchObject({ correct: true });
+    for (const resp of ["x^2 - 5x + 6", "x(x - 5) + 6", "x^2 - 2x - 3x + 6", "(x - 2)*x - 3(x - 2)"]) {
+      const r = await g(resp, "(x - 2)(x - 3)", "factored");
+      expect(r, resp).toMatchObject({ correct: false });
+      expect(r.feedback, resp).toMatch(/isn't factored/);
+    }
+    // Fully: a factor that factors again, or a number left in a bracket, isn't.
+    for (const resp of ["x(x - 1)(x + 1)", "(x + 1)*x*(x - 1)", "x(1 - x)(-1 - x)"]) expect(await g(resp, "x(x - 1)(x + 1)", "factored"), resp).toMatchObject({ correct: true });
+    for (const resp of ["x(x^2 - 1)", "(x^2 - x)(x + 1)", "x^3 - x"]) expect(await g(resp, "x(x - 1)(x + 1)", "factored"), resp).toMatchObject({ correct: false });
+    expect(await g("2(x + 2)", "2(x + 2)", "factored")).toMatchObject({ correct: true });
+    expect(await g("2x + 4", "2(x + 2)", "factored")).toMatchObject({ correct: false });
+    expect(await g("(2x + 2)(x + 2)", "2(x + 1)(x + 2)", "factored")).toMatchObject({ correct: false });
+    for (const resp of ["2(x + 1)(x + 2)", "(x + 2)*2*(x + 1)", "2(x + 1)^(1 + 0)(x + 2)"]) expect(await g(resp, "2(x + 1)(x + 2)", "factored"), resp).toMatchObject({ correct: true });
+    expect(await g("6(2x + 3)", "6(2x + 3)", "factored")).toMatchObject({ correct: true });
+    for (const resp of ["12x + 18", "2(6x + 9)", "3(4x + 6)", "(12x + 18)"]) expect(await g(resp, "6(2x + 3)", "factored"), resp).toMatchObject({ correct: false });
+    // A square, a factor that doesn't factor over the rationals, fractions in a factor, several variables.
+    expect(await g("(x + 1)^2", "(x + 1)^2", "factored")).toMatchObject({ correct: true });
+    expect(await g("(x + 1)(x + 1)", "(x + 1)^2", "factored")).toMatchObject({ correct: true });
+    expect(await g("(x^2 + 1)(x - 1)", "(x^2 + 1)(x - 1)", "factored")).toMatchObject({ correct: true });
+    expect(await g("(x - 1/2)(x + 3)", "(x - 1/2)(x + 3)", "factored")).toMatchObject({ correct: true });
+    expect(await g("(2x - 1)(x + 3)/2", "(x - 1/2)(x + 3)", "factored")).toMatchObject({ correct: true });
+    expect(await g("(a - b)(a + b)", "(a - b)(a + b)", "factored", ["a", "b"])).toMatchObject({ correct: true });
+    expect(await g("a^2 - b^2", "(a - b)(a + b)", "factored", ["a", "b"])).toMatchObject({ correct: false });
+    expect(await g("3x(x + 2)", "3x(x + 2)", "factored")).toMatchObject({ correct: true });
+    expect(await g("x(3x + 6)", "3x(x + 2)", "factored")).toMatchObject({ correct: false });
+
+    // Simplify (x^2 - 1)/(x - 1): the problem's own expression isn't its answer.
+    for (const resp of ["x + 1", "1 + x", "(2x + 2)/2"]) expect(await g(resp, "x + 1", "simplified"), resp).toMatchObject({ correct: true });
+    for (const resp of ["(x^2 - 1)/(x - 1)", "(x^2 + 2x + 1)/(x + 1)", "(x^3 + 1)/(x^2 - x + 1)"]) {
+      const r = await g(resp, "x + 1", "simplified");
+      expect(r, resp).toMatchObject({ correct: false });
+      expect(r.feedback, resp).toMatch(/isn't simplified/);
+    }
+    expect(await g("sin(x)^2 + cos(x)^2", "1", "simplified")).toMatchObject({ correct: false });
+    expect(await g("1", "1", "simplified")).toMatchObject({ correct: true });
+    expect(await g("sin(x)/cos(x)", "tan(x)", "simplified")).toMatchObject({ correct: false });
+    // A simplified answer written the other usual way (multiplied out, or factored) is still simplified.
+    expect(await g("x^2 + 2x + 1", "(x + 1)^2", "simplified")).toMatchObject({ correct: true });
+    expect(await g("(x + 1)^2", "x^2 + 2x + 1", "simplified")).toMatchObject({ correct: true });
+    expect(await g("x^2 + x", "x(x + 1)", "simplified")).toMatchObject({ correct: true });
+    expect(await g("(x + 1)/(x - 1)", "(x + 1)/(x - 1)", "simplified")).toMatchObject({ correct: true });
+
+    // A written item: its stated answer must be equal and in the form it asks for, or it is refused.
+    expect(await check("expand((x + 1)**2)", "x^2 + 2x + 1", "expanded")).toMatchObject({ ok: true });
+    expect((await check("expand((x + 1)**2)", "(x + 1)^2", "expanded")).reason).toMatch(/isn't expanded/);
+    expect(await check("factor(x**2 - 5*x + 6)", "(x - 2)(x - 3)", "factored")).toMatchObject({ ok: true });
+    expect((await check("factor(x**2 - 5*x + 6)", "x^2 - 5x + 6", "factored")).reason).toMatch(/isn't factored/);
+    expect(await check("simplify((x**2 - 1)/(x - 1))", "x + 1", "simplified")).toMatchObject({ ok: true });
+    expect(await check("expand(3*(x + 4))", "3x + 12", "expanded")).toMatchObject({ ok: true });
+    expect((await check("expand(3*(x + 4))", "3(x + 4)", "expanded")).reason).toMatch(/isn't expanded/);
+    expect(await check("factor(2*x + 4)", "2(x + 2)", "factored")).toMatchObject({ ok: true });
+    expect((await check("factor(2*x + 4)", "2x + 4", "factored")).reason).toMatch(/isn't factored/);
+    expect((await check("expand((x + 1)**2)", "x^2 + 2x + 2", "expanded")).reason).toMatch(/!= computed/);
+    expect(await check("expand((x + 1)**2)", "(x + 1)^2", null)).toMatchObject({ ok: true });
+    // An answer held to a form is read by the same math-only parser, the second (unevaluated) read too.
+    for (const hostile of ["__import__('os').getcwd()", "(x+1)^2 if True else __import__('os')", "expand('__import__(\"os\")')", "().__class__.__mro__", "x^2 + 2x + 1; import os"]) {
+      for (const form of ["expanded", "factored", "simplified"]) expect(await g(hostile, "x^2 + 2x + 1", form), hostile).toMatchObject({ correct: false, unreadable: true });
+    }
+    // A form is a word from a short list, never read as math or code.
+    for (const form of ["expand", "EXPANDED", "expanded; import os", "sp.expand", ["expanded"], { expanded: true }, 1]) {
+      expect(await v.call<Grade>("om_grade", ["expression", "(x+1)^2", "x^2 + 2x + 1", ["x"], 1e-9, 1e-9, null, form]), JSON.stringify(form)).toMatchObject({ correct: true });
+      expect(await v.call<Check>("om_check", ["expression", "expand((x + 1)**2)", "(x + 1)^2", ["x"], 1e-9, 1e-9, form]), JSON.stringify(form)).toMatchObject({ ok: true });
+    }
+  });
+
   it("runs learner code against tests", async () => {
     const tests = "assert add(1, 2) == 3\nassert add(-1, 1) == 0\nassert add(2, 2) == 4";
     expect(await v.call<Run>("om_run_code", ["def add(a, b):\n    return a + b", tests])).toMatchObject({ passed: 3, total: 3 });

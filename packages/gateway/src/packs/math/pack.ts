@@ -46,6 +46,12 @@ export async function verifyMathChoice<I extends ProvableChoice>(verifier: Verif
   return { item: shuffleChoice({ ...item, values: null, check: null }) };
 }
 
+/** The form an item's answer must be in ("Expand …" asks for the expanded one), or null when any equal answer is right. */
+function answerForm(item: MathItem): string | null {
+  if (item.type !== "expression") return null;
+  return item.form ?? null;
+}
+
 /** Prove a generated item correct with SymPy / by running its reference solution. */
 export async function verifyItem(verifier: Verifier, item: Exclude<MathItem, MathChoiceItem>): Promise<string | null> {
   if (item.type === "code") {
@@ -66,6 +72,7 @@ export async function verifyItem(verifier: Verifier, item: Exclude<MathItem, Mat
     item.type === "expression" ? item.variables : [],
     rel,
     EXACT,
+    answerForm(item),
   ]);
   return r.ok ? null : (r.reason ?? "answer and check disagree");
 }
@@ -183,6 +190,7 @@ export async function gradeMathItem(verifier: Verifier, item: MathItem, response
     1e-9,
     // Run only for an answer with a unit (MU1), within the same default timeout as when the item was proved.
     item.check,
+    answerForm(item),
   ]);
   if (r.feedback) return { correct: false, score: 0, feedback: r.feedback, grader: "deterministic", ...(r.unreadable ? { unreadable: true } : {}) };
   return {
