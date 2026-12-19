@@ -74,9 +74,18 @@ function adaptMessage(value: unknown): unknown {
   return { ...without(value, ["from", "to", "source", "target", "label", "text", "kind", "type", "style"]), over: asList(value["over"]) ?? [] };
 }
 
+/**
+ * Sets a key of an object being built from a spec. `__proto__` is never a key of the format, and written with `=`
+ * it would not be a key at all: it would change what the object inherits from.
+ */
+function put(bag: Bag, key: string, value: unknown): void {
+  if (key === "__proto__") return;
+  bag[key] = value;
+}
+
 function without(bag: Bag, keys: readonly string[]): Bag {
   const out: Bag = {};
-  for (const [key, value] of Object.entries(bag)) if (!keys.includes(key)) out[key] = value;
+  for (const [key, value] of Object.entries(bag)) if (!keys.includes(key)) put(out, key, value);
   return out;
 }
 
@@ -317,10 +326,10 @@ const CUT_LONG: readonly string[] = ["solidFigure"];
 function renameKeys(bag: Bag, spellings: Readonly<Record<string, string>>): Bag {
   const out: Bag = {};
   // The format's own key wins over another spelling of it, as it does in the reader.
-  for (const [key, value] of Object.entries(bag)) if (spellings[key] === undefined) out[key] = value;
+  for (const [key, value] of Object.entries(bag)) if (!Object.hasOwn(spellings, key)) put(out, key, value);
   for (const [key, value] of Object.entries(bag)) {
-    const now = spellings[key];
-    if (now !== undefined && out[now] === undefined) out[now] = value;
+    const now = Object.hasOwn(spellings, key) ? spellings[key] : undefined;
+    if (now !== undefined && out[now] === undefined) put(out, now, value);
   }
   return out;
 }
@@ -496,11 +505,12 @@ class Fitter {
     let count = 0;
     for (const [key, entry] of Object.entries(value)) {
       if (entry === undefined || count >= most) continue;
-      const property = properties[key] ?? (isObject(additional) ? additional : undefined);
+      const own = Object.hasOwn(properties, key) ? properties[key] : undefined;
+      const property = own ?? (isObject(additional) ? additional : undefined);
       if (property === undefined) continue;
       count += 1;
       const fitted = this.fit(entry, property, where);
-      if (fitted !== DROP) out[key] = fitted;
+      if (fitted !== DROP) put(out, key, fitted);
     }
     if (required.some((key) => out[key] === undefined)) return DROP;
     return out;

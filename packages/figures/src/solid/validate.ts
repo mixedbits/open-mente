@@ -17,10 +17,11 @@ import {
   SOLID_SHAPE_OPTIONS,
   SOLID_SHAPES,
   VECTOR_DIRECTION_ALIASES,
+  VECTOR_DIRECTIONS,
   VIEW_ALIASES,
 } from "../format.ts";
 import { LIMITS } from "../limits.ts";
-import { type Bag, isBag, listOf, textOf, titlesOf, wordOf } from "../read.ts";
+import { type Bag, isBag, listOf, table, textOf, titlesOf, wordOf } from "../read.ts";
 import { quoted, type Report } from "../report.ts";
 import type { Pt } from "../svg.ts";
 import { FLOW_NAMES, type FlowName } from "../theme.ts";
@@ -417,12 +418,12 @@ function readDraft(raw: unknown, where: string, view: ViewName, out: Report): Dr
   return { where, raw, id: readId(raw["id"]), maker, material, look, label: readLabel(raw["label"], LIMITS.label), note: readLabel(raw["note"], LIMITS.note) };
 }
 
-const AXIS_FRAMES: Record<string, Frame> = {
+const AXIS_FRAMES: Readonly<Record<string, Frame>> = table({
   z: WORLD,
   // A solid's up laid along x or y; its floor plan then stands upright, seen from the front or the side.
   x: { origin: ORIGIN, ex: Y_AXIS, ey: Z_AXIS, ez: X_AXIS },
   y: { origin: ORIGIN, ex: X_AXIS, ey: Z_AXIS, ez: Y_AXIS },
-};
+});
 
 /** The gap left between a solid and the one it is placed beside, as a part of the narrower of the two. */
 const BESIDE_GAP = 0.15;
@@ -668,7 +669,7 @@ function readMarks<T>(value: unknown, where: string, out: Report, read: (raw: Ba
   return marks;
 }
 
-const DIRECTIONS: Record<string, Vec3> = { up: Z_AXIS, down: vec(0, 0, -1), x: X_AXIS, y: Y_AXIS, z: Z_AXIS };
+const DIRECTIONS: Readonly<Record<string, Vec3>> = table({ up: Z_AXIS, down: vec(0, 0, -1), x: X_AXIS, y: Y_AXIS, z: Z_AXIS });
 
 function readColour(value: unknown, where: string, out: Report): FlowName | undefined {
   if (value === undefined) return undefined;
@@ -704,7 +705,7 @@ function readDirection(value: unknown, from: Solid | undefined, where: string, o
   if (word === "uphill") direction = frame.ey;
   if (word === "downhill") direction = scale(frame.ey, -1);
   if (!direction) {
-    out.warn(where, "must be [x, y, z] or one of: up, down, x, y, z, -x, -y, -z, normal, uphill, downhill");
+    out.warn(where, `must be [x, y, z] or one of: ${VECTOR_DIRECTIONS.join(", ")}`);
     return undefined;
   }
   return negative ? scale(direction, -1) : direction;

@@ -57,3 +57,11 @@ export function titlesOf(bag: Bag): { title: string; subtitle: string; caption: 
   };
 }
 
+
+/**
+ * A table to look a spec's own words up in. It inherits nothing, so a word that every object happens to have
+ * ("constructor", "toString") is not in it unless it was put there.
+ */
+export function table<T>(entries: Record<string, T>): Readonly<Record<string, T>> {
+  return Object.freeze(Object.assign(Object.create(null) as Record<string, T>, entries));
+}

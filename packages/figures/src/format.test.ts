@@ -659,6 +659,73 @@ describe("the spellings from before the format was fixed", () => {
   });
 });
 
+describe("words every object happens to have", () => {
+  // "constructor" and its like are keys of every JavaScript object: none is a key, a name or another spelling.
+  const inherited = ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__", "prototype", "__defineGetter__"];
+
+  it("are not names of any closed list: each is turned down like any other word", () => {
+    for (const word of inherited) {
+      const specs: Bag[] = [
+        { type: "architecture", direction: word, nodes: [{ id: "a", kind: word, color: word }, { id: "b", label: word }], edges: [{ from: "a", to: "b", kind: word, arrows: word }] },
+        { type: "flow", nodes: [{ id: "a", kind: word }] },
+        { type: "state", nodes: [{ id: "a", kind: word }] },
+        { type: "sequence", participants: [{ id: "a", kind: word }, { id: "b", label: word }], messages: [{ from: "a", to: "b", kind: word }] },
+        { type: "figure", labels: word, parts: [{ id: "p", rect: [10, 10, 30, 30], material: word, shade: word, texture: word }], flows: [{ path: [[0, 0], [40, 40]], color: word }], steps: [{ set: { p: word } }] },
+        { type: "solid", view: word, solids: [{ id: "s", sphere: 1, material: word, cut: word, axis: word }], vectors: [{ from: "s", dir: word, color: word }], dims: [{ of: "s", measure: word }], lines: [{ from: `s.${word}`, to: "s.top" }], steps: [{ view: word }] },
+      ];
+      for (const spec of specs) {
+        const result = renderFigure(spec);
+        expect(result.ok, `${String(spec["type"])} ${word}`).toBe(true);
+        if (!result.ok) continue;
+        expect(result.svg).not.toMatch(/undefined|NaN|\[object|function/);
+        expect(result.warnings.length, `${String(spec["type"])} ${word}`).toBeGreaterThan(0);
+        const normalised = normalise(spec);
+        expect(normalised.ok && checkSpec(normalised.spec), `${String(spec["type"])} ${word}`).toEqual([]);
+        expect(JSON.stringify(normalised)).not.toContain("function");
+      }
+    }
+  });
+
+  it("are not a figure's type", () => {
+    for (const word of inherited) expect(renderFigure({ type: word, nodes: [{ id: "a" }] }).ok, word).toBe(false);
+  });
+
+  it("are not keys of any object, nor other spellings of one", () => {
+    for (const word of inherited) {
+      const withKey = (bag: Bag): Bag => JSON.parse(JSON.stringify(bag).replace(/\}$/, `,"${word}":1}`)) as Bag;
+      const specs: Bag[] = [
+        withKey({ type: "flow", nodes: [withKey({ id: "a" })], edges: [withKey({ from: "a", to: "a" })] }),
+        withKey({ type: "figure", parts: [withKey({ rect: [10, 10, 30, 30], repeat: withKey({ along: [[0, 0], [9, 9]], count: 2 }) })] }),
+        withKey({ type: "solid", solids: [JSON.parse(`{"${word}":1,"box":[1,1,1]}`) as Bag, withKey({ sphere: 1, at: [3, 0, 0] })] }),
+        withKey({ type: "bar", x: ["a"], series: [withKey({ label: "s", values: [1] })], steps: [withKey({ caption: "c" })] }),
+      ];
+      for (const spec of specs) {
+        const result = renderFigure(spec);
+        expect(result.ok, word).toBe(true);
+        const count = JSON.stringify(spec).split(`"${word}":1`).length - 1;
+        const unknown = result.warnings.filter((warning) => warning.includes(`unknown key "${word}"`));
+        expect(unknown, `${String(spec["type"])} ${word}`).toHaveLength(count);
+        const normalised = normalise(spec);
+        expect(normalised.ok && JSON.stringify(normalised.spec).includes(word), word).toBe(false);
+        // A solid whose first key is such a word is still the solid its shape says.
+        if (spec["type"] === "solid" && normalised.ok) expect(normalised.spec["solids"]).toHaveLength(2);
+      }
+    }
+    expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+  });
+
+  it("as an id in a step do not change what an object of the result inherits from", () => {
+    const step = JSON.parse('{"move":{"__proto__":[1,2],"a":[3,4]},"turn":{"__proto__":4,"constructor":5}}') as Bag;
+    const normalised = normalise({ type: "figure", parts: [{ id: "a", rect: [1, 1, 10, 10] }], steps: [step] });
+    expect(normalised.ok).toBe(true);
+    if (!normalised.ok) return;
+    const written = (normalised.spec["steps"] as Bag[])[0]!;
+    expect(Object.getPrototypeOf(written["move"])).toBe(Object.prototype);
+    expect(Object.keys(written["move"] as Bag)).toEqual(["a"]);
+    expect(checkSpec(normalised.spec)).toEqual([]);
+  });
+});
+
 describe("angles", () => {
   it("are anticlockwise wherever a spec gives one: a part's turn as drawn and as a step turns it", () => {
     // A bar lying to the right of its middle, turned a quarter: its far end goes up the page.

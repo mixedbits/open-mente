@@ -1,4 +1,5 @@
 import { MATERIAL_NAMES, SHADE_NAMES, TEXTURE_NAMES } from "./figure/materials.ts";
+import { table } from "./read.ts";
 import { CUT_NAMES, VIEW_NAMES } from "./solid/types.ts";
 import { FLOW_NAMES } from "./theme.ts";
 
@@ -34,7 +35,7 @@ export interface ObjectFormat {
 }
 
 function object(keys: readonly string[], aliases: Record<string, string> = {}, renamed: Record<string, string> = {}, otherForms: readonly string[] = []): ObjectFormat {
-  return { keys, aliases, renamed, otherForms };
+  return { keys, aliases: table(aliases), renamed: table(renamed), otherForms };
 }
 
 /** What every kind of figure may carry, whatever its type. */
@@ -47,7 +48,7 @@ const MOTION = ["steps", "animate"] as const;
 
 export const PART_SHAPES = ["blob", "poly", "path", "ellipse", "rect", "capsule", "ring", "sector", "band", "tube", "tree", "link"] as const;
 export type PartShape = (typeof PART_SHAPES)[number];
-export const PART_SHAPE_ALIASES: Readonly<Record<string, PartShape>> = { circle: "ellipse", polygon: "poly" };
+export const PART_SHAPE_ALIASES: Readonly<Record<string, PartShape>> = table({ circle: "ellipse", polygon: "poly" });
 /** The keys that go with each shape of a part, besides the ones every part may have. */
 export const PART_SHAPE_OPTIONS: Readonly<Record<PartShape, readonly string[]>> = {
   blob: [],
@@ -95,7 +96,7 @@ export const NOT_REPEATED: readonly PartShape[] = ["tree", "tube", "link"];
 
 export const SOLID_SHAPES = ["box", "sphere", "hemisphere", "cylinder", "cone", "frustum", "prism", "pyramid", "wedge", "plane", "extrude", "revolve"] as const;
 export type SolidShape = (typeof SOLID_SHAPES)[number];
-export const SOLID_SHAPE_ALIASES: Readonly<Record<string, SolidShape>> = { cuboid: "box", cube: "box", ball: "sphere", dome: "hemisphere", ramp: "wedge", quad: "plane", lathe: "revolve" };
+export const SOLID_SHAPE_ALIASES: Readonly<Record<string, SolidShape>> = table({ cuboid: "box", cube: "box", ball: "sphere", dome: "hemisphere", ramp: "wedge", quad: "plane", lathe: "revolve" });
 /** The keys only some solids have, besides the ones every solid may have. */
 export const SOLID_SHAPE_OPTIONS: Readonly<Record<SolidShape, readonly string[]>> = {
   box: [],
@@ -162,7 +163,7 @@ export const SOLID_COMMON: readonly string[] = EVERY_SOLID;
 export const GRAPH_TYPES = ["architecture", "state", "flow"] as const;
 export const CHART_TYPES = ["bar", "line", "area", "scatter", "pie", "donut", "histogram", "plot"] as const;
 export const ALL_TYPES = [...GRAPH_TYPES, "sequence", ...CHART_TYPES, "figure", "solid"] as const;
-export const TYPE_ALIASES: Readonly<Record<string, string>> = {
+export const TYPE_ALIASES: Readonly<Record<string, string>> = table({
   system: "architecture",
   systemdesign: "architecture",
   statemachine: "state",
@@ -178,7 +179,7 @@ export const TYPE_ALIASES: Readonly<Record<string, string>> = {
   "3d": "solid",
   solids: "solid",
   scene3d: "solid",
-};
+});
 
 /** What an architecture node or a sequence's participant is; each has its own icon and tint. */
 export const ROLE_KINDS = [
@@ -186,7 +187,7 @@ export const ROLE_KINDS = [
   "database", "storage", "search", "auth", "external", "monitor", "mail", "scheduler", "model", "file",
 ] as const;
 export const FLOW_KINDS = ["start", "end", "decision", "io", "step"] as const;
-export const FLOW_KIND_ALIASES: Readonly<Record<string, string>> = {
+export const FLOW_KIND_ALIASES: Readonly<Record<string, string>> = table({
   terminal: "end",
   stop: "end",
   condition: "decision",
@@ -196,25 +197,25 @@ export const FLOW_KIND_ALIASES: Readonly<Record<string, string>> = {
   data: "io",
   process: "step",
   action: "step",
-};
+});
 export const STATE_KINDS = ["state", "initial", "final"] as const;
-export const STATE_KIND_ALIASES: Readonly<Record<string, string>> = { start: "initial", end: "final" };
+export const STATE_KIND_ALIASES: Readonly<Record<string, string>> = table({ start: "initial", end: "final" });
 
 export const DIRECTIONS = ["right", "down"] as const;
-export const DIRECTION_ALIASES: Readonly<Record<string, string>> = { lr: "right", horizontal: "right", leftright: "right", tb: "down", td: "down", vertical: "down", topbottom: "down" };
+export const DIRECTION_ALIASES: Readonly<Record<string, string>> = table({ lr: "right", horizontal: "right", leftright: "right", tb: "down", td: "down", vertical: "down", topbottom: "down" });
 export const ARROWS = ["end", "both", "none"] as const;
 export const EDGE_KINDS = ["sync", "async", "data"] as const;
-export const EDGE_KIND_ALIASES: Readonly<Record<string, string>> = { dashed: "async", event: "async", asynchronous: "async", dotted: "data" };
+export const EDGE_KIND_ALIASES: Readonly<Record<string, string>> = table({ dashed: "async", event: "async", asynchronous: "async", dotted: "data" });
 export const MESSAGE_KINDS = ["sync", "reply", "async"] as const;
-export const MESSAGE_KIND_ALIASES: Readonly<Record<string, string>> = { return: "reply", response: "reply", dashed: "reply", event: "async" };
+export const MESSAGE_KIND_ALIASES: Readonly<Record<string, string>> = table({ return: "reply", response: "reply", dashed: "reply", event: "async" });
 
 /** The tints a node or a group of a diagram may ask for. */
 export const NODE_COLORS = ["red", "orange", "yellow", "green", "teal", "cyan", "blue", "indigo", "purple", "pink", "grey"] as const;
-export const NODE_COLOR_ALIASES: Readonly<Record<string, string>> = { rose: "red", amber: "yellow", violet: "purple", slate: "grey", gray: "grey" };
+export const NODE_COLOR_ALIASES: Readonly<Record<string, string>> = table({ rose: "red", amber: "yellow", violet: "purple", slate: "grey", gray: "grey" });
 
 export const MATERIALS: readonly string[] = MATERIAL_NAMES;
 /** Other words for a material: what a spec is likely to write for something the list has under another name. */
-export const MATERIAL_ALIASES: Readonly<Record<string, string>> = {
+export const MATERIAL_ALIASES: Readonly<Record<string, string>> = table({
   stone: "rock",
   granite: "bedrock",
   concrete: "bedrock",
@@ -243,10 +244,10 @@ export const MATERIAL_ALIASES: Readonly<Record<string, string>> = {
   gold: "yellow",
   amber: "yellow",
   rose: "pink",
-};
+});
 /** The colours of a flow, of a vector and of any other mark that is a line. */
 export const LINE_COLORS: readonly string[] = FLOW_NAMES;
-export const LINE_COLOR_ALIASES: Readonly<Record<string, string>> = {
+export const LINE_COLOR_ALIASES: Readonly<Record<string, string>> = table({
   gray: "grey",
   black: "dark",
   violet: "purple",
@@ -255,7 +256,7 @@ export const LINE_COLOR_ALIASES: Readonly<Record<string, string>> = {
   amber: "yellow",
   pink: "red",
   rose: "red",
-};
+});
 export const SHADES: readonly string[] = SHADE_NAMES;
 export const TEXTURES: readonly string[] = TEXTURE_NAMES;
 export const LABEL_SIDES = ["both", "left", "right"] as const;
@@ -263,14 +264,14 @@ export const LABEL_SIDES = ["both", "left", "right"] as const;
 export const LINK_SIDES = ["left", "right", "top", "bottom"] as const;
 
 export const VIEWS_NAMED: readonly string[] = VIEW_NAMES;
-export const VIEW_ALIASES: Readonly<Record<string, string>> = { isometric: "iso", "3d": "iso", default: "iso", plan: "top", elevation: "front" };
+export const VIEW_ALIASES: Readonly<Record<string, string>> = table({ isometric: "iso", "3d": "iso", default: "iso", plan: "top", elevation: "front" });
 export const CUTS: readonly string[] = CUT_NAMES;
 export const AXES = ["x", "y", "z"] as const;
 export const MEASURES = ["r", "d", "h", "w", "l"] as const;
-export const MEASURE_ALIASES: Readonly<Record<string, string>> = { radius: "r", diameter: "d", height: "h", width: "w", length: "l", depth: "l" };
+export const MEASURE_ALIASES: Readonly<Record<string, string>> = table({ radius: "r", diameter: "d", height: "h", width: "w", length: "l", depth: "l" });
 /** The directions a vector may name instead of giving `[x, y, z]`. */
 export const VECTOR_DIRECTIONS = ["up", "down", "x", "y", "z", "-x", "-y", "-z", "normal", "-normal", "uphill", "downhill"] as const;
-export const VECTOR_DIRECTION_ALIASES: Readonly<Record<string, string>> = { "-up": "down", "-down": "up", "-uphill": "downhill", "-downhill": "uphill" };
+export const VECTOR_DIRECTION_ALIASES: Readonly<Record<string, string>> = table({ "-up": "down", "-down": "up", "-uphill": "downhill", "-downhill": "uphill" });
 /** The places on a solid a point may name after a dot, besides three signs: `"box.top"`. */
 export const SOLID_PLACES = ["top", "bottom"] as const;
-export const SOLID_PLACE_ALIASES: Readonly<Record<string, string>> = { apex: "top", base: "bottom", centre: "000", center: "000" };
+export const SOLID_PLACE_ALIASES: Readonly<Record<string, string>> = table({ apex: "top", base: "bottom", centre: "000", center: "000" });

@@ -3,6 +3,7 @@ import type { IconName } from "./icons.ts";
 import { type LineMark, mark, markLine, markRing } from "./motion/marks.ts";
 import { type Box, type Hop, layoutLayered, type LayeredOutput } from "./layered.ts";
 import { arrowHead, caption, captionWidth, cardFace, chip, CHIP, chipWidth, heading, icon, openFigure, textAt } from "./paint.ts";
+import { table } from "./read.ts";
 import { quoted, type Report } from "./report.ts";
 import type { GraphEdge, GraphNode, GraphSpec } from "./spec.ts";
 import { n, type Pt, roundedPath, roundedRect } from "./svg.ts";
@@ -20,7 +21,7 @@ interface Role {
   hue: HueName;
 }
 
-const ROLES: Record<string, Role> = {
+const ROLES: Readonly<Record<string, Role>> = table({
   service: { icon: "server", hue: "blue" },
   api: { icon: "code", hue: "blue" },
   database: { icon: "database", hue: "green" },
@@ -43,10 +44,10 @@ const ROLES: Record<string, Role> = {
   file: { icon: "file", hue: "slate" },
   scheduler: { icon: "clock", hue: "amber" },
   model: { icon: "spark", hue: "violet" },
-};
+});
 
 /** Other words a spec may use for a role, or that give one away in a label. */
-export const ROLE_WORDS: Readonly<Record<string, string>> = {
+export const ROLE_WORDS: Readonly<Record<string, string>> = table({
   server: "service",
   microservice: "service",
   backend: "service",
@@ -123,7 +124,7 @@ export const ROLE_WORDS: Readonly<Record<string, string>> = {
   ml: "model",
   ai: "model",
   llm: "model",
-};
+});
 
 /** Whether `kind` names a role: one of the format's list, or another word read as one. */
 export function isRoleKind(kind: string): boolean {
