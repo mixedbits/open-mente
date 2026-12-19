@@ -20,17 +20,9 @@ const ModelRefString = z.string().refine((s) => parseModelRef(s) !== null, {
   message: 'expected "provider/model"',
 });
 
-/** A key command's argv: the program, then its arguments, run without a shell (D154). */
-export const KeyCommandSchema = z.array(z.string().min(1).max(1000).refine((word) => !word.includes("\0"), "No NUL characters.")).min(1).max(32);
-
-/**
- * Where a provider's API key comes from, like OpenClaw's secret references: the credentials file (`store`), an
- * environment variable, or what a command prints (D154).
- */
 export const SecretRefSchema = z.union([
   z.strictObject({ source: z.literal("env"), id: z.string().min(1) }),
   z.strictObject({ source: z.literal("store") }),
-  z.strictObject({ source: z.literal("command"), command: KeyCommandSchema }),
 ]);
 export type SecretRef = z.infer<typeof SecretRefSchema>;
 

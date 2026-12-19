@@ -1,9 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { TEST_MESSAGE } from "../usage/estimate.ts";
-import { ConfigError, ConfigSchema, KeyCommandSchema, loadConfig, openmenteHome, ROLES, saveConfig, type Config, type SecretRef } from "../config.ts";
-import { forgetApiKey, LOCAL_KEY, readSecret, resolveApiKey, storeApiKey } from "../models/credentials.ts";
-import { KeyCommandError } from "../models/key-command.ts";
+import { ConfigError, ConfigSchema, loadConfig, openmenteHome, ROLES, saveConfig, type Config } from "../config.ts";
+import { LOCAL_KEY, resolveApiKey, storeApiKey } from "../models/credentials.ts";
 import { detectExistingAccess } from "../models/detect.ts";
 import { DiscoveryError, listModels } from "../models/discovery.ts";
 import { BUILT_IN_PROVIDERS, isKeepAlive, resolveProvider, type ProviderInfo } from "../models/providers.ts";
@@ -22,18 +21,9 @@ export interface SetupDeps {
   onModelsChanged?: () => void;
 }
 
-/** Where a key comes from instead of a saved one (D154): an environment variable, or a command run without a shell. */
-const KeySourceSchema = z.discriminatedUnion("source", [
-  z.strictObject({ source: z.literal("env"), id: z.string().max(200).regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "An environment variable's name: letters, digits and _.") }),
-  z.strictObject({ source: z.literal("command"), command: KeyCommandSchema }),
-]);
-type KeySource = z.infer<typeof KeySourceSchema>;
-
 const ConnectionSchema = z.strictObject({
   provider: z.string().max(MAX_PROVIDER_ID).regex(PROVIDER_ID),
   apiKey: z.string().trim().min(1).max(500).optional(),
-  /** The key from an environment variable or a command, not one typed: never with `apiKey`. */
-  keySource: KeySourceSchema.optional(),
   baseUrl: z.url({ protocol: /^https?$/ }).optional(),
   /** Ollama's keep_alive; empty: none is sent (Ollama's own setting). */
   keepAlive: z
@@ -47,17 +37,10 @@ const ConnectionSchema = z.strictObject({
 });
 type Connection = z.infer<typeof ConnectionSchema>;
 
-/** A key typed, or a source to read it from: not both. */
-const oneKey = (conn: Connection) => !(conn.apiKey && conn.keySource);
-const ONE_KEY = { message: "Give an API key or where to read it from, not both.", path: ["keySource"] };
-
 const TestSchema = ConnectionSchema.extend({ model: z.string().min(1).max(200) });
 const SaveSchema = TestSchema.extend({
   fallbacks: z.array(z.string().refine((s) => parseModelRef(s) !== null)).max(5).optional(),
 });
-const ListSchema = ConnectionSchema.refine(oneKey, ONE_KEY);
-const CheckedTestSchema = TestSchema.refine(oneKey, ONE_KEY);
-const CheckedSaveSchema = SaveSchema.refine(oneKey, ONE_KEY);
 
 /** Turn raw provider errors into something a non-developer can act on. */
 export function friendlyModelError(message: string, providerLabel: string): string {
@@ -129,12 +112,7 @@ function providerFor(conn: Connection, config: Config): ProviderInfo {
   return provider;
 }
 
-/**
- * The key a connection names: typed, read from the source given, or the one kept. `fresh`: a command given is run again
- * rather than its key from before used (Connect, so a key changed in a password manager is read again).
- */
-async function keyFor(conn: Connection, provider: ProviderInfo, config: Config, home: string, fresh = false): Promise<string> {
-  if (conn.keySource) return keyFromSource(conn.keySource, provider, home, fresh);
+async function keyFor(conn: Connection, provider: ProviderInfo, config: Config, home: string): Promise<string> {
   if (conn.apiKey && SUBSCRIPTION_TOKEN.test(conn.apiKey)) {
     throw new HttpError(
       400,
@@ -145,20 +123,6 @@ async function keyFor(conn: Connection, provider: ProviderInfo, config: Config, 
   const key = conn.apiKey ?? (await resolveApiKey(provider, config, home));
   if (!key) throw new HttpError(400, "missing_key", `Enter an API key for ${provider.label}.`);
   return key;
-}
-
-/** The key from an environment variable or a command; what went wrong, without the command's output, as a 400. */
-async function keyFromSource(source: KeySource, provider: ProviderInfo, home: string, fresh: boolean): Promise<string> {
-  let key: string | undefined;
-  try {
-    key = await readSecret(source, provider.id, home, { fresh });
-  } catch (err) {
-    if (err instanceof KeyCommandError) throw new HttpError(400, "key_command", err.message);
-    throw err;
-  }
-  // Only a variable can be empty: a command that prints nothing has failed.
-  if (!key && source.source === "env") throw new HttpError(400, "missing_key", `The environment variable ${source.id} isn't set for OpenMente.`);
-  return key!;
 }
 
 /** The key to list a provider's models with: none for a local server, unless it takes one and one is saved. */
@@ -196,9 +160,7 @@ async function state(home: string) {
       ...(p.listing === "ollama" ? { keepAlive: resolveProvider(p.id, config.models.providers)?.keepAlive ?? "" } : {}),
       // Offered for Ollama: false once turned off.
       ...(p.listing === "ollama" ? { thinking: resolveProvider(p.id, config.models.providers)?.thinking !== false } : {}),
-      hasKey: await hasKey(p, config, home),
-      // Where its key comes from, when the config says (D154): a saved key, a variable or a command.
-      ...(config.auth[p.id] ? { keySource: config.auth[p.id]!.apiKey } : {}),
+      hasKey: p.kind === "api-key" || p.keyOptional ? !!keyToList(p, await resolveApiKey(p, config, home)) : true,
     })),
   );
   return {
@@ -209,16 +171,6 @@ async function state(home: string) {
     providers,
     ...(error ? { configError: error } : {}),
   };
-}
-
-/**
- * Whether a provider has a key to use. A key command counts without being run: showing the setup page shouldn't
- * start a password manager; Connect runs it.
- */
-async function hasKey(provider: ProviderInfo, config: Config, home: string): Promise<boolean> {
-  if (!takesKey(provider)) return true;
-  if (config.auth[provider.id]?.apiKey.source === "command") return true;
-  return !!keyToList(provider, await resolveApiKey(provider, config, home));
 }
 
 function discoveryToHttp(err: unknown): never {
@@ -281,12 +233,12 @@ async function detectAccess({ deps, home, fetchImpl, res }: SetupContext): Promi
  * keeps what was typed once its models are listed, so it can be given a job whichever model is the primary one.
  */
 async function listProviderModels({ home, fetchImpl, req, res }: SetupContext): Promise<void> {
-  const conn = ListSchema.parse(await readJsonBody(req));
+  const conn = ConnectionSchema.parse(await readJsonBody(req));
   const { config } = await loadConfigSafe(home);
   const provider = providerFor(conn, config);
   let key: string | undefined;
   const takesNoKey = provider.kind === "local" && !provider.keyOptional;
-  if (!takesNoKey) key = keyToList(provider, await keyFor(conn, provider, config, home, true));
+  if (!takesNoKey) key = keyToList(provider, await keyFor(conn, provider, config, home));
   // The address typed may not be saved yet: model calls may reach it for this request (D151).
   const models = await withLearnerProviders(req, [provider.baseUrl], () => listModels(provider, key, fetchImpl)).catch(discoveryToHttp);
   let kept = false;
@@ -307,17 +259,14 @@ async function keepListedConnection(home: string, provider: ProviderInfo, conn: 
   if (error || isInUse(config, provider.id)) return false;
 
   const keyIsNew = !!conn.apiKey && takesKey(provider) && (await resolveApiKey(provider, config, home)) !== conn.apiKey;
-  const sourceIsNew = !!conn.keySource && takesKey(provider) && !sameSource(config.auth[provider.id]?.apiKey, conn.keySource);
   const settingsBefore = JSON.stringify(config.models.providers[provider.id] ?? {});
   keepSettings(config, provider.id, conn);
   const settingsChanged = JSON.stringify(config.models.providers[provider.id] ?? {}) !== settingsBefore;
-  if (!keyIsNew && !sourceIsNew && !settingsChanged) return false;
+  if (!keyIsNew && !settingsChanged) return false;
 
   if (keyIsNew) await keepKey(config, provider.id, conn.apiKey!, home);
-  if (sourceIsNew) useKeySource(config, provider.id, conn.keySource!);
   // Nothing in use changed, so nothing being made is cancelled.
   await saveConfig(config, home);
-  if (sourceIsNew) await forgetApiKey(provider.id, home);
   return true;
 }
 
@@ -338,19 +287,6 @@ async function keepKey(config: Config, providerId: string, apiKey: string, home:
   config.auth[providerId] = { apiKey: { source: "store" } };
 }
 
-/**
- * Read a provider's key from a variable or a command from now on. The key saved for it before is taken out of the
- * file by the caller, once the config is saved: a save that fails loses nothing.
- */
-function useKeySource(config: Config, providerId: string, source: KeySource): void {
-  config.auth[providerId] = { apiKey: source };
-}
-
-/** Whether the config already reads a key from this source. */
-function sameSource(current: SecretRef | undefined, source: KeySource): boolean {
-  return JSON.stringify(current) === JSON.stringify(source);
-}
-
 /** Keep a provider's address and Ollama settings in `config`. */
 function keepSettings(config: Config, providerId: string, conn: Connection): void {
   const builtIn = BUILT_IN_PROVIDERS.find((p) => p.id === conn.provider);
@@ -361,7 +297,7 @@ function keepSettings(config: Config, providerId: string, conn: Connection): voi
 
 /** POST /api/setup/test — onboarding step 3: verify with a real completion. Streams Server-Sent Events. */
 async function testModel({ deps, home, req, res }: SetupContext): Promise<void> {
-  const body = CheckedTestSchema.parse(await readJsonBody(req));
+  const body = TestSchema.parse(await readJsonBody(req));
   const { config } = await loadConfigSafe(home);
   const provider = providerFor(body, config);
   const apiKey = await keyFor(body, provider, config, home);
@@ -440,23 +376,19 @@ async function setRole(config: Config, home: string, role: (typeof ROLES)[number
 
 /** POST /api/setup/save — keep a connection (its key, address and Ollama settings) and make its model the primary one. */
 async function saveConnection({ deps, home, req, res }: SetupContext): Promise<void> {
-  const body = CheckedSaveSchema.parse(await readJsonBody(req));
+  const body = SaveSchema.parse(await readJsonBody(req));
   const { config, error } = await loadConfigSafe(home);
   if (error) throw new HttpError(409, "config_invalid", error);
   const provider = providerFor(body, config);
 
   if (body.apiKey) await keyFor(body, provider, config, home); // rejects subscription tokens
-  if (body.keySource) await keyFor(body, provider, config, home); // the source gives a key
   if (body.apiKey && takesKey(provider)) await keepKey(config, provider.id, body.apiKey, home);
-  const sourceSaved = !!body.keySource && takesKey(provider);
-  if (sourceSaved) useKeySource(config, provider.id, body.keySource!);
   keepSettings(config, provider.id, body);
   config.models.primary = `${provider.id}/${body.model}`;
   if (body.fallbacks) config.models.fallbacks = body.fallbacks.filter((f) => f !== config.models.primary);
 
   const before = whichModels((await loadConfigSafe(home)).config.models);
   await saveConfig(config, home);
-  if (sourceSaved) await forgetApiKey(provider.id, home);
   if (whichModels(config.models) !== before) deps.onModelsChanged?.();
   sendJson(res, 200, await state(home));
 }

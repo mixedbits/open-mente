@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import { ActionCost } from "./CostEstimate.tsx";
 import { InProgressWarning } from "./InProgressWarning.tsx";
-import { formatCommandLine, KeySourceField, keySourceFor, type KeyFrom } from "./KeySourceField.tsx";
 import type { Detection, ModelOption, ProviderSummary, SetupState } from "./api.ts";
 
 type TestState =
@@ -27,10 +26,6 @@ export function ConnectModel({ state, onSaved, onKept, onCancel }: Props) {
   const [detected, setDetected] = useState<Detection[] | null>(null);
   const [providerId, setProviderId] = useState<string | null>(null);
   const [apiKey, setApiKey] = useState("");
-  // Where the key comes from (D154): a saved key, a variable's name, or a command line.
-  const [keyFrom, setKeyFrom] = useState<KeyFrom>("store");
-  const [envName, setEnvName] = useState("");
-  const [commandLine, setCommandLine] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [keepAlive, setKeepAlive] = useState("");
   const [thinking, setThinking] = useState(true);
@@ -59,10 +54,6 @@ export function ConnectModel({ state, onSaved, onKept, onCancel }: Props) {
     };
   }, [providerId, model]);
   const needsKey = provider?.kind === "api-key" && !provider.hasKey;
-  const keySource = keySourceFor(keyFrom, envName, commandLine);
-  /** A key saved by OpenMente is what the provider uses now. */
-  const savedKeyExists = !!provider?.hasKey && (provider.keySource?.source ?? "store") === "store";
-  const keyReady = keyReadyNow();
 
   useEffect(() => {
     api.detect().then(setDetected).catch(() => setDetected([]));
@@ -71,7 +62,7 @@ export function ConnectModel({ state, onSaved, onKept, onCancel }: Props) {
 
   const connection = (): api.Connection => ({
     provider: providerId!,
-    ...keyFields(),
+    ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
     ...(baseUrl.trim() && baseUrl.trim() !== provider?.baseUrl ? { baseUrl: baseUrl.trim() } : {}),
   });
   /** With how long Ollama keeps the model loaded and whether it thinks: kept once its models are listed, used by the test and the save. */
@@ -81,38 +72,10 @@ export function ConnectModel({ state, onSaved, onKept, onCancel }: Props) {
     ...(provider?.thinking !== undefined ? { thinking } : {}),
   });
 
-  /** The key typed, or where to read it from, by the choice made. */
-  function keyFields(): Pick<api.Connection, "apiKey" | "keySource"> {
-    if (keyFrom !== "store") return keySource ? { keySource } : {};
-    return apiKey.trim() ? { apiKey: apiKey.trim() } : {};
-  }
-
-  /** Whether Connect has what it needs: a key typed (or one saved), or a variable or command that makes a source. */
-  function keyReadyNow(): boolean {
-    if (keyFrom !== "store") return keySource !== null;
-    if (apiKey.trim()) return true;
-    return !needsKey && savedKeyOrNone();
-  }
-
-  /** Back to a saved key from a variable or a command: one must be typed, as none is saved. */
-  function savedKeyOrNone(): boolean {
-    const saved = provider?.keySource?.source;
-    return saved !== "env" && saved !== "command";
-  }
-
-  /** The key's source as saved for a provider: its choice and fields filled in. */
-  function showKeySource(p: ProviderSummary) {
-    const saved = p.keySource;
-    setKeyFrom(saved?.source ?? "store");
-    setEnvName(saved?.source === "env" ? saved.id : "");
-    setCommandLine(saved?.source === "command" ? formatCommandLine(saved.command) : "");
-  }
-
   function choose(p: ProviderSummary, found?: Detection) {
     abortRef.current?.abort();
     setProviderId(p.id);
     setApiKey("");
-    showKeySource(p);
     setBaseUrl(p.baseUrl);
     setKeepAlive(p.keepAlive ?? "");
     setThinking(p.thinking ?? true);
@@ -189,12 +152,6 @@ export function ConnectModel({ state, onSaved, onKept, onCancel }: Props) {
     }
   }
 
-  const connectButton = (
-    <button type="button" className="btn secondary" disabled={busy !== null || !keyReady} onClick={() => void findModels()}>
-      {busy === "models" ? "Checking…" : models ? "Check again" : "Connect"}
-    </button>
-  );
-
   const detectedFor = (id: string) => detected?.find((d) => d.provider === id);
   const ordered = [...state.providers].sort((a, b) => Number(!!detectedFor(b.id)) - Number(!!detectedFor(a.id)));
 
@@ -244,42 +201,31 @@ export function ConnectModel({ state, onSaved, onKept, onCancel }: Props) {
           )}
 
           {(provider.kind === "api-key" || provider.keyOptional) && (
-            <KeySourceField
-              providerLabel={provider.label}
-              from={keyFrom}
-              onFrom={setKeyFrom}
-              inUse={provider.keySource}
-              envName={envName}
-              onEnvName={setEnvName}
-              commandLine={commandLine}
-              onCommandLine={setCommandLine}
-              action={connectButton}
-              savedKey={
-                <label className="field">
-                  <span>API key {savedKeyExists && <em>— a saved key exists; paste a new one to replace it</em>}</span>
-                  <div className="path">
-                    <input
-                      type="password"
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={apiKey}
-                      placeholder={savedKeyExists ? "••••••••••••" : provider.keyOptional ? "The key you set, if any" : "Paste your key"}
-                      onChange={(e) => setApiKey(e.target.value)}
-                    />
-                    {connectButton}
-                  </div>
-                  {provider.keyUrl && (
-                    <span className="hint">
-                      No key yet?{" "}
-                      <a href={provider.keyUrl} target="_blank" rel="noreferrer">
-                        Get one from {provider.label} ↗
-                      </a>
-                    </span>
-                  )}
-                  {provider.keyOptional && <span className="hint">The key you set in {provider.label}. Leave it empty if you turned its key check off.</span>}
-                </label>
-              }
-            />
+            <label className="field">
+              <span>API key {provider.hasKey && <em>— a saved key exists; paste a new one to replace it</em>}</span>
+              <div className="path">
+                <input
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={apiKey}
+                  placeholder={provider.hasKey ? "••••••••••••" : provider.keyOptional ? "The key you set, if any" : "Paste your key"}
+                  onChange={(e) => setApiKey(e.target.value)}
+                />
+                <button type="button" className="btn secondary" disabled={busy !== null || (needsKey && !apiKey.trim())} onClick={() => void findModels()}>
+                  {busy === "models" ? "Checking…" : models ? "Check again" : "Connect"}
+                </button>
+              </div>
+              {provider.keyUrl && (
+                <span className="hint">
+                  No key yet?{" "}
+                  <a href={provider.keyUrl} target="_blank" rel="noreferrer">
+                    Get one from {provider.label} ↗
+                  </a>
+                </span>
+              )}
+              {provider.keyOptional && <span className="hint">The key you set in {provider.label}. Leave it empty if you turned its key check off.</span>}
+            </label>
           )}
 
           {kept && <p className="hint">✓ Connected and kept: you can give it a job under Models.</p>}
