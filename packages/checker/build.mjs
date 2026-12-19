@@ -1,5 +1,5 @@
 // Builds the math checker into dist/, unless it is already built from these sources:
-//   dist/openmente-checker[.exe]  the Rust host (wasmtime)
+//   dist/openmente-checker[.exe]  the Rust host (wasmtime, without its compiler)
 //   dist/checker.cwasm            CPython for WASI with SymPy and the checks loaded (a snapshot), compiled ahead of time
 //   dist/lib/python/              the Python standard library, read-only to the checker
 //   dist/lib/0/                   SymPy, mpmath and the checks, read-only to the checker
@@ -82,10 +82,11 @@ function stageStandardLibrary(out) {
   cpSync(join(dump, "stdlib"), out, { recursive: true, preserveTimestamps: true });
 }
 
-function buildHost() {
+/** Builds the host; the `compiler` feature adds the `compile` mode (and Cranelift), for this build only. */
+function buildHost(features = []) {
   // Its own target folder, so a CARGO_TARGET_DIR set for the desktop build doesn't move the binary.
   const targetDir = join(here, "target");
-  run("cargo", ["build", "--release", "--locked", "--manifest-path", join(here, "Cargo.toml"), "--target-dir", targetDir]);
+  run("cargo", ["build", "--release", "--locked", "--manifest-path", join(here, "Cargo.toml"), "--target-dir", targetDir, ...features]);
   return join(targetDir, "release", `openmente-checker${exe}`);
 }
 
@@ -105,9 +106,11 @@ export function buildChecker({ force = false } = {}) {
   componentize(["componentize", "-p", site, "checker_app", "-o", wasm]);
   // What was compiled while the snapshot was taken is in the snapshot already.
   removeFolders(site, ["__pycache__"]);
+  // Compiled here, with the compiler build; what ships is the build without a compiler, which only loads it.
+  const compiler = buildHost(["--features", "compiler"]);
+  run(compiler, ["compile", wasm, join(dist, "checker.cwasm")]);
   const host = buildHost();
   cpSync(host, join(dist, `openmente-checker${exe}`));
-  run(host, ["compile", wasm, join(dist, "checker.cwasm")]);
   writeFileSync(stamp, hash);
   console.log(`math checker → ${dist}`);
   return dist;
