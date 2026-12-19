@@ -4,7 +4,7 @@ import { planningSourcesWithDocument } from "../goal/document.ts";
 import { isScan, pdfToSend, planningPdf, readerIsKnown, SCAN_LOST, SCAN_NOT_READ, SCAN_UNSURE, type ReaderContext } from "../goal/pdf.ts";
 import { CancelledError, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { checkPath, planningRules, planningSources } from "../space/space.ts";
-import { plannerKnown } from "../standing/next.ts";
+import { fieldsWithProven, plannerKnown } from "../standing/next.ts";
 import type { Goal, Store } from "../state/store.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import type { BuildEnd } from "./builds.ts";
@@ -47,11 +47,7 @@ type PlanInputs = Pick<PlanOptions, "goal" | "profile" | "sources" | "material" 
 
 function planInputs(store: Store, goal: Goal, feedback: string | null): PlanInputs {
   const check = checkPath(store, goal);
-  // A research space is planned from its material, at the depth chosen (RS1).
-  // A goal with a course document (D97) is planned from the whole of it, not from the first part typed into the goal's form.
-  const sources = goal.space ? planningSources(store, goal) : planningSourcesWithDocument(store, goal.id);
-  const subject = subjectOf(goal, sources);
-  const fields = fieldsOf(goal, subject);
+  const { sources, subject, fields } = relevanceOf(store, goal);
   return {
     goal,
     profile: store.learnerOf(goal.id),
@@ -73,6 +69,51 @@ function planInputs(store: Store, goal: Goal, feedback: string | null): PlanInpu
  */
 export function freshPlanPrompt(store: Store, goal: Goal, feedback: string | null, overrides: PromptOverrides | undefined): { system: string; user: string } {
   return { system: plannerSystem(overrides).system, user: plannerUserPrompt(planInputs(store, goal, feedback)) };
+}
+
+/** What a goal is planned from, and what it is about (PO1). */
+function relevanceOf(store: Store, goal: Goal) {
+  // A research space is planned from its material, at the depth chosen (RS1).
+  // A goal with a course document (D97) is planned from the whole of it, not from the first part typed into the goal's form.
+  const sources = goal.space ? planningSources(store, goal) : planningSourcesWithDocument(store, goal.id);
+  const subject = subjectOf(goal, sources);
+  return { sources, subject, fields: fieldsOf(goal, subject) };
+}
+
+/** At most this many goals are named in what was left out; the rest are counted. */
+const NAMED_GOALS = 3;
+
+/**
+ * What the planner isn't told because it doesn't touch the goal (PO1), in words for the prompt's editor (PO3): other
+ * goals' concepts, and the standing in other fields. A learner who wants one back can say so in their changes.
+ */
+export function leftOutOf(store: Store, goal: Goal): string[] {
+  // Only worked out to be shown: a failure here never stops the prompt being shown or sent.
+  try {
+    return leftOut(store, goal);
+  } catch (err) {
+    console.error(`planner: what was left out wasn't worked out: ${(err as Error).message}`);
+    return [];
+  }
+}
+
+function leftOut(store: Store, goal: Goal): string[] {
+  const { subject, fields } = relevanceOf(store, goal);
+  if (!fields.length) return [];
+  const out: string[] = [];
+  // (A research space is offered no other goals' concepts at all.)
+  const all = goal.space ? [] : candidatesOf(store, goal);
+  const kept = new Set(relevantCandidates(subject, fields, all).map((c) => c.id));
+  const dropped = all.filter((c) => !kept.has(c.id));
+  if (dropped.length) {
+    const goals = [...new Set(dropped.map((c) => c.goal))];
+    const named = goals.slice(0, NAMED_GOALS).map((g) => JSON.stringify(g.slice(0, 80)));
+    const more = goals.length > NAMED_GOALS ? ` and ${goals.length - NAMED_GOALS} more` : "";
+    out.push(`${dropped.length} concept${dropped.length === 1 ? "" : "s"} of other goals that aren't about ${fields.join(" or ")}: from ${named.join(", ")}${more}.`);
+  }
+  const otherFields = fieldsWithProven(store, goal).filter((f) => !(fields as readonly string[]).includes(f));
+  if (otherFields.length) out.push(`What you've proven in ${otherFields.join(", ")}.`);
+  return out;
 }
 
 /** The build itself: asks the planner for a draft and saves it, and says how that ended. */
@@ -200,8 +241,7 @@ function fieldsOf(goal: Goal, subject: string): Field[] {
 function othersFor(store: Store, goal: Goal, subject: string, fields: readonly string[]): OtherConcept[] {
   if (goal.space) return [];
   try {
-    const all = store.sameAsCandidates(goal.id).flatMap((group) => group.concepts.map((c) => ({ ...c, goal: group.goal.statement, field: fieldOf(store, c.id) })));
-    return relevantCandidates(subject, fields, all).map((c, i) => ({
+    return relevantCandidates(subject, fields, candidatesOf(store, goal)).map((c, i) => ({
       code: `S${i + 1}`,
       conceptId: c.id,
       title: c.title,
@@ -212,6 +252,11 @@ function othersFor(store: Store, goal: Goal, subject: string, fields: readonly s
     console.error(`planner: other goals' concepts skipped: ${(err as Error).message}`);
     return [];
   }
+}
+
+/** The concepts of the learner's other goals, each with its goal and field. */
+function candidatesOf(store: Store, goal: Goal) {
+  return store.sameAsCandidates(goal.id).flatMap((group) => group.concepts.map((c) => ({ ...c, goal: group.goal.statement, field: fieldOf(store, c.id) })));
 }
 
 /** The field a concept was sorted into (K1); null until its roadmap's concepts are sorted. */

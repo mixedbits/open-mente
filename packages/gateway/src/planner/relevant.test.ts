@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { fieldsIn, MAX_OTHERS, relevantCandidates, tellingWords } from "./relevant.ts";
-import { freshPlanPrompt } from "./run-build.ts";
+import { freshPlanPrompt, leftOutOf } from "./run-build.ts";
 
 describe("the goal's fields, by its words (PO1)", () => {
   it("finds the fields a goal is about", () => {
@@ -118,6 +118,16 @@ describe("the planner's prompt for a biochemistry refresher, with five unrelated
     const { user } = freshPlanPrompt(store, g, null, {});
     expect(user).toContain("writing lab reports");
     for (const t of ["dot-product", "Tokenization", "Monet", "probability"]) expect(user).not.toContain(t);
+  });
+
+  it("says what was left out, for the prompt's editor (PO3)", () => {
+    const g = store.createGoal({ kind: "course", statement: "Give me a refresher on Biochemistry", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
+    const [concepts] = leftOutOf(store, g);
+    expect(concepts).toBe('9 concepts of other goals that aren\'t about Chemistry or Biology: from "I want to have the skills of a Math Olympiad", "I want to pass an introductory Quantum Mechanics course.", "I am want to learn about Impressionism" and 2 more.');
+    // What it says is so: none of those goals' concepts is in the prompt.
+    expect(freshPlanPrompt(store, g, null, {}).user).not.toContain("Monet");
+    // A goal the code can't place loses nothing, so nothing is said.
+    expect(leftOutOf(store, goal("Learn to cook Thai food"))).toEqual([]);
   });
 
   it("offers the Impressionism concepts to an art history goal, without saying they're not started", () => {

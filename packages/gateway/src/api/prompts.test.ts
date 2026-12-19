@@ -177,6 +177,16 @@ describe("the prompt a fresh build sends, made without building (PX3)", () => {
   });
 });
 
+describe("what a fresh roadmap prompt leaves out (PO3)", () => {
+  it("is listed with a fresh roadmap prompt, and not with last time's", async () => {
+    const g = store.createGoal({ kind: "competence", statement: "Linear algebra", weeklyHours: 6, targetLevel: "proficient", mode: "strict", language: "en" });
+    const fresh = (await getJson<ToEdit & { leftOut: string[] }>(`/api/prompts/plan?goal=${g.id}&start=fresh`)).body;
+    expect(fresh.leftOut).toEqual(['2 concepts of other goals that aren\'t about Mathematics: from "Biology basics".']);
+    const lesson = (await getJson<ToEdit & { leftOut: string[] }>(`/api/prompts/lesson?goal=${goalId}&concept=${conceptId}&start=fresh`)).body;
+    expect(lesson.leftOut).toEqual([]);
+  });
+});
+
 describe("the prompt to edit (PX3)", () => {
   it("has no last time for what was made before prompts were kept, and says why", async () => {
     const { body } = await getJson<ToEdit>(`/api/prompts/lesson?goal=${goalId}&concept=${otherConcept}&start=last`);

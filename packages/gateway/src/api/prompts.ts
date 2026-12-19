@@ -10,7 +10,7 @@ import { freshPracticePrompt } from "../packs/practice-prompt.ts";
 import { packFor } from "../packs/registry.ts";
 import { extensionFeedback, extensionPrompt } from "../planner/extend.ts";
 import { extensionInputs } from "../planner/extend-inputs.ts";
-import { freshPlanPrompt } from "../planner/run-build.ts";
+import { freshPlanPrompt, leftOutOf } from "../planner/run-build.ts";
 import { feedbackLine } from "../planner/prompt.ts";
 import { focusLine } from "../session/lesson-prompt.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
@@ -542,11 +542,13 @@ interface PromptToEdit {
   system: PromptPiece[];
   user: PromptPiece[];
   tokens: number;
+  /** What it leaves out as not about the goal, in words (PO3); a fresh roadmap's only. */
+  leftOut: string[];
 }
 
-function toEdit(start: PromptToEdit["start"], prompt: PromptText | null, recordId: number | null, version: number | null): PromptToEdit {
-  if (!prompt) return { available: true, start, recordId, version, system: [], user: [], tokens: 0 };
-  return { available: true, start, recordId, version, system: piecesOf(prompt.system), user: piecesOf(prompt.user), tokens: tokensOf(prompt) };
+function toEdit(start: PromptToEdit["start"], prompt: PromptText | null, recordId: number | null, version: number | null, leftOut: string[] = []): PromptToEdit {
+  if (!prompt) return { available: true, start, recordId, version, system: [], user: [], tokens: 0, leftOut };
+  return { available: true, start, recordId, version, system: piecesOf(prompt.system), user: piecesOf(prompt.user), tokens: tokensOf(prompt), leftOut };
 }
 
 /** The version an item's edit was taken from, if it is still kept. */
@@ -556,7 +558,11 @@ function versionOf(store: Store, recordId: number | null): number | null {
 }
 
 async function promptToEdit(deps: ReadyDeps, store: Store, target: PromptTarget, start: string, itemId: string | null): Promise<PromptToEdit | { available: false; reason: string }> {
-  if (start === "fresh") return toEdit("fresh", freshPrompt(deps, store, target), null, null);
+  if (start === "fresh") {
+    // What a fresh roadmap's prompt leaves out, worked out only here, where it is shown (PO3).
+    const leftOut = target.kind === "plan" ? leftOutOf(store, target.goal) : [];
+    return toEdit("fresh", freshPrompt(deps, store, target), null, null, leftOut);
+  }
   if (start === "item") {
     const item = itemPrompts(store, target).find((i) => i.id === itemId);
     if (!item) throw new HttpError(404, "not_found", "That build isn't in the queue any more.");
