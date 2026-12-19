@@ -1,0 +1,38 @@
+{"title":"The four-stroke engine cycle","caption":"One power stroke in every four: the crankshaft turns twice for each complete cycle.","labels":"right",
+"parts":[
+{"rect":[22,10,6,62],"material":"steel","cut":true,"texture":"hatch","label":"Cylinder"},
+{"rect":[72,10,6,62],"material":"steel","cut":true,"texture":"hatch"},
+{"rect":[22,6,56,6],"material":"steel","cut":true,"texture":"hatch"},
+{"rect":[48.6,1,2.8,12],"r":1,"material":"white","label":"Spark plug"},
+{"ellipse":[50,84,14],"material":"grey","label":"Crankshaft"}
+],
+"panels":[
+{"title":"Intake","note":"Piston moves down, drawing in fuel and air.","parts":[
+{"rect":[28,12,44,26],"material":"sky"},
+{"poly":[[38,2],[40,2],[40,16],[43,17],[35,17],[38,16]],"material":"dark","label":"Intake valve"},
+{"poly":[[60,-3],[62,-3],[62,11],[65,12],[57,12],[60,11]],"material":"dark","label":"Exhaust valve"},
+{"capsule":[50,44,60,80],"width":3.4,"material":"metal","label":"Connecting rod"},
+{"rect":[28.4,38,43.2,13],"material":"metal","label":"Piston"}],
+"flows":[{"path":[[30,-3],[36,6],[39,26]],"color":"blue"},{"path":[[86,26],[86,46]],"color":"dark","width":1.5}]},
+{"title":"Compression","note":"Both valves closed; the mixture is squeezed.","parts":[
+{"rect":[28,12,44,14],"material":"blue"},
+{"poly":[[38,-3],[40,-3],[40,11],[43,12],[35,12],[38,11]],"material":"dark"},
+{"poly":[[60,-3],[62,-3],[62,11],[65,12],[57,12],[60,11]],"material":"dark"},
+{"capsule":[50,32,40,76],"width":3.4,"material":"metal"},
+{"rect":[28.4,26,43.2,13],"material":"metal"}],
+"flows":[{"path":[[86,46],[86,26]],"color":"dark","width":1.5}]},
+{"title":"Power","note":"A spark ignites the mixture; hot gas drives the piston down.","parts":[
+{"rect":[28,12,44,20],"material":"fire"},
+{"poly":[[38,-3],[40,-3],[40,11],[43,12],[35,12],[38,11]],"material":"dark"},
+{"poly":[[60,-3],[62,-3],[62,11],[65,12],[57,12],[60,11]],"material":"dark"},
+{"capsule":[50,38,61,78],"width":3.4,"material":"metal"},
+{"rect":[28.4,32,43.2,13],"material":"metal"}],
+"flows":[{"path":[[86,26],[86,46]],"color":"red"}]},
+{"title":"Exhaust","note":"Piston moves up, pushing burnt gas out.","parts":[
+{"rect":[28,12,44,18],"material":"ash"},
+{"poly":[[38,-3],[40,-3],[40,11],[43,12],[35,12],[38,11]],"material":"dark"},
+{"poly":[[60,2],[62,2],[62,16],[65,17],[57,17],[60,16]],"material":"dark"},
+{"capsule":[50,36,39,79],"width":3.4,"material":"metal"},
+{"rect":[28.4,30,43.2,13],"material":"metal"}],
+"flows":[{"path":[[61,26],[64,6],[70,-3]],"color":"grey"},{"path":[[86,46],[86,26]],"color":"dark","width":1.5}]}
+]}

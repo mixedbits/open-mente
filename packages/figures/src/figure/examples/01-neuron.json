@@ -1,0 +1,15 @@
+{"title":"Structure of a neuron","caption":"Signals arrive at the dendrites, pass through the cell body and travel along the axon to the terminals.",
+"parts":[
+{"id":"soma","blob":[[14,26],[18,18],[26,16],[32,22],[33,30],[28,38],[19,38],[14,33]],"material":"sky","label":"Cell body","note":"soma"},
+{"tree":[16,20],"angle":135,"length":9,"depth":3,"material":"sky","fuse":"soma","label":"Dendrites","note":"receive signals from other cells"},
+{"tree":[25,16],"angle":80,"length":8,"depth":3,"seed":2,"material":"sky","fuse":"soma"},
+{"tree":[14,31],"angle":195,"length":8,"depth":3,"seed":3,"material":"sky","fuse":"soma"},
+{"tree":[20,38],"angle":250,"length":9,"depth":3,"seed":4,"material":"sky","fuse":"soma"},
+{"tree":[30,37],"angle":300,"length":7,"depth":2,"seed":5,"material":"sky","fuse":"soma"},
+{"id":"axon","tube":[[31,27],[45,30],[62,27],[80,29]],"width":[3.4,2],"material":"sky","fuse":"soma","label":"Axon","note":"carries the impulse away"},
+{"capsule":[-2.6,0,2.6,0],"width":4.6,"material":"fat","repeat":{"along":[[38,28.5],[45,30],[62,27],[76,28.5]],"count":5},"label":"Myelin sheath","note":"insulates the axon"},
+{"tree":[80,29],"angle":20,"length":7,"depth":3,"spread":40,"seed":8,"material":"sky","fuse":"soma","label":"Axon terminals"},
+{"ellipse":[23,27,4.6,4.2],"material":"purple","shade":"sphere","label":"Nucleus"},
+{"ellipse":[24,28,1.4],"material":"dark"}
+],
+"flows":[{"path":[[36,40],[55,43],[80,40]],"color":"orange","label":"Nerve impulse","note":"travels one way"}]}

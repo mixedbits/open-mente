@@ -1,0 +1,17 @@
+{"title":"A soil profile","caption":"Soil forms in layers called horizons, from loose organic matter at the surface down to solid bedrock.","labels":"right",
+"parts":[
+{"rect":[0,0,100,14],"material":"air"},
+{"band":[[[0,12],[30,11],[70,12],[100,11]],[[0,19],[40,18],[100,19]]],"material":"humus","label":"O horizon","note":"leaf litter and humus"},
+{"id":"a","band":[[[0,18],[40,17],[100,18]],[[0,38],[35,36],[70,39],[100,37]]],"material":"soil","label":"A horizon","note":"topsoil, rich in roots and life"},
+{"band":[[[0,37],[35,35],[70,38],[100,36]],[[0,60],[50,62],[100,59]]],"material":"clay","label":"B horizon","note":"subsoil where minerals collect"},
+{"id":"c","band":[[[0,59],[50,61],[100,58]],[[0,80],[40,78],[100,81]]],"material":"sand","label":"C horizon","note":"weathered parent rock"},
+{"band":[[[0,79],[40,77],[100,80]],[[0,92],[100,92]]],"material":"bedrock","label":"R horizon","note":"solid bedrock"},
+{"blob":[[-3,0],[-1.6,-2.2],[1.8,-2],[3,0.4],[1,2.2],[-2,1.8]],"material":"grey","repeat":{"inside":"c","count":14,"turn":true}},
+{"tree":[30,12],"angle":-90,"length":12,"depth":4,"spread":38,"width":1.2,"material":"brown","label":"Roots"},
+{"tree":[30,12.5],"angle":90,"length":5,"depth":3,"spread":28,"width":1.1,"seed":3,"material":"green"},
+{"tree":[72,12],"angle":-95,"length":9,"depth":3,"spread":40,"width":0.9,"seed":7,"material":"brown"},
+{"tree":[72,12.5],"angle":90,"length":4,"depth":3,"spread":30,"width":0.9,"seed":9,"material":"green"},
+{"capsule":[0,0,0.6,-2.6],"width":0.6,"material":"green","repeat":{"along":[[2,11.6],[30,10.8],[70,11.8],[98,11]],"count":30,"turn":false}},
+{"tube":[[52,28],[56,26],[60,29],[64,27]],"width":1.2,"material":"pink","label":"Earthworm"}
+],
+"flows":[{"path":[[88,14],[90,34],[88,56]],"color":"blue","width":1.6,"label":"Water seeps down","note":"carrying minerals with it"}]}

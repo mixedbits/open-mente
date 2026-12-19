@@ -1,0 +1,13 @@
+{"title":"The layers of the Earth","caption":"A wedge cut from the planet shows its four main layers. Thicknesses are not to scale.",
+"parts":[
+{"ring":[50,40,39,36],"material":"vapour","label":"Atmosphere"},
+{"id":"earth","ellipse":[50,40,36],"material":"blue","shade":"sphere"},
+{"blob":[[28,18],[40,12],[46,20],[42,32],[34,38],[26,30]],"material":"green","in":"earth"},
+{"blob":[[30,46],[40,44],[44,56],[38,70],[30,62]],"material":"green","in":"earth"},
+{"blob":[[52,8],[62,10],[58,16],[50,14]],"material":"green","in":"earth"},
+{"sector":[50,40,36,-45,45],"material":"brown","cut":true,"in":"earth","label":"Crust","note":"solid rock, 5–70 km thick"},
+{"sector":[50,40,34.5,-45,45],"material":"lava","cut":true,"in":"earth","label":"Mantle","note":"hot, slowly flowing rock, 2,900 km"},
+{"sector":[50,40,20,-45,45],"material":"orange","cut":true,"in":"earth","label":"Outer core","note":"liquid iron and nickel, 2,200 km"},
+{"ellipse":[50,40,9],"material":"yellow","shade":"sphere","label":"Inner core","note":"solid iron and nickel, 1,220 km radius"}
+],
+"flows":[{"path":[[62,46],[74,50],[76,42],[64,40]],"color":["red","orange"],"width":1.2,"label":"Convection","note":"heat moves the mantle rock"}]}
