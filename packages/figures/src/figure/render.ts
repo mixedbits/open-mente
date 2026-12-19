@@ -966,6 +966,8 @@ function chooseGrid(figure: Figure, extent: Box, inner: number, context: Context
     return gridFor(figure, extent, inner, columns, figure.labels, true, context.style);
   }
   let across = [Math.min(count, 4), Math.ceil(count / 2), 1];
+  // Steps drawn as panels are read in order, each with a caption over it: two or three to a row, not four.
+  if (marking()?.panelDone !== undefined) across = count <= 4 ? [Math.min(count, 2), 1] : [3, 2, 1];
   if (figure.columns) across = [Math.min(figure.columns, count)];
   const least = count > 1 ? MIN_PANEL_WIDTH : MIN_DRAWING_WIDTH;
   const readable = (grid: Grid): boolean => grid.scale * extent.w >= least;
@@ -1160,6 +1162,7 @@ export function renderIllustration(figure: Figure, theme: Theme, id: string, max
         const room = { sides: grid.sides, width: grid.labelWidth[first + column]! };
         result = sideLabels(scene, extent, frame, grid.scale, room, context);
       }
+      if (marks?.panelDone !== undefined) result.svg = marks.panelDone(first + column, result.svg);
       results.push(result);
       rowHeight = Math.max(rowHeight, result.height);
     });

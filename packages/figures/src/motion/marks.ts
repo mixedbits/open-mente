@@ -91,6 +91,11 @@ export class Marks {
   readonly order: string[] = [];
   /** Pixels to one of the figure's units, for an illustration. */
   unit = 1;
+  /**
+   * Set when a figure's steps are drawn as panels, one drawing for each step: called with each panel's markup once
+   * it is whole, it answers with the markup as that step leaves it, and forgets what was noted for the next.
+   */
+  panelDone?: (index: number, markup: string) => string;
   private counter = 0;
   readonly plan: Plan;
   readonly theme: Theme;
@@ -106,6 +111,12 @@ export class Marks {
     if (this.infos.has(key)) return;
     this.infos.set(key, { key, ...info });
     this.order.push(key);
+  }
+
+  /** Forgets everything noted, for the same things to be drawn again somewhere else. */
+  forget(): void {
+    this.infos.clear();
+    this.order.length = 0;
   }
 
   nextId(): string {

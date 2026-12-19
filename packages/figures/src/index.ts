@@ -1,9 +1,10 @@
 import { renderChart } from "./charts.ts";
 import { renderDiagram } from "./diagram.ts";
 import { renderIllustration } from "./figure/render.ts";
+import type { Figure } from "./figure/types.ts";
 import { beginMarks, endMarks, Marks } from "./motion/marks.ts";
 import { type PanelPicture, renderStepPanels } from "./motion/panels.ts";
-import { type Plan, planMotion } from "./motion/plan.ts";
+import { bodyKey, type Plan, planMotion } from "./motion/plan.ts";
 import { applyStates, buildTimeline, stateAt, type Timeline } from "./motion/timeline.ts";
 import { Report } from "./report.ts";
 import { renderSequence } from "./sequence.ts";
@@ -272,13 +273,15 @@ function withTimeline(svg: string, timeline: Timeline): string {
   return svg.replace("<svg ", `<svg data-timeline='${data}' `);
 }
 
-/** Every step as a panel: the figure drawn once for each, without its own heading, at the width of a panel. */
+/**
+ * Every step as a panel. An illustration is laid out as one with panels is, each step a panel of the same grid; any
+ * other kind is drawn once for each step, without its own heading, at the width of a panel.
+ */
 function drawPanels(setting: Setting, report: Report): Drawn {
   const { spec, plan, theme, id, maxWidth } = setting;
   if (plan === undefined) throw new Error("a figure without steps has no panels");
+  if (spec.type === "figure") return drawFigurePanels(spec, plan, setting, report);
   let noted = false;
-  // An illustration narrower than this puts its labels in a numbered key, which is too much to repeat in every panel.
-  const leastPanel = spec.type === "figure" ? 560 : 250;
   const pictureAt = (step: number, width: number): PanelPicture => {
     // Notes about the drawing are the same for every panel: only the first draw's are kept.
     const quiet = step === 0 && !noted ? report : new Report();
@@ -287,7 +290,48 @@ function drawPanels(setting: Setting, report: Report): Drawn {
     const svg = applyStates(moving.svg, stateAt(moving.timeline, step));
     return { svg, width: moving.width, height: moving.height, caption: moving.timeline.steps[step]?.c ?? "" };
   };
-  return renderStepPanels(theme, id, maxWidth, spec, plan.steps.length, pictureAt, { leastPanel }, report);
+  return renderStepPanels(theme, id, maxWidth, spec, plan.steps.length, pictureAt, { leastPanel: 250 }, report);
+}
+
+/** The step at which each key of an illustration is first there: 0 for what is there from the start. */
+function firstShown(plan: Plan): (key: string) => number {
+  const first = new Map<string, number>();
+  plan.steps.forEach((step, k) => {
+    for (const key of step.show) if (plan.hidden.has(key) && !first.has(key)) first.set(key, k);
+  });
+  return (key) => {
+    if (!plan.hidden.has(key)) return 0;
+    return first.get(key) ?? -1;
+  };
+}
+
+/**
+ * An illustration's steps as the panels of one figure: the scene once for each step under the step's caption, all
+ * to one scale. A label is written in the panel where its part first appears and not again, which leaves the later
+ * panels to show what changed.
+ */
+function drawFigurePanels(spec: Figure, plan: Plan, setting: Setting, report: Report): Drawn {
+  const { theme, id, maxWidth } = setting;
+  const scene = spec.scenes[0]!;
+  const first = firstShown(plan);
+  const scenes = plan.steps.map((step, k) => ({
+    note: step.caption,
+    parts: scene.parts.map((part, index) => (first(bodyKey(scene.parts, index)) === k ? part : { ...part, label: undefined, note: undefined })),
+    flows: scene.flows.map((flow, index) => (first(`f${index}`) === k ? flow : { ...flow, label: undefined, note: undefined })),
+  }));
+  const marks = new Marks(plan, theme, id);
+  marks.panelDone = (index, markup) => {
+    // The timeline is worked out from this panel's own drawing: where its parts' middles are, how long its flows.
+    const states = stateAt(buildTimeline(plan, marks, theme), index);
+    marks.forget();
+    return applyStates(markup, states);
+  };
+  beginMarks(marks);
+  try {
+    return renderIllustration({ ...spec, panelled: true, scenes }, theme, id, maxWidth, report);
+  } finally {
+    endMarks();
+  }
 }
 
 /**

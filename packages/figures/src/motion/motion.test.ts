@@ -82,9 +82,39 @@ describe("steps", () => {
         expect(still.height).toBe(result.height);
       }
       const panels = drawn(text, { maxWidth: 760, stepsAsPanels: true });
-      expect(panels.svg.match(/<svg /g)!.length).toBe(timeline.steps.length + 1);
+      // An illustration's panels are one figure's; any other kind is drawn once for each step.
+      const nestedFigures = JSON.parse(text).type === "figure" ? 0 : timeline.steps.length;
+      expect(panels.svg.match(/<svg /g)!.length).toBe(nestedFigures + 1);
       expect(panels.svg).toContain(">(a)<");
+      expect(panels.svg).not.toContain("data-timeline");
     }
+  });
+
+  it("draws an illustration's steps as panels of one grid that fit a card, each label where its part first appears", () => {
+    const fourStroke = examples.find((example) => example.name.includes("four-stroke"))!.text;
+    const still = drawn(fourStroke, { maxWidth: 680 });
+    const panels = drawn(fourStroke, { maxWidth: 680, stepsAsPanels: true });
+    expect(panels.mustFix).toEqual([]);
+    expect(panels.width).toBe(680);
+    // Five steps are two rows of panels, not five figures one under the other.
+    expect(panels.height).toBeLessThan(still.height * 2.6);
+    for (const tag of ["(a)", "(e)"]) expect(panels.svg).toContain(`>${tag}<`);
+    expect(panels.svg.match(/>Piston</g)).toHaveLength(1);
+    expect(panels.svg.match(/>Burnt gas out</g)).toHaveLength(1);
+    // Four steps are two rows of two.
+    const four = picture([{ caption: "one" }, { caption: "two", move: { lid: [0, -10] } }, { caption: "three", hide: ["heat"] }, { caption: "four", set: { soup: "lava" } }]);
+    const grid = drawn(four, { maxWidth: 680, stepsAsPanels: true });
+    const tags = ["(a)", "(b)", "(c)", "(d)"].map((tag) => {
+      const at = new RegExp(`<text x="([\\d.]+)" y="([\\d.]+)"[^>]*>\\(${tag[1]}\\)<`).exec(grid.svg);
+      return { x: Number(at?.[1]), y: Number(at?.[2]) };
+    });
+    expect(tags[0]!.y).toBe(tags[1]!.y);
+    expect(tags[2]!.y).toBeGreaterThan(tags[0]!.y);
+    expect(tags[2]!.x).toBe(tags[0]!.x);
+    expect(tags[3]!.x).toBe(tags[1]!.x);
+    // The lid (the fourth part, after the copy of the soup in lava) is lifted from the second panel on.
+    expect(grid.svg.match(/<g data-k="p3" transform="translate\(0 -[\d.]+\)">/g)).toHaveLength(3);
+    expect(grid.svg.match(/>Lid</g)).toHaveLength(1);
   });
 
   it("hides what a later step shows, and draws the last step by default", () => {
