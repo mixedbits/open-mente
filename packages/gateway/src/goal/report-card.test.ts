@@ -122,6 +122,35 @@ describe("a milestone's report card (GI6)", () => {
     expect(cards(goal.id)[0]!.card.concepts[0]).toMatchObject({ level: "proficient", practice: 6 });
   });
 
+  it("has each concept's history up to the pass: its score over time and when it became proficient", () => {
+    const { goal, limits, continuity } = goalWithMilestone();
+    good(limits, 6);
+    good(continuity, 6);
+    pass();
+    tick(60);
+    // Work after the pass isn't on it.
+    good(limits, 3);
+    const onLimits = cards(goal.id)[0]!.card.concepts[0]!;
+    expect(onLimits.history.points).toHaveLength(6);
+    expect(onLimits.history.points.every((p) => p.ts <= store.milestones(goal.id)[0]!.passedAt!)).toBe(true);
+    expect(onLimits.history.changes.map((c) => c.to)).toEqual(["proficient"]);
+  });
+
+  it("a card kept before cards had histories gets them, up to its pass, and keeps them", () => {
+    const { goal, limits, continuity } = goalWithMilestone();
+    good(limits, 6);
+    good(continuity, 6);
+    pass();
+    const built = cards(goal.id)[0]!.card;
+    const old = { ...built, concepts: built.concepts.map(({ history: _, ...c }) => c) };
+    store.db.run("UPDATE milestone_reports SET card = ? WHERE milestone_id = 'm1'", JSON.stringify(old));
+    tick(60);
+    good(limits, 3);
+    expect(cards(goal.id)[0]!.card).toEqual(built);
+    const kept = store.db.get<{ card: string }>("SELECT card FROM milestone_reports WHERE milestone_id = 'm1'")!;
+    expect(JSON.parse(kept.card)).toEqual(built);
+  });
+
   it("a pass undone keeps its card, marked as not the current one; the next pass makes a new one", () => {
     const { goal, limits, continuity } = goalWithMilestone();
     good(limits, 6);

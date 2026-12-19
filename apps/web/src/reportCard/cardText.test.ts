@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConceptReport, ReportCard } from "../api.ts";
-import { effortText, keepPractising, levelText, objectivesText, passedByText, scoreText, wentWellText } from "./cardText.ts";
+import { effortText, keepPractising, levelText, levelWhy, objectivesText, passedByText, questionLine, scoreText, wentWellText } from "./cardText.ts";
 
 const concept = (more: Partial<ConceptReport>): ConceptReport => ({
   id: "c",
@@ -16,6 +16,7 @@ const concept = (more: Partial<ConceptReport>): ConceptReport => ({
   lessons: 1,
   practice: 4,
   minutes: 25,
+  history: { points: [], changes: [] },
   ...more,
 });
 const card = (concepts: ConceptReport[], more: Partial<ReportCard> = {}): ReportCard => ({
@@ -61,5 +62,34 @@ describe("what a report card says (GI6)", () => {
   it("says how it was passed", () => {
     expect(passedByText(card([]))).toMatch(/^Passed on .*: every concept was already proficient or placed out of\.$/);
     expect(passedByText(card([], { passedBy: "checkpoint", checkpoint: { score: 0.85, concepts: [], missed: [] } }))).toMatch(/with its checkpoint at 85%\.$/);
+  });
+
+  it("says why each concept has its level, with the day from its history", () => {
+    const history = {
+      points: [],
+      changes: [
+        { ts: "2026-12-10T10:00:00Z", from: null, to: "proficient" as const },
+        { ts: "2026-12-12T10:00:00Z", from: "proficient" as const, to: "mastered" as const },
+      ],
+    };
+    const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    expect(levelWhy(concept({ level: "mastered", score: 0.9, history }))).toBe(`Since ${day("2026-12-12T10:00:00Z")} · Practised, then answered well again on a later day`);
+    expect(levelWhy(concept({ level: "proficient", score: 0.96, history: { points: [], changes: history.changes.slice(0, 1) } }))).toMatch(/^Since .* · Reached 80%\. Not mastered yet: that takes practice, then good answers on a later day$/);
+    expect(levelWhy(concept({ level: null, score: 0.5 }))).toBe("Not at 80% yet");
+    expect(levelWhy(concept({ placed: true }))).toBe("From your starting-point check");
+  });
+
+  it("a mastered concept whose recent answers slipped under 80% is said to have, left out of what went well, and given to review", () => {
+    const slipped = concept({ title: "Limits", level: "mastered", score: 0.69 });
+    expect(levelWhy(slipped)).toBe("Practised, then answered well again on a later day. Your recent answers have slipped");
+    const both = card([slipped, concept({ title: "Continuity", level: "mastered", score: 0.94 })]);
+    expect(wentWellText(both)).toBe("Continuity: mastered.");
+    expect(keepPractising(both)).toEqual([{ title: "Limits", text: expect.stringMatching(/^Review it: your recent answers are at 69%\./) }]);
+  });
+
+  it("puts a checkpoint question on one line: a formula shown apart drawn in it, one cut short dropped", () => {
+    expect(questionLine("Use $$E = \\frac{p}{q}$$ to estimate.\n\nGive $2\\%$.")).toBe("Use $E = \\frac{p}{q}$ to estimate. Give $2\\%$.");
+    expect(questionLine("At $p = 75$, use $E = \\frac{p}{q}…")).toBe("At $p = 75$, use…");
+    expect(questionLine("It costs \\$5 at $p$.")).toBe("It costs \\$5 at $p$.");
   });
 });

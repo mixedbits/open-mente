@@ -1,18 +1,22 @@
 import type { PrintBlock, StoredReportCard } from "../api.ts";
-import { EARLIER_CARD, effortText, keepPractising, levelText, mixUps, objectivesText, passedByText, scoreText, slipsText, wentWellText } from "./cardText.ts";
+import { COLUMNS_KEY, EARLIER_CARD, effortText, hasObjectives, keepPractising, levelText, levelWhy, mixUps, objectivesText, passedByText, questionLine, scoreText, slipsText, wentWellText } from "./cardText.ts";
 
 /**
  * A report card's text as it goes on paper (GI6b): the same lines as the card on screen, in the same order. The title
- * and whose card it is are added by the gateway, from the card it keeps.
+ * and whose card it is are added by the gateway, from the card it keeps. The concepts' history charts stay on screen.
  */
 export function printBlocks({ card, current }: StoredReportCard): PrintBlock[] {
   const blocks: PrintBlock[] = [{ kind: "paragraph", text: passedByText(card) }];
   if (!current) blocks.push({ kind: "paragraph", text: EARLIER_CARD, muted: true });
-  blocks.push({ kind: "table", head: ["Concept", "Level", "Score", "Objectives"], rows: card.concepts.map((c) => [c.title, levelText(c), scoreText(c), objectivesText(c) ?? "—"]) });
+  blocks.push({ kind: "paragraph", text: COLUMNS_KEY, muted: true });
+  const objectives = hasObjectives(card);
+  const head = ["Concept", "Level", "Recent answers", ...(objectives ? ["Objectives"] : [])];
+  const rows = card.concepts.map((c) => [c.title, `${levelText(c)}. ${levelWhy(c)}`, scoreText(c), ...(objectives ? [objectivesText(c) ?? "—"] : [])]);
+  blocks.push({ kind: "table", head, rows });
 
   const missed = card.checkpoint?.missed ?? [];
   if (missed.length) {
-    blocks.push({ kind: "heading", text: "Missed on the checkpoint" }, { kind: "list", items: missed.map((m) => `${m.question} (${m.concept})`) });
+    blocks.push({ kind: "heading", text: "Missed on the checkpoint" }, { kind: "list", items: missed.map((m) => `${questionLine(m.question)} (${m.concept})`) });
   }
 
   const found = mixUps(card);

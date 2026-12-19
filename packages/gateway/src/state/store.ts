@@ -341,9 +341,9 @@ export class Store {
     return evidence.standingAt(this.#ctx, conceptId, at);
   }
 
-  /** The concept's score over time and the moments its level changed, read from the evidence as the levels are (GI5). */
-  conceptHistory(conceptId: string): ConceptHistory {
-    return evidence.conceptHistory(this.#ctx, conceptId);
+  /** The concept's score over time and the moments its level changed, read from the evidence as the levels are (GI5); with `at`, up to then. */
+  conceptHistory(conceptId: string, at?: string): ConceptHistory {
+    return evidence.conceptHistory(this.#ctx, conceptId, at);
   }
 
   /** The open mix-ups that come back across this learner's concepts, grouped (GI4). */
