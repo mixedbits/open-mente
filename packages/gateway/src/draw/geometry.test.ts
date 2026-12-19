@@ -242,6 +242,59 @@ describe("geometry figures made by code (GM1)", () => {
     expect(geometryIn(`title: ${title}\nA = (0, 0)\nB = (1, 0)\nsegment A B`)!.width).toBeGreaterThanOrEqual(24 + 80 * 15 * 0.62);
   });
 
+  it("draws degenerate figures without NaN: angles of 0° and 180°, points in one place (GM5)", () => {
+    const blocks = [
+      // An angle of 0° (both sides the same way) and one of 180° (a straight line), with their measures.
+      "A = (0, 0)\nB = (4, 0)\nC = (2, 0)\nsegment A B\nangle B A C: 0°\nangle A C B: 180°\nright angle A C B",
+      // Points in one place: a side, a height, an angle and names on top of each other.
+      "A = (1, 1)\nB = (1, 1)\nC = (3, 2)\npolygon A B C shaded\nside A B: 0\nheight C to A B: 2\nangle A B C: 45°\nequal A B, B C",
+      // A radius and a sector of nothing, and a sector of a whole turn.
+      "O = (0, 0)\ncircle O radius 2\nradius O at 30°: 2 m\nsector O radius 2 from 10° to 10°: none\nsector O radius 1 from 0° to 360°",
+    ];
+    for (const block of blocks) {
+      const d = geometryIn(block)!;
+      expect(d.svg).not.toContain("NaN");
+      expect(d.alt).not.toContain("NaN");
+      expect(geometryIn(block, { print: true })!.svg).not.toContain("NaN");
+    }
+  });
+
+  it("keeps names and measures clear of axes, arcs, conics and earlier labels (GM5)", () => {
+    type Xy = [number, number];
+    const textAt = (svg: string, s: string): Xy => {
+      const m = new RegExp(`<text x="([-\\d.]+)" y="([-\\d.]+)"[^>]*>${s}</text>`).exec(svg)!;
+      const size = /class="n"/.test(m[0]) ? 17 : 13;
+      return [Number(m[1]), Number(m[2]) - size * 0.36];
+    };
+    const dotOf = (svg: string, i: number): Xy => {
+      const m = [...svg.matchAll(/<circle cx="([-\d.]+)" cy="([-\d.]+)" r="[\d.]+" class="p"\/>/g)][i]!;
+      return [Number(m[1]), Number(m[2])];
+    };
+    // A point on the x-axis: its name off the axis.
+    const onAxis = geometryIn("A = (2, 0)\nB = (-1, 3)\nsegment A B\naxes")!.svg;
+    expect(Math.abs(textAt(onAxis, "A")[1] - dotOf(onAxis, 0)[1])).toBeGreaterThan(8);
+    // A point on an arc: its name off the arc.
+    const onArc = geometryIn("O = (0, 0)\nA = (3, 0)\nB = (0, 3)\narc O from A to B\nP = (2.1213, 2.1213)")!.svg;
+    const [o, a, p] = [dotOf(onArc, 0), dotOf(onArc, 1), dotOf(onArc, 3)];
+    const radius = Math.hypot(a[0] - o[0], a[1] - o[1]);
+    const name = textAt(onArc, "P");
+    expect(Math.abs(Math.hypot(name[0] - o[0], name[1] - o[1]) - radius)).toBeGreaterThan(6);
+    expect(Math.hypot(p[0] - o[0], p[1] - o[1])).toBeCloseTo(radius, 0);
+    // A parabola's vertex: its name below it, where the curve isn't (it opens up).
+    const vertex = geometryIn("V = (0, 0)\nparabola vertex V a 0.5")!.svg;
+    expect(textAt(vertex, "V")[1]).toBeGreaterThan(dotOf(vertex, 0)[1] + 6);
+    // A midpoint's name keeps off its side's length, placed before it.
+    const middle = geometryIn("A = (0, 0)\nB = (6, 0)\nC = (3, 4)\npolygon A B C\nside A B: 6 cm\nM = midpoint A B")!.svg;
+    const [m, length] = [textAt(middle, "M"), textAt(middle, "6 cm")];
+    expect(Math.hypot(m[0] - length[0], m[1] - length[1])).toBeGreaterThan(14);
+    // A radius's length goes on bare paper, not in the shaded sector beside it.
+    const sector = geometryIn("O = (0, 0)\nsector O radius 4 from 20° to 110°\ncircle O radius 4 dashed\nradius O at 20°: 4 m")!.svg;
+    const at = textAt(sector, "4 m");
+    const centre = dotOf(sector, 0);
+    const turn = (Math.atan2(centre[1] - at[1], at[0] - centre[0]) * 180) / Math.PI;
+    expect(turn).toBeLessThan(20);
+  });
+
   it("is drawn on a worksheet, and a block it can't draw is shown as written", () => {
     const blocks = readMarkdown("Find the area.\n\n```geometry\nA = (0, 0)\nB = (4, 0)\nC = (0, 3)\npolygon A B C\nside A B: 4 cm\n```\n\n```geometry\nnothing here\n```", () => null);
     expect(blocks.map((b) => b.kind)).toEqual(["paragraph", "drawing", "code"]);

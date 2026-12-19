@@ -111,4 +111,13 @@ describe("figures to move (GM4)", () => {
     expect(readFrame("5.551115123125783e-17,0,4,3")).toEqual([5.551115123125783e-17, 0, 4, 3]);
     for (const bad of ["", "1,2,3", "0,0,0,0", "4,0,0,3", "0,0,1e400,3", "0,0,20000,3", "0,0,x,3", "0,0,1,0.0001", "0, 0, 1, 1"]) expect(readFrame(bad), bad).toBeNull();
   });
+  it("keeps each block's figure as written apart when dragged (GM5)", () => {
+    const tri = (c: number) => `A = (0, 0)\nB = (4, 0)\nC = (0, ${c})\npolygon A B C\ntext (1, 1): area 6 cm²`;
+    const moves = new Map<string, [number, number]>([["C", [0, 3]]]);
+    // C where the first block wrote it: that figure isn't moved, and keeps its text.
+    expect(geometryToMove(tri(3), moves).drawing!.svg).toContain("area 6 cm²");
+    // The same place in a block that wrote C elsewhere: moved, so the text with a number is left out.
+    expect(geometryToMove(tri(5), moves).drawing!.svg).not.toContain("area 6");
+    expect(geometryToMove(tri(3), moves).drawing!.svg).toContain("area 6 cm²");
+  });
 });

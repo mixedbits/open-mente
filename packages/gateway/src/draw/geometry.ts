@@ -1066,6 +1066,25 @@ function nameDirection(p: Pt, name: string, gap: number, centre: Pt, guides: Gui
   return best.d;
 }
 
+/** Whether a point is inside a polygon (on the page), by the crossings of a ray to its right. */
+function insidePolygon(q: Pt, corners: Pt[]): boolean {
+  let inside = false;
+  corners.forEach((a, i) => {
+    const b = corners[(i + 1) % corners.length]!;
+    const crosses = a[1] > q[1] !== b[1] > q[1] && q[0] < ((b[0] - a[0]) * (q[1] - a[1])) / (b[1] - a[1]) + a[0];
+    if (crosses) inside = !inside;
+  });
+  return inside;
+}
+
+/** Whether a point is inside a sector on the page: within its radius, and turned from its start by no more than its sweep. */
+function insideSector(q: Pt, c: Pt, r: number, from: number, sweep: number): boolean {
+  if (len(sub(q, c)) >= r) return false;
+  // Counterclockwise in degrees, as the figure turns (y up), from the sector's start.
+  const turn = (Math.atan2(c[1] - q[1], q[0] - c[0]) * 180) / Math.PI - from;
+  return ((turn % 360) + 360) % 360 <= sweep;
+}
+
 /** An angle's arc radius on the page: larger for a small angle, so it reads; within the shorter side. */
 const ANGLE_RADIUS = 26;
 function angleRadius(ua: Pt, uc: Pt, shorter: number): number {
@@ -1178,6 +1197,19 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
     }
     return placed(best.at, s, "la");
   };
+  /** Whether a place is on a filled shape, where a label's halo would show as a patch. */
+  const filled: ((q: Pt) => boolean)[] = [];
+  const onFill = (q: Pt) => filled.some((inside) => inside(q));
+  /**
+   * A text beside a line, on whichever side of it is clearer: bare paper over a fill, then away from other lines,
+   * then above (the normal pointing up on the page).
+   */
+  const besideLine = (p: Pt, normal: Pt, s: string, gap: number, kind: TextKind) => {
+    const up = normal[1] <= 0 ? normal : mul(normal, -1);
+    const score = (at: Pt) => Math.min(clearance(at, guides), CLEAR_ENOUGH) - (onFill(at) ? CLEAR_ENOUGH : 0);
+    const [above, below] = [besideAt(p, up, s, gap, kind), besideAt(p, mul(up, -1), s, gap, kind)];
+    return placed(score(below) > score(above) ? below : above, s, kind);
+  };
   /** A curve drawn as points on the page: some of its chords, for labels to keep clear of. */
   const guideAlong = (pts: Pt[]) => {
     const every = Math.max(1, Math.floor(pts.length / 16));
@@ -1224,8 +1256,10 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
       const corners = it.points.map(P);
       corners.forEach((p, i) => guides.segments.push([p, corners[(i + 1) % corners.length]!]));
       const d = `M${corners.map(xy).join(" L")} Z`;
-      if (st.shaded) fills.push(pathSvg(d, `${lineClass(st)} f`));
-      else strokes.push(pathSvg(d, lineClass(st)));
+      if (st.shaded) {
+        fills.push(pathSvg(d, `${lineClass(st)} f`));
+        filled.push((q) => insidePolygon(q, corners));
+      } else strokes.push(pathSvg(d, lineClass(st)));
       const named = it.points.every(shown) ? ` ${it.points.join("")}` : "";
       words.push(`${polygonName(it.points.length, !named)}${named}${st.shaded ? ", shaded" : ""}`);
     } else if (it.kind === "segment") {
@@ -1245,7 +1279,10 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
     } else if (it.kind === "circle") {
       const c = at(it.centre);
       guides.circles.push({ c, r: it.r * scale });
-      if (st.shaded) fills.push(circleSvg(c, it.r * scale, `${lineClass(st)} f`));
+      if (st.shaded) {
+        fills.push(circleSvg(c, it.r * scale, `${lineClass(st)} f`));
+        filled.push((q) => len(sub(q, c)) < it.r * scale);
+      }
       else strokes.push(circleSvg(c, it.r * scale, lineClass(st)));
       words.push(`${it.about}${st.shaded ? ", shaded" : ""}`);
     } else if (it.kind === "arc") {
@@ -1268,6 +1305,7 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
       const s = add(c, [r * Math.cos(rad(it.from)), -r * Math.sin(rad(it.from))]);
       const e = add(c, [r * Math.cos(rad(it.to)), -r * Math.sin(rad(it.to))]);
       const sweep = (((it.to - it.from) % 360) + 360) % 360 || 360;
+      filled.push((q) => insideSector(q, c, r, it.from, sweep));
       // A whole turn (or near enough that its ends meet once rounded) is a disk: an arc that ends where it starts draws nothing.
       if (sweep > 359.5) fills.push(circleSvg(c, r, "s fg"));
       else {
@@ -1360,7 +1398,8 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
       strokes.push(line(start, end, "r"));
       marks.push(dotSvg(c));
       const n = perp(d);
-      if (it.label) later.push(() => labels.push(label(mid(it.diameter ? c : start, end), n[1] <= 0 ? n : mul(n, -1), it.label, 5, "lr")));
+      const text = it.label;
+      if (text) later.push(() => labels.push(besideLine(mid(it.diameter ? c : start, end), n, text, 5, "lr")));
       words.push(`${it.diameter ? "a diameter" : "a radius"}${it.label ? ` = ${it.label}` : ""}`);
     } else if (it.kind === "text") {
       labels.push(placed(at(it.at), it.label, "l"));
