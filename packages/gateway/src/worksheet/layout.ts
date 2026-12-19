@@ -95,6 +95,9 @@ export function textsOf(svg: string): string[] {
   return Array.from(svg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g), (m) => m[1]!.replace(/<[^>]*>/g, ""));
 }
 
+/** A font family that ends in the generic serif (not sans-serif). */
+const SERIF_FAMILY = /(^|,)\s*serif\s*$/i;
+
 /** Draw an SVG of the app's own making (`cleanSvg`, `drawings.ts`) at a size. */
 function drawSvg(page: Page, svg: string, x: number, y: number, width: number, height: number): void {
   // The size is the one given here, not the one written on it (a formula's is in units of its own font).
@@ -103,7 +106,8 @@ function drawSvg(page: Page, svg: string, x: number, y: number, width: number, h
   // The letters a drawing may hold (a number on a chart, a word in a formula) are set in one font that has them.
   const letters = textsOf(svg).join("");
   const beyondLatin = Array.from(letters).find((c) => c.codePointAt(0)! > 0x2ff) ?? "0";
-  const fontCallback = (_family: string, bold: boolean, italic: boolean) => page.fonts.faceFor(beyondLatin, { size: 10, color: INK, bold, italic, sans: true }).name;
+  // A text the drawing sets in a serif (a geometry figure's point names) is set in the worksheet's serif; the rest plainly.
+  const fontCallback = (family: string, bold: boolean, italic: boolean) => page.fonts.faceFor(beyondLatin, { size: 10, color: INK, bold, italic, sans: !SERIF_FAMILY.test(family) }).name;
   page.doc.save();
   SVGtoPDF(page.doc, sized, x, y, { width, height, assumePt: true, fontCallback });
   page.doc.restore();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readMarkdown } from "../worksheet/markdown.ts";
-import { geometryIn, parseGeometry } from "./geometry.ts";
+import { geometryIn, geometryToMove, parseGeometry } from "./geometry.ts";
 
 const near = (p: [number, number] | undefined, q: [number, number]) => {
   expect(p).toBeDefined();
@@ -139,7 +139,7 @@ describe("geometry figures made by code (GM1)", () => {
       expect(d!.svg).not.toContain("NaN");
     }
     // Hidden edges are dashed: a box shows three of its twelve as hidden.
-    expect(geometryIn("box 5 by 3 by 2")!.svg.match(/stroke-dasharray/g)).toHaveLength(3);
+    expect(geometryIn("box 5 by 3 by 2")!.svg.match(/<line [^>]*class="c"/g)).toHaveLength(3);
     // Up to three solids a figure.
     expect(parseGeometry(["cube 1", "cube 2", "cube 3", "cube 4"].join("\n"))!.solids).toHaveLength(3);
   });
@@ -176,7 +176,123 @@ describe("geometry figures made by code (GM1)", () => {
     expect(d.svg).not.toContain("far too long");
     // Everything the SVG holds is elements this module writes.
     const tags = new Set([...d.svg.matchAll(/<([a-z]+)/g)].map((m) => m[1]));
-    expect([...tags].every((t) => ["svg", "rect", "g", "line", "path", "circle", "ellipse", "text"].includes(t!))).toBe(true);
+    expect([...tags].every((t) => ["svg", "style", "rect", "g", "line", "path", "circle", "ellipse", "text"].includes(t!))).toBe(true);
+  });
+
+  it("draws in the shared look: a halo on screen, dark colours for a dark page, boxes on paper (GM5)", () => {
+    const block = ["title: The triangle's angles", "A = (0, 0)", "B = (4, 0)", "C = (0, 3)", "polygon A B C shaded", "right angle B A C", "angle A B C: 37°", "side A B: 4 cm"].join("\n");
+    const screen = geometryIn(block)!.svg;
+    const style = /<style>([\s\S]*?)<\/style>/.exec(screen)![1]!;
+    // Labels read over lines by a halo of the paper's colour, not on boxes.
+    expect(style).toContain("paint-order:stroke");
+    expect(screen).not.toContain('class="hb"');
+    // A dark page gets light ink on the dark surface; never pure black or white ink.
+    expect(style).toMatch(/@media \(prefers-color-scheme:dark\)\{svg\{[^}]*#f1ece4[^}]*#1b1814|@media \(prefers-color-scheme:dark\)\{svg\{[^}]*#1b1814[^}]*#f1ece4/);
+    expect(screen).not.toMatch(/#000\b|#000000|black/);
+    // Points are named in italic serif letters; the right angle is a small square, filled lightly as an angle is.
+    expect(screen).toMatch(/<text [^>]*class="n">A<\/text>/);
+    expect(style).toMatch(/\.n\{[^}]*font-style:italic/);
+    expect(screen).toMatch(/<path d="M\S+ \S+ L\S+ \S+ L\S+ \S+ L\S+ \S+ Z" class="af"\/><path d="M\S+ \S+ L\S+ \S+ L\S+ \S+" class="a"\/>/);
+    // Text is escaped as it was.
+    expect(screen).toContain(">The triangle&#39;s angles<");
+    // On paper: the light look in plain colours (a PDF reads no variables, @media or paint-order), labels on boxes.
+    const paper = geometryIn(block, { print: true })!.svg;
+    expect(paper).not.toMatch(/var\(|@media|paint-order/);
+    expect(paper).toContain("#1f1a12");
+    expect(paper.match(/class="hb"/g)!.length).toBe(paper.match(/<text /g)!.length - 1);
+    expect(paper).toContain(">The triangle&#39;s angles<");
+  });
+
+  it("sets names and measures where they read: outside, clear of the lines, further off a handle (GM5)", () => {
+    type Xy = [number, number];
+    const dots = (svg: string) => [...svg.matchAll(/<circle cx="([-\d.]+)" cy="([-\d.]+)" r="[\d.]+" class="p"\/>/g)].map((m): Xy => [Number(m[1]), Number(m[2])]);
+    // A text's middle, from its baseline.
+    const textAt = (svg: string, s: string): Xy => {
+      const m = new RegExp(`<text x="([-\\d.]+)" y="([-\\d.]+)"[^>]*>${s}</text>`).exec(svg)!;
+      const size = /class="n"/.test(m[0]) ? 17 : 13;
+      return [Number(m[1]), Number(m[2]) - size * 0.36];
+    };
+    const off = (p: Xy, a: Xy, b: Xy) => {
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
+    };
+    // A right angle's vertex: its name in the widest opening, down and to the left, outside the triangle.
+    const right = geometryIn("A = (0, 0)\nB = (4, 0)\nC = (0, 3)\npolygon A B C")!.svg;
+    const [a] = dots(right);
+    const name = textAt(right, "A");
+    expect(name[0]).toBeLessThan(a![0]);
+    expect(name[1]).toBeGreaterThan(a![1]);
+    // A point beside a line: its name is turned off it.
+    const crowded = geometryIn("B = (0, 0)\nA = (5, 0)\nC = (3, 4)\nray B A\nray B C\nP = (2, 3)\nperpendicular to B A through P dashed")!.svg;
+    const [b, , c, p] = dots(crowded);
+    expect(off(textAt(crowded, "P"), b!, c!)).toBeGreaterThan(8);
+    expect(off(textAt(crowded, "P"), p!, [p![0], p![1] + 100])).toBeGreaterThan(5);
+    // An angle's measure is kept off a line through the angle (here the median AM).
+    const median = ["A = (0, 0)", "B = (6, 0)", "C = (2, 4)", "polygon A B C", "M = midpoint B C", "segment A M", "angle B A C: 63°"].join("\n");
+    const still = geometryIn(median)!.svg;
+    const [pa, , , pm] = dots(still);
+    expect(off(textAt(still, "63°"), pa!, pm!)).toBeGreaterThan(10);
+    // With handles over the points, their names are further off.
+    const moving = geometryToMove(median).drawing!.svg;
+    const gapOf = (svg: string) => Math.hypot(textAt(svg, "C")[0] - dots(svg)[2]![0], textAt(svg, "C")[1] - dots(svg)[2]![1]);
+    expect(gapOf(moving)).toBeGreaterThan(gapOf(still) + 2);
+    // A long title fits its picture.
+    const title = "A".repeat(80);
+    expect(geometryIn(`title: ${title}\nA = (0, 0)\nB = (1, 0)\nsegment A B`)!.width).toBeGreaterThanOrEqual(24 + 80 * 15 * 0.62);
+  });
+
+  it("draws degenerate figures without NaN: angles of 0° and 180°, points in one place (GM5)", () => {
+    const blocks = [
+      // An angle of 0° (both sides the same way) and one of 180° (a straight line), with their measures.
+      "A = (0, 0)\nB = (4, 0)\nC = (2, 0)\nsegment A B\nangle B A C: 0°\nangle A C B: 180°\nright angle A C B",
+      // Points in one place: a side, a height, an angle and names on top of each other.
+      "A = (1, 1)\nB = (1, 1)\nC = (3, 2)\npolygon A B C shaded\nside A B: 0\nheight C to A B: 2\nangle A B C: 45°\nequal A B, B C",
+      // A radius and a sector of nothing, and a sector of a whole turn.
+      "O = (0, 0)\ncircle O radius 2\nradius O at 30°: 2 m\nsector O radius 2 from 10° to 10°: none\nsector O radius 1 from 0° to 360°",
+    ];
+    for (const block of blocks) {
+      const d = geometryIn(block)!;
+      expect(d.svg).not.toContain("NaN");
+      expect(d.alt).not.toContain("NaN");
+      expect(geometryIn(block, { print: true })!.svg).not.toContain("NaN");
+    }
+  });
+
+  it("keeps names and measures clear of axes, arcs, conics and earlier labels (GM5)", () => {
+    type Xy = [number, number];
+    const textAt = (svg: string, s: string): Xy => {
+      const m = new RegExp(`<text x="([-\\d.]+)" y="([-\\d.]+)"[^>]*>${s}</text>`).exec(svg)!;
+      const size = /class="n"/.test(m[0]) ? 17 : 13;
+      return [Number(m[1]), Number(m[2]) - size * 0.36];
+    };
+    const dotOf = (svg: string, i: number): Xy => {
+      const m = [...svg.matchAll(/<circle cx="([-\d.]+)" cy="([-\d.]+)" r="[\d.]+" class="p"\/>/g)][i]!;
+      return [Number(m[1]), Number(m[2])];
+    };
+    // A point on the x-axis: its name off the axis.
+    const onAxis = geometryIn("A = (2, 0)\nB = (-1, 3)\nsegment A B\naxes")!.svg;
+    expect(Math.abs(textAt(onAxis, "A")[1] - dotOf(onAxis, 0)[1])).toBeGreaterThan(8);
+    // A point on an arc: its name off the arc.
+    const onArc = geometryIn("O = (0, 0)\nA = (3, 0)\nB = (0, 3)\narc O from A to B\nP = (2.1213, 2.1213)")!.svg;
+    const [o, a, p] = [dotOf(onArc, 0), dotOf(onArc, 1), dotOf(onArc, 3)];
+    const radius = Math.hypot(a[0] - o[0], a[1] - o[1]);
+    const name = textAt(onArc, "P");
+    expect(Math.abs(Math.hypot(name[0] - o[0], name[1] - o[1]) - radius)).toBeGreaterThan(6);
+    expect(Math.hypot(p[0] - o[0], p[1] - o[1])).toBeCloseTo(radius, 0);
+    // A parabola's vertex: its name below it, where the curve isn't (it opens up).
+    const vertex = geometryIn("V = (0, 0)\nparabola vertex V a 0.5")!.svg;
+    expect(textAt(vertex, "V")[1]).toBeGreaterThan(dotOf(vertex, 0)[1] + 6);
+    // A midpoint's name keeps off its side's length, placed before it.
+    const middle = geometryIn("A = (0, 0)\nB = (6, 0)\nC = (3, 4)\npolygon A B C\nside A B: 6 cm\nM = midpoint A B")!.svg;
+    const [m, length] = [textAt(middle, "M"), textAt(middle, "6 cm")];
+    expect(Math.hypot(m[0] - length[0], m[1] - length[1])).toBeGreaterThan(14);
+    // A radius's length goes on bare paper, not in the shaded sector beside it.
+    const sector = geometryIn("O = (0, 0)\nsector O radius 4 from 20° to 110°\ncircle O radius 4 dashed\nradius O at 20°: 4 m")!.svg;
+    const at = textAt(sector, "4 m");
+    const centre = dotOf(sector, 0);
+    const turn = (Math.atan2(centre[1] - at[1], at[0] - centre[0]) * 180) / Math.PI;
+    expect(turn).toBeLessThan(20);
   });
 
   it("is drawn on a worksheet, and a block it can't draw is shown as written", () => {
