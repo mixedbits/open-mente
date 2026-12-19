@@ -1,0 +1,16 @@
+{"title":"A plant cell","caption":"Unlike animal cells, plant cells have a rigid cell wall, chloroplasts and one large central vacuole.",
+"parts":[
+{"rect":[8,5,84,60],"r":9,"material":"leaf","label":"Cell wall","note":"rigid, made of cellulose"},
+{"rect":[10.5,7.5,79,55],"r":7,"material":"membrane","label":"Cell membrane"},
+{"id":"cyto","rect":[11.6,8.6,76.8,52.8],"r":6,"material":"fluid","label":"Cytoplasm"},
+{"blob":[[42,20],[64,15],[80,24],[83,42],[72,55],[48,54],[38,40]],"material":"water","texture":"none","in":"cyto","label":"Central vacuole","note":"stores water and keeps the cell firm"},
+{"id":"nuc","ellipse":[26,25,9.5,8.5],"material":"purple","shade":"sphere","in":"cyto","label":"Nucleus","note":"holds the DNA"},
+{"ellipse":[28,27,3.2],"material":"dark","in":"cyto","label":"Nucleolus"},
+{"tube":[[37,15],[40,21],[37,27],[40,33],[36,38]],"width":1.5,"material":"pink","in":"cyto","label":"Endoplasmic reticulum"},
+{"tube":[[17,45],[23,42],[30,45]],"width":1.5,"material":"orange","in":"cyto","label":"Golgi apparatus"},
+{"tube":[[17,48],[23,45],[30,48]],"width":1.5,"material":"orange","in":"cyto"},
+{"tube":[[18,51],[23,48],[29,51]],"width":1.5,"material":"orange","in":"cyto"},
+{"ellipse":[0,0,4.4,2.4],"material":"green","repeat":{"inside":"cyto","count":8,"turn":true},"label":"Chloroplast","note":"makes sugar from sunlight"},
+{"capsule":[-2.2,0,2.2,0],"width":2.6,"material":"red","repeat":{"inside":"cyto","count":5,"turn":true,"seed":4},"label":"Mitochondrion","note":"releases energy"},
+{"ellipse":[0,0,0.5],"material":"dark","repeat":{"inside":"cyto","count":28,"seed":9},"label":"Ribosomes"}
+]}

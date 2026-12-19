@@ -29,8 +29,10 @@ export type Geometry = {
   evenOdd: boolean;
   /** A tube or a tree: shaded as a rod along its length, not as a body with a rim. */
   linear: boolean;
-  /** For a rod, the narrower path drawn lighter along it. */
+  /** For a rod, the narrow streak drawn lighter along its lit side. */
   ribs: string;
+  /** For a rod, the streak drawn darker along its far side. */
+  shadow: string;
   polygons: Pt[][];
   holes: Pt[][];
   box: Box;
@@ -46,7 +48,7 @@ function mapper(placement: Placement): (p: Pt) => Pt {
 }
 
 function area(d: string, polygons: Pt[][], hints: Pt[] = []): Geometry {
-  return { d, evenOdd: false, linear: false, ribs: "", polygons, holes: [], box: boundsOf(polygons.flat()), hints };
+  return { d, evenOdd: false, linear: false, ribs: "", shadow: "", polygons, holes: [], box: boundsOf(polygons.flat()), hints };
 }
 
 function ellipsePolygon(centre: Pt, rx: number, ry: number, rotation: number): Pt[] {
@@ -175,26 +177,31 @@ function ribbonPath(spine: readonly PathPoint[], widthAt: (t: number) => number)
   );
 }
 
-/** The spine moved toward the light, for the pale streak that makes a rod look round. */
+/** The spine moved toward the light (or away from it, for a negative amount). */
 function towardLight(spine: readonly PathPoint[], amount: number): PathPoint[] {
   return spine.map((point) => ({ at: { x: point.at.x - amount * 0.5, y: point.at.y - amount }, angle: point.angle }));
 }
 
+/**
+ * A tube or a set of branches. Two streaks inside each make it read as round: a pale one along the side the light
+ * falls on and a dark one along the other.
+ */
 function rod(spines: readonly PathPoint[][], widths: readonly ((t: number) => number)[], hints: Pt[]): Geometry {
   let d = "";
   let ribs = "";
+  let shadow = "";
   const polygons: Pt[][] = [];
   spines.forEach((spine, index) => {
     const widthAt = widths[index]!;
     d += ribbonPath(spine, widthAt);
     polygons.push(ribbon(spine, widthAt, true));
-    // A streak narrower than a pixel or two only muddies a thin branch.
-    if (widthAt(0) >= 4) {
-      const streak = (t: number): number => widthAt(t) * 0.36;
-      ribs += ribbonPath(towardLight(spine, widthAt(0.5) * 0.16), streak);
-    }
+    // On a branch a few pixels wide the streaks would only muddy it.
+    if (widthAt(0) < 4) return;
+    const middleWidth = widthAt(0.5);
+    ribs += ribbonPath(towardLight(spine, middleWidth * 0.17), (t) => widthAt(t) * 0.24);
+    shadow += ribbonPath(towardLight(spine, -middleWidth * 0.17), (t) => widthAt(t) * 0.3);
   });
-  return { d, evenOdd: false, linear: true, ribs, polygons, holes: [], box: boundsOf(polygons.flat()), hints };
+  return { d, evenOdd: false, linear: true, ribs, shadow, polygons, holes: [], box: boundsOf(polygons.flat()), hints };
 }
 
 function tubeGeometry(points: readonly Pt[], widthStart: number, widthEnd: number): Geometry {
@@ -284,8 +291,9 @@ export function buildGeometry(shape: Shape, placement: Placement): Geometry {
       const geometry = area(ellipsePath(centre, outer, outer, 0) + ellipsePath(centre, inner, inner, 0), [ellipsePolygon(centre, outer, outer, 0)]);
       geometry.evenOdd = true;
       geometry.holes = [ellipsePolygon(centre, inner, inner, 0)];
-      // Up and to the right is where a ring is least often covered by what sits in its middle.
-      geometry.hints = [onCircle(centre, (outer + inner) / 2, 45)];
+      // The diagonals are where a ring is least often covered by what sits in or around it.
+      const middle = (outer + inner) / 2;
+      geometry.hints = [onCircle(centre, middle, 45), onCircle(centre, middle, 135), onCircle(centre, middle, 225), onCircle(centre, middle, 315)];
       return geometry;
     }
     case "sector":

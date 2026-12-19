@@ -30,11 +30,17 @@ function characterWidth(code: number): number {
   return OTHER_WIDTH;
 }
 
-export function textWidth(text: string, fontSize: number, bold: boolean = false): number {
+/** The width a string is most likely drawn at, for setting something right beside it. */
+export function likelyWidth(text: string, fontSize: number, bold: boolean = false): number {
   let total = 0;
   for (const character of text) total += characterWidth(character.codePointAt(0) ?? 0);
   const weight = bold ? BOLD_FACTOR : 1;
-  return (total / 1000) * fontSize * weight * SAFETY;
+  return (total / 1000) * fontSize * weight;
+}
+
+/** The width to leave for a string: its likely width and a margin, so no font overruns the box measured for it. */
+export function textWidth(text: string, fontSize: number, bold: boolean = false): number {
+  return likelyWidth(text, fontSize, bold) * SAFETY;
 }
 
 function breakLongWord(word: string, maxWidth: number, fontSize: number, bold: boolean): string[] {
@@ -74,7 +80,8 @@ export function wrapText(text: string, maxWidth: number, fontSize: number, bold:
   if (lines.length <= maxLines) return lines;
   const kept = lines.slice(0, maxLines);
   let last = kept[maxLines - 1]!;
-  while (last && textWidth(`${last}…`, fontSize, bold) > maxWidth) last = last.slice(0, -1);
+  // Cut by whole characters, so a character made of two code units is never split.
+  while (last && textWidth(`${last}…`, fontSize, bold) > maxWidth) last = Array.from(last).slice(0, -1).join("");
   kept[maxLines - 1] = `${last.trimEnd()}…`;
   return kept;
 }

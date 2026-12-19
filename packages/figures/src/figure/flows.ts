@@ -12,11 +12,15 @@ export type FlowGeometry = {
   end: Pt;
   /** The middle of the arrow, where a step number sits. */
   middle: Pt;
+  /** The arrow's outline as points, for keeping leaders' ends out from under it. */
+  polygon: Pt[];
+  /** Points along the arrow's body where a step number may sit, the middle first. */
+  stations: Pt[];
 };
 
 const HEAD_LENGTH = 2.5;
 const HEAD_HALF_WIDTH = 1.3;
-const TAIL_WIDTH = 0.45;
+const TAIL_WIDTH = 0.6;
 
 /** `width` is the body's width at the head, in pixels. */
 export function buildFlow(points: readonly Pt[], width: number): FlowGeometry | undefined {
@@ -51,5 +55,8 @@ export function buildFlow(points: readonly Pt[], width: number): FlowGeometry | 
     cubicsToPath(smoothOpen(left), false) +
     `L${fmt(barbLeft.x)} ${fmt(barbLeft.y)}L${fmt(tip.x)} ${fmt(tip.y)}L${fmt(barbRight.x)} ${fmt(barbRight.y)}` +
     `L${fmt(firstRight.x)} ${fmt(firstRight.y)}${cubicsToSegments(smoothOpen(right))}Z`;
-  return { d, start: line[0]!, end: tip, middle };
+  const polygon = [...left, barbLeft, tip, barbRight, ...right];
+  const along = resample(line, 9);
+  const stations = [4, 3, 5, 2, 6].map((k) => along[k]!.at);
+  return { d, start: line[0]!, end: tip, middle, polygon, stations };
 }

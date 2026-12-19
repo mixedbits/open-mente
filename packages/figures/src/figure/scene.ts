@@ -14,8 +14,10 @@ import {
   resample,
   seededRandom,
   smoothOpen,
+  unionBox,
 } from "./geometry.ts";
 import type { Box, Pt } from "./geometry.ts";
+import { buildFlow } from "./flows.ts";
 import { buildGeometry, placePoint } from "./shapes.ts";
 import type { Geometry, Instance, Placement } from "./shapes.ts";
 import type { Part, Repeat, Scene } from "./types.ts";
@@ -35,7 +37,7 @@ const HIT_POINTS = 48;
 const GRID = 9;
 /** Beyond this many pixels from any edge, a spot is as clear as it needs to be. */
 const CLEAR_ENOUGH = 14;
-const SCATTER_TRIES = 12;
+const SCATTER_TRIES = 24;
 
 function simplified(polygons: readonly Pt[][]): Pt[][] {
   return polygons.map((polygon) => decimate(polygon, HIT_POINTS));
@@ -62,7 +64,7 @@ function instancesAlong(repeat: Extract<Repeat, { mode: "along" }>, placement: P
 
 /**
  * Scatters copies inside a part: each new copy takes the roomiest of a few random spots, so they spread out evenly
- * without a grid showing, and stay off the parts already sitting inside the same region.
+ * without a grid showing, and stay off each other, the region's edge and the parts already sitting inside it.
  */
 function instancesInside(
   repeat: Extract<Repeat, { mode: "inside" }>,
@@ -87,7 +89,8 @@ function instancesInside(
         best = candidate;
       }
     }
-    if (!best) continue;
+    // A copy that would sit on another, or hang over the edge, is left out: the count is the most there may be.
+    if (!best || bestRoom < -radius * 0.1) continue;
     const angle = repeat.turn ? random() * Math.PI * 2 : 0;
     instances.push({ at: best, angle, size: 0.88 + random() * 0.24 });
   }
@@ -97,7 +100,7 @@ function instancesInside(
 function builtRepeat(part: Part, shapeAtOrigin: Geometry, instances: Instance[]): BuiltPart {
   const filled: Pt[][] = [];
   const outline = simplified(shapeAtOrigin.polygons)[0] ?? [];
-  for (const instance of instances) filled.push(decimate(outline, 12).map((p) => placePoint(p, instance)));
+  for (const instance of instances) filled.push(decimate(outline, 20).map((p) => placePoint(p, instance)));
   const geometry = { ...shapeAtOrigin, hints: instances.map((instance) => instance.at) };
   return { part, geometry, instances, filled, holes: [], box: boundsOf(filled.flat()) };
 }
@@ -161,6 +164,38 @@ function roomAround(built: readonly BuiltPart[], index: number, p: Pt): number {
   return room;
 }
 
+const EDGE_STEPS = 28;
+const EDGE_INSETS = [2.5, 5, 9];
+
+function signedArea(polygon: readonly Pt[]): number {
+  let twice = 0;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    twice += (polygon[j]!.x + polygon[i]!.x) * (polygon[j]!.y - polygon[i]!.y);
+  }
+  return twice / 2;
+}
+
+/**
+ * Spots just inside a part's outline. When most of a part is hidden under others (a wall around a cell, a coat
+ * around an eye) the grid can miss the thin strip still showing; walking the edge finds it.
+ */
+function edgeCandidates(part: BuiltPart): Pt[] {
+  const candidates: Pt[] = [];
+  for (const polygon of part.filled.slice(0, 3)) {
+    const closed = [...polygon, polygon[0]!];
+    const inward = signedArea(polygon) > 0 ? -1 : 1;
+    for (const point of resample(closed, EDGE_STEPS)) {
+      const nx = -Math.sin(point.angle) * inward;
+      const ny = Math.cos(point.angle) * inward;
+      for (const inset of EDGE_INSETS) {
+        const candidate = { x: point.at.x + nx * inset, y: point.at.y + ny * inset };
+        if (contains(part, candidate)) candidates.push(candidate);
+      }
+    }
+  }
+  return candidates;
+}
+
 function gridCandidates(part: BuiltPart): Pt[] {
   const candidates: Pt[] = [];
   for (let row = 0; row < GRID; row++) {
@@ -176,21 +211,35 @@ function gridCandidates(part: BuiltPart): Pt[] {
  * The spot on a part its leader ends at. `side` is -1 when the label sits to the left, 1 to the right: among spots
  * that are clear enough, the one nearer the label wins, which keeps leaders short and off the rest of the figure.
  */
-export function chooseAnchor(built: readonly BuiltPart[], index: number, side: number, frame: Box, placement: Placement): Pt {
+export function chooseAnchor(
+  built: readonly BuiltPart[],
+  index: number,
+  side: number,
+  frame: Box,
+  placement: Placement,
+  arrows: readonly Pt[][],
+): Pt {
   const part = built[index]!;
   if (part.part.anchor) {
     return { x: placement.dx + part.part.anchor.x * placement.scale, y: placement.dy + part.part.anchor.y * placement.scale };
   }
   const hints = part.geometry.hints;
-  const candidates = part.instances ? hints : [...hints, ...gridCandidates(part)];
+  let candidates = hints;
+  if (!part.instances) candidates = [...hints, ...gridCandidates(part)];
+  if (!part.instances && !part.geometry.linear) candidates = [...candidates, ...edgeCandidates(part)];
   const centreX = part.box.x + part.box.w / 2;
   let best: Pt | undefined;
   let bestScore = -Infinity;
   candidates.forEach((candidate, order) => {
     if (!boxContains(frame, candidate)) return;
-    const seen = visible(built, index, candidate);
-    const room = seen ? roomAround(built, index, candidate) : clearance(part, candidate) - 1000;
-    const towardLabel = ((candidate.x - centreX) / Math.max(1, part.box.w)) * side * 6;
+    const underArrow = arrows.some((arrow) => pointInPolygon(candidate, arrow));
+    const seen = !underArrow && visible(built, index, candidate);
+    let room = clearance(part, candidate) - 1000;
+    if (seen) {
+      room = roomAround(built, index, candidate);
+      for (const arrow of arrows) room = Math.min(room, distanceToEdge(candidate, arrow));
+    }
+    const towardLabel = ((candidate.x - centreX) / Math.max(1, part.box.w)) * side * 8;
     // A shape's own hints are where an illustrator would point; they win unless clearly more cramped.
     const hinted = order < hints.length ? 2 : 0;
     const score = Math.min(room, CLEAR_ENOUGH) + towardLabel + hinted;
@@ -200,4 +249,23 @@ export function chooseAnchor(built: readonly BuiltPart[], index: number, side: n
     }
   });
   return best ?? { x: centreX, y: part.box.y + part.box.h / 2 };
+}
+
+/**
+ * The box that holds everything a scene draws, in the figure's own units. The drawing is framed to this, so a spec
+ * need not know how far a tree's branches reach or leave room around what it draws.
+ */
+export function sceneExtent(scene: Scene): Box | undefined {
+  let extent: Box | undefined;
+  const include = (box: Box): void => {
+    extent = extent ? unionBox(extent, box) : box;
+  };
+  for (const part of buildParts(scene, { scale: 1, dx: 0, dy: 0 })) {
+    if (part.filled.length > 0) include(part.box);
+  }
+  for (const flow of scene.flows) {
+    const arrow = buildFlow(flow.points, flow.width);
+    if (arrow) include(boundsOf(arrow.polygon));
+  }
+  return extent;
 }

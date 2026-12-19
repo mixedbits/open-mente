@@ -6,15 +6,15 @@
 import { layoutColumn, columnHeight, naturalColumnWidth, WIDE_STYLE } from "./callouts.ts";
 import type { Callout, CalloutRequest, Column, Side, TextStyle } from "./callouts.ts";
 import { buildFlow } from "./flows.ts";
-import { fmt } from "./geometry.ts";
+import { fmt, unionBox } from "./geometry.ts";
 import type { Box, Pt } from "./geometry.ts";
 import { MATERIALS, THEMES, flowTones, materialTones } from "./materials.ts";
 import type { ShadeName, Theme, ThemeName, Tones } from "./materials.ts";
 import { Defs, shadeGradient, texturePattern } from "./paint.ts";
-import { buildParts, chooseAnchor } from "./scene.ts";
+import { buildParts, chooseAnchor, sceneExtent } from "./scene.ts";
 import type { BuiltPart } from "./scene.ts";
 import type { Placement } from "./shapes.ts";
-import { FONT_FAMILY, escapeText, textWidth, wrapText } from "./text.ts";
+import { FONT_FAMILY, escapeText, likelyWidth, textWidth, wrapText } from "./text.ts";
 import type { Figure, Flow, Scene } from "./types.ts";
 import { parseFigure } from "./validate.ts";
 
@@ -180,11 +180,13 @@ class PartPainter {
     const pathId = this.pathId(index);
     const outline = `stroke="${tones.outline}" stroke-width="${fmt(this.outlineWidth * 2)}" stroke-linejoin="round"`;
     if (part.geometry.linear) {
-      const ribs = part.geometry.ribs ? `<path d="${part.geometry.ribs}" fill="${tones.lighter}" opacity="0.6"/>` : "";
+      let streaks = "";
+      if (part.geometry.shadow) streaks += `<path d="${part.geometry.shadow}" fill="${tones.deep}" opacity="0.28"/>`;
+      if (part.geometry.ribs) streaks += `<path d="${part.geometry.ribs}" fill="${tones.lighter}" opacity="0.7"/>`;
       return {
         under: `<use href="#${pathId}" fill="${tones.outline}" ${outline}/>`,
         fill: `<use href="#${pathId}" fill="${tones.base}"/>`,
-        detail: ribs,
+        detail: streaks,
       };
     }
     const cutEdge = part.part.cut ? ` stroke-width="${fmt(this.outlineWidth * 2.8)}"` : "";
@@ -223,11 +225,46 @@ class PartPainter {
     return `<g opacity="${alpha}">${markup}</g>`;
   }
 
+  private isSolidBody(index: number): boolean {
+    const part = this.built[index]!;
+    return !part.instances && !part.geometry.linear && MATERIALS[part.part.material].alpha >= 1;
+  }
+
+  /**
+   * The rim of several fused bodies as one. Their joint outline isn't known, so each band of the rim is painted
+   * through a mask instead: everything inside the bodies that a shifted copy of them doesn't cover.
+   */
+  private joinedRim(members: readonly number[]): string {
+    const defs = this.context.defs;
+    let box = this.built[members[0]!]!.box;
+    let shapes = "";
+    for (const index of members) {
+      box = unionBox(box, this.built[index]!.box);
+      shapes += `<use href="#${this.pathId(index)}"/>`;
+    }
+    const area = `x="${fmt(box.x - 2)}" y="${fmt(box.y - 2)}" width="${fmt(box.w + 4)}" height="${fmt(box.h + 4)}"`;
+    const clipId = defs.nextId();
+    defs.add(`<clipPath id="${clipId}">${shapes}</clipPath>`);
+    const tones = materialTones(this.built[members[0]!]!.part.material, this.context.theme.name);
+    const size = clamp(Math.min(box.w, box.h) * 0.09, 1.5, 7);
+    const band = (colour: string, opacity: number, reach: number, direction: number): string => {
+      const maskId = defs.nextId();
+      const shift = `translate(${fmt(direction * reach * 0.6)} ${fmt(direction * reach * 0.8)})`;
+      defs.add(`<mask id="${maskId}" maskUnits="userSpaceOnUse" ${area}><rect ${area} fill="#fff"/><g transform="${shift}" fill="#000">${shapes}</g></mask>`);
+      return `<rect ${area} fill="${colour}" opacity="${opacity}" mask="url(#${maskId})"/>`;
+    };
+    const glint = this.context.theme.name === "dark" ? 0.12 : 0.26;
+    const bands = band(tones.deep, 0.16, size, -1) + band(tones.deep, 0.16, size * 0.45, -1) + band("#fff", glint, size * 0.45, 1);
+    return `<g clip-path="url(#${clipId})">${bands}</g>`;
+  }
+
   /** One body: a part and every part fused to it, drawn in passes so their outlines join into one. */
   private body(members: readonly number[]): string {
     let under = "";
     let fill = "";
     let detail = "";
+    // Bodies fused together share one rim, drawn around them all; a rim each would show a seam where they meet.
+    const joined = members.filter((index) => this.isSolidBody(index));
     for (const index of members) {
       const part = this.built[index]!;
       if (part.instances) {
@@ -242,8 +279,10 @@ class PartPainter {
       }
       under += this.clipped(index, layers.under);
       fill += this.clipped(index, layers.fill);
+      if (joined.includes(index)) continue;
       detail += this.clipped(index, layers.detail);
     }
+    if (joined.length > 1) detail = this.clipped(members[0]!, this.joinedRim(joined)) + detail;
     return under + fill + detail;
   }
 
@@ -265,7 +304,7 @@ class PartPainter {
 // ---------------------------------------------------------------------------------------------------------------
 // Flows
 
-type DrawnFlow = { flow: Flow; markup: string; middle: Pt; tones: Tones };
+type DrawnFlow = { flow: Flow; markup: string; middle: Pt; polygon: Pt[]; stations: Pt[]; tones: Tones };
 
 function drawFlows(scene: Scene, placement: Placement, context: Context): DrawnFlow[] {
   const drawn: DrawnFlow[] = [];
@@ -288,8 +327,8 @@ function drawFlows(scene: Scene, placement: Placement, context: Context): DrawnF
       paint = `url(#${id})`;
     }
     // A rim in the surface colour lifts the arrow off whatever it crosses.
-    const markup = `<path d="${geometry.d}" fill="${paint}" stroke="${context.theme.surface}" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke"/>`;
-    drawn.push({ flow, markup, middle: geometry.middle, tones: from.base === to.base ? from : to });
+    const markup = `<path d="${geometry.d}" fill="${paint}" stroke="${context.theme.surface}" stroke-width="2" stroke-linejoin="round" paint-order="stroke"/>`;
+    drawn.push({ flow, markup, middle: geometry.middle, polygon: geometry.polygon, stations: geometry.stations, tones: from.base === to.base ? from : to });
   }
   return drawn;
 }
@@ -353,15 +392,18 @@ function drawCallout(callout: Callout, context: Context): string {
   const { style, theme } = context;
   const request = callout.request;
   const hasBadge = request.badge !== undefined;
-  const alignEnd = request.side === "left" && !hasBadge;
-  let x = callout.box.x;
-  if (alignEnd) x = callout.box.x + callout.box.w;
-  if (hasBadge) x = callout.box.x + style.badgeRadius * 2 + 6;
+  // Left of the drawing, text ends flush against the column's edge; right of it, it starts there.
+  const alignEnd = request.side === "left";
+  const badgeSpace = hasBadge ? style.badgeRadius * 2 + 6 : 0;
+  const x = alignEnd ? callout.box.x + callout.box.w : callout.box.x + badgeSpace;
   const anchor = alignEnd ? ' text-anchor="end"' : "";
   let markup = "";
   let y = callout.box.y;
   if (hasBadge) {
-    const centre = { x: callout.box.x + style.badgeRadius, y: callout.box.y + style.nameLine / 2 };
+    // The badge sits just before the first line of the name, wherever that line starts.
+    const firstLine = callout.nameLines[0] ?? "";
+    const nameStart = alignEnd ? x - likelyWidth(firstLine, style.nameSize, true) : x;
+    const centre = { x: nameStart - 6 - style.badgeRadius, y: callout.box.y + style.nameLine / 2 };
     markup += badge(centre, request.badge!, request.badgeColour ?? theme.text, context);
   }
   for (const line of callout.nameLines) {
@@ -413,8 +455,9 @@ type Drawing = {
   markup: string;
 };
 
-function drawScene(scene: Scene, frame: Box, scale: number, context: Context): Drawing {
-  const placement = { scale, dx: frame.x, dy: frame.y };
+/** Draws a scene so that the part of it inside `extent` (in the figure's units) fills `frame` (in pixels). */
+function drawScene(scene: Scene, extent: Box, frame: Box, scale: number, context: Context): Drawing {
+  const placement = { scale, dx: frame.x - extent.x * scale, dy: frame.y - extent.y * scale };
   const built = buildParts(scene, placement);
   const flows = drawFlows(scene, placement, context);
   let markup = new PartPainter(built, context, scale).paint();
@@ -422,21 +465,19 @@ function drawScene(scene: Scene, frame: Box, scale: number, context: Context): D
   return { built, flows, frame, placement, markup };
 }
 
-/** The drawing inside its frame: anything a spec puts outside the box is cut off there, never over the labels. */
+/** Room left around the frame for the outlines of whatever touches its edge. */
+const FRAME_BLEED = 2;
+
+/** The drawing inside its frame: nothing a spec draws can land on the labels or the next panel. */
 function framed(drawing: Drawing, shiftY: number, extra: string, context: Context): string {
   const { frame } = drawing;
   const id = context.defs.nextId();
   context.defs.add(
-    `<clipPath id="${id}"><rect x="${fmt(frame.x)}" y="${fmt(frame.y)}" width="${fmt(frame.w)}" height="${fmt(frame.h)}" rx="6"/></clipPath>`,
+    `<clipPath id="${id}"><rect x="${fmt(frame.x - FRAME_BLEED)}" y="${fmt(frame.y - FRAME_BLEED)}" ` +
+      `width="${fmt(frame.w + 2 * FRAME_BLEED)}" height="${fmt(frame.h + 2 * FRAME_BLEED)}" rx="5"/></clipPath>`,
   );
   const shift = shiftY === 0 ? "" : ` transform="translate(0 ${fmt(shiftY)})"`;
   return `<g clip-path="url(#${id})"${shift}>${drawing.markup}${extra}</g>`;
-}
-
-/** Where a labelled part is, roughly, before any anchor is chosen: enough to pick a side. */
-function roughPosition(source: LabelSource, drawing: Drawing): number {
-  if (source.partIndex === undefined) return centreX(drawing.frame);
-  return centreX(drawing.built[source.partIndex]!.box);
 }
 
 function flowOf(source: LabelSource, scene: Scene, drawing: Drawing): DrawnFlow | undefined {
@@ -445,75 +486,90 @@ function flowOf(source: LabelSource, scene: Scene, drawing: Drawing): DrawnFlow 
   return drawing.flows.find((drawn) => drawn.flow === flow);
 }
 
-function wideScene(scene: Scene, figure: Figure, x0: number, y0: number, cellWidth: number, context: Context): SceneResult {
+/** Where a label's part or arrow is, roughly, before any anchor is chosen: enough to pick a side. */
+function roughPosition(source: LabelSource, scene: Scene, drawing: Drawing): number {
+  if (source.partIndex !== undefined) return centreX(drawing.built[source.partIndex]!.box);
+  return flowOf(source, scene, drawing)?.middle.x ?? centreX(drawing.frame);
+}
+
+/**
+ * Where an arrow's step number sits: at its middle, or at the nearest other point along it that keeps the number
+ * clear of the numbers already placed.
+ */
+function badgeSpot(flow: DrawnFlow | undefined, taken: readonly Pt[], frame: Box, radius: number): Pt {
+  if (!flow) return { x: centreX(frame), y: frame.y + radius };
+  const apart = radius * 2 + 3;
+  for (const station of flow.stations) {
+    const clear = taken.every((other) => Math.hypot(other.x - station.x, other.y - station.y) >= apart);
+    if (clear) return station;
+  }
+  return flow.middle;
+}
+
+/** What a scene's labels were given to work with: which sides, and how wide a column of them is. */
+type LabelRoom = { sides: Figure["labels"]; width: number };
+
+function sideLabels(scene: Scene, extent: Box, frame: Box, scale: number, room: LabelRoom, context: Context): SceneResult {
   const style = context.style;
+  const drawing = drawScene(scene, extent, frame, scale, context);
   const sources = labelSources(scene);
-  const prelim: CalloutRequest[] = sources.map((source) => ({
-    name: source.name,
-    note: source.note,
-    badge: source.flowIndex === undefined ? undefined : 1,
-    anchor: { x: 0, y: 0 },
-    side: "left",
-  }));
-  const columnCount = sources.length === 0 ? 0 : figure.labels === "both" ? 2 : 1;
-  const columnCap = clamp(cellWidth * 0.27, 80, 190);
-  const columnWidth = columnCount === 0 ? 0 : naturalColumnWidth(prelim, columnCap, style);
-  const room = cellWidth - columnCount * (columnWidth + COLUMN_GAP);
-  const scale = Math.min(room / 100, MAX_DRAWING_HEIGHT / figure.height);
-  const drawingWidth = 100 * scale;
-  const drawingHeight = figure.height * scale;
-  const hasLeft = columnCount === 2 || (columnCount === 1 && figure.labels === "left");
-  const leftSpace = hasLeft ? columnWidth + COLUMN_GAP : 0;
-  const frame = { x: x0 + leftSpace + (room - drawingWidth) / 2, y: y0, w: drawingWidth, h: drawingHeight };
-  const drawing = drawScene(scene, frame, scale, context);
+  const arrows = drawing.flows.map((flow) => flow.polygon);
 
   // Sides first, from where things roughly are; then each anchor, leaning toward its label's side.
-  const positions = sources.map((source) => flowOf(source, scene, drawing)?.middle.x ?? roughPosition(source, drawing));
-  const sides = chooseSides(positions, frame, figure.labels);
+  const positions = sources.map((source) => roughPosition(source, scene, drawing));
+  const sides = chooseSides(positions, frame, room.sides);
   let step = 0;
-  let badges = "";
+  const steps: { at: Pt; number: number; colour: string }[] = [];
   const requests: CalloutRequest[] = sources.map((source, i) => {
     const side = sides[i]!;
-    const flow = flowOf(source, scene, drawing);
     if (source.partIndex !== undefined) {
-      const anchor = chooseAnchor(drawing.built, source.partIndex, side === "left" ? -1 : 1, frame, drawing.placement);
+      const lean = side === "left" ? -1 : 1;
+      const anchor = chooseAnchor(drawing.built, source.partIndex, lean, frame, drawing.placement, arrows);
       return { name: source.name, note: source.note, anchor, side };
     }
     step++;
-    const middle = flow?.middle ?? { x: centreX(frame), y: frame.y };
+    const flow = flowOf(source, scene, drawing);
+    const at = badgeSpot(flow, steps.map((placed) => placed.at), frame, style.badgeRadius);
     const colour = flow?.tones.deep ?? context.theme.text;
-    if (flow) badges += badge(middle, step, colour, context);
-    return { name: source.name, note: source.note, anchor: middle, side, badge: step, badgeColour: colour };
+    if (flow) steps.push({ at, number: step, colour });
+    return { name: source.name, note: source.note, anchor: at, side, badge: step, badgeColour: colour };
   });
 
   const left = requests.filter((request) => request.side === "left");
   const right = requests.filter((request) => request.side === "right");
-  const needed = Math.max(columnHeight(left, columnWidth, style), columnHeight(right, columnWidth, style));
-  const regionHeight = Math.max(drawingHeight, needed);
+  const needed = Math.max(columnHeight(left, room.width, style), columnHeight(right, room.width, style));
+  const regionHeight = Math.max(frame.h, needed);
   // When the labels need more height than the drawing, it is centred beside them.
-  const shiftY = (regionHeight - drawingHeight) / 2;
+  const shiftY = (regionHeight - frame.h) / 2;
   for (const request of requests) request.anchor = { x: request.anchor.x, y: request.anchor.y + shiftY };
 
   const columnFor = (side: Side): Column => ({
     side,
     edge: side === "left" ? frame.x - COLUMN_GAP : frame.x + frame.w + COLUMN_GAP,
-    width: columnWidth,
-    top: y0,
-    bottom: y0 + regionHeight,
+    width: room.width,
+    top: frame.y,
+    bottom: frame.y + regionHeight,
   });
   const callouts = [...layoutColumn(left, columnFor("left"), style), ...layoutColumn(right, columnFor("right"), style)];
 
-  let svg = framed(drawing, shiftY, badges, context);
+  let svg = framed(drawing, shiftY, "", context);
   svg += drawLeaders(callouts, context);
+  // Step numbers go on last, so no leader runs across one.
+  for (const placed of steps) svg += badge({ x: placed.at.x, y: placed.at.y + shiftY }, placed.number, placed.colour, context);
   for (const callout of callouts) svg += drawCallout(callout, context);
   const labels = callouts.map((callout) => ({ text: calloutText(callout), box: callout.box }));
   return { svg, height: regionHeight, labels, markers: [] };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Compact drawing: numbers on the figure, a key below
+// A drawing with its labels in a numbered key below, for narrow figures
 
 type Marker = { at: Pt; number: number; colour: string };
+
+const MARKER_COLOUR = "#2b313a";
+const KEY_GAP = 16;
+const KEY_ROW_GAP = 8;
+const KEY_COLUMN_GAP = 18;
 
 /** Moves markers that sit on top of each other apart, a bounded number of times, keeping them in the frame. */
 function separateMarkers(markers: Marker[], frame: Box, radius: number): void {
@@ -543,100 +599,200 @@ function separateMarkers(markers: Marker[], frame: Box, radius: number): void {
   }
 }
 
-type KeyEntry = { marker: Marker; nameLines: string[]; noteLines: string[]; height: number; text: string };
+type KeyEntry = { marker: Marker; nameLines: string[]; noteLines: string[]; height: number };
 
-function compactScene(scene: Scene, figure: Figure, x0: number, y0: number, cellWidth: number, context: Context): SceneResult {
+function drawKeyEntry(entry: KeyEntry, x: number, y: number, context: Context): string {
   const { style, theme } = context;
-  const scale = Math.min(cellWidth / 100, MAX_DRAWING_HEIGHT / figure.height);
-  const frame = { x: x0 + (cellWidth - 100 * scale) / 2, y: y0, w: 100 * scale, h: figure.height * scale };
-  const drawing = drawScene(scene, frame, scale, context);
+  const indent = style.badgeRadius * 2 + 7;
+  let markup = badge({ x: x + style.badgeRadius, y: y + style.nameLine / 2 }, entry.marker.number, entry.marker.colour, context);
+  let lineY = y;
+  for (const line of entry.nameLines) {
+    markup += textElement(line, x + indent, lineY + style.nameLine * 0.74, style.nameSize, theme.text, ' font-weight="600"');
+    lineY += style.nameLine;
+  }
+  for (const line of entry.noteLines) {
+    markup += textElement(line, x + indent, lineY + style.noteLine * 0.74, style.noteSize, theme.muted);
+    lineY += style.noteLine;
+  }
+  return markup;
+}
+
+function keyedLabels(scene: Scene, extent: Box, frame: Box, scale: number, keyX: number, keyWidth: number, context: Context): SceneResult {
+  const style = context.style;
+  const drawing = drawScene(scene, extent, frame, scale, context);
   const sources = labelSources(scene);
+  const arrows = drawing.flows.map((flow) => flow.polygon);
 
   const markers: Marker[] = sources.map((source, i) => {
-    const flow = flowOf(source, scene, drawing);
     if (source.partIndex !== undefined) {
-      const at = chooseAnchor(drawing.built, source.partIndex, 0, frame, drawing.placement);
-      return { at, number: i + 1, colour: theme.text };
+      const at = chooseAnchor(drawing.built, source.partIndex, 0, frame, drawing.placement, arrows);
+      return { at, number: i + 1, colour: MARKER_COLOUR };
     }
-    return { at: flow?.middle ?? { x: centreX(frame), y: frame.y }, number: i + 1, colour: flow?.tones.deep ?? theme.text };
+    const flow = flowOf(source, scene, drawing);
+    return { at: badgeSpot(flow, [], frame, style.badgeRadius), number: i + 1, colour: flow?.tones.deep ?? MARKER_COLOUR };
   });
   separateMarkers(markers, frame, style.badgeRadius);
   let marks = "";
-  for (const marker of markers) marks += badge(marker.at, marker.number, marker.colour === theme.text ? "#2b313a" : marker.colour, context);
+  for (const marker of markers) marks += badge(marker.at, marker.number, marker.colour, context);
   let svg = framed(drawing, 0, marks, context);
 
   // The key: one or two columns of numbered names under the drawing.
-  const columns = cellWidth >= 330 && sources.length >= 4 ? 2 : 1;
-  const gap = 18;
-  const columnWidth = (cellWidth - (columns - 1) * gap) / columns;
-  const indent = style.badgeRadius * 2 + 7;
+  const columns = keyWidth >= 330 && sources.length >= 4 ? 2 : 1;
+  const columnWidth = (keyWidth - (columns - 1) * KEY_COLUMN_GAP) / columns;
+  const textRoom = columnWidth - (style.badgeRadius * 2 + 7);
   const entries: KeyEntry[] = sources.map((source, i) => {
-    const nameLines = wrapText(source.name, columnWidth - indent, style.nameSize, true, 2);
-    const noteLines = source.note ? wrapText(source.note, columnWidth - indent, style.noteSize, false, 4) : [];
+    const nameLines = wrapText(source.name, textRoom, style.nameSize, true, 2);
+    const noteLines = source.note ? wrapText(source.note, textRoom, style.noteSize, false, 4) : [];
     const height = nameLines.length * style.nameLine + noteLines.length * style.noteLine;
-    return { marker: markers[i]!, nameLines, noteLines, height, text: [...nameLines, ...noteLines].join(" ") };
+    return { marker: markers[i]!, nameLines, noteLines, height };
   });
-  const rowGap = 8;
   let total = 0;
-  for (const entry of entries) total += entry.height + rowGap;
+  for (const entry of entries) total += entry.height + KEY_ROW_GAP;
+
   const labels: PlacedLabel[] = [];
-  const keyTop = y0 + frame.h + 16;
+  const keyTop = frame.y + frame.h + KEY_GAP;
   let column = 0;
   let y = keyTop;
-  let tallest = 0;
+  let keyBottom = keyTop;
   for (const entry of entries) {
     // The second column starts once the first holds half of the key's height.
     if (columns === 2 && column === 0 && y - keyTop >= total / 2) {
       column = 1;
       y = keyTop;
     }
-    const x = x0 + column * (columnWidth + gap);
-    svg += badge({ x: x + style.badgeRadius, y: y + style.nameLine / 2 }, entry.marker.number, entry.marker.colour === theme.text ? "#2b313a" : entry.marker.colour, context);
-    let lineY = y;
-    for (const line of entry.nameLines) {
-      svg += textElement(line, x + indent, lineY + style.nameLine * 0.74, style.nameSize, theme.text, ' font-weight="600"');
-      lineY += style.nameLine;
-    }
-    for (const line of entry.noteLines) {
-      svg += textElement(line, x + indent, lineY + style.noteLine * 0.74, style.noteSize, theme.muted);
-      lineY += style.noteLine;
-    }
-    labels.push({ text: entry.text, box: { x, y, w: columnWidth, h: entry.height } });
-    y += entry.height + rowGap;
-    tallest = Math.max(tallest, y - rowGap - keyTop);
+    const x = keyX + column * (columnWidth + KEY_COLUMN_GAP);
+    svg += drawKeyEntry(entry, x, y, context);
+    labels.push({ text: [...entry.nameLines, ...entry.noteLines].join(" "), box: { x, y, w: columnWidth, h: entry.height } });
+    keyBottom = Math.max(keyBottom, y + entry.height);
+    y += entry.height + KEY_ROW_GAP;
   }
-  const keyHeight = entries.length === 0 ? 0 : 16 + tallest;
+  const height = entries.length === 0 ? frame.h : keyBottom - frame.y;
   const radius = style.badgeRadius;
   const markerBoxes = markers.map((marker) => ({ x: marker.at.x - radius, y: marker.at.y - radius, w: radius * 2, h: radius * 2 }));
-  return { svg, height: frame.h + keyHeight, labels, markers: markerBoxes };
+  return { svg, height, labels, markers: markerBoxes };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The whole figure
 
+/**
+ * How the figure's width is shared out. Panels sit in a grid; each grid column is a drawing with room for labels on
+ * either side of it, as wide as the widest labels in that column need. Every drawing is the same size.
+ */
+type Grid = {
+  columns: number;
+  scale: number;
+  /** Whether labels sit beside the drawings, or as numbers on them with a key below. */
+  keyed: boolean;
+  sides: Figure["labels"];
+  /** For each scene, the width of a column of its labels (0 when it has none). */
+  labelWidth: number[];
+  /** For each grid column, the space kept left and right of its drawing. */
+  left: number[];
+  right: number[];
+};
+
+/** A drawing narrower than this is too small to read; the layout gives up label room before going under it. */
+const MIN_DRAWING_WIDTH = 120;
+/** A drawing is never blown up past this many pixels per unit, however little it contains. */
+const MAX_SCALE = 9;
+
+function gridFor(figure: Figure, extent: Box, inner: number, columns: number, sides: Figure["labels"], keyed: boolean, style: TextStyle): Grid {
+  const cap = clamp(inner * 0.25, 80, 190);
+  const labelWidth = figure.scenes.map((scene) => {
+    const sources = labelSources(scene);
+    if (keyed || sources.length === 0) return 0;
+    const requests: CalloutRequest[] = sources.map((source) => ({
+      name: source.name,
+      note: source.note,
+      badge: source.flowIndex === undefined ? undefined : 1,
+      anchor: { x: 0, y: 0 },
+      side: "left",
+    }));
+    return naturalColumnWidth(requests, cap, style);
+  });
+  const left: number[] = [];
+  const right: number[] = [];
+  for (let column = 0; column < columns; column++) {
+    let widest = 0;
+    for (let index = column; index < figure.scenes.length; index += columns) widest = Math.max(widest, labelWidth[index]!);
+    const space = widest === 0 ? 0 : widest + COLUMN_GAP;
+    left.push(sides === "right" ? 0 : space);
+    right.push(sides === "left" ? 0 : space);
+  }
+  let taken = (columns - 1) * PANEL_GAP;
+  for (let column = 0; column < columns; column++) taken += left[column]! + right[column]!;
+  const widthScale = (inner - taken) / (columns * extent.w);
+  const scale = Math.min(widthScale, MAX_DRAWING_HEIGHT / extent.h, MAX_SCALE);
+  return { columns, scale, keyed, sides, labelWidth, left, right };
+}
+
+/**
+ * Picks the layout: as many panels across as keep each drawing readable, with labels beside the drawings as the
+ * spec asked; failing that with labels on the right only; failing that numbered, with a key under each drawing.
+ */
+function chooseGrid(figure: Figure, extent: Box, inner: number, context: Context): Grid {
+  const count = figure.scenes.length;
+  const anyLabels = figure.scenes.some((scene) => labelSources(scene).length > 0);
+  if (context.compact) {
+    const columns = anyLabels ? 1 : Math.min(count, 2);
+    return gridFor(figure, extent, inner, columns, figure.labels, true, context.style);
+  }
+  let across = [Math.min(count, 4), Math.ceil(count / 2), 1];
+  if (figure.columns) across = [Math.min(figure.columns, count)];
+  const readable = (grid: Grid): boolean => grid.scale * extent.w >= MIN_DRAWING_WIDTH;
+  const attempts: [Figure["labels"], boolean][] = [[figure.labels, false]];
+  if (figure.labels === "both") attempts.push(["right", false]);
+  attempts.push([figure.labels, true]);
+  let last: Grid | undefined;
+  for (const [sides, keyed] of attempts) {
+    for (const columns of across) {
+      last = gridFor(figure, extent, inner, columns, sides, keyed, context.style);
+      if (readable(last)) return last;
+    }
+  }
+  return last!;
+}
+
 function panelTag(index: number): string {
   return `(${String.fromCharCode(97 + index)})`;
 }
 
-function panelHeading(scene: Scene, index: number, x: number, y: number, context: Context): string {
+const PANEL_NOTE_SIZE = 12;
+const PANEL_NOTE_LINE = 15;
+
+type Heading = { svg: string; height: number };
+
+/** A panel's tag and title, and under them its note, wrapped to the panel's width. */
+function panelHeading(scene: Scene, index: number, x: number, y: number, width: number, context: Context): Heading {
   const tag = panelTag(index);
   const baseline = y + PANEL_TITLE_SIZE;
-  let markup = textElement(tag, x, baseline, PANEL_TITLE_SIZE, context.theme.text, ' font-weight="700"');
+  let svg = textElement(tag, x, baseline, PANEL_TITLE_SIZE, context.theme.text, ' font-weight="700"');
   if (scene.title) {
     const offset = textWidth(`${tag} `, PANEL_TITLE_SIZE, true);
-    markup += textElement(scene.title, x + offset, baseline, PANEL_TITLE_SIZE, context.theme.text, ' font-weight="600"');
+    svg += textElement(scene.title, x + offset, baseline, PANEL_TITLE_SIZE, context.theme.text, ' font-weight="600"');
   }
-  return markup;
+  let height = PANEL_TITLE_LINE;
+  if (scene.note) {
+    let lineY = y + PANEL_TITLE_LINE - 4;
+    for (const line of wrapText(scene.note, width, PANEL_NOTE_SIZE, false, 4)) {
+      svg += textElement(line, x, lineY + PANEL_NOTE_SIZE * 0.8, PANEL_NOTE_SIZE, context.theme.muted);
+      lineY += PANEL_NOTE_LINE;
+    }
+    height = lineY - y + 8;
+  }
+  return { svg, height };
 }
 
-function columnsFor(figure: Figure, compact: boolean): number {
-  const count = figure.scenes.length;
-  if (compact) {
-    const anyLabels = figure.scenes.some((scene) => labelSources(scene).length > 0);
-    return anyLabels ? 1 : Math.min(count, 2);
+/** The box, in the figure's units, that every panel is framed to: the same for all, so panels can be compared. */
+function figureExtent(figure: Figure): Box {
+  let extent: Box | undefined;
+  for (const scene of figure.scenes) {
+    const box = sceneExtent(scene);
+    if (box) extent = extent ? unionBox(extent, box) : box;
   }
-  if (figure.columns) return Math.min(figure.columns, count);
-  return count <= 3 ? count : 2;
+  if (!extent) return { x: 0, y: 0, w: 100, h: 60 };
+  return { x: extent.x, y: extent.y, w: Math.max(extent.w, 4), h: Math.max(extent.h, 4) };
 }
 
 function drawFigure(figure: Figure, width: number, context: Context, background: boolean): RenderResult {
@@ -648,41 +804,62 @@ function drawFigure(figure: Figure, width: number, context: Context, background:
   const markers: Box[] = [];
 
   if (figure.title) {
-    const lines = wrapText(figure.title, inner, TITLE_SIZE, true, 2);
-    for (const line of lines) {
+    for (const line of wrapText(figure.title, inner, TITLE_SIZE, true, 2)) {
       body += textElement(line, PAD, y + TITLE_SIZE, TITLE_SIZE, theme.text, ' font-weight="700"');
       y += TITLE_LINE;
     }
     y += 12;
   }
 
-  const columns = columnsFor(figure, context.compact);
-  const cellWidth = (inner - (columns - 1) * PANEL_GAP) / columns;
-  for (let first = 0; first < figure.scenes.length; first += columns) {
+  const extent = figureExtent(figure);
+  const grid = chooseGrid(figure, extent, inner, context);
+  const drawingWidth = extent.w * grid.scale;
+  const drawingHeight = extent.h * grid.scale;
+  const cellWidth = (column: number): number => grid.left[column]! + drawingWidth + grid.right[column]!;
+  let used = (grid.columns - 1) * PANEL_GAP;
+  for (let column = 0; column < grid.columns; column++) used += cellWidth(column);
+  // A figure that doesn't need the whole width sits in the middle of it.
+  const cellX: number[] = [];
+  let x = PAD + Math.max(0, (inner - used) / 2);
+  for (let column = 0; column < grid.columns; column++) {
+    cellX.push(x);
+    x += cellWidth(column) + PANEL_GAP;
+  }
+
+  for (let first = 0; first < figure.scenes.length; first += grid.columns) {
+    const row = figure.scenes.slice(first, first + grid.columns);
+    // Headings first: the drawings of a row all start under the tallest of them.
+    let headingHeight = 0;
+    if (figure.panelled) {
+      row.forEach((scene, column) => {
+        const heading = panelHeading(scene, first + column, cellX[column]!, y, cellWidth(column), context);
+        body += heading.svg;
+        headingHeight = Math.max(headingHeight, heading.height);
+      });
+    }
+    const top = y + headingHeight;
     let rowHeight = 0;
-    for (let k = 0; k < columns && first + k < figure.scenes.length; k++) {
-      const scene = figure.scenes[first + k]!;
-      const x = PAD + k * (cellWidth + PANEL_GAP);
-      let top = y;
-      if (figure.panelled) {
-        body += panelHeading(scene, first + k, x, y, context);
-        top += PANEL_TITLE_LINE;
+    row.forEach((scene, column) => {
+      const frame = { x: cellX[column]! + grid.left[column]!, y: top, w: drawingWidth, h: drawingHeight };
+      let result: SceneResult;
+      if (grid.keyed) {
+        result = keyedLabels(scene, extent, frame, grid.scale, cellX[column]!, cellWidth(column), context);
+      } else {
+        const room = { sides: grid.sides, width: grid.labelWidth[first + column]! };
+        result = sideLabels(scene, extent, frame, grid.scale, room, context);
       }
-      const draw = context.compact ? compactScene : wideScene;
-      const result = draw(scene, figure, x, top, cellWidth, context);
       body += result.svg;
       labels.push(...result.labels);
       markers.push(...result.markers);
-      rowHeight = Math.max(rowHeight, top - y + result.height);
-    }
-    y += rowHeight + ROW_GAP;
+      rowHeight = Math.max(rowHeight, result.height);
+    });
+    y = top + rowHeight + ROW_GAP;
   }
   y -= ROW_GAP;
 
   if (figure.caption) {
     y += 16;
-    const lines = wrapText(figure.caption, inner, CAPTION_SIZE, false, 5);
-    for (const line of lines) {
+    for (const line of wrapText(figure.caption, inner, CAPTION_SIZE, false, 5)) {
       body += textElement(line, PAD, y + CAPTION_SIZE, CAPTION_SIZE, theme.muted);
       y += CAPTION_LINE;
     }

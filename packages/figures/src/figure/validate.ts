@@ -34,8 +34,8 @@ const SHAPE_OPTIONS: Record<ShapeKey, readonly string[]> = {
 };
 
 const PART_KEYS = ["id", "material", "texture", "shade", "cut", "label", "note", "in", "fuse", "repeat", "anchor"];
-const FIGURE_KEYS = ["title", "caption", "height", "labels", "columns", "parts", "flows", "panels"];
-const PANEL_KEYS = ["title", "parts", "flows"];
+const FIGURE_KEYS = ["title", "caption", "labels", "columns", "parts", "flows", "panels"];
+const PANEL_KEYS = ["title", "note", "parts", "flows"];
 const FLOW_KEYS = ["path", "color", "width", "label", "note"];
 const ID_PATTERN = /^[a-z][a-z0-9_-]{0,23}$/;
 
@@ -524,6 +524,7 @@ function readScenes(raw: Json, problems: Problems): { scenes: Scene[]; panelled:
     if (flows.length > LIMITS.flows) problems.add(where, `has ${flows.length} flows with the shared ones; the limit is ${LIMITS.flows}`);
     scenes.push({
       title: readText(panel.title, LIMITS.label, `${where}.title`, problems),
+      note: readText(panel.note, LIMITS.note, `${where}.note`, problems),
       parts: linkParts(drafts.slice(0, LIMITS.parts), problems),
       flows: flows.slice(0, LIMITS.flows),
     });
@@ -556,7 +557,6 @@ export function parseFigure(input: unknown): ParseResult {
   const figure: Figure = {
     title: readText(raw.title, LIMITS.title, "title", problems),
     caption: readText(raw.caption, LIMITS.caption, "caption", problems),
-    height: readOptionalNumber(raw.height, 70, LIMITS.heightMin, LIMITS.heightMax, "height", problems),
     labels: raw.labels === undefined ? "both" : (readName<LabelSides>(raw.labels, ["both", "left", "right"], "labels", problems) ?? "both"),
     panelled,
     scenes,

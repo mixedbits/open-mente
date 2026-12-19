@@ -60,6 +60,8 @@ export type Flow = {
 /** One drawing: the whole figure, or one of its panels. */
 export type Scene = {
   title?: string;
+  /** A line under a panel's title saying what happens in it. */
+  note?: string;
   parts: Part[];
   flows: Flow[];
 };
@@ -69,8 +71,6 @@ export type LabelSides = "both" | "left" | "right";
 export type Figure = {
   title?: string;
   caption?: string;
-  /** The height of the drawing box in the same units as its width of 100. */
-  height: number;
   labels: LabelSides;
   /** Panels across, when the spec says. */
   columns?: number;
@@ -97,7 +97,5 @@ export const LIMITS = {
   caption: 320,
   coordMin: -50,
   coordMax: 150,
-  heightMin: 20,
-  heightMax: 140,
   errors: 20,
 } as const;
