@@ -14,7 +14,7 @@ import { hiddenAt, hides, runsOf } from "./occlude.ts";
 import { paintOrder } from "./order.ts";
 import { lightOf, litColour, mixHex } from "./shade.ts";
 import type { Dimension, Scene3, Solid } from "./types.ts";
-import { add, along, dot, mix3, norm, project, scale, sub, unit, vec, type Vec3, type View, X_AXIS, Y_AXIS, Z_AXIS } from "./vec.ts";
+import { add, along, dot, mix3, norm, project, projectDirection, scale, sub, unit, vec, type Vec3, type View, X_AXIS, Y_AXIS, Z_AXIS } from "./vec.ts";
 
 export type ViewOptions = {
   /** Dashed far edges, whatever the scene says: an orthographic view always shows them. */
@@ -24,7 +24,7 @@ export type ViewOptions = {
   marks: boolean;
   /** Dimensions: all of them, none, or the ones with these indices. */
   dimensions: "all" | "none" | ReadonlySet<number>;
-  /** Where to gather the solids' labels for callouts; without it they are not asked for. */
+  /** Whether to work out where the solids' labels should point, for callouts beside the picture. */
   callouts: boolean;
 };
 
@@ -380,8 +380,11 @@ function drawAngles(context: MarkContext): void {
 // ---------------------------------------------------------------------------------------------------------------
 // Dimensions
 
-/** A dimension as the engine draws it: beside the solid on thin extension lines, or as a line inside it. */
-type Span = { from: Vec3; to: Vec3; style: "beside" | "inside" | "radius" };
+/**
+ * A dimension as the engine draws it: beside the solid on thin extension lines, or as a line inside it. `across`
+ * are the directions in space its extension lines may follow: the other two edges of the box it measures.
+ */
+type Span = { from: Vec3; to: Vec3; style: "beside" | "inside" | "radius"; across?: Vec3[] };
 
 /** What finding a dimension's place needs to know of the view. */
 type SpanContext = Pick<MarkContext, "scene" | "view" | "middle">;
@@ -404,7 +407,7 @@ function outerBoxEdge(solid: Solid, axis: number, context: SpanContext): Span {
     const score = Math.hypot(centre.x - middle.x, centre.y - middle.y) + 0.3 * nearness + 0.15 * (centre.y - middle.y);
     if (score > bestScore) {
       bestScore = score;
-      best = { from, to, style: "beside" };
+      best = { from, to, style: "beside", across: [X_AXIS, Y_AXIS, Z_AXIS].filter((_, index) => index !== axis) };
     }
   }
   return best!;
@@ -460,10 +463,33 @@ function spanOf(dimension: Dimension, context: SpanContext): Span | undefined {
 }
 
 const DIMENSION_OFFSET = 15;
+/** An extension line follows an edge of the solid when that edge leads outward at least this squarely. */
+const FOLLOWS_EDGE = 0.8;
+
+/**
+ * The way a dimension's extension lines run on the page: straight out from the measured edge, or, where an edge of
+ * the solid leads out nearly that way, along it, as a draughtsman carries the lines of the solid on.
+ */
+function extensionDirection(span: Span, a: Pt, b: Pt, context: MarkContext): Pt {
+  const outward = outwardOf(a, b, context.middle);
+  let best = outward;
+  let bestLead = FOLLOWS_EDGE;
+  for (const direction of span.across ?? []) {
+    const drawn = projectDirection(context.view, direction);
+    const length = Math.hypot(drawn.x, drawn.y);
+    if (length < 1e-6) continue;
+    const lead = (drawn.x * outward.x + drawn.y * outward.y) / length;
+    if (Math.abs(lead) <= bestLead) continue;
+    bestLead = Math.abs(lead);
+    const sign = lead > 0 ? 1 : -1;
+    best = { x: (sign * drawn.x) / length, y: (sign * drawn.y) / length };
+  }
+  return best;
+}
 
 function drawDimensions(context: MarkContext, mode: ViewOptions["dimensions"]): void {
   if (mode === "none") return;
-  const { scene, theme, view, middle, marks } = context;
+  const { scene, theme, view, marks } = context;
   const colour = theme.leader;
   const style: LabelStyle = { size: TEXT.dimension, weight: 500, fill: theme.text, plain: true };
   for (let index = 0; index < scene.dimensions.length; index++) {
@@ -475,7 +501,7 @@ function drawDimensions(context: MarkContext, mode: ViewOptions["dimensions"]): 
     const b = project(view, span.to);
     const shown = Math.hypot(b.x - a.x, b.y - a.y);
     if (shown < 4) continue;
-    const outward = outwardOf(a, b, middle);
+    const outward = extensionDirection(span, a, b, context);
     const centre = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     if (span.style !== "beside") {
       strokeLine(span.from, span.to, colour, 1.2, context);

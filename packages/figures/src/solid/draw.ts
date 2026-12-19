@@ -276,7 +276,7 @@ const SIDE_STOPS = 13;
 /** The gradient across a band's side: each stop lit as the strip of surface that is seen there. */
 function sidePaint(band: Band, body: RoundBody, tones: Tones, pen: Pen): string {
   const widest = band.lower.r >= band.upper.r ? band.lower : band.upper;
-  const middle = scale(along(band.lower.centre, sub(band.upper.centre, band.lower.centre), 0.5), 1);
+  const middle = along(band.lower.centre, sub(band.upper.centre, band.lower.centre), 0.5);
   const from = project(pen.view, along(middle, widest.e2, -widest.r));
   const to = project(pen.view, along(middle, widest.e2, widest.r));
   const colours: string[] = [];
