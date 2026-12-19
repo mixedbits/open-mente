@@ -804,7 +804,8 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .vector-diagram figcaption { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .vector-key { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .vector-key li { display: flex; align-items: center; gap: 8px; }
-.vector-key .key-name { font: italic 1.2em KaTeX_Math, "Times New Roman", serif; }
+.vector-key li > span { text-wrap: balance; text-wrap: pretty; }
+.vector-key .key-name { font: italic 1.2em KaTeX_Math, "Times New Roman", serif; padding-inline-end: 0.12em; }
 .vector-key .key-mark { flex: none; width: 1.45em; height: 0.9em; background: currentColor; -webkit-mask: var(--mark) center / contain no-repeat; mask: var(--mark) center / contain no-repeat; }
 .vector-key .key-mark.arrow { --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 12'%3E%3Cpath d='M1.5 6H13' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M19 6L11.5 2.6L13 6L11.5 9.4Z'/%3E%3C/svg%3E"); }
 .vector-key .key-mark.dashed { --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 12'%3E%3Cpath d='M1.5 6H13' stroke='black' stroke-width='1.6' stroke-dasharray='2.5 3' stroke-linecap='round'/%3E%3Cpath d='M19 6L11.5 2.6L13 6L11.5 9.4Z'/%3E%3C/svg%3E"); }

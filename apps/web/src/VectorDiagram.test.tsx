@@ -9,7 +9,7 @@ const count = (html: string, re: RegExp) => html.match(re)?.length ?? 0;
 /** How many pieces (moves) the path with this class draws: a field's arrows or a matrix's grid are one path each. */
 const pieces = (html: string, cls: string) => [...html.matchAll(new RegExp(`class="${cls}[^"]*" d="([^"]*)"`, "g"))].reduce((n, m) => n + count(m[1]!, /M/g), 0);
 /** The words of the key and labels, without the markup that sets names in the math font. */
-const words = (html: string) => html.replace(/<[^>]+>/g, "");
+const words = (html: string) => html.replace(/<[^>]+>/g, "").replace(/\u00a0/g, " ");
 
 const BLOCKS = {
   sum: "title: Adding two vectors\na = (3, 1)\nb = (1, 2) from (3, 1)\na + b = (4, 3) dashed\nangle θ: a, a + b",
@@ -39,7 +39,7 @@ describe("drawing vectors (X2)", () => {
     expect(count(draw(BLOCKS.line), /<circle class="dot/g)).toBe(1);
     const sheared = draw(BLOCKS.matrix);
     expect(pieces(sheared, "grid-moved")).toBeGreaterThan(10);
-    expect(sheared).toContain("(1, 0) goes to (1, 0), (0, 1) to (1, 1)");
+    expect(words(sheared)).toContain("(1, 0) goes to (1, 0), (0, 1) to (1, 1)");
     const field = draw(BLOCKS.field);
     expect(pieces(field, "field")).toBeGreaterThan(20);
     // A field's formulas are a model's: plain arithmetic in x, y, z is worked out, anything else is not a field.

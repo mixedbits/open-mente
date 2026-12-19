@@ -18,8 +18,9 @@ const DASHED_HEAD = 12;
 const AXIS_HEAD = 8;
 const FIELD_HEAD = 6;
 
-const components = (v: Vector) => `(${v.by.map(show).join(", ")})`;
-const tuple = (v: readonly number[]) => `(${v.map(show).join(", ")})`;
+/** A tuple as it is written, kept on one line when the key wraps (its commas are followed by no-break spaces). */
+const tuple = (v: readonly number[]) => `(${v.map(show).join(",\u00a0")})`;
+const components = (v: Vector) => tuple(v.by);
 /** A coordinate on the page, to a tenth of a pixel: shorter pictures, no difference to see. */
 const r1 = (n: number) => Math.round(n * 10) / 10;
 /** A number beside an axis, with a real minus sign. */
@@ -84,7 +85,7 @@ export function VectorDiagram({ spec }: { spec: VectorSpec }) {
               {keyMark({ kind: keyKind(v), hue: hue(i) })}
               <span>
                 {keyName({ label: v.label, or: v.point ? "point" : "vector" })} {v.point ? "at" : "="} {components(v)}
-                {!v.point && v.from.some((x) => x !== 0) ? `, from (${v.from.map(show).join(", ")})` : ""}
+                {!v.point && v.from.some((x) => x !== 0) ? `, from ${tuple(v.from)}` : ""}
               </span>
             </li>
           ))}
@@ -279,6 +280,15 @@ function sharedTips(tips: Spot[]): boolean[] {
 
 /** Whether a number beside an axis, its line of text at (x, y), would sit on one of these arrow tips. */
 const onATip = (x: number, y: number, tips: Spot[]) => tips.some((t) => Math.hypot(t.x - x, t.y - (y - 4)) < 11);
+
+/** Whether a number beside an axis, its line of text at (x, y), would touch the head of the axis from `o` to `end`. */
+function onAxisHead(x: number, y: number, o: Spot, end: Spot): boolean {
+  const len = Math.hypot(end.x - o.x, end.y - o.y) || 1;
+  const back = AXIS_HEAD + 4;
+  const head: Segment = [end.x, end.y, end.x - ((end.x - o.x) * back) / len, end.y - ((end.y - o.y) * back) / len];
+  // (A number's middle is about 4 px above its line of text, and it is about 8 px across.)
+  return distance(x, y - 4, head) < 11;
+}
 
 /**
  * Where an angle's label goes: on the line halfway between its arms (`along`, a unit vector on the page), outside
@@ -574,8 +584,8 @@ function Space({ spec }: { spec: VectorSpec }) {
             <text className="axis-name" x={r1(n.x)} y={r1(n.y + 5)}>{a.name}</text>
             {marks.map((m) => {
               const t = at(a.end.map((v) => (v ? m : 0)));
-              // (Not one so near the axis's end that it would sit on the arrowhead.)
-              if (Math.hypot(t.x - axisEnds[k]!.x, t.y - axisEnds[k]!.y) < 14 || onATip(t.x + 7, t.y + 12, tips)) return null;
+              // (Not one that would sit on the axis's arrowhead or on an arrow's tip.)
+              if (onAxisHead(t.x + 7, t.y + 12, o, axisEnds[k]!) || onATip(t.x + 7, t.y + 12, tips)) return null;
               return <text key={m} className="tick" x={r1(t.x + 7)} y={r1(t.y + 12)}>{tickText(m)}</text>;
             })}
           </g>
