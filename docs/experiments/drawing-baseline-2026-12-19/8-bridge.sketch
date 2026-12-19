@@ -1,0 +1,41 @@
+title: Forces in a simple suspension bridge
+alt: A deck hangs from vertical hangers attached to a sagging main cable draped over two towers and tied to ground anchors. Red arrows show the deck load, blue arrows show cable tension, and orange arrows show tower compression.
+size 240 140
+deck = line (20, 100) (220, 100) thick
+t1 = line (60, 100) (60, 30) thick gray
+t2 = line (180, 100) (180, 30) thick gray
+ground = line (0, 125) (240, 125) gray dotted
+line (60, 100) (60, 125) gray
+line (180, 100) (180, 125) gray
+cable = curve (60, 30) (80, 55) (100, 70) (120, 75) (140, 70) (160, 55) (180, 30) blue thick
+back1 = line (60, 30) (15, 120) blue thick
+back2 = line (180, 30) (225, 120) blue thick
+a1 = rect 14 8 "" at (15, 122) fill gray
+a2 = rect 14 8 "" at (225, 122) fill gray
+h1 = line (80, 55) (80, 100) blue
+h2 = line (100, 70) (100, 100) blue
+h3 = line (120, 75) (120, 100) blue
+h4 = line (140, 70) (140, 100) blue
+h5 = line (160, 55) (160, 100) blue
+text "Tower" at (60, 20) small
+text "Tower" at (180, 20) small
+text "Main cable" at (120, 85) small blue
+text "Anchorage" at (20, 135) small
+text "Anchorage" at (220, 135) small
+step: 1. Traffic and the deck's own weight push down
+l1 = arrow (90, 105) (90, 115) red
+l2 = arrow (120, 105) (120, 115) red
+l3 = arrow (150, 105) (150, 115) red
+text "load w" at (120, 120) small red
+step: 2. Hangers carry the load up to the cable (tension)
+highlight h1 & highlight h3 & highlight h5
+arrow (110, 92) (110, 80) blue
+step: 3. The cable pulls on the tower tops and the anchorages (tension)
+arrow (75, 48) (62, 33) blue
+arrow (165, 48) (178, 33) blue
+arrow (35, 82) (22, 110) blue
+arrow (205, 82) (218, 110) blue
+step: 4. Towers push the load into the ground (compression)
+arrow (50, 50) (50, 90) orange thick
+arrow (190, 50) (190, 90) orange thick
+text "compression" at (215, 60) small orange

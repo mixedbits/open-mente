@@ -1,0 +1,29 @@
+title: Cross-section of an erupting volcano
+alt: A cone-shaped volcano cut in half shows a magma chamber deep below, a conduit carrying magma up to the crater, an ash cloud above and lava flowing down one side.
+size 200 140
+ground = line (0, 95) (200, 95) gray
+cone = poly (30, 95) (92, 35) (96, 40) (104, 40) (108, 35) (170, 95) fill orange
+l1 = line (50, 95) (94, 45) gray dashed thin
+l2 = line (150, 95) (106, 45) gray dashed thin
+chamber = ellipse 32 10 at (100, 122) fill red
+pipe = rect 6 76 at (100, 79) fill red
+tc = text "Magma chamber" at (100, 122) small bold
+tp = text "Conduit" at (122, 80) small
+tl = text "Ash & lava layers" at (40, 70) small
+step: Magma collects in a chamber under the volcano
+highlight chamber
+step: Buoyant, gas-rich magma rises up the conduit
+path1 = line (100, 115) (100, 40) red dotted
+blob = circle 3 fill red at (100, 115)
+move blob along path1 2s
+step: Eruption: gas expands, blasting out ash and lava
+ash1 = circle 12 fill gray at (100, 22)
+ash2 = circle 9 fill gray at (86, 14)
+ash3 = circle 10 fill gray at (115, 12)
+ta = text "Ash cloud" at (140, 10) small
+lava = curve (106, 38) (125, 58) (140, 75) (155, 92) red thick
+tv = text "Lava flow" at (165, 70) small
+tcr = text "Crater" at (70, 32) small
+fade in ash1 & fade in ash2 & fade in ash3 & fade in ta
+draw lava 2s
+fade in tv & fade in tcr

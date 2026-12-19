@@ -1,0 +1,33 @@
+title: The Silk Road's main overland route (simplified)
+alt: A west-to-east chain of cities from Constantinople through Antioch, Baghdad, Merv, Samarkand, Kashgar and Dunhuang to Chang'an, with the Taklamakan Desert between Kashgar and Dunhuang.
+size 260 120
+sea = ellipse 22 14 at (22, 75) blue fill
+seal = text "Mediterranean" small at (22, 75)
+desert = ellipse 22 10 at (172, 50) yellow fill
+desertl = text "Taklamakan" small at (172, 50)
+mts = text "▲ Pamirs" small gray at (145, 25)
+con = dot at (25, 45)
+conl = text "Constantinople" small at (25, 37)
+ant = dot at (50, 70)
+antl = text "Antioch" small at (50, 78)
+bag = dot at (80, 72)
+bagl = text "Baghdad" small at (80, 80)
+mer = dot at (108, 55)
+merl = text "Merv" small at (108, 63)
+sam = dot at (128, 42)
+saml = text "Samarkand" small at (128, 34)
+kas = dot at (150, 45)
+kasl = text "Kashgar" small at (148, 56)
+dun = dot at (198, 42)
+dunl = text "Dunhuang" small at (198, 34)
+cha = dot at (238, 58)
+chal = text "Chang'an" small at (238, 66)
+route = curve (25, 45) (50, 70) (80, 72) (108, 55) (128, 42) (150, 45) (172, 38) (198, 42) (238, 58) orange thick
+step: The route links the Mediterranean to China
+draw route
+step: Silk travels west...
+silk = circle 3 red fill at (238, 58)
+move silk along route 4s
+step: ...while it passes through many middlemen
+highlight sam
+pulse sam & pulse mer & pulse kas

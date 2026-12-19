@@ -1,0 +1,26 @@
+title: The water cycle
+alt: The sun heats the ocean, water evaporates and rises, condenses into a cloud, falls as rain on a mountain, and runs off back to the ocean.
+size 240 140
+sun = circle 10 "Sun" at (25, 20) yellow fill
+cloud = ellipse 38 13 "Cloud" at (120, 28) gray fill
+land = poly (0, 140) (0, 95) (55, 62) (115, 110) (115, 140) green fill
+ocean = rect 125 28 "Ocean" at (178, 126) blue fill
+evap = arrow (190, 110) (160, 42) blue thick
+evapT = text "1. Evaporation" at (205, 72) small
+cond = text "2. Condensation" at (190, 15) small
+rain = arrow (95, 42) (62, 72) blue dashed thick
+rainT = text "3. Precipitation" at (55, 45) small
+run = arrow (75, 92) (118, 116) teal thick
+runT = text "4. Runoff & collection" at (60, 132) small
+step: The sun heats the ocean; water becomes vapour and rises
+pulse sun
+draw evap & fade in evapT
+step: Rising vapour cools and condenses into cloud droplets
+fade in cond
+pulse cloud
+step: Droplets grow heavy and fall as rain or snow
+draw rain & fade in rainT
+step: Water flows over and through the land back to the sea
+draw run & fade in runT
+step: And the cycle repeats
+flow evap

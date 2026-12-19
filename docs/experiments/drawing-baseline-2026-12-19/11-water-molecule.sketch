@@ -1,0 +1,25 @@
+title: Polarity of a water molecule
+alt: A bent water molecule with oxygen on top, two hydrogens below at about 104.5 degrees, partial charges, bond dipole arrows pointing toward oxygen, and a net dipole pointing up toward oxygen.
+size 200 130
+o = circle 14 "O" fill red at (100, 45)
+h1 = circle 9 "H" fill gray at (62, 85)
+h2 = circle 9 "H" fill gray at (138, 85)
+o -- h1
+o -- h2
+lp1 = text "••" at (88, 22)
+lp2 = text "••" at (112, 22)
+step: Bent shape (~104.5°): two lone pairs on O push the H atoms down
+fade in lp1 & fade in lp2
+step: O is more electronegative (3.4 vs 2.2), so it pulls bond electrons toward itself
+d1 = text "δ−" red at (125, 30)
+d2 = text "δ+" blue at (48, 100)
+d3 = text "δ+" blue at (152, 100)
+fade in d1 & fade in d2 & fade in d3
+step: Each O–H bond has a dipole pointing toward O
+b1 = arrow (70, 92) (92, 62) orange
+b2 = arrow (130, 92) (108, 62) orange
+draw b1 & draw b2
+step: The bond dipoles don't cancel, because the molecule is bent. They add to a net dipole toward O
+net = arrow (100, 120) (100, 70) purple thick
+nl = text "net dipole" purple at (150, 120)
+draw net & fade in nl
