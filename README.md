@@ -41,6 +41,23 @@ OpenMente is built on what learning research says works, not on rereading and hi
 - **Teach it to learn it.** Explain a concept to a simulated student who asks questions back, and see where your explanation has gaps.
 - **Met where you are.** Each lesson is pitched to your level and age, and starts from what you already know.
 
+### The learning science behind it
+
+The frame is Benjamin Bloom's: **mastery learning**, where every learner moves on only once they've shown they know the step before, and his **2 sigma** report that students taught one-to-one with mastery checks did about two standard deviations better than in a conventional class. A personal tutor for everyone was never affordable; OpenMente aims to be one. The parts come from the research on what makes learning stick:
+
+| In OpenMente | Research it rests on |
+|---|---|
+| Lessons start from objectives you can be tested on, and every check serves one | Backward design (Wiggins and McTighe) |
+| A structure chosen per concept: discover it (5E), be told and shown, or I do, we do, you do | The 5E model (BSCS); gradual release of responsibility (Pearson and Gallagher) |
+| A problem to try before the explanation | Productive failure (Kapur) |
+| Worked examples, then steps you complete yourself | Cognitive load theory and the worked-example effect (Sweller); faded examples (Renkl) |
+| Recall, solve and explain instead of rereading | Retrieval practice and the testing effect (Roediger and Karpicke); the strategies rated most and least useful (Dunlosky et al.) |
+| Reviews on a schedule that adapts to you | Spaced repetition, scheduled by FSRS |
+| Earlier concepts mixed into new practice | Interleaved practice (Rohrer and Taylor) |
+| Mix-ups taken on directly until your work shows they're fixed | Conceptual change and misconception research (Posner and colleagues) |
+| Explain a concept to a simulated student | Learning by teaching (Roscoe and Chi; Fiorella and Mayer) |
+| Pitched to your readiness, interests and age | Differentiated instruction (Tomlinson); the zone of proximal development (Vygotsky) |
+
 ## A tutor beside every lesson
 
 ![In a lesson on limits, the tutor explains a passage the learner highlighted, in two points with the math typeset](docs/images/tutor-highlight.png)
