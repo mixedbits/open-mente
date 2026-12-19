@@ -16,6 +16,7 @@ import type { PromptOverrides } from "../prompts/overrides.ts";
 import { generatePlan, plannerSystem, PlannerError, type PlanOptions, type PlanProgress } from "./planner.ts";
 import { plannerUserPrompt, type ParentTopic, type Source } from "./prompt.ts";
 import { fieldsIn, relevantCandidates } from "./relevant.ts";
+import { sortedFields, sortGoalFields } from "./goal-fields.ts";
 import type { Field } from "../standing/ladders.ts";
 
 /** What a build works with. */
@@ -77,7 +78,28 @@ function relevanceOf(store: Store, goal: Goal) {
   // A goal with a course document (D97) is planned from the whole of it, not from the first part typed into the goal's form.
   const sources = goal.space ? planningSources(store, goal) : planningSourcesWithDocument(store, goal.id);
   const subject = subjectOf(goal, sources);
-  return { sources, subject, fields: fieldsOf(goal, subject) };
+  return { sources, subject, fields: fieldsOf(store, goal, subject) };
+}
+
+/**
+ * Whether the goal must be sorted into fields by a model before it is planned (PO4): its words name none, and it
+ * wasn't sorted for these words already. A research space is offered no other goals' concepts, so it isn't asked.
+ */
+export function needsFieldSort(store: Store, goal: Goal): boolean {
+  if (goal.space) return false;
+  const { subject, fields } = relevanceOf(store, goal);
+  return fields.length === 0 && sortedFields(store.db, goal.id, subject) === null;
+}
+
+/** Sort the goal into fields with a model when its words don't tell (PO4). A failure plans with no fields, as before. */
+async function sortFieldsIfNeeded(deps: PlanBuildDeps, config: Config, goal: Goal, signal: AbortSignal): Promise<void> {
+  if (!needsFieldSort(deps.store, goal)) return;
+  try {
+    await sortGoalFields({ streamer: deps.streamer, config, signal, db: deps.store.db }, goal.id, relevanceOf(deps.store, goal).subject);
+  } catch (err) {
+    if (signal.aborted) throw err;
+    console.error(`planner: the goal wasn't sorted into fields: ${(err as Error).message}`);
+  }
 }
 
 /** At most this many goals are named in what was left out; the rest are counted. */
@@ -136,6 +158,9 @@ export async function runPlanBuild(
     const pdf = await planningPdf(store, deps.home, readers, goal);
     // Nothing to read: planned without its document, the roadmap would only look as if it followed it.
     if (!pdf && isScan(store, goal)) return { type: "error", message: await whyNotSent(store, readers, goal) };
+    // A prompt chosen as it is (PX3) is sent as it is: no fields to sort for it. Sorted before the build's record, whose
+    // calls are the roadmap's own (its first is its prompt and its model, PX1).
+    if (!prompt) await sortFieldsIfNeeded(deps, config, goal, signal);
     // Every step of writing it is recorded (PX1), and kept with the draft once it is saved.
     const built = await withBuildRecord(() => generatePlan({
       ...planInputs(store, goal, feedback),
@@ -227,9 +252,13 @@ function subjectOf(goal: Goal, sources: readonly Source[]): string {
  * The goal's fields: by the learner's own words, and only when those name none, by its sources too. A course
  * document's prose says "program", "history" and "writing" whatever its subject.
  */
-function fieldsOf(goal: Goal, subject: string): Field[] {
+function fieldsOf(store: Store, goal: Goal, subject: string): Field[] {
   const own = fieldsIn(ownWords(goal));
-  return own.length ? own : fieldsIn(subject);
+  if (own.length) return own;
+  const fromSources = fieldsIn(subject);
+  if (fromSources.length) return fromSources;
+  // Neither tells: the fields a model sorted it into, for these words (PO4), if it was asked.
+  return sortedFields(store.db, goal.id, subject) ?? [];
 }
 
 /**
