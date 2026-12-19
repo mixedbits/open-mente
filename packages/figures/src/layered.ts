@@ -80,7 +80,12 @@ const EDGE_SEP = 14;
 /** Room between two tracks in a gap. */
 const TRACK = 14;
 /** The widest spacing of the edges on one side of a node, and how far from its corner the outermost may sit. */
-const PORT_STEP = 22;
+const PORT_STEP = 30;
+/**
+ * The same for the edges arriving on a side: closer together than those leaving. Were both spaced alike, two boxes
+ * side by side would have ends level with each other, and edges crossing between them would lie on one line.
+ */
+const PORT_STEP_IN = 12;
 const PORT_INSET = 11;
 /** Room in a gap before the first track and after the last (the arrowhead needs the latter). */
 const ZONE = 22;
@@ -125,6 +130,8 @@ interface Link {
   bOff: number;
   bend: number;
   labelled: boolean;
+  /** A link of an edge turned round to break a cycle: it gives way to the forward flow when places are assigned. */
+  weak: boolean;
 }
 
 interface Frame {
@@ -289,8 +296,8 @@ function newItem(kind: Item["kind"], entity: number, su: number, sv: number): It
   return { kind, entity, su, sv, lead: 0, layer: 0, order: 0, u: 0, v: 0, ins: [], outs: [], inner: undefined };
 }
 
-function addLink(frame: Frame, a: number, b: number, edge: number): Link {
-  const link: Link = { a, b, edge, aFixed: false, bFixed: false, aOff: 0, bOff: 0, bend: Number.NaN, labelled: false };
+function addLink(frame: Frame, a: number, b: number, edge: number, weak: boolean): Link {
+  const link: Link = { a, b, edge, aFixed: false, bFixed: false, aOff: 0, bOff: 0, bend: Number.NaN, labelled: false, weak };
   const index = frame.links.length;
   frame.links.push(link);
   frame.items[a]!.outs.push(index);
@@ -347,7 +354,7 @@ function buildFrame(plan: Plan, container: number, inner: Map<number, Frame>): F
       b = itemOf.get(childIn(plan, container, plan.flowTo[e]!)) ?? -1;
     }
     if (a < 0 || b < 0 || a === b) continue;
-    const link = addLink(frame, a, b, e);
+    const link = addLink(frame, a, b, e, plan.reversed[e] === true);
     const aInner = frame.items[a]!.inner;
     const bInner = frame.items[b]!.inner;
     const aPort = aInner?.ports.get(e);
@@ -615,15 +622,28 @@ function spreadSide(frame: Frame, item: Item, list: number[], end: "a" | "b"): v
     const link = frame.links[l]!;
     return end === "a" ? rankB(frame, link) : rankA(frame, link);
   };
-  free.sort((p, q) => farRank(p) - farRank(q) || frame.links[p]!.edge - frame.links[q]!.edge);
+  const byRank = (p: number, q: number): number => farRank(p) - farRank(q) || frame.links[p]!.edge - frame.links[q]!.edge;
+  // The forward flow takes the middle of the side; backward edges go outside it, on the side they head for.
+  let forward = free.filter((l) => !frame.links[l]!.weak);
+  const backward = free.filter((l) => frame.links[l]!.weak);
+  if (forward.length === 0) forward = backward.splice(0, backward.length);
+  forward.sort(byRank);
+  let middle = 0;
+  for (const l of forward) middle += farRank(l) / forward.length;
+  const before = backward.filter((l) => farRank(l) < middle).sort(byRank);
+  const after = backward.filter((l) => farRank(l) >= middle).sort(byRank);
   const room = Math.max(0, item.su - 2 * PORT_INSET);
-  const step = free.length > 1 ? Math.min(PORT_STEP, room / (free.length - 1)) : 0;
-  for (let k = 0; k < free.length; k++) {
-    const off = (k - (free.length - 1) / 2) * step;
-    const link = frame.links[free[k]!]!;
+  const widest = Math.max(forward.length - 1 + 2 * Math.max(before.length, after.length), 1);
+  const step = Math.min(end === "a" ? PORT_STEP : PORT_STEP_IN, room / widest);
+  const setOff = (l: number, off: number): void => {
+    const link = frame.links[l]!;
     if (end === "a") link.aOff = off;
     else link.bOff = off;
-  }
+  };
+  const half = ((forward.length - 1) / 2) * step;
+  for (let k = 0; k < forward.length; k++) setOff(forward[k]!, k * step - half);
+  for (let k = 0; k < before.length; k++) setOff(before[k]!, -half - (before.length - k) * step);
+  for (let k = 0; k < after.length; k++) setOff(after[k]!, half + (k + 1) * step);
 }
 
 function gapBetween(first: Item, second: Item): number {
@@ -681,6 +701,8 @@ function pullOf(frame: Frame, link: Link): number {
   const a = isThin(frame.items[link.a]!);
   const b = isThin(frame.items[link.b]!);
   if (a && b) return 8;
+  // A backward edge is routed round the forward flow, so it does not pull the nodes it joins out of line.
+  if (link.weak) return 0.03;
   if (a || b) return 2;
   return 1;
 }
@@ -838,6 +860,9 @@ function runCrossings(first: Run, second: Run): number {
   let total = 0;
   if (strictlyInside(second.from, first)) total += 1;
   if (strictlyInside(first.to, second)) total += 1;
+  // Worse than a crossing: the first arrives level with where the second leaves, so between their two turns the
+  // lines would lie on each other and read as one edge.
+  if (Math.abs(first.to - second.from) < 6) total += 4;
   return total;
 }
 

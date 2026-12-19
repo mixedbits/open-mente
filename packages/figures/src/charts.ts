@@ -411,8 +411,10 @@ function renderLine(spec: ChartSpec, theme: Theme, id: string, width: number): R
     paintXAxis(theme, shell, xScale, false);
     xAt = xScale.at;
   } else {
-    const step = count > 1 ? plot.w / (count - 1) : 0;
-    xAt = (k) => (count > 1 ? plot.x + step * k : plot.x + plot.w / 2);
+    // A little room at each side, so the first dot does not sit on the axis labels.
+    const inset = 10;
+    const step = count > 1 ? (plot.w - 2 * inset) / (count - 1) : 0;
+    xAt = (k) => (count > 1 ? plot.x + inset + step * k : plot.x + plot.w / 2);
     const categories: string[] = [];
     for (let k = 0; k < count; k++) categories.push(spec.categories[k] ?? String(k + 1));
     paintBandLabels(theme, shell, categories, xAt, step);
@@ -705,7 +707,8 @@ function renderPlot(spec: ChartSpec, theme: Theme, id: string, width: number, wa
     const x = Math.round(xScale.at(0)) + 0.5;
     parts.push(`<path d="M${n(x)} ${n(plot.y)}v${n(plot.h)}" stroke="${theme.axis}" stroke-width="1"/>`);
   }
-  parts.push(`<clipPath id="${id}-plot"><rect x="${n(plot.x)}" y="${n(plot.y)}" width="${n(plot.w)}" height="${n(plot.h)}"/></clipPath>`);
+  // The clip is a little taller than the plot, so a curve that touches its top or foot keeps its full stroke.
+  parts.push(`<clipPath id="${id}-plot"><rect x="${n(plot.x)}" y="${n(plot.y - 2)}" width="${n(plot.w)}" height="${n(plot.h + 4)}"/></clipPath>`);
   parts.push(`<g clip-path="url(#${id}-plot)">`);
   const span = yTicks.high - yTicks.low;
   for (let s = 0; s < sampled.length; s++) {

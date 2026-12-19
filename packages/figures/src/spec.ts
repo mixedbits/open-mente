@@ -241,7 +241,7 @@ function readGroups(bag: Bag, out: Parsed): { groups: GraphGroup[]; members: Map
       depth += 1;
       at = groups[at]!.parent;
     }
-    if (depth > LIMITS.groupDepth) {
+    if (depth > LIMITS.groupDepth || at !== -1) {
       out.errors.push(`Group "${groups[k]!.id}" is nested too deep or inside itself (at most ${LIMITS.groupDepth} levels).`);
       return { groups: [], members };
     }

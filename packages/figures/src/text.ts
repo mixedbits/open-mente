@@ -57,7 +57,7 @@ export function wrap(text: string, max: number, size: number, weight: Weight = 4
       lines.push(truncate(rest, max, size, weight));
       return lines;
     }
-    if (line !== "") lines.push(line);
+    if (line !== "") lines.push(truncate(line, max, size, weight));
     line = word;
   }
   if (line !== "") lines.push(truncate(line, max, size, weight));

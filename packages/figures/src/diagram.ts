@@ -165,7 +165,8 @@ function cardView(node: GraphNode): NodeView {
   const detailLines = node.detail === "" ? [] : wrap(node.detail, CARD.maxText, TYPE.detail, 400, 1);
   const textWidth = Math.max(widest(lines, TYPE.node, 600), widest(detailLines, TYPE.detail));
   const w = Math.max(128, CARD.pad + CARD.badge + CARD.gap + textWidth + CARD.right);
-  const h = lines.length + detailLines.length > 1 ? 56 : 50;
+  // Every card is one height, so cards side by side line up and their edges meet at the same levels.
+  const h = 54;
   return { shape: "card", w: Math.ceil(w), h, lines, detail: detailLines[0] ?? "", hue: node.tone ?? role.hue, icon: role.icon, loops: [] };
 }
 
@@ -511,7 +512,7 @@ function placeLabels(views: EdgeView[], obstacles: Box[], curved: boolean, direc
         work -= other.line.length;
         for (let k = 1; k < other.line.length; k++) {
           if (segmentHitsBox(other.line[k - 1]!, other.line[k]!, box)) {
-            cost += 60;
+            cost += 150;
             break;
           }
         }

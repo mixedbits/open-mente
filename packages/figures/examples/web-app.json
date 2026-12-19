@@ -1,6 +1,7 @@
 {
   "type": "architecture",
   "title": "Web app",
+  "direction": "right",
   "subtitle": "A request from the learner to the data stores",
   "nodes": [
     { "id": "learner", "label": "Learner", "kind": "user" },
