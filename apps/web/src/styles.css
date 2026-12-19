@@ -1666,8 +1666,13 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .math-text .moving-figure { margin: 10px 0; display: flex; flex-direction: column; gap: 4px; }
 .moving-figure-picture { position: relative; width: 100%; }
 .math-text .moving-figure .drawing { margin: 0; width: 100%; }
-.figure-handle { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; padding: 0; border: 2px solid var(--accent); border-radius: 50%; background: color-mix(in srgb, var(--accent) 18%, transparent); cursor: grab; touch-action: none; }
+/* A point to drag: a small accent ring over the figure's dot, in a larger hit area that leaves the point's name in view. */
+.figure-handle { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: grab; touch-action: none; }
+.figure-handle::after { content: ""; position: absolute; inset: 7px; border: 2px solid var(--accent); border-radius: 50%; background: color-mix(in srgb, var(--accent) 22%, transparent); transition: transform 120ms, box-shadow 120ms; }
+.figure-handle:hover::after, .figure-handle:focus-visible::after { transform: scale(1.2); box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--accent) 35%, transparent); }
+.figure-handle:focus-visible { outline: none; }
 .figure-handle:active { cursor: grabbing; }
+@media (prefers-reduced-motion: reduce) { .figure-handle::after { transition: none; } }
 .figure-moved { margin: 0; font-size: 12.5px; }
 
 /* A lesson's versions (LC1): the line under a reply that changed it, and the list. */
