@@ -200,3 +200,17 @@ describe("the Sketchbook (SK8, SK10)", () => {
     expect(html).toContain("&lt;script&gt;");
   });
 });
+
+describe("a sketch in dark mode", () => {
+  it("has each colour the sketchbook draws with swapped for its dark one, on the surface", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { DARK, LIGHT } = await import("@openmente/sketch");
+    const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+    const dark = /\/\* A sketch in dark mode[\s\S]*?@media \(prefers-color-scheme: dark\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+    expect(dark).toContain(".sketch-picture, .sketchbook-thumb { background: var(--surface); }");
+    for (const key of Object.keys(LIGHT) as (keyof typeof LIGHT)[]) {
+      expect(dark).toContain(`.sk [stroke="${LIGHT[key]}"] { stroke: ${DARK[key]}; }`);
+      expect(dark).toContain(`.sk [fill="${LIGHT[key]}"] { fill: ${DARK[key]}; }`);
+    }
+  });
+});

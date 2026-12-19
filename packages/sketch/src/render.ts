@@ -1,4 +1,4 @@
-import { type Box, boxOf, LINE_HEIGHT, labelLines, labelSize, pillSize, sampleSteps, stepsOf, union } from "./geometry.ts";
+import { type Box, boxOf, LINE_HEIGHT, labelLines, labelSize, pillSize, roundedSteps, sampleSteps, stepsOf, union } from "./geometry.ts";
 import { plan, type State, svgTransform } from "./timeline.ts";
 import type { Colour, Item, PathStep, Pt, Scene } from "./types.ts";
 import { drawThree } from "./views.ts";
@@ -9,7 +9,8 @@ import { drawThree } from "./views.ts";
  * `mount.ts` animates.
  */
 
-export type Palette = Record<Colour, string> & { paper: string };
+/** `line`: the ink of links and arrows drawn in ink, a step lighter than a shape's outline and its text. */
+export type Palette = Record<Colour, string> & { paper: string; line: string };
 
 /**
  * A small, calm palette (D143), from the app's own colours where it has them: ink is its text, red and green its error
@@ -26,6 +27,26 @@ export const LIGHT: Palette = {
   gray: "#6d6558",
   yellow: "#b58105",
   paper: "#ffffff",
+  line: "#575047",
+};
+
+/**
+ * The same palette on the app's dark surface: each colour lighter, so a thin line and a faint fill still read. The
+ * app's styles swap a sketch's light colours for these in dark mode (`apps/web/src/styles.css`), so a still drawn once
+ * suits either theme; a still on paper or the phone stays light.
+ */
+export const DARK: Palette = {
+  ink: "#ece6dc",
+  blue: "#7fb0ea",
+  red: "#ff8a80",
+  green: "#5fcf8e",
+  orange: "#f2a356",
+  purple: "#ac9cf2",
+  teal: "#4fc4b6",
+  gray: "#a39b8e",
+  yellow: "#e8c15a",
+  paper: "#1b1814",
+  line: "#c4bbad",
 };
 
 export interface RenderOptions {
@@ -60,25 +81,107 @@ function pathData(steps: PathStep[]): string {
     .join("");
 }
 
-/** A filled arrowhead at `tip`, pointing away from `from`: a slim triangle with its back notched. */
+/** How long an arrowhead is for a line's width: larger for a thicker line. */
+export function headLength(width: number): number {
+  return 6.5 + width * 2.4;
+}
+
+/** How far a line with a head stops short of its end, so it ends inside the head and never shows past its tip. */
+function headInset(width: number): number {
+  return headLength(width) * 0.5;
+}
+
+/** A unit step from `from` toward `to`. */
+function unit(from: Pt, to: Pt): Pt {
+  const len = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
+  return [(to[0] - from[0]) / len, (to[1] - from[1]) / len];
+}
+
+/** A point moved `by` along a unit step. */
+function moved(p: Pt, u: Pt, by: number): Pt {
+  return [p[0] + u[0] * by, p[1] + u[1] * by];
+}
+
+/** A filled arrowhead with its tip exactly at `tip`, pointing away from `from`: slim, its back gently curved in. */
 function head(tip: Pt, from: Pt, width: number): string {
-  const len = Math.hypot(tip[0] - from[0], tip[1] - from[1]) || 1;
-  const ux = (tip[0] - from[0]) / len;
-  const uy = (tip[1] - from[1]) / len;
-  const size = 6 + width * 2;
-  const half = size * 0.4;
-  const back: Pt = [tip[0] - ux * size, tip[1] - uy * size];
-  const notch: Pt = [tip[0] - ux * size * 0.75, tip[1] - uy * size * 0.75];
-  const left: Pt = [back[0] - uy * half, back[1] + ux * half];
-  const right: Pt = [back[0] + uy * half, back[1] - ux * half];
-  return `M${n(tip[0])} ${n(tip[1])}L${n(left[0])} ${n(left[1])}L${n(notch[0])} ${n(notch[1])}L${n(right[0])} ${n(right[1])}Z`;
+  const u = unit(from, tip);
+  const size = headLength(width);
+  const half = size * 0.42;
+  const back = moved(tip, u, -size);
+  const inward = moved(tip, u, -size * 0.62);
+  const left: Pt = [back[0] - u[1] * half, back[1] + u[0] * half];
+  const right: Pt = [back[0] + u[1] * half, back[1] - u[0] * half];
+  return `M${n(tip[0])} ${n(tip[1])}L${n(left[0])} ${n(left[1])}Q${n(inward[0])} ${n(inward[1])} ${n(right[0])} ${n(right[1])}Z`;
+}
+
+/** Where a step's line arrives from, for its direction at its end. */
+function arrivesFrom(step: PathStep, before: Pt): Pt {
+  if (step.op === "Q") return step.c;
+  if (step.op === "C") return step.c2;
+  return before;
+}
+
+/** Where a step's line leaves toward, for its direction at its start. */
+function leavesToward(step: PathStep): Pt | undefined {
+  if (step.op === "Q") return step.c;
+  if (step.op === "C") return step.c1;
+  if (step.op === "Z") return undefined;
+  return step.to;
+}
+
+/** A step with its end point moved. */
+function withEnd(step: PathStep, to: Pt): PathStep {
+  if (step.op === "Z") return step;
+  return { ...step, to };
+}
+
+/** A path's steps with its last line ended short by `by`, toward where it comes from (no shorter than a third of it). */
+function endShort(steps: PathStep[], by: number): PathStep[] {
+  const last = steps[steps.length - 1];
+  const before = steps[steps.length - 2];
+  if (!last || !before || last.op === "Z" || before.op === "Z") return steps;
+  const from = arrivesFrom(last, before.to);
+  const room = Math.hypot(last.to[0] - from[0], last.to[1] - from[1]);
+  const cut = Math.min(by, room / 3);
+  return [...steps.slice(0, -1), withEnd(last, moved(last.to, unit(last.to, from), cut))];
+}
+
+/** A path's steps with its first line started late by `by` (no more than a third of it). */
+function startLate(steps: PathStep[], by: number): PathStep[] {
+  const first = steps[0];
+  const next = steps[1];
+  if (!first || first.op === "Z" || !next) return steps;
+  const toward = leavesToward(next);
+  if (!toward) return steps;
+  const room = Math.hypot(toward[0] - first.to[0], toward[1] - first.to[1]);
+  const cut = Math.min(by, room / 3);
+  return [withEnd(first, moved(first.to, unit(first.to, toward), cut)), ...steps.slice(1)];
+}
+
+/** How round a laid-out link's square corners are drawn: a small radius, so it still reads as square. */
+const LINK_CORNER = 4;
+
+/** The steps a line is drawn with: a link laid out with square corners has them softly rounded. */
+function drawnSteps(item: Item, steps: PathStep[]): PathStep[] {
+  const s = item.shape;
+  if (s.kind !== "link" || s.route === "curved" || s.pts.length < 3) return steps;
+  return roundedSteps(s.pts, LINK_CORNER);
+}
+
+/** A line's steps shortened at each end that has a head, so the line stops inside it. */
+function underHeads(steps: PathStep[], heads: string, width: number): PathStep[] {
+  const inset = headInset(width);
+  let out = steps;
+  if (heads === "end" || heads === "both") out = endShort(out, inset);
+  if (heads === "start" || heads === "both") out = startLate(out, inset);
+  return out;
 }
 
 /** How strong a fill is: faint, so the outline and the label lead. */
 function fillOpacity(fill: Item["style"]["fill"]): number {
   if (fill === "solid") return 1;
-  if (fill === "tint") return 0.08;
-  return 0.14;
+  if (fill === "tint") return 0.1;
+  return 0.15;
 }
 
 /** A dash pattern long enough to read as dashed at a thin width; dots are round. */
@@ -102,6 +205,12 @@ function cornerOf(item: Item, h: number): number {
 /** A box of a size centred at a point. */
 function centredBox(at: Pt, [w, h]: Pt): Box {
   return { x0: at[0] - w / 2, y0: at[1] - h / 2, x1: at[0] + w / 2, y1: at[1] + h / 2 };
+}
+
+/** Whether an item is a line, a curve or a link: open, joining things, not a shape of its own. */
+function isLine(item: Item): boolean {
+  const kind = item.shape.kind;
+  return kind === "link" || kind === "line" || kind === "curve";
 }
 
 /** Whether an item's label goes along its line (a line, a link, a path, an arc) rather than in its middle. */
@@ -145,11 +254,17 @@ class Painter {
     return `<rect x="${n(at[0] - width / 2)}" y="${n(at[1] - height / 2)}" width="${n(width)}" height="${n(height)}" rx="${n(radius)}" fill="${this.palette.paper}"/>`;
   }
 
+  /** A line's colour: a link or line drawn in ink is a step lighter than the shapes it joins. */
+  strokeColour(item: Item): string {
+    if (item.style.stroke === "ink" && isLine(item)) return this.palette.line;
+    return this.palette[item.style.stroke];
+  }
+
   strokeAttrs(item: Item, drawable: boolean): string {
     const st = item.style;
-    const colour = this.palette[st.stroke];
+    const colour = this.strokeColour(item);
     let fillColour: string | undefined;
-    if (st.fill === "tint" || st.fill === "solid") fillColour = colour;
+    if (st.fill === "tint" || st.fill === "solid") fillColour = this.palette[st.stroke];
     else if (st.fill) fillColour = this.palette[st.fill];
     const fill = fillColour ? `fill="${fillColour}" fill-opacity="${fillOpacity(st.fill)}"` : `fill="none"`;
     const length = drawable && !st.dash ? ` pathLength="1"` : "";
@@ -162,7 +277,7 @@ class Painter {
     const colour = item.shape.kind === "text" ? this.palette[st.stroke] : this.palette.ink;
     const weight = st.bold ? ` font-weight="600"` : "";
     const backing = onLine ? this.pill(item, at) : "";
-    const attrs = `font-size="${n(st.textSize)}" font-family="${escapeXml(this.font)}" text-anchor="middle" dominant-baseline="central" fill="${colour}"${weight}`;
+    const attrs = `font-size="${n(st.textSize)}" text-anchor="middle" dominant-baseline="central" fill="${colour}"${weight}`;
     const lines = labelLines(item);
     if (lines.length === 1) return `${backing}<text x="${n(at[0])}" y="${n(at[1])}" ${attrs}>${escapeXml(lines[0]!)}</text>`;
     const step = st.textSize * LINE_HEIGHT;
@@ -209,10 +324,10 @@ class Painter {
     const s = item.shape;
     const steps = stepsOf(s);
     if (!steps || steps.length < 2) return "";
-    let out = `<path d="${pathData(steps)}" ${attrs}/>`;
     const heads = "heads" in s ? s.heads : "none";
+    let out = `<path d="${pathData(underHeads(drawnSteps(item, steps), heads, item.style.width))}" ${attrs}/>`;
     const pts = sampleSteps(steps, 4);
-    const colour = this.palette[item.style.stroke];
+    const colour = this.strokeColour(item);
     const first = pts[0];
     const last = pts[pts.length - 1];
     if (!first || !last || pts.length < 2) return out;
@@ -288,7 +403,7 @@ class Painter {
     const body = three + this.scene.items.map((it) => this.item(it, states.get(it.name))).join("");
     // The picture starts at 0 0, so a CSS transform's origin and the SVG's agree.
     return (
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(w)} ${n(h)}" width="${n(w)}" height="${n(h)}" role="img" class="sk">` +
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(w)} ${n(h)}" width="${n(w)}" height="${n(h)}" role="img" class="sk" font-family="${escapeXml(this.font)}">` +
       `${title}<g transform="translate(${n(PAD - b.x0)} ${n(PAD - b.y0)})">${body}</g></svg>`
     );
   }

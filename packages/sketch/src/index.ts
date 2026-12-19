@@ -13,7 +13,7 @@ import type { Scene } from "./types.ts";
 export { SKETCH_BRIEF, SKETCH_HELP } from "./help.ts";
 export { type Mounted, mount, type MountOptions } from "./mount.ts";
 export { LIMITS } from "./parse.ts";
-export { describe, LIGHT, type Palette, type RenderOptions, renderSvg, still } from "./render.ts";
+export { DARK, describe, LIGHT, type Palette, type RenderOptions, renderSvg, still } from "./render.ts";
 export { plan, type StepPlan } from "./timeline.ts";
 export type { Problem, Scene } from "./types.ts";
 

@@ -28,6 +28,9 @@ export interface Mounted {
   dispose(): void;
 }
 
+/** Every motion's easing: starts gently and settles softly, a touch longer than it speeds up. */
+const EASING = "cubic-bezier(0.45, 0, 0.25, 1)";
+
 function prefersReducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
@@ -87,7 +90,7 @@ export function mount(host: Element, scene: Scene, options: MountOptions = {}): 
     for (const t of p.tracks) {
       for (const el of targets(t.name, t.part)) {
         const fill = t.part === "item" ? "forwards" : "both";
-        running.push(el.animate(t.frames as Keyframe[], { delay: t.delay * 1000, duration: Math.max(1, t.dur * 1000), fill, easing: "ease-in-out" }));
+        running.push(el.animate(t.frames as Keyframe[], { delay: t.delay * 1000, duration: Math.max(1, t.dur * 1000), fill, easing: EASING }));
       }
     }
     if (!visible) for (const a of running) a.pause();
