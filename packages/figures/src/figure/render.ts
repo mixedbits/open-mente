@@ -818,6 +818,8 @@ function unplacedRequests(scene: Scene): CalloutRequest[] {
  * the card to the drawing and wraps the labels' notes onto more lines.
  */
 const LABEL_SHARES = [0.25, 0.2, 0.16] as const;
+/** A note may run to four lines; a column is not narrowed so far that one runs past three. */
+const NARROW_NOTE_LINES = 3;
 /** A narrower column of labels is worth its extra lines only if the drawing grows by this much. */
 const WORTH_NARROWING = 1.08;
 
@@ -874,9 +876,9 @@ function chooseGrid(figure: Figure, extent: Box, inner: number, context: Context
   return last!;
 }
 
-/** Whether every label of the figure is whole in the column its scene has in `grid`. */
+/** Whether every label of the figure sits well in the column its scene has in `grid`. */
 function labelsWhole(figure: Figure, grid: Grid, style: TextStyle): boolean {
-  return figure.scenes.every((scene, index) => unplacedRequests(scene).every((request) => fitsColumn(request, grid.labelWidth[index]!, style)));
+  return figure.scenes.every((scene, index) => unplacedRequests(scene).every((request) => fitsColumn(request, grid.labelWidth[index]!, style, NARROW_NOTE_LINES)));
 }
 
 /**
