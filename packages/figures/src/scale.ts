@@ -19,11 +19,16 @@ export function niceTicks(low: number, high: number, count = 5): Ticks {
   }
   const rough = (b - a) / Math.max(1, count);
   const power = Math.pow(10, Math.floor(Math.log10(rough)));
-  const share = rough / power;
+  // The finest round step that does not crowd the axis: a coarser one wastes the plot on empty range.
   let step = 10 * power;
-  if (share <= 1) step = power;
-  else if (share <= 2) step = 2 * power;
-  else if (share <= 5) step = 5 * power;
+  for (const factor of [1, 2, 5]) {
+    const candidate = factor * power;
+    const intervals = Math.ceil(b / candidate - 1e-9) - Math.floor(a / candidate + 1e-9);
+    if (intervals <= count + 2) {
+      step = candidate;
+      break;
+    }
+  }
   const first = Math.floor(a / step + 1e-9) * step;
   const last = Math.ceil(b / step - 1e-9) * step;
   const values: number[] = [];

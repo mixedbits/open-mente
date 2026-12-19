@@ -280,6 +280,20 @@ function renderBar(spec: ChartSpec, theme: Theme, id: string, width: number): Re
       }
     }
   }
+  if (spec.stacked && count <= 12) {
+    // A stack is read by its total; the segments are read against each other.
+    for (let k = 0; k < count; k++) {
+      let total = 0;
+      let up = 0;
+      for (const entry of series) {
+        const value = entry.values[k] ?? 0;
+        total += value;
+        if (value > 0) up += value;
+      }
+      const text = formatNumber(total, ticks.step / 10, top, spec.unit);
+      valueLabels.push(textAt(plot.x + band * (k + 0.5), scale.at(up) - 9, text, { size: TYPE.caption, weight: 500, fill: theme.textMuted, anchor: "middle" }));
+    }
+  }
   parts.push(valueLabels.join(""));
   paintBandLabels(theme, shell, categories, (k) => plot.x + band * (k + 0.5), band);
   return closeShell(shell);

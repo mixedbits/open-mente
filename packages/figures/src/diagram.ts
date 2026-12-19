@@ -416,11 +416,11 @@ function squareCandidates(line: Pt[], w: number, h: number): Candidate[] {
     // The last segment carries the arrowhead; a label there must leave it showing.
     const usable = k === line.length - 1 ? length - 10 : length;
     if (usable >= need) {
-      for (const share of [0.5, 0.3, 0.7]) {
+      for (const share of [0.5, 0.3, 0.7, 0.1, 0.9]) {
         const along = need / 2 + (usable - need) * share;
         const t = along / length;
         const at = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-        const cost = Math.abs(before + along - total / 2) * 0.05 + (share === 0.5 ? 0 : 1);
+        const cost = Math.abs(before + along - total / 2) * 0.02 + (share === 0.5 ? 0 : 1);
         out.push({ at, cost });
         if (!flat) {
           out.push({ at: { x: at.x + w / 2 + BESIDE, y: at.y }, cost: cost + 3 });
