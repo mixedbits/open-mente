@@ -86,7 +86,15 @@ Set a learner's school grade and everything is written for that age: lessons, pr
 
 ## Read with a tutor
 
-Open a paper, an article or a document in a research space and read it beside a tutor that answers from the text. When it says what the document says, it quotes it, and the quote is checked. Its own explanations are marked as its own. It also suggests goals for understanding the material.
+Save a paper, an article or a web page into a research space. Read it as a clean copy, or switch to Original to see the page as it looked. Select a passage in either and ask the tutor about it, have it explained simply, or keep a note.
+
+![A saved paper shown as the original page, with a passage selected and the menu to ask the tutor, explain simply or add a note; beside it the tutor answers from the section and cites it](docs/images/research-original.png)
+
+The tutor answers from the text and marks its own explanations as its own; ask for sources when you want the quotes, checked against the page. It suggests goals for understanding the material.
+
+It can also change your copy for you: clean up a scan, join split words, keep only the English. Each change says what it did, with Undo and every earlier version a click away.
+
+![Scanned sleep notes in the reader, after asking the tutor to keep only the English and clean up the copy: each change listed with Undo and Versions, and the copy now at version 3](docs/images/research-tutor-edit.png)
 
 Highlight and take notes in lessons and in what you read; your notebooks collect them for each goal.
 
