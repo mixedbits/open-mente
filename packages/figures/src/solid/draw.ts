@@ -7,9 +7,9 @@
 import type { Defs } from "../figure/paint.ts";
 import { shadeGradient } from "../figure/paint.ts";
 import type { Tones } from "../figure/materials.ts";
-import { n1, type Pt } from "../svg.ts";
+import { n, n1, type Pt } from "../svg.ts";
 import { CELLS, cellSign } from "./build.ts";
-import { ballGradient, brightness, HIGHLIGHT, lineGradient, litColour } from "./shade.ts";
+import { ballGradient, brightness, HIGHLIGHT, lineGradient, litColour, roundBrightness } from "./shade.ts";
 import type { BallBody, BallLayer, Look, PolyBody, RoundBody, SheetBody } from "./types.ts";
 import { along, anyPerpendicular, cross, dot, norm, project, projectDirection, scale, sub, unit, type Vec3, type View } from "./vec.ts";
 
@@ -193,15 +193,26 @@ export function hoopPoint(view: View, hoop: Hoop, angle: number): Pt {
   return project(view, hoopPoint3(hoop, angle));
 }
 
-/** The arc of `hoop` from angle `from` to angle `to`, as the continuation of a path that stands at `from`. */
+/** The most of a turn one arc is asked to cover. */
+const ARC_PIECE = Math.PI / 2;
+
+/**
+ * The arc of `hoop` from angle `from` to angle `to`, as the continuation of a path that stands at `from`. It is
+ * written a quarter turn at a time: an arc between two opposite points of an ellipse is found from its ends and
+ * radii alone, and those rounded to a tenth of a pixel can put its centre several pixels out.
+ */
 function arcTo(view: View, hoop: Hoop, from: number, to: number): string {
-  const end = hoopPoint(view, hoop, to);
-  if (hoop.rx < 0.05) return `L${n1(end.x)} ${n1(end.y)}`;
-  const large = Math.abs(to - from) > Math.PI ? 1 : 0;
+  const pieces = Math.max(1, Math.ceil(Math.abs(to - from) / ARC_PIECE - 1e-9));
   const sweep = to > from === hoop.clockwise ? 1 : 0;
   // A flat ellipse still needs some height, or the arc is dropped by the renderer.
   const ry = Math.max(hoop.ry, 0.01);
-  return `A${n1(hoop.rx)} ${n1(ry)} ${n1(hoop.turn)} ${large} ${sweep} ${n1(end.x)} ${n1(end.y)}`;
+  let d = "";
+  for (let i = 1; i <= pieces; i++) {
+    const end = hoopPoint(view, hoop, from + ((to - from) * i) / pieces);
+    if (hoop.rx < 0.05) d += `L${n1(end.x)} ${n1(end.y)}`;
+    else d += `A${n(hoop.rx)} ${n(ry)} ${n1(hoop.turn)} 0 ${sweep} ${n1(end.x)} ${n1(end.y)}`;
+  }
+  return d;
 }
 
 function arcPath(view: View, hoop: Hoop, from: number, to: number): string {
@@ -257,7 +268,7 @@ function sideNormal(band: Band, axis: Vec3, angle: number): Vec3 {
   return unit(along(outward, axis, Math.max(-50, Math.min(50, band.taper))));
 }
 
-const SIDE_STOPS = 9;
+const SIDE_STOPS = 13;
 
 /** The gradient across a band's side: each stop lit as the strip of surface that is seen there. */
 function sidePaint(band: Band, body: RoundBody, tones: Tones, pen: Pen): string {
@@ -269,7 +280,7 @@ function sidePaint(band: Band, body: RoundBody, tones: Tones, pen: Pen): string 
   for (let i = 0; i < SIDE_STOPS; i++) {
     const across = -1 + (2 * i) / (SIDE_STOPS - 1);
     const angle = Math.asin(across);
-    colours.push(litColour(tones, brightness(sideNormal(band, body.axis, angle), pen.light)));
+    colours.push(litColour(tones, roundBrightness(sideNormal(band, body.axis, angle), pen.light, pen.view.camera.toward)));
   }
   const id = pen.defs.nextId();
   pen.defs.add(lineGradient(id, from.x, from.y, to.x, to.y, colours));
@@ -289,6 +300,33 @@ function sidePath(view: View, band: Band, lowerReach: number, upperReach: number
     `M${n1(start.x)} ${n1(start.y)}${arcTo(view, lower, -lowerReach, lowerReach)}` +
     `L${n1(top.x)} ${n1(top.y)}${arcTo(view, upper, upperReach, -upperReach)}Z`
   );
+}
+
+/** Whether a band narrows so much that light and shade must run to its point, not straight up it. */
+function isPointed(band: Band): boolean {
+  const wide = Math.max(band.lower.r, band.upper.r);
+  return wide > 0 && Math.min(band.lower.r, band.upper.r) / wide < 0.55;
+}
+
+const FAN_SLICES = 48;
+
+/**
+ * The visible side of a strongly tapered band as a fan of thin slices, each in the tone of its own strip of
+ * surface. A gradient can only run straight across; on a cone the shading has to converge on the apex.
+ */
+function fanFill(band: Band, body: RoundBody, tones: Tones, lowerReach: number, upperReach: number, pen: Pen): string {
+  const { view } = pen;
+  const reach = band.reach >= Math.PI ? Math.PI : Math.max(lowerReach, upperReach);
+  let fills = "";
+  for (let i = 0; i < FAN_SLICES; i++) {
+    const from = -reach + (2 * reach * i) / FAN_SLICES;
+    const to = -reach + (2 * reach * (i + 1)) / FAN_SLICES;
+    const corners = [hoopPoint(view, band.lower, from), hoopPoint(view, band.lower, to), hoopPoint(view, band.upper, to), hoopPoint(view, band.upper, from)];
+    const level = roundBrightness(sideNormal(band, body.axis, (from + to) / 2), pen.light, view.camera.toward);
+    const colour = litColour(tones, level);
+    fills += `<path d="${pathOf(corners, true)}" fill="${colour}" stroke="${colour}" stroke-width="0.7"/>`;
+  }
+  return fills;
 }
 
 /** A cylinder, a cone, a frustum or any turned profile. */
@@ -334,10 +372,15 @@ export function drawRound(body: RoundBody, tones: Tones, look: Look, pen: Pen): 
     if (band.reach <= 0) continue;
     const lowerReach = reachAt(index, index);
     const upperReach = reachAt(index + 1, index);
-    const paint = sidePaint(band, body, tones, pen);
-    const rule = band.reach >= Math.PI ? ` fill-rule="evenodd"` : "";
-    // Stroked in its own paint, so no hairline of background shows between one band and the next.
-    fills += `<path d="${sidePath(view, band, lowerReach, upperReach)}"${rule} fill="${paint}"${fillOpacity} stroke="${paint}" stroke-width="0.6"/>`;
+    if (look === "solid" && isPointed(band)) {
+      fills += fanFill(band, body, tones, lowerReach, upperReach, pen);
+    } else {
+      const paint = sidePaint(band, body, tones, pen);
+      const rule = band.reach >= Math.PI ? ` fill-rule="evenodd"` : "";
+      // An opaque side is stroked in its own paint, so no hairline of background shows between one band and the next.
+      const seam = look === "solid" ? ` stroke="${paint}" stroke-width="0.6"` : "";
+      fills += `<path d="${sidePath(view, band, lowerReach, upperReach)}"${rule} fill="${paint}"${fillOpacity}${seam}/>`;
+    }
     if (band.reach < Math.PI) {
       for (const side of [-1, 1]) {
         const a = hoopPoint(view, band.lower, side * lowerReach);
@@ -470,7 +513,13 @@ export function drawCellBall(body: BallBody, tonesOf: (layer: number) => Tones, 
   for (let cell = 0; cell < CELLS; cell++) order.push(cell);
   order.sort((a, b) => depthOf(a) - depthOf(b));
 
+  // The ball's own outline is a true circle wherever the shell that reaches it is there. It is laid down twice:
+  // first as a band of the shell's paint just inside the edge, which closes the slivers the pieces leave where
+  // they meet at the outline, and last as the firm line.
+  const fullRadius = layers[0]!.r;
+  const limb = limbArcs(body, view, centre, 0);
   let front = "";
+  if (limb !== "" && look === "solid") front += `<path d="${limbArcs(body, view, centre, 1.4)}" fill="none" stroke="${paintOf(0)}" stroke-width="3"/>`;
   for (const cell of order) {
     const outer = outerLayer(layers, cell);
     if (outer < 0) continue;
@@ -511,16 +560,30 @@ export function drawCellBall(body: BallBody, tonesOf: (layer: number) => Tones, 
     // The round face: its three edges, with every point turned from the camera moved to the ball's outline.
     const boundary: { p: Pt; facing: boolean; arc: number }[] = [];
     let anyFacing = false;
+    const seenAt = (direction: Vec3): Pt => project(view, along(body.centre, direction, radius));
     for (let axis = 0; axis < 3; axis++) {
       // The arc opposite `axis` lies in the plane of the other two.
-      const arc = quarterArc(signed[(axis + 1) % 3]!, signed[(axis + 2) % 3]!, ARC_STEPS);
+      const from = signed[(axis + 1) % 3]!;
+      const to = signed[(axis + 2) % 3]!;
+      const arc = quarterArc(from, to, ARC_STEPS);
       for (let i = 0; i < ARC_STEPS; i++) {
         const direction = arc[i]!;
         const lift = dot(direction, toward);
         const facing = lift >= 0;
         anyFacing = anyFacing || facing;
         const seen = facing ? direction : unit(sub(direction, scale(toward, lift)));
-        boundary.push({ p: project(view, along(body.centre, seen, radius)), facing, arc: axis });
+        boundary.push({ p: seenAt(seen), facing, arc: axis });
+        // Where the arc passes over the ball's outline between this point and the next, the exact place it does
+        // is added, so the corner there is sharp and on the outline.
+        const nextLift = dot(arc[i + 1]!, toward);
+        if (lift * nextLift < 0) {
+          const liftFrom = dot(from, toward);
+          const liftTo = dot(to, toward);
+          const angle = Math.atan2(-liftFrom, liftTo);
+          const turn = angle < 0 ? angle + Math.PI : angle;
+          const crossing = along(scale(from, Math.cos(turn)), to, Math.sin(turn));
+          boundary.push({ p: seenAt(unit(crossing)), facing: true, arc: axis });
+        }
       }
     }
     if (!anyFacing) continue;
@@ -540,7 +603,8 @@ export function drawCellBall(body: BallBody, tonesOf: (layer: number) => Tones, 
       const next = boundary[(i + 1) % total]!;
       const neighbour = cell ^ (1 << here.arc);
       const crease = radiusIn(layers, neighbour) !== radius;
-      const onOutline = !here.facing || !next.facing;
+      // The outline of the outermost shell is drawn once for the whole ball; a smaller shell's is its own.
+      const onOutline = radius !== fullRadius && (!here.facing || !next.facing);
       const wanted = i < total && (onOutline || crease);
       if (wanted) {
         stroke += `${drawing ? "L" : "M"}${n1(here.p.x)} ${n1(here.p.y)}`;
@@ -552,7 +616,62 @@ export function drawCellBall(body: BallBody, tonesOf: (layer: number) => Tones, 
     }
     if (stroke !== "") front += `<path d="${stroke}" fill="none" stroke="${tonesOf(outer).outline}" stroke-width="${EDGE}"/>`;
   }
+  if (limb !== "") front += `<path d="${limb}" fill="none" stroke="${tonesOf(0).outline}" stroke-width="${EDGE}"/>`;
   return { back: "", front: group(front), spots };
+}
+
+const LIMB_STEPS = 120;
+
+/**
+ * The parts of a ball's outline circle where its outermost shell is present, as arcs. A direction round the
+ * outline belongs to one of the ball's eight cells; the outline is there where that cell has the outer shell.
+ * `inset` draws them that many pixels inside the outline.
+ */
+function limbArcs(body: BallBody, view: View, centre: Pt, inset: number): string {
+  const { right, up } = view.camera;
+  const axes = [body.frame.ex, body.frame.ey, body.frame.ez];
+  const outer = body.layers[0]!;
+  const r = outer.r * view.scale - inset;
+  const presentAt = (angle: number): boolean => {
+    const direction = along(scale(right, Math.cos(angle)), up, Math.sin(angle));
+    let cell = 0;
+    for (let axis = 0; axis < 3; axis++) if (dot(direction, axes[axis]!) > 0) cell |= 1 << axis;
+    return outer.present[cell] === true;
+  };
+  const pointAt = (angle: number): string => `${n1(centre.x + r * Math.cos(angle))} ${n1(centre.y - r * Math.sin(angle))}`;
+  const arc = (from: number, to: number): string => {
+    // A quarter turn at a time, as every arc is written.
+    const pieces = Math.max(1, Math.ceil((to - from) / (Math.PI / 2) - 1e-9));
+    let d = `M${pointAt(from)}`;
+    for (let i = 1; i <= pieces; i++) d += `A${n(r)} ${n(r)} 0 0 0 ${pointAt(from + ((to - from) * i) / pieces)}`;
+    return d;
+  };
+  const step = (2 * Math.PI) / LIMB_STEPS;
+  /** The angle between `inside` (present) and `outside` (absent) where the outline starts or stops. */
+  const edge = (inside: number, outside: number): number => {
+    let a = inside;
+    let b = outside;
+    for (let k = 0; k < 10; k++) {
+      const middle = (a + b) / 2;
+      if (presentAt(middle)) a = middle;
+      else b = middle;
+    }
+    return a;
+  };
+  const states: boolean[] = [];
+  for (let i = 0; i < LIMB_STEPS; i++) states.push(presentAt((i + 0.5) * step));
+  if (states.every((state) => state)) return arc(0, 2 * Math.PI);
+  let d = "";
+  for (let i = 0; i < LIMB_STEPS; i++) {
+    // A run starts where the outline appears, and is followed round to where it stops.
+    if (!states[i] || states[(i + LIMB_STEPS - 1) % LIMB_STEPS]) continue;
+    let end = i;
+    while (states[(end + 1) % LIMB_STEPS]) end++;
+    const from = edge((i + 0.5) * step, (i - 0.5) * step);
+    const to = edge((end + 0.5) * step, (end + 1.5) * step);
+    d += arc(from, to);
+  }
+  return d;
 }
 
 export function drawBall(body: BallBody, tonesOf: (layer: number) => Tones, look: Look, key: string, pen: Pen): BallDrawing {

@@ -29,7 +29,7 @@ const MAX_PICTURE_HEIGHT = 400;
 const CAPTION_GAP = 16;
 const PANEL_GAP = 36;
 /** The tallest a row of flat views is drawn. */
-const FLAT_ROW = 170;
+const FLAT_ROW = 215;
 
 function clamp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, value));
@@ -38,6 +38,11 @@ function clamp(value: number, low: number, high: number): number {
 export function cameraOf(view: ViewName): Camera {
   const [azimuth, elevation] = VIEWS[view];
   return cameraAt(azimuth, elevation);
+}
+
+/** The camera a scene's own picture is taken from. */
+function pictureCamera(scene: Scene3): Camera {
+  return cameraAt(scene.camera.azimuth, scene.camera.elevation);
 }
 
 const PICTURE: ViewOptions = { hidden: false, shadow: true, marks: true, dimensions: "all", callouts: true };
@@ -121,9 +126,20 @@ function drawLeaders(callouts: readonly Callout[], theme: Theme): string {
 
 type Sided = { spot: CalloutSpot; side: "left" | "right" };
 
-/** A label goes on the side of the picture its solid is on; with all on one side, every other one crosses over. */
+/** A leader that would cross this much more solid going to its own side than to the other goes to the other. */
+const WORTH_CROSSING_OVER = 14;
+
+/**
+ * A label goes on the side of the picture its solid is on, unless its leader would then run across more of other
+ * solids than it would the other way. With every label on one side of four or more, every other one crosses over.
+ */
 function chooseSides(spots: readonly CalloutSpot[], middle: number): Sided[] {
-  const sided = spots.map((spot): Sided => ({ spot, side: spot.at.x < middle ? "left" : "right" }));
+  const sided = spots.map((spot): Sided => {
+    let side: "left" | "right" = spot.at.x < middle ? "left" : "right";
+    if (side === "left" && spot.coverLeft > spot.coverRight + WORTH_CROSSING_OVER) side = "right";
+    else if (side === "right" && spot.coverRight > spot.coverLeft + WORTH_CROSSING_OVER) side = "left";
+    return { spot, side };
+  });
   const left = sided.filter((entry) => entry.side === "left").length;
   const lopsided = sided.length >= 4 && (left === 0 || left === sided.length);
   if (lopsided) {
@@ -286,7 +302,7 @@ function threeViews(x: number, y: number, inner: number, context: Context): Body
 
   const pictureOptions: ViewOptions = { ...PICTURE, dimensions: "none", callouts: false };
   const pictureWidth = Math.max(sizes.side.box.w, column * 0.8);
-  const fitted = fitView(cameraOf(scene.view), pictureWidth, topRow, pictureOptions, context);
+  const fitted = fitView(pictureCamera(scene), pictureWidth, topRow, pictureOptions, context);
   const pictureX = rightX + (pictureWidth - fitted.drawn.box.w) / 2;
   svg += drawAt(fitted, pictureX, y + (topRow - fitted.drawn.box.h) / 2, pictureOptions, context).svg;
   return { svg, height: bottomY + bottomRow + captionRoom - y };
@@ -299,7 +315,7 @@ function pictureWithNet(netIndex: number, x: number, y: number, inner: number, c
   const source = solid.net!;
   const half = (inner - PANEL_GAP) / 2;
   const options: ViewOptions = { ...PICTURE, callouts: false };
-  const fitted = fitView(cameraOf(scene.view), half, MAX_PICTURE_HEIGHT * 0.8, options, context);
+  const fitted = fitView(pictureCamera(scene), half, MAX_PICTURE_HEIGHT * 0.8, options, context);
   const flat = netBox(source);
   // The net is drawn to the picture's own scale where it fits, so an edge is as long unfolded as on the solid.
   const scale = Math.min(fitted.view.scale, half / flat.w, (MAX_PICTURE_HEIGHT * 0.85) / flat.h);
@@ -329,7 +345,7 @@ export function renderSolid(scene: Scene3, theme: Theme, id: string, maxWidth: n
   if (turn !== undefined) drawn = pictureWithLabels(cameraAt(turn.azimuth, turn.elevation), PAD, y, inner, true, context);
   else if (scene.threeViews) drawn = threeViews(PAD, y, inner, context);
   else if (scene.net !== undefined) drawn = pictureWithNet(scene.net, PAD, y, inner, context);
-  else drawn = pictureWithLabels(cameraOf(scene.view), PAD, y, inner, false, context);
+  else drawn = pictureWithLabels(pictureCamera(scene), PAD, y, inner, false, context);
   body += drawn.svg;
   y += drawn.height;
 

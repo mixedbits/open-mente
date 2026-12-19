@@ -1,0 +1,3 @@
+{"type":"solid","title":"A cone inscribed in a cylinder","hidden":true,"caption":"With the same base and height, the cone holds exactly one third of the cylinder's volume.",
+"solids":[{"id":"cyl","cylinder":[2,4],"ghost":true},{"cone":[2,4],"in":"cyl","material":"orange"}],
+"dims":[{"of":"cyl","measure":"r","label":"r"},{"of":"cyl","measure":"h","label":"h"}]}

@@ -1,0 +1,9 @@
+{"type":"solid","title":"Methane, CH₄","caption":"Four hydrogen atoms sit at the corners of a tetrahedron, so every H–C–H angle is 109.5°.",
+"solids":[{"id":"c","sphere":0.62,"material":"dark","at":[0,0,0],"label":"Carbon"},
+{"id":"h1","sphere":0.4,"material":"white","at":[0,0,1.9],"label":"Hydrogen"},
+{"id":"h2","sphere":0.4,"material":"white","at":[1.79,0,-0.63]},
+{"id":"h3","sphere":0.4,"material":"white","at":[-0.9,1.55,-0.63]},
+{"id":"h4","sphere":0.4,"material":"white","at":[-0.9,-1.55,-0.63]},
+{"cylinder":0.13,"from":"c","to":"h1","material":"grey"},{"cylinder":0.13,"from":"c","to":"h2","material":"grey"},
+{"cylinder":0.13,"from":"c","to":"h3","material":"grey"},{"cylinder":0.13,"from":"c","to":"h4","material":"grey"}],
+"angles":[{"at":"c","from":"h1","to":"h3","label":"109.5°"}]}

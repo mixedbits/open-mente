@@ -1,0 +1,3 @@
+{"type":"solid","title":"A square pyramid and its net","hidden":true,"net":true,"caption":"Surface area = the square base + four identical triangles.",
+"solids":[{"id":"p","pyramid":[4,4,5],"material":"yellow"}],
+"dims":[{"of":"p","measure":"h","label":"h = 5"},{"of":"p","measure":"w","label":"4"}]}

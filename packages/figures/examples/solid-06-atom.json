@@ -1,0 +1,5 @@
+{"type":"solid","title":"Electron shells of a sodium atom","caption":"Each shell is drawn as a layer around the nucleus; sodium's single outer electron is what makes it so reactive.",
+"solids":[{"sphere":5,"material":"sky","cut":"octant","label":"M shell","note":"1 electron","layers":[
+{"r":3.6,"material":"teal","label":"L shell","note":"8 electrons"},
+{"r":2.2,"material":"purple","label":"K shell","note":"2 electrons"},
+{"r":0.9,"material":"red","label":"Nucleus","note":"11 protons, 12 neutrons"}]}]}

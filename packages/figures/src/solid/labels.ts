@@ -7,7 +7,8 @@ import type { Box, Pt } from "../svg.ts";
 import { esc, n } from "../svg.ts";
 import { measure, type Weight } from "../text.ts";
 
-export type LabelStyle = { size: number; weight: Weight; fill: string; italic?: boolean };
+/** `plain` text is in the theme's own ink, and may change to stay readable over a dark or a pale solid. */
+export type LabelStyle = { size: number; weight: Weight; fill: string; italic?: boolean; plain?: boolean };
 
 export type LabelRequest = {
   text: string;
@@ -20,7 +21,8 @@ export type LabelRequest = {
   style: LabelStyle;
 };
 
-export type PlacedLabel = { request: LabelRequest; box: Box };
+/** A placed label; `under` is the colour of the solid it lies over, when it lies over one. */
+export type PlacedLabel = { request: LabelRequest; box: Box; under?: string };
 
 /** A straight stroke of the picture that a label should stay off. */
 export type Stroke = { a: Pt; b: Pt };
@@ -78,10 +80,10 @@ function boxAt(request: LabelRequest, direction: Pt): Box {
   return { x: request.anchor.x + direction.x * reach - w / 2, y: request.anchor.y + direction.y * reach - h / 2, w, h };
 }
 
-/** Places `requests` in order; earlier ones keep their spot. */
-export function placeLabels(requests: readonly LabelRequest[], strokes: readonly Stroke[], taken: readonly Box[] = []): PlacedLabel[] {
+/** Places `requests` in order; earlier ones keep their spot. `under` gives the colour of the solid at a point of the page, or nothing where the page is bare. */
+export function placeLabels(requests: readonly LabelRequest[], strokes: readonly Stroke[], under: (p: Pt) => string | undefined): PlacedLabel[] {
   const placed: PlacedLabel[] = [];
-  const boxes: Box[] = [...taken];
+  const boxes: Box[] = [];
   for (const request of requests) {
     let best: Box | undefined;
     let bestCost = Infinity;
@@ -92,6 +94,8 @@ export function placeLabels(requests: readonly LabelRequest[], strokes: readonly
       let cost = rank;
       for (const other of boxes) cost += overlap(padded, other) * 2;
       for (const stroke of strokes) if (strokeMeets(stroke, padded)) cost += 12;
+      // Over a solid it needs a halo to be read, and looks stuck on: worth a turn or two to avoid.
+      if (under({ x: box.x + box.w / 2, y: box.y + box.h / 2 }) !== undefined) cost += 2.5;
       if (cost < bestCost) {
         bestCost = cost;
         best = box;
@@ -99,21 +103,36 @@ export function placeLabels(requests: readonly LabelRequest[], strokes: readonly
     });
     if (best === undefined) continue;
     boxes.push(best);
-    placed.push({ request, box: best });
+    const label: PlacedLabel = { request, box: best };
+    const beneath = under({ x: best.x + best.w / 2, y: best.y + best.h / 2 });
+    if (beneath !== undefined) label.under = beneath;
+    placed.push(label);
   }
   return placed;
 }
 
-/** A placed label as text with a halo of the surface's colour, so it reads over a solid or a line. */
-export function drawLabel(label: PlacedLabel, halo: string): string {
+function luminance(hex: string): number {
+  const value = parseInt(hex.slice(1), 16);
+  return (0.2126 * ((value >> 16) & 255) + 0.7152 * ((value >> 8) & 255) + 0.0722 * (value & 255)) / 255;
+}
+
+/**
+ * A placed label as text with a halo, so it reads over a line. On the bare page the halo is the page's colour; on
+ * a solid it is the solid's, so the letters sit on the face instead of on a sticker, and plain text turns pale on
+ * a dark solid or dark on a pale one.
+ */
+export function drawLabel(label: PlacedLabel, page: string, ink: { dark: string; pale: string }): string {
   const { box, request } = label;
   const { style } = request;
   const weight = style.weight === 400 ? "" : ` font-weight="${style.weight}"`;
   const italic = style.italic ? ` font-style="italic"` : "";
   const x = box.x + box.w / 2;
   const baseline = box.y + box.h / 2 + style.size * 0.35;
+  const halo = label.under ?? page;
+  let fill = style.fill;
+  if (style.plain && label.under !== undefined) fill = luminance(label.under) < 0.42 ? ink.pale : ink.dark;
   return (
     `<text x="${n(x)}" y="${n(baseline)}" font-size="${n(style.size)}"${weight}${italic} text-anchor="middle" ` +
-    `stroke="${halo}" stroke-width="4" stroke-linejoin="round" paint-order="stroke" fill="${style.fill}">${esc(request.text)}</text>`
+    `stroke="${halo}" stroke-width="3" stroke-opacity="0.8" stroke-linejoin="round" paint-order="stroke" fill="${fill}">${esc(request.text)}</text>`
   );
 }

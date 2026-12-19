@@ -32,6 +32,9 @@ export type RoundBody = { kind: "round"; axis: Vec3; rings: Ring[] };
  */
 export type BallLayer = { r: number; material: MaterialName; label?: string; note?: string; present: boolean[] };
 
+export const CUT_NAMES = ["octant", "quarter", "half"] as const;
+export type CutName = (typeof CUT_NAMES)[number];
+
 export type BallBody = {
   kind: "ball";
   centre: Vec3;
@@ -40,6 +43,8 @@ export type BallBody = {
   layers: BallLayer[];
   /** Whole and of one shell: drawn as a circle. */
   plain: boolean;
+  /** What is cut away, when something is: the cut is turned to open toward the camera the scene is first seen from. */
+  cut?: CutName;
   /** A hemisphere: its flat face is a face of the solid, shaded like one, not the inside of something cut open. */
   dome: boolean;
 };
@@ -116,6 +121,8 @@ export type Scene3 = {
   dimensions: Dimension[];
   axes?: Axes;
   view: ViewName;
+  /** Where the camera stands for the picture, in degrees: the named view, turned a little if that shows more. */
+  camera: { azimuth: number; elevation: number };
   /** Whether the far edges of opaque solids are drawn, dashed. */
   hidden: boolean;
   /** The middle of everything, the length of its diagonal, and the height of the ground it stands on. */

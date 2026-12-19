@@ -10,9 +10,9 @@ import type { Theme } from "../theme.ts";
 import { support } from "./build.ts";
 import { drawBall, drawPoly, drawRound, drawSheet, hoopBasis, type Layers, type LayerSpot, type Pen } from "./draw.ts";
 import { drawLabel, type LabelRequest, type LabelStyle, placeLabels, type Stroke } from "./labels.ts";
-import { hiddenAt, runsOf } from "./occlude.ts";
+import { hiddenAt, hides, runsOf } from "./occlude.ts";
 import { paintOrder } from "./order.ts";
-import { lightOf } from "./shade.ts";
+import { lightOf, litColour } from "./shade.ts";
 import type { Dimension, Scene3, Solid } from "./types.ts";
 import { add, along, dot, mix3, norm, project, scale, sub, unit, vec, type Vec3, type View, X_AXIS, Y_AXIS, Z_AXIS } from "./vec.ts";
 
@@ -29,7 +29,15 @@ export type ViewOptions = {
 };
 
 /** Where a callout for a solid (or a shell of one) should point, and whether anything of it shows there. */
-export type CalloutSpot = { name: string; note?: string; at: Pt; hidden: boolean };
+export type CalloutSpot = {
+  name: string;
+  note?: string;
+  at: Pt;
+  hidden: boolean;
+  /** How much of a level line from the spot to the left edge of the picture, and to the right, lies over solids. */
+  coverLeft: number;
+  coverRight: number;
+};
 
 export type DrawnView = {
   svg: string;
@@ -126,7 +134,8 @@ function shadowPoints(solid: Solid): Vec3[] {
     }
   };
   if (body.kind === "round") for (const ring of body.rings) circle(ring.centre, body.axis, ring.r);
-  if (body.kind === "ball") circle(body.centre, Z_AXIS, body.layers[0]!.r);
+  // A ball meets the ground at a point: its shadow is drawn smaller than the ball, as the eye expects of one.
+  if (body.kind === "ball") circle(body.centre, Z_AXIS, body.layers[0]!.r * 0.72);
   return points;
 }
 
@@ -135,8 +144,6 @@ function drawShadows(scene: Scene3, view: View, theme: Theme, light: Vec3, defs:
   let shapes = "";
   for (const solid of scene.solids) {
     if (solid.look === "ghost" || solid.body.kind === "sheet") continue;
-    // Only what stands on the ground: the shadow of something held up in the air would float beside it.
-    if (solid.low.z > scene.ground + scene.size * 0.02) continue;
     const thrown = shadowPoints(solid).map((p) => {
       const height = p.z - scene.ground;
       const slide = (height * SHADOW_THROW) / light.z;
@@ -153,7 +160,7 @@ function drawShadows(scene: Scene3, view: View, theme: Theme, light: Vec3, defs:
   }
   if (shapes === "") return "";
   const blur = defs.shared("ground-shadow", (id) => `<filter id="${id}" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="${n1(Math.max(2, view.scale * scene.size * 0.012))}"/></filter>`);
-  const opacity = theme.name === "dark" ? 0.5 : 0.16;
+  const opacity = theme.name === "dark" ? 0.38 : 0.15;
   return `<g fill="${theme.shadow}" opacity="${opacity}" filter="url(#${blur})">${shapes}</g>`;
 }
 
@@ -203,9 +210,9 @@ const HIDDEN_LINE = `stroke-dasharray="3.5 3" opacity="0.6"`;
  * The line from `a` to `b`: firm where it is seen, dashed and fainter where a solid hides it. `ownDash` is the
  * dash of a line that is dashed anyway.
  */
-function strokeLine(a: Vec3, b: Vec3, colour: string, width: number, context: MarkContext, ownDash: string = ""): void {
+function strokeLine(a: Vec3, b: Vec3, colour: string, width: number, context: MarkContext, ownDash: string = "", through: boolean = false): void {
   const { scene, view, marks } = context;
-  const runs = runsOf(scene.solids, a, b, view.camera.toward, scene.size);
+  const runs = through ? [{ from: 0, to: 1, hidden: false }] : runsOf(scene.solids, a, b, view.camera.toward, scene.size);
   let seen = "";
   let hidden = "";
   for (const run of runs) {
@@ -238,6 +245,11 @@ function head(tip: Pt, direction: Pt, length: number, colour: string): string {
   );
 }
 
+/** How far apart the page is sampled when measuring what a leader would have to cross. */
+const COVER_STEP = 6;
+/** Text on a solid: dark on a pale one, pale on a dark one, whatever the theme. */
+const INK = { dark: "#161A23", pale: "#F4F6F9" };
+
 const TEXT = { vector: 13, dimension: 12.5, point: 13, angle: 12, axis: 13 } as const;
 
 function ask(context: MarkContext, text: string | undefined, anchor: Pt, prefer: Pt, gap: number, style: LabelStyle): void {
@@ -245,8 +257,11 @@ function ask(context: MarkContext, text: string | undefined, anchor: Pt, prefer:
   context.marks.requests.push({ text, anchor, prefer, gap, style });
 }
 
-/** An arrow from `from` to `to`: its shaft stops inside the head so the tip stays sharp. */
-function drawArrow(from: Vec3, to: Vec3, colour: string, width: number, headLength: number, context: MarkContext): { tail: Pt; tip: Pt; direction: Pt } | undefined {
+/**
+ * An arrow from `from` to `to`: its shaft stops inside the head so the tip stays sharp. `through` draws it firm
+ * from end to end, as a force is drawn on the body it acts on, whatever it passes behind.
+ */
+function drawArrow(from: Vec3, to: Vec3, colour: string, width: number, headLength: number, through: boolean, context: MarkContext): { tail: Pt; tip: Pt; direction: Pt } | undefined {
   const { view } = context;
   const tail = project(view, from);
   const tip = project(view, to);
@@ -259,7 +274,7 @@ function drawArrow(from: Vec3, to: Vec3, colour: string, width: number, headLeng
   const direction = away(tail, tip);
   const shown = Math.min(headLength, length * 0.5);
   const shaftEnd = mix3(from, to, 1 - (shown * 0.7) / length);
-  strokeLine(from, shaftEnd, colour, width, context);
+  strokeLine(from, shaftEnd, colour, width, context, "", through);
   context.marks.svg += head(tip, direction, shown, colour);
   context.extent.point(tip, 3);
   return { tail, tip, direction };
@@ -269,10 +284,10 @@ function drawAxes(context: MarkContext): void {
   const axes = context.scene.axes;
   if (axes === undefined) return;
   const colour = context.theme.textMuted;
-  const style: LabelStyle = { size: TEXT.axis, weight: 500, fill: context.theme.text, italic: true };
+  const style: LabelStyle = { size: TEXT.axis, weight: 500, fill: context.theme.text, italic: true, plain: true };
   [X_AXIS, Y_AXIS, Z_AXIS].forEach((direction, index) => {
     const end = along(axes.origin, direction, axes.length);
-    const drawn = drawArrow(axes.origin, end, colour, 1.3, 9, context);
+    const drawn = drawArrow(axes.origin, end, colour, 1.3, 9, false, context);
     if (drawn) ask(context, axes.labels[index], drawn.tip, drawn.direction, 5, style);
   });
 }
@@ -283,11 +298,11 @@ function drawArrows(context: MarkContext): void {
     const colours = arrow.colour === undefined ? undefined : theme.flows[arrow.colour];
     const colour = colours === undefined ? theme.text : colours.fill;
     const ink = colours === undefined ? theme.text : colours.badge;
-    const drawn = drawArrow(arrow.from, arrow.to, colour, 2.2, 11, context);
+    const drawn = drawArrow(arrow.from, arrow.to, colour, 2.2, 11, true, context);
     if (!drawn) continue;
     // Beside the shaft, past its middle, on the side away from the rest of the scene.
     const at = { x: drawn.tail.x + (drawn.tip.x - drawn.tail.x) * 0.62, y: drawn.tail.y + (drawn.tip.y - drawn.tail.y) * 0.62 };
-    ask(context, arrow.label, at, outwardOf(drawn.tail, drawn.tip, middle), 5, { size: TEXT.vector, weight: 600, fill: ink });
+    ask(context, arrow.label, at, outwardOf(drawn.tail, drawn.tip, middle), 5, { size: TEXT.vector, weight: 600, fill: ink, plain: colours === undefined });
   }
 }
 
@@ -298,7 +313,7 @@ function drawSegments(context: MarkContext): void {
     const a = project(view, segment.from);
     const b = project(view, segment.to);
     const at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    ask(context, segment.label, at, outwardOf(a, b, middle), 4, { size: TEXT.dimension, weight: 500, fill: theme.text });
+    ask(context, segment.label, at, outwardOf(a, b, middle), 4, { size: TEXT.dimension, weight: 500, fill: theme.text, plain: true });
   }
 }
 
@@ -308,7 +323,7 @@ function drawDots(context: MarkContext): void {
     const at = project(view, dot3.at);
     context.marks.svg += `<circle cx="${n1(at.x)}" cy="${n1(at.y)}" r="2.8" fill="${theme.text}" stroke="${theme.canvas}" stroke-width="1"/>`;
     context.extent.point(at, 4);
-    ask(context, dot3.label, at, away(middle, at), 5, { size: TEXT.point, weight: 600, fill: theme.text });
+    ask(context, dot3.label, at, away(middle, at), 5, { size: TEXT.point, weight: 600, fill: theme.text, plain: true });
   }
 }
 
@@ -329,6 +344,12 @@ function drawAngles(context: MarkContext): void {
     const colour = theme.text;
     const bisector = unit(add(u, w), u);
     let radius = Math.min(ANGLE_RADIUS / view.scale, reach * 0.45);
+    // An angle at the middle of a ball (the bonds of an atom) is marked outside the ball, where it can be seen.
+    for (const solid of scene.solids) {
+      if (solid.body.kind !== "ball") continue;
+      const r = solid.body.layers[0]!.r;
+      if (norm(sub(solid.body.centre, mark.at)) < r * 0.5) radius = Math.min(Math.max(radius, r * 1.45), reach * 0.85);
+    }
     let d = "";
     if (Math.abs(cosine) < 0.01) {
       // A right angle is marked with a small square, drawn in the plane of its two arms.
@@ -351,7 +372,7 @@ function drawAngles(context: MarkContext): void {
     context.marks.svg += `<path d="${d}" fill="none" stroke="${colour}" stroke-width="1.1" stroke-linejoin="round"/>`;
     const vertex = project(view, mark.at);
     const tip = project(view, along(mark.at, bisector, radius));
-    ask(context, mark.label, tip, away(vertex, tip), 4, { size: TEXT.angle, weight: 500, fill: theme.text });
+    ask(context, mark.label, tip, away(vertex, tip), 4, { size: TEXT.angle, weight: 500, fill: theme.text, plain: true });
   }
 }
 
@@ -443,7 +464,7 @@ function drawDimensions(context: MarkContext, mode: ViewOptions["dimensions"]): 
   if (mode === "none") return;
   const { scene, theme, view, middle, marks } = context;
   const colour = theme.leader;
-  const style: LabelStyle = { size: TEXT.dimension, weight: 500, fill: theme.text };
+  const style: LabelStyle = { size: TEXT.dimension, weight: 500, fill: theme.text, plain: true };
   for (let index = 0; index < scene.dimensions.length; index++) {
     const dimension = scene.dimensions[index]!;
     if (mode !== "all" && !mode.has(index)) continue;
@@ -567,14 +588,26 @@ function solidSpot(scene: Scene3, solid: Solid, view: View): { at: Vec3; hidden:
 
 function layerSpots(scene: Scene3, solid: Solid, spots: readonly LayerSpot[], view: View, out: CalloutSpot[]): void {
   const body = solid.body;
-  if (body.kind !== "ball") return;
+  if (body.kind !== "ball" || body.plain) return;
+  const centre = project(view, body.centre);
+  let labelled = 0;
   body.layers.forEach((layer, index) => {
     if (layer.label === undefined) return;
-    const mine = spots.filter((spot) => spot.layer === index).sort((a, b) => b.weight - a.weight);
+    // Shells take turns to be labelled on the right and on the left, each at a spot on that side of the ball, so
+    // their leaders fan out both ways instead of crossing the cut in a bundle.
+    const wantRight = labelled % 2 === 0;
+    labelled++;
+    const score = (spot: LayerSpot): number => {
+      const onRight = project(view, spot.at).x >= centre.x;
+      return spot.weight + (onRight === wantRight ? 0.5 : 0);
+    };
+    const mine = spots.filter((spot) => spot.layer === index).sort((a, b) => score(b) - score(a));
     const seen = mine.find((spot) => visibleAt(scene, view, spot.at));
     const chosen = seen ?? mine[0];
     const at = chosen === undefined ? body.centre : chosen.at;
-    out.push({ name: layer.label, note: layer.note, at: project(view, at), hidden: seen === undefined });
+    const spot: CalloutSpot = { name: layer.label, at: project(view, at), hidden: seen === undefined, coverLeft: 0, coverRight: 0 };
+    if (layer.note !== undefined) spot.note = layer.note;
+    out.push(spot);
   });
 }
 
@@ -623,7 +656,8 @@ export function drawView(scene: Scene3, view: View, theme: Theme, defs: Defs, op
     layersOf[index] = layers;
     return layers;
   };
-  for (const item of paintOrder(scene.solids, view.camera.toward, scene.size)) {
+  const order = paintOrder(scene.solids, view.camera.toward, scene.size);
+  for (const item of order) {
     const layers = drawSolid(item.solid);
     if (item.pass === "back") svg += layers.back;
     else if (item.pass === "front") svg += layers.front;
@@ -632,9 +666,12 @@ export function drawView(scene: Scene3, view: View, theme: Theme, defs: Defs, op
 
   if (options.callouts) {
     for (const solid of scene.solids) {
-      if (solid.label === undefined) continue;
+      // A cut ball's own label is its outer shell's, placed with the other shells.
+      if (solid.label === undefined || (solid.body.kind === "ball" && !solid.body.plain)) continue;
       const spot = solidSpot(scene, solid, view);
-      spots.push({ name: solid.label, note: solid.note, at: project(view, spot.at), hidden: spot.hidden });
+      const callout: CalloutSpot = { name: solid.label, at: project(view, spot.at), hidden: spot.hidden, coverLeft: 0, coverRight: 0 };
+      if (solid.note !== undefined) callout.note = solid.note;
+      spots.push(callout);
     }
   }
 
@@ -652,10 +689,38 @@ export function drawView(scene: Scene3, view: View, theme: Theme, defs: Defs, op
     drawDots(context);
   }
   svg += marks.svg;
-  const placed = placeLabels(marks.requests, marks.strokes);
+  // What lies under a spot of the page: asked of a point far behind the scene on the line of sight through it,
+  // of the solids from the last painted to the first, so the answer is the one that shows there.
+  const painted = order.map((item) => item.solid).reverse();
+  const solidUnder = (p: Pt): Solid | undefined => {
+    const across = (p.x - view.ox) / view.scale;
+    const up = -(p.y - view.oy) / view.scale;
+    const behind = along(along(scale(view.camera.right, across), view.camera.up, up), view.camera.toward, dot(scene.centre, view.camera.toward) - scene.size * 4);
+    for (const index of painted) if (hides(scene.solids[index]!, behind, view.camera.toward, scene.size)) return scene.solids[index];
+    return undefined;
+  };
+  const colourUnder = (p: Pt): string | undefined => {
+    const solid = solidUnder(p);
+    if (solid === undefined) return undefined;
+    return litColour(tonesFor(solid.material, theme), 0.66);
+  };
+  const placed = placeLabels(marks.requests, marks.strokes, colourUnder);
+  if (options.callouts) {
+    const box = extent.toBox();
+    const coverBetween = (from: Pt, toX: number): number => {
+      let covered = 0;
+      const step = toX > from.x ? COVER_STEP : -COVER_STEP;
+      for (let x = from.x + step; (toX - x) * step > 0; x += step) if (solidUnder({ x, y: from.y })) covered += COVER_STEP;
+      return covered;
+    };
+    for (const spot of spots) {
+      spot.coverLeft = coverBetween(spot.at, box.x);
+      spot.coverRight = coverBetween(spot.at, box.x + box.w);
+    }
+  }
   const labelBoxes: Box[] = [];
   for (const label of placed) {
-    svg += drawLabel(label, theme.canvas);
+    svg += drawLabel(label, theme.canvas, { dark: INK.dark, pale: INK.pale });
     extent.box(label.box);
     labelBoxes.push(label.box);
   }

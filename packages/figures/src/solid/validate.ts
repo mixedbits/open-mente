@@ -12,16 +12,14 @@ import type { Pt } from "../svg.ts";
 import { FLOW_NAMES, type FlowName } from "../theme.ts";
 import { ballBody, boundsOf, frameAlong, type LayerDraft, polyBody, prismBody, pyramidBody, rectangleOutline, regularOutline, roundBody, sheetBody } from "./build.ts";
 import type { AngleMark, Arrow, Axes, Body, Dimension, Dot, Look, Measure, NetSource, Scene3, Segment, ShapeName, Solid, ViewName } from "./types.ts";
-import { VIEW_NAMES, VIEWS } from "./types.ts";
-import { add, along, type Frame, norm, ORIGIN, scale, sub, turned, unit, vec, type Vec3, WORLD, X_AXIS, Y_AXIS, Z_AXIS } from "./vec.ts";
+import { CUT_NAMES, type CutName, VIEW_NAMES, VIEWS } from "./types.ts";
+import { add, along, cameraAt, dot, type Frame, norm, ORIGIN, scale, sub, turned, unit, vec, type Vec3, WORLD, X_AXIS, Y_AXIS, Z_AXIS } from "./vec.ts";
 
 const SHAPE_KEYS = ["box", "sphere", "hemisphere", "cylinder", "cone", "frustum", "prism", "pyramid", "wedge", "plane", "extrude", "revolve"] as const;
 const SHAPE_ALIASES: Record<string, ShapeName> = { cuboid: "box", cube: "box", ball: "sphere", dome: "hemisphere", ramp: "wedge", quad: "plane", lathe: "revolve" };
 const SOLID_KEYS = ["id", "material", "at", "on", "beside", "in", "axis", "turn", "from", "to", "label", "note", "ghost", "cut", "layers", "height"];
 const SCENE_KEYS = ["type", "title", "subtitle", "caption", "solids", "axes", "vectors", "lines", "points", "angles", "dims", "view", "views", "net", "hidden"];
 const LAYER_KEYS = ["r", "material", "label", "note"];
-const CUT_NAMES = ["octant", "quarter", "half"] as const;
-type CutName = (typeof CUT_NAMES)[number];
 const MEASURES: readonly Measure[] = ["r", "d", "h", "w", "l"];
 const MEASURE_ALIASES: Record<string, Measure> = { radius: "r", diameter: "d", height: "h", width: "w", length: "l", depth: "l" };
 const VIEW_ALIASES: Record<string, ViewName> = { isometric: "iso", "3d": "iso", default: "iso", plan: "top", elevation: "front" };
@@ -137,8 +135,9 @@ type Maker = {
   net?: NetSource;
   /** Points given in the world already: it is not moved or turned. */
   fixed?: boolean;
-  /** The same shape stretched between two points: a rod, a bond, a pointer. */
+  /** The same shape stretched between two points: a rod, a bond, a pointer; and how thick it is. */
   between?: (frame: Frame, length: number) => Body;
+  radius?: number;
 };
 
 function cutCells(cut: CutName | undefined): number[] {
@@ -168,15 +167,19 @@ function readLayers(value: unknown, outer: number, where: string, out: Report): 
       out.leftOut(at, `r ${r} is not inside the sphere (r ${outer}); left out`);
       return;
     }
-    layers.push({ r, material: readMaterial(raw["material"], `${at}.material`, out), label: readLabel(raw["label"], LIMITS.label), note: readLabel(raw["note"], LIMITS.note) });
+    const layer: LayerDraft = { r, material: readMaterial(raw["material"], `${at}.material`, out) };
+    const label = readLabel(raw["label"], LIMITS.label);
+    const note = readLabel(raw["note"], LIMITS.note);
+    if (label !== undefined) layer.label = label;
+    if (note !== undefined) layer.note = note;
+    layers.push(layer);
   });
   if (value.length > LIMITS.shells - 1) out.warn(where, `has ${value.length} shells; the first ${LIMITS.shells - 1} are drawn`);
   return layers.sort((a, b) => b.r - a.r);
 }
 
 /** The frame a cut ball's cells follow: turned so that what is cut away opens toward the camera. */
-function cutFrame(origin: Vec3, cut: CutName, view: ViewName): Frame {
-  const azimuth = VIEWS[view][0];
+function cutFrame(origin: Vec3, cut: CutName, azimuth: number): Frame {
   // An octant or a quarter is cut between x and y, so those sit either side of the camera; a half is cut across
   // x, which then points a little off the camera so the flat face is seen nearly square.
   const turn = cut === "half" ? azimuth - 18 : azimuth - 45;
@@ -264,7 +267,7 @@ function readShape(raw: Bag, shape: ShapeName, written: string, material: Materi
       const top = shape === "cone" ? 0 : r;
       const build = (frame: Frame, height: number): Body => roundBody(frame, [{ r, z: 0, rim: true }, { r: top, z: height, rim: true }]);
       const height = sizes[1] ?? 1;
-      return { shape, lift: 0, build: (frame) => build(frame, height), net: { kind: shape, r, height }, between: build };
+      return { shape, lift: 0, build: (frame) => build(frame, height), net: { kind: shape, r, height }, between: build, radius: r };
     }
     case "frustum": {
       const sizes = readSizes(value, ["r1", "r2", "h"], at, out);
@@ -307,14 +310,19 @@ function readShape(raw: Bag, shape: ShapeName, written: string, material: Materi
         else out.warn(`${where}.cut`, `must be one of: ${CUT_NAMES.join(", ")}; ignored`);
       }
       if (layers.length > 0 && cut === undefined) out.leftOut(`${where}.layers`, 'are inside the sphere and cannot be seen without "cut"');
-      const drafts: LayerDraft[] = [{ r, material }, ...(cut === undefined ? [] : layers)];
+      const outer: LayerDraft = { r, material };
+      const label = readLabel(raw["label"], LIMITS.label);
+      const note = readLabel(raw["note"], LIMITS.note);
+      if (label !== undefined) outer.label = label;
+      if (note !== undefined) outer.note = note;
+      const drafts: LayerDraft[] = [outer, ...(cut === undefined ? [] : layers)];
       if (shape === "hemisphere") {
         return { shape, lift: 0, build: (frame) => ballBody(frame, drafts, [0, 1, 2, 3], false, true) };
       }
       const chosen = cut;
       const build = (frame: Frame): Body => {
         if (chosen === undefined) return ballBody(frame, drafts, [], false, false);
-        return ballBody(cutFrame(frame.origin, chosen, view), drafts, cutCells(chosen), chosen !== "half", false);
+        return ballBody(cutFrame(frame.origin, chosen, VIEWS[view][0]), drafts, cutCells(chosen), chosen !== "half", false, chosen);
       };
       return { shape, lift: r, build };
     }
@@ -472,8 +480,9 @@ class Placer {
 
     const between = raw["from"] !== undefined || raw["to"] !== undefined;
     if (between && (maker.shape === "cylinder" || maker.shape === "cone")) {
-      const from = this.point(raw["from"], `${where}.from`);
-      const to = this.point(raw["to"], `${where}.to`);
+      const ends = this.rodEnds(raw, where, maker.radius ?? 0);
+      const from = ends?.from;
+      const to = ends?.to;
       if (from && to && maker.between && norm(sub(to, from)) >= LIMITS.solidMin) {
         const rod = frameAlong(from, sub(to, from));
         return this.finish(draft, maker.between(rod, norm(sub(to, from))), rod);
@@ -513,6 +522,32 @@ class Placer {
     }
     const placed = { ...frame, origin };
     return this.finish(draft, build(placed), placed);
+  }
+
+  /**
+   * The two ends of a rod. An end given as a ball (by its id alone) stops at the ball's surface, not its middle:
+   * a bond then meets an atom the way a stick meets a ball, and which of the two is in front is never in doubt.
+   */
+  private rodEnds(raw: Bag, where: string, radius: number): { from: Vec3; to: Vec3 } | undefined {
+    const from = this.point(raw["from"], `${where}.from`);
+    const to = this.point(raw["to"], `${where}.to`);
+    if (!from || !to) return undefined;
+    const gap = norm(sub(to, from));
+    if (gap < LIMITS.solidMin) return { from, to };
+    const direction = unit(sub(to, from));
+    const inset = (value: unknown): number => {
+      const index = typeof value === "string" ? this.indexById.get(value) : undefined;
+      const body = index === undefined ? undefined : this.solids[index]?.body;
+      if (body?.kind !== "ball") return 0;
+      const r = body.layers[0]!.r;
+      if (r <= radius) return 0;
+      // Just inside the surface, by as much as the rod's rim dips into the ball's curve.
+      return Math.sqrt(r * r - radius * radius);
+    };
+    const start = inset(raw["from"]);
+    const end = inset(raw["to"]);
+    if (start + end >= gap) return { from, to };
+    return { from: along(from, direction, start), to: along(to, direction, -end) };
   }
 
   private finish(draft: Draft, body: Body, frame: Frame): Solid {
@@ -624,6 +659,36 @@ function readAxes(value: unknown, reach: number, out: Report): Axes | undefined 
   return axes;
 }
 
+/** The turns from a named view's own place that are tried when it shows an arrow or a line nearly end-on. */
+const AZIMUTH_TURNS = [0, 12, -12, 24, -24];
+/** An arrow shown at less than this part of its length is too foreshortened to read. */
+const READABLE_LENGTH = 0.5;
+
+/**
+ * Where the camera stands. A view the spec named is used as it is. The usual view is turned a little when an arrow
+ * or a line would otherwise point nearly at the camera and be drawn as a stub: the engine, not the model, is the
+ * one that can see that coming.
+ */
+function chooseCamera(view: ViewName, given: boolean, arrows: readonly Arrow[], segments: readonly Segment[]): { azimuth: number; elevation: number } {
+  const [azimuth, elevation] = VIEWS[view];
+  if (given) return { azimuth, elevation };
+  const directions: Vec3[] = [];
+  for (const mark of [...arrows, ...segments]) if (norm(sub(mark.to, mark.from)) > 1e-9) directions.push(unit(sub(mark.to, mark.from)));
+  let best = azimuth;
+  let bestShown = -1;
+  for (const turn of AZIMUTH_TURNS) {
+    const toward = cameraAt(azimuth + turn, elevation).toward;
+    let shown = 1;
+    for (const direction of directions) shown = Math.min(shown, Math.sqrt(Math.max(0, 1 - dot(direction, toward) ** 2)));
+    if (shown >= READABLE_LENGTH) return { azimuth: azimuth + turn, elevation };
+    if (shown > bestShown) {
+      bestShown = shown;
+      best = azimuth + turn;
+    }
+  }
+  return { azimuth: best, elevation };
+}
+
 export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
   out.unknownKeys(raw, SCENE_KEYS, [], "spec");
   const view = readView(raw["view"], out);
@@ -721,6 +786,13 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
     return { label, from, to };
   });
 
+  const camera = chooseCamera(view, raw["view"] !== undefined, arrows, segments);
+  // What is cut from a ball opens toward the camera, wherever that ended up.
+  for (const solid of solids) {
+    const body = solid.body;
+    if (body.kind === "ball" && body.cut !== undefined) body.frame = cutFrame(body.centre, body.cut, camera.azimuth);
+  }
+
   // The box everything falls in: what the camera is aimed at and scaled to.
   let low = vec(Infinity, Infinity, Infinity);
   let high = vec(-Infinity, -Infinity, -Infinity);
@@ -767,6 +839,7 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
     angles,
     dimensions,
     view,
+    camera,
     hidden: raw["hidden"] === true,
     centre: scale(add(low, high), 0.5),
     size,

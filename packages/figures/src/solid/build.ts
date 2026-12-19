@@ -5,7 +5,7 @@
  */
 import type { Pt } from "../svg.ts";
 import type { MaterialName } from "../figure/materials.ts";
-import type { BallBody, BallLayer, Body, Edge, Face, PolyBody, RoundBody, SheetBody } from "./types.ts";
+import type { BallBody, BallLayer, Body, CutName, Edge, Face, PolyBody, RoundBody, SheetBody } from "./types.ts";
 import { add, cross, dot, type Frame, isMirrored, norm, scale, toWorld, unit, vec, type Vec3, X_AXIS, Y_AXIS, Z_AXIS } from "./vec.ts";
 
 /** A face's normal from its corners (Newell's sum), which holds for a face that is not quite flat or not convex. */
@@ -151,14 +151,16 @@ export type LayerDraft = { r: number; material: MaterialName; label?: string; no
  * A ball of shells about the origin of `frame`. `missing` are the cells cut away from every shell but, when
  * `keepCore`, the innermost: the ball at the heart of a planet or an atom is left whole to be seen round.
  */
-export function ballBody(frame: Frame, drafts: readonly LayerDraft[], missing: readonly number[], keepCore: boolean, dome: boolean): BallBody {
+export function ballBody(frame: Frame, drafts: readonly LayerDraft[], missing: readonly number[], keepCore: boolean, dome: boolean, cut?: CutName): BallBody {
   const layers = drafts.map((draft, index): BallLayer => {
     const present = allCells(true);
     const isCore = keepCore && index === drafts.length - 1 && drafts.length > 1;
     if (!isCore) for (const cell of missing) present[cell] = false;
     return { ...draft, present };
   });
-  return { kind: "ball", centre: frame.origin, frame, layers, plain: missing.length === 0 && layers.length === 1, dome };
+  const body: BallBody = { kind: "ball", centre: frame.origin, frame, layers, plain: missing.length === 0 && layers.length === 1, dome };
+  if (cut !== undefined) body.cut = cut;
+  return body;
 }
 
 export function sheetBody(points: readonly Vec3[]): SheetBody {

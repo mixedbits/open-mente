@@ -26,6 +26,18 @@ export function brightness(normal: Vec3, light: Vec3): number {
   return AMBIENT + (1 - AMBIENT) * Math.max(0, dot(normal, light));
 }
 
+/**
+ * How brightly a curved surface is lit where its normal is `normal`: as a flat one, with a soft glint where it
+ * mirrors the light to the eye and a little less light where it turns away toward its outline. That is what makes
+ * a cylinder read as round instead of as a band of colour.
+ */
+export function roundBrightness(normal: Vec3, light: Vec3, toward: Vec3): number {
+  const mirror = unit(along(light, toward, 1));
+  const glint = Math.max(0, dot(normal, mirror)) ** 12;
+  const grazing = 1 - Math.max(0, dot(normal, toward));
+  return brightness(normal, light) + 0.2 * glint - 0.14 * grazing * grazing;
+}
+
 type Rgb = [number, number, number];
 
 const rgbCache = new Map<string, Rgb>();
