@@ -32,6 +32,19 @@ _NS = dict(_SYMPY_PUBLIC)
 _NS.update({"e": sp.E, "E": sp.E, "pi": sp.pi, "oo": sp.oo, "i": sp.I, "I": sp.I, "ln": sp.log,
             "arcsin": sp.asin, "arccos": sp.acos, "arctan": sp.atan})
 
+# --- Statistics in checks (PS1) ---
+# sympy.stats's distributions and functions, by plain names, for checks only (an answer is never read with them).
+# Functions only, never the module. E stays Euler's number and P stays free for a symbol (pressure, a point), so
+# probability and expectation are named Prob and Expect.
+import sympy.stats as _stats
+
+_STATS_NAMES = ("Normal", "Binomial", "Bernoulli", "Poisson", "Geometric", "Uniform", "DiscreteUniform", "Die",
+                "Exponential", "StudentT", "ChiSquared",
+                "variance", "std", "density", "cdf", "quantile", "given")
+_CHECK_NS = dict(_NS)
+_CHECK_NS.update({name: getattr(_stats, name) for name in _STATS_NAMES})
+_CHECK_NS.update({"Prob": _stats.P, "Expect": _stats.E})
+
 # --- Math text is read as math only (T41) ---
 # SymPy's parse_expr runs what it reads as Python, with Python's builtins at hand. Every string SymPy reads goes
 # through it (sympify, S("..."), a string given to diff()), so it is replaced: the text must be plainly math (numbers,
@@ -285,7 +298,7 @@ class _AutoSymbols(dict):
 
 def _eval_check(code, variables=None):
     """Evaluate a SymPy expression (the item's independent computation of its answer)."""
-    ns = _AutoSymbols(_NS)
+    ns = _AutoSymbols(_CHECK_NS)
     ns["sp"] = sp
     ns.update(_symbols(variables))
     if len(code) > 4000:

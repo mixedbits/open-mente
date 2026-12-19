@@ -11,7 +11,7 @@ import { elaPedagogy } from "./ela-pedagogy.ts";
 import { socialStudiesPedagogy } from "./social-studies-pedagogy.ts";
 import { sciencePedagogy } from "./science-pedagogy.ts";
 import type { LessonFigure, VerifiedLesson } from "./lesson-schema.ts";
-import { subjectFit, type SubjectFit } from "./subject-fit.ts";
+import { STATS_CHECK_RULE, subjectFit, type SubjectFit } from "./subject-fit.ts";
 import { renderTemplate, type SlotValues, type TemplatePiece } from "../prompts/template.ts";
 
 /** The concept's worked examples, as the JSON shows them: with an answer to compute, with a program to run, or neither. */
@@ -46,6 +46,7 @@ function checkRules(concept: ConceptView, fit: SubjectFit): string[] {
   const computedChoice = ` In math, when the options are numbers or formulas, also give "values" (each option as plain math, in the same order) and a "check" that computes the correct one.`;
   return [
     problems,
+    ...(fit.statistics ? [`- ${STATS_CHECK_RULE}`] : []),
     ...(concept.pack === "general" ? ['- If this concept turns out not to be worked with numbers, its check questions are of kind "explain", with "answer" and "check" null.'] : []),
     concept.pack === "math" ? `${choice}${computedChoice}` : choice,
   ];
