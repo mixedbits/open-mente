@@ -719,15 +719,36 @@ const AZIMUTH_TURNS = [0, 12, -12, 24, -24, 36, -36];
 /** What a candidate loses for each degree it is turned, and for being mirrored: the usual view wins a tie. */
 const TURN_COST = 0.0008;
 const MIRROR_COST = 0.03;
+/** A view that scores this (of 2.25: every line long, every angle open, nothing behind anything) is not bettered. */
+const GOOD_VIEW = 1.95;
 /** A line shown at this part of its length or more is shown well enough: no view is preferred for showing more. */
 const SHOWN_ENOUGH = 0.7;
 /** A line or an arrow shown at less than this part of its length is worth a note. */
 const READABLE_LENGTH = 0.4;
+/** A solid this much behind another, both taken as balls, is worth sampling to see how much of it is hidden. */
+const LOOK_CLOSER = 0.3;
 /** A solid with more than this part of its near side behind others is worth a note. */
 const MOSTLY_HIDDEN = 0.7;
 
 /** What the camera should show well: every line, arrow, dimension and rod as a direction, and every solid as a ball. */
-type Sight = { directions: Vec3[]; blobs: { centre: Vec3; r: number }[] };
+type Sight = { directions: Vec3[]; blobs: Blob[]; pairs: BlobPair[] };
+
+/** Two solids' balls, worked out once for every camera tried: from the first to the second, and their radii. */
+type BlobPair = { between: Vec3; r: number; other: number };
+
+/** A solid as a ball of about its own volume at its middle, and its place among the scene's solids. */
+type Blob = { centre: Vec3; r: number; solid: number };
+
+/** How much of the ball `far` lies behind the ball `near` in a camera's picture, from 0 to 1; 0 when it is the nearer. */
+function blobCover(far: Blob, near: Blob, camera: { toward: Vec3; right: Vec3; up: Vec3 }): number {
+  return pairCover({ between: sub(near.centre, far.centre), r: far.r, other: near.r }, camera);
+}
+
+function pairCover(pair: BlobPair, camera: { toward: Vec3; right: Vec3; up: Vec3 }): number {
+  if (dot(pair.between, camera.toward) <= 0) return 0;
+  const apart = Math.hypot(dot(pair.between, camera.right), dot(pair.between, camera.up));
+  return Math.max(0, Math.min(1, (pair.other + pair.r - apart) / (2 * pair.r)));
+}
 
 function sightOf(solids: readonly Solid[], arrows: readonly Arrow[], segments: readonly Segment[], dimensions: readonly Dimension[]): Sight {
   const directions: Vec3[] = [];
@@ -735,8 +756,8 @@ function sightOf(solids: readonly Solid[], arrows: readonly Arrow[], segments: r
     if (from !== undefined && to !== undefined && norm(sub(to, from)) > 1e-9) directions.push(unit(sub(to, from)));
   };
   for (const mark of [...arrows, ...segments, ...dimensions]) lay(mark.from, mark.to);
-  const blobs: Sight["blobs"] = [];
-  for (const solid of solids) {
+  const blobs: Blob[] = [];
+  solids.forEach((solid, index) => {
     const body = solid.body;
     if (body.kind === "round") {
       const first = body.rings[0]!;
@@ -744,13 +765,17 @@ function sightOf(solids: readonly Solid[], arrows: readonly Arrow[], segments: r
       // A rod is read by its length, as a line is.
       if (norm(sub(last.centre, first.centre)) > 3 * Math.max(first.r, last.r)) lay(first.centre, last.centre);
     }
-    if (solid.look !== "solid" || body.kind === "sheet") continue;
+    if (solid.look !== "solid" || body.kind === "sheet") return;
     const extent = sub(solid.high, solid.low);
     // A ball of about the solid's own volume, at its middle: enough to tell which solids fall on top of each other.
     const r = body.kind === "ball" ? body.layers[0]!.r : Math.cbrt(Math.max(extent.x * extent.y * extent.z, 1e-12)) / 2;
-    blobs.push({ centre: scale(add(solid.low, solid.high), 0.5), r });
+    blobs.push({ centre: scale(add(solid.low, solid.high), 0.5), r, solid: index });
+  });
+  const pairs: BlobPair[] = [];
+  for (const far of blobs) {
+    for (const near of blobs) if (near !== far) pairs.push({ between: sub(near.centre, far.centre), r: far.r, other: near.r });
   }
-  return { directions, blobs };
+  return { directions, blobs, pairs };
 }
 
 /** How well a camera looking back along `toward` shows the scene: more is better. */
@@ -766,14 +791,10 @@ function sightScore(sight: Sight, camera: { toward: Vec3; right: Vec3; up: Vec3 
   const mean = sight.directions.length === 0 ? 1 : sum / sight.directions.length;
   let worst = 0;
   let covered = 0;
-  for (const far of sight.blobs) {
-    for (const near of sight.blobs) {
-      if (near === far || dot(sub(near.centre, far.centre), camera.toward) <= 0) continue;
-      const apart = Math.hypot(dot(sub(near.centre, far.centre), camera.right), dot(sub(near.centre, far.centre), camera.up));
-      const cover = Math.max(0, Math.min(1, (near.r + far.r - apart) / (2 * far.r)));
-      worst = Math.max(worst, cover);
-      covered += cover;
-    }
+  for (const pair of sight.pairs) {
+    const cover = pairCover(pair, camera);
+    worst = Math.max(worst, cover);
+    covered += cover;
   }
   const meanCover = sight.blobs.length === 0 ? 0 : covered / sight.blobs.length;
   return least + 0.25 * mean + leastOpening(sight.directions, camera) - 0.8 * worst - 0.3 * meanCover;
@@ -818,6 +839,8 @@ function chooseCamera(view: ViewName, given: boolean, sight: Sight): { azimuth: 
   let best: number = azimuth;
   let bestScore = -Infinity;
   for (const mirrored of [false, true]) {
+    // The mirror image is only looked at when no turn of the usual view shows everything well.
+    if (mirrored && bestScore >= GOOD_VIEW) break;
     for (const turn of AZIMUTH_TURNS) {
       const candidate = (mirrored ? -azimuth : azimuth) + turn;
       const score = sightScore(sight, cameraAt(candidate, elevation)) - Math.abs(turn) * TURN_COST - (mirrored ? MIRROR_COST : 0);
@@ -840,7 +863,7 @@ function markName(list: string, index: number, mark: { label?: string }): string
  * Notes on what the camera, once chosen, shows badly: a line or an arrow pointing nearly at it, a solid that
  * stands mostly behind others. Advice: the figure is drawn all the same.
  */
-function noteSight(scene: Pick<Scene3, "solids" | "arrows" | "segments" | "size">, camera: { azimuth: number; elevation: number }, out: Report): void {
+function noteSight(scene: Pick<Scene3, "solids" | "arrows" | "segments" | "size">, blobs: readonly Blob[], camera: { azimuth: number; elevation: number }, out: Report): void {
   const eye = cameraAt(camera.azimuth, camera.elevation);
   const check = (list: string, marks: readonly { from: Vec3; to: Vec3; label?: string }[]): void => {
     marks.forEach((mark, index) => {
@@ -853,13 +876,15 @@ function noteSight(scene: Pick<Scene3, "solids" | "arrows" | "segments" | "size"
   };
   check("vectors", scene.arrows);
   check("lines", scene.segments);
-  scene.solids.forEach((solid, index) => {
-    if (solid.look !== "solid" || solid.body.kind === "sheet") return;
-    const share = hiddenShare(scene.solids, index, eye, scene.size);
-    if (share <= MOSTLY_HIDDEN) return;
-    const name = solid.label !== undefined ? `solid "${quoted(solid.label)}"` : `solids[${index}]`;
+  for (const far of blobs) {
+    // Looked at closely only when, taken as balls, another solid falls well across it: most are looked at no further.
+    if (!blobs.some((near) => near !== far && blobCover(far, near, eye) > LOOK_CLOSER)) continue;
+    const solid = scene.solids[far.solid]!;
+    const share = hiddenShare(scene.solids, far.solid, eye, scene.size);
+    if (share <= MOSTLY_HIDDEN) continue;
+    const name = solid.label !== undefined ? `solid "${quoted(solid.label)}"` : `solids[${far.solid}]`;
     out.note(name, `is ${Math.round(share * 100)}% hidden behind other solids from this view; move it, make what is in front a ghost, or name another "view"`);
-  });
+  }
 }
 
 export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
@@ -991,7 +1016,8 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
     return dimension;
   });
 
-  const camera = chooseCamera(view, raw["view"] !== undefined, sightOf(solids, arrows, segments, dimensions));
+  const sight = sightOf(solids, arrows, segments, dimensions);
+  const camera = chooseCamera(view, raw["view"] !== undefined, sight);
   // What is cut from a ball opens toward the camera, wherever that ended up.
   for (const solid of solids) {
     const body = solid.body;
@@ -1073,7 +1099,7 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
     threeViews: raw["views"] === true || wordOf(raw["views"]) === "three",
   };
   if (axes) scene.axes = axes;
-  noteSight(scene, camera, out);
+  noteSight(scene, sight.blobs, camera, out);
   if (raw["net"] !== undefined && raw["net"] !== false) {
     const wanted = readId(raw["net"]);
     const draftIndex = wanted === undefined ? undefined : placer.indexOf(wanted);

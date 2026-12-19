@@ -9,7 +9,7 @@ import { Defs } from "../figure/paint.ts";
 import { type Marker, separateMarkers } from "../figure/render.ts";
 import { beginMarks, mark, marking } from "../motion/marks.ts";
 import { caption, heading, openFigure, textAt } from "../paint.ts";
-import { quoted, Report } from "../report.ts";
+import { quoted, type Report } from "../report.ts";
 import { type Box, n1, type Pt } from "../svg.ts";
 import { wrap } from "../text.ts";
 import { SPACE, type Theme, TYPE } from "../theme.ts";
@@ -239,6 +239,8 @@ function noteSpots(spots: readonly CalloutSpot[], callouts: readonly Callout[], 
 // Layouts
 
 type Body = { svg: string; height: number };
+/** A picture, and how many pixels one unit of its scene is drawn at. */
+type Picture = Body & { scale: number };
 
 /** A numbered disc, as an illustration's key has: filled with the theme's ink and numbered in the page's colour. */
 function numberBadge(centre: Pt, number: number, theme: Theme): string {
@@ -307,7 +309,7 @@ type Share = { height: number; dimensions: ViewOptions["dimensions"] };
  * scale, so a scene being turned does not swell and shrink. With a `share` the picture is one drawing among
  * several, in the room it is given: where that leaves no room for labels beside it, they are left out with a note.
  */
-function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, stable: boolean, context: Context, share?: Share): Body {
+function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, stable: boolean, context: Context, share?: Share): Picture {
   const { scene, theme, report } = context;
   const base: ViewOptions = share === undefined ? PICTURE : { ...PICTURE, dimensions: share.dimensions };
   const options: ViewOptions = context.kept === undefined ? base : { ...base, kept: context.kept };
@@ -359,11 +361,12 @@ function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, 
   if (!stable) {
     for (const text of drawn.crossed) report.note(`label "${quoted(text)}"`, "a line or an edge of the picture runs through it; shorten it, or move what it names");
   }
-  if (sided.length === 0) return { svg: drawn.svg, height: box.h };
+  const scale = fitted.view.scale;
+  if (sided.length === 0) return { svg: drawn.svg, height: box.h, scale };
   if (keyed) {
     noteSpots(drawn.spots, [], report);
     const key = numberedKey(drawn.spots, { x: pictureX, y, w: box.w, h: box.h }, x, inner, context);
-    return { svg: drawn.svg + key.svg, height: key.height };
+    return { svg: drawn.svg + key.svg, height: key.height, scale };
   }
 
   const finalSides = stable ? chooseSides(drawn.spots, pictureX + box.w / 2, context.kept) : sided.map((entry, i) => ({ side: entry.side, spot: drawn.spots[i] ?? entry.spot }));
@@ -380,7 +383,7 @@ function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, 
   noteSpots(drawn.spots, callouts, report);
   const svg = drawn.svg + drawCallouts(callouts, keys, theme);
   const height = Math.max(box.h, columnBottom(callouts) - y);
-  return { svg, height };
+  return { svg, height, scale };
 }
 
 function panelCaption(text: string, x: number, y: number, theme: Theme): string {
@@ -475,16 +478,12 @@ function pictureWithNet(netIndex: number, x: number, y: number, inner: number, c
   const source = solid.net!;
   const half = (inner - PANEL_GAP) / 2;
   const share: Share = { height: MAX_PICTURE_HEIGHT * 0.8, dimensions: "all" };
-  // Drawn once to learn its height, labels and all; then for good, level with the net.
-  const quiet: Context = { ...context, defs: new Defs("fit"), report: new Report() };
-  const trial = quietly(() => pictureWithLabels(pictureCamera(scene), x, y, half, false, quiet, share));
-  const fitted = fitView(pictureCamera(scene), half, share.height, PICTURE, context);
+  const picture = pictureWithLabels(pictureCamera(scene), x, y, half, false, context, share);
   const flat = netBox(source);
   // The net is drawn to the picture's own scale where it fits, so an edge is as long unfolded as on the solid.
-  const scale = Math.min(fitted.view.scale, half / flat.w, (MAX_PICTURE_HEIGHT * 0.85) / flat.h);
+  const scale = Math.min(picture.scale, half / flat.w, (MAX_PICTURE_HEIGHT * 0.85) / flat.h);
   const netHeight = flat.h * scale;
-  const height = Math.max(trial.height, netHeight);
-  const picture = pictureWithLabels(pictureCamera(scene), x, y, half, false, context, share);
+  const height = Math.max(picture.height, netHeight);
   let svg = lowered(picture.svg, (height - picture.height) / 2);
   const netX = x + half + PANEL_GAP + (half - flat.w * scale) / 2;
   svg += drawNet(source, materialTones(solid.material, theme.name), scale, netX, y + (height - netHeight) / 2);
