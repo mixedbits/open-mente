@@ -46,6 +46,12 @@ export interface LayeredInput {
   edges: readonly LayeredEdge[];
   /** Tighter spacing between layers, for graphs of small nodes. */
   compact: boolean;
+  /**
+   * The most room across the graph may take, when set: a layer that would be wider is split, its later nodes moving
+   * to the next, and layers are kept over each other instead of each lined up with its neighbours. For a graph too
+   * wide to read however it is turned (a hub with a dozen spokes).
+   */
+  maxAcross?: number;
 }
 
 export type { Box };
@@ -66,6 +72,8 @@ export interface LayeredOutput {
   height: number;
   nodes: Box[];
   groups: Box[];
+  /** How far from each group's left side its caption starts: wherever no edge enters through it. */
+  captions: number[];
   /** Each edge's stretches from its `from` to its `to`; empty for an edge that cannot be drawn. */
   edges: Hop[][];
 }
@@ -91,6 +99,9 @@ const MIN_GAP_COMPACT = 40;
 /** Padding inside a group, and the height of its caption. */
 const GROUP_PAD = 18;
 const GROUP_CAPTION = 20;
+/** Where a group's caption starts, from the group's side, and the room kept clear between it and an edge. */
+const CAPTION_INSET = 16;
+const CAPTION_CLEAR = 9;
 /** Sweeps of crossing reduction, and rounds of placing. */
 const SWEEPS = 8;
 const ROUNDS = 3;
@@ -140,6 +151,8 @@ interface Frame {
   ports: Map<number, number>;
   /** Each edge's links here, in the order of the flow. */
   chains: Map<number, number[]>;
+  /** For a group: how far from its left side its caption starts. */
+  caption: number;
 }
 
 interface Passing {
@@ -313,7 +326,7 @@ function paddingOf(plan: Plan, container: number): { u0: number; u1: number; v0:
 function buildFrame(plan: Plan, container: number, inner: Map<number, Frame>): Frame {
   const { input } = plan;
   const count = input.nodes.length;
-  const frame: Frame = { container, items: [], links: [], su: 0, sv: 0, ports: new Map(), chains: new Map() };
+  const frame: Frame = { container, items: [], links: [], su: 0, sv: 0, ports: new Map(), chains: new Map(), caption: CAPTION_INSET };
   const itemOf = new Map<number, number>();
   for (const child of plan.children.get(container) ?? []) {
     let item: Item;
@@ -367,8 +380,33 @@ function buildFrame(plan: Plan, container: number, inner: Map<number, Frame>): F
   return frame;
 }
 
+/**
+ * How far past the room a layer may run before it is split: a figure a little too wide is shown a little smaller and
+ * still reads, and keeps its shape.
+ */
+const WRAP_SLACK = 1.15;
+
+/**
+ * Moves items to later layers so that no layer is wider across than `limit`. Items are taken in the order of the
+ * flow, each going to the first layer after everything that points to it that still has room for it.
+ */
+function wrapLayers(frame: Frame, layer: number[], order: readonly number[], base: number, limit: number): void {
+  const taken = new Map<number, number>();
+  for (const at of order) {
+    const item = frame.items[at]!;
+    if (item.kind === "port") continue;
+    let want = base;
+    for (const l of item.ins) want = Math.max(want, layer[frame.links[l]!.a]! + 1);
+    const size = item.su + item.lead + NODE_GAP;
+    // A layer that is still empty takes any item, however wide.
+    while ((taken.get(want) ?? 0) > 0 && (taken.get(want) ?? 0) + size > limit * WRAP_SLACK + NODE_GAP) want += 1;
+    layer[at] = want;
+    taken.set(want, (taken.get(want) ?? 0) + size);
+  }
+}
+
 /** Gives each item a layer: entering ports first, then the longest path to each item, leaving ports last. */
-function assignLayers(frame: Frame): void {
+function assignLayers(frame: Frame, maxAcross: number | undefined): void {
   const { items, links } = frame;
   const hasEntering = items.some((item) => item.layer === -1);
   const base: number = hasEntering ? 1 : 0;
@@ -390,9 +428,12 @@ function assignLayers(frame: Frame): void {
       if (waiting[to] === 0) queue.push(to);
     }
   }
+  if (maxAcross !== undefined) wrapLayers(frame, layer, order, base, maxAcross);
   // An item nothing points to sits just before the first it points to, not at the far start.
   for (const at of order) {
     const item = items[at]!;
+    // When layers are being kept narrow, moving an item would undo it.
+    if (maxAcross !== undefined) break;
     if (item.kind === "port" || item.ins.length > 0 || item.outs.length === 0) continue;
     let nearest = Number.POSITIVE_INFINITY;
     for (const l of item.outs) {
@@ -758,6 +799,49 @@ function assignPlaces(frame: Frame, layers: number[][]): void {
   }
 }
 
+/** How far a layer's boxes reach across, lead included: from the first one's near side to the last one's far side. */
+function layerExtent(frame: Frame, layer: readonly number[]): { low: number; high: number } {
+  let low = Number.POSITIVE_INFINITY;
+  let high = Number.NEGATIVE_INFINITY;
+  for (const at of layer) {
+    const item = frame.items[at]!;
+    low = Math.min(low, item.u - item.su / 2 - item.lead);
+    high = Math.max(high, item.u + item.su / 2);
+  }
+  return { low, high };
+}
+
+/**
+ * Brings the layers back over each other when lining nodes up with their neighbours has spread them wider than
+ * `limit`: each layer is slid, whole, into a band `limit` wide around the widest one. Lines bend a little more; the
+ * graph is no wider than its widest layer needs.
+ */
+function squeezeLayers(frame: Frame, layers: readonly number[][], limit: number): void {
+  let low = Number.POSITIVE_INFINITY;
+  let high = Number.NEGATIVE_INFINITY;
+  let widest = { low: 0, high: 0 };
+  for (const layer of layers) {
+    if (layer.length === 0) continue;
+    const extent = layerExtent(frame, layer);
+    low = Math.min(low, extent.low);
+    high = Math.max(high, extent.high);
+    if (extent.high - extent.low > widest.high - widest.low) widest = extent;
+  }
+  if (high - low <= limit) return;
+  const spare = Math.max(0, limit - (widest.high - widest.low));
+  const bandLow = widest.low - spare / 2;
+  const bandHigh = widest.high + spare / 2;
+  for (const layer of layers) {
+    if (layer.length === 0) continue;
+    const extent = layerExtent(frame, layer);
+    let shift = 0;
+    if (extent.high > bandHigh) shift = bandHigh - extent.high;
+    if (extent.low + shift < bandLow) shift = bandLow - extent.low;
+    if (shift === 0) continue;
+    for (const at of layer) frame.items[at]!.u += shift;
+  }
+}
+
 /** The least room between two ends on one side of a box once they are slid to straighten their links. */
 const PORT_MIN = 10;
 
@@ -910,7 +994,12 @@ function placeLayers(plan: Plan, frame: Frame, layers: number[][], pad: { v0: nu
   for (let k = 0; k < layers.length; k++) {
     let depth = 0;
     for (const index of layers[k]!) depth = Math.max(depth, frame.items[index]!.sv);
-    for (const index of layers[k]!) frame.items[index]!.v = at + depth / 2;
+    for (const index of layers[k]!) {
+      const item = frame.items[index]!;
+      // Going down, groups side by side start level, their captions in one line; anything else is centred.
+      const level = item.kind === "group" && input.direction === "down";
+      item.v = level ? at + item.sv / 2 : at + depth / 2;
+    }
     at += depth;
     if (k === layers.length - 1) break;
     const runs: Run[] = [];
@@ -1002,6 +1091,34 @@ function fitAcross(plan: Plan, frame: Frame, pad: { u0: number; u1: number }): v
     const link = frame.links[item.ins[0] ?? item.outs[0] ?? -1];
     if (link !== undefined) frame.ports.set(link.edge, item.u);
   }
+  if (group !== undefined && plan.input.direction === "down") placeCaption(frame, group.labelWidth);
+}
+
+/** Whether an edge entering the frame at one of `ports` would run through a caption from `start` to `start + width`. */
+function captionStruck(ports: readonly number[], start: number, width: number): boolean {
+  return ports.some((u) => u > start - CAPTION_CLEAR && u < start + width + CAPTION_CLEAR);
+}
+
+/**
+ * Puts a group's caption where no edge runs through it. Going down, edges enter a group through its top, where the
+ * caption is: it sits at the left if nothing enters there, else at the right, and if edges enter through both the
+ * group is widened so the caption has the right-hand end of the strip to itself.
+ */
+function placeCaption(frame: Frame, labelWidth: number): void {
+  const entering: number[] = [];
+  for (const item of frame.items) {
+    if (item.kind === "port" && item.ins.length === 0) entering.push(item.u);
+  }
+  if (labelWidth <= 0 || !captionStruck(entering, CAPTION_INSET, labelWidth)) return;
+  const atRight = frame.su - CAPTION_INSET - labelWidth;
+  if (!captionStruck(entering, atRight, labelWidth)) {
+    frame.caption = atRight;
+    return;
+  }
+  let last = 0;
+  for (const u of entering) last = Math.max(last, u);
+  frame.caption = last + CAPTION_CLEAR;
+  frame.su = Math.max(frame.su, frame.caption + labelWidth + CAPTION_INSET);
 }
 
 function layoutFrame(plan: Plan, container: number, done: Map<number, Frame>): Frame {
@@ -1011,13 +1128,14 @@ function layoutFrame(plan: Plan, container: number, done: Map<number, Frame>): F
   }
   const frame = buildFrame(plan, container, done);
   const pad = paddingOf(plan, container);
-  assignLayers(frame);
+  assignLayers(frame, plan.input.maxAcross);
   addBends(plan, frame);
   markLabelLinks(plan, frame);
   const layers = initialLayers(frame);
   reduceCrossings(plan, frame, layers);
   assignPorts(frame);
   assignPlaces(frame, layers);
+  if (plan.input.maxAcross !== undefined) squeezeLayers(frame, layers, plan.input.maxAcross);
   straightenBends(frame, layers);
   straightenEnds(frame);
   placeLayers(plan, frame, layers, pad);
@@ -1117,12 +1235,14 @@ export function layoutLayered(input: LayeredInput): LayeredOutput {
 
   const nodes: Box[] = input.nodes.map(() => ({ x: 0, y: 0, w: 0, h: 0 }));
   const groups: Box[] = input.groups.map(() => ({ x: 0, y: 0, w: 0, h: 0 }));
+  const captions: number[] = input.groups.map(() => CAPTION_INSET);
   for (const at of placed.values()) {
     for (const item of at.frame.items) {
       const box = boxOf(input, at.u + item.u - item.su / 2, at.v + item.v - item.sv / 2, item.su, item.sv);
       if (item.kind === "node") nodes[item.entity] = box;
       if (item.kind === "group") groups[item.entity - count] = box;
     }
+    if (at.frame.container >= 0) captions[at.frame.container] = at.frame.caption;
   }
   const size = boxOf(input, 0, 0, root.su, root.sv);
   return {
@@ -1130,6 +1250,7 @@ export function layoutLayered(input: LayeredInput): LayeredOutput {
     height: size.h,
     nodes,
     groups,
+    captions,
     edges: input.edges.map((_, e) => routeEdge(plan, e, placed)),
   };
 }

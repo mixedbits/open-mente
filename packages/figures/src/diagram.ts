@@ -5,7 +5,7 @@ import { quoted, type Report } from "./report.ts";
 import type { GraphEdge, GraphNode, GraphSpec } from "./spec.ts";
 import { n, type Pt, roundedPath, roundedRect } from "./svg.ts";
 import { measure, widest, wrap } from "./text.ts";
-import { type Hue, type HueName, SPACE, type Theme, TYPE } from "./theme.ts";
+import { type Hue, type HueName, READABLE, SPACE, type Theme, TYPE } from "./theme.ts";
 
 /**
  * Architecture, state and flow diagrams: three looks over one layout. The spec says what each node is; this file
@@ -191,6 +191,28 @@ function cardView(node: GraphNode): NodeView {
   return { shape: "card", w: Math.ceil(w), h, lines, detail: detailLines[0] ?? "", hue: node.tone ?? role.hue, icon: role.icon, loops: [] };
 }
 
+interface ShapeText {
+  lines: string[];
+  detail: string;
+  /** Rows of text in the shape: the label's lines, and the detail's when there is one. */
+  rows: number;
+  width: number;
+}
+
+/** A detail is a short phrase where a label is a name: it may run this much wider than a label's line. */
+const DETAIL_EXTRA = 80;
+
+/** The text of a flow or state node: its label on two lines, or on one with its detail as a second beneath it. */
+function shapeText(node: GraphNode, max: number): ShapeText {
+  if (node.detail === "") {
+    const lines = wrap(node.label, max, TYPE.node, 600, 2);
+    return { lines, detail: "", rows: lines.length, width: widest(lines, TYPE.node, 600) };
+  }
+  const lines = wrap(node.label, max, TYPE.node, 600, 1);
+  const detail = wrap(node.detail, max + DETAIL_EXTRA, TYPE.detail, 400, 1)[0] ?? "";
+  return { lines, detail, rows: 2, width: Math.max(widest(lines, TYPE.node, 600), measure(detail, TYPE.detail)) };
+}
+
 function flowView(node: GraphNode): NodeView {
   const kind = node.kind;
   let shape: Shape = "step";
@@ -205,18 +227,18 @@ function flowView(node: GraphNode): NodeView {
     shape = "io";
     hue = "violet";
   }
-  const lines = wrap(node.label, 170, TYPE.node, 600, 2);
-  const textWidth = widest(lines, TYPE.node, 600);
+  const text = shapeText(node, 170);
+  const textWidth = text.width;
   let w = textWidth + 40;
-  let h = lines.length > 1 ? 58 : 44;
+  let h = text.rows > 1 ? 58 : 44;
   if (shape === "decision") {
     // The slanted ends take room the text cannot use.
-    h = lines.length > 1 ? 66 : 52;
+    h = text.rows > 1 ? 66 : 52;
     w = textWidth + h + 20;
   }
-  if (shape === "pill") h = lines.length > 1 ? 54 : 40;
+  if (shape === "pill") h = text.rows > 1 ? 54 : 40;
   if (shape === "io") w += 16;
-  return { shape, w: Math.ceil(Math.max(shape === "pill" ? 88 : 112, w)), h, lines, detail: "", hue: node.tone ?? hue, icon: undefined, loops: [] };
+  return { shape, w: Math.ceil(Math.max(shape === "pill" ? 88 : 112, w)), h, lines: text.lines, detail: text.detail, hue: node.tone ?? hue, icon: undefined, loops: [] };
 }
 
 function stateView(node: GraphNode): NodeView {
@@ -226,10 +248,10 @@ function stateView(node: GraphNode): NodeView {
   if (node.kind === "final" || node.kind === "end") {
     return { shape: "ring", w: 22, h: 22, lines: [], detail: "", hue: undefined, icon: undefined, loops: [] };
   }
-  const lines = wrap(node.label, 160, TYPE.node, 600, 2);
-  const w = Math.max(84, widest(lines, TYPE.node, 600) + 40);
-  const h = lines.length > 1 ? 52 : 38;
-  return { shape: "pill", w: Math.ceil(w), h, lines, detail: "", hue: node.tone ?? "blue", icon: undefined, loops: [] };
+  const text = shapeText(node, 160);
+  const w = Math.max(84, text.width + 40);
+  const h = text.rows > 1 ? 52 : 38;
+  return { shape: "pill", w: Math.ceil(w), h, lines: text.lines, detail: text.detail, hue: node.tone ?? "blue", icon: undefined, loops: [] };
 }
 
 function viewOf(spec: GraphSpec, node: GraphNode): NodeView {
@@ -417,8 +439,13 @@ interface Candidate {
   cost: number;
 }
 
-/** How far a label set beside its line sits from it. */
+/** How far a label set beside a curved line sits from it. */
 const BESIDE = 7;
+/**
+ * How far over its own line a label set to one side of a straight one reaches: the line runs under the label's end,
+ * so the label reads as on it, and the label stays clear of a parallel line a track away.
+ */
+const TUCK = 8;
 
 /**
  * Places a square-routed edge's label could sit: on each segment long enough for it (its middle first), and beside
@@ -444,8 +471,8 @@ function squareCandidates(line: Pt[], w: number, h: number): Candidate[] {
         const cost = Math.abs(before + along - total / 2) * 0.02 + (share === 0.5 ? 0 : 1);
         out.push({ at, cost });
         if (!flat) {
-          out.push({ at: { x: at.x + w / 2 + BESIDE, y: at.y }, cost: cost + 3 });
-          out.push({ at: { x: at.x - w / 2 - BESIDE, y: at.y }, cost: cost + 3.5 });
+          out.push({ at: { x: at.x + w / 2 - TUCK, y: at.y }, cost: cost + 3 });
+          out.push({ at: { x: at.x - w / 2 + TUCK, y: at.y }, cost: cost + 3.5 });
         }
       }
     }
@@ -735,7 +762,14 @@ function paintNode(theme: Theme, id: string, view: NodeView, box: Box): string {
   const border = hue === undefined ? theme.cardBorder : hue.border;
   const ink = hue === undefined ? theme.text : hue.ink;
   const textFill = theme.name === "dark" && hue !== undefined ? ink : theme.text;
-  return `<path d="${outline}" fill="${fill}" stroke="${border}" stroke-width="1.25"/>` + paintLines(theme, view, cx, cy, "middle", textFill);
+  const face = `<path d="${outline}" fill="${fill}" stroke="${border}" stroke-width="1.25"/>`;
+  if (view.detail === "") return face + paintLines(theme, view, cx, cy, "middle", textFill);
+  const detailFill = theme.name === "dark" && hue !== undefined ? ink : theme.textMuted;
+  return (
+    face +
+    textAt(cx, cy - 8, view.lines[0] ?? "", { size: TYPE.node, weight: 600, fill: textFill, anchor: "middle" }) +
+    textAt(cx, cy + 8.5, view.detail, { size: TYPE.detail, fill: detailFill, anchor: "middle" })
+  );
 }
 
 const GROUP_TRACKING = 0.07;
@@ -762,10 +796,10 @@ function paintGroup(theme: Theme, box: Box, tone: HueName | undefined, depth: nu
 }
 
 /** A group's caption, painted after the edges on a halo of the group's colour: an edge entering under it stops short. */
-function paintCaption(theme: Theme, box: Box, label: string, tone: HueName | undefined, depth: number): string {
+function paintCaption(theme: Theme, box: Box, inset: number, label: string, tone: HueName | undefined, depth: number): string {
   const look = groupLook(theme, tone, depth);
   const halo = tone === undefined ? look.fill : theme.canvas;
-  return textAt(box.x + 16, box.y + 19, label.toUpperCase(), { size: TYPE.group, weight: 600, fill: look.ink, tracking: GROUP_TRACKING, halo });
+  return textAt(box.x + inset, box.y + 19, label.toUpperCase(), { size: TYPE.group, weight: 600, fill: look.ink, tracking: GROUP_TRACKING, halo });
 }
 
 /** Room between a diagram and a caption under it. */
@@ -782,10 +816,11 @@ interface Laid {
   out: LayeredOutput;
 }
 
-function layOut(spec: GraphSpec, views: NodeView[], direction: "right" | "down"): Laid {
+function layOut(spec: GraphSpec, views: NodeView[], direction: "right" | "down", maxAcross?: number): Laid {
   const out = layoutLayered({
     direction,
     compact: spec.type !== "architecture",
+    maxAcross,
     nodes: views.map((view, k) => ({ w: view.w, h: view.h, group: spec.nodes[k]!.group, lead: leadOf(view, direction) })),
     groups: spec.groups.map((group) => ({ parent: group.parent, labelWidth: captionWidth(group.label, TYPE.group, GROUP_TRACKING) })),
     edges: spec.edges.map((edge) => ({
@@ -798,17 +833,49 @@ function layOut(spec: GraphSpec, views: NodeView[], direction: "right" | "down")
   return { direction, out };
 }
 
-/** Lays the graph out the way the spec asks, or else the way that needs the least shrinking to fit `maxWidth`. */
-function chooseLayout(spec: GraphSpec, views: NodeView[], maxWidth: number): Laid {
-  if (spec.direction !== undefined) return layOut(spec, views, spec.direction);
-  const first: "right" | "down" = spec.type === "flow" ? "down" : "right";
+/** The size a node's text is shown at when a layout `width` wide is fitted into `room`. */
+function shownText(width: number, room: number): number {
+  return TYPE.node * Math.min(1, room / width);
+}
+
+/**
+ * Lays the graph out so that it can be read at `maxWidth`. The direction a spec asks for is a wish: it is kept while
+ * the text stays readable, and a spec that asks for none gets the direction that fits. A graph too wide both ways
+ * goes downward with its widest layers split in two or more.
+ */
+function chooseLayout(spec: GraphSpec, views: NodeView[], maxWidth: number, report: Report): Laid {
+  const room = maxWidth - 2 * SPACE.margin;
+  const first: "right" | "down" = spec.direction ?? (spec.type === "flow" ? "down" : "right");
   const second: "right" | "down" = first === "right" ? "down" : "right";
   const laid = layOut(spec, views, first);
-  const room = maxWidth - 2 * SPACE.margin;
-  if (laid.out.width <= room) return laid;
+  const readable = shownText(laid.out.width, room) >= READABLE;
+  const fits = laid.out.width <= room;
+  if (spec.direction !== undefined && readable) return laid;
+  if (fits) return laid;
+  let best = laid;
   const other = layOut(spec, views, second);
-  if (other.out.width < laid.out.width) return other;
-  return laid;
+  if (other.out.width < best.out.width) best = other;
+  if (best.out.width > room) {
+    const tight = layOut(spec, views, "down", room);
+    if (tight.out.width < best.out.width) best = tight;
+  }
+  if (spec.direction !== undefined && best.direction !== spec.direction) {
+    const size = Math.round(shownText(laid.out.width, room) * 10) / 10;
+    report.note("direction", `"${spec.direction}" would make the text ${size} px at ${maxWidth} px wide, so the diagram is laid out ${best.direction === "down" ? "downward" : "rightward"}; leave "direction" out`);
+  }
+  return best;
+}
+
+/** Says when an edge runs through a group's caption all the same: the layout keeps them apart only where it can. */
+function noteStruckCaption(spec: GraphSpec, group: number, caption: Box, edges: readonly EdgeView[], report: Report): void {
+  for (const view of edges) {
+    for (let k = 1; k < view.line.length; k++) {
+      if (!segmentHitsBox(view.line[k - 1]!, view.line[k]!, caption)) continue;
+      const name = `edge "${quoted(endName(spec, view.edge.from))}" to "${quoted(endName(spec, view.edge.to))}"`;
+      report.note(name, `runs through the title of group "${quoted(spec.groups[group]!.id)}"; shorten the title or move a node out of the group`);
+      return;
+    }
+  }
 }
 
 /** Widens `reach` to hold a box centred on `(cx, cy)`. */
@@ -859,7 +926,7 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
     if (edge.from === edge.to && edge.from < count) views[edge.from]!.loops.push(edge.label);
   }
   noteNodes(spec, views, report);
-  const { direction, out } = chooseLayout(spec, views, maxWidth);
+  const { direction, out } = chooseLayout(spec, views, maxWidth, report);
   const curved = spec.type === "state";
 
   // Laid out from the origin first; the page is sized once the labels, which may reach past the nodes, are placed.
@@ -881,7 +948,9 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
   for (let g = 0; g < groupBoxes.length; g++) {
     const box = groupBoxes[g]!;
     const captionW = captionWidth(spec.groups[g]!.label, TYPE.group, GROUP_TRACKING);
-    obstacles.push({ x: box.x + 12, y: box.y + 8, w: captionW + 8, h: 22 });
+    const caption = { x: box.x + (out.captions[g] ?? 16) - 4, y: box.y + 8, w: captionW + 8, h: 22 };
+    obstacles.push(caption);
+    noteStruckCaption(spec, g, caption, edgeViews, report);
   }
   placeLabels(edgeViews, obstacles, curved, direction, report);
 
@@ -922,7 +991,7 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
   }
   for (const view of edgeViews) parts.push(paintEdge(theme, view, curved, direction));
   for (const g of order) {
-    parts.push(paintCaption(theme, groupBoxes[g]!, spec.groups[g]!.label, spec.groups[g]!.tone, groupDepth(spec, g)));
+    parts.push(paintCaption(theme, groupBoxes[g]!, out.captions[g] ?? 16, spec.groups[g]!.label, spec.groups[g]!.tone, groupDepth(spec, g)));
   }
   for (const loop of loops) parts.push(loop.line);
   parts.push(`<g filter="url(#${id}-lift)">`);

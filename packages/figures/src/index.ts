@@ -5,7 +5,7 @@ import { Report } from "./report.ts";
 import { renderSequence } from "./sequence.ts";
 import { type FigureSpec, readSpec } from "./spec.ts";
 import { hashId, isPlainId } from "./svg.ts";
-import { type Theme, themeOf, TYPE } from "./theme.ts";
+import { READABLE, type Theme, themeOf, TYPE } from "./theme.ts";
 
 /**
  * Figures from a JSON spec: diagrams (architecture, state, flow, sequence), charts, and illustrations, all drawn
@@ -58,8 +58,6 @@ interface Drawn {
 }
 
 const DEFAULT_WIDTH = 860;
-/** Text smaller than this on screen is hard to read. */
-const READABLE = 11;
 
 function drawSpec(spec: FigureSpec, theme: Theme, id: string, maxWidth: number, report: Report): Drawn {
   if (spec.type === "figure") return renderIllustration(spec, theme, id, maxWidth, report);

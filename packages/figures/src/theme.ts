@@ -106,6 +106,9 @@ export const TYPE = {
   caption: 10.5,
 } as const;
 
+/** A node's text shown smaller than this, once a figure is fitted to the width it is shown at, is too small to read. */
+export const READABLE = 11;
+
 /** Line heights for text set in lines of its own: a wrapped title, a caption under a figure, a label and its note. */
 export const LEADING = {
   title: 22,
