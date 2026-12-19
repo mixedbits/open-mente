@@ -27,8 +27,10 @@ export interface MarkInfo {
   /** For a line: its length, and the dash offset at which its mask hides all of it. */
   length?: number;
   hiddenAt?: number;
-  /** Where a pulse along it starts and ends, as dash offsets. */
+  /** Where what runs along it starts and ends, as dash offsets. */
   pulse?: [number, number];
+  /** The dash offset at which the trail left along it is not there at all; absent when running leaves no trail. */
+  trail?: number;
   /** For a thing that grows from a baseline, the baseline; for a part that can move, its middle. In pixels. */
   origin?: Pt;
   /** The key whose pose this one takes: what is clipped inside a part moves with it. */
@@ -120,7 +122,10 @@ export function markKey(key: string): void {
   active?.note(key, { reveal: "fade" });
 }
 
-const PULSE = { length: 26, width: 3 } as const;
+/** What runs along a diagram's line: a bead, and the trail it leaves so a still shows the way taken. */
+const RUN = { bead: 6.5, trail: 2.5, sheen: 0.4 } as const;
+/** A trail stops short of its line's end, at the back of the arrowhead there. */
+const TRAIL_SHORT = 7;
 
 /**
  * A line as the thing `key` names. When a step draws it in, it is given a mask whose stroke the runtime runs along
@@ -149,21 +154,43 @@ export function markLine(key: string, svg: string, line: LineMark, options: Mark
   }
   out = wrapped(key, out);
   if (marks.plan.pulse.has(key) && line.length > 1) {
-    const dash = Math.min(PULSE.length, line.length * 0.4);
-    const dashes = `${n(dash)} ${n(2 * line.length + 2 * dash + 10)}`;
-    let look = `stroke="${marks.theme.hues.blue.solid}" stroke-width="${PULSE.width}" stroke-linecap="round"`;
-    let clip = "";
-    if (line.within !== undefined) {
-      const clipId = marks.nextId();
-      clip = `<clipPath id="${clipId}"><path d="${line.within}"/></clipPath>`;
-      // Inside a ribbon the pulse is a sheen across its whole width, not a line of its own colour.
-      look = `stroke="#fff" stroke-opacity="0.6" stroke-width="${n(line.cover)}" clip-path="url(#${clipId})"`;
-    }
-    out += `${clip}<path data-k="${key}~p" d="${line.d}" fill="none" ${look} stroke-dasharray="${dashes}" opacity="0"/>`;
-    info.pulse = [dash + PULSE.width, -line.length];
+    if (line.within === undefined) out += beadAndTrail(marks, key, line, info);
+    else out += sheen(marks, key, line, info);
   }
   marks.note(key, info);
   return out;
+}
+
+/**
+ * What runs along a line of a diagram: a bead, unseen until it runs, and under it the trail it leaves. The trail is
+ * a key of its own, shown for the step and gone at the next, so a still of the step shows the way that was taken.
+ */
+function beadAndTrail(marks: Marks, key: string, line: LineMark, info: Omit<MarkInfo, "key">): string {
+  const { solid, ink } = marks.theme.hues.blue;
+  const reach = Math.max(1, line.length - TRAIL_SHORT);
+  const trail =
+    `<path data-k="${key}~q" d="${line.d}" fill="none" stroke="${solid}" stroke-width="${RUN.trail}" ` +
+    `stroke-dasharray="${n(reach)} ${n(2 * line.length + 10)}"/>`;
+  // A dash of no length with round ends is a dot: the bead.
+  const bead =
+    `<path data-k="${key}~b" d="${line.d}" fill="none" stroke="${ink}" stroke-width="${RUN.bead}" stroke-linecap="round" ` +
+    `stroke-dasharray="0.01 ${n(2 * line.length + 10)}" opacity="0"/>`;
+  info.pulse = [0, -reach];
+  info.trail = reach + 1;
+  marks.note(`${key}~p`, { reveal: "fade" });
+  return wrapped(`${key}~p`, trail) + bead;
+}
+
+/** What runs along a ribbon: a sheen across its whole width, kept inside its outline. */
+function sheen(marks: Marks, key: string, line: LineMark, info: Omit<MarkInfo, "key">): string {
+  const dash = line.length * RUN.sheen;
+  const clipId = marks.nextId();
+  info.pulse = [dash, -line.length];
+  return (
+    `<clipPath id="${clipId}"><path d="${line.within ?? ""}"/></clipPath>` +
+    `<path data-k="${key}~b" d="${line.d}" fill="none" stroke="#fff" stroke-opacity="0.55" stroke-width="${n(line.cover)}" ` +
+    `clip-path="url(#${clipId})" stroke-dasharray="${n(dash)} ${n(2 * line.length + 2 * dash + 10)}" opacity="0"/>`
+  );
 }
 
 /** The outline that marks a node as where things are now, unseen until something arrives. Follows nothing. */

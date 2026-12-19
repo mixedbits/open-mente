@@ -97,7 +97,15 @@ grey, dark, white.
 figure's own \`parts\` appear in every panel. \`"labels": "left"\` or \`"right"\` keeps labels to one side.
 
 Label what matters (6–12). Big forms first, details after. Maps are not a strength: draw a route as land and
-sea blobs with a flow.`;
+sea blobs with a flow.
+
+## Steps (any type)
+
+\`"steps":[{"caption":"Cache hit","run":["api>cache","cache>api"]}]\` plays a figure step by step (20 at most); the
+engine times it. A step names ids: \`show\` (hidden until then), \`hide\`, \`focus\` (the rest dims), \`run\` (travels an
+edge, message or flow). An edge is \`"from>to"\`, a message its number, a series its name. Parts of a figure also
+\`"move":{"id":[dx,dy]}\` (from where drawn), \`"turn":{"id":degrees}\`, \`"grow":{"id":factor}\`, \`"set":{"id":"material"}\`.
+\`"animate":true\` alone reveals it in a natural order.`;
 
 /** A few lines for a prompt that only needs to say drawing is possible. */
 export const FIGURES_BRIEF = `You can draw. A figure is one JSON object with a \`type\`; you say what is in it and the engine lays it out, styles

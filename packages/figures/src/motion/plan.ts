@@ -32,7 +32,9 @@ export interface PlanRun {
 }
 
 export interface PlanSwap {
-  /** The variant that shows from now on, and the one that showed until now. */
+  /** The part that changes material. */
+  part: string;
+  /** What shows from now on and what showed until now: each the part itself or a copy of it in another material. */
   to: string;
   from: string;
   /** Whether the new one is drawn over the old: then it fades in, else the old fades away. */
@@ -572,7 +574,7 @@ export function planMotion(spec: FigureSpec, motion: MotionDraft | undefined, ou
         const to = variantKey(scene, part, change.material);
         if (from === undefined || to === undefined || from.key === to.key) continue;
         materials.set(part, change.material);
-        step.swap.push({ from: from.key, to: to.key, above: to.index > from.index });
+        step.swap.push({ part: `p${target.part}`, from: from.key, to: to.key, above: to.index > from.index });
       }
     } else if (draft.set.length > 0) {
       out.warn(`steps[${k}].set`, PARTS_ONLY);

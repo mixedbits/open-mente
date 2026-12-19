@@ -325,7 +325,7 @@ describe("the instructions a model is given", () => {
 
   it("are the README, as a string, and short", () => {
     expect(FIGURES_HELP).toBe(readme);
-    expect([...FIGURES_HELP].length).toBeLessThan(5500);
+    expect([...FIGURES_HELP].length).toBeLessThan(6200);
     expect([...FIGURES_BRIEF].length).toBeLessThan(900);
     for (const type of ["architecture", "state", "flow", "sequence", "bar", "line", "area", "scatter", "pie", "donut", "histogram", "plot", "figure"]) {
       expect(FIGURES_HELP, type).toContain(`\`${type}\``);

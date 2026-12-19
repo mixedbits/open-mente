@@ -2,7 +2,7 @@ import type { Pt } from "../svg.ts";
 import { n } from "../svg.ts";
 import type { Theme } from "../theme.ts";
 import type { MarkInfo, Marks } from "./marks.ts";
-import type { Plan, PlanStep, Pose } from "./plan.ts";
+import type { Plan, PlanStep, PlanSwap, Pose } from "./plan.ts";
 
 /**
  * From a plan to a timeline: for each step, what changes, when and for how long. This is where motion is designed.
@@ -16,8 +16,8 @@ import type { Plan, PlanStep, Pose } from "./plan.ts";
  *
  *   [OPACITY, key, start, duration, opacity]
  *   [POSE, key, start, duration, jump, originX, originY, …poses]   a pose is dx, dy, degrees, scaleX, scaleY
- *   [DRAW, key, start, duration, hiddenAt]                        the mask of a line, slid from hiddenAt to 0
- *   [PULSE, key, start, duration, from, to, times]                a dash run along a line
+ *   [DRAW, key, start, duration, hiddenAt]                        a dash slid from hiddenAt to 0: a line's mask, a trail
+ *   [PULSE, key, start, duration, from, to, times]                a bead or a sheen run along a line, seen only as it runs
  *
  * A pose action runs from where the thing is through each pose to the last, where it stays; with `jump` it starts
  * at its first pose instead (a card rising into place ends where it already was).
@@ -62,9 +62,9 @@ const TIME = {
   pulseSpeed: 300,
   pulseMin: 420,
   pulseMax: 1300,
-  moveBase: 320,
-  movePerPixel: 2.4,
-  moveMax: 1200,
+  moveBase: 420,
+  movePerPixel: 2.8,
+  moveMax: 1400,
   beat: 520,
   swap: 480,
 } as const;
@@ -81,6 +81,11 @@ function clamp(value: number, low: number, high: number): number {
 
 function isLine(info: MarkInfo | undefined): boolean {
   return info?.length !== undefined;
+}
+
+/** Whether a key is something laid over the figure for one step: the ring round a node, the trail along a line. */
+function isOverlay(key: string): boolean {
+  return key.endsWith("~r") || key.endsWith("~p");
 }
 
 /** Whether a key is one a step can leave to dim: groups hold things and stay as they are. */
@@ -132,7 +137,10 @@ class Builder {
   private readonly carried = new Map<string, MarkInfo[]>();
   private readonly visible = new Set<string>();
   private dimmed = new Set<string>();
-  private rings: string[] = [];
+  /** The rings and trails of the step before, which go as the next begins. */
+  private overlays: string[] = [];
+  /** For a part drawn in several materials, the copy that shows now in place of it. */
+  private readonly standIn = new Map<string, string>();
   private readonly poses = new Map<string, PoseState>();
   private actions: Action[] = [];
   private end = 0;
@@ -146,7 +154,7 @@ class Builder {
     }
     for (const key of marks.order) {
       const info = marks.infos.get(key)!;
-      if (info.parent === undefined && !plan.hidden.has(key) && !key.endsWith("~r")) this.visible.add(key);
+      if (info.parent === undefined && !plan.hidden.has(key) && !isOverlay(key)) this.visible.add(key);
     }
   }
 
@@ -162,7 +170,7 @@ class Builder {
     for (const key of this.marks.order) {
       const info = this.marks.infos.get(key)!;
       const root = info.parent ?? key;
-      if (this.plan.hidden.has(root) || key.endsWith("~r")) init.push([key, 0]);
+      if (this.plan.hidden.has(root) || isOverlay(key)) init.push([key, 0]);
     }
     return init;
   }
@@ -177,10 +185,34 @@ class Builder {
     this.add([OPACITY, key, start, duration, opacity], start + duration);
   }
 
-  /** `key` and all that follows it, to `opacity`. */
+  /** `key`, all that follows it and whatever stands in for it, to `opacity`. */
   private fadeAll(key: string, start: number, duration: number, opacity: number): void {
     this.fade(key, start, duration, opacity);
     for (const follower of this.followers.get(key) ?? []) this.fade(follower.key, start, duration, opacity);
+    const standIn = this.standIn.get(key);
+    if (standIn !== undefined) this.fade(standIn, start, duration, opacity);
+  }
+
+  /**
+   * A part changes material. Its copies lie over it, one for each other material, and the one on top that shows is
+   * what is seen; the part itself stays beneath, so its label and its place in the figure are untouched.
+   */
+  private swap(swap: PlanSwap, start: number): void {
+    const opacity = this.dimmed.has(swap.part) ? DIM : 1;
+    const shown = this.visible.has(swap.part);
+    const leaving = swap.from === swap.part ? undefined : swap.from;
+    const arriving = swap.to === swap.part ? undefined : swap.to;
+    if (arriving === undefined) this.standIn.delete(swap.part);
+    else this.standIn.set(swap.part, arriving);
+    if (!shown) return;
+    if (arriving !== undefined && swap.above) {
+      this.fade(arriving, start, TIME.swap, opacity);
+      if (leaving !== undefined) this.fade(leaving, start + TIME.swap, 0, 0);
+      return;
+    }
+    // The new one lies beneath the old: it is simply there, and the old fades off it.
+    if (arriving !== undefined) this.fade(arriving, 0, 0, opacity);
+    if (leaving !== undefined) this.fade(leaving, start, TIME.swap, 0);
   }
 
   /** Brings one marked thing in, the way its kind arrives; returns how long that takes. */
@@ -220,6 +252,8 @@ class Builder {
       // A label arrives as its thing settles: with it, not before it and not as an afterthought.
       this.fade(label.key, start + duration * 0.55, TIME.fade, 1);
     }
+    const standIn = this.standIn.get(key);
+    if (standIn !== undefined) this.fade(standIn, start, TIME.fade, 1);
     if (isLine(info)) return start + duration * 0.7;
     return start + stagger;
   }
@@ -306,7 +340,15 @@ class Builder {
         const once = clamp((info.length / TIME.pulseSpeed) * 1000, TIME.pulseMin, TIME.pulseMax);
         // Along a ribbon the sheen passes twice: a flow is something that keeps going.
         const times = inRibbon ? 2 : 1;
-        this.add([PULSE, `${run.key}~p`, at, Math.round(once), round(from), round(to), times], at + once * times);
+        this.add([PULSE, `${run.key}~b`, at, Math.round(once), round(from), round(to), times], at + once * times);
+        const trail = `${run.key}~p`;
+        if (info.trail !== undefined && !this.overlays.includes(trail)) {
+          // The trail is laid as the bead goes, from whichever end it set out.
+          const hidden = run.reverse ? -info.trail : info.trail;
+          this.add([OPACITY, trail, 0, 0, 1], 0);
+          this.add([DRAW, `${run.key}~q`, at, Math.round(once), round(hidden)], at + once);
+          this.overlays.push(trail);
+        }
         // Runs follow one another like a message passed on; flows of a picture all move together.
         if (!inRibbon) at += once;
       } else if (run.key.startsWith("p")) {
@@ -318,15 +360,15 @@ class Builder {
     }
     if (arrived !== undefined && this.marks.infos.has(`${arrived}~r`)) {
       this.fade(`${arrived}~r`, Math.max(0, at - 120), TIME.quick, 1);
-      this.rings.push(`${arrived}~r`);
+      this.overlays.push(`${arrived}~r`);
     }
   }
 
   step(step: PlanStep): TimelineStep {
     this.actions = [];
     this.end = 0;
-    for (const ring of this.rings) this.fade(ring, 0, TIME.quick, 0);
-    this.rings = [];
+    for (const overlay of this.overlays) this.fade(overlay, 0, TIME.quick, 0);
+    this.overlays = [];
 
     for (const key of step.hide) {
       if (!this.visible.has(key)) continue;
@@ -356,16 +398,7 @@ class Builder {
     const shown = step.show.length > 0 ? this.end : settle;
 
     for (const [key, pose] of step.pose) this.move(key, pose, settle);
-    for (const swap of step.swap) {
-      // Whichever of the two is drawn on top does the fading; the other is simply there beneath it.
-      if (swap.above) {
-        this.fadeAll(swap.to, settle, TIME.swap, 1);
-        this.fadeAll(swap.from, settle + TIME.swap, 0, 0);
-      } else {
-        this.fadeAll(swap.to, 0, 0, 1);
-        this.fadeAll(swap.from, settle, TIME.swap, 0);
-      }
-    }
+    for (const swap of step.swap) this.swap(swap, settle);
     this.run(step, shown);
 
     let duration = this.end;
