@@ -117,6 +117,26 @@ describe("solids", () => {
     expect(uphill.to.z - uphill.from.z).toBeCloseTo(3);
   });
 
+  it("measures a tilted or turned solid along its own edges, and names its own corners", () => {
+    const spec = {
+      type: "solid",
+      solids: [{ id: "ramp", wedge: [8, 3.5, 3] }, { id: "blk", box: [1.6, 1.8, 1.1], on: "ramp" }, { id: "spun", box: [2, 1, 1], at: [9, 9, 0], turn: 30 }],
+      points: [{ at: "blk.+++", label: "P" }, { at: "spun.+-+", label: "Q" }],
+      dims: [{ of: "blk", measure: "h", label: "h" }, { of: "blk", measure: "w", label: "w" }, { of: "spun", measure: "w", label: "s" }],
+    };
+    const scene = sceneOf(spec);
+    const cornerOf = (index: number, at: { x: number; y: number; z: number }): boolean => {
+      const body = scene.solids[index]!.body;
+      if (body.kind !== "poly") throw new Error("a box");
+      return body.vertices.some((vertex) => norm(sub(vertex, at)) < 1e-6);
+    };
+    expect(cornerOf(1, scene.dots[0]!.at)).toBe(true);
+    expect(cornerOf(2, scene.dots[1]!.at)).toBe(true);
+    const result = drawn(spec);
+    expect(result.mustFix).toEqual([]);
+    expectInert(result.svg);
+  });
+
   it("names a corner of a solid by signs", () => {
     const scene = sceneOf({ type: "solid", solids: [{ id: "b", box: [4, 6, 3] }], points: [{ at: "b.+-+" }, { at: "b.top" }, { at: "b" }] });
     expect(scene.dots.map((dot) => dot.at)).toEqual([{ x: 2, y: -3, z: 3 }, { x: 0, y: 0, z: 3 }, { x: 0, y: 0, z: 1.5 }]);

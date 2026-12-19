@@ -7,7 +7,7 @@ import { Defs } from "../figure/paint.ts";
 import { materialTones, type MaterialName, type Tones } from "../figure/materials.ts";
 import { type Box, n1, type Pt } from "../svg.ts";
 import type { Theme } from "../theme.ts";
-import { support } from "./build.ts";
+import { ownBox, ownPoint, support } from "./build.ts";
 import { drawBall, drawPoly, drawRound, drawSheet, hoopBasis, type Layers, type LayerSpot, type Pen } from "./draw.ts";
 import { type LineMark, mark, marking, markLine } from "../motion/marks.ts";
 import { crossedLabels, drawLabel, type Kept, type LabelRequest, type LabelStyle, placeLabels, type Stroke } from "./labels.ts";
@@ -447,10 +447,14 @@ type Span = { from: Vec3; to: Vec3; style: "beside" | "inside" | "radius"; acros
 /** What finding a dimension's place needs to know of the view. */
 type SpanContext = Pick<MarkContext, "scene" | "view" | "middle">;
 
-/** The edge of a solid's bounding box along world axis `axis` that stands furthest out on the page. */
+/**
+ * The edge of a solid's own box along its direction `axis` (0 its width, 1 its length, 2 its height) that stands
+ * furthest out on the page. The box is the solid's own, so a block tilted on a slope is measured along its edges.
+ */
 function outerBoxEdge(solid: Solid, axis: number, context: SpanContext): Span {
   const { view, middle } = context;
-  const corner = (bits: number): Vec3 => vec(bits & 1 ? solid.high.x : solid.low.x, bits & 2 ? solid.high.y : solid.low.y, bits & 4 ? solid.high.z : solid.low.z);
+  const box = ownBox(solid.body, solid.frame);
+  const corner = (bits: number): Vec3 => ownPoint(box, [bits & 1 ? 1 : 0, bits & 2 ? 1 : 0, bits & 4 ? 1 : 0]);
   let best: Span | undefined;
   let bestScore = -Infinity;
   for (let bits = 0; bits < 8; bits++) {
@@ -465,7 +469,7 @@ function outerBoxEdge(solid: Solid, axis: number, context: SpanContext): Span {
     const score = Math.hypot(centre.x - middle.x, centre.y - middle.y) + 0.3 * nearness + 0.15 * (centre.y - middle.y);
     if (score > bestScore) {
       bestScore = score;
-      best = { from, to, style: "beside", across: [X_AXIS, Y_AXIS, Z_AXIS].filter((_, index) => index !== axis) };
+      best = { from, to, style: "beside", across: box.axes.filter((_, index) => index !== axis) };
     }
   }
   return best!;
@@ -511,8 +515,9 @@ function spanOf(dimension: Dimension, context: SpanContext): Span | undefined {
   }
   if (measure === "h") {
     if (hasApex(solid)) {
-      const middle3 = scale(add(solid.low, solid.high), 0.5);
-      return { from: vec(middle3.x, middle3.y, solid.low.z), to: vec(middle3.x, middle3.y, solid.high.z), style: "inside" };
+      // From the middle of its base to its apex, up its own axis.
+      const box = ownBox(solid.body, solid.frame);
+      return { from: ownPoint(box, [0.5, 0.5, 0]), to: ownPoint(box, [0.5, 0.5, 1]), style: "inside" };
     }
     return outerBoxEdge(solid, 2, context);
   }

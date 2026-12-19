@@ -10,7 +10,7 @@ import { type Bag, isBag, listOf, textOf, titlesOf, wordOf } from "../read.ts";
 import { quoted, type Report } from "../report.ts";
 import type { Pt } from "../svg.ts";
 import { FLOW_NAMES, type FlowName } from "../theme.ts";
-import { ballBody, boundsOf, frameAlong, type LayerDraft, polyBody, prismBody, pyramidBody, rectangleOutline, regularOutline, roundBody, sheetBody } from "./build.ts";
+import { ballBody, boundsOf, frameAlong, ownBox, ownPoint, type LayerDraft, polyBody, prismBody, pyramidBody, rectangleOutline, regularOutline, roundBody, sheetBody } from "./build.ts";
 import type { AngleMark, Arrow, Axes, BallBody, Body, Dimension, Dot, Look, Measure, NetSource, Scene3, Segment, ShapeName, Solid, ViewName } from "./types.ts";
 import { hiddenShare } from "./occlude.ts";
 import { CUT_NAMES, type CutName, VIEW_NAMES, VIEWS } from "./types.ts";
@@ -446,8 +446,9 @@ class Placer {
   }
 
   /**
-   * A point given as [x, y, z] or by reference: "id" is the middle of a solid, "id.+-+" a corner of its bounding
-   * box by the sign of x, y and z (0 for the middle of that side), "id.top" and "id.bottom" the middles of those.
+   * A point given as [x, y, z] or by reference: "id" is the middle of a solid, "id.+-+" a corner of its own box
+   * by the sign of x, y and z (0 for the middle of that side), "id.top" and "id.bottom" the middles of those. The
+   * box is square to the world for a solid that is, and the solid's own for one that is tilted or turned.
    */
   point(value: unknown, where: string): Vec3 | undefined {
     return this.pointOn(value, where)?.at;
@@ -474,12 +475,14 @@ class Placer {
       this.out.warn(where, `"${quoted(value)}": after the dot give three signs such as +-+ (0 for the middle), or top, bottom`);
       return undefined;
     }
-    const pick = (sign: string, low: number, high: number): number => {
-      if (sign === "+") return high;
-      if (sign === "-") return low;
-      return (low + high) / 2;
+    const share = (sign: string): number => {
+      if (sign === "+") return 1;
+      if (sign === "-") return 0;
+      return 0.5;
     };
-    return { at: vec(pick(signs[0]!, solid.low.x, solid.high.x), pick(signs[1]!, solid.low.y, solid.high.y), pick(signs[2]!, solid.low.z, solid.high.z)), on: solid };
+    // A corner of the solid's own box: of a tilted or turned solid, a corner of the solid and not of the air round it.
+    const box = ownBox(solid.body, solid.frame);
+    return { at: ownPoint(box, [share(signs[0]!), share(signs[1]!), share(signs[2]!)]), on: solid };
   }
 
   place(index: number): Solid | undefined {
@@ -756,6 +759,13 @@ function sightOf(solids: readonly Solid[], arrows: readonly Arrow[], segments: r
     if (from !== undefined && to !== undefined && norm(sub(to, from)) > 1e-9) directions.push(unit(sub(to, from)));
   };
   for (const mark of [...arrows, ...segments, ...dimensions]) lay(mark.from, mark.to);
+  for (const dimension of dimensions) {
+    // A measure of a solid with flat faces is read along one of its edges: that edge is a line to show, too.
+    const solid = dimension.solid === undefined ? undefined : solids[dimension.solid];
+    if (solid === undefined || solid.body.kind !== "poly") continue;
+    const edge = { w: 0, l: 1, h: 2, r: 0, d: 0 }[dimension.measure ?? "w"];
+    directions.push(ownBox(solid.body, solid.frame).axes[edge]!);
+  }
   const blobs: Blob[] = [];
   solids.forEach((solid, index) => {
     const body = solid.body;

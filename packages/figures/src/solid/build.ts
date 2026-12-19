@@ -234,3 +234,28 @@ export function frameAlong(origin: Vec3, axis: Vec3): Frame {
   return { origin, ex, ey: cross(ez, ex), ez };
 }
 
+
+/**
+ * A solid's box along its own directions: the three directions, and how far it reaches back and forth along each.
+ * A solid that stands square to the world has the world's directions, whichever way its own up was laid; one that
+ * is tilted or turned has its own, so that its height is measured up its own axis and its corners are its own.
+ */
+export type OwnBox = { axes: [Vec3, Vec3, Vec3]; low: [number, number, number]; high: [number, number, number] };
+
+function isSquareToWorld(frame: Frame): boolean {
+  return [frame.ex, frame.ey, frame.ez].every((axis) => Math.max(Math.abs(axis.x), Math.abs(axis.y), Math.abs(axis.z)) > 1 - 1e-9);
+}
+
+export function ownBox(body: Body, frame: Frame): OwnBox {
+  const axes: [Vec3, Vec3, Vec3] = isSquareToWorld(frame) ? [X_AXIS, Y_AXIS, Z_AXIS] : [frame.ex, frame.ey, frame.ez];
+  const reach = (axis: Vec3): number => support(body, axis);
+  const back = (axis: Vec3): number => -support(body, scale(axis, -1));
+  return { axes, low: [back(axes[0]), back(axes[1]), back(axes[2])], high: [reach(axes[0]), reach(axes[1]), reach(axes[2])] };
+}
+
+/** The point of an own box so far along each of its directions: 0 its low side, 1 its high side, 0.5 its middle. */
+export function ownPoint(box: OwnBox, part: readonly [number, number, number]): Vec3 {
+  let point: Vec3 = { x: 0, y: 0, z: 0 };
+  for (let k = 0; k < 3; k++) point = add(point, scale(box.axes[k]!, box.low[k]! + (box.high[k]! - box.low[k]!) * part[k]!));
+  return point;
+}
