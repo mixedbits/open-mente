@@ -23,18 +23,32 @@ async function readStore(home: string): Promise<CredentialFile> {
   }
 }
 
-export async function storeApiKey(provider: string, apiKey: string, home = openmenteHome()): Promise<void> {
-  const store = await readStore(home);
-  store.apiKeys[provider] = apiKey;
-  await writePrivateJson(credentialsPath(home), store);
+/** The changes to the file being made, one after another: each reads what the one before it wrote. */
+let changing: Promise<unknown> = Promise.resolve();
+
+/** Runs `change` after any change to the file already under way, so two at once both keep what the other wrote. */
+function changeStore(change: () => Promise<void>): Promise<void> {
+  const run = changing.then(change);
+  changing = run.catch(() => {});
+  return run;
+}
+
+export function storeApiKey(provider: string, apiKey: string, home = openmenteHome()): Promise<void> {
+  return changeStore(async () => {
+    const store = await readStore(home);
+    store.apiKeys[provider] = apiKey;
+    await writePrivateJson(credentialsPath(home), store);
+  });
 }
 
 /** Takes a provider's saved key out of the file (its key now comes from elsewhere). */
-export async function forgetApiKey(provider: string, home = openmenteHome()): Promise<void> {
-  const store = await readStore(home);
-  if (!Object.hasOwn(store.apiKeys, provider)) return;
-  delete store.apiKeys[provider];
-  await writePrivateJson(credentialsPath(home), store);
+export function forgetApiKey(provider: string, home = openmenteHome()): Promise<void> {
+  return changeStore(async () => {
+    const store = await readStore(home);
+    if (!Object.hasOwn(store.apiKeys, provider)) return;
+    delete store.apiKeys[provider];
+    await writePrivateJson(credentialsPath(home), store);
+  });
 }
 
 /**

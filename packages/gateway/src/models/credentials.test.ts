@@ -43,6 +43,19 @@ describe.runIf(unix)("the credentials file", () => {
     expect(await readdir(home)).toEqual(["credentials.json"]);
   });
 
+  it("leaves no temp file when the rename fails", async () => {
+    const taken = join(home, "taken");
+    await mkdir(join(taken, "inside"), { recursive: true });
+    await expect(writePrivateJson(taken, { a: 1 })).rejects.toThrow();
+    expect(await readdir(home)).toEqual(["taken"]);
+  });
+
+  it("keeps both keys when two are saved at once, and a key forgotten meanwhile", async () => {
+    await storeApiKey("google", "sk-g", home);
+    await Promise.all([storeApiKey("anthropic", "sk-a", home), storeApiKey("openai", "sk-o", home), forgetApiKey("google", home)]);
+    expect(JSON.parse(await readFile(credentialsPath(home), "utf8")).apiKeys).toEqual({ anthropic: "sk-a", openai: "sk-o" });
+  });
+
   it("keeps other providers' keys when one is forgotten", async () => {
     await storeApiKey("anthropic", "sk-a", home);
     await storeApiKey("openai", "sk-o", home);
@@ -138,6 +151,13 @@ describe("a key from a command", () => {
     await expect(runKeyCommand(node(`process.stdout.write("k".repeat(${KEY_COMMAND_MAX_BYTES + 1}))`))).rejects.toThrow("printed too much");
   });
 
+  it("fails as a key command when it can't even be started (a NUL in an argument), without the argument", async () => {
+    const run = runKeyCommand(node("process.stdout.write('k')", "sk-secret\0x"));
+    const err = (await run.catch((e: unknown) => e)) as Error;
+    expect(err).toBeInstanceOf(KeyCommandError);
+    expect(err.message).toBe("The key command failed (couldn't start).");
+  });
+
   it("fails when it prints nothing, or can't be found", async () => {
     await expect(runKeyCommand(node("process.stdout.write(' \\n')"))).rejects.toThrow("printed nothing");
     await expect(runKeyCommand([join(home, "no-such-program")])).rejects.toThrow("not found");
@@ -196,5 +216,6 @@ describe("the config's key sources", () => {
     expect(parses({ source: "command", command: [""] })).toBe(false);
     expect(parses({ source: "command", command: ["op"], shell: true })).toBe(false);
     expect(parses({ source: "command" })).toBe(false);
+    expect(parses({ source: "command", command: ["op", "read\0x"] })).toBe(false);
   });
 });

@@ -3,12 +3,19 @@ import type { Server } from "node:http";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { friendlyModelError } from "./setup.ts";
 import { forgetCommandKeys, storeApiKey } from "../models/credentials.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
+
+/** When set, saving the config fails (a full disk): what was saved before must survive it. */
+const saving = vi.hoisted(() => ({ fails: false }));
+vi.mock("../config.ts", async (original) => {
+  const config = await original<typeof import("../config.ts")>();
+  return { ...config, saveConfig: (...args: Parameters<typeof config.saveConfig>) => (saving.fails ? Promise.reject(new Error("disk full")) : config.saveConfig(...args)) };
+});
 
 let home: string;
 let server: Server;
@@ -445,6 +452,7 @@ describe("local request guard", () => {
 describe("where a key comes from (D154)", () => {
   afterEach(() => {
     forgetCommandKeys();
+    saving.fails = false;
     delete process.env.OM_TEST_ANTHROPIC_KEY;
   });
 
@@ -488,6 +496,20 @@ describe("where a key comes from (D154)", () => {
     expect((await post("/api/setup/save", { provider: "anthropic", keySource, model: "claude-x" })).status).toBe(200);
     expect(await anthropic()).toMatchObject({ hasKey: true, keySource });
     expect(await credentialsFile()).toBe("");
+  });
+
+  it("keeps the saved key when the config can't be saved", async () => {
+    await storeApiKey("anthropic", "sk-old", home);
+    saving.fails = true;
+    const keySource = { source: "command", command: printing("sk-cmd") };
+    expect((await post("/api/setup/save", { provider: "anthropic", keySource, model: "claude-x" })).status).toBe(500);
+    expect((await post("/api/setup/models", { provider: "anthropic", keySource })).status).toBe(500);
+    expect(await credentialsFile()).toContain("sk-old");
+  });
+
+  it("refuses a command with a NUL in it", async () => {
+    const res = await post("/api/setup/models", { provider: "anthropic", keySource: { source: "command", command: ["op", "read\u0000x"] } });
+    expect(res.status).toBe(400);
   });
 
   it("goes back to a saved key", async () => {

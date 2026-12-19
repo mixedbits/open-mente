@@ -314,9 +314,10 @@ async function keepListedConnection(home: string, provider: ProviderInfo, conn: 
   if (!keyIsNew && !sourceIsNew && !settingsChanged) return false;
 
   if (keyIsNew) await keepKey(config, provider.id, conn.apiKey!, home);
-  if (sourceIsNew) await keepKeySource(config, provider.id, conn.keySource!, home);
+  if (sourceIsNew) useKeySource(config, provider.id, conn.keySource!);
   // Nothing in use changed, so nothing being made is cancelled.
   await saveConfig(config, home);
+  if (sourceIsNew) await forgetApiKey(provider.id, home);
   return true;
 }
 
@@ -337,9 +338,11 @@ async function keepKey(config: Config, providerId: string, apiKey: string, home:
   config.auth[providerId] = { apiKey: { source: "store" } };
 }
 
-/** Read a provider's key from a variable or a command from now on; a key saved for it before is taken out of the file. */
-async function keepKeySource(config: Config, providerId: string, source: KeySource, home: string): Promise<void> {
-  await forgetApiKey(providerId, home);
+/**
+ * Read a provider's key from a variable or a command from now on. The key saved for it before is taken out of the
+ * file by the caller, once the config is saved: a save that fails loses nothing.
+ */
+function useKeySource(config: Config, providerId: string, source: KeySource): void {
   config.auth[providerId] = { apiKey: source };
 }
 
@@ -445,13 +448,15 @@ async function saveConnection({ deps, home, req, res }: SetupContext): Promise<v
   if (body.apiKey) await keyFor(body, provider, config, home); // rejects subscription tokens
   if (body.keySource) await keyFor(body, provider, config, home); // the source gives a key
   if (body.apiKey && takesKey(provider)) await keepKey(config, provider.id, body.apiKey, home);
-  if (body.keySource && takesKey(provider)) await keepKeySource(config, provider.id, body.keySource, home);
+  const sourceSaved = !!body.keySource && takesKey(provider);
+  if (sourceSaved) useKeySource(config, provider.id, body.keySource!);
   keepSettings(config, provider.id, body);
   config.models.primary = `${provider.id}/${body.model}`;
   if (body.fallbacks) config.models.fallbacks = body.fallbacks.filter((f) => f !== config.models.primary);
 
   const before = whichModels((await loadConfigSafe(home)).config.models);
   await saveConfig(config, home);
+  if (sourceSaved) await forgetApiKey(provider.id, home);
   if (whichModels(config.models) !== before) deps.onModelsChanged?.();
   sendJson(res, 200, await state(home));
 }

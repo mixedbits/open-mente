@@ -42,11 +42,10 @@ export function runKeyCommand(command: readonly string[], timeoutMs = KEY_COMMAN
   const [program, ...args] = command;
   if (!program) return Promise.reject(new KeyCommandError("no command"));
   return new Promise((resolve, reject) => {
-    const child = execFile(
-      program,
-      args,
-      { shell: false, timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: KEY_COMMAND_MAX_BYTES, env: keyCommandEnv(), windowsHide: true, encoding: "utf8" },
-      (err, stdout) => {
+    const options = { shell: false, timeout: timeoutMs, killSignal: "SIGKILL" as const, maxBuffer: KEY_COMMAND_MAX_BYTES, env: keyCommandEnv(), windowsHide: true, encoding: "utf8" as const };
+    let child: ReturnType<typeof execFile>;
+    try {
+      child = execFile(program, args, options, (err, stdout) => {
         if (err) {
           reject(new KeyCommandError(failureReason(err)));
           return;
@@ -57,8 +56,12 @@ export function runKeyCommand(command: readonly string[], timeoutMs = KEY_COMMAN
           return;
         }
         resolve(key);
-      },
-    );
+      });
+    } catch {
+      // Refused before it ran (a NUL in an argument; a .cmd or .bat on Windows without a shell): the reason only.
+      reject(new KeyCommandError("couldn't start"));
+      return;
+    }
     // Nothing to read: a command that waits for input ends now instead of at its timeout.
     child.stdin?.end();
   });

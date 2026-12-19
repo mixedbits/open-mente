@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmod, copyFile, mkdir, open, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import JSON5 from "json5";
@@ -21,7 +21,7 @@ const ModelRefString = z.string().refine((s) => parseModelRef(s) !== null, {
 });
 
 /** A key command's argv: the program, then its arguments, run without a shell (D154). */
-export const KeyCommandSchema = z.array(z.string().min(1).max(1000)).min(1).max(32);
+export const KeyCommandSchema = z.array(z.string().min(1).max(1000).refine((word) => !word.includes("\0"), "No NUL characters.")).min(1).max(32);
 
 /**
  * Where a provider's API key comes from, like OpenClaw's secret references: the credentials file (`store`), an
@@ -196,16 +196,27 @@ export async function writePrivateJson(path: string, value: unknown): Promise<vo
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const body = JSON.stringify(value, null, 2) + "\n";
   const tmp = `${path}.${randomUUID()}.tmp`;
-  const file = await open(tmp, "wx", 0o600);
+  try {
+    await writeSynced(tmp, body);
+    // The mode given at creation is masked by the umask: set it outright.
+    if (HAS_FILE_MODES) await chmod(tmp, 0o600);
+    await rename(tmp, path);
+  } catch (err) {
+    // Nothing left behind: the old file is as it was.
+    await rm(tmp, { force: true });
+    throw err;
+  }
+}
+
+/** A new file created 0600 with `body`, synced to disk. */
+async function writeSynced(path: string, body: string): Promise<void> {
+  const file = await open(path, "wx", 0o600);
   try {
     await file.writeFile(body);
     await file.sync();
   } finally {
     await file.close();
   }
-  // The mode given at creation is masked by the umask: set it outright.
-  if (HAS_FILE_MODES) await chmod(tmp, 0o600);
-  await rename(tmp, path);
 }
 
 /**
