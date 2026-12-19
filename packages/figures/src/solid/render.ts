@@ -44,6 +44,8 @@ const KEY_BELOW = 560;
 const KEY_GAP = 16;
 const KEY_ROW_GAP = 8;
 const KEY_COLUMN_GAP = 18;
+/** The least part of its room a picture among other drawings keeps when it has labels beside it. */
+const SHARED_PICTURE = 0.5;
 /** The least a picture is drawn across with columns of labels beside it. */
 const LEAST_PICTURE = 120;
 
@@ -317,7 +319,8 @@ function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, 
   // A first look, only to learn which side of the picture each labelled solid is on.
   const look = quietly(() => drawView(scene, unitView(camera, 200 / scene.size), theme, new Defs("fit"), base));
   let sided = chooseSides(look.spots, look.box.x + look.box.w / 2);
-  const cap = Math.min(230, inner * 0.27);
+  // A picture that shares the figure is small: its few labels are given their full width or are not drawn at all.
+  const cap = share === undefined ? Math.min(230, inner * 0.27) : 230;
   const widthOf = (side: "left" | "right"): number => {
     const requests = requestsOf(sided, side, { x: 0, y: 0 });
     if (requests.length === 0) return 0;
@@ -331,7 +334,7 @@ function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, 
     rightWidth = leftWidth;
   }
   const keyed = share === undefined && context.width < KEY_BELOW && sided.length > 0;
-  if (share !== undefined && sided.length > 0 && inner - leftWidth - rightWidth < LEAST_PICTURE) {
+  if (share !== undefined && sided.length > 0 && inner - leftWidth - rightWidth < Math.max(LEAST_PICTURE, inner * SHARED_PICTURE)) {
     for (const entry of sided) {
       report.note(`label "${entry.spot.name}"`, "is not drawn: beside the other drawings of this figure there is no room for it; say it in the caption, or leave out the views or the net");
     }
