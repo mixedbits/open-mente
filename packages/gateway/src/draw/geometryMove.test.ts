@@ -10,7 +10,7 @@ const near = (p: [number, number] | undefined, q: [number, number]) => {
 const TRIANGLE = ["A = (0, 0)", "B = (4, 0)", "C = (0, 3)", "polygon A B C", "side A B: 4 cm", "side A C: b", "angle A B C: 37°", "right angle B A C", "text (1, 1): area 6 cm²"].join("\n");
 
 /** The dots the figure draws for its points, on the page. */
-const dots = (svg: string) => [...svg.matchAll(/<circle cx="([-\d.]+)" cy="([-\d.]+)" r="2.4"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+const dots = (svg: string) => [...svg.matchAll(/<circle cx="([-\d.]+)" cy="([-\d.]+)" r="[\d.]+" class="p"/g)].map((m) => [Number(m[1]), Number(m[2])]);
 
 describe("figures to move (GM4)", () => {
   it("gives a plane figure's points given by coordinates, where each is drawn on the page", () => {

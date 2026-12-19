@@ -139,7 +139,7 @@ describe("geometry figures made by code (GM1)", () => {
       expect(d!.svg).not.toContain("NaN");
     }
     // Hidden edges are dashed: a box shows three of its twelve as hidden.
-    expect(geometryIn("box 5 by 3 by 2")!.svg.match(/stroke-dasharray/g)).toHaveLength(3);
+    expect(geometryIn("box 5 by 3 by 2")!.svg.match(/<line [^>]*class="c"/g)).toHaveLength(3);
     // Up to three solids a figure.
     expect(parseGeometry(["cube 1", "cube 2", "cube 3", "cube 4"].join("\n"))!.solids).toHaveLength(3);
   });
@@ -176,7 +176,31 @@ describe("geometry figures made by code (GM1)", () => {
     expect(d.svg).not.toContain("far too long");
     // Everything the SVG holds is elements this module writes.
     const tags = new Set([...d.svg.matchAll(/<([a-z]+)/g)].map((m) => m[1]));
-    expect([...tags].every((t) => ["svg", "rect", "g", "line", "path", "circle", "ellipse", "text"].includes(t!))).toBe(true);
+    expect([...tags].every((t) => ["svg", "style", "rect", "g", "line", "path", "circle", "ellipse", "text"].includes(t!))).toBe(true);
+  });
+
+  it("draws in the shared look: a halo on screen, dark colours for a dark page, boxes on paper (GM5)", () => {
+    const block = ["title: The triangle's angles", "A = (0, 0)", "B = (4, 0)", "C = (0, 3)", "polygon A B C shaded", "right angle B A C", "angle A B C: 37°", "side A B: 4 cm"].join("\n");
+    const screen = geometryIn(block)!.svg;
+    const style = /<style>([\s\S]*?)<\/style>/.exec(screen)![1]!;
+    // Labels read over lines by a halo of the paper's colour, not on boxes.
+    expect(style).toContain("paint-order:stroke");
+    expect(screen).not.toContain('class="hb"');
+    // A dark page gets light ink on the dark surface; never pure black or white ink.
+    expect(style).toMatch(/@media \(prefers-color-scheme:dark\)\{svg\{[^}]*#f1ece4[^}]*#1b1814|@media \(prefers-color-scheme:dark\)\{svg\{[^}]*#1b1814[^}]*#f1ece4/);
+    expect(screen).not.toMatch(/#000\b|#000000|black/);
+    // Points are named in italic serif letters; the right angle is a small square, filled lightly as an angle is.
+    expect(screen).toMatch(/<text [^>]*class="n">A<\/text>/);
+    expect(style).toMatch(/\.n\{[^}]*font-style:italic/);
+    expect(screen).toMatch(/<path d="M\S+ \S+ L\S+ \S+ L\S+ \S+ L\S+ \S+ Z" class="af"\/><path d="M\S+ \S+ L\S+ \S+ L\S+ \S+" class="a"\/>/);
+    // Text is escaped as it was.
+    expect(screen).toContain(">The triangle&#39;s angles<");
+    // On paper: the light look in plain colours (a PDF reads no variables, @media or paint-order), labels on boxes.
+    const paper = geometryIn(block, { print: true })!.svg;
+    expect(paper).not.toMatch(/var\(|@media|paint-order/);
+    expect(paper).toContain("#1f1a12");
+    expect(paper.match(/class="hb"/g)!.length).toBe(paper.match(/<text /g)!.length - 1);
+    expect(paper).toContain(">The triangle&#39;s angles<");
   });
 
   it("is drawn on a worksheet, and a block it can't draw is shown as written", () => {

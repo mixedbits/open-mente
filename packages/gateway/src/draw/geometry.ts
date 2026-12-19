@@ -696,58 +696,157 @@ export function figureDisagreements(fig: Figure): string[] {
 
 // ——— Drawing ———————————————————————————————————————————————————————————————————————————————
 
-// The palette of the other drawings: readable on the white card they sit on, on screen and on paper.
-const INK = "#2b2a28";
-const MUTED = "#8a857c";
-const FAINT = "#e4e0d8";
-const ACCENT = "#e8643c";
-const SOFT = "#fbe3d6";
-const FONT = 'font-family="Helvetica, Arial, sans-serif"';
+/**
+ * The look, shared with the app's other drawings: the theme's ink and surface, six hues (blue, orange, green, purple,
+ * red, teal) with fills of the same hue, lines of even widths with round ends, points as small dots with a ring,
+ * labels with a halo. The colours are classes of a small style sheet, so a figure on a dark page gets the dark look:
+ * a picture in an <img> can't read the page's CSS variables, but the browser may tell it the colour scheme (one that
+ * doesn't shows the light look). On paper (`print`) the light look, in plain colours a PDF reads, and labels on a
+ * box (a PDF ignores `paint-order`, and a halo drawn as a second text would put each label twice in the PDF's text).
+ */
+const LIGHT = {
+  surface: "#fff",
+  ink: "#1f1a12",
+  muted: "#6d6558",
+  faint: "#e6dfd3",
+  disk: "#f6f3ee",
+  blue: "#2f6ccf",
+  orange: "#cf6519",
+  orangeText: "#a9520f",
+  green: "#2c8545",
+  purple: "#8448bd",
+  red: "#c93c3c",
+  teal: "#12808a",
+};
+type Palette = typeof LIGHT;
+const DARK: Palette = {
+  surface: "#1b1814",
+  ink: "#f1ece4",
+  muted: "#a39b8e",
+  faint: "#2e2922",
+  disk: "#24201a",
+  blue: "#78a8f5",
+  orange: "#f0a062",
+  orangeText: "#f0a062",
+  green: "#6cc285",
+  purple: "#b993f0",
+  red: "#f08484",
+  teal: "#5bc3ca",
+};
+type Role = keyof Palette;
+
+const UI_FONT = "system-ui,sans-serif";
+/** Points are named in italic serif letters, as in a textbook. (On paper, the worksheet's own serif.) */
+const MATH_FONT = "'Times New Roman',serif";
+
+/** The kinds of text, by class: its size, and how wide a letter of it is, for its place and its box. */
+const TEXT = {
+  /** A point's name. */
+  n: { size: 17, em: 0.62 },
+  /** A length, a side's name, a solid's dimension, a text. */
+  l: { size: 13, em: 0.56 },
+  /** An angle's measure. */
+  la: { size: 13, em: 0.56 },
+  /** A radius's or diameter's label. */
+  lr: { size: 13, em: 0.56 },
+  /** An arc's label. */
+  lp: { size: 13, em: 0.56 },
+  /** A number on an axis, and its name. */
+  ax: { size: 13, em: 0.56 },
+  /** The title. */
+  tt: { size: 15, em: 0.56 },
+};
+type TextKind = keyof typeof TEXT;
+
+/** The rules of the style sheet, each colour given by `colour` (a CSS variable on screen, the light colour on paper). */
+function rules(colour: (r: Role) => string): string {
+  return (
+    `.s,.c,.t,.a,.r,.pa,.h{fill:none;stroke-linecap:round;stroke-linejoin:round}` +
+    `.bg{fill:${colour("surface")}}` +
+    `.s{stroke:${colour("ink")};stroke-width:1.75}` +
+    `.c{stroke:${colour("muted")};stroke-width:1.25;stroke-dasharray:5 4}` +
+    `.k{stroke-dasharray:5 4}` +
+    `.t{stroke:${colour("ink")};stroke-width:1.5}` +
+    `.g{stroke:${colour("faint")};stroke-width:1}` +
+    `.x{stroke:${colour("muted")};stroke-width:1.25}` +
+    `.xh{fill:${colour("muted")}}` +
+    `.ah{fill:${colour("ink")}}` +
+    `.f{fill:${colour("blue")};fill-opacity:.14;stroke:${colour("blue")}}` +
+    `.fg{fill:${colour("green")};fill-opacity:.15;stroke:${colour("green")}}` +
+    `.dk{fill:${colour("disk")}}` +
+    `.a{stroke:${colour("orange")};stroke-width:1.5}` +
+    `.af{fill:${colour("orange")};fill-opacity:.16}` +
+    `.r{stroke:${colour("teal")};stroke-width:1.75}` +
+    `.pa{stroke:${colour("purple")};stroke-width:2}` +
+    `.h{stroke:${colour("red")};stroke-width:1.75}` +
+    `.p{fill:${colour("ink")};stroke:${colour("surface")};stroke-width:1.5}` +
+    `.hb{fill:${colour("surface")};fill-opacity:.85}` +
+    `text{font-family:${UI_FONT};font-size:13px;fill:${colour("ink")};text-anchor:middle}` +
+    `.n{font-family:${MATH_FONT};font-style:italic;font-size:17px}` +
+    `.la{fill:${colour("orangeText")}}` +
+    `.lr{fill:${colour("teal")}}` +
+    `.lp{fill:${colour("purple")}}` +
+    `.ax{fill:${colour("muted")}}` +
+    `.tt{font-size:15px;font-weight:600;text-anchor:start}`
+  );
+}
+
+const ROLES = Object.keys(LIGHT) as Role[];
+/** A colour's variable: `--a`, `--b`, … in the order of the palette. */
+const varName = (r: Role) => `--${String.fromCharCode(97 + ROLES.indexOf(r))}`;
+const variables = (p: Palette) => ROLES.map((r) => `${varName(r)}:${p[r]}`).join(";");
+/** On screen: the colours as variables, the dark ones when the page is dark, and labels with a halo. */
+const SCREEN_STYLE =
+  `<style>svg{${variables(LIGHT)}}${rules((r) => `var(${varName(r)})`)}` +
+  `text{paint-order:stroke;stroke:var(${varName("surface")});stroke-width:4px;stroke-linejoin:round}` +
+  `@media (prefers-color-scheme:dark){svg{${variables(DARK)}}}</style>`;
+/** On paper: the light colours, plainly (the PDF's SVG reader knows no variables). */
+const PRINT_STYLE = `<style>${rules((r) => LIGHT[r])}</style>`;
 
 const r1 = (x: number) => Math.round(x * 10) / 10;
 const xy = (p: Pt) => `${r1(p[0])} ${r1(p[1])}`;
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+const MARKUP = /[&<>"']/;
+const esc = (s: string) => (MARKUP.test(s) ? s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") : s);
 
-interface Stroke {
-  dashed?: boolean;
-  colour?: string;
-  width?: number;
-  fill?: string;
-}
-const segmentSvg = (a: Pt, b: Pt, o: Stroke = {}) =>
-  `<line x1="${r1(a[0])}" y1="${r1(a[1])}" x2="${r1(b[0])}" y2="${r1(b[1])}" stroke="${o.colour ?? INK}" stroke-width="${o.width ?? 1.8}" stroke-linecap="round"${o.dashed ? ' stroke-dasharray="5 4"' : ""}/>`;
-const pathSvg = (d: string, o: Stroke = {}) =>
-  `<path d="${d}" fill="${o.fill ?? "none"}" stroke="${o.colour ?? INK}" stroke-width="${o.width ?? 1.8}" stroke-linejoin="round" stroke-linecap="round"${o.dashed ? ' stroke-dasharray="5 4"' : ""}/>`;
-/** Text on a soft white backing so it reads across lines and fills. The backing is a shape, not a second text: PDFs don't honour `paint-order`, and a text halo would put each label twice in the PDF's text. */
-function textSvg(at: Pt, s: string, anchor: "start" | "middle" | "end" = "middle", o: { size?: number; weight?: number; colour?: string } = {}): string {
-  const size = o.size ?? 13;
-  const width = s.length * size * 0.58 + 4;
-  const left = backingLeft(at[0], width, anchor);
-  const backing = `<rect x="${r1(left)}" y="${r1(at[1] - size * 0.82)}" width="${r1(width)}" height="${r1(size * 1.08)}" rx="3" fill="#ffffff" fill-opacity="0.85"/>`;
-  return `${backing}<text x="${r1(at[0])}" y="${r1(at[1])}" font-size="${size}" font-weight="${o.weight ?? 400}" text-anchor="${anchor}" ${FONT} fill="${o.colour ?? INK}">${esc(s)}</text>`;
-}
-/** Where a label's backing starts, given where its text is anchored. */
-function backingLeft(x: number, width: number, anchor: "start" | "middle" | "end"): number {
-  if (anchor === "start") return x - 2;
-  if (anchor === "end") return x - width + 2;
-  return x - width / 2;
-}
-const dotSvg = (p: Pt, r = 2.4, fill = INK) => `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="${r}" fill="${fill}"/>`;
+const segmentSvg = (a: Pt, b: Pt, cls = "s") => `<line x1="${r1(a[0])}" y1="${r1(a[1])}" x2="${r1(b[0])}" y2="${r1(b[1])}" class="${cls}"/>`;
+const pathSvg = (d: string, cls = "s") => `<path d="${d}" class="${cls}"/>`;
+const circleSvg = (c: Pt, r: number, cls = "s") => `<circle cx="${r1(c[0])}" cy="${r1(c[1])}" r="${r1(r)}" class="${cls}"/>`;
+/** A point: a small dot with a ring of the paper's colour, so it reads over lines. */
+const dotSvg = (p: Pt) => `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="3.2" class="p"/>`;
+/** The class of a line the writer drew plain or dashed. */
+const lineClass = (st: Style) => (st.dashed ? "c" : "s");
 
-/** A label set off from a point in a direction (on the page, y down), anchored so it reads away from the point. */
-function labelAt(at: Pt, dir: Pt, s: string, gap = 12, o: { size?: number; weight?: number; colour?: string } = {}): string {
+/** How far a text's box reaches from its middle, on the page: half its width and half the height of its capitals. */
+function reachOf(s: string, kind: TextKind): Pt {
+  const t = TEXT[kind];
+  return [(s.length * t.size * t.em) / 2, t.size * 0.36];
+}
+
+/** A text centred at a place. On paper, on a box of the paper's colour so it reads across lines and fills. */
+function textSvg(centre: Pt, s: string, kind: TextKind, print: boolean): string {
+  const size = TEXT[kind].size;
+  // A plain label is the style sheet's default text: it needs no class.
+  const cls = kind === "l" ? "" : ` class="${kind}"`;
+  const text = `<text x="${r1(centre[0])}" y="${r1(centre[1] + size * 0.36)}"${cls}>${esc(s)}</text>`;
+  if (!print) return text;
+  const [halfW, halfH] = reachOf(s, kind);
+  return `<rect x="${r1(centre[0] - halfW - 2)}" y="${r1(centre[1] - halfH - 2.5)}" width="${r1(2 * halfW + 4)}" height="${r1(2 * halfH + 5)}" rx="3" class="hb"/>${text}`;
+}
+
+/** A text beside a place, `gap` from it in a direction (on the page, y down): its box clears the place by the gap. */
+function labelAt(at: Pt, dir: Pt, s: string, gap: number, kind: TextKind, print: boolean): string {
   const d = unit(dir);
-  const p = add(at, mul(d, gap));
-  const anchor = d[0] > 0.35 ? "start" : d[0] < -0.35 ? "end" : "middle";
-  const size = o.size ?? 13;
-  return textSvg([p[0], p[1] + size * 0.35 + d[1] * size * 0.3], s, anchor, o);
+  const [halfW, halfH] = reachOf(s, kind);
+  const reach = Math.abs(d[0]) * halfW + Math.abs(d[1]) * halfH;
+  return textSvg(add(at, mul(d, gap + reach)), s, kind, print);
 }
 
-/** The small square of a right angle at `o`, between two directions on the page. */
-function rightMark(o: Pt, d1: Pt, d2: Pt, s = 10): string {
+/** The small square of a right angle at `o`, between two directions on the page, lightly filled as an angle is. */
+function rightMark(o: Pt, d1: Pt, d2: Pt, s = 11): string {
   const a = add(o, mul(unit(d1), s));
   const c = add(o, mul(unit(d2), s));
-  return pathSvg(`M${xy(a)} L${xy(add(a, mul(unit(d2), s)))} L${xy(c)}`, { width: 1.4 });
+  const corner = add(a, mul(unit(d2), s));
+  return pathSvg(`M${xy(o)} L${xy(a)} L${xy(corner)} L${xy(c)} Z`, "af") + pathSvg(`M${xy(a)} L${xy(corner)} L${xy(c)}`, "a");
 }
 
 /** `count` tick marks across a side's middle: sides of the same length. */
@@ -756,8 +855,8 @@ function ticks(a: Pt, b: Pt, count: number): string {
   const n = perp(d);
   let out = "";
   for (let i = 0; i < count; i++) {
-    const c = add(mid(a, b), mul(d, (i - (count - 1) / 2) * 5));
-    out += segmentSvg(add(c, mul(n, 6)), sub(c, mul(n, 6)), { width: 1.6 });
+    const c = add(mid(a, b), mul(d, (i - (count - 1) / 2) * 4.5));
+    out += segmentSvg(add(c, mul(n, 5.5)), sub(c, mul(n, 5.5)), "t");
   }
   return out;
 }
@@ -768,11 +867,22 @@ function chevrons(a: Pt, b: Pt, count: number): string {
   const n = perp(d);
   let out = "";
   for (let i = 0; i < count; i++) {
-    const tip = add(mid(a, b), mul(d, (i - (count - 1) / 2) * 7 + 4));
-    const back = sub(tip, mul(d, 7));
-    out += pathSvg(`M${xy(add(back, mul(n, 5)))} L${xy(tip)} L${xy(sub(back, mul(n, 5)))}`, { width: 1.6 });
+    const tip = add(mid(a, b), mul(d, (i - (count - 1) / 2) * 6 + 3.5));
+    const back = sub(tip, mul(d, 6));
+    out += pathSvg(`M${xy(add(back, mul(n, 4.5)))} L${xy(tip)} L${xy(sub(back, mul(n, 4.5)))}`, "t");
   }
   return out;
+}
+
+/** How far back from its tip an arrowhead's shaft ends: inside the head, so the line's round end doesn't show past it. */
+const HEAD = 10;
+const shaftEnd = (tip: Pt, d: Pt): Pt => sub(tip, mul(d, HEAD * 0.6));
+
+/** A filled arrowhead, slightly hollowed at the back, its tip at `tip`, pointing along `d` (a unit direction). */
+function arrowHead(tip: Pt, d: Pt, cls: string): string {
+  const n = perp(d);
+  const back = sub(tip, mul(d, HEAD));
+  return pathSvg(`M${xy(tip)} L${xy(add(back, mul(n, HEAD * 0.42)))} L${xy(sub(tip, mul(d, HEAD * 0.72)))} L${xy(sub(back, mul(n, HEAD * 0.42)))} Z`, cls);
 }
 
 /** Points along a conic, in the figure's units, as runs (a hyperbola has two branches). */
@@ -834,12 +944,15 @@ export type Frame = [number, number, number, number];
 
 /**
  * How a figure being moved is drawn (GM4): in the frame it was first drawn in, so it doesn't jump, and, once moved,
- * with its lengths and angles measured.
+ * with its lengths and angles measured. `print`: drawn for paper.
  */
 interface PlaneView {
   frame?: Frame | null;
   /** The figure as written, when this one is moved: what its labels are measured against. */
   asWritten?: Figure | null;
+  print?: boolean;
+  /** The page puts a handle over each point given by its coordinates: their names are set a little further off. */
+  handles?: boolean;
 }
 
 /** Where the plane figure is on its page: its frame, and a point (x, y) of it at (x0 + x·scale, y0 − y·scale). */
@@ -850,8 +963,101 @@ interface Place {
   scale: number;
 }
 
+/** A number on an axis, a negative one with a true minus sign. */
+const axisNumber = (v: number) => String(+v.toFixed(4)).replace("-", "−");
+
+/** The lines and circles drawn on the page, so a point's name can be set where none of them runs. */
+interface Guides {
+  segments: [Pt, Pt][];
+  circles: { c: Pt; r: number }[];
+}
+
+/** Whether a point is further than `d` outside a segment's box: then it is further than `d` from the segment. */
+function outsideBox(p: Pt, a: Pt, b: Pt, d: number): boolean {
+  return p[0] < Math.min(a[0], b[0]) - d || p[0] > Math.max(a[0], b[0]) + d || p[1] < Math.min(a[1], b[1]) - d || p[1] > Math.max(a[1], b[1]) + d;
+}
+
+/** Distance from a point to a segment, on the page. (Plain numbers: it is asked often.) */
+function distanceToSegment(p: Pt, a: Pt, b: Pt): number {
+  const [abx, aby] = [b[0] - a[0], b[1] - a[1]];
+  const [apx, apy] = [p[0] - a[0], p[1] - a[1]];
+  const t = Math.max(0, Math.min(1, (apx * abx + apy * aby) / (abx * abx + aby * aby || 1)));
+  return Math.hypot(apx - abx * t, apy - aby * t);
+}
+
+/** The directions (as angles on the page) in which lines leave a point. */
+function linesFrom(p: Pt, guides: Guides): number[] {
+  const out: number[] = [];
+  const toward = (q: Pt) => {
+    if (len(sub(q, p)) > 2) out.push(Math.atan2(q[1] - p[1], q[0] - p[0]));
+  };
+  for (const [a, b] of guides.segments) {
+    if (outsideBox(p, a, b, 1.5) || distanceToSegment(p, a, b) > 1.5) continue;
+    toward(a);
+    toward(b);
+  }
+  for (const { c, r } of guides.circles) {
+    const away = sub(p, c);
+    if (Math.abs(len(away) - r) > 1.5) continue;
+    // Along the circle both ways, and into it: the name goes outside.
+    const t = perp(unit(away));
+    toward(add(p, t));
+    toward(sub(p, t));
+    toward(c);
+  }
+  return out;
+}
+
+/** The widest opening between the lines at a point, as a direction; null when no line runs from it. */
+function widestOpening(p: Pt, guides: Guides): Pt | null {
+  const angles = linesFrom(p, guides).sort((a, b) => a - b);
+  if (!angles.length) return null;
+  let best = { gap: -1, middle: 0 };
+  angles.forEach((a, i) => {
+    const next = i + 1 < angles.length ? angles[i + 1]! : angles[0]! + 2 * Math.PI;
+    if (next - a > best.gap) best = { gap: next - a, middle: (a + next) / 2 };
+  });
+  return [Math.cos(best.middle), Math.sin(best.middle)];
+}
+
+/** Clear of every line by this much, a name's place is as good as any other. */
+const CLEAR_ENOUGH = 12;
+
+/** How far a place is from the nearest line or circle drawn (exact up to CLEAR_ENOUGH: lines further off aren't measured). */
+function clearance(q: Pt, guides: Guides): number {
+  let least = Infinity;
+  for (const [a, b] of guides.segments) if (!outsideBox(q, a, b, Math.min(least, CLEAR_ENOUGH))) least = Math.min(least, distanceToSegment(q, a, b));
+  for (const { c, r } of guides.circles) least = Math.min(least, Math.abs(len(sub(q, c)) - r));
+  return least;
+}
+
+/** The turns a point's name is tried at, from where it is preferred, nearest first: 0°, ±45°, ±90°, ±135°, 180°. */
+const TURNS = [0, 45, -45, 90, -90, 135, -135, 180].map((d) => [Math.cos(rad(d)), Math.sin(rad(d))] as Pt);
+/**
+ * Where a point's name goes, as a direction: preferably in the widest opening between the lines at the point (outside
+ * the figure, along its bisector), or away from the figure's middle; turned from there as little as keeps it clear
+ * of the lines drawn.
+ */
+function nameDirection(p: Pt, name: string, gap: number, centre: Pt, guides: Guides): Pt {
+  const away = sub(p, centre);
+  const preferred = widestOpening(p, guides) ?? (len(away) > 1 ? unit(away) : ([0.6, -0.8] as Pt));
+  const [halfW, halfH] = reachOf(name, "n");
+  const clearIn = (d: Pt) => clearance(add(p, mul(d, gap + Math.abs(d[0]) * halfW + Math.abs(d[1]) * halfH)), guides);
+  // The first direction clear of the lines, nearest the preferred one; when none is, the best trade of the two.
+  let best = { score: -Infinity, d: preferred };
+  for (const [c, sn] of TURNS) {
+    const d: Pt = [preferred[0] * c - preferred[1] * sn, preferred[0] * sn + preferred[1] * c];
+    const clear = clearIn(d);
+    if (clear >= CLEAR_ENOUGH) return d;
+    const score = clear + 2 * c;
+    if (score > best.score) best = { score, d };
+  }
+  return best.d;
+}
+
 /** The plane figure, at most `room` wide and high. */
 function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string; size: Pt; words: string[]; place?: Place } {
+  const print = !!view.print;
   // What the figure covers, in its own units.
   const xs: number[] = [];
   const ys: number[] = [];
@@ -897,7 +1103,7 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
     [minX, minY, maxX, maxY] = view.frame;
     [spanX, spanY] = [maxX - minX, maxY - minY];
   }
-  const pad = 40;
+  const pad = 44;
   const scale = Math.min((room[0] - 2 * pad) / spanX, (room[1] - 2 * pad) / spanY);
   const at = (p: Pt): Pt => [pad + (p[0] - minX) * scale, pad + (maxY - p[1]) * scale];
   const P = (n: string) => at(fig.points.get(n)!);
@@ -922,37 +1128,41 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
   const marks: string[] = [];
   const labels: string[] = [];
   const words: string[] = [];
+  const guides: Guides = { segments: [], circles: [] };
+  const line = (a: Pt, b: Pt, cls: string) => {
+    guides.segments.push([a, b]);
+    return segmentSvg(a, b, cls);
+  };
+  const label = (p: Pt, dir: Pt, s: string, gap: number, kind: TextKind = "l") => labelAt(p, dir, s, gap, kind, print);
 
   if (fig.grid || fig.axes) {
     const step = [1, 2, 5, 10, 20, 50, 100, 200].find((s) => (spanX / s <= 14 && spanY / s <= 14)) ?? 500;
     for (let x = Math.ceil(minX / step) * step; x <= maxX + 1e-9; x += step) {
-      if (fig.grid) back.push(segmentSvg(at([x, minY]), at([x, maxY]), { colour: FAINT, width: 1 }));
-      if (fig.axes && Math.abs(x) > 1e-9) labels.push(textSvg(add(at([x, 0]), [0, 15]), String(+x.toFixed(4)), "middle", { size: 10, colour: MUTED }));
+      if (fig.grid) back.push(segmentSvg(at([x, minY]), at([x, maxY]), "g"));
+      if (fig.axes && Math.abs(x) > 1e-9) labels.push(textSvg(add(at([x, 0]), [0, 13]), axisNumber(x), "ax", print));
     }
     for (let y = Math.ceil(minY / step) * step; y <= maxY + 1e-9; y += step) {
-      if (fig.grid) back.push(segmentSvg(at([minX, y]), at([maxX, y]), { colour: FAINT, width: 1 }));
-      if (fig.axes && Math.abs(y) > 1e-9) labels.push(textSvg(add(at([0, y]), [-7, 3.5]), String(+y.toFixed(4)), "end", { size: 10, colour: MUTED }));
+      if (fig.grid) back.push(segmentSvg(at([minX, y]), at([maxX, y]), "g"));
+      if (fig.axes && Math.abs(y) > 1e-9) labels.push(label(at([0, y]), [-1, 0], axisNumber(y), 6, "ax"));
     }
     if (fig.axes) {
-      const arrow = (from: Pt, to: Pt) => {
-        const d = unit(sub(to, from));
-        const n = perp(d);
-        return segmentSvg(from, to, { colour: MUTED, width: 1.3 }) + pathSvg(`M${xy(sub(add(to, mul(n, 4)), mul(d, 8)))} L${xy(to)} L${xy(sub(sub(to, mul(n, 4)), mul(d, 8)))}`, { colour: MUTED, width: 1.3 });
+      const arrow = (from: Pt, tip: Pt) => {
+        const d = unit(sub(tip, from));
+        return segmentSvg(from, shaftEnd(tip, d), "x") + arrowHead(tip, d, "xh");
       };
       if (minY <= 0 && maxY >= 0) {
-        back.push(arrow(at([minX, 0]), add(at([maxX, 0]), [10, 0])));
-        labels.push(textSvg(add(at([maxX, 0]), [14, 4]), "x", "start", { size: 12, colour: MUTED }));
+        back.push(arrow(at([minX, 0]), add(at([maxX, 0]), [12, 0])));
+        labels.push(label(add(at([maxX, 0]), [12, 0]), [1, 0], "x", 5, "ax"));
       }
       if (minX <= 0 && maxX >= 0) {
-        back.push(arrow(at([0, minY]), add(at([0, maxY]), [0, -10])));
-        labels.push(textSvg(add(at([0, maxY]), [0, -14]), "y", "middle", { size: 12, colour: MUTED }));
+        back.push(arrow(at([0, minY]), add(at([0, maxY]), [0, -12])));
+        labels.push(label(add(at([0, maxY]), [0, -12]), [0, -1], "y", 4, "ax"));
       }
     }
     words.push(fig.grid ? "on a coordinate grid" : "on coordinate axes");
   }
   if (fig.disk) {
-    const c = at([0, 0]);
-    back.push(`<circle cx="${r1(c[0])}" cy="${r1(c[1])}" r="${r1(scale)}" fill="#f6f4f0" stroke="${INK}" stroke-width="1.8"/>`);
+    back.push(circleSvg(at([0, 0]), scale, "s dk"));
     words.push("the Poincaré disk");
   }
 
@@ -960,28 +1170,32 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
   for (const it of items) {
     const st = "style" in it ? it.style : { dashed: false, shaded: false };
     if (it.kind === "polygon") {
-      const d = `M${it.points.map(P).map(xy).join(" L")} Z`;
-      if (st.shaded) fills.push(pathSvg(d, { fill: SOFT, colour: "none" }));
-      strokes.push(pathSvg(d, { dashed: st.dashed }));
+      const corners = it.points.map(P);
+      corners.forEach((p, i) => guides.segments.push([p, corners[(i + 1) % corners.length]!]));
+      const d = `M${corners.map(xy).join(" L")} Z`;
+      if (st.shaded) fills.push(pathSvg(d, `${lineClass(st)} f`));
+      else strokes.push(pathSvg(d, lineClass(st)));
       const named = it.points.every(shown) ? ` ${it.points.join("")}` : "";
       words.push(`${polygonName(it.points.length, !named)}${named}${st.shaded ? ", shaded" : ""}`);
     } else if (it.kind === "segment") {
-      strokes.push(segmentSvg(P(it.a), P(it.b), { dashed: st.dashed }));
+      strokes.push(line(P(it.a), P(it.b), lineClass(st)));
       words.push(`${st.dashed ? "a dashed segment" : "a segment"} ${it.a}${it.b}`);
     } else if (it.kind === "ray") {
       const a = P(it.a);
       const ends = across(a, sub(P(it.b), a));
       const end = ends ? ends[1] : P(it.b);
       const d = unit(sub(end, a));
-      strokes.push(segmentSvg(a, end, { dashed: st.dashed }) + pathSvg(`M${xy(add(sub(end, mul(d, 8)), mul(perp(d), 4)))} L${xy(end)} L${xy(sub(sub(end, mul(d, 8)), mul(perp(d), 4)))}`));
+      strokes.push(line(a, shaftEnd(end, d), lineClass(st)) + arrowHead(end, d, "ah"));
       words.push(it.b.startsWith("_") ? `the bisector of the angle at ${it.a}` : `the ray ${it.a}${it.b}`);
     } else if (it.kind === "line") {
       const ends = across(at(it.through), toPage(it.dir));
-      if (ends) strokes.push(segmentSvg(ends[0], ends[1], { dashed: st.dashed, colour: st.dashed ? INK : INK }));
+      if (ends) strokes.push(line(ends[0], ends[1], lineClass(st)));
       words.push(it.about);
     } else if (it.kind === "circle") {
       const c = at(it.centre);
-      strokes.push(`<circle cx="${r1(c[0])}" cy="${r1(c[1])}" r="${r1(it.r * scale)}" fill="${st.shaded ? SOFT : "none"}" stroke="${INK}" stroke-width="1.8"${st.dashed ? ' stroke-dasharray="5 4"' : ""}/>`);
+      guides.circles.push({ c, r: it.r * scale });
+      if (st.shaded) fills.push(circleSvg(c, it.r * scale, `${lineClass(st)} f`));
+      else strokes.push(circleSvg(c, it.r * scale, lineClass(st)));
       words.push(`${it.about}${st.shaded ? ", shaded" : ""}`);
     } else if (it.kind === "arc") {
       const [c, a, b] = [P(it.centre), P(it.from), P(it.to)];
@@ -989,10 +1203,10 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
       const end = add(c, mul(unit(sub(b, c)), r));
       // Counterclockwise in the figure is the other way round on the page (y down).
       const turn = (Math.atan2(-(b[1] - c[1]), b[0] - c[0]) - Math.atan2(-(a[1] - c[1]), a[0] - c[0]) + 4 * Math.PI) % (2 * Math.PI);
-      strokes.push(pathSvg(`M${xy(a)} A${r1(r)} ${r1(r)} 0 ${turn > Math.PI ? 1 : 0} 0 ${xy(end)}`, { colour: ACCENT, width: 2.2 }));
+      strokes.push(pathSvg(`M${xy(a)} A${r1(r)} ${r1(r)} 0 ${turn > Math.PI ? 1 : 0} 0 ${xy(end)}`, "pa"));
       if (it.label) {
         const half = Math.atan2(-(a[1] - c[1]), a[0] - c[0]) + turn / 2;
-        labels.push(labelAt(add(c, [r * Math.cos(half), -r * Math.sin(half)]), [Math.cos(half), -Math.sin(half)], it.label, 10, { colour: ACCENT }));
+        labels.push(label(add(c, [r * Math.cos(half), -r * Math.sin(half)]), [Math.cos(half), -Math.sin(half)], it.label, 6, "lp"));
       }
       words.push(`the arc from ${it.from} to ${it.to}${it.label ? `: ${it.label}` : ""}`);
     } else if (it.kind === "sector") {
@@ -1002,18 +1216,25 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
       const e = add(c, [r * Math.cos(rad(it.to)), -r * Math.sin(rad(it.to))]);
       const sweep = (((it.to - it.from) % 360) + 360) % 360 || 360;
       // A whole turn (or near enough that its ends meet once rounded) is a disk: an arc that ends where it starts draws nothing.
-      if (sweep > 359.5) fills.push(`<circle cx="${r1(c[0])}" cy="${r1(c[1])}" r="${r1(r)}" fill="${SOFT}" stroke="${INK}" stroke-width="1.8"/>`);
-      else fills.push(pathSvg(`M${xy(c)} L${xy(s)} A${r1(r)} ${r1(r)} 0 ${sweep > 180 ? 1 : 0} 0 ${xy(e)} Z`, { fill: SOFT }));
+      if (sweep > 359.5) fills.push(circleSvg(c, r, "s fg"));
+      else {
+        guides.segments.push([c, s], [c, e]);
+        fills.push(pathSvg(`M${xy(c)} L${xy(s)} A${r1(r)} ${r1(r)} 0 ${sweep > 180 ? 1 : 0} 0 ${xy(e)} Z`, "s fg"));
+      }
       if (it.label) {
         const half = rad(it.from + sweep / 2);
-        labels.push(textSvg([c[0] + r * 0.55 * Math.cos(half), c[1] - r * 0.55 * Math.sin(half) + 4.5], it.label));
+        labels.push(textSvg([c[0] + r * 0.55 * Math.cos(half), c[1] - r * 0.55 * Math.sin(half)], it.label, "l", print));
       }
       words.push(`a sector of ${r1(sweep)}° centred at ${it.centre}${it.label ? `: ${it.label}` : ""}`);
     } else if (it.kind === "conic" || it.kind === "parabola") {
       const reach = Math.max(maxX - minX, maxY - minY);
+      const filled = st.shaded && it.kind === "conic" && it.shape === "ellipse";
       for (const run of conicRuns(it, fig, reach)) {
         const pts = run.map(at).filter((p) => p[0] >= frame.x0 - 1 && p[0] <= frame.x1 + 1 && p[1] >= frame.y0 - 1 && p[1] <= frame.y1 + 1);
-        if (pts.length > 1) strokes.push(pathSvg(`M${pts.map(xy).join(" L")}`, { dashed: st.dashed, fill: st.shaded && it.kind === "conic" && it.shape === "ellipse" ? SOFT : "none" }));
+        if (pts.length < 2) continue;
+        const d = `M${pts.map(xy).join(" L")}`;
+        if (filled) fills.push(pathSvg(d, `${lineClass(st)} f`));
+        else strokes.push(pathSvg(d, lineClass(st)));
       }
       words.push(it.kind === "parabola" ? `a parabola with vertex ${it.vertex}` : `${it.shape === "ellipse" ? "an ellipse" : "a hyperbola"} centred at ${it.centre}`);
     } else if (it.kind === "geodesic") {
@@ -1021,46 +1242,49 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
       // A point moved out of the disk after the line was read has no hyperbolic line.
       if (len(a) >= 1 || len(b) >= 1) continue;
       const g = geodesic(a, b);
-      const look = { colour: ACCENT, dashed: st.dashed, width: 2 };
+      const cls = st.dashed ? "h k" : "h";
       if (g.kind === "segment") {
         // Through the centre: a diameter, or the part of it between the points.
         const d = unit(len(sub(b, a)) > 1e-9 ? sub(b, a) : a);
-        strokes.push(it.whole ? segmentSvg(at(mul(d, -1)), at(d), look) : segmentSvg(at(a), at(b), look));
+        strokes.push(it.whole ? line(at(mul(d, -1)), at(d), cls) : line(at(a), at(b), cls));
       } else if (it.whole) {
         // Its circle meets the disk's edge at two points: the arc between them is the line.
         const d = len(g.centre);
         const along = unit(g.centre);
         const x = (1 + d * d - g.r * g.r) / (2 * d);
         const y = Math.sqrt(Math.max(0, 1 - x * x));
-        strokes.push(pathSvg(arcBetween(g.centre, g.r, add(mul(along, x), mul(perp(along), y)), sub(mul(along, x), mul(perp(along), y)), at, scale), look));
-      } else strokes.push(pathSvg(arcBetween(g.centre, g.r, a, b, at, scale), look));
+        strokes.push(pathSvg(arcBetween(g.centre, g.r, add(mul(along, x), mul(perp(along), y)), sub(mul(along, x), mul(perp(along), y)), at, scale), cls));
+      } else strokes.push(pathSvg(arcBetween(g.centre, g.r, a, b, at, scale), cls));
       words.push(`the hyperbolic ${it.whole ? "line" : "segment"} through ${it.a} and ${it.b}`);
     } else if (it.kind === "side") {
       const [a, b] = [P(it.a), P(it.b)];
       const n = perp(unit(sub(b, a)));
       const m = mid(a, b);
-      labels.push(labelAt(m, len(sub(add(m, n), centre)) >= len(sub(sub(m, n), centre)) ? n : mul(n, -1), it.label, 10));
+      labels.push(label(m, len(sub(add(m, n), centre)) >= len(sub(sub(m, n), centre)) ? n : mul(n, -1), it.label, 8));
       words.push(`${it.a}${it.b} = ${it.label}`);
     } else if (it.kind === "height") {
       const [d, a, b] = [P(it.from), P(it.a), P(it.b)];
       const ab = sub(b, a);
       const t = dot(sub(d, a), ab) / (dot(ab, ab) || 1);
       const f = add(a, mul(ab, t));
-      if (t < 0) strokes.push(segmentSvg(a, f, { dashed: true, colour: MUTED }));
-      if (t > 1) strokes.push(segmentSvg(b, f, { dashed: true, colour: MUTED }));
+      if (t < 0) strokes.push(line(a, f, "c"));
+      if (t > 1) strokes.push(line(b, f, "c"));
       if (len(sub(d, f)) > 2) {
-        strokes.push(segmentSvg(d, f, { dashed: true }));
+        strokes.push(line(d, f, "c"));
         marks.push(rightMark(f, sub(d, f), t > 0.5 ? sub(a, f) : sub(b, f)));
         const n = perp(unit(sub(d, f)));
-        if (it.label) labels.push(labelAt(mid(d, f), n[0] >= 0 ? n : mul(n, -1), it.label, 7));
+        if (it.label) labels.push(label(mid(d, f), n[0] >= 0 ? n : mul(n, -1), it.label, 5));
       }
       words.push(`the height from ${it.from} to ${it.a}${it.b}${it.label ? ` = ${it.label}` : ""}`);
     } else if (it.kind === "angle") {
       const [a, o, c] = [P(it.a), P(it.at), P(it.c)];
-      const r = Math.max(10, Math.min(22, 0.4 * Math.min(len(sub(a, o)), len(sub(c, o)))));
+      const r = Math.max(10, Math.min(20, 0.4 * Math.min(len(sub(a, o)), len(sub(c, o)))));
       const [ua, uc] = [unit(sub(a, o)), unit(sub(c, o))];
-      marks.push(pathSvg(`M${xy(add(o, mul(ua, r)))} A${r} ${r} 0 0 ${cross(ua, uc) > 0 ? 1 : 0} ${xy(add(o, mul(uc, r)))}`, { colour: ACCENT, width: 1.6 }));
-      if (it.label) labels.push(labelAt(o, add(ua, uc), it.label, r + 9, { colour: ACCENT }));
+      const [from, to] = [add(o, mul(ua, r)), add(o, mul(uc, r))];
+      const arc = `A${r} ${r} 0 0 ${cross(ua, uc) > 0 ? 1 : 0} ${xy(to)}`;
+      marks.push(pathSvg(`M${xy(o)} L${xy(from)} ${arc} Z`, "af") + pathSvg(`M${xy(from)} ${arc}`, "a"));
+      const bisector = len(add(ua, uc)) > 1e-6 ? add(ua, uc) : perp(ua);
+      if (it.label) labels.push(label(o, bisector, it.label, r + 5, "la"));
       words.push(`angle ${it.a}${it.at}${it.c}${it.label ? ` = ${it.label}` : ""}`);
     } else if (it.kind === "right") {
       const o = P(it.at);
@@ -1077,23 +1301,23 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
       const d: Pt = [Math.cos(rad(it.deg)), -Math.sin(rad(it.deg))];
       const start = it.diameter ? sub(c, mul(d, r)) : c;
       const end = add(c, mul(d, r));
-      strokes.push(segmentSvg(start, end, { colour: ACCENT }));
+      strokes.push(line(start, end, "r"));
       marks.push(dotSvg(c));
       const n = perp(d);
-      if (it.label) labels.push(labelAt(mid(it.diameter ? c : start, end), n[1] <= 0 ? n : mul(n, -1), it.label, 8, { colour: ACCENT }));
+      if (it.label) labels.push(label(mid(it.diameter ? c : start, end), n[1] <= 0 ? n : mul(n, -1), it.label, 5, "lr"));
       words.push(`${it.diameter ? "a diameter" : "a radius"}${it.label ? ` = ${it.label}` : ""}`);
     } else if (it.kind === "text") {
-      labels.push(textSvg(add(at(it.at), [0, 4.5]), it.label));
+      labels.push(textSvg(at(it.at), it.label, "l", print));
       words.push(it.label);
     }
   }
-  // Each point shown: a dot and its name, set off from the middle of the figure.
+  // Each point shown: a dot, and its name where no line runs, outside the figure.
   for (const [n, p0] of fig.points) {
     if (!shown(n) || n.startsWith("_")) continue;
     const p = at(p0);
     marks.push(dotSvg(p));
-    const away = sub(p, centre);
-    labels.push(labelAt(p, len(away) > 1 ? away : [0, -1], n, 11, { weight: 600 }));
+    const gap = view.handles && fig.given.has(n) ? 11 : 7;
+    labels.push(label(p, nameDirection(p, n, gap, centre, guides), n, gap, "n"));
   }
   const place: Place = { frame: [minX, minY, maxX, maxY], x0: pad - minX * scale, y0: pad + maxY * scale, scale };
   return { body: [...back, ...fills, ...strokes, ...marks, ...labels].join(""), size, words, place };
@@ -1314,7 +1538,7 @@ function drawSolid(s: Solid): SolidDrawing {
 }
 
 /** A solid on the page, fitted into `room`. */
-function placeSolid(s: Solid, room: Pt): { body: string; size: Pt; alt: string } {
+function placeSolid(s: Solid, room: Pt, print: boolean): { body: string; size: Pt; alt: string } {
   const d = drawSolid(s);
   const xs = [...d.lines.flatMap((l) => [l.a[0], l.b[0]]), ...d.ellipses.flatMap((e) => [e.c[0] - e.rx, e.c[0] + e.rx]), ...[...d.circles, ...d.domes].flatMap((c) => [c.c[0] - c.r, c.c[0] + c.r])];
   const ys = [...d.lines.flatMap((l) => [l.a[1], l.b[1]]), ...d.ellipses.flatMap((e) => [e.c[1] - e.ry, e.c[1] + e.ry]), ...d.circles.flatMap((c) => [c.c[1] - c.r, c.c[1] + c.r]), ...d.domes.flatMap((c) => [c.c[1], c.c[1] + c.r])];
@@ -1323,10 +1547,7 @@ function placeSolid(s: Solid, room: Pt): { body: string; size: Pt; alt: string }
   const scale = Math.min((room[0] - 2 * pad) / (maxX - minX || 1), (room[1] - 2 * pad) / (maxY - minY || 1));
   const at = (p: Pt): Pt => [pad + (p[0] - minX) * scale, pad + (maxY - p[1]) * scale];
   let body = "";
-  for (const c of d.circles) {
-    const p = at(c.c);
-    body += c.r === 0 ? dotSvg(p) : `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="${r1(c.r * scale)}" fill="none" stroke="${INK}" stroke-width="1.8"/>`;
-  }
+  for (const c of d.circles) body += c.r === 0 ? dotSvg(at(c.c)) : circleSvg(at(c.c), c.r * scale);
   for (const c of d.domes) {
     const p = at(c.c);
     const r = c.r * scale;
@@ -1335,23 +1556,29 @@ function placeSolid(s: Solid, room: Pt): { body: string; size: Pt; alt: string }
   for (const e of d.ellipses) {
     const c = at(e.c);
     const [rx, ry] = [e.rx * scale, e.ry * scale];
-    if (e.part === "whole") body += `<ellipse cx="${r1(c[0])}" cy="${r1(c[1])}" rx="${r1(rx)}" ry="${r1(ry)}" fill="none" stroke="${INK}" stroke-width="1.8"/>`;
+    if (e.part === "whole") body += `<ellipse cx="${r1(c[0])}" cy="${r1(c[1])}" rx="${r1(rx)}" ry="${r1(ry)}" class="s"/>`;
     // On the page y is down: the front half is the lower one.
-    else body += pathSvg(`M${xy([c[0] - rx, c[1]])} A${r1(rx)} ${r1(ry)} 0 0 ${e.part === "front" ? 0 : 1} ${xy([c[0] + rx, c[1]])}`, { dashed: e.part === "back" });
+    else body += pathSvg(`M${xy([c[0] - rx, c[1]])} A${r1(rx)} ${r1(ry)} 0 0 ${e.part === "front" ? 0 : 1} ${xy([c[0] + rx, c[1]])}`, e.part === "back" ? "c" : "s");
   }
-  for (const l of d.lines) body += segmentSvg(at(l.a), at(l.b), { dashed: l.dashed });
+  for (const l of d.lines) body += segmentSvg(at(l.a), at(l.b), l.dashed ? "c" : "s");
   for (const r of d.rights) body += rightMark(at(r.at), [r.d1[0], -r.d1[1]], [r.d2[0], -r.d2[1]], 9);
-  for (const l of d.labels) body += labelAt(at(l.at), [l.dir[0], -l.dir[1]], l.text, l.gap ?? 10);
+  for (const l of d.labels) body += labelAt(at(l.at), [l.dir[0], -l.dir[1]], l.text, l.gap ?? 8, "l", print);
   return { body, size: [pad * 2 + (maxX - minX) * scale, pad * 2 + (maxY - minY) * scale], alt: d.alt };
 }
 
+/** How a figure is drawn: for the page (the default), or for paper. */
+export interface GeometryLook {
+  print?: boolean;
+}
+
 /** A figure drawn: its plane figure, then its solids, side by side, under its title. */
-export function geometrySvg(fig: Figure): Drawn {
-  return drawFigure(fig).drawn;
+export function geometrySvg(fig: Figure, look: GeometryLook = {}): Drawn {
+  return drawFigure(fig, { print: look.print }).drawn;
 }
 
 /** A figure drawn, and where its plane figure is on the page (null when it has none). */
 function drawFigure(fig: Figure, view: PlaneView = {}): { drawn: Drawn; place: Place | null } {
+  const print = !!view.print;
   const parts: { body: string; size: Pt }[] = [];
   const alts: string[] = [];
   let place: Place | null = null;
@@ -1365,35 +1592,36 @@ function drawFigure(fig: Figure, view: PlaneView = {}): { drawn: Drawn; place: P
   }
   const each: Pt = fig.solids.length > 1 ? [240, 240] : [320, 280];
   for (const s of fig.solids) {
-    const solid = placeSolid(s, each);
+    const solid = placeSolid(s, each, print);
     parts.push(solid);
     alts.push(solid.alt);
   }
   const top = fig.title ? 30 : 0;
   let x = 0;
-  let body = fig.title ? textSvg([16, 22], fig.title, "start", { weight: 700, size: 14 }) : "";
+  let body = fig.title ? `<text x="20" y="26" class="tt">${esc(fig.title)}</text>` : "";
   for (const p of parts) {
     body += `<g transform="translate(${r1(x)} ${top})">${p.body}</g>`;
     x += p.size[0];
   }
-  const width = Math.round(Math.max(x, fig.title ? fig.title.length * 8 + 32 : 0, 120));
+  const width = Math.round(Math.max(x, fig.title ? fig.title.length * 8 + 40 : 0, 120));
   const height = Math.round(top + Math.max(...parts.map((p) => p.size[1]), 60));
   const alt = `${fig.title ? `${fig.title}: ` : "A figure: "}${alts.filter(Boolean).join(". ")}.`;
   // The plane figure is the first part, under the title.
   if (place) place = { ...place, y0: place.y0 + top };
+  const style = print ? PRINT_STYLE : SCREEN_STYLE;
   const drawn = {
     width,
     height,
     alt,
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#ffffff" rx="10"/>${body}</svg>`,
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${style}<rect width="${width}" height="${height}" rx="10" class="bg"/>${body}</svg>`,
   };
   return { drawn, place };
 }
 
 /** A geometry block drawn, or null when nothing in it can be. */
-export function geometryIn(block: string): Drawn | null {
+export function geometryIn(block: string, look: GeometryLook = {}): Drawn | null {
   const fig = parseGeometry(block);
-  return fig ? geometrySvg(fig) : null;
+  return fig ? geometrySvg(fig, look) : null;
 }
 
 // ——— Moving (GM4) ——————————————————————————————————————————————————————————————————————————
@@ -1549,7 +1777,7 @@ export function geometryToMove(block: string, moves: Map<string, Pt> = new Map()
   const asWritten = parseGeometry(block);
   // Moved only when a point is somewhere else than written: one moved back shows the figure as written.
   const moved = asWritten !== null && [...moves.keys()].some((n) => fig.given.has(n) && !samePoint(fig.points.get(n), asWritten.points.get(n)));
-  const { drawn, place } = drawFigure(fig, { frame, asWritten: moved ? asWritten : null });
+  const { drawn, place } = drawFigure(fig, { frame, asWritten: moved ? asWritten : null, handles: true });
   return { drawing: drawn, movable: place ? movableOf(fig, place) : null };
 }
 
