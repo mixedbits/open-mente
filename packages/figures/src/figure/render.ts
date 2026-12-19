@@ -159,7 +159,8 @@ class PartPainter {
     const part = this.built[index]!;
     const tones = materialTones(part.part.material, this.context.theme.name);
     const pathId = this.pathId(index);
-    const outline = `stroke="${tones.outline}" stroke-width="${n1(this.outlineWidth * 2)}" stroke-linejoin="round"`;
+    const outlineOf = (width: number): string => `stroke="${tones.outline}" stroke-width="${n1(width)}" stroke-linejoin="round"`;
+    const outline = outlineOf(this.outlineWidth * 2);
     if (part.geometry.linear) {
       let streaks = "";
       if (part.geometry.shadow) streaks += `<path d="${part.geometry.shadow}" fill="${tones.deep}" opacity="0.28"/>`;
@@ -170,9 +171,10 @@ class PartPainter {
         detail: streaks,
       };
     }
-    const cutEdge = part.part.cut ? ` stroke-width="${n1(this.outlineWidth * 2.8)}"` : "";
+    // A sectioned face has a heavier edge. The width is written once: an attribute given twice is not XML.
+    const edge = part.part.cut ? outlineOf(this.outlineWidth * 2.8) : outline;
     return {
-      under: `<use href="#${pathId}" fill="none" ${outline}${cutEdge}/>`,
+      under: `<use href="#${pathId}" fill="none" ${edge}/>`,
       fill: `<use href="#${pathId}" fill="${this.fillPaint(part, tones)}"/>${this.textureLayer(part, pathId, tones)}`,
       detail: this.rimLayer(part, index, pathId, tones),
     };

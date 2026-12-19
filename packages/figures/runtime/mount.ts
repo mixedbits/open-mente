@@ -58,6 +58,7 @@ const HOLD = { base: 1100, perLetter: 35, most: 4500 };
 const MOST_STEPS = 40;
 const MOST_ACTIONS = 4000;
 const COLOUR = /^#[0-9a-f]{3,8}$/i;
+const SVG_SPACE = "http://www.w3.org/2000/svg";
 
 function num(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
@@ -88,12 +89,16 @@ function readSteps(timeline: unknown): Step[] {
   });
 }
 
-/** The SVG text as an element, or nothing if it is not an SVG or carries a script or an event handler. */
+/**
+ * The SVG text as an element, or nothing if it is not an SVG or carries a script or an event handler. It is read
+ * as XML, which is what the engine writes: markup only a forgiving HTML reader would accept is refused whole, so
+ * nothing is ever guessed at. A document made by a parser runs no script, whatever is in it.
+ */
 function parseSvg(text: string): SVGSVGElement | undefined {
-  // Read the way a page reads an SVG set into it, which forgives what an XML reader would refuse. A document made
-  // by a parser runs no script, whatever is in it.
-  const root = new DOMParser().parseFromString(text, "text/html").body.firstElementChild;
-  if (root === null || root.localName !== "svg") return undefined;
+  const parsed = new DOMParser().parseFromString(text, "image/svg+xml");
+  const root = parsed.documentElement;
+  if (root.localName !== "svg" || root.namespaceURI !== SVG_SPACE) return undefined;
+  if (parsed.getElementsByTagName("parsererror").length > 0) return undefined;
   for (const element of [root, ...root.querySelectorAll("*")]) {
     if (element.localName === "script" || element.localName === "foreignObject") return undefined;
     for (const attribute of element.attributes) {
