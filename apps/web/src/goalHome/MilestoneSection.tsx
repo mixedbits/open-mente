@@ -52,8 +52,8 @@ interface Props extends CheckpointProps {
   rows: RowTools;
 }
 
-/** The milestone's report cards (GI6): the current one, and one from before a roadmap change undid its pass. */
-function ReportCardLinks({ slug, cards }: { slug: string; cards: readonly StoredReportCard[] }) {
+/** The milestone's report cards (GI6): the current one, and one from before a roadmap change undid its pass. `onPractice`: a concept's practice, for one that was slipping. */
+function ReportCardLinks({ slug, cards, onPractice }: { slug: string; cards: readonly StoredReportCard[]; onPractice: (conceptId: string) => void }) {
   const [open, setOpen] = useState<StoredReportCard | null>(null);
   if (!cards.length) return null;
   const current = cards.find((c) => c.current);
@@ -62,7 +62,17 @@ function ReportCardLinks({ slug, cards }: { slug: string; cards: readonly Stored
     <span className="report-card-links">
       {current && <button type="button" className="btn ghost small" onClick={() => setOpen(current)}>Report card</button>}
       {!current && earlier && <button type="button" className="link" onClick={() => setOpen(earlier)}>Report card from before the roadmap changed</button>}
-      {open && <ReportCardDialog slug={slug} stored={open} onClose={() => setOpen(null)} />}
+      {open && (
+        <ReportCardDialog
+          slug={slug}
+          stored={open}
+          onClose={() => setOpen(null)}
+          onReview={(conceptId) => {
+            setOpen(null);
+            onPractice(conceptId);
+          }}
+        />
+      )}
     </span>
   );
 }
@@ -87,7 +97,7 @@ export function MilestoneSection({ g, gi, order, rows, summary, assessments, onA
           <p className="checkpoint"><strong>Checkpoint:</strong> {g.checkpoint}</p>
           <span className="row-end">
             <CheckpointStatus g={g} summary={summary} assessments={assessments} onAssessment={onAssessment} {...(queue ? { queue } : {})} />
-            <ReportCardLinks slug={summary.goal.slug} cards={cards} />
+            <ReportCardLinks slug={summary.goal.slug} cards={cards} onPractice={rows.onPractice} />
           </span>
         </div>
       )}
