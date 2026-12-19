@@ -90,21 +90,33 @@ export const UNKNOWN_START =
 export const REFRESHER =
   "This is a refresher: the learner has studied this before and wants it back, not taught from scratch. Plan review-sized concepts (1–4 hours each) that go straight to the core ideas, with no section of foundations to start, and end with practice in the style of the course's or exam's questions. Say in assumptions that you assumed earlier study.";
 
-/** Words that ask for a refresher; a peer, literature or code review is something else. */
-const REFRESHER_WORDS = /\b(?:refresher|refresh(?:ing)? (?:my|on)|(?<!(?:peer|literature|code|systematic|book|film|performance) )review(?:ing)?|brush(?:ing)? up|revisit(?:ing)?|recap|re-?learn(?:ing)?|go(?:ing)? back over)\b/i;
+/** Words that ask for a refresher. */
+const REFRESHER_WORDS = /\b(?:refresh(?:er|ing)?|brush(?:ing)? up|revisit(?:ing)?|recap|re-?learn(?:ing)?|go(?:ing)? back over)\b/i;
+/**
+ * "Review" asks for one only as a request: at the start ("Review calculus before my exam"), a quick review, a review
+ * course, or a review for an exam. To learn to review contracts, a peer review, a design review or the Review of
+ * Economic Studies is something else.
+ */
+const REVIEW_REQUEST = /(?:^|[.!?]\s+)review(?:ing)?\b|\bquick review\b|\breview (?:course|class|session)s?\b|\breview(?:ing)? for (?:my|the|an?) (?:exam|test|final|midterm|course|class)\b/im;
 
 /** Whether the learner asks for a refresher: their words say so, and they didn't say they are new to it. */
 export function isRefresher(goal: Pick<Goal, "statement" | "why" | "targetNote" | "selfEstimate" | "selfEstimateNote">): boolean {
   if (goal.selfEstimate === "new") return false;
-  return REFRESHER_WORDS.test([goal.statement, goal.why, goal.targetNote, goal.selfEstimateNote].filter(Boolean).join("\n"));
+  const words = [goal.statement, goal.why, goal.targetNote, goal.selfEstimateNote].filter(Boolean).join("\n");
+  return REFRESHER_WORDS.test(words) || REVIEW_REQUEST.test(words);
 }
 
-/** Lines that read as a list of units: bullets, numbers, or "Unit 3", "Week 2", "Chapter 1"… */
-const UNIT_LINE = /^\s*(?:[-*•–]\s|\d+[.):]\s|[a-z][.)]\s|(?:unit|week|chapter|module|lecture|part|topic|session|section)\s*\d+)/i;
+/** A line longer than this is a sentence of prose, not the name of a unit. */
+const UNIT_CHARS = 80;
 
-/** Whether a syllabus lists its units; a course description doesn't, and its units would have to be invented. */
+/**
+ * Whether a syllabus lists its units: three lines or more short enough to name one, however they are marked
+ * ("Unit 3", "1.1", "IV.", a table's row, a date). A course description is sentences, and its units would have to
+ * be invented.
+ */
 export function listsUnits(text: string): boolean {
-  return text.split("\n").filter((l) => UNIT_LINE.test(l)).length >= 3;
+  const short = text.split("\n").map((l) => l.trim()).filter((l) => l.length >= 2 && l.length <= UNIT_CHARS);
+  return short.length >= 3;
 }
 
 /** Said of a syllabus that is a course description (PO2). */
@@ -148,7 +160,7 @@ export function plannerUserPrompt(opts: {
   /** Topics of the roadmap being replaced that a goal of the learner's covers (D96): kept, by name, if the new roadmap still needs them. */
   covered?: readonly { title: string; goal: string }[] | null;
 }): string {
-  const { goal, profile, sources } = opts;
+  const { goal, sources } = opts;
   const lines = [
     `Goal: ${goal.statement}`,
     `Kind: ${goal.kind}`,

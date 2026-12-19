@@ -35,7 +35,11 @@ describe("rules that fit the goal (PO2)", () => {
   it("knows a refresher by the learner's words", () => {
     const asks = (statement: string, extra: Partial<Goal> = {}) => isRefresher({ ...BASE, why: null, statement, ...extra });
     for (const s of ["Brush up on organic chemistry", "Review calculus before my exam", "Revisit linear algebra", "I need to relearn statistics", "Refreshing my Spanish"]) expect(asks(s)).toBe(true);
-    for (const s of ["Learn biochemistry", "Write a literature review", "Pass peer review for my paper", "Learn code review practices"]) expect(asks(s)).toBe(false);
+    for (const s of ["Refresh calculus", "A quick review of statistics", "Take a review course in chemistry", "Prepare by reviewing for my exam in physics"]) expect(asks(s)).toBe(true);
+    for (const s of [
+      "Learn biochemistry", "Write a literature review", "Pass peer review for my paper", "Pass peer-review for my paper", "Learn code review practices", "Learn how to do a code-review",
+      "Learn to review contracts as a paralegal", "Be able to review ML papers", "Pass a design review", "Get ready for my annual review at work", "Publish in the Review of Economic Studies",
+    ]) expect(asks(s)).toBe(false);
     // Said to be new to it: not a refresher, whatever the words.
     expect(asks("Review calculus", { selfEstimate: "new" })).toBe(false);
   });
@@ -51,6 +55,9 @@ describe("rules that fit the goal (PO2)", () => {
     expect(listsUnits(UNITS)).toBe(true);
     expect(listsUnits("1. Proteins\n2. Enzymes\n3. Metabolism")).toBe(true);
     expect(listsUnits("- Proteins\n- Enzymes\n- Metabolism")).toBe(true);
+    for (const list of ["I. Proteins\nII. Enzymes\nIII. Metabolism", "1 Introduction\n2 Proteins\n3 Enzymes", "1.1 Proteins\n1.2 Enzymes\n2.1 Glycolysis", "| 1 | Proteins |\n| 2 | Enzymes |\n| 3 | Lipids |", "Sept 5  Proteins (Ch 1)\nSept 12  Enzymes (Ch 2)\nSept 19  Lipids (Ch 3)", "Proteins\nEnzymes\nMetabolism"]) {
+      expect(listsUnits(list)).toBe(true);
+    }
     expect(listsUnits(DESCRIPTION)).toBe(false);
     expect(promptFor({}, UNITS)).not.toContain(COURSE_DESCRIPTION);
     expect(promptFor({}, null)).not.toContain(COURSE_DESCRIPTION);
