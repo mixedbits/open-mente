@@ -7,8 +7,11 @@ import type { Box, Pt } from "../svg.ts";
 import { esc, n } from "../svg.ts";
 import { measure, type Weight } from "../text.ts";
 
-/** `plain` text is in the theme's own ink, and may change to stay readable over a dark or a pale solid. */
-export type LabelStyle = { size: number; weight: Weight; fill: string; italic?: boolean; plain?: boolean };
+/**
+ * `plain` text is in the theme's own ink, and may change to stay readable over a dark or a pale solid; coloured text
+ * keeps its colour, in the brighter `onDark` over a dark solid.
+ */
+export type LabelStyle = { size: number; weight: Weight; fill: string; italic?: boolean; plain?: boolean; onDark?: string };
 
 export type LabelRequest = {
   text: string;
@@ -117,9 +120,9 @@ function luminance(hex: string): number {
 }
 
 /**
- * A placed label as text with a halo, so it reads over a line. On the bare page the halo is the page's colour; on
- * a solid it is the solid's, so the letters sit on the face instead of on a sticker, and plain text turns pale on
- * a dark solid or dark on a pale one.
+ * A placed label as text. On the bare page it has a halo of the page's colour, so it reads over a line. On a solid
+ * it has none, so the letters sit on the face instead of on a sticker, and plain text turns pale on a dark solid
+ * or dark on a pale one.
  */
 export function drawLabel(label: PlacedLabel, page: string, ink: { dark: string; pale: string }): string {
   const { box, request } = label;
@@ -128,11 +131,14 @@ export function drawLabel(label: PlacedLabel, page: string, ink: { dark: string;
   const italic = style.italic ? ` font-style="italic"` : "";
   const x = box.x + box.w / 2;
   const baseline = box.y + box.h / 2 + style.size * 0.35;
-  const halo = label.under ?? page;
   let fill = style.fill;
-  if (style.plain && label.under !== undefined) fill = luminance(label.under) < 0.42 ? ink.pale : ink.dark;
-  return (
-    `<text x="${n(x)}" y="${n(baseline)}" font-size="${n(style.size)}"${weight}${italic} text-anchor="middle" ` +
-    `stroke="${halo}" stroke-width="3" stroke-opacity="0.8" stroke-linejoin="round" paint-order="stroke" fill="${fill}">${esc(request.text)}</text>`
-  );
+  let halo = ` stroke="${page}" stroke-width="3" stroke-opacity="0.8" stroke-linejoin="round" paint-order="stroke"`;
+  if (label.under !== undefined) {
+    // Set straight on the face, as a textbook prints a letter on a solid.
+    halo = "";
+    const dark = luminance(label.under) < 0.42;
+    if (style.plain) fill = dark ? ink.pale : ink.dark;
+    else if (dark && style.onDark !== undefined) fill = style.onDark;
+  }
+  return `<text x="${n(x)}" y="${n(baseline)}" font-size="${n(style.size)}"${weight}${italic} text-anchor="middle"${halo} fill="${fill}">${esc(request.text)}</text>`;
 }

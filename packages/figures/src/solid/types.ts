@@ -129,6 +129,8 @@ export type Scene3 = {
   centre: Vec3;
   size: number;
   ground: number;
+  /** The radius of the ball about `centre` that everything stays inside however the scene is turned. */
+  radius: number;
   /** Front, top and side views beside the picture, as a drawing office lays them out. */
   threeViews: boolean;
   /** The index of the solid whose net is drawn beside the picture. */

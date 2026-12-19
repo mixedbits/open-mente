@@ -12,7 +12,7 @@ import { drawBall, drawPoly, drawRound, drawSheet, hoopBasis, type Layers, type 
 import { drawLabel, type LabelRequest, type LabelStyle, placeLabels, type Stroke } from "./labels.ts";
 import { hiddenAt, hides, runsOf } from "./occlude.ts";
 import { paintOrder } from "./order.ts";
-import { lightOf, litColour } from "./shade.ts";
+import { lightOf, litColour, mixHex } from "./shade.ts";
 import type { Dimension, Scene3, Solid } from "./types.ts";
 import { add, along, dot, mix3, norm, project, scale, sub, unit, vec, type Vec3, type View, X_AXIS, Y_AXIS, Z_AXIS } from "./vec.ts";
 
@@ -140,7 +140,8 @@ function shadowPoints(solid: Solid): Vec3[] {
 }
 
 function drawShadows(scene: Scene3, view: View, theme: Theme, light: Vec3, defs: Defs, extent: Extent): string {
-  if (light.z < 0.25) return "";
+  // Seen from below, the ground is between the camera and the solids: there is no shadow to see on it.
+  if (light.z < 0.25 || view.camera.toward.z < 0.05) return "";
   let shapes = "";
   for (const solid of scene.solids) {
     if (solid.look === "ghost" || solid.body.kind === "sheet") continue;
@@ -302,7 +303,7 @@ function drawArrows(context: MarkContext): void {
     if (!drawn) continue;
     // Beside the shaft, past its middle, on the side away from the rest of the scene.
     const at = { x: drawn.tail.x + (drawn.tip.x - drawn.tail.x) * 0.62, y: drawn.tail.y + (drawn.tip.y - drawn.tail.y) * 0.62 };
-    ask(context, arrow.label, at, outwardOf(drawn.tail, drawn.tip, middle), 5, { size: TEXT.vector, weight: 600, fill: ink, plain: colours === undefined });
+    ask(context, arrow.label, at, outwardOf(drawn.tail, drawn.tip, middle), 5, { size: TEXT.vector, weight: 600, fill: ink, plain: colours === undefined, onDark: mixHex(colour, "#ffffff", 0.55) });
   }
 }
 
@@ -615,7 +616,7 @@ function layerSpots(scene: Scene3, solid: Solid, spots: readonly LayerSpot[], vi
 
 export function drawView(scene: Scene3, view: View, theme: Theme, defs: Defs, options: ViewOptions): DrawnView {
   const light = lightOf(view.camera);
-  const pen: Pen = { view, light, defs, hidden: options.hidden || scene.hidden };
+  const pen: Pen = { view, light, defs, hidden: options.hidden || scene.hidden, edges: [] };
   const extent = new Extent();
   for (const solid of scene.solids) solidExtent(solid, view, extent);
 
@@ -704,7 +705,7 @@ export function drawView(scene: Scene3, view: View, theme: Theme, defs: Defs, op
     if (solid === undefined) return undefined;
     return litColour(tonesFor(solid.material, theme), 0.66);
   };
-  const placed = placeLabels(marks.requests, marks.strokes, colourUnder);
+  const placed = placeLabels(marks.requests, [...marks.strokes, ...pen.edges], colourUnder);
   if (options.callouts) {
     const box = extent.toBox();
     const coverBetween = (from: Pt, toX: number): number => {

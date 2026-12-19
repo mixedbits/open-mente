@@ -828,6 +828,26 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
     reach(add(axes.origin, vec(axes.length, axes.length, axes.length)));
   }
   const size = Math.max(norm(sub(high, low)), 1e-6);
+  const centre = scale(add(low, high), 0.5);
+  let radius = 0;
+  const within = (p: Vec3, margin: number): void => {
+    radius = Math.max(radius, norm(sub(p, centre)) + margin);
+  };
+  for (const solid of solids) {
+    if (solid.body.kind === "ball") within(solid.body.centre, solid.body.layers[0]!.r);
+    else within(scale(add(solid.low, solid.high), 0.5), norm(sub(solid.high, solid.low)) / 2);
+  }
+  for (const arrow of arrows) {
+    within(arrow.from, 0);
+    within(arrow.to, 0);
+  }
+  for (const segment of segments) {
+    within(segment.from, 0);
+    within(segment.to, 0);
+  }
+  for (const dot of dots) within(dot.at, 0);
+  if (axes) for (const end of [X_AXIS, Y_AXIS, Z_AXIS]) within(along(axes.origin, end, axes.length), 0);
+  radius = Math.max(radius, size * 1e-3);
 
   const scene: Scene3 = {
     type: "solid",
@@ -841,9 +861,10 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
     view,
     camera,
     hidden: raw["hidden"] === true,
-    centre: scale(add(low, high), 0.5),
+    centre,
     size,
     ground,
+    radius,
     threeViews: raw["views"] === true || wordOf(raw["views"]) === "three",
   };
   if (axes) scene.axes = axes;

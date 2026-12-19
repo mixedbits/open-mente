@@ -19,6 +19,8 @@ export type Pen = {
   defs: Defs;
   /** Whether edges on the far side of an opaque solid are drawn, dashed. */
   hidden: boolean;
+  /** The straight edges drawn so far, as they lie on the page: a label set in the picture keeps off them. */
+  edges: { a: Pt; b: Pt }[];
 };
 
 /** What one solid adds to the picture: `back` lies behind whatever is inside it, `front` over it. */
@@ -117,6 +119,7 @@ export function drawPoly(body: PolyBody, tones: Tones, look: Look, pen: Pen): La
     if (left && right) inner += segment;
     else if (left || right) crisp += segment;
     else hidden += segment;
+    if (left || right) pen.edges.push({ a, b });
   }
   if (body.convex) {
     if (inner !== "") front += `<path d="${inner}" fill="none" stroke="${tones.outline}" stroke-width="${INNER_EDGE}"/>`;
@@ -445,17 +448,79 @@ function drawPlainBall(body: BallBody, tones: Tones, look: Look, key: string, pe
   return { back: "", front: group(disc + shine) };
 }
 
-/** Points along an arc of a unit circle from direction `from` to direction `to`, a quarter turn apart. */
-function quarterArc(from: Vec3, to: Vec3, steps: number): Vec3[] {
+/**
+ * Points along an arc of a unit circle from direction `from` to direction `to`, a quarter turn apart; `before` and
+ * `after` carry it on that much (in radians) past either end.
+ */
+function quarterArc(from: Vec3, to: Vec3, steps: number, before: number = 0, after: number = 0): Vec3[] {
   const points: Vec3[] = [];
+  const start = -before;
+  const end = Math.PI / 2 + after;
   for (let i = 0; i <= steps; i++) {
-    const angle = (i / steps) * (Math.PI / 2);
+    const angle = start + ((end - start) * i) / steps;
     points.push(along(scale(from, Math.cos(angle)), to, Math.sin(angle)));
   }
   return points;
 }
 
+/** How far a quarter of a flat face reaches under the quarter beside it, so no hairline shows where they join. */
+const TUCK = 0.02;
+
 const ARC_STEPS = 18;
+
+/** The edge that follows a point of a patch's outline: one of the cell's three planes (0, 1, 2), or the ball's outline. */
+const LIMB = -1;
+type PatchPoint = { direction: Vec3; edge: number };
+
+/** The most of a turn between two points set along the ball's outline. */
+const LIMB_PIECE = 0.07;
+
+/** Where the arc from `a` (turned to the camera) to `b` (turned away), or the other way, passes over the outline. */
+function crossing(a: Vec3, b: Vec3, toward: Vec3): Vec3 {
+  const liftA = Math.abs(dot(a, toward));
+  const liftB = Math.abs(dot(b, toward));
+  const between = unit(along(scale(a, liftB), b, liftA));
+  return unit(sub(between, scale(toward, dot(between, toward))));
+}
+
+/**
+ * The part of a cell's round face that is turned to the camera, as directions from the centre round its outline.
+ * The face is a triangle on the ball between the cell's three planes; where it passes over the ball's outline it is
+ * closed along that outline, which it leaves and rejoins at most once.
+ */
+function facingPatch(signed: readonly Vec3[], toward: Vec3): PatchPoint[] {
+  const samples: { direction: Vec3; edge: number; facing: boolean }[] = [];
+  for (let axis = 0; axis < 3; axis++) {
+    // The arc opposite `axis` lies in the plane of the other two.
+    const arc = quarterArc(signed[(axis + 1) % 3]!, signed[(axis + 2) % 3]!, ARC_STEPS);
+    for (let i = 0; i < ARC_STEPS; i++) samples.push({ direction: arc[i]!, edge: axis, facing: dot(arc[i]!, toward) >= 0 });
+  }
+  const start = samples.findIndex((sample) => sample.facing);
+  if (start < 0) return [];
+  const patch: PatchPoint[] = [];
+  let left: Vec3 | undefined;
+  for (let k = 0; k < samples.length; k++) {
+    const here = samples[(start + k) % samples.length]!;
+    const next = samples[(start + k + 1) % samples.length]!;
+    if (here.facing) patch.push({ direction: here.direction, edge: here.edge });
+    if (here.facing && !next.facing) {
+      left = crossing(here.direction, next.direction, toward);
+      patch.push({ direction: left, edge: LIMB });
+    } else if (!here.facing && next.facing && left !== undefined) {
+      const back = crossing(next.direction, here.direction, toward);
+      // Round the outline from where the face left it to where it comes back, the short way.
+      const angle = Math.acos(Math.max(-1, Math.min(1, dot(left, back))));
+      const pieces = Math.ceil(angle / LIMB_PIECE);
+      for (let piece = 1; piece < pieces; piece++) {
+        const t = piece / pieces;
+        patch.push({ direction: unit(along(scale(left, Math.sin((1 - t) * angle)), back, Math.sin(t * angle))), edge: LIMB });
+      }
+      patch.push({ direction: back, edge: here.edge });
+      left = undefined;
+    }
+  }
+  return patch;
+}
 
 /** The radius of the outermost shell present in `cell`, and which shell it is; `-1` when the cell is empty. */
 function outerLayer(layers: readonly BallLayer[], cell: number): number {
@@ -534,20 +599,39 @@ export function drawCellBall(body: BallBody, tonesOf: (layer: number) => Tones, 
       const outward = scale(signed[axis]!, -1);
       const squareness = dot(outward, toward);
       if (squareness <= 1e-6) continue;
-      const u = signed[(axis + 1) % 3]!;
-      const w = signed[(axis + 2) % 3]!;
+      const uAxis = (axis + 1) % 3;
+      const wAxis = (axis + 2) % 3;
+      const u = signed[uAxis]!;
+      const w = signed[wAxis]!;
       const arc = quarterArc(u, w, ARC_STEPS);
+      // A straight side of this quarter is an edge only where the flat face ends there: where the cell on its
+      // other side has no face in this plane to carry it on (a half cut is one flat disc, not four quarters).
+      const carriesOn = (across: number): boolean => {
+        const beside = cell ^ (1 << across);
+        return radiusIn(layers, beside) === radius && radiusIn(layers, beside ^ (1 << axis)) === neighbourRadius;
+      };
+      const sides: Vec3[] = [];
+      if (!carriesOn(wAxis)) sides.push(u);
+      if (!carriesOn(uAxis)) sides.push(w);
+      const filled = quarterArc(u, w, ARC_STEPS, carriesOn(wAxis) ? TUCK : 0, carriesOn(uAxis) ? TUCK : 0);
+      const corner = project(view, body.centre);
       for (let layer = outer; layer < layers.length; layer++) {
         const r = layers[layer]!.r;
         if (r <= neighbourRadius) break;
         const tones = tonesOf(layer);
-        const corner = project(view, body.centre);
         const rim = arc.map((direction) => project(view, along(body.centre, direction, r)));
         // The inside of something cut open is lit evenly and a little paler than its skin; a dome's flat face is
         // a face like any other.
         const level = body.dome ? brightness(outward, light) : 0.62 + 0.22 * Math.max(0, dot(outward, light));
-        const d = `${pathOf([corner, ...rim], true)}`;
-        front += `<path d="${d}" fill="${litColour(tones, level)}"${fillOpacity} stroke="${tones.outline}" stroke-width="${INNER_EDGE}"/>`;
+        const fill = litColour(tones, level);
+        const area = filled.map((direction) => project(view, along(body.centre, direction, r)));
+        front += `<path d="${pathOf([corner, ...area], true)}" fill="${fill}"${fillOpacity}/>`;
+        let edges = pathOf(rim, false);
+        for (const side of sides) {
+          const end = project(view, along(body.centre, side, r));
+          edges += `M${n1(corner.x)} ${n1(corner.y)}L${n1(end.x)} ${n1(end.y)}`;
+        }
+        front += `<path d="${edges}" fill="none" stroke="${tones.outline}" stroke-width="${INNER_EDGE}"/>`;
         const inner = Math.max(layers[layer + 1]?.r ?? 0, neighbourRadius);
         for (const turn of [0.5, 0.28, 0.72]) {
           const angle = turn * (Math.PI / 2);
@@ -557,62 +641,29 @@ export function drawCellBall(body: BallBody, tonesOf: (layer: number) => Tones, 
       }
     }
 
-    // The round face: its three edges, with every point turned from the camera moved to the ball's outline.
-    const boundary: { p: Pt; facing: boolean; arc: number }[] = [];
-    let anyFacing = false;
-    const seenAt = (direction: Vec3): Pt => project(view, along(body.centre, direction, radius));
-    for (let axis = 0; axis < 3; axis++) {
-      // The arc opposite `axis` lies in the plane of the other two.
-      const from = signed[(axis + 1) % 3]!;
-      const to = signed[(axis + 2) % 3]!;
-      const arc = quarterArc(from, to, ARC_STEPS);
-      for (let i = 0; i < ARC_STEPS; i++) {
-        const direction = arc[i]!;
-        const lift = dot(direction, toward);
-        const facing = lift >= 0;
-        anyFacing = anyFacing || facing;
-        const seen = facing ? direction : unit(sub(direction, scale(toward, lift)));
-        boundary.push({ p: seenAt(seen), facing, arc: axis });
-        // Where the arc passes over the ball's outline between this point and the next, the exact place it does
-        // is added, so the corner there is sharp and on the outline.
-        const nextLift = dot(arc[i + 1]!, toward);
-        if (lift * nextLift < 0) {
-          const liftFrom = dot(from, toward);
-          const liftTo = dot(to, toward);
-          const angle = Math.atan2(-liftFrom, liftTo);
-          const turn = angle < 0 ? angle + Math.PI : angle;
-          const crossing = along(scale(from, Math.cos(turn)), to, Math.sin(turn));
-          boundary.push({ p: seenAt(unit(crossing)), facing: true, arc: axis });
-        }
-      }
-    }
-    if (!anyFacing) continue;
+    // The round face: the part of it turned to the camera.
+    const patch = facingPatch(signed, toward);
+    if (patch.length < 3) continue;
+    const corners = patch.map((entry) => project(view, along(body.centre, entry.direction, radius)));
     const paint = paintOf(outer);
-    front += `<path d="${pathOf(boundary.map((entry) => entry.p), true)}" fill="${paint}"${fillOpacity} stroke="${paint}" stroke-width="0.7"/>`;
-    if (outer === layers.length - 1 || layers[outer]!.r > (layers[outer + 1]?.r ?? 0)) {
-      const diagonal = unit(along(along(signed[0]!, signed[1]!, 1), signed[2]!, 1));
-      if (dot(diagonal, toward) > 0.2) spots.push({ layer: outer, at: along(body.centre, diagonal, radius), weight: dot(diagonal, toward) - 0.45 });
-    }
+    front += `<path d="${pathOf(corners, true)}" fill="${paint}"${fillOpacity} stroke="${paint}" stroke-width="0.7"/>`;
+    const diagonal = unit(along(along(signed[0]!, signed[1]!, 1), signed[2]!, 1));
+    if (dot(diagonal, toward) > 0.2) spots.push({ layer: outer, at: along(body.centre, diagonal, radius), weight: dot(diagonal, toward) - 0.45 });
 
-    // Its outline: the ball's own edge, and each edge where the neighbour does not carry the round face on.
+    // Its outline: each edge where the neighbour does not carry the round face on, and, for a shell smaller
+    // than the ball, its own edge against the sky (the ball's own is drawn once, as a circle, at the end).
     let stroke = "";
     let drawing = false;
-    const total = boundary.length;
-    for (let i = 0; i <= total; i++) {
-      const here = boundary[i % total]!;
-      const next = boundary[(i + 1) % total]!;
-      const neighbour = cell ^ (1 << here.arc);
-      const crease = radiusIn(layers, neighbour) !== radius;
-      // The outline of the outermost shell is drawn once for the whole ball; a smaller shell's is its own.
-      const onOutline = radius !== fullRadius && (!here.facing || !next.facing);
-      const wanted = i < total && (onOutline || crease);
-      if (wanted) {
-        stroke += `${drawing ? "L" : "M"}${n1(here.p.x)} ${n1(here.p.y)}`;
-        drawing = true;
-      } else if (drawing) {
-        stroke += `L${n1(here.p.x)} ${n1(here.p.y)}`;
-        drawing = false;
+    for (let i = 0; i <= patch.length; i++) {
+      const here = patch[i % patch.length]!;
+      const p = corners[i % patch.length]!;
+      let wanted = false;
+      if (i < patch.length) {
+        if (here.edge === LIMB) wanted = radius !== fullRadius;
+        else wanted = radiusIn(layers, cell ^ (1 << here.edge)) !== radius;
       }
+      if (wanted || drawing) stroke += `${drawing ? "L" : "M"}${n1(p.x)} ${n1(p.y)}`;
+      drawing = wanted;
     }
     if (stroke !== "") front += `<path d="${stroke}" fill="none" stroke="${tonesOf(outer).outline}" stroke-width="${EDGE}"/>`;
   }

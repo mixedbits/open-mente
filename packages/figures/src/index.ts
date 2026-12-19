@@ -15,6 +15,8 @@ import { READABLE, type Theme, themeOf, TYPE } from "./theme.ts";
  */
 export { FIGURES_BRIEF, FIGURES_HELP } from "./help.ts";
 export { LIMITS } from "./limits.ts";
+export { mountSolid } from "./solid/mount.ts";
+export type { Mounted, MountOptions, TurnHost } from "./solid/mount.ts";
 export { parseSpec } from "./spec.ts";
 export type { FigureSpec } from "./spec.ts";
 export { DARK, LIGHT } from "./theme.ts";

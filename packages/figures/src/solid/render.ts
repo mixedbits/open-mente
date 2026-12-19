@@ -30,6 +30,8 @@ const CAPTION_GAP = 16;
 const PANEL_GAP = 36;
 /** The tallest a row of flat views is drawn. */
 const FLAT_ROW = 215;
+/** Room kept round a scene that is being turned, for the labels and dimension lines that stand outside it. */
+const TURN_MARGIN = 26;
 
 function clamp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, value));
@@ -204,10 +206,10 @@ function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, 
   const room = Math.max(120, inner - leftWidth - rightWidth);
   let fitted: { view: View; drawn: DrawnView };
   if (stable) {
-    // Sized to the ball the whole scene turns inside, with room for the labels set in the picture.
+    // Sized to the ball the whole scene turns inside, with a margin for the labels set in the picture.
     const side = Math.min(room, MAX_PICTURE_HEIGHT);
-    const view = unitView(camera, (side * 0.8) / scene.size);
     const half = side / 2;
+    const view = unitView(camera, Math.max(half - TURN_MARGIN, half * 0.6) / scene.radius);
     const centre = { x: view.scale * dot(scene.centre, camera.right), y: -view.scale * dot(scene.centre, camera.up) };
     const box = { x: centre.x - half, y: centre.y - half, w: side, h: side };
     fitted = { view, drawn: { svg: "", box, spots: [], labelBoxes: [] } };
