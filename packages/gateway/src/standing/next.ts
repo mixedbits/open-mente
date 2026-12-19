@@ -1,7 +1,7 @@
 import { StateError, type Goal, type Store, type TargetLevel } from "../state/store.ts";
-import { level, fieldText } from "./text.ts";
+import { level, levelsHeld } from "./text.ts";
 import { ladder, ladderStart } from "./ladders.ts";
-import { entriesToMeet, entryMastered, standingView, unmetUpTo, type SubfieldView } from "./view.ts";
+import { entriesToMeet, entryMastered, standingView, unmetUpTo, type FieldView, type SubfieldView } from "./view.ts";
 import { atLeastProficient } from "../state/mastery.ts";
 
 /**
@@ -86,21 +86,18 @@ export function createNextRungGoal(store: Store, subfieldId: string, now: Date =
 /**
  * What the planner is told about this learner (computed, not self-reported): standing per field and
  * the syllabus entries already proven, so a roadmap starts from them. Null when there's nothing yet.
+ * `fields`: the goal's fields (PO1); when some are given, only those are told. A field's subfields with
+ * no level aren't named: "no level yet in" nineteen subjects tells the planner nothing.
  */
-export function plannerKnown(store: Store, forGoal?: Goal, now: Date = new Date()): string | null {
+export function plannerKnown(store: Store, forGoal?: Goal, now: Date = new Date(), fields: readonly string[] = []): string | null {
   const view = standingView(store, now, forGoal?.learnerId);
   const lines: string[] = [];
   for (const f of view) {
-    // Proven through other goals: rebuilding a roadmap mustn't be told to skip what that same goal taught.
-    // The most advanced entries of each subfield (up to 8), so no subfield crowds out another.
-    const proven = f.subfields.flatMap((s) =>
-      (s.rungs ?? [])
-        .flatMap((r) => r.entries.filter((e) => entryMastered(e.concepts.filter((c) => c.goalSlug !== forGoal?.slug))).map((e) => `${s.name}: ${e.text}`))
-        .slice(-8),
-    );
+    if (fields.length && !fields.includes(f.field)) continue;
+    const proven = provenIn(f, forGoal);
     if (!proven.length) continue;
-    const t = fieldText(f);
-    lines.push(`${f.field} — ${t ? t.summary : ""}`.trim(), ...proven.map((p) => `  - ${p}`));
+    const held = levelsHeld(f);
+    lines.push(held ? `${f.field} — ${held}` : f.field, ...proven.map((p) => `  - ${p}`));
   }
   if (!lines.length) return null;
   return [
@@ -108,6 +105,23 @@ export function plannerKnown(store: Store, forGoal?: Goal, now: Date = new Date(
     ...lines,
     "Don't plan concepts that only re-teach these: start from them, and use them as prerequisites the learner already has. In \"assumptions\", name the proven areas this roadmap builds on.",
   ].join("\n");
+}
+
+/**
+ * The syllabus entries of a field proven through other goals: rebuilding a roadmap mustn't be told to skip what that
+ * same goal taught. The most advanced entries of each subfield (up to 8), so no subfield crowds out another.
+ */
+function provenIn(f: FieldView, forGoal: Goal | undefined): string[] {
+  return f.subfields.flatMap((s) =>
+    (s.rungs ?? [])
+      .flatMap((r) => r.entries.filter((e) => entryMastered(e.concepts.filter((c) => c.goalSlug !== forGoal?.slug))).map((e) => `${s.name}: ${e.text}`))
+      .slice(-8),
+  );
+}
+
+/** The fields where the learner has proven work the planner could be told of, for this goal (PO3). */
+export function fieldsWithProven(store: Store, forGoal: Goal, now: Date = new Date()): string[] {
+  return standingView(store, now, forGoal.learnerId).filter((f) => provenIn(f, forGoal).length).map((f) => f.field);
 }
 
 /**

@@ -69,6 +69,8 @@ export type PromptToEdit =
       user: PromptPiece[];
       /** Its length in tokens, about. */
       tokens: number;
+      /** What it leaves out as not about the goal, in words (PO3): a fresh roadmap's only. */
+      leftOut?: string[];
       /** Whose profile it is made from (null: the learner has no name, "your"). */
       learnerName: string | null;
       /** Why **Edit…** isn't offered (a check, a worksheet over several concepts), or null (PX4). */

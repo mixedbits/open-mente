@@ -433,7 +433,7 @@ describe("OpenAI, Gemini and OpenRouter (PF2)", () => {
       throw new Error("offline");
     });
     await useModels("openai/gpt-6.3-astra");
-    const scan = store.createGoal({ kind: "course", statement: "Scanned", weeklyHours: 4, targetLevel: "working", mode: "relaxed", language: "en" });
+    const scan = store.createGoal({ kind: "course", statement: "Scanned linear algebra notes", weeklyHours: 4, targetLevel: "working", mode: "relaxed", language: "en" });
     await keepPdf(scan, { sendTo: "openai" });
     const end = await planBuilder({ store, streamer: createStreamer(), home, openrouterPrices: models })(scan, null, new AbortController().signal, () => {});
     expect(end).toMatchObject({ type: "error", message: expect.stringMatching(/couldn't be checked/) });
@@ -447,7 +447,7 @@ describe("OpenAI, Gemini and OpenRouter (PF2)", () => {
     answers = [400];
     await build(await goalFor(provider));
     expect(asked.map(hasFile)).toEqual([true, false]);
-    const scan = store.createGoal({ kind: "course", statement: "Scanned", weeklyHours: 4, targetLevel: "working", mode: "relaxed", language: "en" });
+    const scan = store.createGoal({ kind: "course", statement: "Scanned linear algebra notes", weeklyHours: 4, targetLevel: "working", mode: "relaxed", language: "en" });
     await keepPdf(scan, { sendTo: provider });
     answers = [400];
     const end = await planBuilder({ store, streamer: createStreamer(), home, openrouterPrices: models })(scan, null, new AbortController().signal, () => {});
