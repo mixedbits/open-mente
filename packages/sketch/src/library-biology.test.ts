@@ -52,4 +52,11 @@ describe("the biology library's gallery", () => {
     expect(y("b")).toBeLessThan(y("f"));
     expect(y("f")).toBeLessThan(y("d"));
   });
+
+  it("mitosis: the five stages' names on one line", () => {
+    const { scene } = drawn(MITOSIS);
+    const names = scene.items.filter((it) => it.shape.kind === "text").map((it) => it.y);
+    expect(names).toHaveLength(5);
+    for (const y of names) expect(y).toBeCloseTo(names[0]!);
+  });
 });

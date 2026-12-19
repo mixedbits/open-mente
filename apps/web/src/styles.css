@@ -435,22 +435,6 @@ dialog.modal:has(.prompt-editor) { width: min(900px, calc(100vw - 32px)); max-wi
 .sketch-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; font-size: 13.5px; }
 .sketch figcaption { margin-top: 4px; font-size: 13.5px; }
 .math-text .drawing.sketch { width: calc(var(--sketch-w, 400) * 1.25px); max-width: 100%; min-width: calc(var(--sketch-w, 400) * 0.92px); background: #fff; }
-/* A sketch in dark mode: each light colour the sketchbook draws with (its LIGHT palette) swapped for its DARK one,
-   on the surface. A still sent as an image (the phone) stays on white. */
-@media (prefers-color-scheme: dark) {
-  .sketch-picture, .sketchbook-thumb { background: var(--surface); }
-  .sk [stroke="#2b2620"] { stroke: #ece6dc; } .sk [fill="#2b2620"] { fill: #ece6dc; }
-  .sk [stroke="#2f6cb3"] { stroke: #7fb0ea; } .sk [fill="#2f6cb3"] { fill: #7fb0ea; }
-  .sk [stroke="#c2382f"] { stroke: #ff8a80; } .sk [fill="#c2382f"] { fill: #ff8a80; }
-  .sk [stroke="#1f8a4c"] { stroke: #5fcf8e; } .sk [fill="#1f8a4c"] { fill: #5fcf8e; }
-  .sk [stroke="#d9730d"] { stroke: #f2a356; } .sk [fill="#d9730d"] { fill: #f2a356; }
-  .sk [stroke="#6d55c4"] { stroke: #ac9cf2; } .sk [fill="#6d55c4"] { fill: #ac9cf2; }
-  .sk [stroke="#16857a"] { stroke: #4fc4b6; } .sk [fill="#16857a"] { fill: #4fc4b6; }
-  .sk [stroke="#6d6558"] { stroke: #a39b8e; } .sk [fill="#6d6558"] { fill: #a39b8e; }
-  .sk [stroke="#b58105"] { stroke: #e8c15a; } .sk [fill="#b58105"] { fill: #e8c15a; }
-  .sk [stroke="#ffffff"] { stroke: #1b1814; } .sk [fill="#ffffff"] { fill: #1b1814; }
-  .sk [stroke="#575047"] { stroke: #c4bbad; } .sk [fill="#575047"] { fill: #c4bbad; }
-}
 /* A sketch large (SK8): a dialog sized to the window, the picture as big as it allows, still moving. */
 .sketch-expand { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 dialog.sketch-dialog { width: calc(100vw - 48px); max-width: none; height: calc(100vh - 48px); max-height: none; padding: 0; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--fg); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
@@ -474,6 +458,23 @@ dialog.sketch-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .sketchbook-text .note-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sketchbook-text .muted { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sketchbook-older { margin: 10px 0 0; font-size: 13px; }
+/* A sketch in dark mode: each light colour the sketchbook draws with (its LIGHT palette) swapped for its DARK one,
+   on the surface. After the sketch and Sketchbook rules, so its backgrounds win. A still sent as an image (the phone)
+   stays on white. */
+@media (prefers-color-scheme: dark) {
+  .sketch-picture, .sketchbook-thumb { background: var(--surface); }
+  .sk [stroke="#2b2620"] { stroke: #ece6dc; } .sk [fill="#2b2620"] { fill: #ece6dc; }
+  .sk [stroke="#2f6cb3"] { stroke: #7fb0ea; } .sk [fill="#2f6cb3"] { fill: #7fb0ea; }
+  .sk [stroke="#c2382f"] { stroke: #ff8a80; } .sk [fill="#c2382f"] { fill: #ff8a80; }
+  .sk [stroke="#1f8a4c"] { stroke: #5fcf8e; } .sk [fill="#1f8a4c"] { fill: #5fcf8e; }
+  .sk [stroke="#d9730d"] { stroke: #f2a356; } .sk [fill="#d9730d"] { fill: #f2a356; }
+  .sk [stroke="#6d55c4"] { stroke: #ac9cf2; } .sk [fill="#6d55c4"] { fill: #ac9cf2; }
+  .sk [stroke="#16857a"] { stroke: #4fc4b6; } .sk [fill="#16857a"] { fill: #4fc4b6; }
+  .sk [stroke="#6d6558"] { stroke: #a39b8e; } .sk [fill="#6d6558"] { fill: #a39b8e; }
+  .sk [stroke="#b58105"] { stroke: #e8c15a; } .sk [fill="#b58105"] { fill: #e8c15a; }
+  .sk [stroke="#ffffff"] { stroke: #1b1814; } .sk [fill="#ffffff"] { fill: #1b1814; }
+  .sk [stroke="#575047"] { stroke: #c4bbad; } .sk [fill="#575047"] { fill: #c4bbad; }
+}
 .math-text pre { margin: 0; padding: 12px 14px; background: var(--surface-2); border-radius: 8px; overflow-x: auto; font-size: 13.5px; }
 .math-display { display: block; overflow-x: auto; padding: 4px 0; }
 .item { gap: 14px; }

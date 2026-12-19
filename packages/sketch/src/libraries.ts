@@ -40,8 +40,8 @@ def triple $a $b:
   single $a $b
   line {perp($a, $b, toward($a, $b, 11), 3)} {perp($a, $b, toward($b, $a, 11), 3)}
   line {perp($a, $b, toward($a, $b, 11), -3)} {perp($a, $b, toward($b, $a, 11), -3)}
-def wedge $a $b: line {toward($a, $b, 11)} {toward($b, $a, 11)} wedge
-def hash $a $b: line {toward($a, $b, 11)} {toward($b, $a, 11)} hash
+def wedge $a $b: line {toward($a, $b, 13)} {toward($b, $a, 13)} wedge
+def hash $a $b: line {toward($a, $b, 13)} {toward($b, $a, 13)} hash
 def _arm $t $x:
   single (0, 0) {polar((0, 0), 40, $t)}
   atom $x at {polar((0, 0), 40, $t)}
@@ -78,59 +78,59 @@ const CIRCUITS = `
 def resistor $label:
   line (-20, 0) (-12, 0) (-10, -5) (-6, 5) (-2, -5) (2, 5) (6, -5) (10, 5) (12, 0) (20, 0)
   text "$label" at (0, -13) small
-  a = dot 0.75 at (-20, 0); b = dot 0.75 at (20, 0)
+  a = dot 0.6 at (-20, 0); b = dot 0.6 at (20, 0)
 def capacitor $label:
   line (-20, 0) (-3, 0); line (3, 0) (20, 0)
   line (-3, -9) (-3, 9) thick; line (3, -9) (3, 9) thick
   text "$label" at (0, -16) small
-  a = dot 0.75 at (-20, 0); b = dot 0.75 at (20, 0)
+  a = dot 0.6 at (-20, 0); b = dot 0.6 at (20, 0)
 def inductor $label:
   line (-20, 0) (-16, 0); line (16, 0) (20, 0)
   repeat $i 0..3: arc 4 0 180 at ({$i * 8 - 12}, 0)
   text "$label" at (0, -12) small
-  a = dot 0.75 at (-20, 0); b = dot 0.75 at (20, 0)
+  a = dot 0.6 at (-20, 0); b = dot 0.6 at (20, 0)
 def cell1 $label:
   line (-20, 0) (-2, 0); line (2, 0) (20, 0)
   line (-2, -10) (-2, 10); line (2, -5) (2, 5) thick
   text "$label" at (0, -17) small
-  a = dot 0.75 at (-20, 0); b = dot 0.75 at (20, 0)
+  a = dot 0.6 at (-20, 0); b = dot 0.6 at (20, 0)
 def battery $label:
   line (-20, 0) (-6, 0); line (-2, 0) (2, 0) dotted; line (6, 0) (20, 0)
   line (-6, -10) (-6, 10); line (-2, -5) (-2, 5) thick
   line (2, -10) (2, 10); line (6, -5) (6, 5) thick
   text "$label" at (0, -17) small
-  a = dot 0.75 at (-20, 0); b = dot 0.75 at (20, 0)
+  a = dot 0.6 at (-20, 0); b = dot 0.6 at (20, 0)
 def lamp $label:
   line (-20, 0) (-7, 0); line (7, 0) (20, 0)
   circle 7
   line (-5, -5) (5, 5); line (-5, 5) (5, -5)
   text "$label" at (0, -14) small
-  a = dot 0.75 at (-20, 0); b = dot 0.75 at (20, 0)
+  a = dot 0.6 at (-20, 0); b = dot 0.6 at (20, 0)
 def switch $label:
   line (-20, 0) (-8, 0); line (8, 0) (20, 0)
   line (-8, 0) (7, -8)
   circle 1.5 at (-8, 0); circle 1.5 at (8, 0)
   text "$label" at (0, -15) small
-  a = dot 0.75 at (-20, 0); b = dot 0.75 at (20, 0)
+  a = dot 0.6 at (-20, 0); b = dot 0.6 at (20, 0)
 def ammeter $label:
   line (-20, 0) (-8, 0); line (8, 0) (20, 0)
   circle 8 "A"
   text "$label" at (0, -15) small
-  a = dot 0.75 at (-20, 0); b = dot 0.75 at (20, 0)
+  a = dot 0.6 at (-20, 0); b = dot 0.6 at (20, 0)
 def voltmeter $label:
   line (-20, 0) (-8, 0); line (8, 0) (20, 0)
   circle 8 "V"
   text "$label" at (0, -15) small
-  a = dot 0.75 at (-20, 0); b = dot 0.75 at (20, 0)
+  a = dot 0.6 at (-20, 0); b = dot 0.6 at (20, 0)
 def diode $label:
   line (-20, 0) (-6, 0); line (6, 0) (20, 0)
   poly (-6, -6) (-6, 6) (6, 0) fill
   line (6, -6) (6, 6)
   text "$label" at (0, -13) small
-  a = dot 0.75 at (-20, 0); b = dot 0.75 at (20, 0)
+  a = dot 0.6 at (-20, 0); b = dot 0.6 at (20, 0)
 def ground:
   line (0, -10) (0, 0); line (-10, 0) (10, 0); line (-6, 4) (6, 4); line (-2, 8) (2, 8)
-  a = dot 0.75 at (0, -10)
+  a = dot 0.6 at (0, -10)
 def corner: dot 0.6
 def junction: dot 2.5
 `;
@@ -182,7 +182,7 @@ def dna $label:
 def _x: line (-3, -4) (3, 4) purple thick; line (-3, 4) (3, -4) purple thick
 def interphase $label:
   circle 24 green
-  circle 11 purple dashed fill
+  circle 11 purple fill
   path "M -6 -2 Q -3 -6 0 -2 Q 3 2 6 -2 M -5 4 Q -1 1 2 5" purple thin
   text "$label" at (0, 32) small
 def prophase $label:
@@ -200,19 +200,19 @@ def metaphase $label:
   dot 2 at (-18, 0); dot 2 at (18, 0)
   text "$label" at (0, 32) small
 def anaphase $label:
-  ellipse 28 22 green
+  ellipse 28 24 green
   repeat $k -1..1:
     line (-22, 0) (-11, {$k * 10}) gray thin
     line (22, 0) (11, {$k * 10}) gray thin
     line (-6, {$k * 10 - 3}) (-11, {$k * 10}) (-6, {$k * 10 + 3}) purple thick
     line (6, {$k * 10 - 3}) (11, {$k * 10}) (6, {$k * 10 + 3}) purple thick
   dot 2 at (-22, 0); dot 2 at (22, 0)
-  text "$label" at (0, 30) small
+  text "$label" at (0, 32) small
 def telophase $label:
   path "M 0 -12 C -10 -26 -42 -22 -42 0 C -42 22 -10 26 0 12 C 10 26 42 22 42 0 C 42 -22 10 -26 0 -12 Z" green
-  circle 9 purple dashed fill at (-22, 0)
-  circle 9 purple dashed fill at (22, 0)
-  text "$label" at (0, 32) small
+  circle 9 purple fill at (-22, 0)
+  circle 9 purple fill at (22, 0)
+  text "$label" at (0, 30) small
 def producer $label: rect "$label" round green fill
 def consumer $label: rect "$label" round orange fill
 def decomposer $label: rect "$label" round gray fill dashed

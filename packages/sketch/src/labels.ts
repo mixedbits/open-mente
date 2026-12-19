@@ -3,14 +3,14 @@ import type { Item, Pt, Scene } from "./types.ts";
 
 /**
  * Room for links' labels (D143). Shapes placed side by side are spread far enough apart for the labels of the links
- * between them, and each link's label is put where it covers no shape and no other label: beside its line, or on it,
- * backed by a paper-coloured pill.
+ * between them, and each link's label is put where it covers no shape and no other label: on its line, backed by a
+ * paper-coloured pill, or beside it.
  */
 
 type Names = ReadonlyMap<string, Item>;
 
 /** Clear space either side of a label along its link, before a shape or an arrowhead. */
-const LABEL_SPACE = 10;
+const LABEL_SPACE = 14;
 /** An arrowhead and the margin a link leaves before a shape. */
 const ARROW_ROOM = 10;
 /** The least gap between two linked shapes, so the arrow between them is long enough to read. */
@@ -117,8 +117,8 @@ function bowOf(pts: Pt[]): Pt {
 }
 
 /**
- * Where a link's label could go, best first: beside the line (above it, or right of it), then the other side, then
- * on the line itself on its pill, at each share of the way from the middle out. Beside, the whole arrow stays seen.
+ * Where a link's label could go, best first: on the line itself on its pill, then beside it (above it, or right of
+ * it), then the other side, at each share of the way from the middle out. On the line, it reads as the link's own.
  */
 function spots(link: Item): Pt[] {
   const steps = stepsOf(link.shape);
@@ -132,7 +132,7 @@ function spots(link: Item): Pt[] {
     const side = firstSide(dir, bow);
     // Out from the line by half the label's extent that way, and a little more.
     const away = Math.abs(side[0]) * (w / 2) + Math.abs(side[1]) * (h / 2) + CLEARANCE;
-    out.push([at[0] + side[0] * away, at[1] + side[1] * away], [at[0] - side[0] * away, at[1] - side[1] * away], at);
+    out.push(at, [at[0] + side[0] * away, at[1] + side[1] * away], [at[0] - side[0] * away, at[1] - side[1] * away]);
   }
   return out;
 }

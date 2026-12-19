@@ -31,17 +31,43 @@ describe("the look of a sketch", () => {
     expect(head).toMatch(/^M[^LQ]+L[^LQ]+Q[^LQ]+Z$/);
   });
 
-  it("backs a line's label with paper, and draws a link a step lighter than the shapes it joins", () => {
-    const out = still(read('a = rect "A"\nb = rect "B"\nrow a b gap 80\na -> b "sends"')).svg;
-    expect(out).toMatch(new RegExp(`<rect [^>]*fill="${LIGHT.paper}"/><text [^>]*>sends</text>`));
-    expect(out).toContain(`class="sk-d" stroke="${LIGHT.line}"`);
-    expect(out).toContain(`class="sk-d" stroke="${LIGHT.ink}"`);
+  it("puts a link's label on its line, on a thinly outlined paper pill, at the middle", () => {
+    const scene = read('a = rect "A"\nb = rect "B"\nrow a b gap 80\na -> b "sends"');
+    const out = still(scene).svg;
+    expect(out).toMatch(new RegExp(`<rect [^>]*fill="${LIGHT.paper}" stroke="${LIGHT.ink}" stroke-opacity="0.3" stroke-width="0.75"/><text [^>]*>sends</text>`));
+    const link = scene.items.find((it) => it.shape.kind === "link")!;
+    if (link.shape.kind !== "link") throw new Error("no link");
+    const [start, end] = [link.shape.pts[0]!, link.shape.pts.at(-1)!];
+    expect(link.shape.labelAt).toEqual([(start[0] + end[0]) / 2, start[1]]);
+  });
+
+  it("stops a link's arrowhead a little short of the shape it points at", () => {
+    const scene = read('a = rect "A"\nb = rect "B"\nrow a b gap 80\na -> b');
+    const link = scene.items.find((it) => it.shape.kind === "link")!;
+    if (link.shape.kind !== "link") throw new Error("no link");
+    const end = link.shape.pts.at(-1)!;
+    const tip = pointsOf(/<path class="sk-h" d="([^"]+)"/.exec(still(scene).svg)![1]!)[0]!;
+    expect(end[0] - tip[0]).toBeCloseTo(2.5);
+  });
+
+  it("draws a wire into a part's terminal with square ends, run on into the part's lead", () => {
+    const out = still(read("use circuits\nr = resistor\nc = corner at (60, 0)\nr.b -- c")).svg;
+    expect(out).toMatch(/<path d="M[^"]+" class="sk-d" [^>]*stroke-linecap="butt"/);
+  });
+
+  it("gives links into the same shape their own arrowheads, apart", () => {
+    const out = still(read("use systems\na1 = server \"A\"; a2 = server \"B\"\nk = cache \"K\"; db = database \"D\"\na1 -> k; a2 -> k; a1 -> db; a2 -> db\nlayout graph")).svg;
+    const tips = [...out.matchAll(/<path class="sk-h" d="M([\d.-]+) ([\d.-]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    expect(tips).toHaveLength(4);
+    for (const [k, a] of tips.entries()) {
+      for (const b of tips.slice(k + 1)) expect(Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!)).toBeGreaterThan(6);
+    }
   });
 
   it("rounds a laid-out link's square corners a little", () => {
     const out = still(read('a = rect "A"\nb = rect "B"\nc = rect "C"\na -> b\na -> c\nlayout graph')).svg;
-    expect(out).toContain(`class="sk-d" stroke="${LIGHT.line}"`);
-    expect(out).toMatch(new RegExp(`<path d="M[^"]*Q[^"]*" class="sk-d" stroke="${LIGHT.line}"`));
+    expect(out).toContain(`class="sk-d" stroke="${LIGHT.ink}"`);
+    expect(out).toMatch(new RegExp(`<path d="M[^"]*Q[^"]*" class="sk-d" stroke="${LIGHT.ink}"`));
   });
 
   it("names the font once, on the picture", () => {

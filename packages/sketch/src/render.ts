@@ -1,6 +1,6 @@
 import { type Box, boxOf, LINE_HEIGHT, labelLines, labelSize, pillSize, roundedSteps, sampleSteps, stepsOf, union } from "./geometry.ts";
 import { plan, type State, svgTransform } from "./timeline.ts";
-import type { Colour, Item, PathStep, Pt, Scene } from "./types.ts";
+import type { Colour, Item, PathStep, Pt, Scene, Shape } from "./types.ts";
 import { drawThree } from "./views.ts";
 
 /**
@@ -9,8 +9,7 @@ import { drawThree } from "./views.ts";
  * `mount.ts` animates.
  */
 
-/** `line`: the ink of links and arrows drawn in ink, a step lighter than a shape's outline and its text. */
-export type Palette = Record<Colour, string> & { paper: string; line: string };
+export type Palette = Record<Colour, string> & { paper: string };
 
 /**
  * A small, calm palette (D143), from the app's own colours where it has them: ink is its text, red and green its error
@@ -27,7 +26,6 @@ export const LIGHT: Palette = {
   gray: "#6d6558",
   yellow: "#b58105",
   paper: "#ffffff",
-  line: "#575047",
 };
 
 /**
@@ -46,7 +44,6 @@ export const DARK: Palette = {
   gray: "#a39b8e",
   yellow: "#e8c15a",
   paper: "#1b1814",
-  line: "#c4bbad",
 };
 
 export interface RenderOptions {
@@ -162,26 +159,34 @@ function startLate(steps: PathStep[], by: number): PathStep[] {
 const LINK_CORNER = 4;
 
 /** The steps a line is drawn with: a link laid out with square corners has them softly rounded. */
-function drawnSteps(item: Item, steps: PathStep[]): PathStep[] {
-  const s = item.shape;
+function drawnSteps(s: Shape, steps: PathStep[]): PathStep[] {
   if (s.kind !== "link" || s.route === "curved" || s.pts.length < 3) return steps;
   return roundedSteps(s.pts, LINK_CORNER);
 }
 
-/** A line's steps shortened at each end that has a head, so the line stops inside it. */
-function underHeads(steps: PathStep[], heads: string, width: number): PathStep[] {
-  const inset = headInset(width);
+/** A line's steps shortened by `by` at each end that has a head. */
+function shortAtHeads(steps: PathStep[], heads: string, by: number): PathStep[] {
   let out = steps;
-  if (heads === "end" || heads === "both") out = endShort(out, inset);
-  if (heads === "start" || heads === "both") out = startLate(out, inset);
+  if (heads === "end" || heads === "both") out = endShort(out, by);
+  if (heads === "start" || heads === "both") out = startLate(out, by);
   return out;
+}
+
+/** How far a link's arrowhead stops short of the shape it points at, so the tip never touches its outline. */
+const TARGET_GAP = 2.5;
+
+/** A label's weight: bold if asked; a shape's own name a little heavier than the words on a line or loose text. */
+function labelWeight(item: Item, onLine: boolean): string {
+  if (item.style.bold) return ` font-weight="600"`;
+  if (onLine || item.shape.kind === "text") return "";
+  return ` font-weight="500"`;
 }
 
 /** How strong a fill is: faint, so the outline and the label lead. */
 function fillOpacity(fill: Item["style"]["fill"]): number {
   if (fill === "solid") return 1;
-  if (fill === "tint") return 0.1;
-  return 0.15;
+  if (fill === "tint") return 0.12;
+  return 0.16;
 }
 
 /** A dash pattern long enough to read as dashed at a thin width; dots are round. */
@@ -207,12 +212,6 @@ function centredBox(at: Pt, [w, h]: Pt): Box {
   return { x0: at[0] - w / 2, y0: at[1] - h / 2, x1: at[0] + w / 2, y1: at[1] + h / 2 };
 }
 
-/** Whether an item is a line, a curve or a link: open, joining things, not a shape of its own. */
-function isLine(item: Item): boolean {
-  const kind = item.shape.kind;
-  return kind === "link" || kind === "line" || kind === "curve";
-}
-
 /** Whether an item's label goes along its line (a line, a link, a path, an arc) rather than in its middle. */
 function labelOnLine(item: Item): boolean {
   return "pts" in item.shape || item.shape.kind === "path" || item.shape.kind === "arc";
@@ -233,38 +232,54 @@ function arcLabelAt(item: Item, r: number, from: number, to: number): Pt {
   return [out * Math.cos(mid), -out * Math.sin(mid)];
 }
 
+/**
+ * Where a link's end meets a dot (a circuit's terminal or corner): half a line's width past its middle, so with square
+ * ends the link runs into the line it joins (a part's lead, or the wire round the corner) with no seam or notch.
+ */
+function intoDot(dot: Item | undefined, from: Pt, width: number): Pt | undefined {
+  if (!dot) return undefined;
+  const at: Pt = [dot.x, dot.y];
+  return moved(at, unit(from, at), width / 2);
+}
+
 class Painter {
   palette: Palette;
   font: string;
   scene: Scene;
 
+  byName: Map<string, Item>;
+
   constructor(scene: Scene, options: RenderOptions) {
     this.scene = scene;
+    this.byName = new Map(scene.items.map((it) => [it.name, it]));
     this.palette = { ...LIGHT, ...options.palette };
     this.font = options.font ?? FONT;
   }
 
   /**
-   * A paper-coloured pill behind a line's label centred at `at`, so the label reads over its line. A shape, not a
+   * A paper-coloured pill, thinly outlined in the line's colour, behind a line's label centred at `at`, so the label
+   * reads over its line. A shape, not a
    * stroke behind the letters: a PDF ignores `paint-order`.
    */
   pill(item: Item, at: Pt): string {
     const [width, height] = pillSize(item);
     const radius = Math.min(height / 2, 10);
-    return `<rect x="${n(at[0] - width / 2)}" y="${n(at[1] - height / 2)}" width="${n(width)}" height="${n(height)}" rx="${n(radius)}" fill="${this.palette.paper}"/>`;
+    return `<rect x="${n(at[0] - width / 2)}" y="${n(at[1] - height / 2)}" width="${n(width)}" height="${n(height)}" rx="${n(radius)}" fill="${this.palette.paper}" stroke="${this.palette[item.style.stroke]}" stroke-opacity="0.3" stroke-width="0.75"/>`;
   }
 
-  /** A line's colour: a link or line drawn in ink is a step lighter than the shapes it joins. */
-  strokeColour(item: Item): string {
-    if (item.style.stroke === "ink" && isLine(item)) return this.palette.line;
-    return this.palette[item.style.stroke];
+  /** A shape's outline colour: its own, or for an ink outline round a coloured fill, the fill's colour (darker than its tint). */
+  outlineColour(item: Item): string {
+    const { stroke, fill } = item.style;
+    const coloured = fill && fill !== "tint" && fill !== "solid" && fill !== "ink";
+    if (stroke === "ink" && coloured) return this.palette[fill];
+    return this.palette[stroke];
   }
 
   strokeAttrs(item: Item, drawable: boolean): string {
     const st = item.style;
-    const colour = this.strokeColour(item);
+    const colour = this.outlineColour(item);
     let fillColour: string | undefined;
-    if (st.fill === "tint" || st.fill === "solid") fillColour = this.palette[st.stroke];
+    if (st.fill === "tint" || st.fill === "solid") fillColour = colour;
     else if (st.fill) fillColour = this.palette[st.fill];
     const fill = fillColour ? `fill="${fillColour}" fill-opacity="${fillOpacity(st.fill)}"` : `fill="none"`;
     const length = drawable && !st.dash ? ` pathLength="1"` : "";
@@ -275,7 +290,7 @@ class Painter {
   text(item: Item, at: Pt, onLine: boolean): string {
     const st = item.style;
     const colour = item.shape.kind === "text" ? this.palette[st.stroke] : this.palette.ink;
-    const weight = st.bold ? ` font-weight="600"` : "";
+    const weight = labelWeight(item, onLine);
     const backing = onLine ? this.pill(item, at) : "";
     const attrs = `font-size="${n(st.textSize)}" text-anchor="middle" dominant-baseline="central" fill="${colour}"${weight}`;
     const lines = labelLines(item);
@@ -320,20 +335,68 @@ class Painter {
   }
 
   /** Lines, curves, polygons, paths and links, with their arrowheads. */
-  stroked(item: Item, attrs: string): string {
-    const s = item.shape;
+  /**
+   * A wire's shape: a link with no heads that meets a dot (a circuit's terminal or corner) is run on into the line it
+   * joins there. Drawn from the dot's edge with round ends, the two lines pinched where they met.
+   */
+  joined(s: Shape, width: number): Shape {
+    if (!this.meetsDot(s)) return s;
+    if (s.kind !== "link") return s;
+    const pts = [...s.pts];
+    const last = pts.length - 1;
+    const from = this.dotNamed(s.from);
+    const to = this.dotNamed(s.to);
+    pts[0] = intoDot(from, pts[1]!, width) ?? pts[0]!;
+    pts[last] = intoDot(to, pts[last - 1]!, width) ?? pts[last]!;
+    return { ...s, pts };
+  }
+
+  /** The dot a name is: a dot, or a shape made of one dot alone (a circuit's `corner`). */
+  dotNamed(name: string): Item | undefined {
+    const item = this.byName.get(name);
+    if (item?.shape.kind === "group" && item.shape.members.length === 1) return this.dotNamed(item.shape.members[0]!);
+    return item?.shape.kind === "dot" ? item : undefined;
+  }
+
+  /** Whether a link has no heads and an end on a dot: a wire, drawn with square ends that run into what it joins. */
+  meetsDot(s: Shape): boolean {
+    if (s.kind !== "link" || s.heads !== "none" || s.pts.length < 2) return false;
+    return this.dotNamed(s.from) !== undefined || this.dotNamed(s.to) !== undefined;
+  }
+
+  stroked(item: Item, given: string): string {
+    const wire = this.meetsDot(item.shape);
+    const s = wire ? this.joined(item.shape, item.style.width) : item.shape;
+    const attrs = wire ? given.replace('stroke-linecap="round"', 'stroke-linecap="butt"') : given;
     const steps = stepsOf(s);
     if (!steps || steps.length < 2) return "";
     const heads = "heads" in s ? s.heads : "none";
-    let out = `<path d="${pathData(underHeads(drawnSteps(item, steps), heads, item.style.width))}" ${attrs}/>`;
-    const pts = sampleSteps(steps, 4);
-    const colour = this.strokeColour(item);
-    const first = pts[0];
-    const last = pts[pts.length - 1];
-    if (!first || !last || pts.length < 2) return out;
-    if (heads === "end" || heads === "both") out += `<path class="sk-h" d="${head(last, pts[pts.length - 2]!, item.style.width)}" fill="${colour}"/>`;
-    if (heads === "start" || heads === "both") out += `<path class="sk-h" d="${head(first, pts[1]!, item.style.width)}" fill="${colour}"/>`;
+    const drawn = drawnSteps(s, steps);
+    if (heads === "none") return `<path d="${pathData(drawn)}" ${attrs}/>`;
+    const gap = s.kind === "link" ? TARGET_GAP : 0;
+    const width = item.style.width;
+    let out = `<path d="${pathData(shortAtHeads(drawn, heads, gap + headInset(width)))}" ${attrs}/>`;
+    const tips = shortAtHeads(steps, heads, gap);
+    const colour = this.palette[item.style.stroke];
+    if (heads === "end" || heads === "both") out += this.endHead(tips, width, colour);
+    if (heads === "start" || heads === "both") out += this.startHead(tips, width, colour);
     return out;
+  }
+
+  /** The head at a line's end, pointing the way its last step arrives. */
+  endHead(steps: PathStep[], width: number, colour: string): string {
+    const last = steps[steps.length - 1];
+    const before = steps[steps.length - 2];
+    if (!last || !before || last.op === "Z" || before.op === "Z") return "";
+    return `<path class="sk-h" d="${head(last.to, arrivesFrom(last, before.to), width)}" fill="${colour}"/>`;
+  }
+
+  /** The head at a line's start, pointing back the way its first step leaves. */
+  startHead(steps: PathStep[], width: number, colour: string): string {
+    const first = steps[0];
+    const toward = steps[1] && leavesToward(steps[1]);
+    if (!first || first.op === "Z" || !toward) return "";
+    return `<path class="sk-h" d="${head(first.to, toward, width)}" fill="${colour}"/>`;
   }
 
   /** Where a line's label goes: where layout put a link's, else just above the middle of the line, clear of it. */
@@ -371,7 +434,7 @@ class Painter {
    * moves (it may move anywhere on it) or there are solids (drawn to fill it).
    */
   bounds(): Box {
-    const byName = new Map(this.scene.items.map((it) => [it.name, it]));
+    const byName = this.byName;
     const canvas: Box = { x0: 0, y0: 0, x1: this.scene.width, y1: this.scene.height };
     const boxes: Box[] = this.keepsCanvas() ? [canvas] : [];
     for (const it of this.scene.items) {
