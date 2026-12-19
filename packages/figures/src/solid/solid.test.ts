@@ -162,6 +162,37 @@ describe("solids", () => {
     for (const size of ["60", "50", "30", "15"]) expect(svg.split(`>${size}</text>`)).toHaveLength(2);
   });
 
+  it("draws a solid's label beside the picture of three views or a net, or says that it could not", () => {
+    const box = { id: "b", box: [4, 3, 2], label: "Crate", note: "pine" };
+    for (const layout of [{ views: "three" }, { net: true }]) {
+      const result = drawn({ type: "solid", solids: [box], ...layout }, { maxWidth: 760 });
+      expect(result.svg).toContain(">Crate</text>");
+      expect(result.notes).toEqual([]);
+      // With no room for it, it is left out and that is said: never dropped without a word.
+      const long = { ...box, label: "A crate with a very long name indeed", note: undefined };
+      const narrow = drawn({ type: "solid", solids: [long], ...layout }, { maxWidth: 300 });
+      const there = narrow.svg.includes(">A crate with");
+      const said = narrow.notes.some((note) => note.includes('label "A crate with a very long name indeed": is not drawn'));
+      expect(there || said).toBe(true);
+    }
+    // A dimension no flat view shows at its true length goes on the picture.
+    const diagonal = drawn({ type: "solid", views: "three", solids: [box], dims: [{ from: "b.---", to: "b.+++", label: "d" }] });
+    expect(diagonal.svg.split(">d</text>")).toHaveLength(2);
+  });
+
+  it("numbers the labels of a narrow figure, with a key below, as an illustration does", () => {
+    const methane = examples.find((example) => example.name.includes("methane"))!.text;
+    const wide = drawn(methane, { maxWidth: 680 });
+    const narrow = drawn(methane, { maxWidth: 390 });
+    expect(wide.svg).not.toMatch(/<circle[^>]*r="8.5"/);
+    // Two labels: each has a number on the picture and one in the key.
+    expect(narrow.svg.match(/<circle[^>]*r="8.5"/g)).toHaveLength(4);
+    expect(narrow.svg).toContain(">Carbon</text>");
+    expect(narrow.mustFix).toEqual([]);
+    const stepped = drawn({ ...JSON.parse(methane), steps: [{ show: ["Carbon"] }] }, { maxWidth: 390 });
+    expect(stepped.svg).toMatch(/data-k="o\d+~c"/);
+  });
+
   it("unfolds a box, a prism, a pyramid, a cylinder and a cone", () => {
     for (const solid of [{ box: [3, 2, 1] }, { prism: [5, 1, 2] }, { pyramid: [4, 2, 3] }, { cylinder: [1, 2] }, { cone: [1, 2] }]) {
       const result = drawn({ type: "solid", net: true, solids: [solid] });

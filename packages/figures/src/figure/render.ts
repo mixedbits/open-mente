@@ -774,14 +774,14 @@ function sideLabels(scene: Scene, extent: Box, frame: Box, scale: number, room: 
 // ---------------------------------------------------------------------------------------------------------------
 // A drawing with its labels in a numbered key below, for narrow figures
 
-type Marker = { at: Pt; number: number; colour: string };
+export type Marker = { at: Pt; number: number; colour: string };
 
 const KEY_GAP = 16;
 const KEY_ROW_GAP = 8;
 const KEY_COLUMN_GAP = 18;
 
 /** Moves markers that sit on top of each other apart, a bounded number of times, keeping them in the frame. */
-function separateMarkers(markers: Marker[], frame: Box, radius: number): void {
+export function separateMarkers(markers: Marker[], frame: Box, radius: number): void {
   const apart = radius * 2 + 2;
   for (let pass = 0; pass < 8; pass++) {
     for (let i = 0; i < markers.length; i++) {

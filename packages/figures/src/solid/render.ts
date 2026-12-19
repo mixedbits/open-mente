@@ -6,10 +6,12 @@
 import { type Callout, type CalloutRequest, type Column, crossingLeaders, LABEL_STYLE, layoutColumn, naturalColumnWidth } from "../figure/callouts.ts";
 import { materialTones } from "../figure/materials.ts";
 import { Defs } from "../figure/paint.ts";
+import { type Marker, separateMarkers } from "../figure/render.ts";
 import { beginMarks, mark, marking } from "../motion/marks.ts";
 import { caption, heading, openFigure, textAt } from "../paint.ts";
-import type { Report } from "../report.ts";
-import { n1, type Pt } from "../svg.ts";
+import { Report } from "../report.ts";
+import { type Box, n1, type Pt } from "../svg.ts";
+import { wrap } from "../text.ts";
 import { SPACE, type Theme, TYPE } from "../theme.ts";
 import type { Kept } from "./labels.ts";
 import { drawNet, netBox } from "./net.ts";
@@ -37,6 +39,13 @@ const PANEL_GAP = 36;
 const FLAT_ROW = 215;
 /** Room kept round a scene that is being turned, for the labels and dimension lines that stand outside it. */
 const TURN_MARGIN = 26;
+/** A figure narrower than this has no room for labels beside its picture: they are numbered, with a key below. */
+const KEY_BELOW = 560;
+const KEY_GAP = 16;
+const KEY_ROW_GAP = 8;
+const KEY_COLUMN_GAP = 18;
+/** The least a picture is drawn across with columns of labels beside it. */
+const LEAST_PICTURE = 120;
 
 function clamp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, value));
@@ -54,7 +63,7 @@ function pictureCamera(scene: Scene3): Camera {
 
 const PICTURE: ViewOptions = { hidden: false, shadow: true, marks: true, dimensions: "all", callouts: true };
 
-type Context = { scene: Scene3; theme: Theme; defs: Defs; report: Report; kept?: Kept };
+type Context = { scene: Scene3; theme: Theme; defs: Defs; report: Report; width: number; kept?: Kept };
 
 /** A view scaled so that one unit is one pixel, to learn the shape of its picture. */
 function unitView(camera: Camera, scale: number = 1): View {
@@ -231,13 +240,81 @@ function noteSpots(spots: readonly CalloutSpot[], callouts: readonly Callout[], 
 
 type Body = { svg: string; height: number };
 
-/** The picture with its labels beside it. `turn` fixes the scale, so a scene being turned does not swell and shrink. */
-function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, stable: boolean, context: Context): Body {
+/** A numbered disc, as an illustration's key has: filled with the theme's ink and numbered in the page's colour. */
+function numberBadge(centre: Pt, number: number, theme: Theme): string {
+  const size = number > 9 ? TYPE.caption : TYPE.edge;
+  return (
+    `<circle cx="${n1(centre.x)}" cy="${n1(centre.y)}" r="${LABEL_STYLE.badgeRadius}" fill="${theme.text}" stroke="${theme.canvas}" stroke-width="1.5"/>` +
+    textAt(centre.x, centre.y, String(number), { size, weight: 600, fill: theme.canvas, anchor: "middle" })
+  );
+}
+
+/**
+ * The labels of a narrow figure: a number on each thing named and a key of the names under the picture, as a narrow
+ * illustration has. Played in steps, a number and its name come and go with the solid.
+ */
+function numberedKey(spots: readonly CalloutSpot[], frame: Box, x: number, inner: number, context: Context): Body {
+  const { theme } = context;
+  const style = LABEL_STYLE;
+  const markers: Marker[] = spots.map((spot, index) => ({ at: spot.at, number: index + 1, colour: theme.text }));
+  separateMarkers(markers, frame, style.badgeRadius);
+  const columns = inner >= 330 && spots.length >= 4 ? 2 : 1;
+  const columnWidth = (inner - (columns - 1) * KEY_COLUMN_GAP) / columns;
+  const indent = style.badgeRadius * 2 + 7;
+  const entries = spots.map((spot) => {
+    const nameLines = wrap(spot.name, columnWidth - indent, style.nameSize, 600, 2);
+    const noteLines = spot.note === undefined ? [] : wrap(spot.note, columnWidth - indent, style.noteSize, 400, 4);
+    return { nameLines, noteLines, height: nameLines.length * style.nameLine + noteLines.length * style.noteLine };
+  });
+  let total = 0;
+  for (const entry of entries) total += entry.height + KEY_ROW_GAP;
+  const top = frame.y + frame.h + KEY_GAP;
+  let svg = "";
+  let column = 0;
+  let rowY = top;
+  let bottom = top;
+  entries.forEach((entry, index) => {
+    // The second column starts once the first holds half of the key's height.
+    if (columns === 2 && column === 0 && rowY - top >= total / 2) {
+      column = 1;
+      rowY = top;
+    }
+    const rowX = x + column * (columnWidth + KEY_COLUMN_GAP);
+    let row = numberBadge({ x: rowX + style.badgeRadius, y: rowY + style.nameLine / 2 }, index + 1, theme);
+    let lineY = rowY;
+    for (const line of entry.nameLines) {
+      row += textAt(rowX + indent, lineY + style.nameLine / 2, line, { size: style.nameSize, weight: 600, fill: theme.text });
+      lineY += style.nameLine;
+    }
+    for (const line of entry.noteLines) {
+      row += textAt(rowX + indent, lineY + style.noteLine / 2, line, { size: style.noteSize, fill: theme.textMuted });
+      lineY += style.noteLine;
+    }
+    const key = spots[index]!.key;
+    svg += mark(`${key}~l`, numberBadge(markers[index]!.at, index + 1, theme), { parent: key, when: "after" });
+    svg += mark(`${key}~c`, row, { parent: key, when: "after" });
+    bottom = Math.max(bottom, rowY + entry.height);
+    rowY += entry.height + KEY_ROW_GAP;
+  });
+  return { svg, height: bottom - frame.y };
+}
+
+/** What a picture that shares the figure with other drawings is held to. */
+type Share = { height: number; dimensions: ViewOptions["dimensions"] };
+
+/**
+ * The picture with its labels beside it, or numbered with a key below in a narrow figure. `stable` fixes the
+ * scale, so a scene being turned does not swell and shrink. With a `share` the picture is one drawing among
+ * several, in the room it is given: where that leaves no room for labels beside it, they are left out with a note.
+ */
+function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, stable: boolean, context: Context, share?: Share): Body {
   const { scene, theme, report } = context;
-  const options: ViewOptions = context.kept === undefined ? PICTURE : { ...PICTURE, kept: context.kept };
+  const base: ViewOptions = share === undefined ? PICTURE : { ...PICTURE, dimensions: share.dimensions };
+  const options: ViewOptions = context.kept === undefined ? base : { ...base, kept: context.kept };
+  const most = share === undefined ? MAX_PICTURE_HEIGHT : share.height;
   // A first look, only to learn which side of the picture each labelled solid is on.
-  const look = quietly(() => drawView(scene, unitView(camera, 200 / scene.size), theme, new Defs("fit"), PICTURE));
-  const sided = chooseSides(look.spots, look.box.x + look.box.w / 2);
+  const look = quietly(() => drawView(scene, unitView(camera, 200 / scene.size), theme, new Defs("fit"), base));
+  let sided = chooseSides(look.spots, look.box.x + look.box.w / 2);
   const cap = Math.min(230, inner * 0.27);
   const widthOf = (side: "left" | "right"): number => {
     const requests = requestsOf(sided, side, { x: 0, y: 0 });
@@ -251,22 +328,39 @@ function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, 
     leftWidth = Math.max(leftWidth, rightWidth);
     rightWidth = leftWidth;
   }
-  const room = Math.max(120, inner - leftWidth - rightWidth);
+  const keyed = share === undefined && context.width < KEY_BELOW && sided.length > 0;
+  if (share !== undefined && sided.length > 0 && inner - leftWidth - rightWidth < LEAST_PICTURE) {
+    for (const entry of sided) {
+      report.note(`label "${entry.spot.name}"`, "is not drawn: beside the other drawings of this figure there is no room for it; say it in the caption, or leave out the views or the net");
+    }
+    sided = [];
+  }
+  if (keyed || sided.length === 0) {
+    leftWidth = 0;
+    rightWidth = 0;
+  }
+  const room = Math.max(LEAST_PICTURE, inner - leftWidth - rightWidth);
   let fitted: { view: View; drawn: DrawnView };
   if (stable) {
     // Sized to the ball the whole scene turns inside, with a margin for the labels set in the picture.
-    const side = Math.min(room, MAX_PICTURE_HEIGHT);
+    const side = Math.min(room, most);
     const half = side / 2;
     const view = unitView(camera, Math.max(half - TURN_MARGIN, half * 0.6) / scene.radius);
     const centre = { x: view.scale * dot(scene.centre, camera.right), y: -view.scale * dot(scene.centre, camera.up) };
     const box = { x: centre.x - half, y: centre.y - half, w: side, h: side };
     fitted = { view, drawn: { svg: "", box, spots: [], labelBoxes: [] } };
   } else {
-    fitted = fitView(camera, room, MAX_PICTURE_HEIGHT, PICTURE, context);
+    fitted = fitView(camera, room, most, base, context);
   }
   const box = fitted.drawn.box;
   const pictureX = x + leftWidth + (room - box.w) / 2;
   const drawn = drawAt(fitted, pictureX, y, options, context);
+  if (sided.length === 0) return { svg: drawn.svg, height: box.h };
+  if (keyed) {
+    noteSpots(drawn.spots, [], report);
+    const key = numberedKey(drawn.spots, { x: pictureX, y, w: box.w, h: box.h }, x, inner, context);
+    return { svg: drawn.svg + key.svg, height: key.height };
+  }
 
   const finalSides = stable ? chooseSides(drawn.spots, pictureX + box.w / 2, context.kept) : sided.map((entry, i) => ({ side: entry.side, spot: drawn.spots[i] ?? entry.spot }));
   const callouts: Callout[] = [];
@@ -353,12 +447,21 @@ function threeViews(x: number, y: number, inner: number, context: Context): Body
   draw("front", frontView, "Front", bottomY + bottomRow + 13);
   draw("side", sideView, "Side", bottomY + bottomRow + 13);
 
-  const pictureOptions: ViewOptions = { ...PICTURE, dimensions: "none", callouts: false };
+  // A dimension that no flat view shows at its true length is drawn on the picture, and so are the labels.
+  const leftOver = new Set<number>();
+  scene.dimensions.forEach((_, index) => {
+    if (!taken.has(index)) leftOver.add(index);
+  });
   const pictureWidth = Math.max(sizes.side.box.w, column * 0.8);
-  const fitted = fitView(pictureCamera(scene), pictureWidth, topRow, pictureOptions, context);
-  const pictureX = rightX + (pictureWidth - fitted.drawn.box.w) / 2;
-  svg += drawAt(fitted, pictureX, y + (topRow - fitted.drawn.box.h) / 2, pictureOptions, context).svg;
+  const picture = pictureWithLabels(pictureCamera(scene), rightX, y, pictureWidth, false, context, { height: topRow, dimensions: leftOver });
+  svg += lowered(picture.svg, (topRow - picture.height) / 2);
   return { svg, height: bottomY + bottomRow + captionRoom - y };
+}
+
+/** `svg` moved down by `by`, when that is down at all: a drawing shorter than its row sits in the middle of it. */
+function lowered(svg: string, by: number): string {
+  if (by < 0.5) return svg;
+  return `<g transform="translate(0 ${n1(by)})">${svg}</g>`;
 }
 
 /** The picture on the left and the solid's net, to the same scale, on the right. */
@@ -367,15 +470,18 @@ function pictureWithNet(netIndex: number, x: number, y: number, inner: number, c
   const solid = scene.solids[netIndex]!;
   const source = solid.net!;
   const half = (inner - PANEL_GAP) / 2;
-  const options: ViewOptions = { ...PICTURE, callouts: false };
-  const fitted = fitView(pictureCamera(scene), half, MAX_PICTURE_HEIGHT * 0.8, options, context);
+  const share: Share = { height: MAX_PICTURE_HEIGHT * 0.8, dimensions: "all" };
+  // Drawn once to learn its height, labels and all; then for good, level with the net.
+  const quiet: Context = { ...context, defs: new Defs("fit"), report: new Report() };
+  const trial = quietly(() => pictureWithLabels(pictureCamera(scene), x, y, half, false, quiet, share));
+  const fitted = fitView(pictureCamera(scene), half, share.height, PICTURE, context);
   const flat = netBox(source);
   // The net is drawn to the picture's own scale where it fits, so an edge is as long unfolded as on the solid.
   const scale = Math.min(fitted.view.scale, half / flat.w, (MAX_PICTURE_HEIGHT * 0.85) / flat.h);
   const netHeight = flat.h * scale;
-  const height = Math.max(fitted.drawn.box.h, netHeight);
-  const pictureX = x + (half - fitted.drawn.box.w) / 2;
-  let svg = drawAt(fitted, pictureX, y + (height - fitted.drawn.box.h) / 2, options, context).svg;
+  const height = Math.max(trial.height, netHeight);
+  const picture = pictureWithLabels(pictureCamera(scene), x, y, half, false, context, share);
+  let svg = lowered(picture.svg, (height - picture.height) / 2);
   const netX = x + half + PANEL_GAP + (half - flat.w * scale) / 2;
   svg += drawNet(source, materialTones(solid.material, theme.name), scale, netX, y + (height - netHeight) / 2);
   svg += panelCaption("Net", netX + (flat.w * scale) / 2, y + height + 14, theme);
@@ -389,7 +495,7 @@ function pictureWithNet(netIndex: number, x: number, y: number, inner: number, c
 export function renderSolid(scene: Scene3, theme: Theme, id: string, maxWidth: number, report: Report, turn?: Turn): SolidFigure {
   const width = clamp(Math.round(maxWidth), MIN_WIDTH, MAX_WIDTH);
   const inner = width - 2 * PAD;
-  const context: Context = { scene, theme, defs: new Defs(id), report };
+  const context: Context = { scene, theme, defs: new Defs(id), report, width };
   if (turn?.kept !== undefined) context.kept = turn.kept;
   const head = heading(theme, scene.title, scene.subtitle, PAD, PAD, inner);
   let body = head.svg;
