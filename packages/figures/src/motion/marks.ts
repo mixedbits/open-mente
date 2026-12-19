@@ -1,0 +1,175 @@
+import type { Box, Pt } from "../svg.ts";
+import { n } from "../svg.ts";
+import type { Theme } from "../theme.ts";
+import type { Plan } from "./plan.ts";
+
+/**
+ * Marking what a step can name. While a figure with steps is drawn, each thing a step may show, dim, run along or
+ * move is wrapped in a group carrying a key the engine made (`data-k="e3"`), and what the timeline needs to know of
+ * it is noted here: how long a line is, where a part's middle is, which label belongs to which part.
+ *
+ * The collector is a module-level variable set for the length of one synchronous draw. That keeps the renderers'
+ * signatures as they were: a renderer asks `mark(key, svg)` and gets its markup back unchanged when nothing is being
+ * collected, which is every figure without steps.
+ *
+ * A key is only ever letters, digits and `~`, made here or by a renderer from an index; no text of the spec's is in one.
+ */
+
+export type Reveal = "fade" | "rise" | "draw" | "grow";
+
+export interface MarkInfo {
+  key: string;
+  reveal: Reveal;
+  /** The key whose coming and going this one follows: a label follows its part, a bar its series. */
+  parent?: string;
+  /** A follower that is a piece of its parent appears with it, in turn; one that names it appears after it. */
+  when?: "with" | "after";
+  /** For a line: its length, and the dash offset at which its mask hides all of it. */
+  length?: number;
+  hiddenAt?: number;
+  /** Where a pulse along it starts and ends, as dash offsets. */
+  pulse?: [number, number];
+  /** For a thing that grows from a baseline, the baseline; for a part that can move, its middle. In pixels. */
+  origin?: Pt;
+  /** The key whose pose this one takes: what is clipped inside a part moves with it. */
+  carrier?: string;
+  /**
+   * A leader from a label to a spot on a part: it turns and stretches about `from` to keep its end on the part.
+   * `lift` is how far the part's drawing sits below where its own coordinates say, which the leader's do not.
+   */
+  leader?: { from: Pt; to: Pt; lift: number };
+}
+
+export interface LineMark {
+  /** The line as path data, from where it starts to where it ends. */
+  d: string;
+  length: number;
+  /** How wide a stroke along `d` covers everything drawn for the line (its heads, a ribbon's body). */
+  cover: number;
+  /** A box holding everything drawn for the line. */
+  box: Box;
+  /** For a ribbon: its outline, which the pulse is kept inside. */
+  within?: string;
+}
+
+export class Marks {
+  readonly infos = new Map<string, MarkInfo>();
+  readonly order: string[] = [];
+  /** Pixels to one of the figure's units, for an illustration. */
+  unit = 1;
+  private counter = 0;
+  readonly plan: Plan;
+  readonly theme: Theme;
+  readonly id: string;
+
+  constructor(plan: Plan, theme: Theme, id: string) {
+    this.plan = plan;
+    this.theme = theme;
+    this.id = id;
+  }
+
+  note(key: string, info: Omit<MarkInfo, "key">): void {
+    if (this.infos.has(key)) return;
+    this.infos.set(key, { key, ...info });
+    this.order.push(key);
+  }
+
+  nextId(): string {
+    this.counter += 1;
+    return `${this.id}-m${this.counter}`;
+  }
+}
+
+let active: Marks | undefined;
+
+/** Starts collecting for one draw; `endMarks` must follow it, whatever the draw does. */
+export function beginMarks(marks: Marks | undefined): void {
+  active = marks;
+}
+
+export function endMarks(): void {
+  active = undefined;
+}
+
+export function marking(): Marks | undefined {
+  return active;
+}
+
+function wrapped(key: string, svg: string): string {
+  return `<g data-k="${key}">${svg}</g>`;
+}
+
+export interface MarkOptions {
+  reveal?: Reveal;
+  parent?: string;
+  when?: "with" | "after";
+  origin?: Pt;
+  carrier?: string;
+  leader?: { from: Pt; to: Pt; lift: number };
+}
+
+/** `svg` as the thing `key` names. The same key may be given to several pieces drawn apart. */
+export function mark(key: string, svg: string, options: MarkOptions = {}): string {
+  if (active === undefined || svg === "") return svg;
+  active.note(key, { reveal: options.reveal ?? "fade", ...options });
+  return wrapped(key, svg);
+}
+
+/** Notes a key that has no markup of its own: a series whose bars are its pieces. */
+export function markKey(key: string): void {
+  active?.note(key, { reveal: "fade" });
+}
+
+const PULSE = { length: 26, width: 3 } as const;
+
+/**
+ * A line as the thing `key` names. When a step draws it in, it is given a mask whose stroke the runtime runs along
+ * it; when something runs along it, a short bright dash lies on it, unseen until then. Both are plain markup at rest:
+ * a still with them looks like one without.
+ */
+export function markLine(key: string, svg: string, line: LineMark, options: MarkOptions = {}): string {
+  const marks = active;
+  if (marks === undefined || svg === "") return svg;
+  const info: Omit<MarkInfo, "key"> = { reveal: "fade", ...options, length: line.length };
+  let out = svg;
+  if (marks.plan.draw.has(key) && line.length > 1) {
+    const covered = line.length + line.cover;
+    const maskId = marks.nextId();
+    const pad = line.cover;
+    // The mask is sized in the figure's own units: a straight line has no height of its own to size it by.
+    const area = `x="${n(line.box.x - pad)}" y="${n(line.box.y - pad)}" width="${n(line.box.w + 2 * pad)}" height="${n(line.box.h + 2 * pad)}"`;
+    // One dash as long as the line and a gap longer still: slid along, it uncovers the line from its start.
+    const dashes = `${n(covered)} ${n(2 * covered + 10)}`;
+    out =
+      `<mask id="${maskId}" maskUnits="userSpaceOnUse" ${area}><path data-k="${key}~m" d="${line.d}" fill="none" stroke="#fff" ` +
+      `stroke-width="${n(line.cover)}" stroke-linecap="square" stroke-linejoin="round" stroke-dasharray="${dashes}"/></mask>` +
+      `<g mask="url(#${maskId})">${svg}</g>`;
+    info.reveal = "draw";
+    info.hiddenAt = covered + line.cover;
+  }
+  out = wrapped(key, out);
+  if (marks.plan.pulse.has(key) && line.length > 1) {
+    const dash = Math.min(PULSE.length, line.length * 0.4);
+    const dashes = `${n(dash)} ${n(2 * line.length + 2 * dash + 10)}`;
+    let look = `stroke="${marks.theme.hues.blue.solid}" stroke-width="${PULSE.width}" stroke-linecap="round"`;
+    let clip = "";
+    if (line.within !== undefined) {
+      const clipId = marks.nextId();
+      clip = `<clipPath id="${clipId}"><path d="${line.within}"/></clipPath>`;
+      // Inside a ribbon the pulse is a sheen across its whole width, not a line of its own colour.
+      look = `stroke="#fff" stroke-opacity="0.6" stroke-width="${n(line.cover)}" clip-path="url(#${clipId})"`;
+    }
+    out += `${clip}<path data-k="${key}~p" d="${line.d}" fill="none" ${look} stroke-dasharray="${dashes}" opacity="0"/>`;
+    info.pulse = [dash + PULSE.width, -line.length];
+  }
+  marks.note(key, info);
+  return out;
+}
+
+/** The outline that marks a node as where things are now, unseen until something arrives. Follows nothing. */
+export function markRing(key: string, d: string): string {
+  const marks = active;
+  if (marks === undefined || !marks.plan.ring.has(key)) return "";
+  marks.note(`${key}~r`, { reveal: "fade" });
+  return wrapped(`${key}~r`, `<path d="${d}" fill="none" stroke="${marks.theme.hues.blue.solid}" stroke-width="2.25"/>`);
+}

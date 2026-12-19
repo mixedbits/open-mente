@@ -1,4 +1,5 @@
 import type { IconName } from "./icons.ts";
+import { type LineMark, mark, markLine, markRing } from "./motion/marks.ts";
 import { type Box, type Hop, layoutLayered, type LayeredOutput } from "./layered.ts";
 import { arrowHead, caption, captionWidth, cardFace, chip, CHIP, chipWidth, heading, icon, openFigure, textAt } from "./paint.ts";
 import { quoted, type Report } from "./report.ts";
@@ -918,6 +919,36 @@ function endName(spec: GraphSpec, end: number): string {
   return spec.groups[end - spec.nodes.length]?.id ?? "";
 }
 
+/** How wide a stroke along an edge covers its line and its arrowheads, for the mask that draws it in. */
+const EDGE_COVER = 16;
+
+/** An edge as a line something can be drawn along or run along: its path from end to end, tips included. */
+function guideOf(view: EdgeView, curved: boolean): LineMark {
+  const line = view.line;
+  let d = roundedPath(line, 9);
+  if (curved) d = line.map((p, k) => `${k === 0 ? "M" : "L"}${n(p.x)} ${n(p.y)}`).join("");
+  let left = Number.POSITIVE_INFINITY;
+  let top = Number.POSITIVE_INFINITY;
+  let right = Number.NEGATIVE_INFINITY;
+  let bottom = Number.NEGATIVE_INFINITY;
+  for (const p of line) {
+    left = Math.min(left, p.x);
+    top = Math.min(top, p.y);
+    right = Math.max(right, p.x);
+    bottom = Math.max(bottom, p.y);
+  }
+  if (line.length === 0) return { d: "", length: 0, cover: EDGE_COVER, box: { x: 0, y: 0, w: 0, h: 0 } };
+  return { d, length: lengthOf(line), cover: EDGE_COVER, box: { x: left, y: top, w: right - left, h: bottom - top } };
+}
+
+/** The outline just outside a node that marks it as where things are now. */
+function ringOf(view: NodeView, box: Box): string {
+  const gap = 3.5;
+  const round = view.shape === "pill" || view.shape === "dot" || view.shape === "ring";
+  const radius = round ? box.h / 2 + gap : SPACE.radius + gap;
+  return roundedRect(box.x - gap, box.y - gap, box.w + 2 * gap, box.h + 2 * gap, radius);
+}
+
 export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidth: number, report: Report): Rendered {
   warnUnknownKinds(spec, report);
   const views = spec.nodes.map((node) => viewOf(spec, node));
@@ -954,7 +985,7 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
   }
   placeLabels(edgeViews, obstacles, curved, direction, report);
 
-  const loops: { line: string; label: string }[] = [];
+  const loops: { line: string; label: string; edge: number }[] = [];
   const reach: Box = { x: 0, y: 0, w: out.width, h: out.height };
   for (const view of edgeViews) {
     if (view.label !== undefined) growTo(reach, view.label.x, view.label.y, chipWidth(view.edge.label) / 2 + 2, CHIP.height / 2 + 2);
@@ -963,7 +994,8 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
     const label = views[k]!.loops[0];
     if (label === undefined) continue;
     const box = nodeBoxes[k]!;
-    loops.push(paintLoop(theme, box, label, direction));
+    const loopEdge = spec.edges.findIndex((edge) => edge.from === k && edge.to === k);
+    loops.push({ ...paintLoop(theme, box, label, direction), edge: loopEdge });
     const lead = leadOf(views[k]!, direction);
     if (direction === "right") growTo(reach, box.x + box.w / 2, box.y - lead / 2, chipWidth(label) / 2 + 2, lead / 2);
     else growTo(reach, box.x - lead / 2, box.y + box.h / 2, lead / 2, CHIP.height / 2 + 2);
@@ -987,20 +1019,24 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
   // Outer groups first, so an inner one is drawn over its parent.
   const order = spec.groups.map((_, g) => g).sort((p, q) => groupDepth(spec, p) - groupDepth(spec, q));
   for (const g of order) {
-    parts.push(paintGroup(theme, groupBoxes[g]!, spec.groups[g]!.tone, groupDepth(spec, g)));
+    parts.push(mark(`g${g}`, paintGroup(theme, groupBoxes[g]!, spec.groups[g]!.tone, groupDepth(spec, g))));
   }
-  for (const view of edgeViews) parts.push(paintEdge(theme, view, curved, direction));
+  edgeViews.forEach((view, e) => {
+    parts.push(markLine(`e${e}`, paintEdge(theme, view, curved, direction), guideOf(view, curved)));
+  });
   for (const g of order) {
-    parts.push(paintCaption(theme, groupBoxes[g]!, out.captions[g] ?? 16, spec.groups[g]!.label, spec.groups[g]!.tone, groupDepth(spec, g)));
+    const groupCaption = paintCaption(theme, groupBoxes[g]!, out.captions[g] ?? 16, spec.groups[g]!.label, spec.groups[g]!.tone, groupDepth(spec, g));
+    parts.push(mark(`g${g}`, groupCaption));
   }
-  for (const loop of loops) parts.push(loop.line);
+  for (const loop of loops) parts.push(mark(`e${loop.edge}`, loop.line));
   parts.push(`<g filter="url(#${id}-lift)">`);
-  for (let k = 0; k < count; k++) parts.push(paintNode(theme, id, views[k]!, nodeBoxes[k]!));
+  for (let k = 0; k < count; k++) parts.push(mark(`n${k}`, paintNode(theme, id, views[k]!, nodeBoxes[k]!), { reveal: "rise" }));
   parts.push("</g>");
-  for (const view of edgeViews) {
-    if (view.label !== undefined) parts.push(chip(theme, view.label.x, view.label.y, view.edge.label));
-  }
-  for (const loop of loops) parts.push(loop.label);
+  for (let k = 0; k < count; k++) parts.push(markRing(`n${k}`, ringOf(views[k]!, nodeBoxes[k]!)));
+  edgeViews.forEach((view, e) => {
+    if (view.label !== undefined) parts.push(mark(`e${e}~t`, chip(theme, view.label.x, view.label.y, view.edge.label), { parent: `e${e}`, when: "after" }));
+  });
+  for (const loop of loops) parts.push(mark(`e${loop.edge}~t`, loop.label, { parent: `e${loop.edge}`, when: "after" }));
   parts.push("</g></svg>");
   return { svg: parts.join(""), width, height };
 }

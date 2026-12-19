@@ -3,6 +3,8 @@
  * drawn is decided here: the shading and rim of every body from one light direction, outlines in a deeper tone of
  * the fill, textures, parts clipped inside others, flow arrows, and the labels set in columns beside the drawing.
  */
+import { mark, marking, markLine } from "../motion/marks.ts";
+import { bodyKey } from "../motion/plan.ts";
 import { caption, heading, openFigure, textAt } from "../paint.ts";
 import { quoted, type Report } from "../report.ts";
 import { type Box, type Pt, n1 } from "../svg.ts";
@@ -237,8 +239,29 @@ class PartPainter {
     return `<g clip-path="url(#${clipId})">${bands}</g>`;
   }
 
+  /** The middle of a part, about which it turns and grows when a step says so. */
+  private middle(index: number): Pt {
+    const box = this.built[index]!.box;
+    return { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+  }
+
+  /**
+   * A piece of body `root` that belongs to part `index`, clipped to what that part is inside. When the figure is
+   * played and the body has clipped parts (`split`), each piece is marked on its own, inside its clip, so the part
+   * can move within what holds it; the clip itself is marked to move with the part that holds it.
+   */
+  private placed(index: number, root: number, split: boolean, markup: string): string {
+    if (!split) return this.clipped(index, markup);
+    if (!markup) return markup;
+    const own = mark(`p${root}`, markup, { origin: this.middle(root) });
+    const parent = this.built[index]!.part.inside;
+    if (parent === undefined) return own;
+    const holder = this.built[parent]!.part.fuse ?? parent;
+    return mark(`p${holder}~x`, `<g clip-path="url(#${this.clipId(parent)})">${own}</g>`, { carrier: `p${holder}` });
+  }
+
   /** One body: a part and every part fused to it, drawn in passes so their outlines join into one. */
-  private body(members: readonly number[]): string {
+  private body(root: number, members: readonly number[], split: boolean): string {
     let under = "";
     let fill = "";
     let detail = "";
@@ -247,21 +270,21 @@ class PartPainter {
     for (const index of members) {
       const part = this.built[index]!;
       if (part.instances) {
-        fill += this.clipped(index, this.seeThrough(index, this.repeated(index)));
+        fill += this.placed(index, root, split, this.seeThrough(index, this.repeated(index)));
         continue;
       }
       const layers = this.layersOf(index);
       if (MATERIALS[part.part.material].alpha < 1) {
         // Seen through, the outline beneath a fill would show; such a part is faded as a whole instead.
-        fill += this.clipped(index, this.seeThrough(index, layers.under + layers.fill + layers.detail));
+        fill += this.placed(index, root, split, this.seeThrough(index, layers.under + layers.fill + layers.detail));
         continue;
       }
-      under += this.clipped(index, layers.under);
-      fill += this.clipped(index, layers.fill);
+      under += this.placed(index, root, split, layers.under);
+      fill += this.placed(index, root, split, layers.fill);
       if (joined.includes(index)) continue;
-      detail += this.clipped(index, layers.detail);
+      detail += this.placed(index, root, split, layers.detail);
     }
-    if (joined.length > 1) detail = this.clipped(members[0]!, this.joinedRim(joined)) + detail;
+    if (joined.length > 1) detail = this.placed(members[0]!, root, split, this.joinedRim(joined)) + detail;
     return under + fill + detail;
   }
 
@@ -275,7 +298,12 @@ class PartPainter {
     });
     let markup = "";
     const roots = [...membersByRoot.keys()].sort((a, b) => a - b);
-    for (const root of roots) markup += this.body(membersByRoot.get(root)!);
+    for (const root of roots) {
+      const members = membersByRoot.get(root)!;
+      const split = marking() !== undefined && members.some((index) => this.built[index]!.part.inside !== undefined);
+      const body = this.body(root, members, split);
+      markup += split ? body : mark(`p${root}`, body, { origin: this.middle(root) });
+    }
     return markup;
   }
 }
@@ -297,6 +325,9 @@ type DrawnFlow = {
   short: boolean;
 };
 
+/** How far an arrow's head reaches to each side of its path, in widths of its body. */
+const HEAD_REACH = 1.3;
+
 /** An arrow shorter than this, in pixels, would be mostly hidden by a step number sitting on it. */
 const SHORT_FLOW = 62;
 
@@ -312,7 +343,8 @@ function besideMiddle(middle: Pt, angle: number, clear: number): Pt[] {
 
 function drawFlows(scene: Scene, placement: Placement, context: Context): DrawnFlow[] {
   const drawn: DrawnFlow[] = [];
-  for (const flow of scene.flows) {
+  for (let index = 0; index < scene.flows.length; index++) {
+    const flow = scene.flows[index]!;
     const given = flow.points.map((p) => ({ x: placement.dx + p.x * placement.scale, y: placement.dy + p.y * placement.scale }));
     const width = clamp(flow.width * placement.scale, 3.5, 16);
     const points = atLeast(given, MIN_FLOW_LENGTH);
@@ -339,8 +371,11 @@ function drawFlows(scene: Scene, placement: Placement, context: Context): DrawnF
       paint = `url(#${id})`;
     }
     // A rim in the surface colour lifts the arrow off whatever it crosses.
-    const markup = `<path d="${geometry.d}" fill="${paint}" stroke="${context.theme.canvas}" stroke-width="2" stroke-linejoin="round" paint-order="stroke"/>`;
+    const arrow = `<path d="${geometry.d}" fill="${paint}" stroke="${context.theme.canvas}" stroke-width="2" stroke-linejoin="round" paint-order="stroke"/>`;
     const { middle, polygon, stations } = geometry;
+    // Drawn in or run along, an arrow is followed down its middle by a stroke wide enough to cover its head.
+    const cover = width * 2 * HEAD_REACH + 6;
+    const markup = markLine(`f${index}`, arrow, { d: geometry.centre, length: geometry.length, cover, box: boundsOf(polygon), within: geometry.d });
     const beside = besideMiddle(middle, geometry.middleAngle, width / 2 + context.style.badgeRadius + 3);
     const short = geometry.length < SHORT_FLOW;
     drawn.push({ flow, markup, middle, polygon, box: boundsOf(polygon), stations, badge: to.badge, beside, short });
@@ -441,6 +476,37 @@ function drawCallout(callout: Callout, context: Context): string {
     y += style.noteLine;
   }
   return markup;
+}
+
+/** What a label belongs to when the figure is played: the key it comes and goes with, and its own keys. */
+type LabelKeys = { parent: string; text: string; leader: string; moves: boolean };
+
+function labelKeys(scene: Scene, source: LabelSource): LabelKeys {
+  if (source.partIndex !== undefined) {
+    return { parent: bodyKey(scene.parts, source.partIndex), text: `c${source.partIndex}`, leader: `l${source.partIndex}`, moves: true };
+  }
+  return { parent: `f${source.flowIndex ?? 0}`, text: `fc${source.flowIndex ?? 0}`, leader: `fl${source.flowIndex ?? 0}`, moves: false };
+}
+
+/**
+ * The leaders of a played figure, each on its own: it comes and goes with its part, and when the part moves it turns
+ * about its label to keep its end on it. `lift` is how far the drawing was moved down to sit beside its labels.
+ */
+function drawKeyedLeaders(callouts: readonly Callout[], keys: Map<CalloutRequest, LabelKeys>, lift: number, context: Context): string {
+  let out = "";
+  for (const callout of callouts) {
+    const own = keys.get(callout.request);
+    const leader = callout.leader;
+    if (own === undefined || !leader || leader.length < 2) {
+      out += drawLeaders([callout], context);
+      continue;
+    }
+    const from = leader[0]!;
+    const to = leader[leader.length - 1]!;
+    const follow = own.moves ? { carrier: own.parent, leader: { from, to, lift } } : {};
+    out += mark(own.leader, drawLeaders([callout], context), { parent: own.parent, when: "after", ...follow });
+  }
+  return out;
 }
 
 function drawLeaders(callouts: readonly Callout[], context: Context): string {
@@ -617,7 +683,7 @@ function sideLabels(scene: Scene, extent: Box, frame: Box, scale: number, room: 
   const positions = sources.map((source) => roughPosition(source, scene, drawing));
   const sides = chooseSides(positions, frame, room.sides);
   let step = 0;
-  const steps: { at: Pt; number: number; colour: string }[] = [];
+  const steps: { at: Pt; number: number; colour: string; flow: number }[] = [];
   const anchors: Pt[] = [];
   const requests: CalloutRequest[] = sources.map((source, i) => {
     const side = sides[i]!;
@@ -632,9 +698,11 @@ function sideLabels(scene: Scene, extent: Box, frame: Box, scale: number, room: 
     const flow = flowOf(source, scene, drawing);
     const at = badgeSpot(flow, steps.map((placed) => placed.at), anchors, frame, style.badgeRadius);
     const colour = flow?.badge ?? context.theme.text;
-    if (flow) steps.push({ at, number: step, colour });
+    if (flow) steps.push({ at, number: step, colour, flow: source.flowIndex ?? 0 });
     return { name: source.name, note: source.note, anchor: at, side, badge: step, badgeColour: colour };
   });
+  const keys = new Map<CalloutRequest, LabelKeys>();
+  requests.forEach((request, i) => keys.set(request, labelKeys(scene, sources[i]!)));
 
   const left = requests.filter((request) => request.side === "left");
   const right = requests.filter((request) => request.side === "right");
@@ -655,10 +723,17 @@ function sideLabels(scene: Scene, extent: Box, frame: Box, scale: number, room: 
   noteCallouts(scene, callouts, drawing.flows, shiftY, context.report);
 
   let svg = framed(drawing, shiftY, "", context);
-  svg += drawLeaders(callouts, context);
+  svg += marking() === undefined ? drawLeaders(callouts, context) : drawKeyedLeaders(callouts, keys, shiftY, context);
   // Step numbers go on last, so no leader runs across one.
-  for (const placed of steps) svg += badge({ x: placed.at.x, y: placed.at.y + shiftY }, placed.number, placed.colour, context);
-  for (const callout of callouts) svg += drawCallout(callout, context);
+  for (const placed of steps) {
+    const disc = badge({ x: placed.at.x, y: placed.at.y + shiftY }, placed.number, placed.colour, context);
+    svg += mark(`fb${placed.flow}`, disc, { parent: `f${placed.flow}`, when: "after" });
+  }
+  for (const callout of callouts) {
+    const own = keys.get(callout.request);
+    const text = drawCallout(callout, context);
+    svg += own === undefined ? text : mark(own.text, text, { parent: own.parent, when: "after" });
+  }
   const labels = callouts.map((callout) => ({ text: calloutText(callout), box: callout.box }));
   return { svg, height: regionHeight, labels, markers: [] };
 }
@@ -994,6 +1069,8 @@ export function renderIllustration(figure: Figure, theme: Theme, id: string, max
 
   const extent = figureExtent(figure, report);
   const grid = chooseGrid(figure, extent, inner, context);
+  const marks = marking();
+  if (marks !== undefined) marks.unit = grid.scale;
   noteGrid(figure, grid, extent, width, context);
   const drawingWidth = extent.w * grid.scale;
   const drawingHeight = extent.h * grid.scale;

@@ -6,6 +6,7 @@
 import type { Pt } from "../svg.ts";
 import type { FlowName } from "../theme.ts";
 import type { MaterialName, ShadeName, TextureName } from "./materials.ts";
+import type { MotionDraft } from "../motion/steps.ts";
 
 /** One piece of an outline given as path data: a straight line to `p`, or a curve when it has control points. */
 export type PathSegment = { c1?: Pt; c2?: Pt; p: Pt };
@@ -32,6 +33,8 @@ export type Repeat =
   | { mode: "inside"; target: number; count: number; seed: number; turn: boolean };
 
 export type Part = {
+  /** The spec's name for the part, kept for a step to refer to; it never reaches the SVG. */
+  id?: string;
   shape: Shape;
   material: MaterialName;
   texture?: TextureName;
@@ -47,9 +50,12 @@ export type Part = {
   repeat?: Repeat;
   /** Where on the part its leader ends, when the spec says; the engine picks a visible spot otherwise. */
   anchor?: Pt;
+  /** Set on a copy the engine made of a part that changes material in a step: the part it stands in for. */
+  variantOf?: Part;
 };
 
 export type Flow = {
+  id?: string;
   points: Pt[];
   from: FlowName;
   to: FlowName;
@@ -80,4 +86,5 @@ export type Figure = {
   /** Whether the scenes are panels to be tagged (a), (b), … */
   panelled: boolean;
   scenes: Scene[];
+  motion?: MotionDraft;
 };

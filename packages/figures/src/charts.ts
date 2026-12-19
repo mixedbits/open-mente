@@ -1,4 +1,5 @@
 import { CAPTION_GAP, type Rendered } from "./diagram.ts";
+import { mark, markKey, marking, markLine } from "./motion/marks.ts";
 import { compile, type Fn } from "./expr.ts";
 import { caption, heading, openFigure, textAt } from "./paint.ts";
 import { quoted, type Report } from "./report.ts";
@@ -66,15 +67,16 @@ function paintLegend(theme: Theme, items: LegendItem[], x: number, y: number, wi
   if (items.length === 0) return 0;
   let cx = x;
   let cy = y + 8;
-  for (const item of items) {
+  for (let k = 0; k < items.length; k++) {
+    const item = items[k]!;
     const name = truncate(item.name, 180, TYPE.legend);
     const w = 20 + measure(name, TYPE.legend) + 18;
     if (cx > x && cx + w - 18 > x + width) {
       cx = x;
       cy += 20;
     }
-    parts.push(paintLegendMark(item, cx, cy));
-    parts.push(textAt(cx + 20, cy, name, { size: TYPE.legend, fill: theme.textMuted }));
+    // A legend lists every series in order, so an entry's place is its series'.
+    parts.push(mark(`s${k}`, paintLegendMark(item, cx, cy) + textAt(cx + 20, cy, name, { size: TYPE.legend, fill: theme.textMuted })));
     cx += w;
   }
   return cy - y + 8 + 14;
@@ -261,6 +263,7 @@ function renderBar(spec: ChartSpec, theme: Theme, id: string, width: number, rep
   // Values are written on the bars only when there are few enough to read.
   const labelled = !spec.stacked && count * perBand <= 12;
   const valueLabels: string[] = [];
+  for (let s = 0; s < series.length; s++) markKey(`s${s}`);
   for (let k = 0; k < count; k++) {
     const left = plot.x + band * k + (band - groupWidth) / 2;
     let up = zero;
@@ -278,17 +281,21 @@ function renderBar(spec: ChartSpec, theme: Theme, id: string, width: number, rep
         let shrink = 0;
         if (Math.abs(to - from) > 3) shrink = value >= 0 ? 1 : -1;
         const isEnd = isLastOfStack(series, s, k, value >= 0);
-        parts.push(`<path d="${barPath(left, from - shrink, to + (isEnd ? 0 : shrink), barWidth, isEnd)}" fill="${colour}"/>`);
+        const segment = `<path d="${barPath(left, from - shrink, to + (isEnd ? 0 : shrink), barWidth, isEnd)}" fill="${colour}"/>`;
+        parts.push(mark(`s${s}~${k}`, segment, { parent: `s${s}`, when: "with" }));
         continue;
       }
       const x = left + s * (barWidth + gap);
       const to = scale.at(value);
-      parts.push(`<path d="${barPath(x, zero, to, barWidth, true)}" fill="${colour}"/>`);
+      const bar = `<path d="${barPath(x, zero, to, barWidth, true)}" fill="${colour}"/>`;
+      // A bar grows from the axis it stands on.
+      parts.push(mark(`s${s}~${k}`, bar, { parent: `s${s}`, when: "with", reveal: "grow", origin: { x, y: zero } }));
       if (labelled) {
         const text = formatNumber(value, ticks.step / 10, top, spec.unit);
         const y = value >= 0 ? to - 9 : to + 10;
         if (measure(text, TYPE.caption, 500) <= barWidth + gap + 14) {
-          valueLabels.push(textAt(x + barWidth / 2, y, text, { size: TYPE.caption, weight: 500, fill: theme.textMuted, anchor: "middle" }));
+          const valueLabel = textAt(x + barWidth / 2, y, text, { size: TYPE.caption, weight: 500, fill: theme.textMuted, anchor: "middle" });
+          valueLabels.push(mark(`s${s}~t`, valueLabel, { parent: `s${s}`, when: "after" }));
         }
       }
     }
@@ -304,7 +311,10 @@ function renderBar(spec: ChartSpec, theme: Theme, id: string, width: number, rep
         if (value > 0) up += value;
       }
       const text = formatNumber(total, ticks.step / 10, top, spec.unit);
-      valueLabels.push(textAt(plot.x + band * (k + 0.5), scale.at(up) - 9, text, { size: TYPE.caption, weight: 500, fill: theme.textMuted, anchor: "middle" }));
+      const totalLabel = textAt(plot.x + band * (k + 0.5), scale.at(up) - 9, text, { size: TYPE.caption, weight: 500, fill: theme.textMuted, anchor: "middle" });
+      // A total is only true once the last of its stack is there.
+      const lastSeries = series.length - 1;
+      valueLabels.push(mark(`s${lastSeries}~t`, totalLabel, { parent: `s${lastSeries}`, when: "after" }));
     }
   }
   parts.push(valueLabels.join(""));
@@ -329,6 +339,15 @@ interface Trace {
   runs: { x: number; y: number }[][];
 }
 
+/** How wide a stroke along a chart's line covers the line and the dots on it. */
+const LINE_COVER = 14;
+
+function lengthOfRun(run: { x: number; y: number }[]): number {
+  let length = 0;
+  for (let k = 1; k < run.length; k++) length += Math.hypot(run[k]!.x - run[k - 1]!.x, run[k]!.y - run[k - 1]!.y);
+  return length;
+}
+
 function linePath(run: { x: number; y: number }[]): string {
   let path = "";
   for (let k = 0; k < run.length; k++) path += `${k === 0 ? "M" : "L"}${n(run[k]!.x)} ${n(run[k]!.y)}`;
@@ -351,13 +370,14 @@ function endsAreClear(ends: number[]): boolean {
 }
 
 function paintEndLabels(theme: Theme, shell: Shell, traces: Trace[]): void {
-  for (const trace of traces) {
+  traces.forEach((trace, s) => {
     const end = lastPoint(trace);
-    if (end === undefined) continue;
+    if (end === undefined) return;
     const y = Math.max(shell.plot.y + 6, Math.min(shell.plot.y + shell.plot.h - 6, end.y));
-    shell.parts.push(`<circle cx="${n(end.x)}" cy="${n(end.y)}" r="4" fill="${trace.colour}" stroke="${theme.canvas}" stroke-width="2"/>`);
-    shell.parts.push(textAt(end.x + 10, y, trace.name, { size: TYPE.legend, weight: 500, fill: theme.text }));
-  }
+    const dot = `<circle cx="${n(end.x)}" cy="${n(end.y)}" r="4" fill="${trace.colour}" stroke="${theme.canvas}" stroke-width="2"/>`;
+    const name = textAt(end.x + 10, y, trace.name, { size: TYPE.legend, weight: 500, fill: theme.text });
+    shell.parts.push(mark(`s${s}~t`, dot + name, { parent: `s${s}`, when: "after" }));
+  });
 }
 
 function renderLine(spec: ChartSpec, theme: Theme, id: string, width: number, report: Report): Rendered {
@@ -460,15 +480,24 @@ function renderLine(spec: ChartSpec, theme: Theme, id: string, width: number, re
       if (area && points.length > 1) {
         let foot = "";
         for (let k = run.length - 1; k >= 0; k--) foot += `L${n(xAt(run[k]!.x))} ${n(yScale.at(run[k]!.base))}`;
-        fills.push(`<path d="${linePath(points)}${foot}z" fill="${colour}" fill-opacity="${stacked ? 0.28 : 0.12}"/>`);
+        const fill = `<path d="${linePath(points)}${foot}z" fill="${colour}" fill-opacity="${stacked ? 0.28 : 0.12}"/>`;
+        fills.push(mark(`s${s}~a`, fill, { parent: `s${s}`, when: "after" }));
       }
-      lines.push(`<path d="${linePath(points)}" fill="none" stroke="${colour}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
+      const line = `<path d="${linePath(points)}" fill="none" stroke="${colour}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      let runDots = "";
       // Dots mark the values only while there are few enough to tell apart.
       if (points.length <= 12 && !area) {
         for (const point of points) {
-          dots.push(`<circle cx="${n(point.x)}" cy="${n(point.y)}" r="3.5" fill="${colour}" stroke="${theme.canvas}" stroke-width="2"/>`);
+          runDots += `<circle cx="${n(point.x)}" cy="${n(point.y)}" r="3.5" fill="${colour}" stroke="${theme.canvas}" stroke-width="2"/>`;
         }
       }
+      if (marking() === undefined) {
+        lines.push(line);
+        dots.push(runDots);
+        continue;
+      }
+      // Played, a line's dots are drawn in with it, each as the line reaches it.
+      lines.push(markLine(`s${s}`, line + runDots, { d: linePath(points), length: lengthOfRun(points), cover: LINE_COVER, box: plot }));
     }
     traces.push(trace);
   }
@@ -550,12 +579,13 @@ function renderScatter(spec: ChartSpec, theme: Theme, id: string, width: number)
   }
   for (let s = 0; s < spec.series.length; s++) {
     const colour = colourOf(theme, s);
+    let points = "";
     for (const point of spec.series[s]!.points) {
-      parts.push(
+      points +=
         `<circle cx="${n(xScale.at(point.x))}" cy="${n(yScale.at(point.y))}" r="4.5" fill="${colour}" fill-opacity="0.85" ` +
-          `stroke="${theme.canvas}" stroke-width="1.5"/>`,
-      );
+        `stroke="${theme.canvas}" stroke-width="1.5"/>`;
     }
+    parts.push(mark(`s${s}`, points));
   }
   return closeShell(shell);
 }
@@ -594,7 +624,7 @@ function renderPie(spec: ChartSpec, theme: Theme, id: string, width: number, rep
     const slice = slices[k]!;
     const sweep = (slice.value / total) * Math.PI * 2;
     const colour = slice.other ? theme.seriesOther : colourOf(theme, k);
-    parts.push(slicePath(cx, cy, radius, inner, angle, angle + sweep, colour, theme.canvas, slices.length > 1));
+    parts.push(mark(`s${k}`, slicePath(cx, cy, radius, inner, angle, angle + sweep, colour, theme.canvas, slices.length > 1)));
     angle += sweep;
   }
   if (spec.type === "donut") {
@@ -611,9 +641,11 @@ function renderPie(spec: ChartSpec, theme: Theme, id: string, width: number, rep
     const colour = slice.other ? theme.seriesOther : colourOf(theme, k);
     const share = `${((slice.value / total) * 100).toFixed(total > 0 && slice.value / total < 0.1 ? 1 : 0)}%`;
     const name = truncate(slice.label, listRight - listX - 70, TYPE.node);
-    parts.push(`<rect x="${n(listX)}" y="${n(rowY - 5)}" width="10" height="10" rx="2.5" fill="${colour}"/>`);
-    parts.push(textAt(listX + 18, rowY, name, { size: TYPE.node, fill: theme.text }));
-    parts.push(textAt(listRight, rowY, share, { size: TYPE.node, weight: 600, fill: theme.text, anchor: "end" }));
+    const row =
+      `<rect x="${n(listX)}" y="${n(rowY - 5)}" width="10" height="10" rx="2.5" fill="${colour}"/>` +
+      textAt(listX + 18, rowY, name, { size: TYPE.node, fill: theme.text }) +
+      textAt(listRight, rowY, share, { size: TYPE.node, weight: 600, fill: theme.text, anchor: "end" });
+    parts.push(mark(`s${k}`, row));
     if (k > 0) parts.push(`<path d="M${n(listX)} ${n(rowY - rowHeight / 2 + 0.5)}H${n(listRight)}" stroke="${theme.grid}" stroke-width="1"/>`);
     rowY += rowHeight;
   }
@@ -672,7 +704,9 @@ function renderHistogram(spec: ChartSpec, theme: Theme, id: string, width: numbe
     if ((counts[k] ?? 0) === 0) continue;
     const x0 = xScale.at(edges.low + k * edges.step) + 1;
     const x1 = xScale.at(edges.low + (k + 1) * edges.step) - 1;
-    parts.push(`<path d="${barPath(x0, zero, yScale.at(counts[k] ?? 0), Math.max(1, x1 - x0), true)}" fill="${colour}"/>`);
+    const bin = `<path d="${barPath(x0, zero, yScale.at(counts[k] ?? 0), Math.max(1, x1 - x0), true)}" fill="${colour}"/>`;
+    markKey("s0");
+    parts.push(mark(`s0~${k}`, bin, { parent: "s0", when: "with", reveal: "grow", origin: { x: x0, y: zero } }));
   }
   // Too many edges to label each: every other one, or fewer.
   const every = Math.max(1, Math.ceil(edges.values.length / 10));
@@ -746,6 +780,8 @@ function renderPlot(spec: ChartSpec, theme: Theme, id: string, width: number, re
     let path = "";
     let drawing = false;
     let before = Number.NaN;
+    let length = 0;
+    let lastAt: { x: number; y: number } | undefined;
     for (let k = 0; k <= SAMPLES; k++) {
       const value = sampled[s]!.values[k] ?? Number.NaN;
       // A value that is not finite, or a leap across most of the plot between two samples, is a pole: the line breaks.
@@ -756,11 +792,15 @@ function renderPlot(spec: ChartSpec, theme: Theme, id: string, width: number, re
         continue;
       }
       const clamped = Math.max(yTicks.low - span, Math.min(yTicks.high + span, value));
-      path += `${drawing ? "L" : "M"}${n(xScale.at(xLow + ((xHigh - xLow) * k) / SAMPLES))} ${n(yScale.at(clamped))}`;
+      const at = { x: xScale.at(xLow + ((xHigh - xLow) * k) / SAMPLES), y: yScale.at(clamped) };
+      path += `${drawing ? "L" : "M"}${n(at.x)} ${n(at.y)}`;
+      if (drawing && lastAt !== undefined) length += Math.hypot(at.x - lastAt.x, at.y - lastAt.y);
+      lastAt = at;
       drawing = true;
       before = value;
     }
-    parts.push(`<path d="${path}" fill="none" stroke="${colourOf(theme, s)}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
+    const curve = `<path d="${path}" fill="none" stroke="${colourOf(theme, s)}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    parts.push(markLine(`s${s}`, curve, { d: path, length, cover: LINE_COVER, box: plot }));
   }
   parts.push("</g>");
   return closeShell(shell);

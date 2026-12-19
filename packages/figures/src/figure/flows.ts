@@ -17,6 +17,8 @@ export type FlowGeometry = {
   middleAngle: number;
   /** The arrow's length along its path, in pixels. */
   length: number;
+  /** The path the arrow follows, tail to tip, for whatever is drawn or run along it. */
+  centre: string;
   /** The arrow's outline as points, for keeping leaders' ends out from under it. */
   polygon: Pt[];
   /** Points along the arrow's body where a step number may sit, the middle first. */
@@ -89,5 +91,6 @@ export function buildFlow(points: readonly Pt[], width: number): FlowGeometry | 
   const polygon = [...left, barbLeft, tip, barbRight, ...right];
   const along = resample(line, 9);
   const stations = [4, 3, 5, 2, 6].map((k) => along[k]!.at);
-  return { d, start: line[0]!, end: tip, middle, middleAngle: halfway.angle, length, polygon, stations };
+  const centre = cubicsToPath(smoothOpen(points), false);
+  return { d, start: line[0]!, end: tip, middle, middleAngle: halfway.angle, length, centre, polygon, stations };
 }

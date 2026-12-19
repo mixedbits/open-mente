@@ -1,4 +1,5 @@
 import { CAPTION_GAP, type Rendered, roleOf } from "./diagram.ts";
+import { type LineMark, mark, markLine } from "./motion/marks.ts";
 import { arrowHead, caption, cardFace, heading, icon, openFigure, openHead, textAt } from "./paint.ts";
 import { quoted, type Report } from "./report.ts";
 import type { SequenceSpec, SequenceStep } from "./spec.ts";
@@ -40,6 +41,8 @@ interface Lane {
 }
 
 interface Bar {
+  /** The step whose message opened it. */
+  opener: number;
   lane: number;
   from: number;
   to: number;
@@ -256,50 +259,53 @@ export function renderSequence(spec: SequenceSpec, theme: Theme, id: string, max
   if (under.height > 0) height += CAPTION_GAP + under.height;
 
   // Who is active when: a call opens a bar on its target, the target's reply closes it.
-  const open: { from: number; depth: number }[][] = lanes.map(() => []);
+  const open: { from: number; depth: number; opener: number }[][] = lanes.map(() => []);
   const bars: Bar[] = [];
   const messages: string[] = [];
   for (let k = 0; k < spec.steps.length; k++) {
     const step = spec.steps[k]!;
     const y = rows[k]!;
     if (step.type === "note") {
-      messages.push(paintNote(theme, step.text, noteCentre(step.over, lanes), y - 14));
+      messages.push(mark(`m${k}`, paintNote(theme, step.text, noteCentre(step.over, lanes), y - 14), { reveal: "rise" }));
       continue;
     }
-    if (step.kind === "sync" && step.from !== step.to) open[step.to]!.push({ from: y, depth: open[step.to]!.length });
+    if (step.kind === "sync" && step.from !== step.to) open[step.to]!.push({ from: y, depth: open[step.to]!.length, opener: k });
     const fromX = lanes[step.from]!.x + edgeOffset(open[step.from]!.length, step.to >= step.from);
     const toX = lanes[step.to]!.x + edgeOffset(open[step.to]!.length, step.from > step.to);
-    messages.push(paintMessage(theme, step, plan.labels[k]!, fromX, toX, y));
+    const painted = paintMessage(theme, step, plan.labels[k]!, fromX, toX, y);
+    messages.push(markLine(`m${k}`, painted.line, painted.guide));
+    messages.push(mark(`m${k}~t`, painted.label, { parent: `m${k}`, when: "after" }));
     if (step.kind === "reply") {
       const bar = open[step.from]!.pop();
-      if (bar !== undefined) bars.push({ lane: step.from, from: bar.from, to: y, depth: bar.depth });
+      if (bar !== undefined) bars.push({ opener: bar.opener, lane: step.from, from: bar.from, to: y, depth: bar.depth });
     }
   }
   for (let lane = 0; lane < open.length; lane++) {
-    for (const bar of open[lane]!) bars.push({ lane, from: bar.from, to: foot - 22, depth: bar.depth });
+    for (const bar of open[lane]!) bars.push({ opener: bar.opener, lane, from: bar.from, to: foot - 22, depth: bar.depth });
   }
 
   const parts: string[] = [];
   parts.push(openFigure(theme, { id, width, height, dots: false, label: spec.title || "sequence diagram" }));
   parts.push(head.svg);
   parts.push(under.svg);
-  for (const lane of lanes) {
-    parts.push(`<path d="M${n(lane.x)} ${n(top + cardHeight)}V${n(foot)}" stroke="${theme.cardBorder}" stroke-width="1.25"/>`);
-  }
+  lanes.forEach((lane, k) => {
+    parts.push(mark(`q${k}`, `<path d="M${n(lane.x)} ${n(top + cardHeight)}V${n(foot)}" stroke="${theme.cardBorder}" stroke-width="1.25"/>`));
+  });
   bars.sort((p, q) => p.depth - q.depth);
   for (const bar of bars) {
     const lane = lanes[bar.lane]!;
     const hue = theme.hues[roleOf(spec.participants[bar.lane]!.kind, spec.participants[bar.lane]!.label).hue];
     const barX = lane.x - BAR / 2 + bar.depth * 5;
     const outline = roundedRect(barX, bar.from - 5, BAR, Math.max(14, bar.to - bar.from + 10), 3);
-    parts.push(`<path d="${outline}" fill="${hue.tint}" stroke="${hue.border}" stroke-width="1"/>`);
+    const barSvg = `<path d="${outline}" fill="${hue.tint}" stroke="${hue.border}" stroke-width="1"/>`;
+    parts.push(mark(`b${bar.opener}`, barSvg, { parent: `m${bar.opener}`, when: "after" }));
   }
   parts.push(messages.join(""));
   parts.push(`<g filter="url(#${id}-lift)">`);
   for (let k = 0; k < lanes.length; k++) {
     const who = spec.participants[k]!;
-    parts.push(paintCard(theme, id, plan.names[k]!, who.label, who.kind, lanes[k]!.x, top, lanes[k]!.w, cardHeight));
-    parts.push(paintCard(theme, id, plan.names[k]!, who.label, who.kind, lanes[k]!.x, foot, lanes[k]!.w, cardHeight));
+    parts.push(mark(`q${k}`, paintCard(theme, id, plan.names[k]!, who.label, who.kind, lanes[k]!.x, top, lanes[k]!.w, cardHeight)));
+    parts.push(mark(`q${k}`, paintCard(theme, id, plan.names[k]!, who.label, who.kind, lanes[k]!.x, foot, lanes[k]!.w, cardHeight)));
   }
   parts.push("</g></svg>");
   return { svg: parts.join(""), width, height };
@@ -347,7 +353,16 @@ function linesEndingAt(lines: readonly string[], x: number, y: number, style: Pa
   return out;
 }
 
-function paintMessage(theme: Theme, step: Message, lines: readonly string[], fromX: number, toX: number, y: number): string {
+/** A message as painted: its line and head, its label, and the line as something to draw in or run along. */
+interface PaintedMessage {
+  line: string;
+  label: string;
+  guide: LineMark;
+}
+
+const MESSAGE_COVER = 16;
+
+function paintMessage(theme: Theme, step: Message, lines: readonly string[], fromX: number, toX: number, y: number): PaintedMessage {
   const colour = theme.textMuted;
   const dash = step.kind === "reply" ? ' stroke-dasharray="5 4"' : "";
   const label = { size: LABEL_SIZE, weight: 500 as const, fill: theme.text, halo: theme.canvas };
@@ -357,11 +372,11 @@ function paintMessage(theme: Theme, step: Message, lines: readonly string[], fro
     const drop = 22;
     const path = `M${n(fromX)} ${n(y)}H${n(fromX + reach - 8)}a8 8 0 0 1 8 8v${n(drop - 16)}a8 8 0 0 1 -8 8H${n(fromX + 7)}`;
     const lastLine = y + drop / 2 + extraLines(lines) / 2;
-    return (
-      `<path d="${path}" fill="none" stroke="${colour}" stroke-width="1.5"${dash}/>` +
-      arrowHead(fromX + 1, y + drop, Math.PI, colour) +
-      linesEndingAt(lines, fromX + reach + 8, lastLine, label)
-    );
+    return {
+      line: `<path d="${path}" fill="none" stroke="${colour}" stroke-width="1.5"${dash}/>` + arrowHead(fromX + 1, y + drop, Math.PI, colour),
+      label: linesEndingAt(lines, fromX + reach + 8, lastLine, label),
+      guide: { d: path, length: 2 * reach + drop - 14, cover: MESSAGE_COVER, box: { x: fromX, y, w: reach, h: drop } },
+    };
   }
   const sign = toX > fromX ? 1 : -1;
   const angle = sign > 0 ? 0 : Math.PI;
@@ -372,9 +387,9 @@ function paintMessage(theme: Theme, step: Message, lines: readonly string[], fro
     head = arrowHead(tip, y, angle, colour);
     end = tip - sign * 6;
   }
-  return (
-    `<path d="M${n(fromX)} ${n(y)}H${n(end)}" fill="none" stroke="${colour}" stroke-width="1.5"${dash}/>` +
-    head +
-    linesEndingAt(lines, (fromX + toX) / 2, y - 10, { ...label, anchor: "middle" })
-  );
+  return {
+    line: `<path d="M${n(fromX)} ${n(y)}H${n(end)}" fill="none" stroke="${colour}" stroke-width="1.5"${dash}/>` + head,
+    label: linesEndingAt(lines, (fromX + toX) / 2, y - 10, { ...label, anchor: "middle" }),
+    guide: { d: `M${n(fromX)} ${n(y)}H${n(toX)}`, length: Math.abs(toX - fromX), cover: MESSAGE_COVER, box: { x: Math.min(fromX, toX), y, w: Math.abs(toX - fromX), h: 0 } },
+  };
 }

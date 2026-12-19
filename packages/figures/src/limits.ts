@@ -40,6 +40,11 @@ export const LIMITS = {
   coordMin: -50,
   coordMax: 150,
 
+  /** Motion: steps of one figure, things one step may name under one verb, points of one move's path. */
+  steps: 20,
+  stepRefs: 40,
+  movePoints: 8,
+
   /** How many of each kind of message one figure can produce. */
   errors: 20,
   warnings: 40,

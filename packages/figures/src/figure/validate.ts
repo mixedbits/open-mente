@@ -41,7 +41,7 @@ const SHAPE_OPTIONS: Record<ShapeKey, readonly string[]> = {
 const PART_KEYS = ["id", "material", "label", "note", "in", "fuse", "cut", "shade", "texture", "repeat", "anchor"];
 const FIGURE_KEYS = ["type", "title", "subtitle", "caption", "labels", "parts", "flows", "panels"];
 const PANEL_KEYS = ["title", "note", "parts", "flows"];
-const FLOW_KEYS = ["path", "color", "label", "note", "width"];
+const FLOW_KEYS = ["id", "path", "color", "label", "note", "width"];
 const REPEAT_KEYS = ["along", "inside", "count", "turn"];
 
 /** Other words for a material: what a spec is likely to write for something the list has under another name. */
@@ -433,6 +433,7 @@ function readFlow(raw: unknown, where: string, out: Report): Flow | undefined {
   }
   const colours = readFlowColours(raw["color"] ?? raw["colour"], `${where}.color`, out);
   return {
+    id: readId(raw["id"]),
     points,
     from: colours[0],
     to: colours[1],
@@ -504,7 +505,7 @@ function linkParts(drafts: readonly PartDraft[], out: Report): Part[] {
   };
 
   // Each part is copied so that a part shared by several panels is linked separately in each of them.
-  const parts = drafts.map((draft) => ({ ...draft.part }));
+  const parts = drafts.map((draft) => ({ ...draft.part, id: draft.id }));
   let repeatTotal = 0;
   drafts.forEach((draft, index) => {
     const part = parts[index]!;
@@ -597,7 +598,7 @@ function readLabelSides(value: unknown, out: Report): LabelSides {
 
 /** Reads the value of an illustration's spec, already known to be an object. */
 export function readIllustration(raw: Bag, out: Report): Figure | undefined {
-  out.unknownKeys(raw, FIGURE_KEYS, ["columns"], "spec");
+  out.unknownKeys(raw, FIGURE_KEYS, ["columns", "steps", "animate"], "spec");
   const { scenes, panelled } = readScenes(raw, out);
   if (out.failed) return undefined;
   const figure: Figure = { type: "figure", ...titlesOf(raw), labels: readLabelSides(raw["labels"], out), panelled, scenes };

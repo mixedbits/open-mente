@@ -1,0 +1,463 @@
+import type { Pt } from "../svg.ts";
+import { n } from "../svg.ts";
+import type { Theme } from "../theme.ts";
+import type { MarkInfo, Marks } from "./marks.ts";
+import type { Plan, PlanStep, Pose } from "./plan.ts";
+
+/**
+ * From a plan to a timeline: for each step, what changes, when and for how long. This is where motion is designed.
+ * The spec said what happens; everything about how it moves is chosen here from what was drawn: how long a line is,
+ * how far a part travels, how many things arrive at once.
+ *
+ * The timeline is data, small enough to sit beside the SVG: numbers, keys the engine made, and captions. The runtime
+ * (`runtime/mount.ts`) plays it and knows nothing else; a still of any step is the same data folded up to that step.
+ *
+ * An action is a flat list, its first entry saying which kind it is:
+ *
+ *   [OPACITY, key, start, duration, opacity]
+ *   [POSE, key, start, duration, jump, originX, originY, …poses]   a pose is dx, dy, degrees, scaleX, scaleY
+ *   [DRAW, key, start, duration, hiddenAt]                        the mask of a line, slid from hiddenAt to 0
+ *   [PULSE, key, start, duration, from, to, times]                a dash run along a line
+ *
+ * A pose action runs from where the thing is through each pose to the last, where it stays; with `jump` it starts
+ * at its first pose instead (a card rising into place ends where it already was).
+ */
+
+export const OPACITY = 0;
+export const POSE = 1;
+export const DRAW = 2;
+export const PULSE = 3;
+
+export type Action = (string | number)[];
+
+export interface TimelineStep {
+  /** The caption. */
+  c: string;
+  /** How long the step's motion lasts, in milliseconds. */
+  d: number;
+  a: Action[];
+}
+
+export interface Timeline {
+  v: 1;
+  /** Colours for the controls, from the theme. */
+  ink: { text: string; muted: string; line: string; face: string };
+  /** What is not as drawn before the first step: keys and their opacity. */
+  init: [string, number][];
+  steps: TimelineStep[];
+}
+
+/** Every time below is in milliseconds, every speed in pixels a second. */
+const TIME = {
+  fade: 320,
+  quick: 220,
+  /** The longest a step's motion may last; a step that would run over is played faster as a whole. */
+  step: 2500,
+  /** The longest wait between two things arriving one after the other, and the time shared out among many. */
+  stagger: 90,
+  staggerShare: 700,
+  drawSpeed: 520,
+  drawMin: 280,
+  drawMax: 900,
+  pulseSpeed: 300,
+  pulseMin: 420,
+  pulseMax: 1300,
+  moveBase: 320,
+  movePerPixel: 2.4,
+  moveMax: 1200,
+  beat: 520,
+  swap: 480,
+} as const;
+
+/** How faint what is out of focus becomes: still readable as being there, plainly not what the step is about. */
+const DIM = 0.26;
+const RISE = 7;
+/** How many straight pieces a leader's sweep is cut into between two poses of its part, to stay on its spot. */
+const LEADER_PIECES = 4;
+
+function clamp(value: number, low: number, high: number): number {
+  return Math.max(low, Math.min(high, value));
+}
+
+function isLine(info: MarkInfo | undefined): boolean {
+  return info?.length !== undefined;
+}
+
+/** Whether a key is one a step can leave to dim: groups hold things and stay as they are. */
+function canDim(key: string): boolean {
+  return !key.startsWith("g") && !key.includes("~");
+}
+
+interface PoseState {
+  dx: number;
+  dy: number;
+  rot: number;
+  scale: number;
+}
+
+const HOME: PoseState = { dx: 0, dy: 0, rot: 0, scale: 1 };
+
+function mix(a: PoseState, b: PoseState, t: number): PoseState {
+  const at = (from: number, to: number): number => from + (to - from) * t;
+  return { dx: at(a.dx, b.dx), dy: at(a.dy, b.dy), rot: at(a.rot, b.rot), scale: at(a.scale, b.scale) };
+}
+
+/** Where `point` is when the part it lies on, whose middle is `origin`, is in `pose`. */
+function posed(point: Pt, origin: Pt, pose: PoseState): Pt {
+  const angle = (pose.rot * Math.PI) / 180;
+  const x = (point.x - origin.x) * pose.scale;
+  const y = (point.y - origin.y) * pose.scale;
+  return {
+    x: origin.x + x * Math.cos(angle) - y * Math.sin(angle) + pose.dx,
+    y: origin.y + x * Math.sin(angle) + y * Math.cos(angle) + pose.dy,
+  };
+}
+
+function flat(pose: PoseState): number[] {
+  return [round(pose.dx), round(pose.dy), round(pose.rot), round3(pose.scale), round3(pose.scale)];
+}
+
+function round(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function round3(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+class Builder {
+  private readonly marks: Marks;
+  private readonly plan: Plan;
+  private readonly followers = new Map<string, MarkInfo[]>();
+  private readonly carried = new Map<string, MarkInfo[]>();
+  private readonly visible = new Set<string>();
+  private dimmed = new Set<string>();
+  private rings: string[] = [];
+  private readonly poses = new Map<string, PoseState>();
+  private actions: Action[] = [];
+  private end = 0;
+
+  constructor(marks: Marks, plan: Plan) {
+    this.marks = marks;
+    this.plan = plan;
+    for (const info of marks.infos.values()) {
+      if (info.parent !== undefined) this.push(this.followers, info.parent, info);
+      if (info.carrier !== undefined) this.push(this.carried, info.carrier, info);
+    }
+    for (const key of marks.order) {
+      const info = marks.infos.get(key)!;
+      if (info.parent === undefined && !plan.hidden.has(key) && !key.endsWith("~r")) this.visible.add(key);
+    }
+  }
+
+  private push(map: Map<string, MarkInfo[]>, key: string, info: MarkInfo): void {
+    const list = map.get(key) ?? [];
+    list.push(info);
+    map.set(key, list);
+  }
+
+  /** What is hidden before the first step, with everything that follows it. */
+  init(): [string, number][] {
+    const init: [string, number][] = [];
+    for (const key of this.marks.order) {
+      const info = this.marks.infos.get(key)!;
+      const root = info.parent ?? key;
+      if (this.plan.hidden.has(root) || key.endsWith("~r")) init.push([key, 0]);
+    }
+    return init;
+  }
+
+  private add(action: Action, endsAt: number): void {
+    this.actions.push(action);
+    this.end = Math.max(this.end, endsAt);
+  }
+
+  private fade(key: string, start: number, duration: number, opacity: number): void {
+    if (!this.marks.infos.has(key)) return;
+    this.add([OPACITY, key, start, duration, opacity], start + duration);
+  }
+
+  /** `key` and all that follows it, to `opacity`. */
+  private fadeAll(key: string, start: number, duration: number, opacity: number): void {
+    this.fade(key, start, duration, opacity);
+    for (const follower of this.followers.get(key) ?? []) this.fade(follower.key, start, duration, opacity);
+  }
+
+  /** Brings one marked thing in, the way its kind arrives; returns how long that takes. */
+  private reveal(info: MarkInfo, start: number): number {
+    const key = info.key;
+    if (info.reveal === "draw" && info.length !== undefined && info.hiddenAt !== undefined) {
+      const duration = clamp((info.length / TIME.drawSpeed) * 1000, TIME.drawMin, TIME.drawMax);
+      // The mask hides the line until its turn, so the line itself is simply there from the start.
+      this.add([OPACITY, key, 0, 0, 1], 0);
+      this.add([DRAW, `${key}~m`, start, duration, round(info.hiddenAt)], start + duration);
+      return duration;
+    }
+    this.fade(key, start, TIME.fade, 1);
+    if (info.reveal === "rise") this.add([POSE, key, start, TIME.fade, 1, 0, 0, 0, RISE, 0, 1, 1, 0, 0, 0, 1, 1], start + TIME.fade);
+    if (info.reveal === "grow" && info.origin !== undefined) {
+      const { x, y } = info.origin;
+      this.add([POSE, key, start, TIME.fade + 160, 1, round(x), round(y), 0, 0, 0, 1, 0.02, 0, 0, 0, 1, 1], start + TIME.fade + 160);
+      return TIME.fade + 160;
+    }
+    return TIME.fade;
+  }
+
+  /** Brings `key` in with its pieces (one after another) and then what names it; returns when the next may start. */
+  private show(key: string, start: number, stagger: number): number {
+    const info = this.marks.infos.get(key);
+    if (info === undefined) return start;
+    this.visible.add(key);
+    let duration = this.reveal(info, start);
+    const followers = this.followers.get(key) ?? [];
+    const pieces = followers.filter((follower) => follower.when !== "after");
+    const pieceStagger = Math.min(stagger, TIME.staggerShare / Math.max(1, pieces.length));
+    pieces.forEach((piece, k) => {
+      const at = start + k * pieceStagger;
+      duration = Math.max(duration, at + this.reveal(piece, at) - start);
+    });
+    for (const label of followers.filter((follower) => follower.when === "after")) {
+      // A label arrives as its thing settles: with it, not before it and not as an afterthought.
+      this.fade(label.key, start + duration * 0.55, TIME.fade, 1);
+    }
+    if (isLine(info)) return start + duration * 0.7;
+    return start + stagger;
+  }
+
+  private poseOf(key: string): PoseState {
+    return this.poses.get(key) ?? HOME;
+  }
+
+  private poseAction(key: string, start: number, duration: number, origin: Pt, states: PoseState[]): void {
+    if (!this.marks.infos.has(key)) return;
+    const action: Action = [POSE, key, start, duration, 0, round(origin.x), round(origin.y)];
+    for (const state of states) action.push(...flat(state));
+    this.add(action, start + duration);
+  }
+
+  /** A leader keeps its end on its part: about its start it turns and stretches as the part goes through `states`. */
+  private leaderAction(info: MarkInfo, start: number, duration: number, origin: Pt, from: PoseState, states: PoseState[]): void {
+    const leader = info.leader;
+    if (leader === undefined) return;
+    const middle = { x: origin.x, y: origin.y + leader.lift };
+    const reach = Math.hypot(leader.to.x - leader.from.x, leader.to.y - leader.from.y);
+    if (reach < 1) return;
+    const home = Math.atan2(leader.to.y - leader.from.y, leader.to.x - leader.from.x);
+    const action: Action = [POSE, info.key, start, duration, 0, round(leader.from.x), round(leader.from.y)];
+    let before = from;
+    for (const state of states) {
+      for (let piece = 1; piece <= LEADER_PIECES; piece++) {
+        const end = posed(leader.to, middle, mix(before, state, piece / LEADER_PIECES));
+        const angle = Math.atan2(end.y - leader.from.y, end.x - leader.from.x) - home;
+        const stretch = Math.hypot(end.x - leader.from.x, end.y - leader.from.y) / reach;
+        // The turn is kept the short way round, so a leader never swings the long way about its label.
+        const degrees = (((angle * 180) / Math.PI + 540) % 360) - 180;
+        action.push(0, 0, round(degrees), round3(stretch), round3(stretch));
+      }
+      before = state;
+    }
+    this.add(action, start + duration);
+  }
+
+  private move(key: string, pose: Pose, start: number): void {
+    const info = this.marks.infos.get(key);
+    if (info === undefined) return;
+    const origin = info.origin ?? { x: 0, y: 0 };
+    const unit = this.marks.unit;
+    const from = this.poseOf(key);
+    const states = pose.way.map((point) => ({ dx: point.x * unit, dy: point.y * unit, rot: pose.rot, scale: pose.scale }));
+    // The last pose is given all of the turn and the growth; on the way there they come in evenly.
+    states.forEach((state, k) => {
+      const share = (k + 1) / states.length;
+      state.rot = from.rot + (pose.rot - from.rot) * share;
+      state.scale = from.scale + (pose.scale - from.scale) * share;
+    });
+    let travelled = 0;
+    let at = from;
+    for (const state of states) {
+      travelled += Math.hypot(state.dx - at.dx, state.dy - at.dy);
+      at = state;
+    }
+    const last = states[states.length - 1]!;
+    // A turn or a change of size is timed as the travel of a point a little way out from the middle.
+    const reach = 40;
+    const turned = (Math.abs(last.rot - from.rot) / 180) * Math.PI * reach;
+    const grown = Math.abs(last.scale - from.scale) * reach * 2;
+    const distance = travelled + turned + grown;
+    if (distance < 0.05) return;
+    const duration = Math.round(clamp(TIME.moveBase + distance * TIME.movePerPixel, TIME.moveBase, TIME.moveMax));
+    this.poseAction(key, start, duration, origin, states);
+    for (const follower of this.carried.get(key) ?? []) {
+      if (follower.leader !== undefined) this.leaderAction(follower, start, duration, origin, from, states);
+      else this.poseAction(follower.key, start, duration, origin, states);
+    }
+    this.poses.set(key, last);
+  }
+
+  private run(step: PlanStep, start: number): void {
+    let at = start;
+    let arrived: string | undefined;
+    for (const run of step.run) {
+      const info = this.marks.infos.get(run.key);
+      if (info === undefined) continue;
+      if (info.pulse !== undefined && info.length !== undefined) {
+        const [from, to] = run.reverse ? [info.pulse[1], info.pulse[0]] : info.pulse;
+        const inRibbon = run.key.startsWith("f");
+        const once = clamp((info.length / TIME.pulseSpeed) * 1000, TIME.pulseMin, TIME.pulseMax);
+        // Along a ribbon the sheen passes twice: a flow is something that keeps going.
+        const times = inRibbon ? 2 : 1;
+        this.add([PULSE, `${run.key}~p`, at, Math.round(once), round(from), round(to), times], at + once * times);
+        // Runs follow one another like a message passed on; flows of a picture all move together.
+        if (!inRibbon) at += once;
+      } else if (run.key.startsWith("p")) {
+        const origin = info.origin ?? { x: 0, y: 0 };
+        const now = this.poseOf(run.key);
+        this.poseAction(run.key, at, TIME.beat, origin, [{ ...now, scale: now.scale * 1.06 }, now]);
+      }
+      arrived = run.dest;
+    }
+    if (arrived !== undefined && this.marks.infos.has(`${arrived}~r`)) {
+      this.fade(`${arrived}~r`, Math.max(0, at - 120), TIME.quick, 1);
+      this.rings.push(`${arrived}~r`);
+    }
+  }
+
+  step(step: PlanStep): TimelineStep {
+    this.actions = [];
+    this.end = 0;
+    for (const ring of this.rings) this.fade(ring, 0, TIME.quick, 0);
+    this.rings = [];
+
+    for (const key of step.hide) {
+      if (!this.visible.has(key)) continue;
+      this.visible.delete(key);
+      this.dimmed.delete(key);
+      this.fadeAll(key, 0, TIME.quick, 0);
+    }
+    const arriving = new Set(step.show);
+    const dims = new Set<string>();
+    if (step.focus.length > 0) {
+      for (const key of this.visible) {
+        if (canDim(key) && !step.focus.includes(key) && !arriving.has(key)) dims.add(key);
+      }
+    }
+    for (const key of this.dimmed) {
+      if (!dims.has(key) && this.visible.has(key)) this.fadeAll(key, 0, TIME.fade, 1);
+    }
+    for (const key of dims) {
+      if (!this.dimmed.has(key)) this.fadeAll(key, 0, TIME.fade, DIM);
+    }
+    this.dimmed = dims;
+
+    const settle = this.actions.length > 0 ? 140 : 0;
+    const stagger = Math.min(TIME.stagger, TIME.staggerShare / Math.max(1, step.show.length));
+    let cursor = settle;
+    for (const key of step.show) cursor = this.show(key, cursor, stagger);
+    const shown = step.show.length > 0 ? this.end : settle;
+
+    for (const [key, pose] of step.pose) this.move(key, pose, settle);
+    for (const swap of step.swap) {
+      // Whichever of the two is drawn on top does the fading; the other is simply there beneath it.
+      if (swap.above) {
+        this.fadeAll(swap.to, settle, TIME.swap, 1);
+        this.fadeAll(swap.from, settle + TIME.swap, 0, 0);
+      } else {
+        this.fadeAll(swap.to, 0, 0, 1);
+        this.fadeAll(swap.from, settle, TIME.swap, 0);
+      }
+    }
+    this.run(step, shown);
+
+    let duration = this.end;
+    if (duration > TIME.step) {
+      const faster = TIME.step / duration;
+      for (const action of this.actions) {
+        action[2] = Math.round((action[2] as number) * faster);
+        action[3] = Math.round((action[3] as number) * faster);
+      }
+      duration = TIME.step;
+    }
+    for (const action of this.actions) {
+      action[2] = Math.round(action[2] as number);
+      action[3] = Math.round(action[3] as number);
+    }
+    return { c: step.caption, d: Math.round(duration), a: this.actions };
+  }
+}
+
+/** The timeline of a plan, timed from what the draw noted in `marks`. */
+export function buildTimeline(plan: Plan, marks: Marks, theme: Theme): Timeline {
+  const builder = new Builder(marks, plan);
+  const init = builder.init();
+  const steps = plan.steps.map((step) => builder.step(step));
+  return {
+    v: 1,
+    ink: { text: theme.text, muted: theme.textMuted, line: theme.groupBorder, face: theme.canvas },
+    init,
+    steps,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Stills
+
+export interface KeyState {
+  opacity: number;
+  /** originX, originY, dx, dy, degrees, scaleX, scaleY; absent while the thing is where it was drawn. */
+  pose?: number[];
+}
+
+/** How everything stands once steps `0…last` have played (`-1`: before the first). The runtime folds the same way. */
+export function stateAt(timeline: Timeline, last: number): Map<string, KeyState> {
+  const states = new Map<string, KeyState>();
+  const of = (key: string): KeyState => {
+    let state = states.get(key);
+    if (state === undefined) {
+      state = { opacity: 1 };
+      states.set(key, state);
+    }
+    return state;
+  };
+  for (const [key, opacity] of timeline.init) of(key).opacity = opacity;
+  for (let k = 0; k <= last && k < timeline.steps.length; k++) {
+    for (const action of timeline.steps[k]!.a) {
+      const key = String(action[1]);
+      if (action[0] === OPACITY) of(key).opacity = Number(action[4]);
+      if (action[0] === POSE) of(key).pose = [Number(action[5]), Number(action[6]), ...action.slice(-5).map(Number)];
+    }
+  }
+  return states;
+}
+
+function transformOf(pose: number[]): string {
+  const [ox, oy, dx, dy, rot, sx, sy] = pose as [number, number, number, number, number, number, number];
+  let out = "";
+  if (dx !== 0 || dy !== 0) out += `translate(${n(dx)} ${n(dy)})`;
+  if (rot !== 0 || sx !== 1 || sy !== 1) {
+    out += `translate(${n(ox)} ${n(oy)})`;
+    if (rot !== 0) out += `rotate(${n(rot)})`;
+    if (sx !== 1 || sy !== 1) out += `scale(${sx} ${sy})`;
+    out += `translate(${n(-ox)} ${n(-oy)})`;
+  }
+  return out;
+}
+
+const MARKED = /<g data-k="([a-z0-9~]+)">/g;
+
+/**
+ * The SVG as it stands in `states`: each marked group is given its opacity and its place as plain attributes. What
+ * is not there at all is not displayed, so a still does not carry the look of things to come.
+ */
+export function applyStates(svg: string, states: Map<string, KeyState>): string {
+  return svg.replace(MARKED, (whole, key: string) => {
+    const state = states.get(key);
+    if (state === undefined) return whole;
+    let attributes = "";
+    if (state.opacity <= 0) attributes += ' display="none"';
+    else if (state.opacity < 1) attributes += ` opacity="${n(state.opacity)}"`;
+    const transform = state.pose === undefined ? "" : transformOf(state.pose);
+    if (transform !== "") attributes += ` transform="${transform}"`;
+    if (attributes === "") return whole;
+    return `<g data-k="${key}"${attributes}>`;
+  });
+}

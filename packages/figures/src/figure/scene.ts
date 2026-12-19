@@ -166,6 +166,8 @@ function visible(built: readonly BuiltPart[], index: number, p: Pt): boolean {
     ancestor = built[ancestor]!.part.inside;
   }
   for (let later = index + 1; later < built.length; later++) {
+    // A copy of the part in another material stands in for it; it does not cover it.
+    if (built[later]!.part.variantOf === built[index]!.part) continue;
     if (contains(built[later]!, p)) return false;
   }
   return true;
@@ -175,6 +177,7 @@ function roomAround(built: readonly BuiltPart[], index: number, p: Pt): number {
   let room = Math.min(clearance(built[index]!, p), CLEAR_ENOUGH);
   for (let later = index + 1; later < built.length && room > 0; later++) {
     const other = built[later]!;
+    if (other.part.variantOf === built[index]!.part) continue;
     if (nearBox(other.box, p, room)) room = clearanceWithin(other, p, room);
   }
   return room;

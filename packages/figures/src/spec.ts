@@ -4,6 +4,7 @@ import { LIMITS } from "./limits.ts";
 import { type Bag, firstText, isBag, listOf, numberOf, textOf, titlesOf, wordOf } from "./read.ts";
 import { readJson } from "./repair.ts";
 import { quoted, Report } from "./report.ts";
+import { type MotionDraft, readMotion } from "./motion/steps.ts";
 import type { HueName } from "./theme.ts";
 
 /**
@@ -39,6 +40,8 @@ export interface GraphGroup {
 }
 
 export interface GraphEdge {
+  /** A name of its own, for a step to refer to; empty when the spec gave none. */
+  id: string;
   /** A node's index, or `nodes.length` plus a group's index. */
   from: number;
   to: number;
@@ -56,6 +59,7 @@ export interface GraphSpec {
   nodes: GraphNode[];
   groups: GraphGroup[];
   edges: GraphEdge[];
+  motion?: MotionDraft;
 }
 
 export interface SequenceParticipant {
@@ -65,8 +69,8 @@ export interface SequenceParticipant {
 }
 
 export type SequenceStep =
-  | { type: "message"; from: number; to: number; label: string; kind: "sync" | "reply" | "async" }
-  | { type: "note"; text: string; over: number[] };
+  | { type: "message"; id: string; from: number; to: number; label: string; kind: "sync" | "reply" | "async" }
+  | { type: "note"; id: string; text: string; over: number[] };
 
 export interface SequenceSpec {
   type: "sequence";
@@ -75,6 +79,7 @@ export interface SequenceSpec {
   caption: string;
   participants: SequenceParticipant[];
   steps: SequenceStep[];
+  motion?: MotionDraft;
 }
 
 export type ChartType = "bar" | "line" | "area" | "scatter" | "pie" | "donut" | "histogram" | "plot";
@@ -110,6 +115,7 @@ export interface ChartSpec {
   functions: { label: string; expr: string }[];
   domain: [number, number];
   range: [number, number] | undefined;
+  motion?: MotionDraft;
 }
 
 export type FigureSpec = GraphSpec | SequenceSpec | ChartSpec | Figure;
@@ -145,16 +151,16 @@ const TYPE_ALIASES: Record<string, string> = {
  */
 const EVERY_FIGURE = ["type", "title", "subtitle", "caption"];
 const KEYS = {
-  graph: [[...EVERY_FIGURE, "nodes", "edges", "groups", "direction"], ["states", "steps", "transitions", "links"]],
+  graph: [[...EVERY_FIGURE, "nodes", "edges", "groups", "direction"], ["states", "steps", "transitions", "links", "animate"]],
   node: [["id", "label", "detail", "kind", "group"], ["name", "description", "subtitle", "type", "tone"]],
   group: [["id", "label", "parent"], ["name", "tone", "nodes"]],
-  edge: [["from", "to", "label", "style", "arrows"], ["source", "target", "text", "on", "kind", "type"]],
-  sequence: [[...EVERY_FIGURE, "participants", "messages"], ["actors", "steps"]],
+  edge: [["from", "to", "label", "style", "arrows"], ["source", "target", "text", "on", "kind", "type", "id"]],
+  sequence: [[...EVERY_FIGURE, "participants", "messages"], ["actors", "steps", "animate"]],
   participant: [["id", "label", "kind"], ["name", "type"]],
-  message: [["from", "to", "label", "kind", "note", "over"], ["source", "target", "text", "type", "style"]],
+  message: [["from", "to", "label", "kind", "note", "over"], ["source", "target", "text", "type", "style", "id"]],
   chart: [
     [...EVERY_FIGURE, "source", "xLabel", "yLabel", "unit", "x", "series", "stacked", "trend", "slices", "values", "bins", "functions", "domain", "range"],
-    ["chart", "categories", "data"],
+    ["chart", "categories", "data", "steps", "animate"],
   ],
   series: [["name", "values", "points"], ["label", "data"]],
   slice: [["label", "value"], ["name"]],
@@ -322,7 +328,7 @@ function readGraph(type: GraphType, bag: Bag, out: Report): GraphSpec | undefine
     const from = endOf(fromName, "from", where);
     const to = endOf(toName, "to", where);
     if (from === undefined || to === undefined) continue;
-    edges.push({ from, to, label: firstText(entry, ["label", "text", "on"], LIMITS.label), style: styleOf(entry), arrows: arrowsOf(entry) });
+    edges.push({ id: textOf(entry["id"], LIMITS.label), from, to, label: firstText(entry, ["label", "text", "on"], LIMITS.label), style: styleOf(entry), arrows: arrowsOf(entry) });
   }
   for (const edge of edges) {
     edge.from = settleEnd(edge.from, nodes.length);
@@ -405,7 +411,7 @@ function readSequence(bag: Bag, out: Report): SequenceSpec | undefined {
         const at = find(textOf(name, LIMITS.label), `${where}.over`);
         if (at !== undefined && !over.includes(at)) over.push(at);
       }
-      steps.push({ type: "note", text: note, over });
+      steps.push({ type: "note", id: textOf(entry["id"], LIMITS.label), text: note, over });
       continue;
     }
     const from = find(firstText(entry, ["from", "source"], LIMITS.label), `${where}.from`);
@@ -418,7 +424,7 @@ function readSequence(bag: Bag, out: Report): SequenceSpec | undefined {
     let kind: "sync" | "reply" | "async" = "sync";
     if (word === "reply" || word === "return" || word === "response" || word === "dashed") kind = "reply";
     if (word === "async" || word === "event") kind = "async";
-    steps.push({ type: "message", from, to, label: firstText(entry, ["label", "text"], LIMITS.label), kind });
+    steps.push({ type: "message", id: textOf(entry["id"], LIMITS.label), from, to, label: firstText(entry, ["label", "text"], LIMITS.label), kind });
   }
   if (participants.length === 0) {
     out.error("participants", 'a sequence diagram needs participants and "messages": [{ "from", "to", "label" }]');
@@ -624,6 +630,8 @@ export function readSpec(input: unknown, out: Report): FigureSpec | undefined {
   else if (type === "figure") spec = readIllustration(value, out);
   else out.error("type", `must be one of: ${ALL_TYPES.join(", ")}`);
   if (out.failed) return undefined;
+  // Motion is read last and never refuses a figure: a step that cannot be read is left out of a still that stands.
+  if (spec !== undefined) spec.motion = readMotion(value, spec, out);
   return spec;
 }
 

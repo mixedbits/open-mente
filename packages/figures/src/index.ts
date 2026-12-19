@@ -1,10 +1,14 @@
 import { renderChart } from "./charts.ts";
 import { renderDiagram } from "./diagram.ts";
 import { renderIllustration } from "./figure/render.ts";
+import { beginMarks, endMarks, Marks } from "./motion/marks.ts";
+import { type PanelPicture, renderStepPanels } from "./motion/panels.ts";
+import { type Plan, planMotion } from "./motion/plan.ts";
+import { applyStates, buildTimeline, stateAt, type Timeline } from "./motion/timeline.ts";
 import { Report } from "./report.ts";
 import { renderSequence } from "./sequence.ts";
 import { type FigureSpec, readSpec } from "./spec.ts";
-import { hashId, isPlainId } from "./svg.ts";
+import { esc, hashId, isPlainId } from "./svg.ts";
 import { READABLE, type Theme, themeOf, TYPE } from "./theme.ts";
 
 /**
@@ -18,6 +22,7 @@ export { parseSpec } from "./spec.ts";
 export type { FigureSpec } from "./spec.ts";
 export { DARK, LIGHT } from "./theme.ts";
 export type { Theme } from "./theme.ts";
+export type { Timeline } from "./motion/timeline.ts";
 
 export interface RenderOptions {
   theme?: "light" | "dark";
@@ -29,6 +34,13 @@ export interface RenderOptions {
   maxWidth?: number;
   /** A prefix for the ids inside the SVG; by default one made from the spec, so figures on one page do not clash. */
   id?: string;
+  /**
+   * For a figure with steps: the step to draw it at, counted from 1 (0 is before the first). Without it the figure
+   * is drawn as it stands after its last step, and carries its timeline for `mount` to play.
+   */
+  step?: number;
+  /** For a figure with steps: draws every step as a lettered panel with its caption, for print or a still image. */
+  stepsAsPanels?: boolean;
 }
 
 export type RenderResult =
@@ -48,6 +60,8 @@ export type RenderResult =
       advice: string[];
       /** Every warning and note once: all a revised spec could fix. */
       notes: string[];
+      /** For a figure with steps: what happens in each, as data for `mount` to play. The SVG carries the same. */
+      timeline?: Timeline;
     }
   | { ok: false; errors: string[]; warnings: string[] };
 
@@ -128,12 +142,70 @@ export function renderFigure(input: unknown, options: RenderOptions = {}): Rende
     id = hashId(source + themeName);
   }
   const maxWidth = widthOf(options);
-  const drawn = drawSpec(spec, themeOf(themeName), id, maxWidth, report);
+  const theme = themeOf(themeName);
+  const plan = planMotion(spec, spec.motion, report);
+  if (plan === undefined) {
+    const drawn = drawSpec(spec, theme, id, maxWidth, report);
+    return finished(spec, drawn, maxWidth, report);
+  }
+  if (options.stepsAsPanels === true) {
+    const drawn = drawPanels(spec, plan, theme, id, maxWidth, report);
+    noteIfTall(spec, drawn, maxWidth, report);
+    const { warnings, mustFix, advice, notes } = report;
+    return { ok: true, ...drawn, warnings, mustFix, advice, notes };
+  }
+  const moving = drawMoving(spec, plan, theme, id, maxWidth, report);
+  const steps = moving.timeline.steps.length;
+  let svg: string;
+  if (options.step === undefined) {
+    // The figure as it ends, with its timeline: a still to anything that only shows it, playable to `mount`.
+    svg = withTimeline(applyStates(moving.svg, stateAt(moving.timeline, steps - 1)), moving.timeline);
+  } else {
+    const step = Math.max(0, Math.min(steps, Math.round(Number(options.step)) || 0));
+    svg = applyStates(moving.svg, stateAt(moving.timeline, step - 1));
+  }
+  const result = finished(spec, { ...moving, svg }, maxWidth, report);
+  if (result.ok) result.timeline = moving.timeline;
+  return result;
+}
+
+function finished(spec: FigureSpec, drawn: Drawn, maxWidth: number, report: Report): RenderResult {
   noteIfShrunk(spec, drawn, maxWidth, report);
   noteIfTall(spec, drawn, maxWidth, report);
   const { svg, width, height } = drawn;
   const { warnings, mustFix, advice, notes } = report;
   return { ok: true, svg, width, height, warnings, mustFix, advice, notes };
+}
+
+/** Draws a figure that has steps: everything in it marked, as drawn (no step applied), with its timeline. */
+function drawMoving(spec: FigureSpec, plan: Plan, theme: Theme, id: string, maxWidth: number, report: Report): Drawn & { timeline: Timeline } {
+  const marks = new Marks(plan, theme, id);
+  beginMarks(marks);
+  let drawn: Drawn;
+  try {
+    drawn = drawSpec(spec, theme, id, maxWidth, report);
+  } finally {
+    endMarks();
+  }
+  return { svg: drawn.svg, width: drawn.width, height: drawn.height, timeline: buildTimeline(plan, marks, theme) };
+}
+
+/** The timeline as an attribute of the SVG: data, escaped like any text, that only `mount` reads. */
+function withTimeline(svg: string, timeline: Timeline): string {
+  return svg.replace("<svg ", `<svg data-timeline="${esc(JSON.stringify(timeline))}" `);
+}
+
+/** Every step as a panel: the figure drawn once for each, without its own heading, at the width of a panel. */
+function drawPanels(spec: FigureSpec, plan: Plan, theme: Theme, id: string, maxWidth: number, report: Report): Drawn {
+  const bare = { ...spec, title: "", subtitle: "", caption: "" };
+  const pictureAt = (step: number, width: number): PanelPicture => {
+    // Notes about the drawing are the same for every panel: only the first draw's are kept.
+    const quiet = step === 0 ? report : new Report();
+    const moving = drawMoving(bare, plan, theme, `${id}s${step}`, width, quiet);
+    const svg = applyStates(moving.svg, stateAt(moving.timeline, step));
+    return { svg, width: moving.width, height: moving.height, caption: moving.timeline.steps[step]?.c ?? "" };
+  };
+  return renderStepPanels(theme, id, maxWidth, spec, plan.steps.length, pictureAt, report);
 }
 
 /**
