@@ -67,7 +67,7 @@ function drawSpec(spec: FigureSpec, theme: Theme, id: string, maxWidth: number, 
 }
 
 const TOO_WIDE_ADVICE = {
-  graph: 'use fewer nodes, shorter labels or "direction": "down"',
+  graph: "use fewer nodes or shorter labels",
   sequence: "use fewer participants or shorter labels",
   other: "simplify it",
 } as const;
@@ -88,6 +88,23 @@ function noteIfShrunk(spec: FigureSpec, drawn: Drawn, maxWidth: number, report: 
   if (shown >= READABLE) return;
   const size = Math.round(shown * 10) / 10;
   report.must("figure", `is ${Math.round(drawn.width)} px wide; shown at ${maxWidth} px its text would be ${size} px (under ${READABLE} px): ${tooWideAdvice(spec)}`);
+}
+
+/** A figure more than this many times as tall as the width it is shown at runs well past one screen. */
+const TALL = 1.75;
+
+/** Says when a figure, fitted to the width it is shown at, is much taller than a card. */
+function noteIfTall(spec: FigureSpec, drawn: Drawn, maxWidth: number, report: Report): void {
+  const shownHeight = drawn.height * Math.min(1, maxWidth / drawn.width);
+  if (shownHeight <= maxWidth * TALL) return;
+  report.note("figure", `is ${Math.round(shownHeight)} px tall at ${maxWidth} px wide, more than a screen: ${tooTallAdvice(spec)}`);
+}
+
+function tooTallAdvice(spec: FigureSpec): string {
+  if (spec.type === "figure") return "use fewer panels or fewer labels";
+  if ("nodes" in spec) return "use fewer nodes, or split it into two diagrams";
+  if ("participants" in spec) return "use fewer messages, or split it into two diagrams";
+  return "simplify it";
 }
 
 function widthOf(options: RenderOptions): number {
@@ -113,6 +130,7 @@ export function renderFigure(input: unknown, options: RenderOptions = {}): Rende
   const maxWidth = widthOf(options);
   const drawn = drawSpec(spec, themeOf(themeName), id, maxWidth, report);
   noteIfShrunk(spec, drawn, maxWidth, report);
+  noteIfTall(spec, drawn, maxWidth, report);
   const { svg, width, height } = drawn;
   const { warnings, mustFix, advice, notes } = report;
   return { ok: true, svg, width, height, warnings, mustFix, advice, notes };

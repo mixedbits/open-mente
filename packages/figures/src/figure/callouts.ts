@@ -64,6 +64,13 @@ function measure(request: CalloutRequest, columnWidth: number, style: TextStyle)
   return { request, nameLines, noteLines, width: width + badgeSpace(request, style), height };
 }
 
+/** Whether a label's name and note are whole in a column `columnWidth` wide: nothing cut to fit its lines. */
+export function fitsColumn(request: CalloutRequest, columnWidth: number, style: TextStyle): boolean {
+  const measured = measure(request, columnWidth, style);
+  if (measured.nameLines.join(" ") !== request.name) return false;
+  return request.note === undefined || measured.noteLines.join(" ") === request.note;
+}
+
 /** The column width the labels want: as wide as the widest name or a comfortable note line, up to `cap`. */
 export function naturalColumnWidth(requests: readonly CalloutRequest[], cap: number, style: TextStyle): number {
   let widest = 0;

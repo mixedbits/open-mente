@@ -13,11 +13,40 @@ export type FlowGeometry = {
   end: Pt;
   /** The middle of the arrow, where a step number sits. */
   middle: Pt;
+  /** The direction the arrow runs at its middle, in radians. */
+  middleAngle: number;
+  /** The arrow's length along its path, in pixels. */
+  length: number;
   /** The arrow's outline as points, for keeping leaders' ends out from under it. */
   polygon: Pt[];
   /** Points along the arrow's body where a step number may sit, the middle first. */
   stations: Pt[];
 };
+
+/** An arrow shorter than this, in pixels, is all head: it is drawn this long instead, about its middle. */
+export const MIN_FLOW_LENGTH = 36;
+
+/**
+ * `points` stretched at both ends, along the way each end already runs, to be `least` long; as they are when they
+ * are long enough; nothing when they have no length, and so no direction to stretch in.
+ */
+export function atLeast(points: readonly Pt[], least: number): Pt[] | undefined {
+  const length = pathLength(points);
+  if (length >= least) return [...points];
+  if (length < 0.5) return undefined;
+  const grow = (least - length) / 2;
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  const afterFirst = points.find((p) => Math.hypot(p.x - first.x, p.y - first.y) > 0.01) ?? last;
+  const beforeLast = [...points].reverse().find((p) => Math.hypot(p.x - last.x, p.y - last.y) > 0.01) ?? first;
+  return [stretched(afterFirst, first, grow), ...points.slice(1, -1), stretched(beforeLast, last, grow)];
+}
+
+/** The point `by` further along the line from `from` through `to`. */
+function stretched(from: Pt, to: Pt, by: number): Pt {
+  const span = Math.hypot(to.x - from.x, to.y - from.y);
+  return { x: to.x + ((to.x - from.x) / span) * by, y: to.y + ((to.y - from.y) / span) * by };
+}
 
 const HEAD_LENGTH = 2.5;
 const HEAD_HALF_WIDTH = 1.3;
@@ -33,7 +62,8 @@ export function buildFlow(points: readonly Pt[], width: number): FlowGeometry | 
   const steps = Math.max(4, Math.min(32, Math.round(length / 10)));
   const whole = resample(line, steps + 1);
   const tip = whole[whole.length - 1]!.at;
-  const middle = resample(line, 3)[1]!.at;
+  const halfway = resample(line, 3)[1]!;
+  const middle = halfway.at;
 
   // The body stops where the head begins; the head is a triangle from there to the end of the path.
   const bodyFraction = length === 0 ? 0 : (length - headLength) / length;
@@ -59,5 +89,5 @@ export function buildFlow(points: readonly Pt[], width: number): FlowGeometry | 
   const polygon = [...left, barbLeft, tip, barbRight, ...right];
   const along = resample(line, 9);
   const stations = [4, 3, 5, 2, 6].map((k) => along[k]!.at);
-  return { d, start: line[0]!, end: tip, middle, polygon, stations };
+  return { d, start: line[0]!, end: tip, middle, middleAngle: halfway.angle, length, polygon, stations };
 }

@@ -8,10 +8,10 @@ import { quoted, type Report } from "../report.ts";
 import { type Box, type Pt, n1 } from "../svg.ts";
 import { measure, wrap } from "../text.ts";
 import { LEADING, SPACE, type Theme, TYPE } from "../theme.ts";
-import { crossingLeaders, layoutColumn, columnHeight, naturalColumnWidth, LABEL_STYLE, segmentsCross } from "./callouts.ts";
+import { crossingLeaders, fitsColumn, layoutColumn, columnHeight, naturalColumnWidth, LABEL_STYLE, segmentsCross } from "./callouts.ts";
 import type { Callout, CalloutRequest, Column, Side, TextStyle } from "./callouts.ts";
-import { buildFlow } from "./flows.ts";
-import { boundsOf, unionBox } from "./geometry.ts";
+import { atLeast, buildFlow, MIN_FLOW_LENGTH } from "./flows.ts";
+import { boundsOf, pathLength, unionBox } from "./geometry.ts";
 import { MATERIALS, materialTones } from "./materials.ts";
 import type { ShadeName, Tones } from "./materials.ts";
 import { Defs, shadeGradient, texturePattern } from "./paint.ts";
@@ -283,17 +283,47 @@ class PartPainter {
 // ---------------------------------------------------------------------------------------------------------------
 // Flows
 
-type DrawnFlow = { flow: Flow; markup: string; middle: Pt; polygon: Pt[]; box: Box; stations: Pt[]; badge: string };
+type DrawnFlow = {
+  flow: Flow;
+  markup: string;
+  middle: Pt;
+  polygon: Pt[];
+  box: Box;
+  stations: Pt[];
+  badge: string;
+  /** Points just clear of the arrow on either side of its middle, for a step number that would hide a short arrow. */
+  beside: Pt[];
+  /** Too short to carry a step number and still show which way it points. */
+  short: boolean;
+};
+
+/** An arrow shorter than this, in pixels, would be mostly hidden by a step number sitting on it. */
+const SHORT_FLOW = 62;
+
+/** The two points `clear` away from an arrow's middle, one on each side of it. */
+function besideMiddle(middle: Pt, angle: number, clear: number): Pt[] {
+  const nx = -Math.sin(angle) * clear;
+  const ny = Math.cos(angle) * clear;
+  return [
+    { x: middle.x + nx, y: middle.y + ny },
+    { x: middle.x - nx, y: middle.y - ny },
+  ];
+}
 
 function drawFlows(scene: Scene, placement: Placement, context: Context): DrawnFlow[] {
   const drawn: DrawnFlow[] = [];
   for (const flow of scene.flows) {
-    const points = flow.points.map((p) => ({ x: placement.dx + p.x * placement.scale, y: placement.dy + p.y * placement.scale }));
+    const given = flow.points.map((p) => ({ x: placement.dx + p.x * placement.scale, y: placement.dy + p.y * placement.scale }));
     const width = clamp(flow.width * placement.scale, 3.5, 16);
-    const geometry = buildFlow(points, width);
+    const points = atLeast(given, MIN_FLOW_LENGTH);
+    const geometry = points === undefined ? undefined : buildFlow(points, width);
     if (!geometry) {
-      context.report.note(flowName(scene, flow), "is too short to draw as an arrow; give its path two points further apart");
+      context.report.must(flowName(scene, flow), "has no length, so no arrow is drawn; give its path two points apart");
       continue;
+    }
+    if (pathLength(given) < MIN_FLOW_LENGTH) {
+      const least = Math.ceil(MIN_FLOW_LENGTH / placement.scale);
+      context.report.note(flowName(scene, flow), `its path is too short to show as an arrow, so it is drawn longer; make it at least ${least} units long`);
     }
     const from = context.theme.flows[flow.from];
     const to = context.theme.flows[flow.to];
@@ -311,7 +341,9 @@ function drawFlows(scene: Scene, placement: Placement, context: Context): DrawnF
     // A rim in the surface colour lifts the arrow off whatever it crosses.
     const markup = `<path d="${geometry.d}" fill="${paint}" stroke="${context.theme.canvas}" stroke-width="2" stroke-linejoin="round" paint-order="stroke"/>`;
     const { middle, polygon, stations } = geometry;
-    drawn.push({ flow, markup, middle, polygon, box: boundsOf(polygon), stations, badge: to.badge });
+    const beside = besideMiddle(middle, geometry.middleAngle, width / 2 + context.style.badgeRadius + 3);
+    const short = geometry.length < SHORT_FLOW;
+    drawn.push({ flow, markup, middle, polygon, box: boundsOf(polygon), stations, badge: to.badge, beside, short });
   }
   return drawn;
 }
@@ -486,18 +518,32 @@ function roughPosition(source: LabelSource, scene: Scene, drawing: Drawing): num
   return flowOf(source, scene, drawing)?.middle.x ?? centreX(drawing.frame);
 }
 
+function isInside(point: Pt, frame: Box, margin: number): boolean {
+  return point.x >= frame.x + margin && point.x <= frame.x + frame.w - margin && point.y >= frame.y + margin && point.y <= frame.y + frame.h - margin;
+}
+
+function clearOf(point: Pt, others: readonly Pt[], apart: number): boolean {
+  return others.every((other) => Math.hypot(other.x - point.x, other.y - point.y) >= apart);
+}
+
 /**
- * Where an arrow's step number sits: at its middle, or at the nearest other point along it that keeps the number
- * clear of the numbers already placed.
+ * Where an arrow's step number sits: at its middle, or at the nearest other point along it, that is clear of the
+ * numbers already placed and of the spots where leaders end. A short arrow has its number beside it, where the
+ * number does not hide it. When no spot is clear of everything, the leaders' ends give way first.
  */
-function badgeSpot(flow: DrawnFlow | undefined, taken: readonly Pt[], frame: Box, radius: number): Pt {
+function badgeSpot(flow: DrawnFlow | undefined, taken: readonly Pt[], anchors: readonly Pt[], frame: Box, radius: number): Pt {
   if (!flow) return { x: centreX(frame), y: frame.y + radius };
-  const apart = radius * 2 + 3;
-  for (const station of flow.stations) {
-    const clear = taken.every((other) => Math.hypot(other.x - station.x, other.y - station.y) >= apart);
-    if (clear) return station;
+  const fromNumbers = radius * 2 + 3;
+  const fromAnchors = radius + 5;
+  let spots = flow.stations;
+  if (flow.short) spots = [...flow.beside.filter((spot) => isInside(spot, frame, radius)), ...flow.stations];
+  for (const spot of spots) {
+    if (clearOf(spot, taken, fromNumbers) && clearOf(spot, anchors, fromAnchors)) return spot;
   }
-  return flow.middle;
+  for (const spot of spots) {
+    if (clearOf(spot, taken, fromNumbers)) return spot;
+  }
+  return spots[0] ?? flow.middle;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -584,7 +630,7 @@ function sideLabels(scene: Scene, extent: Box, frame: Box, scale: number, room: 
     }
     step++;
     const flow = flowOf(source, scene, drawing);
-    const at = badgeSpot(flow, steps.map((placed) => placed.at), frame, style.badgeRadius);
+    const at = badgeSpot(flow, steps.map((placed) => placed.at), anchors, frame, style.badgeRadius);
     const colour = flow?.badge ?? context.theme.text;
     if (flow) steps.push({ at, number: step, colour });
     return { name: source.name, note: source.note, anchor: at, side, badge: step, badgeColour: colour };
@@ -594,9 +640,6 @@ function sideLabels(scene: Scene, extent: Box, frame: Box, scale: number, room: 
   const right = requests.filter((request) => request.side === "right");
   const needed = Math.max(columnHeight(left, room.width, style), columnHeight(right, room.width, style));
   const regionHeight = Math.max(frame.h, needed);
-  if (needed > frame.h) {
-    context.report.note("labels", `${Math.max(left.length, right.length)} on one side need more height than the drawing; use fewer labels or shorter notes`);
-  }
   // When the labels need more height than the drawing, it is centred beside them.
   const shiftY = (regionHeight - frame.h) / 2;
   for (const request of requests) request.anchor = { x: request.anchor.x, y: request.anchor.y + shiftY };
@@ -688,7 +731,7 @@ function keyedLabels(scene: Scene, extent: Box, frame: Box, scale: number, keyX:
       return { at: anchor.at, number: i + 1, colour: context.theme.text };
     }
     const flow = flowOf(source, scene, drawing);
-    return { at: badgeSpot(flow, [], frame, style.badgeRadius), number: i + 1, colour: flow?.badge ?? context.theme.text };
+    return { at: badgeSpot(flow, [], [], frame, style.badgeRadius), number: i + 1, colour: flow?.badge ?? context.theme.text };
   });
   separateMarkers(markers, frame, style.badgeRadius);
   let marks = "";
@@ -754,21 +797,35 @@ type Grid = {
 
 /** A drawing narrower than this is too small to read; the layout gives up label room before going under it. */
 const MIN_DRAWING_WIDTH = 120;
+/** The same for one panel of several: side by side they are compared, so each has to show its detail. */
+const MIN_PANEL_WIDTH = 150;
 /** A drawing is never blown up past this many pixels per unit, however little it contains. */
 const MAX_SCALE = 9;
 
-function gridFor(figure: Figure, extent: Box, inner: number, columns: number, sides: Figure["labels"], keyed: boolean, style: TextStyle): Grid {
-  const cap = clamp(inner * 0.25, 80, 190);
+/** A scene's labels as requests with no place yet: enough to measure the column they need. */
+function unplacedRequests(scene: Scene): CalloutRequest[] {
+  return labelSources(scene).map((source) => ({
+    name: source.name,
+    note: source.note,
+    badge: source.flowIndex === undefined ? undefined : 1,
+    anchor: { x: 0, y: 0 },
+    side: "left",
+  }));
+}
+
+/**
+ * The shares of the figure's width one column of labels may take, widest first. A narrower column leaves more of
+ * the card to the drawing and wraps the labels' notes onto more lines.
+ */
+const LABEL_SHARES = [0.25, 0.2, 0.16] as const;
+/** A narrower column of labels is worth its extra lines only if the drawing grows by this much. */
+const WORTH_NARROWING = 1.08;
+
+function gridFor(figure: Figure, extent: Box, inner: number, columns: number, sides: Figure["labels"], keyed: boolean, style: TextStyle, share: number = LABEL_SHARES[0]): Grid {
+  const cap = clamp(inner * share, 80, 190);
   const labelWidth = figure.scenes.map((scene) => {
-    const sources = labelSources(scene);
-    if (keyed || sources.length === 0) return 0;
-    const requests: CalloutRequest[] = sources.map((source) => ({
-      name: source.name,
-      note: source.note,
-      badge: source.flowIndex === undefined ? undefined : 1,
-      anchor: { x: 0, y: 0 },
-      side: "left",
-    }));
+    const requests = unplacedRequests(scene);
+    if (keyed || requests.length === 0) return 0;
     return naturalColumnWidth(requests, cap, style);
   });
   const left: number[] = [];
@@ -800,18 +857,41 @@ function chooseGrid(figure: Figure, extent: Box, inner: number, context: Context
   }
   let across = [Math.min(count, 4), Math.ceil(count / 2), 1];
   if (figure.columns) across = [Math.min(figure.columns, count)];
-  const readable = (grid: Grid): boolean => grid.scale * extent.w >= MIN_DRAWING_WIDTH;
+  const least = count > 1 ? MIN_PANEL_WIDTH : MIN_DRAWING_WIDTH;
+  const readable = (grid: Grid): boolean => grid.scale * extent.w >= least;
   const attempts: [Figure["labels"], boolean][] = [[figure.labels, false]];
   if (figure.labels === "both") attempts.push(["right", false]);
   attempts.push([figure.labels, true]);
+  // Panels side by side before panels in a column: a column of them is several cards tall. Among layouts with the
+  // same panels across, labels beside the drawings before labels in a key.
   let last: Grid | undefined;
-  for (const [sides, keyed] of attempts) {
-    for (const columns of across) {
+  for (const columns of across) {
+    for (const [sides, keyed] of attempts) {
       last = gridFor(figure, extent, inner, columns, sides, keyed, context.style);
-      if (readable(last)) return last;
+      if (readable(last)) return keyed ? last : withNarrowerLabels(figure, extent, inner, last, context.style);
     }
   }
   return last!;
+}
+
+/** Whether every label of the figure is whole in the column its scene has in `grid`. */
+function labelsWhole(figure: Figure, grid: Grid, style: TextStyle): boolean {
+  return figure.scenes.every((scene, index) => unplacedRequests(scene).every((request) => fitsColumn(request, grid.labelWidth[index]!, style)));
+}
+
+/**
+ * The same grid with narrower columns of labels, when that makes the drawing clearly larger and cuts no label: a
+ * drawing with long notes on both sides is otherwise left with a third of the card.
+ */
+function withNarrowerLabels(figure: Figure, extent: Box, inner: number, grid: Grid, style: TextStyle): Grid {
+  let best = grid;
+  for (const share of LABEL_SHARES.slice(1)) {
+    const narrower = gridFor(figure, extent, inner, grid.columns, grid.sides, false, style, share);
+    if (narrower.scale < best.scale * WORTH_NARROWING) continue;
+    if (!labelsWhole(figure, narrower, style)) break;
+    best = narrower;
+  }
+  return best;
 }
 
 function panelTag(index: number): string {
@@ -884,12 +964,12 @@ function noteGrid(figure: Figure, grid: Grid, extent: Box, width: number, contex
   }
   for (const scene of figure.scenes) {
     const count = labelSources(scene).length;
-    if (count > MANY_LABELS) context.report.note("labels", `${count} on one drawing; 6 to 12 read best`);
+    if (count > MANY_LABELS) context.report.note("labels", `${count} on one drawing, where their leaders start to tangle; label only what matters`);
   }
 }
 
 /** More labels than this on one drawing and their leaders start to tangle. */
-const MANY_LABELS = 14;
+const MANY_LABELS = 18;
 
 /** Room between the drawings and a caption under them. */
 const CAPTION_GAP = 16;
@@ -939,6 +1019,7 @@ export function renderIllustration(figure: Figure, theme: Theme, id: string, max
     }
     const top = y + headingHeight;
     let rowHeight = 0;
+    const results: SceneResult[] = [];
     row.forEach((scene, column) => {
       const frame = { x: cellX[column]! + grid.left[column]!, y: top, w: drawingWidth, h: drawingHeight };
       let result: SceneResult;
@@ -948,11 +1029,16 @@ export function renderIllustration(figure: Figure, theme: Theme, id: string, max
         const room = { sides: grid.sides, width: grid.labelWidth[first + column]! };
         result = sideLabels(scene, extent, frame, grid.scale, room, context);
       }
-      body += result.svg;
-      labels.push(...result.labels);
-      markers.push(...result.markers);
+      results.push(result);
       rowHeight = Math.max(rowHeight, result.height);
     });
+    for (const result of results) {
+      // A drawing with fewer labels than its neighbour is shorter: it sits level with it, in the middle of the row.
+      const drop = grid.keyed ? 0 : (rowHeight - result.height) / 2;
+      body += drop === 0 ? result.svg : `<g transform="translate(0 ${n1(drop)})">${result.svg}</g>`;
+      for (const label of result.labels) labels.push({ text: label.text, box: { ...label.box, y: label.box.y + drop } });
+      for (const marker of result.markers) markers.push({ ...marker, y: marker.y + drop });
+    }
     y = top + rowHeight + ROW_GAP;
   }
   y -= ROW_GAP;

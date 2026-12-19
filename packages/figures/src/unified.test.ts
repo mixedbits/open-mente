@@ -297,14 +297,15 @@ describe("notes for a second look", () => {
     expect(notes).toContain('label "Buried": nothing of its part shows: it is covered by later parts or an arrow; draw it later or move it');
     expect(notes).toContain('part "Mountain": reaches 48 units past the 0–100 width, so the whole drawing is framed wider and drawn smaller');
     expect(notes).toContain('label "A name that is far too long t…": is too long for its column and was cut; shorten it');
-    expect(notes).toContain("flows[0]: is too short to draw as an arrow; give its path two points further apart");
+    expect(notes.join("\n")).toMatch(/flows\[0\]: its path is too short to show as an arrow, so it is drawn longer; make it at least \d+ units long/);
   });
 
   it("say when labels do not fit beside the drawing", () => {
-    const parts = Array.from({ length: 16 }, (_, k) => disc({ ellipse: [10 + k * 5, 40, 2], label: `Label ${k}`, note: "a note long enough to wrap over lines in a column" }));
+    const parts = Array.from({ length: 19 }, (_, k) => disc({ ellipse: [5 + k * 5, 40, 2], label: `Label ${k}`, note: "a note long enough to wrap over lines in a column" }));
     const notes = drawn({ type: "figure", parts }).notes;
-    expect(notes).toContain("labels: 16 on one drawing; 6 to 12 read best");
-    expect(notes.join("\n")).toMatch(/labels: \d+ on one side need more height than the drawing/);
+    expect(notes).toContain("labels: 19 on one drawing, where their leaders start to tangle; label only what matters");
+    // Labels taller than the drawing are given the height they need: nothing collides, so nothing is said.
+    expect(notes.join("\n")).not.toMatch(/need more height/);
     const panels = Array.from({ length: 6 }, () => ({ parts: [disc({ ellipse: [70, 40, 5], label: "A fairly long label" })] }));
     const crowded = drawn({ type: "figure", parts: [disc()], panels, columns: 4 }, { maxWidth: 600 }).notes;
     expect(crowded.join("\n")).toContain("so they are numbered with a key below");
