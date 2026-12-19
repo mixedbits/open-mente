@@ -71,14 +71,14 @@ export function directionText(c: ConceptReport, passedAt: string): string {
 export function nextText(c: ConceptReport, passedAt: string): string {
   if (slipping(c)) return "Review it: a few good answers bring it back over 80%";
   if (c.placed) return "Show it holds up, in a lesson or in practice";
-  if (c.level === "mastered") return "Nothing to do: keep it up with reviews";
+  if (c.level === "mastered") return "Mastered: keep it fresh with your reviews";
   return nextStepText(c.next, new Date(passedAt)) ?? "Practise it";
 }
 
-/** The warning for a slipping concept: how far its answers fell, and what keeps its level. */
+/** The warning for a slipping concept, as it stood at the pass: how far its answers had fallen, and what keeps its level. */
 export function slipText(c: ConceptReport, passedAt: string): string {
   const d = directionOf(c, passedAt);
-  const fell = d?.way === "down" ? `your answers fell from ${d.from}% to ${d.now}%` : `your recent answers are at ${percent(c.score!)}%`;
+  const fell = d?.way === "down" ? `by the pass, your answers had fallen from ${d.from}% to ${d.now}%` : `by the pass, your recent answers were at ${percent(c.score!)}%`;
   return `${fell}. A short review keeps it ${RATING_NAME[ratingOf(c)].toLowerCase()}.`;
 }
 
@@ -97,8 +97,8 @@ export function cardRating(card: ReportCard): CardRating {
 }
 
 export const CARD_RATING_MEANS: Record<CardRating, string> = {
-  Strong: "Everything is holding up, and most of it is mastered.",
-  Solid: "Everything is proficient or better and holding up.",
+  Strong: "Every concept is proficient or better, nothing is slipping, and half or more are mastered.",
+  Solid: "Every concept is proficient or better, and nothing is slipping.",
   Shaky: "Passed, but something below needs attention.",
 };
 

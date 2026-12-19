@@ -1,6 +1,6 @@
 import type { AssessmentStart } from "../Assessment.tsx";
 import { useState } from "react";
-import type { GoalSummary, QueueItem, StoredReportCard } from "../api.ts";
+import type { ConceptView, GoalSummary, QueueItem, StoredReportCard } from "../api.ts";
 import { ReportCardDialog } from "../reportCard/ReportCardDialog.tsx";
 import { checkpointItem } from "../queueItems.ts";
 import { EstimateNote } from "../FeatureUsage.tsx";
@@ -52,9 +52,14 @@ interface Props extends CheckpointProps {
   rows: RowTools;
 }
 
-/** The milestone's report cards (GI6): the current one, and one from before a roadmap change undid its pass. `onPractice`: a concept's practice, for one that was slipping. */
-function ReportCardLinks({ slug, cards, onPractice }: { slug: string; cards: readonly StoredReportCard[]; onPractice: (conceptId: string) => void }) {
+/**
+ * The milestone's report cards (GI6): the current one, and one from before a roadmap change undid its pass. A slipping
+ * concept can be reviewed from the card when this roadmap can practise it (as its row's Practice, not one studied
+ * elsewhere or made a goal of its own).
+ */
+function ReportCardLinks({ slug, cards, concepts, onPractice }: { slug: string; cards: readonly StoredReportCard[]; concepts: readonly ConceptView[]; onPractice: (conceptId: string) => void }) {
   const [open, setOpen] = useState<StoredReportCard | null>(null);
+  const practicable = new Set(concepts.filter((c) => c.practice && !c.sameAs && !c.subgoal).map((c) => c.id));
   if (!cards.length) return null;
   const current = cards.find((c) => c.current);
   const earlier = cards.find((c) => !c.current);
@@ -67,9 +72,12 @@ function ReportCardLinks({ slug, cards, onPractice }: { slug: string; cards: rea
           slug={slug}
           stored={open}
           onClose={() => setOpen(null)}
-          onReview={(conceptId) => {
-            setOpen(null);
-            onPractice(conceptId);
+          review={{
+            can: (conceptId) => practicable.has(conceptId),
+            open: (conceptId) => {
+              setOpen(null);
+              onPractice(conceptId);
+            },
           }}
         />
       )}
@@ -97,7 +105,7 @@ export function MilestoneSection({ g, gi, order, rows, summary, assessments, onA
           <p className="checkpoint"><strong>Checkpoint:</strong> {g.checkpoint}</p>
           <span className="row-end">
             <CheckpointStatus g={g} summary={summary} assessments={assessments} onAssessment={onAssessment} {...(queue ? { queue } : {})} />
-            <ReportCardLinks slug={summary.goal.slug} cards={cards} onPractice={rows.onPractice} />
+            <ReportCardLinks slug={summary.goal.slug} cards={cards} concepts={summary.concepts} onPractice={rows.onPractice} />
           </span>
         </div>
       )}

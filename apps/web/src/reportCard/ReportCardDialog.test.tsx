@@ -41,21 +41,28 @@ const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "
 describe("the report card on screen (GI6f)", () => {
   it("leads with the rating, warns of what slipped with a way to review it, and rates each concept with its direction and next step", () => {
     const html = renderToStaticMarkup(
-      <ReportCardDialog slug="g" stored={stored([concept({ id: "a", title: "Continuity", level: "mastered", score: 0.69 }), concept({ id: "b", title: "Extrema", score: 0.96 })])} onClose={noop} onReview={noop} />,
+      <ReportCardDialog slug="g" stored={stored([concept({ id: "a", title: "Continuity", level: "mastered", score: 0.69 }), concept({ id: "b", title: "Extrema", score: 0.96 })])} onClose={noop} review={{ can: (id) => id === "a", open: noop }} />,
     );
     const said = text(html);
     expect(said).toMatch(/Shaky Passed, but something below needs attention\. Checkpoint 83% · 1 mastered · 1 proficient · 1 slipping/);
-    expect(said).toMatch(/⚠ Continuity is slipping: your recent answers are at 69%\. A short review keeps it mastered\. Review it/);
+    expect(said).toMatch(/⚠ Continuity is slipping: by the pass, your recent answers were at 69%\. A short review keeps it mastered\. Review it now/);
     expect(said).toMatch(/Concept Rating Direction Next/);
     expect(said).toMatch(/Continuity ●●● Mastered slipping 69% Review it: a few good answers/);
     expect(said).toMatch(/Extrema ●●○ Proficient 96% Practise it/);
     expect(said).not.toMatch(/Objectives/);
   });
 
+  it("offers no review for a concept this roadmap can't practise, nor on a card from before a roadmap change", () => {
+    const slipped = stored([concept({ id: "b", score: 0.7 })]);
+    expect(renderToStaticMarkup(<ReportCardDialog slug="g" stored={slipped} onClose={noop} review={{ can: () => false, open: noop }} />)).not.toMatch(/Review it now/);
+    const earlier = { ...stored([concept({ id: "a", score: 0.7 })]), current: false };
+    expect(renderToStaticMarkup(<ReportCardDialog slug="g" stored={earlier} onClose={noop} review={{ can: () => true, open: noop }} />)).not.toMatch(/Review it now/);
+  });
+
   it("has no warning when nothing slipped, and no review button where practice can't be opened", () => {
-    expect(text(renderToStaticMarkup(<ReportCardDialog slug="g" stored={stored([concept({})])} onClose={noop} />))).not.toMatch(/slipping/);
+    expect(text(renderToStaticMarkup(<ReportCardDialog slug="g" stored={stored([concept({})])} onClose={noop} />))).not.toMatch(/is slipping:/);
     const slipped = renderToStaticMarkup(<ReportCardDialog slug="g" stored={stored([concept({ score: 0.7 })])} onClose={noop} />);
     expect(text(slipped)).toMatch(/Limits is slipping/);
-    expect(slipped).not.toMatch(/>Review it</);
+    expect(slipped).not.toMatch(/Review it now/);
   });
 });

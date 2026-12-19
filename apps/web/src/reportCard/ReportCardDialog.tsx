@@ -12,9 +12,14 @@ import { CARD_RATING_MEANS, cardCounts, cardRating, directionOf, directionText, 
  * A milestone's report card (GI6): its rating in a word, a warning for what was slipping, each concept's rating, the
  * way its score was heading and what moves it up next (GI6f); then the checkpoint's missed questions, mix-ups, the
  * effort and how each concept got there (its history, GI5). Read from what was recorded: no model is called.
- * `onReview`: open a concept's practice, where the card is opened from the roadmap.
+ * `review`: from the roadmap, which concepts can be practised there and how to open one's practice.
  */
-export function ReportCardDialog({ slug, stored, onClose, onReview }: { slug: string; stored: StoredReportCard; onClose: () => void; onReview?: (conceptId: string) => void }) {
+export interface Review {
+  can: (conceptId: string) => boolean;
+  open: (conceptId: string) => void;
+}
+
+export function ReportCardDialog({ slug, stored, onClose, review }: { slug: string; stored: StoredReportCard; onClose: () => void; review?: Review }) {
   const { card, current } = stored;
   const objectives = hasObjectives(card);
   const rating = cardRating(card);
@@ -39,10 +44,10 @@ export function ReportCardDialog({ slug, stored, onClose, onReview }: { slug: st
             {slipped.map((c) => (
               <p key={c.id}>
                 <strong>⚠ <InlineText text={c.title} /> is slipping:</strong> {slipText(c, card.passedAt)}
-                {onReview && (
+                {current && review?.can(c.id) && (
                   <>
                     {" "}
-                    <button type="button" className="link" onClick={() => onReview(c.id)}>Review it</button>
+                    <button type="button" className="link" onClick={() => review.open(c.id)}>Review it now</button>
                   </>
                 )}
               </p>
@@ -75,7 +80,7 @@ export function ReportCardDialog({ slug, stored, onClose, onReview }: { slug: st
             ))}
           </tbody>
         </table>
-        <p className="hint">●●● Mastered · ●●○ Proficient · ●○○ Learning. Direction: your score at the pass against a week or five answers earlier.</p>
+        <p className="hint">●●● Mastered · ●●○ Proficient · ●○○ Learning. Direction: your score at the pass against a week or five rounds of work earlier.</p>
 
         {card.checkpoint && card.checkpoint.missed.length > 0 && (
           <section aria-label="Missed on the checkpoint">

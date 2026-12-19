@@ -14,7 +14,7 @@ export function printBlocks({ card, current }: StoredReportCard): PrintBlock[] {
     { kind: "paragraph", text: passedByText(card), muted: true },
   ];
   if (!current) blocks.push({ kind: "paragraph", text: EARLIER_CARD, muted: true });
-  for (const c of card.concepts.filter(slipping)) blocks.push({ kind: "paragraph", text: `**⚠ ${c.title} is slipping:** ${slipText(c, card.passedAt)}` });
+  for (const c of card.concepts.filter(slipping)) blocks.push({ kind: "paragraph", text: `**Slipping: ${c.title}.** ${slipText(c, card.passedAt)}` });
   const objectives = hasObjectives(card);
   const head = ["Concept", "Rating", "Direction", "Next", ...(objectives ? ["Objectives"] : [])];
   const rows = card.concepts.map((c) => {
