@@ -1,17 +1,26 @@
 import type { PrintBlock, StoredReportCard } from "../api.ts";
-import { COLUMNS_KEY, EARLIER_CARD, effortText, hasObjectives, keepPractising, levelText, levelWhy, mixUps, objectivesText, passedByText, questionLine, scoreText, slipsText, wentWellText } from "./cardText.ts";
+import { EARLIER_CARD, effortText, hasObjectives, mixUps, objectivesText, passedByText, questionLine, slipsText } from "./cardText.ts";
+import { CARD_RATING_MEANS, cardCounts, cardRating, directionText, dotsOf, nextText, RATING_NAME, ratingOf, slipping, slipText } from "./rating.ts";
 
 /**
  * A report card's text as it goes on paper (GI6b): the same lines as the card on screen, in the same order. The title
  * and whose card it is are added by the gateway, from the card it keeps. The concepts' history charts stay on screen.
  */
 export function printBlocks({ card, current }: StoredReportCard): PrintBlock[] {
-  const blocks: PrintBlock[] = [{ kind: "paragraph", text: passedByText(card) }];
+  const rating = cardRating(card);
+  const blocks: PrintBlock[] = [
+    { kind: "paragraph", text: `**${rating}.** ${CARD_RATING_MEANS[rating]}` },
+    { kind: "paragraph", text: cardCounts(card), muted: true },
+    { kind: "paragraph", text: passedByText(card), muted: true },
+  ];
   if (!current) blocks.push({ kind: "paragraph", text: EARLIER_CARD, muted: true });
-  blocks.push({ kind: "paragraph", text: COLUMNS_KEY, muted: true });
+  for (const c of card.concepts.filter(slipping)) blocks.push({ kind: "paragraph", text: `**Slipping: ${c.title}.** ${slipText(c, card.passedAt)}` });
   const objectives = hasObjectives(card);
-  const head = ["Concept", "Level", "Recent answers", ...(objectives ? ["Objectives"] : [])];
-  const rows = card.concepts.map((c) => [c.title, `${levelText(c)}. ${levelWhy(c)}`, scoreText(c), ...(objectives ? [objectivesText(c) ?? "—"] : [])]);
+  const head = ["Concept", "Rating", "Direction", "Next", ...(objectives ? ["Objectives"] : [])];
+  const rows = card.concepts.map((c) => {
+    const rated = `${dotsOf(c)} ${RATING_NAME[ratingOf(c)]}${slipping(c) ? ", slipping" : ""}`;
+    return [c.title, rated, directionText(c, card.passedAt), nextText(c, card.passedAt), ...(objectives ? [objectivesText(c) ?? "—"] : [])];
+  });
   blocks.push({ kind: "table", head, rows });
 
   const missed = card.checkpoint?.missed ?? [];
@@ -28,9 +37,5 @@ export function printBlocks({ card, current }: StoredReportCard): PrintBlock[] {
   }
 
   blocks.push({ kind: "paragraph", text: `**Effort:** ${effortText(card)}.` });
-  const wentWell = wentWellText(card);
-  if (wentWell) blocks.push({ kind: "paragraph", text: `**Went well:** ${wentWell}` });
-  const practise = keepPractising(card);
-  if (practise.length) blocks.push({ kind: "heading", text: "Keep practising" }, { kind: "list", items: practise.map((p) => `**${p.title}**: ${p.text}`) });
   return blocks;
 }

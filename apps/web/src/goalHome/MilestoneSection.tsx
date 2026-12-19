@@ -1,6 +1,6 @@
 import type { AssessmentStart } from "../Assessment.tsx";
 import { useState } from "react";
-import type { GoalSummary, QueueItem, StoredReportCard } from "../api.ts";
+import type { ConceptView, GoalSummary, QueueItem, StoredReportCard } from "../api.ts";
 import { ReportCardDialog } from "../reportCard/ReportCardDialog.tsx";
 import { checkpointItem } from "../queueItems.ts";
 import { EstimateNote } from "../FeatureUsage.tsx";
@@ -52,9 +52,14 @@ interface Props extends CheckpointProps {
   rows: RowTools;
 }
 
-/** The milestone's report cards (GI6): the current one, and one from before a roadmap change undid its pass. */
-function ReportCardLinks({ slug, cards }: { slug: string; cards: readonly StoredReportCard[] }) {
+/**
+ * The milestone's report cards (GI6): the current one, and one from before a roadmap change undid its pass. A slipping
+ * concept can be reviewed from the card when this roadmap can practise it (as its row's Practice, not one studied
+ * elsewhere or made a goal of its own).
+ */
+function ReportCardLinks({ slug, cards, concepts, onPractice }: { slug: string; cards: readonly StoredReportCard[]; concepts: readonly ConceptView[]; onPractice: (conceptId: string) => void }) {
   const [open, setOpen] = useState<StoredReportCard | null>(null);
+  const practicable = new Set(concepts.filter((c) => c.practice && !c.sameAs && !c.subgoal).map((c) => c.id));
   if (!cards.length) return null;
   const current = cards.find((c) => c.current);
   const earlier = cards.find((c) => !c.current);
@@ -62,7 +67,20 @@ function ReportCardLinks({ slug, cards }: { slug: string; cards: readonly Stored
     <span className="report-card-links">
       {current && <button type="button" className="btn ghost small" onClick={() => setOpen(current)}>Report card</button>}
       {!current && earlier && <button type="button" className="link" onClick={() => setOpen(earlier)}>Report card from before the roadmap changed</button>}
-      {open && <ReportCardDialog slug={slug} stored={open} onClose={() => setOpen(null)} />}
+      {open && (
+        <ReportCardDialog
+          slug={slug}
+          stored={open}
+          onClose={() => setOpen(null)}
+          review={{
+            can: (conceptId) => practicable.has(conceptId),
+            open: (conceptId) => {
+              setOpen(null);
+              onPractice(conceptId);
+            },
+          }}
+        />
+      )}
     </span>
   );
 }
@@ -87,7 +105,7 @@ export function MilestoneSection({ g, gi, order, rows, summary, assessments, onA
           <p className="checkpoint"><strong>Checkpoint:</strong> {g.checkpoint}</p>
           <span className="row-end">
             <CheckpointStatus g={g} summary={summary} assessments={assessments} onAssessment={onAssessment} {...(queue ? { queue } : {})} />
-            <ReportCardLinks slug={summary.goal.slug} cards={cards} />
+            <ReportCardLinks slug={summary.goal.slug} cards={cards} concepts={summary.concepts} onPractice={rows.onPractice} />
           </span>
         </div>
       )}

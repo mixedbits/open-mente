@@ -1678,7 +1678,21 @@ html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
 dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 32px); }
 /* Where a report card's PDF was saved (GI6b): a long path wraps inside the dialog. */
 .report-card-saved, .report-card-saved code { overflow-wrap: anywhere; }
-.report-concepts .level-why { display: block; margin-top: 2px; }
+.card-rating { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 8px 0 2px; }
+.card-rating-word { font-size: 1.6rem; }
+.card-rating.strong .card-rating-word, .card-rating.solid .card-rating-word { color: var(--ok); }
+.card-rating.shaky .card-rating-word { color: var(--accent-text); }
+.card-counts { flex-basis: 100%; }
+.slip-warning { background: var(--accent-soft); color: var(--accent-text); border-radius: 8px; padding: 8px 12px; margin: 10px 0; }
+.slip-warning p { margin: 4px 0; }
+.report-concepts .rating { white-space: nowrap; }
+.report-concepts .dots { letter-spacing: 1px; color: var(--ok); }
+.report-concepts .dots.learning { color: inherit; opacity: 0.7; }
+.report-concepts tr.slipping .dots { color: var(--accent-text); }
+.report-concepts .slip-tag { display: block; color: var(--accent-text); font-size: 0.85em; }
+.report-concepts .direction { white-space: nowrap; }
+.report-concepts .direction.up { color: var(--ok); }
+.report-concepts .direction.down { color: var(--accent-text); }
 .report-history h4 { margin: 12px 0 0; }
 
 /* A geometry figure to move (GM4): handles over the figure's points given by coordinates, kept on them as it is scaled down. */
