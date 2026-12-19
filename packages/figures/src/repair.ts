@@ -311,7 +311,7 @@ function findFault(text: string): Fault {
       at += 1;
     } else {
       const end = endOfScalar(text, at);
-      if (end < 0) return { at, expected: "a value" };
+      if (end < 0) return { at, expected: EXPECTED_AT_END[want] };
       want = stack.length === 0 ? "end" : "next";
       at = end;
     }

@@ -3,8 +3,9 @@
 /** How to write a spec for every kind of figure: what a model is given before it draws. */
 export const FIGURES_HELP = `# Figures
 
-Draw a figure by writing one JSON object with a \`type\`. Say **what** is in it; never give colours, fonts or sizes.
-Every type takes \`title\`, \`subtitle\` and \`caption\`. Labels are plain text; ids are short and unique.
+Draw a figure as one JSON object with a \`type\`. Say **what** is in it; never give colours, fonts or sizes.
+Every type takes \`title\`, \`subtitle\` and \`caption\`. Labels are plain text, a few words (a figure is shown about
+680 px wide); ids are short and unique.
 
 ## Diagrams: \`architecture\`, \`state\`, \`flow\`
 
@@ -17,15 +18,15 @@ Every type takes \`title\`, \`subtitle\` and \`caption\`. Labels are plain text;
  "edges":[{"from":"lb","to":"api","label":"HTTPS"},{"from":"api","to":"db","style":"async"}]}
 \`\`\`
 
-- \`nodes\`: \`id\`, \`label\`, optional \`detail\` (second line), \`kind\`, \`group\`.
+- \`nodes\`: \`id\`, \`label\`, optional \`detail\` (a short second line), \`kind\`, \`group\`.
 - Architecture \`kind\`: user, client, mobile, cdn, loadbalancer, gateway, service, api, function, worker, queue, cache,
   database, storage, search, auth, external, monitor, mail, scheduler, model, file.
 - Flow \`kind\`: start, end, decision, io; default is a step.
-- State: every node is a state. An edge from \`"*"\` marks the initial state, an edge to \`"*"\` a final one; an edge
-  from a state to itself is a loop.
-- \`groups\`: \`id\`, \`label\`, optional \`parent\` (groups nest). An edge may name a group.
-- \`edges\`: \`from\`, \`to\`, optional \`label\`, \`style\` (\`async\` dashed, \`data\` dotted), \`arrows\` (\`both\`, \`none\`).
-- Optional \`direction\`: \`right\` or \`down\`.
+- State: an edge from \`"*"\` marks the initial state, an edge to \`"*"\` a final one; an edge from a state to itself
+  is a loop.
+- \`groups\`: \`id\`, \`label\`, optional \`parent\`. An edge may name a group.
+- \`edges\`: \`from\`, \`to\`, optional \`label\`, \`style\` (\`async\`, \`data\`), \`arrows\` (\`both\`, \`none\`).
+- Leave \`direction\` (\`right\`, \`down\`) out unless it matters: the engine picks what fits.
 
 ## \`sequence\`
 
@@ -35,7 +36,7 @@ Every type takes \`title\`, \`subtitle\` and \`caption\`. Labels are plain text;
              {"from":"api","to":"u","label":"200 OK","kind":"reply"}]}
 \`\`\`
 
-Message \`kind\`: \`sync\` (default), \`reply\` (dashed, ends the call), \`async\`.
+Message \`kind\`: \`sync\` (default), \`reply\` (dashed, ends the call), \`async\`. Keep names and messages short.
 
 ## Charts: \`bar\`, \`line\`, \`area\`, \`scatter\`, \`pie\`, \`donut\`, \`histogram\`, \`plot\`
 
@@ -49,14 +50,13 @@ All take \`source\`, \`xLabel\`, \`yLabel\`, \`unit\` (\`"%"\`, \`"$"\`, \`"ms"\
 - \`bar\`, \`line\`, \`area\`: \`x\` (names, or numbers for line/area) and \`series[].values\`, one per x. \`null\` leaves a gap.
 - \`scatter\`: \`series[].points\` as \`[x, y]\` pairs; \`"trend": true\` adds a fitted line.
 - \`pie\`, \`donut\`: \`"slices":[{"label":"A","value":3}]\`.
-- \`histogram\`: \`"values":[...]\`, optional \`bins\`.
-- \`plot\`: \`"functions":[{"label":"sin x","expr":"sin(x)"}]\`, \`"domain":[-6,6]\`, optional \`"range"\`. Expressions use
-  \`x\`, \`pi\`, \`e\`, \`+ - * / ^\`, and sin, cos, tan, exp, ln, log, sqrt, abs.
+- \`histogram\`: \`"values":[…]\`, optional \`bins\`.
+- \`plot\`: \`"functions":[{"label":"sin x","expr":"sin(x)"}]\`, \`"domain":[-6,6]\`, optional \`"range"\`. Use \`x\`, \`pi\`,
+  \`e\`, \`+ - * / ^\`, sin, cos, tan, exp, ln, log, sqrt, abs.
 
 ## Illustrations: \`figure\`
 
-A picture of a thing: a cell, a volcano, an engine. Say what the parts are and roughly where; the engine shades them
-and places every label. x runs 0–100 left to right, y runs down in the same unit. Later parts cover earlier ones.
+A picture of a thing: a cell, an engine. Say what the parts are and roughly where. x runs 0–100 left to right, y runs down in the same unit. Later parts cover earlier ones.
 
 \`\`\`json
 {"type":"figure","title":"A hot spring","parts":[
@@ -64,36 +64,40 @@ and places every label. x runs 0–100 left to right, y runs down in the same un
 {"band":[[[0,28],[50,30],[100,27]],[[0,70],[100,70]]],"material":"rock","cut":true,"label":"Rock"},
 {"id":"pool","ellipse":[50,60,24,7],"material":"magma","label":"Magma","note":"heats the water"},
 {"tube":[[50,56],[48,40],[50,29]],"width":[5,3],"material":"water","label":"Vent"},
-{"ellipse":[0,0,2.4,1.6],"material":"vapour","repeat":{"along":[[50,24],[47,14],[52,4]],"count":4},"label":"Steam"}],
-"flows":[{"path":[[30,34],[34,50],[44,56]],"color":["blue","red"],"label":"Water sinks and heats"}]}
+{"ellipse":[0,0,2.4,1.6],"rot":20,"material":"vapour","repeat":{"along":[[50,24],[47,14],[52,4]],"count":4},"label":"Steam"}],
+"flows":[{"path":[[30,34],[34,50],[44,56]],"color":["blue","red"],"label":"Water sinks"}]}
 \`\`\`
 
-**Part:** one shape and a \`material\`; optional \`id\`, \`label\`, \`note\` (a line under the label), \`in\` (id of a part it
-is clipped inside), \`fuse\` (id of a part it joins into one body), \`cut: true\` (a flat sectioned face), \`repeat\`.
+**Part:** one shape and a \`material\`; optional \`id\`, \`label\`, \`note\` (under the label), \`in\` (id of a part it is
+clipped inside), \`fuse\` (id of a part it joins as one body), \`cut: true\` (a flat sectioned face), \`repeat\`.
 
-- \`"blob": [[x,y],…]\` smooth closed outline, 3–64 points; \`"poly"\` the same with straight edges
+- \`"blob": [[x,y],…]\` smooth closed outline, 3–64 points; \`"poly"\` the same, straight-edged
 - \`"path": "M… C… Z"\` path data (M L H V C Q Z)
-- \`"ellipse": [cx,cy,rx,ry]\` (no \`ry\` for a circle; \`rot\` degrees); \`"rect": [x,y,w,h]\` (\`r\` corner radius)
+- \`"ellipse": [cx,cy,rx,ry]\` (no \`ry\` for a circle) with \`"rot": degrees\`; \`"rect": [x,y,w,h]\` with \`"r": radius\`
 - \`"capsule": [x1,y1,x2,y2]\` with \`width\`; \`"ring": [cx,cy,outer,inner]\`
-- \`"sector": [cx,cy,r,fromDeg,toDeg]\` (\`inner\`; 0° is right, 90° up)
+- \`"sector": [cx,cy,r,fromDeg,toDeg]\` with \`inner\` (0° is right, 90° up)
 - \`"band": [topPoints, bottomPoints]\` the region between two curves
-- \`"tube": [[x,y],…]\` with \`width\` (a number, or \`[start,end]\` to taper)
-- \`"tree": [x,y]\` with \`angle\`, \`length\`, \`depth\` (1–5), \`spread\`, \`width\`: branches growing from a point
+- \`"tube": [[x,y],…]\` with \`width\` (or \`[start,end]\` to taper)
+- \`"tree": [x,y]\` with \`angle\`, \`length\`, \`depth\` (1–5), \`spread\`, \`width\`: branches
 
-\`repeat\`: \`{"along": [[x,y],…], "count": n}\` puts copies along a path; \`{"inside": id, "count": n}\` scatters them
-inside a part. Draw a repeated shape around \`[0,0]\`.
+A shape's array holds numbers only; \`rot\`, \`r\`, \`width\`, \`inner\` are keys beside it: \`{"ellipse":[40,30,6,3],"rot":30}\`.
+
+\`repeat\`: \`{"along": [[x,y],…], "count": n}\` copies along a path; \`{"inside": id, "count": n}\` scatters in a part.
+Draw a repeated shape around \`[0,0]\`.
 
 Materials: rock, bedrock, soil, humus, sand, clay, magma, lava, fire, water, ice, air, cloud, ash, metal, steel, glass,
 wood, leaf, stem, tissue, muscle, bone, fat, membrane, fluid, vapour, red, orange, yellow, green, lime, teal, blue,
 sky, purple, pink, brown, grey, white, dark.
 
-**Flow:** \`{"path": [[x,y],…], "color": name or [from,to], "label", "note"}\`: a bold arrow along a smooth path.
-Colours: red, blue, orange, yellow, green, teal, purple, grey, dark, white.
+**Flow:** \`{"path": [[x,y],…], "color": name or [from,to], "label", "note"}\`: a bold arrow along a smooth path, at
+least 15 units long, kept off labelled parts. Colours: red, blue, orange, yellow, green, teal, purple,
+grey, dark, white.
 
-**Panels:** \`"panels": [{"title", "note", "parts", "flows"}, …]\` draws stages side by side as (a), (b), …; the
+**Panels:** \`"panels": [{"title", "note", "parts", "flows"}, …]\` draws stages in a grid as (a), (b), …; the
 figure's own \`parts\` appear in every panel. \`"labels": "left"\` or \`"right"\` keeps labels to one side.
 
-Label what matters (6–12 labels). Big forms first, details after.`;
+Label what matters (6–12). Big forms first, details after. Maps are not a strength: draw a route as land and
+sea blobs with a flow.`;
 
 /** A few lines for a prompt that only needs to say drawing is possible. */
 export const FIGURES_BRIEF = `You can draw. A figure is one JSON object with a \`type\`; you say what is in it and the engine lays it out, styles
