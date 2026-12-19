@@ -1,0 +1,4 @@
+{"type":"solid","title":"A block on an inclined plane","caption":"Gravity pulls straight down; the plane pushes back at right angles to its surface; friction acts up the slope.",
+"solids":[{"id":"ramp","wedge":[8,3.5,3],"material":"wood"},{"id":"blk","box":[1.6,1.8,1.1],"on":"ramp","material":"steel"}],
+"vectors":[{"from":"blk","dir":"down","length":2.6,"label":"mg","color":"red"},{"from":"blk","dir":"normal","length":2.3,"label":"N","color":"blue"},{"from":"blk","dir":"uphill","length":2,"label":"f","color":"green"}],
+"angles":[{"at":"ramp.+--","from":"ramp.++-","to":"ramp.+++","label":"θ"}]}

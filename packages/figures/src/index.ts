@@ -7,6 +7,7 @@ import { type Plan, planMotion } from "./motion/plan.ts";
 import { applyStates, buildTimeline, stateAt, type Timeline } from "./motion/timeline.ts";
 import { Report } from "./report.ts";
 import { renderSequence } from "./sequence.ts";
+import { renderSolid } from "./solid/render.ts";
 import { type FigureSpec, readSpec } from "./spec.ts";
 import { esc, hashId, isPlainId } from "./svg.ts";
 import { READABLE, type Theme, themeOf, TYPE } from "./theme.ts";
@@ -18,6 +19,8 @@ import { READABLE, type Theme, themeOf, TYPE } from "./theme.ts";
  */
 export { FIGURES_BRIEF, FIGURES_HELP } from "./help.ts";
 export { LIMITS } from "./limits.ts";
+export { mountSolid } from "./solid/mount.ts";
+export type { Mounted, MountOptions, TurnHost } from "./solid/mount.ts";
 export { parseSpec } from "./spec.ts";
 export type { FigureSpec } from "./spec.ts";
 export { DARK, LIGHT } from "./theme.ts";
@@ -75,6 +78,7 @@ const DEFAULT_WIDTH = 860;
 
 function drawSpec(spec: FigureSpec, theme: Theme, id: string, maxWidth: number, report: Report): Drawn {
   if (spec.type === "figure") return renderIllustration(spec, theme, id, maxWidth, report);
+  if (spec.type === "solid") return renderSolid(spec, theme, id, maxWidth, report);
   if ("nodes" in spec) return renderDiagram(spec, theme, id, maxWidth, report);
   if ("participants" in spec) return renderSequence(spec, theme, id, maxWidth, report);
   return renderChart(spec, theme, id, maxWidth, report);

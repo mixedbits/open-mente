@@ -44,6 +44,14 @@ export const LIMITS = {
   steps: 20,
   stepRefs: 40,
   movePoints: 8,
+  /** A 3D scene: its solids, the shells of one ball, each kind of mark, the points of an outline or a profile. */
+  solids: 40,
+  shells: 8,
+  marks: 24,
+  profilePoints: 32,
+  /** The largest size or coordinate of a solid, and the smallest size. */
+  solidMax: 10_000,
+  solidMin: 0.001,
 
   /** How many of each kind of message one figure can produce. */
   errors: 20,

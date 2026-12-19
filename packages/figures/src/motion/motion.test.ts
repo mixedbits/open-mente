@@ -246,6 +246,6 @@ describe("hostile steps", () => {
 describe("the help", () => {
   it("says how to write steps and stays short", () => {
     expect(FIGURES_HELP).toContain('"steps"');
-    expect([...FIGURES_HELP].length).toBeLessThan(6200);
+    expect([...FIGURES_HELP].length).toBeLessThan(7000);
   });
 });

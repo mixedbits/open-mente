@@ -325,9 +325,9 @@ describe("the instructions a model is given", () => {
 
   it("are the README, as a string, and short", () => {
     expect(FIGURES_HELP).toBe(readme);
-    expect([...FIGURES_HELP].length).toBeLessThan(6200);
-    expect([...FIGURES_BRIEF].length).toBeLessThan(900);
-    for (const type of ["architecture", "state", "flow", "sequence", "bar", "line", "area", "scatter", "pie", "donut", "histogram", "plot", "figure"]) {
+    expect([...FIGURES_HELP].length).toBeLessThan(7000);
+    expect([...FIGURES_BRIEF].length).toBeLessThan(1050);
+    for (const type of ["architecture", "state", "flow", "sequence", "bar", "line", "area", "scatter", "pie", "donut", "histogram", "plot", "figure", "solid"]) {
       expect(FIGURES_HELP, type).toContain(`\`${type}\``);
       expect(FIGURES_BRIEF, type).toContain(`\`${type}\``);
     }
@@ -335,7 +335,7 @@ describe("the instructions a model is given", () => {
 
   it("give examples that draw without a warning or a note", () => {
     const blocks = [...readme.matchAll(/```json\n([\s\S]*?)```/g)].map((match) => match[1]!);
-    expect(blocks).toHaveLength(4);
+    expect(blocks).toHaveLength(5);
     for (const block of blocks) {
       const result = drawn(block);
       expect(result.warnings).toEqual([]);

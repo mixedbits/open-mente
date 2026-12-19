@@ -395,7 +395,7 @@ describe("the repair, given hostile text", () => {
 
 describe("the help a model is given", () => {
   it("stays within what a prompt can carry", () => {
-    expect([...FIGURES_HELP].length).toBeLessThan(6200);
+    expect([...FIGURES_HELP].length).toBeLessThan(7000);
   });
 
   it("says what the live run showed a model needs to be told", () => {

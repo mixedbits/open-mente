@@ -3,6 +3,7 @@ import type { Figure, Part, Scene } from "../figure/types.ts";
 import { LIMITS } from "../limits.ts";
 import { quoted, type Report } from "../report.ts";
 import type { ChartSpec, FigureSpec, GraphSpec, SequenceSpec } from "../spec.ts";
+import type { Scene3 } from "../solid/types.ts";
 import type { Pt } from "../svg.ts";
 import type { MotionDraft, StepDraft } from "./steps.ts";
 
@@ -443,14 +444,14 @@ function isIllustration(spec: FigureSpec): spec is Figure {
   return spec.type === "figure";
 }
 
-function autoSteps(spec: FigureSpec): StepDraft[] {
+function autoSteps(spec: Exclude<FigureSpec, Scene3>): StepDraft[] {
   if (isIllustration(spec)) return autoFigure(spec.scenes[0]!);
   if (isGraph(spec)) return autoGraph(spec);
   if (isSequence(spec)) return autoSequence(spec);
   return autoChart(spec);
 }
 
-function lookupFor(spec: FigureSpec): Lookup {
+function lookupFor(spec: Exclude<FigureSpec, Scene3>): Lookup {
   if (isIllustration(spec)) return figureLookup(spec.scenes[0]!);
   if (isGraph(spec)) return graphLookup(spec);
   if (isSequence(spec)) return sequenceLookup(spec);
@@ -463,6 +464,10 @@ const PARTS_ONLY = "only a part of a figure can move, turn, grow or change mater
 /** The plan for a spec's motion, or nothing when it asks for none or none of it can be played. */
 export function planMotion(spec: FigureSpec, motion: MotionDraft | undefined, out: Report): Plan | undefined {
   if (motion === undefined) return undefined;
+  if (spec.type === "solid") {
+    out.warn("steps", "a solid figure is not played in steps yet; ignored");
+    return undefined;
+  }
   if (isIllustration(spec) && spec.panelled) {
     out.warn("steps", "a figure with panels is not played in steps; ignored (leave the panels out and let the steps show the stages)");
     return undefined;

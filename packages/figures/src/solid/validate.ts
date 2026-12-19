@@ -1,0 +1,880 @@
+/**
+ * Reads a 3D spec (`"type": "solid"`) into a scene, the same lenient way every other kind is read: a solid it
+ * cannot read is left out with a warning, a name outside a closed list is replaced, and only a spec with nothing
+ * left to draw or a list over its limit is refused. Relations between solids ("on", "beside", "in") and points
+ * named by reference ("box.+-+") are worked out here, so the scene that leaves holds only places in the world.
+ */
+import { MATERIAL_NAMES, MATERIALS, type MaterialName } from "../figure/materials.ts";
+import { LIMITS } from "../limits.ts";
+import { type Bag, isBag, listOf, textOf, titlesOf, wordOf } from "../read.ts";
+import { quoted, type Report } from "../report.ts";
+import type { Pt } from "../svg.ts";
+import { FLOW_NAMES, type FlowName } from "../theme.ts";
+import { ballBody, boundsOf, frameAlong, type LayerDraft, polyBody, prismBody, pyramidBody, rectangleOutline, regularOutline, roundBody, sheetBody } from "./build.ts";
+import type { AngleMark, Arrow, Axes, Body, Dimension, Dot, Look, Measure, NetSource, Scene3, Segment, ShapeName, Solid, ViewName } from "./types.ts";
+import { CUT_NAMES, type CutName, VIEW_NAMES, VIEWS } from "./types.ts";
+import { add, along, cameraAt, dot, type Frame, norm, ORIGIN, scale, sub, turned, unit, vec, type Vec3, WORLD, X_AXIS, Y_AXIS, Z_AXIS } from "./vec.ts";
+
+const SHAPE_KEYS = ["box", "sphere", "hemisphere", "cylinder", "cone", "frustum", "prism", "pyramid", "wedge", "plane", "extrude", "revolve"] as const;
+const SHAPE_ALIASES: Record<string, ShapeName> = { cuboid: "box", cube: "box", ball: "sphere", dome: "hemisphere", ramp: "wedge", quad: "plane", lathe: "revolve" };
+const SOLID_KEYS = ["id", "material", "at", "on", "beside", "in", "axis", "turn", "from", "to", "label", "note", "ghost", "cut", "layers", "height"];
+const SCENE_KEYS = ["type", "title", "subtitle", "caption", "solids", "axes", "vectors", "lines", "points", "angles", "dims", "view", "views", "net", "hidden"];
+const LAYER_KEYS = ["r", "material", "label", "note"];
+const MEASURES: readonly Measure[] = ["r", "d", "h", "w", "l"];
+const MEASURE_ALIASES: Record<string, Measure> = { radius: "r", diameter: "d", height: "h", width: "w", length: "l", depth: "l" };
+const VIEW_ALIASES: Record<string, ViewName> = { isometric: "iso", "3d": "iso", default: "iso", plan: "top", elevation: "front" };
+const DEFAULT_MATERIAL: MaterialName = "sky";
+
+function isNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/** A size: more than nothing and not beyond what the engine draws. */
+function readSize(value: unknown, where: string, out: Report): number | undefined {
+  if (!isNumber(value)) {
+    out.warn(where, "must be a number");
+    return undefined;
+  }
+  if (value < LIMITS.solidMin || value > LIMITS.solidMax) {
+    out.warn(where, `must be between ${LIMITS.solidMin} and ${LIMITS.solidMax}`);
+    return undefined;
+  }
+  return value;
+}
+
+function readCoordinate(value: unknown, where: string, out: Report): number | undefined {
+  if (!isNumber(value) || Math.abs(value) > LIMITS.solidMax) {
+    out.warn(where, `must be a number between -${LIMITS.solidMax} and ${LIMITS.solidMax}`);
+    return undefined;
+  }
+  return value;
+}
+
+/** The sizes of a shape: an array of `names.length` numbers (a lone number is an array of one). */
+function readSizes(value: unknown, names: readonly string[], where: string, out: Report): number[] | undefined {
+  const list = isNumber(value) ? [value] : value;
+  if (!Array.isArray(list) || list.length < names.length) {
+    out.warn(where, `needs [${names.join(", ")}]`);
+    return undefined;
+  }
+  const sizes: number[] = [];
+  for (let i = 0; i < names.length; i++) {
+    const size = readSize(list[i], `${where}.${names[i]}`, out);
+    if (size === undefined) return undefined;
+    sizes.push(size);
+  }
+  return sizes;
+}
+
+function readPoint3(value: unknown, where: string, out: Report): Vec3 | undefined {
+  if (!Array.isArray(value) || value.length < 3) {
+    out.warn(where, "must be [x, y, z]");
+    return undefined;
+  }
+  const x = readCoordinate(value[0], where, out);
+  const y = readCoordinate(value[1], where, out);
+  const z = readCoordinate(value[2], where, out);
+  if (x === undefined || y === undefined || z === undefined) return undefined;
+  return vec(x, y, z);
+}
+
+function readPairs(value: unknown, least: number, where: string, out: Report): Pt[] | undefined {
+  if (!Array.isArray(value) || value.length < least) {
+    out.warn(where, `needs at least ${least} [a, b] pairs`);
+    return undefined;
+  }
+  if (value.length > LIMITS.profilePoints) {
+    out.warn(where, `has ${value.length} points; the limit is ${LIMITS.profilePoints}`);
+    return undefined;
+  }
+  const points: Pt[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const pair: unknown = value[i];
+    if (!Array.isArray(pair) || pair.length < 2) {
+      out.warn(`${where}[${i}]`, "must be [a, b]");
+      return undefined;
+    }
+    const a = readCoordinate(pair[0], `${where}[${i}]`, out);
+    const b = readCoordinate(pair[1], `${where}[${i}]`, out);
+    if (a === undefined || b === undefined) return undefined;
+    points.push({ x: a, y: b });
+  }
+  return points;
+}
+
+function readLabel(value: unknown, limit: number): string | undefined {
+  const text = textOf(value, limit);
+  if (text === "") return undefined;
+  return text;
+}
+
+function readId(value: unknown): string | undefined {
+  if (typeof value !== "string" || value === "" || value.length > 40) return undefined;
+  return value;
+}
+
+function readMaterial(value: unknown, where: string, out: Report): MaterialName {
+  if (value === undefined) return DEFAULT_MATERIAL;
+  const word = wordOf(value);
+  if ((MATERIAL_NAMES as string[]).includes(word)) return word as MaterialName;
+  out.warn(where, `unknown material "${quoted(String(value))}"; drawn as ${DEFAULT_MATERIAL}`);
+  return DEFAULT_MATERIAL;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Shapes
+
+/** A solid before it is placed: how to build its body in a frame, and what it needs to know to be placed. */
+type Maker = {
+  shape: ShapeName;
+  build: (frame: Frame) => Body;
+  /** How far its own origin sits above its lowest point: a ball is given by its centre. */
+  lift: number;
+  /** Where something placed on it sits, in its own frame, when not on top. */
+  seat?: (frame: Frame) => Frame;
+  net?: NetSource;
+  /** Points given in the world already: it is not moved or turned. */
+  fixed?: boolean;
+  /** The same shape stretched between two points: a rod, a bond, a pointer; and how thick it is. */
+  between?: (frame: Frame, length: number) => Body;
+  radius?: number;
+};
+
+function cutCells(cut: CutName | undefined): number[] {
+  if (cut === "octant") return [7];
+  if (cut === "quarter") return [3, 7];
+  if (cut === "half") return [1, 3, 5, 7];
+  return [];
+}
+
+function readLayers(value: unknown, outer: number, where: string, out: Report): LayerDraft[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    out.warn(where, "must be a list of { r, material, label }");
+    return [];
+  }
+  const layers: LayerDraft[] = [];
+  value.slice(0, LIMITS.shells - 1).forEach((raw: unknown, i) => {
+    const at = `${where}[${i}]`;
+    if (!isBag(raw)) {
+      out.warn(at, "must be { r, material, label }");
+      return;
+    }
+    out.unknownKeys(raw, LAYER_KEYS, [], at);
+    const r = readSize(raw["r"], `${at}.r`, out);
+    if (r === undefined) return;
+    if (r >= outer) {
+      out.leftOut(at, `r ${r} is not inside the sphere (r ${outer}); left out`);
+      return;
+    }
+    const layer: LayerDraft = { r, material: readMaterial(raw["material"], `${at}.material`, out) };
+    const label = readLabel(raw["label"], LIMITS.label);
+    const note = readLabel(raw["note"], LIMITS.note);
+    if (label !== undefined) layer.label = label;
+    if (note !== undefined) layer.note = note;
+    layers.push(layer);
+  });
+  if (value.length > LIMITS.shells - 1) out.warn(where, `has ${value.length} shells; the first ${LIMITS.shells - 1} are drawn`);
+  return layers.sort((a, b) => b.r - a.r);
+}
+
+/** The frame a cut ball's cells follow: turned so that what is cut away opens toward the camera. */
+function cutFrame(origin: Vec3, cut: CutName, azimuth: number): Frame {
+  // An octant or a quarter is cut between x and y, so those sit either side of the camera; a half is cut across
+  // x, which then points a little off the camera so the flat face is seen nearly square.
+  const turn = cut === "half" ? azimuth - 18 : azimuth - 45;
+  return turned({ ...WORLD, origin }, turn);
+}
+
+function readShape(raw: Bag, shape: ShapeName, written: string, material: MaterialName, where: string, view: ViewName, out: Report): Maker | undefined {
+  const value = raw[written];
+  const at = `${where}.${written}`;
+  switch (shape) {
+    case "box": {
+      const list = isNumber(value) || (Array.isArray(value) && value.length === 1) ? [value, value, value].flat() : value;
+      const sizes = readSizes(list, ["w", "d", "h"], at, out);
+      if (!sizes) return undefined;
+      const outline = rectangleOutline(sizes[0]!, sizes[1]!);
+      return { shape, lift: 0, build: (frame) => prismBody(frame, outline, sizes[2]!), net: { kind: "prism", base: outline, height: sizes[2]! } };
+    }
+    case "prism":
+    case "pyramid": {
+      const sizes = readSizes(value, ["sides", "edge", "h"], at, out);
+      if (!sizes) return undefined;
+      const sides = Math.round(sizes[0]!);
+      if (sides < 3 || sides > 12) {
+        out.warn(`${at}.sides`, "must be 3 to 12");
+        return undefined;
+      }
+      const outline = regularOutline(sides, sizes[1]!);
+      const height = sizes[2]!;
+      if (shape === "prism") return { shape, lift: 0, build: (frame) => prismBody(frame, outline, height), net: { kind: "prism", base: outline, height } };
+      return { shape, lift: 0, build: (frame) => pyramidBody(frame, outline, height), net: { kind: "pyramid", base: outline, height } };
+    }
+    case "wedge": {
+      const sizes = readSizes(value, ["run", "rise", "depth"], at, out);
+      if (!sizes) return undefined;
+      const [run, rise, depth] = [sizes[0]!, sizes[1]!, sizes[2]!];
+      // The slope runs up along y, so it is seen from the side in the usual view; the triangle is its end face.
+      const points = [vec(-depth / 2, -run / 2, 0), vec(-depth / 2, run / 2, 0), vec(-depth / 2, run / 2, rise), vec(depth / 2, -run / 2, 0), vec(depth / 2, run / 2, 0), vec(depth / 2, run / 2, rise)];
+      const loops = [[0, 2, 1], [3, 4, 5], [0, 1, 4, 3], [1, 2, 5, 4], [0, 3, 5, 2]];
+      const seat = (frame: Frame): Frame => {
+        const uphill = unit(vec(0, run, rise));
+        const normal = unit(vec(0, -rise, run));
+        const local: Frame = { origin: vec(0, 0, rise / 2), ex: X_AXIS, ey: uphill, ez: normal };
+        return {
+          origin: add(frame.origin, add(add(scale(frame.ex, local.origin.x), scale(frame.ey, local.origin.y)), scale(frame.ez, local.origin.z))),
+          ex: frame.ex,
+          ey: add(scale(frame.ey, uphill.y), scale(frame.ez, uphill.z)),
+          ez: add(scale(frame.ey, normal.y), scale(frame.ez, normal.z)),
+        };
+      };
+      return { shape, lift: 0, build: (frame) => polyBody(frame, points, loops, true), seat };
+    }
+    case "extrude": {
+      const outline = readPairs(value, 3, at, out);
+      const height = readSize(raw["height"], `${where}.height`, out);
+      if (!outline || height === undefined) return undefined;
+      return { shape, lift: 0, build: (frame) => prismBody(frame, outline, height) };
+    }
+    case "plane": {
+      if (Array.isArray(value) && Array.isArray(value[0])) {
+        if (value.length < 3 || value.length > 8) {
+          out.warn(at, "needs 3 to 8 points");
+          return undefined;
+        }
+        const points: Vec3[] = [];
+        for (let i = 0; i < value.length; i++) {
+          const point = readPoint3(value[i], `${at}[${i}]`, out);
+          if (!point) return undefined;
+          points.push(point);
+        }
+        return { shape, lift: 0, build: () => sheetBody(points), fixed: true };
+      }
+      const sizes = readSizes(value, ["w", "d"], at, out);
+      if (!sizes) return undefined;
+      const corners = rectangleOutline(sizes[0]!, sizes[1]!).map((p) => vec(p.x, p.y, 0));
+      const build = (frame: Frame): Body => sheetBody(corners.map((p) => add(frame.origin, add(add(scale(frame.ex, p.x), scale(frame.ey, p.y)), scale(frame.ez, p.z)))));
+      return { shape, lift: 0, build };
+    }
+    case "cylinder":
+    case "cone": {
+      // Between two points its length is the distance between them, so only the radius is needed.
+      const between = raw["from"] !== undefined && raw["to"] !== undefined;
+      const sizes = readSizes(value, between ? ["r"] : ["r", "h"], at, out);
+      if (!sizes) return undefined;
+      const r = sizes[0]!;
+      const top = shape === "cone" ? 0 : r;
+      const build = (frame: Frame, height: number): Body => roundBody(frame, [{ r, z: 0, rim: true }, { r: top, z: height, rim: true }]);
+      const height = sizes[1] ?? 1;
+      return { shape, lift: 0, build: (frame) => build(frame, height), net: { kind: shape, r, height }, between: build, radius: r };
+    }
+    case "frustum": {
+      const sizes = readSizes(value, ["r1", "r2", "h"], at, out);
+      if (!sizes) return undefined;
+      return { shape, lift: 0, build: (frame) => roundBody(frame, [{ r: sizes[0]!, z: 0, rim: true }, { r: sizes[1]!, z: sizes[2]!, rim: true }]) };
+    }
+    case "revolve": {
+      const pairs = readPairs(value, 2, at, out);
+      if (!pairs) return undefined;
+      if (pairs.some((p) => p.x < 0)) {
+        out.warn(at, "a radius cannot be negative");
+        return undefined;
+      }
+      const profile = [...pairs].sort((a, b) => a.y - b.y);
+      const base = profile[0]!.y;
+      const rings = profile.map((p, i) => {
+        const before = profile[i - 1];
+        const after = profile[i + 1];
+        // A ring is an edge at either end and wherever the profile turns a sharp corner.
+        let rim = before === undefined || after === undefined;
+        if (before && after) {
+          const turnIn = Math.atan2(p.x - before.x, p.y - before.y);
+          const turnOut = Math.atan2(after.x - p.x, after.y - p.y);
+          rim = Math.abs(turnOut - turnIn) > 0.6;
+        }
+        return { r: p.x, z: p.y - base, rim };
+      });
+      return { shape, lift: 0, build: (frame) => roundBody(frame, rings) };
+    }
+    case "sphere":
+    case "hemisphere": {
+      const sizes = readSizes(value, ["r"], at, out);
+      if (!sizes) return undefined;
+      const r = sizes[0]!;
+      const layers = shape === "sphere" ? readLayers(raw["layers"], r, `${where}.layers`, out) : [];
+      let cut: CutName | undefined;
+      if (raw["cut"] !== undefined && shape === "sphere") {
+        const word = wordOf(raw["cut"]);
+        if ((CUT_NAMES as readonly string[]).includes(word)) cut = word as CutName;
+        else out.warn(`${where}.cut`, `must be one of: ${CUT_NAMES.join(", ")}; ignored`);
+      }
+      if (layers.length > 0 && cut === undefined) out.leftOut(`${where}.layers`, 'are inside the sphere and cannot be seen without "cut"');
+      const outer: LayerDraft = { r, material };
+      const label = readLabel(raw["label"], LIMITS.label);
+      const note = readLabel(raw["note"], LIMITS.note);
+      if (label !== undefined) outer.label = label;
+      if (note !== undefined) outer.note = note;
+      const drafts: LayerDraft[] = [outer, ...(cut === undefined ? [] : layers)];
+      if (shape === "hemisphere") {
+        return { shape, lift: 0, build: (frame) => ballBody(frame, drafts, [0, 1, 2, 3], false, true) };
+      }
+      const chosen = cut;
+      const build = (frame: Frame): Body => {
+        if (chosen === undefined) return ballBody(frame, drafts, [], false, false);
+        return ballBody(cutFrame(frame.origin, chosen, VIEWS[view][0]), drafts, cutCells(chosen), chosen !== "half", false, chosen);
+      };
+      return { shape, lift: r, build };
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Solids and where they go
+
+type Draft = {
+  where: string;
+  raw: Bag;
+  id?: string;
+  maker: Maker;
+  material: MaterialName;
+  look: Look;
+  label?: string;
+  note?: string;
+};
+
+type NamedShape = { shape: ShapeName; written: string };
+
+function shapeOf(raw: Bag): NamedShape | undefined {
+  for (const key of Object.keys(raw)) {
+    const word = wordOf(key);
+    if ((SHAPE_KEYS as readonly string[]).includes(word)) return { shape: word as ShapeName, written: key };
+    const alias = SHAPE_ALIASES[word];
+    if (alias) return { shape: alias, written: key };
+  }
+  return undefined;
+}
+
+function readDraft(raw: unknown, where: string, view: ViewName, out: Report): Draft | undefined {
+  if (!isBag(raw)) {
+    out.leftOut(where, "must be an object with a shape; left out");
+    return undefined;
+  }
+  const named = shapeOf(raw);
+  if (!named) {
+    out.leftOut(where, `has no shape (one of: ${SHAPE_KEYS.join(", ")}); left out`);
+    return undefined;
+  }
+  out.unknownKeys(raw, SOLID_KEYS, [named.written], where);
+  const material = readMaterial(raw["material"], `${where}.material`, out);
+  const before = out.warnings.length;
+  const maker = readShape(raw, named.shape, named.written, material, where, view, out);
+  if (!maker) {
+    // Whatever was wrong with its sizes has just been said; the solid itself is what is missing from the picture.
+    if (out.warnings.length > before) out.must(where, `${named.shape} could not be read and is left out`);
+    return undefined;
+  }
+  let look: Look = MATERIALS[material].alpha < 1 ? "glass" : "solid";
+  if (raw["ghost"] === true) look = "ghost";
+  return { where, raw, id: readId(raw["id"]), maker, material, look, label: readLabel(raw["label"], LIMITS.label), note: readLabel(raw["note"], LIMITS.note) };
+}
+
+const AXIS_FRAMES: Record<string, Frame> = {
+  z: WORLD,
+  // A solid's up laid along x or y; its floor plan then stands upright, seen from the front or the side.
+  x: { origin: ORIGIN, ex: Y_AXIS, ey: Z_AXIS, ez: X_AXIS },
+  y: { origin: ORIGIN, ex: X_AXIS, ey: Z_AXIS, ez: Y_AXIS },
+};
+
+/** Places every draft, following each relation to the solid it names first. */
+class Placer {
+  private readonly drafts: readonly Draft[];
+  private readonly out: Report;
+  private readonly indexById = new Map<string, number>();
+  private readonly state: number[];
+  readonly solids: (Solid | undefined)[];
+
+  constructor(drafts: readonly Draft[], out: Report) {
+    this.drafts = drafts;
+    this.out = out;
+    this.state = drafts.map(() => 0);
+    this.solids = drafts.map(() => undefined);
+    drafts.forEach((draft, index) => {
+      if (draft.id === undefined) return;
+      if (this.indexById.has(draft.id)) out.warn(`${draft.where}.id`, `"${quoted(draft.id)}" is used twice; the first keeps it`);
+      else this.indexById.set(draft.id, index);
+    });
+  }
+
+  indexOf(id: string): number | undefined {
+    return this.indexById.get(id);
+  }
+
+  /** The solid a relation names, placed; nothing (with a warning) when there is none or it leads back here. */
+  private target(value: unknown, where: string): Solid | undefined {
+    if (value === undefined) return undefined;
+    const id = readId(value);
+    const index = id === undefined ? undefined : this.indexById.get(id);
+    if (index === undefined) {
+      this.out.leftOut(where, `names no solid ("${quoted(String(value))}"); ignored`);
+      return undefined;
+    }
+    if (this.state[index] === 1) {
+      this.out.leftOut(where, `"${quoted(String(value))}" is placed by this solid in turn (a cycle); ignored`);
+      return undefined;
+    }
+    return this.place(index);
+  }
+
+  /**
+   * A point given as [x, y, z] or by reference: "id" is the middle of a solid, "id.+-+" a corner of its bounding
+   * box by the sign of x, y and z (0 for the middle of that side), "id.top" and "id.bottom" the middles of those.
+   */
+  point(value: unknown, where: string): Vec3 | undefined {
+    if (Array.isArray(value)) return readPoint3(value, where, this.out);
+    if (typeof value !== "string") {
+      this.out.warn(where, 'must be [x, y, z] or a reference such as "id" or "id.+-+"');
+      return undefined;
+    }
+    const [id, part] = value.split(".", 2);
+    const solid = this.target(id, where);
+    if (!solid) return undefined;
+    let signs = part ?? "000";
+    if (signs === "top" || signs === "apex") signs = "00+";
+    if (signs === "bottom" || signs === "base") signs = "00-";
+    if (signs === "centre" || signs === "center") signs = "000";
+    if (!/^[+\-0]{3}$/.test(signs)) {
+      this.out.warn(where, `"${quoted(value)}": after the dot give three signs such as +-+ (0 for the middle), or top, bottom`);
+      return undefined;
+    }
+    const pick = (sign: string, low: number, high: number): number => {
+      if (sign === "+") return high;
+      if (sign === "-") return low;
+      return (low + high) / 2;
+    };
+    return vec(pick(signs[0]!, solid.low.x, solid.high.x), pick(signs[1]!, solid.low.y, solid.high.y), pick(signs[2]!, solid.low.z, solid.high.z));
+  }
+
+  place(index: number): Solid | undefined {
+    if (this.state[index] === 2) return this.solids[index];
+    this.state[index] = 1;
+    const solid = this.build(this.drafts[index]!);
+    this.solids[index] = solid;
+    this.state[index] = 2;
+    return solid;
+  }
+
+  private build(draft: Draft): Solid {
+    const { raw, where, maker } = draft;
+    const out = this.out;
+    let frame: Frame = WORLD;
+    const build = maker.build;
+
+    const axis = raw["axis"] === undefined ? "z" : wordOf(raw["axis"]);
+    if (AXIS_FRAMES[axis]) frame = AXIS_FRAMES[axis];
+    else out.warn(`${where}.axis`, "must be x, y or z; ignored");
+    if (raw["turn"] !== undefined) {
+      if (isNumber(raw["turn"])) frame = turned(frame, raw["turn"]);
+      else out.warn(`${where}.turn`, "must be a number of degrees; ignored");
+    }
+
+    const between = raw["from"] !== undefined || raw["to"] !== undefined;
+    if (between && (maker.shape === "cylinder" || maker.shape === "cone")) {
+      const ends = this.rodEnds(raw, where, maker.radius ?? 0);
+      const from = ends?.from;
+      const to = ends?.to;
+      if (from && to && maker.between && norm(sub(to, from)) >= LIMITS.solidMin) {
+        const rod = frameAlong(from, sub(to, from));
+        return this.finish(draft, maker.between(rod, norm(sub(to, from))), rod);
+      }
+      out.leftOut(where, '"from" and "to" must be two different points; drawn upright at the origin');
+    } else if (between) {
+      out.warn(where, '"from" and "to" place a cylinder or a cone only; ignored');
+    }
+    if (maker.fixed) return this.finish(draft, build(WORLD), WORLD);
+
+    const given = [raw["at"], raw["on"], raw["beside"], raw["in"]].filter((value) => value !== undefined).length;
+    if (given > 1) out.warn(where, 'give one of "at", "on", "beside", "in"; the first of them in that order is used');
+
+    if (raw["at"] !== undefined) {
+      const at = readPoint3(raw["at"], `${where}.at`, out);
+      if (at) return this.finish(draft, build({ ...frame, origin: at }), { ...frame, origin: at });
+    }
+    const under = raw["at"] === undefined ? this.target(raw["on"], `${where}.on`) : undefined;
+    if (under?.seat) {
+      const seat = under.seat;
+      const placed = { ...seat, origin: along(seat.origin, seat.ez, maker.lift) };
+      return this.finish(draft, build(placed), placed);
+    }
+    // Built once at the origin to learn its size, then moved so the right point of it meets the right point of
+    // the solid it is placed against.
+    const trial = boundsOf(build(frame));
+    const middle = scale(add(trial.low, trial.high), 0.5);
+    let origin = ORIGIN;
+    const beside = under || raw["at"] !== undefined ? undefined : this.target(raw["beside"], `${where}.beside`);
+    const inside = under || beside || raw["at"] !== undefined ? undefined : this.target(raw["in"], `${where}.in`);
+    if (under) {
+      origin = vec((under.low.x + under.high.x) / 2 - middle.x, (under.low.y + under.high.y) / 2 - middle.y, under.high.z - trial.low.z);
+    } else if (beside) {
+      origin = vec((beside.low.x + beside.high.x) / 2 - middle.x, beside.high.y - trial.low.y, beside.low.z - trial.low.z);
+    } else if (inside) {
+      origin = sub(scale(add(inside.low, inside.high), 0.5), middle);
+    }
+    const placed = { ...frame, origin };
+    return this.finish(draft, build(placed), placed);
+  }
+
+  /**
+   * The two ends of a rod. An end given as a ball (by its id alone) stops at the ball's surface, not its middle:
+   * a bond then meets an atom the way a stick meets a ball, and which of the two is in front is never in doubt.
+   */
+  private rodEnds(raw: Bag, where: string, radius: number): { from: Vec3; to: Vec3 } | undefined {
+    const from = this.point(raw["from"], `${where}.from`);
+    const to = this.point(raw["to"], `${where}.to`);
+    if (!from || !to) return undefined;
+    const gap = norm(sub(to, from));
+    if (gap < LIMITS.solidMin) return { from, to };
+    const direction = unit(sub(to, from));
+    const inset = (value: unknown): number => {
+      const index = typeof value === "string" ? this.indexById.get(value) : undefined;
+      const body = index === undefined ? undefined : this.solids[index]?.body;
+      if (body?.kind !== "ball") return 0;
+      const r = body.layers[0]!.r;
+      if (r <= radius) return 0;
+      // Just inside the surface, by as much as the rod's rim dips into the ball's curve.
+      return Math.sqrt(r * r - radius * radius);
+    };
+    const start = inset(raw["from"]);
+    const end = inset(raw["to"]);
+    if (start + end >= gap) return { from, to };
+    return { from: along(from, direction, start), to: along(to, direction, -end) };
+  }
+
+  private finish(draft: Draft, body: Body, frame: Frame): Solid {
+    const bounds = boundsOf(body);
+    const solid: Solid = { shape: draft.maker.shape, material: draft.material, look: draft.look, body, frame, low: bounds.low, high: bounds.high };
+    if (draft.id !== undefined) solid.id = draft.id;
+    if (draft.label !== undefined) solid.label = draft.label;
+    if (draft.note !== undefined) solid.note = draft.note;
+    if (draft.maker.seat) solid.seat = draft.maker.seat(frame);
+    if (draft.maker.net) solid.net = draft.maker.net;
+    return solid;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Marks
+
+function readMarks<T>(value: unknown, where: string, out: Report, read: (raw: Bag, at: string) => T | undefined): T[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    out.warn(where, "must be a list");
+    return [];
+  }
+  if (out.tooMany(where, value.length, LIMITS.marks)) return [];
+  const marks: T[] = [];
+  value.forEach((raw: unknown, i) => {
+    const at = `${where}[${i}]`;
+    if (!isBag(raw)) {
+      out.leftOut(at, "must be an object; left out");
+      return;
+    }
+    const mark = read(raw, at);
+    if (mark === undefined) out.must(at, "could not be read and is left out");
+    else marks.push(mark);
+  });
+  return marks;
+}
+
+const DIRECTIONS: Record<string, Vec3> = { up: Z_AXIS, down: vec(0, 0, -1), x: X_AXIS, y: Y_AXIS, z: Z_AXIS };
+
+function readColour(value: unknown, where: string, out: Report): FlowName | undefined {
+  if (value === undefined) return undefined;
+  const word = wordOf(value);
+  if ((FLOW_NAMES as readonly string[]).includes(word)) return word as FlowName;
+  out.warn(where, `must be one of: ${FLOW_NAMES.join(", ")}; drawn dark`);
+  return undefined;
+}
+
+/** The solid a point reference such as "block" or "block.top" starts from, for directions that follow it. */
+function solidOfRef(value: unknown, placer: Placer): Solid | undefined {
+  if (typeof value !== "string") return undefined;
+  const index = placer.indexOf(value.split(".", 1)[0]!);
+  if (index === undefined) return undefined;
+  return placer.place(index);
+}
+
+function readDirection(value: unknown, from: Solid | undefined, where: string, out: Report): Vec3 | undefined {
+  if (Array.isArray(value)) {
+    const direction = readPoint3(value, where, out);
+    if (!direction || norm(direction) < 1e-9) return undefined;
+    return unit(direction);
+  }
+  const text = typeof value === "string" ? value.trim().toLowerCase() : "";
+  const negative = text.startsWith("-");
+  const word = negative ? text.slice(1) : text;
+  let direction = DIRECTIONS[word];
+  // Directions that follow the solid the arrow starts on: off its surface, and up or down the slope it lies on.
+  const frame = from?.frame ?? WORLD;
+  if (word === "normal") direction = frame.ez;
+  if (word === "uphill") direction = frame.ey;
+  if (word === "downhill") direction = scale(frame.ey, -1);
+  if (!direction) {
+    out.warn(where, "must be [x, y, z] or one of: up, down, x, y, z, -x, -y, -z, normal, uphill, downhill");
+    return undefined;
+  }
+  return negative ? scale(direction, -1) : direction;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+function readView(value: unknown, out: Report): ViewName {
+  if (value === undefined) return "iso";
+  const word = typeof value === "string" ? value.toLowerCase().replace(/[^a-z0-9]/g, "") : "";
+  if ((VIEW_NAMES as string[]).includes(word)) return word as ViewName;
+  const alias = VIEW_ALIASES[word];
+  if (alias) return alias;
+  out.warn("view", `must be one of: ${VIEW_NAMES.join(", ")}; drawn as iso`);
+  return "iso";
+}
+
+function readAxes(value: unknown, reach: number, out: Report): Axes | undefined {
+  if (value === undefined || value === false) return undefined;
+  const axes: Axes = { origin: ORIGIN, length: reach, labels: ["x", "y", "z"] };
+  if (value === true) return axes;
+  if (isNumber(value)) {
+    const length = readSize(value, "axes", out);
+    if (length !== undefined) axes.length = length;
+    return axes;
+  }
+  if (!isBag(value)) {
+    out.warn("axes", "must be true, a length, or { length, labels }");
+    return axes;
+  }
+  out.unknownKeys(value, ["length", "labels", "at"], [], "axes");
+  if (value["length"] !== undefined) axes.length = readSize(value["length"], "axes.length", out) ?? reach;
+  if (value["at"] !== undefined) axes.origin = readPoint3(value["at"], "axes.at", out) ?? ORIGIN;
+  const labels = listOf(value["labels"]);
+  if (labels.length >= 3) axes.labels = [textOf(labels[0], 12), textOf(labels[1], 12), textOf(labels[2], 12)];
+  return axes;
+}
+
+/** The turns from a named view's own place that are tried when it shows an arrow or a line nearly end-on. */
+const AZIMUTH_TURNS = [0, 12, -12, 24, -24];
+/** An arrow shown at less than this part of its length is too foreshortened to read. */
+const READABLE_LENGTH = 0.5;
+
+/**
+ * Where the camera stands. A view the spec named is used as it is. The usual view is turned a little when an arrow
+ * or a line would otherwise point nearly at the camera and be drawn as a stub: the engine, not the model, is the
+ * one that can see that coming.
+ */
+function chooseCamera(view: ViewName, given: boolean, arrows: readonly Arrow[], segments: readonly Segment[]): { azimuth: number; elevation: number } {
+  const [azimuth, elevation] = VIEWS[view];
+  if (given) return { azimuth, elevation };
+  const directions: Vec3[] = [];
+  for (const mark of [...arrows, ...segments]) if (norm(sub(mark.to, mark.from)) > 1e-9) directions.push(unit(sub(mark.to, mark.from)));
+  let best = azimuth;
+  let bestShown = -1;
+  for (const turn of AZIMUTH_TURNS) {
+    const toward = cameraAt(azimuth + turn, elevation).toward;
+    let shown = 1;
+    for (const direction of directions) shown = Math.min(shown, Math.sqrt(Math.max(0, 1 - dot(direction, toward) ** 2)));
+    if (shown >= READABLE_LENGTH) return { azimuth: azimuth + turn, elevation };
+    if (shown > bestShown) {
+      bestShown = shown;
+      best = azimuth + turn;
+    }
+  }
+  return { azimuth: best, elevation };
+}
+
+export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
+  out.unknownKeys(raw, SCENE_KEYS, ["steps", "animate"], "spec");
+  const view = readView(raw["view"], out);
+  const rawSolids = listOf(raw["solids"]);
+  if (raw["solids"] !== undefined && !Array.isArray(raw["solids"])) out.warn("solids", "must be a list");
+  if (out.tooMany("solids", rawSolids.length, LIMITS.solids)) return undefined;
+
+  const drafts: Draft[] = [];
+  rawSolids.forEach((entry, i) => {
+    const draft = readDraft(entry, `solids[${i}]`, view, out);
+    if (draft) drafts.push(draft);
+  });
+  const placer = new Placer(drafts, out);
+  const solids: Solid[] = [];
+  const solidIndex = new Map<number, number>();
+  drafts.forEach((_, i) => {
+    const solid = placer.place(i);
+    if (!solid) return;
+    solidIndex.set(i, solids.length);
+    solids.push(solid);
+  });
+
+  const arrows = readMarks<Arrow>(raw["vectors"], "vectors", out, (mark, at) => {
+    out.unknownKeys(mark, ["from", "to", "dir", "length", "label", "color"], ["colour"], at);
+    const from = mark["from"] === undefined ? ORIGIN : placer.point(mark["from"], `${at}.from`);
+    if (!from) return undefined;
+    let to: Vec3 | undefined;
+    if (mark["to"] !== undefined) {
+      to = placer.point(mark["to"], `${at}.to`);
+    } else {
+      const direction = readDirection(mark["dir"], solidOfRef(mark["from"], placer), `${at}.dir`, out);
+      const length = mark["length"] === undefined ? 1 : readSize(mark["length"], `${at}.length`, out);
+      if (direction && length !== undefined) to = along(from, direction, length);
+    }
+    if (!to) return undefined;
+    const arrow: Arrow = { from, to };
+    const colour = readColour(mark["color"] ?? mark["colour"], `${at}.color`, out);
+    if (colour) arrow.colour = colour;
+    const label = readLabel(mark["label"], LIMITS.label);
+    if (label) arrow.label = label;
+    return arrow;
+  });
+  const segments = readMarks<Segment>(raw["lines"], "lines", out, (mark, at) => {
+    out.unknownKeys(mark, ["from", "to", "label", "dashed"], [], at);
+    const from = placer.point(mark["from"], `${at}.from`);
+    const to = placer.point(mark["to"], `${at}.to`);
+    if (!from || !to) return undefined;
+    const segment: Segment = { from, to, dashed: mark["dashed"] === true };
+    const label = readLabel(mark["label"], LIMITS.label);
+    if (label) segment.label = label;
+    return segment;
+  });
+  const dots = readMarks<Dot>(raw["points"], "points", out, (mark, at) => {
+    out.unknownKeys(mark, ["at", "label"], [], at);
+    const point = placer.point(mark["at"], `${at}.at`);
+    if (!point) return undefined;
+    const dot: Dot = { at: point };
+    const label = readLabel(mark["label"], LIMITS.label);
+    if (label) dot.label = label;
+    return dot;
+  });
+  const angles = readMarks<AngleMark>(raw["angles"], "angles", out, (mark, at) => {
+    out.unknownKeys(mark, ["at", "from", "to", "label"], [], at);
+    const vertex = placer.point(mark["at"], `${at}.at`);
+    const from = placer.point(mark["from"], `${at}.from`);
+    const to = placer.point(mark["to"], `${at}.to`);
+    if (!vertex || !from || !to) return undefined;
+    const angle: AngleMark = { at: vertex, from, to };
+    const label = readLabel(mark["label"], LIMITS.label);
+    if (label) angle.label = label;
+    return angle;
+  });
+  const dimensions = readMarks<Dimension>(raw["dims"], "dims", out, (mark, at) => {
+    out.unknownKeys(mark, ["of", "measure", "from", "to", "label"], [], at);
+    const label = textOf(mark["label"], LIMITS.label);
+    if (mark["of"] !== undefined) {
+      const id = readId(mark["of"]);
+      const draftIndex = id === undefined ? undefined : placer.indexOf(id);
+      const index = draftIndex === undefined ? undefined : solidIndex.get(draftIndex);
+      if (index === undefined) {
+        out.warn(`${at}.of`, `names no solid ("${quoted(String(mark["of"]))}")`);
+        return undefined;
+      }
+      const word = wordOf(mark["measure"]);
+      const measure = MEASURES.find((name) => name === word) ?? MEASURE_ALIASES[word];
+      if (!measure) {
+        out.warn(`${at}.measure`, `must be one of: ${MEASURES.join(", ")}`);
+        return undefined;
+      }
+      return { label, solid: index, measure };
+    }
+    const from = placer.point(mark["from"], `${at}.from`);
+    const to = placer.point(mark["to"], `${at}.to`);
+    if (!from || !to) return undefined;
+    return { label, from, to };
+  });
+
+  const camera = chooseCamera(view, raw["view"] !== undefined, arrows, segments);
+  // What is cut from a ball opens toward the camera, wherever that ended up.
+  for (const solid of solids) {
+    const body = solid.body;
+    if (body.kind === "ball" && body.cut !== undefined) body.frame = cutFrame(body.centre, body.cut, camera.azimuth);
+  }
+
+  // The box everything falls in: what the camera is aimed at and scaled to.
+  let low = vec(Infinity, Infinity, Infinity);
+  let high = vec(-Infinity, -Infinity, -Infinity);
+  const reach = (p: Vec3): void => {
+    low = vec(Math.min(low.x, p.x), Math.min(low.y, p.y), Math.min(low.z, p.z));
+    high = vec(Math.max(high.x, p.x), Math.max(high.y, p.y), Math.max(high.z, p.z));
+  };
+  for (const solid of solids) {
+    reach(solid.low);
+    reach(solid.high);
+  }
+  const ground = solids.length > 0 ? low.z : 0;
+  for (const arrow of arrows) {
+    reach(arrow.from);
+    reach(arrow.to);
+  }
+  for (const segment of segments) {
+    reach(segment.from);
+    reach(segment.to);
+  }
+  for (const dot of dots) reach(dot.at);
+  const marked = solids.length + arrows.length + segments.length + dots.length;
+  if (marked === 0 && raw["axes"] === undefined) {
+    out.error("solids", `nothing to draw: give "solids", each one of: ${SHAPE_KEYS.join(", ")}`);
+    return undefined;
+  }
+  if (marked === 0) reach(ORIGIN);
+  // Axes long enough to pass everything on their positive sides, with a little to spare for the arrowheads.
+  const furthest = Math.max(high.x, high.y, high.z, 1e-3);
+  const axes = readAxes(raw["axes"], marked === 0 ? 1 : furthest * 1.18, out);
+  if (axes) {
+    reach(axes.origin);
+    reach(add(axes.origin, vec(axes.length, axes.length, axes.length)));
+  }
+  const size = Math.max(norm(sub(high, low)), 1e-6);
+  const centre = scale(add(low, high), 0.5);
+  let radius = 0;
+  const within = (p: Vec3, margin: number): void => {
+    radius = Math.max(radius, norm(sub(p, centre)) + margin);
+  };
+  for (const solid of solids) {
+    if (solid.body.kind === "ball") within(solid.body.centre, solid.body.layers[0]!.r);
+    else within(scale(add(solid.low, solid.high), 0.5), norm(sub(solid.high, solid.low)) / 2);
+  }
+  for (const arrow of arrows) {
+    within(arrow.from, 0);
+    within(arrow.to, 0);
+  }
+  for (const segment of segments) {
+    within(segment.from, 0);
+    within(segment.to, 0);
+  }
+  for (const dot of dots) within(dot.at, 0);
+  if (axes) for (const end of [X_AXIS, Y_AXIS, Z_AXIS]) within(along(axes.origin, end, axes.length), 0);
+  radius = Math.max(radius, size * 1e-3);
+
+  const scene: Scene3 = {
+    type: "solid",
+    ...titlesOf(raw),
+    solids,
+    arrows,
+    segments,
+    dots,
+    angles,
+    dimensions,
+    view,
+    camera,
+    hidden: raw["hidden"] === true,
+    centre,
+    size,
+    ground,
+    radius,
+    threeViews: raw["views"] === true || wordOf(raw["views"]) === "three",
+  };
+  if (axes) scene.axes = axes;
+  if (raw["net"] !== undefined && raw["net"] !== false) {
+    const wanted = readId(raw["net"]);
+    const draftIndex = wanted === undefined ? undefined : placer.indexOf(wanted);
+    let index = draftIndex === undefined ? undefined : solidIndex.get(draftIndex);
+    if (index === undefined) index = solids.findIndex((solid) => solid.net !== undefined);
+    if (index >= 0 && solids[index]?.net !== undefined) scene.net = index;
+    else out.leftOut("net", "no solid here unfolds into a net (a box, prism, pyramid, cylinder or cone does)");
+  }
+  return scene;
+}
