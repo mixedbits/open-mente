@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { TEST_MESSAGE } from "../usage/estimate.ts";
 import { ConfigError, ConfigSchema, loadConfig, openmenteHome, ROLES, saveConfig, type Config } from "../config.ts";
-import { LOCAL_KEY, resolveApiKey, storeApiKey } from "../models/credentials.ts";
+import { keyStore, LOCAL_KEY, resolveApiKey, storeApiKey } from "../models/credentials.ts";
+import { KeyStoreError } from "../models/key-store.ts";
 import { detectExistingAccess } from "../models/detect.ts";
 import { DiscoveryError, listModels } from "../models/discovery.ts";
 import { BUILT_IN_PROVIDERS, isKeepAlive, resolveProvider, type ProviderInfo } from "../models/providers.ts";
@@ -170,6 +171,8 @@ async function state(home: string) {
     roles: config.models.roles,
     providers,
     ...(error ? { configError: error } : {}),
+    // The desktop app couldn't use the system keychain: the keys are in the 0600 file (D153).
+    ...((await keyStore(home)).instead ? { keysInFile: true } : {}),
   };
 }
 
@@ -283,7 +286,12 @@ function takesKey(provider: ProviderInfo): boolean {
 
 /** Keep a provider's key: in the credential store, referred to from the config. */
 async function keepKey(config: Config, providerId: string, apiKey: string, home: string): Promise<void> {
-  await storeApiKey(providerId, apiKey, home);
+  try {
+    await storeApiKey(providerId, apiKey, home);
+  } catch (err) {
+    if (err instanceof KeyStoreError) throw new HttpError(503, "keychain", "Your API key couldn't be saved in the system keychain. Try again.");
+    throw err;
+  }
   config.auth[providerId] = { apiKey: { source: "store" } };
 }
 

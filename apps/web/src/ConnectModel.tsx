@@ -225,6 +225,7 @@ export function ConnectModel({ state, onSaved, onKept, onCancel }: Props) {
                 </span>
               )}
               {provider.keyOptional && <span className="hint">The key you set in {provider.label}. Leave it empty if you turned its key check off.</span>}
+              {state.keysInFile && <span className="hint">OpenMente couldn't use this computer's keychain, so your keys are kept in a file only your account can read.</span>}
             </label>
           )}
 

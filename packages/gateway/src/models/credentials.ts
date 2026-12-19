@@ -1,35 +1,33 @@
-import { readFile } from "node:fs/promises";
-import { credentialsPath, openmenteHome, writePrivateJson, type Config, type SecretRef } from "../config.ts";
+import { openmenteHome, type Config, type SecretRef } from "../config.ts";
+import { FileKeyStore, type KeyStore } from "./key-store.ts";
 import type { ProviderInfo } from "./providers.ts";
 
-/**
- * Local credential store: `~/.openmente/credentials.json`, mode 0600.
- * TODO(post-M1): move to the OS keychain (macOS Keychain / Windows Credential Manager / libsecret).
- */
-interface CredentialFile {
-  version: 1;
-  apiKeys: Record<string, string>;
+/** The store the desktop app chose (D153); none: the credentials file in the home given. */
+let chosen: Promise<KeyStore> | null = null;
+
+/** Use `store` for every key from now on (the gateway's entry point, once it knows where keys are kept). */
+export function useKeyStore(store: Promise<KeyStore> | null): void {
+  chosen = store;
 }
 
-async function readStore(home: string): Promise<CredentialFile> {
-  try {
-    const parsed = JSON.parse(await readFile(credentialsPath(home), "utf8")) as Partial<CredentialFile>;
-    return { version: 1, apiKeys: parsed.apiKeys ?? {} };
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, apiKeys: {} };
-    throw err;
-  }
+/** Where keys are kept now. */
+export function keyStore(home = openmenteHome()): Promise<KeyStore> {
+  return chosen ?? Promise.resolve(new FileKeyStore(home));
 }
 
 export async function storeApiKey(provider: string, apiKey: string, home = openmenteHome()): Promise<void> {
-  const store = await readStore(home);
-  store.apiKeys[provider] = apiKey;
-  await writePrivateJson(credentialsPath(home), store);
+  await (await keyStore(home)).set(provider, apiKey);
 }
 
 async function resolveSecret(ref: SecretRef, provider: string, home: string): Promise<string | undefined> {
   if (ref.source === "env") return process.env[ref.id] || undefined;
-  return (await readStore(home)).apiKeys[provider];
+  try {
+    return await (await keyStore(home)).get(provider);
+  } catch (err) {
+    // As if there were none: the person is asked for it again, and nothing waits on a store that can't answer.
+    console.error(`[keys] the key for ${provider} couldn't be read: ${(err as Error).message}`);
+    return undefined;
+  }
 }
 
 /** The placeholder key a local server gets when it has none of its own. */

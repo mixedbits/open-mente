@@ -70,8 +70,9 @@ export async function listModels(
     case "google": {
       const body = await getJson(
         fetchImpl,
-        `${base}/models?pageSize=200&key=${encodeURIComponent(apiKey ?? "")}`,
-        {},
+        `${base}/models?pageSize=200`,
+        // In a header, not the address: an address can end up in a log.
+        { "x-goog-api-key": apiKey ?? "" },
         label,
       );
       models = arrayAt(body, "models").flatMap((m) => {
