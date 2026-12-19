@@ -1,0 +1,819 @@
+import type { IconName } from "./icons.ts";
+import { type Box, type Hop, layoutLayered, type LayeredOutput } from "./layered.ts";
+import { arrowHead, captionWidth, cardFace, chip, CHIP, chipWidth, heading, icon, openFigure, textAt } from "./paint.ts";
+import type { GraphEdge, GraphNode, GraphSpec } from "./spec.ts";
+import { n, type Pt, roundedPath, roundedRect } from "./svg.ts";
+import { measure, widest, wrap } from "./text.ts";
+import { type Hue, type HueName, SPACE, type Theme, TYPE } from "./theme.ts";
+
+/**
+ * Architecture, state and flow diagrams: three looks over one layout. The spec says what each node is; this file
+ * decides its shape, size, icon and colour from that, has the graph laid out, finds a clear place for each edge's
+ * label, and paints the result.
+ */
+
+interface Role {
+  icon: IconName;
+  hue: HueName;
+}
+
+const ROLES: Record<string, Role> = {
+  service: { icon: "server", hue: "blue" },
+  api: { icon: "code", hue: "blue" },
+  database: { icon: "database", hue: "green" },
+  cache: { icon: "layers", hue: "rose" },
+  queue: { icon: "queue", hue: "amber" },
+  client: { icon: "window", hue: "slate" },
+  user: { icon: "user", hue: "slate" },
+  mobile: { icon: "phone", hue: "slate" },
+  external: { icon: "globe", hue: "violet" },
+  gateway: { icon: "gate", hue: "indigo" },
+  loadbalancer: { icon: "split", hue: "indigo" },
+  storage: { icon: "bucket", hue: "teal" },
+  function: { icon: "bolt", hue: "orange" },
+  cdn: { icon: "cloud", hue: "cyan" },
+  worker: { icon: "chip", hue: "orange" },
+  auth: { icon: "lock", hue: "pink" },
+  search: { icon: "search", hue: "cyan" },
+  monitor: { icon: "chart", hue: "pink" },
+  mail: { icon: "mail", hue: "amber" },
+  file: { icon: "file", hue: "slate" },
+  scheduler: { icon: "clock", hue: "amber" },
+  model: { icon: "spark", hue: "violet" },
+};
+
+/** Other words a spec may use for a role, or that give one away in a label. */
+const ROLE_WORDS: Record<string, string> = {
+  server: "service",
+  microservice: "service",
+  backend: "service",
+  app: "service",
+  db: "database",
+  sql: "database",
+  postgres: "database",
+  postgresql: "database",
+  mysql: "database",
+  mongodb: "database",
+  datastore: "database",
+  replica: "database",
+  redis: "cache",
+  memcached: "cache",
+  kafka: "queue",
+  topic: "queue",
+  stream: "queue",
+  bus: "queue",
+  broker: "queue",
+  pubsub: "queue",
+  sqs: "queue",
+  rabbitmq: "queue",
+  browser: "client",
+  web: "client",
+  frontend: "client",
+  webapp: "client",
+  spa: "client",
+  person: "user",
+  actor: "user",
+  customer: "user",
+  learner: "user",
+  phone: "mobile",
+  ios: "mobile",
+  android: "mobile",
+  thirdparty: "external",
+  saas: "external",
+  internet: "external",
+  stripe: "external",
+  apigateway: "gateway",
+  proxy: "gateway",
+  router: "gateway",
+  ingress: "gateway",
+  lb: "loadbalancer",
+  balancer: "loadbalancer",
+  bucket: "storage",
+  s3: "storage",
+  blob: "storage",
+  objectstorage: "storage",
+  objectstore: "storage",
+  disk: "storage",
+  lambda: "function",
+  serverless: "function",
+  edge: "cdn",
+  job: "worker",
+  consumer: "worker",
+  processor: "worker",
+  identity: "auth",
+  idp: "auth",
+  login: "auth",
+  oauth: "auth",
+  index: "search",
+  elasticsearch: "search",
+  metrics: "monitor",
+  logs: "monitor",
+  monitoring: "monitor",
+  observability: "monitor",
+  email: "mail",
+  smtp: "mail",
+  notification: "mail",
+  notifications: "mail",
+  document: "file",
+  cron: "scheduler",
+  timer: "scheduler",
+  ml: "model",
+  ai: "model",
+  llm: "model",
+};
+
+function roleNamed(word: string): Role | undefined {
+  const direct = ROLES[word];
+  if (direct !== undefined) return direct;
+  const other = ROLE_WORDS[word];
+  if (other !== undefined) return ROLES[other];
+  return undefined;
+}
+
+/** The role of an architecture node: the kind it names, else one a word of its label gives away, else a service. */
+export function roleOf(kind: string, label: string): Role {
+  const named = roleNamed(kind);
+  if (named !== undefined) return named;
+  const words = label.toLowerCase().split(/[^a-z0-9]+/);
+  // The last word that names a role wins: in "Orders DB" and "Auth service" the noun comes last.
+  for (let k = words.length - 1; k >= 0; k--) {
+    const found = roleNamed(words[k] ?? "");
+    if (found !== undefined) return found;
+  }
+  return ROLES["service"]!;
+}
+
+type Shape = "card" | "step" | "pill" | "decision" | "io" | "dot" | "ring";
+
+interface NodeView {
+  shape: Shape;
+  w: number;
+  h: number;
+  lines: string[];
+  detail: string;
+  hue: HueName | undefined;
+  icon: IconName | undefined;
+  /** Sizes of the labels of the edges from the node to itself. */
+  loops: string[];
+}
+
+const CARD = { pad: 11, badge: 30, gap: 10, right: 16, maxText: 190 } as const;
+
+function cardView(node: GraphNode): NodeView {
+  const role = roleOf(node.kind, node.label);
+  const lines = wrap(node.label, CARD.maxText, TYPE.node, 600, node.detail === "" ? 2 : 1);
+  const detailLines = node.detail === "" ? [] : wrap(node.detail, CARD.maxText, TYPE.detail, 400, 1);
+  const textWidth = Math.max(widest(lines, TYPE.node, 600), widest(detailLines, TYPE.detail));
+  const w = Math.max(128, CARD.pad + CARD.badge + CARD.gap + textWidth + CARD.right);
+  const h = lines.length + detailLines.length > 1 ? 56 : 50;
+  return { shape: "card", w: Math.ceil(w), h, lines, detail: detailLines[0] ?? "", hue: node.tone ?? role.hue, icon: role.icon, loops: [] };
+}
+
+function flowView(node: GraphNode): NodeView {
+  const kind = node.kind;
+  let shape: Shape = "step";
+  let hue: HueName | undefined;
+  if (kind === "start" || kind === "end" || kind === "terminal" || kind === "stop") {
+    shape = "pill";
+    hue = kind === "start" ? "green" : "slate";
+  } else if (kind === "decision" || kind === "condition" || kind === "if" || (kind === "" && node.label.endsWith("?"))) {
+    shape = "decision";
+    hue = "amber";
+  } else if (kind === "io" || kind === "input" || kind === "output" || kind === "data") {
+    shape = "io";
+    hue = "violet";
+  }
+  const lines = wrap(node.label, 170, TYPE.node, 600, 2);
+  const textWidth = widest(lines, TYPE.node, 600);
+  let w = textWidth + 40;
+  let h = lines.length > 1 ? 58 : 44;
+  if (shape === "decision") {
+    // The slanted ends take room the text cannot use.
+    h = lines.length > 1 ? 66 : 52;
+    w = textWidth + h + 20;
+  }
+  if (shape === "pill") h = lines.length > 1 ? 54 : 40;
+  if (shape === "io") w += 16;
+  return { shape, w: Math.ceil(Math.max(shape === "pill" ? 88 : 112, w)), h, lines, detail: "", hue: node.tone ?? hue, icon: undefined, loops: [] };
+}
+
+function stateView(node: GraphNode): NodeView {
+  if (node.kind === "initial" || node.kind === "start") {
+    return { shape: "dot", w: 16, h: 16, lines: [], detail: "", hue: undefined, icon: undefined, loops: [] };
+  }
+  if (node.kind === "final" || node.kind === "end") {
+    return { shape: "ring", w: 22, h: 22, lines: [], detail: "", hue: undefined, icon: undefined, loops: [] };
+  }
+  const lines = wrap(node.label, 160, TYPE.node, 600, 2);
+  const w = Math.max(84, widest(lines, TYPE.node, 600) + 40);
+  const h = lines.length > 1 ? 52 : 38;
+  return { shape: "pill", w: Math.ceil(w), h, lines, detail: "", hue: node.tone ?? "blue", icon: undefined, loops: [] };
+}
+
+function viewOf(spec: GraphSpec, node: GraphNode): NodeView {
+  if (spec.type === "architecture") return cardView(node);
+  if (spec.type === "flow") return flowView(node);
+  return stateView(node);
+}
+
+const LOOP = { reach: 24, half: 10 } as const;
+
+/** Room a node keeps clear before it for its loops and their labels. */
+function leadOf(view: NodeView, direction: "right" | "down"): number {
+  if (view.loops.length === 0) return 0;
+  const label = view.loops[0] ?? "";
+  if (label === "") return LOOP.reach + 4;
+  if (direction === "right") return LOOP.reach + CHIP.height + 6;
+  return LOOP.reach + chipWidth(label) + 2;
+}
+
+/** How far inside its box a shape's outline is, at `off` across from its centre, on the sides edges arrive at. */
+function insetOf(view: NodeView, off: number, direction: "right" | "down"): number {
+  const across = direction === "right" ? view.h : view.w;
+  const along = direction === "right" ? view.w : view.h;
+  const d = Math.abs(off);
+  if (view.shape === "dot" || view.shape === "ring") {
+    const r = across / 2;
+    return r - Math.sqrt(Math.max(0, r * r - d * d));
+  }
+  if (view.shape === "pill") {
+    const r = Math.min(across, along) / 2;
+    // Only the rounded ends curve away from the box; between them the side is flat.
+    const past = direction === "right" ? d : d - (across / 2 - r);
+    if (past <= 0) return 0;
+    return r - Math.sqrt(Math.max(0, r * r - past * past));
+  }
+  if (view.shape === "decision") {
+    const cap = view.h / 2;
+    if (direction === "right") return (d / (view.h / 2)) * cap;
+    const flat = view.w / 2 - cap;
+    if (d <= flat) return 0;
+    return ((d - flat) / cap) * (view.h / 2);
+  }
+  return 0;
+}
+
+interface EdgeView {
+  edge: GraphEdge;
+  hops: Hop[];
+  /** The line as points, for finding room for the label and for telling which lines a label would cover. */
+  line: Pt[];
+  label: Pt | undefined;
+}
+
+/** Moves an edge's two ends from the box of each node onto the node's outline, leaving a hair's gap. */
+function trimEnds(hops: Hop[], from: NodeView | undefined, fromBox: Box | undefined, to: NodeView | undefined, toBox: Box | undefined, direction: "right" | "down"): void {
+  const first = hops[0];
+  const last = hops[hops.length - 1];
+  if (first === undefined || last === undefined) return;
+  const gap = 2;
+  if (from !== undefined && fromBox !== undefined) {
+    if (direction === "right") {
+      const inset = insetOf(from, first.fromY - (fromBox.y + fromBox.h / 2), direction) - gap;
+      first.fromX += first.fromX > fromBox.x + fromBox.w / 2 ? -inset : inset;
+    } else {
+      const inset = insetOf(from, first.fromX - (fromBox.x + fromBox.w / 2), direction) - gap;
+      first.fromY += first.fromY > fromBox.y + fromBox.h / 2 ? -inset : inset;
+    }
+  }
+  if (to !== undefined && toBox !== undefined) {
+    if (direction === "right") {
+      const inset = insetOf(to, last.toY - (toBox.y + toBox.h / 2), direction) - gap;
+      last.toX += last.toX > toBox.x + toBox.w / 2 ? -inset : inset;
+    } else {
+      const inset = insetOf(to, last.toX - (toBox.x + toBox.w / 2), direction) - gap;
+      last.toY += last.toY > toBox.y + toBox.h / 2 ? -inset : inset;
+    }
+  }
+}
+
+function pushPoint(line: Pt[], x: number, y: number): void {
+  const last = line[line.length - 1];
+  if (last !== undefined && Math.abs(last.x - x) < 0.01 && Math.abs(last.y - y) < 0.01) return;
+  const before = line[line.length - 2];
+  if (last !== undefined && before !== undefined) {
+    // A point in line with the two before it replaces the middle one: one long segment, not two.
+    const cross = (last.x - before.x) * (y - before.y) - (last.y - before.y) * (x - before.x);
+    if (Math.abs(cross) < 0.01) {
+      last.x = x;
+      last.y = y;
+      return;
+    }
+  }
+  line.push({ x, y });
+}
+
+/** The corners of a square-routed edge. */
+function squareLine(hops: Hop[], direction: "right" | "down"): Pt[] {
+  const line: Pt[] = [];
+  for (const hop of hops) {
+    pushPoint(line, hop.fromX, hop.fromY);
+    if (hop.bend !== undefined) {
+      if (direction === "right") {
+        pushPoint(line, hop.bend, hop.fromY);
+        pushPoint(line, hop.bend, hop.toY);
+      } else {
+        pushPoint(line, hop.fromX, hop.bend);
+        pushPoint(line, hop.toX, hop.bend);
+      }
+    }
+    pushPoint(line, hop.toX, hop.toY);
+  }
+  return line;
+}
+
+interface Curve {
+  path: string;
+  line: Pt[];
+}
+
+/** A curved edge: each stretch that changes place across the flow is an S-curve leaving and arriving along the flow. */
+function curveOf(hops: Hop[], direction: "right" | "down"): Curve {
+  const parts: string[] = [];
+  const line: Pt[] = [];
+  const first = hops[0];
+  if (first === undefined) return { path: "", line };
+  parts.push(`M${n(first.fromX)} ${n(first.fromY)}`);
+  line.push({ x: first.fromX, y: first.fromY });
+  for (const hop of hops) {
+    const straight = direction === "right" ? Math.abs(hop.fromY - hop.toY) < 0.5 : Math.abs(hop.fromX - hop.toX) < 0.5;
+    if (straight) {
+      parts.push(`L${n(hop.toX)} ${n(hop.toY)}`);
+      line.push({ x: hop.toX, y: hop.toY });
+      continue;
+    }
+    let c1: Pt;
+    let c2: Pt;
+    if (direction === "right") {
+      const mid = (hop.fromX + hop.toX) / 2;
+      c1 = { x: mid, y: hop.fromY };
+      c2 = { x: mid, y: hop.toY };
+    } else {
+      const mid = (hop.fromY + hop.toY) / 2;
+      c1 = { x: hop.fromX, y: mid };
+      c2 = { x: hop.toX, y: mid };
+    }
+    parts.push(`C${n(c1.x)} ${n(c1.y)} ${n(c2.x)} ${n(c2.y)} ${n(hop.toX)} ${n(hop.toY)}`);
+    const steps = 8;
+    for (let k = 1; k <= steps; k++) {
+      const t = k / steps;
+      const s = 1 - t;
+      line.push({
+        x: s * s * s * hop.fromX + 3 * s * s * t * c1.x + 3 * s * t * t * c2.x + t * t * t * hop.toX,
+        y: s * s * s * hop.fromY + 3 * s * s * t * c1.y + 3 * s * t * t * c2.y + t * t * t * hop.toY,
+      });
+    }
+  }
+  return { path: parts.join(""), line };
+}
+
+function lengthOf(line: Pt[]): number {
+  let total = 0;
+  for (let k = 1; k < line.length; k++) total += Math.hypot(line[k]!.x - line[k - 1]!.x, line[k]!.y - line[k - 1]!.y);
+  return total;
+}
+
+/** The point `distance` along `line`. */
+function pointAlong(line: Pt[], distance: number): Pt {
+  let left = distance;
+  for (let k = 1; k < line.length; k++) {
+    const a = line[k - 1]!;
+    const b = line[k]!;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (left <= length && length > 0) {
+      const t = left / length;
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    }
+    left -= length;
+  }
+  return line[line.length - 1] ?? { x: 0, y: 0 };
+}
+
+interface Candidate {
+  at: Pt;
+  /** A cost before any collision: how far from where the label would ideally sit. */
+  cost: number;
+}
+
+/** Places a square-routed edge's label could sit: the middle (and quarter points) of each segment long enough for it. */
+function squareCandidates(line: Pt[], w: number, h: number): Candidate[] {
+  const out: Candidate[] = [];
+  const total = lengthOf(line);
+  let before = 0;
+  for (let k = 1; k < line.length; k++) {
+    const a = line[k - 1]!;
+    const b = line[k]!;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    const flat = Math.abs(a.y - b.y) < 0.5;
+    const need = (flat ? w : h) + 10;
+    // The last segment carries the arrowhead; a label there must leave it showing.
+    const usable = k === line.length - 1 ? length - 10 : length;
+    if (usable >= need) {
+      for (const share of [0.5, 0.3, 0.7]) {
+        const along = need / 2 + (usable - need) * share;
+        const t = along / length;
+        const at = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+        out.push({ at, cost: Math.abs(before + along - total / 2) * 0.05 + (share === 0.5 ? 0 : 1) });
+      }
+    }
+    before += length;
+  }
+  if (out.length === 0) out.push({ at: pointAlong(line, total / 2), cost: 20 });
+  return out;
+}
+
+function curveCandidates(line: Pt[]): Candidate[] {
+  const total = lengthOf(line);
+  const out: Candidate[] = [];
+  for (const share of [0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78]) {
+    out.push({ at: pointAlong(line, total * share), cost: Math.abs(share - 0.5) * 30 });
+  }
+  return out;
+}
+
+function boxesOverlap(a: Box, b: Box, margin: number): boolean {
+  return a.x < b.x + b.w + margin && b.x < a.x + a.w + margin && a.y < b.y + b.h + margin && b.y < a.y + a.h + margin;
+}
+
+/** Whether the segment from `a` to `b` passes through `box` (Liang–Barsky clipping). */
+function segmentHitsBox(a: Pt, b: Pt, box: Box): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const edges: [number, number][] = [
+    [-dx, a.x - box.x],
+    [dx, box.x + box.w - a.x],
+    [-dy, a.y - box.y],
+    [dy, box.y + box.h - a.y],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const t = q / p;
+    if (p < 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+/** The budget of collision tests for placing all labels of one diagram. */
+const LABEL_WORK = 250_000;
+
+/**
+ * Chooses a place for each edge's label: of the candidates along its own line, the one that covers no node, no other
+ * label and as few other lines as it can. Labels are placed in the spec's order, each seeing those before it.
+ */
+function placeLabels(views: EdgeView[], obstacles: Box[], curved: boolean): void {
+  const placed: Box[] = [];
+  let work = LABEL_WORK;
+  for (const view of views) {
+    if (view.edge.label === "" || view.line.length < 2) continue;
+    const w = chipWidth(view.edge.label);
+    const h = CHIP.height;
+    const candidates = curved ? curveCandidates(view.line) : squareCandidates(view.line, w, h);
+    let best: Candidate | undefined;
+    let bestCost = Number.POSITIVE_INFINITY;
+    for (const candidate of candidates) {
+      const box: Box = { x: candidate.at.x - w / 2, y: candidate.at.y - h / 2, w, h };
+      let cost = candidate.cost;
+      for (const obstacle of obstacles) {
+        if (boxesOverlap(box, obstacle, 3)) cost += 1000;
+      }
+      for (const other of placed) {
+        if (boxesOverlap(box, other, 4)) cost += 500;
+      }
+      for (const other of views) {
+        if (other === view || work <= 0) continue;
+        work -= other.line.length;
+        for (let k = 1; k < other.line.length; k++) {
+          if (segmentHitsBox(other.line[k - 1]!, other.line[k]!, box)) {
+            cost += 60;
+            break;
+          }
+        }
+      }
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = candidate;
+      }
+    }
+    if (best === undefined) continue;
+    view.label = best.at;
+    placed.push({ x: best.at.x - w / 2, y: best.at.y - h / 2, w, h });
+  }
+}
+
+function dashOf(edge: GraphEdge): string {
+  if (edge.style === "async") return ' stroke-dasharray="5 4"';
+  if (edge.style === "data") return ' stroke-dasharray="1.5 4"';
+  return "";
+}
+
+const HEAD = 8;
+
+/** Pulls a line's end back by the arrowhead's length, so the stroke stops at the head's back and the tip stays sharp. */
+function shortenEnd(line: Pt[], atStart: boolean): { tip: Pt; angle: number } | undefined {
+  if (line.length < 2) return undefined;
+  const end = atStart ? line[0]! : line[line.length - 1]!;
+  const prev = atStart ? line[1]! : line[line.length - 2]!;
+  const length = Math.hypot(end.x - prev.x, end.y - prev.y);
+  if (length < 1) return undefined;
+  const tip = { x: end.x, y: end.y };
+  const pull = Math.min(HEAD - 2, length - 1);
+  end.x -= ((end.x - prev.x) / length) * pull;
+  end.y -= ((end.y - prev.y) / length) * pull;
+  return { tip, angle: Math.atan2(tip.y - prev.y, tip.x - prev.x) };
+}
+
+/** The angle of an arrowhead pointing along the flow (`sign` 1) or against it (-1). */
+function angleAlong(direction: "right" | "down", sign: number): number {
+  if (direction === "right") return sign < 0 ? Math.PI : 0;
+  return sign < 0 ? -Math.PI / 2 : Math.PI / 2;
+}
+
+function paintEdge(theme: Theme, view: EdgeView, curved: boolean, direction: "right" | "down"): string {
+  const { edge, hops } = view;
+  if (hops.length === 0) return "";
+  const heads: string[] = [];
+  let path: string;
+  if (curved) {
+    // The ends of a curve run along the flow, so the head points along it and the hop itself is shortened.
+    const first = hops[0]!;
+    const last = hops[hops.length - 1]!;
+    if (edge.arrows !== "none") {
+      const sign = direction === "right" ? Math.sign(last.toX - last.fromX) : Math.sign(last.toY - last.fromY);
+      heads.push(arrowHead(last.toX, last.toY, angleAlong(direction, sign), theme.edge));
+      if (direction === "right") last.toX -= sign * (HEAD - 2);
+      else last.toY -= sign * (HEAD - 2);
+    }
+    if (edge.arrows === "both") {
+      const sign = direction === "right" ? Math.sign(first.fromX - first.toX) : Math.sign(first.fromY - first.toY);
+      heads.push(arrowHead(first.fromX, first.fromY, angleAlong(direction, sign), theme.edge));
+      if (direction === "right") first.fromX -= sign * (HEAD - 2);
+      else first.fromY -= sign * (HEAD - 2);
+    }
+    path = curveOf(hops, direction).path;
+  } else {
+    const line = view.line.map((p) => ({ x: p.x, y: p.y }));
+    if (edge.arrows !== "none") {
+      const end = shortenEnd(line, false);
+      if (end !== undefined) heads.push(arrowHead(end.tip.x, end.tip.y, end.angle, theme.edge));
+    }
+    if (edge.arrows === "both") {
+      const start = shortenEnd(line, true);
+      if (start !== undefined) heads.push(arrowHead(start.tip.x, start.tip.y, start.angle, theme.edge));
+    }
+    path = roundedPath(line, 9);
+  }
+  const cap = edge.style === "data" ? ' stroke-linecap="round"' : "";
+  return `<path d="${path}" fill="none" stroke="${theme.edge}" stroke-width="1.5"${dashOf(edge)}${cap}/>` + heads.join("");
+}
+
+/** A loop from a node back to itself, drawn in the room the layout kept before the node, with its label beyond it. */
+function paintLoop(theme: Theme, box: Box, label: string, direction: "right" | "down"): { line: string; label: string } {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  let path: string;
+  let head: string;
+  let labelSvg = "";
+  if (direction === "right") {
+    const top = box.y - 2;
+    const x0 = cx - LOOP.half;
+    const x1 = cx + LOOP.half;
+    path = `M${n(x0)} ${n(top)}C${n(x0 - 14)} ${n(top - LOOP.reach - 6)} ${n(x1 + 14)} ${n(top - LOOP.reach - 6)} ${n(x1 + 1.5)} ${n(top - 6)}`;
+    head = arrowHead(x1, top, Math.PI / 2 - 0.25, theme.edge);
+    if (label !== "") labelSvg = chip(theme, cx, top - LOOP.reach - CHIP.height / 2 + 2, label);
+  } else {
+    const left = box.x - 2;
+    const y0 = cy - LOOP.half;
+    const y1 = cy + LOOP.half;
+    path = `M${n(left)} ${n(y0)}C${n(left - LOOP.reach - 6)} ${n(y0 - 14)} ${n(left - LOOP.reach - 6)} ${n(y1 + 14)} ${n(left - 6)} ${n(y1 + 1.5)}`;
+    head = arrowHead(left, y1, -0.25, theme.edge);
+    if (label !== "") labelSvg = chip(theme, left - LOOP.reach - chipWidth(label) / 2 + 4, cy, label);
+  }
+  return { line: `<path d="${path}" fill="none" stroke="${theme.edge}" stroke-width="1.5"/>` + head, label: labelSvg };
+}
+
+function hueOf(theme: Theme, name: HueName | undefined): Hue | undefined {
+  if (name === undefined) return undefined;
+  return theme.hues[name];
+}
+
+function paintLines(theme: Theme, view: NodeView, cx: number, cy: number, anchor: "start" | "middle", fill: string): string {
+  const lineHeight = TYPE.node + 4;
+  const top = cy - ((view.lines.length - 1) * lineHeight) / 2;
+  let out = "";
+  for (let k = 0; k < view.lines.length; k++) {
+    out += textAt(cx, top + k * lineHeight, view.lines[k] ?? "", { size: TYPE.node, weight: 600, fill, anchor });
+  }
+  return out;
+}
+
+function paintNode(theme: Theme, id: string, view: NodeView, box: Box): string {
+  const { x, y, w, h } = box;
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const hue = hueOf(theme, view.hue);
+  if (view.shape === "dot") {
+    return `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(w / 2 - 1)}" fill="${theme.text}"/>`;
+  }
+  if (view.shape === "ring") {
+    return (
+      `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(w / 2 - 1)}" fill="${theme.cardTop}" stroke="${theme.text}" stroke-width="1.5"/>` +
+      `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(w / 2 - 5.5)}" fill="${theme.text}"/>`
+    );
+  }
+  if (view.shape === "card") {
+    const badgeX = x + CARD.pad;
+    const badgeY = cy - CARD.badge / 2;
+    const textX = badgeX + CARD.badge + CARD.gap;
+    let out = cardFace(theme, id, x, y, w, h, hue, SPACE.radius);
+    if (hue !== undefined && view.icon !== undefined) {
+      out += `<path d="${roundedRect(badgeX, badgeY, CARD.badge, CARD.badge, 8)}" fill="${hue.tint}"/>`;
+      out += icon(view.icon, badgeX + 6, badgeY + 6, 18, hue.ink);
+    }
+    if (view.detail === "") return out + paintLines(theme, view, textX, cy, "start", theme.text);
+    out += textAt(textX, cy - 8.5, view.lines[0] ?? "", { size: TYPE.node, weight: 600, fill: theme.text });
+    out += textAt(textX, cy + 9, view.detail, { size: TYPE.detail, fill: theme.textMuted });
+    return out;
+  }
+  let outline = roundedRect(x, y, w, h, SPACE.radius);
+  if (view.shape === "pill") outline = roundedRect(x, y, w, h, h / 2);
+  if (view.shape === "decision") {
+    const cap = h / 2;
+    outline = roundedPath(
+      [
+        { x, y: cy },
+        { x: x + cap, y },
+        { x: x + w - cap, y },
+        { x: x + w, y: cy },
+        { x: x + w - cap, y: y + h },
+        { x: x + cap, y: y + h },
+      ],
+      6,
+      true,
+    );
+  }
+  if (view.shape === "io") {
+    const lean = 12;
+    outline = roundedPath(
+      [
+        { x: x + lean, y },
+        { x: x + w, y },
+        { x: x + w - lean, y: y + h },
+        { x, y: y + h },
+      ],
+      6,
+      true,
+    );
+  }
+  const fill = hue === undefined ? `url(#${id}-card)` : hue.tint;
+  const border = hue === undefined ? theme.cardBorder : hue.border;
+  const ink = hue === undefined ? theme.text : hue.ink;
+  const textFill = theme.name === "dark" && hue !== undefined ? ink : theme.text;
+  return `<path d="${outline}" fill="${fill}" stroke="${border}" stroke-width="1.25"/>` + paintLines(theme, view, cx, cy, "middle", textFill);
+}
+
+const GROUP_TRACKING = 0.07;
+
+function paintGroup(theme: Theme, box: Box, label: string, tone: HueName | undefined, depth: number): string {
+  const hue = hueOf(theme, tone);
+  let fill = depth % 2 === 0 ? theme.groupFill : theme.canvas;
+  let border = theme.groupBorder;
+  let ink = theme.groupLabel;
+  let opacity = "";
+  if (hue !== undefined) {
+    fill = hue.tint;
+    border = hue.border;
+    ink = hue.ink;
+    opacity = ' fill-opacity="0.4"';
+  }
+  return (
+    `<path d="${roundedRect(box.x, box.y, box.w, box.h, SPACE.groupRadius)}" fill="${fill}"${opacity} stroke="${border}" stroke-width="1"/>` +
+    textAt(box.x + 16, box.y + 19, label.toUpperCase(), { size: TYPE.group, weight: 600, fill: ink, tracking: GROUP_TRACKING })
+  );
+}
+
+export interface Rendered {
+  svg: string;
+  width: number;
+  height: number;
+}
+
+interface Laid {
+  direction: "right" | "down";
+  out: LayeredOutput;
+}
+
+function layOut(spec: GraphSpec, views: NodeView[], direction: "right" | "down"): Laid {
+  const out = layoutLayered({
+    direction,
+    compact: spec.type !== "architecture",
+    nodes: views.map((view, k) => ({ w: view.w, h: view.h, group: spec.nodes[k]!.group, lead: leadOf(view, direction) })),
+    groups: spec.groups.map((group) => ({ parent: group.parent, labelWidth: captionWidth(group.label, TYPE.group, GROUP_TRACKING) })),
+    edges: spec.edges.map((edge) => ({
+      from: edge.from,
+      to: edge.to,
+      labelWidth: edge.label === "" ? 0 : chipWidth(edge.label),
+      labelHeight: edge.label === "" ? 0 : CHIP.height,
+    })),
+  });
+  return { direction, out };
+}
+
+/** Lays the graph out the way the spec asks, or else the way that needs the least shrinking to fit `maxWidth`. */
+function chooseLayout(spec: GraphSpec, views: NodeView[], maxWidth: number): Laid {
+  if (spec.direction !== undefined) return layOut(spec, views, spec.direction);
+  const first: "right" | "down" = spec.type === "flow" ? "down" : "right";
+  const second: "right" | "down" = first === "right" ? "down" : "right";
+  const laid = layOut(spec, views, first);
+  const room = maxWidth - 2 * SPACE.margin;
+  if (laid.out.width <= room) return laid;
+  const other = layOut(spec, views, second);
+  if (other.out.width < laid.out.width) return other;
+  return laid;
+}
+
+function groupDepth(spec: GraphSpec, index: number): number {
+  let depth = 0;
+  let at = spec.groups[index]?.parent ?? -1;
+  while (at !== -1 && depth < spec.groups.length) {
+    depth += 1;
+    at = spec.groups[at]?.parent ?? -1;
+  }
+  return depth;
+}
+
+export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidth: number): Rendered {
+  const views = spec.nodes.map((node) => viewOf(spec, node));
+  const count = spec.nodes.length;
+  for (const edge of spec.edges) {
+    if (edge.from === edge.to && edge.from < count) views[edge.from]!.loops.push(edge.label);
+  }
+  const { direction, out } = chooseLayout(spec, views, maxWidth);
+  const curved = spec.type === "state";
+
+  const head = heading(theme, spec.title, spec.subtitle, SPACE.margin, SPACE.margin);
+  const width = Math.max(out.width, head.width) + 2 * SPACE.margin;
+  const height = out.height + head.height + 2 * SPACE.margin;
+  // Content narrower than the heading is centred under it.
+  const dx = SPACE.margin + (width - 2 * SPACE.margin - out.width) / 2;
+  const dy = SPACE.margin + head.height;
+  const shift = (box: Box): Box => ({ x: box.x + dx, y: box.y + dy, w: box.w, h: box.h });
+  const nodeBoxes = out.nodes.map(shift);
+  const groupBoxes = out.groups.map(shift);
+
+  const edgeViews: EdgeView[] = [];
+  for (let e = 0; e < spec.edges.length; e++) {
+    const edge = spec.edges[e]!;
+    const hops = (out.edges[e] ?? []).map((hop) => ({
+      ...hop,
+      fromX: hop.fromX + dx,
+      fromY: hop.fromY + dy,
+      toX: hop.toX + dx,
+      toY: hop.toY + dy,
+      bend: hop.bend === undefined ? undefined : hop.bend + (direction === "right" ? dx : dy),
+    }));
+    trimEnds(hops, views[edge.from], nodeBoxes[edge.from], views[edge.to], nodeBoxes[edge.to], direction);
+    const line = curved ? curveOf(hops, direction).line : squareLine(hops, direction);
+    edgeViews.push({ edge, hops, line, label: undefined });
+  }
+  const obstacles: Box[] = [...nodeBoxes];
+  for (let g = 0; g < groupBoxes.length; g++) {
+    const box = groupBoxes[g]!;
+    const captionW = captionWidth(spec.groups[g]!.label, TYPE.group, GROUP_TRACKING);
+    obstacles.push({ x: box.x + 12, y: box.y + 8, w: captionW + 8, h: 22 });
+  }
+  placeLabels(edgeViews, obstacles, curved);
+
+  const parts: string[] = [];
+  parts.push(openFigure(theme, { id, width, height, dots: true, label: spec.title || `${spec.type} diagram` }));
+  parts.push(head.svg);
+  // Outer groups first, so an inner one is drawn over its parent.
+  const order = spec.groups.map((_, g) => g).sort((p, q) => groupDepth(spec, p) - groupDepth(spec, q));
+  for (const g of order) {
+    parts.push(paintGroup(theme, groupBoxes[g]!, spec.groups[g]!.label, spec.groups[g]!.tone, groupDepth(spec, g)));
+  }
+  for (const view of edgeViews) parts.push(paintEdge(theme, view, curved, direction));
+  const loopLabels: string[] = [];
+  for (let k = 0; k < count; k++) {
+    for (const label of views[k]!.loops.slice(0, 1)) {
+      const loop = paintLoop(theme, nodeBoxes[k]!, label, direction);
+      parts.push(loop.line);
+      loopLabels.push(loop.label);
+    }
+  }
+  parts.push(`<g filter="url(#${id}-lift)">`);
+  for (let k = 0; k < count; k++) parts.push(paintNode(theme, id, views[k]!, nodeBoxes[k]!));
+  parts.push("</g>");
+  for (const view of edgeViews) {
+    if (view.label !== undefined) parts.push(chip(theme, view.label.x, view.label.y, view.edge.label));
+  }
+  parts.push(loopLabels.join(""));
+  parts.push("</svg>");
+  return { svg: parts.join(""), width, height };
+}

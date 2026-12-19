@@ -1,0 +1,17 @@
+{
+  "name": "@openmente/figures",
+  "version": "0.0.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . && tsc -p tsconfig.node.json",
+    "test": "vitest run",
+    "bench": "node scripts/bench.ts",
+    "shots": "node scripts/shots.ts"
+  }
+}
