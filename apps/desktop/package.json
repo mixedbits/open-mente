@@ -7,7 +7,7 @@
   "scripts": {
     "prepare-bundle": "pnpm --filter @openmente/web build && node scripts/build-sidecar.mjs",
     "dev": "pnpm prepare-bundle && tauri dev",
-    "dist": "pnpm prepare-bundle && tauri build",
+    "dist": "pnpm prepare-bundle && node scripts/tauri-build.mjs",
     "icons": "tauri icon icon-source.png",
     "typecheck": "echo 'no TS in desktop'",
     "test": "cd src-tauri && cargo test"

@@ -246,7 +246,7 @@ const withWikimedia = (async (input: string | URL | Request, init?: RequestInit)
   if (!/wikipedia|wikimedia/.test(url.hostname)) return museums(input, init);
   fetches.push(String(input));
   if (wiki === "down") return new Response("You are making too many requests", { status: 429 });
-  if (new Headers(init?.headers).get("user-agent") !== "OpenMente (https://github.com/joelpaulino/open-mente)") return new Response("who are you?", { status: 403 });
+  if (new Headers(init?.headers).get("user-agent") !== "OpenMente (https://github.com/mixedbits/open-mente)") return new Response("who are you?", { status: 403 });
   const q = url.searchParams;
   if (url.hostname === "en.wikipedia.org" && q.get("list") === "search") {
     const about = q.get("srsearch") ?? "";

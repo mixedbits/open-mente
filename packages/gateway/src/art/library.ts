@@ -45,7 +45,7 @@ const IMAGE_HOSTS = new Set(["www.artic.edu", "images.metmuseum.org", "upload.wi
  * doesn't is held to 10 requests a minute. The contact is the project's page (D89).
  * Sent to Wikipedia and Wikimedia Commons only.
  */
-const WIKIMEDIA_CLIENT = "OpenMente (https://github.com/joelpaulino/open-mente)";
+const WIKIMEDIA_CLIENT = "OpenMente (https://github.com/mixedbits/open-mente)";
 const wikimedia = (url: string) => /(^|\.)(wikipedia|wikimedia)\.org$/.test(new URL(url).hostname);
 /**
  * The longest search sent to a museum or Wikipedia, and never an address (D151). Practice searches are chosen by code
