@@ -7,6 +7,7 @@
 
 #[cfg(target_os = "macos")]
 mod capture;
+mod keys;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -40,6 +41,8 @@ struct GatewayState {
     page: Mutex<Option<Url>>,
     /// This launch's token (D152): the gateway takes no `/api` request without it.
     token: String,
+    /// The API keys read from the system's store this launch (D153).
+    keys: keys::KeyCache,
 }
 
 /// The header the gateway reads the token from.
@@ -178,6 +181,7 @@ fn spawn_gateway(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // The fonts of a worksheet's PDF.
     let fonts_dir = resources.join("fonts");
     let token = app.state::<GatewayState>().token.clone();
+    let key_store = where_keys_are_kept();
     let (mut events, child) = app
         .shell()
         .sidecar("openmente-gateway")?
@@ -188,6 +192,8 @@ fn spawn_gateway(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .env("OPENMENTE_CHECKER", checker_bin)
         .env("OPENMENTE_CHECKER_DIR", checker_dir)
         .env("OPENMENTE_FONTS_DIR", fonts_dir)
+        // Where API keys are kept (D153): "keychain", asked of this host; "file", the system has no store to use.
+        .env("OPENMENTE_KEYS", key_store)
         // The gateway exits when our end of its stdin closes, so it never outlives the app.
         .env("OPENMENTE_EXIT_ON_STDIN_CLOSE", "1")
         .spawn()?;
@@ -206,6 +212,8 @@ fn spawn_gateway(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                             if let Some(window) = app.get_webview_window("main") {
                                 let _ = window.navigate(url);
                             }
+                        } else if let Some(parsed) = keys::parse_key_request(line, &token) {
+                            answer_key_request(&app, parsed);
                         } else if let Some(n) = parse_notify_line(line) {
                             if let Err(err) = app.notification().builder().title(&n.title).body(&n.body).show() {
                                 eprintln!("[desktop] could not show a notification: {err}");
@@ -237,6 +245,36 @@ fn spawn_gateway(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     Ok(())
+}
+
+/// "keychain" when the system's credential store can be used, else "file" (the gateway keeps the keys in its 0600
+/// file, and the setup page says so).
+fn where_keys_are_kept() -> &'static str {
+    if keys::keychain_works() {
+        "keychain"
+    } else {
+        eprintln!("[desktop] no system keychain to keep API keys in: the gateway keeps them in its file");
+        "file"
+    }
+}
+
+/// Answers the gateway's request for a key on its stdin, off the event loop: the store may wait for the person (a
+/// Keychain prompt).
+fn answer_key_request(app: &AppHandle, parsed: keys::Parsed) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<GatewayState>();
+        let reply = match parsed {
+            keys::Parsed::Valid(request) => keys::answer(request, &state.keys),
+            keys::Parsed::Invalid { id } => keys::invalid(id),
+        };
+        let mut child = state.child.lock().unwrap();
+        if let Some(child) = child.as_mut() {
+            if let Err(err) = child.write(reply.to_line().as_bytes()) {
+                eprintln!("[desktop] could not answer the gateway's key request: {err}");
+            }
+        }
+    });
 }
 
 fn stop_gateway(app: &AppHandle) {

@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { friendlyModelError } from "./setup.ts";
+import { useKeyStore } from "../models/credentials.ts";
+import { FileKeyStore, KeyStoreError, type KeyStore } from "../models/key-store.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
@@ -303,6 +305,8 @@ describe("setup API", () => {
 
   it("lists models, requiring a key for API providers", async () => {
     expect((await post("/api/setup/models", { provider: "anthropic" })).status).toBe(400);
+    // A provider id the desktop keychain wouldn't take (D153).
+    expect((await post("/api/setup/save", { provider: "a".repeat(65), apiKey: "sk-x", model: "m" })).status).toBe(400);
     const res = await post("/api/setup/models", { provider: "anthropic", apiKey: "sk-1" });
     expect((await res.json()).models).toEqual([{ id: "claude-x", label: "Claude X" }]);
     expect((await post("/api/setup/models", { provider: "lmstudio" })).status).toBe(502);
@@ -436,5 +440,36 @@ describe("local request guard", () => {
   it("requires JSON for state-changing requests", async () => {
     const res = await fetch(`${base}/api/setup/save`, { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" });
     expect(res.status).toBe(415);
+  });
+});
+
+describe("setup with the desktop app's key store (D153)", () => {
+  afterEach(() => useKeyStore(null));
+
+  it("saves a key in the store the app chose, not in the file", async () => {
+    const kept = new Map<string, string>();
+    const keychain: KeyStore = { get: async (p) => kept.get(p), set: async (p, k) => void kept.set(p, k) };
+    useKeyStore(Promise.resolve(keychain));
+    const state = await (await post("/api/setup/save", { provider: "anthropic", apiKey: "sk-secret", model: "claude-x" })).json();
+    expect(kept.get("anthropic")).toBe("sk-secret");
+    expect(await credentialsFile()).toBe("");
+    expect(state.keysInFile).toBeUndefined();
+    expect(state.providers.find((p: { id: string }) => p.id === "anthropic")).toMatchObject({ hasKey: true });
+  });
+
+  it("says so when the keys are in the file because the app couldn't use the keychain", async () => {
+    useKeyStore(Promise.resolve(new FileKeyStore(home, true)));
+    const state = await (await post("/api/setup/save", { provider: "anthropic", apiKey: "sk-secret", model: "claude-x" })).json();
+    expect(state.keysInFile).toBe(true);
+    expect(await credentialsFile()).toContain("sk-secret");
+  });
+
+  it("a key the keychain won't take is a plain error, without the key", async () => {
+    useKeyStore(Promise.resolve({ get: async () => undefined, set: async () => Promise.reject(new KeyStoreError("unavailable")) }));
+    const res = await post("/api/setup/save", { provider: "anthropic", apiKey: "sk-secret", model: "claude-x" });
+    expect(res.status).toBe(503);
+    const text = await res.text();
+    expect(text).toContain("keychain");
+    expect(text).not.toContain("sk-secret");
   });
 });

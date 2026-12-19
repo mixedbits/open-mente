@@ -23,6 +23,8 @@ export interface SetupState {
   roles?: Partial<Record<"planner" | "tutor" | "grader" | "drill", string>>;
   providers: ProviderSummary[];
   configError?: string;
+  /** The desktop app couldn't use the system keychain: API keys are kept in a file only this user can read. */
+  keysInFile?: boolean;
 }
 
 export interface ModelOption {

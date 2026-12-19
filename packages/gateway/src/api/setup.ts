@@ -2,11 +2,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { TEST_MESSAGE } from "../usage/estimate.ts";
 import { ConfigError, ConfigSchema, loadConfig, openmenteHome, ROLES, saveConfig, type Config } from "../config.ts";
-import { LOCAL_KEY, resolveApiKey, storeApiKey } from "../models/credentials.ts";
+import { keyStore, LOCAL_KEY, resolveApiKey, storeApiKey } from "../models/credentials.ts";
+import { KeyStoreError } from "../models/key-store.ts";
 import { detectExistingAccess } from "../models/detect.ts";
 import { DiscoveryError, listModels } from "../models/discovery.ts";
 import { BUILT_IN_PROVIDERS, isKeepAlive, resolveProvider, type ProviderInfo } from "../models/providers.ts";
-import { parseModelRef } from "../models/refs.ts";
+import { MAX_PROVIDER_ID, parseModelRef, PROVIDER_ID } from "../models/refs.ts";
 import { streamText, type Streamer } from "../models/runtime.ts";
 import { withUsage } from "../usage/scope.ts";
 import { readJsonBody, sendJson, HttpError } from "./http.ts";
@@ -22,7 +23,7 @@ export interface SetupDeps {
 }
 
 const ConnectionSchema = z.strictObject({
-  provider: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/),
+  provider: z.string().max(MAX_PROVIDER_ID).regex(PROVIDER_ID),
   apiKey: z.string().trim().min(1).max(500).optional(),
   baseUrl: z.url({ protocol: /^https?$/ }).optional(),
   /** Ollama's keep_alive; empty: none is sent (Ollama's own setting). */
@@ -170,6 +171,8 @@ async function state(home: string) {
     roles: config.models.roles,
     providers,
     ...(error ? { configError: error } : {}),
+    // The desktop app couldn't use the system keychain: the keys are in the 0600 file (D153).
+    ...((await keyStore(home)).instead ? { keysInFile: true } : {}),
   };
 }
 
@@ -283,7 +286,12 @@ function takesKey(provider: ProviderInfo): boolean {
 
 /** Keep a provider's key: in the credential store, referred to from the config. */
 async function keepKey(config: Config, providerId: string, apiKey: string, home: string): Promise<void> {
-  await storeApiKey(providerId, apiKey, home);
+  try {
+    await storeApiKey(providerId, apiKey, home);
+  } catch (err) {
+    if (err instanceof KeyStoreError) throw new HttpError(503, "keychain", "Your API key couldn't be saved in the system keychain. Try again.");
+    throw err;
+  }
   config.auth[providerId] = { apiKey: { source: "store" } };
 }
 
