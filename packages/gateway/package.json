@@ -17,7 +17,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "0.137.0",
     "@mozilla/readability": "^0.6.0",
-    "@openclaw/ai": "^2026.11.12",
+    "@openclaw/ai": "2026.11.12",
     "@openmente/sketch": "workspace:*",
     "bidi-js": "1.1.0",
     "croner": "^11.0.1",
