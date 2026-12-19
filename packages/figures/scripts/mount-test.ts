@@ -396,6 +396,105 @@ const TESTS: Test[] = [
     },
   },
   {
+    name: "a link stays on both its ends part-way through a step, and where the step leaves them",
+    run: async (browser, scripts) => {
+      const page = await open(browser, scripts.player);
+      /** How far the link's two ends are, in pixels, from the middles of the parts they are on, right now. */
+      const gaps = (rod: string, from: string | undefined, to: string): Promise<number[]> => {
+        return page.evaluate(
+          ([rodKey, fromKey, toKey]) => {
+            const middleOf = (key: string): { x: number; y: number } => {
+              const box = document.querySelector(`#host [data-k="${key}"]`)!.getBoundingClientRect();
+              return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+            };
+            // The rod's own outline, before anything moves it, runs from its first end to its second: the middles
+            // of its two round ends, carried to the screen by everything that now moves it.
+            const outline = document.querySelector<SVGGraphicsElement>(`#host [data-k="${rodKey}"] use`)!;
+            const box = outline.getBBox();
+            const upright = box.height >= box.width;
+            const inset = Math.min(box.width, box.height) / 2;
+            const first = upright ? { x: box.x + box.width / 2, y: box.y + inset } : { x: box.x + inset, y: box.y + box.height / 2 };
+            const second = upright ? { x: box.x + box.width / 2, y: box.y + box.height - inset } : { x: box.x + box.width - inset, y: box.y + box.height / 2 };
+            const matrix = outline.getScreenCTM()!;
+            const onScreen = (point: { x: number; y: number }): { x: number; y: number } => new DOMPoint(point.x, point.y).matrixTransform(matrix);
+            const gap = (point: { x: number; y: number }, key: string): number => {
+              const at = onScreen(point);
+              const middle = middleOf(key);
+              return Math.hypot(at.x - middle.x, at.y - middle.y);
+            };
+            // Which end of the box is which is not known here: the nearer one is taken for each part.
+            const toGap = Math.min(gap(first, toKey as string), gap(second, toKey as string));
+            if (fromKey === undefined) return [toGap];
+            return [Math.min(gap(first, fromKey as string), gap(second, fromKey as string)), toGap];
+          },
+          [rod, from, to] as const,
+        );
+      };
+      const holdAt = (part: number, duration: number): Promise<void> => {
+        return page.evaluate((at) => {
+          for (const animation of document.getAnimations()) {
+            animation.pause();
+            animation.currentTime = at;
+          }
+        }, duration * part);
+      };
+      // The pendulum: its string (the third part) from the pivot (the second) to the bob (the fourth).
+      const pendulum = drawn(example("motion/9-pendulum.json"));
+      await mountIn(page, { svg: pendulum.svg, timeline: pendulum.timeline });
+      for (const [index, step] of pendulum.timeline!.steps.entries()) {
+        await page.evaluate((to) => {
+          window.player!.go(to);
+          window.player!.next();
+        }, index);
+        for (const part of [0.25, 0.5, 0.75]) {
+          if (step.d === 0) continue;
+          await holdAt(part, step.d);
+          for (const gap of await gaps("p2", "p1", "p3")) check(gap < 3, `the string is on the pivot and the bob ${part} of the way through step ${index + 1} (${gap.toFixed(1)} px off)`);
+        }
+        await page.evaluate((to) => window.player!.go(to), index + 1);
+        for (const gap of await gaps("p2", "p1", "p3")) check(gap < 1.5, `the string is on both once step ${index + 1} has played (${gap.toFixed(1)} px off)`);
+      }
+      // The engine: its rod on the crank's pin as the crank turns, half-way through each stroke.
+      const engine = drawn(example("motion/6-four-stroke.json"));
+      const built = JSON.parse(example("motion/6-four-stroke.json")) as { parts: { id?: string }[] };
+      check(built.parts[1]!.id === "crank" && built.parts[2]!.id === "pin", "the example's crank and pin are where this test looks for them");
+      await mountIn(page, { svg: engine.svg, timeline: engine.timeline });
+      const pinGap = (): Promise<number> => {
+        return page.evaluate(() => {
+          // The pin is the small dark disc fused to the crank: the last filled outline in the crank's group.
+          const crank = document.querySelector("#host [data-k=\"p1\"]")!;
+          const drawn = [...crank.querySelectorAll<SVGGraphicsElement>("use")].filter((one) => one.getBBox().width > 0);
+          const area = (one: SVGGraphicsElement): number => one.getBBox().width * one.getBBox().height;
+          const smallest = drawn.reduce((least, one) => (area(one) < area(least) ? one : least));
+          const own = smallest.getBBox();
+          const middle = new DOMPoint(own.x + own.width / 2, own.y + own.height / 2).matrixTransform(smallest.getScreenCTM()!);
+          // The rod is the one link of the figure: the group inside the one that carries it.
+          const outline = document.querySelector<SVGGraphicsElement>("#host [data-k$=\"~o\"] [data-k] use")!;
+          const box = outline.getBBox();
+          const upright = box.height >= box.width;
+          const inset = Math.min(box.width, box.height) / 2;
+          const ends = upright
+            ? [new DOMPoint(box.x + box.width / 2, box.y + inset), new DOMPoint(box.x + box.width / 2, box.y + box.height - inset)]
+            : [new DOMPoint(box.x + inset, box.y + box.height / 2), new DOMPoint(box.x + box.width - inset, box.y + box.height / 2)];
+          const matrix = outline.getScreenCTM()!;
+          return Math.min(...ends.map((end) => end.matrixTransform(matrix)).map((at) => Math.hypot(at.x - middle.x, at.y - middle.y)));
+        });
+      };
+      for (const [index, step] of engine.timeline!.steps.entries()) {
+        if (index === 0) continue;
+        await page.evaluate((to) => {
+          window.player!.go(to);
+          window.player!.next();
+        }, index);
+        for (const part of [0.3, 0.5, 0.7]) {
+          await holdAt(part, step.d);
+          const gap = await pinGap();
+          check(gap < 4, `the rod is on the crank's pin ${part} of the way through stroke ${index} (${gap.toFixed(1)} px off)`);
+        }
+      }
+    },
+  },
+  {
     name: "mount takes a result, SVG text or a spec, and answers nothing for a spec that is refused",
     run: async (browser, scripts) => {
       const page = await open(browser, scripts.mount);
