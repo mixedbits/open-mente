@@ -36,9 +36,9 @@ its revision cost $0.095, twice the baseline's $0.047. A first-shot run of all 1
 16 of 18 drew first shot; of the baseline's 12 subjects, 10. No picture had labels printed over each other or over
 a shape; 10 of the baseline's 12 did.
 
-Good enough to show first shot: the run's summary counted 13 of 18, and 9 of the 12 subjects against the baseline's
-3. The per-picture verdicts below give 8 of the 12 (the two not drawn, the four-stroke engine and the Silk Road are
-out) and 4 of the other 6. Which picture made the summary's ninth wasn't recorded.
+Good enough to show first shot, by the per-picture verdicts below: 8 of the 12 subjects against the baseline's 3
+(the two not drawn, the four-stroke engine and the Silk Road are out), and 4 of the other 6, so 12 of 18. The run's
+own summary said 9 and 13; the per-picture record is what counts here.
 
 | # | Asked for | Drew first shot | Good enough to show first shot | Noted |
 |---|---|---|---|---|
