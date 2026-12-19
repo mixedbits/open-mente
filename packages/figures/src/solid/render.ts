@@ -9,7 +9,7 @@ import { Defs } from "../figure/paint.ts";
 import { type Marker, separateMarkers } from "../figure/render.ts";
 import { beginMarks, mark, marking } from "../motion/marks.ts";
 import { caption, heading, openFigure, textAt } from "../paint.ts";
-import { Report } from "../report.ts";
+import { quoted, Report } from "../report.ts";
 import { type Box, n1, type Pt } from "../svg.ts";
 import { wrap } from "../text.ts";
 import { SPACE, type Theme, TYPE } from "../theme.ts";
@@ -348,13 +348,17 @@ function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, 
     const view = unitView(camera, Math.max(half - TURN_MARGIN, half * 0.6) / scene.radius);
     const centre = { x: view.scale * dot(scene.centre, camera.right), y: -view.scale * dot(scene.centre, camera.up) };
     const box = { x: centre.x - half, y: centre.y - half, w: side, h: side };
-    fitted = { view, drawn: { svg: "", box, spots: [], labelBoxes: [] } };
+    fitted = { view, drawn: { svg: "", box, spots: [], labelBoxes: [], crossed: [] } };
   } else {
     fitted = fitView(camera, room, most, base, context);
   }
   const box = fitted.drawn.box;
   const pictureX = x + leftWidth + (room - box.w) / 2;
   const drawn = drawAt(fitted, pictureX, y, options, context);
+  // Not while it is turned: then a label crosses a line for a moment and is clear of it the next.
+  if (!stable) {
+    for (const text of drawn.crossed) report.note(`label "${quoted(text)}"`, "a line or an edge of the picture runs through it; shorten it, or move what it names");
+  }
   if (sided.length === 0) return { svg: drawn.svg, height: box.h };
   if (keyed) {
     noteSpots(drawn.spots, [], report);

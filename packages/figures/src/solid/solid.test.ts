@@ -2,9 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { LIMITS, parseSpec, renderFigure, type RenderResult } from "../index.ts";
 import { Report } from "../report.ts";
+import { hiddenShare } from "./occlude.ts";
 import { paintOrder } from "./order.ts";
 import { renderSolid } from "./render.ts";
 import type { Scene3 } from "./types.ts";
+import { cameraAt, dot, norm, sub, unit } from "./vec.ts";
 import { LIGHT } from "../theme.ts";
 
 const EXAMPLES = new URL("../../examples/", import.meta.url).pathname;
@@ -96,7 +98,8 @@ describe("solids", () => {
     const [a, b, c, d] = scene.solids as [Scene3["solids"][0], Scene3["solids"][0], Scene3["solids"][0], Scene3["solids"][0]];
     expect(b.low.z).toBeCloseTo(a.high.z);
     expect((b.low.x + b.high.x) / 2).toBeCloseTo(1);
-    expect(c.low.y).toBeCloseTo(a.high.y);
+    // Beside it with a small gap, so the two do not run into one shape in the picture.
+    expect(c.low.y - a.high.y).toBeCloseTo(0.3);
     expect(c.low.z).toBeCloseTo(a.low.z);
     expect((d.low.z + d.high.z) / 2).toBeCloseTo(1);
   });
@@ -205,7 +208,100 @@ describe("solids", () => {
   it("turns the usual view off an arrow that points at the camera, and leaves a named view alone", () => {
     const along = { type: "solid", vectors: [{ to: [Math.cos((28 * Math.PI) / 180), Math.sin((28 * Math.PI) / 180), 0.45] }, { to: [0, 0, 1] }] };
     expect(sceneOf(along).camera.azimuth).not.toBe(28);
-    expect(sceneOf({ ...along, view: "iso" }).camera.azimuth).toBe(28);
+    // "iso" is what a spec writes with no view in mind: it is turned like no view at all.
+    expect(sceneOf({ ...along, view: "iso" }).camera.azimuth).toBe(sceneOf(along).camera.azimuth);
+    expect(sceneOf({ ...along, view: "right" }).camera.azimuth).toBe(62);
+    expect(sceneOf({ type: "solid", solids: [{ box: [2, 2, 2] }] }).camera.azimuth).toBe(28);
+    // Seen along it, an arrow is a stub: that is said when a named view leaves it so.
+    const stub = drawn({ type: "solid", view: "front", vectors: [{ to: [3, 0.2, 0.2], label: "v" }, { to: [0, 0, 1] }] });
+    expect(stub.advice.join("\n")).toContain('vectors[0] "v": points nearly at the viewer');
+  });
+});
+
+describe("the 3D specs a live run wrote", () => {
+  const LIVE = new URL("../../examples/live3d/", import.meta.url).pathname;
+  const live = readdirSync(LIVE)
+    .filter((file) => file.endsWith(".json"))
+    .sort()
+    .map((file) => ({ name: file, text: readFileSync(LIVE + file, "utf8") }));
+  const textOf = (name: string): string => live.find((spec) => spec.name.startsWith(name))!.text;
+  const eyeOf = (scene: Scene3) => cameraAt(scene.camera.azimuth, scene.camera.elevation);
+
+  it("all draw, with nothing that must be fixed", () => {
+    expect(live.filter((spec) => spec.name.includes("-first"))).toHaveLength(10);
+    for (const spec of live) {
+      const result = drawn(spec.text, { maxWidth: 680 });
+      expect(result.mustFix, spec.name).toEqual([]);
+      expectInert(result.svg);
+    }
+  });
+
+  it("turns the camera to show a space diagonal at most of its length, though the spec said nothing of the view", () => {
+    const scene = sceneOf(textOf("3-space-diagonal"));
+    const diagonal = scene.segments.find((segment) => segment.label === "d")!;
+    const along = unit(sub(diagonal.to, diagonal.from));
+    const shown = Math.sqrt(1 - dot(along, eyeOf(scene).toward) ** 2);
+    expect(shown).toBeGreaterThanOrEqual(0.7);
+  });
+
+  it("turns the usual view, written out as iso, so that no atom sits on top of another", () => {
+    const scene = sceneOf(textOf("6-methane"));
+    expect(scene.camera.azimuth).not.toBe(28);
+    scene.solids.forEach((solid, index) => {
+      if (solid.body.kind !== "ball") return;
+      expect(hiddenShare(scene.solids, index, eyeOf(scene), scene.size), solid.id).toBeLessThanOrEqual(0.5);
+    });
+  });
+
+  it("stops a rod given by points at the surface of the balls its ends are in, and ignores its height with a warning", () => {
+    const scene = sceneOf(textOf("6-methane"));
+    const rod = scene.solids[0]!;
+    if (rod.body.kind !== "round") throw new Error("the first solid is a rod");
+    const first = rod.body.rings[0]!.centre;
+    const last = rod.body.rings[rod.body.rings.length - 1]!.centre;
+    // From just inside the carbon (r 0.55) to just inside the hydrogen (r 0.35) at 2.08 from it.
+    expect(norm(first)).toBeGreaterThan(0.5);
+    expect(norm(first)).toBeLessThan(0.55);
+    expect(norm(sub(last, { x: 1.2, y: 1.2, z: 1.2 }))).toBeGreaterThan(0.3);
+    expect(norm(sub(last, { x: 1.2, y: 1.2, z: 1.2 }))).toBeLessThan(0.35);
+    const result = drawn(textOf("6-methane"));
+    expect(result.warnings.filter((warning) => warning.includes("the height is ignored"))).toHaveLength(4);
+  });
+
+  it("takes a layer written at the sphere's own radius as the sphere's shell", () => {
+    const result = drawn(textOf("5-earth-first"), { maxWidth: 680 });
+    expect(result.warnings).toEqual([]);
+    expect(result.mustFix).toEqual([]);
+    expect(result.svg).toContain(">Crust</text>");
+    const scene = sceneOf(textOf("5-earth-first"));
+    const body = scene.solids[0]!.body;
+    if (body.kind !== "ball") throw new Error("the Earth is a ball");
+    expect(body.layers).toHaveLength(5);
+    expect(body.layers[0]).toMatchObject({ r: 6.37, material: "rock", label: "Crust" });
+    // What the sphere says of itself comes before a layer at its radius; a layer beyond it is still left out.
+    const both = sceneOf({ type: "solid", solids: [{ sphere: 2, material: "blue", label: "Sea", cut: "octant", layers: [{ r: 2, material: "rock", label: "Crust" }, { r: 1 }] }] });
+    const shell = both.solids[0]!.body;
+    if (shell.kind !== "ball") throw new Error("a ball");
+    expect(shell.layers[0]).toMatchObject({ material: "blue", label: "Sea" });
+    expect(drawn({ type: "solid", solids: [{ sphere: 2, cut: "octant", layers: [{ r: 3 }] }] }).mustFix.join(" ")).toContain("not inside the sphere");
+  });
+
+  it("leaves a gap beside, so a cone does not run into the cube it stands by", () => {
+    const scene = sceneOf(textOf("10-cube"));
+    const cube = scene.solids[0]!;
+    const cone = scene.solids[2]!;
+    expect(cone.low.y - cube.high.y).toBeCloseTo(0.3);
+  });
+
+  it("notes what the chosen view shows badly: a solid behind another, a label a line runs through", () => {
+    const behind = drawn({ type: "solid", view: "front", solids: [{ id: "wall", box: [1, 6, 6], at: [4, 0, 0] }, { sphere: 1, at: [0, 0, 3], label: "Ball" }] });
+    expect(behind.advice.join("\n")).toMatch(/solid "Ball": is \d+% hidden behind other solids/);
+    expect(behind.mustFix.join("\n")).toContain('label "Ball"');
+    const crossed = drawn(textOf("4-cross-product"), { maxWidth: 680 });
+    expect(crossed.advice.join("\n")).toContain("a line or an edge of the picture runs through it");
+    // A ghost hides nothing, and what stands clear is not noted.
+    const clear = drawn({ type: "solid", solids: [{ id: "c", cylinder: [2, 4], ghost: true }, { cone: [2, 4], in: "c" }] });
+    expect(clear.advice).toEqual([]);
   });
 });
 

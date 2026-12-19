@@ -10,7 +10,7 @@ import type { Theme } from "../theme.ts";
 import { support } from "./build.ts";
 import { drawBall, drawPoly, drawRound, drawSheet, hoopBasis, type Layers, type LayerSpot, type Pen } from "./draw.ts";
 import { type LineMark, mark, marking, markLine } from "../motion/marks.ts";
-import { drawLabel, type Kept, type LabelRequest, type LabelStyle, placeLabels, type Stroke } from "./labels.ts";
+import { crossedLabels, drawLabel, type Kept, type LabelRequest, type LabelStyle, placeLabels, type Stroke } from "./labels.ts";
 import { hiddenAt, hides, runsOf } from "./occlude.ts";
 import { paintOrder } from "./order.ts";
 import { lightOf, litColour, mixHex } from "./shade.ts";
@@ -51,6 +51,8 @@ export type DrawnView = {
   spots: CalloutSpot[];
   /** The boxes of the labels set in the picture. */
   labelBoxes: Box[];
+  /** The text of each label set in the picture that a line or an edge runs through. */
+  crossed: string[];
 };
 
 const tonesCache = new Map<string, Tones>();
@@ -795,7 +797,9 @@ export function drawView(scene: Scene3, view: View, theme: Theme, defs: Defs, op
     if (solid === undefined) return undefined;
     return litColour(tonesFor(solid.material, theme), 0.66);
   };
-  const placed = placeLabels(marks.requests, [...marks.strokes, ...pen.edges], colourUnder, options.kept);
+  const strokes = [...marks.strokes, ...pen.edges];
+  const placed = placeLabels(marks.requests, strokes, colourUnder, options.kept);
+  const crossed = crossedLabels(placed, strokes).map((label) => label.request.text);
   if (options.callouts) {
     const box = extent.toBox();
     const coverBetween = (from: Pt, toX: number): number => {
@@ -818,6 +822,6 @@ export function drawView(scene: Scene3, view: View, theme: Theme, defs: Defs, op
     extent.box(label.box);
     labelBoxes.push(label.box);
   }
-  return { svg, box: extent.toBox(), spots, labelBoxes };
+  return { svg, box: extent.toBox(), spots, labelBoxes, crossed };
 }
 

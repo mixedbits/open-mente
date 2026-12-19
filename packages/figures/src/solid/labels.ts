@@ -129,6 +129,18 @@ export function placeLabels(requests: readonly LabelRequest[], strokes: readonly
   return placed;
 }
 
+/**
+ * The placed labels that a stroke of the picture runs through all the same: no spot tried was clear of them. Only
+ * a stroke through the letters themselves counts; one that grazes the box's edge does not spoil the reading.
+ */
+export function crossedLabels(placed: readonly PlacedLabel[], strokes: readonly Stroke[]): PlacedLabel[] {
+  return placed.filter((label) => {
+    const { x, y, w, h } = label.box;
+    const letters = { x: x + 2.5, y: y + h * 0.28, w: Math.max(1, w - 5), h: h * 0.44 };
+    return strokes.some((stroke) => strokeMeets(stroke, letters));
+  });
+}
+
 function luminance(hex: string): number {
   const value = parseInt(hex.slice(1), 16);
   return (0.2126 * ((value >> 16) & 255) + 0.7152 * ((value >> 8) & 255) + 0.0722 * (value & 255)) / 255;

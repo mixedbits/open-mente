@@ -11,7 +11,8 @@ import { quoted, type Report } from "../report.ts";
 import type { Pt } from "../svg.ts";
 import { FLOW_NAMES, type FlowName } from "../theme.ts";
 import { ballBody, boundsOf, frameAlong, type LayerDraft, polyBody, prismBody, pyramidBody, rectangleOutline, regularOutline, roundBody, sheetBody } from "./build.ts";
-import type { AngleMark, Arrow, Axes, Body, Dimension, Dot, Look, Measure, NetSource, Scene3, Segment, ShapeName, Solid, ViewName } from "./types.ts";
+import type { AngleMark, Arrow, Axes, BallBody, Body, Dimension, Dot, Look, Measure, NetSource, Scene3, Segment, ShapeName, Solid, ViewName } from "./types.ts";
+import { hiddenShare } from "./occlude.ts";
 import { CUT_NAMES, type CutName, VIEW_NAMES, VIEWS } from "./types.ts";
 import { add, along, cameraAt, dot, type Frame, norm, ORIGIN, scale, sub, turned, unit, vec, type Vec3, WORLD, X_AXIS, Y_AXIS, Z_AXIS } from "./vec.ts";
 
@@ -147,13 +148,17 @@ function cutCells(cut: CutName | undefined): number[] {
   return [];
 }
 
-function readLayers(value: unknown, outer: number, where: string, out: Report): LayerDraft[] {
-  if (value === undefined) return [];
+/** A sphere's shells as read: those inside it, and the one written at its own radius, which is the sphere itself. */
+type Shells = { inside: LayerDraft[]; own?: LayerDraft };
+
+function readLayers(value: unknown, outer: number, where: string, out: Report): Shells {
+  if (value === undefined) return { inside: [] };
   if (!Array.isArray(value)) {
     out.warn(where, "must be a list of { r, material, label }");
-    return [];
+    return { inside: [] };
   }
   const layers: LayerDraft[] = [];
+  let own: LayerDraft | undefined;
   value.slice(0, LIMITS.shells - 1).forEach((raw: unknown, i) => {
     const at = `${where}[${i}]`;
     if (!isBag(raw)) {
@@ -163,7 +168,8 @@ function readLayers(value: unknown, outer: number, where: string, out: Report): 
     out.unknownKeys(raw, LAYER_KEYS, [], at);
     const r = readSize(raw["r"], `${at}.r`, out);
     if (r === undefined) return;
-    if (r >= outer) {
+    const isOwn = Math.abs(r - outer) <= outer * 1e-6;
+    if (r > outer && !isOwn) {
       out.leftOut(at, `r ${r} is not inside the sphere (r ${outer}); left out`);
       return;
     }
@@ -172,10 +178,14 @@ function readLayers(value: unknown, outer: number, where: string, out: Report): 
     const note = readLabel(raw["note"], LIMITS.note);
     if (label !== undefined) layer.label = label;
     if (note !== undefined) layer.note = note;
-    layers.push(layer);
+    // A shell as large as the sphere is the sphere: the outermost shell written as a layer like the rest.
+    if (isOwn) own ??= layer;
+    else layers.push(layer);
   });
   if (value.length > LIMITS.shells - 1) out.warn(where, `has ${value.length} shells; the first ${LIMITS.shells - 1} are drawn`);
-  return layers.sort((a, b) => b.r - a.r);
+  const shells: Shells = { inside: layers.sort((a, b) => b.r - a.r) };
+  if (own !== undefined) shells.own = own;
+  return shells;
 }
 
 /** The frame a cut ball's cells follow: turned so that what is cut away opens toward the camera. */
@@ -263,6 +273,7 @@ function readShape(raw: Bag, shape: ShapeName, written: string, material: Materi
       const between = raw["from"] !== undefined && raw["to"] !== undefined;
       const sizes = readSizes(value, between ? ["r"] : ["r", "h"], at, out);
       if (!sizes) return undefined;
+      if (between && Array.isArray(value) && value.length > 1) out.warn(at, 'between "from" and "to" its length is the distance between them; the height is ignored');
       const r = sizes[0]!;
       const top = shape === "cone" ? 0 : r;
       const build = (frame: Frame, height: number): Body => roundBody(frame, [{ r, z: 0, rim: true }, { r: top, z: height, rim: true }]);
@@ -302,7 +313,8 @@ function readShape(raw: Bag, shape: ShapeName, written: string, material: Materi
       const sizes = readSizes(value, ["r"], at, out);
       if (!sizes) return undefined;
       const r = sizes[0]!;
-      const layers = shape === "sphere" ? readLayers(raw["layers"], r, `${where}.layers`, out) : [];
+      const shells: Shells = shape === "sphere" ? readLayers(raw["layers"], r, `${where}.layers`, out) : { inside: [] };
+      const layers = shells.inside;
       let cut: CutName | undefined;
       if (raw["cut"] !== undefined && shape === "sphere") {
         const word = wordOf(raw["cut"]);
@@ -310,9 +322,11 @@ function readShape(raw: Bag, shape: ShapeName, written: string, material: Materi
         else out.warn(`${where}.cut`, `must be one of: ${CUT_NAMES.join(", ")}; ignored`);
       }
       if (layers.length > 0 && cut === undefined) out.leftOut(`${where}.layers`, 'are inside the sphere and cannot be seen without "cut"');
-      const outer: LayerDraft = { r, material };
-      const label = readLabel(raw["label"], LIMITS.label);
-      const note = readLabel(raw["note"], LIMITS.note);
+      // What the sphere says of itself comes first; a layer at its own radius fills in what it left unsaid.
+      const own = shells.own;
+      const outer: LayerDraft = { r, material: raw["material"] === undefined && own !== undefined ? own.material : material };
+      const label = readLabel(raw["label"], LIMITS.label) ?? own?.label;
+      const note = readLabel(raw["note"], LIMITS.note) ?? own?.note;
       if (label !== undefined) outer.label = label;
       if (note !== undefined) outer.note = note;
       const drafts: LayerDraft[] = [outer, ...(cut === undefined ? [] : layers)];
@@ -385,6 +399,9 @@ const AXIS_FRAMES: Record<string, Frame> = {
   x: { origin: ORIGIN, ex: Y_AXIS, ey: Z_AXIS, ez: X_AXIS },
   y: { origin: ORIGIN, ex: X_AXIS, ey: Z_AXIS, ez: Y_AXIS },
 };
+
+/** The gap left between a solid and the one it is placed beside, as a part of the narrower of the two. */
+const BESIDE_GAP = 0.15;
 
 /** Places every draft, following each relation to the solid it names first. */
 class Placer {
@@ -526,7 +543,9 @@ class Placer {
     if (under) {
       origin = vec((under.low.x + under.high.x) / 2 - middle.x, (under.low.y + under.high.y) / 2 - middle.y, under.high.z - trial.low.z);
     } else if (beside) {
-      origin = vec((beside.low.x + beside.high.x) / 2 - middle.x, beside.high.y - trial.low.y, beside.low.z - trial.low.z);
+      // A little apart: touching, the two run into one shape in the picture.
+      const gap = BESIDE_GAP * Math.min(beside.high.y - beside.low.y, trial.high.y - trial.low.y);
+      origin = vec((beside.low.x + beside.high.x) / 2 - middle.x, beside.high.y - trial.low.y + gap, beside.low.z - trial.low.z);
     } else if (inside) {
       origin = sub(scale(add(inside.low, inside.high), 0.5), middle);
     }
@@ -539,9 +558,23 @@ class Placer {
     return solid;
   }
 
+  /** Every ball whose place does not hang on another solid's, placed: a rod may end inside any of them. */
+  private freeBalls(): BallBody[] {
+    const balls: BallBody[] = [];
+    this.drafts.forEach((draft, index) => {
+      if (draft.maker.shape !== "sphere" || this.state[index] === 1) return;
+      const related = ["on", "beside", "in"].some((key) => draft.raw[key] !== undefined);
+      if (related && this.state[index] !== 2) return;
+      const body = this.place(index)?.body;
+      if (body?.kind === "ball") balls.push(body);
+    });
+    return balls;
+  }
+
   /**
-   * The two ends of a rod. An end given as a ball (by its id alone) stops at the ball's surface, not its middle:
-   * a bond then meets an atom the way a stick meets a ball, and which of the two is in front is never in doubt.
+   * The two ends of a rod. An end inside a ball, whether given by the ball's id or as a point, stops at the ball's
+   * surface: a bond then meets an atom the way a stick meets a ball, and which of the two is in front is never in
+   * doubt.
    */
   private rodEnds(raw: Bag, where: string, radius: number): { from: Vec3; to: Vec3 } | undefined {
     const from = this.point(raw["from"], `${where}.from`);
@@ -549,18 +582,25 @@ class Placer {
     if (!from || !to) return undefined;
     const gap = norm(sub(to, from));
     if (gap < LIMITS.solidMin) return { from, to };
-    const direction = unit(sub(to, from));
-    const inset = (value: unknown): number => {
-      const index = typeof value === "string" ? this.indexById.get(value) : undefined;
-      const body = index === undefined ? undefined : this.solids[index]?.body;
-      if (body?.kind !== "ball") return 0;
-      const r = body.layers[0]!.r;
-      if (r <= radius) return 0;
-      // Just inside the surface, by as much as the rod's rim dips into the ball's curve.
-      return Math.sqrt(r * r - radius * radius);
+    const balls = this.freeBalls();
+    /** How far from `end`, going `direction` along the rod, the rod comes out of the largest ball that `end` is in. */
+    const inset = (end: Vec3, direction: Vec3): number => {
+      let most = 0;
+      for (const ball of balls) {
+        const r = ball.layers[0]!.r;
+        const offset = sub(end, ball.centre);
+        if (r <= radius || norm(offset) >= r) continue;
+        const along = dot(offset, direction);
+        const out = -along + Math.sqrt(Math.max(0, along * along - (dot(offset, offset) - r * r)));
+        // Just inside the surface, by as much as the rod's rim dips into the ball's curve.
+        const dip = r - Math.sqrt(r * r - radius * radius);
+        most = Math.max(most, out - dip);
+      }
+      return most;
     };
-    const start = inset(raw["from"]);
-    const end = inset(raw["to"]);
+    const direction = unit(sub(to, from));
+    const start = inset(from, direction);
+    const end = inset(to, scale(direction, -1));
     if (start + end >= gap) return { from, to };
     return { from: along(from, direction, start), to: along(to, direction, -end) };
   }
@@ -674,34 +714,152 @@ function readAxes(value: unknown, reach: number, out: Report): Axes | undefined 
   return axes;
 }
 
-/** The turns from a named view's own place that are tried when it shows an arrow or a line nearly end-on. */
-const AZIMUTH_TURNS = [0, 12, -12, 24, -24];
-/** An arrow shown at less than this part of its length is too foreshortened to read. */
-const READABLE_LENGTH = 0.5;
+/** The turns from the usual view's own place that are tried, to either side of it and of its mirror image. */
+const AZIMUTH_TURNS = [0, 12, -12, 24, -24, 36, -36];
+/** What a candidate loses for each degree it is turned, and for being mirrored: the usual view wins a tie. */
+const TURN_COST = 0.0008;
+const MIRROR_COST = 0.03;
+/** A line shown at this part of its length or more is shown well enough: no view is preferred for showing more. */
+const SHOWN_ENOUGH = 0.7;
+/** A line or an arrow shown at less than this part of its length is worth a note. */
+const READABLE_LENGTH = 0.4;
+/** A solid with more than this part of its near side behind others is worth a note. */
+const MOSTLY_HIDDEN = 0.7;
+
+/** What the camera should show well: every line, arrow, dimension and rod as a direction, and every solid as a ball. */
+type Sight = { directions: Vec3[]; blobs: { centre: Vec3; r: number }[] };
+
+function sightOf(solids: readonly Solid[], arrows: readonly Arrow[], segments: readonly Segment[], dimensions: readonly Dimension[]): Sight {
+  const directions: Vec3[] = [];
+  const lay = (from: Vec3 | undefined, to: Vec3 | undefined): void => {
+    if (from !== undefined && to !== undefined && norm(sub(to, from)) > 1e-9) directions.push(unit(sub(to, from)));
+  };
+  for (const mark of [...arrows, ...segments, ...dimensions]) lay(mark.from, mark.to);
+  const blobs: Sight["blobs"] = [];
+  for (const solid of solids) {
+    const body = solid.body;
+    if (body.kind === "round") {
+      const first = body.rings[0]!;
+      const last = body.rings[body.rings.length - 1]!;
+      // A rod is read by its length, as a line is.
+      if (norm(sub(last.centre, first.centre)) > 3 * Math.max(first.r, last.r)) lay(first.centre, last.centre);
+    }
+    if (solid.look !== "solid" || body.kind === "sheet") continue;
+    const extent = sub(solid.high, solid.low);
+    // A ball of about the solid's own volume, at its middle: enough to tell which solids fall on top of each other.
+    const r = body.kind === "ball" ? body.layers[0]!.r : Math.cbrt(Math.max(extent.x * extent.y * extent.z, 1e-12)) / 2;
+    blobs.push({ centre: scale(add(solid.low, solid.high), 0.5), r });
+  }
+  return { directions, blobs };
+}
+
+/** How well a camera looking back along `toward` shows the scene: more is better. */
+function sightScore(sight: Sight, camera: { toward: Vec3; right: Vec3; up: Vec3 }): number {
+  let least = 1;
+  let sum = 0;
+  for (const direction of sight.directions) {
+    // Past a good part of its length a line reads as well as it ever will: what counts then is the rest.
+    const shown = Math.min(1, Math.sqrt(Math.max(0, 1 - dot(direction, camera.toward) ** 2)) / SHOWN_ENOUGH);
+    least = Math.min(least, shown);
+    sum += shown;
+  }
+  const mean = sight.directions.length === 0 ? 1 : sum / sight.directions.length;
+  let worst = 0;
+  let covered = 0;
+  for (const far of sight.blobs) {
+    for (const near of sight.blobs) {
+      if (near === far || dot(sub(near.centre, far.centre), camera.toward) <= 0) continue;
+      const apart = Math.hypot(dot(sub(near.centre, far.centre), camera.right), dot(sub(near.centre, far.centre), camera.up));
+      const cover = Math.max(0, Math.min(1, (near.r + far.r - apart) / (2 * far.r)));
+      worst = Math.max(worst, cover);
+      covered += cover;
+    }
+  }
+  const meanCover = sight.blobs.length === 0 ? 0 : covered / sight.blobs.length;
+  return least + 0.25 * mean + leastOpening(sight.directions, camera) - 0.8 * worst - 0.3 * meanCover;
+}
+
+/** The most directions that are compared two by two: a scene with more has lines every way already. */
+const MOST_PAIRS_OF = 12;
 
 /**
- * Where the camera stands. A view the spec named is used as it is. The usual view is turned a little when an arrow
- * or a line would otherwise point nearly at the camera and be drawn as a stub: the engine, not the model, is the
- * one that can see that coming.
+ * How open the angles between the scene's lines stay on the page, from 0 to 1, by the pair that closes most: two
+ * lines that part widely in space and lie nearly on top of each other in the picture are told apart no better
+ * than one seen end-on. Each line is taken the way it was given, from its start to its end, so two that leave a
+ * point in opposite directions count as wide apart.
  */
-function chooseCamera(view: ViewName, given: boolean, arrows: readonly Arrow[], segments: readonly Segment[]): { azimuth: number; elevation: number } {
+function leastOpening(directions: readonly Vec3[], camera: { right: Vec3; up: Vec3 }): number {
+  const few = directions.slice(0, MOST_PAIRS_OF);
+  const flat = few.map((direction) => ({ x: dot(direction, camera.right), y: dot(direction, camera.up) }));
+  let least = 1;
+  for (let i = 0; i < few.length; i++) {
+    for (let j = i + 1; j < few.length; j++) {
+      const apart = Math.acos(Math.max(-1, Math.min(1, dot(few[i]!, few[j]!))));
+      // Lines that run the same way in space say nothing about the view.
+      if (apart < 0.2) continue;
+      const lengths = Math.hypot(flat[i]!.x, flat[i]!.y) * Math.hypot(flat[j]!.x, flat[j]!.y);
+      if (lengths < 1e-6) return 0;
+      const onPage = Math.acos(Math.max(-1, Math.min(1, (flat[i]!.x * flat[j]!.x + flat[i]!.y * flat[j]!.y) / lengths)));
+      least = Math.min(least, onPage / apart);
+    }
+  }
+  return least;
+}
+
+/**
+ * Where the camera stands. A view the spec named is used as it is, except the usual one (`iso`), which is what a
+ * spec writes when it has no view in mind. The usual view is turned, or mirrored, to where the lines, arrows and
+ * rods are least foreshortened and the solids least on top of each other: the engine, not the model, is the one
+ * that can see that coming.
+ */
+function chooseCamera(view: ViewName, given: boolean, sight: Sight): { azimuth: number; elevation: number } {
   const [azimuth, elevation] = VIEWS[view];
-  if (given) return { azimuth, elevation };
-  const directions: Vec3[] = [];
-  for (const mark of [...arrows, ...segments]) if (norm(sub(mark.to, mark.from)) > 1e-9) directions.push(unit(sub(mark.to, mark.from)));
-  let best = azimuth;
-  let bestShown = -1;
-  for (const turn of AZIMUTH_TURNS) {
-    const toward = cameraAt(azimuth + turn, elevation).toward;
-    let shown = 1;
-    for (const direction of directions) shown = Math.min(shown, Math.sqrt(Math.max(0, 1 - dot(direction, toward) ** 2)));
-    if (shown >= READABLE_LENGTH) return { azimuth: azimuth + turn, elevation };
-    if (shown > bestShown) {
-      bestShown = shown;
-      best = azimuth + turn;
+  if (given && view !== "iso") return { azimuth, elevation };
+  let best: number = azimuth;
+  let bestScore = -Infinity;
+  for (const mirrored of [false, true]) {
+    for (const turn of AZIMUTH_TURNS) {
+      const candidate = (mirrored ? -azimuth : azimuth) + turn;
+      const score = sightScore(sight, cameraAt(candidate, elevation)) - Math.abs(turn) * TURN_COST - (mirrored ? MIRROR_COST : 0);
+      if (score > bestScore + 1e-9) {
+        bestScore = score;
+        best = candidate;
+      }
     }
   }
   return { azimuth: best, elevation };
+}
+
+/** What a mark is called in a note: its label, or its place in its list. */
+function markName(list: string, index: number, mark: { label?: string }): string {
+  if (mark.label !== undefined && mark.label !== "") return `${list}[${index}] "${quoted(mark.label)}"`;
+  return `${list}[${index}]`;
+}
+
+/**
+ * Notes on what the camera, once chosen, shows badly: a line or an arrow pointing nearly at it, a solid that
+ * stands mostly behind others. Advice: the figure is drawn all the same.
+ */
+function noteSight(scene: Pick<Scene3, "solids" | "arrows" | "segments" | "size">, camera: { azimuth: number; elevation: number }, out: Report): void {
+  const eye = cameraAt(camera.azimuth, camera.elevation);
+  const check = (list: string, marks: readonly { from: Vec3; to: Vec3; label?: string }[]): void => {
+    marks.forEach((mark, index) => {
+      const length = norm(sub(mark.to, mark.from));
+      if (length < 1e-9) return;
+      const shown = Math.sqrt(Math.max(0, 1 - dot(unit(sub(mark.to, mark.from)), eye.toward) ** 2));
+      if (shown >= READABLE_LENGTH) return;
+      out.note(markName(list, index, mark), `points nearly at the viewer and is drawn at ${Math.round(shown * 100)}% of its length; name a "view" that sees it from the side`);
+    });
+  };
+  check("vectors", scene.arrows);
+  check("lines", scene.segments);
+  scene.solids.forEach((solid, index) => {
+    if (solid.look !== "solid" || solid.body.kind === "sheet") return;
+    const share = hiddenShare(scene.solids, index, eye, scene.size);
+    if (share <= MOSTLY_HIDDEN) return;
+    const name = solid.label !== undefined ? `solid "${quoted(solid.label)}"` : `solids[${index}]`;
+    out.note(name, `is ${Math.round(share * 100)}% hidden behind other solids from this view; move it, make what is in front a ghost, or name another "view"`);
+  });
 }
 
 export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
@@ -833,7 +991,7 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
     return dimension;
   });
 
-  const camera = chooseCamera(view, raw["view"] !== undefined, arrows, segments);
+  const camera = chooseCamera(view, raw["view"] !== undefined, sightOf(solids, arrows, segments, dimensions));
   // What is cut from a ball opens toward the camera, wherever that ended up.
   for (const solid of solids) {
     const body = solid.body;
@@ -915,6 +1073,7 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
     threeViews: raw["views"] === true || wordOf(raw["views"]) === "three",
   };
   if (axes) scene.axes = axes;
+  noteSight(scene, camera, out);
   if (raw["net"] !== undefined && raw["net"] !== false) {
     const wanted = readId(raw["net"]);
     const draftIndex = wanted === undefined ? undefined : placer.indexOf(wanted);

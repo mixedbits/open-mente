@@ -5,7 +5,7 @@
  */
 import { CELLS } from "./build.ts";
 import type { BallBody, PolyBody, RoundBody, Solid } from "./types.ts";
-import { along, dot, sub, type Vec3 } from "./vec.ts";
+import { add, along, dot, mix3, norm, scale, sub, unit, type Vec3 } from "./vec.ts";
 
 /** How far along the line a hit must be to count: a point on a surface is not hidden by that surface. */
 const SKIN = 1e-4;
@@ -184,4 +184,56 @@ export function runsOf(solids: readonly Solid[], a: Vec3, b: Vec3, toward: Vec3,
   }
   runs.push({ from: start, to: 1, hidden: state });
   return runs;
+}
+
+/** Points on the side of a solid that faces the camera, spread over it: enough to tell how much of it shows. */
+function nearPoints(solid: Solid, camera: { toward: Vec3; right: Vec3; up: Vec3 }): Vec3[] {
+  const body = solid.body;
+  const points: Vec3[] = [];
+  switch (body.kind) {
+    case "ball": {
+      const r = body.layers[0]!.r;
+      points.push(along(body.centre, camera.toward, r));
+      for (const tilt of [40, 68]) {
+        const lean = (tilt * Math.PI) / 180;
+        for (let k = 0; k < 6; k++) {
+          const round = (k * Math.PI) / 3 + lean;
+          const aside = add(scale(camera.right, Math.cos(round)), scale(camera.up, Math.sin(round)));
+          points.push(along(along(body.centre, camera.toward, r * Math.cos(lean)), aside, r * Math.sin(lean)));
+        }
+      }
+      return points;
+    }
+    case "poly": {
+      for (const face of body.faces) {
+        if (dot(face.normal, camera.toward) <= 0.05) continue;
+        points.push(face.centre);
+        for (const vertex of face.loop) points.push(mix3(face.centre, body.vertices[vertex]!, 0.6));
+      }
+      return points;
+    }
+    case "round": {
+      const first = body.rings[0]!;
+      const last = body.rings[body.rings.length - 1]!;
+      const across = sub(camera.toward, scale(body.axis, dot(camera.toward, body.axis)));
+      const near = norm(across) < 1e-6 ? camera.up : unit(across);
+      for (const part of [0.15, 0.5, 0.85]) points.push(along(mix3(first.centre, last.centre, part), near, first.r + (last.r - first.r) * part));
+      return points;
+    }
+    case "sheet":
+      return points;
+  }
+}
+
+/** The part of a solid's near side, from 0 to 1, that other solids stand in front of. */
+export function hiddenShare(solids: readonly Solid[], index: number, camera: { toward: Vec3; right: Vec3; up: Vec3 }, size: number): number {
+  const points = nearPoints(solids[index]!, camera);
+  if (points.length === 0) return 0;
+  let hidden = 0;
+  for (const point of points) {
+    // Lifted off its own surface a little, so that what it rests against does not count as in front of it.
+    const lifted = along(point, camera.toward, size * 1e-3);
+    if (solids.some((other, at) => at !== index && hides(other, lifted, camera.toward, size))) hidden++;
+  }
+  return hidden / points.length;
 }
