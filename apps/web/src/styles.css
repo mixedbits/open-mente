@@ -1245,6 +1245,10 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .original-bar > .original-address { flex-basis: 260px; }
 .original-address { overflow-wrap: anywhere; }
 .original-address strong { display: block; font-size: 16px; }
+/* Where a link that isn't the app's own goes, read before it is opened (PI7) */
+.link-check-address { margin: 0; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.link-check-address strong { display: block; font-size: 16px; }
+.modal-body button.link { justify-self: start; }
 .original-gone { display: grid; gap: 12px; justify-items: start; }
 .original-not-in-copy { transform: translateY(-100%); max-width: 320px; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); font-size: 13px; line-height: 1.4; }
 

@@ -341,7 +341,8 @@ describe("the original saved with the reader's copy (OV2)", () => {
     expect(snapshot.words).toBeGreaterThan(40);
     const broken: Fetch = async (url) => (url === URL_ ? new Response(page('<img src="/a.png">', '<link rel="stylesheet" href="/a.css">'), { headers: { "content-type": "text/html" } }) : Promise.reject(new Error("down")));
     expect((await addFromLink(store, goal().id, URL_, broken)).snapshot.original).toBe(true);
-  });
+    // (Each page is read in a worker of its own, which takes a moment to start: PI7.)
+  }, 15_000);
 
   it("downloads a figure both copies show once, from where the page was after its redirect", async () => {
     const asked: string[] = [];

@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import { ActionCost } from "./CostEstimate.tsx";
 import { InProgressWarning } from "./InProgressWarning.tsx";
 import type { Detection, ModelOption, ProviderSummary, SetupState } from "./api.ts";
+import { appLink } from "./links.ts";
 
 type TestState =
   | { kind: "idle" }
@@ -219,7 +220,7 @@ export function ConnectModel({ state, onSaved, onKept, onCancel }: Props) {
               {provider.keyUrl && (
                 <span className="hint">
                   No key yet?{" "}
-                  <a href={provider.keyUrl} target="_blank" rel="noreferrer">
+                  <a {...appLink} href={provider.keyUrl} target="_blank" rel="noreferrer">
                     Get one from {provider.label} ↗
                   </a>
                 </span>

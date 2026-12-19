@@ -1,5 +1,6 @@
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
+import { Worker } from "node:worker_threads";
 import { StateError, type Store } from "../state/store.ts";
 import { MAX_PASSAGE, MAX_PASSAGES, removeHidden, visibleTex, withoutInvisible, type Page } from "./hidden.ts";
 import { addSource, confirmSource, getSource, SourceInputSchema, type LibrarySource } from "./library.ts";
@@ -75,6 +76,13 @@ export type SnapshotInfo = Pick<Snapshot, "site" | "retrievedAt" | "words" | "vi
 export class ReaderError extends Error {}
 
 export const MAX_PAGE_BYTES = 6 * 1024 * 1024;
+/**
+ * How long finding a page's article may take (D156, PI7). The largest real pages take about a second (a 3 MB Wikipedia article:
+ * 1.2 s); a 6 MB page of nothing but links took 19 s, all of it with the gateway unable to answer.
+ */
+export const READ_TIMEOUT_MS = 10_000;
+const TOO_TANGLED = "That page is too complex to read here: it has too many parts, or they are nested too deep. Open it in your browser and paste its text instead.";
+const NO_ARTICLE = "There's no readable article at that link (it may need a sign-in, or be built by scripts). Open it in your browser and paste its text instead.";
 const MAX_BLOCKS = 4000;
 const MAX_TEXT = 600_000;
 const clean = (t: string | null | undefined) => withoutInvisible(t ?? "").replace(/\s+/g, " ").trim();
@@ -304,7 +312,7 @@ function objectsAsPictures(document: Document): void {
 
 /** The readable article in a page's HTML (Readability), or an error the learner can act on. */
 export function extractArticle(html: string, url: string): Article {
-  if (isTooTangled(html)) throw new ReaderError("That page can't be read here: it has too many parts, or they are nested too deep. Open it in your browser and paste its text instead.");
+  if (isTooTangled(html)) throw new ReaderError(TOO_TANGLED);
   const { document } = parseHTML(html);
   let host: string | null = null;
   try {
@@ -323,9 +331,7 @@ export function extractArticle(html: string, url: string): Article {
     parsed = null; // not a page it can read (an empty reply, say): the message below says what to do
   }
   const blocks = parsed?.content ? toBlocks(parsed.content, url) : [];
-  if (!parsed || words(blocks) < 40) {
-    throw new ReaderError("There's no readable article at that link (it may need a sign-in, or be built by scripts). Open it in your browser and paste its text instead.");
-  }
+  if (!parsed || words(blocks) < 40) throw new ReaderError(NO_ARTICLE);
   return {
     title: clean(parsed.title) || host || "Untitled article",
     byline: clean(parsed.byline) || null,
@@ -334,6 +340,38 @@ export function extractArticle(html: string, url: string): Article {
     blocks,
     leftOut,
   };
+}
+
+/** The worker module, resolved so it works under Node (file URL) and in a Bun-compiled binary (as the formula worker's is). */
+function readerWorkerEntry(): string | URL {
+  return "Bun" in globalThis && import.meta.url.includes("$bunfs") ? "./library/reader-worker.ts" : new URL("./reader-worker.ts", import.meta.url);
+}
+
+/**
+ * `extractArticle` in a worker of its own, stopped when its time is up: a page made to hold the reader up is refused with
+ * a plain message, and the gateway goes on answering while a page is read.
+ */
+export function readArticle(html: string, url: string, timeoutMs = READ_TIMEOUT_MS): Promise<Article> {
+  return new Promise((resolve, reject) => {
+    // (A memory limit too, where the runtime keeps one.)
+    const worker = new Worker(readerWorkerEntry(), { workerData: { html, url }, resourceLimits: { maxOldGenerationSizeMb: 1024 } });
+    let done = false;
+    const finish = (outcome: () => void) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      void worker.terminate();
+      outcome();
+    };
+    const refuse = () => finish(() => reject(new ReaderError(TOO_TANGLED)));
+    const timer = setTimeout(refuse, timeoutMs);
+    worker.on("message", (m: { article: Article } | { problem: string | null }) => {
+      if ("article" in m) return finish(() => resolve(m.article));
+      finish(() => reject(new ReaderError(m.problem ?? TOO_TANGLED)));
+    });
+    worker.on("error", refuse);
+    worker.on("exit", refuse);
+  });
 }
 
 /** Text the learner pasted, as blocks: a blank line starts a new paragraph (or each line, when there are no blank lines). */
@@ -480,7 +518,7 @@ export interface ReadPage {
 /** Reads a page that was downloaded from `url`, or handed over by whoever opened it there. */
 export async function readPage(html: string, url: string, fetchImpl: Fetch): Promise<ReadPage> {
   if (Buffer.byteLength(html) > MAX_PAGE_BYTES) throw new ReaderError("That page is too large to save.");
-  const article = extractArticle(html, url);
+  const article = await readArticle(html, url);
   // Both show the article's figures: each is downloaded once.
   const files: PageFiles = new Map();
   const [{ blocks, images, leftOut }, original] = await Promise.all([fetchImages(article.blocks, url, fetchImpl, files), makeOriginal(html, url, fetchImpl, files)]);

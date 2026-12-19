@@ -54,7 +54,11 @@ Rules:
 - Identify items only for works with a known artist or date. Practice the concept described; vary the works.
 - Write in the learner's language.`;
 
-const QueriesSchema = z.object({ queries: z.array(z.string().trim().min(2).max(80)).min(1).max(4) });
+/** The artists the model chose, by their numbers in the list the gateway made. */
+const PicksSchema = z.object({ picks: z.array(z.coerce.number().int()).max(12) });
+/** Artists offered to the model to choose from, and how many it may choose. */
+const MAX_ARTIST_CHOICES = 12;
+const MAX_PICKED = 3;
 
 const workOf = (a: Artwork): Work => ({
   title: a.title, artist: a.artist, dateText: a.dateText, yearStart: a.yearStart, yearEnd: a.yearEnd, medium: a.medium, credit: a.credit, pageUrl: a.pageUrl,
@@ -141,25 +145,52 @@ export function givesAway(text: string, work: Work): boolean {
   return title.length >= 4 && t.includes(title);
 }
 
-async function gather(ctx: PackContext, concept: { title: string; masteryCriteria: string }) {
-  if (!ctx.art) return null;
-  // If the model can't suggest search terms, search the concept's own title rather than giving up.
-  const suggested = await jsonCall(
+/** The artists named in museum records, each once: besides the concept's title, the only words ever searched for. */
+export function artistsOf(works: Artwork[]): string[] {
+  const named = works.map((w) => w.artist?.trim() ?? "").filter((a) => a && !ANONYMOUS.test(a));
+  return [...new Set(named)].slice(0, MAX_ARTIST_CHOICES);
+}
+
+/** The artists the model chose by their numbers: a number not on the list is ignored, and nothing the model wrote is kept. */
+export function pickedArtists(choices: string[], picks: number[]): string[] {
+  const chosen = [...new Set(picks)].map((n) => choices[n - 1]);
+  return chosen.filter((a): a is string => a !== undefined).slice(0, MAX_PICKED);
+}
+
+/** Which of the artists the museums returned suit the concept best: the model answers with numbers only. */
+async function chooseArtists(ctx: PackContext, concept: { title: string; masteryCriteria: string }, choices: string[]): Promise<string[]> {
+  if (!choices.length) return [];
+  const reply = await jsonCall(
     ctx,
     "drill",
     "practice",
-    "You suggest museum search terms. Reply ONLY with JSON in a ```json code block: { \"queries\": [\"...\"] }.",
+    "You choose artists for art history practice. Reply ONLY with JSON in a ```json code block: { \"picks\": [1, 2] }.",
     [
       `Concept: ${concept.title}`,
       `Mastery means: ${concept.masteryCriteria}`,
-      `Learner's goal: ${ctx.goal.statement}`,
-      "Give 2–4 short search terms (artists, movements, specific famous works) that would find public-domain artworks in the Art Institute of Chicago and the Met collections to practice this concept on. English, no quotes or operators.",
+      "Artists whose public-domain works the museums hold:",
+      ...choices.map((a, i) => `${i + 1}. ${a}`),
+      `Give the numbers of up to ${MAX_PICKED} artists whose works would be best to practice this concept on.`,
     ].join("\n"),
-    QueriesSchema,
+    PicksSchema,
     { maxTokens: 2000 },
   ).catch(() => null);
-  const found = await ctx.art.search(suggested?.value.queries ?? [concept.title]).catch(() => []);
-  const works = [...ctx.art.uploads(ctx.goal.id), ...found].slice(0, 16);
+  return reply ? pickedArtists(choices, reply.value.picks) : [];
+}
+
+/**
+ * The works to write about. What is searched is chosen by code, never written by a model (PI7): the concept's title,
+ * then the artists the museums returned for it that the model picks by number. A model can't put a word of its own,
+ * or of the learner's, into a search.
+ */
+async function gather(ctx: PackContext, concept: { title: string; masteryCriteria: string }) {
+  if (!ctx.art) return null;
+  const art = ctx.art;
+  const first = await art.search([concept.title]).catch(() => []);
+  const artists = await chooseArtists(ctx, concept, artistsOf(first));
+  const more = await art.search(artists).catch(() => []);
+  const found = [...new Map([...first, ...more].map((w) => [w.id, w])).values()];
+  const works = [...art.uploads(ctx.goal.id), ...found].slice(0, 16);
   if (works.length < 2) return null;
   return {
     prompt: `Artworks you may use (only these):\n${works.map(line).join("\n")}`,

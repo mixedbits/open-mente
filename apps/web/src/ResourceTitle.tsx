@@ -1,3 +1,5 @@
+import { appLink } from "./links.ts";
+
 /**
  * A resource's title as a link. A link the learner added opens directly; otherwise a "find it" link
  * searches the web for the title. Suggested resources come without links on purpose (DESIGN D35: a
@@ -11,7 +13,7 @@ export function searchUrl(title: string): string {
 export function ResourceTitle({ title, url, search = false }: { title: string; url?: string | null; search?: boolean }) {
   if (url) {
     return (
-      <a href={url} target="_blank" rel="noreferrer noopener">
+      <a {...appLink} href={url} target="_blank" rel="noreferrer noopener">
         <strong>{title}</strong>
       </a>
     );
@@ -20,7 +22,7 @@ export function ResourceTitle({ title, url, search = false }: { title: string; u
   return (
     <>
       <strong>{title}</strong>{" "}
-      <a className="find-link" href={searchUrl(title)} target="_blank" rel="noreferrer noopener" title={`Search the web for "${title}"`}>
+      <a {...appLink} className="find-link" href={searchUrl(title)} target="_blank" rel="noreferrer noopener" title={`Search the web for "${title}"`}>
         find it ↗
       </a>
     </>

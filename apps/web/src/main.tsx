@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { startWithToken } from "./api/token.ts";
 import { FindBar } from "./FindBar.tsx";
+import { LinkCheck } from "./LinkCheck.tsx";
 import { openLinksOutside } from "./links.ts";
 import { showTitlesAsTips } from "./tips.ts";
 import { copyFormulasAsWritten } from "./selection.ts";
@@ -18,5 +19,6 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
     <FindBar />
+    <LinkCheck />
   </StrictMode>,
 );
