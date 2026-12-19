@@ -1,0 +1,40 @@
+{
+  "type": "solid",
+  "title": "L-shaped bracket: three views",
+  "solids": [
+    {
+      "id": "L",
+      "extrude": [
+        [
+          0,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          6,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          0,
+          4
+        ]
+      ],
+      "height": 3,
+      "label": "L-bracket"
+    }
+  ],
+  "views": "three",
+  "hidden": true,
+  "caption": "The L outline appears in one view only; the other two show rectangles."
+}

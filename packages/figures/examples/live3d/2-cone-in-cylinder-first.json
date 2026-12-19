@@ -1,0 +1,40 @@
+{
+  "type": "solid",
+  "title": "A cone inside a cylinder",
+  "subtitle": "Same base radius r, same height h",
+  "solids": [
+    {
+      "id": "cyl",
+      "cylinder": [
+        2,
+        4
+      ],
+      "ghost": true,
+      "label": "Cylinder"
+    },
+    {
+      "id": "con",
+      "cone": [
+        2,
+        4
+      ],
+      "in": "cyl",
+      "label": "Cone"
+    }
+  ],
+  "dims": [
+    {
+      "of": "cyl",
+      "measure": "r",
+      "label": "r"
+    },
+    {
+      "of": "cyl",
+      "measure": "h",
+      "label": "h"
+    }
+  ],
+  "hidden": true,
+  "view": "iso",
+  "caption": "The cone's apex touches the centre of the cylinder's top face."
+}

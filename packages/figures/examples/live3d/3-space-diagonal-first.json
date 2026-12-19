@@ -1,0 +1,59 @@
+{
+  "type": "solid",
+  "title": "A rectangular box and its space diagonal",
+  "solids": [
+    {
+      "id": "b",
+      "box": [
+        4,
+        3,
+        2
+      ],
+      "ghost": true
+    }
+  ],
+  "hidden": true,
+  "lines": [
+    {
+      "id": "f",
+      "from": "b.---",
+      "to": "b.++-",
+      "dashed": true,
+      "label": "floor diagonal"
+    },
+    {
+      "id": "d",
+      "from": "b.---",
+      "to": "b.+++",
+      "label": "d"
+    }
+  ],
+  "points": [
+    {
+      "at": "b.---",
+      "label": "P"
+    },
+    {
+      "at": "b.+++",
+      "label": "Q"
+    }
+  ],
+  "dims": [
+    {
+      "from": "b.---",
+      "to": "b.+--",
+      "label": "a"
+    },
+    {
+      "from": "b.+--",
+      "to": "b.++-",
+      "label": "b"
+    },
+    {
+      "from": "b.++-",
+      "to": "b.+++",
+      "label": "c"
+    }
+  ],
+  "caption": "d goes from corner P to the opposite corner Q, through the inside of the box."
+}

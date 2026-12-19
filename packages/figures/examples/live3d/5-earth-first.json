@@ -1,0 +1,46 @@
+{
+  "type": "solid",
+  "title": "Layers of the Earth",
+  "subtitle": "Sphere with an octant cut away",
+  "solids": [
+    {
+      "id": "earth",
+      "sphere": 6.37,
+      "cut": "octant",
+      "layers": [
+        {
+          "r": 6.37,
+          "material": "rock",
+          "label": "Crust",
+          "note": "5–70 km thick, solid"
+        },
+        {
+          "r": 6,
+          "material": "orange",
+          "label": "Upper mantle",
+          "note": "solid but slowly flowing"
+        },
+        {
+          "r": 5.71,
+          "material": "red",
+          "label": "Lower mantle",
+          "note": "hot, solid rock"
+        },
+        {
+          "r": 3.48,
+          "material": "yellow",
+          "label": "Outer core",
+          "note": "liquid iron and nickel"
+        },
+        {
+          "r": 1.22,
+          "material": "metal",
+          "label": "Inner core",
+          "note": "solid iron, about 5,400 °C"
+        }
+      ]
+    }
+  ],
+  "view": "iso",
+  "caption": "Radii in thousands of km: Earth 6.37, outer core 3.48, inner core 1.22. Crust thickness exaggerated."
+}

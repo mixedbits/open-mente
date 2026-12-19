@@ -1,0 +1,102 @@
+{
+  "type": "solid",
+  "title": "Two vectors and their cross product",
+  "axes": true,
+  "view": "iso",
+  "vectors": [
+    {
+      "id": "a",
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        2,
+        0,
+        0
+      ],
+      "color": "blue",
+      "label": "a = (2,0,0)"
+    },
+    {
+      "id": "b",
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        1,
+        2,
+        0
+      ],
+      "color": "green",
+      "label": "b = (1,2,0)"
+    },
+    {
+      "id": "axb",
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        0,
+        0,
+        4
+      ],
+      "color": "red",
+      "label": "a × b = (0,0,4)"
+    }
+  ],
+  "lines": [
+    {
+      "from": [
+        2,
+        0,
+        0
+      ],
+      "to": [
+        3,
+        2,
+        0
+      ],
+      "dashed": true
+    },
+    {
+      "from": [
+        1,
+        2,
+        0
+      ],
+      "to": [
+        3,
+        2,
+        0
+      ],
+      "dashed": true
+    }
+  ],
+  "angles": [
+    {
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "from": [
+        2,
+        0,
+        0
+      ],
+      "to": [
+        1,
+        2,
+        0
+      ],
+      "label": "θ"
+    }
+  ],
+  "caption": "The dashed parallelogram spanned by a and b has area 4, the length of a × b."
+}

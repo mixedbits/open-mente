@@ -1,0 +1,29 @@
+{
+  "type": "solid",
+  "title": "A cylinder",
+  "subtitle": "Radius r of the circular base, height h",
+  "solids": [
+    {
+      "id": "c",
+      "cylinder": [
+        2,
+        4
+      ],
+      "label": "Cylinder"
+    }
+  ],
+  "dims": [
+    {
+      "of": "c",
+      "measure": "r",
+      "label": "r"
+    },
+    {
+      "of": "c",
+      "measure": "h",
+      "label": "h"
+    }
+  ],
+  "hidden": true,
+  "caption": "V = πr²h"
+}

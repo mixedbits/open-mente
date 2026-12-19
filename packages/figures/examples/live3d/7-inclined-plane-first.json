@@ -1,0 +1,75 @@
+{
+  "type": "solid",
+  "title": "Block on an inclined plane",
+  "solids": [
+    {
+      "id": "ramp",
+      "wedge": [
+        8,
+        4,
+        3
+      ],
+      "material": "wood",
+      "label": "Ramp"
+    },
+    {
+      "id": "b",
+      "box": [
+        1.6,
+        1.6,
+        1.2
+      ],
+      "on": "ramp",
+      "material": "metal",
+      "label": "Block"
+    }
+  ],
+  "vectors": [
+    {
+      "id": "W",
+      "from": "b",
+      "dir": "down",
+      "length": 3,
+      "color": "red",
+      "label": "Weight mg"
+    },
+    {
+      "id": "N",
+      "from": "b",
+      "dir": "normal",
+      "length": 2.4,
+      "color": "blue",
+      "label": "Normal force N"
+    },
+    {
+      "id": "f",
+      "from": "b",
+      "dir": "uphill",
+      "length": 1.8,
+      "color": "green",
+      "label": "Friction f"
+    }
+  ],
+  "view": "iso",
+  "steps": [
+    {
+      "caption": "Gravity pulls straight down",
+      "show": [
+        "W"
+      ]
+    },
+    {
+      "caption": "The ramp pushes back, perpendicular to its surface",
+      "show": [
+        "N"
+      ]
+    },
+    {
+      "caption": "Friction acts along the surface, up the slope",
+      "show": [
+        "f"
+      ]
+    }
+  ],
+  "caption": "Turn it to see that N is perpendicular to the slope, not vertical."
+}

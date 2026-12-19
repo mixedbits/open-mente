@@ -1,0 +1,30 @@
+{
+  "type": "solid",
+  "title": "A square pyramid and its net",
+  "solids": [
+    {
+      "id": "p",
+      "pyramid": [
+        4,
+        4,
+        3
+      ],
+      "label": "Square pyramid"
+    }
+  ],
+  "dims": [
+    {
+      "of": "p",
+      "measure": "h",
+      "label": "h = 3"
+    },
+    {
+      "of": "p",
+      "measure": "w",
+      "label": "a = 4"
+    }
+  ],
+  "hidden": true,
+  "net": true,
+  "caption": "Fold the four triangles up around the square base until their tips meet at the apex."
+}

@@ -1,0 +1,143 @@
+{
+  "type": "solid",
+  "title": "Methane (CH₄): ball-and-stick model",
+  "caption": "The four C–H bonds point to the corners of a regular tetrahedron; every H–C–H angle is about 109.5°.",
+  "solids": [
+    {
+      "id": "b1",
+      "cylinder": [
+        0.1,
+        2.08
+      ],
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        1.2,
+        1.2,
+        1.2
+      ],
+      "material": "grey"
+    },
+    {
+      "id": "b2",
+      "cylinder": [
+        0.1,
+        2.08
+      ],
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        1.2,
+        -1.2,
+        -1.2
+      ],
+      "material": "grey"
+    },
+    {
+      "id": "b3",
+      "cylinder": [
+        0.1,
+        2.08
+      ],
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        -1.2,
+        1.2,
+        -1.2
+      ],
+      "material": "grey"
+    },
+    {
+      "id": "b4",
+      "cylinder": [
+        0.1,
+        2.08
+      ],
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        -1.2,
+        -1.2,
+        1.2
+      ],
+      "material": "grey"
+    },
+    {
+      "id": "C",
+      "sphere": 0.55,
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "material": "dark",
+      "label": "Carbon (C)"
+    },
+    {
+      "id": "H1",
+      "sphere": 0.35,
+      "at": [
+        1.2,
+        1.2,
+        1.2
+      ],
+      "material": "white",
+      "label": "Hydrogen (H)"
+    },
+    {
+      "id": "H2",
+      "sphere": 0.35,
+      "at": [
+        1.2,
+        -1.2,
+        -1.2
+      ],
+      "material": "white",
+      "label": "H"
+    },
+    {
+      "id": "H3",
+      "sphere": 0.35,
+      "at": [
+        -1.2,
+        1.2,
+        -1.2
+      ],
+      "material": "white",
+      "label": "H"
+    },
+    {
+      "id": "H4",
+      "sphere": 0.35,
+      "at": [
+        -1.2,
+        -1.2,
+        1.2
+      ],
+      "material": "white",
+      "label": "H"
+    }
+  ],
+  "angles": [
+    {
+      "at": "C",
+      "from": "H1",
+      "to": "H4",
+      "label": "109.5°"
+    }
+  ],
+  "view": "iso"
+}

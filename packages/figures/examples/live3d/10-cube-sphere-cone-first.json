@@ -1,0 +1,52 @@
+{
+  "type": "solid",
+  "title": "Cube, sphere and cone",
+  "solids": [
+    {
+      "id": "cube",
+      "box": [
+        2,
+        2,
+        2
+      ],
+      "label": "Cube",
+      "note": "edge 2"
+    },
+    {
+      "id": "ball",
+      "sphere": 1,
+      "on": "cube",
+      "label": "Sphere",
+      "note": "radius 1"
+    },
+    {
+      "id": "cone",
+      "cone": [
+        1,
+        2
+      ],
+      "beside": "cube",
+      "label": "Cone",
+      "note": "r 1, h 2"
+    }
+  ],
+  "dims": [
+    {
+      "of": "cube",
+      "measure": "h",
+      "label": "2"
+    },
+    {
+      "of": "ball",
+      "measure": "r",
+      "label": "r = 1"
+    },
+    {
+      "of": "cone",
+      "measure": "h",
+      "label": "h = 2"
+    }
+  ],
+  "hidden": true,
+  "view": "iso"
+}
