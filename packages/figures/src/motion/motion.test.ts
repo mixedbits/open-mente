@@ -118,6 +118,20 @@ describe("steps", () => {
     expect(back!.a.some((action) => action[1] === "n0~r" && action[4] === 1)).toBe(true);
   });
 
+  it("runs round an edge from a node to itself", () => {
+    const spec = { type: "state", nodes: [{ id: "a", label: "A" }, { id: "b", label: "B" }], edges: [{ from: "a", to: "b" }, { from: "b", to: "b", label: "again" }], steps: [{ run: ["b>b"] }] };
+    const result = drawn(spec);
+    expect(result.warnings).toEqual([]);
+    const [again] = timelineOf(result).steps;
+    const bead = again!.a.find((action) => action[0] === 3 && action[1] === "e1~b");
+    expect(bead).toBeDefined();
+    expect(Number(bead![3])).toBeGreaterThan(300);
+    // It arrives where it left: that node is marked, and the rest dims.
+    expect(again!.a.some((action) => action[1] === "n1~r" && action[4] === 1)).toBe(true);
+    expect(again!.a.some((action) => action[1] === "n0" && Number(action[4]) < 1)).toBe(true);
+    for (const direction of ["right", "down"]) expect(drawn({ ...spec, direction }).svg).toContain('data-k="e1~b"');
+  });
+
   it("moves a part, what is inside it and its leader, and puts a still where the step leaves them", () => {
     const result = drawn(picture([{ move: { lid: [0, -10] }, turn: { lid: 20 } }, { move: { pot: [5, 0] } }]));
     const [lift, slide] = timelineOf(result).steps;

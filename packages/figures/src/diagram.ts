@@ -661,29 +661,50 @@ function paintEdge(theme: Theme, view: EdgeView, curved: boolean, direction: "ri
   return `<path d="${path}" fill="none" stroke="${theme.edge}" stroke-width="1.5"${dashOf(edge)}${cap}/>` + heads.join("");
 }
 
-/** A loop from a node back to itself, drawn in the room the layout kept before the node, with its label beyond it. */
-function paintLoop(theme: Theme, box: Box, label: string, direction: "right" | "down"): { line: string; label: string } {
+/** A cubic curve as a few points along it, to measure it and to box it. */
+function cubicPoints(p0: Pt, c1: Pt, c2: Pt, p1: Pt): Pt[] {
+  const points: Pt[] = [];
+  const pieces = 12;
+  for (let k = 0; k <= pieces; k++) {
+    const t = k / pieces;
+    const u = 1 - t;
+    points.push({
+      x: u * u * u * p0.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * p1.x,
+      y: u * u * u * p0.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * p1.y,
+    });
+  }
+  return points;
+}
+
+/**
+ * A loop from a node back to itself, drawn in the room the layout kept before the node, with its label beyond it.
+ * `points` follow its curve, for something to run round it.
+ */
+function paintLoop(theme: Theme, box: Box, label: string, direction: "right" | "down"): { line: string; label: string; d: string; points: Pt[] } {
   const cx = box.x + box.w / 2;
   const cy = box.y + box.h / 2;
-  let path: string;
+  let curve: [Pt, Pt, Pt, Pt];
   let head: string;
   let labelSvg = "";
   if (direction === "right") {
     const top = box.y - 2;
     const x0 = cx - LOOP.half;
     const x1 = cx + LOOP.half;
-    path = `M${n(x0)} ${n(top)}C${n(x0 - 14)} ${n(top - LOOP.reach - 6)} ${n(x1 + 14)} ${n(top - LOOP.reach - 6)} ${n(x1 + 1.5)} ${n(top - 6)}`;
+    curve = [{ x: x0, y: top }, { x: x0 - 14, y: top - LOOP.reach - 6 }, { x: x1 + 14, y: top - LOOP.reach - 6 }, { x: x1 + 1.5, y: top - 6 }];
     head = arrowHead(x1, top, Math.PI / 2 - 0.25, theme.edge);
     if (label !== "") labelSvg = chip(theme, cx, top - LOOP.reach - CHIP.height / 2 + 2, label);
   } else {
     const left = box.x - 2;
     const y0 = cy - LOOP.half;
     const y1 = cy + LOOP.half;
-    path = `M${n(left)} ${n(y0)}C${n(left - LOOP.reach - 6)} ${n(y0 - 14)} ${n(left - LOOP.reach - 6)} ${n(y1 + 14)} ${n(left - 6)} ${n(y1 + 1.5)}`;
+    curve = [{ x: left, y: y0 }, { x: left - LOOP.reach - 6, y: y0 - 14 }, { x: left - LOOP.reach - 6, y: y1 + 14 }, { x: left - 6, y: y1 + 1.5 }];
     head = arrowHead(left, y1, -0.25, theme.edge);
     if (label !== "") labelSvg = chip(theme, left - LOOP.reach - chipWidth(label) / 2 + 4, cy, label);
   }
-  return { line: `<path d="${path}" fill="none" stroke="${theme.edge}" stroke-width="1.5"/>` + head, label: labelSvg };
+  const [p0, c1, c2, p1] = curve;
+  const d = `M${n(p0.x)} ${n(p0.y)}C${n(c1.x)} ${n(c1.y)} ${n(c2.x)} ${n(c2.y)} ${n(p1.x)} ${n(p1.y)}`;
+  const line = `<path d="${d}" fill="none" stroke="${theme.edge}" stroke-width="1.5"/>` + head;
+  return { line, label: labelSvg, d, points: cubicPoints(p0, c1, c2, p1) };
 }
 
 function hueOf(theme: Theme, name: HueName | undefined): Hue | undefined {
@@ -924,10 +945,14 @@ const EDGE_COVER = 16;
 
 /** An edge as a line something can be drawn along or run along: its path from end to end, tips included. */
 function guideOf(view: EdgeView, curved: boolean, direction: "right" | "down"): LineMark {
-  const line = view.line;
-  let d = roundedPath(line, 9);
+  let d = roundedPath(view.line, 9);
   // A curved edge is followed along the curve itself, as it was painted, not along the points it was measured by.
   if (curved) d = curveOf(view.hops, direction).path;
+  return guideAlong(d, view.line);
+}
+
+/** What the motion needs to know of a line painted as `d`, which runs through `line`. */
+function guideAlong(d: string, line: Pt[]): LineMark {
   let left = Number.POSITIVE_INFINITY;
   let top = Number.POSITIVE_INFINITY;
   let right = Number.NEGATIVE_INFINITY;
@@ -986,7 +1011,7 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
   }
   placeLabels(edgeViews, obstacles, curved, direction, report);
 
-  const loops: { line: string; label: string; edge: number }[] = [];
+  const loops: (ReturnType<typeof paintLoop> & { edge: number })[] = [];
   const reach: Box = { x: 0, y: 0, w: out.width, h: out.height };
   for (const view of edgeViews) {
     if (view.label !== undefined) growTo(reach, view.label.x, view.label.y, chipWidth(view.edge.label) / 2 + 2, CHIP.height / 2 + 2);
@@ -1029,7 +1054,8 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
     const groupCaption = paintCaption(theme, groupBoxes[g]!, out.captions[g] ?? 16, spec.groups[g]!.label, spec.groups[g]!.tone, groupDepth(spec, g));
     parts.push(mark(`g${g}`, groupCaption));
   }
-  for (const loop of loops) parts.push(mark(`e${loop.edge}`, loop.line));
+  // A loop is a line like any other: it can be drawn in, and something can run round it.
+  for (const loop of loops) parts.push(markLine(`e${loop.edge}`, loop.line, guideAlong(loop.d, loop.points)));
   parts.push(`<g filter="url(#${id}-lift)">`);
   for (let k = 0; k < count; k++) parts.push(mark(`n${k}`, paintNode(theme, id, views[k]!, nodeBoxes[k]!), { reveal: "rise" }));
   parts.push("</g>");
