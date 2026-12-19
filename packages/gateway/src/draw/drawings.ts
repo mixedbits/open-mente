@@ -77,8 +77,11 @@ const INK = "#1f1a12";
 const RULE = "#8f8678";
 /** The frame round a ten-frame's cells. */
 const TRAY = "#f3eee6";
+/** A hundred chart's marked square, the same in light and dark, and the white of the number on it. */
+const MARKED = "#d4581c";
+const ON_MARKED = "#fffefa";
 
-/** A colour of the small palette: `base` fills (a counter, or a soft tint of it), `deep` draws its edges and words. */
+/** A colour of the small palette: `base` fills (a counter, a shaded part, or a tile's soft tint), `deep` draws its edges and words. */
 interface Hue {
   base: string;
   deep: string;
@@ -88,25 +91,25 @@ const ORANGE: Hue = { base: "#ec7c34", deep: "#b85517" };
 const GREEN: Hue = { base: "#3a9f63", deep: "#24774a" };
 const PURPLE: Hue = { base: "#8463cc", deep: "#5f43a3" };
 const RED: Hue = { base: "#d9534c", deep: "#a8312c" };
-/** How strong a soft fill is: a shaded part, a coloured square, a tile. */
+/** How strong a tile's soft fill is. */
 const SOFT = 0.2;
 
-/** Each light colour and what it is in dark mode. */
-const DARK: [string, string][] = [
-  [PAPER, "#1d1a16"],
-  [INK, "#eee8de"],
-  [RULE, "#80786c"],
-  [TRAY, "#2a2620"],
-  [BLUE.base, "#77a3ec"],
-  [BLUE.deep, "#a9c6f5"],
-  [ORANGE.base, "#f2955a"],
-  [ORANGE.deep, "#f8bb8f"],
-  [GREEN.base, "#5bbf85"],
-  [GREEN.deep, "#93dbb0"],
-  [PURPLE.base, "#a389e3"],
-  [PURPLE.deep, "#c9b7f2"],
-  [RED.base, "#ec7a71"],
-  [RED.deep, "#f6aca6"],
+/** Each light colour, what it is in dark mode, and what it colours (a hue's base only fills, a rule only strokes). */
+const DARK: [string, string, "fill" | "stroke" | "both"][] = [
+  [PAPER, "#1d1a16", "both"],
+  [INK, "#eee8de", "both"],
+  [RULE, "#a39b8e", "stroke"],
+  [TRAY, "#2a2620", "fill"],
+  [BLUE.base, "#7fadf5", "fill"],
+  [BLUE.deep, "#a9c6f5", "both"],
+  [ORANGE.base, "#f89b5c", "fill"],
+  [ORANGE.deep, "#f8bb8f", "both"],
+  [GREEN.base, "#5bbf85", "fill"],
+  [GREEN.deep, "#93dbb0", "both"],
+  [PURPLE.base, "#a389e3", "fill"],
+  [PURPLE.deep, "#c9b7f2", "both"],
+  [RED.base, "#ec7a71", "fill"],
+  [RED.deep, "#f6aca6", "both"],
 ];
 const FONT = "ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif";
 
@@ -121,9 +124,10 @@ function rect(x: number, y: number, w: number, h: number, look: { fill: string; 
   if (look.rx) attrs += ` rx="${look.rx}"`;
   return `<rect ${attrs}/>`;
 }
-/** Words or a number, centred on x by its group; the size and colour are the group's when not given. */
-function label(x: number, y: number, text: string, look: { size?: number; fill?: string } = {}): string {
+/** Words or a number, centred on x by its group (or ending there); the size and colour are the group's when not given. */
+function label(x: number, y: number, text: string, look: { size?: number; fill?: string; end?: boolean } = {}): string {
   let attrs = `x="${r1(x)}" y="${r1(y)}"`;
+  if (look.end) attrs += ` text-anchor="end"`;
   if (look.size) attrs += ` font-size="${look.size}"`;
   if (look.fill) attrs += ` fill="${look.fill}"`;
   return `<text ${attrs}>${text}</text>`;
@@ -134,18 +138,50 @@ const texts = (size: number, fill: string, body: string, weight = 400) =>
 const stroked = (d: string, stroke: string, width: number) => `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}"/>`;
 
 /** The dark-mode colours, for the screen (a picture in an image can't see the page's). */
-const DARK_STYLE = `<style>@media (prefers-color-scheme:dark){${DARK.map(([light, dark]) => `[fill="${light}"]{fill:${dark}}[stroke="${light}"]{stroke:${dark}}`).join("")}}</style>`;
-function wrap(width: number, height: number, content: string, alt: string): Drawn {
+function darkRule([light, dark, what]: (typeof DARK)[number]): string {
+  const fill = `[fill="${light}"]{fill:${dark}}`;
+  const stroke = `[stroke="${light}"]{stroke:${dark}}`;
+  if (what === "fill") return fill;
+  if (what === "stroke") return stroke;
+  return fill + stroke;
+}
+const DARK_RULES = `@media (prefers-color-scheme:dark){${DARK.map(darkRule).join("")}}`;
+
+/**
+ * Larger words where the picture is shown much smaller than its size (a phone): below 80% of its width, each of these
+ * font sizes is made `by` times larger, so a number line's numbers stay about 11px on a phone. (A media query in a
+ * picture shown as an image asks about the picture's own shown size.)
+ */
+interface Grow {
+  /** The rules for the sizes, made once. */
+  rules: string;
+}
+function grow(sizes: number[], by: number): Grow {
+  return { rules: sizes.map((size) => `[font-size="${size}"]{font-size:${r1(size * by)}px}`).join("") };
+}
+function growRules(width: number, { rules }: Grow): string {
+  return rules ? `@media (max-width:${Math.round(width * 0.8)}px){${rules}}` : "";
+}
+
+/** The kinds' larger words on a phone; a ten-frame has none, and fraction bars' are large enough. */
+const NO_GROW = grow([], 1);
+const LINE_GROW = grow([14, 15], 1.5);
+const CHART_GROW = grow([12, 13], 1.2);
+const TILES_GROW = grow([17, 14, 12], 1.3);
+
+/** The picture: on screen with its style sheet (dark mode, a phone's larger words); for paper (`print`) without, in its light colours. */
+function wrap(width: number, height: number, content: string, alt: string, grow: Grow, print: boolean): Drawn {
   const body = rect(0, 0, width, height, { fill: PAPER, rx: 10 }) + content;
+  const style = print ? "" : `<style>${DARK_RULES}${growRules(width, grow)}</style>`;
   return {
     width,
     height,
     alt,
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" font-family="${FONT}" stroke-linecap="round" stroke-linejoin="round">${DARK_STYLE}${body}</svg>`,
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" font-family="${FONT}" stroke-linecap="round" stroke-linejoin="round">${style}${body}</svg>`,
   };
 }
 
-function tenFrame(count: number): Drawn {
+function tenFrame(count: number, print: boolean): Drawn {
   const cell = 38;
   const gap = 5;
   const inset = 7;
@@ -172,7 +208,7 @@ function tenFrame(count: number): Drawn {
     body += `<g fill="${PAPER}" stroke="${RULE}" stroke-width="1.25">${cells}</g>`;
     if (counters) body += `<g fill="${hue.base}" stroke="${hue.deep}" stroke-width="1.5">${counters}</g>`;
   }
-  return wrap(width, height, body, `A ten-frame with ${count} counter${count === 1 ? "" : "s"}${count > 10 ? ": one full frame of ten and " + (count - 10) + " more" : ""}.`);
+  return wrap(width, height, body, `A ten-frame with ${count} counter${count === 1 ? "" : "s"}${count > 10 ? ": one full frame of ten and " + (count - 10) + " more" : ""}.`, NO_GROW, print);
 }
 
 /** A filled arrowhead, a little hollowed at the back, its tip at (x, y); `dir` 1 points right, -1 left. */
@@ -189,11 +225,12 @@ function ticks(from: number, to: number, every: number, at: (v: number) => numbe
   return d;
 }
 
-function numberLine(from: number, to: number, marks: number[]): Drawn {
+function numberLine(from: number, to: number, marks: number[], print: boolean): Drawn {
   const span = to - from;
   const width = 560;
   // Numbered ticks 1, 2, 5, 10, … apart: at most about 20, and far enough apart that their numbers don't touch.
-  const widest = Math.max(String(from).length, String(to).length) * 8 + 8;
+  // (Measured for the numbers as large as they are on a phone.)
+  const widest = Math.max(String(from).length, String(to).length) * 12 + 6;
   const step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => span / s <= 20 && ((width - 68) * s) / span >= widest) ?? 1000;
   const height = marks.length ? 110 : 76;
   const x0 = 40;
@@ -211,19 +248,47 @@ function numberLine(from: number, to: number, marks: number[]): Drawn {
   for (let v = Math.ceil(from / step) * step; v <= to; v += step) numbers += label(at(v), y + 28, num(v));
   body += texts(14, INK, numbers);
   const sorted = [...marks].sort((a, b) => a - b);
-  // A mark's number sits above it; one too close to the mark before it sits a line higher.
-  let last = -Infinity;
-  let raised = false;
+  if (sorted.length) body += markings(sorted.map(at), sorted.map(num), y);
+  return wrap(width, height, body, `A number line from ${from} to ${to}${sorted.length ? `, with ${sorted.join(", ")} marked` : ""}.`, LINE_GROW, print);
+}
+
+/** Closer than this, two marks' dots would touch. */
+const DOT_ROOM = 15;
+
+/**
+ * The marks of a number line, left to right at `xs`: a dot on the line with its number above. A mark whose dot would
+ * touch the one before sits above the line on a stem, its number over it, and the number before moves to the left;
+ * a number too close to the one before sits a line higher.
+ */
+function markings(xs: number[], words: string[], y: number): string {
+  const marks = xs.map((x, i) => ({ x, word: words[i]!, dotY: y, labelY: y - 17, end: false }));
+  let lastOnLine = -Infinity;
+  let lastRaised = -Infinity;
+  let lastLabel = -Infinity;
+  let labelUp = false;
+  marks.forEach((mark, i) => {
+    if (mark.x - lastOnLine < DOT_ROOM && mark.x - lastRaised >= DOT_ROOM) {
+      mark.dotY = y - 20;
+      mark.labelY = y - 33;
+      marks[i - 1]!.end = true;
+      lastRaised = mark.x;
+      return;
+    }
+    labelUp = mark.x - lastLabel < mark.word.length * 13 + 6 && !labelUp;
+    if (labelUp) mark.labelY = y - 35;
+    lastOnLine = mark.x;
+    lastLabel = mark.x;
+  });
+  let stems = "";
   let dots = "";
   let said = "";
-  for (const m of sorted) {
-    raised = at(m) - last < String(m).length * 9 + 6 && !raised;
-    last = at(m);
-    dots += `<circle cx="${r1(at(m))}" cy="${y}" r="6.5"/>`;
-    said += label(at(m), y - (raised ? 35 : 17), num(m));
+  for (const m of marks) {
+    if (m.dotY !== y) stems += `M${r1(m.x)} ${y}V${m.dotY + 6.5}`;
+    dots += `<circle cx="${r1(m.x)}" cy="${m.dotY}" r="6.5"/>`;
+    said += m.end ? label(m.x - 10, m.labelY, m.word, { end: true }) : label(m.x, m.labelY, m.word);
   }
-  if (dots) body += `<g fill="${ORANGE.base}" stroke="${ORANGE.deep}" stroke-width="1.5">${dots}</g>` + texts(15, ORANGE.deep, said, 700);
-  return wrap(width, height, body, `A number line from ${from} to ${to}${sorted.length ? `, with ${sorted.join(", ")} marked` : ""}.`);
+  const stemPath = stems ? stroked(stems, ORANGE.deep, 1.5) : "";
+  return stemPath + `<g fill="${ORANGE.base}" stroke="${ORANGE.deep}" stroke-width="1.5">${dots}</g>` + texts(15, ORANGE.deep, said, 700);
 }
 
 /** A bar's shaded run from its left end: its left corners rounded, its right ones too when it fills the bar. */
@@ -232,7 +297,7 @@ function shadedRun(x: number, y: number, w: number, h: number, r: number, whole:
   return `M${r1(x + w)} ${y}H${x + r}A${r} ${r} 0 0 0 ${x} ${y + r}V${y + h - r}A${r} ${r} 0 0 0 ${x + r} ${y + h}H${r1(x + w)}Z`;
 }
 
-function fractionBars(fractions: { n: number; d: number }[]): Drawn {
+function fractionBars(fractions: { n: number; d: number }[], print: boolean): Drawn {
   const width = 480;
   const pad = 18;
   const barW = 370;
@@ -248,20 +313,27 @@ function fractionBars(fractions: { n: number; d: number }[]): Drawn {
     const w = barW / f.d;
     const hue = hues[row]!;
     body += rect(pad, y, barW, barH, { fill: PAPER, rx: r });
-    if (f.n) body += `<path d="${shadedRun(pad, y, w * f.n, barH, r, f.n === f.d)}" fill="${hue.base}" fill-opacity="${SOFT + 0.1}"/>`;
+    if (f.n) body += `<path d="${shadedRun(pad, y, w * f.n, barH, r, f.n === f.d)}" fill="${hue.base}"/>`;
+    // Light lines between the shaded parts, ink ones from the end of the shading on.
+    let shadedDividers = "";
     let dividers = "";
-    for (let i = 1; i < f.d; i++) dividers += `M${r1(pad + i * w)} ${y}v${barH}`;
+    for (let i = 1; i < f.d; i++) {
+      const line = `M${r1(pad + i * w)} ${y}v${barH}`;
+      if (i < f.n) shadedDividers += line;
+      else dividers += line;
+    }
+    if (shadedDividers) body += stroked(shadedDividers, PAPER, 1.5);
     if (dividers) body += stroked(dividers, INK, 1.5);
     body += rect(pad, y, barW, barH, { fill: "none", stroke: INK, width: 2, rx: r });
     // The fraction, its numerator over its denominator.
     const mid = y + barH / 2;
-    body += texts(16, INK, label(labelX, mid - 4, String(f.n)) + label(labelX, mid + 16, String(f.d)), 600);
-    body += stroked(`M${r1(labelX - 11)} ${mid}h22`, INK, 1.5);
+    body += texts(18, INK, label(labelX, mid - 5, String(f.n)) + label(labelX, mid + 19, String(f.d)), 600);
+    body += stroked(`M${r1(labelX - 12)} ${mid}h24`, INK, 1.75);
   });
-  return wrap(width, height, body, `Fraction bars: ${fractions.map((f) => `${f.n} of ${f.d} equal parts shaded`).join("; ")}.`);
+  return wrap(width, height, body, `Fraction bars: ${fractions.map((f) => `${f.n} of ${f.d} equal parts shaded`).join("; ")}.`, NO_GROW, print);
 }
 
-function hundredChart(marked: number[]): Drawn {
+function hundredChart(marked: number[], print: boolean): Drawn {
   const cell = 30;
   const pad = 14;
   const side = 10 * cell;
@@ -276,23 +348,23 @@ function hundredChart(marked: number[]): Drawn {
     const y = pad + Math.floor((v - 1) / 10) * cell;
     const text = `<text x="${x + cell / 2}" y="${y + cell / 2 + 4}">${v}</text>`;
     if (on.has(v)) {
-      squares += rect(x + 2.5, y + 2.5, cell - 5, cell - 5, { fill: ORANGE.base, rx: 4 });
+      squares += `<rect x="${x + 2}" y="${y + 2}" width="${cell - 4}" height="${cell - 4}" rx="4"/>`;
       markedNumbers += text;
     } else numbers += text;
   }
-  if (squares) body += `<g fill-opacity="${SOFT + 0.08}">${squares}</g>`;
+  if (squares) body += `<g fill="${MARKED}">${squares}</g>`;
   let grid = "";
   for (let i = 1; i < 10; i++) grid += `M${pad + i * cell} ${pad}v${side}M${pad} ${pad + i * cell}h${side}`;
   body += stroked(grid, RULE, 1);
   body += rect(pad, pad, side, side, { fill: "none", stroke: INK, width: 1.75, rx: 6 });
   body += texts(12, INK, numbers);
-  if (markedNumbers) body += texts(12.5, ORANGE.deep, markedNumbers, 700);
+  if (markedNumbers) body += texts(13, ON_MARKED, markedNumbers, 700);
   const sorted = [...marked].sort((a, b) => a - b);
   const said = sorted.length > 12 ? `${sorted.slice(0, 12).join(", ")} and ${sorted.length - 12} more` : sorted.join(", ");
-  return wrap(size, size, body, `A hundred chart${sorted.length ? ` with ${said} coloured` : ""}.`);
+  return wrap(size, size, body, `A hundred chart${sorted.length ? ` with ${said} coloured` : ""}.`, CHART_GROW, print);
 }
 
-function algebraTiles(squares: number, xs: number, units: number): Drawn {
+function algebraTiles(squares: number, xs: number, units: number, print: boolean): Drawn {
   const big = 64;
   const small = 22;
   const gap = 8;
@@ -306,7 +378,7 @@ function algebraTiles(squares: number, xs: number, units: number): Drawn {
     words += label(tx + w / 2, ty + h / 2 + size * 0.36, text, { size, fill: hue.deep });
   };
   for (let i = 0; i < Math.abs(squares); i++) {
-    tile(x, pad, big, big, hueOf(squares, BLUE), squares < 0 ? "−x²" : "x²", 15);
+    tile(x, pad, big, big, hueOf(squares, BLUE), squares < 0 ? "−x²" : "x²", 17);
     x += big + gap;
   }
   if (squares && (xs || units)) x += gap;
@@ -321,29 +393,30 @@ function algebraTiles(squares: number, xs: number, units: number): Drawn {
   for (let i = 0; i < count; i++) {
     const cx = x0 + Math.floor(i / 2) * (small + gap);
     const cy = pad + big - small - (i % 2) * (small + gap);
-    tile(cx, cy, small, small, hueOf(units, ORANGE), units < 0 ? "−1" : "1", 11);
+    tile(cx, cy, small, small, hueOf(units, ORANGE), units < 0 ? "−1" : "1", 12);
   }
   if (count) x = x0 + Math.ceil(count / 2) * (small + gap);
   body += `<g text-anchor="middle" font-weight="600">${words}</g>`;
   const said = (k: number, name: string) => (k ? `${Math.abs(k)} ${k < 0 ? "negative " : ""}${name} tile${Math.abs(k) === 1 ? "" : "s"}` : null);
-  return wrap(x - gap + pad, pad * 2 + big, body, `Algebra tiles: ${[said(squares, "x-squared"), said(xs, "x"), said(units, "unit")].filter(Boolean).join(", ")}.`);
+  return wrap(x - gap + pad, pad * 2 + big, body, `Algebra tiles: ${[said(squares, "x-squared"), said(xs, "x"), said(units, "unit")].filter(Boolean).join(", ")}.`, TILES_GROW, print);
 }
 
-export function drawingSvg(d: Drawing): Drawn {
-  if (d.kind === "ten-frame") return tenFrame(d.count);
-  if (d.kind === "number-line") return numberLine(d.from, d.to, d.marks);
-  if (d.kind === "fraction-bars") return fractionBars(d.fractions);
-  if (d.kind === "hundred-chart") return hundredChart(d.marked);
-  return algebraTiles(d.squares, d.xs, d.units);
+/** A drawing's picture: for the screen, or (`print`) for paper, in its light colours with no style sheet. */
+export function drawingSvg(d: Drawing, print = false): Drawn {
+  if (d.kind === "ten-frame") return tenFrame(d.count, print);
+  if (d.kind === "number-line") return numberLine(d.from, d.to, d.marks, print);
+  if (d.kind === "fraction-bars") return fractionBars(d.fractions, print);
+  if (d.kind === "hundred-chart") return hundredChart(d.marked, print);
+  return algebraTiles(d.squares, d.xs, d.units, print);
 }
 
-/** The drawings of a draw block's text, in order; lines that aren't drawings are left out. At most `max` (4 a text). */
-export function drawingsIn(block: string, max = DRAWINGS_MAX): Drawn[] {
+/** The drawings of a draw block's text, in order; lines that aren't drawings are left out. At most `max` (4 a text). `print`: for paper. */
+export function drawingsIn(block: string, max = DRAWINGS_MAX, print = false): Drawn[] {
   const out: Drawn[] = [];
   for (const line of block.split("\n")) {
     if (out.length >= max) break;
     const d = parseDrawing(line);
-    if (d) out.push(drawingSvg(d));
+    if (d) out.push(drawingSvg(d, print));
   }
   return out;
 }

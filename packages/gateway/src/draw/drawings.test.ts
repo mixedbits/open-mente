@@ -63,7 +63,7 @@ describe("drawings made by code (LR4, D101)", () => {
       // Only the elements and attributes the drawings are built from; no script, link, style, image or handler.
       expect([...new Set([...d.svg.matchAll(/<([a-z]+)/g)].map((m) => m[1]))].every((t) => ["svg", "style", "g", "rect", "circle", "path", "text"].includes(t!)), line).toBe(true);
       // The one style block is the app's own: dark-mode colours for colours, nothing else.
-      expect(d.svg.match(/<style>[\s\S]*?<\/style>/g), line).toEqual([expect.stringMatching(/^<style>@media \(prefers-color-scheme:dark\)\{(\[(fill|stroke)="#[0-9a-f]{6}"\]\{(fill|stroke):#[0-9a-f]{6}\})+\}<\/style>$/)]);
+      expect(d.svg.match(/<style>[\s\S]*?<\/style>/g), line).toEqual([expect.stringMatching(/^<style>@media \(prefers-color-scheme:dark\)\{(\[(fill|stroke)="#[0-9a-f]{6}"\]\{(fill|stroke):#[0-9a-f]{6}\})+\}(@media \(max-width:\d+px\)\{(\[font-size="[\d.]+"\]\{font-size:[\d.]+px\})+\})?<\/style>$/)]);
       expect(/\son[a-z]+=|href|style=|url\(|<!|&/i.test(d.svg), line).toBe(false);
       expect(d.svg).not.toMatch(/NaN|undefined|Infinity/);
       expect(d.width).toBeGreaterThan(40);
@@ -136,5 +136,25 @@ describe("drawings made by code (LR4, D101)", () => {
     expect(right.tip).toBeGreaterThan(Number(to));
     expect(right.back).toBeLessThan(Number(to));
     expect(width - right.tip).toBe(left.tip);
+  });
+
+  it("keeps two marks' dots apart, however close their numbers (LR4b)", () => {
+    for (const line of ["number-line 0 100 50 51", "number-line 0 100 10 11 60 62", "number-line -999 999 -998 -997 5"]) {
+      const dots = [...drawingSvg(parseDrawing(line)!).svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="6.5"\/>/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+      for (let i = 1; i < dots.length; i++) expect(Math.hypot(dots[i]![0] - dots[i - 1]![0], dots[i]![1] - dots[i - 1]![1]), line).toBeGreaterThan(13);
+    }
+  });
+
+  it("for paper: the light colours as attributes, no style sheet; the same picture otherwise (LR4b)", () => {
+    for (const line of ["ten-frame 14", "number-line -20 20 -5 5", "fraction-bars 3/4", "hundred-chart 5", "algebra-tiles -1 2 -3"]) {
+      const screen = drawingSvg(parseDrawing(line)!);
+      const paper = drawingSvg(parseDrawing(line)!, true);
+      expect(paper.svg, line).not.toMatch(/<style|@media/);
+      expect(paper.svg, line).toBe(screen.svg.replace(/<style>[\s\S]*?<\/style>/, ""));
+      expect(paper.alt).toBe(screen.alt);
+    }
+    // A worksheet's draw block is drawn for paper.
+    const [block] = readMarkdown("```draw\nfraction-bars 3/4\n```");
+    expect(block!.kind === "drawing" && block!.drawing.svg).not.toContain("<style");
   });
 });
