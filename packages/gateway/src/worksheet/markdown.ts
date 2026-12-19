@@ -209,8 +209,9 @@ export function readMarkdown(text: string, draw: DrawMath = () => null): Block[]
       blocks.push({ kind: "code", text: fenced.replace(/\n$/, "") });
       continue;
     }
-    // A drawing made by code (LR4), from a name and numbers; a block with none is left out. (At most 4 a text, as on screen.)
-    const more = drawingsIn(fenced, DRAWINGS_MAX - drawings);
+    // A drawing made by code (LR4), from a name and numbers, drawn for paper; a block with none is left out. (At most 4
+    // a text, as on screen.)
+    const more = drawingsIn(fenced, DRAWINGS_MAX - drawings, true);
     drawings += more.length;
     for (const drawing of more) blocks.push({ kind: "drawing", drawing });
   }
