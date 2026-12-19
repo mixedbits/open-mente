@@ -53,8 +53,8 @@ function componentize(args) {
 /**
  * Parts of SymPy no check reaches: neither `import sympy`, the checks nor what they call imports them (seen by
  * recording the modules loaded while the gateway's tests and a sweep of checks ran in the checker). Whole packages are
- * named, so what a newer SymPy adds is kept unless listed. Kept on purpose: `sympy.physics.units` (science checks)
- * and `sympy.stats` (statistics, PS1). A check that reaches a part left out fails with ModuleNotFoundError.
+ * named, so what a newer SymPy adds is kept unless listed. Kept on purpose: `sympy.physics.units` (science checks),
+ * `sympy.stats` (statistics, PS1) and `sympy.vector` (multivariable calculus). A check that reaches a part left out fails with ModuleNotFoundError.
  */
 const SYMPY_LEFT_OUT = [
   "sympy/categories",
@@ -77,6 +77,10 @@ const SYMPY_LEFT_OUT = [
   "sympy/physics/mechanics",
   "sympy/physics/optics",
   "sympy/physics/quantum",
+  // Modules of sympy.physics that import sympy.physics.quantum: they go with it.
+  "sympy/physics/paulialgebra.py",
+  "sympy/physics/pring.py",
+  "sympy/physics/qho_1d.py",
   "sympy/physics/vector",
   // Compiling generated C or Fortran, and MathML style sheets.
   "sympy/utilities/_compilation",
@@ -84,9 +88,9 @@ const SYMPY_LEFT_OUT = [
 ];
 
 /**
- * Parts of the standard library of no use in the sandbox, which has no network, no other processes, no terminal and
- * no folder it can write to; none is imported by SymPy or the checks. What a learner's program might use (sqlite3 in
- * memory, xml, unittest, urllib.parse, …) is kept.
+ * Parts of the standard library for what the sandbox doesn't have (the network, mail, other processes, a terminal, a
+ * folder it can write to); none is imported by SymPy or the checks. What a learner's program might use (sqlite3 in
+ * memory, xml, unittest, urllib.parse, http's status codes, …) is kept.
  */
 const STDLIB_LEFT_OUT = [
   "asyncio",
@@ -94,7 +98,6 @@ const STDLIB_LEFT_OUT = [
   "curses",
   "dbm",
   "email",
-  "http",
   "multiprocessing",
   "wsgiref",
   "xmlrpc",
@@ -115,9 +118,16 @@ const STDLIB_LEFT_OUT = [
   "config-3.15-wasm32-wasi",
 ];
 
-/** Removes these files and folders, given relative to root. */
+/**
+ * Removes these files and folders, given relative to root. One that isn't there stops the build: a list gone out of
+ * date (a package renamed, a new Python version) is seen, rather than quietly shipping what it named.
+ */
 function removePaths(root, paths) {
-  for (const path of paths) rmSync(join(root, path), { recursive: true, force: true });
+  for (const path of paths) {
+    const full = join(root, path);
+    if (!existsSync(full)) throw new Error(`${full} is listed to be left out but isn't there: bring the list up to date`);
+    rmSync(full, { recursive: true });
+  }
 }
 
 /** Removes every folder with one of these names under root. */
