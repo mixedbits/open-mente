@@ -1,5 +1,5 @@
 import { assetsOf, checksOf } from "../api/session-context.ts";
-import type { NextStep } from "../state/insight.ts";
+import type { ConceptHistory, NextStep } from "../state/insight.ts";
 import type { Level } from "../state/mastery.ts";
 import type { Goal, MilestoneView, SessionRow, Store } from "../state/store.ts";
 
@@ -36,6 +36,8 @@ export interface ConceptReport {
   practice: number;
   /** Time in its lessons, from each one's start to its end: an estimate (time elsewhere isn't recorded). */
   minutes: number;
+  /** Its score over time and the moments its level changed, up to the pass (GI5). */
+  history: ConceptHistory;
 }
 
 export interface CheckpointReport {
@@ -162,6 +164,7 @@ function conceptReport(store: Store, concept: { id: string; title: string }, pas
     lessons: lessons.length,
     practice,
     minutes: minutesIn(lessons),
+    history: store.conceptHistory(concept.id, passedAt),
   };
 }
 
@@ -226,5 +229,16 @@ export function reportCards(store: Store, goal: Goal): StoredReportCard[] {
      WHERE m.goal_id = ? ORDER BY m.position, r.passed_at DESC`,
     goal.id,
   );
-  return rows.map((r) => ({ milestoneId: r.milestone_id, current: passedAt.get(r.milestone_id) === r.passed_at, card: JSON.parse(r.card) as ReportCard }));
+  return rows.map((r) => ({ milestoneId: r.milestone_id, current: passedAt.get(r.milestone_id) === r.passed_at, card: withHistories(store, r.milestone_id, r.passed_at, JSON.parse(r.card) as ReportCard) }));
+}
+
+/**
+ * A card kept before cards had each concept's history gets it now, up to its pass, and is kept with it. Only work
+ * recorded by the pass is read, so it is the history the card would have had.
+ */
+function withHistories(store: Store, milestoneId: string, passedAt: string, card: ReportCard): ReportCard {
+  if (card.concepts.every((c) => c.history)) return card;
+  const filled: ReportCard = { ...card, concepts: card.concepts.map((c) => ({ ...c, history: c.history ?? store.conceptHistory(c.id, passedAt) })) };
+  store.db.run("UPDATE milestone_reports SET card = ? WHERE milestone_id = ? AND passed_at = ?", JSON.stringify(filled), milestoneId, passedAt);
+  return filled;
 }

@@ -158,9 +158,12 @@ function openCheckSizes(ctx: StoreContext, evidence: readonly LevelEvidence[]): 
   return sizes;
 }
 
-export function conceptHistory(ctx: StoreContext, conceptId: string): ConceptHistory {
-  const evidence = conceptEvidence(ctx, conceptId);
-  const placedAt = ctx.db.get<{ placed_at: string | null }>("SELECT placed_at FROM concepts WHERE id = ?", ctx.store.studiedAs(conceptId))?.placed_at ?? null;
+/** A concept's history (GI5); with `at`, as it stood then, from the work recorded by then (a report card's, GI6). */
+export function conceptHistory(ctx: StoreContext, conceptId: string, at?: string): ConceptHistory {
+  const until = at === undefined ? Infinity : new Date(at).getTime();
+  const evidence = conceptEvidence(ctx, conceptId).filter((e) => new Date(e.ts).getTime() <= until);
+  const placedOn = ctx.db.get<{ placed_at: string | null }>("SELECT placed_at FROM concepts WHERE id = ?", ctx.store.studiedAs(conceptId))?.placed_at ?? null;
+  const placedAt = placedOn && new Date(placedOn).getTime() <= until ? placedOn : null;
   return historyOf(evidence, { checkSizes: checkSizesOf(ctx, evidence), placedAt });
 }
 

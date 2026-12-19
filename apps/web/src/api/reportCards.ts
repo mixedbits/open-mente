@@ -1,5 +1,6 @@
 import { call, send } from "./http.ts";
 import type { NextStep } from "./goals.ts";
+import type { ConceptHistory } from "./practice.ts";
 
 // ---------- a milestone's report card (GI6) ----------
 
@@ -21,6 +22,8 @@ export interface ConceptReport {
   practice: number;
   /** Time in its lessons, an estimate. */
   minutes: number;
+  /** Its score over time and the moments its level changed, up to the pass (GI5). */
+  history: ConceptHistory;
 }
 
 export interface ReportCard {

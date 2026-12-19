@@ -16,6 +16,7 @@ const concept = (more: Partial<ConceptReport>): ConceptReport => ({
   lessons: 1,
   practice: 4,
   minutes: 25,
+  history: { points: [], changes: [] },
   ...more,
 });
 const stored = (more: Partial<StoredReportCard["card"]> = {}, current = true): StoredReportCard => ({
@@ -32,14 +33,27 @@ describe("a report card's text on paper (GI6b)", () => {
       concepts: [concept({ mixUpsFixed: ["sign of the limit"], mixUpsOpen: ["one-sided limits"], slips: 2, objectives: [{ text: "o", shown: true }] }), concept({ id: "d", title: "Continuity", level: "mastered", score: 0.95 })],
     });
     const blocks = printBlocks(card);
-    expect(blocks.map((b) => (b.kind === "heading" ? b.text : b.kind))).toEqual(["paragraph", "table", "Missed on the checkpoint", "list", "Mix-ups", "list", "paragraph", "paragraph", "paragraph", "Keep practising", "list"]);
+    expect(blocks.map((b) => (b.kind === "heading" ? b.text : b.kind))).toEqual(["paragraph", "paragraph", "table", "Missed on the checkpoint", "list", "Mix-ups", "list", "paragraph", "paragraph", "paragraph", "Keep practising", "list"]);
     expect(blocks[0]).toMatchObject({ kind: "paragraph", text: expect.stringMatching(/checkpoint at 83%/) });
-    expect(blocks[1]).toEqual({ kind: "table", head: ["Concept", "Level", "Score", "Objectives"], rows: [["Limits", "Proficient", "84%", "1 of 1 objective shown"], ["Continuity", "Mastered", "95%", "—"]] });
-    expect(blocks[3]).toEqual({ kind: "list", items: ["Evaluate $\\lim_{x\\to 0} x$. (Limits)"] });
-    expect(blocks[5]).toEqual({ kind: "list", items: ["Fixed: sign of the limit (Limits)", "Still open: one-sided limits (Limits)"] });
-    expect(blocks[6]).toMatchObject({ muted: true, text: expect.stringMatching(/^2 slips/) });
+    expect(blocks[1]).toMatchObject({ kind: "paragraph", muted: true, text: expect.stringMatching(/^Level is what you've earned/) });
+    expect(blocks[2]).toEqual({
+      kind: "table",
+      head: ["Concept", "Level", "Recent answers", "Objectives"],
+      rows: [
+        ["Limits", "Proficient. Not mastered yet: that takes practice, then good answers two or more days later", "84%", "1 of 1 objective shown"],
+        ["Continuity", "Mastered. Practised, then answered well again two or more days later", "95%", "—"],
+      ],
+    });
+    expect(blocks[4]).toEqual({ kind: "list", items: ["Evaluate $\\lim_{x\\to 0} x$. (Limits)"] });
+    expect(blocks[6]).toEqual({ kind: "list", items: ["Fixed: sign of the limit (Limits)", "Still open: one-sided limits (Limits)"] });
+    expect(blocks[7]).toMatchObject({ muted: true, text: expect.stringMatching(/^2 slips/) });
     // Only what isn't mastered is left to practise.
     expect(blocks.at(-1)).toMatchObject({ kind: "list", items: [expect.stringMatching(/^\*\*Limits\*\*: /)] });
+  });
+
+  it("has no Objectives column when no lesson named objectives", () => {
+    const table = printBlocks(stored()).find((b) => b.kind === "table");
+    expect(table).toMatchObject({ head: ["Concept", "Level", "Recent answers"], rows: [["Limits", expect.any(String), "84%"]] });
   });
 
   it("says a card from before a roadmap change is one, and leaves out what it has nothing for", () => {

@@ -3,17 +3,20 @@ import * as api from "../api.ts";
 import type { ReportCard, StoredReportCard } from "../api.ts";
 import { InlineText } from "../MathText.tsx";
 import { Modal } from "../Modal.tsx";
+import { ConceptHistoryChart } from "../practice/ConceptHistory.tsx";
 import { printBlocks } from "./cardPrint.ts";
-import { EARLIER_CARD, effortText, keepPractising, levelText, mixUps, objectivesText, passedByText, scoreText, slipsText, wentWellText } from "./cardText.ts";
+import { COLUMNS_KEY, EARLIER_CARD, effortText, hasObjectives, keepPractising, levelText, levelWhy, mixUps, objectivesText, passedByText, questionLine, scoreText, slipsText, wentWellText } from "./cardText.ts";
 
 /**
- * A milestone's report card (GI6): how it was passed, each concept as it stood then, the checkpoint's result, mix-ups,
- * the effort, what went well and what to keep practising. Read from what was recorded: no model is called.
+ * A milestone's report card (GI6): how it was passed, each concept as it stood then (its level, why, and its recent
+ * answers), the checkpoint's result, mix-ups, the effort, what went well, what to keep practising, and how each concept
+ * got there (its history, GI5). Read from what was recorded: no model is called.
  */
 export function ReportCardDialog({ slug, stored, onClose }: { slug: string; stored: StoredReportCard; onClose: () => void }) {
   const { card, current } = stored;
   const wentWell = wentWellText(card);
   const practise = keepPractising(card);
+  const objectives = hasObjectives(card);
   return (
     <Modal title={`Report card: ${card.milestoneTitle}`} onClose={onClose}>
       <div className="report-card">
@@ -24,22 +27,26 @@ export function ReportCardDialog({ slug, stored, onClose }: { slug: string; stor
         <p>{passedByText(card)}</p>
         {!current && <p className="hint">{EARLIER_CARD}</p>}
 
+        <p className="hint">{COLUMNS_KEY}</p>
         <table className="md-table report-concepts">
           <thead>
             <tr>
               <th scope="col">Concept</th>
               <th scope="col">Level</th>
-              <th scope="col">Score</th>
-              <th scope="col">Objectives</th>
+              <th scope="col">Recent answers</th>
+              {objectives && <th scope="col">Objectives</th>}
             </tr>
           </thead>
           <tbody>
             {card.concepts.map((c) => (
               <tr key={c.id}>
                 <th scope="row"><InlineText text={c.title} /></th>
-                <td>{levelText(c)}</td>
+                <td>
+                  <strong>{levelText(c)}</strong>
+                  <span className="hint level-why">{levelWhy(c)}</span>
+                </td>
                 <td>{scoreText(c)}</td>
-                <td>{objectivesText(c) ?? "—"}</td>
+                {objectives && <td>{objectivesText(c) ?? "—"}</td>}
               </tr>
             ))}
           </tbody>
@@ -51,7 +58,7 @@ export function ReportCardDialog({ slug, stored, onClose }: { slug: string; stor
             <ul>
               {card.checkpoint.missed.map((m, i) => (
                 <li key={i}>
-                  <InlineText text={m.question} /> <span className="hint">({m.concept})</span>
+                  <InlineText text={questionLine(m.question)} /> <span className="hint">({m.concept})</span>
                 </li>
               ))}
             </ul>
@@ -74,9 +81,27 @@ export function ReportCardDialog({ slug, stored, onClose }: { slug: string; stor
             </ul>
           </section>
         )}
+        <Histories card={card} />
         <PdfActions slug={slug} stored={stored} onClose={onClose} />
       </div>
     </Modal>
+  );
+}
+
+/** How each concept got to its level: its score over time up to the pass, with the moments its level changed (GI5). */
+function Histories({ card }: { card: ReportCard }) {
+  const shown = card.concepts.filter((c) => (c.history?.points.length ?? 0) >= 2);
+  if (!shown.length) return null;
+  return (
+    <section aria-label="How each concept got here">
+      <h3>How each concept got here</h3>
+      {shown.map((c) => (
+        <div key={c.id} className="report-history">
+          <h4><InlineText text={c.title} /></h4>
+          <ConceptHistoryChart history={c.history} />
+        </div>
+      ))}
+    </section>
   );
 }
 
