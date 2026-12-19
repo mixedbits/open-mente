@@ -5,18 +5,25 @@ import { InlineText } from "../MathText.tsx";
 import { Modal } from "../Modal.tsx";
 import { ConceptHistoryChart } from "../practice/ConceptHistory.tsx";
 import { printBlocks } from "./cardPrint.ts";
-import { COLUMNS_KEY, EARLIER_CARD, effortText, hasObjectives, keepPractising, levelText, levelWhy, mixUps, objectivesText, passedByText, questionLine, scoreText, slipsText, wentWellText } from "./cardText.ts";
+import { EARLIER_CARD, effortText, hasObjectives, mixUps, objectivesText, passedByText, questionLine, slipsText } from "./cardText.ts";
+import { CARD_RATING_MEANS, cardCounts, cardRating, directionOf, directionText, dotsOf, nextText, RATING_NAME, ratingOf, slipping, slipText } from "./rating.ts";
 
 /**
- * A milestone's report card (GI6): how it was passed, each concept as it stood then (its level, why, and its recent
- * answers), the checkpoint's result, mix-ups, the effort, what went well, what to keep practising, and how each concept
- * got there (its history, GI5). Read from what was recorded: no model is called.
+ * A milestone's report card (GI6): its rating in a word, a warning for what was slipping, each concept's rating, the
+ * way its score was heading and what moves it up next (GI6f); then the checkpoint's missed questions, mix-ups, the
+ * effort and how each concept got there (its history, GI5). Read from what was recorded: no model is called.
+ * `review`: from the roadmap, which concepts can be practised there and how to open one's practice.
  */
-export function ReportCardDialog({ slug, stored, onClose }: { slug: string; stored: StoredReportCard; onClose: () => void }) {
+export interface Review {
+  can: (conceptId: string) => boolean;
+  open: (conceptId: string) => void;
+}
+
+export function ReportCardDialog({ slug, stored, onClose, review }: { slug: string; stored: StoredReportCard; onClose: () => void; review?: Review }) {
   const { card, current } = stored;
-  const wentWell = wentWellText(card);
-  const practise = keepPractising(card);
   const objectives = hasObjectives(card);
+  const rating = cardRating(card);
+  const slipped = card.concepts.filter(slipping);
   return (
     <Modal title={`Report card: ${card.milestoneTitle}`} onClose={onClose}>
       <div className="report-card">
@@ -24,33 +31,56 @@ export function ReportCardDialog({ slug, stored, onClose }: { slug: string; stor
           {card.learnerName ? `${card.learnerName} · ` : ""}
           {card.goalStatement}
         </p>
-        <p>{passedByText(card)}</p>
+        <div className={`card-rating ${rating.toLowerCase()}`}>
+          <strong className="card-rating-word">{rating}</strong>
+          <span>{CARD_RATING_MEANS[rating]}</span>
+          <span className="hint card-counts">{cardCounts(card)}</span>
+        </div>
+        <p className="hint">{passedByText(card)}</p>
         {!current && <p className="hint">{EARLIER_CARD}</p>}
 
-        <p className="hint">{COLUMNS_KEY}</p>
+        {slipped.length > 0 && (
+          <div className="slip-warning" role="note" aria-label="Slipping">
+            {slipped.map((c) => (
+              <p key={c.id}>
+                <strong>⚠ <InlineText text={c.title} /> is slipping:</strong> {slipText(c, card.passedAt)}
+                {current && review?.can(c.id) && (
+                  <>
+                    {" "}
+                    <button type="button" className="link" onClick={() => review.open(c.id)}>Review it now</button>
+                  </>
+                )}
+              </p>
+            ))}
+          </div>
+        )}
+
         <table className="md-table report-concepts">
           <thead>
             <tr>
               <th scope="col">Concept</th>
-              <th scope="col">Level</th>
-              <th scope="col">Recent answers</th>
+              <th scope="col">Rating</th>
+              <th scope="col">Direction</th>
+              <th scope="col">Next</th>
               {objectives && <th scope="col">Objectives</th>}
             </tr>
           </thead>
           <tbody>
             {card.concepts.map((c) => (
-              <tr key={c.id}>
+              <tr key={c.id} className={slipping(c) ? "slipping" : undefined}>
                 <th scope="row"><InlineText text={c.title} /></th>
-                <td>
-                  <strong>{levelText(c)}</strong>
-                  <span className="hint level-why">{levelWhy(c)}</span>
+                <td className="rating">
+                  <span className={`dots ${ratingOf(c)}`} aria-hidden="true">{dotsOf(c)}</span> {RATING_NAME[ratingOf(c)]}
+                  {slipping(c) && <span className="slip-tag">slipping</span>}
                 </td>
-                <td>{scoreText(c)}</td>
+                <td className={`direction ${directionOf(c, card.passedAt)?.way ?? ""}`}>{directionText(c, card.passedAt)}</td>
+                <td>{nextText(c, card.passedAt)}</td>
                 {objectives && <td>{objectivesText(c) ?? "—"}</td>}
               </tr>
             ))}
           </tbody>
         </table>
+        <p className="hint">●●● Mastered · ●●○ Proficient · ●○○ Learning. Direction: your score at the pass against a week or five rounds of work earlier.</p>
 
         {card.checkpoint && card.checkpoint.missed.length > 0 && (
           <section aria-label="Missed on the checkpoint">
@@ -68,19 +98,6 @@ export function ReportCardDialog({ slug, stored, onClose }: { slug: string; stor
         <MixUps card={card} />
 
         <p><strong>Effort:</strong> {effortText(card)}.</p>
-        {wentWell && <p><strong>Went well:</strong> <InlineText text={wentWell} /></p>}
-        {practise.length > 0 && (
-          <section aria-label="Keep practising">
-            <h3>Keep practising</h3>
-            <ul>
-              {practise.map((p) => (
-                <li key={p.title}>
-                  <strong><InlineText text={p.title} /></strong>: {p.text}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
         <Histories card={card} />
         <PdfActions slug={slug} stored={stored} onClose={onClose} />
       </div>
