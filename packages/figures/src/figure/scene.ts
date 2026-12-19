@@ -284,17 +284,57 @@ export function chooseAnchor(
  * The box that holds everything a scene draws, in the figure's own units. The drawing is framed to this, so a spec
  * need not know how far a tree's branches reach or leave room around what it draws.
  */
-export function sceneExtent(scene: Scene, eachPart?: (index: number, box: Box) => void): Box | undefined {
+/** Where a step leaves a body: an offset in the figure's units, a turn in degrees and a size, about its middle. */
+export type BodyPose = { dx: number; dy: number; rot: number; scale: number };
+
+/** The box that holds a body's points in every pose a step puts it in. */
+function posedBox(points: readonly Pt[], pivot: Pt, poses: readonly BodyPose[]): Box | undefined {
+  if (points.length === 0) return undefined;
+  const turns = poses.some((pose) => pose.rot !== 0);
+  let reach = 0;
+  for (const point of points) reach = Math.max(reach, Math.hypot(point.x - pivot.x, point.y - pivot.y));
+  const corners: Pt[] = [];
+  for (const pose of poses) {
+    if (turns) {
+      // On the way from one turn to the next it sweeps a circle about its middle: the box of that circle will do.
+      const r = reach * Math.max(1, pose.scale);
+      corners.push({ x: pivot.x + pose.dx - r, y: pivot.y + pose.dy - r }, { x: pivot.x + pose.dx + r, y: pivot.y + pose.dy + r });
+      continue;
+    }
+    for (const point of points) {
+      corners.push({ x: pivot.x + pose.dx + (point.x - pivot.x) * pose.scale, y: pivot.y + pose.dy + (point.y - pivot.y) * pose.scale });
+    }
+  }
+  return boundsOf(corners);
+}
+
+/**
+ * The box that holds everything drawn in a scene. `poses` are the places steps move bodies to, by the index of the
+ * body's first part: a part that swings out of the drawing as it stands is framed in too.
+ */
+export function sceneExtent(scene: Scene, eachPart?: (index: number, box: Box) => void, poses?: ReadonlyMap<number, readonly BodyPose[]>): Box | undefined {
   let extent: Box | undefined;
   const include = (box: Box): void => {
     extent = extent ? unionBox(extent, box) : box;
   };
   // Copies scattered inside a part lie within it, so they add nothing to the extent and are not placed here.
-  buildParts(scene, { scale: 1, dx: 0, dy: 0 }, false).forEach((part, index) => {
+  const built = buildParts(scene, { scale: 1, dx: 0, dy: 0 }, false);
+  built.forEach((part, index) => {
     if (part.filled.length === 0) return;
     include(part.box);
     eachPart?.(index, part.box);
   });
+  for (const [root, list] of poses ?? []) {
+    const body = built[root];
+    if (body === undefined) continue;
+    const pivot = { x: body.box.x + body.box.w / 2, y: body.box.y + body.box.h / 2 };
+    built.forEach((part, index) => {
+      // What is clipped inside another part shows only there, wherever it is moved to.
+      if ((part.part.fuse ?? index) !== root || part.part.inside !== undefined) return;
+      const box = posedBox(part.filled.flat(), pivot, list);
+      if (box !== undefined) include(box);
+    });
+  }
   for (const flow of scene.flows) {
     const arrow = buildFlow(flow.points, flow.width);
     if (arrow) include(boundsOf(arrow.polygon));

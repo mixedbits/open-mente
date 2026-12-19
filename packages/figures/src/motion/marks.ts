@@ -40,6 +40,19 @@ export interface MarkInfo {
    * `lift` is how far the part's drawing sits below where its own coordinates say, which the leader's do not.
    */
   leader?: { from: Pt; to: Pt; lift: number };
+  /**
+   * A rod kept on two places. Each end is where it is drawn and, when it is on a part, that part's key: the rod
+   * goes where that part goes. This key is the rod's outer group, which carries it and turns it about its first
+   * end; `inner` is the group inside that is stretched along the rod to reach the second.
+   */
+  link?: { from: LinkPoint; to: LinkPoint; inner: string };
+}
+
+export interface LinkPoint {
+  at: Pt;
+  on?: string;
+  /** When the part it is on is clipped inside another: that one's key, whose pose it takes as well. */
+  within?: string;
 }
 
 export interface LineMark {
@@ -122,6 +135,7 @@ export interface MarkOptions {
   origin?: Pt;
   carrier?: string;
   leader?: { from: Pt; to: Pt; lift: number };
+  link?: { from: LinkPoint; to: LinkPoint; inner: string };
 }
 
 /** `svg` as the thing `key` names. The same key may be given to several pieces drawn apart. */

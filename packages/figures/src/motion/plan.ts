@@ -1,5 +1,5 @@
 import { MATERIAL_NAMES, type MaterialName } from "../figure/materials.ts";
-import type { Figure, Part, Scene } from "../figure/types.ts";
+import type { Figure, LinkEnd, Part, Scene } from "../figure/types.ts";
 import { LIMITS } from "../limits.ts";
 import { quoted, type Report } from "../report.ts";
 import type { ChartSpec, FigureSpec, GraphSpec, SequenceSpec } from "../spec.ts";
@@ -371,12 +371,18 @@ function isSingleBody(parts: readonly Part[], index: number): boolean {
   return !parts.some((part) => part.fuse === index);
 }
 
+function shiftedEnd(end: LinkEnd, at: number): LinkEnd {
+  if (end.part === undefined || end.part <= at) return end;
+  return { ...end, part: end.part + 1 };
+}
+
 /** Moves every reference to a part after `at` one place on, for a part put in just after it. */
 function shiftReferences(parts: Part[], at: number): void {
   for (const part of parts) {
     if (part.inside !== undefined && part.inside > at) part.inside += 1;
     if (part.fuse !== undefined && part.fuse > at) part.fuse += 1;
     if (part.repeat?.mode === "inside" && part.repeat.target > at) part.repeat = { ...part.repeat, target: part.repeat.target + 1 };
+    if (part.link !== undefined) part.link = { from: shiftedEnd(part.link.from, at), to: shiftedEnd(part.link.to, at) };
   }
 }
 
@@ -611,6 +617,10 @@ export function planMotion(spec: FigureSpec, motion: MotionDraft | undefined, ou
       if (target === undefined) return undefined;
       if (target.part === undefined) {
         out.warn(`steps[${k}].${verb}`, PARTS_ONLY);
+        return undefined;
+      }
+      if (scene?.parts[target.part]?.link !== undefined) {
+        out.warn(`steps[${k}].${verb}`, `"${quoted(ref)}" is a link: it goes where its ends go; ignored`);
         return undefined;
       }
       const pose = step.pose.get(target.key) ?? { ...(poses.get(target.key) ?? { way: [{ x: 0, y: 0 }], rot: 0, scale: 1 }) };

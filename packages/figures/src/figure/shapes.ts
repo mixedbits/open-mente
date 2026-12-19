@@ -146,6 +146,43 @@ function capsulePath(a: Pt, b: Pt, radius: number): string {
   );
 }
 
+/** How thick a spring's wire is drawn, for a spring so many pixels across. */
+function wireOf(width: number): number {
+  return Math.max(1.6, Math.min(4, width * 0.16));
+}
+
+/**
+ * A spring between two points: a zigzag of `coils` turns with a short straight lead at each end, as the outline of
+ * its wire. Stretched along its length it still reads as a spring, which is what a link does to it.
+ */
+function springGeometry(a: Pt, b: Pt, width: number, coils: number): Geometry {
+  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const along = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+  const across = { x: -along.y, y: along.x };
+  const lead = Math.min(length * 0.12, width);
+  const at = (run: number, side: number): Pt => ({ x: a.x + along.x * run + across.x * side, y: a.y + along.y * run + across.y * side });
+  const spine: Pt[] = [a, at(lead, 0)];
+  const pitch = (length - 2 * lead) / (coils * 2);
+  for (let k = 0; k < coils * 2; k++) {
+    const side = k % 2 === 0 ? width / 2 : -width / 2;
+    spine.push(at(lead + (k + 0.5) * pitch, side));
+  }
+  spine.push(at(length - lead, 0), b);
+  const half = wireOf(width) / 2;
+  const left: Pt[] = [];
+  const right: Pt[] = [];
+  spine.forEach((point, k) => {
+    const before = spine[Math.max(0, k - 1)]!;
+    const after = spine[Math.min(spine.length - 1, k + 1)]!;
+    const angle = Math.atan2(after.y - before.y, after.x - before.x);
+    const normal = { x: -Math.sin(angle), y: Math.cos(angle) };
+    left.push({ x: point.x + normal.x * half, y: point.y + normal.y * half });
+    right.push({ x: point.x - normal.x * half, y: point.y - normal.y * half });
+  });
+  const outline = [...left, ...right.reverse()];
+  return area(polygonToPath(outline), [outline], [at(length / 2, 0)]);
+}
+
 function subpathGeometry(subpaths: readonly Subpath[], map: (p: Pt) => Pt): Geometry {
   let d = "";
   const polygons: Pt[][] = [];
@@ -301,6 +338,7 @@ export function buildGeometry(shape: Shape, placement: Placement): Geometry {
       const a = map(shape.a);
       const b = map(shape.b);
       const width = shape.width * scale;
+      if (shape.coils !== undefined) return springGeometry(a, b, width, shape.coils);
       const spine = resample([a, b], 2);
       return area(capsulePath(a, b, width / 2), [ribbon(spine, () => width, true)]);
     }

@@ -196,7 +196,7 @@ describe("whether a result is worth another round", () => {
 
   it("is when something asked for is missing, cut or hidden, or the text is too small", () => {
     const leftOut = onCard({ type: "figure", parts: [disc(), { material: "rock" }] });
-    expect(leftOut.mustFix).toEqual(["parts[1]: needs exactly one shape (blob, poly, path, ellipse, rect, capsule, ring, sector, band, tube, tree); left out"]);
+    expect(leftOut.mustFix).toEqual(["parts[1]: needs exactly one shape (blob, poly, path, ellipse, rect, capsule, ring, sector, band, tube, tree, link); left out"]);
     const cut = onCard({ type: "flow", nodes: [{ id: "a", label: "word ".repeat(16) }], edges: [] });
     expect(cut.mustFix).toEqual(['node "a": its label is too long for the node and was cut; shorten it']);
     const hidden = onCard({ type: "figure", parts: [disc({ label: "Buried" }), { rect: [20, 10, 60, 60], material: "water" }] });

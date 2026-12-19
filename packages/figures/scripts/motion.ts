@@ -3,7 +3,7 @@
  * package: it needs the Chromium that Playwright installed and, for the films, ffmpeg.
  *
  *   node scripts/motion.ts gallery [dir]   one page that mounts every example
- *   node scripts/motion.ts frames [dir]    for each example: frames across its timeline, its steps as panels, a film
+ *   node scripts/motion.ts frames [dir] [name]   for each example (or those named so): frames across its timeline, its steps as panels, a film
  *   node scripts/motion.ts fps             plays each example in real time and counts the frames the browser made
  *   node scripts/motion.ts bench           drawing time and size, with steps and without
  */
@@ -25,9 +25,12 @@ interface Example {
   text: string;
 }
 
+/** Only the examples whose name has this in it, when the command line gives a third word. */
+const ONLY = process.argv[4] ?? "";
+
 function examples(): Example[] {
   return readdirSync(EXAMPLES)
-    .filter((name) => name.endsWith(".json"))
+    .filter((name) => name.endsWith(".json") && name.includes(ONLY))
     .sort()
     .map((name) => ({ name: name.replace(/\.json$/, ""), text: readFileSync(EXAMPLES + name, "utf8") }));
 }

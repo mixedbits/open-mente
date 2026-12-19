@@ -18,13 +18,13 @@ Every type takes \`title\`, \`subtitle\` and \`caption\`. Labels are plain text,
  "edges":[{"from":"lb","to":"api","label":"HTTPS"},{"from":"api","to":"db","style":"async"}]}
 \`\`\`
 
-- \`nodes\`: \`id\`, \`label\`, optional \`detail\` (a second line), \`kind\`, \`group\`.
+- \`nodes\`: \`id\`, \`label\`, \`detail\` (a second line), \`kind\`, \`group\`.
 - Architecture \`kind\`: user, client, mobile, cdn, loadbalancer, gateway, service, api, function, worker, queue, cache,
   database, storage, search, auth, external, monitor, mail, scheduler, model, file.
 - Flow \`kind\`: start, end, decision, io; default is a step.
-- State: an edge from \`"*"\` marks the initial state, one to \`"*"\` a final one; one from a state to itself is a loop.
-- \`groups\`: \`id\`, \`label\`, optional \`parent\`. An edge may name a group.
-- \`edges\`: \`from\`, \`to\`, optional \`label\`, \`style\` (\`async\`, \`data\`), \`arrows\` (\`both\`, \`none\`).
+- State: an edge from \`"*"\` marks the initial state, one to \`"*"\` a final one; from a state to itself, a loop.
+- \`groups\`: \`id\`, \`label\`, \`parent\`. An edge may name a group.
+- \`edges\`: \`from\`, \`to\`, \`label\`, \`style\` (\`async\`, \`data\`), \`arrows\` (\`both\`, \`none\`).
 - Leave \`direction\` (\`right\`, \`down\`) out unless it matters.
 
 ## \`sequence\`
@@ -39,7 +39,7 @@ Message \`kind\`: \`sync\` (default), \`reply\` (dashed, ends the call), \`async
 
 ## Charts: \`bar\`, \`line\`, \`area\`, \`scatter\`, \`pie\`, \`donut\`, \`histogram\`, \`plot\`
 
-All take \`source\`, \`xLabel\`, \`yLabel\`, \`unit\` (\`"%"\`, \`"$"\`, \`"ms"\`). At most 6 series.
+All take \`source\`, \`xLabel\`, \`yLabel\`, \`unit\` (\`"%"\`, \`"$"\`). At most 6 series.
 
 \`\`\`json
 {"type":"bar","unit":"$","x":["Q1","Q2"],"stacked":false,
@@ -49,13 +49,13 @@ All take \`source\`, \`xLabel\`, \`yLabel\`, \`unit\` (\`"%"\`, \`"$"\`, \`"ms"\
 - \`bar\`, \`line\`, \`area\`: \`x\` (names, or numbers for line/area) and \`series[].values\`, one per x. \`null\` leaves a gap.
 - \`scatter\`: \`series[].points\` as \`[x, y]\`; \`"trend": true\` adds a fitted line.
 - \`pie\`, \`donut\`: \`"slices":[{"label":"A","value":3}]\`.
-- \`histogram\`: \`"values":[…]\`, optional \`bins\`.
-- \`plot\`: \`"functions":[{"label":"sin x","expr":"sin(x)"}]\`, \`"domain":[-6,6]\`, optional \`"range"\`. Use \`x\`, \`pi\`,
+- \`histogram\`: \`"values":[…]\`, \`bins\`.
+- \`plot\`: \`"functions":[{"label":"sin x","expr":"sin(x)"}]\`, \`"domain":[-6,6]\`, \`"range"\`. Use \`x\`, \`pi\`,
   \`e\`, \`+ - * / ^\`, sin, cos, tan, exp, ln, log, sqrt, abs.
 
 ## Illustrations: \`figure\`
 
-A picture of a thing. Give its parts and roughly where: x runs 0–100 left to right, y down in the same unit. Later
+A picture of a thing: its parts and roughly where. x runs 0–100 left to right, y down in the same unit. Later
 parts cover earlier ones.
 
 \`\`\`json
@@ -68,16 +68,18 @@ parts cover earlier ones.
 "flows":[{"path":[[30,34],[34,50],[44,56]],"color":["blue","red"],"label":"Water sinks"}]}
 \`\`\`
 
-**Part:** one shape and a \`material\`; optional \`id\`, \`label\`, \`note\` (under the label), \`in\` (id of the part it is clipped
-inside), \`fuse\` (id of the part it joins as one body), \`cut: true\` (a sectioned face), \`repeat\`.
+**Part:** one shape and a \`material\`; optional \`id\`, \`label\`, \`note\` (under the label), \`in\` (id it is clipped inside),
+\`fuse\` (id it joins as one body), \`cut: true\` (a sectioned face), \`repeat\`.
 
-- \`"blob": [[x,y],…]\` smooth outline, 3–64 points; \`"poly"\` the same, straight-edged
+- \`"blob": [[x,y],…]\` smooth outline; \`"poly"\` straight-edged
 - \`"path": "M… C… Z"\` (M L H V C Q Z)
 - \`"ellipse": [cx,cy,rx,ry]\` (no \`ry\`: a circle) with \`"rot": degrees\`; \`"rect": [x,y,w,h]\` with \`"r": radius\`
 - \`"capsule": [x1,y1,x2,y2]\` with \`width\`; \`"ring": [cx,cy,outer,inner]\`
 - \`"sector": [cx,cy,r,fromDeg,toDeg]\` with \`inner\` (0° is right, 90° up)
 - \`"band": [topPoints, bottomPoints]\` between two curves
 - \`"tube": [[x,y],…]\` with \`width\` (or \`[start,end]\` to taper)
+- \`"link": [a,b]\` with \`width\`: a rod kept on both ends as steps move them. An end: \`"id"\`, \`"id.left"\` (right, top,
+  bottom) or \`[x,y]\`. \`"coils": n\`: a spring. Move both ends to agree, or it stretches.
 - \`"tree": [x,y]\` with \`angle\`, \`length\`, \`depth\` (1–5), \`spread\`, \`width\`: branches
 
 A shape's array holds numbers only; \`rot\`, \`r\`, \`width\`, \`inner\` are keys beside it: \`{"ellipse":[40,30,6,3],"rot":30}\`.
@@ -96,8 +98,8 @@ grey, dark, white.
 **Panels:** \`"panels": [{"title", "note", "parts", "flows"}, …]\` draws stages as (a), (b), …; the figure's
 own \`parts\` appear in each. \`"labels": "left"\` or \`"right"\` keeps labels to one side.
 
-Label what matters (6–12). Big forms first, details after. Maps are not a strength: draw a route as land and
-sea blobs with a flow.
+Label what matters (6–12). Big forms first. Maps are not a strength: a route is land and sea blobs with a
+flow.
 
 ## 3D: \`solid\`
 
@@ -119,8 +121,8 @@ z is up.
 
 ## Steps (any type)
 
-\`"steps":[{"caption":"Cache hit","run":["api>cache","cache>api"]}]\` plays a figure in steps (20 at most), timed by
-the engine. A step names ids: \`show\` (hidden until then), \`hide\`, \`focus\` (the rest dims), \`run\` (travels an edge,
+\`"steps":[{"caption":"Cache hit","run":["api>cache","cache>api"]}]\` plays a figure in steps (20 at most). A step names
+ids: \`show\` (hidden until then), \`hide\`, \`focus\` (the rest dims), \`run\` (travels an edge,
 message, flow or vector). An edge is \`"from>to"\`, a message its number, a series its name. Parts and solids also
 \`"move":{"id":[dx,dy]}\` (from where drawn; a solid [dx,dy,dz]), \`"turn":{"id":degrees}\`, \`"grow":{"id":factor}\`;
 parts \`"set":{"id":"material"}\`; in 3D \`"view":"top"\` turns the camera. \`"animate":true\` alone reveals it in

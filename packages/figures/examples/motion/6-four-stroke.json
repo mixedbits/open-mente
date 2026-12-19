@@ -30,7 +30,8 @@
     2.6
    ],
    "material": "dark",
-   "fuse": "crank"
+   "fuse": "crank",
+   "id": "pin"
   },
   {
    "tube": [
@@ -104,7 +105,8 @@
    ],
    "material": "grey",
    "shade": "flat",
-   "in": "gas"
+   "in": "gas",
+   "fuse": "piston"
   },
   {
    "id": "piston",
@@ -121,11 +123,9 @@
   },
   {
    "id": "rod",
-   "capsule": [
-    50,
-    33,
-    50,
-    74
+   "link": [
+    "piston",
+    "pin"
    ],
    "width": 3.4,
    "material": "steel",
@@ -232,14 +232,6 @@
      0,
      24
     ],
-    "below": [
-     0,
-     24
-    ],
-    "rod": [
-     0,
-     24
-    ],
     "iv": [
      0,
      3.5
@@ -262,14 +254,6 @@
    ],
    "move": {
     "piston": [
-     0,
-     0
-    ],
-    "below": [
-     0,
-     0
-    ],
-    "rod": [
      0,
      0
     ],
@@ -297,14 +281,6 @@
     "piston": [
      0,
      24
-    ],
-    "below": [
-     0,
-     24
-    ],
-    "rod": [
-     0,
-     24
     ]
    },
    "turn": {
@@ -321,14 +297,6 @@
    },
    "move": {
     "piston": [
-     0,
-     0
-    ],
-    "below": [
-     0,
-     0
-    ],
-    "rod": [
      0,
      0
     ],

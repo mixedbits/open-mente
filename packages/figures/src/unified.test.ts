@@ -195,7 +195,7 @@ describe("lenient reading, the same for every kind", () => {
     ]);
     const figure = drawn({ type: "figure", parts: [disc(), { hexagon: [1, 2, 3] }, { rect: [0, 0, "wide", 5] }] });
     expect(figure.warnings).toEqual([
-      "parts[1]: needs exactly one shape (blob, poly, path, ellipse, rect, capsule, ring, sector, band, tube, tree); left out",
+      "parts[1]: needs exactly one shape (blob, poly, path, ellipse, rect, capsule, ring, sector, band, tube, tree, link); left out",
       "parts[2].rect[2]: must be a number",
       "parts[2]: left out: its shape could not be read",
     ]);

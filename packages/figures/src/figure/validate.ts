@@ -9,15 +9,16 @@
  */
 import { LIMITS } from "../limits.ts";
 import { type Bag, isBag, textOf, titlesOf, wordOf } from "../read.ts";
-import { quoted, type Report } from "../report.ts";
+import { quoted, Report } from "../report.ts";
 import type { Pt } from "../svg.ts";
 import { FLOW_NAMES, type FlowName } from "../theme.ts";
 import { MATERIAL_NAMES, SHADE_NAMES, TEXTURE_NAMES } from "./materials.ts";
 import type { MaterialName, ShadeName, TextureName } from "./materials.ts";
 import { parsePathData } from "./pathdata.ts";
-import type { Figure, Flow, LabelSides, Part, Repeat, Scene, Shape } from "./types.ts";
+import { buildGeometry } from "./shapes.ts";
+import type { Figure, Flow, LabelSides, LinkEnd, Part, Repeat, Scene, Shape } from "./types.ts";
 
-const SHAPE_KEYS = ["blob", "poly", "path", "ellipse", "rect", "capsule", "ring", "sector", "band", "tube", "tree"] as const;
+const SHAPE_KEYS = ["blob", "poly", "path", "ellipse", "rect", "capsule", "ring", "sector", "band", "tube", "tree", "link"] as const;
 type ShapeKey = (typeof SHAPE_KEYS)[number];
 
 /** Other words a spec may use for a shape. */
@@ -36,6 +37,7 @@ const SHAPE_OPTIONS: Record<ShapeKey, readonly string[]> = {
   band: [],
   tube: ["width"],
   tree: ["angle", "length", "depth", "spread", "width", "seed"],
+  link: ["width", "coils"],
 };
 
 const PART_KEYS = ["id", "material", "label", "note", "in", "fuse", "cut", "shade", "texture", "repeat", "anchor"];
@@ -199,9 +201,57 @@ function readTubeWidth(value: unknown, where: string, out: Report): [number, num
   return [width, width];
 }
 
+const LINK_SIDES = ["left", "right", "top", "bottom"] as const;
+type LinkSide = (typeof LINK_SIDES)[number];
+
+/** An end of a link as the spec wrote it: the id of a part (its middle, or the middle of one side), or a point. */
+type LinkEndDraft = { id: string; side?: LinkSide } | { at: Pt };
+
+/** `"block.left"` is the middle of the left side of the part "block"; any other text is an id. */
+function readLinkTarget(text: string): { id: string; side?: LinkSide } {
+  const dot = text.lastIndexOf(".");
+  const side = LINK_SIDES.find((name) => name === text.slice(dot + 1));
+  if (dot <= 0 || side === undefined) return { id: text };
+  return { id: text.slice(0, dot), side };
+}
+
+/** Where on a part's box a link's end sits. */
+function linkSpot(box: { x: number; y: number; w: number; h: number }, side: LinkSide | undefined): Pt {
+  const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+  if (side === "left") return { x: box.x, y: middle.y };
+  if (side === "right") return { x: box.x + box.w, y: middle.y };
+  if (side === "top") return { x: middle.x, y: box.y };
+  if (side === "bottom") return { x: middle.x, y: box.y + box.h };
+  return middle;
+}
+
+function readLinkEnds(value: unknown, where: string, out: Report): [LinkEndDraft, LinkEndDraft] | undefined {
+  const ends: LinkEndDraft[] = [];
+  for (const entry of Array.isArray(value) ? value.slice(0, 2) : []) {
+    const id = typeof entry === "string" ? readId(entry) : undefined;
+    if (id !== undefined) {
+      ends.push(readLinkTarget(id));
+      continue;
+    }
+    const at = readPoint(entry, where, out);
+    if (at) ends.push({ at });
+  }
+  if (ends.length === 2) return [ends[0]!, ends[1]!];
+  out.warn(where, 'must be two ends, each the id of a part ("id", or "id.left", .right, .top, .bottom) or a point [x, y]');
+  return undefined;
+}
+
 function readShape(raw: Bag, key: ShapeKey, value: unknown, where: string, out: Report): Shape | undefined {
   const at = `${where}.${key}`;
   switch (key) {
+    case "link": {
+      // A rod whose ends are found once every part is known: until then it lies at the origin.
+      if (!readLinkEnds(value, at, out)) return undefined;
+      const width = readOptionalNumber(raw["width"], 4, 0.2, 60, `${where}.width`, out);
+      const rod: Shape = { kind: "capsule", a: { x: 0, y: 0 }, b: { x: 0, y: 0 }, width };
+      if (raw["coils"] !== undefined) rod.coils = Math.round(readOptionalNumber(raw["coils"], 6, 2, 24, `${where}.coils`, out));
+      return rod;
+    }
     case "blob":
     case "poly": {
       const points = readPoints(value, 3, at, out);
@@ -312,7 +362,7 @@ function readShape(raw: Bag, key: ShapeKey, value: unknown, where: string, out: 
 }
 
 /** A part as read, before the ids it refers to are looked up. */
-type PartDraft = { part: Part; id?: string; inId?: string; fuseId?: string; repeatInId?: string; where: string };
+type PartDraft = { part: Part; id?: string; inId?: string; fuseId?: string; repeatInId?: string; linkEnds?: [LinkEndDraft, LinkEndDraft]; where: string };
 
 /** The id of a part, as the spec wrote it. Ids only join parts to each other; none is ever written into the SVG. */
 function readId(value: unknown): string | undefined {
@@ -393,6 +443,16 @@ function readPart(raw: unknown, where: string, out: Report): PartDraft | undefin
   if (raw["anchor"] !== undefined) part.anchor = readPoint(raw["anchor"], `${where}.anchor`, out);
 
   const draft: PartDraft = { part, where, id: readId(raw["id"]), inId: readId(raw["in"]), fuseId: readId(raw["fuse"]) };
+  if (named.key === "link") {
+    // Read a second time without a report: what is wrong with it has been said.
+    draft.linkEnds = readLinkEnds(named.value, where, new Report());
+    for (const key of ["in", "fuse", "repeat"]) {
+      if (raw[key] !== undefined) out.warn(`${where}.${key}`, "a link is not clipped, fused or repeated; ignored");
+    }
+    draft.inId = undefined;
+    draft.fuseId = undefined;
+    return draft;
+  }
   if (raw["repeat"] === undefined) return draft;
   if (shape.kind === "tree" || shape.kind === "tube") {
     out.warn(`${where}.repeat`, "a tree or a tube can't be repeated; ignored");
@@ -487,7 +547,17 @@ function clipChainProblem(parts: readonly Part[], start: number): string | undef
 }
 
 /** Looks up the ids the drafts refer to and returns the finished parts of one scene. */
-function linkParts(drafts: readonly PartDraft[], out: Report): Part[] {
+function linkParts(given: readonly PartDraft[], out: Report): Part[] {
+  // A link with an end that names nothing, itself or another link has nowhere to go: it is left out before the
+  // parts are numbered, so no other reference is thrown off by it.
+  const shapes = new Set<string>();
+  for (const draft of given) if (draft.id && draft.linkEnds === undefined) shapes.add(draft.id);
+  const drafts = given.filter((draft) => {
+    const lost = (draft.linkEnds ?? []).find((end) => "id" in end && !shapes.has(end.id));
+    if (lost === undefined || !("id" in lost)) return true;
+    out.leftOut(`${draft.where}.link`, `no part to attach to has the id "${quoted(lost.id)}"; left out`);
+    return false;
+  });
   const indexById = new Map<string, number>();
   drafts.forEach((draft, index) => {
     if (!draft.id) return;
@@ -525,6 +595,24 @@ function linkParts(drafts: readonly PartDraft[], out: Report): Part[] {
       // A scattered part belongs to the region it is scattered in: it is clipped to it, and later scatters keep off it.
       part.inside ??= target;
     }
+  });
+
+  // A link's ends: the middle of each part it names, as that part is drawn.
+  drafts.forEach((draft, index) => {
+    if (draft.linkEnds === undefined) return;
+    const ends = draft.linkEnds.map((end, k): LinkEnd | undefined => {
+      if ("at" in end) return { at: end.at };
+      const target = lookUp(end.id, index, `${draft.where}.link[${k}]`);
+      if (target === undefined) return undefined;
+      const box = buildGeometry(parts[target]!.shape, { scale: 1, dx: 0, dy: 0 }).box;
+      return { at: linkSpot(box, end.side), part: target };
+    });
+    const part = parts[index]!;
+    const [from, to] = ends;
+    // An end that names no part leaves a rod of no length, which is not drawn.
+    if (from === undefined || to === undefined || part.shape.kind !== "capsule") return;
+    part.shape = { ...part.shape, a: from.at, b: to.at };
+    part.link = { from, to };
   });
 
   // What is left of a reference that can't be drawn is dropped, one part at a time, so no loop survives.

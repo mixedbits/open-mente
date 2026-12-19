@@ -1,7 +1,7 @@
 import type { Pt } from "../svg.ts";
 import { n } from "../svg.ts";
 import type { Theme } from "../theme.ts";
-import type { MarkInfo, Marks } from "./marks.ts";
+import type { LinkPoint, MarkInfo, Marks } from "./marks.ts";
 import type { Plan, PlanStep, PlanSwap, Pose } from "./plan.ts";
 
 /**
@@ -84,6 +84,8 @@ const DIM = 0.26;
 const RISE = 7;
 /** How many straight pieces a leader's sweep is cut into between two poses of its part, to stay on its spot. */
 const LEADER_PIECES = 4;
+/** How many pieces a link's sweep is cut into across a step: a crank's half turn stays within a pixel of round. */
+const LINK_PIECES = 12;
 
 function clamp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, value));
@@ -112,6 +114,15 @@ interface PoseState {
 
 const HOME: PoseState = { dx: 0, dy: 0, rot: 0, scale: 1 };
 
+/** One part's move in one step: from where it is, through each pose, in `duration` milliseconds. */
+interface Move {
+  key: string;
+  origin: Pt;
+  from: PoseState;
+  states: PoseState[];
+  duration: number;
+}
+
 function mix(a: PoseState, b: PoseState, t: number): PoseState {
   const at = (from: number, to: number): number => from + (to - from) * t;
   return { dx: at(a.dx, b.dx), dy: at(a.dy, b.dy), rot: at(a.rot, b.rot), scale: at(a.scale, b.scale) };
@@ -126,6 +137,17 @@ function posed(point: Pt, origin: Pt, pose: PoseState): Pt {
     x: origin.x + x * Math.cos(angle) - y * Math.sin(angle) + pose.dx,
     y: origin.y + x * Math.sin(angle) + y * Math.cos(angle) + pose.dy,
   };
+}
+
+/** The pose that swings a leader about its label so that its far end, drawn at `leader.to`, lies on `end`. */
+function leaderSwing(leader: { from: Pt; to: Pt }, end: Pt): number[] {
+  const home = Math.atan2(leader.to.y - leader.from.y, leader.to.x - leader.from.x);
+  const reach = Math.hypot(leader.to.x - leader.from.x, leader.to.y - leader.from.y);
+  const angle = Math.atan2(end.y - leader.from.y, end.x - leader.from.x) - home;
+  const stretch = reach < 1 ? 1 : Math.hypot(end.x - leader.from.x, end.y - leader.from.y) / reach;
+  // The turn is kept the short way round, so a leader never swings the long way about its label.
+  const degrees = (((angle * 180) / Math.PI + 540) % 360) - 180;
+  return [0, 0, round(degrees), round3(stretch), round3(stretch)];
 }
 
 function flat(pose: PoseState): number[] {
@@ -145,6 +167,7 @@ class Builder {
   private readonly plan: Plan;
   private readonly followers = new Map<string, MarkInfo[]>();
   private readonly carried = new Map<string, MarkInfo[]>();
+  private readonly links: MarkInfo[] = [];
   private readonly visible = new Set<string>();
   private dimmed = new Set<string>();
   /** The rings and trails of the step before, which go as the next begins. */
@@ -161,6 +184,7 @@ class Builder {
     for (const info of marks.infos.values()) {
       if (info.parent !== undefined) this.push(this.followers, info.parent, info);
       if (info.carrier !== undefined) this.push(this.carried, info.carrier, info);
+      if (info.link !== undefined) this.links.push(info);
     }
     for (const key of marks.order) {
       const info = marks.infos.get(key)!;
@@ -286,26 +310,21 @@ class Builder {
     const middle = { x: origin.x, y: origin.y + leader.lift };
     const reach = Math.hypot(leader.to.x - leader.from.x, leader.to.y - leader.from.y);
     if (reach < 1) return;
-    const home = Math.atan2(leader.to.y - leader.from.y, leader.to.x - leader.from.x);
     const action: Action = [POSE, info.key, start, duration, 0, round(leader.from.x), round(leader.from.y)];
     let before = from;
     for (const state of states) {
       for (let piece = 1; piece <= LEADER_PIECES; piece++) {
-        const end = posed(leader.to, middle, mix(before, state, piece / LEADER_PIECES));
-        const angle = Math.atan2(end.y - leader.from.y, end.x - leader.from.x) - home;
-        const stretch = Math.hypot(end.x - leader.from.x, end.y - leader.from.y) / reach;
-        // The turn is kept the short way round, so a leader never swings the long way about its label.
-        const degrees = (((angle * 180) / Math.PI + 540) % 360) - 180;
-        action.push(0, 0, round(degrees), round3(stretch), round3(stretch));
+        action.push(...leaderSwing(leader, posed(leader.to, middle, mix(before, state, piece / LEADER_PIECES))));
       }
       before = state;
     }
     this.add(action, start + duration);
   }
 
-  private move(key: string, pose: Pose, start: number): void {
+  /** Where a step takes one part, and how long that should last; nothing when it goes nowhere. */
+  private planMove(key: string, pose: Pose): Move | undefined {
     const info = this.marks.infos.get(key);
-    if (info === undefined) return;
+    if (info === undefined) return undefined;
     const origin = info.origin ?? { x: 0, y: 0 };
     const unit = this.marks.unit;
     const from = this.poseOf(key);
@@ -328,14 +347,121 @@ class Builder {
     const turned = (Math.abs(last.rot - from.rot) / 180) * Math.PI * reach;
     const grown = Math.abs(last.scale - from.scale) * reach * 2;
     const distance = travelled + turned + grown;
-    if (distance < 0.05) return;
+    if (distance < 0.05) return undefined;
     const duration = Math.round(clamp(TIME.moveBase + distance * TIME.movePerPixel, TIME.moveBase, TIME.moveMax));
+    return { key, origin, from, states, duration };
+  }
+
+  private playMove(move: Move, start: number): void {
+    const { key, origin, from, states, duration } = move;
     this.poseAction(key, start, duration, origin, states);
     for (const follower of this.carried.get(key) ?? []) {
       if (follower.leader !== undefined) this.leaderAction(follower, start, duration, origin, from, states);
       else this.poseAction(follower.key, start, duration, origin, states);
     }
-    this.poses.set(key, last);
+    this.poses.set(key, states[states.length - 1]!);
+  }
+
+  /**
+   * Parts joined by a link move in the same time, the longest any of them needs: the link is then on both ends
+   * all the way, not only when they have arrived.
+   */
+  private agree(moves: readonly Move[]): void {
+    const byKey = new Map(moves.map((move) => [move.key, move]));
+    // Each pass carries a duration across one more link; a chain is no longer than the links there are.
+    for (let pass = 0; pass < this.links.length; pass++) {
+      for (const info of this.links) {
+        const { from, to } = info.link!;
+        const ends = [from.on, to.on, from.within, to.within].map((key) => (key === undefined ? undefined : byKey.get(key)));
+        const longest = Math.max(0, ...ends.map((move) => move?.duration ?? 0));
+        for (const move of ends) if (move !== undefined) move.duration = longest;
+      }
+    }
+  }
+
+  /** The pose `key` has when `part` of this step's moves has played. */
+  private poseDuring(key: string, moves: ReadonlyMap<string, Move>, part: number): PoseState {
+    const move = moves.get(key);
+    if (move === undefined) return this.poseOf(key);
+    const along = part * move.states.length;
+    const piece = Math.min(move.states.length - 1, Math.floor(along));
+    const before = piece === 0 ? move.from : move.states[piece - 1]!;
+    return mix(before, move.states[piece]!, along - piece);
+  }
+
+  /** Where one end of a link is when `part` of this step's moves has played. */
+  private endAt(end: LinkPoint, moves: ReadonlyMap<string, Move>, part: number): Pt {
+    if (end.on === undefined) return end.at;
+    const origin = this.marks.infos.get(end.on)?.origin ?? end.at;
+    const own = posed(end.at, origin, this.poseDuring(end.on, moves, part));
+    if (end.within === undefined) return own;
+    // A part clipped inside another is drawn inside that one's group: it is moved by both.
+    const holder = this.marks.infos.get(end.within)?.origin ?? end.at;
+    return posed(own, holder, this.poseDuring(end.within, moves, part));
+  }
+
+  /**
+   * Keeps a link on its two ends while either moves: its outer group is carried to the first end and turned to
+   * point at the second, and its inner group is stretched to reach it. Both are cut into short pieces, each exact
+   * at its ends.
+   */
+  private linkAction(info: MarkInfo, moves: ReadonlyMap<string, Move>, start: number): void {
+    const link = info.link;
+    if (link === undefined) return;
+    const moving = [link.from.on, link.to.on, link.from.within, link.to.within].map((key) => (key === undefined ? undefined : moves.get(key)));
+    const duration = Math.max(0, ...moving.map((move) => move?.duration ?? 0));
+    if (duration === 0) return;
+    const home = Math.atan2(link.to.at.y - link.from.at.y, link.to.at.x - link.from.at.x);
+    const length = Math.hypot(link.to.at.x - link.from.at.x, link.to.at.y - link.from.at.y);
+    if (length < 0.5) return;
+    const about = [round(link.from.at.x), round(link.from.at.y)];
+    const carry: Action = [POSE, info.key, start, duration, 0, ...about];
+    const stretch: Action = [POSE, link.inner, start, duration, 0, ...about];
+    // The leader of the rod's label keeps its end on the same spot of the rod.
+    const leaders = (this.carried.get(link.inner) ?? []).filter((follower) => follower.leader !== undefined);
+    const swings = leaders.map((follower): Action => [POSE, follower.key, start, duration, 0, round(follower.leader!.from.x), round(follower.leader!.from.y)]);
+    let turned = this.poseOf(info.key).rot;
+    for (let piece = 1; piece <= LINK_PIECES; piece++) {
+      const from = this.endAt(link.from, moves, piece / LINK_PIECES);
+      const to = this.endAt(link.to, moves, piece / LINK_PIECES);
+      const angle = Math.atan2(to.y - from.y, to.x - from.x);
+      const degrees = ((angle - home) * 180) / Math.PI;
+      // The turn nearest the one before: a rod never swings the long way round between two pieces.
+      turned += ((((degrees - turned) % 360) + 540) % 360) - 180;
+      const reach = Math.hypot(to.x - from.x, to.y - from.y) / length;
+      carry.push(round(from.x - link.from.at.x), round(from.y - link.from.at.y), round(turned), 1, 1);
+      stretch.push(0, 0, 0, round3(Math.max(0.02, reach)), 1);
+      leaders.forEach((follower, k) => {
+        const leader = follower.leader!;
+        // The spot on the rod as so far along it and so far to its side, which is where it is on the moved rod.
+        const spot = { x: leader.to.x - link.from.at.x, y: leader.to.y - leader.lift - link.from.at.y };
+        const along = (spot.x * Math.cos(home) + spot.y * Math.sin(home)) * reach;
+        const aside = -spot.x * Math.sin(home) + spot.y * Math.cos(home);
+        const end = {
+          x: from.x + along * Math.cos(angle) - aside * Math.sin(angle),
+          y: from.y + along * Math.sin(angle) + aside * Math.cos(angle) + leader.lift,
+        };
+        swings[k]!.push(...leaderSwing(leader, end));
+      });
+    }
+    this.add(carry, start + duration);
+    this.add(stretch, start + duration);
+    for (const swing of swings) this.add(swing, start + duration);
+    this.poses.set(info.key, { dx: 0, dy: 0, rot: turned, scale: 1 });
+  }
+
+  /** Every part a step moves, and with them the links that are on any of them. */
+  private moveAll(step: PlanStep, start: number): void {
+    const moves: Move[] = [];
+    for (const [key, pose] of step.pose) {
+      const move = this.planMove(key, pose);
+      if (move !== undefined) moves.push(move);
+    }
+    this.agree(moves);
+    const byKey = new Map(moves.map((move) => [move.key, move]));
+    // The links first: they are worked out from where each part is before this step moves it.
+    for (const info of this.links) this.linkAction(info, byKey, start);
+    for (const move of moves) this.playMove(move, start);
   }
 
   private run(step: PlanStep, start: number): void {
@@ -438,7 +564,7 @@ class Builder {
     if (this.plan.solid) {
       this.stage(step, settle, firstShown);
     } else {
-      for (const [key, pose] of step.pose) this.move(key, pose, settle);
+      this.moveAll(step, settle);
       for (const swap of step.swap) this.swap(swap, settle);
       this.run(step, shown);
     }

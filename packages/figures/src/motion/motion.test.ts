@@ -68,7 +68,7 @@ describe("steps", () => {
   });
 
   it("plays every example: a bounded timeline, a still for each step, and panels", () => {
-    expect(examples.length).toBe(8);
+    expect(examples.length).toBe(10);
     for (const { text } of examples) {
       const result = drawn(text, { maxWidth: 760 });
       const timeline = timelineOf(result);
@@ -240,6 +240,92 @@ describe("hostile steps", () => {
     const spec = graph([{ show: ["a"] }]);
     for (const step of [-5, 1e9, Number.NaN, 1.5]) expect(renderFigure(spec, { step }).ok).toBe(true);
     expect(renderFigure({ ...picture([{ show: ["lid"] }]), panels: [{ title: "x", parts: [] }] }).ok).toBe(true);
+  });
+});
+
+/** The poses of the action on `key` in a step: each as [dx, dy, degrees, scaleX, scaleY]. */
+function posesOf(step: Timeline["steps"][number] | undefined, key: string): number[][] {
+  const action = step?.a.find((entry) => entry[0] === 1 && entry[1] === key);
+  if (action === undefined) throw new Error(`no pose for ${key}`);
+  const numbers = action.slice(7).map(Number);
+  const poses: number[][] = [];
+  for (let k = 0; k < numbers.length; k += 5) poses.push(numbers.slice(k, k + 5));
+  return poses;
+}
+
+describe("a link", () => {
+  const linked = (link: unknown, steps: unknown, more: object = {}) => ({
+    type: "figure",
+    parts: [
+      { id: "wall", rect: [0, 30, 10, 40], material: "rock" },
+      { id: "b", rect: [40, 40, 20, 20], material: "wood", label: "Block" },
+      { id: "rod", link, width: 3, material: "steel", label: "Rod", ...more },
+    ],
+    steps,
+  });
+
+  it("is a plain rod between its ends in a figure without steps", () => {
+    const result = drawn(linked([[10, 50], "b.left"], undefined));
+    expect(result.warnings).toEqual([]);
+    expect(result.svg).not.toContain("data-k");
+    expect(drawn(linked(["wall.right", "b.left"], undefined, { coils: 5 })).warnings).toEqual([]);
+  });
+
+  it("stretches and turns to stay on a part that a step moves", () => {
+    // The rod is 30 units long, from [10,50] to the middle of the block's left side.
+    const result = drawn(linked([[10, 50], "b.left"], [{ move: { b: [15, 0] } }, { move: { b: [0, 30] } }]));
+    expect(result.warnings).toEqual([]);
+    const [pull, drop] = timelineOf(result).steps;
+    const stretched = posesOf(pull, "p2");
+    expect(stretched).toHaveLength(12);
+    expect(stretched[11]![3]).toBeCloseTo(1.5, 2);
+    expect(stretched[5]![3]).toBeCloseTo(1.25, 2);
+    expect(posesOf(pull, "p2~o")[11]![2]).toBeCloseTo(0, 1);
+    // Then the block is 30 to the right of the rod's start and 30 below it.
+    expect(posesOf(drop, "p2~o")[11]![2]).toBeCloseTo(45, 0);
+    expect(posesOf(drop, "p2")[11]![3]).toBeCloseTo(Math.SQRT2, 2);
+    // The two move in the same time, so the rod is on the block all the way.
+    const lengthOf = (step: typeof pull, key: string) => step!.a.find((action) => action[0] === 1 && action[1] === key)![3];
+    expect(lengthOf(drop, "p2~o")).toBe(lengthOf(drop, "p1"));
+    checkTimeline(timelineOf(result));
+    expect(drawn(linked([[10, 50], "b.left"], [{ move: { b: [0, 30] } }]), { step: 1 }).svg).toMatch(/<g data-k="p2~o" transform="[^"]*rotate\(45\)/);
+  });
+
+  it("follows a part fused to one that turns, round the turn", () => {
+    const spec = {
+      type: "figure",
+      parts: [
+        { id: "wheel", ellipse: [50, 50, 20], material: "metal" },
+        { id: "pin", ellipse: [50, 35, 2], material: "dark", fuse: "wheel" },
+        { link: [[50, 0], "pin"], width: 2, material: "steel" },
+      ],
+      steps: [{ turn: { wheel: 180 } }],
+    };
+    const [half] = timelineOf(drawn(spec)).steps;
+    const carried = posesOf(half, "p2~o");
+    // Half-way round the pin is out to one side; at the end it is straight below where it began.
+    expect(Math.abs(carried[5]![2]!)).toBeGreaterThan(10);
+    expect(carried[11]![2]).toBeCloseTo(0, 1);
+    expect(posesOf(half, "p2")[11]![3]).toBeCloseTo(65 / 35, 2);
+  });
+
+  it("frames in a part that a step swings out of the drawing", () => {
+    const swing = (dx: number) => drawn(linked([[10, 50], "b"], [{ move: { b: [dx, 0] } }]), { maxWidth: 700 });
+    // Framed wider at the same width, the drawing is less tall.
+    expect(swing(200).height).toBeLessThan(swing(1).height);
+  });
+
+  it("says what it cannot attach to, and never throws", () => {
+    const lost = drawn(linked(["nobody", "b"], [{ move: { b: [5, 0] } }]));
+    expect(lost.notes.join("\n")).toContain('no part to attach to has the id "nobody"');
+    const moved = drawn(linked([[10, 50], "b"], [{ move: { rod: [5, 5] }, turn: { rod: 30 } }]));
+    expect(moved.warnings.join("\n")).toContain("is a link: it goes where its ends go");
+    const hostile = [null, 7, "b", [], ["b"], ["rod", "b"], ["b", "b"], [[1e9, Number.NaN], "b"], [{}, []], ["b.left.left", "<script>"], ["__proto__", "constructor"]];
+    for (const link of hostile) {
+      const result = renderFigure(linked(link, [{ move: { b: [5, 5] }, turn: { b: 720 }, grow: { b: 3 } }], { coils: 1e9, in: "b", fuse: "wall", repeat: { inside: "b", count: 5 } }));
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.svg).not.toMatch(/NaN|Infinity|<script/);
+    }
   });
 });
 

@@ -3,7 +3,7 @@
  * drawn is decided here: the shading and rim of every body from one light direction, outlines in a deeper tone of
  * the fill, textures, parts clipped inside others, flow arrows, and the labels set in columns beside the drawing.
  */
-import { mark, marking, markLine } from "../motion/marks.ts";
+import { type LinkPoint, mark, marking, markLine } from "../motion/marks.ts";
 import { bodyKey } from "../motion/plan.ts";
 import { caption, heading, openFigure, textAt } from "../paint.ts";
 import { quoted, type Report } from "../report.ts";
@@ -18,9 +18,9 @@ import { MATERIALS, materialTones } from "./materials.ts";
 import type { ShadeName, Tones } from "./materials.ts";
 import { Defs, shadeGradient, texturePattern } from "./paint.ts";
 import { buildParts, chooseAnchor, sceneExtent } from "./scene.ts";
-import type { BuiltPart } from "./scene.ts";
+import type { BodyPose, BuiltPart } from "./scene.ts";
 import type { Placement } from "./shapes.ts";
-import type { Figure, Flow, Scene } from "./types.ts";
+import type { Figure, Flow, LinkEnd, Part, Scene } from "./types.ts";
 
 /** A block of label text as placed, for checks and for anything that wants to hit-test labels. */
 export type PlacedLabel = { text: string; box: Box };
@@ -70,14 +70,16 @@ type Layers = { under: string; fill: string; detail: string };
 class PartPainter {
   private readonly built: readonly BuiltPart[];
   private readonly context: Context;
+  private readonly placement: Placement;
   private readonly outlineWidth: number;
   private readonly pathIds = new Map<number, string>();
   private readonly clipIds = new Map<number, string>();
 
-  constructor(built: readonly BuiltPart[], context: Context, scale: number) {
+  constructor(built: readonly BuiltPart[], context: Context, placement: Placement) {
     this.built = built;
     this.context = context;
-    this.outlineWidth = clamp(scale * 0.27, 0.8, 1.3);
+    this.placement = placement;
+    this.outlineWidth = clamp(placement.scale * 0.27, 0.8, 1.3);
   }
 
   private pathId(index: number): string {
@@ -304,9 +306,36 @@ class PartPainter {
       const members = membersByRoot.get(root)!;
       const split = marking() !== undefined && members.some((index) => this.built[index]!.part.inside !== undefined);
       const body = this.body(root, members, split);
-      markup += split ? body : mark(`p${root}`, body, { origin: this.middle(root) });
+      const link = this.built[root]!.part.link;
+      if (link !== undefined && marking() !== undefined) markup += this.linked(root, link, body);
+      else markup += split ? body : mark(`p${root}`, body, { origin: this.middle(root) });
     }
     return markup;
+  }
+
+  /**
+   * A link of a figure that is played. To stay on both its ends it must be carried, turned about its first end and
+   * stretched along its own length, and a group can only be stretched along the page's x. So the rod is laid
+   * level inside a group that is stretched, and that group is stood back up inside the one that is carried and
+   * turned: two turns that undo each other while nothing moves, so a still is drawn exactly as without them.
+   */
+  private linked(root: number, link: NonNullable<Part["link"]>, body: string): string {
+    const pixels = (p: Pt): Pt => ({ x: this.placement.dx + p.x * this.placement.scale, y: this.placement.dy + p.y * this.placement.scale });
+    const from = pixels(link.from.at);
+    const to = pixels(link.to.at);
+    const degrees = (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI;
+    const about = `${n1(from.x)} ${n1(from.y)}`;
+    const parts = this.built.map((entry) => entry.part);
+    const endOf = (end: LinkEnd, at: Pt): LinkPoint => {
+      if (end.part === undefined) return { at };
+      const point: LinkPoint = { at, on: bodyKey(parts, end.part) };
+      const holder = parts[end.part]!.inside;
+      if (holder !== undefined) point.within = bodyKey(parts, holder);
+      return point;
+    };
+    const level = mark(`p${root}`, `<g transform="rotate(${n1(-degrees)} ${about})">${body}</g>`, { origin: from });
+    const stood = `<g transform="rotate(${n1(degrees)} ${about})">${level}</g>`;
+    return mark(`p${root}~o`, stood, { link: { from: endOf(link.from, from), to: endOf(link.to, to), inner: `p${root}` } });
   }
 }
 
@@ -554,7 +583,7 @@ function drawScene(scene: Scene, extent: Box, frame: Box, scale: number, context
   const placement = { scale, dx: frame.x - extent.x * scale, dy: frame.y - extent.y * scale };
   const built = buildParts(scene, placement);
   const flows = drawFlows(scene, placement, context);
-  let markup = new PartPainter(built, context, scale).paint();
+  let markup = new PartPainter(built, context, placement).paint();
   for (const flow of flows) markup += flow.markup;
   return { built, flows, frame, placement, markup };
 }
@@ -1012,19 +1041,38 @@ function partName(scene: Scene, index: number): string {
   return `part ${index + 1}`;
 }
 
+/** Every place the steps of the figure being drawn move a body to, by the index of the body's first part. */
+function stepPoses(): Map<number, BodyPose[]> | undefined {
+  const plan = marking()?.plan;
+  if (plan === undefined) return undefined;
+  const poses = new Map<number, BodyPose[]>();
+  for (const step of plan.steps) {
+    for (const [key, pose] of step.pose) {
+      const root = Number(key.slice(1));
+      const list = poses.get(root) ?? [];
+      for (const offset of pose.way) list.push({ dx: offset.x, dy: offset.y, rot: pose.rot, scale: pose.scale });
+      poses.set(root, list);
+    }
+  }
+  if (poses.size === 0) return undefined;
+  return poses;
+}
+
 /**
  * The box, in the figure's units, that every panel is framed to: the same for all, so panels can be compared. A part
  * drawn far outside the 0–100 canvas widens that box and so shrinks everything else, which is worth a note.
  */
 function figureExtent(figure: Figure, report: Report): Box {
   let extent: Box | undefined;
+  const poses = stepPoses();
   for (const scene of figure.scenes) {
-    const box = sceneExtent(scene, (index, part) => {
+    const noteIfBeyond = (index: number, part: Box): void => {
       const beyond = Math.max(-part.x, part.x + part.w - 100);
       if (beyond > CANVAS_SLACK) {
         report.note(partName(scene, index), `reaches ${Math.round(beyond)} units past the 0–100 width, so the whole drawing is framed wider and drawn smaller`);
       }
-    });
+    };
+    const box = sceneExtent(scene, noteIfBeyond, poses);
     if (box) extent = extent ? unionBox(extent, box) : box;
   }
   if (!extent) return { x: 0, y: 0, w: 100, h: 60 };

@@ -20,7 +20,8 @@ export type Shape =
   | { kind: "path"; subpaths: Subpath[] }
   | { kind: "ellipse"; cx: number; cy: number; rx: number; ry: number; rot: number }
   | { kind: "rect"; x: number; y: number; w: number; h: number; r: number }
-  | { kind: "capsule"; a: Pt; b: Pt; width: number }
+  /** With `coils` it is a spring: a zigzag of that many turns between its ends, `width` across. */
+  | { kind: "capsule"; a: Pt; b: Pt; width: number; coils?: number }
   | { kind: "ring"; cx: number; cy: number; outer: number; inner: number }
   | { kind: "sector"; cx: number; cy: number; r: number; inner: number; from: number; to: number }
   | { kind: "band"; top: Pt[]; bottom: Pt[] }
@@ -52,7 +53,12 @@ export type Part = {
   anchor?: Pt;
   /** Set on a copy the engine made of a part that changes material in a step: the part it stands in for. */
   variantOf?: Part;
+  /** A rod between two places, each the middle of a part or a point: it stays on both when a step moves either. */
+  link?: { from: LinkEnd; to: LinkEnd };
 };
+
+/** One end of a link: a point in the figure's units, and the index of the part it is on, when it is on one. */
+export type LinkEnd = { at: Pt; part?: number };
 
 export type Flow = {
   id?: string;
