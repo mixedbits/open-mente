@@ -1,8 +1,8 @@
 // Builds the math checker into dist/, unless it is already built from these sources:
 //   dist/openmente-checker[.exe]  the Rust host (wasmtime, without its compiler)
 //   dist/checker.cwasm            CPython for WASI with SymPy and the checks loaded (a snapshot), compiled ahead of time
-//   dist/lib/python/              the Python standard library, read-only to the checker
-//   dist/lib/0/                   SymPy, mpmath and the checks, read-only to the checker
+//   dist/lib/python/              the Python standard library (less what the sandbox can't use), read-only to the checker
+//   dist/lib/0/                   SymPy (less what no check reaches), mpmath and the checks, read-only to the checker
 // Needs cargo and Python 3.10 or later (for componentize-py, which builds the snapshot). `--force` rebuilds.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -50,6 +50,77 @@ function componentize(args) {
   run(venvTool("componentize-py"), ["-d", join(here, "checker.wit"), "-w", "checker", ...args]);
 }
 
+/**
+ * Parts of SymPy no check reaches: neither `import sympy`, the checks nor what they call imports them (seen by
+ * recording the modules loaded while the gateway's tests and a sweep of checks ran in the checker). Whole packages are
+ * named, so what a newer SymPy adds is kept unless listed. Kept on purpose: `sympy.physics.units` (science checks)
+ * and `sympy.stats` (statistics, PS1). A check that reaches a part left out fails with ModuleNotFoundError.
+ */
+const SYMPY_LEFT_OUT = [
+  "sympy/categories",
+  "sympy/crypto",
+  "sympy/diffgeom",
+  "sympy/holonomic",
+  "sympy/liealgebras",
+  "sympy/sandbox",
+  "sympy/testing",
+  "sympy/unify",
+  "sympy/vector",
+  // Parsers for other notations; checks read math with sympy_parser only.
+  "sympy/parsing/autolev",
+  "sympy/parsing/c",
+  "sympy/parsing/fortran",
+  "sympy/parsing/latex",
+  "sympy/physics/biomechanics",
+  "sympy/physics/continuum_mechanics",
+  "sympy/physics/control",
+  "sympy/physics/hep",
+  "sympy/physics/mechanics",
+  "sympy/physics/optics",
+  "sympy/physics/quantum",
+  "sympy/physics/vector",
+  // Compiling generated C or Fortran, and MathML style sheets.
+  "sympy/utilities/_compilation",
+  "sympy/utilities/mathml/data",
+];
+
+/**
+ * Parts of the standard library of no use in the sandbox, which has no network, no other processes, no terminal and
+ * no folder it can write to; none is imported by SymPy or the checks. What a learner's program might use (sqlite3 in
+ * memory, xml, unittest, urllib.parse, …) is kept.
+ */
+const STDLIB_LEFT_OUT = [
+  "asyncio",
+  "ctypes",
+  "curses",
+  "dbm",
+  "email",
+  "http",
+  "multiprocessing",
+  "wsgiref",
+  "xmlrpc",
+  "ftplib.py",
+  "imaplib.py",
+  "mailbox.py",
+  "poplib.py",
+  "smtplib.py",
+  "socketserver.py",
+  "webbrowser.py",
+  "antigravity.py",
+  // The interactive prompt, a turtle window, the sampling profiler (it attaches to other processes), new environments.
+  "_pyrepl",
+  "turtle.py",
+  "profiling/sampling",
+  "venv",
+  // The files CPython was built from, not Python.
+  "config-3.15-wasm32-wasi",
+];
+
+/** Removes these files and folders, given relative to root. */
+function removePaths(root, paths) {
+  for (const path of paths) rmSync(join(root, path), { recursive: true, force: true });
+}
+
 /** Removes every folder with one of these names under root. */
 function removeFolders(root, names) {
   for (const name of readdirSync(root)) {
@@ -65,6 +136,7 @@ function stageLibrary(site) {
   run(venvTool("python"), ["-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--require-hashes", "--only-binary=:all:", "--no-deps", "--target", site, "-r", join(here, "requirements-lib.txt")]);
   for (const extra of ["bin", "share", "isympy.py"]) rmSync(join(site, extra), { recursive: true, force: true });
   removeFolders(site, ["tests", "benchmarks"]);
+  removePaths(site, SYMPY_LEFT_OUT);
   for (const name of readdirSync(join(here, "python"))) {
     if (name.endsWith(".py")) cpSync(join(here, "python", name), join(site, name));
   }
@@ -81,6 +153,7 @@ function stageStandardLibrary(out) {
   componentize(["bindings", dump]);
   componentize(["componentize", "-p", dump, "stdlib_dump", "-o", join(dump, "dump.wasm")]);
   cpSync(join(dump, "stdlib"), out, { recursive: true, preserveTimestamps: true });
+  removePaths(out, STDLIB_LEFT_OUT);
 }
 
 /**

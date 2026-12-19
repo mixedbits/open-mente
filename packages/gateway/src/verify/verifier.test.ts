@@ -181,6 +181,28 @@ describe("verifier (Python + SymPy under wasmtime)", { timeout: 180_000 }, () =>
     expect((await v.call<Run>("om_run_code", ["def add(a, b) return", tests])).error).toMatch(/SyntaxError/);
   });
 
+  it("has the parts of SymPy kept on purpose, and a part left out fails plainly (the build trims the library)", async () => {
+    // sympy.stats, for statistics in checks (PS1): a normal probability, an expected value, t and chi-square tails.
+    const stats = [
+      "from sympy import Rational, Eq",
+      "from sympy.stats import Normal, StudentT, ChiSquared, Binomial, P, E, variance, cdf",
+      "z = Normal('Z', 0, 1)",
+      "n = Normal('N', 10, 2)",
+      "tail = float(P(z > 1.96).evalf())",
+      "t95 = float(cdf(StudentT('T', 10))(2.228).evalf())",
+      "chi = float(P(ChiSquared('C', 3) > 7.815).evalf())",
+      "b5 = P(Eq(Binomial('B', 10, Rational(1, 2)), 5))",
+    ].join("\n");
+    const statsTests = "assert abs(tail - 0.025) < 1e-3\nassert E(n) == 10 and variance(n) == 4\nassert abs(t95 - 0.975) < 1e-3\nassert abs(chi - 0.05) < 1e-3\nassert b5 == Rational(63, 256)";
+    expect(await v.call<Run>("om_run_code", [stats, statsTests], 60_000)).toMatchObject({ passed: 5, total: 5 });
+    // sympy.physics.units, which the science checks use.
+    const units = "from sympy.physics.units import convert_to, kilometer, hour, meter, second, atmosphere, pascal";
+    const unitsTests = "assert convert_to(36*kilometer/hour, meter/second) == 10*meter/second\nassert convert_to(atmosphere, pascal) == 101325*pascal";
+    expect(await v.call<Run>("om_run_code", [units, unitsTests])).toMatchObject({ passed: 2, total: 2 });
+    expect((await v.call<Run>("om_run_code", ["import sympy.physics.mechanics", "assert True"])).error).toMatch(/ModuleNotFoundError/);
+    expect((await v.call<Run>("om_run_code", ["import asyncio", "assert True"])).error).toMatch(/ModuleNotFoundError/);
+  });
+
   it("blocks access to the host JavaScript environment", async () => {
     const r = await v.call<Run>("om_run_code", ["import js", "assert True"]);
     expect(r.error).toMatch(/not available here|halted|ImportError/);
