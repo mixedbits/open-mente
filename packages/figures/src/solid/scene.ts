@@ -51,8 +51,8 @@ export type DrawnView = {
   spots: CalloutSpot[];
   /** The boxes of the labels set in the picture. */
   labelBoxes: Box[];
-  /** The text of each label set in the picture that a line or an edge runs through. */
-  crossed: string[];
+  /** The text of each label set in the picture that a line or an edge runs through; worked out only when asked. */
+  crossed: () => string[];
 };
 
 const tonesCache = new Map<string, Tones>();
@@ -804,7 +804,7 @@ export function drawView(scene: Scene3, view: View, theme: Theme, defs: Defs, op
   };
   const strokes = [...marks.strokes, ...pen.edges];
   const placed = placeLabels(marks.requests, strokes, colourUnder, options.kept);
-  const crossed = crossedLabels(placed, strokes).map((label) => label.request.text);
+  const crossed = (): string[] => crossedLabels(placed, strokes).map((label) => label.request.text);
   if (options.callouts) {
     const box = extent.toBox();
     const coverBetween = (from: Pt, toX: number): number => {

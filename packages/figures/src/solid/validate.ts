@@ -850,6 +850,8 @@ function leastOpening(directions: readonly Vec3[], camera: { right: Vec3; up: Ve
 function chooseCamera(view: ViewName, given: boolean, sight: Sight): { azimuth: number; elevation: number } {
   const [azimuth, elevation] = VIEWS[view];
   if (given && view !== "iso") return { azimuth, elevation };
+  // The usual view as it is, when it already shows everything well: most scenes are looked at no further.
+  if (sightScore(sight, cameraAt(azimuth, elevation)) >= GOOD_VIEW) return { azimuth, elevation };
   let best: number = azimuth;
   let bestScore = -Infinity;
   for (const mirrored of [false, true]) {

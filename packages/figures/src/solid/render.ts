@@ -303,6 +303,14 @@ function numberedKey(spots: readonly CalloutSpot[], frame: Box, x: number, inner
   return { svg, height: bottom - frame.y };
 }
 
+/** Whether anything in the scene is named by a label beside the picture: a solid, or a shell of a ball. */
+function hasCallouts(scene: Scene3): boolean {
+  return scene.solids.some((solid) => {
+    if (solid.label !== undefined) return true;
+    return solid.body.kind === "ball" && solid.body.layers.some((layer) => layer.label !== undefined);
+  });
+}
+
 /** What a picture that shares the figure with other drawings is held to. */
 type Share = { height: number; dimensions: ViewOptions["dimensions"] };
 
@@ -317,8 +325,11 @@ function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, 
   const options: ViewOptions = context.kept === undefined ? base : { ...base, kept: context.kept };
   const most = share === undefined ? MAX_PICTURE_HEIGHT : share.height;
   // A first look, only to learn which side of the picture each labelled solid is on.
-  const look = quietly(() => drawView(scene, unitView(camera, 200 / scene.size), theme, new Defs("fit"), base));
-  let sided = chooseSides(look.spots, look.box.x + look.box.w / 2);
+  let sided: Sided[] = [];
+  if (hasCallouts(scene)) {
+    const look = quietly(() => drawView(scene, unitView(camera, 200 / scene.size), theme, new Defs("fit"), base));
+    sided = chooseSides(look.spots, look.box.x + look.box.w / 2);
+  }
   // A picture that shares the figure is small: its few labels are given their full width or are not drawn at all.
   const cap = share === undefined ? Math.min(230, inner * 0.27) : 230;
   const widthOf = (side: "left" | "right"): number => {
@@ -353,7 +364,7 @@ function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, 
     const view = unitView(camera, Math.max(half - TURN_MARGIN, half * 0.6) / scene.radius);
     const centre = { x: view.scale * dot(scene.centre, camera.right), y: -view.scale * dot(scene.centre, camera.up) };
     const box = { x: centre.x - half, y: centre.y - half, w: side, h: side };
-    fitted = { view, drawn: { svg: "", box, spots: [], labelBoxes: [], crossed: [] } };
+    fitted = { view, drawn: { svg: "", box, spots: [], labelBoxes: [], crossed: () => [] } };
   } else {
     fitted = fitView(camera, room, most, base, context);
   }
@@ -362,7 +373,7 @@ function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, 
   const drawn = drawAt(fitted, pictureX, y, options, context);
   // Not while it is turned: then a label crosses a line for a moment and is clear of it the next.
   if (!stable) {
-    for (const text of drawn.crossed) report.note(`label "${quoted(text)}"`, "a line or an edge of the picture runs through it; shorten it, or move what it names");
+    for (const text of drawn.crossed()) report.note(`label "${quoted(text)}"`, "a line or an edge of the picture runs through it; shorten it, or move what it names");
   }
   const scale = fitted.view.scale;
   if (sided.length === 0) return { svg: drawn.svg, height: box.h, scale };
