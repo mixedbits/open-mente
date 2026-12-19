@@ -1,0 +1,23 @@
+title: The layers of the Earth
+alt: Concentric circles showing the thin crust, the thick mantle, the liquid outer core and the solid inner core, each labelled with its depth.
+size 240 140
+crust = circle 62 at (70, 70) fill gray
+mantle = circle 58 at (70, 70) fill orange
+outer = circle 34 at (70, 70) fill yellow
+inner = circle 18 at (70, 70) fill red
+t1 = text "Crust: solid rock, 5–70 km thick" small at (180, 20)
+t2 = text "Mantle: hot, slowly flowing rock, to ~2,900 km" small at (180, 50)
+t3 = text "Outer core: liquid iron & nickel, to ~5,150 km" small at (180, 85)
+t4 = text "Inner core: solid iron & nickel, to ~6,370 km" small at (180, 115)
+line (128, 50) (150, 25) thin
+line (115, 55) (150, 52) thin
+line (95, 80) (150, 86) thin
+line (82, 75) (150, 112) thin
+step: The crust, a very thin outer shell
+highlight crust & highlight t1
+step: The mantle, the thickest layer (~84% of Earth's volume)
+highlight mantle & highlight t2
+step: The outer core, liquid metal whose motion makes Earth's magnetic field
+highlight outer & highlight t3
+step: The inner core, solid despite ~5,000 °C because of enormous pressure
+highlight inner & highlight t4
