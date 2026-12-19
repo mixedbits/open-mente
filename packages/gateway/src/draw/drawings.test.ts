@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { readMarkdown } from "../worksheet/markdown.ts";
 import { drawingSvg, drawingsIn, parseDrawing } from "./drawings.ts";
 
+/** The texts of a picture's group of texts of a size. */
+function group(svg: string, size: number): string {
+  const found = [...svg.matchAll(/<g font-size="([\d.]+)"[^>]*>(.*?)<\/g>/g)].find((m) => Number(m[1]) === size);
+  return found ? found[2]! : "";
+}
+
 describe("drawings made by code (LR4, D101)", () => {
   it("reads a name and its numbers", () => {
     expect(parseDrawing("ten-frame 7")).toEqual({ kind: "ten-frame", count: 7 });
@@ -55,7 +61,9 @@ describe("drawings made by code (LR4, D101)", () => {
       const d = drawingSvg(parseDrawing(line)!);
       expect(d.svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ')).toBe(true);
       // Only the elements and attributes the drawings are built from; no script, link, style, image or handler.
-      expect([...new Set([...d.svg.matchAll(/<([a-z]+)/g)].map((m) => m[1]))].every((t) => ["svg", "rect", "circle", "line", "path", "text"].includes(t!)), line).toBe(true);
+      expect([...new Set([...d.svg.matchAll(/<([a-z]+)/g)].map((m) => m[1]))].every((t) => ["svg", "style", "g", "rect", "circle", "path", "text"].includes(t!)), line).toBe(true);
+      // The one style block is the app's own: dark-mode colours for colours, nothing else.
+      expect(d.svg.match(/<style>[\s\S]*?<\/style>/g), line).toEqual([expect.stringMatching(/^<style>@media \(prefers-color-scheme:dark\)\{(\[(fill|stroke)="#[0-9a-f]{6}"\]\{(fill|stroke):#[0-9a-f]{6}\})+\}<\/style>$/)]);
       expect(/\son[a-z]+=|href|style=|url\(|<!|&/i.test(d.svg), line).toBe(false);
       expect(d.svg).not.toMatch(/NaN|undefined|Infinity/);
       expect(d.width).toBeGreaterThan(40);
@@ -74,13 +82,13 @@ describe("drawings made by code (LR4, D101)", () => {
   it("a number line's numbers never touch, whatever its ends", () => {
     for (const line of ["number-line 0 10", "number-line -20 20", "number-line 100 200", "number-line -999 -899", "number-line -999 999", "number-line 3 47", "number-line 0 999", "number-line 990 999"]) {
       const svg = drawingSvg(parseDrawing(line)!).svg;
-      const labels = [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="13"[^>]*>(-?\d+)<\/text>/g)].map((m) => ({ x: Number(m[1]), chars: m[3]!.length }));
+      const labels = [...group(svg, 14).matchAll(/<text x="([\d.]+)" y="([\d.]+)">(−?\d+)<\/text>/g)].map((m) => ({ x: Number(m[1]), chars: m[3]!.length }));
       expect(labels.length, line).toBeGreaterThanOrEqual(2);
       expect(labels.length, line).toBeLessThanOrEqual(21);
       for (let i = 1; i < labels.length; i++) expect(labels[i]!.x - labels[i - 1]!.x, line).toBeGreaterThanOrEqual(((labels[i]!.chars + labels[i - 1]!.chars) / 2) * 7.5);
     }
     // Marks next to each other: the second's number is set a line higher.
-    const ys = [...drawingSvg(parseDrawing("number-line 0 100 50 51")!).svg.matchAll(/y="([\d.]+)" font-size="14"/g)].map((m) => Number(m[1]));
+    const ys = [...group(drawingSvg(parseDrawing("number-line 0 100 50 51")!).svg, 15).matchAll(/y="([\d.]+)"/g)].map((m) => Number(m[1]));
     expect(new Set(ys).size).toBe(2);
   });
 
@@ -105,5 +113,28 @@ describe("drawings made by code (LR4, D101)", () => {
     expect(kinds(Array.from({ length: 300 }, () => "```draw\nhundred-chart 1 2\nhundred-chart 3 4\n```").join("\n"))).toEqual(["drawing", "drawing", "drawing", "drawing"]);
     // Other fenced code is still code.
     expect(kinds("```python\nprint(1)\n```")).toEqual(["code"]);
+  });
+
+  it("has the textbook look: dark-mode colours for the screen, never pure black, real minus signs, arrow tips at the line's ends (LR4b)", () => {
+    for (const line of ["ten-frame 14", "number-line -20 20 -5 5", "fraction-bars 3/4", "hundred-chart 5", "algebra-tiles -1 2 -3"]) {
+      const { svg } = drawingSvg(parseDrawing(line)!);
+      expect(svg, line).toContain("@media (prefers-color-scheme:dark)");
+      expect(svg, line).not.toMatch(/#000\b|#000000|black/i);
+      // Its words are numbers and the tiles' names, as before: nothing a writer typed.
+      for (const t of svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)) expect(t[1], line).toMatch(/^(−?\d{1,3}|−?x²?|−?1)$/);
+    }
+    const { svg, width } = drawingSvg(parseDrawing("number-line -20 20 -5 5")!);
+    expect(svg).toContain(">−20<");
+    expect(svg).not.toMatch(/>-\d/);
+    // The line runs into both arrowheads, whose tips are its ends.
+    const [, from, y, to] = /<path d="M([\d.]+) ([\d.]+)H([\d.]+)"/.exec(svg)!;
+    const tips = [...svg.matchAll(/M([\d.]+) ([\d.]+)L([\d.]+) /g)].filter((m) => m[2] === y).map((m) => ({ tip: Number(m[1]), back: Number(m[3]) }));
+    expect(tips).toHaveLength(2);
+    const [left, right] = tips as [{ tip: number; back: number }, { tip: number; back: number }];
+    expect(left.tip).toBeLessThan(Number(from));
+    expect(left.back).toBeGreaterThan(Number(from));
+    expect(right.tip).toBeGreaterThan(Number(to));
+    expect(right.back).toBeLessThan(Number(to));
+    expect(width - right.tip).toBe(left.tip);
   });
 });
