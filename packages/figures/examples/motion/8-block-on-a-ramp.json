@@ -1,0 +1,11 @@
+{"type":"solid","title":"A block on an inclined plane","caption":"Gravity pulls straight down; the plane pushes back at right angles to its surface; friction acts up the slope.",
+"solids":[{"id":"ramp","wedge":[8,3.5,3],"material":"wood"},{"id":"blk","box":[1.6,1.8,1.1],"on":"ramp","material":"steel","label":"Block"}],
+"vectors":[{"id":"mg","from":"blk","dir":"down","length":2.6,"label":"mg","color":"red"},{"id":"n","from":"blk","dir":"normal","length":2.3,"label":"N","color":"blue"},{"id":"f","from":"blk","dir":"uphill","length":2,"label":"f","color":"green"}],
+"angles":[{"id":"theta","at":"ramp.+--","from":"ramp.++-","to":"ramp.+++","label":"θ"}],
+"steps":[
+{"caption":"A block rests on a ramp tilted at θ.","show":["theta"]},
+{"caption":"Gravity pulls it straight down.","show":["mg"],"run":["mg"]},
+{"caption":"The ramp pushes back at right angles to its surface.","show":["n"],"run":["n"]},
+{"caption":"Friction acts up the slope, against the slide.","show":["f"],"focus":["f","blk"]},
+{"caption":"From the front, the three forces lie in one plane.","view":"front"},
+{"caption":"With less friction the block slides down.","hide":["f"],"move":{"blk":[0,-2.2,-0.96]},"view":"iso"}]}

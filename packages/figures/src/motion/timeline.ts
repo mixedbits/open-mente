@@ -18,6 +18,11 @@ import type { Plan, PlanStep, PlanSwap, Pose } from "./plan.ts";
  *   [POSE, key, start, duration, jump, originX, originY, …poses]   a pose is dx, dy, degrees, scaleX, scaleY
  *   [DRAW, key, start, duration, hiddenAt]                        a dash slid from hiddenAt to 0: a line's mask, a trail
  *   [PULSE, key, start, duration, from, to, times]                a bead or a sheen run along a line, seen only as it runs
+ *   [SCENE, "scene", start, duration]                             a 3D figure's solids go to where this step leaves them
+ *   [CAMERA, "camera", start, duration, azimuth, elevation]           a 3D figure is turned to be seen from there
+ *
+ * The last two cannot be played by sliding what is drawn: the figure is drawn again for every frame, by whoever
+ * mounted it with the engine at hand. Without the engine they are skipped.
  *
  * A pose action runs from where the thing is through each pose to the last, where it stays; with `jump` it starts
  * at its first pose instead (a card rising into place ends where it already was).
@@ -27,6 +32,8 @@ export const OPACITY = 0;
 export const POSE = 1;
 export const DRAW = 2;
 export const PULSE = 3;
+export const SCENE = 4;
+export const CAMERA = 5;
 
 export type Action = (string | number)[];
 
@@ -67,6 +74,9 @@ const TIME = {
   moveMax: 1400,
   beat: 520,
   swap: 480,
+  /** A 3D figure's solids moving, and its camera going round: slow enough to follow what passes behind what. */
+  scene: 900,
+  camera: 1100,
 } as const;
 
 /** How faint what is out of focus becomes: still readable as being there, plainly not what the step is about. */
@@ -364,6 +374,33 @@ class Builder {
     }
   }
 
+  /**
+   * A step of a 3D figure. Its solids move and its camera turns first, since the figure is drawn again for each
+   * frame of that and nothing else can be in motion meanwhile; what the step shows (the actions from `firstShown`
+   * on) comes in once they have settled, and what runs follows that.
+   */
+  private stage(step: PlanStep, settle: number, firstShown: number): void {
+    // Whatever fades out or dims as the step begins has done so before the first new frame is drawn.
+    let start = settle;
+    for (const action of this.actions.slice(0, firstShown)) start = Math.max(start, (action[2] as number) + (action[3] as number));
+    let length = 0;
+    if (step.pose.size > 0) length = TIME.scene;
+    if (step.view !== undefined) length = Math.max(length, TIME.camera);
+    const wait = length === 0 ? 0 : start + length - settle;
+    let end = 0;
+    this.actions.forEach((action, index) => {
+      const duration = action[3] as number;
+      if (index >= firstShown && duration > 0) action[2] = (action[2] as number) + wait;
+      end = Math.max(end, (action[2] as number) + duration);
+    });
+    this.end = end;
+    if (step.pose.size > 0) this.add([SCENE, "scene", start, TIME.scene], start + TIME.scene);
+    if (step.view !== undefined) {
+      this.add([CAMERA, "camera", start, TIME.camera, round(step.view.azimuth), round(step.view.elevation)], start + TIME.camera);
+    }
+    this.run(step, Math.max(this.end, settle + wait));
+  }
+
   step(step: PlanStep): TimelineStep {
     this.actions = [];
     this.end = 0;
@@ -394,12 +431,17 @@ class Builder {
     const settle = this.actions.length > 0 ? 140 : 0;
     const stagger = Math.min(TIME.stagger, TIME.staggerShare / Math.max(1, step.show.length));
     let cursor = settle;
+    const firstShown = this.actions.length;
     for (const key of step.show) cursor = this.show(key, cursor, stagger);
     const shown = step.show.length > 0 ? this.end : settle;
 
-    for (const [key, pose] of step.pose) this.move(key, pose, settle);
-    for (const swap of step.swap) this.swap(swap, settle);
-    this.run(step, shown);
+    if (this.plan.solid) {
+      this.stage(step, settle, firstShown);
+    } else {
+      for (const [key, pose] of step.pose) this.move(key, pose, settle);
+      for (const swap of step.swap) this.swap(swap, settle);
+      this.run(step, shown);
+    }
 
     let duration = this.end;
     if (duration > TIME.step) {

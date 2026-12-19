@@ -7,7 +7,10 @@ import { type Plan, planMotion } from "./motion/plan.ts";
 import { applyStates, buildTimeline, stateAt, type Timeline } from "./motion/timeline.ts";
 import { Report } from "./report.ts";
 import { renderSequence } from "./sequence.ts";
-import { renderSolid } from "./solid/render.ts";
+import type { Kept } from "./solid/labels.ts";
+import { renderSolid, type Turn } from "./solid/render.ts";
+import { Stage } from "./solid/stage.ts";
+import type { Scene3 } from "./solid/types.ts";
 import { type FigureSpec, readSpec } from "./spec.ts";
 import { esc, hashId, isPlainId } from "./svg.ts";
 import { READABLE, type Theme, themeOf, TYPE } from "./theme.ts";
@@ -19,8 +22,6 @@ import { READABLE, type Theme, themeOf, TYPE } from "./theme.ts";
  */
 export { FIGURES_BRIEF, FIGURES_HELP } from "./help.ts";
 export { LIMITS } from "./limits.ts";
-export { mountSolid } from "./solid/mount.ts";
-export type { Mounted, MountOptions, TurnHost } from "./solid/mount.ts";
 export { parseSpec } from "./spec.ts";
 export type { FigureSpec } from "./spec.ts";
 export { DARK, LIGHT } from "./theme.ts";
@@ -65,6 +66,14 @@ export type RenderResult =
       notes: string[];
       /** For a figure with steps: what happens in each, as data for `mount` to play. The SVG carries the same. */
       timeline?: Timeline;
+      /** For a 3D figure that can be turned: where it is first seen from, in degrees round and degrees up. */
+      view?: { azimuth: number; elevation: number };
+      /**
+       * For a 3D figure: its SVG once `played` steps have played (a fraction is part-way through the next), seen
+       * from `azimuth` and `elevation`. `mount` calls it to turn the figure and to play steps that move solids;
+       * with `holding`, labels keep the sides they had in the frame before, as they should while it is dragged.
+       */
+      frame?: (played: number, azimuth: number, elevation: number, holding?: boolean) => string;
     }
   | { ok: false; errors: string[]; warnings: string[] };
 
@@ -76,9 +85,9 @@ interface Drawn {
 
 const DEFAULT_WIDTH = 860;
 
-function drawSpec(spec: FigureSpec, theme: Theme, id: string, maxWidth: number, report: Report): Drawn {
+function drawSpec(spec: FigureSpec, theme: Theme, id: string, maxWidth: number, report: Report, turn?: Turn): Drawn {
   if (spec.type === "figure") return renderIllustration(spec, theme, id, maxWidth, report);
-  if (spec.type === "solid") return renderSolid(spec, theme, id, maxWidth, report);
+  if (spec.type === "solid") return renderSolid(spec, theme, id, maxWidth, report, turn);
   if ("nodes" in spec) return renderDiagram(spec, theme, id, maxWidth, report);
   if ("participants" in spec) return renderSequence(spec, theme, id, maxWidth, report);
   return renderChart(spec, theme, id, maxWidth, report);
@@ -148,27 +157,74 @@ export function renderFigure(input: unknown, options: RenderOptions = {}): Rende
   const maxWidth = widthOf(options);
   const theme = themeOf(themeName);
   const plan = planMotion(spec, spec.motion, report);
+  const setting: Setting = { spec, plan, stage: undefined, theme, id, maxWidth };
+  if (spec.type === "solid" && plan !== undefined) setting.stage = new Stage(spec, plan);
   if (plan === undefined) {
     const drawn = drawSpec(spec, theme, id, maxWidth, report);
-    return finished(spec, drawn, maxWidth, report);
+    return turnable(finished(spec, drawn, maxWidth, report), setting);
   }
+  const steps = plan.steps.length;
   if (options.stepsAsPanels === true) {
-    const drawn = drawPanels(spec, plan, theme, id, maxWidth, report);
+    const drawn = drawPanels(setting, report);
     const { warnings, mustFix, advice, notes } = report;
     return { ok: true, ...drawn, warnings, mustFix, advice, notes };
   }
-  const moving = drawMoving(spec, plan, theme, id, maxWidth, report);
-  const steps = moving.timeline.steps.length;
   let svg: string;
+  let moving: Moving;
   if (options.step === undefined) {
     // The figure as it ends, with its timeline: a still to anything that only shows it, playable to `mount`.
+    moving = drawMoving(setting, steps, report);
     svg = withTimeline(applyStates(moving.svg, stateAt(moving.timeline, steps - 1)), moving.timeline);
   } else {
     const step = Math.max(0, Math.min(steps, Math.round(Number(options.step)) || 0));
+    moving = drawMoving(setting, step, report);
     svg = applyStates(moving.svg, stateAt(moving.timeline, step - 1));
   }
   const result = finished(spec, { ...moving, svg }, maxWidth, report);
   if (result.ok) result.timeline = moving.timeline;
+  return turnable(result, setting);
+}
+
+/** What one figure is drawn from, however many times it is drawn. */
+interface Setting {
+  spec: FigureSpec;
+  plan: Plan | undefined;
+  /** For a 3D figure with steps: where its solids and its camera are after each. */
+  stage: Stage | undefined;
+  theme: Theme;
+  id: string;
+  maxWidth: number;
+}
+
+function canTurn(scene: Scene3): boolean {
+  // Three views and a net are laid out for the page: the picture in them is one view among several.
+  return !scene.threeViews && scene.net === undefined;
+}
+
+/**
+ * A 3D figure's result with what `mount` needs to turn it and to play steps that move its solids: the figure
+ * drawn again from any camera at any point of its steps. Nothing is added for any other kind.
+ */
+function turnable(result: RenderResult, setting: Setting): RenderResult {
+  const { spec, plan, stage, theme, id, maxWidth } = setting;
+  if (!result.ok || spec.type !== "solid") return result;
+  const turns = canTurn(spec);
+  if (turns) result.view = { ...spec.camera };
+  const kept: Kept = { hold: false, turns: new Map(), sides: new Map() };
+  result.frame = (played, azimuth, elevation, holding) => {
+    kept.hold = holding === true;
+    const at = Number.isFinite(played) ? played : 0;
+    const scene = stage === undefined ? spec : stage.sceneAt(at);
+    const turn: Turn | undefined = turns && Number.isFinite(azimuth) && Number.isFinite(elevation) ? { azimuth, elevation, kept } : undefined;
+    if (plan === undefined) return renderSolid(scene, theme, id, maxWidth, new Report(), turn).svg;
+    const marks = new Marks(plan, theme, id);
+    beginMarks(marks);
+    try {
+      return renderSolid(scene, theme, id, maxWidth, new Report(), turn).svg;
+    } finally {
+      endMarks();
+    }
+  };
   return result;
 }
 
@@ -180,13 +236,29 @@ function finished(spec: FigureSpec, drawn: Drawn, maxWidth: number, report: Repo
   return { ok: true, svg, width, height, warnings, mustFix, advice, notes };
 }
 
-/** Draws a figure that has steps: everything in it marked, as drawn (no step applied), with its timeline. */
-function drawMoving(spec: FigureSpec, plan: Plan, theme: Theme, id: string, maxWidth: number, report: Report): Drawn & { timeline: Timeline } {
+type Moving = Drawn & { timeline: Timeline };
+
+/**
+ * Draws a figure that has steps: everything in it marked, as drawn (no step applied), with its timeline. A 3D
+ * figure is drawn as it stands once `played` steps have played: its solids where they have moved to, seen from
+ * where the camera has turned to.
+ */
+function drawMoving(setting: Setting, played: number, report: Report, bare: boolean = false): Moving {
+  const { plan, stage, theme, id, maxWidth } = setting;
+  if (plan === undefined) throw new Error("a figure without steps has no timeline");
+  let spec = setting.spec;
+  let turn: Turn | undefined;
+  if (stage !== undefined) {
+    spec = stage.sceneAt(played);
+    // A figure whose solids or camera move keeps one scale through every step, as one turned by hand does.
+    if (stage.moving && canTurn(stage.sceneAt(0))) turn = stage.cameraAfter(played);
+  }
+  if (bare) spec = { ...spec, title: "", subtitle: "", caption: "" };
   const marks = new Marks(plan, theme, id);
   beginMarks(marks);
   let drawn: Drawn;
   try {
-    drawn = drawSpec(spec, theme, id, maxWidth, report);
+    drawn = drawSpec(spec, theme, id, maxWidth, report, turn);
   } finally {
     endMarks();
   }
@@ -201,8 +273,9 @@ function withTimeline(svg: string, timeline: Timeline): string {
 }
 
 /** Every step as a panel: the figure drawn once for each, without its own heading, at the width of a panel. */
-function drawPanels(spec: FigureSpec, plan: Plan, theme: Theme, id: string, maxWidth: number, report: Report): Drawn {
-  const bare = { ...spec, title: "", subtitle: "", caption: "" };
+function drawPanels(setting: Setting, report: Report): Drawn {
+  const { spec, plan, theme, id, maxWidth } = setting;
+  if (plan === undefined) throw new Error("a figure without steps has no panels");
   let noted = false;
   // An illustration narrower than this puts its labels in a numbered key, which is too much to repeat in every panel.
   const leastPanel = spec.type === "figure" ? 560 : 250;
@@ -210,7 +283,7 @@ function drawPanels(spec: FigureSpec, plan: Plan, theme: Theme, id: string, maxW
     // Notes about the drawing are the same for every panel: only the first draw's are kept.
     const quiet = step === 0 && !noted ? report : new Report();
     noted = true;
-    const moving = drawMoving(bare, plan, theme, `${id}s${step}`, width, quiet);
+    const moving = drawMoving({ ...setting, id: `${id}s${step}`, maxWidth: width }, step + 1, quiet, true);
     const svg = applyStates(moving.svg, stateAt(moving.timeline, step));
     return { svg, width: moving.width, height: moving.height, caption: moving.timeline.steps[step]?.c ?? "" };
   };

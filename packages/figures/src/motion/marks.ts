@@ -52,6 +52,20 @@ export interface LineMark {
   box: Box;
   /** For a ribbon: its outline, which the pulse is kept inside. */
   within?: string;
+  /**
+   * Dashes along it are counted in hundredths of its length instead of pixels. A 3D figure is drawn again from every
+   * new camera, where the same vector is a different length on the page: its timeline must not depend on that.
+   */
+  normal?: boolean;
+}
+
+/** The length a line's dashes are counted along: its own in pixels, or 100 when it is `normal`. */
+function spanOf(line: LineMark): number {
+  return line.normal === true ? 100 : line.length;
+}
+
+function unitOf(line: LineMark): string {
+  return line.normal === true ? ' pathLength="100"' : "";
 }
 
 export class Marks {
@@ -138,7 +152,10 @@ export function markLine(key: string, svg: string, line: LineMark, options: Mark
   const info: Omit<MarkInfo, "key"> = { reveal: "fade", ...options, length: line.length };
   let out = svg;
   if (marks.plan.draw.has(key) && line.length > 1) {
-    const covered = line.length + line.cover;
+    // In pixels the dash is a cover longer than the line and has square ends, to take in an arrowhead past the
+    // line's end; counted in hundredths nothing may reach past either end, so the ends are cut square at them.
+    const covered = line.normal === true ? 100 : line.length + line.cover;
+    const cap = line.normal === true ? "butt" : "square";
     const maskId = marks.nextId();
     const pad = line.cover;
     // The mask is sized in the figure's own units: a straight line has no height of its own to size it by.
@@ -146,11 +163,11 @@ export function markLine(key: string, svg: string, line: LineMark, options: Mark
     // One dash as long as the line and a gap longer still: slid along, it uncovers the line from its start.
     const dashes = `${n(covered)} ${n(2 * covered + 10)}`;
     out =
-      `<mask id="${maskId}" maskUnits="userSpaceOnUse" ${area}><path data-k="${key}~m" d="${line.d}" fill="none" stroke="#fff" ` +
-      `stroke-width="${n(line.cover)}" stroke-linecap="square" stroke-linejoin="round" stroke-dasharray="${dashes}"/></mask>` +
+      `<mask id="${maskId}" maskUnits="userSpaceOnUse" ${area}><path data-k="${key}~m" d="${line.d}"${unitOf(line)} fill="none" stroke="#fff" ` +
+      `stroke-width="${n(line.cover)}" stroke-linecap="${cap}" stroke-linejoin="round" stroke-dasharray="${dashes}"/></mask>` +
       `<g mask="url(#${maskId})">${svg}</g>`;
     info.reveal = "draw";
-    info.hiddenAt = covered + line.cover;
+    info.hiddenAt = line.normal === true ? covered : covered + line.cover;
   }
   out = wrapped(key, out);
   if (marks.plan.pulse.has(key) && line.length > 1) {
@@ -167,14 +184,15 @@ export function markLine(key: string, svg: string, line: LineMark, options: Mark
  */
 function beadAndTrail(marks: Marks, key: string, line: LineMark, info: Omit<MarkInfo, "key">): string {
   const { solid, ink } = marks.theme.hues.blue;
-  const reach = Math.max(1, line.length - TRAIL_SHORT);
+  const span = spanOf(line);
+  const reach = Math.max(1, (span * (line.length - TRAIL_SHORT)) / line.length);
   const trail =
-    `<path data-k="${key}~q" d="${line.d}" fill="none" stroke="${solid}" stroke-width="${RUN.trail}" ` +
-    `stroke-dasharray="${n(reach)} ${n(2 * line.length + 10)}"/>`;
+    `<path data-k="${key}~q" d="${line.d}"${unitOf(line)} fill="none" stroke="${solid}" stroke-width="${RUN.trail}" ` +
+    `stroke-dasharray="${n(reach)} ${n(2 * span + 10)}"/>`;
   // A dash of no length with round ends is a dot: the bead.
   const bead =
-    `<path data-k="${key}~b" d="${line.d}" fill="none" stroke="${ink}" stroke-width="${RUN.bead}" stroke-linecap="round" ` +
-    `stroke-dasharray="0.01 ${n(2 * line.length + 10)}" opacity="0"/>`;
+    `<path data-k="${key}~b" d="${line.d}"${unitOf(line)} fill="none" stroke="${ink}" stroke-width="${RUN.bead}" stroke-linecap="round" ` +
+    `stroke-dasharray="0.01 ${n(2 * span + 10)}" opacity="0"/>`;
   info.pulse = [0, -reach];
   info.trail = reach + 1;
   marks.note(`${key}~p`, { reveal: "fade" });

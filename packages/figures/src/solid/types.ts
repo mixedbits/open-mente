@@ -81,17 +81,25 @@ export type Solid = {
   /** Where something placed "on" it sits, when that is not the middle of its top: the slope of a wedge. */
   seat?: Frame;
   net?: NetSource;
+  /** The index of the solid it was placed on or in: it goes where that one goes when a step moves it. */
+  rides?: number;
+  /** Not there at the step being drawn: it hides nothing and throws no shadow. */
+  absent?: boolean;
 };
 
-export type Arrow = { from: Vec3; to: Vec3; colour?: FlowName; label?: string };
-export type Segment = { from: Vec3; to: Vec3; dashed: boolean; label?: string };
-export type Dot = { at: Vec3; label?: string };
-export type AngleMark = { at: Vec3; from: Vec3; to: Vec3; label?: string };
+/**
+ * What is marked on a scene. A mark may have an `id` for a step to name. An end given by reference to a solid
+ * remembers which (`fromOn`, `toOn`, `atOn`: the solid's index), so that it goes with the solid when a step moves it.
+ */
+export type Arrow = { id?: string; from: Vec3; to: Vec3; colour?: FlowName; label?: string; fromOn?: number; toOn?: number };
+export type Segment = { id?: string; from: Vec3; to: Vec3; dashed: boolean; label?: string; fromOn?: number; toOn?: number };
+export type Dot = { id?: string; at: Vec3; label?: string; atOn?: number };
+export type AngleMark = { id?: string; at: Vec3; from: Vec3; to: Vec3; label?: string; atOn?: number; fromOn?: number; toOn?: number };
 
 export type Measure = "r" | "d" | "h" | "w" | "l";
 
 /** A dimension line: between two points, or a named measure of a solid that the engine finds a place for. */
-export type Dimension = { label: string; from?: Vec3; to?: Vec3; solid?: number; measure?: Measure };
+export type Dimension = { id?: string; label: string; from?: Vec3; to?: Vec3; solid?: number; measure?: Measure; fromOn?: number; toOn?: number };
 
 export type Axes = { origin: Vec3; length: number; labels: [string, string, string] };
 

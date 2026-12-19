@@ -135,7 +135,7 @@ function ballHides(body: BallBody, p: Vec3, toward: Vec3, skin: number): boolean
 
 /** Whether `solid` stands between `p` and the camera. What is seen through hides nothing. */
 export function hides(solid: Solid, p: Vec3, toward: Vec3, size: number): boolean {
-  if (solid.look !== "solid") return false;
+  if (solid.look !== "solid" || solid.absent === true) return false;
   const skin = SKIN * size;
   switch (solid.body.kind) {
     case "poly":

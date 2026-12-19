@@ -6,10 +6,12 @@
 import { type Callout, type CalloutRequest, type Column, crossingLeaders, LABEL_STYLE, layoutColumn, naturalColumnWidth } from "../figure/callouts.ts";
 import { materialTones } from "../figure/materials.ts";
 import { Defs } from "../figure/paint.ts";
+import { beginMarks, mark, marking } from "../motion/marks.ts";
 import { caption, heading, openFigure, textAt } from "../paint.ts";
 import type { Report } from "../report.ts";
 import { n1, type Pt } from "../svg.ts";
 import { SPACE, type Theme, TYPE } from "../theme.ts";
+import type { Kept } from "./labels.ts";
 import { drawNet, netBox } from "./net.ts";
 import { type CalloutSpot, type DrawnView, drawView, flatDimensions, type ViewOptions } from "./scene.ts";
 import { type Scene3, type ViewName, VIEWS } from "./types.ts";
@@ -17,8 +19,11 @@ import { type Camera, cameraAt, dot, type View } from "./vec.ts";
 
 export type SolidFigure = { svg: string; width: number; height: number };
 
-/** Where the camera stands when the learner has turned the scene, in degrees. */
-export type Turn = { azimuth: number; elevation: number };
+/**
+ * Where the camera stands when the learner has turned the scene, in degrees; and, while they are still turning
+ * it, where its labels were in the frame before.
+ */
+export type Turn = { azimuth: number; elevation: number; kept?: Kept };
 
 const MIN_WIDTH = 280;
 const MAX_WIDTH = 1600;
@@ -49,7 +54,7 @@ function pictureCamera(scene: Scene3): Camera {
 
 const PICTURE: ViewOptions = { hidden: false, shadow: true, marks: true, dimensions: "all", callouts: true };
 
-type Context = { scene: Scene3; theme: Theme; defs: Defs; report: Report };
+type Context = { scene: Scene3; theme: Theme; defs: Defs; report: Report; kept?: Kept };
 
 /** A view scaled so that one unit is one pixel, to learn the shape of its picture. */
 function unitView(camera: Camera, scale: number = 1): View {
@@ -63,18 +68,34 @@ function unitView(camera: Camera, scale: number = 1): View {
  */
 function fitView(camera: Camera, width: number, height: number, options: ViewOptions, context: Context): { view: View; drawn: DrawnView } {
   const { scene, theme } = context;
-  const trial = 200 / scene.size;
-  let view = unitView(camera, trial);
-  let drawn = drawView(scene, view, theme, new Defs("fit"), options);
-  for (let round = 0; round < 2; round++) {
-    const factor = Math.min(width / Math.max(drawn.box.w, 1), height / Math.max(drawn.box.h, 1));
-    if (round > 0 && factor >= 1) break;
-    // The second time only shrinks, and a little more than asked, so labels that do not scale still fit.
-    const ease = round === 0 ? 1 : 0.97;
-    view = unitView(camera, view.scale * factor * ease);
-    drawn = drawView(scene, view, theme, new Defs("fit"), options);
+  return quietly(() => {
+    const trial = 200 / scene.size;
+    let view = unitView(camera, trial);
+    let drawn = drawView(scene, view, theme, new Defs("fit"), options);
+    for (let round = 0; round < 2; round++) {
+      const factor = Math.min(width / Math.max(drawn.box.w, 1), height / Math.max(drawn.box.h, 1));
+      if (round > 0 && factor >= 1) break;
+      // The second time only shrinks, and a little more than asked, so labels that do not scale still fit.
+      const ease = round === 0 ? 1 : 0.97;
+      view = unitView(camera, view.scale * factor * ease);
+      drawn = drawView(scene, view, theme, new Defs("fit"), options);
+    }
+    return { view, drawn };
+  });
+}
+
+/**
+ * A drawing made only to measure, not to show. While a figure with steps is drawn, what a step can name is noted
+ * as it is drawn; a trial must leave no notes, or the same thing would be noted at two sizes.
+ */
+function quietly<T>(draw: () => T): T {
+  const marks = marking();
+  beginMarks(undefined);
+  try {
+    return draw();
+  } finally {
+    beginMarks(marks);
   }
-  return { view, drawn };
 }
 
 /** Draws for good with the view moved so that its picture's box starts at `(x, y)`. */
@@ -135,7 +156,7 @@ const WORTH_CROSSING_OVER = 14;
  * A label goes on the side of the picture its solid is on, unless its leader would then run across more of other
  * solids than it would the other way. With every label on one side of four or more, every other one crosses over.
  */
-function chooseSides(spots: readonly CalloutSpot[], middle: number): Sided[] {
+function chooseSides(spots: readonly CalloutSpot[], middle: number, kept?: Kept): Sided[] {
   const sided = spots.map((spot): Sided => {
     let side: "left" | "right" = spot.at.x < middle ? "left" : "right";
     if (side === "left" && spot.coverLeft > spot.coverRight + WORTH_CROSSING_OVER) side = "right";
@@ -150,18 +171,44 @@ function chooseSides(spots: readonly CalloutSpot[], middle: number): Sided[] {
       entry.side = i % 2 === 0 ? "right" : "left";
     });
   }
+  if (kept === undefined) return sided;
+  // While the figure is being turned a label stays on the side it was on: it is placed afresh once it is let go.
+  for (const entry of sided) {
+    const name = `${entry.spot.key}/${entry.spot.name}`;
+    const before = kept.sides.get(name);
+    if (kept.hold && before !== undefined) entry.side = before;
+    kept.sides.set(name, entry.side);
+  }
   return sided;
 }
 
-function requestsOf(sided: readonly Sided[], side: "left" | "right", shift: Pt): CalloutRequest[] {
+function requestsOf(sided: readonly Sided[], side: "left" | "right", shift: Pt, keys?: Map<CalloutRequest, string>): CalloutRequest[] {
   const requests: CalloutRequest[] = [];
   for (const entry of sided) {
     if (entry.side !== side) continue;
     const request: CalloutRequest = { name: entry.spot.name, anchor: { x: entry.spot.at.x + shift.x, y: entry.spot.at.y + shift.y }, side };
     if (entry.spot.note !== undefined) request.note = entry.spot.note;
+    keys?.set(request, entry.spot.key);
     requests.push(request);
   }
   return requests;
+}
+
+/** The labels beside the picture and their leaders. Played in steps, each comes and goes with the solid it names. */
+function drawCallouts(callouts: readonly Callout[], keys: Map<CalloutRequest, string>, theme: Theme): string {
+  if (marking() === undefined) {
+    let svg = drawLeaders(callouts, theme);
+    for (const callout of callouts) svg += drawCallout(callout, theme);
+    return svg;
+  }
+  let leaders = "";
+  let texts = "";
+  for (const callout of callouts) {
+    const key = keys.get(callout.request) ?? "";
+    leaders += mark(`${key}~l`, drawLeaders([callout], theme), { parent: key, when: "after" });
+    texts += mark(`${key}~c`, drawCallout(callout, theme), { parent: key, when: "after" });
+  }
+  return leaders + texts;
 }
 
 function columnBottom(callouts: readonly Callout[]): number {
@@ -187,8 +234,9 @@ type Body = { svg: string; height: number };
 /** The picture with its labels beside it. `turn` fixes the scale, so a scene being turned does not swell and shrink. */
 function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, stable: boolean, context: Context): Body {
   const { scene, theme, report } = context;
+  const options: ViewOptions = context.kept === undefined ? PICTURE : { ...PICTURE, kept: context.kept };
   // A first look, only to learn which side of the picture each labelled solid is on.
-  const look = drawView(scene, unitView(camera, 200 / scene.size), theme, new Defs("fit"), PICTURE);
+  const look = quietly(() => drawView(scene, unitView(camera, 200 / scene.size), theme, new Defs("fit"), PICTURE));
   const sided = chooseSides(look.spots, look.box.x + look.box.w / 2);
   const cap = Math.min(230, inner * 0.27);
   const widthOf = (side: "left" | "right"): number => {
@@ -218,12 +266,13 @@ function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, 
   }
   const box = fitted.drawn.box;
   const pictureX = x + leftWidth + (room - box.w) / 2;
-  const drawn = drawAt(fitted, pictureX, y, PICTURE, context);
+  const drawn = drawAt(fitted, pictureX, y, options, context);
 
-  const finalSides = stable ? chooseSides(drawn.spots, pictureX + box.w / 2) : sided.map((entry, i) => ({ side: entry.side, spot: drawn.spots[i] ?? entry.spot }));
+  const finalSides = stable ? chooseSides(drawn.spots, pictureX + box.w / 2, context.kept) : sided.map((entry, i) => ({ side: entry.side, spot: drawn.spots[i] ?? entry.spot }));
   const callouts: Callout[] = [];
+  const keys = new Map<CalloutRequest, string>();
   for (const side of ["left", "right"] as const) {
-    const requests = requestsOf(finalSides, side, { x: 0, y: 0 });
+    const requests = requestsOf(finalSides, side, { x: 0, y: 0 }, keys);
     if (requests.length === 0) continue;
     const width = (side === "left" ? leftWidth : rightWidth) - COLUMN_GAP;
     const edge = side === "left" ? pictureX - COLUMN_GAP : pictureX + box.w + COLUMN_GAP;
@@ -231,8 +280,7 @@ function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, 
     callouts.push(...layoutColumn(requests, column, LABEL_STYLE));
   }
   noteSpots(drawn.spots, callouts, report);
-  let svg = drawn.svg + drawLeaders(callouts, theme);
-  for (const callout of callouts) svg += drawCallout(callout, theme);
+  const svg = drawn.svg + drawCallouts(callouts, keys, theme);
   const height = Math.max(box.h, columnBottom(callouts) - y);
   return { svg, height };
 }
@@ -265,10 +313,13 @@ function threeViews(x: number, y: number, inner: number, context: Context): Body
   const column = (inner - PANEL_GAP) / 2;
   // One scale for the three, found on a trial drawing with its dimension labels in place.
   const trial = 100 / scene.size;
+  const measureAt = (name: (typeof names)[number], scale: number): DrawnView => {
+    return quietly(() => drawView(scene, unitView(cameras[name], scale), theme, new Defs("fit"), optionsOf(name)));
+  };
   const sizeAt = (scale: number): Record<(typeof names)[number], DrawnView> => ({
-    front: drawView(scene, unitView(cameras.front, scale), theme, new Defs("fit"), optionsOf("front")),
-    top: drawView(scene, unitView(cameras.top, scale), theme, new Defs("fit"), optionsOf("top")),
-    side: drawView(scene, unitView(cameras.side, scale), theme, new Defs("fit"), optionsOf("side")),
+    front: measureAt("front", scale),
+    top: measureAt("top", scale),
+    side: measureAt("side", scale),
   });
   let scale = trial;
   let sizes = sizeAt(scale);
@@ -339,6 +390,7 @@ export function renderSolid(scene: Scene3, theme: Theme, id: string, maxWidth: n
   const width = clamp(Math.round(maxWidth), MIN_WIDTH, MAX_WIDTH);
   const inner = width - 2 * PAD;
   const context: Context = { scene, theme, defs: new Defs(id), report };
+  if (turn?.kept !== undefined) context.kept = turn.kept;
   const head = heading(theme, scene.title, scene.subtitle, PAD, PAD, inner);
   let body = head.svg;
   let y = PAD + head.height;

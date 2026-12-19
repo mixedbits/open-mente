@@ -22,7 +22,17 @@ export type LabelRequest = {
   /** Clear space kept between the anchor and the label. */
   gap: number;
   style: LabelStyle;
+  /** What it names, the same from every camera: `v2/0` is the first label of the third vector. */
+  id?: string;
+  /** The step key of what it names, when a step can name that: the label then comes and goes with it. */
+  key?: string;
 };
+
+/**
+ * Where labels were put the last time the scene was drawn, by their ids. While a figure is being turned by hand
+ * (`hold`) each label keeps the side it had, so none hops from one frame to the next; let go, they are placed afresh.
+ */
+export type Kept = { hold: boolean; turns: Map<string, number>; sides: Map<string, "left" | "right"> };
 
 /** A placed label; `under` is the colour of the solid it lies over, when it lies over one. */
 export type PlacedLabel = { request: LabelRequest; box: Box; under?: string };
@@ -84,13 +94,16 @@ function boxAt(request: LabelRequest, direction: Pt): Box {
 }
 
 /** Places `requests` in order; earlier ones keep their spot. `under` gives the colour of the solid at a point of the page, or nothing where the page is bare. */
-export function placeLabels(requests: readonly LabelRequest[], strokes: readonly Stroke[], under: (p: Pt) => string | undefined): PlacedLabel[] {
+export function placeLabels(requests: readonly LabelRequest[], strokes: readonly Stroke[], under: (p: Pt) => string | undefined, kept?: Kept): PlacedLabel[] {
   const placed: PlacedLabel[] = [];
   const boxes: Box[] = [];
   for (const request of requests) {
     let best: Box | undefined;
     let bestCost = Infinity;
+    let bestRank = 0;
+    const held = kept?.hold === true && request.id !== undefined ? kept.turns.get(request.id) : undefined;
     TURNS.forEach((turn, rank) => {
+      if (held !== undefined && rank !== held) return;
       const box = boxAt(request, rotated(request.prefer, turn));
       // A little room round the text counts as part of it, so a line does not graze the letters.
       const padded = { x: box.x - 2, y: box.y - 1, w: box.w + 4, h: box.h + 2 };
@@ -102,9 +115,11 @@ export function placeLabels(requests: readonly LabelRequest[], strokes: readonly
       if (cost < bestCost) {
         bestCost = cost;
         best = box;
+        bestRank = rank;
       }
     });
     if (best === undefined) continue;
+    if (kept !== undefined && request.id !== undefined) kept.turns.set(request.id, bestRank);
     boxes.push(best);
     const label: PlacedLabel = { request, box: best };
     const beneath = under({ x: best.x + best.w / 2, y: best.y + best.h / 2 });

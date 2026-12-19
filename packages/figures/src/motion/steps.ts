@@ -9,11 +9,17 @@ import type { Pt } from "../svg.ts";
  * give are where a part ends up. Here the names are still the spec's own text: `plan.ts` looks them up.
  */
 
+/** An offset from where a thing was drawn, in the figure's units; `z` only for a solid. */
+export type Offset = Pt & { z?: number };
+
 export interface MoveDraft {
   ref: string;
   /** Where the part goes, as offsets from where it was drawn, in the figure's units: one point, or a path of them. */
-  way: Pt[];
+  way: Offset[];
 }
+
+/** Where a 3D figure is seen from after a step: a named view, or degrees round and degrees up. */
+export type ViewDraft = { name: string } | { azimuth: number; elevation: number };
 
 export interface StepDraft {
   caption: string;
@@ -25,6 +31,7 @@ export interface StepDraft {
   turn: { ref: string; degrees: number }[];
   grow: { ref: string; factor: number }[];
   set: { ref: string; material: string }[];
+  view?: ViewDraft;
 }
 
 export interface MotionDraft {
@@ -33,7 +40,7 @@ export interface MotionDraft {
   animate: boolean;
 }
 
-const STEP_KEYS = ["caption", "show", "hide", "focus", "run", "move", "turn", "grow", "set"];
+const STEP_KEYS = ["caption", "show", "hide", "focus", "run", "move", "turn", "grow", "set", "view"];
 const STEP_ALSO = ["text", "title", "highlight"];
 
 /** A step's list of names: one name, or a list of them, cut at the limit. */
@@ -61,22 +68,30 @@ function readNamed(value: unknown, where: string, out: Report): [string, unknown
   return entries.slice(0, LIMITS.stepRefs).map(([name, entry]) => [textOf(name, LIMITS.label), entry]);
 }
 
-function offsetOf(value: unknown): Pt | undefined {
+/** The furthest a step may move a thing: across the canvas of an illustration, or as far as a solid may be placed. */
+function reachOf(spec: { type: string }): number {
+  if (spec.type === "solid") return LIMITS.solidMax;
+  return LIMITS.coordMax - LIMITS.coordMin;
+}
+
+function offsetOf(value: unknown, reach: number): Offset | undefined {
   if (!Array.isArray(value)) return undefined;
   const x = numberOf(value[0]);
   const y = numberOf(value[1]);
   if (x === undefined || y === undefined) return undefined;
-  const span = LIMITS.coordMax - LIMITS.coordMin;
-  if (Math.abs(x) > span || Math.abs(y) > span) return undefined;
-  return { x, y };
+  if (Math.abs(x) > reach || Math.abs(y) > reach) return undefined;
+  if (value.length < 3) return { x, y };
+  const z = numberOf(value[2]);
+  if (z === undefined || Math.abs(z) > reach) return undefined;
+  return { x, y, z };
 }
 
-function readWay(value: unknown): Pt[] | undefined {
-  const single = offsetOf(value);
+function readWay(value: unknown, reach: number): Offset[] | undefined {
+  const single = offsetOf(value, reach);
   if (single !== undefined) return [single];
-  const way: Pt[] = [];
+  const way: Offset[] = [];
   for (const entry of listOf(value).slice(0, LIMITS.movePoints)) {
-    const point = offsetOf(entry);
+    const point = offsetOf(entry, reach);
     if (point === undefined) return undefined;
     way.push(point);
   }
@@ -84,10 +99,10 @@ function readWay(value: unknown): Pt[] | undefined {
   return way;
 }
 
-function readMoves(value: unknown, where: string, out: Report): MoveDraft[] {
+function readMoves(value: unknown, reach: number, where: string, out: Report): MoveDraft[] {
   const moves: MoveDraft[] = [];
   for (const [ref, entry] of readNamed(value, where, out)) {
-    const way = readWay(entry);
+    const way = readWay(entry, reach);
     if (ref === "" || way === undefined) out.warn(`${where}.${ref}`, "must be [dx, dy] from where the part was drawn, or a path of them; ignored");
     else moves.push({ ref, way });
   }
@@ -104,7 +119,19 @@ function readAmounts(value: unknown, low: number, high: number, where: string, o
   return amounts;
 }
 
-function readStep(raw: Bag, where: string, out: Report): StepDraft {
+function readView(value: unknown, where: string, out: Report): ViewDraft | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === "string") return { name: value.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20) };
+  const azimuth = Array.isArray(value) ? numberOf(value[0]) : undefined;
+  const elevation = Array.isArray(value) ? numberOf(value[1]) : undefined;
+  if (azimuth === undefined || elevation === undefined) {
+    out.warn(where, "must be the name of a view, or [degrees round, degrees up]; ignored");
+    return undefined;
+  }
+  return { azimuth: Math.max(-3600, Math.min(3600, azimuth)), elevation: Math.max(-90, Math.min(90, elevation)) };
+}
+
+function readStep(raw: Bag, reach: number, where: string, out: Report): StepDraft {
   out.unknownKeys(raw, STEP_KEYS, STEP_ALSO, where);
   const set: StepDraft["set"] = [];
   for (const [ref, entry] of readNamed(raw["set"], `${where}.set`, out)) {
@@ -112,17 +139,20 @@ function readStep(raw: Bag, where: string, out: Report): StepDraft {
     if (ref === "" || material === "") out.warn(`${where}.set.${ref}`, "must name a material; ignored");
     else set.push({ ref, material });
   }
-  return {
+  const view = readView(raw["view"], `${where}.view`, out);
+  const step: StepDraft = {
     caption: textOf(raw["caption"] ?? raw["text"] ?? raw["title"], LIMITS.note),
     show: readRefs(raw["show"], `${where}.show`, out),
     hide: readRefs(raw["hide"], `${where}.hide`, out),
     focus: readRefs(raw["focus"] ?? raw["highlight"], `${where}.focus`, out),
     run: readRefs(raw["run"], `${where}.run`, out),
-    move: readMoves(raw["move"], `${where}.move`, out),
+    move: readMoves(raw["move"], reach, `${where}.move`, out),
     turn: readAmounts(raw["turn"], -1080, 1080, `${where}.turn`, out).map(({ ref, amount }) => ({ ref, degrees: amount })),
     grow: readAmounts(raw["grow"], 0.05, 8, `${where}.grow`, out).map(({ ref, amount }) => ({ ref, factor: amount })),
     set,
   };
+  if (view !== undefined) step.view = view;
+  return step;
 }
 
 /**
@@ -144,7 +174,7 @@ export function readMotion(bag: Bag, spec: { type: string }, out: Report): Motio
     if (raw.length > LIMITS.steps) out.leftOut("steps", `has ${raw.length} entries; only the first ${LIMITS.steps} are played`);
     for (let k = 0; k < Math.min(raw.length, LIMITS.steps); k++) {
       const entry = raw[k];
-      if (isBag(entry)) steps.push(readStep(entry, `steps[${k}]`, out));
+      if (isBag(entry)) steps.push(readStep(entry, reachOf(spec), `steps[${k}]`, out));
       else out.leftOut(`steps[${k}]`, "is not an object; left out");
     }
   }

@@ -39,7 +39,10 @@ describe("one entry point", () => {
     for (const { name, text } of examples) {
       for (const theme of ["light", "dark"] as const) {
         const result = drawn(text, { theme });
-        expect(Object.keys(result).sort(), name).toEqual(["advice", "height", "mustFix", "notes", "ok", "svg", "warnings", "width"]);
+        // A 3D figure also answers with the way to draw it again from another side, and where it is seen from.
+        const keys = Object.keys(result).filter((key) => key !== "frame" && key !== "view");
+        expect(keys.sort(), name).toEqual(["advice", "height", "mustFix", "notes", "ok", "svg", "warnings", "width"]);
+        expect(result.frame !== undefined, name).toBe(name.startsWith("solid-"));
         expect(result.warnings, name).toEqual([]);
         expect(result.svg.startsWith("<svg"), name).toBe(true);
         expect(result.svg.endsWith("</svg>"), name).toBe(true);

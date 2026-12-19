@@ -68,7 +68,7 @@ describe("steps", () => {
   });
 
   it("plays every example: a bounded timeline, a still for each step, and panels", () => {
-    expect(examples.length).toBe(7);
+    expect(examples.length).toBe(8);
     for (const { text } of examples) {
       const result = drawn(text, { maxWidth: 760 });
       const timeline = timelineOf(result);
@@ -219,7 +219,7 @@ describe("hostile steps", () => {
     const result = drawn(picture([{ move: moves, turn: { lid: 1e12, pot: "x" }, grow: { lid: -5, soup: 1e9 }, set: { lid: "<b>", pot: 3, soup: "nosuch" } }]));
     checkTimeline(timelineOf(result));
     expect(result.svg).not.toContain("NaN");
-    expect(drawn(graph([{ move: { a: [5, 5] }, set: { a: "lava" } }])).warnings.join("\n")).toContain("only a part of a figure can move");
+    expect(drawn(graph([{ move: { a: [5, 5] }, set: { a: "lava" } }])).warnings.join("\n")).toContain("only a part of a figure or a solid can move");
   });
 
   it("moves parts that are inside each other, back and forth, without the work growing", () => {

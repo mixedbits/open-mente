@@ -393,6 +393,8 @@ class Placer {
   private readonly indexById = new Map<string, number>();
   private readonly state: number[];
   readonly solids: (Solid | undefined)[];
+  /** For a solid placed on or in another: that other, which carries it when a step moves it. */
+  readonly carriers = new Map<Solid, Solid>();
 
   constructor(drafts: readonly Draft[], out: Report) {
     this.drafts = drafts;
@@ -431,7 +433,15 @@ class Placer {
    * box by the sign of x, y and z (0 for the middle of that side), "id.top" and "id.bottom" the middles of those.
    */
   point(value: unknown, where: string): Vec3 | undefined {
-    if (Array.isArray(value)) return readPoint3(value, where, this.out);
+    return this.pointOn(value, where)?.at;
+  }
+
+  /** The same point, with the solid it was given by reference to. */
+  pointOn(value: unknown, where: string): { at: Vec3; on?: Solid } | undefined {
+    if (Array.isArray(value)) {
+      const at = readPoint3(value, where, this.out);
+      return at === undefined ? undefined : { at };
+    }
     if (typeof value !== "string") {
       this.out.warn(where, 'must be [x, y, z] or a reference such as "id" or "id.+-+"');
       return undefined;
@@ -452,7 +462,7 @@ class Placer {
       if (sign === "-") return low;
       return (low + high) / 2;
     };
-    return vec(pick(signs[0]!, solid.low.x, solid.high.x), pick(signs[1]!, solid.low.y, solid.high.y), pick(signs[2]!, solid.low.z, solid.high.z));
+    return { at: vec(pick(signs[0]!, solid.low.x, solid.high.x), pick(signs[1]!, solid.low.y, solid.high.y), pick(signs[2]!, solid.low.z, solid.high.z)), on: solid };
   }
 
   place(index: number): Solid | undefined {
@@ -504,7 +514,7 @@ class Placer {
     if (under?.seat) {
       const seat = under.seat;
       const placed = { ...seat, origin: along(seat.origin, seat.ez, maker.lift) };
-      return this.finish(draft, build(placed), placed);
+      return this.carried(this.finish(draft, build(placed), placed), under);
     }
     // Built once at the origin to learn its size, then moved so the right point of it meets the right point of
     // the solid it is placed against.
@@ -521,7 +531,12 @@ class Placer {
       origin = sub(scale(add(inside.low, inside.high), 0.5), middle);
     }
     const placed = { ...frame, origin };
-    return this.finish(draft, build(placed), placed);
+    return this.carried(this.finish(draft, build(placed), placed), under ?? inside);
+  }
+
+  private carried(solid: Solid, carrier: Solid | undefined): Solid {
+    if (carrier !== undefined) this.carriers.set(solid, carrier);
+    return solid;
   }
 
   /**
@@ -711,62 +726,88 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
     solids.push(solid);
   });
 
+  for (const solid of solids) {
+    const carrier = placer.carriers.get(solid);
+    const carrierIndex = carrier === undefined ? -1 : solids.indexOf(carrier);
+    if (carrierIndex >= 0) solid.rides = carrierIndex;
+  }
+  /** An end of a mark: the point, and the index of the solid it was given on, which it then goes with. */
+  type End = { at: Vec3; on?: number };
+  const endOf = (value: unknown, where: string): End | undefined => {
+    const found = placer.pointOn(value, where);
+    if (!found) return undefined;
+    const end: End = { at: found.at };
+    const index = found.on === undefined ? -1 : solids.indexOf(found.on);
+    if (index >= 0) end.on = index;
+    return end;
+  };
+  /** What every mark may carry besides its points: a label, and an id for a step to name it by. */
+  const named = <T extends { id?: string; label?: string }>(mark: T, raw: Bag): T => {
+    const id = readId(raw["id"]);
+    if (id !== undefined) mark.id = id;
+    const label = readLabel(raw["label"], LIMITS.label);
+    if (label) mark.label = label;
+    return mark;
+  };
+
   const arrows = readMarks<Arrow>(raw["vectors"], "vectors", out, (mark, at) => {
-    out.unknownKeys(mark, ["from", "to", "dir", "length", "label", "color"], ["colour"], at);
-    const from = mark["from"] === undefined ? ORIGIN : placer.point(mark["from"], `${at}.from`);
+    out.unknownKeys(mark, ["id", "from", "to", "dir", "length", "label", "color"], ["colour"], at);
+    const from = mark["from"] === undefined ? { at: ORIGIN } : endOf(mark["from"], `${at}.from`);
     if (!from) return undefined;
-    let to: Vec3 | undefined;
+    const arrow: Arrow = { from: from.at, to: from.at };
+    if (from.on !== undefined) arrow.fromOn = from.on;
     if (mark["to"] !== undefined) {
-      to = placer.point(mark["to"], `${at}.to`);
+      const to = endOf(mark["to"], `${at}.to`);
+      if (!to) return undefined;
+      arrow.to = to.at;
+      if (to.on !== undefined) arrow.toOn = to.on;
     } else {
       const direction = readDirection(mark["dir"], solidOfRef(mark["from"], placer), `${at}.dir`, out);
       const length = mark["length"] === undefined ? 1 : readSize(mark["length"], `${at}.length`, out);
-      if (direction && length !== undefined) to = along(from, direction, length);
+      if (!direction || length === undefined) return undefined;
+      arrow.to = along(from.at, direction, length);
     }
-    if (!to) return undefined;
-    const arrow: Arrow = { from, to };
     const colour = readColour(mark["color"] ?? mark["colour"], `${at}.color`, out);
     if (colour) arrow.colour = colour;
-    const label = readLabel(mark["label"], LIMITS.label);
-    if (label) arrow.label = label;
-    return arrow;
+    return named(arrow, mark);
   });
   const segments = readMarks<Segment>(raw["lines"], "lines", out, (mark, at) => {
-    out.unknownKeys(mark, ["from", "to", "label", "dashed"], [], at);
-    const from = placer.point(mark["from"], `${at}.from`);
-    const to = placer.point(mark["to"], `${at}.to`);
+    out.unknownKeys(mark, ["id", "from", "to", "label", "dashed"], [], at);
+    const from = endOf(mark["from"], `${at}.from`);
+    const to = endOf(mark["to"], `${at}.to`);
     if (!from || !to) return undefined;
-    const segment: Segment = { from, to, dashed: mark["dashed"] === true };
-    const label = readLabel(mark["label"], LIMITS.label);
-    if (label) segment.label = label;
-    return segment;
+    const segment: Segment = { from: from.at, to: to.at, dashed: mark["dashed"] === true };
+    if (from.on !== undefined) segment.fromOn = from.on;
+    if (to.on !== undefined) segment.toOn = to.on;
+    return named(segment, mark);
   });
   const dots = readMarks<Dot>(raw["points"], "points", out, (mark, at) => {
-    out.unknownKeys(mark, ["at", "label"], [], at);
-    const point = placer.point(mark["at"], `${at}.at`);
+    out.unknownKeys(mark, ["id", "at", "label"], [], at);
+    const point = endOf(mark["at"], `${at}.at`);
     if (!point) return undefined;
-    const dot: Dot = { at: point };
-    const label = readLabel(mark["label"], LIMITS.label);
-    if (label) dot.label = label;
-    return dot;
+    const dot: Dot = { at: point.at };
+    if (point.on !== undefined) dot.atOn = point.on;
+    return named(dot, mark);
   });
   const angles = readMarks<AngleMark>(raw["angles"], "angles", out, (mark, at) => {
-    out.unknownKeys(mark, ["at", "from", "to", "label"], [], at);
-    const vertex = placer.point(mark["at"], `${at}.at`);
-    const from = placer.point(mark["from"], `${at}.from`);
-    const to = placer.point(mark["to"], `${at}.to`);
+    out.unknownKeys(mark, ["id", "at", "from", "to", "label"], [], at);
+    const vertex = endOf(mark["at"], `${at}.at`);
+    const from = endOf(mark["from"], `${at}.from`);
+    const to = endOf(mark["to"], `${at}.to`);
     if (!vertex || !from || !to) return undefined;
-    const angle: AngleMark = { at: vertex, from, to };
-    const label = readLabel(mark["label"], LIMITS.label);
-    if (label) angle.label = label;
-    return angle;
+    const angle: AngleMark = { at: vertex.at, from: from.at, to: to.at };
+    if (vertex.on !== undefined) angle.atOn = vertex.on;
+    if (from.on !== undefined) angle.fromOn = from.on;
+    if (to.on !== undefined) angle.toOn = to.on;
+    return named(angle, mark);
   });
   const dimensions = readMarks<Dimension>(raw["dims"], "dims", out, (mark, at) => {
-    out.unknownKeys(mark, ["of", "measure", "from", "to", "label"], [], at);
+    out.unknownKeys(mark, ["id", "of", "measure", "from", "to", "label"], [], at);
     const label = textOf(mark["label"], LIMITS.label);
+    const id = readId(mark["id"]);
     if (mark["of"] !== undefined) {
-      const id = readId(mark["of"]);
-      const draftIndex = id === undefined ? undefined : placer.indexOf(id);
+      const of = readId(mark["of"]);
+      const draftIndex = of === undefined ? undefined : placer.indexOf(of);
       const index = draftIndex === undefined ? undefined : solidIndex.get(draftIndex);
       if (index === undefined) {
         out.warn(`${at}.of`, `names no solid ("${quoted(String(mark["of"]))}")`);
@@ -778,12 +819,18 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
         out.warn(`${at}.measure`, `must be one of: ${MEASURES.join(", ")}`);
         return undefined;
       }
-      return { label, solid: index, measure };
+      const dimension: Dimension = { label, solid: index, measure };
+      if (id !== undefined) dimension.id = id;
+      return dimension;
     }
-    const from = placer.point(mark["from"], `${at}.from`);
-    const to = placer.point(mark["to"], `${at}.to`);
+    const from = endOf(mark["from"], `${at}.from`);
+    const to = endOf(mark["to"], `${at}.to`);
     if (!from || !to) return undefined;
-    return { label, from, to };
+    const dimension: Dimension = { label, from: from.at, to: to.at };
+    if (id !== undefined) dimension.id = id;
+    if (from.on !== undefined) dimension.fromOn = from.on;
+    if (to.on !== undefined) dimension.toOn = to.on;
+    return dimension;
   });
 
   const camera = chooseCamera(view, raw["view"] !== undefined, arrows, segments);

@@ -3,9 +3,8 @@ import type { Figure, Part, Scene } from "../figure/types.ts";
 import { LIMITS } from "../limits.ts";
 import { quoted, type Report } from "../report.ts";
 import type { ChartSpec, FigureSpec, GraphSpec, SequenceSpec } from "../spec.ts";
-import type { Scene3 } from "../solid/types.ts";
-import type { Pt } from "../svg.ts";
-import type { MotionDraft, StepDraft } from "./steps.ts";
+import { type Scene3, VIEW_NAMES, type ViewName, VIEWS } from "../solid/types.ts";
+import type { MotionDraft, Offset, StepDraft, ViewDraft } from "./steps.ts";
 
 /**
  * From the spec's steps to a plan: every name a step wrote is looked up and replaced by a key the engine made
@@ -17,7 +16,7 @@ import type { MotionDraft, StepDraft } from "./steps.ts";
 /** Where a part is, from where it was drawn: an offset in the figure's units, a turn in degrees, a size as a factor. */
 export interface Pose {
   /** The offsets it passes through on the way; the last is where it stays. */
-  way: Pt[];
+  way: Offset[];
   rot: number;
   scale: number;
 }
@@ -51,6 +50,8 @@ export interface PlanStep {
   run: PlanRun[];
   pose: Map<string, Pose>;
   swap: PlanSwap[];
+  /** For a 3D figure: where the camera stands from this step on, in degrees round and up. */
+  view?: { azimuth: number; elevation: number };
 }
 
 export interface Plan {
@@ -61,6 +62,8 @@ export interface Plan {
   draw: Set<string>;
   pulse: Set<string>;
   ring: Set<string>;
+  /** A 3D figure: its solids move in space, which is drawn again for every frame instead of being slid on the page. */
+  solid: boolean;
 }
 
 interface Target {
@@ -426,6 +429,69 @@ function variantKey(scene: Scene, part: Part, material: string): { key: string; 
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Solids
+
+/** The key of each kind of thing in a 3D scene: a solid, a vector, a line, a point, an angle, a dimension. */
+const SOLID_KEYS = { solids: "o", arrows: "v", segments: "w", dots: "d", angles: "a", dimensions: "m" } as const;
+
+function solidLookup(scene: Scene3): Lookup {
+  const find = (list: readonly { id?: string; label?: string }[], ref: string): number => {
+    const byId = list.findIndex((entry) => entry.id === ref);
+    if (byId !== -1) return byId;
+    return list.findIndex((entry) => entry.label !== undefined && entry.label !== "" && sameName(entry.label, ref));
+  };
+  return (ref) => {
+    const solid = find(scene.solids, ref);
+    if (solid !== -1) return { key: `${SOLID_KEYS.solids}${solid}`, part: solid };
+    const arrow = find(scene.arrows, ref);
+    // Something can run along a vector, from its tail to its tip.
+    if (arrow !== -1) return { key: `${SOLID_KEYS.arrows}${arrow}`, ends: [undefined, undefined] };
+    for (const kind of ["segments", "dots", "angles", "dimensions"] as const) {
+      const index = find(scene[kind], ref);
+      if (index !== -1) return { key: `${SOLID_KEYS[kind]}${index}` };
+    }
+    return undefined;
+  };
+}
+
+/** Everything in a scene gets a name a step can use, as an illustration's parts do. */
+function autoSolid(scene: Scene3): StepDraft[] {
+  const steps: StepDraft[] = [];
+  const solids = draftStep("");
+  scene.solids.forEach((solid, k) => {
+    if (solid.id === undefined) solid.id = `solid ${k + 1}`;
+    solids.show.push(solid.id);
+  });
+  if (solids.show.length > 0) steps.push(solids);
+  const marks = draftStep("");
+  for (const kind of ["segments", "dimensions", "angles", "arrows", "dots"] as const) {
+    scene[kind].forEach((mark, k) => {
+      if (mark.id === undefined) mark.id = `${kind} ${k + 1}`;
+      marks.show.push(mark.id);
+    });
+  }
+  if (marks.show.length > 0) steps.push(marks);
+  return steps;
+}
+
+function viewOf(draft: ViewDraft, scene: Scene3, where: string, out: Report): { azimuth: number; elevation: number } | undefined {
+  if (scene.threeViews || scene.net !== undefined) {
+    out.warn(where, "a figure drawn with three views or a net is not turned; ignored");
+    return undefined;
+  }
+  if ("azimuth" in draft) return { azimuth: draft.azimuth, elevation: draft.elevation };
+  const name = VIEW_NAMES.find((view) => view === draft.name);
+  if (name === undefined) {
+    out.warn(where, `must be one of: ${VIEW_NAMES.join(", ")}, or [degrees round, degrees up]; ignored`);
+    return undefined;
+  }
+  const [azimuth, elevation] = VIEWS[name satisfies ViewName];
+  // The scene's own view is the camera the engine chose for it, which may be turned a little from the named one.
+  if (name === scene.view) return scene.camera;
+  return { azimuth, elevation };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Every kind
 
 function draftStep(caption: string): StepDraft {
@@ -444,14 +510,16 @@ function isIllustration(spec: FigureSpec): spec is Figure {
   return spec.type === "figure";
 }
 
-function autoSteps(spec: Exclude<FigureSpec, Scene3>): StepDraft[] {
+function autoSteps(spec: FigureSpec): StepDraft[] {
+  if (spec.type === "solid") return autoSolid(spec);
   if (isIllustration(spec)) return autoFigure(spec.scenes[0]!);
   if (isGraph(spec)) return autoGraph(spec);
   if (isSequence(spec)) return autoSequence(spec);
   return autoChart(spec);
 }
 
-function lookupFor(spec: Exclude<FigureSpec, Scene3>): Lookup {
+function lookupFor(spec: FigureSpec): Lookup {
+  if (spec.type === "solid") return solidLookup(spec);
   if (isIllustration(spec)) return figureLookup(spec.scenes[0]!);
   if (isGraph(spec)) return graphLookup(spec);
   if (isSequence(spec)) return sequenceLookup(spec);
@@ -459,15 +527,13 @@ function lookupFor(spec: Exclude<FigureSpec, Scene3>): Lookup {
 }
 
 const NOT_THERE = "is not the id of anything in this figure; left out of the step";
-const PARTS_ONLY = "only a part of a figure can move, turn, grow or change material; ignored";
+const PARTS_ONLY = "only a part of a figure or a solid can move, turn or grow; ignored";
+const MATERIAL_ONLY = "only a part of a figure can change material; ignored";
+const VECTORS_ONLY = "in a 3D figure only a vector can be run along; ignored";
 
 /** The plan for a spec's motion, or nothing when it asks for none or none of it can be played. */
 export function planMotion(spec: FigureSpec, motion: MotionDraft | undefined, out: Report): Plan | undefined {
   if (motion === undefined) return undefined;
-  if (spec.type === "solid") {
-    out.warn("steps", "a solid figure is not played in steps yet; ignored");
-    return undefined;
-  }
   if (isIllustration(spec) && spec.panelled) {
     out.warn("steps", "a figure with panels is not played in steps; ignored (leave the panels out and let the steps show the stages)");
     return undefined;
@@ -479,7 +545,8 @@ export function planMotion(spec: FigureSpec, motion: MotionDraft | undefined, ou
   if (scene !== undefined) addVariants(scene, drafts, out);
   const lookup = lookupFor(spec);
 
-  const plan: Plan = { steps: [], hidden: new Set(), draw: new Set(), pulse: new Set(), ring: new Set() };
+  const solid = spec.type === "solid" ? spec : undefined;
+  const plan: Plan = { steps: [], hidden: new Set(), draw: new Set(), pulse: new Set(), ring: new Set(), solid: solid !== undefined };
   const seen = new Set<string>();
   const poses = new Map<string, Pose>();
   const materials = new Map<Part, string>();
@@ -512,6 +579,10 @@ export function planMotion(spec: FigureSpec, motion: MotionDraft | undefined, ou
     for (const ref of draft.run) {
       const target = find(ref, "run");
       if (target === undefined) continue;
+      if (solid !== undefined && target.ends === undefined) {
+        out.warn(`steps[${k}].run`, VECTORS_ONLY);
+        continue;
+      }
       const lit = [target.key];
       let dest: string | undefined;
       if (target.ends !== undefined) {
@@ -529,7 +600,7 @@ export function planMotion(spec: FigureSpec, motion: MotionDraft | undefined, ou
     }
     // Along a diagram's line, something running is what the step is about: it and what it joins stay lit with
     // whatever the step focuses on. In a picture the flows run among everything else, which stays as it is.
-    if (step.run.length > 0 && !isIllustration(spec)) {
+    if (step.run.length > 0 && !isIllustration(spec) && solid === undefined) {
       for (const run of step.run) {
         for (const key of run.lit) addOnce(step.focus, key);
       }
@@ -582,7 +653,12 @@ export function planMotion(spec: FigureSpec, motion: MotionDraft | undefined, ou
         step.swap.push({ part: `p${target.part}`, from: from.key, to: to.key, above: to.index > from.index });
       }
     } else if (draft.set.length > 0) {
-      out.warn(`steps[${k}].set`, PARTS_ONLY);
+      out.warn(`steps[${k}].set`, MATERIAL_ONLY);
+    }
+    if (draft.view !== undefined) {
+      const view = solid === undefined ? undefined : viewOf(draft.view, solid, `steps[${k}].view`, out);
+      if (solid === undefined) out.warn(`steps[${k}].view`, "only a 3D figure has a view; ignored");
+      if (view !== undefined) step.view = view;
     }
     plan.steps.push(step);
   });

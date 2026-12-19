@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { LIMITS, mountSolid, parseSpec, renderFigure, type RenderResult, type TurnHost } from "../index.ts";
+import { LIMITS, parseSpec, renderFigure, type RenderResult } from "../index.ts";
 import { Report } from "../report.ts";
 import { paintOrder } from "./order.ts";
 import { renderSolid } from "./render.ts";
@@ -278,72 +278,48 @@ describe("a hostile or broken 3D spec", () => {
 });
 
 describe("turning a 3D figure", () => {
-  type Listener = (event: { clientX: number; clientY: number; pointerId: number; key: string; preventDefault(): void }) => void;
-
-  function fakeHost(): TurnHost & { fire(type: string, event: Partial<Parameters<Listener>[0]>): void; attributes: Record<string, string> } {
-    const listeners = new Map<string, Listener[]>();
-    const attributes: Record<string, string> = {};
-    return {
-      innerHTML: "",
-      tabIndex: -1,
-      style: { touchAction: "", cursor: "" },
-      attributes,
-      setAttribute: (name, value) => {
-        attributes[name] = value;
-      },
-      addEventListener: (type, listener) => {
-        listeners.set(type, [...(listeners.get(type) ?? []), listener]);
-      },
-      removeEventListener: (type, listener) => {
-        listeners.set(type, (listeners.get(type) ?? []).filter((known) => known !== listener));
-      },
-      fire: (type, event) => {
-        for (const listener of listeners.get(type) ?? []) listener({ clientX: 0, clientY: 0, pointerId: 1, key: "", preventDefault: () => undefined, ...event });
-      },
-    };
-  }
-
   const methane = examples.find((example) => example.name.includes("methane"))!.text;
 
-  it("draws the figure, and redraws it from a new side on a drag", () => {
-    const host = fakeHost();
-    const mounted = mountSolid(host, methane);
-    expect(mounted.ok).toBe(true);
-    const first = host.innerHTML;
+  it("answers with where it is seen from and a way to draw it again from anywhere", () => {
+    const result = drawn(methane);
+    expect(result.view).toEqual(sceneOf(methane).camera);
+    const frame = result.frame!;
+    const first = frame(0, result.view!.azimuth, result.view!.elevation);
     expect(first).toContain("<svg");
-    host.fire("pointerdown", { clientX: 100, clientY: 100 });
-    host.fire("pointermove", { clientX: 160, clientY: 80 });
-    expect(host.innerHTML).not.toBe(first);
-    expectInert(host.innerHTML);
-    const turned = host.innerHTML;
-    host.fire("pointerup", {});
-    host.fire("pointermove", { clientX: 300, clientY: 300 });
-    expect(host.innerHTML).toBe(turned);
+    const turned = frame(0, result.view!.azimuth + 40, result.view!.elevation - 10);
+    expect(turned).not.toBe(first);
+    expectInert(turned);
+    expect(frame(0, result.view!.azimuth, result.view!.elevation)).toBe(first);
   });
 
-  it("turns from the keyboard, and Home puts it back", () => {
-    const host = fakeHost();
-    mountSolid(host, methane);
-    const first = host.innerHTML;
-    expect(host.tabIndex).toBe(0);
-    expect(host.attributes["aria-label"]).toContain("arrow keys");
-    host.fire("keydown", { key: "ArrowLeft" });
-    expect(host.innerHTML).not.toBe(first);
-    host.fire("keydown", { key: "ArrowUp" });
-    host.fire("keydown", { key: "Home" });
-    expect(host.innerHTML).toBe(first);
+  it("keeps every label on its side while the figure is held, and places them afresh when it is let go", () => {
+    const earth = examples.find((example) => example.name.includes("earth"))!.text;
+    const frame = drawn(earth).frame!;
+    // A label in the left column ends at its leader, one in the right column starts at it.
+    const sidesOf = (svg: string): string[] => {
+      const names = [...svg.matchAll(/<text x="[\d.]+" y="[\d.]+" font-size="13" font-weight="600"( text-anchor="end")? fill="[^"]+">([^<]+)</g)];
+      return names.map((match) => `${match[2]}:${match[1] === undefined ? "right" : "left"}`).sort();
+    };
+    const before = sidesOf(frame(0, 28, 22));
+    expect(before.length).toBeGreaterThan(2);
+    let hopped = false;
+    for (let azimuth = 28; azimuth <= 388; azimuth += 6) {
+      expect(sidesOf(frame(0, azimuth, 22, true)), `held at ${azimuth}`).toEqual(before);
+      if (sidesOf(drawn(earth).frame!(0, azimuth, 22)).join() !== before.join()) hopped = true;
+    }
+    // The same sweep without holding does move labels across: holding is what kept them.
+    expect(hopped).toBe(true);
   });
 
-  it("stops listening when disposed, and refuses what is not a 3D figure", () => {
-    const host = fakeHost();
-    const mounted = mountSolid(host, methane);
-    if (!mounted.ok) throw new Error("not mounted");
-    const first = host.innerHTML;
-    mounted.dispose();
-    host.fire("keydown", { key: "ArrowLeft" });
-    expect(host.innerHTML).toBe(first);
-    expect(mountSolid(fakeHost(), { type: "bar", x: ["a"], series: [{ name: "s", values: [1] }] }).ok).toBe(false);
-    expect(mountSolid(fakeHost(), "not json").ok).toBe(false);
+  it("does not turn a figure laid out as three views or with a net, and refuses what is not a figure", () => {
+    for (const name of ["bracket-views", "pyramid-net"]) {
+      const result = drawn(examples.find((example) => example.name.includes(name))!.text);
+      expect(result.view).toBeUndefined();
+      expect(result.frame!(0, 100, 40)).toBe(result.frame!(0, 28, 22));
+    }
+    const bar = drawn({ type: "bar", x: ["a"], series: [{ name: "s", values: [1] }] });
+    expect(bar.frame).toBeUndefined();
+    expect(bar.view).toBeUndefined();
   });
 
   it("redraws a scene of nine solids well inside a frame", () => {
@@ -357,5 +333,95 @@ describe("turning a 3D figure", () => {
     }
     times.sort((a, b) => a - b);
     expect(times[30]!).toBeLessThan(4);
+  });
+});
+
+describe("steps in a 3D figure", () => {
+  const ramp = readFileSync(new URL("../../examples/motion/8-block-on-a-ramp.json", import.meta.url), "utf8");
+  const SCENE = 4;
+  const CAMERA = 5;
+
+  it("shows, hides, dims and runs what a step names, by ids the engine made", () => {
+    const result = drawn(ramp);
+    const timeline = result.timeline!;
+    expect(timeline.steps).toHaveLength(6);
+    expect(result.warnings).toEqual([]);
+    expect(result.mustFix).toEqual([]);
+    expect(timeline.init.map(([key]) => key)).toEqual(expect.arrayContaining(["a0", "v0", "v1", "v2", "v0~t"]));
+    // Gravity is drawn in along its line, then something runs down it.
+    const kinds = timeline.steps[1]!.a.map((action) => `${action[0]}:${action[1]}`);
+    expect(kinds).toEqual(expect.arrayContaining(["2:v0~m", "3:v0~b"]));
+    // Focus on friction and the block leaves the ramp dimmed, shadow and all.
+    const dimmed = timeline.steps[3]!.a.filter((action) => action[0] === 0 && action[4] === 0.26).map((action) => action[1]);
+    expect(dimmed).toEqual(expect.arrayContaining(["o0", "o0~s", "v0", "v1"]));
+    expect(dimmed).not.toContain("o1");
+    expect(JSON.stringify(timeline)).not.toContain("blk");
+  });
+
+  it("turns the camera and moves a solid as actions the player redraws for", () => {
+    const timeline = drawn(ramp).timeline!;
+    const front = timeline.steps[4]!.a.find((action) => action[0] === CAMERA)!;
+    expect(front.slice(4)).toEqual([0, 0]);
+    const last = timeline.steps[5]!.a;
+    expect(last.some((action) => action[0] === SCENE)).toBe(true);
+    expect(last.find((action) => action[0] === CAMERA)!.slice(4)).toEqual([sceneOf(ramp).camera.azimuth, sceneOf(ramp).camera.elevation]);
+  });
+
+  it("draws a still of any step: the block where it has slid to, its vectors with it", () => {
+    const tailOf = (svg: string): string => /<g data-k="v0"[^>]*>.*?<path d="(M[\d.]+ [\d.]+)L/.exec(svg)?.[1] ?? "";
+    const before = drawn(ramp, { step: 4 }).svg;
+    const after = drawn(ramp, { step: 6 }).svg;
+    expect(tailOf(before)).not.toBe("");
+    expect(tailOf(after)).not.toBe(tailOf(before));
+    expect(after).toMatch(/<g data-k="v2" display="none">/);
+    expectInert(after);
+    // A step's view is the camera of its still.
+    expect(drawn(ramp, { step: 5 }).svg).not.toBe(drawn(ramp, { step: 4 }).svg);
+  });
+
+  it("draws any moment between two steps for the player, at one scale throughout", () => {
+    const result = drawn(ramp);
+    const frame = result.frame!;
+    const sizeOf = (svg: string): string => /viewBox="([^"]+)"/.exec(svg)?.[1] ?? "";
+    const frames = [5, 5.25, 5.5, 5.75, 6].map((played) => frame(played, 28, 22));
+    expect(new Set(frames).size).toBe(5);
+    expect(new Set(frames.map(sizeOf)).size).toBe(1);
+    for (const one of frames) expectInert(one);
+    expect(frame(Number.NaN, 28, 22)).toContain("<svg");
+  });
+
+  it("carries what stands on a moved solid, and what is marked on it", () => {
+    const spec = {
+      type: "solid",
+      solids: [{ id: "cart", box: [4, 2, 1] }, { id: "load", box: [1, 1, 1], on: "cart" }],
+      points: [{ id: "p", at: "load.top", label: "P" }],
+      steps: [{ caption: "The cart rolls", move: { cart: [0, 5, 0] } }, { caption: "and grows", grow: { cart: 2 }, turn: { cart: 90 } }],
+    };
+    const result = drawn(spec);
+    expect(result.warnings).toEqual([]);
+    const pointAt = (svg: string): string => /<g data-k="d0"[^>]*><circle cx="([\d.]+)" cy="([\d.]+)"/.exec(svg)?.slice(1).join(",") ?? "";
+    const loadAt = (svg: string): string => /<g data-k="o1"[^>]*>.*?<path d="(M[\d.]+ [\d.]+)/.exec(svg)?.[1] ?? "";
+    const stills = [0, 1, 2].map((step) => drawn(spec, { step }).svg);
+    expect(new Set(stills.map(pointAt)).size).toBe(3);
+    expect(new Set(stills.map(loadAt)).size).toBe(3);
+  });
+
+  it("says what a step cannot do in 3D, and plays the rest", () => {
+    const result = drawn({
+      type: "solid",
+      views: "three",
+      solids: [{ id: "a", box: [1, 1, 1] }],
+      steps: [{ caption: "x", view: "top", run: ["a"], set: { a: "steel" }, show: ["nobody"] }, { caption: "y", view: "sideways", focus: ["a"] }],
+    });
+    expect(result.warnings.join(" ")).toContain("three views or a net is not turned");
+    expect(result.warnings.join(" ")).toContain("only a vector can be run along");
+    expect(result.warnings.join(" ")).toContain("only a part of a figure can change material");
+    expect(result.timeline!.steps).toHaveLength(2);
+  });
+
+  it("reveals a scene asked only to animate, solids first", () => {
+    const result = drawn({ ...JSON.parse(examples[0]!.text), animate: true });
+    expect(result.timeline!.steps.length).toBeGreaterThan(0);
+    expect(result.timeline!.init.some(([key]) => key === "o0")).toBe(true);
   });
 });

@@ -7,7 +7,7 @@ Every type takes `title`, `subtitle` and `caption`. Labels are plain text, a few
 ## Diagrams: `architecture`, `state`, `flow`
 
 ```json
-{"type":"architecture","title":"Web app",
+{"type":"architecture",
  "nodes":[{"id":"lb","label":"Load balancer","kind":"loadbalancer"},
           {"id":"api","label":"API","detail":"3 pods","kind":"service","group":"vpc"},
           {"id":"db","label":"Postgres","kind":"database","group":"vpc"}],
@@ -39,7 +39,7 @@ Message `kind`: `sync` (default), `reply` (dashed, ends the call), `async`. Keep
 All take `source`, `xLabel`, `yLabel`, `unit` (`"%"`, `"$"`, `"ms"`). At most 6 series.
 
 ```json
-{"type":"bar","title":"Sales","unit":"$","x":["Q1","Q2"],"stacked":false,
+{"type":"bar","unit":"$","x":["Q1","Q2"],"stacked":false,
  "series":[{"name":"2024","values":[120,150]},{"name":"2025","values":[140,180]}]}
 ```
 
@@ -56,7 +56,7 @@ A picture of a thing. Give its parts and roughly where: x runs 0–100 left to r
 parts cover earlier ones.
 
 ```json
-{"type":"figure","title":"A hot spring","parts":[
+{"type":"figure","parts":[
 {"rect":[0,0,100,30],"material":"air"},
 {"band":[[[0,28],[50,30],[100,27]],[[0,70],[100,70]]],"material":"rock","cut":true,"label":"Rock"},
 {"id":"pool","ellipse":[50,60,24,7],"material":"magma","label":"Magma","note":"heats the water"},
@@ -111,13 +111,14 @@ z is up.
 - Sphere: `cut` (octant, quarter, half), `layers` [{r, material, label}].
 - A point: [x,y,z], `"id"`, or `"id.+-+"` (box corner by sign of x, y, z; 0 = middle).
 - `vectors` {from, to | dir, length, color} (dir: [x,y,z], up, down, normal, uphill), `lines` {from, to, dashed},
-  `points` {at}, `angles` {at, from, to}, `dims` {of, measure: r|d|h|w|l} or {from, to}: each with `label`.
-- `axes`, `hidden` (dash far edges), `net`: true; `"views": "three"`.
+  `points` {at}, `angles` {at, from, to}, `dims` {of, measure: r|d|h|w|l} or {from, to}: each with `label`, `id`.
+- `axes`, `hidden` (dash far edges), `net`: true; `view` (iso, front, side, top, above, low); `"views": "three"`.
 
 ## Steps (any type)
 
 `"steps":[{"caption":"Cache hit","run":["api>cache","cache>api"]}]` plays a figure in steps (20 at most), timed by
 the engine. A step names ids: `show` (hidden until then), `hide`, `focus` (the rest dims), `run` (travels an edge,
-message or flow). An edge is `"from>to"`, a message its number, a series its name. Parts of a figure also
-`"move":{"id":[dx,dy]}` (from where drawn), `"turn":{"id":degrees}`, `"grow":{"id":factor}`, `"set":{"id":"material"}`.
-`"animate":true` alone reveals it in a natural order.
+message, flow or vector). An edge is `"from>to"`, a message its number, a series its name. Parts and solids also
+`"move":{"id":[dx,dy]}` (from where drawn; a solid [dx,dy,dz]), `"turn":{"id":degrees}`, `"grow":{"id":factor}`;
+parts `"set":{"id":"material"}`; in 3D `"view":"top"` turns the camera. `"animate":true` alone reveals it in
+order.

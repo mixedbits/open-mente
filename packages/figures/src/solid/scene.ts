@@ -9,11 +9,12 @@ import { type Box, n1, type Pt } from "../svg.ts";
 import type { Theme } from "../theme.ts";
 import { support } from "./build.ts";
 import { drawBall, drawPoly, drawRound, drawSheet, hoopBasis, type Layers, type LayerSpot, type Pen } from "./draw.ts";
-import { drawLabel, type LabelRequest, type LabelStyle, placeLabels, type Stroke } from "./labels.ts";
+import { type LineMark, mark, marking, markLine } from "../motion/marks.ts";
+import { drawLabel, type Kept, type LabelRequest, type LabelStyle, placeLabels, type Stroke } from "./labels.ts";
 import { hiddenAt, hides, runsOf } from "./occlude.ts";
 import { paintOrder } from "./order.ts";
 import { lightOf, litColour, mixHex } from "./shade.ts";
-import type { Dimension, Scene3, Solid } from "./types.ts";
+import type { AngleMark, Dimension, Scene3, Solid } from "./types.ts";
 import { add, along, dot, mix3, norm, project, projectDirection, scale, sub, unit, vec, type Vec3, type View, X_AXIS, Y_AXIS, Z_AXIS } from "./vec.ts";
 
 export type ViewOptions = {
@@ -26,10 +27,14 @@ export type ViewOptions = {
   dimensions: "all" | "none" | ReadonlySet<number>;
   /** Whether to work out where the solids' labels should point, for callouts beside the picture. */
   callouts: boolean;
+  /** Where the labels in the picture were last put, for a figure that is being turned. */
+  kept?: Kept;
 };
 
 /** Where a callout for a solid (or a shell of one) should point, and whether anything of it shows there. */
 export type CalloutSpot = {
+  /** The step key of the solid it names. */
+  key: string;
   name: string;
   note?: string;
   at: Pt;
@@ -143,8 +148,9 @@ function drawShadows(scene: Scene3, view: View, theme: Theme, light: Vec3, defs:
   // Seen from below, the ground is between the camera and the solids: there is no shadow to see on it.
   if (light.z < 0.25 || view.camera.toward.z < 0.05) return "";
   let shapes = "";
-  for (const solid of scene.solids) {
-    if (solid.look === "ghost" || solid.body.kind === "sheet") continue;
+  for (let index = 0; index < scene.solids.length; index++) {
+    const solid = scene.solids[index]!;
+    if (solid.look === "ghost" || solid.body.kind === "sheet" || solid.absent === true) continue;
     const thrown = shadowPoints(solid).map((p) => {
       const height = p.z - scene.ground;
       const slide = (height * SHADOW_THROW) / light.z;
@@ -157,7 +163,8 @@ function drawShadows(scene: Scene3, view: View, theme: Theme, light: Vec3, defs:
       d += `${i === 0 ? "M" : "L"}${n1(p.x)} ${n1(p.y)}`;
       extent.point(p, 6);
     });
-    shapes += `<path d="${d}Z"/>`;
+    // A solid's shadow comes and goes with it.
+    shapes += mark(`o${index}~s`, `<path d="${d}Z"/>`, { parent: `o${index}`, when: "with" });
   }
   if (shapes === "") return "";
   const blur = defs.shared("ground-shadow", (id) => `<filter id="${id}" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="${n1(Math.max(2, view.scale * scene.size * 0.012))}"/></filter>`);
@@ -258,6 +265,32 @@ function ask(context: MarkContext, text: string | undefined, anchor: Pt, prefer:
   context.marks.requests.push({ text, anchor, prefer, gap, style });
 }
 
+/** A straight line on the page as something a step can draw in or run along. */
+function guideOf(a: Pt, b: Pt, cover: number): LineMark {
+  const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+  return { d: `M${n1(a.x)} ${n1(a.y)}L${n1(b.x)} ${n1(b.y)}`, length: Math.hypot(b.x - a.x, b.y - a.y), cover, box, normal: true };
+}
+
+/**
+ * Draws one mark, and names what it drew `key`: its labels are known by it from one camera to the next, and when
+ * the figure has steps the mark is one a step can show, hide or dim. A mark that answers with a line can also be
+ * drawn in along it, and run along.
+ */
+function keyed(context: MarkContext, key: string, draw: () => LineMark | undefined): void {
+  const { marks } = context;
+  const before = marks.svg.length;
+  const firstRequest = marks.requests.length;
+  const guide = draw();
+  for (let k = firstRequest; k < marks.requests.length; k++) {
+    const request = marks.requests[k]!;
+    request.id = `${key}/${k - firstRequest}`;
+    request.key = key;
+  }
+  if (marking() === undefined) return;
+  const drawn = marks.svg.slice(before);
+  marks.svg = marks.svg.slice(0, before) + (guide === undefined ? mark(key, drawn) : markLine(key, drawn, guide));
+}
+
 /**
  * An arrow from `from` to `to`: its shaft stops inside the head so the tip stays sharp. `through` draws it firm
  * from end to end, as a force is drawn on the body it acts on, whatever it passes behind.
@@ -289,92 +322,115 @@ function drawAxes(context: MarkContext): void {
   [X_AXIS, Y_AXIS, Z_AXIS].forEach((direction, index) => {
     const end = along(axes.origin, direction, axes.length);
     const drawn = drawArrow(axes.origin, end, colour, 1.3, 9, false, context);
-    if (drawn) ask(context, axes.labels[index], drawn.tip, drawn.direction, 5, style);
+    if (!drawn) return;
+    const first = context.marks.requests.length;
+    ask(context, axes.labels[index], drawn.tip, drawn.direction, 5, style);
+    const asked = context.marks.requests[first];
+    if (asked !== undefined) asked.id = `axis${index}`;
   });
 }
 
+/** How wide a stroke along a vector covers its head, for the mask that draws it in. */
+const ARROW_COVER = 12;
+
 function drawArrows(context: MarkContext): void {
   const { scene, theme, middle } = context;
-  for (const arrow of scene.arrows) {
+  scene.arrows.forEach((arrow, index) => {
     const colours = arrow.colour === undefined ? undefined : theme.flows[arrow.colour];
     const colour = colours === undefined ? theme.text : colours.fill;
     const ink = colours === undefined ? theme.text : colours.badge;
-    const drawn = drawArrow(arrow.from, arrow.to, colour, 2.2, 11, true, context);
-    if (!drawn) continue;
-    // Beside the shaft, past its middle, on the side away from the rest of the scene.
-    const at = { x: drawn.tail.x + (drawn.tip.x - drawn.tail.x) * 0.62, y: drawn.tail.y + (drawn.tip.y - drawn.tail.y) * 0.62 };
-    ask(context, arrow.label, at, outwardOf(drawn.tail, drawn.tip, middle), 5, { size: TEXT.vector, weight: 600, fill: ink, plain: colours === undefined, onDark: mixHex(colour, "#ffffff", 0.55) });
-  }
+    keyed(context, `v${index}`, () => {
+      const drawn = drawArrow(arrow.from, arrow.to, colour, 2.2, 11, true, context);
+      if (!drawn) return undefined;
+      // Beside the shaft, past its middle, on the side away from the rest of the scene.
+      const at = { x: drawn.tail.x + (drawn.tip.x - drawn.tail.x) * 0.62, y: drawn.tail.y + (drawn.tip.y - drawn.tail.y) * 0.62 };
+      ask(context, arrow.label, at, outwardOf(drawn.tail, drawn.tip, middle), 5, { size: TEXT.vector, weight: 600, fill: ink, plain: colours === undefined, onDark: mixHex(colour, "#ffffff", 0.55) });
+      return guideOf(drawn.tail, drawn.tip, ARROW_COVER);
+    });
+  });
 }
 
 function drawSegments(context: MarkContext): void {
   const { scene, theme, view, middle } = context;
-  for (const segment of scene.segments) {
-    strokeLine(segment.from, segment.to, theme.text, 1.4, context, segment.dashed ? "5 4" : "");
-    const a = project(view, segment.from);
-    const b = project(view, segment.to);
-    const at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    ask(context, segment.label, at, outwardOf(a, b, middle), 4, { size: TEXT.dimension, weight: 500, fill: theme.text, plain: true });
-  }
+  scene.segments.forEach((segment, index) => {
+    keyed(context, `w${index}`, () => {
+      strokeLine(segment.from, segment.to, theme.text, 1.4, context, segment.dashed ? "5 4" : "");
+      const a = project(view, segment.from);
+      const b = project(view, segment.to);
+      const at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      ask(context, segment.label, at, outwardOf(a, b, middle), 4, { size: TEXT.dimension, weight: 500, fill: theme.text, plain: true });
+      return guideOf(a, b, 6);
+    });
+  });
 }
 
 function drawDots(context: MarkContext): void {
   const { scene, theme, view, middle } = context;
-  for (const dot3 of scene.dots) {
-    const at = project(view, dot3.at);
-    context.marks.svg += `<circle cx="${n1(at.x)}" cy="${n1(at.y)}" r="2.8" fill="${theme.text}" stroke="${theme.canvas}" stroke-width="1"/>`;
-    context.extent.point(at, 4);
-    ask(context, dot3.label, at, away(middle, at), 5, { size: TEXT.point, weight: 600, fill: theme.text, plain: true });
-  }
+  scene.dots.forEach((dot3, index) => {
+    keyed(context, `d${index}`, () => {
+      const at = project(view, dot3.at);
+      context.marks.svg += `<circle cx="${n1(at.x)}" cy="${n1(at.y)}" r="2.8" fill="${theme.text}" stroke="${theme.canvas}" stroke-width="1"/>`;
+      context.extent.point(at, 4);
+      ask(context, dot3.label, at, away(middle, at), 5, { size: TEXT.point, weight: 600, fill: theme.text, plain: true });
+      return undefined;
+    });
+  });
 }
 
 const ANGLE_RADIUS = 22;
 const SQUARE_SIDE = 9;
 
-function drawAngles(context: MarkContext): void {
+function drawAngle(angle: AngleMark, context: MarkContext): void {
   const { scene, theme, view } = context;
-  for (const mark of scene.angles) {
-    const first = sub(mark.from, mark.at);
-    const second = sub(mark.to, mark.at);
-    const reach = Math.min(norm(first), norm(second));
-    if (reach < 1e-9) continue;
-    const u = unit(first);
-    const w = unit(second);
-    const cosine = Math.max(-1, Math.min(1, dot(u, w)));
-    const angle = Math.acos(cosine);
-    const colour = theme.text;
-    const bisector = unit(add(u, w), u);
-    let radius = Math.min(ANGLE_RADIUS / view.scale, reach * 0.45);
-    // An angle at the middle of a ball (the bonds of an atom) is marked outside the ball, where it can be seen.
-    for (const solid of scene.solids) {
-      if (solid.body.kind !== "ball") continue;
-      const r = solid.body.layers[0]!.r;
-      if (norm(sub(solid.body.centre, mark.at)) < r * 0.5) radius = Math.min(Math.max(radius, r * 1.45), reach * 0.85);
-    }
-    let d = "";
-    if (Math.abs(cosine) < 0.01) {
-      // A right angle is marked with a small square, drawn in the plane of its two arms.
-      radius = Math.min(SQUARE_SIDE / view.scale, reach * 0.3);
-      const corners = [along(mark.at, u, radius), along(along(mark.at, u, radius), w, radius), along(mark.at, w, radius)];
-      corners.forEach((corner, i) => {
-        const p = project(view, corner);
-        d += `${i === 0 ? "M" : "L"}${n1(p.x)} ${n1(p.y)}`;
-      });
-    } else {
-      const across = unit(sub(w, scale(u, cosine)));
-      const steps = Math.max(6, Math.ceil(angle / 0.12));
-      for (let i = 0; i <= steps; i++) {
-        const turn = (angle * i) / steps;
-        const p = project(view, along(along(mark.at, u, radius * Math.cos(turn)), across, radius * Math.sin(turn)));
-        d += `${i === 0 ? "M" : "L"}${n1(p.x)} ${n1(p.y)}`;
-        if (i > 0 && i % 3 === 0) context.marks.strokes.push({ a: p, b: p });
-      }
-    }
-    context.marks.svg += `<path d="${d}" fill="none" stroke="${colour}" stroke-width="1.1" stroke-linejoin="round"/>`;
-    const vertex = project(view, mark.at);
-    const tip = project(view, along(mark.at, bisector, radius));
-    ask(context, mark.label, tip, away(vertex, tip), 4, { size: TEXT.angle, weight: 500, fill: theme.text, plain: true });
+  const first = sub(angle.from, angle.at);
+  const second = sub(angle.to, angle.at);
+  const reach = Math.min(norm(first), norm(second));
+  if (reach < 1e-9) return;
+  const u = unit(first);
+  const w = unit(second);
+  const cosine = Math.max(-1, Math.min(1, dot(u, w)));
+  const opening = Math.acos(cosine);
+  const colour = theme.text;
+  const bisector = unit(add(u, w), u);
+  let radius = Math.min(ANGLE_RADIUS / view.scale, reach * 0.45);
+  // An angle at the middle of a ball (the bonds of an atom) is marked outside the ball, where it can be seen.
+  for (const solid of scene.solids) {
+    if (solid.body.kind !== "ball") continue;
+    const r = solid.body.layers[0]!.r;
+    if (norm(sub(solid.body.centre, angle.at)) < r * 0.5) radius = Math.min(Math.max(radius, r * 1.45), reach * 0.85);
   }
+  let d = "";
+  if (Math.abs(cosine) < 0.01) {
+    // A right angle is marked with a small square, drawn in the plane of its two arms.
+    radius = Math.min(SQUARE_SIDE / view.scale, reach * 0.3);
+    const corners = [along(angle.at, u, radius), along(along(angle.at, u, radius), w, radius), along(angle.at, w, radius)];
+    corners.forEach((corner, i) => {
+      const p = project(view, corner);
+      d += `${i === 0 ? "M" : "L"}${n1(p.x)} ${n1(p.y)}`;
+    });
+  } else {
+    const across = unit(sub(w, scale(u, cosine)));
+    const steps = Math.max(6, Math.ceil(opening / 0.12));
+    for (let i = 0; i <= steps; i++) {
+      const turn = (opening * i) / steps;
+      const p = project(view, along(along(angle.at, u, radius * Math.cos(turn)), across, radius * Math.sin(turn)));
+      d += `${i === 0 ? "M" : "L"}${n1(p.x)} ${n1(p.y)}`;
+      if (i > 0 && i % 3 === 0) context.marks.strokes.push({ a: p, b: p });
+    }
+  }
+  context.marks.svg += `<path d="${d}" fill="none" stroke="${colour}" stroke-width="1.1" stroke-linejoin="round"/>`;
+  const vertex = project(view, angle.at);
+  const tip = project(view, along(angle.at, bisector, radius));
+  ask(context, angle.label, tip, away(vertex, tip), 4, { size: TEXT.angle, weight: 500, fill: theme.text, plain: true });
+}
+
+function drawAngles(context: MarkContext): void {
+  context.scene.angles.forEach((angle, index) => {
+    keyed(context, `a${index}`, () => {
+      drawAngle(angle, context);
+      return undefined;
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -487,51 +543,57 @@ function extensionDirection(span: Span, a: Pt, b: Pt, context: MarkContext): Pt 
   return best;
 }
 
-function drawDimensions(context: MarkContext, mode: ViewOptions["dimensions"]): void {
-  if (mode === "none") return;
-  const { scene, theme, view, marks } = context;
+function drawDimension(dimension: Dimension, context: MarkContext): void {
+  const { theme, view, marks } = context;
   const colour = theme.leader;
   const style: LabelStyle = { size: TEXT.dimension, weight: 500, fill: theme.text, plain: true };
-  for (let index = 0; index < scene.dimensions.length; index++) {
-    const dimension = scene.dimensions[index]!;
-    if (mode !== "all" && !mode.has(index)) continue;
-    const span = spanOf(dimension, context);
-    if (span === undefined) continue;
-    const a = project(view, span.from);
-    const b = project(view, span.to);
-    const shown = Math.hypot(b.x - a.x, b.y - a.y);
-    if (shown < 4) continue;
-    const outward = extensionDirection(span, a, b, context);
-    const centre = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    if (span.style !== "beside") {
-      strokeLine(span.from, span.to, colour, 1.2, context);
-      if (span.style === "radius") marks.svg += `<circle cx="${n1(a.x)}" cy="${n1(a.y)}" r="2.2" fill="${colour}"/>`;
-      // Above the line where there is a choice: a label under a line reads as belonging to what is below it.
-      const above = outward.y > 0.3 ? { x: -outward.x, y: -outward.y } : outward;
-      ask(context, dimension.label, centre, above, 4, style);
-      continue;
-    }
-    const shift = (p: Pt, by: number): Pt => ({ x: p.x + outward.x * by, y: p.y + outward.y * by });
-    const from = shift(a, DIMENSION_OFFSET);
-    const to = shift(b, DIMENSION_OFFSET);
-    let d = "";
-    for (const end of [a, b]) {
-      const start = shift(end, 3);
-      const stop = shift(end, DIMENSION_OFFSET + 4);
-      d += `M${n1(start.x)} ${n1(start.y)}L${n1(stop.x)} ${n1(stop.y)}`;
-    }
-    marks.svg += `<path d="${d}" fill="none" stroke="${colour}" stroke-width="0.8" opacity="0.8"/>`;
-    const direction = away(from, to);
-    const inset = (p: Pt, by: number): Pt => ({ x: p.x + direction.x * by, y: p.y + direction.y * by });
-    const lineFrom = inset(from, 5);
-    const lineTo = inset(to, -5);
-    marks.svg += `<path d="M${n1(lineFrom.x)} ${n1(lineFrom.y)}L${n1(lineTo.x)} ${n1(lineTo.y)}" fill="none" stroke="${colour}" stroke-width="1"/>`;
-    marks.svg += head(from, { x: -direction.x, y: -direction.y }, 7.5, colour) + head(to, direction, 7.5, colour);
-    marks.strokes.push({ a: from, b: to });
-    context.extent.point(from, 3);
-    context.extent.point(to, 3);
-    ask(context, dimension.label, shift(centre, DIMENSION_OFFSET), outward, 5, style);
+  const span = spanOf(dimension, context);
+  if (span === undefined) return;
+  const a = project(view, span.from);
+  const b = project(view, span.to);
+  const shown = Math.hypot(b.x - a.x, b.y - a.y);
+  if (shown < 4) return;
+  const outward = extensionDirection(span, a, b, context);
+  const centre = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  if (span.style !== "beside") {
+    strokeLine(span.from, span.to, colour, 1.2, context);
+    if (span.style === "radius") marks.svg += `<circle cx="${n1(a.x)}" cy="${n1(a.y)}" r="2.2" fill="${colour}"/>`;
+    // Above the line where there is a choice: a label under a line reads as belonging to what is below it.
+    const above = outward.y > 0.3 ? { x: -outward.x, y: -outward.y } : outward;
+    ask(context, dimension.label, centre, above, 4, style);
+    return;
   }
+  const shift = (p: Pt, by: number): Pt => ({ x: p.x + outward.x * by, y: p.y + outward.y * by });
+  const from = shift(a, DIMENSION_OFFSET);
+  const to = shift(b, DIMENSION_OFFSET);
+  let d = "";
+  for (const end of [a, b]) {
+    const start = shift(end, 3);
+    const stop = shift(end, DIMENSION_OFFSET + 4);
+    d += `M${n1(start.x)} ${n1(start.y)}L${n1(stop.x)} ${n1(stop.y)}`;
+  }
+  marks.svg += `<path d="${d}" fill="none" stroke="${colour}" stroke-width="0.8" opacity="0.8"/>`;
+  const direction = away(from, to);
+  const inset = (p: Pt, by: number): Pt => ({ x: p.x + direction.x * by, y: p.y + direction.y * by });
+  const lineFrom = inset(from, 5);
+  const lineTo = inset(to, -5);
+  marks.svg += `<path d="M${n1(lineFrom.x)} ${n1(lineFrom.y)}L${n1(lineTo.x)} ${n1(lineTo.y)}" fill="none" stroke="${colour}" stroke-width="1"/>`;
+  marks.svg += head(from, { x: -direction.x, y: -direction.y }, 7.5, colour) + head(to, direction, 7.5, colour);
+  marks.strokes.push({ a: from, b: to });
+  context.extent.point(from, 3);
+  context.extent.point(to, 3);
+  ask(context, dimension.label, shift(centre, DIMENSION_OFFSET), outward, 5, style);
+}
+
+function drawDimensions(context: MarkContext, mode: ViewOptions["dimensions"]): void {
+  if (mode === "none") return;
+  context.scene.dimensions.forEach((dimension, index) => {
+    if (mode !== "all" && !mode.has(index)) return;
+    keyed(context, `m${index}`, () => {
+      drawDimension(dimension, context);
+      return undefined;
+    });
+  });
 }
 
 /** The dimensions that lie flat to `view`: seen at their true length, so they can be read off it. */
@@ -613,7 +675,7 @@ function solidSpot(scene: Scene3, solid: Solid, view: View): { at: Vec3; hidden:
   return { at: candidates[0] ?? scale(add(solid.low, solid.high), 0.5), hidden: true };
 }
 
-function layerSpots(scene: Scene3, solid: Solid, spots: readonly LayerSpot[], view: View, out: CalloutSpot[]): void {
+function layerSpots(scene: Scene3, solid: Solid, key: string, spots: readonly LayerSpot[], view: View, out: CalloutSpot[]): void {
   const body = solid.body;
   if (body.kind !== "ball" || body.plain) return;
   const centre = project(view, body.centre);
@@ -632,7 +694,7 @@ function layerSpots(scene: Scene3, solid: Solid, spots: readonly LayerSpot[], vi
     const seen = mine.find((spot) => visibleAt(scene, view, spot.at));
     const chosen = seen ?? mine[0];
     const at = chosen === undefined ? body.centre : chosen.at;
-    const spot: CalloutSpot = { name: layer.label, at: project(view, at), hidden: seen === undefined, coverLeft: 0, coverRight: 0 };
+    const spot: CalloutSpot = { key, name: layer.label, at: project(view, at), hidden: seen === undefined, coverLeft: 0, coverRight: 0 };
     if (layer.note !== undefined) spot.note = layer.note;
     out.push(spot);
   });
@@ -676,7 +738,7 @@ export function drawView(scene: Scene3, view: View, theme: Theme, defs: Defs, op
         const drawn = drawBall(body, (layer) => tonesFor(body.layers[layer]!.material, theme), solid.look, `${theme.name}/${solid.material}`, pen);
         layers = { back: drawn.back, front: drawn.front };
         if (measured.has(index)) layers.front += equatorOf(solid, view, tones);
-        if (options.callouts) layerSpots(scene, solid, drawn.spots, view, spots);
+        if (options.callouts) layerSpots(scene, solid, `o${index}`, drawn.spots, view, spots);
         break;
       }
     }
@@ -686,20 +748,22 @@ export function drawView(scene: Scene3, view: View, theme: Theme, defs: Defs, op
   const order = paintOrder(scene.solids, view.camera.toward, scene.size);
   for (const item of order) {
     const layers = drawSolid(item.solid);
-    if (item.pass === "back") svg += layers.back;
-    else if (item.pass === "front") svg += layers.front;
-    else svg += layers.back + layers.front;
+    let drawn = layers.back + layers.front;
+    if (item.pass === "back") drawn = layers.back;
+    else if (item.pass === "front") drawn = layers.front;
+    // A solid seen through is drawn in two goes, behind and in front of what is inside it: both are the one solid.
+    svg += mark(`o${item.solid}`, drawn);
   }
 
   if (options.callouts) {
-    for (const solid of scene.solids) {
+    scene.solids.forEach((solid, index) => {
       // A cut ball's own label is its outer shell's, placed with the other shells.
-      if (solid.label === undefined || (solid.body.kind === "ball" && !solid.body.plain)) continue;
+      if (solid.label === undefined || (solid.body.kind === "ball" && !solid.body.plain)) return;
       const spot = solidSpot(scene, solid, view);
-      const callout: CalloutSpot = { name: solid.label, at: project(view, spot.at), hidden: spot.hidden, coverLeft: 0, coverRight: 0 };
+      const callout: CalloutSpot = { key: `o${index}`, name: solid.label, at: project(view, spot.at), hidden: spot.hidden, coverLeft: 0, coverRight: 0 };
       if (solid.note !== undefined) callout.note = solid.note;
       spots.push(callout);
-    }
+    });
   }
 
   const marks: Marks = { svg: "", requests: [], strokes: [] };
@@ -731,7 +795,7 @@ export function drawView(scene: Scene3, view: View, theme: Theme, defs: Defs, op
     if (solid === undefined) return undefined;
     return litColour(tonesFor(solid.material, theme), 0.66);
   };
-  const placed = placeLabels(marks.requests, [...marks.strokes, ...pen.edges], colourUnder);
+  const placed = placeLabels(marks.requests, [...marks.strokes, ...pen.edges], colourUnder, options.kept);
   if (options.callouts) {
     const box = extent.toBox();
     const coverBetween = (from: Pt, toX: number): number => {
@@ -747,7 +811,10 @@ export function drawView(scene: Scene3, view: View, theme: Theme, defs: Defs, op
   }
   const labelBoxes: Box[] = [];
   for (const label of placed) {
-    svg += drawLabel(label, theme.canvas, { dark: INK.dark, pale: INK.pale });
+    const text = drawLabel(label, theme.canvas, { dark: INK.dark, pale: INK.pale });
+    const key = label.request.key;
+    // The name of a mark arrives after it and leaves with it.
+    svg += key === undefined ? text : mark(`${key}~t`, text, { parent: key, when: "after" });
     extent.box(label.box);
     labelBoxes.push(label.box);
   }

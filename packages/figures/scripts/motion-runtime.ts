@@ -1,5 +1,6 @@
 /**
- * The runtime (`runtime/mount.ts`) as one minified script for a page, and its size. Not part of the package: it uses
+ * The runtime (`runtime/player.ts`, and `runtime/mount.ts` which adds the engine) as minified scripts for a page,
+ * and their sizes. Not part of the package: it uses
  * the repository's bundler.
  *
  *   node scripts/motion-runtime.ts        prints the sizes
@@ -19,8 +20,8 @@ interface Bundler {
   build(config: object): Promise<unknown>;
 }
 
-/** The runtime as a script that defines `FiguresMount.mount`. */
-export async function runtimeScript(): Promise<string> {
+/** One of the runtime's files as a script for a page that defines `FiguresMount.mount`. */
+async function bundled(entry: string): Promise<string> {
   const { build } = await loadBundler();
   const output = await build({
     logLevel: "silent",
@@ -28,7 +29,7 @@ export async function runtimeScript(): Promise<string> {
     build: {
       write: false,
       minify: true,
-      lib: { entry: new URL("../runtime/mount.ts", import.meta.url).pathname, formats: ["iife"], name: "FiguresMount" },
+      lib: { entry: new URL(entry, import.meta.url).pathname, formats: ["iife"], name: "FiguresMount" },
     },
   });
   const first = (Array.isArray(output) ? output[0] : output) as { output?: { code?: string }[] } | undefined;
@@ -37,7 +38,21 @@ export async function runtimeScript(): Promise<string> {
   return code;
 }
 
+/** The player alone: what a page needs to play results it was given. */
+export function runtimeScript(): Promise<string> {
+  return bundled("../runtime/player.ts");
+}
+
+/** The player with the engine: `mount` that also takes a spec. */
+export function mountScript(): Promise<string> {
+  return bundled("../runtime/mount.ts");
+}
+
+function sizes(code: string): string {
+  return `${code.length} bytes minified, ${gzipSync(code).length} gzipped`;
+}
+
 if (import.meta.main) {
-  const code = await runtimeScript();
-  console.log(`runtime: ${code.length} bytes minified, ${gzipSync(code).length} gzipped`);
+  console.log(`player (runtime/player.ts): ${sizes(await runtimeScript())}`);
+  console.log(`player with the engine (runtime/mount.ts): ${sizes(await mountScript())}`);
 }
