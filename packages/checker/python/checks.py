@@ -62,6 +62,12 @@ _LIST_STARTS_AFTER = frozenset({"(", "[", ",", "+", "-", "*", "/", "**", "^", "=
 # lambda (a wavelength, a rate) is a letter in math, a keyword in Python: read under SymPy's spelling.
 _LAMBDA_WORD = _re_t.compile(r"\blambda\b")
 
+# Brackets nested deeper than any answer written by hand: the parser works through them by recursion, and enough of
+# them (about 150) end the job instead of raising an error.
+_OPENING_BRACKETS = frozenset({"(", "[", "{"})
+_CLOSING_BRACKETS = frozenset({")", "]", "}"})
+_DEEPEST_NESTING = 60
+
 def _unsafe_name(name):
     """A name math text may not use: one with a leading or double underscore, or one from the list."""
     name = _unicodedata.normalize("NFKC", name)
@@ -75,7 +81,14 @@ def _require_plain_math(text):
     except (_tokenize.TokenError, SyntaxError) as err:
         raise ValueError("not a formula") from err
     previous = None
+    depth = 0
     for tok in tokens:
+        if tok.type == _tokenize.OP and tok.string in _OPENING_BRACKETS:
+            depth += 1
+            if depth > _DEEPEST_NESTING:
+                raise ValueError("brackets nested too deeply")
+        elif tok.type == _tokenize.OP and tok.string in _CLOSING_BRACKETS:
+            depth -= 1
         if tok.type not in _SAFE_TOKEN_TYPES:
             raise ValueError("not a formula")
         if tok.type == _tokenize.OP and tok.string in _UNSAFE_OPERATORS:
@@ -115,7 +128,7 @@ _sympy_parser.parse_expr = _inert_parse_expr
 sp.parse_expr = _inert_parse_expr
 parse_expr = _inert_parse_expr
 
-def _parse(text, local=None):
+def _parse(text, local=None, evaluate=True):
     """Parse learner-style math: 3/4, 2^3, 2x, sqrt(2), pi, e, matrices as [[1,2],[3,4]]."""
     if not isinstance(text, str):
         raise ValueError("expected text")
@@ -133,7 +146,7 @@ def _parse(text, local=None):
         ns.update(local)
     if t.startswith("[["):
         return sp.Matrix(parse_expr(t, local_dict=ns, transformations=_TRANSFORMS, evaluate=True))
-    return parse_expr(t, local_dict=ns, transformations=_TRANSFORMS, evaluate=True)
+    return parse_expr(t, local_dict=ns, transformations=_TRANSFORMS, evaluate=evaluate)
 
 # --- An answer written with its unit: "20 cm^2", "45°", "3.5 kg", "$12.50", "9.8 m/s^2" (MU1) ---
 # A closed list of units, each with the names it is written by. Only these are read as a unit, only after a
@@ -349,18 +362,474 @@ def _equal(a, b, rel=1e-9, abs_=1e-9):
 def _symbols(names):
     return {n: sp.Symbol(n) for n in (names or [])}
 
-def om_check(kind, check, stated, variables, rel, abs_):
-    """Verify a generated item: does the independent computation equal the stated answer?"""
+# --- An equation's solutions written one by one: "x = 2, x = 3", "x = 2 or x = 3", "x ∈ {2, 3}" (MU2) ---
+# Read as the list of values alone ("2, 3", "{2, 3}"), which then goes to the parser like any answer. Only for one
+# unknown, named the same each time: values for different letters ("x = 2, y = 3") or numbers ("x_1 = 2, x_2 = 3":
+# which is which matters) are no set of solutions and are left as written.
+import re as _re_s
+
+_SOLUTION_SEPARATOR = _re_s.compile(r",|;|\bor\b|\band\b|∨|∧")
+# One solution: the unknown (x, x1, x_2), "=", and a value with no second "=", inequality or ":".
+_SOLUTION = _re_s.compile(r"([A-Za-z])(_?\d)?\s*=([^=<>!:]+)")
+_MEMBER_OF_SET = _re_s.compile(r"[A-Za-z]\s*(?:∈|\bin\b)\s*(\{.*\})", _re_s.S)
+_MOST_SOLUTIONS = 20
+_MANY = (list, tuple, set, frozenset, sp.FiniteSet, sp.Tuple)
+
+def _names_itself(letter, value):
+    """Is the unknown in its own value ("x = x + 1")? Then it is no solution."""
+    return _re_s.search(rf"(?<![A-Za-z]){letter}(?![A-Za-z])", value) is not None
+
+def _has_unit(value, variables):
+    """Does a value end in a unit from the list ("20 cm")? Answers with units are read by their own rules. A letter
+    of the problem's is no unit ("2m" where m is a variable)."""
+    return _split_unit(value, set(variables or []))[1] is not None
+
+def _solutions_listed(text, variables=None):
+    """The values of an answer that gives one unknown's solutions one by one, as the list alone: "x = 2, x = 3",
+    "x = 2 or x = 3" -> "2, 3"; "x ∈ {2, 3}" -> "{2, 3}". None for any other answer: another name or number on the
+    left, the unknown in a value, a value with a unit."""
+    if not isinstance(text, str) or len(text) > 2000:
+        return None
+    member = _MEMBER_OF_SET.fullmatch(text.strip())
+    if member:
+        return member.group(1)
+    if text.count("=") < 2:
+        return None
+    parts = _SOLUTION_SEPARATOR.split(text)
+    if len(parts) > _MOST_SOLUTIONS:
+        return None
+    names, values = set(), []
+    for part in parts:
+        solution = _SOLUTION.fullmatch(part.strip())
+        if not solution or not solution.group(3).strip():
+            return None
+        names.add((solution.group(1), solution.group(2)))
+        values.append(solution.group(3).strip())
+    if len(names) != 1:
+        return None
+    letter, _ = names.pop()
+    if any(_names_itself(letter, value) or _has_unit(value, variables) for value in values):
+        return None
+    return ", ".join(values)
+
+def _each_once(values):
+    """The values with a repeat left out: a solution written twice (a double root) is one solution."""
+    distinct = []
+    for value in values:
+        if not any(value == seen for seen in distinct):
+            distinct.append(value)
+    return tuple(distinct)
+
+def _lone(value):
+    """A list or set of one value is that value: "x ∈ {5}", "[5]" and "5" are one answer."""
+    if isinstance(value, _MANY) and len(value) == 1:
+        return list(value)[0]
+    return value
+
+def _as_solutions(values):
+    """Solutions read from a list written one by one (_solutions_listed): each once, and one alone as itself."""
+    if not isinstance(values, _MANY):
+        return values
+    return _lone(_each_once(values))
+
+# --- The form a problem asks its answer in: expanded, factored, common_factor, simplified (MU2) ---
+# "Expand (x + 1)^2" answered "(x + 1)^2" is equal, and not an answer. An item may name the form; an equal answer is
+# then also held to it. The form is told from the answer as it was written: SymPy, reading "3(x + 4)", multiplies the
+# 3 in, and "2x + 3x" is 5x before anything can look at it. So the text is read once more without evaluating (by the
+# same math-only parser), and the rules below look at that outline. Nothing is expanded to decide, so a large power
+# costs nothing; where SymPy must compute (does a factor factor further, do a fraction's parts share a factor), the
+# size is bounded first. A form that can't be told is never taken as kept.
+
+class _NotWrittenOut(ValueError):
+    """An answer that can't show its form: a function doing the work (expand(...)), or a power written as a decimal."""
+
+class _TooLongToTell(ValueError):
+    """An answer too large for its form to be worked out in a check's time."""
+
+_FORMS = ("expanded", "factored", "common_factor", "simplified")
+# What each form is called when an answer isn't in it, and what to do about it.
+_FORM_NAMES = {
+    "expanded": "expanded",
+    "factored": "factored completely",
+    "common_factor": "written with its common factor taken out",
+    "simplified": "simplified",
+}
+_FORM_HINTS = {
+    "expanded": "multiply it out, so that no brackets are left",
+    "factored": "write it as a product of factors that can't be factored further",
+    "common_factor": "write it as what its terms have in common, times a bracket with nothing more in common",
+    "simplified": "collect like terms, and cancel what the top and bottom of a fraction share",
+}
+# Functions an answer held to a form may be written with; any other SymPy function (expand, factor, simplify,
+# cancel, together, apart, collect, Mul, Pow, ...) could do the work the answer is meant to show.
+_PLAIN_FUNCTIONS = frozenset({
+    "sqrt", "cbrt", "root", "exp", "ln", "log", "Abs", "abs", "factorial", "binomial",
+    "sin", "cos", "tan", "sec", "csc", "cot", "asin", "acos", "atan", "arcsin", "arccos", "arctan",
+    "sinh", "cosh", "tanh", "asinh", "acosh", "atanh",
+})
+_NAME_IN_TEXT = _re_s.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# The classes SymPy's unevaluated reading builds with; a variable of the same name is read under another.
+_OPERATOR_NAMES = ("Add", "Mul", "Pow")
+_MOST_NODES = 400
+# The highest power SymPy is asked to factor or take a common factor from: with one letter, and with several (where
+# the work grows much faster: x^60 - y^60, (x + y + z + 1)^60 + 1).
+_HIGHEST_POWER = 60
+_HIGHEST_POWER_SEVERAL_LETTERS = 8
+
+def _known_form(form):
+    """The form asked for when it is one from the list, else None: a form is a word looked up, never read as math."""
+    if isinstance(form, str) and form in _FORMS:
+        return form
+    return None
+
+def _require_written_out(text, variables):
+    """Refuse an answer that names a function other than the plain ones: expand((x + 1)^2) is not an expansion."""
+    if not isinstance(text, str) or len(text) > 2000:
+        return
+    for name in _NAME_IN_TEXT.findall(text):
+        if name in (variables or []) or name in _PLAIN_FUNCTIONS:
+            continue
+        # SymPy's functions, and the few the parser lends from Python (sum, pow, max, min, round).
+        if callable(_NS.get(name)) or callable(_PARSE_GLOBALS.get(name)):
+            raise _NotWrittenOut(f"write it out yourself, without {name}()")
+
+def _written(text, variables):
+    """An answer as it was written: read without evaluating, so 3(x + 4) stays a 3 and a bracket."""
+    local = _symbols(variables)
+    for name in _OPERATOR_NAMES:
+        if name not in local:
+            continue
+        alias = name + "0"
+        while alias in local:
+            alias += "0"
+        text = _re_s.sub(rf"(?<![A-Za-z_]){name}(?![A-Za-z0-9_])", alias, text)
+        local[alias] = local.pop(name)
+    return _parse(text, local, evaluate=False)
+
+def _nodes(written):
+    """Every part of an expression, itself first (without recursion: an answer can be nested deeply)."""
+    stack = [written]
+    while stack:
+        node = stack.pop()
+        yield node
+        stack.extend(node.args)
+
+def _require_checkable(expr):
+    """Refuse what is too large for SymPy to work on in a check's time: very many parts, or a very high power."""
+    highest = _HIGHEST_POWER
+    if len(expr.free_symbols) > 1:
+        highest = _HIGHEST_POWER_SEVERAL_LETTERS
+    count = 0
+    for node in _nodes(expr):
+        count += 1
+        if count > _MOST_NODES:
+            raise _TooLongToTell("it is too long")
+        if node.is_Pow and node.exp.is_number and abs(node.exp) > highest:
+            raise _TooLongToTell("its powers are too high")
+
+def _whole_power(power):
+    """A power's exponent as a whole number (2, -1, and 4/2 written out), or None when it isn't one."""
+    if not power.is_number:
+        return None
+    value = power.doit()
+    if value.is_Integer:
+        return value
+    return None
+
+def _is_sum(expr):
+    """A sum with a letter in it (1 + sqrt(2) is a number)."""
+    return expr.is_Add and bool(expr.free_symbols)
+
+def _has_decimal_power_of_sum(written):
+    """Is a sum raised to a decimal, (x + 1)^2.0? It is no polynomial power to SymPy, so its form can't be told."""
+    for node in _nodes(written):
+        if node.is_Pow and node.base.has(sp.Add) and node.exp.is_number and node.exp.doit().is_Float:
+            return True
+    return False
+
+def _written_powers(written):
+    """A product as written, as (base, whole power) pairs: 2(x + 1)^2/(3x) -> (2, 1), (x + 1, 2), (3, -1), (x, -1).
+    What isn't a product or a whole power is one pair, to the power 1."""
+    pairs, stack = [], [(written, sp.Integer(1))]
+    while stack:
+        node, power = stack.pop()
+        whole = _whole_power(node.exp) if node.is_Pow else None
+        if node.is_Mul:
+            stack.extend((part, power) for part in reversed(node.args))
+        elif whole is not None:
+            stack.append((node.base, power * whole))
+        else:
+            pairs.append((node, power))
+    return pairs
+
+def _is_one(written):
+    return written.is_number and written.doit() == 1
+
+def _multiplies_a_sum(pairs):
+    """In a product as written: is a sum raised to a power of 2 or more, or multiplied or divided by anything but
+    1? (x + 1)^2, (x + 1)(x + 2), 3(x + 4), -(x + 1), (x + 1)/2 and (x + 1)/x all are; x/(x + 1)^2 is not: a sum
+    under the line is left as it is."""
+    sums = [power for base, power in pairs if _is_sum(base) and power > 0]
+    if not sums:
+        return False
+    if len(sums) > 1 or sums[0] > 1:
+        return True
+    others = [base for base, power in pairs if not _is_sum(base) and power != 0 and not _is_one(base)]
+    return bool(others)
+
+def _is_expanded(written):
+    """Multiplied out, told from the answer as written and without expanding anything: no product or power in it
+    multiplies a sum. Looked into: the terms of a sum, what a function is of, what a root is taken of. Left as
+    written: an exponent (e^(x + 1)) and what is under a fraction's line."""
+    stack = [written]
+    while stack:
+        node = stack.pop()
+        if node.is_Add or isinstance(node, sp.Function):
+            stack.extend(node.args)
+        elif node.is_Mul or node.is_Pow:
+            pairs = _written_powers(node)
+            if _multiplies_a_sum(pairs):
+                return False
+            for base, power in pairs:
+                if power <= 0:
+                    continue
+                # A power that isn't whole (a root) is looked into by its base; anything else as it is.
+                stack.append(base.base if base.is_Pow else base)
+    return True
+
+def _has_letter_under_a_line(factor):
+    """1 - 5/x + 6/x^2 is no polynomial factor: a letter is divided by inside it."""
+    for node in _nodes(factor):
+        if node.is_Pow and node.exp.is_number and node.exp.is_negative and node.base.free_symbols:
+            return True
+    return False
+
+def _terms_share_a_factor(factor):
+    """Do a sum's terms have something in common to take out: a whole number (2x + 4) or a letter (x^2 + x)?"""
+    terms = sp.Add.make_args(factor)
+    if len(terms) < 2:
+        return False
+    common = sp.gcd_list(list(terms))
+    if common.free_symbols:
+        return True
+    return common.is_Rational and common.p != 1
+
+def _factors_further(factor):
+    """Is a sum a product of smaller factors (over the rationals)? x^2 - 1 is; x^2 + 1 and x - 1/2 are not, nor is
+    a sum that is no polynomial in its parts (e^x + e^(-x)): there is nothing to factor it into."""
+    if not factor.is_Add:
+        return False
+    try:
+        _, smaller = sp.factor_list(factor)
+    except sp.PolynomialError:
+        return False
+    return sum(power for _, power in smaller) > 1
+
+def _wraps(expr):
+    """A root or an absolute value (or e^x, 2^x): a power that isn't whole, judged by what it is of."""
+    return expr.is_Pow or isinstance(expr, sp.Abs)
+
+def _is_factored(written, fully):
+    """A product, as written, whose factors have nothing in common left in their terms and, when `fully`, factor no
+    further over the rationals; in any order, with any signs, and with fractions inside a factor (x - 1/2). A
+    factor is a polynomial: not one with a letter under a line (1 - 5/x), and a root or an absolute value is held to
+    the same rules by what it is of (sqrt((x^2 - 1)^2) hides x^2 - 1)."""
+    for base, _ in _written_powers(written):
+        factor = base.doit()
+        if factor.is_number:
+            continue
+        if _wraps(base) and _wraps(factor):
+            if not _is_factored(base.args[0], fully):
+                return False
+            continue
+        _require_checkable(factor)
+        if _has_letter_under_a_line(factor) or _terms_share_a_factor(factor):
+            return False
+        if fully and _factors_further(factor):
+            return False
+    return True
+
+def _number_times_sum(pairs):
+    """The sum in "a number times a sum" (3(x + 2), -(x - 1), (x + 1)/2), or None for any other product."""
+    sums = [base for base, power in pairs if _is_sum(base) and power == 1]
+    numbers = [base for base, _ in pairs if base.is_number]
+    if len(sums) == 1 and len(sums) + len(numbers) == len(pairs):
+        return sums[0]
+    return None
+
+def _terms_as_written(written_sum):
+    """A sum's terms as written, with a number multiplied into a bracket's terms: 3(x + 2) - 2(x - 1) has the terms
+    x, 2, x and 1 (their numbers aside), and so two pairs of like terms."""
+    terms, stack = [], [written_sum]
+    while stack:
+        node = stack.pop()
+        inner = _number_times_sum(_written_powers(node)) if node.is_Mul else None
+        if node.is_Add:
+            stack.extend(node.args)
+        elif inner is not None:
+            stack.append(inner)
+        else:
+            terms.append(node)
+    return terms
+
+def _like_terms_collected(terms):
+    """No two terms alike but for their number (2x and 3x, 1 and 5), and no term that is 0."""
+    seen = set()
+    for term in terms:
+        number, rest = term.doit().as_coeff_Mul()
+        if number == 0 or rest in seen:
+            return False
+        seen.add(rest)
+    return True
+
+def _whole_number_in(base):
+    """A factor's whole number: itself, or what a sum's terms all have (2 in 2x + 2). None when it has none."""
+    if base.is_Integer:
+        return base
+    if _is_sum(base):
+        content, _ = base.doit().primitive()
+        if content.is_Integer:
+            return content
+    return None
+
+def _whole_number_part(pairs, above):
+    """The product of a product's whole numbers above (or below) the line, those in its sums' terms too
+    ((2x + 2)/2); None when a power is too high to bother."""
+    product = sp.Integer(1)
+    for base, power in pairs:
+        number = _whole_number_in(base)
+        if number is None or (power > 0) != above or power == 0:
+            continue
+        if abs(power) > 8:
+            return None
+        product *= abs(number) ** abs(power)
+    return product
+
+def _polynomial_part(pairs, above):
+    """The product of a product's polynomial factors above (or below) the line, each to its power; 1 when none."""
+    product = sp.Integer(1)
+    for base, power in pairs:
+        value = base.doit()
+        if value.is_number or (power > 0) != above or power == 0:
+            continue
+        if not value.is_polynomial(*value.free_symbols):
+            continue
+        product *= value ** abs(power)
+    return product
+
+def _factors_combined(pairs):
+    """In a product as written: no base twice (x*x, x^2/x, (x - 1)(x + 1)/(x - 1)); its whole numbers above and
+    below the line with nothing in common (6x/4); and its polynomials above and below with no common factor
+    ((x^2 - 4)/(x - 2)). A root above the line with its letter below (sqrt(x)/x) is left: that is one way to write it."""
+    seen = set()
+    for base, _ in pairs:
+        if base.is_number:
+            continue
+        value = base.doit()
+        if value in seen:
+            return False
+        seen.add(value)
+    above, below = _whole_number_part(pairs, True), _whole_number_part(pairs, False)
+    if above is not None and below is not None and sp.igcd(above, below) != 1:
+        return False
+    top, bottom = _polynomial_part(pairs, True), _polynomial_part(pairs, False)
+    if not top.free_symbols or not bottom.free_symbols:
+        return True
+    _require_checkable(top)
+    _require_checkable(bottom)
+    return not sp.gcd(top, bottom).free_symbols
+
+def _tidy_as_written(written):
+    """Every sum in the answer has its like terms collected, and every product its factors combined."""
+    stack = [written]
+    while stack:
+        node = stack.pop()
+        if node.is_Add:
+            terms = _terms_as_written(node)
+            if not _like_terms_collected(terms):
+                return False
+            stack.extend(terms)
+        elif node.is_Mul or (node.is_Pow and _whole_power(node.exp) is not None):
+            pairs = _written_powers(node)
+            if not _factors_combined(pairs):
+                return False
+            stack.extend(base for base, _ in pairs)
+        else:
+            stack.extend(node.args)
+    return True
+
+def _fractions_with_letters_below(written):
+    """How many of a sum's terms, as written, are divided by something with a letter in it."""
+    if not written.is_Add:
+        return 0
+    count = 0
+    for term in _terms_as_written(written):
+        if any(power < 0 and base.free_symbols for base, power in _written_powers(term)):
+            count += 1
+    return count
+
+def _is_simplified(written, want_written):
+    """Simplified, by what can be told for certain: like terms are collected, a fraction's top and bottom have
+    nothing left to cancel, and fractions aren't left added up where the expected answer is one fraction
+    (1/x + 1/y for (x + y)/(xy)). Not judged: which of two tidy forms is the simpler ((x + 1)^2 or
+    x^2 + 2x + 1), and identities (sin^2 + cos^2)."""
+    if not _tidy_as_written(written):
+        return False
+    return want_written.is_Add or _fractions_with_letters_below(written) < 2
+
+def _in_form(form, text, value, want_text, variables):
+    """Is an answer, as written in `text` (its value `value`), in the form asked for? Raises _NotWrittenOut or
+    _TooLongToTell when that can't be told. Only one expression has a form; expanded and factored need a letter."""
+    if not isinstance(value, sp.Expr):
+        return True
+    if not value.free_symbols and form != "simplified":
+        return True
+    written = _written(text, variables)
+    if _has_decimal_power_of_sum(written):
+        raise _NotWrittenOut("write a power as a whole number or a fraction (^2, not ^2.0)")
+    if form == "expanded":
+        return _is_expanded(written)
+    if form == "factored":
+        return _is_factored(written, fully=True)
+    if form == "common_factor":
+        return _is_factored(written, fully=False)
+    return _is_simplified(written, _written(want_text, variables))
+
+def _stated_answer(stated, computed, variables):
+    """A stated answer as (value, unit, the text it was read from). "x = 5" is the answer 5, and "x = 2, x = 3" the
+    answers 2 and 3, as when grading; not when the check itself computes an equation."""
+    listed = None if "=" in sp.sstr(computed) else _solutions_listed(stated, variables)
+    if listed is not None:
+        return _as_solutions(_parse(listed, _symbols(variables))), None, listed
+    answer = _answer_side(stated, sp.sstr(computed))
+    value, unit = _parse_answer(answer, variables, _taken_names(variables, computed))
+    return value, unit, answer
+
+def _stated_form_problem(stated, answer, expected, form, variables):
+    """Why a stated answer isn't in the form its item asks for, or None when it is."""
+    try:
+        _require_written_out(answer, variables)
+        if _in_form(form, answer, expected, answer, variables):
+            return None
+    except (_NotWrittenOut, _TooLongToTell) as err:
+        return f"stated answer {stated} can't be held to the form \"{form}\": {err}"
+    except Exception as err:
+        return f"couldn't tell the stated answer's form: {type(err).__name__}: {err}"
+    return f"stated answer {stated} isn't {_FORM_NAMES[form]}, as the item's \"form\" says it must be"
+
+def om_check(kind, check, stated, variables, rel, abs_, form=None):
+    """Verify a generated item: does the independent computation equal the stated answer, and is the stated answer
+    in the form the item asks for (when it asks for one)?"""
     try:
         computed = _eval_check(check, variables)
     except Exception as err:
         return {"ok": False, "reason": f"check didn't run: {type(err).__name__}: {err}"}
     try:
-        # "x = 5" is the answer 5, as when grading.
-        answer = _answer_side(stated, sp.sstr(computed))
-        expected, unit = _parse_answer(answer, variables, _taken_names(variables, computed))
+        expected, unit, answer = _stated_answer(stated, computed, variables)
     except Exception as err:
         return {"ok": False, "reason": f"stated answer doesn't parse: {err}"}
+    # One value stated as a list or a set of one ("[2]", "{2}") is that value, as when grading.
+    expected = _lone(expected)
     computed = _lone_value(computed, expected)
     # A unit is proved only when the check computes with units (20 cm is not 20*cm**2); else the number alone.
     in_units = _in_units(computed, variables) if unit is not None else None
@@ -375,7 +844,13 @@ def om_check(kind, check, stated, variables, rel, abs_):
             ok = _equal(computed, expected, rel, abs_)
     except Exception as err:
         return {"ok": False, "reason": f"couldn't compare: {err}"}
-    return {"ok": bool(ok), "reason": None if ok else f"stated answer {stated} != computed {sp.sstr(computed)}"}
+    if not ok:
+        return {"ok": False, "reason": f"stated answer {stated} != computed {sp.sstr(computed)}"}
+    form = _known_form(form)
+    if form is None or unit is not None:
+        return {"ok": True, "reason": None}
+    problem = _stated_form_problem(stated, answer, expected, form, variables)
+    return {"ok": problem is None, "reason": problem}
 
 def _answer_side(response, expected):
     """
@@ -430,11 +905,38 @@ def _learner_readings(got, got_unit, want, computed, want_unit, rel, abs_):
         return readings
     return readings[1:]
 
-def om_grade(kind, response, expected, variables, rel, abs_, check=None):
+def _unread(feedback):
+    """An answer that couldn't be read: not counted, to be written again."""
+    return {"correct": False, "parsed": None, "unreadable": True, "feedback": f"I couldn't read that answer{feedback}"}
+
+def _form_feedback(form, response, got, expected, variables):
+    """What to say of an equal answer held to a form: None when it is in the form, else the result to give back
+    (not in the form: wrong; its form can't be told: unreadable, never taken as right)."""
+    try:
+        if _in_form(form, response, got, expected, variables):
+            return None
+    except (_NotWrittenOut, _TooLongToTell) as err:
+        return _unread(f": {err}.")
+    except Exception:
+        return _unread(": I couldn't tell what form it is in. Write it more simply.")
+    return {"correct": False, "parsed": sp.sstr(got), "feedback": f"Your answer is equal to the right one, but it isn't {_FORM_NAMES[form]}: {_FORM_HINTS[form]}."}
+
+def om_grade(kind, response, expected, variables, rel, abs_, check=None, form=None):
     """Grade a learner's answer against the verified answer. The item's check is run only for an expected answer
-    with a unit: it says whether the unit was proved, and what a percentage or an angle stands for."""
-    response = _answer_side(response, expected)
-    unreadable = "I couldn't read that answer. Use ^ for powers, * for multiplication, sqrt(), pi."
+    with a unit: it says whether the unit was proved, and what a percentage or an angle stands for. With a form
+    (expanded, factored, common_factor, simplified), an equal answer must also be in it."""
+    form = _known_form(form)
+    # The expected answer is read as a stated one was when it was proved: "x = 2, x = 3" is its values, "x = 5" is 5.
+    expected_listed = _solutions_listed(expected, variables)
+    if expected_listed is not None:
+        expected = expected_listed
+    else:
+        expected = _answer_side(expected, "")
+    listed = None if "=" in str(expected) else _solutions_listed(response, variables)
+    if listed is not None:
+        response = listed
+    else:
+        response = _answer_side(response, expected)
     want, want_unit = _parse_answer(expected, variables, _taken_names(variables))
     computed = None
     if want_unit is not None:
@@ -442,23 +944,37 @@ def om_grade(kind, response, expected, variables, rel, abs_, check=None):
         # A letter the check uses is the problem's: read again with it taken ("2mg" with 2*m*g).
         want, want_unit = _parse_answer(expected, variables, _taken_names(variables, computed))
         computed = _lone_value(computed, want)
+    several_expected = isinstance(want, _MANY)
+    if expected_listed is not None:
+        want = _as_solutions(want)
+    want = _lone(want)
+    # One value expected from a list of solutions (a double root): an answer that lists it is read the same way.
+    one_of_a_list = several_expected and not isinstance(want, _MANY)
     try:
+        if form is not None:
+            _require_written_out(response, variables)
         if want_unit is None:
             got, got_unit = _parse(response, _symbols(variables)), None
         else:
             got, got_unit = _parse_answer(response, variables, _taken_names(variables, computed, want))
+    except _NotWrittenOut as err:
+        return _unread(f": {err}.")
     except Exception as err:
-        return {"correct": False, "parsed": None, "unreadable": True, "feedback": unreadable}
+        return _unread(". Use ^ for powers, * for multiplication, sqrt(), pi.")
+    if listed is not None or one_of_a_list:
+        got = _as_solutions(got)
+    got = _lone(got)
     # Read as something it can't mean: letters that aren't the problem's ("sqrt2" read as s*q*r*t*2, "five"), or a
     # comma where a decimal point was meant ("3,5" read as two numbers). Not a wrong answer: one to write again.
     declared = set(_symbols(variables).values())
     stray = sorted(str(s) for s in getattr(got, "free_symbols", set()) if s not in declared)
     if stray:
         named = f" (the letters {', '.join(variables)})" if variables else ""
-        return {"correct": False, "parsed": None, "unreadable": True, "feedback": f"I couldn't read that answer: it has {', '.join(stray)} in it, which isn't part of the problem{named}. Use ^ for powers, * for multiplication, sqrt(), pi."}
-    many = (list, tuple, set, sp.FiniteSet, sp.Tuple)
-    if isinstance(got, many) and not isinstance(want, many):
-        return {"correct": False, "parsed": None, "unreadable": True, "feedback": "I couldn't read that answer: it reads as several numbers. Write one, with a decimal point (3.5, not 3,5)."}
+        return _unread(f": it has {', '.join(stray)} in it, which isn't part of the problem{named}. Use ^ for powers, * for multiplication, sqrt(), pi.")
+    if isinstance(got, _MANY) and not isinstance(want, _MANY):
+        if listed is not None:
+            return _unread(": it gives several values where one is asked for.")
+        return _unread(": it reads as several numbers. Write one, with a decimal point (3.5, not 3,5).")
     try:
         if want_unit is not None:
             ok = _graded_with_unit(got, got_unit, want, want_unit, computed, variables, rel, abs_)
@@ -466,6 +982,10 @@ def om_grade(kind, response, expected, variables, rel, abs_, check=None):
             ok = _equal(got, want, rel, abs_)
     except Exception:
         ok = False
+    if ok and form is not None and want_unit is None and listed is None:
+        not_formed = _form_feedback(form, response, got, expected, variables)
+        if not_formed is not None:
+            return not_formed
     return {"correct": bool(ok), "parsed": sp.sstr(got), "feedback": None}
 
 def om_run_code(code, tests, timeout_hint=None):
