@@ -1,10 +1,13 @@
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { fieldAt, VectorDiagram } from "./VectorDiagram.tsx";
+import { arrow, fieldAt, VectorDiagram } from "./VectorDiagram.tsx";
 import { parseVectors } from "./vectors.ts";
 
 const draw = (block: string) => renderToStaticMarkup(<VectorDiagram spec={parseVectors(block)!} />);
 const count = (html: string, re: RegExp) => html.match(re)?.length ?? 0;
+/** How many pieces (moves) the path with this class draws: a field's arrows or a matrix's grid are one path each. */
+const pieces = (html: string, cls: string) => count(new RegExp(`class="${cls}" d="([^"]*)"`).exec(html)?.[1] ?? "", /M/g);
 
 const BLOCKS = {
   sum: "title: Adding two vectors\na = (3, 1)\nb = (1, 2) from (3, 1)\na + b = (4, 3) dashed\nangle θ: a, a + b",
@@ -19,8 +22,9 @@ const BLOCKS = {
 describe("drawing vectors (X2)", () => {
   it("draws arrows, names and a key in the plane, with an angle's arc", () => {
     const html = draw(BLOCKS.sum);
-    expect(count(html, /stroke-width="2.4"/g)).toBe(3);
-    expect(html).toContain('stroke-dasharray="6 5"');
+    // Three arrows and the two axes.
+    expect(count(html, /class="shaft"/g)).toBe(5);
+    expect(html).toContain('stroke-dasharray="4 6"');
     expect(html).toContain("<strong>Adding two vectors</strong>");
     expect(html).toContain("b = (1, 2), from (3, 1)");
     expect(count(html, /class="arc"/g)).toBe(1);
@@ -32,10 +36,10 @@ describe("drawing vectors (X2)", () => {
     expect(draw(BLOCKS.line)).toContain("L: through (0, 1) along (2, -1)");
     expect(count(draw(BLOCKS.line), /<circle/g)).toBe(1);
     const sheared = draw(BLOCKS.matrix);
-    expect(count(sheared, /class="grid-moved"/g)).toBeGreaterThan(10);
+    expect(pieces(sheared, "grid-moved")).toBeGreaterThan(10);
     expect(sheared).toContain("(1, 0) goes to (1, 0), (0, 1) to (1, 1)");
     const field = draw(BLOCKS.field);
-    expect(count(field, /class="field"/g)).toBeGreaterThan(20);
+    expect(pieces(field, "field")).toBeGreaterThan(20);
     // A field's formulas are a model's: plain arithmetic in x, y, z is worked out, anything else is not a field.
     expect(fieldAt(["-y", "x"], 2)!([1, 2])).toEqual([-2, 1]);
     expect(fieldAt(["x*y", "sin(x)", "z^2"], 3)!([2, 3, 4])).toEqual([6, Math.sin(2), 16]);
@@ -48,11 +52,47 @@ describe("drawing vectors (X2)", () => {
     const cross = draw(BLOCKS.cross);
     expect(cross).toContain('class="turnable"');
     expect(cross).toContain("Drag the picture to turn it.");
-    expect(count(cross, /stroke-width="2.4"/g)).toBe(3);
+    // Three arrows and the three axes.
+    expect(count(cross, /class="shaft"/g)).toBe(6);
     expect(cross).toMatch(/angle = 90° between u and v/);
     const plane = draw(BLOCKS.plane);
-    expect(count(plane, /class="plane"/g)).toBe(1);
+    expect(count(plane, /class="patch plane/g)).toBe(1);
     expect(plane).toContain("Π: normal (1, 1, 1) through (0, 0, 2)");
-    expect(count(draw(BLOCKS.field3), /class="field"/g)).toBeGreaterThan(20);
+    expect(pieces(draw(BLOCKS.field3), "field")).toBeGreaterThan(20);
+  });
+
+  it("looks like a textbook figure: heads end at the tip, names over the lines with a halo, the theme's colours", () => {
+    // The head's tip is exactly the arrow's end, and the shaft stops inside the head (its round cap included).
+    const a = arrow(10, 20, 110, 20, 11)!;
+    expect(a.head.startsWith("M110 20L")).toBe(true);
+    expect(a.shaft[2]).toBeCloseTo(110 - 11 * 0.7);
+    expect(110 - a.shaft[2] - 1).toBeGreaterThan(0);
+    // A short arrow gets a smaller head, and one with no length on the page none.
+    expect(arrow(0, 0, 10, 0, 11)!.head.startsWith("M10 0L4 ")).toBe(true);
+    expect(arrow(5, 5, 5, 5, 11)).toBeNull();
+
+    const html = draw(BLOCKS.sum);
+    const svg = /<svg[\s\S]*<\/svg>/.exec(html)![0];
+    // Every colour comes from the styles (light and dark), none is written into the picture.
+    expect(svg).not.toMatch(/#[0-9a-f]{3,6}\b/i);
+    expect(html).toContain('class="v0"');
+    // The names come last, so each is drawn over every line.
+    expect(svg.lastIndexOf('class="shaft"')).toBeLessThan(svg.indexOf('class="name"'));
+    // A right angle is a square corner, with no number on it (the key gives it).
+    expect(draw(BLOCKS.cross)).not.toContain('class="angle"');
+    // A number at the end of a name is set as a subscript.
+    expect(draw("v1 = (1, 2)")).toContain('<tspan class="sub" dy="4">1</tspan>');
+
+    const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.vector-diagram svg text \{[^}]*paint-order: stroke; stroke: var\(--surface\)/);
+    const dark = /@media \(prefers-color-scheme: dark\) \{\s*\.vector-diagram \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    for (const k of [0, 1, 2, 3, 4, 5]) expect(dark).toContain(`--v${k}:`);
+  });
+
+  it("escapes what was written: a name or title is text, never markup", () => {
+    const html = draw('title: <script>alert(1)</script>\nx<b>y</b>&"q = (1, 2)\nP" onload="x = point (1, 1)');
+    expect(html).not.toMatch(/<script|<b>|" onload=/);
+    expect(html).toMatch(/<text class="name"[^>]*>x&lt;b&gt;y&lt;\/b&gt;&amp;&quot;q<\/text>/);
+    expect(html).toContain("<strong>&lt;script&gt;alert(1)&lt;/script&gt;</strong>");
   });
 });

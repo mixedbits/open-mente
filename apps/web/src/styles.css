@@ -753,27 +753,55 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .graph-key { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; }
 .graph-key li { display: inline-flex; align-items: center; gap: 6px; }
 .graph-key .swatch, .graph-figure .swatch { width: 14px; height: 3px; border-radius: 2px; flex: none; }
-.vector-diagram { margin: 6px 0 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; }
-.vector-diagram svg { flex: 0 1 340px; width: 100%; max-width: 340px; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--muted); }
+/* Vector diagrams (X2): a textbook figure in the app's colours. Arrows take v0 … v5 in turn; lines, planes and
+   what a matrix does are in the accent; every text has a halo in the page's colour so it reads over lines. */
+.vector-diagram {
+  --v0: #2f6ccf; --v1: #cf6519; --v2: #2c8545; --v3: #8448bd; --v4: #c93c3c; --v5: #12808a; --v-accent: #b06c00;
+  margin: 6px 0 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px;
+}
+@media (prefers-color-scheme: dark) {
+  .vector-diagram { --v0: #78a8f5; --v1: #f0a062; --v2: #6cc285; --v3: #b993f0; --v4: #f08484; --v5: #5bc3ca; --v-accent: #f5a524; }
+}
+.vector-diagram .v0 { color: var(--v0); }
+.vector-diagram .v1 { color: var(--v1); }
+.vector-diagram .v2 { color: var(--v2); }
+.vector-diagram .v3 { color: var(--v3); }
+.vector-diagram .v4 { color: var(--v4); }
+.vector-diagram .v5 { color: var(--v5); }
+.vector-diagram .accent { color: var(--v-accent); }
+.vector-diagram svg { flex: 0 1 340px; width: 100%; max-width: 340px; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--fg); stroke-linecap: round; stroke-linejoin: round; }
 .vector-diagram svg.turnable { cursor: grab; touch-action: none; user-select: none; }
 .vector-diagram svg.turnable:active { cursor: grabbing; }
-.vector-diagram .grid { stroke: var(--line); stroke-width: 1; }
-.vector-diagram .axis { stroke: currentColor; stroke-width: 1.3; }
-.vector-diagram .tick { font-size: 9.5px; fill: var(--muted); }
-.vector-diagram .tick.angle { font-size: 11px; fill: var(--fg); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
-.vector-diagram .grid-moved { stroke: var(--accent); stroke-width: 1; opacity: 0.45; }
-.vector-diagram .field { stroke: currentColor; stroke-width: 1.2; color: var(--fg); opacity: 0.7; }
-.vector-diagram .arc { fill: none; stroke: var(--fg); stroke-width: 1.3; }
-.vector-diagram .plane { fill: var(--accent); fill-opacity: 0.16; stroke: var(--accent); stroke-width: 1; stroke-opacity: 0.7; }
-.vector-key .swatch.thin { height: 2px; }
-.vector-key .swatch.patch { height: 10px; opacity: 0.4; }
-.vector-key .swatch.arc { width: 14px; height: auto; background: none; font-size: 12px; line-height: 1; text-align: center; }
-.vector-diagram .axis-name { font-size: 12px; font-style: italic; fill: currentColor; }
-.vector-diagram .name { font-size: 13px; font-weight: 700; font-style: italic; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+.vector-diagram .grid { fill: none; stroke: var(--line); stroke-width: 1; }
+.vector-diagram .shaft { fill: none; stroke: currentColor; stroke-width: 2; }
+.vector-diagram .head { fill: currentColor; }
+.vector-diagram .axes { color: var(--muted); }
+.vector-diagram .axes .shaft, .vector-diagram .marks { stroke: currentColor; stroke-width: 1.25; }
+.vector-diagram .line { stroke: currentColor; stroke-width: 1.75; }
+.vector-diagram .patch { fill: currentColor; fill-opacity: 0.14; stroke: currentColor; stroke-opacity: 0.55; stroke-width: 1; }
+.vector-diagram .grid-moved { fill: none; stroke: currentColor; stroke-width: 1; stroke-opacity: 0.4; }
+.vector-diagram .field { fill: var(--muted); stroke: var(--muted); stroke-width: 1.1; opacity: 0.85; }
+.vector-diagram .wedge { fill: var(--fg); fill-opacity: 0.07; }
+.vector-diagram .arc { fill: none; stroke: var(--fg); stroke-width: 1.25; }
+.vector-diagram .dot { fill: currentColor; stroke: var(--surface); stroke-width: 1.5; }
+.vector-diagram .shadow { stroke: currentColor; stroke-width: 1; stroke-opacity: 0.35; }
+.vector-diagram .drop { stroke: currentColor; stroke-width: 1; stroke-dasharray: 1 3.5; stroke-opacity: 0.6; }
+.vector-diagram svg text { paint-order: stroke; stroke: var(--surface); stroke-width: 3.5px; stroke-linejoin: round; }
+.vector-diagram .tick { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.vector-diagram .angle { font-size: 13px; fill: var(--fg); }
+.vector-diagram .angle.named { font: italic 15px KaTeX_Math, "Times New Roman", serif; }
+.vector-diagram .axis-name { font: italic 15px KaTeX_Math, "Times New Roman", serif; fill: var(--muted); }
+.vector-diagram .name { font: italic 17px KaTeX_Math, "Times New Roman", serif; fill: currentColor; }
+.vector-diagram .name .sub { font-size: 12px; }
 .vector-diagram figcaption { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
 .vector-key { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .vector-key li { display: flex; align-items: center; gap: 8px; }
-.vector-key .swatch { flex: none; width: 14px; height: 3px; border-radius: 2px; }
+.vector-key .swatch { flex: none; width: 16px; height: 3px; border-radius: 2px; background: currentColor; }
+.vector-key .swatch.dashed { background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 8px); }
+.vector-key .swatch.dot { width: 9px; height: 9px; margin: 0 3.5px; border-radius: 50%; }
+.vector-key .swatch.thin { height: 2px; }
+.vector-key .swatch.patch { height: 10px; opacity: 0.4; }
+.vector-key .swatch.arc { width: 16px; height: auto; background: none; font-size: 12px; line-height: 1; text-align: center; }
 /* A goal the learner already has, offered for a topic before a roadmap is built for it (D96). */
 .cover-offer { gap: 12px; }
 .cover-offer h2 { margin: 0 0 4px; font-size: 16px; }
