@@ -31,6 +31,7 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
   figures: "tutor",
   copy_changes: "tutor",
   tutor_sources: "tutor",
+  goal_fields: "planner",
   test: null,
 };
 
@@ -69,6 +70,8 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   copy_changes: { input: 2000, output: 1500, cacheRead: 0 },
   /** **Sources** on a research tutor's answer (RT7): its input is counted where it is estimated; this is a quote for each of its sentences. Estimated, not yet measured. */
   tutor_sources: { input: 1500, output: 400, cacheRead: 0 },
+  /** Sorting a goal its words can't place into fields before its roadmap (PO4): a short request, a list of one or two names. */
+  goal_fields: { input: 400, output: 40, cacheRead: 0 },
 };
 
 /** Model calls per study session: [low, high]. Replaced by history once two sessions are done. */
@@ -289,20 +292,14 @@ const PAGE_TOKENS: Record<string, number> = { google: 560, "openrouter/google": 
  * past roadmaps were planned from documents' text too, so their average stands for a call with the text in it; a call
  * with the PDF is counted as the prompt without a document, and the pages.
  */
-export function estimatePlanFrom(ctx: EstimateContext, document: { pdfPages: number; provider: string } | { textChars: number }, before?: SmallCall): Promise<Estimate> {
+export function estimatePlanFrom(ctx: EstimateContext, document: { pdfPages: number; provider: string } | { textChars: number }, sortsFields = false): Promise<Estimate> {
   const input =
     "pdfPages" in document
       ? { wholeInput: DEFAULT_PROFILES.plan.input + document.pdfPages * (PAGE_TOKENS[document.provider] ?? PDF_PAGE_TOKENS) }
       : { extraUntilCalibrated: Math.ceil(document.textChars / 4) };
-  // A small call first on the planner's model (sorting the goal into fields, PO4): counted at the high end with the roadmap's.
-  const small = before ? { mayAddInput: before.input, mayAddOutput: before.output } : {};
-  return estimateParts(ctx, [{ purpose: "plan", calls: PLAN_CALLS, ...input, ...small }]);
-}
-
-/** A small call made before a build on the same model, by its tokens (PO4). */
-export interface SmallCall {
-  input: number;
-  output: number;
+  // A goal its words can't place is sorted into fields first, by one call (PO4).
+  const sort: Part[] = sortsFields ? [{ purpose: "goal_fields", calls: [1, 1] }] : [];
+  return estimateParts(ctx, [{ purpose: "plan", calls: PLAN_CALLS, ...input }, ...sort]);
 }
 
 /** Building (or rebuilding) a roadmap once. `materialChars`: text the planner is given to plan from (a research space's material). */

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
+import { withUsage } from "../usage/scope.ts";
 import { FIELDS, type Field } from "../standing/ladders.ts";
 import type { Db } from "../state/db.ts";
 
@@ -16,9 +17,6 @@ const SORTABLE = FIELDS.filter((f) => f !== "General");
 
 /** The most of a goal's words the model is shown: what it is about is said at the start. */
 const SUBJECT_CHARS = 1500;
-
-/** Input and output tokens of the call, about, for the estimate. */
-export const FIELD_SORT_TOKENS = { input: 400, output: 40 };
 
 const SYSTEM = `You sort a learning goal into fields of study.
 Reply with JSON only, as {"fields": ["Biology"]}: the one or two fields the goal is about, from this list only: ${SORTABLE.join(", ")}. Reply {"fields": []} if it is about none of them.
@@ -44,8 +42,8 @@ function fieldsFrom(names: readonly unknown[]): Field[] {
 
 /** Ask the planner's model which fields a goal is about, and keep the answer for these words. */
 export async function sortGoalFields(deps: LlmDeps & { db: Db }, goalId: string, subject: string): Promise<Field[]> {
-  // Counted as sorting into fields ("standing", as a roadmap's concepts are), not as the roadmap itself.
-  const { value } = await jsonCall(deps, "planner", "standing", SYSTEM, `Goal:\n${subject.slice(0, SUBJECT_CHARS)}`, ReplySchema, { maxTokens: 200 });
+  // Counted on its own (its calls are far shorter than a roadmap's or the standing's), and to the goal it is for.
+  const { value } = await withUsage({ goalId }, () => jsonCall(deps, "planner", "goal_fields", SYSTEM, `Goal:\n${subject.slice(0, SUBJECT_CHARS)}`, ReplySchema, { maxTokens: 200 }));
   const fields = fieldsFrom(value.fields);
   deps.db.run(
     "INSERT INTO goal_fields (goal_id, subject, fields) VALUES (?, ?, ?) ON CONFLICT(goal_id) DO UPDATE SET subject = excluded.subject, fields = excluded.fields",

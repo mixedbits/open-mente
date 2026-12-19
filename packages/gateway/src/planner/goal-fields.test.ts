@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { statePath } from "../state/db.ts";
+import { currentUsageScope, type UsageScope } from "../usage/scope.ts";
 import { Store } from "../state/store.ts";
 import { sortedFields, sortGoalFields } from "./goal-fields.ts";
 import { needsFieldSort, runPlanBuild } from "./run-build.ts";
@@ -26,17 +27,20 @@ const DRAFT = JSON.stringify({
 });
 
 /** Answers the sorting call with `fields` (or fails it), and the planner with a draft; keeps what each was sent. */
-function model(fields: string[] | "fail"): Streamer & { sorts: string[]; plans: string[] } {
+function model(fields: string[] | "fail"): Streamer & { sorts: string[]; plans: string[]; scopes: UsageScope[] } {
   const sorts: string[] = [];
   const plans: string[] = [];
+  const scopes: UsageScope[] = [];
   return {
     sorts,
     plans,
+    scopes,
     streamSimple: (_m, c) =>
       (async function* (): AsyncGenerator<StreamEvent> {
         const user = String(c.messages[0]!.content);
         if ((c.systemPrompt ?? "").startsWith("You sort a learning goal")) {
           sorts.push(user);
+          scopes.push(currentUsageScope());
           if (fields === "fail") throw new Error("model down");
           yield { type: "text_delta", delta: JSON.stringify({ fields }) };
         } else {
@@ -91,6 +95,8 @@ describe("the fields a model sorts a goal into (PO4)", () => {
     expect(await build(g, m)).toMatchObject({ type: "done" });
     expect(m.sorts).toHaveLength(1);
     expect(m.sorts[0]).toContain("Aprender bioquímica");
+    // Its cost is the goal's, and counted on its own.
+    expect(m.scopes[0]).toMatchObject({ goalId: g.id, purpose: "goal_fields", role: "planner" });
     expect(m.plans[0]).toContain("La membrana celular");
     expect(m.plans[0]).not.toContain("Monet");
     // Asked already for these words: not again, and the estimate no longer counts it.
@@ -103,8 +109,9 @@ describe("the fields a model sorts a goal into (PO4)", () => {
     const before = await estimateGoalPlan(store, ctx, g);
     await sortGoalFields({ streamer: model(["Biology"]), config, db: store.db }, g.id, "Aprender bioquímica");
     const after = await estimateGoalPlan(store, ctx, g);
+    // One call, certain to be made: counted at both ends.
+    expect(before.tokens[0]).toBeGreaterThan(after.tokens[0]);
     expect(before.tokens[1]).toBeGreaterThan(after.tokens[1]);
-    expect(before.tokens[0]).toBe(after.tokens[0]);
   });
 
   it("isn't asked for a goal whose words tell its fields", async () => {
