@@ -520,8 +520,9 @@ export function planMotion(spec: FigureSpec, motion: MotionDraft | undefined, ou
       else dest = undefined;
       step.run.push({ key: target.key, reverse: target.reverse === true, lit, dest });
     }
-    // Something running is what the step is about: it and what it joins stay lit with whatever the step focuses on.
-    if (step.run.length > 0) {
+    // Along a diagram's line, something running is what the step is about: it and what it joins stay lit with
+    // whatever the step focuses on. In a picture the flows run among everything else, which stays as it is.
+    if (step.run.length > 0 && !isIllustration(spec)) {
       for (const run of step.run) {
         for (const key of run.lit) addOnce(step.focus, key);
       }

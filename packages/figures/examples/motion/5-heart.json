@@ -1,0 +1,441 @@
+{
+ "type": "figure",
+ "title": "The human heart and its blood flow",
+ "caption": "Front view. Oxygen-poor blood (blue) enters the right side and is pumped to the lungs; oxygen-rich blood (red) returns to the left side and is pumped to the body.",
+ "parts": [
+  {
+   "tube": [
+    [
+     33,
+     4
+    ],
+    [
+     33,
+     34
+    ]
+   ],
+   "width": 7,
+   "material": "blue",
+   "label": "Superior vena cava",
+   "id": "svc"
+  },
+  {
+   "tube": [
+    [
+     31,
+     92
+    ],
+    [
+     32,
+     60
+    ]
+   ],
+   "width": 7,
+   "material": "blue",
+   "label": "Inferior vena cava",
+   "id": "ivc"
+  },
+  {
+   "tube": [
+    [
+     94,
+     34
+    ],
+    [
+     66,
+     37
+    ]
+   ],
+   "width": 3.4,
+   "material": "red",
+   "label": "Pulmonary veins",
+   "note": "from the lungs",
+   "id": "pv"
+  },
+  {
+   "tube": [
+    [
+     94,
+     43
+    ],
+    [
+     66,
+     42
+    ]
+   ],
+   "width": 3.4,
+   "material": "red",
+   "id": "pv2"
+  },
+  {
+   "id": "heart",
+   "blob": [
+    [
+     28,
+     32
+    ],
+    [
+     40,
+     25
+    ],
+    [
+     58,
+     25
+    ],
+    [
+     70,
+     31
+    ],
+    [
+     77,
+     45
+    ],
+    [
+     73,
+     62
+    ],
+    [
+     62,
+     78
+    ],
+    [
+     52,
+     88
+    ],
+    [
+     41,
+     78
+    ],
+    [
+     29,
+     62
+    ],
+    [
+     23,
+     46
+    ]
+   ],
+   "material": "muscle",
+   "label": "Heart muscle",
+   "note": "myocardium"
+  },
+  {
+   "tube": [
+    [
+     57,
+     40
+    ],
+    [
+     55,
+     16
+    ],
+    [
+     64,
+     6
+    ],
+    [
+     74,
+     13
+    ],
+    [
+     75,
+     30
+    ]
+   ],
+   "width": 7,
+   "material": "red",
+   "label": "Aorta",
+   "note": "to the body",
+   "id": "aorta"
+  },
+  {
+   "tube": [
+    [
+     45,
+     42
+    ],
+    [
+     48,
+     26
+    ],
+    [
+     40,
+     18
+    ],
+    [
+     8,
+     16
+    ]
+   ],
+   "width": 6,
+   "material": "blue",
+   "label": "Pulmonary artery",
+   "note": "to the lungs",
+   "id": "pa"
+  },
+  {
+   "blob": [
+    [
+     29,
+     36
+    ],
+    [
+     40,
+     33
+    ],
+    [
+     43,
+     46
+    ],
+    [
+     31,
+     48
+    ]
+   ],
+   "material": "blue",
+   "shade": "soft",
+   "in": "heart",
+   "label": "Right atrium",
+   "id": "ra"
+  },
+  {
+   "blob": [
+    [
+     31,
+     53
+    ],
+    [
+     45,
+     51
+    ],
+    [
+     48,
+     66
+    ],
+    [
+     47,
+     80
+    ],
+    [
+     37,
+     68
+    ]
+   ],
+   "material": "blue",
+   "shade": "soft",
+   "in": "heart",
+   "label": "Right ventricle",
+   "id": "rv"
+  },
+  {
+   "blob": [
+    [
+     55,
+     33
+    ],
+    [
+     68,
+     34
+    ],
+    [
+     71,
+     45
+    ],
+    [
+     56,
+     46
+    ]
+   ],
+   "material": "red",
+   "shade": "soft",
+   "in": "heart",
+   "label": "Left atrium",
+   "id": "la"
+  },
+  {
+   "blob": [
+    [
+     54,
+     51
+    ],
+    [
+     69,
+     52
+    ],
+    [
+     67,
+     66
+    ],
+    [
+     53,
+     82
+    ],
+    [
+     51,
+     64
+    ]
+   ],
+   "material": "red",
+   "shade": "soft",
+   "in": "heart",
+   "label": "Left ventricle",
+   "id": "lv"
+  },
+  {
+   "tube": [
+    [
+     32,
+     49.5
+    ],
+    [
+     44,
+     48.5
+    ]
+   ],
+   "width": 1.2,
+   "material": "white",
+   "label": "Tricuspid valve",
+   "id": "tv"
+  },
+  {
+   "tube": [
+    [
+     56,
+     48.5
+    ],
+    [
+     69,
+     49
+    ]
+   ],
+   "width": 1.2,
+   "material": "white",
+   "label": "Mitral valve",
+   "id": "mv"
+  }
+ ],
+ "flows": [
+  {
+   "path": [
+    [
+     33,
+     8
+    ],
+    [
+     35,
+     40
+    ],
+    [
+     40,
+     62
+    ],
+    [
+     45,
+     44
+    ],
+    [
+     46,
+     28
+    ],
+    [
+     30,
+     17
+    ],
+    [
+     12,
+     16
+    ]
+   ],
+   "color": "blue",
+   "label": "To the lungs",
+   "note": "oxygen-poor blood",
+   "id": "lungs"
+  },
+  {
+   "path": [
+    [
+     90,
+     38
+    ],
+    [
+     63,
+     40
+    ],
+    [
+     60,
+     66
+    ],
+    [
+     57,
+     40
+    ],
+    [
+     56,
+     16
+    ],
+    [
+     65,
+     8
+    ],
+    [
+     74,
+     16
+    ],
+    [
+     75,
+     28
+    ]
+   ],
+   "color": "red",
+   "label": "To the body",
+   "note": "oxygen-rich blood",
+   "id": "body"
+  }
+ ],
+ "steps": [
+  {
+   "caption": "The heart is two pumps side by side, each with an atrium above a ventricle"
+  },
+  {
+   "caption": "Right side: oxygen-poor blood from the body is pumped to the lungs",
+   "show": [
+    "lungs"
+   ],
+   "focus": [
+    "svc",
+    "ivc",
+    "ra",
+    "rv",
+    "pa",
+    "tv",
+    "heart",
+    "lungs"
+   ]
+  },
+  {
+   "caption": "Left side: oxygen-rich blood from the lungs is pumped to the body",
+   "show": [
+    "body"
+   ],
+   "focus": [
+    "pv",
+    "pv2",
+    "la",
+    "lv",
+    "aorta",
+    "mv",
+    "heart",
+    "body"
+   ]
+  },
+  {
+   "caption": "Both ventricles contract together, about 70 times a minute",
+   "run": [
+    "rv",
+    "lv",
+    "lungs",
+    "body"
+   ]
+  }
+ ]
+}

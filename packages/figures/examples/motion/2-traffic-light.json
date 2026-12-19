@@ -1,0 +1,123 @@
+{
+ "type": "state",
+ "title": "Traffic light with a pedestrian button",
+ "direction": "down",
+ "nodes": [
+  {
+   "id": "green",
+   "label": "Green / Don't walk"
+  },
+  {
+   "id": "req",
+   "label": "Green, request waiting"
+  },
+  {
+   "id": "yellow",
+   "label": "Yellow / Don't walk"
+  },
+  {
+   "id": "allred",
+   "label": "All red"
+  },
+  {
+   "id": "walk",
+   "label": "Red / Walk"
+  },
+  {
+   "id": "flash",
+   "label": "Red / Flashing don't walk"
+  }
+ ],
+ "edges": [
+  {
+   "from": "*",
+   "to": "green"
+  },
+  {
+   "from": "green",
+   "to": "req",
+   "label": "button"
+  },
+  {
+   "from": "req",
+   "to": "req",
+   "label": "button (ignored)"
+  },
+  {
+   "from": "req",
+   "to": "yellow",
+   "label": "min green over"
+  },
+  {
+   "from": "yellow",
+   "to": "allred",
+   "label": "3 s"
+  },
+  {
+   "from": "allred",
+   "to": "walk",
+   "label": "2 s"
+  },
+  {
+   "from": "walk",
+   "to": "flash",
+   "label": "10 s"
+  },
+  {
+   "from": "flash",
+   "to": "green",
+   "label": "5 s"
+  }
+ ],
+ "caption": "Each state shows cars' light / walkers' signal. Edges are events: a button press or a timer.",
+ "steps": [
+  {
+   "caption": "The light rests on green for cars",
+   "focus": [
+    "green"
+   ]
+  },
+  {
+   "caption": "A walker presses the button: the request is remembered",
+   "run": [
+    "green>req"
+   ]
+  },
+  {
+   "caption": "Pressing again changes nothing",
+   "run": [
+    "req>req"
+   ]
+  },
+  {
+   "caption": "When the minimum green time is over, the light turns yellow",
+   "run": [
+    "req>yellow"
+   ]
+  },
+  {
+   "caption": "After 3 s every light is red, to clear the junction",
+   "run": [
+    "yellow>allred"
+   ]
+  },
+  {
+   "caption": "Walkers get 10 s to cross",
+   "run": [
+    "allred>walk"
+   ]
+  },
+  {
+   "caption": "Flashing: finish crossing, don't start",
+   "run": [
+    "walk>flash"
+   ]
+  },
+  {
+   "caption": "Back to green for cars",
+   "run": [
+    "flash>green"
+   ]
+  }
+ ]
+}

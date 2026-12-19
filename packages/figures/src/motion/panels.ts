@@ -2,7 +2,7 @@ import { caption, heading, openFigure, textAt } from "../paint.ts";
 import type { Report } from "../report.ts";
 import { n } from "../svg.ts";
 import { measure, wrap } from "../text.ts";
-import { LEADING, READABLE, SPACE, type Theme, TYPE } from "../theme.ts";
+import { LEADING, SPACE, type Theme, TYPE } from "../theme.ts";
 
 /**
  * A figure's steps as a still: one lettered panel for each, (a), (b), …, with the step's caption over it, in a grid.
@@ -21,14 +21,23 @@ const GAP = 22;
 const ROW_GAP = 22;
 const HEAD_GAP = 8;
 const CAPTION_GAP = 16;
-/** Narrower than this a panel is too small to read: fewer are put in a row. */
-const LEAST_PANEL = 250;
+/** Panels are for print, where type a little under what a screen needs still reads. */
+const READABLE = 9.5;
 
-function columnsFor(count: number, inner: number): number {
+/** The most panels in a row that are each at least `least` wide. */
+function columnsFor(count: number, inner: number, least: number): number {
   let columns = count <= 4 ? 2 : 3;
   if (count === 1) columns = 1;
-  while (columns > 1 && (inner - GAP * (columns - 1)) / columns < LEAST_PANEL) columns -= 1;
+  while (columns > 1 && (inner - GAP * (columns - 1)) / columns < least) columns -= 1;
   return columns;
+}
+
+interface Laid {
+  body: string;
+  bottom: number;
+  /** How much the most shrunken panel was scaled down to fit its cell. */
+  smallest: number;
+  cell: number;
 }
 
 function tagOf(index: number): string {
@@ -42,22 +51,11 @@ function nested(picture: PanelPicture, x: number, y: number, width: number): str
   return `<svg x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" viewBox="0 0 ${n(picture.width)} ${n(picture.height)}">${body}`;
 }
 
-export function renderStepPanels(
-  theme: Theme,
-  id: string,
-  maxWidth: number,
-  titles: { title: string; subtitle: string; caption: string },
-  count: number,
-  pictureAt: (step: number, width: number) => PanelPicture,
-  report: Report,
-): { svg: string; width: number; height: number } {
-  const width = Math.max(280, Math.round(maxWidth));
-  const inner = width - 2 * SPACE.margin;
-  const columns = columnsFor(count, inner);
+/** The panels set `columns` to a row, from `top` down. */
+function layPanels(theme: Theme, inner: number, columns: number, top0: number, count: number, pictureAt: (step: number, width: number) => PanelPicture): Laid {
   const cell = (inner - GAP * (columns - 1)) / columns;
-  const head = heading(theme, titles.title, titles.subtitle, SPACE.margin, SPACE.margin, inner);
-  let body = head.svg;
-  let y = SPACE.margin + head.height;
+  let body = "";
+  let y = top0;
   let smallest = 1;
 
   for (let first = 0; first < count; first += columns) {
@@ -86,11 +84,41 @@ export function renderStepPanels(
     });
     y = top + rowHeight + ROW_GAP;
   }
-  y -= ROW_GAP;
-  if (TYPE.node * smallest < READABLE) {
-    const size = Math.round(TYPE.node * smallest * 10) / 10;
-    report.note("steps as panels", `each panel is ${Math.round(cell)} px wide and its text ${size} px (under ${READABLE} px): use fewer nodes or shorter labels`);
+  return { body, bottom: y - ROW_GAP, smallest, cell };
+}
+
+export interface PanelOptions {
+  /** The least width a panel is drawn at: below it this kind of figure changes how it is laid out. */
+  leastPanel: number;
+}
+
+export function renderStepPanels(
+  theme: Theme,
+  id: string,
+  maxWidth: number,
+  titles: { title: string; subtitle: string; caption: string },
+  count: number,
+  pictureAt: (step: number, width: number) => PanelPicture,
+  options: PanelOptions,
+  report: Report,
+): { svg: string; width: number; height: number } {
+  const width = Math.max(280, Math.round(maxWidth));
+  const inner = width - 2 * SPACE.margin;
+  const head = heading(theme, titles.title, titles.subtitle, SPACE.margin, SPACE.margin, inner);
+  const top = SPACE.margin + head.height;
+  // Fewer panels to a row until their text can be read; one to a row is as large as they get.
+  let columns = columnsFor(count, inner, options.leastPanel);
+  let laid = layPanels(theme, inner, columns, top, count, pictureAt);
+  while (columns > 1 && TYPE.node * laid.smallest < READABLE) {
+    columns -= 1;
+    laid = layPanels(theme, inner, columns, top, count, pictureAt);
   }
+  if (TYPE.node * laid.smallest < READABLE) {
+    const size = Math.round(TYPE.node * laid.smallest * 10) / 10;
+    report.must("steps as panels", `each panel is ${Math.round(laid.cell)} px wide and its text ${size} px (under ${READABLE} px): use fewer nodes or shorter labels`);
+  }
+  let body = head.svg + laid.body;
+  let y = laid.bottom;
   const foot = caption(theme, titles.caption, SPACE.margin, y + CAPTION_GAP, inner);
   body += foot.svg;
   if (foot.height > 0) y += CAPTION_GAP + foot.height;

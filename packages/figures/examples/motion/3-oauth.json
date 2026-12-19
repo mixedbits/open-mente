@@ -1,0 +1,148 @@
+{
+ "type": "sequence",
+ "title": "OAuth 2.0 authorization-code login",
+ "subtitle": "Browser redirects, then server-to-server calls",
+ "participants": [
+  {
+   "id": "u",
+   "label": "Browser",
+   "kind": "user"
+  },
+  {
+   "id": "app",
+   "label": "App server"
+  },
+  {
+   "id": "as",
+   "label": "Auth server"
+  },
+  {
+   "id": "api",
+   "label": "API"
+  }
+ ],
+ "messages": [
+  {
+   "from": "u",
+   "to": "app",
+   "label": "Click Log in"
+  },
+  {
+   "from": "app",
+   "to": "u",
+   "label": "302 to /authorize",
+   "kind": "reply"
+  },
+  {
+   "from": "u",
+   "to": "as",
+   "label": "GET /authorize"
+  },
+  {
+   "from": "as",
+   "to": "u",
+   "label": "Login page",
+   "kind": "reply"
+  },
+  {
+   "from": "u",
+   "to": "as",
+   "label": "Password + Allow"
+  },
+  {
+   "from": "as",
+   "to": "u",
+   "label": "302 with code",
+   "kind": "reply"
+  },
+  {
+   "from": "u",
+   "to": "app",
+   "label": "GET /callback?code"
+  },
+  {
+   "note": "Checks state (CSRF)",
+   "over": [
+    "app"
+   ]
+  },
+  {
+   "from": "app",
+   "to": "as",
+   "label": "Code + secret"
+  },
+  {
+   "from": "as",
+   "to": "app",
+   "label": "Access token",
+   "kind": "reply"
+  },
+  {
+   "from": "app",
+   "to": "api",
+   "label": "GET /me + token"
+  },
+  {
+   "from": "api",
+   "to": "app",
+   "label": "Profile",
+   "kind": "reply"
+  },
+  {
+   "from": "app",
+   "to": "u",
+   "label": "Session cookie",
+   "kind": "reply"
+  }
+ ],
+ "steps": [
+  {
+   "caption": "The user clicks Log in; the app sends the browser to the auth server",
+   "show": [
+    1,
+    2
+   ]
+  },
+  {
+   "caption": "The auth server shows its own login page",
+   "show": [
+    3,
+    4
+   ]
+  },
+  {
+   "caption": "The user signs in and allows access; the browser gets a one-time code",
+   "show": [
+    5,
+    6
+   ]
+  },
+  {
+   "caption": "The browser hands the code to the app, which checks it started this login",
+   "show": [
+    7,
+    8
+   ]
+  },
+  {
+   "caption": "Server to server: the app swaps the code and its secret for a token",
+   "show": [
+    9,
+    10
+   ]
+  },
+  {
+   "caption": "With the token the app reads the user's profile",
+   "show": [
+    11,
+    12
+   ]
+  },
+  {
+   "caption": "The app starts a session: the user is logged in",
+   "show": [
+    13
+   ]
+  }
+ ]
+}

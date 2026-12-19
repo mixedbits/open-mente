@@ -1,0 +1,113 @@
+{
+ "type": "architecture",
+ "title": "One request through a web app",
+ "subtitle": "Read path with a cache in front of the database",
+ "nodes": [
+  {
+   "id": "user",
+   "label": "Browser",
+   "kind": "client"
+  },
+  {
+   "id": "cdn",
+   "label": "CDN",
+   "kind": "cdn"
+  },
+  {
+   "id": "lb",
+   "label": "Load balancer",
+   "kind": "loadbalancer"
+  },
+  {
+   "id": "api",
+   "label": "API",
+   "detail": "3 pods",
+   "kind": "service",
+   "group": "vpc"
+  },
+  {
+   "id": "cache",
+   "label": "Redis",
+   "detail": "cache",
+   "kind": "cache",
+   "group": "vpc"
+  },
+  {
+   "id": "db",
+   "label": "Postgres",
+   "kind": "database",
+   "group": "vpc"
+  }
+ ],
+ "groups": [
+  {
+   "id": "vpc",
+   "label": "VPC"
+  }
+ ],
+ "edges": [
+  {
+   "from": "user",
+   "to": "cdn",
+   "label": "HTTPS"
+  },
+  {
+   "from": "cdn",
+   "to": "lb"
+  },
+  {
+   "from": "lb",
+   "to": "api"
+  },
+  {
+   "from": "api",
+   "to": "cache",
+   "label": "GET key"
+  },
+  {
+   "from": "api",
+   "to": "db",
+   "label": "SELECT"
+  }
+ ],
+ "steps": [
+  {
+   "caption": "A request for a page that is not at the edge goes through to the API",
+   "run": [
+    "user>cdn",
+    "cdn>lb",
+    "lb>api"
+   ]
+  },
+  {
+   "caption": "Cache hit: Redis has the answer and replies in about a millisecond",
+   "run": [
+    "api>cache",
+    "cache>api"
+   ]
+  },
+  {
+   "caption": "Cache miss: Redis has nothing, so the API reads the row from Postgres",
+   "run": [
+    "api>cache",
+    "cache>api",
+    "api>db",
+    "db>api"
+   ]
+  },
+  {
+   "caption": "The API stores the row in Redis, so the next request is a hit",
+   "run": [
+    "api>cache"
+   ]
+  },
+  {
+   "caption": "The response goes back the way the request came",
+   "run": [
+    "api>lb",
+    "lb>cdn",
+    "cdn>user"
+   ]
+  }
+ ]
+}

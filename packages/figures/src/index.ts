@@ -150,7 +150,6 @@ export function renderFigure(input: unknown, options: RenderOptions = {}): Rende
   }
   if (options.stepsAsPanels === true) {
     const drawn = drawPanels(spec, plan, theme, id, maxWidth, report);
-    noteIfTall(spec, drawn, maxWidth, report);
     const { warnings, mustFix, advice, notes } = report;
     return { ok: true, ...drawn, warnings, mustFix, advice, notes };
   }
@@ -192,20 +191,26 @@ function drawMoving(spec: FigureSpec, plan: Plan, theme: Theme, id: string, maxW
 
 /** The timeline as an attribute of the SVG: data, escaped like any text, that only `mount` reads. */
 function withTimeline(svg: string, timeline: Timeline): string {
-  return svg.replace("<svg ", `<svg data-timeline="${esc(JSON.stringify(timeline))}" `);
+  // JSON is mostly double quotes: inside single quotes they can stay as they are, which halves the attribute.
+  const data = esc(JSON.stringify(timeline)).replace(/&quot;/g, '"');
+  return svg.replace("<svg ", `<svg data-timeline='${data}' `);
 }
 
 /** Every step as a panel: the figure drawn once for each, without its own heading, at the width of a panel. */
 function drawPanels(spec: FigureSpec, plan: Plan, theme: Theme, id: string, maxWidth: number, report: Report): Drawn {
   const bare = { ...spec, title: "", subtitle: "", caption: "" };
+  let noted = false;
+  // An illustration narrower than this puts its labels in a numbered key, which is too much to repeat in every panel.
+  const leastPanel = spec.type === "figure" ? 560 : 250;
   const pictureAt = (step: number, width: number): PanelPicture => {
     // Notes about the drawing are the same for every panel: only the first draw's are kept.
-    const quiet = step === 0 ? report : new Report();
+    const quiet = step === 0 && !noted ? report : new Report();
+    noted = true;
     const moving = drawMoving(bare, plan, theme, `${id}s${step}`, width, quiet);
     const svg = applyStates(moving.svg, stateAt(moving.timeline, step));
     return { svg, width: moving.width, height: moving.height, caption: moving.timeline.steps[step]?.c ?? "" };
   };
-  return renderStepPanels(theme, id, maxWidth, spec, plan.steps.length, pictureAt, report);
+  return renderStepPanels(theme, id, maxWidth, spec, plan.steps.length, pictureAt, { leastPanel }, report);
 }
 
 /**

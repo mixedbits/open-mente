@@ -41,7 +41,7 @@ const SHAPE_OPTIONS: Record<ShapeKey, readonly string[]> = {
 const PART_KEYS = ["id", "material", "label", "note", "in", "fuse", "cut", "shade", "texture", "repeat", "anchor"];
 const FIGURE_KEYS = ["type", "title", "subtitle", "caption", "labels", "parts", "flows", "panels"];
 const PANEL_KEYS = ["title", "note", "parts", "flows"];
-const FLOW_KEYS = ["id", "path", "color", "label", "note", "width"];
+const FLOW_KEYS = ["path", "color", "label", "note", "width"];
 const REPEAT_KEYS = ["along", "inside", "count", "turn"];
 
 /** Other words for a material: what a spec is likely to write for something the list has under another name. */
@@ -425,7 +425,7 @@ function readFlow(raw: unknown, where: string, out: Report): Flow | undefined {
     out.leftOut(where, "is not an object; left out");
     return undefined;
   }
-  out.unknownKeys(raw, FLOW_KEYS, ["colour", "points"], where);
+  out.unknownKeys(raw, FLOW_KEYS, ["colour", "points", "id"], where);
   const points = readPoints(raw["path"] ?? raw["points"], 2, `${where}.path`, out);
   if (!points) {
     out.leftOut(where, "left out: its path could not be read");

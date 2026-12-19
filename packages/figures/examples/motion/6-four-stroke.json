@@ -1,0 +1,348 @@
+{
+ "type": "figure",
+ "title": "The four-stroke cycle",
+ "caption": "One cylinder of a petrol engine. Two turns of the crankshaft make one cycle; only the power stroke does work.",
+ "parts": [
+  {
+   "ellipse": [
+    50,
+    86,
+    18
+   ],
+   "material": "steel",
+   "cut": true,
+   "label": "Crankcase"
+  },
+  {
+   "id": "crank",
+   "ellipse": [
+    50,
+    86,
+    13
+   ],
+   "material": "metal",
+   "label": "Crankshaft"
+  },
+  {
+   "ellipse": [
+    50,
+    74,
+    2.6
+   ],
+   "material": "dark",
+   "fuse": "crank"
+  },
+  {
+   "tube": [
+    [
+     16,
+     3
+    ],
+    [
+     33,
+     6
+    ],
+    [
+     43,
+     15
+    ]
+   ],
+   "width": 6,
+   "material": "sky",
+   "label": "Intake port"
+  },
+  {
+   "tube": [
+    [
+     84,
+     3
+    ],
+    [
+     67,
+     6
+    ],
+    [
+     57,
+     15
+    ]
+   ],
+   "width": 6,
+   "material": "ash",
+   "label": "Exhaust port"
+  },
+  {
+   "rect": [
+    31,
+    9,
+    38,
+    59
+   ],
+   "r": 3,
+   "material": "steel",
+   "cut": true,
+   "label": "Cylinder"
+  },
+  {
+   "id": "gas",
+   "rect": [
+    37,
+    16,
+    26,
+    52
+   ],
+   "material": "air",
+   "shade": "flat",
+   "label": "Combustion chamber"
+  },
+  {
+   "id": "below",
+   "rect": [
+    37,
+    38,
+    26,
+    60
+   ],
+   "material": "grey",
+   "shade": "flat",
+   "in": "gas"
+  },
+  {
+   "id": "piston",
+   "rect": [
+    37,
+    26,
+    26,
+    13
+   ],
+   "r": 1.5,
+   "material": "metal",
+   "in": "gas",
+   "label": "Piston"
+  },
+  {
+   "id": "rod",
+   "capsule": [
+    50,
+    33,
+    50,
+    74
+   ],
+   "width": 3.4,
+   "material": "steel",
+   "label": "Connecting rod"
+  },
+  {
+   "capsule": [
+    50,
+    4,
+    50,
+    15
+   ],
+   "width": 2.6,
+   "material": "white",
+   "label": "Spark plug"
+  },
+  {
+   "id": "spark",
+   "ellipse": [
+    50,
+    18.5,
+    2.6
+   ],
+   "material": "fire"
+  },
+  {
+   "id": "iv",
+   "rect": [
+    39,
+    14.6,
+    9,
+    2
+   ],
+   "r": 1,
+   "material": "dark",
+   "label": "Intake valve"
+  },
+  {
+   "id": "ev",
+   "rect": [
+    52,
+    14.6,
+    9,
+    2
+   ],
+   "r": 1,
+   "material": "dark",
+   "label": "Exhaust valve"
+  }
+ ],
+ "flows": [
+  {
+   "id": "in",
+   "path": [
+    [
+     17,
+     2
+    ],
+    [
+     32,
+     6
+    ],
+    [
+     43,
+     22
+    ]
+   ],
+   "color": "blue",
+   "width": 1.8,
+   "label": "Fuel and air in"
+  },
+  {
+   "id": "out",
+   "path": [
+    [
+     57,
+     22
+    ],
+    [
+     68,
+     6
+    ],
+    [
+     83,
+     2
+    ]
+   ],
+   "color": "grey",
+   "width": 1.8,
+   "label": "Burnt gas out"
+  }
+ ],
+ "steps": [
+  {
+   "caption": "The piston starts at the top, both valves closed",
+   "hide": [
+    "spark"
+   ]
+  },
+  {
+   "caption": "1 Intake: the intake valve opens and the falling piston draws in fuel and air",
+   "move": {
+    "piston": [
+     0,
+     24
+    ],
+    "below": [
+     0,
+     24
+    ],
+    "rod": [
+     0,
+     24
+    ],
+    "iv": [
+     0,
+     3.5
+    ]
+   },
+   "turn": {
+    "crank": 180
+   },
+   "set": {
+    "gas": "sky"
+   },
+   "show": [
+    "in"
+   ]
+  },
+  {
+   "caption": "2 Compression: both valves closed, the rising piston squeezes the mixture",
+   "hide": [
+    "in"
+   ],
+   "move": {
+    "piston": [
+     0,
+     0
+    ],
+    "below": [
+     0,
+     0
+    ],
+    "rod": [
+     0,
+     0
+    ],
+    "iv": [
+     0,
+     0
+    ]
+   },
+   "turn": {
+    "crank": 360
+   },
+   "set": {
+    "gas": "blue"
+   }
+  },
+  {
+   "caption": "3 Power: the spark ignites the mixture and the burning gas drives the piston down",
+   "show": [
+    "spark"
+   ],
+   "set": {
+    "gas": "fire"
+   },
+   "move": {
+    "piston": [
+     0,
+     24
+    ],
+    "below": [
+     0,
+     24
+    ],
+    "rod": [
+     0,
+     24
+    ]
+   },
+   "turn": {
+    "crank": 540
+   }
+  },
+  {
+   "caption": "4 Exhaust: the exhaust valve opens and the rising piston pushes the burnt gas out",
+   "hide": [
+    "spark"
+   ],
+   "set": {
+    "gas": "ash"
+   },
+   "move": {
+    "piston": [
+     0,
+     0
+    ],
+    "below": [
+     0,
+     0
+    ],
+    "rod": [
+     0,
+     0
+    ],
+    "ev": [
+     0,
+     3.5
+    ]
+   },
+   "turn": {
+    "crank": 720
+   },
+   "show": [
+    "out"
+   ]
+  }
+ ]
+}
