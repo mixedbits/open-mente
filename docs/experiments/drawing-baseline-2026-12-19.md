@@ -19,23 +19,22 @@ drawn by the app's own renderer and judged by eye. The pictures and the model's 
 
 ## The pictures
 
-All 12 produced a picture. 3 were good. "Noted" has only what was written down for that picture; the findings below
-say how many pictures each fault was seen in.
+All 12 produced a picture. 3 were good.
 
 | # | Asked for | Drawn | Good | Noted |
 |---|---|---|---|---|
-| 1 | A neuron | yes | no | The biology library had a matching shape; no `use` was written |
-| 2 | An erupting volcano, cut through | yes | no | Wanted its underground filled; nothing to fill it with |
-| 3 | A heart with its blood flow | yes | no | The heart became six boxes |
-| 4 | A plant cell | yes | yes | A library matched; no `use` was written |
-| 5 | The water cycle | yes | no | |
-| 6 | A four-stroke engine | yes | no | Motion carried the meaning; the still shows almost nothing |
-| 7 | The Earth's layers | yes | no | Wanted a wedge cut out; nothing to cut with |
-| 8 | A suspension bridge with its forces | yes | no | |
-| 9 | A transformer network | yes | no | |
-| 10 | A block on a ramp | yes | yes | |
-| 11 | A water molecule's polarity | yes | yes | The chemistry library has a bent molecule; no `use` was written |
-| 12 | The Silk Road's route | yes | no | |
+| 1 | A neuron | yes | no | A circle, a straight line with four pills, stick dendrites; three labels overlap each other and the cell body; uses a third of the card; the biology library's neuron wasn't used |
+| 2 | An erupting volcano, cut through | yes | no | The best likeness (cone, conduit, chamber, ash, lava) but flat: one pale fill, strata as two dashed lines; a label wider than its shape, others over the cone's edges |
+| 3 | A heart with its blood flow | yes | no | Six labelled boxes with arrows, not a heart; boxes overlap, curved links cut through boxes, link labels far from their arrows; one line unread (a closed `flow` loop) |
+| 4 | A plant cell | yes | yes | The tidiest; rounded rectangles and ellipses with no organelle detail; three labels struck through by their own arrows |
+| 5 | The water cycle | yes | no | Reads as the cycle but crude: a five-point polygon for land, an ellipse for the cloud, a box for the ocean; three of four labels struck by arrows or edges |
+| 6 | A four-stroke engine | yes | no | The weakest still: a three-sided box and a piston; all the teaching is in one cylinder's motion |
+| 7 | The Earth's layers | yes | no | Concentric circles; four long labels run back over the globe and each other's leaders; the tints are nearly the same; no cut-away wedge |
+| 8 | A suspension bridge with its forces | yes | no | Recognisable (curved cable, hangers, towers); tension arrows drawn on the members in the same colour, nearly invisible; two labels struck through |
+| 9 | A transformer network | yes | no | A generic five-box flowchart; a box lost to escaped quotes; a label written with its placement on the shape's line landed on another label |
+| 10 | A block on a ramp | yes | yes | Correct and clear; a rotated block written as four hand-computed corners; one label touches its arrowhead |
+| 11 | A water molecule's polarity | yes | yes | Correct and readable; lone pairs as bullet characters; the chemistry library's bent shape wasn't used |
+| 12 | The Silk Road's route | yes | no | A smooth route through dots but no map (no coastlines or land); city labels collide |
 
 ## Findings
 
@@ -47,7 +46,7 @@ say how many pictures each fault was seen in.
 3. **No shading, texture or depth.** One pale flat fill a shape. → DW4
 4. **No cut-aways, sectors or clipping.** The Earth wanted a wedge cut out; the volcano a filled underground. → DW3
 5. **Static shapes can't be turned or anchored**, so the model works out coordinates by hand. It never used `perp`,
-   `polar`, `let`, `def` or `repeat`. → DW1, DW7
+   `polar`, `let`, `def` or `repeat`; the ramp's turned block was four corners worked out by hand. → DW3
 6. **Libraries unused.** No sketch had a `use` line, even where a library matched (neuron, cell, bent molecule).
    → DW7
 7. **Small canvas, small picture.** Every sketch stayed near `size 200 120` and was drawn in the middle third of its
