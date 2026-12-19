@@ -1,5 +1,5 @@
 // Builds the math checker into dist/, unless it is already built from these sources:
-//   dist/openmente-checker[.exe]  the Rust host (wasmtime)
+//   dist/openmente-checker[.exe]  the Rust host (wasmtime, without its compiler)
 //   dist/checker.cwasm            CPython for WASI with SymPy and the checks loaded (a snapshot), compiled ahead of time
 //   dist/lib/python/              the Python standard library, read-only to the checker
 //   dist/lib/0/                   SymPy, mpmath and the checks, read-only to the checker
@@ -7,7 +7,8 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -82,10 +83,30 @@ function stageStandardLibrary(out) {
   cpSync(join(dump, "stdlib"), out, { recursive: true, preserveTimestamps: true });
 }
 
-function buildHost() {
+/**
+ * Rust flags for a binary the app ships (this checker, the desktop app): whatever is set already, and the paths of its
+ * sources (the cargo registry, the toolchain, this repository) written as /cargo, /rustup and /src, so the binary
+ * doesn't carry the build user's home folder. For CARGO_ENCODED_RUSTFLAGS.
+ */
+export function shippedRustFlags() {
+  const cargoHome = process.env.CARGO_HOME ?? join(homedir(), ".cargo");
+  const sysroot = execFileSync("rustc", ["--print", "sysroot"], { encoding: "utf8" }).trim();
+  const repoRoot = resolve(here, "..", "..");
+  const remaps = [`${cargoHome}=/cargo`, `${sysroot}=/rustup`, `${repoRoot}=/src`].map((remap) => `--remap-path-prefix=${remap}`);
+  // CARGO_ENCODED_RUSTFLAGS (flags separated by \x1f) takes paths with spaces, and wins over RUSTFLAGS.
+  let existing = [];
+  if (process.env.CARGO_ENCODED_RUSTFLAGS) existing = process.env.CARGO_ENCODED_RUSTFLAGS.split("\x1f");
+  else if (process.env.RUSTFLAGS) existing = process.env.RUSTFLAGS.trim().split(/\s+/);
+  return [...existing, ...remaps].join("\x1f");
+}
+
+/** Builds the host; the `compiler` feature adds the `compile` mode (and Cranelift), for this build only. */
+function buildHost(features = []) {
   // Its own target folder, so a CARGO_TARGET_DIR set for the desktop build doesn't move the binary.
   const targetDir = join(here, "target");
-  run("cargo", ["build", "--release", "--locked", "--manifest-path", join(here, "Cargo.toml"), "--target-dir", targetDir]);
+  run("cargo", ["build", "--release", "--locked", "--manifest-path", join(here, "Cargo.toml"), "--target-dir", targetDir, ...features], {
+    env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: shippedRustFlags() },
+  });
   return join(targetDir, "release", `openmente-checker${exe}`);
 }
 
@@ -105,9 +126,11 @@ export function buildChecker({ force = false } = {}) {
   componentize(["componentize", "-p", site, "checker_app", "-o", wasm]);
   // What was compiled while the snapshot was taken is in the snapshot already.
   removeFolders(site, ["__pycache__"]);
+  // Compiled here, with the compiler build; what ships is the build without a compiler, which only loads it.
+  const compiler = buildHost(["--features", "compiler"]);
+  run(compiler, ["compile", wasm, join(dist, "checker.cwasm")]);
   const host = buildHost();
   cpSync(host, join(dist, `openmente-checker${exe}`));
-  run(host, ["compile", wasm, join(dist, "checker.cwasm")]);
   writeFileSync(stamp, hash);
   console.log(`math checker → ${dist}`);
   return dist;

@@ -1,7 +1,8 @@
 //! The math checker: CPython (built for WASI, with SymPy loaded) run under wasmtime.
 //!
 //! `openmente-checker compile <checker.wasm> <checker.cwasm>` compiles the pre-initialized component ahead of
-//! time. `openmente-checker serve <checker.cwasm> <lib-dir>` reads one job per line on stdin and writes one
+//! time; only a build with the `compiler` feature has it (the build uses it; the shipped checker has no compiler).
+//! `openmente-checker serve <checker.cwasm> <lib-dir>` reads one job per line on stdin and writes one
 //! answer per line on stdout. Each job runs in a fresh instance made from the snapshot, so nothing a job does
 //! is seen by the next. The instance sees one folder, read-only (the Python standard library, SymPy and
 //! mpmath), no environment variables, no arguments and no network; its output goes nowhere. A job that runs
@@ -37,6 +38,7 @@ fn engine() -> Result<Engine> {
 
 /// The engine the snapshot is compiled with, ahead of time: for the same target, but only with CPU features every
 /// computer the app runs on has, so the compiled file loads on any of them, not just on the build machine.
+#[cfg(feature = "compiler")]
 fn engine_for_compiling() -> Result<Engine> {
     let mut config = config();
     config.target(env!("CHECKER_TARGET"))?;
@@ -92,7 +94,8 @@ struct Checker {
 impl Checker {
     fn load(cwasm: &Path, lib_dir: &Path) -> Result<Self> {
         let engine = engine()?;
-        // SAFETY: the file is our own build's output, compiled by `compile` with this engine's settings.
+        // SAFETY: the file is our own build's output, compiled by `compile` (the `compiler` build) with this engine's
+        // settings.
         let component = unsafe { Component::deserialize_file(&engine, cwasm) }
             .with_context(|| format!("loading {}", cwasm.display()))?;
         let mut linker = Linker::<Job>::new(&engine);
@@ -187,6 +190,7 @@ fn serve(cwasm: &Path, lib_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "compiler")]
 fn compile(wasm: &Path, cwasm: &Path) -> Result<()> {
     let bytes = std::fs::read(wasm).with_context(|| format!("reading {}", wasm.display()))?;
     let compiled = engine_for_compiling()?.precompile_component(&bytes)?;
@@ -198,8 +202,9 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
+        #[cfg(feature = "compiler")]
         ["compile", wasm, cwasm] => compile(Path::new(wasm), Path::new(cwasm)),
         ["serve", cwasm, lib_dir] => serve(Path::new(cwasm), Path::new(lib_dir)),
-        _ => bail!("usage: openmente-checker compile <checker.wasm> <checker.cwasm> | serve <checker.cwasm> <lib-dir>"),
+        _ => bail!("usage: openmente-checker serve <checker.cwasm> <lib-dir> (and, built with the `compiler` feature, compile <checker.wasm> <checker.cwasm>)"),
     }
 }

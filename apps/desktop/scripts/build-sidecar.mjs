@@ -36,6 +36,11 @@ execFileSync(
     "--compile",
     "--minify",
     `--target=${bunTarget}`,
+    // A bundled CommonJS module's own path (pdfkit's) would be this computer's, the build user's home folder in it.
+    "--define",
+    '__filename="/openmente/bundled.js"',
+    "--define",
+    '__dirname="/openmente"',
     join(repoRoot, "packages", "gateway", "src", "main.ts"),
     // The worker that draws a worksheet's formulas (stopped when its time is up).
     join(repoRoot, "packages", "gateway", "src", "worksheet", "math-worker.ts"),
