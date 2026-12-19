@@ -103,6 +103,9 @@ describe("next rung (K5)", () => {
     expect(known).toContain("Mathematics — High school level in Topology (from practice).");
     expect(known).toContain("  - Topology: Entry 1");
     expect(known).toMatch(/Don't plan concepts that only re-teach these/);
+    // Only the goal's fields are told (PO1): a chemistry goal hears nothing of topology.
+    expect(plannerKnown(store, undefined, new Date(), ["Chemistry"])).toBeNull();
+    expect(plannerKnown(store, undefined, new Date(), ["Mathematics"])).toBe(known);
     // Rebuilding the goal that proved it: nothing to skip.
     expect(plannerKnown(store, goal)).toBeNull();
     const prompt = plannerUserPrompt({ goal, profile: store.getProfile(), sources: [], known });

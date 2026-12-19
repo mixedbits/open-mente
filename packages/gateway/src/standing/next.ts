@@ -1,5 +1,5 @@
 import { StateError, type Goal, type Store, type TargetLevel } from "../state/store.ts";
-import { level, fieldText } from "./text.ts";
+import { level, levelsHeld } from "./text.ts";
 import { ladder, ladderStart } from "./ladders.ts";
 import { entriesToMeet, entryMastered, standingView, unmetUpTo, type SubfieldView } from "./view.ts";
 import { atLeastProficient } from "../state/mastery.ts";
@@ -86,11 +86,14 @@ export function createNextRungGoal(store: Store, subfieldId: string, now: Date =
 /**
  * What the planner is told about this learner (computed, not self-reported): standing per field and
  * the syllabus entries already proven, so a roadmap starts from them. Null when there's nothing yet.
+ * `fields`: the goal's fields (PO1); when some are given, only those are told. A field's subfields with
+ * no level aren't named: "no level yet in" nineteen subjects tells the planner nothing.
  */
-export function plannerKnown(store: Store, forGoal?: Goal, now: Date = new Date()): string | null {
+export function plannerKnown(store: Store, forGoal?: Goal, now: Date = new Date(), fields: readonly string[] = []): string | null {
   const view = standingView(store, now, forGoal?.learnerId);
   const lines: string[] = [];
   for (const f of view) {
+    if (fields.length && !fields.includes(f.field)) continue;
     // Proven through other goals: rebuilding a roadmap mustn't be told to skip what that same goal taught.
     // The most advanced entries of each subfield (up to 8), so no subfield crowds out another.
     const proven = f.subfields.flatMap((s) =>
@@ -99,8 +102,8 @@ export function plannerKnown(store: Store, forGoal?: Goal, now: Date = new Date(
         .slice(-8),
     );
     if (!proven.length) continue;
-    const t = fieldText(f);
-    lines.push(`${f.field} — ${t ? t.summary : ""}`.trim(), ...proven.map((p) => `  - ${p}`));
+    const held = levelsHeld(f);
+    lines.push(held ? `${f.field} — ${held}` : f.field, ...proven.map((p) => `  - ${p}`));
   }
   if (!lines.length) return null;
   return [
