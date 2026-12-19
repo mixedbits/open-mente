@@ -447,7 +447,7 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 
 ## After the MVP
 
-**Desktop track:** code signing + notarization (KY4, parked until the app is shared) · auto-update · Windows/Linux builds in CI · background gateway service (launchd/systemd).
+**Desktop track:** code signing + notarization (KY4, in the Distribution track, parked until the app is shared) · auto-update (DS3) · Windows/Linux builds in CI (DS1) · background gateway service (launchd/systemd).
 
 **A smaller app** (2026-12-15): done as SZ1 (above). The app is 137 MB installed (61 MB to download); about 80 MB of it is the gateway's JavaScript runtime (Bun).
 
@@ -527,6 +527,14 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 **Security track** (2026-12-18; D148, D149, D150, D151, D152, D156): prompt injection can't be prevented outright, so what a model writes is kept from doing harm. Done: PI1 hidden page text left out (#440), PI2 edits not asked for held back (#439), PI4 no internet for model-driven paths (#441), PI3 the checker in a WebAssembly sandbox (#444), PI5 a token for the local server (#446; D152: every `/api` request carries a secret made for the launch, so no other program, user or page can use the gateway), PI6 the model library pinned to one version (#447), PI7 links from model text shown before they open, practice art searches chosen by code, and time and page limits on reading untrusted pages and PDFs (#451; D156). In review: PI8 the shipped checker without wasmtime's compiler (the build compiles). Parked: CD1 below (not needed for personal use).
 
 Parked 2026-12-18 (not needed for personal use): reading a saved page as the browser draws it (a capture from the web view) instead of PI1's rules for hidden text; PI1, PI2 and PI4 already cover what a hidden instruction could do.
+
+**Distribution track** (2026-12-19; ⏸️ parked until the app is shared): the long-term goal is a download link others can open, not the App Store (its sandbox doesn't fit the gateway and checker programs, the local server or the checker's compiled code). In order:
+- **KY4 Signed and notarized builds** (row KY4): Developer ID signing and Apple notarization, so the app opens on other Macs without a warning; needs the Apple Developer Program.
+- **DS1 Release builds in CI:** CI back on, and a release job that builds the installer on a clean machine: macOS on Apple silicon and Intel (or one universal build), then Windows and Linux, each tried once by hand before it's offered.
+- **DS2 A download page:** GitHub Releases on the public repository, one release per version with its installers and a stable link.
+- **DS3 Updates:** Tauri's updater, checking a feed for signed updates, so people don't download each version by hand; the update signing key kept out of the repository.
+- **DS4 First run for someone new:** setup that works for a person who has never made an API key, or points them to a local model.
+- **DS5 Clean, small builds:** no build-machine paths in shipped files (done in PI8, #457), the checker without its compiler (PI8), and SymPy and Python trimmed to what checks use.
 
 **Credentials track** (2026-12-18; D153, D154, D155): API keys stay in `~/.openmente/credentials.json`, as before this track: the file 0600, its folder 0700 (tightened at start), written atomically. No system keychain: KY1 (#448, D153) was replaced by KY5 before anyone used it (ad-hoc signed builds asked for every key after each rebuild). No key sources: KY5's variable and command sources (#449, D154) were withdrawn by KY6 (in review; D155); the config's `{source:"env"}` reference and each provider's own variable work as they always did. KY2 (the keychain's Windows and Linux checks) is dropped; KY4 signed builds stays only as a distribution item.
 - ✅ **PI3 The Python checker in a WebAssembly sandbox** (row PI3; re-planned 2026-12-18; replaces the `sandbox-exec` process in #442, which is closed; its plain-math answer parser (T41) is carried over): the checker's Python today is Pyodide inside the gateway's Node process, and Pyodide's bridge to JavaScript (`import js`, and `os.system` on Node) lets code that slips past the import guard reach files and run commands. Planned:
