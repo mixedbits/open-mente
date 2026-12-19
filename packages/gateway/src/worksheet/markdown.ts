@@ -195,7 +195,7 @@ export function readMarkdown(text: string, draw: DrawMath = () => null): Block[]
     const language = (parts[i + 1] ?? "").toLowerCase();
     if (language === "geometry") {
       // A geometry figure (GM1), drawn by code; one that can't be drawn is shown as written.
-      const figure = geometryIn(fenced);
+      const figure = geometryIn(fenced, { print: true });
       blocks.push(figure ? { kind: "drawing", drawing: figure } : { kind: "code", text: fenced.replace(/\n$/, "") });
       continue;
     }
@@ -209,8 +209,9 @@ export function readMarkdown(text: string, draw: DrawMath = () => null): Block[]
       blocks.push({ kind: "code", text: fenced.replace(/\n$/, "") });
       continue;
     }
-    // A drawing made by code (LR4), from a name and numbers; a block with none is left out. (At most 4 a text, as on screen.)
-    const more = drawingsIn(fenced, DRAWINGS_MAX - drawings);
+    // A drawing made by code (LR4), from a name and numbers, drawn for paper; a block with none is left out. (At most 4
+    // a text, as on screen.)
+    const more = drawingsIn(fenced, DRAWINGS_MAX - drawings, true);
     drawings += more.length;
     for (const drawing of more) blocks.push({ kind: "drawing", drawing });
   }

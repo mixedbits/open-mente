@@ -10,7 +10,7 @@ const near = (p: [number, number] | undefined, q: [number, number]) => {
 const TRIANGLE = ["A = (0, 0)", "B = (4, 0)", "C = (0, 3)", "polygon A B C", "side A B: 4 cm", "side A C: b", "angle A B C: 37°", "right angle B A C", "text (1, 1): area 6 cm²"].join("\n");
 
 /** The dots the figure draws for its points, on the page. */
-const dots = (svg: string) => [...svg.matchAll(/<circle cx="([-\d.]+)" cy="([-\d.]+)" r="2.4"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+const dots = (svg: string) => [...svg.matchAll(/<circle cx="([-\d.]+)" cy="([-\d.]+)" r="[\d.]+" class="p"/g)].map((m) => [Number(m[1]), Number(m[2])]);
 
 describe("figures to move (GM4)", () => {
   it("gives a plane figure's points given by coordinates, where each is drawn on the page", () => {
@@ -24,7 +24,7 @@ describe("figures to move (GM4)", () => {
     }
     // Under a title, the figure is lower on the page.
     const titled = geometryToMove(`title: A right triangle\n${TRIANGLE}`).movable!;
-    expect(titled.points[0]!.page[1]).toBeCloseTo(movable!.points[0]!.page[1] + 30, 1);
+    expect(titled.points[0]!.page[1]).toBeCloseTo(movable!.points[0]!.page[1] + 36, 1);
     // About 50 steps across: 0.05 for a figure 4 across, 0.1 for one 10 across.
     expect(movable!.step).toBe(0.05);
     expect(geometryToMove("A = (0, 0)\nB = (10, 0)\nsegment A B").movable!.step).toBe(0.1);
@@ -110,5 +110,14 @@ describe("figures to move (GM4)", () => {
     expect(readFrame("-0.5,-1,4.5,3")).toEqual([-0.5, -1, 4.5, 3]);
     expect(readFrame("5.551115123125783e-17,0,4,3")).toEqual([5.551115123125783e-17, 0, 4, 3]);
     for (const bad of ["", "1,2,3", "0,0,0,0", "4,0,0,3", "0,0,1e400,3", "0,0,20000,3", "0,0,x,3", "0,0,1,0.0001", "0, 0, 1, 1"]) expect(readFrame(bad), bad).toBeNull();
+  });
+  it("keeps each block's figure as written apart when dragged (GM5)", () => {
+    const tri = (c: number) => `A = (0, 0)\nB = (4, 0)\nC = (0, ${c})\npolygon A B C\ntext (1, 1): area 6 cm²`;
+    const moves = new Map<string, [number, number]>([["C", [0, 3]]]);
+    // C where the first block wrote it: that figure isn't moved, and keeps its text.
+    expect(geometryToMove(tri(3), moves).drawing!.svg).toContain("area 6 cm²");
+    // The same place in a block that wrote C elsewhere: moved, so the text with a number is left out.
+    expect(geometryToMove(tri(5), moves).drawing!.svg).not.toContain("area 6");
+    expect(geometryToMove(tri(3), moves).drawing!.svg).toContain("area 6 cm²");
   });
 });

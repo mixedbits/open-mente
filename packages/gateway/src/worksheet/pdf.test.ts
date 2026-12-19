@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PrintDocument } from "./document.ts";
 import { sketchIn } from "../draw/sketch.ts";
-import { textsOf } from "./layout.ts";
+import { textsOf, withoutHalos } from "./layout.ts";
 import { documentPdf, worksheetPdf } from "./pdf.ts";
 import type { Sheet, SheetItem } from "./sheet.ts";
 
@@ -95,7 +95,35 @@ async function textModes(pdf: Buffer): Promise<number[]> {
   return modes;
 }
 
+/** The fill and stroke colours a PDF's pages set, as "#rrggbb". */
+async function colours(pdf: Buffer): Promise<Set<string>> {
+  const doc = await getDocument({ data: new Uint8Array(pdf), verbosity: 0 }).promise;
+  const found = new Set<string>();
+  for (let n = 1; n <= doc.numPages; n++) {
+    const ops = await (await doc.getPage(n)).getOperatorList();
+    ops.fnArray.forEach((fn, i) => {
+      if (fn === OPS.setFillRGBColor || fn === OPS.setStrokeRGBColor) found.add(String(ops.argsArray[i][0]));
+    });
+  }
+  return found;
+}
+
 describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
+  it("leaves out a label's halo whatever order its attributes are in, and keeps a text with no halo as it is", () => {
+    const haloed = '<text x="1" stroke-width="3" fill="#000" paint-order="stroke" stroke="#fff" stroke-linejoin="round">A</text>';
+    expect(withoutHalos(haloed)).toBe('<text x="1" fill="#000">A</text>');
+    const plain = '<text x="1" fill="#000" stroke="#000">B</text>';
+    expect(withoutHalos(plain)).toBe(plain);
+  });
+
+  it("prints a drawing made by code in its light colours (LR4b)", async () => {
+    const { pdf } = await worksheetPdf({ ...SHEET, items: [numeric("Look:\n\n```draw\nfraction-bars 3/4\nhundred-chart 5\nten-frame 14\n```")] });
+    const used = await colours(pdf);
+    // The light ink, a bar's blue, the marked square's orange; none of the dark-mode colours (paper, ink, blue).
+    for (const light of ["#1f1a12", "#4a7fd6", "#d4581c"]) expect(used).toContain(light);
+    for (const dark of ["#1d1a16", "#eee8de", "#7fadf5"]) expect(used).not.toContain(dark);
+  });
+
   it("lays out each kind of problem, and never puts an answer on the question pages", async () => {
     const read = await made({});
     const { questions, key } = split(read);

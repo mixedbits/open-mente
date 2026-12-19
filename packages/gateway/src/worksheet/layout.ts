@@ -97,12 +97,18 @@ export function textsOf(svg: string): string[] {
 
 /**
  * An SVG with the halos round its labels left out: a halo is a paper-coloured stroke drawn under the letters by
- * `paint-order`, which a PDF ignores, so there it would be drawn over them and hide them.
+ * `paint-order`, which a PDF ignores, so there it would be drawn over them and hide them. Each stroke attribute of a
+ * text with `paint-order="stroke"` goes, in whatever order they are written.
  */
-function withoutHalos(svg: string): string {
-  const halo = / stroke="[^"]*" stroke-width="[^"]*"(?: stroke-linejoin="[^"]*")? paint-order="stroke"/g;
-  return svg.replace(/<text [^>]*>/g, (tag) => tag.replace(halo, ""));
+export function withoutHalos(svg: string): string {
+  return svg.replace(/<text\b[^>]*>/g, (tag) => {
+    if (!/\spaint-order="stroke"/.test(tag)) return tag;
+    return tag.replace(/\s(?:stroke(?:-[a-z]+)*|paint-order)="[^"]*"/g, "");
+  });
 }
+
+/** A font family that ends in the generic serif (not sans-serif). */
+const SERIF_FAMILY = /(^|,)\s*serif\s*$/i;
 
 /** Draw an SVG of the app's own making (`cleanSvg`, `drawings.ts`) at a size. */
 function drawSvg(page: Page, svg: string, x: number, y: number, width: number, height: number): void {
@@ -112,7 +118,8 @@ function drawSvg(page: Page, svg: string, x: number, y: number, width: number, h
   // The letters a drawing may hold (a number on a chart, a word in a formula) are set in one font that has them.
   const letters = textsOf(svg).join("");
   const beyondLatin = Array.from(letters).find((c) => c.codePointAt(0)! > 0x2ff) ?? "0";
-  const fontCallback = (_family: string, bold: boolean, italic: boolean) => page.fonts.faceFor(beyondLatin, { size: 10, color: INK, bold, italic, sans: true }).name;
+  // A text the drawing sets in a serif (a geometry figure's point names) is set in the worksheet's serif; the rest plainly.
+  const fontCallback = (family: string, bold: boolean, italic: boolean) => page.fonts.faceFor(beyondLatin, { size: 10, color: INK, bold, italic, sans: !SERIF_FAMILY.test(family) }).name;
   page.doc.save();
   SVGtoPDF(page.doc, sized, x, y, { width, height, assumePt: true, fontCallback });
   page.doc.restore();
