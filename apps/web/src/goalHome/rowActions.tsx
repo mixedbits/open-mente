@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import * as api from "../api.ts";
-import { atLeastProficient, type ConceptView } from "../api.ts";
+import { atLeastProficient, type ConceptView, type QueueItem } from "../api.ts";
 import { CostHint, costText } from "../CostEstimate.tsx";
 import { QueueProgress } from "../QueueProgress.tsx";
 import { RowMenu } from "../RowMenu.tsx";
@@ -66,18 +66,24 @@ function removeParkedItems(c: ConceptView, rows: RowTools): Item[] {
   ];
 }
 
+/** What "Build it again" says in the menu: with a lesson under way, that starting the new one throws that one away. */
+export function rebuildHint(underWay: boolean): string {
+  if (underWay) return "A new lesson in place of the one in progress: once you start the new one, the one in progress is thrown away (what you answered stays counted)";
+  return "A new lesson in place of this one, with a focus if you like";
+}
+
 /**
  * "Build it again" (QL1): a new lesson on the concept through the queue, built first. It opens the panel under the
  * row (QF1), where the new lesson can be given a focus and is asked for. `queued`: the lesson there is was built by
- * the queue and nobody started it, so it is replaced at once.
+ * the queue and nobody started it, so it is replaced at once. `underWay`: a lesson on it is in progress.
  */
-function rebuildItems(c: ConceptView, rows: RowTools, queued: boolean): Item[] {
+function rebuildItems(c: ConceptView, rows: RowTools, queued: boolean, underWay: boolean): Item[] {
   const openPanel = () => {
     rows.sameAs.setLinking(null);
     rows.breakDown.setBreaking(null);
     rows.buildAgain.setAgain({ id: c.id, focus: "", replacedAtOnce: queued });
   };
-  return [{ label: "Build it again", hint: "A new lesson in place of this one, with a focus if you like", onSelect: openPanel }];
+  return [{ label: "Build it again", hint: rebuildHint(underWay), onSelect: openPanel }];
 }
 
 function refresherItem({ c, rows, cost }: RowParts): Item {
@@ -189,14 +195,20 @@ function lessonAction(state: RowState, parts: RowParts): Action {
 }
 
 /** What a proficient or mastered concept's Review does, and its hint: the first of these that applies. */
+/** The hint on a built refresher's Start lesson: one built again says the lesson it replaces is thrown away once started. */
+function refresherStartHint(item: QueueItem | null): string {
+  if (item?.rebuild) return REBUILT_START;
+  return "Start your refresher lesson: it is built, nothing is written again";
+}
+
 function reviewAction(state: RowState, parts: RowParts, read: (() => void) | null, due: number): [(() => void) | null, string] {
   const { c, rows, cost, study } = parts;
   const { reviewing, setReviewing, onStartQueued, onPractice } = rows;
   const { queue } = rows.lessons;
   const busy = state.kind === "queued" || state.kind === "building";
   if (due) return [() => setReviewing(reviewing === c.id ? null : c.id), `${due} card${due === 1 ? "" : "s"} due`];
-  if (state.kind === "open") return [study, "Continue your refresher lesson"];
-  if (state.kind === "built") return [() => (state.item && onStartQueued ? onStartQueued(state.item) : study()), "Start your refresher lesson: it is built, nothing is written again"];
+  if (state.kind === "open") return [study, "Continue the lesson in progress, where you left off"];
+  if (state.kind === "built") return [() => (state.item && onStartQueued ? onStartQueued(state.item) : study()), refresherStartHint(state.item)];
   if (read) return [read, "Read the lesson you took, as it was: free, nothing is written again"];
   if (c.practice) return [() => onPractice(c.id), "Problems on this concept, without a lesson"];
   if (busy) return [null, refresherStatus(state, rows.lessons.queueView) ?? ""];
@@ -204,9 +216,21 @@ function reviewAction(state: RowState, parts: RowParts, read: (() => void) | nul
 }
 
 /**
- * A proficient or mastered concept's lesson always says just "Review" (RV3). What it does: the cards due, else the refresher
- * lesson (continued, or started once built), else the lesson taken, else practice, else a refresher
- * built in the background. The rest stays in the menu.
+ * The label of a proficient or mastered concept's button: "Continue lesson" with a lesson in progress and "Start
+ * lesson" with one built, as on any other row (CP1); "Review" otherwise, and whenever cards are due (they come first).
+ */
+function reviewLabel(state: RowState, due: number): string {
+  if (due) return "Review";
+  if (state.kind === "open") return "Continue lesson";
+  if (state.kind === "built") return "Start lesson";
+  return "Review";
+}
+
+/**
+ * A proficient or mastered concept's button (RV3). What it does: the cards due, else the lesson in progress
+ * (continued) or built (started), else the lesson taken, else practice, else a refresher built in the background.
+ * It says Review, except for a lesson in progress or built, which it names as other rows do (see reviewLabel).
+ * The rest stays in the menu.
  */
 function reviewButton(state: RowState, parts: RowParts, read: (() => void) | null) {
   const { c, rows } = parts;
@@ -228,7 +252,7 @@ function reviewButton(state: RowState, parts: RowParts, read: (() => void) | nul
         {...(due ? { "aria-expanded": reviewing === c.id } : {})}
         onClick={() => onReview?.()}
       >
-        Review
+        {reviewLabel(state, due)}
       </button>
       {willBuild && estimate && <CostHint estimate={estimate.session} />}
     </span>
@@ -257,7 +281,7 @@ export function RowActions({ c, rows }: { c: ConceptView; rows: RowTools }) {
   const practice: Item[] = c.practice && state.kind !== "locked" ? [{ label: "Practice", hint: "Problems on this concept, without a lesson", onSelect: () => onPractice(c.id) }] : [];
   // (A lesson built again that is ready is in the queue too: asked for once more, it is replaced at once as well.)
   const queuedLesson = state.kind === "built" && !!state.item;
-  const rebuild = canRebuild(state) ? rebuildItems(c, rows, queuedLesson) : [];
+  const rebuild = canRebuild(state) ? rebuildItems(c, rows, queuedLesson, state.kind === "open") : [];
   const parts: RowParts = { c, rows, cost, study, practice, readItem, links: linkItems(c, rows), removeParked: removeParkedItems(c, rows), rebuild };
   const lesson = lessonAction(state, parts);
   const main = atLeastProficient(c.status) ? reviewButton(state, parts, read) : lesson.main;
