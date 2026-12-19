@@ -170,6 +170,8 @@ describe("drawings made by code (LR4, D101)", () => {
       "number-line 0 100 20 22 26 30 33 40 44",
       "number-line 0 20 0 1 19 20",
       "number-line -999 999 -999 -900 -850 900 999",
+      "number-line 0 20 5 6 7 8",
+      "number-line 0 100 10 15 20",
     ];
     for (const line of lines) {
       const { svg, width } = drawingSvg(parseDrawing(line)!);
@@ -193,10 +195,12 @@ describe("drawings made by code (LR4, D101)", () => {
           expect(box.top, `${line} at ${size}`).toBeGreaterThanOrEqual(0);
           for (let j = i + 1; j < boxes.length; j++) expect(apart(box, boxes[j]!), `${line}: numbers ${i} and ${j} at ${size}`).toBe(true);
           for (const disc of discs) expect(apart(box, disc), `${line}: number ${i} and a dot at ${size}`).toBe(true);
-          // The dot nearest its number's middle, of those under or beside it, is its own.
+          // The dot nearest its number's middle, of those under or beside it, is its own (of dots as high, the one nearer
+          // across: a number lifted a row over its own dot on the line).
           const middle = box.bottom - 0.36 * size;
-          const near = dots.map((d, k) => ({ k, off: Math.abs(d.y - middle) })).filter(({ k }) => dots[k]!.x >= box.left - 10 && dots[k]!.x <= box.right + 10);
-          near.sort((a, b) => a.off - b.off);
+          const centre = (box.left + box.right) / 2;
+          const near = dots.map((d, k) => ({ k, off: Math.abs(d.y - middle), across: Math.abs(d.x - centre) })).filter(({ k }) => dots[k]!.x >= box.left - 10 && dots[k]!.x <= box.right + 10);
+          near.sort((a, b) => a.off - b.off || a.across - b.across);
           expect(near[0]?.k, `${line}: number ${i}'s nearest dot at ${size}`).toBe(i);
         });
       }
@@ -218,5 +222,11 @@ describe("drawings made by code (LR4, D101)", () => {
     // A worksheet's draw block is drawn for paper.
     const [block] = readMarkdown("```draw\nfraction-bars 3/4\n```");
     expect(block!.kind === "drawing" && block!.drawing.svg).not.toContain("<style");
+  });
+
+  it("keeps marks on the line unless their dots would touch: counting on stays flat, close ones rise as a tower (LR4b)", () => {
+    const heights = (line: string) => [...drawingSvg(parseDrawing(line)!).svg.matchAll(/<circle cx="[\d.]+" cy="([\d.]+)"/g)].map((m) => Number(m[1]));
+    for (const line of ["number-line 0 20 5 6 7 8", "number-line 0 20 8 9", "number-line 0 100 10 15 20", "number-line 0 10 3 7"]) expect(new Set(heights(line)).size, line).toBe(1);
+    for (const line of ["number-line 0 100 50 51 52", "number-line 0 100 1 2 3 4 5 6 7 8 9 10"]) expect(new Set(heights(line)).size, line).toBe(heights(line).length);
   });
 });

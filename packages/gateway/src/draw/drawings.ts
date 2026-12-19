@@ -263,10 +263,14 @@ function numberLine(from: number, to: number, marks: number[], print: boolean): 
 
 /** A mark's dot. */
 const DOT_R = 6.5;
+/** Room at a number's sides where no other dot may be. */
+const CLEAR = 11;
 /** How much higher each raised level of dots sits. */
 const LEVEL = 20;
-/** Marks closer than this are drawn together, as a tower of raised dots. */
-const NEAR = 30;
+/** Closer than this, two dots on the line would touch: such marks are drawn together, as a tower of raised dots. */
+const DOT_ROOM = 2 * DOT_R + 2;
+/** From one row of numbers above the line to the next. */
+const ROW = 20;
 /**
  * A mark's number as large as it is drawn (on a phone: bold, 22.5 high): the width of a character and its height
  * above the line it sits on. Numbers are kept apart at this size, so they are apart at every size.
@@ -284,6 +288,8 @@ interface Box {
   bottom: number;
 }
 const overlaps = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+/** Whether a mark's dot's centre is in a box. */
+const holds = (b: Box, m: { x: number; level: number }) => m.x > b.left && m.x < b.right && -LEVEL * m.level > b.top && -LEVEL * m.level < b.bottom;
 
 /** A mark as drawn: its dot (`level` 0 on the line, above it on a stem otherwise) and its number. Heights are from the line, upwards negative. */
 interface Mark {
@@ -295,11 +301,17 @@ interface Mark {
   anchor: "middle" | "end" | "start";
   /** Its number's box, at a phone's size. */
   box: Box;
+  /** Where no other dot's centre may be: none beside its number, nor nearer it than its own (it would read as that dot's number). */
+  keep: Box;
 }
 
-/** A mark on the line, its number centred above its dot. */
-function onLine(x: number, w: number): Mark {
-  return { x, level: 0, textX: x, textY: -17, anchor: "middle", box: { left: x - w / 2, right: x + w / 2, top: -17 - MARK_HIGH, bottom: -17 } };
+/** A mark on the line, its number centred above its dot (`row` 1: a row higher, clear of a neighbour's number). */
+function onLine(x: number, w: number, row: number): Mark {
+  const textY = -17 - row * ROW;
+  const box = { left: x - w / 2, right: x + w / 2, top: textY - MARK_HIGH, bottom: textY };
+  // Its own dot is on the line, as far below the number's middle as this reaches above it.
+  const keep = { left: box.left - CLEAR, right: box.right + CLEAR, top: 2 * textY - MARK_HIGH, bottom: 0 };
+  return { x, level: 0, textX: x, textY, anchor: "middle", box, keep };
 }
 
 /** A raised mark at `level`, its number beside its dot at the dot's height, to the left or right. */
@@ -307,7 +319,8 @@ function raised(x: number, w: number, level: number, side: "end" | "start"): Mar
   const textY = -LEVEL * level + BESIDE_DROP;
   const textX = side === "end" ? x - BESIDE : x + BESIDE;
   const left = side === "end" ? textX - w : textX;
-  return { x, level, textX, textY, anchor: side, box: { left, right: left + w, top: textY - MARK_HIGH, bottom: textY } };
+  const box = { left, right: left + w, top: textY - MARK_HIGH, bottom: textY };
+  return { x, level, textX, textY, anchor: side, box, keep: { left: left - CLEAR, right: left + w + CLEAR, top: box.top, bottom: box.bottom } };
 }
 
 /**
@@ -320,12 +333,10 @@ function tower(xs: number[], widths: number[], base: number, width: number): Mar
   if (leftFits) return xs.map((x, i) => raised(x, widths[i]!, base + 1 + i, "end"));
   const n = xs.length;
   const marks = xs.map((x, i) => raised(x, widths[i]!, base + n - i, "start"));
+  // (Not reached with at most 10 marks in practice: it needs a group with no room on either side, from end to end.)
   return marks.every((m) => m.box.right <= width - 4) ? marks : xs.map((x, i) => raised(x, widths[i]!, base + 1 + i, "end"));
 }
 
-/** A number's box with room at its sides, where no other dot may be (it would read as that dot's number). */
-const CLEAR = 11;
-const widened = (b: Box): Box => ({ left: b.left - CLEAR, right: b.right + CLEAR, top: b.top, bottom: b.bottom });
 
 /** Whether marks clash with ones already placed: numbers over numbers, stems or near dots, or dots that touch. */
 function clashes(marks: Mark[], placed: Mark[]): boolean {
@@ -333,15 +344,15 @@ function clashes(marks: Mark[], placed: Mark[]): boolean {
   const stem = (m: Mark): Box => ({ left: m.x - 1, right: m.x + 1, top: -LEVEL * m.level, bottom: 0 });
   return marks.some((a) =>
     placed.some((b) => {
-      if (overlaps(a.box, b.box) || overlaps(widened(a.box), dot(b)) || overlaps(widened(b.box), dot(a))) return true;
+      if (overlaps(a.box, b.box) || holds(a.keep, b) || holds(b.keep, a)) return true;
       if ((b.level && overlaps(a.box, stem(b))) || (a.level && overlaps(b.box, stem(a)))) return true;
-      return a.level === b.level && Math.abs(a.x - b.x) < 2 * DOT_R + 2;
+      return a.level === b.level && Math.abs(a.x - b.x) < DOT_ROOM;
     }),
   );
 }
 
-/** Tries a group of marks this many times, each a level higher. */
-const TRIES = 8;
+/** Tries a group of marks this many times, each a level higher (a mark on its own: on the line first, its number then a row higher). */
+const TRIES = 9;
 
 /** A group of marks, from `start` to before `end`, where it first fits among `placed`; null where it doesn't. */
 function placeGroup(xs: number[], words: string[], start: number, end: number, placed: Mark[], width: number): Mark[] | null {
@@ -349,16 +360,18 @@ function placeGroup(xs: number[], words: string[], start: number, end: number, p
   const widths = words.slice(start, end).map((w) => w.length * MARK_CHAR);
   for (let attempt = 0; attempt < TRIES; attempt++) {
     let marks: Mark[];
-    if (group.length === 1 && attempt === 0) marks = [onLine(group[0]!, widths[0]!)];
-    else marks = tower(group, widths, group.length === 1 ? attempt - 1 : attempt, width);
+    if (group.length > 1) marks = tower(group, widths, attempt, width);
+    else if (attempt < 2) marks = [onLine(group[0]!, widths[0]!, attempt)];
+    else marks = tower(group, widths, attempt - 2, width);
     if (!clashes(marks, placed)) return marks;
   }
   return null;
 }
 
 /**
- * Where each mark of a number line goes, at `xs` (left to right): a mark on its own is a dot on the line with its
- * number centred above; close marks rise as a tower, each number beside its own dot. A group whose place is taken
+ * Where each mark of a number line goes, at `xs` (left to right): a mark whose dot touches no other is a dot on the
+ * line with its number centred above (a row higher where its neighbour's number is in the way); marks whose dots would
+ * touch rise as a tower, each number beside its own dot. A group whose place is taken
  * rises a level and is tried again (a dot and its number always move together); one that finds no place joins the
  * group before it, in one tower (whose marks never clash with one another).
  */
@@ -367,7 +380,7 @@ function placeMarks(xs: number[], words: string[], width: number): Mark[] {
   let start = 0;
   while (start < xs.length) {
     let end = start + 1;
-    while (end < xs.length && xs[end]! - xs[end - 1]! < NEAR) end++;
+    while (end < xs.length && xs[end]! - xs[end - 1]! < DOT_ROOM) end++;
     for (;;) {
       const marks = placeGroup(xs, words, start, end, placed.flatMap((g) => g.marks), width);
       if (marks) {
