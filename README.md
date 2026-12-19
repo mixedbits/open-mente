@@ -43,7 +43,7 @@ OpenMente is built on what learning research says works, not on rereading and hi
 
 ### The learning science behind it
 
-The frame is Benjamin Bloom's: **mastery learning**, where every learner moves on only once they've shown they know the step before, and his **2 sigma** finding that students taught one-to-one with mastery checks did about two standard deviations better than in a class. A personal tutor for everyone was never affordable; OpenMente is built to be one. The parts come from the research on what makes learning stick:
+The frame is Benjamin Bloom's: **mastery learning**, where every learner moves on only once they've shown they know the step before, and his **2 sigma** report that students taught one-to-one with mastery checks did about two standard deviations better than in a conventional class. A personal tutor for everyone was never affordable; OpenMente aims to be one. The parts come from the research on what makes learning stick:
 
 | In OpenMente | Research it rests on |
 |---|---|
@@ -55,7 +55,7 @@ The frame is Benjamin Bloom's: **mastery learning**, where every learner moves o
 | Reviews on a schedule that adapts to you | Spaced repetition, scheduled by FSRS |
 | Earlier concepts mixed into new practice | Interleaved practice (Rohrer and Taylor) |
 | Mix-ups taken on directly until your work shows they're fixed | Conceptual change and misconception research (Posner and colleagues) |
-| Explain a concept to a simulated student | Self-explanation (Chi); learning by teaching |
+| Explain a concept to a simulated student | Learning by teaching (Roscoe and Chi; Fiorella and Mayer) |
 | Pitched to your readiness, interests and age | Differentiated instruction (Tomlinson); the zone of proximal development (Vygotsky) |
 
 ## A tutor beside every lesson
