@@ -446,7 +446,7 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 
 ## After the MVP
 
-**Desktop track:** code signing + notarization (KY4, in the Distribution track, parked until the app is shared) · auto-update · Windows/Linux builds in CI · background gateway service (launchd/systemd).
+**Desktop track:** code signing + notarization (KY4, in the Distribution track, parked until the app is shared) · auto-update (DS3) · Windows/Linux builds in CI (DS1) · background gateway service (launchd/systemd).
 
 **A smaller app** (2026-12-15): done as SZ1 (above). The app is 137 MB installed (61 MB to download); about 80 MB of it is the gateway's JavaScript runtime (Bun).
 
