@@ -288,6 +288,8 @@ importers:
 
   packages/checker: {}
 
+  packages/figures: {}
+
   packages/gateway:
     dependencies:
       '@anthropic-ai/sdk':

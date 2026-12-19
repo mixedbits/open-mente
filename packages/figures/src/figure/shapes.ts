@@ -1,0 +1,314 @@
+/**
+ * Turns a part's shape into what the renderer and the callout placer need: path data in pixels, the filled regions
+ * as polygons for hit tests, and a few good spots to point a leader at.
+ */
+import {
+  boundsOf,
+  cubicsToPath,
+  cubicsToSegments,
+  degreesToRadians,
+  flatten,
+  fmt,
+  pathLength,
+  polygonToPath,
+  resample,
+  ribbon,
+  seededRandom,
+  smoothClosed,
+  smoothOpen,
+} from "./geometry.ts";
+import type { Box, PathPoint, Pt } from "./geometry.ts";
+import type { Shape, Subpath } from "./types.ts";
+
+/** From the figure's units to pixels: scale, then shift. */
+export type Placement = { scale: number; dx: number; dy: number };
+
+export type Geometry = {
+  /** Path data of the filled outline. */
+  d: string;
+  evenOdd: boolean;
+  /** A tube or a tree: shaded as a rod along its length, not as a body with a rim. */
+  linear: boolean;
+  /** For a rod, the narrower path drawn lighter along it. */
+  ribs: string;
+  polygons: Pt[][];
+  holes: Pt[][];
+  box: Box;
+  /** Spots worth pointing at, best first; empty when any inside point will do. */
+  hints: Pt[];
+};
+
+const CIRCLE_STEPS = 32;
+const MAX_BRANCHES = 160;
+
+function mapper(placement: Placement): (p: Pt) => Pt {
+  return (p) => ({ x: placement.dx + p.x * placement.scale, y: placement.dy + p.y * placement.scale });
+}
+
+function area(d: string, polygons: Pt[][], hints: Pt[] = []): Geometry {
+  return { d, evenOdd: false, linear: false, ribs: "", polygons, holes: [], box: boundsOf(polygons.flat()), hints };
+}
+
+function ellipsePolygon(centre: Pt, rx: number, ry: number, rotation: number): Pt[] {
+  const cos = Math.cos(rotation);
+  const sin = Math.sin(rotation);
+  const points: Pt[] = [];
+  for (let k = 0; k < CIRCLE_STEPS; k++) {
+    const angle = (2 * Math.PI * k) / CIRCLE_STEPS;
+    const x = Math.cos(angle) * rx;
+    const y = Math.sin(angle) * ry;
+    points.push({ x: centre.x + x * cos - y * sin, y: centre.y + x * sin + y * cos });
+  }
+  return points;
+}
+
+function ellipsePath(centre: Pt, rx: number, ry: number, rotation: number): string {
+  const ax = Math.cos(rotation) * rx;
+  const ay = Math.sin(rotation) * rx;
+  const degrees = fmt((rotation * 180) / Math.PI);
+  const arc = `A${fmt(rx)} ${fmt(ry)} ${degrees} 1 0 `;
+  const start = `${fmt(centre.x - ax)} ${fmt(centre.y - ay)}`;
+  const opposite = `${fmt(centre.x + ax)} ${fmt(centre.y + ay)}`;
+  return `M${start}${arc}${opposite}${arc}${start}Z`;
+}
+
+function roundedRectPath(x: number, y: number, w: number, h: number, r: number): string {
+  if (r <= 0) return `M${fmt(x)} ${fmt(y)}h${fmt(w)}v${fmt(h)}h${fmt(-w)}Z`;
+  const corner = (dx: number, dy: number): string => `a${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(dx)} ${fmt(dy)}`;
+  return (
+    `M${fmt(x + r)} ${fmt(y)}h${fmt(w - 2 * r)}${corner(r, r)}v${fmt(h - 2 * r)}${corner(-r, r)}` +
+    `h${fmt(2 * r - w)}${corner(-r, -r)}v${fmt(2 * r - h)}${corner(r, -r)}Z`
+  );
+}
+
+/** A point on a circle at an angle measured the way a protractor reads: 0 to the right, 90 straight up. */
+function onCircle(centre: Pt, radius: number, degrees: number): Pt {
+  const angle = degreesToRadians(degrees);
+  return { x: centre.x + Math.cos(angle) * radius, y: centre.y - Math.sin(angle) * radius };
+}
+
+function arcPoints(centre: Pt, radius: number, from: number, to: number): Pt[] {
+  const steps = Math.max(2, Math.ceil(Math.abs(to - from) / 12));
+  const points: Pt[] = [];
+  for (let k = 0; k <= steps; k++) points.push(onCircle(centre, radius, from + ((to - from) * k) / steps));
+  return points;
+}
+
+function sectorGeometry(centre: Pt, radius: number, inner: number, from: number, to: number): Geometry {
+  const large = to - from > 180 ? 1 : 0;
+  const outerStart = onCircle(centre, radius, from);
+  const outerEnd = onCircle(centre, radius, to);
+  const outerArc = `A${fmt(radius)} ${fmt(radius)} 0 ${large} 0 ${fmt(outerEnd.x)} ${fmt(outerEnd.y)}`;
+  const middle = onCircle(centre, (radius + inner) / 2, (from + to) / 2);
+  if (inner <= 0) {
+    const d = `M${fmt(centre.x)} ${fmt(centre.y)}L${fmt(outerStart.x)} ${fmt(outerStart.y)}${outerArc}Z`;
+    return area(d, [[centre, ...arcPoints(centre, radius, from, to)]], [middle]);
+  }
+  const innerStart = onCircle(centre, inner, from);
+  const innerEnd = onCircle(centre, inner, to);
+  const d =
+    `M${fmt(innerStart.x)} ${fmt(innerStart.y)}L${fmt(outerStart.x)} ${fmt(outerStart.y)}${outerArc}` +
+    `L${fmt(innerEnd.x)} ${fmt(innerEnd.y)}A${fmt(inner)} ${fmt(inner)} 0 ${large} 1 ${fmt(innerStart.x)} ${fmt(innerStart.y)}Z`;
+  const polygon = [...arcPoints(centre, radius, from, to), ...arcPoints(centre, inner, to, from)];
+  return area(d, [polygon], [middle]);
+}
+
+function capsulePath(a: Pt, b: Pt, radius: number): string {
+  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const nx = (-(b.y - a.y) / length) * radius;
+  const ny = ((b.x - a.x) / length) * radius;
+  const cap = `A${fmt(radius)} ${fmt(radius)} 0 0 0 `;
+  return (
+    `M${fmt(a.x + nx)} ${fmt(a.y + ny)}L${fmt(b.x + nx)} ${fmt(b.y + ny)}${cap}${fmt(b.x - nx)} ${fmt(b.y - ny)}` +
+    `L${fmt(a.x - nx)} ${fmt(a.y - ny)}${cap}${fmt(a.x + nx)} ${fmt(a.y + ny)}Z`
+  );
+}
+
+function subpathGeometry(subpaths: readonly Subpath[], map: (p: Pt) => Pt): Geometry {
+  let d = "";
+  const polygons: Pt[][] = [];
+  for (const subpath of subpaths) {
+    let cursor = map(subpath.start);
+    const polygon: Pt[] = [cursor];
+    d += `M${fmt(cursor.x)} ${fmt(cursor.y)}`;
+    for (const segment of subpath.segments) {
+      const end = map(segment.p);
+      if (segment.c1 && segment.c2) {
+        const cubic = { p0: cursor, c1: map(segment.c1), c2: map(segment.c2), p1: end };
+        d += cubicsToSegments([cubic]);
+        polygon.push(...flatten([cubic], 6).slice(1));
+      } else {
+        d += `L${fmt(end.x)} ${fmt(end.y)}`;
+        polygon.push(end);
+      }
+      cursor = end;
+    }
+    d += "Z";
+    polygons.push(polygon);
+  }
+  return area(d, polygons);
+}
+
+/** How many points a spine is cut into: enough to follow its bends, few enough to keep the path short. */
+function spineSteps(lengthPx: number): number {
+  return Math.max(6, Math.min(40, Math.round(lengthPx / 9)));
+}
+
+/**
+ * A ribbon as smooth path data. The two long sides are curves through the offset points; the ends are half circles,
+ * so a tube reads as round and a tapered branch comes to a soft tip.
+ */
+function ribbonPath(spine: readonly PathPoint[], widthAt: (t: number) => number): string {
+  const outline = ribbon(spine, widthAt, false);
+  const half = outline.length / 2;
+  const left = outline.slice(0, half);
+  const right = outline.slice(half);
+  const endRadius = fmt(Math.max(0.1, widthAt(1) / 2));
+  const startRadius = fmt(Math.max(0.1, widthAt(0) / 2));
+  const firstRight = right[0]!;
+  const firstLeft = left[0]!;
+  return (
+    cubicsToPath(smoothOpen(left), false) +
+    `A${endRadius} ${endRadius} 0 0 0 ${fmt(firstRight.x)} ${fmt(firstRight.y)}` +
+    cubicsToSegments(smoothOpen(right)) +
+    `A${startRadius} ${startRadius} 0 0 0 ${fmt(firstLeft.x)} ${fmt(firstLeft.y)}Z`
+  );
+}
+
+/** The spine moved toward the light, for the pale streak that makes a rod look round. */
+function towardLight(spine: readonly PathPoint[], amount: number): PathPoint[] {
+  return spine.map((point) => ({ at: { x: point.at.x - amount * 0.5, y: point.at.y - amount }, angle: point.angle }));
+}
+
+function rod(spines: readonly PathPoint[][], widths: readonly ((t: number) => number)[], hints: Pt[]): Geometry {
+  let d = "";
+  let ribs = "";
+  const polygons: Pt[][] = [];
+  spines.forEach((spine, index) => {
+    const widthAt = widths[index]!;
+    d += ribbonPath(spine, widthAt);
+    polygons.push(ribbon(spine, widthAt, true));
+    // A streak narrower than a pixel or two only muddies a thin branch.
+    if (widthAt(0) >= 4) {
+      const streak = (t: number): number => widthAt(t) * 0.36;
+      ribs += ribbonPath(towardLight(spine, widthAt(0.5) * 0.16), streak);
+    }
+  });
+  return { d, evenOdd: false, linear: true, ribs, polygons, holes: [], box: boundsOf(polygons.flat()), hints };
+}
+
+function tubeGeometry(points: readonly Pt[], widthStart: number, widthEnd: number): Geometry {
+  const line = flatten(smoothOpen(points));
+  const spine = resample(line, spineSteps(pathLength(line)));
+  const widthAt = (t: number): number => widthStart + (widthEnd - widthStart) * t;
+  const hints = resample(line, 5)
+    .slice(1, 4)
+    .map((point) => point.at);
+  // The middle of the tube is the most telling place to point at, then a quarter of the way from either end.
+  return rod([spine], [widthAt], [hints[1]!, hints[0]!, hints[2]!]);
+}
+
+type TreeShape = Extract<Shape, { kind: "tree" }>;
+
+function treeGeometry(tree: TreeShape, map: (p: Pt) => Pt, scale: number): Geometry {
+  const random = seededRandom(tree.seed);
+  const spines: PathPoint[][] = [];
+  const widths: ((t: number) => number)[] = [];
+  const hints: Pt[] = [];
+
+  const grow = (from: Pt, degrees: number, length: number, width: number, depth: number): void => {
+    if (spines.length >= MAX_BRANCHES) return;
+    const angle = degreesToRadians(degrees);
+    const end = { x: from.x + Math.cos(angle) * length, y: from.y - Math.sin(angle) * length };
+    // Each branch leans a little to one side, so the tree doesn't look ruled.
+    const lean = (random() - 0.5) * 0.36 * length;
+    const bend = { x: (from.x + end.x) / 2 + Math.sin(angle) * lean, y: (from.y + end.y) / 2 + Math.cos(angle) * lean };
+    const line = flatten(smoothOpen([from, bend, end]), 4);
+    spines.push(resample(line, 6));
+    const tipWidth = depth > 1 ? width * 0.62 : width * 0.3;
+    widths.push((t) => width + (tipWidth - width) * t);
+    if (hints.length < 4) hints.push(bend);
+    if (depth <= 1) return;
+    const children = random() < 0.3 ? 3 : 2;
+    for (let k = 0; k < children; k++) {
+      const side = (k / (children - 1)) * 2 - 1;
+      const turn = tree.spread * side * (0.75 + random() * 0.4);
+      grow(end, degrees + turn, length * (0.6 + random() * 0.2), width * 0.62, depth - 1);
+    }
+  };
+
+  grow(map(tree.root), tree.angle, tree.length * scale, tree.width * scale, tree.depth);
+  return rod(spines, widths, hints);
+}
+
+/** The geometry of a shape placed in the drawing. */
+export function buildGeometry(shape: Shape, placement: Placement): Geometry {
+  const map = mapper(placement);
+  const scale = placement.scale;
+  switch (shape.kind) {
+    case "blob": {
+      const cubics = smoothClosed(shape.points.map(map));
+      return area(cubicsToPath(cubics, true), [flatten(cubics, 6)]);
+    }
+    case "poly": {
+      const points = shape.points.map(map);
+      return area(polygonToPath(points), [points]);
+    }
+    case "path":
+      return subpathGeometry(shape.subpaths, map);
+    case "ellipse": {
+      const centre = map({ x: shape.cx, y: shape.cy });
+      // A spec turns shapes anticlockwise, as angles are drawn on paper; the screen's y axis runs the other way.
+      const rotation = -degreesToRadians(shape.rot);
+      const d = ellipsePath(centre, shape.rx * scale, shape.ry * scale, rotation);
+      return area(d, [ellipsePolygon(centre, shape.rx * scale, shape.ry * scale, rotation)]);
+    }
+    case "rect": {
+      const corner = map({ x: shape.x, y: shape.y });
+      const w = shape.w * scale;
+      const h = shape.h * scale;
+      const polygon = [corner, { x: corner.x + w, y: corner.y }, { x: corner.x + w, y: corner.y + h }, { x: corner.x, y: corner.y + h }];
+      return area(roundedRectPath(corner.x, corner.y, w, h, shape.r * scale), [polygon]);
+    }
+    case "capsule": {
+      const a = map(shape.a);
+      const b = map(shape.b);
+      const width = shape.width * scale;
+      const spine = resample([a, b], 2);
+      return area(capsulePath(a, b, width / 2), [ribbon(spine, () => width, true)]);
+    }
+    case "ring": {
+      const centre = map({ x: shape.cx, y: shape.cy });
+      const outer = shape.outer * scale;
+      const inner = shape.inner * scale;
+      const geometry = area(ellipsePath(centre, outer, outer, 0) + ellipsePath(centre, inner, inner, 0), [ellipsePolygon(centre, outer, outer, 0)]);
+      geometry.evenOdd = true;
+      geometry.holes = [ellipsePolygon(centre, inner, inner, 0)];
+      // Up and to the right is where a ring is least often covered by what sits in its middle.
+      geometry.hints = [onCircle(centre, (outer + inner) / 2, 45)];
+      return geometry;
+    }
+    case "sector":
+      return sectorGeometry(map({ x: shape.cx, y: shape.cy }), shape.r * scale, shape.inner * scale, shape.from, shape.to);
+    case "band": {
+      const top = smoothOpen(shape.top.map(map));
+      const bottom = smoothOpen([...shape.bottom].reverse().map(map));
+      const firstBottom = bottom[0]!.p0;
+      const d = `${cubicsToPath(top, false)}L${fmt(firstBottom.x)} ${fmt(firstBottom.y)}${cubicsToSegments(bottom)}Z`;
+      return area(d, [[...flatten(top, 6), ...flatten(bottom, 6)]]);
+    }
+    case "tube":
+      return tubeGeometry(shape.points.map(map), shape.widthStart * scale, shape.widthEnd * scale);
+    case "tree":
+      return treeGeometry(shape, map, scale);
+  }
+}
+
+/** Where one copy of a repeated shape sits: a shift, a turn (radians) and a size factor. */
+export type Instance = { at: Pt; angle: number; size: number };
+
+export function placePoint(p: Pt, instance: Instance): Pt {
+  const cos = Math.cos(instance.angle) * instance.size;
+  const sin = Math.sin(instance.angle) * instance.size;
+  return { x: instance.at.x + p.x * cos - p.y * sin, y: instance.at.y + p.x * sin + p.y * cos };
+}
