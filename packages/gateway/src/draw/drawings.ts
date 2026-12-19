@@ -124,10 +124,9 @@ function rect(x: number, y: number, w: number, h: number, look: { fill: string; 
   if (look.rx) attrs += ` rx="${look.rx}"`;
   return `<rect ${attrs}/>`;
 }
-/** Words or a number, centred on x by its group (or ending there); the size and colour are the group's when not given. */
-function label(x: number, y: number, text: string, look: { size?: number; fill?: string; end?: boolean } = {}): string {
+/** Words or a number, centred on x by its group; the size and colour are the group's when not given. */
+function label(x: number, y: number, text: string, look: { size?: number; fill?: string } = {}): string {
   let attrs = `x="${r1(x)}" y="${r1(y)}"`;
-  if (look.end) attrs += ` text-anchor="end"`;
   if (look.size) attrs += ` font-size="${look.size}"`;
   if (look.fill) attrs += ` fill="${look.fill}"`;
   return `<text ${attrs}>${text}</text>`;
@@ -166,6 +165,8 @@ function growRules(width: number, { rules }: Grow): string {
 /** The kinds' larger words on a phone; a ten-frame has none, and fraction bars' are large enough. */
 const NO_GROW = grow([], 1);
 const LINE_GROW = grow([14, 15], 1.5);
+/** A number line's, with some numbers left out on a phone (`class="k"`). */
+const LINE_GROW_SPARSER: Grow = { rules: LINE_GROW.rules + ".k{display:none}" };
 const CHART_GROW = grow([12, 13], 1.2);
 const TILES_GROW = grow([17, 14, 12], 1.3);
 
@@ -225,70 +226,153 @@ function ticks(from: number, to: number, every: number, at: (v: number) => numbe
   return d;
 }
 
+/** The number lines' numbered ticks: 1, 2, 5, 10, … apart. */
+const STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+
 function numberLine(from: number, to: number, marks: number[], print: boolean): Drawn {
   const span = to - from;
   const width = 560;
-  // Numbered ticks 1, 2, 5, 10, … apart: at most about 20, and far enough apart that their numbers don't touch.
-  // (Measured for the numbers as large as they are on a phone.)
-  const widest = Math.max(String(from).length, String(to).length) * 12 + 6;
-  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => span / s <= 20 && ((width - 68) * s) / span >= widest) ?? 1000;
-  const height = marks.length ? 110 : 76;
   const x0 = 40;
   const x1 = width - 40;
-  const y = marks.length ? 62 : 28;
-  const at = (v: number) => x0 + ((v - from) / span) * (x1 - x0);
-  // Smaller ticks between the numbered ones, whole numbers apart and not crowded.
   const pxPerUnit = (x1 - x0) / span;
+  // Numbered ticks at most about 20, and far enough apart that their numbers don't touch. On a phone, where the numbers
+  // are larger, every other one or more is left unnumbered when they would (`class="k"`, hidden by its style sheet).
+  const chars = Math.max(String(from).length, String(to).length);
+  const step = STEPS.find((s) => span / s <= 20 && s * pxPerUnit >= chars * 8 + 8) ?? 1000;
+  const phoneStep = [1, 2, 5, 10].map((k) => k * step).find((s) => s * pxPerUnit >= chars * 13 + 6) ?? step * 10;
+  const sorted = [...marks].sort((a, b) => a - b);
+  const marked = sorted.length ? markings(sorted.map((m) => x0 + (m - from) * pxPerUnit), sorted.map(num), width) : null;
+  const y = marked ? marked.lineY : 28;
+  const at = (v: number) => x0 + (v - from) * pxPerUnit;
+  // Smaller ticks between the numbered ones, whole numbers apart and not crowded.
   const minor = [step / 10, step / 5, step / 2].find((m) => Number.isInteger(m) && m * pxPerUnit >= 10);
   let body = stroked(`M${x0 - 20} ${y}H${x1 + 20}`, INK, 2);
   body += `<path d="${arrowhead(x0 - 26, y, -1)}${arrowhead(x1 + 26, y, 1)}" fill="${INK}"/>`;
   if (minor) body += stroked(ticks(from, to, minor, at, y, 4.5, step), INK, 1.25);
   body += stroked(ticks(from, to, step, at, y, 8), INK, 1.75);
   let numbers = "";
-  for (let v = Math.ceil(from / step) * step; v <= to; v += step) numbers += label(at(v), y + 28, num(v));
+  for (let v = Math.ceil(from / step) * step; v <= to; v += step) {
+    const phoneHides = v % phoneStep !== 0;
+    numbers += `<text x="${r1(at(v))}" y="${y + 28}"${phoneHides ? ' class="k"' : ""}>${num(v)}</text>`;
+  }
   body += texts(14, INK, numbers);
-  const sorted = [...marks].sort((a, b) => a - b);
-  if (sorted.length) body += markings(sorted.map(at), sorted.map(num), y);
-  return wrap(width, height, body, `A number line from ${from} to ${to}${sorted.length ? `, with ${sorted.join(", ")} marked` : ""}.`, LINE_GROW, print);
+  if (marked) body += marked.svg(y);
+  const height = y + 48;
+  return wrap(width, height, body, `A number line from ${from} to ${to}${sorted.length ? `, with ${sorted.join(", ")} marked` : ""}.`, phoneStep === step ? LINE_GROW : LINE_GROW_SPARSER, print);
 }
 
+/** A mark's dot. */
+const DOT_R = 6.5;
 /** Closer than this, two marks' dots would touch. */
-const DOT_ROOM = 15;
+const DOT_ROOM = 2 * DOT_R + 2;
+/** How much higher each raised level of dots sits. */
+const RAISED = 20;
+/**
+ * A mark's number as large as it is drawn (on a phone: bold, 22.5 high): the width of a character and its height
+ * above the line it sits on. Numbers are kept apart at this size, so they are apart at every size.
+ */
+const MARK_CHAR = 14;
+const MARK_HIGH = 17;
+/** From one row of marks' numbers to the next. */
+const ROW = 20;
+
+interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+const overlaps = (b: Box, left: number, right: number, top: number, bottom: number) => b.left < right && left < b.right && b.top < bottom && top < b.bottom;
 
 /**
- * The marks of a number line, left to right at `xs`: a dot on the line with its number above. A mark whose dot would
- * touch the one before sits above the line on a stem, its number over it, and the number before moves to the left;
- * a number too close to the one before sits a line higher.
+ * Each mark's dot, as a level: 0 on the line, 1 on a stem above it, 2 on a longer stem, …: the lowest where it touches
+ * no other dot.
  */
-function markings(xs: number[], words: string[], y: number): string {
-  const marks = xs.map((x, i) => ({ x, word: words[i]!, dotY: y, labelY: y - 17, end: false }));
-  let lastOnLine = -Infinity;
-  let lastRaised = -Infinity;
-  let lastLabel = -Infinity;
-  let labelUp = false;
-  marks.forEach((mark, i) => {
-    if (mark.x - lastOnLine < DOT_ROOM && mark.x - lastRaised >= DOT_ROOM) {
-      mark.dotY = y - 20;
-      mark.labelY = y - 33;
-      marks[i - 1]!.end = true;
-      lastRaised = mark.x;
-      return;
-    }
-    labelUp = mark.x - lastLabel < mark.word.length * 13 + 6 && !labelUp;
-    if (labelUp) mark.labelY = y - 35;
-    lastOnLine = mark.x;
-    lastLabel = mark.x;
+function dotLevels(xs: number[]): number[] {
+  const atLevel: number[][] = [];
+  return xs.map((x) => {
+    let level = 0;
+    while (atLevel[level]?.some((p) => Math.abs(x - p) < DOT_ROOM)) level++;
+    (atLevel[level] ??= []).push(x);
+    return level;
   });
-  let stems = "";
-  let dots = "";
-  let said = "";
-  for (const m of marks) {
-    if (m.dotY !== y) stems += `M${r1(m.x)} ${y}V${m.dotY + 6.5}`;
-    dots += `<circle cx="${r1(m.x)}" cy="${m.dotY}" r="6.5"/>`;
-    said += m.end ? label(m.x - 10, m.labelY, m.word, { end: true }) : label(m.x, m.labelY, m.word);
-  }
-  const stemPath = stems ? stroked(stems, ORANGE.deep, 1.5) : "";
-  return stemPath + `<g fill="${ORANGE.base}" stroke="${ORANGE.deep}" stroke-width="1.5">${dots}</g>` + texts(15, ORANGE.deep, said, 700);
+}
+
+/** A mark's number: where it is written, and how (centred on x, ending at it or starting at it). */
+interface Placed {
+  x: number;
+  row: number;
+  anchor: Anchor;
+}
+
+/** How far a number set beside its dot is from it. */
+const SHIFT = { middle: 0, end: -9, start: 9 };
+type Anchor = keyof typeof SHIFT;
+/** Where a number is tried, in order: centred over its dot, then to its left, then to its right. */
+const ANCHORS: Anchor[] = ["middle", "end", "start"];
+
+/** A number `w` wide set at x, as `anchor` says: where its left edge is. */
+function leftEdge(anchor: Anchor, x: number, w: number): number {
+  if (anchor === "middle") return x - w / 2;
+  if (anchor === "end") return x + SHIFT.end - w;
+  return x + SHIFT.start;
+}
+
+/**
+ * Where each mark's number goes, in rows above the line (row 0 just above it; `levels`: a raised dot's number starts as
+ * many rows up as its dot): centred over its dot, or else beside it, or else a row higher; never over another number or a raised dot,
+ * never past the picture's edges. Heights are from the line, upwards negative.
+ */
+function placeNumbers(xs: number[], words: string[], levels: number[], width: number): Placed[] {
+  const blocked: Box[] = [];
+  xs.forEach((x, i) => {
+    const dotY = -RAISED * levels[i]!;
+    if (levels[i]) blocked.push({ left: x - DOT_R, right: x + DOT_R, top: dotY - DOT_R, bottom: dotY + DOT_R });
+  });
+  const placed: Placed[] = [];
+  xs.forEach((x, i) => {
+    const w = words[i]!.length * MARK_CHAR;
+    for (let row = levels[i]!; ; row++) {
+      const bottom = -17 - row * ROW;
+      const top = bottom - MARK_HIGH;
+      for (const anchor of ANCHORS) {
+        const left = leftEdge(anchor, x, w);
+        const right = left + w;
+        if (left < 4 || right > width - 4 || blocked.some((b) => overlaps(b, left, right, top, bottom))) continue;
+        blocked.push({ left, right, top, bottom });
+        placed.push({ x: x + SHIFT[anchor], row, anchor });
+        return;
+      }
+    }
+  });
+  return placed;
+}
+
+/**
+ * The marks of a number line at `xs`, left to right: each a dot with its number above. A dot that would touch another
+ * sits above the line on a stem. `lineY`: how far down the line must be for the dots and numbers to fit above it.
+ */
+function markings(xs: number[], words: string[], width: number): { lineY: number; svg: (y: number) => string } {
+  const levels = dotLevels(xs);
+  const placed = placeNumbers(xs, words, levels, width);
+  const rows = Math.max(...placed.map((p) => p.row)) + 1;
+  const lineY = Math.max(62, 38 + ROW * (rows - 1));
+  const svg = (y: number) => {
+    let stems = "";
+    let dots = "";
+    let said = "";
+    xs.forEach((x, i) => {
+      const dotY = y - levels[i]! * RAISED;
+      if (levels[i]) stems += `M${r1(x)} ${y}V${dotY + DOT_R}`;
+      dots += `<circle cx="${r1(x)}" cy="${dotY}" r="${DOT_R}"/>`;
+      const p = placed[i]!;
+      const where = `x="${r1(p.x)}" y="${y - 17 - p.row * ROW}"`;
+      said += p.anchor === "middle" ? `<text ${where}>${words[i]}</text>` : `<text ${where} text-anchor="${p.anchor}">${words[i]}</text>`;
+    });
+    const stemPath = stems ? stroked(stems, ORANGE.deep, 1.5) : "";
+    return stemPath + `<g fill="${ORANGE.base}" stroke="${ORANGE.deep}" stroke-width="1.5">${dots}</g>` + texts(15, ORANGE.deep, said, 700);
+  };
+  return { lineY, svg };
 }
 
 /** A bar's shaded run from its left end: its left corners rounded, its right ones too when it fills the bar. */
@@ -311,7 +395,8 @@ function fractionBars(fractions: { n: number; d: number }[], print: boolean): Dr
   fractions.forEach((f, row) => {
     const y = pad + row * (barH + gap);
     const w = barW / f.d;
-    const hue = hues[row]!;
+    // On paper one colour with ink lines between all the parts, so the shading reads in grey too.
+    const hue = print ? ORANGE : hues[row]!;
     body += rect(pad, y, barW, barH, { fill: PAPER, rx: r });
     if (f.n) body += `<path d="${shadedRun(pad, y, w * f.n, barH, r, f.n === f.d)}" fill="${hue.base}"/>`;
     // Light lines between the shaded parts, ink ones from the end of the shading on.
@@ -319,7 +404,7 @@ function fractionBars(fractions: { n: number; d: number }[], print: boolean): Dr
     let dividers = "";
     for (let i = 1; i < f.d; i++) {
       const line = `M${r1(pad + i * w)} ${y}v${barH}`;
-      if (i < f.n) shadedDividers += line;
+      if (i < f.n && !print) shadedDividers += line;
       else dividers += line;
     }
     if (shadedDividers) body += stroked(shadedDividers, PAPER, 1.5);

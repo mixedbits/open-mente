@@ -63,7 +63,7 @@ describe("drawings made by code (LR4, D101)", () => {
       // Only the elements and attributes the drawings are built from; no script, link, style, image or handler.
       expect([...new Set([...d.svg.matchAll(/<([a-z]+)/g)].map((m) => m[1]))].every((t) => ["svg", "style", "g", "rect", "circle", "path", "text"].includes(t!)), line).toBe(true);
       // The one style block is the app's own: dark-mode colours for colours, nothing else.
-      expect(d.svg.match(/<style>[\s\S]*?<\/style>/g), line).toEqual([expect.stringMatching(/^<style>@media \(prefers-color-scheme:dark\)\{(\[(fill|stroke)="#[0-9a-f]{6}"\]\{(fill|stroke):#[0-9a-f]{6}\})+\}(@media \(max-width:\d+px\)\{(\[font-size="[\d.]+"\]\{font-size:[\d.]+px\})+\})?<\/style>$/)]);
+      expect(d.svg.match(/<style>[\s\S]*?<\/style>/g), line).toEqual([expect.stringMatching(/^<style>@media \(prefers-color-scheme:dark\)\{(\[(fill|stroke)="#[0-9a-f]{6}"\]\{(fill|stroke):#[0-9a-f]{6}\})+\}(@media \(max-width:\d+px\)\{(\[font-size="[\d.]+"\]\{font-size:[\d.]+px\})+(\.k\{display:none\})?\})?<\/style>$/)]);
       expect(/\son[a-z]+=|href|style=|url\(|<!|&/i.test(d.svg), line).toBe(false);
       expect(d.svg).not.toMatch(/NaN|undefined|Infinity/);
       expect(d.width).toBeGreaterThan(40);
@@ -82,11 +82,21 @@ describe("drawings made by code (LR4, D101)", () => {
   it("a number line's numbers never touch, whatever its ends", () => {
     for (const line of ["number-line 0 10", "number-line -20 20", "number-line 100 200", "number-line -999 -899", "number-line -999 999", "number-line 3 47", "number-line 0 999", "number-line 990 999"]) {
       const svg = drawingSvg(parseDrawing(line)!).svg;
-      const labels = [...group(svg, 14).matchAll(/<text x="([\d.]+)" y="([\d.]+)">(−?\d+)<\/text>/g)].map((m) => ({ x: Number(m[1]), chars: m[3]!.length }));
+      const labels = [...group(svg, 14).matchAll(/<text x="([\d.]+)" y="([\d.]+)"(?: class="k")?>(−?\d+)<\/text>/g)].map((m) => ({ x: Number(m[1]), chars: m[3]!.length }));
       expect(labels.length, line).toBeGreaterThanOrEqual(2);
       expect(labels.length, line).toBeLessThanOrEqual(21);
       for (let i = 1; i < labels.length; i++) expect(labels[i]!.x - labels[i - 1]!.x, line).toBeGreaterThanOrEqual(((labels[i]!.chars + labels[i - 1]!.chars) / 2) * 7.5);
     }
+    // On a phone, where the numbers are half again as large, the ones left numbered don't touch either.
+    for (const line of ["number-line 0 10", "number-line 0 20", "number-line -20 20", "number-line -999 999", "number-line 3 47", "number-line 990 999"]) {
+      const shown = [...group(drawingSvg(parseDrawing(line)!).svg, 14).matchAll(/<text x="([\d.]+)" y="[\d.]+">(−?\d+)<\/text>/g)].map((m) => ({ x: Number(m[1]), chars: m[2]!.length }));
+      expect(shown.length, line).toBeGreaterThanOrEqual(2);
+      for (let i = 1; i < shown.length; i++) expect(shown[i]!.x - shown[i - 1]!.x, line).toBeGreaterThanOrEqual(((shown[i]!.chars + shown[i - 1]!.chars) / 2) * 0.6 * 21 + 2);
+    }
+    // Numbers to 20, for the youngest, go by ones (on a phone, by twos).
+    const toTwenty = drawingSvg(parseDrawing("number-line 0 20")!).svg;
+    expect([...group(toTwenty, 14).matchAll(/<text /g)]).toHaveLength(21);
+    expect([...group(toTwenty, 14).matchAll(/ class="k"/g)]).toHaveLength(10);
     // Marks next to each other: the second's number is set a line higher.
     const ys = [...group(drawingSvg(parseDrawing("number-line 0 100 50 51")!).svg, 15).matchAll(/y="([\d.]+)"/g)].map((m) => Number(m[1]));
     expect(new Set(ys).size).toBe(2);
@@ -138,21 +148,58 @@ describe("drawings made by code (LR4, D101)", () => {
     expect(width - right.tip).toBe(left.tip);
   });
 
-  it("keeps two marks' dots apart, however close their numbers (LR4b)", () => {
-    for (const line of ["number-line 0 100 50 51", "number-line 0 100 10 11 60 62", "number-line -999 999 -998 -997 5"]) {
-      const dots = [...drawingSvg(parseDrawing(line)!).svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="6.5"\/>/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
-      for (let i = 1; i < dots.length; i++) expect(Math.hypot(dots[i]![0] - dots[i - 1]![0], dots[i]![1] - dots[i - 1]![1]), line).toBeGreaterThan(13);
+  it("keeps marks' dots and numbers apart and inside the picture, however close, on a computer and on a phone (LR4b)", () => {
+    const lines = [
+      "number-line 0 100 50 51",
+      "number-line 0 100 50 51 52",
+      "number-line 0 100 30 33 34",
+      "number-line 0 100 50 53 56",
+      "number-line 0 100 10 11 60 62",
+      "number-line 0 100 1 2 3 4 5 6 7 8 9 10",
+      "number-line -999 999 -998 -997 5",
+      "number-line -999 999 -999 999 -1 0 1",
+      "number-line -50 50 -50 -49",
+      "number-line 0 10 3 7",
+    ];
+    for (const line of lines) {
+      const { svg, width } = drawingSvg(parseDrawing(line)!);
+      const dots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"\/>/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), r: Number(m[3]) }));
+      const numbers = [...group(svg, 15).matchAll(/<text x="([\d.]+)" y="([\d.]+)"(?: text-anchor="(end|start)")?>([^<]+)<\/text>/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), anchor: m[3] ?? "middle", chars: m[4]!.length }));
+      expect(dots, line).toHaveLength(numbers.length);
+      for (let i = 0; i < dots.length; i++)
+        for (let j = i + 1; j < dots.length; j++) expect(Math.hypot(dots[i]!.x - dots[j]!.x, dots[i]!.y - dots[j]!.y), line).toBeGreaterThanOrEqual(dots[i]!.r + dots[j]!.r + 1);
+      // Each number as a box, at a computer's size (15) and a phone's (half as large again).
+      for (const size of [15, 22.5]) {
+        const boxes = numbers.map((n) => {
+          const w = n.chars * 0.6 * size;
+          const left = n.anchor === "middle" ? n.x - w / 2 : n.anchor === "end" ? n.x - w : n.x;
+          return { left, right: left + w, top: n.y - 0.72 * size, bottom: n.y };
+        });
+        const discs = dots.map((d) => ({ left: d.x - d.r, right: d.x + d.r, top: d.y - d.r, bottom: d.y + d.r }));
+        const apart = (a: (typeof boxes)[number], b: (typeof boxes)[number]) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+        boxes.forEach((box, i) => {
+          expect(box.left, `${line} at ${size}`).toBeGreaterThanOrEqual(0);
+          expect(box.right, `${line} at ${size}`).toBeLessThanOrEqual(width);
+          expect(box.top, `${line} at ${size}`).toBeGreaterThanOrEqual(0);
+          for (let j = i + 1; j < boxes.length; j++) expect(apart(box, boxes[j]!), `${line}: numbers ${i} and ${j} at ${size}`).toBe(true);
+          for (const disc of discs) expect(apart(box, disc), `${line}: number ${i} and a dot at ${size}`).toBe(true);
+        });
+      }
     }
   });
 
   it("for paper: the light colours as attributes, no style sheet; the same picture otherwise (LR4b)", () => {
-    for (const line of ["ten-frame 14", "number-line -20 20 -5 5", "fraction-bars 3/4", "hundred-chart 5", "algebra-tiles -1 2 -3"]) {
+    for (const line of ["ten-frame 14", "number-line -20 20 -5 5", "number-line 0 20", "fraction-bars 3/4 2/3", "hundred-chart 5", "algebra-tiles -1 2 -3"]) {
       const screen = drawingSvg(parseDrawing(line)!);
       const paper = drawingSvg(parseDrawing(line)!, true);
       expect(paper.svg, line).not.toMatch(/<style|@media/);
-      expect(paper.svg, line).toBe(screen.svg.replace(/<style>[\s\S]*?<\/style>/, ""));
       expect(paper.alt).toBe(screen.alt);
+      if (!line.startsWith("fraction-bars")) expect(paper.svg, line).toBe(screen.svg.replace(/<style>[\s\S]*?<\/style>/, ""));
     }
+    // Fraction bars on paper: one colour, and ink lines between every part, so shaded and plain parts differ in grey too.
+    const bars = drawingSvg(parseDrawing("fraction-bars 3/4 2/3 5/6")!, true).svg;
+    expect(new Set([...bars.matchAll(/<path d="[^"]*" fill="(#[0-9a-f]{6})"\/>/g)].map((m) => m[1]))).toEqual(new Set(["#ec7c34"]));
+    expect(bars).not.toMatch(/stroke="#ffffff"/);
     // A worksheet's draw block is drawn for paper.
     const [block] = readMarkdown("```draw\nfraction-bars 3/4\n```");
     expect(block!.kind === "drawing" && block!.drawing.svg).not.toContain("<style");
