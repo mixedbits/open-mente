@@ -15,6 +15,13 @@ describe("the goal's fields, by its words (PO1)", () => {
     expect(fieldsIn("Learn to cook Thai food")).toEqual([]);
   });
 
+  it("isn't fooled by everyday words", () => {
+    expect(fieldsIn("Personal finance: bonds and compound interest")).toEqual(["Economics"]);
+    expect(fieldsIn("Martial arts conditioning")).toEqual([]);
+    expect(fieldsIn("Software architecture for web apps")).toEqual(["Programming"]);
+    expect(fieldsIn("This program covers enzymes and writing lab reports")).toEqual(["Chemistry"]);
+  });
+
   it("isn't fooled by a word inside another", () => {
     // "art" in "start" and "artificial", "war" in "toward", "cell" in "excellent".
     expect(fieldsIn("Start working toward excellent artificial intelligence")).toEqual([]);
@@ -40,12 +47,17 @@ describe("other goals' concepts worth offering (PO1)", () => {
   });
 
   it("keeps a concept outside the fields whose title shares two telling words with the goal", () => {
-    const kept = relevantCandidates("Atomic spectra and the hydrogen atom", [], others);
+    const kept = relevantCandidates("Atomic spectra and the hydrogen atom", ["Music"], others);
     expect(kept.map((c) => c.title)).toEqual(["The hydrogen atom"]);
   });
 
-  it("keeps none for a goal they don't touch", () => {
-    expect(relevantCandidates("Learn to cook Thai food", [], others)).toEqual([]);
+  it("keeps none for a goal in other fields that they don't touch", () => {
+    expect(relevantCandidates("Learn Spanish", ["Languages"], others)).toEqual([]);
+  });
+
+  it("keeps them all for a goal it can't place, as before", () => {
+    // Another language, or a subject the field lists don't name: nothing is lost by it.
+    expect(relevantCandidates("Aprender química orgánica", [], others)).toHaveLength(others.length);
   });
 
   it("keeps at most the closest few, in their order", () => {
@@ -97,6 +109,15 @@ describe("the planner's prompt for a biochemistry refresher, with five unrelated
     expect(user).not.toMatch(/other goals already contain/);
     expect(user).not.toMatch(/sameAs/);
     for (const t of ["probability", "attention", "Monet", "hydrogen", "pigeonhole"]) expect(user).not.toContain(t);
+  });
+
+  it("finds the fields by the learner's words, not a course document's prose", async () => {
+    const g = store.createGoal({ kind: "course", statement: "Give me a refresher on Biochemistry", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
+    // "program", "history" and "writing" would put it in Programming, History and Writing.
+    store.setSource(g.id, "syllabus", "Syllabus", "This program covers the history of the field and writing lab reports.");
+    const { user } = freshPlanPrompt(store, g, null, {});
+    expect(user).toContain("writing lab reports");
+    for (const t of ["dot-product", "Tokenization", "Monet", "probability"]) expect(user).not.toContain(t);
   });
 
   it("offers the Impressionism concepts to an art history goal, without saying they're not started", () => {
