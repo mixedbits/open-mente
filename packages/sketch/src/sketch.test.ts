@@ -181,10 +181,10 @@ describe("the still and the words", () => {
     );
   });
 
-  it("backs a line's label with a paper-coloured pill, a shape, since a PDF ignores paint-order (SK12)", () => {
+  it("sets a line's label beside it with a paper-coloured halo, no pill (a PDF, which ignores paint-order, drops the halo)", () => {
     const svg = still(read('a = rect "A"\nb = rect "B"\nrow a b gap 60\na -> b "HTTPS"')).svg;
-    expect(svg).not.toContain("paint-order");
-    expect(svg).toMatch(/<rect [^>]*rx="[\d.]+" fill="#ffffff"\/><text [^>]*>HTTPS<\/text>/);
+    expect(svg).toMatch(/<text [^>]*stroke="#ffffff" stroke-width="3" stroke-linejoin="round" paint-order="stroke">HTTPS<\/text>/);
+    expect(svg).not.toMatch(/<rect [^>]*fill="#ffffff"/);
   });
 
   it("draws a sketch that asks for the hand-drawn look as any other: clean strokes (SK12, D143)", () => {

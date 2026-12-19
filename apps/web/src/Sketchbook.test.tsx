@@ -200,3 +200,63 @@ describe("the Sketchbook (SK8, SK10)", () => {
     expect(html).toContain("&lt;script&gt;");
   });
 });
+
+/**
+ * The background a selector ends up with in a colour scheme: the last rule naming it exactly (in its selector list) at
+ * the top level or in a `prefers-color-scheme` block for that scheme, as the cascade picks between rules of the same
+ * specificity. Other media blocks are left out.
+ */
+function backgroundOf(css: string, selector: string, scheme: "light" | "dark"): string | undefined {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  let found: string | undefined;
+  let media: string | null = null;
+  let depth = 0;
+  let mediaDepth = -1;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "{") {
+      const head = text.slice(start, i).trim();
+      if (head.startsWith("@media")) {
+        media = head;
+        mediaDepth = depth;
+      } else {
+        const close = text.indexOf("}", i);
+        const applies = media === null || media.includes(`prefers-color-scheme: ${scheme}`);
+        const names = head.split(",").map((s) => s.trim());
+        const background = /(?:^|;)\s*background:\s*([^;]+)/.exec(text.slice(i + 1, close))?.[1]?.trim();
+        if (applies && names.includes(selector) && background) found = background;
+        i = close;
+        start = close + 1;
+        continue;
+      }
+      depth++;
+      start = i + 1;
+    } else if (c === "}") {
+      depth--;
+      if (depth === mediaDepth) {
+        media = null;
+        mediaDepth = -1;
+      }
+      start = i + 1;
+    }
+  }
+  return found;
+}
+
+describe("a sketch in dark mode", () => {
+  it("has each colour the sketchbook draws with swapped for its dark one, on the surface", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { DARK, LIGHT } = await import("@openmente/sketch");
+    const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+    const dark = /\/\* A sketch in dark mode[\s\S]*?@media \(prefers-color-scheme: dark\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+    expect(backgroundOf(css, ".sketch-picture", "dark")).toBe("var(--surface)");
+    expect(backgroundOf(css, ".sketchbook-thumb", "dark")).toBe("var(--surface)");
+    expect(backgroundOf(css, ".sketch-picture", "light")).toBe("#fff");
+    expect(backgroundOf(css, ".sketchbook-thumb", "light")).toBe("#fff");
+    for (const key of Object.keys(LIGHT) as (keyof typeof LIGHT)[]) {
+      expect(dark).toContain(`.sk [stroke="${LIGHT[key]}"] { stroke: ${DARK[key]}; }`);
+      expect(dark).toContain(`.sk [fill="${LIGHT[key]}"] { fill: ${DARK[key]}; }`);
+    }
+  });
+});

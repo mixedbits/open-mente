@@ -847,7 +847,8 @@ function writtenInPlace(kind: string, shape: Shape): boolean {
 
 /** A wedge (a solid triangle, so its style is filled) or a hash (strokes across) from a line's first point to its second. */
 function bondShape(pts: Pt[], bond: "wedge" | "hash", style: Style): Shape {
-  const width = 2 + style.width * 3;
+  // Wide enough at its far end to read as a solid wedge beside a bond's thin line.
+  const width = 3 + style.width * 3;
   if (bond === "hash") return { kind: "path", steps: hashSteps(pts[0]!, pts[1]!, width) };
   style.fill = "solid";
   return { kind: "poly", pts: wedgePoints(pts[0]!, pts[1]!, width), heads: "none" };

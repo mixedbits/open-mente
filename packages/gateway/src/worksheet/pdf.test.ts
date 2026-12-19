@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PrintDocument } from "./document.ts";
 import { sketchIn } from "../draw/sketch.ts";
-import { textsOf } from "./layout.ts";
+import { textsOf, withoutHalos } from "./layout.ts";
 import { documentPdf, worksheetPdf } from "./pdf.ts";
 import type { Sheet, SheetItem } from "./sheet.ts";
 
@@ -109,6 +109,13 @@ async function colours(pdf: Buffer): Promise<Set<string>> {
 }
 
 describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
+  it("leaves out a label's halo whatever order its attributes are in, and keeps a text with no halo as it is", () => {
+    const haloed = '<text x="1" stroke-width="3" fill="#000" paint-order="stroke" stroke="#fff" stroke-linejoin="round">A</text>';
+    expect(withoutHalos(haloed)).toBe('<text x="1" fill="#000">A</text>');
+    const plain = '<text x="1" fill="#000" stroke="#000">B</text>';
+    expect(withoutHalos(plain)).toBe(plain);
+  });
+
   it("prints a drawing made by code in its light colours (LR4b)", async () => {
     const { pdf } = await worksheetPdf({ ...SHEET, items: [numeric("Look:\n\n```draw\nfraction-bars 3/4\nhundred-chart 5\nten-frame 14\n```")] });
     const used = await colours(pdf);
@@ -226,7 +233,7 @@ describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
     expect(split(sketch).questions).toContain("Orders API");
     expect(split(sketch).questions).not.toContain("row api db");
     expect(sketch.alts.some((a) => a.includes("Orders API to Ledger"))).toBe(true);
-    // A line's label is backed by a box, not stroked over in white: a PDF ignores paint-order, so a stroke would hide the letters.
+    // A line's label's halo is left out: a PDF ignores paint-order, so its white stroke would hide the letters.
     const labelled = await worksheetPdf({ ...SHEET, items: [numeric('Which way?\n\n```sketch\na = rect "A"\nb = rect "B"\nrow a b gap 60\na -> b "HTTPS"\n```')] });
     expect(split(await readPdf(labelled.pdf)).questions).toContain("HTTPS");
     expect(await textModes(labelled.pdf)).not.toContain(2);

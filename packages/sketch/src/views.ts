@@ -113,7 +113,11 @@ function hex(rgb: Vec3): string {
   );
 }
 
-/** A face's colour: the solid's colour lightened toward the paper, darker the more it is turned from the light. */
+/**
+ * A face's colour: the solid's colour lightened toward the paper, darker the more it is turned from the light. Worked
+ * out from the light palette in both themes: the app's dark mode swaps only the palette's own colours (styles.css), so a solid
+ * keeps its light shades on the dark surface, while its labels and a technical drawing's lines are swapped.
+ */
 function shade(base: string, paper: string, light: number): string {
   const b = rgbOf(base);
   const p = rgbOf(paper);

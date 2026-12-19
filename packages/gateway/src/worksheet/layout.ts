@@ -95,6 +95,18 @@ export function textsOf(svg: string): string[] {
   return Array.from(svg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g), (m) => m[1]!.replace(/<[^>]*>/g, ""));
 }
 
+/**
+ * An SVG with the halos round its labels left out: a halo is a paper-coloured stroke drawn under the letters by
+ * `paint-order`, which a PDF ignores, so there it would be drawn over them and hide them. Each stroke attribute of a
+ * text with `paint-order="stroke"` goes, in whatever order they are written.
+ */
+export function withoutHalos(svg: string): string {
+  return svg.replace(/<text\b[^>]*>/g, (tag) => {
+    if (!/\spaint-order="stroke"/.test(tag)) return tag;
+    return tag.replace(/\s(?:stroke(?:-[a-z]+)*|paint-order)="[^"]*"/g, "");
+  });
+}
+
 /** A font family that ends in the generic serif (not sans-serif). */
 const SERIF_FAMILY = /(^|,)\s*serif\s*$/i;
 
@@ -102,7 +114,7 @@ const SERIF_FAMILY = /(^|,)\s*serif\s*$/i;
 function drawSvg(page: Page, svg: string, x: number, y: number, width: number, height: number): void {
   // The size is the one given here, not the one written on it (a formula's is in units of its own font).
   // ("currentColor" is the ink; the SVG reader leaves out a stroke that is named so.)
-  const sized = svg.replace(/"currentColor"/g, `"${INK}"`).replace(/^<svg[^>]*>/, (tag) => tag.replace(/ (width|height)="[^"]*"/g, "").replace(/^<svg/, `<svg width="${width}" height="${height}"`));
+  const sized = withoutHalos(svg).replace(/"currentColor"/g, `"${INK}"`).replace(/^<svg[^>]*>/, (tag) => tag.replace(/ (width|height)="[^"]*"/g, "").replace(/^<svg/, `<svg width="${width}" height="${height}"`));
   // The letters a drawing may hold (a number on a chart, a word in a formula) are set in one font that has them.
   const letters = textsOf(svg).join("");
   const beyondLatin = Array.from(letters).find((c) => c.codePointAt(0)! > 0x2ff) ?? "0";
