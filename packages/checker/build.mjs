@@ -65,7 +65,6 @@ const SYMPY_LEFT_OUT = [
   "sympy/sandbox",
   "sympy/testing",
   "sympy/unify",
-  "sympy/vector",
   // Parsers for other notations; checks read math with sympy_parser only.
   "sympy/parsing/autolev",
   "sympy/parsing/c",

@@ -199,6 +199,9 @@ describe("verifier (Python + SymPy under wasmtime)", { timeout: 180_000 }, () =>
     const units = "from sympy.physics.units import convert_to, kilometer, hour, meter, second, atmosphere, pascal";
     const unitsTests = "assert convert_to(36*kilometer/hour, meter/second) == 10*meter/second\nassert convert_to(atmosphere, pascal) == 101325*pascal";
     expect(await v.call<Run>("om_run_code", [units, unitsTests])).toMatchObject({ passed: 2, total: 2 });
+    // sympy.vector, for multivariable calculus: the gradient of x²y.
+    const vector = "from sympy.vector import CoordSys3D, gradient\nR = CoordSys3D('R')\ng = gradient(R.x**2 * R.y)";
+    expect(await v.call<Run>("om_run_code", [vector, "assert g == 2*R.x*R.y*R.i + R.x**2*R.j"])).toMatchObject({ passed: 1, total: 1 });
     expect((await v.call<Run>("om_run_code", ["import sympy.physics.mechanics", "assert True"])).error).toMatch(/ModuleNotFoundError/);
     expect((await v.call<Run>("om_run_code", ["import asyncio", "assert True"])).error).toMatch(/ModuleNotFoundError/);
   });
