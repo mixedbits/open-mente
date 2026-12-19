@@ -3,19 +3,11 @@ import type { Server } from "node:http";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { friendlyModelError } from "./setup.ts";
-import { forgetCommandKeys, storeApiKey } from "../models/credentials.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
-
-/** When set, saving the config fails (a full disk): what was saved before must survive it. */
-const saving = vi.hoisted(() => ({ fails: false }));
-vi.mock("../config.ts", async (original) => {
-  const config = await original<typeof import("../config.ts")>();
-  return { ...config, saveConfig: (...args: Parameters<typeof config.saveConfig>) => (saving.fails ? Promise.reject(new Error("disk full")) : config.saveConfig(...args)) };
-});
 
 let home: string;
 let server: Server;
@@ -446,94 +438,5 @@ describe("local request guard", () => {
   it("requires JSON for state-changing requests", async () => {
     const res = await fetch(`${base}/api/setup/save`, { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" });
     expect(res.status).toBe(415);
-  });
-});
-
-describe("where a key comes from (D154)", () => {
-  afterEach(() => {
-    forgetCommandKeys();
-    saving.fails = false;
-    delete process.env.OM_TEST_ANTHROPIC_KEY;
-  });
-
-  /** A command that prints `text`, without it in its arguments (spelled backwards): this Node, so it needs nothing on PATH. */
-  const printing = (text: string) => [process.execPath, "-e", `process.stdout.write(${JSON.stringify([...text].reverse().join(""))}.split("").reverse().join(""))`];
-  const anthropic = async () => (await (await fetch(`${base}/api/setup/state`)).json()).providers.find((p: { id: string }) => p.id === "anthropic");
-
-  it("reads the key from a command, keeps the command in the config and no key on disk", async () => {
-    await storeApiKey("anthropic", "sk-old", home);
-    const keySource = { source: "command", command: printing("sk-from-command\n") };
-    const listed = await post("/api/setup/models", { provider: "anthropic", keySource });
-    expect(await listed.json()).toMatchObject({ models: [{ id: "claude-x" }], kept: true });
-    const saved = await post("/api/setup/save", { provider: "anthropic", keySource, model: "claude-x" });
-    expect(saved.status).toBe(200);
-    const config = await readFile(configPath(), "utf8");
-    expect(config).toContain('"source": "command"');
-    expect(config).not.toContain("sk-from-command");
-    // The key saved before is taken out of the file.
-    expect(await credentialsFile()).not.toContain("sk-old");
-    expect(await anthropic()).toMatchObject({ hasKey: true, keySource });
-  });
-
-  it("says a command failed, with its exit code and none of its output", async () => {
-    const command = [process.execPath, "-e", "process.stdout.write('sk-leaked'); process.stderr.write('sk-leaked'); process.exit(3)"];
-    const res = await post("/api/setup/models", { provider: "anthropic", keySource: { source: "command", command } });
-    expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body).toMatchObject({ error: "key_command" });
-    expect(body.message).toContain("exit 3");
-    expect(JSON.stringify(body)).not.toContain("sk-leaked");
-    expect(await readFile(configPath(), "utf8").catch(() => "")).toBe("");
-  });
-
-  it("reads the key from an environment variable, and says when it isn't set", async () => {
-    const keySource = { source: "env", id: "OM_TEST_ANTHROPIC_KEY" };
-    const unset = await post("/api/setup/models", { provider: "anthropic", keySource });
-    expect(unset.status).toBe(400);
-    expect((await unset.json()).message).toContain("OM_TEST_ANTHROPIC_KEY");
-    process.env.OM_TEST_ANTHROPIC_KEY = "sk-env";
-    expect((await post("/api/setup/models", { provider: "anthropic", keySource })).status).toBe(200);
-    expect((await post("/api/setup/save", { provider: "anthropic", keySource, model: "claude-x" })).status).toBe(200);
-    expect(await anthropic()).toMatchObject({ hasKey: true, keySource });
-    expect(await credentialsFile()).toBe("");
-  });
-
-  it("keeps the saved key when the config can't be saved", async () => {
-    await storeApiKey("anthropic", "sk-old", home);
-    saving.fails = true;
-    const keySource = { source: "command", command: printing("sk-cmd") };
-    expect((await post("/api/setup/save", { provider: "anthropic", keySource, model: "claude-x" })).status).toBe(500);
-    expect((await post("/api/setup/models", { provider: "anthropic", keySource })).status).toBe(500);
-    expect(await credentialsFile()).toContain("sk-old");
-  });
-
-  it("refuses a command with a NUL in it", async () => {
-    const res = await post("/api/setup/models", { provider: "anthropic", keySource: { source: "command", command: ["op", "read\u0000x"] } });
-    expect(res.status).toBe(400);
-  });
-
-  it("goes back to a saved key", async () => {
-    await post("/api/setup/save", { provider: "anthropic", keySource: { source: "command", command: printing("sk-cmd") }, model: "claude-x" });
-    await post("/api/setup/save", { provider: "anthropic", apiKey: "sk-typed", model: "claude-x" });
-    expect(await anthropic()).toMatchObject({ keySource: { source: "store" } });
-    expect(await credentialsFile()).toContain("sk-typed");
-  });
-
-  it("refuses a bad source: both a key and a source, an empty command, a bad variable name, an unknown source", async () => {
-    const bad = [
-      { apiKey: "sk-x", keySource: { source: "env", id: "A" } },
-      { keySource: { source: "command", command: [] } },
-      { keySource: { source: "command", command: [""] } },
-      { keySource: { source: "command", command: "op read x" } },
-      { keySource: { source: "env", id: "A B" } },
-      { keySource: { source: "env", id: "$(id)" } },
-      { keySource: { source: "store" } },
-      { keySource: { source: "shell", command: ["x"] } },
-    ];
-    for (const body of bad) {
-      expect((await post("/api/setup/models", { provider: "anthropic", ...body })).status, JSON.stringify(body)).toBe(400);
-      expect((await post("/api/setup/save", { provider: "anthropic", model: "claude-x", ...body })).status, JSON.stringify(body)).toBe(400);
-    }
-    expect(await readFile(configPath(), "utf8").catch(() => "")).toBe("");
   });
 });

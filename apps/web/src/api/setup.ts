@@ -1,8 +1,5 @@
 import { call, send } from "./http.ts";
 
-/** Where a provider's API key comes from (D154): saved by OpenMente, an environment variable, or a command's output. */
-export type KeySource = { source: "store" } | { source: "env"; id: string } | { source: "command"; command: string[] };
-
 export interface ProviderSummary {
   id: string;
   label: string;
@@ -17,8 +14,6 @@ export interface ProviderSummary {
   thinking?: boolean;
   baseUrl: string;
   hasKey: boolean;
-  /** Where its key comes from, as saved. Absent: nothing saved (a key may still come from its usual variable). */
-  keySource?: KeySource;
 }
 
 export interface SetupState {
@@ -45,8 +40,6 @@ export interface Detection {
 export interface Connection {
   provider: string;
   apiKey?: string;
-  /** The key from an environment variable or a command instead of `apiKey`. */
-  keySource?: Exclude<KeySource, { source: "store" }>;
   baseUrl?: string;
   /** Ollama's keep_alive; empty: none is sent. */
   keepAlive?: string;
