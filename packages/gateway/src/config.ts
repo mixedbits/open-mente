@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import JSON5 from "json5";
 import { z } from "zod";
-import { parseModelRef } from "./models/refs.ts";
+import { MAX_PROVIDER_ID, parseModelRef, PROVIDER_ID } from "./models/refs.ts";
 import { isKeepAlive } from "./models/providers.ts";
 import { TEMPLATE_PIECES_MAX, TemplatePieceSchema } from "./prompts/template.ts";
 
@@ -49,7 +49,7 @@ export const ConfigSchema = z.strictObject({
         .prefault({}),
       providers: z
         .record(
-          z.string().regex(/^[a-z0-9][a-z0-9_-]*$/),
+          z.string().max(MAX_PROVIDER_ID).regex(PROVIDER_ID),
           z.strictObject({
             label: z.string().optional(),
             api: z.string().optional(),
@@ -62,7 +62,7 @@ export const ConfigSchema = z.strictObject({
         .prefault({}),
     })
     .prefault({}),
-  auth: z.record(z.string(), z.strictObject({ apiKey: SecretRefSchema })).prefault({}),
+  auth: z.record(z.string().max(MAX_PROVIDER_ID).regex(PROVIDER_ID), z.strictObject({ apiKey: SecretRefSchema })).prefault({}),
   usage: z
     .strictObject({
       /** Price overrides in USD per million tokens, keyed by "provider/model". */

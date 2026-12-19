@@ -305,6 +305,8 @@ describe("setup API", () => {
 
   it("lists models, requiring a key for API providers", async () => {
     expect((await post("/api/setup/models", { provider: "anthropic" })).status).toBe(400);
+    // A provider id the desktop keychain wouldn't take (D153).
+    expect((await post("/api/setup/save", { provider: "a".repeat(65), apiKey: "sk-x", model: "m" })).status).toBe(400);
     const res = await post("/api/setup/models", { provider: "anthropic", apiKey: "sk-1" });
     expect((await res.json()).models).toEqual([{ id: "claude-x", label: "Claude X" }]);
     expect((await post("/api/setup/models", { provider: "lmstudio" })).status).toBe(502);

@@ -6,6 +6,7 @@ import { ConfigSchema } from "../config.ts";
 import { resolveApiKey, storeApiKey, useKeyStore } from "./credentials.ts";
 import { chooseKeyStore, FileKeyStore, HostKeyStore, KeyStoreError, moveKeysFromFile } from "./key-store.ts";
 import { resolveProvider } from "./providers.ts";
+import { isProviderId } from "./refs.ts";
 
 const TOKEN = "t".repeat(64);
 const PREFIX = "OPENMENTE_KEY ";
@@ -16,11 +17,13 @@ interface Request {
   op: "get" | "set";
   provider: string;
   key?: string;
+  fresh?: boolean;
 }
 
 /**
  * A stand-in for the desktop host: answers the gateway's requests from a map, as the host does from the system's
- * store. `failing` makes requests for a provider fail with that error code.
+ * store, and refuses a provider id the host's store won't take ("invalid"). `failing` makes requests for a provider
+ * fail with that error code.
  */
 function fakeHost(failing: Record<string, string> = {}) {
   const kept = new Map<string, string>();
@@ -31,6 +34,7 @@ function fakeHost(failing: Record<string, string> = {}) {
   }, TOKEN);
   function reply(request: Request) {
     const error = failing[request.provider];
+    if (!isProviderId(request.provider)) return { id: request.id, ok: false, error: "invalid" };
     if (request.token !== TOKEN || error) return { id: request.id, ok: false, error: error ?? "token" };
     if (request.op === "set") {
       kept.set(request.provider, request.key!);
@@ -88,6 +92,26 @@ describe("the host's key store", () => {
     expect((err as Error).message).not.toContain("sk-secret");
   });
 
+  it("fails a request the host refuses, so nothing waits on it", async () => {
+    const { store } = fakeHost();
+    await expect(store.get("Anthropic")).rejects.toMatchObject({ code: "invalid" });
+    await expect(store.set("a".repeat(65), "sk-x")).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("fails a request the host doesn't answer in time", async () => {
+    const store = new HostKeyStore(() => {}, TOKEN, 20);
+    await expect(store.get("anthropic")).rejects.toMatchObject({ code: "timeout" });
+    // A late answer changes nothing.
+    store.receive('{"id":1,"ok":true,"key":"sk-late"}');
+  });
+
+  it("asks for a fresh read only when told to", async () => {
+    const { store, sent } = fakeHost();
+    await store.get("anthropic");
+    await store.get("anthropic", { fresh: true });
+    expect(sent.map((line) => JSON.parse(line.slice(PREFIX.length)).fresh)).toEqual([undefined, true]);
+  });
+
   it("fails what is waiting, and what is asked after, once the host is gone", async () => {
     const store = new HostKeyStore(() => {}, TOKEN);
     const waiting = store.get("anthropic");
@@ -101,9 +125,29 @@ describe("moving the file's keys to the keychain", () => {
   it("stores and reads back every key, then overwrites and removes the file", async () => {
     await writeKeyFile({ anthropic: "sk-a", openai: "sk-o" });
     const { store, kept } = fakeHost();
-    expect(await moveKeysFromFile(home, store)).toBe(true);
+    expect(await moveKeysFromFile(home, store)).toBe("moved");
     expect(Object.fromEntries(kept)).toEqual({ anthropic: "sk-a", openai: "sk-o" });
     expect(await exists(keyFile())).toBe(false);
+  });
+
+  it("reads each key back fresh from the store, not from what the host read before", async () => {
+    await writeKeyFile({ anthropic: "sk-a" });
+    const { store, sent } = fakeHost();
+    await moveKeysFromFile(home, store);
+    expect(sent.map((line) => JSON.parse(line.slice(PREFIX.length)))).toMatchObject([{ op: "set" }, { op: "get", fresh: true }]);
+  });
+
+  it("moves what the keychain takes and leaves a key with a provider id it won't take in the file, said so", async () => {
+    await writeKeyFile({ anthropic: "sk-a", Anthropic: "sk-typo", ["a".repeat(65)]: "sk-long" });
+    const host = fakeHost();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const store = await chooseKeyStore("keychain", home, () => host.store);
+    vi.restoreAllMocks();
+    expect(Object.fromEntries(host.kept)).toEqual({ anthropic: "sk-a" });
+    expect(JSON.parse(await readFile(keyFile(), "utf8")).apiKeys).toEqual({ Anthropic: "sk-typo", ["a".repeat(65)]: "sk-long" });
+    expect((await stat(keyFile())).mode & 0o777).toBe(0o600);
+    expect(store.instead).toBe(true);
+    expect(await store.get("anthropic")).toBe("sk-a");
   });
 
   it("leaves the file as it was when a key can't be stored, and the gateway keeps using it", async () => {
@@ -125,14 +169,14 @@ describe("moving the file's keys to the keychain", () => {
     const { store } = fakeHost();
     const changing = { get: async () => "sk-else", set: (p: string, k: string) => store.set(p, k) };
     vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await moveKeysFromFile(home, changing)).toBe(false);
+    expect(await moveKeysFromFile(home, changing)).toBe("failed");
     vi.restoreAllMocks();
     expect(await exists(keyFile())).toBe(true);
   });
 
   it("has nothing to do without a file", async () => {
     const { store, sent } = fakeHost();
-    expect(await moveKeysFromFile(home, store)).toBe(true);
+    expect(await moveKeysFromFile(home, store)).toBe("moved");
     expect(sent).toEqual([]);
   });
 });

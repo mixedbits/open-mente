@@ -7,7 +7,7 @@ import { KeyStoreError } from "../models/key-store.ts";
 import { detectExistingAccess } from "../models/detect.ts";
 import { DiscoveryError, listModels } from "../models/discovery.ts";
 import { BUILT_IN_PROVIDERS, isKeepAlive, resolveProvider, type ProviderInfo } from "../models/providers.ts";
-import { parseModelRef } from "../models/refs.ts";
+import { MAX_PROVIDER_ID, parseModelRef, PROVIDER_ID } from "../models/refs.ts";
 import { streamText, type Streamer } from "../models/runtime.ts";
 import { withUsage } from "../usage/scope.ts";
 import { readJsonBody, sendJson, HttpError } from "./http.ts";
@@ -23,7 +23,7 @@ export interface SetupDeps {
 }
 
 const ConnectionSchema = z.strictObject({
-  provider: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/),
+  provider: z.string().max(MAX_PROVIDER_ID).regex(PROVIDER_ID),
   apiKey: z.string().trim().min(1).max(500).optional(),
   baseUrl: z.url({ protocol: /^https?$/ }).optional(),
   /** Ollama's keep_alive; empty: none is sent (Ollama's own setting). */

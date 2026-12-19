@@ -29,6 +29,16 @@ describe("parseModelRef", () => {
       expect(parseModelRef(bad)).toBeNull();
     }
   });
+  it("takes a provider id the desktop keychain takes: at most 64 characters", () => {
+    expect(parseModelRef(`${"a".repeat(64)}/m`)).not.toBeNull();
+    expect(parseModelRef(`${"a".repeat(65)}/m`)).toBeNull();
+    const apiKey = { source: "store" };
+    expect(ConfigSchema.safeParse({ auth: { ["a".repeat(64)]: { apiKey } } }).success).toBe(true);
+    for (const id of ["a".repeat(65), "Anthropic", "a/b"]) {
+      expect(ConfigSchema.safeParse({ auth: { [id]: { apiKey } } }).success).toBe(false);
+      expect(ConfigSchema.safeParse({ models: { providers: { [id]: {} } } }).success).toBe(false);
+    }
+  });
 });
 
 describe("config", () => {

@@ -212,8 +212,8 @@ fn spawn_gateway(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                             if let Some(window) = app.get_webview_window("main") {
                                 let _ = window.navigate(url);
                             }
-                        } else if let Some(request) = keys::parse_key_request(line, &token) {
-                            answer_key_request(&app, request);
+                        } else if let Some(parsed) = keys::parse_key_request(line, &token) {
+                            answer_key_request(&app, parsed);
                         } else if let Some(n) = parse_notify_line(line) {
                             if let Err(err) = app.notification().builder().title(&n.title).body(&n.body).show() {
                                 eprintln!("[desktop] could not show a notification: {err}");
@@ -260,11 +260,14 @@ fn where_keys_are_kept() -> &'static str {
 
 /// Answers the gateway's request for a key on its stdin, off the event loop: the store may wait for the person (a
 /// Keychain prompt).
-fn answer_key_request(app: &AppHandle, request: keys::KeyRequest) {
+fn answer_key_request(app: &AppHandle, parsed: keys::Parsed) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<GatewayState>();
-        let reply = keys::answer(request, &state.keys);
+        let reply = match parsed {
+            keys::Parsed::Valid(request) => keys::answer(request, &state.keys),
+            keys::Parsed::Invalid { id } => keys::invalid(id),
+        };
         let mut child = state.child.lock().unwrap();
         if let Some(child) = child.as_mut() {
             if let Err(err) = child.write(reply.to_line().as_bytes()) {
