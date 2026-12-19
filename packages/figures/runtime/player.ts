@@ -10,8 +10,11 @@
  * written into a style, and a caption is set as text.
  *
  * A 3D figure cannot be turned by sliding what is drawn: it is drawn again from the new side. The result of
- * `renderFigure` carries a function for that (`frame`), which is the engine; given only the SVG as text, a 3D
+ * `renderFigure` carries a function for that (`frame`), which is the engine; given a result without it, a 3D
  * figure still plays what its steps show, hide and dim, and stays seen from where it was drawn.
+ *
+ * What is mounted is a result of the engine, never text from anywhere else: the SVG is read as XML and has to be
+ * made of exactly the elements and attributes the engine writes (`WRITTEN` below). Anything else is refused whole.
  */
 
 export interface MountOptions {
@@ -81,11 +84,22 @@ const EASE = {
 const HOLD = { base: 1100, perLetter: 35, most: 4500 };
 const MOST_STEPS = 40;
 const MOST_ACTIONS = 4000;
+/** The most entries of what is hidden before the first step, and of one POSE action (its poses, five numbers each). */
+const MOST_INIT = 4000;
+const MOST_POSE = 7 + 5 * 64;
+/** The longest any one motion lasts or waits to start, and the longest a step lasts, in milliseconds. */
+const MOST_MOTION = 20_000;
+const MOST_STEP = 60_000;
 const COLOUR = /^#[0-9a-f]{3,8}$/i;
 const SVG_SPACE = "http://www.w3.org/2000/svg";
 
 function num(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/** A time from a timeline, in milliseconds: never negative, never longer than the engine makes one. */
+function time(value: unknown, most: number = MOST_MOTION): number {
+  return Math.max(0, Math.min(most, num(value)));
 }
 
 function listOf(value: unknown): unknown[] {
@@ -111,26 +125,82 @@ function readSteps(timeline: unknown): Step[] {
     const actions = listOf(step.a).slice(0, MOST_ACTIONS).filter(Array.isArray) as Action[];
     // Only a string is a caption: turning anything else into one could run code of the timeline's own.
     const caption = typeof step.c === "string" ? step.c.slice(0, 400) : "";
-    return { c: caption, d: num(step.d), a: actions };
+    return { c: caption, d: time(step.d, MOST_STEP), a: actions };
   });
 }
 
-/**
- * The SVG text as an element, or nothing if it is not an SVG or carries a script or an event handler. It is read
- * as XML, which is what the engine writes: markup only a forgiving HTML reader would accept is refused whole, so
- * nothing is ever guessed at. A document made by a parser runs no script, whatever is in it.
- */
-function parseSvg(text: string): SVGSVGElement | undefined {
-  const parsed = new DOMParser().parseFromString(text, "image/svg+xml");
-  const root = parsed.documentElement;
-  if (root.localName !== "svg" || root.namespaceURI !== SVG_SPACE) return undefined;
-  if (parsed.getElementsByTagName("parsererror").length > 0) return undefined;
-  for (const element of [root, ...root.querySelectorAll("*")]) {
-    if (element.localName === "script" || element.localName === "foreignObject") return undefined;
-    for (const attribute of element.attributes) {
-      if (attribute.name.toLowerCase().startsWith("on")) return undefined;
+/** Every element the engine writes, with every attribute it writes on it. Nothing else is ever mounted. */
+const WRITTEN: Readonly<Record<string, readonly string[]>> = {
+  circle: "cx cy fill fill-opacity opacity r stroke stroke-width".split(" "),
+  clipPath: "clip-path id".split(" "),
+  defs: [],
+  ellipse: "cx cy fill opacity rx ry transform".split(" "),
+  feDropShadow: "dx dy flood-color flood-opacity stdDeviation".split(" "),
+  feGaussianBlur: ["stdDeviation"],
+  filter: "filterUnits height id width x y".split(" "),
+  g: "clip-path data-k display fill filter id mask opacity stroke stroke-linecap stroke-linejoin stroke-width transform".split(" "),
+  linearGradient: "gradientUnits id x1 x2 y1 y2".split(" "),
+  mask: "height id maskUnits width x y".split(" "),
+  path: "clip-path clip-rule d data-k fill fill-opacity fill-rule id opacity paint-order pathLength stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-opacity stroke-width transform".split(" "),
+  pattern: "height id patternUnits width".split(" "),
+  radialGradient: "cx cy fx fy gradientUnits id r".split(" "),
+  rect: "fill height mask opacity rx width x y".split(" "),
+  stop: "offset stop-color".split(" "),
+  svg: "aria-label data-timeline font-family height role style viewBox width x y".split(" "),
+  text: "fill font-size font-style font-weight letter-spacing paint-order stroke stroke-linejoin stroke-opacity stroke-width text-anchor x y".split(" "),
+  use: "fill href stroke stroke-linejoin stroke-opacity stroke-width transform".split(" "),
+};
+/** The one style the engine writes, on the figure itself. */
+const FIGURE_STYLE = "font-variant-numeric:tabular-nums;max-width:100%;height:auto";
+/** A reference to something in the same figure: all a `href` or a `url(…)` may be. */
+const OWN_REFERENCE = /^#[A-Za-z0-9_-]+$/;
+const OWN_URL = /^url\(#[A-Za-z0-9_-]+\)$/;
+const XMLNS_SPACE = "http://www.w3.org/2000/xmlns/";
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
+
+/** Whether an attribute is one the engine writes on this element, with a value that points nowhere but the figure. */
+function attributeIsWritten(attribute: Attr, allowed: readonly string[], isRoot: boolean): boolean {
+  // The namespace the document declares, on the figure itself and nowhere else.
+  if (attribute.namespaceURI === XMLNS_SPACE) return isRoot && attribute.name === "xmlns" && attribute.value === SVG_SPACE;
+  if (attribute.namespaceURI !== null || !allowed.includes(attribute.name)) return false;
+  const value = attribute.value;
+  if (attribute.name === "href") return OWN_REFERENCE.test(value);
+  if (attribute.name === "style") return isRoot && value === FIGURE_STYLE;
+  if (attribute.name === "data-timeline") return isRoot;
+  if (/url\(|[a-z]+:/i.test(value) && attribute.name !== "aria-label" && attribute.name !== "font-family") return OWN_URL.test(value);
+  return true;
+}
+
+/** Whether everything under `element` is what the engine writes: its elements, its attributes, and text in `text`. */
+function isWritten(element: Element, isRoot: boolean): boolean {
+  const allowed = WRITTEN[element.localName];
+  if (allowed === undefined || !Object.hasOwn(WRITTEN, element.localName) || element.namespaceURI !== SVG_SPACE || element.prefix !== null) return false;
+  for (const attribute of element.attributes) if (!attributeIsWritten(attribute, allowed, isRoot)) return false;
+  for (const child of element.childNodes) {
+    if (child.nodeType === ELEMENT_NODE) {
+      if (!isWritten(child as Element, false)) return false;
+    } else if (child.nodeType !== TEXT_NODE || (element.localName !== "text" && (child.nodeValue ?? "").trim() !== "")) {
+      // A comment, a processing instruction, a CDATA section, or text where the engine writes none.
+      return false;
     }
   }
+  return true;
+}
+
+/**
+ * The SVG text as an element, or nothing unless it is exactly the kind of SVG the engine writes. It is read as
+ * XML: markup only a forgiving HTML reader would accept is refused, as is a document type, a processing
+ * instruction, an element of any other namespace, an element or an attribute the engine never writes, a style
+ * sheet, and a reference to anything outside the figure. Nothing is ever taken out to make the rest pass.
+ */
+function parseSvg(text: string): SVGSVGElement | undefined {
+  if (text.includes("<!") || text.includes("<?")) return undefined;
+  const parsed = new DOMParser().parseFromString(text, "image/svg+xml");
+  const root = parsed.documentElement;
+  if (parsed.doctype !== null || parsed.childNodes.length !== 1) return undefined;
+  if (root.localName !== "svg" || parsed.getElementsByTagName("parsererror").length > 0) return undefined;
+  if (!isWritten(root, true)) return undefined;
   return document.importNode(root, true) as unknown as SVGSVGElement;
 }
 
@@ -149,9 +219,10 @@ function eased(part: number): number {
   return p * p * (3 - 2 * p);
 }
 
-export function mount(element: Element, result: string | Mountable, options: MountOptions = {}): Player | undefined {
-  const figure: Mountable = typeof result === "string" ? { svg: result } : result;
-  const svg = parseSvg(String(figure.svg));
+export function mount(element: Element, figure: Mountable, options: MountOptions = {}): Player | undefined {
+  // A result of the engine, as an object: text is never taken for one.
+  if (typeof figure !== "object" || figure === null || typeof figure.svg !== "string") return undefined;
+  const svg = parseSvg(figure.svg);
   if (svg === undefined) return undefined;
   const frame = typeof figure.frame === "function" ? figure.frame : undefined;
   // Where a 3D figure is first seen from; without it, or without the engine to draw it again, nothing turns.
@@ -166,7 +237,7 @@ export function mount(element: Element, result: string | Mountable, options: Mou
   }
   svg.removeAttribute("data-timeline");
   const steps = readSteps(timeline);
-  const init = listOf((timeline as { init?: unknown } | null)?.init).filter(Array.isArray) as unknown[][];
+  const init = listOf((timeline as { init?: unknown } | null)?.init).slice(0, MOST_INIT).filter(Array.isArray) as unknown[][];
   const ink = ((timeline as { ink?: unknown } | null)?.ink ?? {}) as Record<string, unknown>;
   const colour = (name: string, fallback: string): string => (typeof ink[name] === "string" && COLOUR.test(ink[name]) ? ink[name] : fallback);
 
@@ -209,6 +280,7 @@ export function mount(element: Element, result: string | Mountable, options: Mou
   let waiting = 0;
   // Without motion, or when asked not to play, nothing starts by itself.
   let started = !auto;
+  let mounted = false;
 
   const wrap = document.createElement("div");
   wrap.tabIndex = 0;
@@ -234,13 +306,25 @@ export function mount(element: Element, result: string | Mountable, options: Mou
    * answers with is read as strictly as the first SVG was, and everything in it stands as the steps so far left it.
    */
   const redraw = (played: number = current + 1, holding: boolean = false): void => {
-    if (frame === undefined) return;
+    if (frame === undefined || gone()) return;
     const fresh = parseSvg(String(frame(played, home ? seen[0]! : NaN, home ? seen[1]! : NaN, holding)));
     if (fresh === undefined) return;
     for (const name of ["width", "height", "viewBox"]) svg.setAttribute(name, fresh.getAttribute(name) ?? "");
     svg.replaceChildren(...fresh.childNodes);
     adopt();
     for (const key of marked.keys()) paint(key);
+  };
+  /**
+   * Whether the figure has been taken out of the page without `destroy` being called. Everything that would go on
+   * by itself stops then: nothing is drawn, timed or asked for a frame for a figure nobody can see.
+   */
+  const gone = (): boolean => {
+    if (!mounted || wrap.isConnected) return false;
+    mounted = false;
+    stop();
+    cancelAnimationFrame(waiting);
+    watcher.disconnect();
+    return true;
   };
   const stop = (): void => {
     clearTimeout(timer);
@@ -262,10 +346,11 @@ export function mount(element: Element, result: string | Mountable, options: Mou
     const round = ((to[0]! - from[0]! + 540) % 360) - 180;
     const began = performance.now();
     const tick = (now: number): void => {
+      if (gone()) return;
       let played = current + 1;
       let busy = false;
       for (const action of actions) {
-        const part = (now - began - num(action[2])) / Math.max(1, num(action[3]));
+        const part = (now - began - time(action[2])) / Math.max(1, time(action[3]));
         if (part < 1) busy = true;
         if (action[0] === SCENE) played = current + eased(part);
         else seen = [from[0]! + round * eased(part), from[1]! + (to[1]! - from[1]!) * eased(part)];
@@ -298,10 +383,10 @@ export function mount(element: Element, result: string | Mountable, options: Mou
     options.onStep?.(current + 1, steps[current]?.c ?? "");
   };
   const animate = (key: unknown, frames: Keyframe[], action: Action, easing: string, more: KeyframeAnimationOptions = {}): void => {
-    const duration = num(action[3]);
+    const duration = time(action[3]);
     if (still || duration <= 0) return;
     for (const one of marked.get(String(key)) ?? []) {
-      running.push(one.animate(frames, { duration, delay: num(action[2]), easing, fill: "backwards", ...more }));
+      running.push(one.animate(frames, { duration, delay: time(action[2]), easing, fill: "backwards", ...more }));
     }
   };
   /** Sets where an action leaves things and, when `moving`, plays how they get there. */
@@ -314,7 +399,7 @@ export function mount(element: Element, result: string | Mountable, options: Mou
       state.o = to;
       paint(key);
     }
-    if (action[0] === POSE && action.length >= 12) {
+    if (action[0] === POSE && action.length >= 12 && action.length <= MOST_POSE) {
       const state = stateOf(key);
       const frames: Keyframe[] = [];
       if (!action[4]) frames.push({ transform: state.t || restOf(action) });
@@ -352,13 +437,14 @@ export function mount(element: Element, result: string | Mountable, options: Mou
   };
   const queue = (): void => {
     clearTimeout(timer);
+    if (gone()) return;
     const step = steps[current];
     if (!auto || !onScreen || step === undefined || current >= steps.length - 1) return;
     const hold = Math.min(HOLD.most, HOLD.base + step.c.length * HOLD.perLetter);
     timer = window.setTimeout(() => player.next(), step.d + hold);
   };
   const play = (): void => {
-    if (current >= steps.length - 1) return;
+    if (gone() || current >= steps.length - 1) return;
     // Whatever was still moving is where it was going: the styles already say so.
     stop();
     current += 1;
@@ -390,6 +476,7 @@ export function mount(element: Element, result: string | Mountable, options: Mou
     go: (step) => leave(() => go(step)),
     turnTo: (azimuth, elevation) => turn(azimuth, elevation, false),
     destroy: () => {
+      mounted = false;
       stop();
       cancelAnimationFrame(waiting);
       watcher.disconnect();
@@ -451,6 +538,7 @@ export function mount(element: Element, result: string | Mountable, options: Mou
   });
 
   element.replaceChildren(wrap);
+  mounted = true;
   // Without motion the figure opens on its first step, there to be stepped through by hand.
   go(still ? 1 : 0);
   watcher.observe(wrap);

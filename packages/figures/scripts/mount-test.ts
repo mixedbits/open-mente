@@ -3,7 +3,7 @@
  * API and a pointer, none of which the unit tests have. Exits with 1 when a check fails. Not part of the package:
  * it needs the Chromium that Playwright installed (found under the real HOME) and the repository's bundler.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { renderFigure } from "../src/index.ts";
 import { mountScript, runtimeScript } from "./motion-runtime.ts";
@@ -165,7 +165,7 @@ const TESTS: Test[] = [
     name: "the buttons: Back, Next and Replay",
     run: async (browser, scripts) => {
       const page = await open(browser, scripts.player);
-      await mountIn(page, request.svg);
+      await mountIn(page, { svg: request.svg });
       const button = (label: string) => page.locator("#host button", { hasText: label });
       check(await button("Back").isDisabled(), "Back is disabled before the first step");
       await button("Next").click();
@@ -183,7 +183,7 @@ const TESTS: Test[] = [
     name: "the keyboard: arrows step, Home replays",
     run: async (browser, scripts) => {
       const page = await open(browser, scripts.player);
-      await mountIn(page, request.svg);
+      await mountIn(page, { svg: request.svg });
       await page.locator("#host > div").focus();
       await page.keyboard.press("ArrowRight");
       await page.keyboard.press("ArrowRight");
@@ -211,7 +211,7 @@ const TESTS: Test[] = [
     name: "reduced motion: opens on the first step, steps by hand, animates nothing",
     run: async (browser, scripts) => {
       const page = await open(browser, scripts.player, true);
-      await mountIn(page, request.svg, {});
+      await mountIn(page, { svg: request.svg }, {});
       same(await stepOf(page), 1, "opens on the first step");
       await page.waitForTimeout(1300);
       same(await stepOf(page), 1, "does not play by itself");
@@ -243,11 +243,139 @@ const TESTS: Test[] = [
         await page.evaluate(() => {
           document.getElementById("host")!.innerHTML = "<i>kept</i>";
         });
-        check(!(await mountIn(page, text)), `hostile SVG ${index} is refused`);
+        check(!(await mountIn(page, { svg: text })), `hostile SVG ${index} is refused`);
+        check(!(await mountIn(page, text)), `hostile SVG ${index} is refused as text too`);
         same(await page.evaluate(() => document.getElementById("host")!.innerHTML), "<i>kept</i>", `hostile SVG ${index} leaves the element alone`);
       }
       await page.waitForTimeout(50);
       check((await page.evaluate(() => window.pwned)) === undefined, "nothing in a refused SVG ran");
+    },
+  },
+  {
+    name: "mounts nothing but what the engine writes: no other element, attribute, namespace or reference",
+    run: async (browser, scripts) => {
+      const page = await open(browser, scripts.player);
+      await page.evaluate(() => {
+        const app = document.createElement("div");
+        app.id = "app";
+        app.textContent = "the app";
+        document.body.prepend(app);
+      });
+      const S = 'xmlns="http://www.w3.org/2000/svg"';
+      const H = 'xmlns:h="http://www.w3.org/1999/xhtml"';
+      const box = '<rect width="100" height="50" fill="red"/>';
+      const hostile: Record<string, string> = {
+        "a meta refresh": `<svg ${S} ${H} width="100" height="50"><h:meta http-equiv="refresh" content="0;url=https://evil.example/refresh"/></svg>`,
+        "an iframe": `<svg ${S} ${H} width="100" height="50"><h:iframe src="https://evil.example/frame"/></svg>`,
+        "an iframe with srcdoc": `<svg ${S} ${H} width="100" height="50"><h:iframe srcdoc="&lt;script&gt;parent.pwned=1&lt;/script&gt;"/></svg>`,
+        "a style that hides the app": `<svg ${S} width="100" height="50"><style>#app{display:none}</style></svg>`,
+        "a style that imports": `<svg ${S} width="100" height="50"><style>@import url(https://evil.example/s.css);</style></svg>`,
+        "a form that takes a name of document": `<svg ${S} ${H} width="100" height="50"><h:img name="createElement"/><h:form name="querySelector"/></svg>`,
+        "a link out": `<svg ${S} width="100" height="50"><a href="https://evil.example/nav">${box}</a></svg>`,
+        "a javascript: link": `<svg ${S} width="100" height="50"><a href="javascript:window.pwned=1">${box}</a></svg>`,
+        "a set that writes a link": `<svg ${S} width="100" height="50"><a href="#"><set attributeName="href" to="javascript:window.pwned=1"/>${box}</a></svg>`,
+        "an image from elsewhere": `<svg ${S} width="100" height="50"><image href="https://evil.example/img.png" width="10" height="10"/></svg>`,
+        "a use of another document": `<svg ${S} width="100" height="50"><use href="https://evil.example/u.svg#a"/></svg>`,
+        "a fill from elsewhere": `<svg ${S} width="100" height="50"><rect width="9" height="9" fill="url(https://evil.example/p.svg#a)"/></svg>`,
+        "a base": `<svg ${S} ${H} width="100" height="50"><h:base href="https://evil.example/base/"/></svg>`,
+        "an object": `<svg ${S} ${H} width="100" height="50"><h:object data="https://evil.example/obj"/></svg>`,
+        "a script of another namespace": `<svg ${S} ${H} width="100" height="50"><h:script>window.pwned=1</h:script></svg>`,
+        "an animate": `<svg ${S} width="100" height="50"><rect width="9" height="9"><animate attributeName="x" to="9"/></rect></svg>`,
+        "a class": `<svg ${S} width="100" height="50"><rect class="app" width="9" height="9"/></svg>`,
+        "a style on a shape": `<svg ${S} width="100" height="50"><rect style="position:fixed;inset:0" width="9" height="9"/></svg>`,
+        "another style on the figure": `<svg ${S} width="100" height="50" style="position:fixed;inset:0"/>`,
+        "an xlink reference": `<svg ${S} xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="50"><use xlink:href="#a"/></svg>`,
+        "a document type with entities": `<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">]><svg ${S} width="100" height="50"><text>&b;</text></svg>`,
+        "a processing instruction": `<?xml-stylesheet href="https://evil.example/x.css"?><svg ${S} width="100" height="50"/>`,
+        "a comment": `<svg ${S} width="100" height="50"><!-- x --></svg>`,
+        "a CDATA section": `<svg ${S} width="100" height="50"><text><![CDATA[x]]></text></svg>`,
+        "text outside text": `<svg ${S} width="100" height="50">loose</svg>`,
+        "an element of no namespace": `<svg ${S} width="100" height="50"><rect xmlns="" width="9" height="9"/></svg>`,
+        "a figure of another namespace": '<svg width="100" height="50"/>',
+      };
+      const requests: string[] = [];
+      page.on("request", (made) => {
+        if (!made.url().startsWith("data:") && !made.url().startsWith("about:")) requests.push(made.url());
+      });
+      const before = page.url();
+      for (const [name, svg] of Object.entries(hostile)) {
+        await page.evaluate(() => {
+          document.getElementById("host")!.innerHTML = "<i>kept</i>";
+        });
+        check(!(await mountIn(page, { svg })), `${name}: refused as a result`);
+        check(!(await mountIn(page, svg)), `${name}: refused as text`);
+        same(await page.evaluate(() => document.getElementById("host")!.innerHTML), "<i>kept</i>", `${name}: the element is left alone`);
+      }
+      await page.waitForTimeout(300);
+      const state = await page.evaluate(() => ({
+        pwned: window.pwned,
+        shown: getComputedStyle(document.getElementById("app")!).display,
+        create: typeof document.createElement,
+        query: typeof document.querySelector,
+      }));
+      same(state, { pwned: undefined, shown: "block", create: "function", query: "function" }, "the page is as it was");
+      same(page.url(), before, "the page went nowhere");
+      same(requests, [], "nothing was asked of the network");
+    },
+  },
+  {
+    name: "mounts every figure the engine writes: each example, in both themes, as panels, at a step and turned",
+    run: async (browser, scripts) => {
+      const page = await open(browser, scripts.player);
+      let mounted = 0;
+      for (const folder of ["", "motion/", "live/", "live3d/"]) {
+        for (const name of readdirSync(EXAMPLES + folder).sort()) {
+          if (!name.endsWith(".json") && !name.endsWith(".txt")) continue;
+          for (const options of [{}, { theme: "dark" as const, maxWidth: 380 }, { stepsAsPanels: true }, { step: 1 }]) {
+            const result = renderFigure(example(folder + name), { maxWidth: WIDTH, ...options });
+            if (!result.ok) throw new Error(`${folder}${name} was refused`);
+            const svgs = [result.svg];
+            if (result.frame !== undefined) svgs.push(result.frame(0.5, 40, 30, true), result.frame(1, 200, -20, false));
+            for (const svg of svgs) {
+              check(await mountIn(page, { svg }, { autoplay: false }), `${folder}${name} ${JSON.stringify(options)} mounts`);
+              mounted += 1;
+            }
+          }
+        }
+      }
+      check(mounted > 400, `${mounted} figures were mounted`);
+    },
+  },
+  {
+    name: "a figure taken out of the page stops by itself, and a tampered timeline is held to the engine's own sizes",
+    run: async (browser, scripts) => {
+      const page = await open(browser, scripts.mount);
+      check(await mountIn(page, ramp, { maxWidth: WIDTH }), "a 3D figure with steps mounts and plays");
+      await page.waitForTimeout(200);
+      // Taken out by the page itself, with no call to destroy.
+      await page.evaluate(() => {
+        (window as unknown as { frames: number }).frames = 0;
+        const real = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (callback) => {
+          (window as unknown as { frames: number }).frames += 1;
+          return real(callback);
+        };
+        document.getElementById("host")!.replaceChildren();
+      });
+      await page.waitForTimeout(600);
+      const soon = await page.evaluate(() => (window as unknown as { frames: number }).frames);
+      await page.waitForTimeout(1200);
+      const later = await page.evaluate(() => (window as unknown as { frames: number }).frames);
+      check(soon <= 2, `at most a frame or two is asked for after it is gone (${soon})`);
+      same(later, soon, "and none after that");
+
+      const long = Array.from({ length: 5000 }, () => 1);
+      const tampered = {
+        init: Array.from({ length: 100_000 }, (_, k) => [`n${k}`, 0]),
+        steps: [{ c: "x", d: 1e12, a: [[1, "n0", 1e12, 1e12, 0, 0, 0, ...long], [0, "n1", 9e15, 9e15, 0.5]] }],
+      };
+      const started = Date.now();
+      check(await mountIn(page, { svg: request.svg, timeline: tampered }, { autoplay: false }), "a figure with a tampered timeline mounts");
+      await page.evaluate(() => window.player!.next());
+      check(Date.now() - started < 1500, "and is not slowed by it");
+      const longest = await page.evaluate(() => Math.max(0, ...document.getAnimations().map((one) => Number(one.effect?.getComputedTiming().endTime ?? 0))));
+      check(longest <= 40_000, `no motion outlasts the engine's longest (${longest} ms)`);
+      same(await page.evaluate(() => document.querySelector<SVGElement>('#host [data-k="n0"]')?.style.transform ?? ""), "", "a POSE longer than the engine makes is not played");
     },
   },
   {
@@ -381,10 +509,10 @@ const TESTS: Test[] = [
     },
   },
   {
-    name: "a 3D figure given only as SVG text plays what it shows and hides, and is not turned",
+    name: "a 3D figure given only as its SVG plays what it shows and hides, and is not turned",
     run: async (browser, scripts) => {
       const page = await open(browser, scripts.player);
-      check(await mountIn(page, drawn(ramp).svg), "the SVG mounts");
+      check(await mountIn(page, { svg: drawn(ramp).svg }), "the SVG mounts");
       const first = await pictureOf(page);
       await drag(page, 120, 30);
       same(await pictureOf(page), first, "without the engine a drag does nothing");
@@ -495,13 +623,13 @@ const TESTS: Test[] = [
     },
   },
   {
-    name: "mount takes a result, SVG text or a spec, and answers nothing for a spec that is refused",
+    name: "mount takes a result or a spec, never SVG as text, and answers nothing for a spec that is refused",
     run: async (browser, scripts) => {
       const page = await open(browser, scripts.mount);
       check(await mountIn(page, example("motion/2-traffic-light.json")), "a spec as text");
       check(await mountIn(page, JSON.parse(example("motion/4-line-chart.json"))), "a spec as a value");
       check((await page.evaluate(() => window.player!.steps)) > 0, "its steps are there");
-      check(await mountIn(page, request.svg), "SVG text");
+      check(!(await mountIn(page, request.svg)), "SVG as text is not mounted: text is always a spec");
       check(await mountIn(page, { svg: request.svg, timeline: request.timeline }), "a result");
       check(await mountIn(page, example("chart-bar.json")), "a figure without steps");
       same(await page.evaluate(() => document.querySelectorAll("#host button").length), 0, "which has no controls");
