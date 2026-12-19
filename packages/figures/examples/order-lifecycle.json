@@ -1,0 +1,30 @@
+{
+  "type": "state",
+  "title": "Order lifecycle",
+  "nodes": [
+    { "id": "cart", "label": "Cart" },
+    { "id": "pending", "label": "Pending payment" },
+    { "id": "paid", "label": "Paid" },
+    { "id": "packed", "label": "Packed" },
+    { "id": "shipped", "label": "Shipped" },
+    { "id": "delivered", "label": "Delivered" },
+    { "id": "cancelled", "label": "Cancelled" },
+    { "id": "refunded", "label": "Refunded" }
+  ],
+  "edges": [
+    { "from": "*", "to": "cart" },
+    { "from": "cart", "to": "cart", "label": "add item" },
+    { "from": "cart", "to": "pending", "label": "checkout" },
+    { "from": "pending", "to": "paid", "label": "payment ok" },
+    { "from": "pending", "to": "cart", "label": "card declined" },
+    { "from": "pending", "to": "cancelled", "label": "timeout" },
+    { "from": "paid", "to": "packed", "label": "pick" },
+    { "from": "packed", "to": "shipped", "label": "dispatch" },
+    { "from": "shipped", "to": "delivered", "label": "signed for" },
+    { "from": "paid", "to": "refunded", "label": "cancel" },
+    { "from": "delivered", "to": "refunded", "label": "return" },
+    { "from": "delivered", "to": "*" },
+    { "from": "cancelled", "to": "*" },
+    { "from": "refunded", "to": "*" }
+  ]
+}

@@ -15,6 +15,8 @@ export interface TextStyle {
   anchor?: "start" | "middle" | "end";
   /** Extra room between letters, in ems (captions in capitals). */
   tracking?: number;
+  /** A colour to outline the letters with, so a line behind them stops short. */
+  halo?: string;
 }
 
 /** One line of text with its middle at `y`. Text is set from its baseline, which sits about a third of its size lower. */
@@ -22,8 +24,10 @@ export function textAt(x: number, y: number, text: string, style: TextStyle): st
   const weight = style.weight === undefined || style.weight === 400 ? "" : ` font-weight="${style.weight}"`;
   const anchor = style.anchor === undefined || style.anchor === "start" ? "" : ` text-anchor="${style.anchor}"`;
   const tracking = style.tracking === undefined ? "" : ` letter-spacing="${n(style.tracking * style.size)}"`;
+  let halo = "";
+  if (style.halo !== undefined) halo = ` stroke="${style.halo}" stroke-width="5" stroke-linejoin="round" paint-order="stroke"`;
   const baseline = y + style.size * 0.35;
-  return `<text x="${n(x)}" y="${n(baseline)}" font-size="${n(style.size)}"${weight}${anchor}${tracking} fill="${style.fill}">${esc(text)}</text>`;
+  return `<text x="${n(x)}" y="${n(baseline)}" font-size="${n(style.size)}"${weight}${anchor}${tracking}${halo} fill="${style.fill}">${esc(text)}</text>`;
 }
 
 /** The width of a caption set in capitals with tracking. */

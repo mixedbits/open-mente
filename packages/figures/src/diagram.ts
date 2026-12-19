@@ -395,7 +395,13 @@ interface Candidate {
   cost: number;
 }
 
-/** Places a square-routed edge's label could sit: the middle (and quarter points) of each segment long enough for it. */
+/** How far a label set beside its line sits from it. */
+const BESIDE = 7;
+
+/**
+ * Places a square-routed edge's label could sit: on each segment long enough for it (its middle first), and beside
+ * each segment that runs across the label's short side, for when lines run too close to sit on one.
+ */
 function squareCandidates(line: Pt[], w: number, h: number): Candidate[] {
   const out: Candidate[] = [];
   const total = lengthOf(line);
@@ -405,7 +411,7 @@ function squareCandidates(line: Pt[], w: number, h: number): Candidate[] {
     const b = line[k]!;
     const length = Math.hypot(b.x - a.x, b.y - a.y);
     const flat = Math.abs(a.y - b.y) < 0.5;
-    const need = (flat ? w : h) + 10;
+    const need = (flat ? w : h) + 20;
     // The last segment carries the arrowhead; a label there must leave it showing.
     const usable = k === line.length - 1 ? length - 10 : length;
     if (usable >= need) {
@@ -413,7 +419,12 @@ function squareCandidates(line: Pt[], w: number, h: number): Candidate[] {
         const along = need / 2 + (usable - need) * share;
         const t = along / length;
         const at = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-        out.push({ at, cost: Math.abs(before + along - total / 2) * 0.05 + (share === 0.5 ? 0 : 1) });
+        const cost = Math.abs(before + along - total / 2) * 0.05 + (share === 0.5 ? 0 : 1);
+        out.push({ at, cost });
+        if (!flat) {
+          out.push({ at: { x: at.x + w / 2 + BESIDE, y: at.y }, cost: cost + 3 });
+          out.push({ at: { x: at.x - w / 2 - BESIDE, y: at.y }, cost: cost + 3.5 });
+        }
       }
     }
     before += length;
@@ -422,11 +433,20 @@ function squareCandidates(line: Pt[], w: number, h: number): Candidate[] {
   return out;
 }
 
-function curveCandidates(line: Pt[]): Candidate[] {
+function curveCandidates(line: Pt[], w: number, h: number, direction: "right" | "down"): Candidate[] {
   const total = lengthOf(line);
   const out: Candidate[] = [];
-  for (const share of [0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78]) {
-    out.push({ at: pointAlong(line, total * share), cost: Math.abs(share - 0.5) * 30 });
+  for (const share of [0.5, 0.4, 0.6, 0.3, 0.7]) {
+    const at = pointAlong(line, total * share);
+    const cost = Math.abs(share - 0.5) * 30;
+    out.push({ at, cost });
+    if (direction === "down") {
+      out.push({ at: { x: at.x + w / 2 + BESIDE, y: at.y }, cost: cost + 3 });
+      out.push({ at: { x: at.x - w / 2 - BESIDE, y: at.y }, cost: cost + 3.5 });
+    } else {
+      out.push({ at: { x: at.x, y: at.y - h / 2 - BESIDE }, cost: cost + 3 });
+      out.push({ at: { x: at.x, y: at.y + h / 2 + BESIDE }, cost: cost + 3.5 });
+    }
   }
   return out;
 }
@@ -467,14 +487,14 @@ const LABEL_WORK = 250_000;
  * Chooses a place for each edge's label: of the candidates along its own line, the one that covers no node, no other
  * label and as few other lines as it can. Labels are placed in the spec's order, each seeing those before it.
  */
-function placeLabels(views: EdgeView[], obstacles: Box[], curved: boolean): void {
+function placeLabels(views: EdgeView[], obstacles: Box[], curved: boolean, direction: "right" | "down"): void {
   const placed: Box[] = [];
   let work = LABEL_WORK;
   for (const view of views) {
     if (view.edge.label === "" || view.line.length < 2) continue;
     const w = chipWidth(view.edge.label);
     const h = CHIP.height;
-    const candidates = curved ? curveCandidates(view.line) : squareCandidates(view.line, w, h);
+    const candidates = curved ? curveCandidates(view.line, w, h, direction) : squareCandidates(view.line, w, h);
     let best: Candidate | undefined;
     let bestCost = Number.POSITIVE_INFINITY;
     for (const candidate of candidates) {
@@ -680,22 +700,32 @@ function paintNode(theme: Theme, id: string, view: NodeView, box: Box): string {
 
 const GROUP_TRACKING = 0.07;
 
-function paintGroup(theme: Theme, box: Box, label: string, tone: HueName | undefined, depth: number): string {
+interface GroupLook {
+  fill: string;
+  border: string;
+  ink: string;
+  opacity: string;
+}
+
+function groupLook(theme: Theme, tone: HueName | undefined, depth: number): GroupLook {
   const hue = hueOf(theme, tone);
-  let fill = depth % 2 === 0 ? theme.groupFill : theme.canvas;
-  let border = theme.groupBorder;
-  let ink = theme.groupLabel;
-  let opacity = "";
-  if (hue !== undefined) {
-    fill = hue.tint;
-    border = hue.border;
-    ink = hue.ink;
-    opacity = ' fill-opacity="0.4"';
-  }
-  return (
-    `<path d="${roundedRect(box.x, box.y, box.w, box.h, SPACE.groupRadius)}" fill="${fill}"${opacity} stroke="${border}" stroke-width="1"/>` +
-    textAt(box.x + 16, box.y + 19, label.toUpperCase(), { size: TYPE.group, weight: 600, fill: ink, tracking: GROUP_TRACKING })
-  );
+  if (hue !== undefined) return { fill: hue.tint, border: hue.border, ink: hue.ink, opacity: ' fill-opacity="0.4"' };
+  // Nested groups alternate between the wash and the page, so each reads against its parent.
+  const fill = depth % 2 === 0 ? theme.groupFill : theme.canvas;
+  return { fill, border: theme.groupBorder, ink: theme.groupLabel, opacity: "" };
+}
+
+function paintGroup(theme: Theme, box: Box, tone: HueName | undefined, depth: number): string {
+  const look = groupLook(theme, tone, depth);
+  const outline = roundedRect(box.x, box.y, box.w, box.h, SPACE.groupRadius);
+  return `<path d="${outline}" fill="${look.fill}"${look.opacity} stroke="${look.border}" stroke-width="1"/>`;
+}
+
+/** A group's caption, painted after the edges on a halo of the group's colour: an edge entering under it stops short. */
+function paintCaption(theme: Theme, box: Box, label: string, tone: HueName | undefined, depth: number): string {
+  const look = groupLook(theme, tone, depth);
+  const halo = tone === undefined ? look.fill : theme.canvas;
+  return textAt(box.x + 16, box.y + 19, label.toUpperCase(), { size: TYPE.group, weight: 600, fill: look.ink, tracking: GROUP_TRACKING, halo });
 }
 
 export interface Rendered {
@@ -738,6 +768,16 @@ function chooseLayout(spec: GraphSpec, views: NodeView[], maxWidth: number): Lai
   return laid;
 }
 
+/** Widens `reach` to hold a box centred on `(cx, cy)`. */
+function growTo(reach: Box, cx: number, cy: number, halfW: number, halfH: number): void {
+  const right = Math.max(reach.x + reach.w, cx + halfW);
+  const bottom = Math.max(reach.y + reach.h, cy + halfH);
+  reach.x = Math.min(reach.x, cx - halfW);
+  reach.y = Math.min(reach.y, cy - halfH);
+  reach.w = right - reach.x;
+  reach.h = bottom - reach.y;
+}
+
 function groupDepth(spec: GraphSpec, index: number): number {
   let depth = 0;
   let at = spec.groups[index]?.parent ?? -1;
@@ -757,27 +797,14 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
   const { direction, out } = chooseLayout(spec, views, maxWidth);
   const curved = spec.type === "state";
 
-  const head = heading(theme, spec.title, spec.subtitle, SPACE.margin, SPACE.margin);
-  const width = Math.max(out.width, head.width) + 2 * SPACE.margin;
-  const height = out.height + head.height + 2 * SPACE.margin;
-  // Content narrower than the heading is centred under it.
-  const dx = SPACE.margin + (width - 2 * SPACE.margin - out.width) / 2;
-  const dy = SPACE.margin + head.height;
-  const shift = (box: Box): Box => ({ x: box.x + dx, y: box.y + dy, w: box.w, h: box.h });
-  const nodeBoxes = out.nodes.map(shift);
-  const groupBoxes = out.groups.map(shift);
+  // Laid out from the origin first; the page is sized once the labels, which may reach past the nodes, are placed.
+  const nodeBoxes = out.nodes;
+  const groupBoxes = out.groups;
 
   const edgeViews: EdgeView[] = [];
   for (let e = 0; e < spec.edges.length; e++) {
     const edge = spec.edges[e]!;
-    const hops = (out.edges[e] ?? []).map((hop) => ({
-      ...hop,
-      fromX: hop.fromX + dx,
-      fromY: hop.fromY + dy,
-      toX: hop.toX + dx,
-      toY: hop.toY + dy,
-      bend: hop.bend === undefined ? undefined : hop.bend + (direction === "right" ? dx : dy),
-    }));
+    const hops = (out.edges[e] ?? []).map((hop) => ({ ...hop }));
     trimEnds(hops, views[edge.from], nodeBoxes[edge.from], views[edge.to], nodeBoxes[edge.to], direction);
     const line = curved ? curveOf(hops, direction).line : squareLine(hops, direction);
     edgeViews.push({ edge, hops, line, label: undefined });
@@ -788,32 +815,51 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
     const captionW = captionWidth(spec.groups[g]!.label, TYPE.group, GROUP_TRACKING);
     obstacles.push({ x: box.x + 12, y: box.y + 8, w: captionW + 8, h: 22 });
   }
-  placeLabels(edgeViews, obstacles, curved);
+  placeLabels(edgeViews, obstacles, curved, direction);
+
+  const loops: { line: string; label: string }[] = [];
+  const reach: Box = { x: 0, y: 0, w: out.width, h: out.height };
+  for (const view of edgeViews) {
+    if (view.label !== undefined) growTo(reach, view.label.x, view.label.y, chipWidth(view.edge.label) / 2 + 2, CHIP.height / 2 + 2);
+  }
+  for (let k = 0; k < count; k++) {
+    const label = views[k]!.loops[0];
+    if (label === undefined) continue;
+    const box = nodeBoxes[k]!;
+    loops.push(paintLoop(theme, box, label, direction));
+    const lead = leadOf(views[k]!, direction);
+    if (direction === "right") growTo(reach, box.x + box.w / 2, box.y - lead / 2, chipWidth(label) / 2 + 2, lead / 2);
+    else growTo(reach, box.x - lead / 2, box.y + box.h / 2, lead / 2, CHIP.height / 2 + 2);
+  }
+
+  const head = heading(theme, spec.title, spec.subtitle, SPACE.margin, SPACE.margin);
+  const width = Math.max(reach.w, head.width) + 2 * SPACE.margin;
+  const height = reach.h + head.height + 2 * SPACE.margin;
+  // Content narrower than the heading is centred under it.
+  const dx = SPACE.margin + (width - 2 * SPACE.margin - reach.w) / 2 - reach.x;
+  const dy = SPACE.margin + head.height - reach.y;
 
   const parts: string[] = [];
   parts.push(openFigure(theme, { id, width, height, dots: true, label: spec.title || `${spec.type} diagram` }));
   parts.push(head.svg);
+  parts.push(`<g transform="translate(${n(dx)} ${n(dy)})">`);
   // Outer groups first, so an inner one is drawn over its parent.
   const order = spec.groups.map((_, g) => g).sort((p, q) => groupDepth(spec, p) - groupDepth(spec, q));
   for (const g of order) {
-    parts.push(paintGroup(theme, groupBoxes[g]!, spec.groups[g]!.label, spec.groups[g]!.tone, groupDepth(spec, g)));
+    parts.push(paintGroup(theme, groupBoxes[g]!, spec.groups[g]!.tone, groupDepth(spec, g)));
   }
   for (const view of edgeViews) parts.push(paintEdge(theme, view, curved, direction));
-  const loopLabels: string[] = [];
-  for (let k = 0; k < count; k++) {
-    for (const label of views[k]!.loops.slice(0, 1)) {
-      const loop = paintLoop(theme, nodeBoxes[k]!, label, direction);
-      parts.push(loop.line);
-      loopLabels.push(loop.label);
-    }
+  for (const g of order) {
+    parts.push(paintCaption(theme, groupBoxes[g]!, spec.groups[g]!.label, spec.groups[g]!.tone, groupDepth(spec, g)));
   }
+  for (const loop of loops) parts.push(loop.line);
   parts.push(`<g filter="url(#${id}-lift)">`);
   for (let k = 0; k < count; k++) parts.push(paintNode(theme, id, views[k]!, nodeBoxes[k]!));
   parts.push("</g>");
   for (const view of edgeViews) {
     if (view.label !== undefined) parts.push(chip(theme, view.label.x, view.label.y, view.edge.label));
   }
-  parts.push(loopLabels.join(""));
-  parts.push("</svg>");
+  for (const loop of loops) parts.push(loop.label);
+  parts.push("</g></svg>");
   return { svg: parts.join(""), width, height };
 }

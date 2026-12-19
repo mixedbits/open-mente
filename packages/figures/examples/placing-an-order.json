@@ -1,0 +1,24 @@
+{
+  "type": "architecture",
+  "title": "Placing an order",
+  "direction": "down",
+  "nodes": [
+    { "id": "web", "label": "Web client", "kind": "client" },
+    { "id": "gw", "label": "API gateway", "kind": "gateway" },
+    { "id": "auth", "label": "Auth service", "kind": "auth" },
+    { "id": "orders", "label": "Orders service", "kind": "service" },
+    { "id": "stock", "label": "Stock service", "kind": "service" },
+    { "id": "db", "label": "Orders DB", "kind": "database" },
+    { "id": "cache", "label": "Cache", "kind": "cache" }
+  ],
+  "edges": [
+    { "from": "web", "to": "gw", "label": "HTTPS" },
+    { "from": "gw", "to": "auth", "label": "check token" },
+    { "from": "gw", "to": "orders" },
+    { "from": "gw", "to": "stock" },
+    { "from": "orders", "to": "stock" },
+    { "from": "orders", "to": "db", "label": "write" },
+    { "from": "stock", "to": "db", "style": "async" },
+    { "from": "stock", "to": "cache" }
+  ]
+}

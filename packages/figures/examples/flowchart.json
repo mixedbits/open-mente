@@ -1,0 +1,31 @@
+{
+  "type": "flow",
+  "title": "Password reset",
+  "nodes": [
+    { "id": "start", "label": "Reset requested", "kind": "start" },
+    { "id": "known", "label": "Email on file?", "kind": "decision" },
+    { "id": "send", "label": "Send reset link" },
+    { "id": "wait", "label": "Wait for click" },
+    { "id": "valid", "label": "Token valid?", "kind": "decision" },
+    { "id": "form", "label": "Enter new password", "kind": "io" },
+    { "id": "strong", "label": "Strong enough?", "kind": "decision" },
+    { "id": "save", "label": "Save hash, end sessions" },
+    { "id": "done", "label": "Signed in", "kind": "end" },
+    { "id": "generic", "label": "Show the same message" },
+    { "id": "stop", "label": "Stop", "kind": "end" }
+  ],
+  "edges": [
+    { "from": "start", "to": "known" },
+    { "from": "known", "to": "send", "label": "yes" },
+    { "from": "known", "to": "generic", "label": "no" },
+    { "from": "generic", "to": "stop" },
+    { "from": "send", "to": "wait" },
+    { "from": "wait", "to": "valid" },
+    { "from": "valid", "to": "form", "label": "yes" },
+    { "from": "valid", "to": "send", "label": "expired" },
+    { "from": "form", "to": "strong" },
+    { "from": "strong", "to": "save", "label": "yes" },
+    { "from": "strong", "to": "form", "label": "no" },
+    { "from": "save", "to": "done" }
+  ]
+}

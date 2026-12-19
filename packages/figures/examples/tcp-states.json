@@ -1,0 +1,25 @@
+{
+  "type": "state",
+  "title": "TCP connection",
+  "subtitle": "Client side, simplified",
+  "nodes": [
+    { "id": "closed", "label": "Closed" },
+    { "id": "syn", "label": "SYN sent" },
+    { "id": "est", "label": "Established" },
+    { "id": "fin1", "label": "FIN wait 1" },
+    { "id": "fin2", "label": "FIN wait 2" },
+    { "id": "tw", "label": "Time wait" }
+  ],
+  "edges": [
+    { "from": "*", "to": "closed" },
+    { "from": "closed", "to": "syn", "label": "connect / SYN" },
+    { "from": "syn", "to": "est", "label": "SYN+ACK / ACK" },
+    { "from": "syn", "to": "closed", "label": "timeout" },
+    { "from": "syn", "to": "syn", "label": "retransmit" },
+    { "from": "est", "to": "est", "label": "data / ACK" },
+    { "from": "est", "to": "fin1", "label": "close / FIN" },
+    { "from": "fin1", "to": "fin2", "label": "ACK" },
+    { "from": "fin2", "to": "tw", "label": "FIN / ACK" },
+    { "from": "tw", "to": "closed", "label": "2 MSL timeout" }
+  ]
+}

@@ -78,10 +78,10 @@ export interface LayeredOutput {
 const NODE_GAP = 26;
 const EDGE_SEP = 14;
 /** Room between two tracks in a gap. */
-const TRACK = 12;
+const TRACK = 14;
 /** The widest spacing of the edges on one side of a node, and how far from its corner the outermost may sit. */
 const PORT_STEP = 22;
-const PORT_INSET = 14;
+const PORT_INSET = 11;
 /** Room in a gap before the first track and after the last (the arrowhead needs the latter). */
 const ZONE = 22;
 /** The least gap between two layers. */
@@ -368,7 +368,7 @@ function buildFrame(plan: Plan, container: number, inner: Map<number, Frame>): F
 function assignLayers(frame: Frame): void {
   const { items, links } = frame;
   const hasEntering = items.some((item) => item.layer === -1);
-  const base = hasEntering ? 1 : 0;
+  const base: number = hasEntering ? 1 : 0;
   const waiting = items.map((item) => item.ins.length);
   const queue: number[] = [];
   const layer = items.map(() => base);
@@ -740,19 +740,82 @@ function assignPlaces(frame: Frame, layers: number[][]): void {
   }
 }
 
-/** Slides an end that is alone on its side of a box so its link runs straight, when the box is wide enough. */
-function straightenLoneEnds(frame: Frame): void {
+/** The least room between two ends on one side of a box once they are slid to straighten their links. */
+const PORT_MIN = 10;
+
+/** How far the end of `link` at `item` may slide each way: to the box's corners, or to the ends beside it. */
+function slideRange(frame: Frame, item: Item, link: Link, end: "a" | "b"): [number, number] {
+  const own = end === "a" ? link.aOff : link.bOff;
+  let low = -(item.su / 2 - PORT_INSET);
+  let high = item.su / 2 - PORT_INSET;
+  for (const l of end === "a" ? item.outs : item.ins) {
+    const other = frame.links[l]!;
+    if (other === link) continue;
+    const off = end === "a" ? other.aOff : other.bOff;
+    if (off <= own) low = Math.max(low, off + PORT_MIN);
+    else high = Math.min(high, off - PORT_MIN);
+  }
+  return [low, high];
+}
+
+/** Slides the free ends of links along their boxes, as far as their neighbours allow, so the links run straight. */
+function straightenEnds(frame: Frame): void {
   for (const link of frame.links) {
     const a = frame.items[link.a]!;
     const b = frame.items[link.b]!;
     const delta = b.u + link.bOff - (a.u + link.aOff);
     if (Math.abs(delta) < 0.01) continue;
-    const aFree = !link.aFixed && a.kind !== "bend" && a.kind !== "port" && a.outs.length === 1;
-    const bFree = !link.bFixed && b.kind !== "bend" && b.kind !== "port" && b.ins.length === 1;
-    if (aFree && Math.abs(link.aOff + delta) <= a.su / 2 - PORT_INSET) {
-      link.aOff += delta;
-    } else if (bFree && Math.abs(link.bOff - delta) <= b.su / 2 - PORT_INSET) {
-      link.bOff -= delta;
+    if (!link.aFixed && (a.kind === "node" || a.kind === "group")) {
+      const [low, high] = slideRange(frame, a, link, "a");
+      if (link.aOff + delta >= low && link.aOff + delta <= high) {
+        link.aOff += delta;
+        continue;
+      }
+    }
+    if (!link.bFixed && (b.kind === "node" || b.kind === "group")) {
+      const [low, high] = slideRange(frame, b, link, "b");
+      if (link.bOff - delta >= low && link.bOff - delta <= high) link.bOff -= delta;
+    }
+  }
+}
+
+/** Moves a bend into line with the end `toward` it, if its neighbours in the layer leave room. */
+function alignBend(frame: Frame, layer: number[], at: number, wish: number): void {
+  const item = frame.items[layer[at]!]!;
+  const before = frame.items[layer[at - 1] ?? -1];
+  const after = frame.items[layer[at + 1] ?? -1];
+  let low = Number.NEGATIVE_INFINITY;
+  let high = Number.POSITIVE_INFINITY;
+  if (before !== undefined) low = before.u + before.su / 2 + gapBetween(before, item);
+  if (after !== undefined) high = after.u - after.su / 2 - after.lead - gapBetween(item, after);
+  if (wish >= low && wish <= high) item.u = wish;
+}
+
+/**
+ * Takes the last small wobbles out of long edges: each bend, and each port on the frame's border, moves into line
+ * with what comes before it, then with what comes after it.
+ */
+function straightenBends(frame: Frame, layers: number[][]): void {
+  for (let k = 1; k < layers.length; k++) {
+    const layer = layers[k]!;
+    for (let at = 0; at < layer.length; at++) {
+      const item = frame.items[layer[at]!]!;
+      if (item.kind !== "bend" && item.kind !== "port") continue;
+      const link = frame.links[item.ins[0] ?? -1];
+      if (link !== undefined) alignBend(frame, layer, at, frame.items[link.a]!.u + link.aOff);
+    }
+  }
+  for (let k = layers.length - 2; k >= 0; k--) {
+    const layer = layers[k]!;
+    for (let at = 0; at < layer.length; at++) {
+      const item = frame.items[layer[at]!]!;
+      if (item.kind !== "bend" && item.kind !== "port") continue;
+      const link = frame.links[item.outs[0] ?? -1];
+      if (link === undefined) continue;
+      const next = frame.items[link.b]!;
+      // A bend follows only another bend backwards: following a box's end would undo the forward pass. A port has
+      // nothing before it, so it follows whatever it leads to.
+      if (item.kind === "port" || next.kind === "bend" || next.kind === "port") alignBend(frame, layer, at, next.u + link.bOff);
     }
   }
 }
@@ -838,7 +901,7 @@ function placeLayers(plan: Plan, frame: Frame, layers: number[][], pad: { v0: nu
         const to = frame.items[link.b]!.u + link.bOff;
         if (link.labelled) {
           const edge = input.edges[link.edge]!;
-          const along = input.direction === "right" ? edge.labelWidth + 16 : edge.labelHeight + 12;
+          const along = input.direction === "right" ? edge.labelWidth + 28 : edge.labelHeight + 14;
           labelRoom = Math.max(labelRoom, along);
         }
         if (Math.abs(from - to) <= 0.5) continue;
@@ -852,9 +915,11 @@ function placeLayers(plan: Plan, frame: Frame, layers: number[][], pad: { v0: nu
     let least = minGap;
     if (atBorder) {
       // The gap just inside a group's border is its padding: no arrowhead lands there, so it can be tight.
-      lead = 12;
+      const entering = k === 0 && hasEntering;
+      least = entering ? pad.v0 : pad.v1;
+      // Going down, the caption is in the entering gap: runs turn below it.
+      lead = entering && input.direction === "down" ? pad.v0 - 8 : 12;
       tail = 12;
-      least = k === 0 && hasEntering ? pad.v0 : pad.v1;
     }
     lead = Math.max(lead, labelRoom);
     let gap = Math.max(least, labelRoom + 2 * 12);
@@ -932,7 +997,8 @@ function layoutFrame(plan: Plan, container: number, done: Map<number, Frame>): F
   reduceCrossings(plan, frame, layers);
   assignPorts(frame);
   assignPlaces(frame, layers);
-  straightenLoneEnds(frame);
+  straightenBends(frame, layers);
+  straightenEnds(frame);
   placeLayers(plan, frame, layers, pad);
   fitAcross(plan, frame, pad);
   return frame;
