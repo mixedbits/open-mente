@@ -39,6 +39,27 @@ function parted(a: Solid, b: Solid, toward: Vec3, size: number): number | undefi
   return undefined;
 }
 
+/**
+ * How far two solids run into each other: the least distance one would have to move for a plane to part them, by
+ * the planes that are tried; 0 when one parts them as they stand. A solid with a hollow (an L, a cut ball) counts
+ * as filling it, so something that sits in the hollow counts as inside.
+ */
+export function penetration(a: Solid, b: Solid): number {
+  const between = sub(centreOf(boundsOf(b.body)), centreOf(boundsOf(a.body)));
+  const directions = [...tellingDirections(a.body), ...tellingDirections(b.body), X_AXIS, Y_AXIS, Z_AXIS];
+  if (norm(between) > 1e-9) directions.push(unit(between));
+  let least = Infinity;
+  for (const direction of directions) {
+    for (const sign of [1, -1]) {
+      const d = scale(direction, sign);
+      const gap = -support(b.body, scale(d, -1)) - support(a.body, d);
+      if (gap >= 0) return 0;
+      least = Math.min(least, -gap);
+    }
+  }
+  return least;
+}
+
 function seenThrough(solid: Solid): boolean {
   return solid.look !== "solid" && solid.body.kind !== "sheet";
 }

@@ -13,6 +13,7 @@ import { FLOW_NAMES, type FlowName } from "../theme.ts";
 import { ballBody, boundsOf, frameAlong, ownBox, ownPoint, type LayerDraft, polyBody, prismBody, pyramidBody, rectangleOutline, regularOutline, roundBody, sheetBody } from "./build.ts";
 import type { AngleMark, Arrow, Axes, BallBody, Body, Dimension, Dot, Look, Measure, NetSource, Scene3, Segment, ShapeName, Solid, ViewName } from "./types.ts";
 import { hiddenShare } from "./occlude.ts";
+import { penetration } from "./order.ts";
 import { CUT_NAMES, type CutName, VIEW_NAMES, VIEWS } from "./types.ts";
 import { add, along, cameraAt, dot, type Frame, norm, ORIGIN, scale, sub, turned, unit, vec, type Vec3, WORLD, X_AXIS, Y_AXIS, Z_AXIS } from "./vec.ts";
 
@@ -387,6 +388,9 @@ function readDraft(raw: unknown, where: string, view: ViewName, out: Report): Dr
     // Whatever was wrong with its sizes has just been said; the solid itself is what is missing from the picture.
     if (out.warnings.length > before) out.must(where, `${named.shape} could not be read and is left out`);
     return undefined;
+  }
+  if (raw["cut"] !== undefined && named.shape !== "sphere") {
+    out.leftOut(`${where}.cut`, `only a sphere can be cut open; the ${named.shape} is drawn whole (make it a "ghost" to show what is inside it)`);
   }
   let look: Look = MATERIALS[material].alpha < 1 ? "glass" : "solid";
   if (raw["ghost"] === true) look = "ghost";
@@ -897,6 +901,37 @@ function noteSight(scene: Pick<Scene3, "solids" | "arrows" | "segments" | "size"
   }
 }
 
+/** Two opaque solids that run this far into each other, as a part of the smaller one's size, are worth a note. */
+const RUNS_INTO = 0.08;
+
+function solidName(solid: Solid, index: number): string {
+  if (solid.label !== undefined) return `"${quoted(solid.label)}"`;
+  if (solid.id !== undefined) return `"${quoted(solid.id)}"`;
+  return `solids[${index}]`;
+}
+
+function boxesMeet(a: Solid, b: Solid): boolean {
+  return a.low.x < b.high.x && b.low.x < a.high.x && a.low.y < b.high.y && b.low.y < a.high.y && a.low.z < b.high.z && b.low.z < a.high.z;
+}
+
+/**
+ * Notes on opaque solids that run into each other. They are painted one after the other, whole: where two share
+ * space, the one painted last covers the other there, which is right from some sides and wrong from others.
+ */
+function noteOverlaps(solids: readonly Solid[], out: Report): void {
+  const opaque = (solid: Solid): boolean => solid.look === "solid" && solid.body.kind !== "sheet";
+  for (let i = 0; i < solids.length; i++) {
+    for (let j = i + 1; j < solids.length; j++) {
+      const a = solids[i]!;
+      const b = solids[j]!;
+      if (!opaque(a) || !opaque(b) || !boxesMeet(a, b)) continue;
+      const smaller = Math.min(norm(sub(a.high, a.low)), norm(sub(b.high, b.low)));
+      if (penetration(a, b) <= smaller * RUNS_INTO) continue;
+      out.note(`solids ${solidName(a, i)} and ${solidName(b, j)}`, 'share space, so which is drawn in front of the other may be wrong from some sides; move them apart, or make one a "ghost"');
+    }
+  }
+}
+
 export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
   out.unknownKeys(raw, SCENE_KEYS, ["steps", "animate"], "spec");
   const view = readView(raw["view"], out);
@@ -1110,6 +1145,7 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
   };
   if (axes) scene.axes = axes;
   noteSight(scene, sight.blobs, camera, out);
+  noteOverlaps(solids, out);
   if (raw["net"] !== undefined && raw["net"] !== false) {
     const wanted = readId(raw["net"]);
     const draftIndex = wanted === undefined ? undefined : placer.indexOf(wanted);

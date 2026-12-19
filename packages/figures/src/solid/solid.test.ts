@@ -137,6 +137,19 @@ describe("solids", () => {
     expectInert(result.svg);
   });
 
+  it("says when a cut is asked of what cannot be cut, and when opaque solids share space", () => {
+    const cut = drawn({ type: "solid", solids: [{ cylinder: [2, 4], cut: "half" }] });
+    expect(cut.mustFix.join("\n")).toContain("only a sphere can be cut open; the cylinder is drawn whole");
+    const crossing = drawn({ type: "solid", solids: [{ id: "a", box: [4, 4, 4] }, { id: "b", box: [4, 4, 4], at: [2, 2, 1], label: "Crate" }] });
+    expect(crossing.advice.join("\n")).toContain('solids "a" and "Crate": share space');
+    // So does something put inside a ball that is cut open: the ball is painted as one, cut and all.
+    const inCut = drawn({ type: "solid", solids: [{ id: "earth", sphere: 4, cut: "octant" }, { box: [1, 1, 1], in: "earth" }] });
+    expect(inCut.advice.join("\n")).toContain("share space");
+    // Touching is not sharing, nor is standing inside a ghost, nor a rod that ends in a ball.
+    const fine = drawn({ type: "solid", solids: [{ id: "a", box: [4, 4, 2] }, { id: "s", sphere: 1, on: "a" }, { id: "g", cylinder: [3, 5], ghost: true, at: [9, 0, 0] }, { cone: [3, 5], in: "g" }, { cylinder: 0.1, from: "s", to: [0, 0, 6] }] });
+    expect(fine.advice).toEqual([]);
+  });
+
   it("names a corner of a solid by signs", () => {
     const scene = sceneOf({ type: "solid", solids: [{ id: "b", box: [4, 6, 3] }], points: [{ at: "b.+-+" }, { at: "b.top" }, { at: "b" }] });
     expect(scene.dots.map((dot) => dot.at)).toEqual([{ x: 2, y: -3, z: 3 }, { x: 0, y: 0, z: 3 }, { x: 0, y: 0, z: 1.5 }]);
