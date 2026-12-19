@@ -88,9 +88,9 @@ Set a learner's school grade and everything is written for that age: lessons, pr
 
 Save a paper, an article or a web page into a research space. Read it as a clean copy, or switch to Original to see the page as it looked. Select a passage in either and ask the tutor about it, have it explained simply, or keep a note.
 
-![A saved paper shown as the original page, with a passage selected and the menu to ask the tutor, explain simply or add a note; beside it the tutor answers from the section and cites it](docs/images/research-original.png)
+![A saved paper shown as the original page, with a passage selected and the menu to ask the tutor, explain simply or add a note; beside it the tutor answers from the section and points to it](docs/images/research-original.png)
 
-The tutor answers from the text and marks its own explanations as its own; ask for sources when you want the quotes, checked against the page. It suggests goals for understanding the material.
+The tutor answers from the text and marks its own explanations as its own. Any passage it points to is checked against the page. It suggests goals for understanding the material.
 
 It can also change your copy for you: clean up a scan, join split words, keep only the English. Each change says what it did, with Undo and every earlier version a click away.
 
