@@ -59,6 +59,14 @@ function standingPart(s: SubfieldView): string {
   return ahead ? `ahead in ${s.name}` : `no level yet in ${s.name}`;
 }
 
+/** The subfields of a field where the learner holds a level or is ahead, in words: "Undergraduate level in Calculus (from practice)."; null when there are none. */
+export function levelsHeld(f: FieldView): string | null {
+  const subs = f.subfields.filter((s) => s.standing && s.rungs && (top(s) >= 0 || s.standing.ahead));
+  if (!subs.length) return null;
+  const ordered = subs.sort((a, b) => top(b) - top(a) || a.name.localeCompare(b.name));
+  return `${capitalise(list(ordered.map(standingPart)))}.`;
+}
+
 /** What the rung held means, and what separates the learner from the next one. */
 function detail(s: SubfieldView): string {
   const st = s.standing!;

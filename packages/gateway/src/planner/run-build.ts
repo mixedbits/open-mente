@@ -14,7 +14,9 @@ import { keepRecord } from "../state/build-records.ts";
 import type { OtherConcept } from "./draft.ts";
 import type { PromptOverrides } from "../prompts/overrides.ts";
 import { generatePlan, plannerSystem, PlannerError, type PlanOptions, type PlanProgress } from "./planner.ts";
-import { plannerUserPrompt, type ParentTopic } from "./prompt.ts";
+import { plannerUserPrompt, type ParentTopic, type Source } from "./prompt.ts";
+import { fieldsIn, relevantCandidates } from "./relevant.ts";
+import type { Field } from "../standing/ladders.ts";
 
 /** What a build works with. */
 export interface PlanBuildDeps {
@@ -45,17 +47,20 @@ type PlanInputs = Pick<PlanOptions, "goal" | "profile" | "sources" | "material" 
 
 function planInputs(store: Store, goal: Goal, feedback: string | null): PlanInputs {
   const check = checkPath(store, goal);
+  // A research space is planned from its material, at the depth chosen (RS1).
+  // A goal with a course document (D97) is planned from the whole of it, not from the first part typed into the goal's form.
+  const sources = goal.space ? planningSources(store, goal) : planningSourcesWithDocument(store, goal.id);
+  const subject = subjectOf(goal, sources);
+  const fields = fieldsOf(goal, subject);
   return {
     goal,
     profile: store.learnerOf(goal.id),
-    // A research space is planned from its material, at the depth chosen (RS1).
-    // A goal with a course document (D97) is planned from the whole of it, not from the first part typed into the goal's form.
-    sources: goal.space ? planningSources(store, goal) : planningSourcesWithDocument(store, goal.id),
+    sources,
     material: planningRules(store, goal),
     ...(check ? { check } : {}),
     feedback,
-    known: knownFor(store, goal),
-    others: othersFor(store, goal),
+    known: knownFor(store, goal, fields),
+    others: othersFor(store, goal, subject, fields),
     covered: coveredFor(store, goal),
     parent: parentTopic(store, goal),
   };
@@ -164,32 +169,54 @@ function coveredFor(store: Store, goal: Goal): { title: string; goal: string }[]
   return out;
 }
 
+/** How much of each source is read for the goal's subject: a course document's start says what it is about. */
+const SUBJECT_CHARS = 4000;
+
+/** The learner's own words about the goal. */
+function ownWords(goal: Goal): string {
+  return [goal.statement, goal.why, goal.targetNote, goal.selfEstimateNote, goal.context].filter(Boolean).join("\n");
+}
+
+/** What the goal is about, in the learner's words and the start of its sources (PO1). */
+function subjectOf(goal: Goal, sources: readonly Source[]): string {
+  return [ownWords(goal), ...sources.map((s) => s.text.slice(0, SUBJECT_CHARS))].join("\n");
+}
+
+/**
+ * The goal's fields: by the learner's own words, and only when those name none, by its sources too. A course
+ * document's prose says "program", "history" and "writing" whatever its subject.
+ */
+function fieldsOf(goal: Goal, subject: string): Field[] {
+  const own = fieldsIn(ownWords(goal));
+  return own.length ? own : fieldsIn(subject);
+}
+
 /**
  * What the learner's other goals already contain, for the planner (D93): their own concepts, each
- * with a code (not this goal's own family: `sameAsCandidates` leaves it out). Not for a research
- * space, which is read, not planned. A failure here never blocks planning.
+ * with a code (not this goal's own family: `sameAsCandidates` leaves it out), those that touch this
+ * goal's subject only (PO1). Not for a research space, which is read, not planned. A failure here
+ * never blocks planning.
  */
-function othersFor(store: Store, goal: Goal): OtherConcept[] {
+function othersFor(store: Store, goal: Goal, subject: string, fields: readonly string[]): OtherConcept[] {
   if (goal.space) return [];
   try {
-    const out: OtherConcept[] = [];
-    for (const group of store.sameAsCandidates(goal.id)) {
-      for (const c of group.concepts) {
-        if (out.length >= 150) return out;
-        out.push({
-          code: `S${out.length + 1}`,
-          conceptId: c.id,
-          title: c.title,
-          goal: group.goal.statement,
-          standing: standingOf(c),
-        });
-      }
-    }
-    return out;
+    const all = store.sameAsCandidates(goal.id).flatMap((group) => group.concepts.map((c) => ({ ...c, goal: group.goal.statement, field: fieldOf(store, c.id) })));
+    return relevantCandidates(subject, fields, all).map((c, i) => ({
+      code: `S${i + 1}`,
+      conceptId: c.id,
+      title: c.title,
+      goal: c.goal,
+      standing: standingOf(c),
+    }));
   } catch (err) {
     console.error(`planner: other goals' concepts skipped: ${(err as Error).message}`);
     return [];
   }
+}
+
+/** The field a concept was sorted into (K1); null until its roadmap's concepts are sorted. */
+function fieldOf(store: Store, conceptId: string): string | null {
+  return store.db.get<{ field: string }>("SELECT s.field FROM concepts c JOIN subfields s ON s.id = c.subfield_id WHERE c.id = ?", conceptId)?.field ?? null;
 }
 
 /** Where the learner stands on a concept of another goal, in a few words for the planner. */
@@ -201,9 +228,9 @@ function standingOf(concept: { status: string; estimate: number | null }): strin
 }
 
 /** What the learner has proven, for the planner; a failure here never blocks planning. */
-function knownFor(store: Store, goal: Goal): string | null {
+function knownFor(store: Store, goal: Goal, fields: readonly string[]): string | null {
   try {
-    return plannerKnown(store, goal);
+    return plannerKnown(store, goal, new Date(), fields);
   } catch (err) {
     console.error(`standing: planner context skipped: ${(err as Error).message}`);
     return null;
