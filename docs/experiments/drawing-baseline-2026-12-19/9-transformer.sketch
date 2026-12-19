@@ -1,0 +1,26 @@
+title: How a transformer processes a sentence
+alt: A sentence is split into tokens, turned into vectors with position info, passed through stacked blocks of self-attention and feed-forward layers, and turned into a prediction.
+size 220 140
+txt = rect "\"The cat sat\"" round
+tok = rect "Tokens: The | cat | sat"
+emb = rect "Embeddings + position" fill teal
+att = rect "Self-attention" fill blue
+ffn = rect "Feed-forward" fill purple
+out = rect "Output: next-word probabilities" fill green round
+column txt tok emb att ffn out gap 8 at (110, 70)
+txt -> tok
+tok -> emb
+emb -> att
+att -> ffn
+ffn -> out
+loop = text "× N blocks" small right of ffn gap 10
+step: 1. Split the sentence into tokens
+highlight tok
+step: 2. Each token becomes a vector, plus its position
+flow txt -> tok -> emb
+step: 3. Attention: every token looks at every other token
+highlight att
+step: 4. Each token's vector is refined on its own
+highlight ffn
+step: 5. Repeat the block many times, then predict
+flow emb -> att -> ffn -> out

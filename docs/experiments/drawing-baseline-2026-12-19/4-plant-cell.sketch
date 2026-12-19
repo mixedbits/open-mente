@@ -1,0 +1,30 @@
+title: A plant cell
+alt: A rectangular plant cell with a rigid cell wall outside a cell membrane, a large central vacuole, a nucleus, green chloroplasts and orange mitochondria in the cytoplasm.
+size 300 150
+wall = rect 170 120 at (95, 75) green thick round
+mem = rect 160 110 at (95, 75) ink thin round
+vac = ellipse 45 28 at (100, 80) fill teal
+nuc = circle 13 at (40, 40) fill purple
+nl = text "Nucleus" small at (40, 62)
+c1 = ellipse 10 5 at (150, 35) fill green
+c2 = ellipse 10 5 at (30, 110) fill green
+c3 = ellipse 10 5 at (160, 122) fill green
+c4 = ellipse 10 5 at (75, 125) fill green
+m1 = ellipse 7 3 at (148, 110) fill orange
+m2 = ellipse 7 3 at (40, 82) fill orange
+t1 = text "Cell wall" small at (245, 15)
+t2 = text "Cell membrane" small at (245, 38)
+t3 = text "Chloroplast" small at (245, 60)
+t4 = text "Central vacuole" small at (245, 82)
+t5 = text "Mitochondrion" small at (245, 108)
+arrow (210, 15) (181, 22)
+arrow (210, 38) (175, 42)
+arrow (210, 60) (160, 37)
+arrow (210, 82) (145, 80)
+arrow (210, 108) (156, 110)
+step: The cell wall: rigid cellulose layer that gives shape and support
+highlight wall
+step: Chloroplasts: where photosynthesis happens
+pulse c1 & pulse c2 & pulse c3 & pulse c4
+step: The large central vacuole: stores water and keeps the cell firm (turgor)
+highlight vac

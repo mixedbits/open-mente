@@ -1,0 +1,34 @@
+title: Parts of a neuron
+alt: A neuron with branching dendrites on the left, a cell body with a nucleus, an axon wrapped in myelin segments with gaps, and branching axon terminals on the right.
+size 240 130
+d1 = line (28, 52) (12, 38) (4, 30)
+d2 = line (27, 62) (8, 64)
+d3 = line (30, 72) (14, 88) (6, 94)
+d4 = line (12, 38) (6, 46)
+d5 = line (14, 88) (4, 82)
+soma = circle 14 at (40, 62) fill blue
+nuc = circle 5 at (40, 62) fill purple
+axon = line (54, 62) (190, 62) thick
+m1 = rect 22 9 at (80, 62) fill yellow round
+m2 = rect 22 9 at (110, 62) fill yellow round
+m3 = rect 22 9 at (140, 62) fill yellow round
+m4 = rect 22 9 at (170, 62) fill yellow round
+t1 = line (190, 62) (205, 46)
+t2 = line (190, 62) (210, 62)
+t3 = line (190, 62) (205, 78)
+b1 = dot at (205, 46)
+b2 = dot at (210, 62)
+b3 = dot at (205, 78)
+text "Dendrites" at (16, 18) small
+text "Cell body (soma)" at (40, 90) small
+text "Nucleus" at (40, 40) small
+text "Axon hillock" at (62, 48) small
+text "Myelin sheath" at (110, 44) small
+text "Node of Ranvier" at (125, 80) small
+arrow (125, 76) (125, 64) gray
+text "Axon" at (155, 100) small
+text "Axon terminals" at (212, 96) small
+step: A signal arrives at the dendrites and travels toward the terminals
+sig = dot at (4, 30) red
+path1 = line (4, 30) (12, 38) (28, 52) (40, 62) (190, 62) (210, 62) dotted gray
+move sig along path1 3s

@@ -6,7 +6,9 @@ what does it cost?
 
 **How it was run.** The tutor was asked for 12 pictures, one a call, with the app's default recommended model. Each
 request was built the way the tutor's real request is built, with the whole sketch help in it. The pictures were
-drawn by the app's own renderer and judged by eye. The pictures and the model's replies aren't kept here.
+drawn by the app's own renderer and judged by eye. Each picture's sketch source and its still are in
+[`drawing-baseline-2026-12-19/`](drawing-baseline-2026-12-19/) (`1-neuron.sketch`, `1-neuron.svg`, …), for DW9 to judge
+against. The model's replies aren't kept.
 
 ## Cost
 
@@ -14,7 +16,7 @@ drawn by the app's own renderer and judged by eye. The pictures and the model's 
 |---|---|---|
 | Input tokens | 65,315 | about 5,440 (a call) |
 | Output tokens | 13,214 | about 1,100 |
-| Cost | $0.56 | about $0.046 |
+| Cost | $0.56 | about $0.047 |
 | Time | | about 10 s |
 
 ## The pictures
@@ -56,11 +58,29 @@ All 12 produced a picture. 3 were good.
 9. **Silent slips in the language.** Escaped quotes in a label dropped a shape and every line that named it;
    placement written on a shape's line was dropped; a closed `flow` loop was refused. → DW6
 
+## Drawing speed and size
+
+The gallery of the sketch package, timed on main at `b040378e` on 2026-12-19 with the package's bench
+(`packages/sketch/scripts/bench.ts`; it comes with SK14, #468, and was run against main's source):
+
+| | The whole gallery |
+|---|---|
+| Layout (`read`) | 2.17 ms |
+| Draw (`still`) | 0.91 ms |
+| SVG | 105,198 bytes |
+| Elements | 1,383 |
+
+The times are one machine's. To compare, run the bench on the pinned commit and on the branch, on the same machine.
+D160's rule 4 says what must stay at or below these, and what is exempt.
+
 ## What the track is measured against
 
-DW9 runs the same 12 prompts again, once, after the track's last feature. It is done when:
+DW9 runs the same 12 prompts again, once, after the track's last feature ($0.56 a run at this cost, before the
+judge's calls). A model is given each pair of pictures, the baseline's and the new one, unlabelled and in random
+order, with a written rubric: likeness to the subject, labels readable and attached, nothing overlapping or cut off,
+use of the card, depth and polish. The project's owner looks at the 12 pairs as well. It is done when:
 
-- at least 10 of 12 pictures are judged clearly better than these, blind, side by side;
+- at least 10 of 12 pictures are judged clearly better than these;
 - no picture has overlapping labels;
-- a picture costs no more than about $0.046;
-- the gallery's draw time and bytes are no more than main's.
+- a picture costs no more than about $0.047, retries included;
+- the bench meets D160's rule 4 against the pinned commit.

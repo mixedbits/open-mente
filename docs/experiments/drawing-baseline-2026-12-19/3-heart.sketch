@@ -1,0 +1,29 @@
+title: Blood flow through the heart
+alt: Four heart chambers with arrows. Deoxygenated blood goes from the body to the right atrium, right ventricle and lungs. Oxygenated blood returns to the left atrium, left ventricle and out to the body.
+size 220 170
+lungs = rect "Lungs" at (110, 15) fill teal round
+ra = rect "Right atrium" at (60, 60) fill blue
+rv = rect "Right ventricle" at (60, 110) fill blue
+la = rect "Left atrium" at (160, 60) fill red
+lv = rect "Left ventricle" at (160, 110) fill red
+body = rect "Body" at (110, 155) fill gray round
+step: Oxygen-poor blood returns from the body
+body -> ra "venae cavae" blue curved
+flow body -> ra blue
+step: Right atrium to right ventricle (tricuspid valve)
+ra -> rv "tricuspid" blue
+flow ra -> rv blue
+step: Right ventricle pumps blood to the lungs
+rv -> lungs "pulmonary artery" blue curved
+flow rv -> lungs blue
+step: Oxygen-rich blood returns to the left atrium
+lungs -> la "pulmonary veins" red curved
+flow lungs -> la red
+step: Left atrium to left ventricle (mitral valve)
+la -> lv "mitral" red
+flow la -> lv red
+step: Left ventricle pumps blood to the body
+lv -> body "aorta" red curved
+flow lv -> body red
+step: The full loop
+flow body -> ra -> rv -> lungs -> la -> lv -> body

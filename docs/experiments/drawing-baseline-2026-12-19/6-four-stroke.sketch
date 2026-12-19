@@ -1,0 +1,33 @@
+title: The four-stroke cycle
+alt: A cylinder with a piston, intake and exhaust valves and a spark plug, going through intake, compression, power and exhaust strokes.
+size 200 140
+line (70, 28) (70, 115)
+line (130, 28) (130, 115)
+line (70, 28) (130, 28)
+inV = rect 14 4 at (82, 26) blue fill
+outV = rect 14 4 at (118, 26) red fill
+plug = rect 4 8 at (100, 24) gray fill
+text "Intake" at (55, 20) small blue
+text "Exhaust" at (148, 20) small red
+text "Spark plug" at (100, 10) small
+piston = rect 58 14 at (100, 45) gray fill "Piston"
+gas = rect 56 8 at (100, 34) opacity 0
+step: 1. Intake: intake valve opens, piston moves down, fuel-air mixture is sucked in
+move inV by (0, 5)
+move piston to (100, 100) & fade in gas
+gas2 = rect 56 50 at (100, 64) blue fill opacity 0.4
+fade in gas2
+step: 2. Compression: both valves closed, piston moves up and squeezes the mixture
+move inV by (0, -5)
+move piston to (100, 45) & scale gas2 0.3
+step: 3. Power: spark ignites the mixture, hot gas pushes the piston down hard
+spark = circle 4 at (100, 33) yellow fill
+pulse spark
+fade out gas2
+hot = rect 56 50 at (100, 64) orange fill opacity 0.5
+fade in hot & move piston to (100, 100)
+step: 4. Exhaust: exhaust valve opens, piston moves up and pushes the burnt gas out
+fade out spark
+move outV by (0, 5)
+move piston to (100, 45) & fade out hot
+move outV by (0, -5)
