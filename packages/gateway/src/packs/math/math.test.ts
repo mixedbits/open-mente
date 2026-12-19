@@ -101,7 +101,10 @@ describe("the form a problem asks its answer in (MU2)", { timeout: 180_000 }, ()
     expect(expression({ ...expand, form: "expanded" }).form).toBe("expanded");
     expect(expression(expand).form ?? null).toBeNull();
     for (const form of ["tidy", "", 3, { a: 1 }, "__import__('os')"]) expect(expression({ ...expand, form }).form, String(form)).toBeNull();
+    for (const form of ["expanded", "factored", "common_factor", "simplified"]) expect(expression({ ...expand, form }).form, form).toBe(form);
     expect(MATH_SYSTEM).toMatch(/"form" is for an expression problem whose point is the form of its answer/);
+    // The writer is told each form by the wording that asks for it, and not to use "factored" for a common factor.
+    for (const said of ['"expanded" for "Expand', '"factored" for "Factor ... completely"', '"common_factor" for "Factor out the greatest common factor', '"simplified" for "Simplify', 'never "factored" for such a problem']) expect(MATH_SYSTEM).toContain(said);
   });
 
   it("refuses an item whose own answer isn't in the form it asks for", async () => {
@@ -121,6 +124,28 @@ describe("the form a problem asks its answer in (MU2)", { timeout: 180_000 }, ()
     const factor = expression({ prompt: "Factor $x^2 - 5x + 6$.", answer: "(x - 2)(x - 3)", check: "factor(x**2 - 5*x + 6)", form: "factored" });
     expect(await gradeMathItem(verifier, factor, "(x - 3)(x - 2)")).toMatchObject({ correct: true });
     expect((await gradeMathItem(verifier, factor, "x^2 - 5x + 6")).feedback).toMatch(/isn't factored/);
+    // An answer that has a function do the work is asked for again, not counted.
+    expect(await gradeMathItem(verifier, factor, "factor(x^2 - 5x + 6)")).toMatchObject({ correct: false, unreadable: true });
+    expect(await gradeMathItem(verifier, asked, "expand((x+1)^2)")).toMatchObject({ correct: false, unreadable: true });
+  });
+
+  it("takes a common factor out as its own, looser form", async () => {
+    const gcf = { prompt: "Factor out the greatest common factor of $4x^3 - 8x^2 + 4x$.", answer: "4x(x^2 - 2x + 1)", check: "4*x*(x**2 - 2*x + 1)" };
+    expect(await verifyItem(verifier, expression({ ...gcf, form: "factored" }))).toMatch(/isn't factored completely/);
+    const item = expression({ ...gcf, form: "common_factor" });
+    expect(await verifyItem(verifier, item)).toBeNull();
+    for (const response of ["4x(x^2 - 2x + 1)", "4x(x - 1)^2"]) expect(await gradeMathItem(verifier, item, response), response).toMatchObject({ correct: true });
+    expect((await gradeMathItem(verifier, item, "x(4x^2 - 8x + 4)")).feedback).toMatch(/common factor/);
+  });
+
+  it("grades an item whose stated answer was proved with its name or as a list of one", async () => {
+    const named = expression({ prompt: "Solve $2x - 10 = 0$.", answer: "x = 5", check: "solve(2*x - 10, x)" });
+    expect(await verifyItem(verifier, named)).toBeNull();
+    for (const response of ["5", "x = 5"]) expect(await gradeMathItem(verifier, named, response), response).toMatchObject({ correct: true });
+    expect(await gradeMathItem(verifier, named, "6")).toMatchObject({ correct: false });
+    const double = expression({ prompt: "Solve $x^2 - 4x + 4 = 0$.", answer: "x = 2 or x = 2", check: "solve(x**2 - 4*x + 4, x)" });
+    expect(await verifyItem(verifier, double)).toBeNull();
+    for (const response of ["2", "x = 2", "x = 2, x = 2"]) expect(await gradeMathItem(verifier, double, response), response).toMatchObject({ correct: true });
   });
 
   it("reads an equation's solutions written one by one as the expected set", async () => {

@@ -15,7 +15,7 @@ const common = {
 };
 
 /** The forms the checker can hold an expression to (packages/checker/python/checks.py). */
-export const ANSWER_FORMS = ["expanded", "factored", "simplified"] as const;
+export const ANSWER_FORMS = ["expanded", "factored", "common_factor", "simplified"] as const;
 
 export const NumericItemSchema = z.object({
   type: z.literal("numeric"),
@@ -33,8 +33,9 @@ export const ExpressionItemSchema = z.object({
   variables: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/)).max(6).default([]),
   check: z.string().trim().min(1).max(4000),
   /**
-   * The form the answer must be in, when the form is what the problem asks for ("Expand …", "Factor …",
-   * "Simplify …"): an equal answer in another form is then not right. None: any equal answer is.
+   * The form the answer must be in, when the form is what the problem asks for ("Expand …", "Factor … completely",
+   * "Factor out the greatest common factor …", "Simplify …"): an equal answer in another form is then not right.
+   * None: any equal answer is.
    */
   form: z.enum(ANSWER_FORMS).nullish().catch(null),
 });
