@@ -266,10 +266,13 @@ function drawMoving(setting: Setting, played: number, report: Report, bare: bool
   return { svg: drawn.svg, width: drawn.width, height: drawn.height, timeline: buildTimeline(plan, marks, theme) };
 }
 
+const IN_SINGLE_QUOTES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;" };
+
 /** The timeline as an attribute of the SVG: data, escaped like any text, that only `mount` reads. */
 function withTimeline(svg: string, timeline: Timeline): string {
   // JSON is mostly double quotes: inside single quotes they can stay as they are, which halves the attribute.
-  const data = esc(JSON.stringify(timeline)).replace(/&quot;/g, '"');
+  // JSON writes control characters as escapes, so beside these four only what XML has no place for is left to drop.
+  const data = JSON.stringify(timeline).replace(/[&<>'\u007f\ufffe\uffff]/g, (character) => IN_SINGLE_QUOTES[character] ?? "");
   return svg.replace("<svg ", `<svg data-timeline='${data}' `);
 }
 
