@@ -22,7 +22,11 @@ import { READABLE, type Theme, themeOf, TYPE } from "./theme.ts";
  * text as a string for a prompt.
  */
 export { FIGURES_BRIEF, FIGURES_HELP } from "./help.ts";
+export { FORMAT_VERSION, VERSIONS_READ } from "./format.ts";
 export { LIMITS } from "./limits.ts";
+export { checkSpec, normalise } from "./normalise.ts";
+export type { Normalised } from "./normalise.ts";
+export { FIGURE_SCHEMA } from "./schema.ts";
 export { parseSpec } from "./spec.ts";
 export type { FigureSpec } from "./spec.ts";
 export { DARK, LIGHT } from "./theme.ts";

@@ -1,0 +1,3331 @@
+{
+ "format": 1,
+ "width": 680,
+ "tolerance": {
+  "sizePx": 2,
+  "sizeShare": 0.02,
+  "elementsShare": 0.1
+ },
+ "cases": [
+  {
+   "id": "example/chart-area",
+   "file": "examples/chart-area.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     463
+    ],
+    "texts": 15,
+    "elements": 33,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/chart-bar",
+   "file": "examples/chart-bar.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     493
+    ],
+    "texts": 28,
+    "elements": 58,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/chart-donut",
+   "file": "examples/chart-donut.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     600,
+     333
+    ],
+    "texts": 14,
+    "elements": 37,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/chart-histogram",
+   "file": "examples/chart-histogram.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     483
+    ],
+    "texts": 18,
+    "elements": 45,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/chart-line",
+   "file": "examples/chart-line.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     463
+    ],
+    "texts": 24,
+    "elements": 81,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/chart-plot",
+   "file": "examples/chart-plot.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     491
+    ],
+    "texts": 16,
+    "elements": 44,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/chart-scatter",
+   "file": "examples/chart-scatter.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     505
+    ],
+    "texts": 19,
+    "elements": 90,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/chart-stacked",
+   "file": "examples/chart-stacked.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     471
+    ],
+    "texts": 24,
+    "elements": 61,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/figure-00-readme",
+   "file": "examples/figure-00-readme.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     317
+    ],
+    "texts": 10,
+    "elements": 92,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/figure-01-neuron",
+   "file": "examples/figure-01-neuron.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     355
+    ],
+    "texts": 20,
+    "elements": 112,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/figure-02-heart",
+   "file": "examples/figure-02-heart.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Left atrium\"",
+     "label \"Pulmonary artery\""
+    ],
+    "size": [
+     680,
+     525
+    ],
+    "texts": 35,
+    "elements": 148,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/figure-03-volcano",
+   "file": "examples/figure-03-volcano.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     416
+    ],
+    "texts": 18,
+    "elements": 192,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/figure-04-earth",
+   "file": "examples/figure-04-earth.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     494
+    ],
+    "texts": 23,
+    "elements": 128,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/figure-05-plant-cell",
+   "file": "examples/figure-05-plant-cell.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     390
+    ],
+    "texts": 25,
+    "elements": 245,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/figure-06-water-cycle",
+   "file": "examples/figure-06-water-cycle.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Clouds\"",
+     "label \"Snow and ice\""
+    ],
+    "size": [
+     680,
+     407
+    ],
+    "texts": 37,
+    "elements": 279,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/figure-07-leaf",
+   "file": "examples/figure-07-leaf.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     355
+    ],
+    "texts": 29,
+    "elements": 282,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/figure-08-eye",
+   "file": "examples/figure-08-eye.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Aqueous humour\"",
+     "label \"Iris\"",
+     "label \"Lens\""
+    ],
+    "size": [
+     680,
+     413
+    ],
+    "texts": 32,
+    "elements": 159,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/figure-09-four-stroke",
+   "file": "examples/figure-09-four-stroke.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Cylinder\"",
+     "label \"Piston\""
+    ],
+    "size": [
+     680,
+     958
+    ],
+    "texts": 22,
+    "elements": 300,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/figure-10-soil-profile",
+   "file": "examples/figure-10-soil-profile.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Earthworm\"",
+     "label \"Roots\""
+    ],
+    "size": [
+     680,
+     532
+    ],
+    "texts": 19,
+    "elements": 267,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/flowchart",
+   "file": "examples/flowchart.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     453.9514563106796,
+     912
+    ],
+    "texts": 18,
+    "elements": 73,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/login-sequence",
+   "file": "examples/login-sequence.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     688,
+     741
+    ],
+    "texts": 31,
+    "elements": 96,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/order-lifecycle",
+   "file": "examples/order-lifecycle.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     310.32415136804076,
+     834
+    ],
+    "texts": 19,
+    "elements": 82,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/placing-an-order",
+   "file": "examples/placing-an-order.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     524.1,
+     586
+    ],
+    "texts": 11,
+    "elements": 65,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/solid-01-cylinder",
+   "file": "examples/solid-01-cylinder.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     503
+    ],
+    "texts": 4,
+    "elements": 38,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/solid-02-cone-in-cylinder",
+   "file": "examples/solid-02-cone-in-cylinder.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     519
+    ],
+    "texts": 4,
+    "elements": 91,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/solid-03-space-diagonal",
+   "file": "examples/solid-03-space-diagonal.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"G\""
+    ],
+    "size": [
+     680,
+     488
+    ],
+    "texts": 10,
+    "elements": 51,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/solid-04-cross-product",
+   "file": "examples/solid-04-cross-product.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     491
+    ],
+    "texts": 9,
+    "elements": 27,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/solid-05-earth",
+   "file": "examples/solid-05-earth.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     429
+    ],
+    "texts": 11,
+    "elements": 76,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/solid-06-atom",
+   "file": "examples/solid-06-atom.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     532
+    ],
+    "texts": 11,
+    "elements": 70,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/solid-07-inclined-plane",
+   "file": "examples/solid-07-inclined-plane.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"θ\""
+    ],
+    "size": [
+     680,
+     454
+    ],
+    "texts": 6,
+    "elements": 51,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/solid-08-methane",
+   "file": "examples/solid-08-methane.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     515
+    ],
+    "texts": 5,
+    "elements": 138,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/solid-09-bracket-views",
+   "file": "examples/solid-09-bracket-views.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     507
+    ],
+    "texts": 9,
+    "elements": 79,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/solid-10-pyramid-net",
+   "file": "examples/solid-10-pyramid-net.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     456
+    ],
+    "texts": 5,
+    "elements": 37,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/system-design",
+   "file": "examples/system-design.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     672.7936676224981,
+     1131
+    ],
+    "texts": 36,
+    "elements": 125,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/tcp-states",
+   "file": "examples/tcp-states.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "edge label \"timeout\""
+    ],
+    "size": [
+     395.16767575,
+     679
+    ],
+    "texts": 17,
+    "elements": 67,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "example/web-app",
+   "file": "examples/web-app.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "direction"
+    ],
+    "size": [
+     338,
+     603
+    ],
+    "texts": 12,
+    "elements": 64,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "motion/1-request",
+   "file": "examples/motion/1-request.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     374,
+     657
+    ],
+    "texts": 14,
+    "elements": 103,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "motion/10-spring-and-block",
+   "file": "examples/motion/10-spring-and-block.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     277
+    ],
+    "texts": 6,
+    "elements": 89,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "motion/2-traffic-light",
+   "file": "examples/motion/2-traffic-light.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     411.121467875,
+     724
+    ],
+    "texts": 17,
+    "elements": 116,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "motion/3-oauth",
+   "file": "examples/motion/3-oauth.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     593.74383375,
+     750
+    ],
+    "texts": 23,
+    "elements": 171,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "motion/4-line-chart",
+   "file": "examples/motion/4-line-chart.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     463
+    ],
+    "texts": 24,
+    "elements": 96,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "motion/5-heart",
+   "file": "examples/motion/5-heart.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Left atrium\"",
+     "label \"Pulmonary artery\""
+    ],
+    "size": [
+     680,
+     525
+    ],
+    "texts": 35,
+    "elements": 263,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "motion/6-four-stroke",
+   "file": "examples/motion/6-four-stroke.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Combustion chamber\"",
+     "label \"Exhaust port\"",
+     "label \"Exhaust valve\"",
+     "label \"Intake port\"",
+     "label \"Intake valve\"",
+     "label \"Spark plug\""
+    ],
+    "size": [
+     680,
+     686
+    ],
+    "texts": 24,
+    "elements": 313,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "motion/7-water-cycle",
+   "file": "examples/motion/7-water-cycle.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Clouds\"",
+     "label \"Snow and ice\""
+    ],
+    "size": [
+     680,
+     407
+    ],
+    "texts": 37,
+    "elements": 383,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "motion/8-block-on-a-ramp",
+   "file": "examples/motion/8-block-on-a-ramp.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     529
+    ],
+    "texts": 7,
+    "elements": 86,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "motion/9-pendulum",
+   "file": "examples/motion/9-pendulum.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     640
+    ],
+    "texts": 6,
+    "elements": 84,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/1-neuron-first",
+   "file": "examples/live/1-neuron-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Nucleus\""
+    ],
+    "size": [
+     680,
+     375
+    ],
+    "texts": 29,
+    "elements": 135,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/1-neuron-revised",
+   "file": "examples/live/1-neuron-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     345
+    ],
+    "texts": 25,
+    "elements": 136,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/10-ramp-fbd-first",
+   "file": "examples/live/10-ramp-fbd-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     346
+    ],
+    "texts": 24,
+    "elements": 106,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/10-ramp-fbd-revised",
+   "file": "examples/live/10-ramp-fbd-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Block (mass m)\""
+    ],
+    "size": [
+     680,
+     341
+    ],
+    "texts": 19,
+    "elements": 100,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/11-water-molecule-first",
+   "file": "examples/live/11-water-molecule-first.txt",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": null,
+    "repairs": 2,
+    "warnings": [
+     "parts[3]",
+     "spec",
+     "spec"
+    ],
+    "mustFix": [],
+    "advice": [
+     "label \"Hydrogen (δ+)\""
+    ],
+    "size": [
+     680,
+     446
+    ],
+    "texts": 21,
+    "elements": 103,
+    "normalise": "changed"
+   }
+  },
+  {
+   "id": "live/11-water-molecule-revised",
+   "file": "examples/live/11-water-molecule-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "parts[3]"
+    ],
+    "mustFix": [],
+    "advice": [
+     "label \"Hydrogen (δ+)\""
+    ],
+    "size": [
+     680,
+     456
+    ],
+    "texts": 21,
+    "elements": 103,
+    "normalise": "changed"
+   }
+  },
+  {
+   "id": "live/12-silk-road-first",
+   "file": "examples/live/12-silk-road-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Baghdad\"",
+     "label \"Kashgar\"",
+     "label \"Pamir Mountains\"",
+     "label \"Taklamakan Desert\""
+    ],
+    "size": [
+     680,
+     352
+    ],
+    "texts": 25,
+    "elements": 191,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/12-silk-road-revised",
+   "file": "examples/live/12-silk-road-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Baghdad\"",
+     "label \"Kashgar\""
+    ],
+    "size": [
+     680,
+     400
+    ],
+    "texts": 22,
+    "elements": 168,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/13-url-shortener-first",
+   "file": "examples/live/13-url-shortener-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "edges[8]",
+     "nodes[1]"
+    ],
+    "mustFix": [],
+    "advice": [
+     "direction"
+    ],
+    "size": [
+     736.6107288333333,
+     1038
+    ],
+    "texts": 29,
+    "elements": 107,
+    "normalise": "changed"
+   }
+  },
+  {
+   "id": "live/13-url-shortener-revised",
+   "file": "examples/live/13-url-shortener-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "edges[8]",
+     "nodes[1]"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     635.195586,
+     920
+    ],
+    "texts": 26,
+    "elements": 98,
+    "normalise": "changed"
+   }
+  },
+  {
+   "id": "live/14-traffic-light-first",
+   "file": "examples/live/14-traffic-light-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "nodes[0]"
+    ],
+    "mustFix": [],
+    "advice": [
+     "direction"
+    ],
+    "size": [
+     508.58215262500005,
+     744
+    ],
+    "texts": 20,
+    "elements": 64,
+    "normalise": "changed"
+   }
+  },
+  {
+   "id": "live/14-traffic-light-revised",
+   "file": "examples/live/14-traffic-light-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     411.121467875,
+     724
+    ],
+    "texts": 17,
+    "elements": 61,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/15-oauth-first",
+   "file": "examples/live/15-oauth-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     697.52606,
+     858
+    ],
+    "texts": 37,
+    "elements": 106,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/15-oauth-revised",
+   "file": "examples/live/15-oauth-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     593.74383375,
+     750
+    ],
+    "texts": 23,
+    "elements": 92,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/16-binary-search-first",
+   "file": "examples/live/16-binary-search-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "nodes[2]"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     440.0552576606393,
+     927
+    ],
+    "texts": 24,
+    "elements": 79,
+    "normalise": "changed"
+   }
+  },
+  {
+   "id": "live/16-binary-search-revised",
+   "file": "examples/live/16-binary-search-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     476.13580785688055,
+     925
+    ],
+    "texts": 26,
+    "elements": 83,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/17-boiling-points-first",
+   "file": "examples/live/17-boiling-points-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "series[0]"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     493
+    ],
+    "texts": 17,
+    "elements": 35,
+    "normalise": "changed"
+   }
+  },
+  {
+   "id": "live/18-sin-cos-first",
+   "file": "examples/live/18-sin-cos-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     543
+    ],
+    "texts": 20,
+    "elements": 50,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/2-volcano-first",
+   "file": "examples/live/2-volcano-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     511
+    ],
+    "texts": 26,
+    "elements": 172,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/2-volcano-revised",
+   "file": "examples/live/2-volcano-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     511
+    ],
+    "texts": 26,
+    "elements": 165,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/3-heart-first",
+   "file": "examples/live/3-heart-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Right ventricle\""
+    ],
+    "size": [
+     680,
+     599
+    ],
+    "texts": 30,
+    "elements": 131,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/3-heart-revised",
+   "file": "examples/live/3-heart-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     604
+    ],
+    "texts": 35,
+    "elements": 139,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/4-plant-cell-first",
+   "file": "examples/live/4-plant-cell-first.txt",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": null,
+    "repairs": 2,
+    "warnings": [
+     "parts[9]",
+     "spec",
+     "spec"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     399
+    ],
+    "texts": 24,
+    "elements": 175,
+    "normalise": "changed"
+   }
+  },
+  {
+   "id": "live/4-plant-cell-revised",
+   "file": "examples/live/4-plant-cell-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "parts[9]"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     399
+    ],
+    "texts": 24,
+    "elements": 175,
+    "normalise": "changed"
+   }
+  },
+  {
+   "id": "live/5-water-cycle-first",
+   "file": "examples/live/5-water-cycle-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "flow \"Precipitation\"",
+     "label \"Rain\""
+    ],
+    "size": [
+     680,
+     444
+    ],
+    "texts": 33,
+    "elements": 202,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/5-water-cycle-revised",
+   "file": "examples/live/5-water-cycle-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     444
+    ],
+    "texts": 33,
+    "elements": 201,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/6-four-stroke-first",
+   "file": "examples/live/6-four-stroke-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "flow \"Down\"",
+     "flow \"Push!\"",
+     "flow \"Up\"",
+     "flow \"Up\"",
+     "label \"Burnt gas\"",
+     "label \"Cylinder wall\"",
+     "label \"Fuel–air mix\"",
+     "label \"Intake valve\""
+    ],
+    "size": [
+     680,
+     759
+    ],
+    "texts": 53,
+    "elements": 435,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/6-four-stroke-revised",
+   "file": "examples/live/6-four-stroke-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "flow \"Down\"",
+     "flow \"Push!\"",
+     "flow \"Up\"",
+     "flow \"Up\"",
+     "label \"Burnt gas\"",
+     "label \"Fuel–air mix\"",
+     "label \"Intake port\"",
+     "label \"Intake valve\""
+    ],
+    "size": [
+     680,
+     759
+    ],
+    "texts": 53,
+    "elements": 435,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/7-earth-layers-first",
+   "file": "examples/live/7-earth-layers-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Inner core\""
+    ],
+    "size": [
+     680,
+     463
+    ],
+    "texts": 29,
+    "elements": 91,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/7-earth-layers-revised",
+   "file": "examples/live/7-earth-layers-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Inner core\""
+    ],
+    "size": [
+     680,
+     463
+    ],
+    "texts": 29,
+    "elements": 91,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/8-bridge-first",
+   "file": "examples/live/8-bridge-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "flow \"Weight of deck + traffic\"",
+     "label \"Hanger\""
+    ],
+    "size": [
+     680,
+     461
+    ],
+    "texts": 30,
+    "elements": 216,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/8-bridge-revised",
+   "file": "examples/live/8-bridge-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     461
+    ],
+    "texts": 30,
+    "elements": 216,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live/9-transformer-first",
+   "file": "examples/live/9-transformer-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "edges[4]",
+     "nodes[0]"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     550.2445701553398,
+     820
+    ],
+    "texts": 17,
+    "elements": 54,
+    "normalise": "changed"
+   }
+  },
+  {
+   "id": "live/9-transformer-revised",
+   "file": "examples/live/9-transformer-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "edges[4]"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     375.168728,
+     826
+    ],
+    "texts": 17,
+    "elements": 57,
+    "normalise": "changed"
+   }
+  },
+  {
+   "id": "live3d/1-cylinder-first",
+   "file": "examples/live3d/1-cylinder-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     538
+    ],
+    "texts": 6,
+    "elements": 46,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live3d/10-cube-sphere-cone-first",
+   "file": "examples/live3d/10-cube-sphere-cone-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     485
+    ],
+    "texts": 10,
+    "elements": 111,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live3d/2-cone-in-cylinder-first",
+   "file": "examples/live3d/2-cone-in-cylinder-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     538
+    ],
+    "texts": 7,
+    "elements": 100,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live3d/3-space-diagonal-first",
+   "file": "examples/live3d/3-space-diagonal-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     498
+    ],
+    "texts": 9,
+    "elements": 45,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live3d/4-cross-product-first",
+   "file": "examples/live3d/4-cross-product-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"b = (1,2,0)\""
+    ],
+    "size": [
+     680,
+     485
+    ],
+    "texts": 9,
+    "elements": 26,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live3d/5-earth-first",
+   "file": "examples/live3d/5-earth-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     481
+    ],
+    "texts": 13,
+    "elements": 79,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live3d/5-earth-revised",
+   "file": "examples/live3d/5-earth-revised.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     481
+    ],
+    "texts": 13,
+    "elements": 79,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live3d/6-methane-first",
+   "file": "examples/live3d/6-methane-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [
+     "solids[0].cylinder",
+     "solids[1].cylinder",
+     "solids[2].cylinder",
+     "solids[3].cylinder"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     518
+    ],
+    "texts": 8,
+    "elements": 144,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live3d/7-inclined-plane-first",
+   "file": "examples/live3d/7-inclined-plane-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Friction f\""
+    ],
+    "size": [
+     680,
+     388
+    ],
+    "texts": 7,
+    "elements": 84,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live3d/8-pyramid-net-first",
+   "file": "examples/live3d/8-pyramid-net-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"Square pyramid\""
+    ],
+    "size": [
+     680,
+     447
+    ],
+    "texts": 5,
+    "elements": 38,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "live3d/9-bracket-views-first",
+   "file": "examples/live3d/9-bracket-views-first.json",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [
+     "label \"L-bracket\""
+    ],
+    "size": [
+     680,
+     510
+    ],
+    "texts": 5,
+    "elements": 61,
+    "normalise": "unchanged"
+   }
+  },
+  {
+   "id": "case/version-absent",
+   "about": "A spec that names no version is version 1.",
+   "case": "version-absent",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     168,
+     184
+    ],
+    "texts": 2,
+    "elements": 20,
+    "normalise": "unchanged",
+    "normalised": {
+     "version": 1,
+     "type": "flow",
+     "nodes": [
+      {
+       "id": "a",
+       "label": "Start"
+      },
+      {
+       "id": "b",
+       "label": "End"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/version-1",
+   "about": "Version 1, said.",
+   "case": "version-1",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     168,
+     184
+    ],
+    "texts": 2,
+    "elements": 20,
+    "normalise": "unchanged",
+    "normalised": {
+     "version": 1,
+     "type": "flow",
+     "nodes": [
+      {
+       "id": "a",
+       "label": "Start"
+      },
+      {
+       "id": "b",
+       "label": "End"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/version-1-as-text",
+   "about": "The number written as text is read, with a warning.",
+   "case": "version-1-as-text",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "version"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     168,
+     100
+    ],
+    "texts": 1,
+    "elements": 16,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "flow",
+     "nodes": [
+      {
+       "id": "a"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/version-2",
+   "about": "A later version is refused whole, with one message that names the versions read.",
+   "case": "version-2",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "version"
+    ]
+   }
+  },
+  {
+   "id": "case/version-2-as-text",
+   "about": "A later version written as text is refused the same way.",
+   "case": "version-2-as-text",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "version"
+    ]
+   }
+  },
+  {
+   "id": "case/version-1.5",
+   "about": "A version between two is not version 1.",
+   "case": "version-1.5",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "version"
+    ]
+   }
+  },
+  {
+   "id": "case/version-huge",
+   "about": "A very large version is a later one.",
+   "case": "version-huge",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "version"
+    ]
+   }
+  },
+  {
+   "id": "case/version-zero",
+   "about": "There is no version before 1.",
+   "case": "version-zero",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "version"
+    ]
+   }
+  },
+  {
+   "id": "case/version-negative",
+   "about": "There is no version before 1.",
+   "case": "version-negative",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "version"
+    ]
+   }
+  },
+  {
+   "id": "case/version-word",
+   "about": "A version that is not a number is refused.",
+   "case": "version-word",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "version"
+    ]
+   }
+  },
+  {
+   "id": "case/version-list",
+   "about": "A version that is a list is refused.",
+   "case": "version-list",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "version"
+    ]
+   }
+  },
+  {
+   "id": "case/version-object",
+   "about": "A version that is an object is refused.",
+   "case": "version-object",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "version"
+    ]
+   }
+  },
+  {
+   "id": "case/version-null",
+   "about": "A version that is null is refused: leave the key out instead.",
+   "case": "version-null",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "version"
+    ]
+   }
+  },
+  {
+   "id": "case/version-true",
+   "about": "A version that is true is refused.",
+   "case": "version-true",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "version"
+    ]
+   }
+  },
+  {
+   "id": "case/version-markup",
+   "about": "A version that is markup is refused, and none of it is in the message as markup.",
+   "case": "version-markup",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "version"
+    ]
+   }
+  },
+  {
+   "id": "case/version-twice-later-last",
+   "about": "A key written twice is read as JSON reads it: the last one counts.",
+   "case": "version-twice-later-last",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "version"
+    ]
+   }
+  },
+  {
+   "id": "case/version-twice-1-last",
+   "about": "A key written twice is read as JSON reads it: the last one counts.",
+   "case": "version-twice-1-last",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     168,
+     100
+    ],
+    "texts": 1,
+    "elements": 16,
+    "normalise": "unchanged",
+    "normalised": {
+     "version": 1,
+     "type": "flow",
+     "nodes": [
+      {
+       "id": "a"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/not-json",
+   "about": "Text that is not JSON and cannot be mended is refused, saying where it stops being JSON.",
+   "case": "not-json",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": null,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "spec"
+    ]
+   }
+  },
+  {
+   "id": "case/not-an-object",
+   "about": "A spec is an object.",
+   "case": "not-an-object",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "spec"
+    ]
+   }
+  },
+  {
+   "id": "case/no-type",
+   "about": "A spec without a type, and without the parts of an illustration or the solids of a 3D figure, is refused.",
+   "case": "no-type",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "type"
+    ]
+   }
+  },
+  {
+   "id": "case/unknown-type",
+   "about": "A type outside the list is refused with the list.",
+   "case": "unknown-type",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "type"
+    ]
+   }
+  },
+  {
+   "id": "case/nothing-to-draw",
+   "about": "An illustration with no part and no flow is refused.",
+   "case": "nothing-to-draw",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "parts"
+    ]
+   }
+  },
+  {
+   "id": "case/over-a-limit",
+   "about": "A list over its limit refuses the spec, naming the limit.",
+   "case": "over-a-limit",
+   "expect": {
+    "outcome": "refused",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "errors": [
+     "participants"
+    ]
+   }
+  },
+  {
+   "id": "case/repair-fenced",
+   "about": "JSON inside a fenced block with prose round it is taken out and drawn.",
+   "case": "repair-fenced",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": null,
+    "repairs": 1,
+    "warnings": [
+     "spec"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     600,
+     274
+    ],
+    "texts": 4,
+    "elements": 18,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "pie",
+     "slices": [
+      {
+       "label": "A",
+       "value": 3
+      },
+      {
+       "label": "B",
+       "value": 1
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/repair-trailing-comma",
+   "about": "A comma before a closing bracket is dropped.",
+   "case": "repair-trailing-comma",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": null,
+    "repairs": 1,
+    "warnings": [
+     "spec"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     600,
+     274
+    ],
+    "texts": 4,
+    "elements": 18,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "pie",
+     "slices": [
+      {
+       "label": "A",
+       "value": 3
+      },
+      {
+       "label": "B",
+       "value": 1
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/repair-pair-in-array",
+   "about": "A key and value written inside a shape's array are moved out beside it.",
+   "case": "repair-pair-in-array",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": null,
+    "repairs": 1,
+    "warnings": [
+     "spec"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     199
+    ],
+    "texts": 1,
+    "elements": 26,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "figure",
+     "parts": [
+      {
+       "turn": 30,
+       "material": "rock",
+       "label": "Stone",
+       "ellipse": [
+        50,
+        40,
+        12,
+        6
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/old-spellings",
+   "about": "The spellings from before the format was fixed are read, each said once.",
+   "case": "old-spellings",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "edges[0]",
+     "nodes[0]",
+     "nodes[0]"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     364,
+     110
+    ],
+    "texts": 4,
+    "elements": 26,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "architecture",
+     "nodes": [
+      {
+       "id": "api",
+       "label": "API",
+       "note": "3 pods",
+       "color": "purple"
+      },
+      {
+       "id": "db",
+       "label": "Store",
+       "kind": "database",
+       "note": "primary"
+      }
+     ],
+     "edges": [
+      {
+       "from": "api",
+       "to": "db",
+       "kind": "async"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/old-spellings-chart",
+   "about": "A series' name is its label.",
+   "case": "old-spellings-chart",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "series[0]"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     412
+    ],
+    "texts": 15,
+    "elements": 37,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "bar",
+     "x": [
+      "Q1",
+      "Q2"
+     ],
+     "series": [
+      {
+       "values": [
+        1,
+        2
+       ],
+       "label": "2024"
+      },
+      {
+       "values": [
+        2,
+        3
+       ],
+       "label": "2025"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/old-spellings-figure",
+   "about": "An ellipse's rot is its turn; a repeat's inside is its in.",
+   "case": "old-spellings-figure",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "parts[0]",
+     "parts[1].repeat"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     433
+    ],
+    "texts": 1,
+    "elements": 43,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "figure",
+     "parts": [
+      {
+       "id": "cell",
+       "material": "tissue",
+       "label": "Cell",
+       "ellipse": [
+        50,
+        50,
+        30,
+        20
+       ],
+       "turn": 20
+      },
+      {
+       "material": "green",
+       "repeat": {
+        "count": 5,
+        "in": "cell"
+       },
+       "ellipse": [
+        0,
+        0,
+        2,
+        1
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/other-spellings",
+   "about": "Other spellings of keys and names are read without comment.",
+   "case": "other-spellings",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     358.2922065,
+     122
+    ],
+    "texts": 4,
+    "elements": 23,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "flow",
+     "nodes": [
+      {
+       "id": "a",
+       "label": "Begin",
+       "kind": "end"
+      },
+      {
+       "id": "b",
+       "label": "Check?",
+       "kind": "decision",
+       "note": "once"
+      }
+     ],
+     "direction": "right",
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "go",
+       "kind": "async"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/other-spellings-solid",
+   "about": "Other words for a shape, a material and a place on a solid.",
+   "case": "other-spellings-solid",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     448
+    ],
+    "texts": 1,
+    "elements": 39,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "solid",
+     "solids": [
+      {
+       "id": "c",
+       "material": "rock",
+       "box": 2
+      },
+      {
+       "on": "c",
+       "material": "vapour",
+       "sphere": 1
+      }
+     ],
+     "lines": [
+      {
+       "from": "c.bottom",
+       "to": "c.top"
+      }
+     ],
+     "vectors": [
+      {
+       "from": "c.000",
+       "dir": "down",
+       "color": "grey"
+      }
+     ],
+     "dims": [
+      {
+       "of": "c",
+       "measure": "h",
+       "label": "h"
+      }
+     ],
+     "view": "iso"
+    }
+   }
+  },
+  {
+   "id": "case/nodes-as-names",
+   "about": "A node written as its name alone, and a group that lists its nodes.",
+   "case": "nodes-as-names",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     403.543625,
+     150
+    ],
+    "texts": 4,
+    "elements": 27,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "state",
+     "nodes": [
+      {
+       "id": "Idle",
+       "group": "g"
+      },
+      {
+       "id": "Busy",
+       "group": "g"
+      }
+     ],
+     "groups": [
+      {
+       "id": "g",
+       "label": "Machine"
+      }
+     ],
+     "edges": [
+      {
+       "from": "*",
+       "to": "Idle"
+      },
+      {
+       "from": "Idle",
+       "to": "Busy",
+       "label": "job"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/chart-given-as-chart",
+   "about": "A chart written as type chart with its kind beside it, its numbers under data.",
+   "case": "chart-given-as-chart",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     382
+    ],
+    "texts": 9,
+    "elements": 26,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "histogram",
+     "bins": 3,
+     "values": [
+      1,
+      2,
+      2,
+      3,
+      3,
+      3,
+      4
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/unknown-key",
+   "about": "A key the format does not have is ignored with a warning; the figure is drawn.",
+   "case": "unknown-key",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "nodes[0]",
+     "spec"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     168,
+     100
+    ],
+    "texts": 1,
+    "elements": 16,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "flow",
+     "nodes": [
+      {
+       "id": "a",
+       "label": "A"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/unknown-names",
+   "about": "A name outside its list is replaced, with a warning that gives the list.",
+   "case": "unknown-names",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "flows[0].color",
+     "labels",
+     "parts[0].material",
+     "parts[0].shade",
+     "parts[0].texture"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     501
+    ],
+    "texts": 1,
+    "elements": 22,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "figure",
+     "parts": [
+      {
+       "label": "Block",
+       "shade": "round",
+       "texture": "none",
+       "rect": [
+        10,
+        10,
+        80,
+        60
+       ]
+      }
+     ],
+     "flows": [
+      {
+       "path": [
+        [
+         10,
+         80
+        ],
+        [
+         90,
+         80
+        ]
+       ],
+       "color": "dark"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/unknown-kinds",
+   "about": "A kind outside its list is drawn as the default, with a warning.",
+   "case": "unknown-kinds",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "messages[0].kind",
+     "participant \"a\""
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     259,
+     200
+    ],
+    "texts": 5,
+    "elements": 32,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "sequence",
+     "participants": [
+      {
+       "id": "a",
+       "label": "Alpha"
+      },
+      {
+       "id": "b",
+       "label": "Beta"
+      }
+     ],
+     "messages": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "hello"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/unknown-edge-names",
+   "about": "An edge's kind and arrows, and a diagram's direction, outside their lists.",
+   "case": "unknown-edge-names",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "direction",
+     "edges[0].arrows",
+     "edges[0].kind",
+     "node \"b\"",
+     "nodes[0].color"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     364,
+     110
+    ],
+    "texts": 2,
+    "elements": 24,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "architecture",
+     "nodes": [
+      {
+       "id": "a",
+       "kind": "service"
+      },
+      {
+       "id": "b"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/part-left-out",
+   "about": "A part whose shape cannot be read is left out, and that has to be fixed.",
+   "case": "part-left-out",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "parts[1]",
+     "parts[1].ellipse",
+     "parts[2]"
+    ],
+    "mustFix": [
+     "parts[1]",
+     "parts[2]"
+    ],
+    "advice": [],
+    "size": [
+     680,
+     433
+    ],
+    "texts": 1,
+    "elements": 26,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "figure",
+     "parts": [
+      {
+       "material": "rock",
+       "label": "Kept",
+       "rect": [
+        10,
+        10,
+        80,
+        60
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/part-out-of-range",
+   "about": "A coordinate outside the canvas and its margin leaves the part out.",
+   "case": "part-out-of-range",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "parts[1]",
+     "parts[1].blob[1]"
+    ],
+    "mustFix": [
+     "parts[1]"
+    ],
+    "advice": [],
+    "size": [
+     680,
+     524
+    ],
+    "texts": 0,
+    "elements": 20,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "figure",
+     "parts": [
+      {
+       "material": "rock",
+       "rect": [
+        10,
+        10,
+        80,
+        60
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/option-of-another-shape",
+   "about": "A key that goes with another shape is not a key of this one.",
+   "case": "option-of-another-shape",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "parts[0]"
+    ],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     680,
+     524
+    ],
+    "texts": 0,
+    "elements": 20,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "figure",
+     "parts": [
+      {
+       "material": "rock",
+       "rect": [
+        10,
+        10,
+        80,
+        60
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/solid-keys-of-other-shapes",
+   "about": "Layers, a height and a cut on solids that have none.",
+   "case": "solid-keys-of-other-shapes",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "solids[0].cut",
+     "solids[0].height",
+     "solids[0].layers",
+     "solids[1]",
+     "solids[1].to"
+    ],
+    "mustFix": [
+     "solids[0].cut",
+     "solids[1]"
+    ],
+    "advice": [],
+    "size": [
+     680,
+     442
+    ],
+    "texts": 0,
+    "elements": 73,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "solid",
+     "solids": [
+      {
+       "id": "b",
+       "box": [
+        2,
+        2,
+        2
+       ]
+      },
+      {
+       "beside": "b",
+       "from": "b",
+       "cone": [
+        1,
+        2
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/solid-left-out",
+   "about": "A solid whose sizes cannot be read is left out, and that has to be fixed.",
+   "case": "solid-left-out",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "solids[1].cylinder",
+     "solids[2].pyramid.sides"
+    ],
+    "mustFix": [
+     "solids[1]",
+     "solids[2]"
+    ],
+    "advice": [],
+    "size": [
+     680,
+     447
+    ],
+    "texts": 1,
+    "elements": 28,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "solid",
+     "solids": [
+      {
+       "label": "Kept",
+       "box": [
+        2,
+        2,
+        2
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/reference-to-nothing",
+   "about": "An id that names nothing is said; what hangs on it is left out or drawn without it.",
+   "case": "reference-to-nothing",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [
+     "dims[0].of",
+     "lines[0].to",
+     "solids[1].on"
+    ],
+    "mustFix": [
+     "dims[0]",
+     "lines[0]",
+     "lines[0].to",
+     "solids[1].on"
+    ],
+    "advice": [
+     "solids \"a\" and solids[1]"
+    ],
+    "size": [
+     680,
+     449
+    ],
+    "texts": 0,
+    "elements": 32,
+    "normalise": "unchanged",
+    "normalised": {
+     "version": 1,
+     "type": "solid",
+     "solids": [
+      {
+       "id": "a",
+       "box": [
+        2,
+        2,
+        2
+       ]
+      },
+      {
+       "on": "nothing",
+       "sphere": 1
+      }
+     ],
+     "dims": [
+      {
+       "of": "nobody",
+       "measure": "h"
+      }
+     ],
+     "lines": [
+      {
+       "from": "a.+++",
+       "to": "ghost.top"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/wrong-types",
+   "about": "Values of the wrong type are not read: text where a number goes, a number where a list goes.",
+   "case": "wrong-types",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "columns",
+     "flows",
+     "parts[0].cut",
+     "parts[0].material",
+     "parts[1]",
+     "parts[1].ellipse[0]"
+    ],
+    "mustFix": [
+     "parts[1]"
+    ],
+    "advice": [],
+    "size": [
+     680,
+     468
+    ],
+    "texts": 2,
+    "elements": 22,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "figure",
+     "title": "42",
+     "parts": [
+      {
+       "label": "2024",
+       "rect": [
+        10,
+        10,
+        80,
+        60
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/steps-that-cannot-be-read",
+   "about": "A step that names nothing, or says what cannot be done, is read as far as it can be.",
+   "case": "steps-that-cannot-be-read",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": false,
+    "repairs": 0,
+    "warnings": [
+     "steps[0]",
+     "steps[1].move",
+     "steps[1].run",
+     "steps[2]"
+    ],
+    "mustFix": [
+     "steps[1].run",
+     "steps[2]"
+    ],
+    "advice": [],
+    "size": [
+     168,
+     184
+    ],
+    "texts": 2,
+    "elements": 31,
+    "normalise": "changed",
+    "normalised": {
+     "version": 1,
+     "type": "flow",
+     "nodes": [
+      {
+       "id": "a",
+       "label": "A"
+      },
+      {
+       "id": "b",
+       "label": "B"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ],
+     "steps": [
+      {
+       "caption": "First",
+       "show": [
+        "a"
+       ]
+      },
+      {
+       "caption": "Then",
+       "run": [
+        "a>b",
+        "b>nowhere"
+       ],
+       "move": {
+        "a": [
+         10,
+         0
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "case/markup-is-text",
+   "about": "Markup in a label is text: it is drawn escaped and is never an element.",
+   "case": "markup-is-text",
+   "expect": {
+    "outcome": "drawn",
+    "validAsWritten": true,
+    "repairs": 0,
+    "warnings": [],
+    "mustFix": [],
+    "advice": [],
+    "size": [
+     255,
+     254
+    ],
+    "texts": 5,
+    "elements": 24,
+    "normalise": "unchanged",
+    "normalised": {
+     "version": 1,
+     "type": "flow",
+     "title": "<script>alert(1)</script>",
+     "nodes": [
+      {
+       "id": "a",
+       "label": "<img src=x onerror=alert(1)>"
+      },
+      {
+       "id": "b",
+       "label": "\"><svg onload=alert(1)>"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "</text><script>x</script>"
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

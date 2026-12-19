@@ -78,7 +78,7 @@ export class Report {
     let unknown = "";
     for (const key of Object.keys(bag)) {
       if (format.keys.includes(key) || also.includes(key)) continue;
-      if (format.aliases[key] !== undefined) continue;
+      if (format.aliases[key] !== undefined || format.otherForms.includes(key)) continue;
       const now = format.renamed[key];
       if (now !== undefined) {
         this.renamed(where, key, now);

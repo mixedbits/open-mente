@@ -25,10 +25,16 @@ export interface ObjectFormat {
   aliases: Readonly<Record<string, string>>;
   /** A spelling from before the format was fixed: read as the key it names, with a warning. */
   renamed: Readonly<Record<string, string>>;
+  /**
+   * Keys of another way to say what the format says with its own: a group that lists its nodes where each node
+   * names its group, a chart's numbers under `data`. Read without comment, and written the format's way by
+   * `normalise`.
+   */
+  otherForms: readonly string[];
 }
 
-function object(keys: readonly string[], aliases: Record<string, string> = {}, renamed: Record<string, string> = {}): ObjectFormat {
-  return { keys, aliases, renamed };
+function object(keys: readonly string[], aliases: Record<string, string> = {}, renamed: Record<string, string> = {}, otherForms: readonly string[] = []): ObjectFormat {
+  return { keys, aliases, renamed, otherForms };
 }
 
 /** What every kind of figure may carry, whatever its type. */
@@ -114,7 +120,7 @@ const EVERY_SOLID = ["id", "material", "at", "on", "beside", "in", "axis", "turn
 export const OBJECTS = {
   graph: object([...EVERY_FIGURE, "nodes", "edges", "groups", "direction", ...MOTION], { states: "nodes", transitions: "edges", links: "edges" }),
   node: object(["id", "label", "note", "kind", "group", "color"], { name: "label", description: "note", subtitle: "note", type: "kind" }, { detail: "note", tone: "color" }),
-  group: object(["id", "label", "parent", "color"], { name: "label" }, { tone: "color" }),
+  group: object(["id", "label", "parent", "color"], { name: "label" }, { tone: "color" }, ["nodes"]),
   edge: object(["id", "from", "to", "label", "kind", "arrows"], { source: "from", target: "to", text: "label", on: "label", type: "kind" }, { style: "kind" }),
   sequence: object([...EVERY_FIGURE, "participants", "messages", ...MOTION], { actors: "participants" }),
   participant: object(["id", "label", "kind"], { name: "label", type: "kind" }),
@@ -122,8 +128,10 @@ export const OBJECTS = {
   chart: object(
     [...EVERY_FIGURE, "source", "xLabel", "yLabel", "unit", "x", "series", "stacked", "trend", "slices", "values", "bins", "functions", "domain", "range", ...MOTION],
     { categories: "x" },
+    {},
+    ["chart", "data"],
   ),
-  series: object(["label", "values", "points"], {}, { name: "label" }),
+  series: object(["label", "values", "points"], {}, { name: "label" }, ["data"]),
   slice: object(["label", "value"], { name: "label" }),
   fn: object(["label", "expr"], { name: "label" }),
   figure: object([...EVERY_FIGURE, "labels", "columns", "parts", "flows", "panels", ...MOTION]),

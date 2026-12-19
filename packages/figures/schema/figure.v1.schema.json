@@ -1,0 +1,3943 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mixedbits/figurefactory/schema/figure.v1.schema.json",
+  "title": "A figure spec, version 1",
+  "description": "What a figure holds: the engine decides where everything goes and how it looks. Additions within this version are optional keys and new names in lists; a spec valid today stays valid.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/architectureFigure"
+    },
+    {
+      "$ref": "#/$defs/stateFigure"
+    },
+    {
+      "$ref": "#/$defs/flowFigure"
+    },
+    {
+      "$ref": "#/$defs/sequenceFigure"
+    },
+    {
+      "$ref": "#/$defs/seriesChart"
+    },
+    {
+      "$ref": "#/$defs/slicesChart"
+    },
+    {
+      "$ref": "#/$defs/histogramChart"
+    },
+    {
+      "$ref": "#/$defs/plotChart"
+    },
+    {
+      "$ref": "#/$defs/illustration"
+    },
+    {
+      "$ref": "#/$defs/solidFigure"
+    }
+  ],
+  "$defs": {
+    "direction": {
+      "enum": [
+        "right",
+        "down"
+      ]
+    },
+    "arrows": {
+      "enum": [
+        "end",
+        "both",
+        "none"
+      ]
+    },
+    "edgeKind": {
+      "enum": [
+        "sync",
+        "async",
+        "data"
+      ]
+    },
+    "messageKind": {
+      "enum": [
+        "sync",
+        "reply",
+        "async"
+      ]
+    },
+    "roleKind": {
+      "enum": [
+        "user",
+        "client",
+        "mobile",
+        "cdn",
+        "loadbalancer",
+        "gateway",
+        "service",
+        "api",
+        "function",
+        "worker",
+        "queue",
+        "cache",
+        "database",
+        "storage",
+        "search",
+        "auth",
+        "external",
+        "monitor",
+        "mail",
+        "scheduler",
+        "model",
+        "file"
+      ]
+    },
+    "flowKind": {
+      "enum": [
+        "start",
+        "end",
+        "decision",
+        "io",
+        "step"
+      ]
+    },
+    "stateKind": {
+      "enum": [
+        "state",
+        "initial",
+        "final"
+      ]
+    },
+    "nodeColor": {
+      "enum": [
+        "red",
+        "orange",
+        "yellow",
+        "green",
+        "teal",
+        "cyan",
+        "blue",
+        "indigo",
+        "purple",
+        "pink",
+        "grey"
+      ]
+    },
+    "material": {
+      "enum": [
+        "rock",
+        "bedrock",
+        "soil",
+        "humus",
+        "sand",
+        "clay",
+        "magma",
+        "lava",
+        "fire",
+        "water",
+        "ice",
+        "air",
+        "cloud",
+        "ash",
+        "metal",
+        "steel",
+        "glass",
+        "wood",
+        "leaf",
+        "stem",
+        "tissue",
+        "muscle",
+        "bone",
+        "fat",
+        "membrane",
+        "fluid",
+        "vapour",
+        "red",
+        "orange",
+        "yellow",
+        "green",
+        "lime",
+        "teal",
+        "blue",
+        "sky",
+        "purple",
+        "pink",
+        "brown",
+        "grey",
+        "white",
+        "dark"
+      ]
+    },
+    "lineColor": {
+      "enum": [
+        "red",
+        "blue",
+        "orange",
+        "yellow",
+        "green",
+        "teal",
+        "purple",
+        "grey",
+        "dark",
+        "white"
+      ]
+    },
+    "shade": {
+      "enum": [
+        "round",
+        "soft",
+        "flat",
+        "sphere",
+        "glow"
+      ]
+    },
+    "texture": {
+      "enum": [
+        "none",
+        "strata",
+        "stipple",
+        "ripples",
+        "cells",
+        "hatch",
+        "speckle",
+        "bubbles"
+      ]
+    },
+    "labelSides": {
+      "enum": [
+        "both",
+        "left",
+        "right"
+      ]
+    },
+    "view": {
+      "enum": [
+        "iso",
+        "front",
+        "side",
+        "top",
+        "left",
+        "right",
+        "above",
+        "low"
+      ]
+    },
+    "cut": {
+      "enum": [
+        "octant",
+        "quarter",
+        "half"
+      ]
+    },
+    "axis": {
+      "enum": [
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    "measure": {
+      "enum": [
+        "r",
+        "d",
+        "h",
+        "w",
+        "l"
+      ]
+    },
+    "vectorDirection": {
+      "enum": [
+        "up",
+        "down",
+        "x",
+        "y",
+        "z",
+        "-x",
+        "-y",
+        "-z",
+        "normal",
+        "-normal",
+        "uphill",
+        "downhill"
+      ]
+    },
+    "architectureNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "kind": {
+          "$ref": "#/$defs/roleKind"
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "color": {
+          "$ref": "#/$defs/nodeColor"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
+    "stateNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "kind": {
+          "$ref": "#/$defs/stateKind"
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "color": {
+          "$ref": "#/$defs/nodeColor"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
+    "flowNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "kind": {
+          "$ref": "#/$defs/flowKind"
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "color": {
+          "$ref": "#/$defs/nodeColor"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
+    "group": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "parent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "color": {
+          "$ref": "#/$defs/nodeColor"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
+    "edge": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "kind": {
+          "$ref": "#/$defs/edgeKind"
+        },
+        "arrows": {
+          "$ref": "#/$defs/arrows"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "participant": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "kind": {
+          "$ref": "#/$defs/roleKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
+    "noteMessage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "over": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "maxItems": 12
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "note"
+      ]
+    },
+    "callMessage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "kind": {
+          "$ref": "#/$defs/messageKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "message": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/noteMessage"
+        },
+        {
+          "$ref": "#/$defs/callMessage"
+        }
+      ]
+    },
+    "series": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxItems": 400
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "maxItems": 400
+        }
+      },
+      "additionalProperties": false
+    },
+    "slice": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "value": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "value"
+      ]
+    },
+    "fn": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "expr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "expr"
+      ]
+    },
+    "span": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "point": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number",
+          "minimum": -50,
+          "maximum": 150
+        },
+        {
+          "type": "number",
+          "minimum": -50,
+          "maximum": 150
+        }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "linkEnd": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/linkTarget"
+        },
+        {
+          "$ref": "#/$defs/point"
+        }
+      ]
+    },
+    "linkTarget": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "The id of a part, or \"id.side\" for the middle of one of its sides: left, right, top, bottom."
+    },
+    "repeatAlong": {
+      "type": "object",
+      "properties": {
+        "along": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          },
+          "minItems": 2,
+          "maxItems": 64
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "turn": {
+          "type": "boolean"
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "along"
+      ]
+    },
+    "repeatIn": {
+      "type": "object",
+      "properties": {
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "turn": {
+          "type": "boolean"
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "in"
+      ]
+    },
+    "repeat": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/repeatAlong"
+        },
+        {
+          "$ref": "#/$defs/repeatIn"
+        }
+      ]
+    },
+    "blobPart": {
+      "type": "object",
+      "properties": {
+        "blob": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          },
+          "minItems": 3,
+          "maxItems": 64
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "fuse": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "shade": {
+          "$ref": "#/$defs/shade"
+        },
+        "texture": {
+          "$ref": "#/$defs/texture"
+        },
+        "repeat": {
+          "$ref": "#/$defs/repeat"
+        },
+        "anchor": {
+          "$ref": "#/$defs/point"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "blob"
+      ]
+    },
+    "polyPart": {
+      "type": "object",
+      "properties": {
+        "poly": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          },
+          "minItems": 3,
+          "maxItems": 64
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "fuse": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "shade": {
+          "$ref": "#/$defs/shade"
+        },
+        "texture": {
+          "$ref": "#/$defs/texture"
+        },
+        "repeat": {
+          "$ref": "#/$defs/repeat"
+        },
+        "anchor": {
+          "$ref": "#/$defs/point"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "poly"
+      ]
+    },
+    "pathPart": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "fuse": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "shade": {
+          "$ref": "#/$defs/shade"
+        },
+        "texture": {
+          "$ref": "#/$defs/texture"
+        },
+        "repeat": {
+          "$ref": "#/$defs/repeat"
+        },
+        "anchor": {
+          "$ref": "#/$defs/point"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ]
+    },
+    "ellipsePart": {
+      "type": "object",
+      "properties": {
+        "ellipse": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 150
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 4
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "fuse": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "shade": {
+          "$ref": "#/$defs/shade"
+        },
+        "texture": {
+          "$ref": "#/$defs/texture"
+        },
+        "repeat": {
+          "$ref": "#/$defs/repeat"
+        },
+        "anchor": {
+          "$ref": "#/$defs/point"
+        },
+        "turn": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ellipse"
+      ]
+    },
+    "rectPart": {
+      "type": "object",
+      "properties": {
+        "rect": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 150
+            }
+          ],
+          "items": false,
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "fuse": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "shade": {
+          "$ref": "#/$defs/shade"
+        },
+        "texture": {
+          "$ref": "#/$defs/texture"
+        },
+        "repeat": {
+          "$ref": "#/$defs/repeat"
+        },
+        "anchor": {
+          "$ref": "#/$defs/point"
+        },
+        "r": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 50
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rect"
+      ]
+    },
+    "capsulePart": {
+      "type": "object",
+      "properties": {
+        "capsule": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 150
+            }
+          ],
+          "items": false,
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "fuse": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "shade": {
+          "$ref": "#/$defs/shade"
+        },
+        "texture": {
+          "$ref": "#/$defs/texture"
+        },
+        "repeat": {
+          "$ref": "#/$defs/repeat"
+        },
+        "anchor": {
+          "$ref": "#/$defs/point"
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 60
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "capsule"
+      ]
+    },
+    "ringPart": {
+      "type": "object",
+      "properties": {
+        "ring": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 150
+            }
+          ],
+          "items": false,
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "fuse": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "shade": {
+          "$ref": "#/$defs/shade"
+        },
+        "texture": {
+          "$ref": "#/$defs/texture"
+        },
+        "repeat": {
+          "$ref": "#/$defs/repeat"
+        },
+        "anchor": {
+          "$ref": "#/$defs/point"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ring"
+      ]
+    },
+    "sectorPart": {
+      "type": "object",
+      "properties": {
+        "sector": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 150
+            },
+            {
+              "type": "number",
+              "minimum": -720,
+              "maximum": 720
+            },
+            {
+              "type": "number",
+              "minimum": -720,
+              "maximum": 720
+            }
+          ],
+          "items": false,
+          "minItems": 5,
+          "maxItems": 5
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "fuse": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "shade": {
+          "$ref": "#/$defs/shade"
+        },
+        "texture": {
+          "$ref": "#/$defs/texture"
+        },
+        "repeat": {
+          "$ref": "#/$defs/repeat"
+        },
+        "anchor": {
+          "$ref": "#/$defs/point"
+        },
+        "inner": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 150
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sector"
+      ]
+    },
+    "bandPart": {
+      "type": "object",
+      "properties": {
+        "band": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/point"
+              },
+              "minItems": 2,
+              "maxItems": 64
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/point"
+              },
+              "minItems": 2,
+              "maxItems": 64
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "fuse": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "shade": {
+          "$ref": "#/$defs/shade"
+        },
+        "texture": {
+          "$ref": "#/$defs/texture"
+        },
+        "repeat": {
+          "$ref": "#/$defs/repeat"
+        },
+        "anchor": {
+          "$ref": "#/$defs/point"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "band"
+      ]
+    },
+    "tubePart": {
+      "type": "object",
+      "properties": {
+        "tube": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          },
+          "minItems": 2,
+          "maxItems": 64
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "fuse": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "shade": {
+          "$ref": "#/$defs/shade"
+        },
+        "texture": {
+          "$ref": "#/$defs/texture"
+        },
+        "anchor": {
+          "$ref": "#/$defs/point"
+        },
+        "width": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0.2,
+              "maximum": 40
+            },
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0.2,
+                  "maximum": 40
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.2,
+                  "maximum": 40
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tube"
+      ]
+    },
+    "treePart": {
+      "type": "object",
+      "properties": {
+        "tree": {
+          "$ref": "#/$defs/point"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "fuse": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "shade": {
+          "$ref": "#/$defs/shade"
+        },
+        "texture": {
+          "$ref": "#/$defs/texture"
+        },
+        "anchor": {
+          "$ref": "#/$defs/point"
+        },
+        "angle": {
+          "type": "number",
+          "minimum": -720,
+          "maximum": 720
+        },
+        "length": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "spread": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 90
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 30
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tree"
+      ]
+    },
+    "linkPart": {
+      "type": "object",
+      "properties": {
+        "link": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/linkEnd"
+            },
+            {
+              "$ref": "#/$defs/linkEnd"
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "shade": {
+          "$ref": "#/$defs/shade"
+        },
+        "texture": {
+          "$ref": "#/$defs/texture"
+        },
+        "anchor": {
+          "$ref": "#/$defs/point"
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 60
+        },
+        "coils": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 24
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "link"
+      ]
+    },
+    "part": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/blobPart"
+        },
+        {
+          "$ref": "#/$defs/polyPart"
+        },
+        {
+          "$ref": "#/$defs/pathPart"
+        },
+        {
+          "$ref": "#/$defs/ellipsePart"
+        },
+        {
+          "$ref": "#/$defs/rectPart"
+        },
+        {
+          "$ref": "#/$defs/capsulePart"
+        },
+        {
+          "$ref": "#/$defs/ringPart"
+        },
+        {
+          "$ref": "#/$defs/sectorPart"
+        },
+        {
+          "$ref": "#/$defs/bandPart"
+        },
+        {
+          "$ref": "#/$defs/tubePart"
+        },
+        {
+          "$ref": "#/$defs/treePart"
+        },
+        {
+          "$ref": "#/$defs/linkPart"
+        }
+      ]
+    },
+    "flow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          },
+          "minItems": 2,
+          "maxItems": 64
+        },
+        "color": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/lineColor"
+            },
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/lineColor"
+                },
+                {
+                  "$ref": "#/$defs/lineColor"
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          ]
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 8
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ]
+    },
+    "panel": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/part"
+          },
+          "maxItems": 80
+        },
+        "flows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/flow"
+          },
+          "maxItems": 16
+        }
+      },
+      "additionalProperties": false
+    },
+    "point3": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        }
+      ],
+      "items": false,
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "placeOnSolid": {
+      "type": "string",
+      "pattern": "^[^.]{1,40}(\\.([+\\-0]{3}|top|bottom))?$",
+      "description": "The id of a solid (its middle), or \"id.+-+\" for a corner of its box by the sign of x, y and z (0 for the middle of that side), or \"id.top\", \"id.bottom\"."
+    },
+    "place": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/point3"
+        },
+        {
+          "$ref": "#/$defs/placeOnSolid"
+        }
+      ]
+    },
+    "layer": {
+      "type": "object",
+      "properties": {
+        "r": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 10000
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "r"
+      ]
+    },
+    "boxSolid": {
+      "type": "object",
+      "properties": {
+        "box": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10000
+            },
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 10000
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            }
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "at": {
+          "$ref": "#/$defs/point3"
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "beside": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "turn": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ghost": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "box"
+      ]
+    },
+    "sphereSolid": {
+      "type": "object",
+      "properties": {
+        "sphere": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 10000
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "at": {
+          "$ref": "#/$defs/point3"
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "beside": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "turn": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ghost": {
+          "type": "boolean"
+        },
+        "cut": {
+          "$ref": "#/$defs/cut"
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/layer"
+          },
+          "maxItems": 7
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sphere"
+      ]
+    },
+    "hemisphereSolid": {
+      "type": "object",
+      "properties": {
+        "hemisphere": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 10000
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "at": {
+          "$ref": "#/$defs/point3"
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "beside": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "turn": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ghost": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "hemisphere"
+      ]
+    },
+    "cylinderSolid": {
+      "type": "object",
+      "properties": {
+        "cylinder": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10000
+            },
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 10000
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "at": {
+          "$ref": "#/$defs/point3"
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "beside": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "turn": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ghost": {
+          "type": "boolean"
+        },
+        "from": {
+          "$ref": "#/$defs/place"
+        },
+        "to": {
+          "$ref": "#/$defs/place"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "cylinder"
+      ]
+    },
+    "coneSolid": {
+      "type": "object",
+      "properties": {
+        "cone": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10000
+            },
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 10000
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "at": {
+          "$ref": "#/$defs/point3"
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "beside": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "turn": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ghost": {
+          "type": "boolean"
+        },
+        "from": {
+          "$ref": "#/$defs/place"
+        },
+        "to": {
+          "$ref": "#/$defs/place"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "cone"
+      ]
+    },
+    "frustumSolid": {
+      "type": "object",
+      "properties": {
+        "frustum": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10000
+            },
+            {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10000
+            },
+            {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10000
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "at": {
+          "$ref": "#/$defs/point3"
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "beside": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "turn": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ghost": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "frustum"
+      ]
+    },
+    "prismSolid": {
+      "type": "object",
+      "properties": {
+        "prism": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 12
+            },
+            {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10000
+            },
+            {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10000
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "at": {
+          "$ref": "#/$defs/point3"
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "beside": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "turn": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ghost": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "prism"
+      ]
+    },
+    "pyramidSolid": {
+      "type": "object",
+      "properties": {
+        "pyramid": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 12
+            },
+            {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10000
+            },
+            {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10000
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "at": {
+          "$ref": "#/$defs/point3"
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "beside": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "turn": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ghost": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "pyramid"
+      ]
+    },
+    "wedgeSolid": {
+      "type": "object",
+      "properties": {
+        "wedge": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10000
+            },
+            {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10000
+            },
+            {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10000
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "at": {
+          "$ref": "#/$defs/point3"
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "beside": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "turn": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ghost": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "wedge"
+      ]
+    },
+    "planeSolid": {
+      "type": "object",
+      "properties": {
+        "plane": {
+          "oneOf": [
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 10000
+                },
+                {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 10000
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/point3"
+              },
+              "minItems": 3,
+              "maxItems": 8
+            }
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "at": {
+          "$ref": "#/$defs/point3"
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "beside": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "turn": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ghost": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "plane"
+      ]
+    },
+    "extrudeSolid": {
+      "type": "object",
+      "properties": {
+        "extrude": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "minimum": -10000,
+                "maximum": 10000
+              },
+              {
+                "type": "number",
+                "minimum": -10000,
+                "maximum": 10000
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "minItems": 3,
+          "maxItems": 32
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "at": {
+          "$ref": "#/$defs/point3"
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "beside": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "turn": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ghost": {
+          "type": "boolean"
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 10000
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "extrude",
+        "height"
+      ]
+    },
+    "revolveSolid": {
+      "type": "object",
+      "properties": {
+        "revolve": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              {
+                "type": "number",
+                "minimum": -10000,
+                "maximum": 10000
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "minItems": 2,
+          "maxItems": 32
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "material": {
+          "$ref": "#/$defs/material"
+        },
+        "at": {
+          "$ref": "#/$defs/point3"
+        },
+        "on": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "beside": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "in": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "turn": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ghost": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "revolve"
+      ]
+    },
+    "solid": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/boxSolid"
+        },
+        {
+          "$ref": "#/$defs/sphereSolid"
+        },
+        {
+          "$ref": "#/$defs/hemisphereSolid"
+        },
+        {
+          "$ref": "#/$defs/cylinderSolid"
+        },
+        {
+          "$ref": "#/$defs/coneSolid"
+        },
+        {
+          "$ref": "#/$defs/frustumSolid"
+        },
+        {
+          "$ref": "#/$defs/prismSolid"
+        },
+        {
+          "$ref": "#/$defs/pyramidSolid"
+        },
+        {
+          "$ref": "#/$defs/wedgeSolid"
+        },
+        {
+          "$ref": "#/$defs/planeSolid"
+        },
+        {
+          "$ref": "#/$defs/extrudeSolid"
+        },
+        {
+          "$ref": "#/$defs/revolveSolid"
+        }
+      ]
+    },
+    "axes": {
+      "type": "object",
+      "properties": {
+        "length": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 10000
+        },
+        "labels": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "string",
+              "maxLength": 12
+            },
+            {
+              "type": "string",
+              "maxLength": 12
+            },
+            {
+              "type": "string",
+              "maxLength": 12
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "at": {
+          "$ref": "#/$defs/point3"
+        }
+      },
+      "additionalProperties": false
+    },
+    "vector": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "from": {
+          "$ref": "#/$defs/place"
+        },
+        "to": {
+          "$ref": "#/$defs/place"
+        },
+        "dir": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/vectorDirection"
+            },
+            {
+              "$ref": "#/$defs/point3"
+            }
+          ]
+        },
+        "length": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 10000
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "color": {
+          "$ref": "#/$defs/lineColor"
+        }
+      },
+      "additionalProperties": false
+    },
+    "line": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "from": {
+          "$ref": "#/$defs/place"
+        },
+        "to": {
+          "$ref": "#/$defs/place"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "dashed": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "dot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "at": {
+          "$ref": "#/$defs/place"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "at"
+      ]
+    },
+    "angle": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "at": {
+          "$ref": "#/$defs/place"
+        },
+        "from": {
+          "$ref": "#/$defs/place"
+        },
+        "to": {
+          "$ref": "#/$defs/place"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "from",
+        "to"
+      ]
+    },
+    "measureDim": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "of": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "measure": {
+          "$ref": "#/$defs/measure"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "of",
+        "measure"
+      ]
+    },
+    "spanDim": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "from": {
+          "$ref": "#/$defs/place"
+        },
+        "to": {
+          "$ref": "#/$defs/place"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "dim": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/measureDim"
+        },
+        {
+          "$ref": "#/$defs/spanDim"
+        }
+      ]
+    },
+    "offset": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": -10000,
+        "maximum": 10000
+      },
+      "minItems": 2,
+      "maxItems": 3
+    },
+    "step": {
+      "type": "object",
+      "properties": {
+        "caption": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "show": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ],
+            "maxLength": 80
+          },
+          "maxItems": 40
+        },
+        "hide": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ],
+            "maxLength": 80
+          },
+          "maxItems": 40
+        },
+        "focus": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ],
+            "maxLength": 80
+          },
+          "maxItems": 40
+        },
+        "run": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ],
+            "maxLength": 80
+          },
+          "maxItems": 40
+        },
+        "move": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/offset"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/offset"
+                },
+                "minItems": 1,
+                "maxItems": 8
+              }
+            ]
+          },
+          "maxProperties": 40
+        },
+        "turn": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": -1080,
+            "maximum": 1080
+          },
+          "maxProperties": 40
+        },
+        "grow": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0.05,
+            "maximum": 8
+          },
+          "maxProperties": 40
+        },
+        "set": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/material"
+          },
+          "maxProperties": 40
+        },
+        "view": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/view"
+            },
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -3600,
+                  "maximum": 3600
+                },
+                {
+                  "type": "number",
+                  "minimum": -90,
+                  "maximum": 90
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "architectureFigure": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "architecture"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/architectureNode"
+          },
+          "minItems": 1,
+          "maxItems": 60
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/edge"
+          },
+          "maxItems": 120
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/group"
+          },
+          "maxItems": 16
+        },
+        "direction": {
+          "$ref": "#/$defs/direction"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "maxItems": 20
+        },
+        "animate": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "nodes"
+      ]
+    },
+    "stateFigure": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "state"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/stateNode"
+          },
+          "minItems": 1,
+          "maxItems": 60
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/edge"
+          },
+          "maxItems": 120
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/group"
+          },
+          "maxItems": 16
+        },
+        "direction": {
+          "$ref": "#/$defs/direction"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "maxItems": 20
+        },
+        "animate": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "nodes"
+      ]
+    },
+    "flowFigure": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "flow"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/flowNode"
+          },
+          "minItems": 1,
+          "maxItems": 60
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/edge"
+          },
+          "maxItems": 120
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/group"
+          },
+          "maxItems": 16
+        },
+        "direction": {
+          "$ref": "#/$defs/direction"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "maxItems": 20
+        },
+        "animate": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "nodes"
+      ]
+    },
+    "sequenceFigure": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "sequence"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "participants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/participant"
+          },
+          "minItems": 1,
+          "maxItems": 12
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/message"
+          },
+          "maxItems": 60
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "maxItems": 20
+        },
+        "animate": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "participants"
+      ]
+    },
+    "seriesChart": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "enum": [
+            "bar",
+            "line",
+            "area",
+            "scatter"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "xLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "yLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 6
+        },
+        "x": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "maxItems": 40
+        },
+        "series": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/series"
+          },
+          "maxItems": 6
+        },
+        "stacked": {
+          "type": "boolean"
+        },
+        "trend": {
+          "type": "boolean"
+        },
+        "slices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/slice"
+          },
+          "maxItems": 12
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 5000
+        },
+        "bins": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 40
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fn"
+          },
+          "maxItems": 4
+        },
+        "domain": {
+          "$ref": "#/$defs/span"
+        },
+        "range": {
+          "$ref": "#/$defs/span"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "maxItems": 20
+        },
+        "animate": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "series"
+      ]
+    },
+    "slicesChart": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "enum": [
+            "pie",
+            "donut"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "xLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "yLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 6
+        },
+        "x": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "maxItems": 400
+        },
+        "series": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/series"
+          },
+          "maxItems": 6
+        },
+        "stacked": {
+          "type": "boolean"
+        },
+        "trend": {
+          "type": "boolean"
+        },
+        "slices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/slice"
+          },
+          "minItems": 1,
+          "maxItems": 12
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 5000
+        },
+        "bins": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 40
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fn"
+          },
+          "maxItems": 4
+        },
+        "domain": {
+          "$ref": "#/$defs/span"
+        },
+        "range": {
+          "$ref": "#/$defs/span"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "maxItems": 20
+        },
+        "animate": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "slices"
+      ]
+    },
+    "histogramChart": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "histogram"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "xLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "yLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 6
+        },
+        "x": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "maxItems": 400
+        },
+        "series": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/series"
+          },
+          "maxItems": 6
+        },
+        "stacked": {
+          "type": "boolean"
+        },
+        "trend": {
+          "type": "boolean"
+        },
+        "slices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/slice"
+          },
+          "maxItems": 12
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 1,
+          "maxItems": 5000
+        },
+        "bins": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 40
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fn"
+          },
+          "maxItems": 4
+        },
+        "domain": {
+          "$ref": "#/$defs/span"
+        },
+        "range": {
+          "$ref": "#/$defs/span"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "maxItems": 20
+        },
+        "animate": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "values"
+      ]
+    },
+    "plotChart": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "plot"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "xLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "yLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 6
+        },
+        "x": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "maxItems": 400
+        },
+        "series": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/series"
+          },
+          "maxItems": 6
+        },
+        "stacked": {
+          "type": "boolean"
+        },
+        "trend": {
+          "type": "boolean"
+        },
+        "slices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/slice"
+          },
+          "maxItems": 12
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 5000
+        },
+        "bins": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 40
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fn"
+          },
+          "minItems": 1,
+          "maxItems": 4
+        },
+        "domain": {
+          "$ref": "#/$defs/span"
+        },
+        "range": {
+          "$ref": "#/$defs/span"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "maxItems": 20
+        },
+        "animate": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "functions"
+      ]
+    },
+    "illustration": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "figure"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "labels": {
+          "$ref": "#/$defs/labelSides"
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/part"
+          },
+          "maxItems": 80
+        },
+        "flows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/flow"
+          },
+          "maxItems": 16
+        },
+        "panels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/panel"
+          },
+          "maxItems": 6
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "maxItems": 20
+        },
+        "animate": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ]
+    },
+    "solidFigure": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "solid"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "solids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/solid"
+          },
+          "maxItems": 40
+        },
+        "axes": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10000
+            },
+            {
+              "$ref": "#/$defs/axes"
+            }
+          ]
+        },
+        "vectors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/vector"
+          },
+          "maxItems": 24
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          },
+          "maxItems": 24
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/dot"
+          },
+          "maxItems": 24
+        },
+        "angles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/angle"
+          },
+          "maxItems": 24
+        },
+        "dims": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/dim"
+          },
+          "maxItems": 24
+        },
+        "view": {
+          "$ref": "#/$defs/view"
+        },
+        "views": {
+          "const": "three"
+        },
+        "net": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            }
+          ]
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "maxItems": 20
+        },
+        "animate": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ]
+    }
+  }
+}

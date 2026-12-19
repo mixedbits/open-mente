@@ -158,7 +158,7 @@ function readStep(raw: Bag, reach: number, where: string, out: Report): StepDraf
  * In a diagram `steps` is also read as another word for its nodes, and in a sequence for its messages. It is the list
  * of what happens only when the figure has that list under its own name.
  */
-function stepsAreMotion(bag: Bag, spec: { type: string }): boolean {
+export function stepsAreMotion(bag: Bag, spec: { type: string }): boolean {
   if (spec.type === "sequence") return Array.isArray(bag["messages"]);
   if (spec.type === "architecture" || spec.type === "state" || spec.type === "flow") return Array.isArray(bag["nodes"]) || Array.isArray(bag["states"]);
   return true;

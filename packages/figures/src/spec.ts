@@ -583,7 +583,7 @@ function readChart(type: ChartType, bag: Bag, out: Report): ChartSpec | undefine
 }
 
 /** The spec's type as one of the engine's own words, or "" when it names none. */
-function typeOf(bag: Bag, out: Report): string {
+export function typeOf(bag: Bag, out: Report): string {
   let type = wordOf(bag["type"]);
   type = TYPE_ALIASES[type] ?? type;
   if (type === "chart") type = wordOf(bag["chart"]);
