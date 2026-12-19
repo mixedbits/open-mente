@@ -4,6 +4,8 @@ import { LIMITS } from "./limits.ts";
 import { type Bag, firstText, isBag, listOf, numberOf, textOf, titlesOf, wordOf } from "./read.ts";
 import { readJson } from "./repair.ts";
 import { quoted, Report } from "./report.ts";
+import type { Scene3 } from "./solid/types.ts";
+import { readSolidScene } from "./solid/validate.ts";
 import type { HueName } from "./theme.ts";
 
 /**
@@ -112,7 +114,7 @@ export interface ChartSpec {
   range: [number, number] | undefined;
 }
 
-export type FigureSpec = GraphSpec | SequenceSpec | ChartSpec | Figure;
+export type FigureSpec = GraphSpec | SequenceSpec | ChartSpec | Figure | Scene3;
 
 export interface Parsed {
   spec: FigureSpec | undefined;
@@ -137,6 +139,9 @@ const TYPE_ALIASES: Record<string, string> = {
   illustration: "figure",
   drawing: "figure",
   picture: "figure",
+  "3d": "solid",
+  solids: "solid",
+  scene3d: "solid",
 };
 
 /**
@@ -580,7 +585,7 @@ function readChart(type: ChartType, bag: Bag, out: Report): ChartSpec | undefine
   return spec;
 }
 
-const ALL_TYPES = [...GRAPH_TYPES, "sequence", ...CHART_TYPES, "figure"];
+const ALL_TYPES = [...GRAPH_TYPES, "sequence", ...CHART_TYPES, "figure", "solid"];
 
 /** The spec's type as one of the engine's own words, or "" when it names none. */
 function typeOf(bag: Bag, out: Report): string {
@@ -592,6 +597,10 @@ function typeOf(bag: Bag, out: Report): string {
   if (type === "" && (Array.isArray(bag["parts"]) || Array.isArray(bag["panels"]))) {
     out.warn("type", 'missing; read as "figure" because the spec has parts');
     return "figure";
+  }
+  if (type === "" && Array.isArray(bag["solids"])) {
+    out.warn("type", 'missing; read as "solid" because the spec has solids');
+    return "solid";
   }
   return "";
 }
@@ -622,6 +631,7 @@ export function readSpec(input: unknown, out: Report): FigureSpec | undefined {
   else if (type === "sequence") spec = readSequence(value, out);
   else if (CHART_TYPES.includes(type)) spec = readChart(type as ChartType, value, out);
   else if (type === "figure") spec = readIllustration(value, out);
+  else if (type === "solid") spec = readSolidScene(value, out);
   else out.error("type", `must be one of: ${ALL_TYPES.join(", ")}`);
   if (out.failed) return undefined;
   return spec;

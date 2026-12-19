@@ -1,0 +1,343 @@
+/**
+ * Lays a 3D scene out as a figure: the picture in the middle with its solids' labels in columns beside it, joined
+ * by leaders (the same callouts an illustration uses); or the picture with its front, top and side views; or the
+ * picture beside its net. The heading, caption, type and colours are the theme's, as for every kind of figure.
+ */
+import { type Callout, type CalloutRequest, type Column, crossingLeaders, LABEL_STYLE, layoutColumn, naturalColumnWidth } from "../figure/callouts.ts";
+import { materialTones } from "../figure/materials.ts";
+import { Defs } from "../figure/paint.ts";
+import { caption, heading, openFigure, textAt } from "../paint.ts";
+import type { Report } from "../report.ts";
+import { n1, type Pt } from "../svg.ts";
+import { SPACE, type Theme, TYPE } from "../theme.ts";
+import { drawNet, netBox } from "./net.ts";
+import { type CalloutSpot, type DrawnView, drawView, flatDimensions, type ViewOptions } from "./scene.ts";
+import { type Scene3, type ViewName, VIEWS } from "./types.ts";
+import { type Camera, cameraAt, dot, type View } from "./vec.ts";
+
+export type SolidFigure = { svg: string; width: number; height: number };
+
+/** Where the camera stands when the learner has turned the scene, in degrees. */
+export type Turn = { azimuth: number; elevation: number };
+
+const MIN_WIDTH = 280;
+const MAX_WIDTH = 1600;
+const PAD = SPACE.margin;
+/** Between the picture and a column of labels: room for a leader to start level before it turns. */
+const COLUMN_GAP = 30;
+const MAX_PICTURE_HEIGHT = 400;
+const CAPTION_GAP = 16;
+const PANEL_GAP = 36;
+/** The tallest a row of flat views is drawn. */
+const FLAT_ROW = 170;
+
+function clamp(value: number, low: number, high: number): number {
+  return Math.max(low, Math.min(high, value));
+}
+
+export function cameraOf(view: ViewName): Camera {
+  const [azimuth, elevation] = VIEWS[view];
+  return cameraAt(azimuth, elevation);
+}
+
+const PICTURE: ViewOptions = { hidden: false, shadow: true, marks: true, dimensions: "all", callouts: true };
+
+type Context = { scene: Scene3; theme: Theme; defs: Defs; report: Report };
+
+/** A view scaled so that one unit is one pixel, to learn the shape of its picture. */
+function unitView(camera: Camera, scale: number = 1): View {
+  return { camera, scale, ox: 0, oy: 0 };
+}
+
+/**
+ * The view that fits `camera`'s picture of the scene, labels and all, into `width` by `height`. The labels are a
+ * fixed size on the page while the solids scale, so the fit is found by drawing: once to see the picture's shape,
+ * and again if the labels then push it past the room.
+ */
+function fitView(camera: Camera, width: number, height: number, options: ViewOptions, context: Context): { view: View; drawn: DrawnView } {
+  const { scene, theme } = context;
+  const trial = 200 / scene.size;
+  let view = unitView(camera, trial);
+  let drawn = drawView(scene, view, theme, new Defs("fit"), options);
+  for (let round = 0; round < 2; round++) {
+    const factor = Math.min(width / Math.max(drawn.box.w, 1), height / Math.max(drawn.box.h, 1));
+    if (round > 0 && factor >= 1) break;
+    // The second time only shrinks, and a little more than asked, so labels that do not scale still fit.
+    const ease = round === 0 ? 1 : 0.97;
+    view = unitView(camera, view.scale * factor * ease);
+    drawn = drawView(scene, view, theme, new Defs("fit"), options);
+  }
+  return { view, drawn };
+}
+
+/** Draws for good with the view moved so that its picture's box starts at `(x, y)`. */
+function drawAt(fitted: { view: View; drawn: DrawnView }, x: number, y: number, options: ViewOptions, context: Context): DrawnView {
+  const view = { ...fitted.view, ox: x - fitted.drawn.box.x, oy: y - fitted.drawn.box.y };
+  return drawView(context.scene, view, context.theme, context.defs, options);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Callouts
+
+function drawCallout(callout: Callout, theme: Theme): string {
+  const style = LABEL_STYLE;
+  const alignEnd = callout.request.side === "left";
+  const x = alignEnd ? callout.box.x + callout.box.w : callout.box.x;
+  const anchor = alignEnd ? "end" : "start";
+  let markup = "";
+  let y = callout.box.y;
+  for (const line of callout.nameLines) {
+    markup += textAt(x, y + style.nameLine / 2, line, { size: style.nameSize, weight: 600, fill: theme.text, anchor });
+    y += style.nameLine;
+  }
+  for (const line of callout.noteLines) {
+    markup += textAt(x, y + style.noteLine / 2, line, { size: style.noteSize, fill: theme.textMuted, anchor });
+    y += style.noteLine;
+  }
+  return markup;
+}
+
+function drawLeaders(callouts: readonly Callout[], theme: Theme): string {
+  let lines = "";
+  let dots = "";
+  for (const callout of callouts) {
+    const leader = callout.leader;
+    if (!leader) continue;
+    leader.forEach((point, i) => {
+      lines += `${i === 0 ? "M" : "L"}${n1(point.x)} ${n1(point.y)}`;
+    });
+    const end = leader[leader.length - 1]!;
+    dots += `<circle cx="${n1(end.x)}" cy="${n1(end.y)}" r="2.6"/>`;
+  }
+  if (lines === "") return "";
+  // Each leader twice: a wider pale line beneath keeps the thin dark one readable across the solids.
+  return (
+    `<g fill="none" stroke-linecap="round" stroke-linejoin="round">` +
+    `<path d="${lines}" stroke="${theme.canvas}" stroke-width="3.2" stroke-opacity="0.7"/>` +
+    `<path d="${lines}" stroke="${theme.leader}" stroke-width="1"/></g>` +
+    `<g fill="${theme.leader}" stroke="${theme.canvas}" stroke-width="1.2">${dots}</g>`
+  );
+}
+
+type Sided = { spot: CalloutSpot; side: "left" | "right" };
+
+/** A label goes on the side of the picture its solid is on; with all on one side, every other one crosses over. */
+function chooseSides(spots: readonly CalloutSpot[], middle: number): Sided[] {
+  const sided = spots.map((spot): Sided => ({ spot, side: spot.at.x < middle ? "left" : "right" }));
+  const left = sided.filter((entry) => entry.side === "left").length;
+  const lopsided = sided.length >= 4 && (left === 0 || left === sided.length);
+  if (lopsided) {
+    const byHeight = [...sided].sort((a, b) => a.spot.at.y - b.spot.at.y);
+    byHeight.forEach((entry, i) => {
+      entry.side = i % 2 === 0 ? "right" : "left";
+    });
+  }
+  return sided;
+}
+
+function requestsOf(sided: readonly Sided[], side: "left" | "right", shift: Pt): CalloutRequest[] {
+  const requests: CalloutRequest[] = [];
+  for (const entry of sided) {
+    if (entry.side !== side) continue;
+    const request: CalloutRequest = { name: entry.spot.name, anchor: { x: entry.spot.at.x + shift.x, y: entry.spot.at.y + shift.y }, side };
+    if (entry.spot.note !== undefined) request.note = entry.spot.note;
+    requests.push(request);
+  }
+  return requests;
+}
+
+function columnBottom(callouts: readonly Callout[]): number {
+  let bottom = 0;
+  for (const callout of callouts) bottom = Math.max(bottom, callout.box.y + callout.box.h);
+  return bottom;
+}
+
+function noteSpots(spots: readonly CalloutSpot[], callouts: readonly Callout[], report: Report): void {
+  for (const spot of spots) {
+    if (spot.hidden) report.must(`label "${spot.name}"`, "nothing of what it names shows from this view: move it, cut what covers it, or make that see-through");
+  }
+  for (const [first, second] of crossingLeaders(callouts)) {
+    report.note(`label "${first.request.name}"`, `its leader crosses the one to "${second.request.name}"`);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Layouts
+
+type Body = { svg: string; height: number };
+
+/** The picture with its labels beside it. `turn` fixes the scale, so a scene being turned does not swell and shrink. */
+function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, stable: boolean, context: Context): Body {
+  const { scene, theme, report } = context;
+  // A first look, only to learn which side of the picture each labelled solid is on.
+  const look = drawView(scene, unitView(camera, 200 / scene.size), theme, new Defs("fit"), PICTURE);
+  const sided = chooseSides(look.spots, look.box.x + look.box.w / 2);
+  const cap = Math.min(230, inner * 0.27);
+  const widthOf = (side: "left" | "right"): number => {
+    const requests = requestsOf(sided, side, { x: 0, y: 0 });
+    if (requests.length === 0) return 0;
+    return naturalColumnWidth(requests, cap, LABEL_STYLE) + COLUMN_GAP;
+  };
+  let leftWidth = widthOf("left");
+  let rightWidth = widthOf("right");
+  if (stable && sided.length > 0) {
+    // While it is turned a label may change sides: both columns keep their room so the picture stays put.
+    leftWidth = Math.max(leftWidth, rightWidth);
+    rightWidth = leftWidth;
+  }
+  const room = Math.max(120, inner - leftWidth - rightWidth);
+  let fitted: { view: View; drawn: DrawnView };
+  if (stable) {
+    // Sized to the ball the whole scene turns inside, with room for the labels set in the picture.
+    const side = Math.min(room, MAX_PICTURE_HEIGHT);
+    const view = unitView(camera, (side * 0.8) / scene.size);
+    const half = side / 2;
+    const centre = { x: view.scale * dot(scene.centre, camera.right), y: -view.scale * dot(scene.centre, camera.up) };
+    const box = { x: centre.x - half, y: centre.y - half, w: side, h: side };
+    fitted = { view, drawn: { svg: "", box, spots: [], labelBoxes: [] } };
+  } else {
+    fitted = fitView(camera, room, MAX_PICTURE_HEIGHT, PICTURE, context);
+  }
+  const box = fitted.drawn.box;
+  const pictureX = x + leftWidth + (room - box.w) / 2;
+  const drawn = drawAt(fitted, pictureX, y, PICTURE, context);
+
+  const finalSides = stable ? chooseSides(drawn.spots, pictureX + box.w / 2) : sided.map((entry, i) => ({ side: entry.side, spot: drawn.spots[i] ?? entry.spot }));
+  const callouts: Callout[] = [];
+  for (const side of ["left", "right"] as const) {
+    const requests = requestsOf(finalSides, side, { x: 0, y: 0 });
+    if (requests.length === 0) continue;
+    const width = (side === "left" ? leftWidth : rightWidth) - COLUMN_GAP;
+    const edge = side === "left" ? pictureX - COLUMN_GAP : pictureX + box.w + COLUMN_GAP;
+    const column: Column = { side, edge, width, top: y, bottom: Math.max(y + box.h, y + 60) };
+    callouts.push(...layoutColumn(requests, column, LABEL_STYLE));
+  }
+  noteSpots(drawn.spots, callouts, report);
+  let svg = drawn.svg + drawLeaders(callouts, theme);
+  for (const callout of callouts) svg += drawCallout(callout, theme);
+  const height = Math.max(box.h, columnBottom(callouts) - y);
+  return { svg, height };
+}
+
+function panelCaption(text: string, x: number, y: number, theme: Theme): string {
+  return textAt(x, y, text.toUpperCase(), { size: TYPE.group, weight: 600, fill: theme.groupLabel, anchor: "middle", tracking: 0.06 });
+}
+
+const FLAT: Omit<ViewOptions, "dimensions"> = { hidden: true, shadow: false, marks: false, callouts: false };
+
+/**
+ * The picture with the three views a drawing office gives: top above front, side beside front, each pair sharing
+ * the edge they have in common, and the picture in the fourth corner.
+ */
+function threeViews(x: number, y: number, inner: number, context: Context): Body {
+  const { scene, theme, defs } = context;
+  const cameras = { front: cameraOf("front"), top: cameraOf("top"), side: cameraOf("side") };
+  const names = ["front", "top", "side"] as const;
+  // Each dimension goes on the first view that shows it at its true length.
+  const taken = new Set<number>();
+  const shown: Record<(typeof names)[number], Set<number>> = { front: new Set(), top: new Set(), side: new Set() };
+  for (const name of names) {
+    for (const index of flatDimensions(scene, unitView(cameras[name], 100 / scene.size))) {
+      if (taken.has(index)) continue;
+      taken.add(index);
+      shown[name].add(index);
+    }
+  }
+  const optionsOf = (name: (typeof names)[number]): ViewOptions => ({ ...FLAT, dimensions: shown[name] });
+  const column = (inner - PANEL_GAP) / 2;
+  // One scale for the three, found on a trial drawing with its dimension labels in place.
+  const trial = 100 / scene.size;
+  const sizeAt = (scale: number): Record<(typeof names)[number], DrawnView> => ({
+    front: drawView(scene, unitView(cameras.front, scale), theme, new Defs("fit"), optionsOf("front")),
+    top: drawView(scene, unitView(cameras.top, scale), theme, new Defs("fit"), optionsOf("top")),
+    side: drawView(scene, unitView(cameras.side, scale), theme, new Defs("fit"), optionsOf("side")),
+  });
+  let scale = trial;
+  let sizes = sizeAt(scale);
+  for (let round = 0; round < 2; round++) {
+    const widest = Math.max(sizes.front.box.w, sizes.top.box.w, sizes.side.box.w, 1);
+    const tallest = Math.max(sizes.front.box.h, sizes.top.box.h, sizes.side.box.h, 1);
+    const factor = Math.min(column / widest, FLAT_ROW / tallest);
+    if (round > 0 && factor >= 1) break;
+    scale *= factor * (round === 0 ? 1 : 0.97);
+    sizes = sizeAt(scale);
+  }
+  const captionRoom = 22;
+  const topRow = Math.max(sizes.top.box.h, FLAT_ROW * 0.8);
+  const bottomRow = Math.max(sizes.front.box.h, sizes.side.box.h);
+  const leftWidth = Math.max(sizes.front.box.w, sizes.top.box.w);
+  const used = leftWidth + PANEL_GAP + Math.max(sizes.side.box.w, column * 0.8);
+  const left = x + Math.max(0, (inner - used) / 2);
+  const rightX = left + leftWidth + PANEL_GAP;
+  const bottomY = y + topRow + captionRoom + 18;
+
+  // Top and front share the across of the page; front and side share its up.
+  const frontView: View = { camera: cameras.front, scale, ox: left - Math.min(sizes.front.box.x, sizes.top.box.x), oy: bottomY - Math.min(sizes.front.box.y, sizes.side.box.y) };
+  const topView: View = { camera: cameras.top, scale, ox: frontView.ox, oy: y + (topRow - sizes.top.box.h) - sizes.top.box.y };
+  const sideView: View = { camera: cameras.side, scale, ox: rightX - sizes.side.box.x, oy: frontView.oy };
+  let svg = "";
+  const draw = (name: (typeof names)[number], view: View, label: string, captionY: number): void => {
+    const drawn = drawView(scene, view, theme, defs, optionsOf(name));
+    svg += drawn.svg + panelCaption(label, drawn.box.x + drawn.box.w / 2, captionY, theme);
+  };
+  draw("top", topView, "Top", y + topRow + 13);
+  draw("front", frontView, "Front", bottomY + bottomRow + 13);
+  draw("side", sideView, "Side", bottomY + bottomRow + 13);
+
+  const pictureOptions: ViewOptions = { ...PICTURE, dimensions: "none", callouts: false };
+  const pictureWidth = Math.max(sizes.side.box.w, column * 0.8);
+  const fitted = fitView(cameraOf(scene.view), pictureWidth, topRow, pictureOptions, context);
+  const pictureX = rightX + (pictureWidth - fitted.drawn.box.w) / 2;
+  svg += drawAt(fitted, pictureX, y + (topRow - fitted.drawn.box.h) / 2, pictureOptions, context).svg;
+  return { svg, height: bottomY + bottomRow + captionRoom - y };
+}
+
+/** The picture on the left and the solid's net, to the same scale, on the right. */
+function pictureWithNet(netIndex: number, x: number, y: number, inner: number, context: Context): Body {
+  const { scene, theme } = context;
+  const solid = scene.solids[netIndex]!;
+  const source = solid.net!;
+  const half = (inner - PANEL_GAP) / 2;
+  const options: ViewOptions = { ...PICTURE, callouts: false };
+  const fitted = fitView(cameraOf(scene.view), half, MAX_PICTURE_HEIGHT * 0.8, options, context);
+  const flat = netBox(source);
+  // The net is drawn to the picture's own scale where it fits, so an edge is as long unfolded as on the solid.
+  const scale = Math.min(fitted.view.scale, half / flat.w, (MAX_PICTURE_HEIGHT * 0.85) / flat.h);
+  const netHeight = flat.h * scale;
+  const height = Math.max(fitted.drawn.box.h, netHeight);
+  const pictureX = x + (half - fitted.drawn.box.w) / 2;
+  let svg = drawAt(fitted, pictureX, y + (height - fitted.drawn.box.h) / 2, options, context).svg;
+  const netX = x + half + PANEL_GAP + (half - flat.w * scale) / 2;
+  svg += drawNet(source, materialTones(solid.material, theme.name), scale, netX, y + (height - netHeight) / 2);
+  svg += panelCaption("Net", netX + (flat.w * scale) / 2, y + height + 14, theme);
+  return { svg, height: height + 24 };
+}
+
+/**
+ * Draws a 3D scene that has been read from its spec. With `turn`, it is drawn from where the learner has turned it
+ * to, at a size that does not change as it turns.
+ */
+export function renderSolid(scene: Scene3, theme: Theme, id: string, maxWidth: number, report: Report, turn?: Turn): SolidFigure {
+  const width = clamp(Math.round(maxWidth), MIN_WIDTH, MAX_WIDTH);
+  const inner = width - 2 * PAD;
+  const context: Context = { scene, theme, defs: new Defs(id), report };
+  const head = heading(theme, scene.title, scene.subtitle, PAD, PAD, inner);
+  let body = head.svg;
+  let y = PAD + head.height;
+
+  let drawn: Body;
+  if (turn !== undefined) drawn = pictureWithLabels(cameraAt(turn.azimuth, turn.elevation), PAD, y, inner, true, context);
+  else if (scene.threeViews) drawn = threeViews(PAD, y, inner, context);
+  else if (scene.net !== undefined) drawn = pictureWithNet(scene.net, PAD, y, inner, context);
+  else drawn = pictureWithLabels(cameraOf(scene.view), PAD, y, inner, false, context);
+  body += drawn.svg;
+  y += drawn.height;
+
+  const foot = caption(theme, scene.caption, PAD, y + CAPTION_GAP, inner);
+  body += foot.svg;
+  if (foot.height > 0) y += CAPTION_GAP + foot.height;
+  const height = Math.ceil(y + PAD);
+  const opening = openFigure(theme, { id, width, height, dots: false, cards: false, label: scene.title || "figure" });
+  return { svg: `${opening}${context.defs.toString()}${body}</svg>`, width, height };
+}
+
