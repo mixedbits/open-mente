@@ -1,7 +1,6 @@
 import { MATERIAL_NAMES, SHADE_NAMES, TEXTURE_NAMES } from "./figure/materials.ts";
 import { table } from "./read.ts";
 import { CUT_NAMES, VIEW_NAMES } from "./solid/types.ts";
-import { FLOW_NAMES } from "./theme.ts";
 
 /**
  * The format of a spec, version 1, as tables: for every object a spec may hold, the keys it is told to write, and
@@ -32,10 +31,30 @@ export interface ObjectFormat {
    * `normalise`.
    */
   otherForms: readonly string[];
+  /**
+   * Keys of style that the reader still reads, without comment, and that are not part of the format: no spec is
+   * told to write them, the schema does not have them, and a later build may stop reading them.
+   */
+  style: readonly string[];
+  /** For each key the reader may read: every spelling it is read under, the format's own first. */
+  spellings: Readonly<Record<string, readonly string[]>>;
 }
 
-function object(keys: readonly string[], aliases: Record<string, string> = {}, renamed: Record<string, string> = {}, otherForms: readonly string[] = []): ObjectFormat {
-  return { keys, aliases: table(aliases), renamed: table(renamed), otherForms };
+function spellingsOf(keys: readonly string[], renamed: Record<string, string>, aliases: Record<string, string>): Readonly<Record<string, readonly string[]>> {
+  const spellings: Record<string, string[]> = {};
+  for (const key of keys) spellings[key] = [key];
+  // A spelling from before the format was fixed is read before any other word for the key.
+  for (const others of [renamed, aliases]) {
+    for (const [other, key] of Object.entries(others)) {
+      if (spellings[key] === undefined) throw new Error(`"${other}" is another spelling of "${key}", which is not a key`);
+      spellings[key].push(other);
+    }
+  }
+  return table(spellings);
+}
+
+function object(keys: readonly string[], aliases: Record<string, string> = {}, renamed: Record<string, string> = {}, otherForms: readonly string[] = [], style: readonly string[] = []): ObjectFormat {
+  return { keys, aliases: table(aliases), renamed: table(renamed), otherForms, style, spellings: spellingsOf([...keys, ...style], renamed, aliases) };
 }
 
 /** What every kind of figure may carry, whatever its type. */
@@ -65,12 +84,14 @@ export const PART_SHAPE_OPTIONS: Readonly<Record<PartShape, readonly string[]>> 
   link: ["width", "coils"],
 };
 /** The keys every part may have, whatever its shape. */
-const EVERY_PART = ["id", "material", "label", "note", "in", "fuse", "cut", "shade", "texture", "repeat", "anchor"] as const;
+const EVERY_PART = ["id", "material", "label", "note", "in", "fuse", "cut", "repeat", "anchor"] as const;
+/** How a part is shaded and what lies on it: the material says both, and no spec is told to override it. */
+const PART_STYLE = ["shade", "texture"] as const;
 /** Spellings from before the format was fixed, of keys that go with one shape. */
 const PART_SHAPE_RENAMED: Partial<Record<PartShape, Record<string, string>>> = { ellipse: { rot: "turn" } };
 
 function partFormat(shape: PartShape): ObjectFormat {
-  return object([...EVERY_PART, ...PART_SHAPE_OPTIONS[shape]], {}, PART_SHAPE_RENAMED[shape] ?? {});
+  return object([...EVERY_PART, ...PART_SHAPE_OPTIONS[shape]], {}, PART_SHAPE_RENAMED[shape] ?? {}, [], PART_STYLE);
 }
 
 /** The format of a part of each shape: the keys every part may have and the ones that go with the shape. */
@@ -120,26 +141,26 @@ const EVERY_SOLID = ["id", "material", "at", "on", "beside", "in", "axis", "turn
 
 export const OBJECTS = {
   graph: object([...EVERY_FIGURE, "nodes", "edges", "groups", "direction", ...MOTION], { states: "nodes", transitions: "edges", links: "edges" }),
-  node: object(["id", "label", "note", "kind", "group", "color"], { name: "label", description: "note", subtitle: "note", type: "kind" }, { detail: "note", tone: "color" }),
-  group: object(["id", "label", "parent", "color"], { name: "label" }, { tone: "color" }, ["nodes"]),
+  node: object(["id", "label", "note", "kind", "group", "color"], { name: "label", description: "note", subtitle: "note", type: "kind", colour: "color" }, { detail: "note", tone: "color" }),
+  group: object(["id", "label", "parent", "color"], { name: "label", colour: "color" }, { tone: "color" }, ["nodes"]),
   edge: object(["id", "from", "to", "label", "kind", "arrows"], { source: "from", target: "to", text: "label", on: "label", type: "kind" }, { style: "kind" }),
   sequence: object([...EVERY_FIGURE, "participants", "messages", ...MOTION], { actors: "participants" }),
   participant: object(["id", "label", "kind"], { name: "label", type: "kind" }),
   message: object(["id", "from", "to", "label", "kind", "note", "over"], { source: "from", target: "to", text: "label", type: "kind", style: "kind" }),
   chart: object(
     [...EVERY_FIGURE, "source", "xLabel", "yLabel", "unit", "x", "series", "stacked", "trend", "slices", "values", "bins", "functions", "domain", "range", ...MOTION],
-    { categories: "x" },
+    { categories: "x", xlabel: "xLabel", x_label: "xLabel", ylabel: "yLabel", y_label: "yLabel" },
     {},
     ["chart", "data"],
   ),
-  series: object(["label", "values", "points"], {}, { name: "label" }, ["data"]),
+  series: object(["label", "values", "points", "color"], { colour: "color" }, { name: "label" }, ["data"]),
   slice: object(["label", "value"], { name: "label" }),
   fn: object(["label", "expr"], { name: "label" }),
   figure: object([...EVERY_FIGURE, "labels", "columns", "parts", "flows", "panels", ...MOTION]),
   panel: object(["title", "note", "parts", "flows"]),
-  part: object(EVERY_PART),
-  flow: object(["id", "path", "color", "label", "note", "width"], { colour: "color", points: "path" }),
-  repeat: object(["along", "in", "count", "turn", "seed"], {}, { inside: "in" }),
+  part: object(EVERY_PART, {}, {}, [], PART_STYLE),
+  flow: object(["id", "path", "color", "label", "note"], { colour: "color", points: "path" }, {}, [], ["width"]),
+  repeat: object(["along", "in", "count", "follow", "seed"], {}, { inside: "in", turn: "follow" }),
   scene: object([...EVERY_FIGURE, "solids", "axes", "vectors", "lines", "points", "angles", "dims", "view", "views", "net", "hidden", ...MOTION]),
   solid: object([...EVERY_SOLID, "from", "to", "cut", "layers", "height"]),
   layer: object(["r", "material", "label", "note"]),
@@ -162,7 +183,7 @@ export const SOLID_COMMON: readonly string[] = EVERY_SOLID;
 
 export const GRAPH_TYPES = ["architecture", "state", "flow"] as const;
 export const CHART_TYPES = ["bar", "line", "area", "scatter", "pie", "donut", "histogram", "plot"] as const;
-export const ALL_TYPES = [...GRAPH_TYPES, "sequence", ...CHART_TYPES, "figure", "solid"] as const;
+export const ALL_TYPES = [...GRAPH_TYPES, "sequence", ...CHART_TYPES, "illustration", "solid"] as const;
 export const TYPE_ALIASES: Readonly<Record<string, string>> = table({
   system: "architecture",
   systemdesign: "architecture",
@@ -173,9 +194,10 @@ export const TYPE_ALIASES: Readonly<Record<string, string>> = table({
   functions: "plot",
   doughnut: "donut",
   column: "bar",
-  illustration: "figure",
-  drawing: "figure",
-  picture: "figure",
+  // Every spec is a figure, and the fenced block a reply holds one in is `figure`: the type has a name of its own.
+  figure: "illustration",
+  drawing: "illustration",
+  picture: "illustration",
   "3d": "solid",
   solids: "solid",
   scene3d: "solid",
@@ -186,6 +208,88 @@ export const ROLE_KINDS = [
   "user", "client", "mobile", "cdn", "loadbalancer", "gateway", "service", "api", "function", "worker", "queue", "cache",
   "database", "storage", "search", "auth", "external", "monitor", "mail", "scheduler", "model", "file",
 ] as const;
+export type RoleKind = (typeof ROLE_KINDS)[number];
+/**
+ * Other words read as a role, in a node's `kind` or in its label: common words for the same thing, and the names of
+ * some well-known products, which say what a node is. A convenience, like every other spelling.
+ */
+export const ROLE_KIND_ALIASES: Readonly<Record<string, RoleKind>> = table<RoleKind>({
+  server: "service",
+  microservice: "service",
+  backend: "service",
+  app: "service",
+  db: "database",
+  sql: "database",
+  postgres: "database",
+  postgresql: "database",
+  mysql: "database",
+  mongodb: "database",
+  datastore: "database",
+  replica: "database",
+  redis: "cache",
+  memcached: "cache",
+  kafka: "queue",
+  topic: "queue",
+  stream: "queue",
+  bus: "queue",
+  broker: "queue",
+  pubsub: "queue",
+  sqs: "queue",
+  rabbitmq: "queue",
+  browser: "client",
+  web: "client",
+  frontend: "client",
+  webapp: "client",
+  spa: "client",
+  person: "user",
+  actor: "user",
+  customer: "user",
+  phone: "mobile",
+  ios: "mobile",
+  android: "mobile",
+  thirdparty: "external",
+  saas: "external",
+  internet: "external",
+  stripe: "external",
+  apigateway: "gateway",
+  proxy: "gateway",
+  router: "gateway",
+  ingress: "gateway",
+  lb: "loadbalancer",
+  balancer: "loadbalancer",
+  bucket: "storage",
+  s3: "storage",
+  blob: "storage",
+  objectstorage: "storage",
+  objectstore: "storage",
+  disk: "storage",
+  lambda: "function",
+  serverless: "function",
+  edge: "cdn",
+  job: "worker",
+  consumer: "worker",
+  processor: "worker",
+  identity: "auth",
+  idp: "auth",
+  login: "auth",
+  oauth: "auth",
+  index: "search",
+  elasticsearch: "search",
+  metrics: "monitor",
+  logs: "monitor",
+  monitoring: "monitor",
+  observability: "monitor",
+  email: "mail",
+  smtp: "mail",
+  notification: "mail",
+  notifications: "mail",
+  document: "file",
+  cron: "scheduler",
+  timer: "scheduler",
+  ml: "model",
+  ai: "model",
+  llm: "model",
+});
 export const FLOW_KINDS = ["start", "end", "decision", "io", "step"] as const;
 export const FLOW_KIND_ALIASES: Readonly<Record<string, string>> = table({
   terminal: "end",
@@ -209,9 +313,13 @@ export const EDGE_KIND_ALIASES: Readonly<Record<string, string>> = table({ dashe
 export const MESSAGE_KINDS = ["sync", "reply", "async"] as const;
 export const MESSAGE_KIND_ALIASES: Readonly<Record<string, string>> = table({ return: "reply", response: "reply", dashed: "reply", event: "async" });
 
-/** The tints a node or a group of a diagram may ask for. */
-export const NODE_COLORS = ["red", "orange", "yellow", "green", "teal", "cyan", "blue", "indigo", "purple", "pink", "grey"] as const;
-export const NODE_COLOR_ALIASES: Readonly<Record<string, string>> = table({ rose: "red", amber: "yellow", violet: "purple", slate: "grey", gray: "grey" });
+/**
+ * The colours a spec may name, one list wherever a colour is named: a node, a group, a flow, a vector, a series.
+ * Each is also a material. What a name looks like is the theme's.
+ */
+export const COLORS = ["red", "orange", "yellow", "green", "teal", "cyan", "blue", "indigo", "purple", "pink", "grey", "dark", "white"] as const;
+export type ColorName = (typeof COLORS)[number];
+export const COLOR_ALIASES: Readonly<Record<string, string>> = table({ rose: "pink", amber: "yellow", gold: "yellow", violet: "purple", slate: "grey", gray: "grey", black: "dark" });
 
 export const MATERIALS: readonly string[] = MATERIAL_NAMES;
 /** Other words for a material: what a spec is likely to write for something the list has under another name. */
@@ -240,22 +348,10 @@ export const MATERIAL_ALIASES: Readonly<Record<string, string>> = table({
   gray: "grey",
   black: "dark",
   violet: "purple",
-  cyan: "teal",
   gold: "yellow",
   amber: "yellow",
   rose: "pink",
-});
-/** The colours of a flow, of a vector and of any other mark that is a line. */
-export const LINE_COLORS: readonly string[] = FLOW_NAMES;
-export const LINE_COLOR_ALIASES: Readonly<Record<string, string>> = table({
-  gray: "grey",
-  black: "dark",
-  violet: "purple",
-  cyan: "teal",
-  gold: "yellow",
-  amber: "yellow",
-  pink: "red",
-  rose: "red",
+  slate: "grey",
 });
 export const SHADES: readonly string[] = SHADE_NAMES;
 export const TEXTURES: readonly string[] = TEXTURE_NAMES;
@@ -264,14 +360,55 @@ export const LABEL_SIDES = ["both", "left", "right"] as const;
 export const LINK_SIDES = ["left", "right", "top", "bottom"] as const;
 
 export const VIEWS_NAMED: readonly string[] = VIEW_NAMES;
+/** What is read as `"views": "three"`. */
+export const THREE_VIEWS: readonly unknown[] = ["three", 3, "3", true, "all"];
 export const VIEW_ALIASES: Readonly<Record<string, string>> = table({ isometric: "iso", "3d": "iso", default: "iso", plan: "top", elevation: "front" });
 export const CUTS: readonly string[] = CUT_NAMES;
 export const AXES = ["x", "y", "z"] as const;
-export const MEASURES = ["r", "d", "h", "w", "l"] as const;
-export const MEASURE_ALIASES: Readonly<Record<string, string>> = table({ radius: "r", diameter: "d", height: "h", width: "w", length: "l", depth: "l" });
+/**
+ * What of a solid a dimension measures. On a solid with flat faces `w`, `d` and `h` are its width, depth and
+ * height, as in a box's `[w, d, h]`; on a round one `r` is its radius, `d` its diameter and `h` its height.
+ */
+export const MEASURES = ["r", "d", "h", "w"] as const;
+export const MEASURE_ALIASES: Readonly<Record<string, string>> = table({ radius: "r", diameter: "d", depth: "d", l: "d", length: "d", height: "h", width: "w" });
+/** The measures that mean something on a solid with flat faces, and on a round one. */
+export const FLAT_MEASURES: readonly string[] = ["w", "d", "h"];
+export const ROUND_MEASURES: readonly string[] = ["r", "d", "h"];
 /** The directions a vector may name instead of giving `[x, y, z]`. */
 export const VECTOR_DIRECTIONS = ["up", "down", "x", "y", "z", "-x", "-y", "-z", "normal", "-normal", "uphill", "downhill"] as const;
 export const VECTOR_DIRECTION_ALIASES: Readonly<Record<string, string>> = table({ "-up": "down", "-down": "up", "-uphill": "downhill", "-downhill": "uphill" });
 /** The places on a solid a point may name after a dot, besides three signs: `"box.top"`. */
 export const SOLID_PLACES = ["top", "bottom"] as const;
 export const SOLID_PLACE_ALIASES: Readonly<Record<string, string>> = table({ apex: "top", base: "bottom", centre: "000", center: "000" });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Ids and bounds: defined once, for the reader and for the schema.
+
+/** An id: letters, digits, `_` and `-`. None of the marks a reference is written with (`.`, `>`, `*`) can be in one. */
+export const ID_PATTERN = "^[A-Za-z0-9_-]{1,40}$";
+export const ID_LENGTH = 40;
+
+/** The least and the most a number may be. A number outside is not read, or, in a step, is brought back inside. */
+export type Bounds = readonly [least: number, most: number];
+
+export const BOUNDS = {
+  partTurn: [-360, 360],
+  rectRadius: [0, 50],
+  rodWidth: [0.2, 60],
+  tubeWidth: [0.2, 40],
+  sectorAngle: [-720, 720],
+  treeAngle: [-720, 720],
+  treeLength: [1, 120],
+  treeSpread: [0, 90],
+  treeWidth: [0.2, 30],
+  seed: [0, 1_000_000],
+  coils: [2, 24],
+  columns: [1, 4],
+  flowWidth: [0.5, 8],
+  sides: [3, 12],
+  bins: [2, 40],
+  stepTurn: [-1080, 1080],
+  stepGrow: [0.05, 8],
+  viewRound: [-3600, 3600],
+  viewUp: [-90, 90],
+} as const satisfies Record<string, Bounds>;

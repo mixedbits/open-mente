@@ -109,8 +109,6 @@ export const VIEWS = {
   front: [0, 0],
   side: [90, 0],
   top: [0, 90],
-  left: [-32, 22],
-  right: [62, 22],
   above: [28, 48],
   low: [28, 8],
 } as const satisfies Record<string, readonly [number, number]>;

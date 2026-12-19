@@ -254,9 +254,11 @@ function sequenceLookup(spec: SequenceSpec): Lookup {
   return (ref) => {
     const own = spec.steps.findIndex((step) => step.id !== "" && step.id === ref);
     if (own !== -1) return sequenceTarget(spec, own);
+    if (ref.startsWith(ENTRY_MARK)) return sequenceTarget(spec, Number(ref.slice(1)));
     if (/^\d{1,3}$/.test(ref)) {
-      const at = Number(ref) - 1;
-      if (spec.steps[at] !== undefined) return sequenceTarget(spec, at);
+      // A message's number counts the calls from the first: a note has no number.
+      const at = nthCall(spec, Number(ref));
+      if (at !== undefined) return sequenceTarget(spec, at);
       return undefined;
     }
     const who = spec.participants.findIndex((participant) => participant.id === ref);
@@ -267,10 +269,31 @@ function sequenceLookup(spec: SequenceSpec): Lookup {
   };
 }
 
+/** Where in a sequence's steps its `number`th call is, counting from 1. */
+function nthCall(spec: SequenceSpec, number: number): number | undefined {
+  let calls = 0;
+  for (let k = 0; k < spec.steps.length; k++) {
+    if (spec.steps[k]!.type !== "message") continue;
+    calls += 1;
+    if (calls === number) return k;
+  }
+  return undefined;
+}
+
 function sequenceTarget(spec: SequenceSpec, at: number): Target {
   const step = spec.steps[at]!;
   if (step.type === "note") return { key: `m${at}` };
   return { key: `m${at}`, ends: [`q${step.from}`, `q${step.to}`] };
+}
+
+/**
+ * How the engine's own steps name an entry of a sequence, call or note, by its place: a name no spec can write,
+ * since a spec's text never holds the character it starts with.
+ */
+const ENTRY_MARK = "\u0000";
+
+function entryRef(index: number): string {
+  return `${ENTRY_MARK}${index}`;
 }
 
 function autoSequence(spec: SequenceSpec): StepDraft[] {
@@ -280,11 +303,11 @@ function autoSequence(spec: SequenceSpec): StepDraft[] {
     const full = steps.length >= LIMITS.steps;
     // A note says something about the message before it, so it arrives with it.
     if (last !== undefined && (entry.type === "note" || full)) {
-      last.show.push(String(k + 1));
+      last.show.push(entryRef(k));
       return;
     }
     const step = draftStep(entry.type === "message" ? entry.label : entry.text);
-    step.show = [String(k + 1)];
+    step.show = [entryRef(k)];
     steps.push(step);
   });
   return steps;

@@ -7,9 +7,10 @@
  * material or colour outside the lists is replaced by the default, a reference to nothing is dropped. Each of these
  * is a warning; the figure is drawn from what is left.
  */
-import { LABEL_SIDES, LINE_COLOR_ALIASES, LINK_SIDES, MATERIAL_ALIASES, OBJECTS, PART_FORMATS, PART_SHAPE_ALIASES, PART_SHAPES, type PartShape } from "../format.ts";
+import { type Bounds, BOUNDS, COLOR_ALIASES, LABEL_SIDES, LINK_SIDES, LINK_WITHOUT, MATERIAL_ALIASES, OBJECTS, PART_FORMATS, PART_SHAPE_ALIASES, PART_SHAPES, type PartShape } from "../format.ts";
 import { LIMITS } from "../limits.ts";
-import { type Bag, isBag, textOf, titlesOf, wordOf } from "../read.ts";
+import { type Bag, isBag, textOf } from "../read.ts";
+import { Entry, nameIn, NO_ALIASES, titlesOf } from "../reading.ts";
 import { quoted, Report } from "../report.ts";
 import type { Pt } from "../svg.ts";
 import { FLOW_NAMES, type FlowName } from "../theme.ts";
@@ -38,9 +39,24 @@ function readNumber(value: unknown, low: number, high: number, where: string, ou
   return value;
 }
 
-function readOptionalNumber(value: unknown, fallback: number, low: number, high: number, where: string, out: Report): number {
+/** A number beside a shape, such as its `width`: the fallback when the key is not there or cannot be read. */
+function readOption(entry: Entry, key: string, fallback: number, bounds: Bounds, out: Report): number {
+  const value = entry.raw(key);
   if (value === undefined) return fallback;
-  return readNumber(value, low, high, where, out) ?? fallback;
+  const number = readNumber(value, bounds[0], bounds[1], `${entry.where}.${key}`, out);
+  if (number === undefined) return fallback;
+  entry.put(key, number);
+  return number;
+}
+
+/** A whole number beside a shape, such as a tree's `depth`: read as a number in its bounds, then rounded. */
+function readCount(entry: Entry, key: string, fallback: number, bounds: Bounds, out: Report): number {
+  const value = entry.raw(key);
+  if (value === undefined) return fallback;
+  const number = readNumber(value, bounds[0], bounds[1], `${entry.where}.${key}`, out);
+  if (number === undefined) return fallback;
+  entry.put(key, Math.round(number));
+  return Math.round(number);
 }
 
 function readPoint(value: unknown, where: string, out: Report): Pt | undefined {
@@ -97,18 +113,19 @@ function readText(value: unknown, limit: number): string | undefined {
  * replaced by `fallback` and the spec is told which names there are.
  */
 function readName<T extends string>(value: unknown, names: readonly T[], aliases: Readonly<Record<string, string>>, fallback: T, where: string, out: Report): T {
-  const word = wordOf(value);
-  if ((names as readonly string[]).includes(word)) return word as T;
-  const other = names.find((name) => name === aliases[word]);
-  if (other !== undefined) return other;
+  const name = nameIn(value, names, aliases);
+  if (name !== undefined) return name;
   const given = typeof value === "string" ? `"${quoted(value)}"` : "it";
   out.warn(where, `${given} is not one of: ${names.join(", ")}; "${fallback}" used`);
   return fallback;
 }
 
-function readFlag(value: unknown, where: string, out: Report): boolean {
+/** A flag of an object: true or false, written down when it is one of the two. */
+function readFlag(entry: Entry, key: string, out: Report): boolean {
+  const value = entry.raw(key);
   if (value === undefined) return false;
-  if (typeof value !== "boolean") out.warn(where, "must be true or false");
+  if (typeof value !== "boolean") out.warn(`${entry.where}.${key}`, "must be true or false");
+  else entry.put(key, value);
   return value === true;
 }
 
@@ -121,26 +138,35 @@ function positive(value: number | undefined, where: string, out: Report): number
   return value;
 }
 
-function readTubeWidth(value: unknown, where: string, out: Report): [number, number] | undefined {
+function readTubeWidth(entry: Entry, out: Report): [number, number] | undefined {
+  const value = entry.raw("width");
+  const where = `${entry.where}.width`;
+  const [least, most] = BOUNDS.tubeWidth;
   if (value === undefined) return [3, 3];
   if (Array.isArray(value) && value.length === 2) {
-    const start = readNumber(value[0], 0.2, 40, where, out);
-    const end = readNumber(value[1], 0.2, 40, where, out);
+    const start = readNumber(value[0], least, most, where, out);
+    const end = readNumber(value[1], least, most, where, out);
     if (start === undefined || end === undefined) return undefined;
+    entry.put("width", [start, end]);
     return [start, end];
   }
-  const width = readNumber(value, 0.2, 40, where, out);
+  const width = readNumber(value, least, most, where, out);
   if (width === undefined) return undefined;
+  entry.put("width", width);
   return [width, width];
 }
 
 type LinkSide = (typeof LINK_SIDES)[number];
 
-/** An end of a link as the spec wrote it: the id of a part (its middle, or the middle of one side), or a point. */
-type LinkEndDraft = { id: string; side?: LinkSide } | { at: Pt };
+/** An end of a link as the spec wrote it: text that names a part (or the middle of one of its sides), or a point. */
+type LinkEndDraft = { text: string } | { at: Pt };
 
-/** `"block.left"` is the middle of the left side of the part "block"; any other text is an id. */
-function readLinkTarget(text: string): { id: string; side?: LinkSide } {
+/**
+ * What a link's end names. The whole text is an id where a part has it; otherwise `"block.left"` is the middle of
+ * the left side of the part "block".
+ */
+function readLinkTarget(text: string, parts: ReadonlySet<string>): { id: string; side?: LinkSide } {
+  if (parts.has(text)) return { id: text };
   const dot = text.lastIndexOf(".");
   const side = LINK_SIDES.find((name) => name === text.slice(dot + 1));
   if (dot <= 0 || side === undefined) return { id: text };
@@ -160,9 +186,9 @@ function linkSpot(box: { x: number; y: number; w: number; h: number }, side: Lin
 function readLinkEnds(value: unknown, where: string, out: Report): [LinkEndDraft, LinkEndDraft] | undefined {
   const ends: LinkEndDraft[] = [];
   for (const entry of Array.isArray(value) ? value.slice(0, 2) : []) {
-    const id = typeof entry === "string" ? readId(entry) : undefined;
-    if (id !== undefined) {
-      ends.push(readLinkTarget(id));
+    const text = typeof entry === "string" ? readId(entry) : undefined;
+    if (text !== undefined) {
+      ends.push({ text });
       continue;
     }
     const at = readPoint(entry, where, out);
@@ -173,21 +199,27 @@ function readLinkEnds(value: unknown, where: string, out: Report): [LinkEndDraft
   return undefined;
 }
 
-function readShape(raw: Bag, key: ShapeKey, value: unknown, where: string, out: Report): Shape | undefined {
+function writtenPoints(points: readonly Pt[]): number[][] {
+  return points.map((point) => [point.x, point.y]);
+}
+
+function readShape(entry: Entry, key: ShapeKey, value: unknown, out: Report): Shape | undefined {
+  const where = entry.where;
   const at = `${where}.${key}`;
   switch (key) {
     case "link": {
       // A rod whose ends are found once every part is known: until then it lies at the origin.
       if (!readLinkEnds(value, at, out)) return undefined;
-      const width = readOptionalNumber(raw["width"], 4, 0.2, 60, `${where}.width`, out);
+      const width = readOption(entry, "width", 4, BOUNDS.rodWidth, out);
       const rod: Shape = { kind: "capsule", a: { x: 0, y: 0 }, b: { x: 0, y: 0 }, width };
-      if (raw["coils"] !== undefined) rod.coils = Math.round(readOptionalNumber(raw["coils"], 6, 2, 24, `${where}.coils`, out));
+      if (entry.raw("coils") !== undefined) rod.coils = readCount(entry, "coils", 6, BOUNDS.coils, out);
       return rod;
     }
     case "blob":
     case "poly": {
       const points = readPoints(value, 3, at, out);
       if (!points) return undefined;
+      entry.putShape(key, writtenPoints(points));
       return { kind: key, points };
     }
     case "path": {
@@ -200,6 +232,7 @@ function readShape(raw: Bag, key: ShapeKey, value: unknown, where: string, out: 
         out.warn(at, parsed.error);
         return undefined;
       }
+      entry.putShape(key, value);
       return { kind: "path", subpaths: parsed.subpaths };
     }
     case "ellipse": {
@@ -210,7 +243,8 @@ function readShape(raw: Bag, key: ShapeKey, value: unknown, where: string, out: 
       // A circle gives one radius.
       const ry = numbers[3] === undefined ? rx : positive(numbers[3], at, out);
       if (ry === undefined) return undefined;
-      const rot = readOptionalNumber(raw["turn"] ?? raw["rot"], 0, -360, 360, `${where}.turn`, out);
+      const rot = readOption(entry, "turn", 0, BOUNDS.partTurn, out);
+      entry.putShape(key, numbers);
       return { kind: "ellipse", cx: numbers[0]!, cy: numbers[1]!, rx, ry, rot };
     }
     case "rect": {
@@ -219,13 +253,15 @@ function readShape(raw: Bag, key: ShapeKey, value: unknown, where: string, out: 
       const w = positive(numbers[2], at, out);
       const h = positive(numbers[3], at, out);
       if (w === undefined || h === undefined) return undefined;
-      const r = readOptionalNumber(raw["r"], 0, 0, 50, `${where}.r`, out);
+      const r = readOption(entry, "r", 0, BOUNDS.rectRadius, out);
+      entry.putShape(key, numbers);
       return { kind: "rect", x: numbers[0]!, y: numbers[1]!, w, h, r: Math.min(r, w / 2, h / 2) };
     }
     case "capsule": {
       const numbers = readNumbers(value, ["x1", "y1", "x2", "y2"], 0, at, out);
       if (!numbers) return undefined;
-      const width = readOptionalNumber(raw["width"], 4, 0.2, 60, `${where}.width`, out);
+      const width = readOption(entry, "width", 4, BOUNDS.rodWidth, out);
+      entry.putShape(key, numbers);
       return { kind: "capsule", a: { x: numbers[0]!, y: numbers[1]! }, b: { x: numbers[2]!, y: numbers[3]! }, width };
     }
     case "ring": {
@@ -238,6 +274,7 @@ function readShape(raw: Bag, key: ShapeKey, value: unknown, where: string, out: 
         out.warn(at, "the inner radius must be smaller than the outer");
         return undefined;
       }
+      entry.putShape(key, numbers);
       return { kind: "ring", cx: numbers[0]!, cy: numbers[1]!, outer, inner };
     }
     case "sector": {
@@ -245,18 +282,20 @@ function readShape(raw: Bag, key: ShapeKey, value: unknown, where: string, out: 
         out.warn(at, "must be [cx, cy, r, fromDegrees, toDegrees]");
         return undefined;
       }
+      const [least, most] = BOUNDS.sectorAngle;
       const cx = readNumber(value[0], LIMITS.coordMin, LIMITS.coordMax, at, out);
       const cy = readNumber(value[1], LIMITS.coordMin, LIMITS.coordMax, at, out);
       const r = positive(readNumber(value[2], 0, LIMITS.coordMax, at, out), at, out);
-      const from = readNumber(value[3], -720, 720, at, out);
-      const to = readNumber(value[4], -720, 720, at, out);
+      const from = readNumber(value[3], least, most, at, out);
+      const to = readNumber(value[4], least, most, at, out);
       if (cx === undefined || cy === undefined || r === undefined || from === undefined || to === undefined) return undefined;
       const sweep = Math.abs(to - from);
       if (sweep < 1 || sweep > 359) {
         out.warn(at, "the two angles must be 1 to 359 degrees apart");
         return undefined;
       }
-      const inner = readOptionalNumber(raw["inner"], 0, 0, r * 0.98, `${where}.inner`, out);
+      const inner = readOption(entry, "inner", 0, [0, r * 0.98], out);
+      entry.putShape(key, [cx, cy, r, from, to]);
       return { kind: "sector", cx, cy, r, inner, from: Math.min(from, to), to: Math.max(from, to) };
     }
     case "band": {
@@ -267,68 +306,72 @@ function readShape(raw: Bag, key: ShapeKey, value: unknown, where: string, out: 
       const top = readPoints(value[0], 2, `${at}[0]`, out);
       const bottom = readPoints(value[1], 2, `${at}[1]`, out);
       if (!top || !bottom) return undefined;
+      entry.putShape(key, [writtenPoints(top), writtenPoints(bottom)]);
       return { kind: "band", top, bottom };
     }
     case "tube": {
       const points = readPoints(value, 2, at, out);
-      const width = readTubeWidth(raw["width"], `${where}.width`, out);
+      const width = readTubeWidth(entry, out);
       if (!points || !width) return undefined;
+      entry.putShape(key, writtenPoints(points));
       return { kind: "tube", points, widthStart: width[0], widthEnd: width[1] };
     }
     case "tree": {
       const root = readPoint(value, at, out);
       if (!root) return undefined;
-      const length = readOptionalNumber(raw["length"], 20, 1, 120, `${where}.length`, out);
+      const length = readOption(entry, "length", 20, BOUNDS.treeLength, out);
+      entry.putShape(key, [root.x, root.y]);
       return {
         kind: "tree",
         root,
-        angle: readOptionalNumber(raw["angle"], 90, -720, 720, `${where}.angle`, out),
+        angle: readOption(entry, "angle", 90, BOUNDS.treeAngle, out),
         length,
-        depth: Math.round(readOptionalNumber(raw["depth"], 3, 1, LIMITS.treeDepth, `${where}.depth`, out)),
-        spread: readOptionalNumber(raw["spread"], 32, 0, 90, `${where}.spread`, out),
-        width: readOptionalNumber(raw["width"], Math.max(0.8, length / 9), 0.2, 30, `${where}.width`, out),
-        seed: Math.round(readOptionalNumber(raw["seed"], 1, 0, 1_000_000, `${where}.seed`, out)),
+        depth: readCount(entry, "depth", 3, [1, LIMITS.treeDepth], out),
+        spread: readOption(entry, "spread", 32, BOUNDS.treeSpread, out),
+        width: readOption(entry, "width", Math.max(0.8, length / 9), BOUNDS.treeWidth, out),
+        seed: readCount(entry, "seed", 1, BOUNDS.seed, out),
       };
     }
   }
 }
 
 /** A part as read, before the ids it refers to are looked up. */
-type PartDraft = { part: Part; id?: string; inId?: string; fuseId?: string; repeatInId?: string; linkEnds?: [LinkEndDraft, LinkEndDraft]; where: string };
+type PartDraft = { part: Part; entry: Entry; id?: string; inId?: string; fuseId?: string; repeatInId?: string; repeat?: Entry; linkEnds?: [LinkEndDraft, LinkEndDraft]; where: string };
 
 /** The id of a part, as the spec wrote it. Ids only join parts to each other; none is ever written into the SVG. */
 function readId(value: unknown): string | undefined {
   return textOf(value, 40) || undefined;
 }
 
-function readRepeat(value: unknown, where: string, out: Report): { repeat: Repeat; insideId?: string } | undefined {
+function readRepeat(value: unknown, where: string, out: Report): { repeat: Repeat; insideId?: string; entry: Entry } | undefined {
   if (!isBag(value)) {
     out.warn(where, 'must be {"along": points, "count": n} or {"in": id, "count": n}; ignored');
     return undefined;
   }
-  out.checkKeys(value, OBJECTS.repeat, where);
-  const count = Math.round(readOptionalNumber(value["count"], 6, 1, LIMITS.repeatCount, `${where}.count`, out));
-  const hasAlong = value["along"] !== undefined;
-  const inside = value["in"] ?? value["inside"];
-  const hasInside = inside !== undefined;
-  if (hasAlong === hasInside) {
+  const entry = new Entry(value, OBJECTS.repeat, where, out);
+  const count = readCount(entry, "count", 6, [1, LIMITS.repeatCount], out);
+  const along = entry.raw("along");
+  const inside = entry.raw("in");
+  if ((along !== undefined) === (inside !== undefined)) {
     out.warn(where, 'needs exactly one of "along" or "in"; ignored');
     return undefined;
   }
-  if (hasAlong) {
-    const path = readPoints(value["along"], 2, `${where}.along`, out);
+  if (along !== undefined) {
+    const path = readPoints(along, 2, `${where}.along`, out);
     if (!path) return undefined;
-    const turn = value["turn"] === undefined ? true : readFlag(value["turn"], `${where}.turn`, out);
-    return { repeat: { mode: "along", path, count, turn } };
+    entry.put("along", writtenPoints(path));
+    if (entry.raw("seed") !== undefined) out.warn(`${where}.seed`, 'goes with "in", where copies are scattered; ignored along a path');
+    const follow = entry.raw("follow") === undefined ? true : readFlag(entry, "follow", out);
+    return { repeat: { mode: "along", path, count, turn: follow }, entry };
   }
   const insideId = readId(inside);
   if (!insideId) {
     out.warn(`${where}.in`, "must be the id of another part; ignored");
     return undefined;
   }
-  const seed = Math.round(readOptionalNumber(value["seed"], 1, 0, 1_000_000, `${where}.seed`, out));
-  const turn = readFlag(value["turn"], `${where}.turn`, out);
-  return { repeat: { mode: "inside", target: -1, count, seed, turn }, insideId };
+  const seed = readCount(entry, "seed", 1, BOUNDS.seed, out);
+  const follow = readFlag(entry, "follow", out);
+  return { repeat: { mode: "inside", target: -1, count, seed, turn: follow }, insideId, entry };
 }
 
 type NamedShape = { key: ShapeKey; value: unknown; written: string };
@@ -358,43 +401,62 @@ function readPart(raw: unknown, where: string, out: Report): PartDraft | undefin
     out.leftOut(where, `needs exactly one shape (${SHAPE_KEYS.join(", ")}); left out`);
     return undefined;
   }
-  out.checkKeys(raw, PART_FORMATS[named.key], where, [named.written]);
+  const entry = new Entry(raw, PART_FORMATS[named.key], where, out, [named.written]);
 
-  const shape = readShape(raw, named.key, named.value, where, out);
+  const shape = readShape(entry, named.key, named.value, out);
   if (!shape) {
     out.leftOut(where, "left out: its shape could not be read");
     return undefined;
   }
   let material: MaterialName = "grey";
-  if (raw["material"] !== undefined) material = readName<MaterialName>(raw["material"], MATERIAL_NAMES, MATERIAL_ALIASES, "grey", `${where}.material`, out);
+  const givenMaterial = entry.raw("material");
+  if (givenMaterial !== undefined) {
+    const name = nameIn<MaterialName>(givenMaterial, MATERIAL_NAMES, MATERIAL_ALIASES);
+    if (name === undefined) material = readName<MaterialName>(givenMaterial, MATERIAL_NAMES, MATERIAL_ALIASES, "grey", `${where}.material`, out);
+    else material = name;
+    if (name !== undefined) entry.put("material", name);
+  }
 
-  const part: Part = { shape, material, cut: readFlag(raw["cut"], `${where}.cut`, out) };
-  if (raw["texture"] !== undefined) part.texture = readName<TextureName>(raw["texture"], TEXTURE_NAMES, {}, "none", `${where}.texture`, out);
-  if (raw["shade"] !== undefined) part.shade = readName<ShadeName>(raw["shade"], SHADE_NAMES, {}, "round", `${where}.shade`, out);
-  part.label = readText(raw["label"], LIMITS.label);
-  part.note = readText(raw["note"], LIMITS.note);
-  if (raw["anchor"] !== undefined) part.anchor = readPoint(raw["anchor"], `${where}.anchor`, out);
+  const part: Part = { shape, material, cut: readFlag(entry, "cut", out) };
+  // How it is shaded and what lies on it: read, and not part of the format.
+  if (entry.raw("texture") !== undefined) {
+    part.texture = readName<TextureName>(entry.raw("texture"), TEXTURE_NAMES, NO_ALIASES, "none", `${where}.texture`, out);
+    entry.put("texture", part.texture);
+  }
+  if (entry.raw("shade") !== undefined) {
+    part.shade = readName<ShadeName>(entry.raw("shade"), SHADE_NAMES, NO_ALIASES, "round", `${where}.shade`, out);
+    entry.put("shade", part.shade);
+  }
+  part.label = entry.text("label", LIMITS.label) || undefined;
+  part.note = entry.text("note", LIMITS.note) || undefined;
+  if (entry.raw("anchor") !== undefined) {
+    part.anchor = readPoint(entry.raw("anchor"), `${where}.anchor`, out);
+    if (part.anchor !== undefined) entry.put("anchor", [part.anchor.x, part.anchor.y]);
+  }
 
-  const draft: PartDraft = { part, where, id: readId(raw["id"]), inId: readId(raw["in"]), fuseId: readId(raw["fuse"]) };
+  const draft: PartDraft = { part, entry, where, id: readId(entry.raw("id")), inId: readId(entry.raw("in")), fuseId: readId(entry.raw("fuse")) };
+  if (draft.id !== undefined) entry.put("id", out.ids.declare(draft.id));
   if (named.key === "link") {
     // Read a second time without a report: what is wrong with it has been said.
     draft.linkEnds = readLinkEnds(named.value, where, new Report());
-    for (const key of ["in", "fuse", "repeat"]) {
+    for (const key of LINK_WITHOUT) {
       if (raw[key] !== undefined) out.warn(`${where}.${key}`, "a link is not clipped, fused or repeated; ignored");
     }
     draft.inId = undefined;
     draft.fuseId = undefined;
     return draft;
   }
-  if (raw["repeat"] === undefined) return draft;
+  if (entry.raw("repeat") === undefined) return draft;
   if (named.key === "tree" || named.key === "tube") {
     out.warn(`${where}.repeat`, "a tree or a tube can't be repeated; ignored");
     return draft;
   }
-  const read = readRepeat(raw["repeat"], `${where}.repeat`, out);
+  const read = readRepeat(entry.raw("repeat"), `${where}.repeat`, out);
   if (!read) return draft;
   part.repeat = read.repeat;
   draft.repeatInId = read.insideId;
+  draft.repeat = read.entry;
+  entry.put("repeat", read.entry.canon);
   if (draft.fuseId) {
     out.warn(`${where}.fuse`, "a repeated part can't be fused; ignored");
     draft.fuseId = undefined;
@@ -402,38 +464,47 @@ function readPart(raw: unknown, where: string, out: Report): PartDraft | undefin
   return draft;
 }
 
-function readFlowColours(value: unknown, where: string, out: Report): [FlowName, FlowName] {
+function readFlowColours(entry: Entry, out: Report): [FlowName, FlowName] {
+  const value = entry.raw("color");
+  const where = `${entry.where}.color`;
   if (value === undefined) return ["dark", "dark"];
   if (Array.isArray(value) && value.length === 2) {
-    const from = readName<FlowName>(value[0], FLOW_NAMES, LINE_COLOR_ALIASES, "dark", where, out);
-    const to = readName<FlowName>(value[1], FLOW_NAMES, LINE_COLOR_ALIASES, "dark", where, out);
+    const from = readName<FlowName>(value[0], FLOW_NAMES, COLOR_ALIASES, "dark", where, out);
+    const to = readName<FlowName>(value[1], FLOW_NAMES, COLOR_ALIASES, "dark", where, out);
+    entry.put("color", [from, to]);
     return [from, to];
   }
-  const colour = readName<FlowName>(value, FLOW_NAMES, LINE_COLOR_ALIASES, "dark", where, out);
+  const colour = readName<FlowName>(value, FLOW_NAMES, COLOR_ALIASES, "dark", where, out);
+  entry.put("color", colour);
   return [colour, colour];
 }
 
-function readFlow(raw: unknown, where: string, out: Report): Flow | undefined {
+function readFlow(raw: unknown, where: string, out: Report): { flow: Flow; written: Bag | undefined } | undefined {
   if (!isBag(raw)) {
     out.leftOut(where, "is not an object; left out");
     return undefined;
   }
-  out.checkKeys(raw, OBJECTS.flow, where);
-  const points = readPoints(raw["path"] ?? raw["points"], 2, `${where}.path`, out);
+  const entry = new Entry(raw, OBJECTS.flow, where, out);
+  const points = readPoints(entry.raw("path"), 2, `${where}.path`, out);
   if (!points) {
     out.leftOut(where, "left out: its path could not be read");
     return undefined;
   }
-  const colours = readFlowColours(raw["color"] ?? raw["colour"], `${where}.color`, out);
-  return {
-    id: readId(raw["id"]),
+  entry.put("path", writtenPoints(points));
+  const colours = readFlowColours(entry, out);
+  const id = readId(entry.raw("id"));
+  if (id !== undefined) entry.put("id", out.ids.declare(id));
+  const flow: Flow = {
+    id,
     points,
     from: colours[0],
     to: colours[1],
-    width: readOptionalNumber(raw["width"], 2.2, 0.5, 8, `${where}.width`, out),
-    label: readText(raw["label"], LIMITS.label),
-    note: readText(raw["note"], LIMITS.note),
+    // How bold the arrow is: read, and not part of the format.
+    width: readOption(entry, "width", 2.2, BOUNDS.flowWidth, out),
+    label: entry.text("label", LIMITS.label) || undefined,
+    note: entry.text("note", LIMITS.note) || undefined,
   };
+  return { flow, written: entry.canon };
 }
 
 function readList(value: unknown, limit: number, where: string, out: Report): unknown[] {
@@ -456,14 +527,23 @@ function readDrafts(value: unknown, where: string, out: Report): PartDraft[] {
   return drafts;
 }
 
-function readFlows(value: unknown, where: string, out: Report): Flow[] {
+function readFlows(value: unknown, where: string, out: Report): { flows: Flow[]; written: Bag[] } {
   const flows: Flow[] = [];
+  const written: Bag[] = [];
   const list = readList(value, LIMITS.flows, where, out);
   for (let i = 0; i < list.length; i++) {
-    const flow = readFlow(list[i], `${where}[${i}]`, out);
-    if (flow) flows.push(flow);
+    const read = readFlow(list[i], `${where}[${i}]`, out);
+    if (!read) continue;
+    flows.push(read.flow);
+    if (read.written !== undefined) written.push(read.written);
   }
-  return flows;
+  return { flows, written };
+}
+
+function writtenParts(drafts: readonly PartDraft[]): Bag[] {
+  const written: Bag[] = [];
+  for (const draft of drafts) if (draft.entry.canon !== undefined) written.push(draft.entry.canon);
+  return written;
 }
 
 /** Whether following `inside` from a part ever comes back to it, or runs deeper than the limit. */
@@ -485,11 +565,15 @@ function linkParts(given: readonly PartDraft[], out: Report): Part[] {
   // parts are numbered, so no other reference is thrown off by it.
   const shapes = new Set<string>();
   for (const draft of given) if (draft.id && draft.linkEnds === undefined) shapes.add(draft.id);
+  const targetOf = (end: LinkEndDraft): { id: string; side?: LinkSide } | undefined => ("text" in end ? readLinkTarget(end.text, shapes) : undefined);
   const drafts = given.filter((draft) => {
-    const lost = (draft.linkEnds ?? []).find((end) => "id" in end && !shapes.has(end.id));
-    if (lost === undefined || !("id" in lost)) return true;
-    out.leftOut(`${draft.where}.link`, `no part to attach to has the id "${quoted(lost.id)}"; left out`);
-    return false;
+    for (const end of draft.linkEnds ?? []) {
+      const target = targetOf(end);
+      if (target === undefined || shapes.has(target.id)) continue;
+      out.leftOut(`${draft.where}.link`, `no part to attach to has the id "${quoted(target.id)}"; left out`);
+      return false;
+    }
+    return true;
   });
   const indexById = new Map<string, number>();
   drafts.forEach((draft, index) => {
@@ -514,6 +598,8 @@ function linkParts(given: readonly PartDraft[], out: Report): Part[] {
     const part = parts[index]!;
     part.inside = lookUp(draft.inId, index, `${draft.where}.in`);
     part.fuse = lookUp(draft.fuseId, index, `${draft.where}.fuse`);
+    if (part.inside !== undefined && draft.inId !== undefined) draft.entry.put("in", out.ids.declare(draft.inId));
+    if (part.fuse !== undefined && draft.fuseId !== undefined) draft.entry.put("fuse", out.ids.declare(draft.fuseId));
     if (!part.repeat) return;
     if (repeatTotal + part.repeat.count > LIMITS.repeatTotal) {
       out.leftOut(`${draft.where}.repeat`, `repeats add up to more than ${LIMITS.repeatTotal} copies; this one is drawn once`);
@@ -522,9 +608,10 @@ function linkParts(given: readonly PartDraft[], out: Report): Part[] {
     }
     repeatTotal += part.repeat.count;
     if (part.repeat.mode === "inside") {
-      const target = lookUp(draft.repeatInId, index, `${draft.where}.repeat.inside`);
+      const target = lookUp(draft.repeatInId, index, `${draft.where}.repeat.in`);
       if (target === undefined) part.repeat = undefined;
       else part.repeat = { ...part.repeat, target };
+      if (target !== undefined && draft.repeatInId !== undefined) draft.repeat?.put("in", out.ids.declare(draft.repeatInId));
       // A scattered part belongs to the region it is scattered in: it is clipped to it, and later scatters keep off it.
       part.inside ??= target;
     }
@@ -533,13 +620,21 @@ function linkParts(given: readonly PartDraft[], out: Report): Part[] {
   // A link's ends: the middle of each part it names, as that part is drawn.
   drafts.forEach((draft, index) => {
     if (draft.linkEnds === undefined) return;
+    const written: unknown[] = [];
     const ends = draft.linkEnds.map((end, k): LinkEnd | undefined => {
-      if ("at" in end) return { at: end.at };
-      const target = lookUp(end.id, index, `${draft.where}.link[${k}]`);
+      if ("at" in end) {
+        written.push([end.at.x, end.at.y]);
+        return { at: end.at };
+      }
+      const named = readLinkTarget(end.text, shapes);
+      const target = lookUp(named.id, index, `${draft.where}.link[${k}]`);
       if (target === undefined) return undefined;
+      const id = out.ids.declare(named.id);
+      written.push(named.side === undefined ? id : `${id}.${named.side}`);
       const box = buildGeometry(parts[target]!.shape, { scale: 1, dx: 0, dy: 0 }).box;
-      return { at: linkSpot(box, end.side), part: target };
+      return { at: linkSpot(box, named.side), part: target };
     });
+    if (written.length === 2) draft.entry.putShape("link", written);
     const part = parts[index]!;
     const [from, to] = ends;
     // An end that names no part leaves a rod of no length, which is not drawn.
@@ -573,9 +668,9 @@ function withoutLabels(draft: PartDraft): PartDraft {
   return { ...draft, part: { ...draft.part, label: undefined, note: undefined } };
 }
 
-function readPanels(raw: Bag, out: Report): Bag[] {
+function readPanels(top: Entry, out: Report): Bag[] {
   const panels: Bag[] = [];
-  const list = readList(raw["panels"], LIMITS.panels, "panels", out);
+  const list = readList(top.raw("panels"), LIMITS.panels, "panels", out);
   for (let index = 0; index < list.length; index++) {
     const panel = list[index];
     if (isBag(panel)) panels.push(panel);
@@ -584,51 +679,58 @@ function readPanels(raw: Bag, out: Report): Bag[] {
   return panels;
 }
 
-function readScenes(raw: Bag, out: Report): { scenes: Scene[]; panelled: boolean } {
-  const sharedDrafts = readDrafts(raw["parts"], "parts", out);
-  const sharedFlows = readFlows(raw["flows"], "flows", out);
-  const panels = readPanels(raw, out);
-  if (panels.length === 0) {
-    return { scenes: [{ parts: linkParts(sharedDrafts, out), flows: sharedFlows }], panelled: false };
-  }
+function readScenes(top: Entry, out: Report): { scenes: Scene[]; panelled: boolean } {
+  const sharedDrafts = readDrafts(top.raw("parts"), "parts", out);
+  const shared = readFlows(top.raw("flows"), "flows", out);
+  const panels = readPanels(top, out);
+  let scenes: Scene[] = [];
+  const writtenPanels: Bag[] = [];
+  if (panels.length === 0) scenes = [{ parts: linkParts(sharedDrafts, out), flows: shared.flows }];
 
-  const scenes: Scene[] = [];
-  panels.forEach((panel, index) => {
+  panels.forEach((bag, index) => {
     const where = `panels[${index}]`;
-    out.checkKeys(panel, OBJECTS.panel, where);
+    const panel = new Entry(bag, OBJECTS.panel, where, out);
     // The figure's own parts are drawn in every panel and labelled in the first only.
-    const shared = index === 0 ? sharedDrafts : sharedDrafts.map(withoutLabels);
-    const drafts = [...shared, ...readDrafts(panel["parts"], `${where}.parts`, out)];
-    const flows = [...sharedFlows, ...readFlows(panel["flows"], `${where}.flows`, out)];
+    const own = readDrafts(panel.raw("parts"), `${where}.parts`, out);
+    const ownFlows = readFlows(panel.raw("flows"), `${where}.flows`, out);
+    const drafts = [...(index === 0 ? sharedDrafts : sharedDrafts.map(withoutLabels)), ...own];
+    const flows = [...shared.flows, ...ownFlows.flows];
     out.tooMany(`${where}.parts with the shared ones`, drafts.length, LIMITS.parts);
     out.tooMany(`${where}.flows with the shared ones`, flows.length, LIMITS.flows);
     scenes.push({
-      title: readText(panel["title"], LIMITS.label),
-      note: readText(panel["note"], LIMITS.note),
+      title: panel.text("title", LIMITS.label) || undefined,
+      note: panel.text("note", LIMITS.note) || undefined,
       parts: linkParts(drafts.slice(0, LIMITS.parts), out),
       flows: flows.slice(0, LIMITS.flows),
     });
+    if (own.length > 0) panel.put("parts", writtenParts(own));
+    if (ownFlows.written.length > 0) panel.put("flows", ownFlows.written);
+    if (panel.canon !== undefined) writtenPanels.push(panel.canon);
   });
-  return { scenes, panelled: true };
-}
-
-function readLabelSides(value: unknown, out: Report): LabelSides {
-  if (value === undefined) return "both";
-  return readName<LabelSides>(value, LABEL_SIDES, {}, "both", "labels", out);
+  if (sharedDrafts.length > 0) top.put("parts", writtenParts(sharedDrafts));
+  if (shared.written.length > 0) top.put("flows", shared.written);
+  if (writtenPanels.length > 0) top.put("panels", writtenPanels);
+  return { scenes, panelled: panels.length > 0 };
 }
 
 /** Reads the value of an illustration's spec, already known to be an object. */
 export function readIllustration(raw: Bag, out: Report): Figure | undefined {
-  out.checkKeys(raw, OBJECTS.figure, "spec");
-  const { scenes, panelled } = readScenes(raw, out);
+  const top = new Entry(raw, OBJECTS.figure, "spec", out);
+  const { scenes, panelled } = readScenes(top, out);
   if (out.failed) return undefined;
-  const figure: Figure = { type: "figure", ...titlesOf(raw), labels: readLabelSides(raw["labels"], out), panelled, scenes };
-  if (raw["columns"] !== undefined) figure.columns = Math.round(readOptionalNumber(raw["columns"], 2, 1, 4, "columns", out));
+  let labels: LabelSides = "both";
+  if (top.raw("labels") !== undefined) {
+    labels = readName<LabelSides>(top.raw("labels"), LABEL_SIDES, NO_ALIASES, "both", "labels", out);
+    top.put("labels", labels);
+  }
+  const figure: Figure = { type: "figure", ...titlesOf(top), labels, panelled, scenes };
+  if (top.raw("columns") !== undefined) figure.columns = readCount(top, "columns", 2, BOUNDS.columns, out);
 
   const drawsSomething = scenes.some((scene) => scene.parts.length > 0 || scene.flows.length > 0);
   if (!drawsSomething) {
-    out.error("parts", 'nothing to draw: a figure needs "parts", each with one shape');
+    out.error("parts", 'nothing to draw: an illustration needs "parts", each with one shape');
     return undefined;
   }
+  out.spec = top.canon;
   return figure;
 }

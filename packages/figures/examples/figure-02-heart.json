@@ -1,4 +1,4 @@
-{"type":"figure","title":"The human heart and its blood flow","caption":"Front view. Oxygen-poor blood (blue) enters the right side and is pumped to the lungs; oxygen-rich blood (red) returns to the left side and is pumped to the body.",
+{"type":"illustration","title":"The human heart and its blood flow","caption":"Front view. Oxygen-poor blood (blue) enters the right side and is pumped to the lungs; oxygen-rich blood (red) returns to the left side and is pumped to the body.",
 "parts":[
 {"tube":[[33,4],[33,34]],"width":7,"material":"blue","label":"Superior vena cava"},
 {"tube":[[31,92],[32,60]],"width":7,"material":"blue","label":"Inferior vena cava"},
@@ -7,10 +7,10 @@
 {"id":"heart","blob":[[28,32],[40,25],[58,25],[70,31],[77,45],[73,62],[62,78],[52,88],[41,78],[29,62],[23,46]],"material":"muscle","label":"Heart muscle","note":"myocardium"},
 {"tube":[[57,40],[55,16],[64,6],[74,13],[75,30]],"width":7,"material":"red","label":"Aorta","note":"to the body"},
 {"tube":[[45,42],[48,26],[40,18],[8,16]],"width":6,"material":"blue","label":"Pulmonary artery","note":"to the lungs"},
-{"blob":[[29,36],[40,33],[43,46],[31,48]],"material":"blue","shade":"soft","in":"heart","label":"Right atrium"},
-{"blob":[[31,53],[45,51],[48,66],[47,80],[37,68]],"material":"blue","shade":"soft","in":"heart","label":"Right ventricle"},
-{"blob":[[55,33],[68,34],[71,45],[56,46]],"material":"red","shade":"soft","in":"heart","label":"Left atrium"},
-{"blob":[[54,51],[69,52],[67,66],[53,82],[51,64]],"material":"red","shade":"soft","in":"heart","label":"Left ventricle"},
+{"blob":[[29,36],[40,33],[43,46],[31,48]],"material":"blue","in":"heart","label":"Right atrium"},
+{"blob":[[31,53],[45,51],[48,66],[47,80],[37,68]],"material":"blue","in":"heart","label":"Right ventricle"},
+{"blob":[[55,33],[68,34],[71,45],[56,46]],"material":"red","in":"heart","label":"Left atrium"},
+{"blob":[[54,51],[69,52],[67,66],[53,82],[51,64]],"material":"red","in":"heart","label":"Left ventricle"},
 {"tube":[[32,49.5],[44,48.5]],"width":1.2,"material":"white","label":"Tricuspid valve"},
 {"tube":[[56,48.5],[69,49]],"width":1.2,"material":"white","label":"Mitral valve"}
 ],

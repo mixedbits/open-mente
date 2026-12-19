@@ -1,6 +1,7 @@
-import { OBJECTS } from "../format.ts";
+import { type Bounds, BOUNDS, MATERIAL_ALIASES, MATERIALS, OBJECTS, VIEW_ALIASES, VIEWS_NAMED } from "../format.ts";
 import { LIMITS } from "../limits.ts";
 import { type Bag, isBag, listOf, numberOf, textOf } from "../read.ts";
+import { clamped, Entry, nameIn } from "../reading.ts";
 import type { Report } from "../report.ts";
 import type { Pt } from "../svg.ts";
 
@@ -42,22 +43,43 @@ export interface MotionDraft {
 }
 
 
+/** A reference a step makes, as the format writes it: the id it names under the name that id was given. */
+function writtenRef(raw: unknown, ref: string, out: Report): string | number {
+  if (out.ids.has(ref)) return out.ids.declare(ref);
+  // An edge named by its two ends.
+  const ends = ref.split(ARROW);
+  if (ends.length === 2 && out.ids.has(ends[0]!.trim()) && out.ids.has(ends[1]!.trim())) return `${out.ids.declare(ends[0]!.trim())}>${out.ids.declare(ends[1]!.trim())}`;
+  // A message by its number, or anything by its label: as it was written.
+  if (typeof raw === "number" && Number.isInteger(raw)) return raw;
+  return ref;
+}
+
+const ARROW = /\s*(?:->|=>|→|>)\s*/;
+
 /** A step's list of names: one name, or a list of them, cut at the limit. */
-function readRefs(value: unknown, where: string, out: Report): string[] {
-  if (value === undefined || value === null) return [];
-  const raw = Array.isArray(value) ? value : [value];
+function readRefs(step: Entry, key: string, out: Report): string[] {
+  const value = step.raw(key);
+  if (value === undefined) return [];
+  const where = `${step.where}.${key}`;
+  const raw: unknown[] = Array.isArray(value) ? value : [value];
   if (raw.length > LIMITS.stepRefs) out.warn(where, `names ${raw.length} things; only the first ${LIMITS.stepRefs} are read`);
   const refs: string[] = [];
+  const written: (string | number)[] = [];
   for (const entry of raw.slice(0, LIMITS.stepRefs)) {
     const ref = textOf(entry, LIMITS.label);
-    if (ref !== "") refs.push(ref);
+    if (ref === "") continue;
+    refs.push(ref);
+    written.push(writtenRef(entry, ref, out));
   }
+  step.put(key, written);
   return refs;
 }
 
 /** The entries of `{ "name": value }`, cut at the limit. */
-function readNamed(value: unknown, where: string, out: Report): [string, unknown][] {
-  if (value === undefined || value === null) return [];
+function readNamed(step: Entry, key: string, out: Report): [string, unknown][] {
+  const value = step.raw(key);
+  if (value === undefined) return [];
+  const where = `${step.where}.${key}`;
   if (!isBag(value)) {
     out.warn(where, 'must be an object of { "id": value }; ignored');
     return [];
@@ -65,6 +87,18 @@ function readNamed(value: unknown, where: string, out: Report): [string, unknown
   const entries = Object.entries(value);
   if (entries.length > LIMITS.stepRefs) out.warn(where, `names ${entries.length} things; only the first ${LIMITS.stepRefs} are read`);
   return entries.slice(0, LIMITS.stepRefs).map(([name, entry]) => [textOf(name, LIMITS.label), entry]);
+}
+
+/** What a step says of the things it names under one verb, written down as `{ "id": value }`. */
+function putNamed(step: Entry, key: string, entries: readonly [string, unknown][], out: Report): void {
+  if (step.canon === undefined || entries.length === 0) return;
+  const written: Bag = {};
+  for (const [ref, value] of entries) {
+    const name = String(writtenRef(ref, ref, out));
+    // Written with `=`, this one name would not be a key at all.
+    if (name !== "__proto__") written[name] = value;
+  }
+  step.put(key, written);
 }
 
 /** The furthest a step may move a thing: across the canvas of an illustration, or as far as a solid may be placed. */
@@ -98,60 +132,92 @@ function readWay(value: unknown, reach: number): Offset[] | undefined {
   return way;
 }
 
-function readMoves(value: unknown, reach: number, where: string, out: Report): MoveDraft[] {
+function writtenOffset(offset: Offset): number[] {
+  if (offset.z === undefined) return [offset.x, offset.y];
+  return [offset.x, offset.y, offset.z];
+}
+
+function readMoves(step: Entry, reach: number, out: Report): MoveDraft[] {
   const moves: MoveDraft[] = [];
-  for (const [ref, entry] of readNamed(value, where, out)) {
+  const written: [string, unknown][] = [];
+  const where = `${step.where}.move`;
+  for (const [ref, entry] of readNamed(step, "move", out)) {
     const way = readWay(entry, reach);
-    if (ref === "" || way === undefined) out.warn(`${where}.${ref}`, "must be [dx, dy] from where the part was drawn, or a path of them; ignored");
-    else moves.push({ ref, way });
+    if (ref === "" || way === undefined) {
+      out.warn(`${where}.${ref}`, "must be [dx, dy] from where the part was drawn, or a path of them; ignored");
+      continue;
+    }
+    moves.push({ ref, way });
+    written.push([ref, way.length === 1 ? writtenOffset(way[0]!) : way.map(writtenOffset)]);
   }
+  putNamed(step, "move", written, out);
   return moves;
 }
 
-function readAmounts(value: unknown, low: number, high: number, where: string, out: Report): { ref: string; amount: number }[] {
+function readAmounts(step: Entry, key: string, bounds: Bounds, out: Report): { ref: string; amount: number }[] {
   const amounts: { ref: string; amount: number }[] = [];
-  for (const [ref, entry] of readNamed(value, where, out)) {
+  const where = `${step.where}.${key}`;
+  for (const [ref, entry] of readNamed(step, key, out)) {
     const amount = numberOf(entry);
     if (ref === "" || amount === undefined) out.warn(`${where}.${ref}`, "must be a number; ignored");
-    else amounts.push({ ref, amount: Math.max(low, Math.min(high, amount)) });
+    else amounts.push({ ref, amount: clamped(amount, bounds, `${where}.${ref}`, out) });
   }
+  putNamed(step, key, amounts.map(({ ref, amount }) => [ref, amount]), out);
   return amounts;
 }
 
-function readView(value: unknown, where: string, out: Report): ViewDraft | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value === "string") return { name: value.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20) };
+function readView(step: Entry, out: Report): ViewDraft | undefined {
+  const value = step.raw("view");
+  if (value === undefined) return undefined;
+  const where = `${step.where}.view`;
+  if (typeof value === "string") {
+    const name = nameIn(value, VIEWS_NAMED, VIEW_ALIASES);
+    if (name === undefined) {
+      out.warn(where, `must be one of: ${VIEWS_NAMED.join(", ")}, or [degrees round, degrees up]; ignored`);
+      return undefined;
+    }
+    step.put("view", name);
+    return { name };
+  }
   const azimuth = Array.isArray(value) ? numberOf(value[0]) : undefined;
   const elevation = Array.isArray(value) ? numberOf(value[1]) : undefined;
   if (azimuth === undefined || elevation === undefined) {
     out.warn(where, "must be the name of a view, or [degrees round, degrees up]; ignored");
     return undefined;
   }
-  return { azimuth: Math.max(-3600, Math.min(3600, azimuth)), elevation: Math.max(-90, Math.min(90, elevation)) };
+  const view = { azimuth: clamped(azimuth, BOUNDS.viewRound, where, out), elevation: clamped(elevation, BOUNDS.viewUp, where, out) };
+  step.put("view", [view.azimuth, view.elevation]);
+  return view;
 }
 
-function readStep(raw: Bag, reach: number, where: string, out: Report): StepDraft {
-  out.checkKeys(raw, OBJECTS.step, where);
+function readSet(step: Entry, out: Report): StepDraft["set"] {
   const set: StepDraft["set"] = [];
-  for (const [ref, entry] of readNamed(raw["set"], `${where}.set`, out)) {
-    const material = typeof entry === "string" ? entry.toLowerCase().replace(/[^a-z]/g, "").slice(0, 20) : "";
-    if (ref === "" || material === "") out.warn(`${where}.set.${ref}`, "must name a material; ignored");
+  for (const [ref, entry] of readNamed(step, "set", out)) {
+    const material = nameIn(entry, MATERIALS, MATERIAL_ALIASES);
+    if (ref === "" || material === undefined) out.warn(`${step.where}.set.${ref}`, "must name a material; ignored");
     else set.push({ ref, material });
   }
-  const view = readView(raw["view"], `${where}.view`, out);
-  const step: StepDraft = {
-    caption: textOf(raw["caption"] ?? raw["text"] ?? raw["title"], LIMITS.note),
-    show: readRefs(raw["show"], `${where}.show`, out),
-    hide: readRefs(raw["hide"], `${where}.hide`, out),
-    focus: readRefs(raw["focus"] ?? raw["highlight"], `${where}.focus`, out),
-    run: readRefs(raw["run"], `${where}.run`, out),
-    move: readMoves(raw["move"], reach, `${where}.move`, out),
-    turn: readAmounts(raw["turn"], -1080, 1080, `${where}.turn`, out).map(({ ref, amount }) => ({ ref, degrees: amount })),
-    grow: readAmounts(raw["grow"], 0.05, 8, `${where}.grow`, out).map(({ ref, amount }) => ({ ref, factor: amount })),
+  putNamed(step, "set", set.map(({ ref, material }) => [ref, material]), out);
+  return set;
+}
+
+function readStep(raw: Bag, reach: number, where: string, out: Report): { draft: StepDraft; written: Bag | undefined } {
+  const step = new Entry(raw, OBJECTS.step, where, out);
+  const set = readSet(step, out);
+  const view = readView(step, out);
+  const draft: StepDraft = {
+    caption: step.text("caption", LIMITS.note),
+    show: readRefs(step, "show", out),
+    hide: readRefs(step, "hide", out),
+    focus: readRefs(step, "focus", out),
+    run: readRefs(step, "run", out),
+    move: readMoves(step, reach, out),
+    turn: readAmounts(step, "turn", BOUNDS.stepTurn, out).map(({ ref, amount }) => ({ ref, degrees: amount })),
+    grow: readAmounts(step, "grow", BOUNDS.stepGrow, out).map(({ ref, amount }) => ({ ref, factor: amount })),
     set,
   };
-  if (view !== undefined) step.view = view;
-  return step;
+  if (view !== undefined) draft.view = view;
+  return { draft, written: step.canon };
 }
 
 /**
@@ -164,19 +230,31 @@ export function stepsAreMotion(bag: Bag, spec: { type: string }): boolean {
   return true;
 }
 
+/** What `readMotion` found: the motion, and the steps as the format writes them. */
+export interface Motion {
+  draft: MotionDraft | undefined;
+  steps: Bag[] | undefined;
+}
+
 /** The motion a spec asks for, or nothing when it asks for none. A step that can't be read is left out with a warning. */
-export function readMotion(bag: Bag, spec: { type: string }, out: Report): MotionDraft | undefined {
+export function readMotion(bag: Bag, spec: { type: string }, out: Report): Motion {
   const animate = bag["animate"] === true;
   const steps: StepDraft[] = [];
+  const written: Bag[] = [];
   if (stepsAreMotion(bag, spec) && bag["steps"] !== undefined) {
     const raw = listOf(bag["steps"]);
     if (raw.length > LIMITS.steps) out.leftOut("steps", `has ${raw.length} entries; only the first ${LIMITS.steps} are played`);
     for (let k = 0; k < Math.min(raw.length, LIMITS.steps); k++) {
       const entry = raw[k];
-      if (isBag(entry)) steps.push(readStep(entry, reachOf(spec), `steps[${k}]`, out));
-      else out.leftOut(`steps[${k}]`, "is not an object; left out");
+      if (!isBag(entry)) {
+        out.leftOut(`steps[${k}]`, "is not an object; left out");
+        continue;
+      }
+      const step = readStep(entry, reachOf(spec), `steps[${k}]`, out);
+      steps.push(step.draft);
+      if (step.written !== undefined) written.push(step.written);
     }
   }
-  if (steps.length === 0 && !animate) return undefined;
-  return { steps, animate };
+  if (steps.length === 0 && !animate) return { draft: undefined, steps: undefined };
+  return { draft: { steps, animate }, steps: steps.length > 0 ? written : undefined };
 }

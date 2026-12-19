@@ -1,5 +1,5 @@
 {
- "type": "figure",
+ "type": "illustration",
  "title": "The water cycle",
  "caption": "The Sun's heat drives water from the ocean into the air and back to the land and sea.",
  "parts": [
@@ -19,7 +19,6 @@
     6
    ],
    "material": "yellow",
-   "shade": "glow",
    "label": "Sun",
    "note": "provides the energy",
    "id": "sun"
@@ -120,7 +119,6 @@
     ]
    ],
    "material": "leaf",
-   "shade": "soft",
    "label": "Land"
   },
   {
@@ -272,7 +270,7 @@
      ]
     ],
     "count": 6,
-    "turn": false
+    "follow": false
    },
    "id": "rain1"
   },
@@ -297,7 +295,7 @@
      ]
     ],
     "count": 5,
-    "turn": false
+    "follow": false
    },
    "id": "rain2"
   },
@@ -392,7 +390,6 @@
     ]
    ],
    "color": "green",
-   "width": 1.6,
    "label": "Transpiration",
    "note": "plants release vapour",
    "id": "transp"
@@ -413,7 +410,6 @@
     ]
    ],
    "color": "grey",
-   "width": 1.6,
    "label": "Condensation",
    "note": "vapour cools into droplets",
    "id": "cond"
@@ -454,7 +450,6 @@
     ]
    ],
    "color": "teal",
-   "width": 1.6,
    "label": "Runoff",
    "note": "water flows back to the sea",
    "id": "runoff"

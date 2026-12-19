@@ -1,5 +1,5 @@
 {
- "type": "figure",
+ "type": "illustration",
  "title": "The four-stroke cycle",
  "caption": "One cylinder of a petrol engine. Two turns of the crankshaft make one cycle; only the power stroke does work.",
  "parts": [
@@ -92,7 +92,6 @@
     52
    ],
    "material": "air",
-   "shade": "flat",
    "label": "Combustion chamber"
   },
   {
@@ -104,7 +103,6 @@
     60
    ],
    "material": "grey",
-   "shade": "flat",
    "in": "gas",
    "fuse": "piston"
   },
@@ -194,7 +192,6 @@
     ]
    ],
    "color": "blue",
-   "width": 1.8,
    "label": "Fuel and air in"
   },
   {
@@ -214,7 +211,6 @@
     ]
    ],
    "color": "grey",
-   "width": 1.8,
    "label": "Burnt gas out"
   }
  ],

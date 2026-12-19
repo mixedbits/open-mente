@@ -56,8 +56,8 @@ export function isMeant(value: unknown, schema: Schema): boolean {
   const required = Array.isArray(schema["required"]) ? (schema["required"] as string[]) : [];
   const properties = (schema["properties"] ?? {}) as Record<string, Schema>;
   for (const key of required) {
-    if (value[key] === undefined) return false;
-    const property = properties[key] ?? {};
+    if (!Object.hasOwn(value, key) || value[key] === undefined) return false;
+    const property = Object.hasOwn(properties, key) ? properties[key]! : {};
     if ("const" in property && property["const"] !== value[key]) return false;
     const names = property["enum"];
     if (Array.isArray(names) && !names.includes(value[key])) return false;
@@ -155,13 +155,14 @@ class Checker {
     const properties = isObject(schema["properties"]) ? (schema["properties"] as Record<string, Schema>) : {};
     const additional = schema["additionalProperties"];
     const required = Array.isArray(schema["required"]) ? (schema["required"] as string[]) : [];
-    for (const key of required) if (!(key in value)) this.say(at, `needs "${key}"`);
+    for (const key of required) if (!Object.hasOwn(value, key)) this.say(at, `needs "${key}"`);
     const keys = Object.keys(value);
     const most = schema["maxProperties"];
     if (typeof most === "number" && keys.length > most) this.say(at, `must have at most ${most} keys`);
     for (const key of keys) {
       const where = at === "" ? key : `${at}.${key}`;
-      const property = properties[key];
+      // Only a key the schema lists itself: every object inherits "constructor" and its like, and none is a key.
+      const property = Object.hasOwn(properties, key) ? properties[key] : undefined;
       if (property !== undefined) this.check(value[key], property, where);
       else if (additional === false) this.say(where, "is not a key of the format");
       else if (isObject(additional)) this.check(value[key], additional, where);

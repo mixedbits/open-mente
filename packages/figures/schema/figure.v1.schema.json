@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/mixedbits/figurefactory/schema/figure.v1.schema.json",
+  "$id": "https://raw.githubusercontent.com/mixedbits/figurefactory/main/schema/figure.v1.schema.json",
   "title": "A figure spec, version 1",
   "description": "What a figure holds: the engine decides where everything goes and how it looks. Additions within this version are optional keys and new names in lists; a spec valid today stays valid.",
   "oneOf": [
@@ -105,7 +105,7 @@
         "final"
       ]
     },
-    "nodeColor": {
+    "color": {
       "enum": [
         "red",
         "orange",
@@ -117,7 +117,9 @@
         "indigo",
         "purple",
         "pink",
-        "grey"
+        "grey",
+        "dark",
+        "white"
       ]
     },
     "material": {
@@ -155,8 +157,10 @@
         "green",
         "lime",
         "teal",
+        "cyan",
         "blue",
         "sky",
+        "indigo",
         "purple",
         "pink",
         "brown",
@@ -165,40 +169,10 @@
         "dark"
       ]
     },
-    "lineColor": {
-      "enum": [
-        "red",
-        "blue",
-        "orange",
-        "yellow",
-        "green",
-        "teal",
-        "purple",
-        "grey",
-        "dark",
-        "white"
-      ]
-    },
-    "shade": {
-      "enum": [
-        "round",
-        "soft",
-        "flat",
-        "sphere",
-        "glow"
-      ]
-    },
-    "texture": {
-      "enum": [
-        "none",
-        "strata",
-        "stipple",
-        "ripples",
-        "cells",
-        "hatch",
-        "speckle",
-        "bubbles"
-      ]
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,40}$",
+      "description": "An id, or a reference to one: letters, digits, _ and -."
     },
     "labelSides": {
       "enum": [
@@ -213,8 +187,6 @@
         "front",
         "side",
         "top",
-        "left",
-        "right",
         "above",
         "low"
       ]
@@ -238,8 +210,7 @@
         "r",
         "d",
         "h",
-        "w",
-        "l"
+        "w"
       ]
     },
     "vectorDirection": {
@@ -262,9 +233,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "$ref": "#/$defs/id"
         },
         "label": {
           "type": "string",
@@ -278,12 +247,10 @@
           "$ref": "#/$defs/roleKind"
         },
         "group": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "$ref": "#/$defs/id"
         },
         "color": {
-          "$ref": "#/$defs/nodeColor"
+          "$ref": "#/$defs/color"
         }
       },
       "additionalProperties": false,
@@ -295,9 +262,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "$ref": "#/$defs/id"
         },
         "label": {
           "type": "string",
@@ -311,12 +276,10 @@
           "$ref": "#/$defs/stateKind"
         },
         "group": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "$ref": "#/$defs/id"
         },
         "color": {
-          "$ref": "#/$defs/nodeColor"
+          "$ref": "#/$defs/color"
         }
       },
       "additionalProperties": false,
@@ -328,9 +291,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "$ref": "#/$defs/id"
         },
         "label": {
           "type": "string",
@@ -344,12 +305,10 @@
           "$ref": "#/$defs/flowKind"
         },
         "group": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "$ref": "#/$defs/id"
         },
         "color": {
-          "$ref": "#/$defs/nodeColor"
+          "$ref": "#/$defs/color"
         }
       },
       "additionalProperties": false,
@@ -361,21 +320,17 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "$ref": "#/$defs/id"
         },
         "label": {
           "type": "string",
           "maxLength": 80
         },
         "parent": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "$ref": "#/$defs/id"
         },
         "color": {
-          "$ref": "#/$defs/nodeColor"
+          "$ref": "#/$defs/color"
         }
       },
       "additionalProperties": false,
@@ -387,19 +342,56 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "$ref": "#/$defs/id"
         },
         "from": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "$ref": "#/$defs/id"
         },
         "to": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 80
+        },
+        "kind": {
+          "$ref": "#/$defs/edgeKind"
+        },
+        "arrows": {
+          "$ref": "#/$defs/arrows"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "stateEdge": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "from": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "const": "*"
+            }
+          ]
+        },
+        "to": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "const": "*"
+            }
+          ]
         },
         "label": {
           "type": "string",
@@ -422,9 +414,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "$ref": "#/$defs/id"
         },
         "label": {
           "type": "string",
@@ -439,13 +429,41 @@
         "id"
       ]
     },
+    "callMessage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "from": {
+          "$ref": "#/$defs/id"
+        },
+        "to": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "kind": {
+          "$ref": "#/$defs/messageKind"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 140
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
     "noteMessage": {
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "$ref": "#/$defs/id"
         },
         "note": {
           "type": "string",
@@ -455,9 +473,7 @@
         "over": {
           "type": "array",
           "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 80
+            "$ref": "#/$defs/id"
           },
           "maxItems": 12
         }
@@ -467,45 +483,13 @@
         "note"
       ]
     },
-    "callMessage": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "from": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "to": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "label": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "kind": {
-          "$ref": "#/$defs/messageKind"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "from",
-        "to"
-      ]
-    },
     "message": {
       "oneOf": [
         {
-          "$ref": "#/$defs/noteMessage"
+          "$ref": "#/$defs/callMessage"
         },
         {
-          "$ref": "#/$defs/callMessage"
+          "$ref": "#/$defs/noteMessage"
         }
       ]
     },
@@ -543,6 +527,9 @@
             "maxItems": 2
           },
           "maxItems": 400
+        },
+        "color": {
+          "$ref": "#/$defs/color"
         }
       },
       "additionalProperties": false
@@ -626,8 +613,7 @@
     },
     "linkTarget": {
       "type": "string",
-      "minLength": 1,
-      "maxLength": 40,
+      "pattern": "^[A-Za-z0-9_-]{1,40}(\\.(left|right|top|bottom))?$",
       "description": "The id of a part, or \"id.side\" for the middle of one of its sides: left, right, top, bottom."
     },
     "repeatAlong": {
@@ -646,13 +632,8 @@
           "minimum": 1,
           "maximum": 60
         },
-        "turn": {
+        "follow": {
           "type": "boolean"
-        },
-        "seed": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1000000
         }
       },
       "additionalProperties": false,
@@ -664,16 +645,14 @@
       "type": "object",
       "properties": {
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "count": {
           "type": "integer",
           "minimum": 1,
           "maximum": 60
         },
-        "turn": {
+        "follow": {
           "type": "boolean"
         },
         "seed": {
@@ -709,9 +688,7 @@
           "maxItems": 64
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -725,23 +702,13 @@
           "maxLength": 140
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "fuse": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "cut": {
           "type": "boolean"
-        },
-        "shade": {
-          "$ref": "#/$defs/shade"
-        },
-        "texture": {
-          "$ref": "#/$defs/texture"
         },
         "repeat": {
           "$ref": "#/$defs/repeat"
@@ -767,9 +734,7 @@
           "maxItems": 64
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -783,23 +748,13 @@
           "maxLength": 140
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "fuse": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "cut": {
           "type": "boolean"
-        },
-        "shade": {
-          "$ref": "#/$defs/shade"
-        },
-        "texture": {
-          "$ref": "#/$defs/texture"
         },
         "repeat": {
           "$ref": "#/$defs/repeat"
@@ -822,9 +777,7 @@
           "maxLength": 1500
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -838,23 +791,13 @@
           "maxLength": 140
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "fuse": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "cut": {
           "type": "boolean"
-        },
-        "shade": {
-          "$ref": "#/$defs/shade"
-        },
-        "texture": {
-          "$ref": "#/$defs/texture"
         },
         "repeat": {
           "$ref": "#/$defs/repeat"
@@ -900,9 +843,7 @@
           "maxItems": 4
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -916,23 +857,13 @@
           "maxLength": 140
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "fuse": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "cut": {
           "type": "boolean"
-        },
-        "shade": {
-          "$ref": "#/$defs/shade"
-        },
-        "texture": {
-          "$ref": "#/$defs/texture"
         },
         "repeat": {
           "$ref": "#/$defs/repeat"
@@ -983,9 +914,7 @@
           "maxItems": 4
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -999,23 +928,13 @@
           "maxLength": 140
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "fuse": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "cut": {
           "type": "boolean"
-        },
-        "shade": {
-          "$ref": "#/$defs/shade"
-        },
-        "texture": {
-          "$ref": "#/$defs/texture"
         },
         "repeat": {
           "$ref": "#/$defs/repeat"
@@ -1066,9 +985,7 @@
           "maxItems": 4
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -1082,23 +999,13 @@
           "maxLength": 140
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "fuse": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "cut": {
           "type": "boolean"
-        },
-        "shade": {
-          "$ref": "#/$defs/shade"
-        },
-        "texture": {
-          "$ref": "#/$defs/texture"
         },
         "repeat": {
           "$ref": "#/$defs/repeat"
@@ -1149,9 +1056,7 @@
           "maxItems": 4
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -1165,23 +1070,13 @@
           "maxLength": 140
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "fuse": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "cut": {
           "type": "boolean"
-        },
-        "shade": {
-          "$ref": "#/$defs/shade"
-        },
-        "texture": {
-          "$ref": "#/$defs/texture"
         },
         "repeat": {
           "$ref": "#/$defs/repeat"
@@ -1232,9 +1127,7 @@
           "maxItems": 5
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -1248,23 +1141,13 @@
           "maxLength": 140
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "fuse": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "cut": {
           "type": "boolean"
-        },
-        "shade": {
-          "$ref": "#/$defs/shade"
-        },
-        "texture": {
-          "$ref": "#/$defs/texture"
         },
         "repeat": {
           "$ref": "#/$defs/repeat"
@@ -1311,9 +1194,7 @@
           "maxItems": 2
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -1327,23 +1208,13 @@
           "maxLength": 140
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "fuse": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "cut": {
           "type": "boolean"
-        },
-        "shade": {
-          "$ref": "#/$defs/shade"
-        },
-        "texture": {
-          "$ref": "#/$defs/texture"
         },
         "repeat": {
           "$ref": "#/$defs/repeat"
@@ -1369,9 +1240,7 @@
           "maxItems": 64
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -1385,23 +1254,13 @@
           "maxLength": 140
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "fuse": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "cut": {
           "type": "boolean"
-        },
-        "shade": {
-          "$ref": "#/$defs/shade"
-        },
-        "texture": {
-          "$ref": "#/$defs/texture"
         },
         "anchor": {
           "$ref": "#/$defs/point"
@@ -1446,9 +1305,7 @@
           "$ref": "#/$defs/point"
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -1462,23 +1319,13 @@
           "maxLength": 140
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "fuse": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "cut": {
           "type": "boolean"
-        },
-        "shade": {
-          "$ref": "#/$defs/shade"
-        },
-        "texture": {
-          "$ref": "#/$defs/texture"
         },
         "anchor": {
           "$ref": "#/$defs/point"
@@ -1537,9 +1384,7 @@
           "maxItems": 2
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -1554,12 +1399,6 @@
         },
         "cut": {
           "type": "boolean"
-        },
-        "shade": {
-          "$ref": "#/$defs/shade"
-        },
-        "texture": {
-          "$ref": "#/$defs/texture"
         },
         "anchor": {
           "$ref": "#/$defs/point"
@@ -1624,9 +1463,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "path": {
           "type": "array",
@@ -1639,16 +1476,16 @@
         "color": {
           "oneOf": [
             {
-              "$ref": "#/$defs/lineColor"
+              "$ref": "#/$defs/color"
             },
             {
               "type": "array",
               "prefixItems": [
                 {
-                  "$ref": "#/$defs/lineColor"
+                  "$ref": "#/$defs/color"
                 },
                 {
-                  "$ref": "#/$defs/lineColor"
+                  "$ref": "#/$defs/color"
                 }
               ],
               "items": false,
@@ -1664,11 +1501,6 @@
         "note": {
           "type": "string",
           "maxLength": 140
-        },
-        "width": {
-          "type": "number",
-          "minimum": 0.5,
-          "maximum": 8
         }
       },
       "additionalProperties": false,
@@ -1729,7 +1561,7 @@
     },
     "placeOnSolid": {
       "type": "string",
-      "pattern": "^[^.]{1,40}(\\.([+\\-0]{3}|top|bottom))?$",
+      "pattern": "^[A-Za-z0-9_-]{1,40}(\\.([+\\-0]{3}|top|bottom))?$",
       "description": "The id of a solid (its middle), or \"id.+-+\" for a corner of its box by the sign of x, y and z (0 for the middle of that side), or \"id.top\", \"id.bottom\"."
     },
     "place": {
@@ -1803,9 +1635,7 @@
           ]
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -1814,19 +1644,13 @@
           "$ref": "#/$defs/point3"
         },
         "on": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "beside": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "axis": {
           "$ref": "#/$defs/axis"
@@ -1860,9 +1684,7 @@
           "maximum": 10000
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -1871,19 +1693,13 @@
           "$ref": "#/$defs/point3"
         },
         "on": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "beside": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "axis": {
           "$ref": "#/$defs/axis"
@@ -1927,9 +1743,7 @@
           "maximum": 10000
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -1938,19 +1752,13 @@
           "$ref": "#/$defs/point3"
         },
         "on": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "beside": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "axis": {
           "$ref": "#/$defs/axis"
@@ -2006,9 +1814,7 @@
           ]
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -2017,19 +1823,13 @@
           "$ref": "#/$defs/point3"
         },
         "on": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "beside": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "axis": {
           "$ref": "#/$defs/axis"
@@ -2091,9 +1891,7 @@
           ]
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -2102,19 +1900,13 @@
           "$ref": "#/$defs/point3"
         },
         "on": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "beside": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "axis": {
           "$ref": "#/$defs/axis"
@@ -2172,9 +1964,7 @@
           "maxItems": 3
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -2183,19 +1973,13 @@
           "$ref": "#/$defs/point3"
         },
         "on": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "beside": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "axis": {
           "$ref": "#/$defs/axis"
@@ -2247,9 +2031,7 @@
           "maxItems": 3
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -2258,19 +2040,13 @@
           "$ref": "#/$defs/point3"
         },
         "on": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "beside": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "axis": {
           "$ref": "#/$defs/axis"
@@ -2322,9 +2098,7 @@
           "maxItems": 3
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -2333,19 +2107,13 @@
           "$ref": "#/$defs/point3"
         },
         "on": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "beside": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "axis": {
           "$ref": "#/$defs/axis"
@@ -2397,9 +2165,7 @@
           "maxItems": 3
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -2408,19 +2174,13 @@
           "$ref": "#/$defs/point3"
         },
         "on": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "beside": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "axis": {
           "$ref": "#/$defs/axis"
@@ -2479,9 +2239,7 @@
           ]
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -2490,19 +2248,13 @@
           "$ref": "#/$defs/point3"
         },
         "on": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "beside": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "axis": {
           "$ref": "#/$defs/axis"
@@ -2554,9 +2306,7 @@
           "maxItems": 32
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -2565,19 +2315,13 @@
           "$ref": "#/$defs/point3"
         },
         "on": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "beside": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "axis": {
           "$ref": "#/$defs/axis"
@@ -2635,9 +2379,7 @@
           "maxItems": 32
         },
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "material": {
           "$ref": "#/$defs/material"
@@ -2646,19 +2388,13 @@
           "$ref": "#/$defs/point3"
         },
         "on": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "beside": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "in": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "axis": {
           "$ref": "#/$defs/axis"
@@ -2761,9 +2497,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "from": {
           "$ref": "#/$defs/place"
@@ -2791,7 +2525,7 @@
           "maxLength": 80
         },
         "color": {
-          "$ref": "#/$defs/lineColor"
+          "$ref": "#/$defs/color"
         }
       },
       "additionalProperties": false
@@ -2800,9 +2534,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "from": {
           "$ref": "#/$defs/place"
@@ -2828,9 +2560,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "at": {
           "$ref": "#/$defs/place"
@@ -2849,9 +2579,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "at": {
           "$ref": "#/$defs/place"
@@ -2878,14 +2606,10 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "of": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "measure": {
           "$ref": "#/$defs/measure"
@@ -2905,9 +2629,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "$ref": "#/$defs/id"
         },
         "from": {
           "$ref": "#/$defs/place"
@@ -3164,7 +2886,7 @@
         "edges": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/edge"
+            "$ref": "#/$defs/stateEdge"
           },
           "maxItems": 120
         },
@@ -3765,7 +3487,7 @@
           "const": 1
         },
         "type": {
-          "const": "figure"
+          "const": "illustration"
         },
         "title": {
           "type": "string",
@@ -3914,9 +3636,7 @@
               "type": "boolean"
             },
             {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 40
+              "$ref": "#/$defs/id"
             }
           ]
         },

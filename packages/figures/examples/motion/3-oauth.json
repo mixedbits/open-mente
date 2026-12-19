@@ -64,7 +64,8 @@
    "note": "Checks state (CSRF)",
    "over": [
     "app"
-   ]
+   ],
+   "id": "note1"
   },
   {
    "from": "app",
@@ -121,27 +122,27 @@
    "caption": "The browser hands the code to the app, which checks it started this login",
    "show": [
     7,
-    8
+    "note1"
    ]
   },
   {
    "caption": "Server to server: the app swaps the code and its secret for a token",
    "show": [
-    9,
-    10
+    8,
+    9
    ]
   },
   {
    "caption": "With the token the app reads the user's profile",
    "show": [
-    11,
-    12
+    10,
+    11
    ]
   },
   {
    "caption": "The app starts a session: the user is logged in",
    "show": [
-    13
+    12
    ]
   }
  ]

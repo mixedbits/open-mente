@@ -1,4 +1,4 @@
-{"type":"figure","title":"A pendulum","caption":"Gravity pulls the bob back toward the lowest point; its speed carries it past, and it swings out again.",
+{"type":"illustration","title":"A pendulum","caption":"Gravity pulls the bob back toward the lowest point; its speed carries it past, and it swings out again.",
 "parts":[
 {"rect":[32,8,36,4],"r":1,"material":"wood","label":"Support"},
 {"id":"pivot","ellipse":[50,12,1.3],"material":"dark","label":"Pivot"},

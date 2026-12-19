@@ -3,4 +3,4 @@
 "lines":[{"from":"b.+--","to":"b.-++","label":"d"},{"from":"b.+--","to":"b.-+-","dashed":true,"label":"e"}],
 "angles":[{"at":"b.-+-","from":"b.+--","to":"b.-++"}],
 "points":[{"at":"b.+--","label":"A"},{"at":"b.-+-","label":"C"},{"at":"b.-++","label":"G"}],
-"dims":[{"of":"b","measure":"w","label":"a"},{"of":"b","measure":"l","label":"b"},{"of":"b","measure":"h","label":"c"}]}
+"dims":[{"of":"b","measure":"w","label":"a"},{"of":"b","measure":"d","label":"b"},{"of":"b","measure":"h","label":"c"}]}

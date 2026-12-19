@@ -1,5 +1,6 @@
 import type { ObjectFormat } from "./format.ts";
 import { LIMITS } from "./limits.ts";
+import { Ids } from "./reading.ts";
 
 /**
  * What the engine has to say about one spec, in one format for every kind of figure: `where: what`. `where` is the
@@ -16,6 +17,21 @@ import { LIMITS } from "./limits.ts";
  * Each list is capped, so a spec that is wrong a thousand times says so a few dozen times.
  */
 export class Report {
+  /**
+   * Whether the reader writes the spec down in the format's own form as it reads it (`spec`). Off for a figure
+   * that is only drawn, which then costs nothing for it.
+   */
+  writes = false;
+  /** The spec in the format's own form, when `writes` is on and the spec was read. */
+  spec: Record<string, unknown> | undefined;
+  private everyId: Ids | undefined;
+
+  /** The ids of the spec being read. */
+  get ids(): Ids {
+    this.everyId ??= new Ids();
+    return this.everyId;
+  }
+
   readonly errors: string[] = [];
   readonly warnings: string[] = [];
   readonly mustFix: string[] = [];
@@ -78,7 +94,7 @@ export class Report {
     let unknown = "";
     for (const key of Object.keys(bag)) {
       if (format.keys.includes(key) || also.includes(key)) continue;
-      if (format.aliases[key] !== undefined || format.otherForms.includes(key)) continue;
+      if (format.aliases[key] !== undefined || format.otherForms.includes(key) || format.style.includes(key)) continue;
       const now = format.renamed[key];
       if (now !== undefined) {
         this.renamed(where, key, now);

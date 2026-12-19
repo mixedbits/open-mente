@@ -1,20 +1,20 @@
-{"type":"figure","title":"The human eye","caption":"Horizontal section. The cornea and lens bend light so that it comes to a focus on the retina.",
+{"type":"illustration","title":"The human eye","caption":"Horizontal section. The cornea and lens bend light so that it comes to a focus on the retina.",
 "parts":[
 {"tube":[[78,37],[98,43]],"width":7,"material":"fat","label":"Optic nerve","note":"carries signals to the brain"},
 {"ellipse":[27,35,9,14],"material":"glass","label":"Cornea","note":"clear front window"},
 {"id":"sclera","ellipse":[53,35,30,29],"material":"white","label":"Sclera","note":"tough white coat"},
 {"ellipse":[53,35,28,27],"material":"red","label":"Choroid","note":"supplies blood"},
 {"ellipse":[53,35,26.6,25.6],"material":"orange","label":"Retina","note":"light-sensitive cells"},
-{"id":"vit","ellipse":[53,35,25.2,24.2],"material":"ice","shade":"soft","label":"Vitreous humour","note":"clear jelly"},
-{"ellipse":[25.5,35,7,12.5],"material":"ice","shade":"soft","label":"Aqueous humour"},
+{"id":"vit","ellipse":[53,35,25.2,24.2],"material":"ice","label":"Vitreous humour","note":"clear jelly"},
+{"ellipse":[25.5,35,7,12.5],"material":"ice","label":"Aqueous humour"},
 {"capsule":[29,23,29.6,30.5],"width":2.2,"material":"teal","label":"Iris","note":"controls the size of the pupil"},
 {"capsule":[29,47,29.6,39.5],"width":2.2,"material":"teal"},
 {"tube":[[34,27.5],[32,22]],"width":1,"material":"pink","label":"Ciliary muscle","note":"changes the shape of the lens"},
 {"tube":[[34,42.5],[32,48]],"width":1,"material":"pink"},
-{"ellipse":[35,35,4,8],"material":"sky","shade":"sphere","label":"Lens"},
+{"ellipse":[35,35,4,8],"material":"sky","label":"Lens"},
 {"ellipse":[78.4,35,1,2.4],"material":"yellow","label":"Fovea","note":"sharpest vision"}
 ],
 "flows":[
-{"path":[[2,27],[20,29],[33,31],[76,35]],"color":"yellow","width":1.1,"label":"Light"},
-{"path":[[2,43],[20,41],[33,39],[76,35]],"color":"yellow","width":1.1}
+{"path":[[2,27],[20,29],[33,31],[76,35]],"color":"yellow","label":"Light"},
+{"path":[[2,43],[20,41],[33,39],[76,35]],"color":"yellow"}
 ]}

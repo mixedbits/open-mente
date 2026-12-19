@@ -273,7 +273,7 @@ describe("solids", () => {
     expect(sceneOf(along).camera.azimuth).not.toBe(28);
     // "iso" is what a spec writes with no view in mind: it is turned like no view at all.
     expect(sceneOf({ ...along, view: "iso" }).camera.azimuth).toBe(sceneOf(along).camera.azimuth);
-    expect(sceneOf({ ...along, view: "right" }).camera.azimuth).toBe(62);
+    expect(sceneOf({ ...along, view: "side" }).camera.azimuth).toBe(90);
     expect(sceneOf({ type: "solid", solids: [{ box: [2, 2, 2] }] }).camera.azimuth).toBe(28);
     // Seen along it, an arrow is a stub: that is said when a named view leaves it so.
     const stub = drawn({ type: "solid", view: "front", vectors: [{ to: [3, 0.2, 0.2], label: "v" }, { to: [0, 0, 1] }] });

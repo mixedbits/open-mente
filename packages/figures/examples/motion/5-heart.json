@@ -1,5 +1,5 @@
 {
- "type": "figure",
+ "type": "illustration",
  "title": "The human heart and its blood flow",
  "caption": "Front view. Oxygen-poor blood (blue) enters the right side and is pumped to the lungs; oxygen-rich blood (red) returns to the left side and is pumped to the body.",
  "parts": [
@@ -193,7 +193,6 @@
     ]
    ],
    "material": "blue",
-   "shade": "soft",
    "in": "heart",
    "label": "Right atrium",
    "id": "ra"
@@ -222,7 +221,6 @@
     ]
    ],
    "material": "blue",
-   "shade": "soft",
    "in": "heart",
    "label": "Right ventricle",
    "id": "rv"
@@ -247,7 +245,6 @@
     ]
    ],
    "material": "red",
-   "shade": "soft",
    "in": "heart",
    "label": "Left atrium",
    "id": "la"
@@ -276,7 +273,6 @@
     ]
    ],
    "material": "red",
-   "shade": "soft",
    "in": "heart",
    "label": "Left ventricle",
    "id": "lv"

@@ -51,13 +51,15 @@ describe("one entry point", () => {
     }
   });
 
-  it('reads an illustration as "type": "figure", under other names, or from its parts alone', () => {
+  it('reads an illustration as "type": "illustration", under other names, or from its parts alone', () => {
     const parts = [disc()];
-    const plain = drawn({ type: "figure", parts });
+    const plain = drawn({ type: "illustration", parts });
     expect(plain.warnings).toEqual([]);
-    expect(drawn({ type: "Illustration", parts }).warnings).toEqual([]);
+    // The name the type had before the format was fixed, which the specs models wrote use: read without a word.
+    expect(drawn({ type: "figure", parts }).warnings).toEqual([]);
+    expect(renderFigure({ type: "figure", parts }, { id: "t" })).toEqual(renderFigure({ type: "illustration", parts }, { id: "t" }));
     const untyped = drawn({ parts });
-    expect(untyped.warnings).toEqual(['type: missing; read as "figure" because the spec has parts']);
+    expect(untyped.warnings).toEqual(['type: missing; read as "illustration" because the spec has parts']);
     expect(untyped.width).toBe(plain.width);
     // A type that is given and wrong is not guessed at.
     const wrong = renderFigure({ type: "pentagram", parts });
@@ -157,10 +159,10 @@ describe("lenient reading, the same for every kind", () => {
       [{ type: "flow", nodes: ["a", "b"], edges: [{ from: "a", to: "b", weight: 3 }] }, 'edges[0]: unknown key "weight" ignored (known: id, from, to, label, kind, arrows)'],
       [{ ...ONE_OF_EACH.sequence, lifelines: true }, 'spec: unknown key "lifelines" ignored (known: version, type, title, subtitle, caption, participants, messages, steps, animate)'],
       [{ ...ONE_OF_EACH.chart, colors: ["red"] }, 'spec: unknown key "colors" ignored'],
-      [{ type: "bar", x: ["p"], series: [{ label: "s", values: [1], color: "red" }] }, 'series[0]: unknown key "color" ignored (known: label, values, points)'],
+      [{ type: "bar", x: ["p"], series: [{ label: "s", values: [1], fill: "red" }] }, 'series[0]: unknown key "fill" ignored (known: label, values, points, color)'],
       [{ ...ONE_OF_EACH.figure, background: "black" }, 'spec: unknown key "background" ignored (known: version, type, title, subtitle, caption, labels, columns, parts, flows, panels, steps, animate)'],
       [{ type: "figure", parts: [disc({ fill: "red" })] }, 'parts[0]: unknown key "fill" ignored (known: id, material'],
-      [{ type: "figure", parts: [disc()], flows: [{ path: [[0, 0], [30, 30]], dashed: true }] }, 'flows[0]: unknown key "dashed" ignored (known: id, path, color, label, note, width)'],
+      [{ type: "figure", parts: [disc()], flows: [{ path: [[0, 0], [30, 30]], dashed: true }] }, 'flows[0]: unknown key "dashed" ignored (known: id, path, color, label, note)'],
     ];
     for (const [spec, warning] of cases) {
       const result = drawn(spec);
@@ -176,9 +178,10 @@ describe("lenient reading, the same for every kind", () => {
 
   it("replaces a name it does not know with the default, and says so", () => {
     const architecture = drawn({ type: "architecture", nodes: [{ id: "a", label: "Ledger", kind: "blockchain" }] });
-    expect(architecture.warnings).toEqual(['node "a": kind "blockchain" is not known in a architecture diagram; drawn as a service, or what its label suggests']);
+    expect(architecture.warnings).toHaveLength(1);
+    expect(architecture.warnings[0]).toMatch(/^nodes\[0\]\.kind: "blockchain" is not one of: user, client, .*; drawn as a service, or what its label suggests$/);
     const flow = drawn({ type: "flow", nodes: [{ id: "a", kind: "hexagon" }] });
-    expect(flow.warnings[0]).toContain('kind "hexagon" is not known in a flow diagram; drawn as a step');
+    expect(flow.warnings[0]).toBe('nodes[0].kind: "hexagon" is not one of: start, end, decision, io, step; drawn as a step');
     const figure = drawn({ type: "figure", parts: [disc({ material: "adamantium", shade: "neon" })], flows: [{ path: [[0, 0], [30, 30]], color: "#f00" }] });
     expect(figure.warnings[0]).toMatch(/^parts\[0\]\.material: "adamantium" is not one of: rock, .*; "grey" used$/);
     expect(figure.warnings[1]).toMatch(/^parts\[0\]\.shade: "neon" is not one of: .*; "round" used$/);
@@ -211,7 +214,7 @@ describe("lenient reading, the same for every kind", () => {
       [{ type: "figure", parts: Array.from({ length: LIMITS.parts + 1 }, () => disc()) }, `parts: has ${LIMITS.parts + 1} entries; the limit is ${LIMITS.parts}`],
       [{ type: "figure", parts: [disc()], flows: Array.from({ length: 17 }, () => ({ path: [[0, 0], [9, 9]] })) }, "flows: has 17 entries; the limit is 16"],
       [{ type: "flow" }, 'nodes: a flow diagram needs a list of { "id", "label" }'],
-      [{ type: "figure", parts: [] }, 'parts: nothing to draw: a figure needs "parts", each with one shape'],
+      [{ type: "figure", parts: [] }, 'parts: nothing to draw: an illustration needs "parts", each with one shape'],
     ];
     for (const [spec, error] of refused) {
       const result = renderFigure(spec);

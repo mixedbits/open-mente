@@ -3,30 +3,38 @@ import type { Figure } from "./figure/types.ts";
 import {
   ALL_TYPES,
   ARROWS,
+  BOUNDS,
   CHART_TYPES,
+  COLOR_ALIASES,
+  COLORS,
   DIRECTION_ALIASES,
   DIRECTIONS,
   EDGE_KIND_ALIASES,
   EDGE_KINDS,
+  FLOW_KIND_ALIASES,
+  FLOW_KINDS,
   FORMAT_VERSION,
   GRAPH_TYPES,
   MESSAGE_KIND_ALIASES,
   MESSAGE_KINDS,
-  NODE_COLOR_ALIASES,
-  NODE_COLORS,
   OBJECTS,
   type ObjectName,
+  ROLE_KIND_ALIASES,
+  ROLE_KINDS,
+  STATE_KIND_ALIASES,
+  STATE_KINDS,
   TYPE_ALIASES,
   VERSIONS_READ,
 } from "./format.ts";
 import { LIMITS } from "./limits.ts";
-import { type Bag, firstText, isBag, listOf, numberOf, textOf, titlesOf, wordOf } from "./read.ts";
+import { type Bag, isBag, listOf, numberOf, textOf, wordOf } from "./read.ts";
+import { clamped, Entry, NO_ALIASES, readName, titlesOf } from "./reading.ts";
 import { readJson } from "./repair.ts";
 import { quoted, Report } from "./report.ts";
 import { type MotionDraft, readMotion } from "./motion/steps.ts";
 import type { Scene3 } from "./solid/types.ts";
 import { readSolidScene } from "./solid/validate.ts";
-import type { HueName } from "./theme.ts";
+import { HUE_OF, type HueName } from "./theme.ts";
 
 /**
  * Reading a spec. Whatever comes in (a model's JSON, as text or parsed) is checked into the typed shapes below or
@@ -90,7 +98,7 @@ export interface SequenceParticipant {
 }
 
 export type SequenceStep =
-  | { type: "message"; id: string; from: number; to: number; label: string; kind: "sync" | "reply" | "async" }
+  | { type: "message"; id: string; from: number; to: number; label: string; /** A line of smaller text under the label. */ note: string; kind: "sync" | "reply" | "async" }
   | { type: "note"; id: string; text: string; over: number[] };
 
 export interface SequenceSpec {
@@ -107,6 +115,8 @@ export type ChartType = "bar" | "line" | "area" | "scatter" | "pie" | "donut" | 
 
 export interface ChartSeries {
   name: string;
+  /** The hue the spec asked for; the theme's next one when it asked for none. */
+  hue: HueName | undefined;
   /** For bar, line and area: one value for each place on the x axis, `undefined` where there is none. */
   values: (number | undefined)[];
   /** For scatter, and for a line given as points. */
@@ -148,70 +158,62 @@ export interface Parsed {
 }
 
 
-/** The theme's hue for each tint a node or a group may ask for. */
-const HUE_OF: Record<(typeof NODE_COLORS)[number], HueName> = {
-  red: "rose",
-  orange: "orange",
-  yellow: "amber",
-  green: "green",
-  teal: "teal",
-  cyan: "cyan",
-  blue: "blue",
-  indigo: "indigo",
-  purple: "violet",
-  pink: "pink",
-  grey: "slate",
-};
-
-function checkKeys(bag: Bag, kind: ObjectName, where: string, out: Report): void {
-  out.checkKeys(bag, OBJECTS[kind], where);
+function open(bag: Bag, kind: ObjectName, where: string, out: Report): Entry {
+  return new Entry(bag, OBJECTS[kind], where, out);
 }
 
-/**
- * A name from a closed list: the word itself, another word read as one of the list, or nothing. A word that is
- * neither is said, with the names there are, and what is drawn in its place.
- */
-function nameOf<T extends string>(value: unknown, names: readonly T[], aliases: Readonly<Record<string, string>>, where: string, instead: string, out: Report): T | undefined {
-  if (value === undefined || value === null || value === "") return undefined;
-  const word = wordOf(value);
-  const name = names.find((entry) => entry === word) ?? names.find((entry) => entry === aliases[word]);
-  if (name !== undefined) return name;
-  const given = typeof value === "string" ? `"${quoted(value)}"` : "it";
-  out.warn(where, `${given} is not one of: ${names.join(", ")}; ${instead}`);
-  return undefined;
-}
-
-function toneOf(entry: Bag, where: string, out: Report): HueName | undefined {
-  const color = nameOf(entry["color"] ?? entry["tone"], NODE_COLORS, NODE_COLOR_ALIASES, `${where}.color`, "the usual tint is used", out);
+function colorOf(entry: Entry, out: Report): HueName | undefined {
+  const color = readName(entry, "color", COLORS, COLOR_ALIASES, "the usual colour is used", out);
   if (color === undefined) return undefined;
   return HUE_OF[color];
 }
 
-function readGroups(bag: Bag, out: Report): { groups: GraphGroup[]; members: Map<string, number> } {
-  const raw = listOf(bag["groups"]);
+const KIND_LISTS = {
+  architecture: { names: ROLE_KINDS, aliases: ROLE_KIND_ALIASES, instead: "drawn as a service, or what its label suggests" },
+  flow: { names: FLOW_KINDS, aliases: FLOW_KIND_ALIASES, instead: "drawn as a step" },
+  state: { names: STATE_KINDS, aliases: STATE_KIND_ALIASES, instead: "drawn as a state" },
+} as const;
+
+/** What a node is, as one of the names its type of diagram has; nothing for a word that is none of them. */
+function nodeKindOf(entry: Entry, type: GraphType, out: Report): string {
+  const list = KIND_LISTS[type];
+  return readName<string>(entry, "kind", list.names, list.aliases, list.instead, out) ?? "";
+}
+
+function roleKindOf(entry: Entry, out: Report): string {
+  return readName<string>(entry, "kind", ROLE_KINDS, ROLE_KIND_ALIASES, KIND_LISTS.architecture.instead, out) ?? "";
+}
+
+function readGroups(top: Entry, out: Report): { groups: GraphGroup[]; members: Map<string, number>; written: Bag[] } {
+  const raw = listOf(top.raw("groups"));
   const groups: GraphGroup[] = [];
+  const written: Bag[] = [];
   const members = new Map<string, number>();
-  if (out.tooMany("groups", raw.length, LIMITS.groups)) return { groups, members };
+  if (out.tooMany("groups", raw.length, LIMITS.groups)) return { groups, members, written };
   const parents: string[] = [];
+  const entries: Entry[] = [];
   const index = new Map<string, number>();
   for (let k = 0; k < raw.length; k++) {
-    const entry = raw[k];
+    const bag = raw[k];
     const where = `groups[${k}]`;
-    if (!isBag(entry)) {
+    if (!isBag(bag)) {
       out.leftOut(where, "is not an object; left out");
       continue;
     }
-    checkKeys(entry, "group", where, out);
-    const id = textOf(entry["id"], LIMITS.label);
+    const entry = open(bag, "group", where, out);
+    const id = textOf(entry.raw("id"), LIMITS.label);
     if (id === "" || index.has(id)) {
       out.leftOut(where, "has no id of its own; left out");
       continue;
     }
+    entry.put("id", out.ids.declare(id));
     index.set(id, groups.length);
-    groups.push({ id, label: firstText(entry, ["label", "name"], LIMITS.label) || id, parent: -1, tone: toneOf(entry, where, out) });
-    parents.push(textOf(entry["parent"], LIMITS.label));
+    groups.push({ id, label: entry.text("label", LIMITS.label) || id, parent: -1, tone: colorOf(entry, out) });
+    parents.push(textOf(entry.raw("parent"), LIMITS.label));
+    entries.push(entry);
+    if (entry.canon !== undefined) written.push(entry.canon);
     // A group may list its members instead of each node naming its group.
-    for (const member of listOf(entry["nodes"])) {
+    for (const member of listOf(bag["nodes"])) {
       const name = textOf(member, LIMITS.label);
       if (name !== "") members.set(name, groups.length - 1);
     }
@@ -221,7 +223,10 @@ function readGroups(bag: Bag, out: Report): { groups: GraphGroup[]; members: Map
     if (parent === "") continue;
     const at = index.get(parent);
     if (at === undefined) out.warn(`group "${quoted(groups[k]!.id)}"`, `its parent "${quoted(parent)}" is not a group; ignored`);
-    else if (at !== k) groups[k]!.parent = at;
+    else if (at !== k) {
+      groups[k]!.parent = at;
+      entries[k]!.put("parent", out.ids.declare(parent));
+    }
   }
   for (let k = 0; k < groups.length; k++) {
     let depth = 1;
@@ -232,53 +237,65 @@ function readGroups(bag: Bag, out: Report): { groups: GraphGroup[]; members: Map
     }
     if (depth > LIMITS.groupDepth || at !== -1) {
       out.error(`group "${quoted(groups[k]!.id)}"`, `is nested inside itself or more than ${LIMITS.groupDepth} levels deep`);
-      return { groups: [], members };
+      return { groups: [], members, written: [] };
     }
   }
-  return { groups, members };
+  return { groups, members, written };
 }
 
-function styleOf(entry: Bag, where: string, out: Report): EdgeStyle {
-  const written = entry["kind"] ?? entry["style"] ?? entry["type"];
-  return nameOf(written, EDGE_KINDS, EDGE_KIND_ALIASES, `${where}.kind`, '"sync" used', out) ?? "sync";
-}
-
-function arrowsOf(entry: Bag, where: string, out: Report): GraphEdge["arrows"] {
-  return nameOf(entry["arrows"], ARROWS, {}, `${where}.arrows`, '"end" used', out) ?? "end";
+/**
+ * In a diagram `steps` is also read as another word for its nodes, and in a sequence for its messages: only when
+ * the figure has no list under the list's own name.
+ */
+function listOrSteps(top: Entry, key: string): unknown[] {
+  const own = top.raw(key);
+  if (own !== undefined) return listOf(own);
+  return listOf(top.bag["steps"]);
 }
 
 function readGraph(type: GraphType, bag: Bag, out: Report): GraphSpec | undefined {
-  checkKeys(bag, "graph", "spec", out);
-  const rawNodes = listOf(bag["nodes"] ?? bag["states"] ?? bag["steps"]);
-  const rawEdges = listOf(bag["edges"] ?? bag["transitions"] ?? bag["links"]);
+  const top = open(bag, "graph", "spec", out);
+  const rawNodes = listOrSteps(top, "nodes");
+  const rawEdges = listOf(top.raw("edges"));
   if (out.tooMany("nodes", rawNodes.length, LIMITS.nodes)) return undefined;
   if (out.tooMany("edges", rawEdges.length, LIMITS.edges)) return undefined;
-  const { groups, members } = readGroups(bag, out);
+  const { groups, members, written: writtenGroups } = readGroups(top, out);
   if (out.failed) return undefined;
   const groupIndex = new Map<string, number>();
   for (let k = 0; k < groups.length; k++) groupIndex.set(groups[k]!.id, k);
 
   const nodes: GraphNode[] = [];
+  const writtenNodes: Bag[] = [];
   const nodeIndex = new Map<string, number>();
-  const addNode = (id: string, label: string, detail: string, kind: string, tone: HueName | undefined, group: number): number => {
-    nodeIndex.set(id, nodes.length);
-    nodes.push({ id, label, detail, kind, tone, group });
+  const addNode = (node: GraphNode, written: Bag): number => {
+    nodeIndex.set(node.id, nodes.length);
+    nodes.push(node);
+    writtenNodes.push(written);
     return nodes.length - 1;
   };
+  /** A node the spec gave only a name for: the name is its id and its label. */
+  const addNamed = (name: string, kind: string, group: number): number => {
+    const id = out.ids.declare(name);
+    const written: Bag = { id };
+    if (id !== name) written["label"] = name;
+    if (group !== -1) written["group"] = out.ids.declare(groups[group]!.id);
+    return addNode({ id: name, label: name, detail: "", kind, tone: undefined, group }, written);
+  };
   for (let k = 0; k < rawNodes.length; k++) {
-    const entry = rawNodes[k];
+    const raw = rawNodes[k];
     const where = `nodes[${k}]`;
-    if (typeof entry === "string") {
-      const id = textOf(entry, LIMITS.label);
-      if (id !== "" && !nodeIndex.has(id)) addNode(id, id, "", "", undefined, members.get(id) ?? -1);
+    if (typeof raw === "string") {
+      const id = textOf(raw, LIMITS.label);
+      if (id !== "" && !nodeIndex.has(id)) addNamed(id, "", members.get(id) ?? -1);
       continue;
     }
-    if (!isBag(entry)) {
+    if (!isBag(raw)) {
       out.leftOut(where, "is not an object; left out");
       continue;
     }
-    checkKeys(entry, "node", where, out);
-    const id = textOf(entry["id"], LIMITS.label) || firstText(entry, ["label", "name"], LIMITS.label);
+    const entry = open(raw, "node", where, out);
+    const label = entry.text("label", LIMITS.label);
+    const id = textOf(entry.raw("id"), LIMITS.label) || label;
     if (id === "") {
       out.leftOut(where, "has no id and no label; left out");
       continue;
@@ -287,25 +304,32 @@ function readGraph(type: GraphType, bag: Bag, out: Report): GraphSpec | undefine
       out.leftOut(where, `the id "${quoted(id)}" is already used; left out`);
       continue;
     }
-    const groupName = textOf(entry["group"], LIMITS.label);
+    entry.put("id", out.ids.declare(id));
+    const groupName = textOf(entry.raw("group"), LIMITS.label);
     let group = members.get(id) ?? -1;
     if (groupName !== "") {
       const at = groupIndex.get(groupName);
       if (at === undefined) out.warn(`${where}.group`, `"${quoted(groupName)}" is not a group; ignored`);
       else group = at;
     }
-    const label = firstText(entry, ["label", "name"], LIMITS.label) || id;
-    const detail = firstText(entry, ["note", "detail", "subtitle", "description"], LIMITS.label);
-    addNode(id, label, detail, wordOf(entry["kind"] ?? entry["type"]), toneOf(entry, where, out), group);
+    if (group !== -1) entry.put("group", out.ids.declare(groups[group]!.id));
+    const node: GraphNode = { id, label: label || id, detail: entry.text("note", LIMITS.label), kind: nodeKindOf(entry, type, out), tone: colorOf(entry, out), group };
+    addNode(node, entry.canon ?? {});
   }
 
   const edges: GraphEdge[] = [];
+  const writtenEdges: Bag[] = [];
   /** The index of what `name` stands for at one end of an edge, making a node for a name not seen before. */
   const endOf = (name: string, end: "from" | "to", where: string): number | undefined => {
     if (type === "state" && (name === "*" || name === "[*]")) {
       const id = end === "from" ? "[initial]" : "[final]";
       const kind = end === "from" ? "initial" : "final";
-      return nodeIndex.get(id) ?? addNode(id, "", "", kind, undefined, -1);
+      const made = nodeIndex.get(id);
+      if (made !== undefined) return made;
+      // The dot a state diagram starts at and the ring it ends in are made by the engine: no spec lists them.
+      nodeIndex.set(id, nodes.length);
+      nodes.push({ id, label: "", detail: "", kind, tone: undefined, group: -1 });
+      return nodes.length - 1;
     }
     const node = nodeIndex.get(name);
     if (node !== undefined) return node;
@@ -314,18 +338,22 @@ function readGraph(type: GraphType, bag: Bag, out: Report): GraphSpec | undefine
     if (group !== undefined) return -(group + 1);
     if (nodes.length >= LIMITS.nodes) return undefined;
     out.warn(`${where}.${end}`, `"${quoted(name)}" is not a node; one was made for it`);
-    return addNode(name, name, "", "", undefined, -1);
+    return addNamed(name, "", -1);
+  };
+  const writtenEnd = (name: string): string => {
+    if (type === "state" && (name === "*" || name === "[*]")) return "*";
+    return out.ids.declare(name);
   };
   for (let k = 0; k < rawEdges.length; k++) {
-    const entry = rawEdges[k];
+    const raw = rawEdges[k];
     const where = `edges[${k}]`;
-    if (!isBag(entry)) {
+    if (!isBag(raw)) {
       out.leftOut(where, "is not an object; left out");
       continue;
     }
-    checkKeys(entry, "edge", where, out);
-    const fromName = firstText(entry, ["from", "source"], LIMITS.label);
-    const toName = firstText(entry, ["to", "target"], LIMITS.label);
+    const entry = open(raw, "edge", where, out);
+    const fromName = textOf(entry.raw("from"), LIMITS.label);
+    const toName = textOf(entry.raw("to"), LIMITS.label);
     if (fromName === "" || toName === "") {
       out.leftOut(where, 'needs both "from" and "to"; left out');
       continue;
@@ -333,18 +361,35 @@ function readGraph(type: GraphType, bag: Bag, out: Report): GraphSpec | undefine
     const from = endOf(fromName, "from", where);
     const to = endOf(toName, "to", where);
     if (from === undefined || to === undefined) continue;
-    edges.push({ id: textOf(entry["id"], LIMITS.label), from, to, label: firstText(entry, ["label", "text", "on"], LIMITS.label), style: styleOf(entry, where, out), arrows: arrowsOf(entry, where, out) });
+    entry.put("from", writtenEnd(fromName));
+    entry.put("to", writtenEnd(toName));
+    const id = textOf(entry.raw("id"), LIMITS.label);
+    if (id !== "") entry.put("id", out.ids.declare(id));
+    const style = readName(entry, "kind", EDGE_KINDS, EDGE_KIND_ALIASES, '"sync" used', out) ?? "sync";
+    const arrows = readName(entry, "arrows", ARROWS, NO_ALIASES, '"end" used', out) ?? "end";
+    edges.push({ id, from, to, label: entry.text("label", LIMITS.label), style, arrows });
+    if (entry.canon !== undefined) writtenEdges.push(entry.canon);
   }
   for (const edge of edges) {
     edge.from = settleEnd(edge.from, nodes.length);
     edge.to = settleEnd(edge.to, nodes.length);
   }
   if (nodes.length === 0) {
-    out.error("nodes", `a ${type} diagram needs a list of { "id", "label" }`);
+    out.error("nodes", `${article(type)} ${type} diagram needs a list of { "id", "label" }`);
     return undefined;
   }
-  const direction = nameOf(bag["direction"], DIRECTIONS, DIRECTION_ALIASES, "direction", "the engine chooses", out);
-  return { type, ...titlesOf(bag), direction, nodes, groups, edges };
+  const direction = readName(top, "direction", DIRECTIONS, DIRECTION_ALIASES, "the engine chooses", out);
+  const titles = titlesOf(top);
+  top.put("nodes", writtenNodes);
+  if (writtenEdges.length > 0) top.put("edges", writtenEdges);
+  if (writtenGroups.length > 0) top.put("groups", writtenGroups);
+  out.spec = top.canon;
+  return { type, ...titles, direction, nodes, groups, edges };
+}
+
+export function article(word: string): string {
+  if (/^[aeiou]/.test(word)) return "an";
+  return "a";
 }
 
 function settleEnd(end: number, nodeCount: number): number {
@@ -353,99 +398,141 @@ function settleEnd(end: number, nodeCount: number): number {
 }
 
 function readSequence(bag: Bag, out: Report): SequenceSpec | undefined {
-  checkKeys(bag, "sequence", "spec", out);
-  const rawParticipants = listOf(bag["participants"] ?? bag["actors"]);
-  const rawSteps = listOf(bag["messages"] ?? bag["steps"]);
+  const top = open(bag, "sequence", "spec", out);
+  const rawParticipants = listOf(top.raw("participants"));
+  const rawSteps = listOrSteps(top, "messages");
   if (out.tooMany("participants", rawParticipants.length, LIMITS.participants)) return undefined;
   if (out.tooMany("messages", rawSteps.length, LIMITS.messages)) return undefined;
   const participants: SequenceParticipant[] = [];
+  const writtenParticipants: Bag[] = [];
   const index = new Map<string, number>();
-  const add = (id: string, label: string, kind: string): number => {
-    index.set(id, participants.length);
-    participants.push({ id, label, kind });
+  const add = (who: SequenceParticipant, written: Bag): number => {
+    index.set(who.id, participants.length);
+    participants.push(who);
+    writtenParticipants.push(written);
     return participants.length - 1;
   };
+  const addNamed = (name: string): number => {
+    const id = out.ids.declare(name);
+    const written: Bag = { id };
+    if (id !== name) written["label"] = name;
+    return add({ id: name, label: name, kind: "" }, written);
+  };
   for (let k = 0; k < rawParticipants.length; k++) {
-    const entry = rawParticipants[k];
+    const raw = rawParticipants[k];
     const where = `participants[${k}]`;
-    if (typeof entry === "string") {
-      const id = textOf(entry, LIMITS.label);
-      if (id !== "" && !index.has(id)) add(id, id, "");
+    if (typeof raw === "string") {
+      const id = textOf(raw, LIMITS.label);
+      if (id !== "" && !index.has(id)) addNamed(id);
       continue;
     }
-    if (!isBag(entry)) {
+    if (!isBag(raw)) {
       out.leftOut(where, "is not an object; left out");
       continue;
     }
-    checkKeys(entry, "participant", where, out);
-    const id = textOf(entry["id"], LIMITS.label) || firstText(entry, ["label", "name"], LIMITS.label);
+    const entry = open(raw, "participant", where, out);
+    const label = entry.text("label", LIMITS.label);
+    const id = textOf(entry.raw("id"), LIMITS.label) || label;
     if (id === "" || index.has(id)) {
       out.leftOut(where, "has no id of its own; left out");
       continue;
     }
-    add(id, firstText(entry, ["label", "name"], LIMITS.label) || id, wordOf(entry["kind"] ?? entry["type"]));
+    entry.put("id", out.ids.declare(id));
+    add({ id, label: label || id, kind: roleKindOf(entry, out) }, entry.canon ?? {});
   }
   const find = (name: string, where: string): number | undefined => {
     const at = index.get(name);
     if (at !== undefined) return at;
     if (name === "" || participants.length >= LIMITS.participants) return undefined;
     out.warn(where, `"${quoted(name)}" is not a participant; one was made for it`);
-    return add(name, name, "");
+    return addNamed(name);
   };
   const steps: SequenceStep[] = [];
+  const writtenSteps: Bag[] = [];
   for (let k = 0; k < rawSteps.length; k++) {
-    const entry = rawSteps[k];
+    const raw = rawSteps[k];
     const where = `messages[${k}]`;
-    if (!isBag(entry)) {
+    if (!isBag(raw)) {
       out.leftOut(where, "is not an object; left out");
       continue;
     }
-    checkKeys(entry, "message", where, out);
-    const note = textOf(entry["note"], LIMITS.note);
-    if (note !== "") {
+    const entry = open(raw, "message", where, out);
+    const id = textOf(entry.raw("id"), LIMITS.label);
+    const fromName = textOf(entry.raw("from"), LIMITS.label);
+    const toName = textOf(entry.raw("to"), LIMITS.label);
+    // With both ends it is a call from one to the other, whatever else it carries; a note of its own has neither.
+    if (fromName === "" && toName === "") {
+      const text = entry.text("note", LIMITS.note);
+      if (text === "") {
+        out.leftOut(where, 'needs "from" and "to", or a "note"; left out');
+        continue;
+      }
       const over: number[] = [];
-      const names = Array.isArray(entry["over"]) ? entry["over"] : [entry["over"]];
-      for (const name of names) {
-        const at = find(textOf(name, LIMITS.label), `${where}.over`);
+      for (const name of namesOf(entry.raw("over"))) {
+        const at = find(name, `${where}.over`);
         if (at !== undefined && !over.includes(at)) over.push(at);
       }
-      steps.push({ type: "note", id: textOf(entry["id"], LIMITS.label), text: note, over });
+      entry.put("over", over.map((at) => out.ids.declare(participants[at]!.id)));
+      if (id !== "") entry.put("id", out.ids.declare(id));
+      steps.push({ type: "note", id, text, over });
+      if (entry.canon !== undefined) writtenSteps.push(entry.canon);
       continue;
     }
-    const from = find(firstText(entry, ["from", "source"], LIMITS.label), `${where}.from`);
-    const to = find(firstText(entry, ["to", "target"], LIMITS.label), `${where}.to`);
+    const from = find(fromName, `${where}.from`);
+    const to = find(toName, `${where}.to`);
     if (from === undefined || to === undefined) {
       out.leftOut(where, 'needs both "from" and "to"; left out');
       continue;
     }
-    const written = entry["kind"] ?? entry["type"] ?? entry["style"];
-    const kind = nameOf(written, MESSAGE_KINDS, MESSAGE_KIND_ALIASES, `${where}.kind`, '"sync" used', out) ?? "sync";
-    steps.push({ type: "message", id: textOf(entry["id"], LIMITS.label), from, to, label: firstText(entry, ["label", "text"], LIMITS.label), kind });
+    if (entry.raw("over") !== undefined) out.warn(`${where}.over`, 'goes with a note that has no "from" and "to"; ignored');
+    entry.put("from", out.ids.declare(participants[from]!.id));
+    entry.put("to", out.ids.declare(participants[to]!.id));
+    if (id !== "") entry.put("id", out.ids.declare(id));
+    const kind = readName(entry, "kind", MESSAGE_KINDS, MESSAGE_KIND_ALIASES, '"sync" used', out) ?? "sync";
+    steps.push({ type: "message", id, from, to, label: entry.text("label", LIMITS.label), note: entry.text("note", LIMITS.note), kind });
+    if (entry.canon !== undefined) writtenSteps.push(entry.canon);
   }
   if (participants.length === 0) {
     out.error("participants", 'a sequence diagram needs participants and "messages": [{ "from", "to", "label" }]');
     return undefined;
   }
-  return { type: "sequence", ...titlesOf(bag), participants, steps };
+  const titles = titlesOf(top);
+  top.put("participants", writtenParticipants);
+  if (writtenSteps.length > 0) top.put("messages", writtenSteps);
+  out.spec = top.canon;
+  return { type: "sequence", ...titles, participants, steps };
 }
 
-function readSeries(bag: Bag, out: Report): ChartSeries[] {
-  const raw = listOf(bag["series"]);
-  if (out.tooMany("series", raw.length, LIMITS.series)) return [];
+/** The names in a value that is one name or a list of them. */
+function namesOf(value: unknown): string[] {
+  const list = Array.isArray(value) ? value : [value];
+  const names: string[] = [];
+  for (const entry of list) {
+    const name = textOf(entry, LIMITS.label);
+    if (name !== "") names.push(name);
+  }
+  return names;
+}
+
+function readSeries(top: Entry, out: Report): { series: ChartSeries[]; written: Bag[] } {
+  const raw = listOf(top.raw("series"));
+  if (out.tooMany("series", raw.length, LIMITS.series)) return { series: [], written: [] };
   const series: ChartSeries[] = [];
+  const written: Bag[] = [];
   let dropped = 0;
   for (let k = 0; k < raw.length; k++) {
-    const entry = raw[k];
+    const bag = raw[k];
     const where = `series[${k}]`;
-    if (!isBag(entry)) {
+    if (!isBag(bag)) {
       out.leftOut(where, "is not an object; left out");
       continue;
     }
-    checkKeys(entry, "series", where, out);
-    const name = firstText(entry, ["label", "name"], LIMITS.label);
-    const rawValues = listOf(entry["values"] ?? entry["data"]);
-    const rawPoints = listOf(entry["points"] ?? entry["data"]);
-    if (out.tooMany(`${where}.values`, Math.max(rawValues.length, rawPoints.length), LIMITS.points)) return [];
+    const entry = open(bag, "series", where, out);
+    const name = entry.text("label", LIMITS.label);
+    // A series' numbers may also be under `data`: plain values, or points.
+    const rawValues = listOf(entry.raw("values") ?? bag["data"]);
+    const rawPoints = listOf(entry.raw("points") ?? bag["data"]);
+    if (out.tooMany(`${where}.values`, Math.max(rawValues.length, rawPoints.length), LIMITS.points)) return { series: [], written: [] };
     const values: (number | undefined)[] = [];
     const points: { x: number; y: number }[] = [];
     for (const value of rawValues) {
@@ -469,114 +556,142 @@ function readSeries(bag: Bag, out: Report): ChartSeries[] {
       if (x === undefined || y === undefined) dropped += 1;
       else points.push({ x, y });
     }
-    series.push({ name, values, points });
+    if (values.length > 0) entry.put("values", values.map((value) => value ?? null));
+    if (points.length > 0) entry.put("points", points.map((point) => [point.x, point.y]));
+    series.push({ name, hue: colorOf(entry, out), values, points });
+    if (entry.canon !== undefined) written.push(entry.canon);
   }
   if (dropped > 0) out.leftOut("series", `${dropped} value(s) are not finite numbers; left out`);
-  return series;
+  return { series, written };
 }
 
-function pairOf(value: unknown): [number, number] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const low = numberOf(value[0]);
-  const high = numberOf(value[1]);
-  if (low === undefined || high === undefined || !(low < high)) return undefined;
+/** A span of the x or the y axis as `[low, high]`; nothing, and a word about it, when it is not one. */
+function spanOf(top: Entry, key: string, out: Report): [number, number] | undefined {
+  const value = top.raw(key);
+  if (value === undefined) return undefined;
+  const low = Array.isArray(value) ? numberOf(value[0]) : undefined;
+  const high = Array.isArray(value) ? numberOf(value[1]) : undefined;
+  if (low === undefined || high === undefined) {
+    out.warn(key, "must be [low, high]; ignored");
+    return undefined;
+  }
+  if (!(low < high)) {
+    out.warn(key, `[${low}, ${high}] does not run from a lower number to a higher one; ignored`);
+    return undefined;
+  }
+  top.put(key, [low, high]);
   return [low, high];
 }
 
+function flagOf(top: Entry, key: string): boolean {
+  const value = top.raw(key);
+  if (typeof value === "boolean") top.put(key, value);
+  return value === true;
+}
+
 function readChart(type: ChartType, bag: Bag, out: Report): ChartSpec | undefined {
-  checkKeys(bag, "chart", "spec", out);
+  const top = open(bag, "chart", "spec", out);
   const spec: ChartSpec = {
     type,
-    ...titlesOf(bag),
-    source: textOf(bag["source"], LIMITS.title),
-    xLabel: textOf(bag["xLabel"], LIMITS.label),
-    yLabel: textOf(bag["yLabel"], LIMITS.label),
-    unit: textOf(bag["unit"], 6),
+    ...titlesOf(top),
+    source: top.text("source", LIMITS.title),
+    xLabel: top.text("xLabel", LIMITS.label),
+    yLabel: top.text("yLabel", LIMITS.label),
+    unit: top.text("unit", 6),
     categories: [],
     xValues: [],
     series: [],
-    stacked: bag["stacked"] === true,
-    trend: bag["trend"] === true,
+    stacked: flagOf(top, "stacked"),
+    trend: flagOf(top, "trend"),
     slices: [],
     values: [],
     bins: undefined,
     functions: [],
-    domain: pairOf(bag["domain"]) ?? [-10, 10],
-    range: pairOf(bag["range"]),
+    domain: spanOf(top, "domain", out) ?? [-10, 10],
+    range: spanOf(top, "range", out),
   };
-  const rawX = listOf(bag["x"] ?? bag["categories"]);
+  out.spec = top.canon;
+  const rawX = listOf(top.raw("x"));
   if (out.tooMany("x", rawX.length, type === "bar" ? LIMITS.categories : LIMITS.points)) return undefined;
   const allNumbers = rawX.length > 0 && rawX.every((value) => typeof value === "number" && Number.isFinite(value));
   if (allNumbers && type !== "bar") spec.xValues = rawX as number[];
   else spec.categories = rawX.map((value) => textOf(value, LIMITS.label));
-  spec.series = readSeries(bag, out);
+  if (rawX.length > 0) top.put("x", spec.xValues.length > 0 ? spec.xValues : spec.categories);
+  const { series, written } = readSeries(top, out);
+  spec.series = series;
+  if (written.length > 0) top.put("series", written);
   if (out.failed) return undefined;
 
   if (type === "pie" || type === "donut") {
-    const rawSlices = listOf(bag["slices"] ?? bag["data"]);
+    const rawSlices = listOf(top.raw("slices") ?? bag["data"]);
     if (out.tooMany("slices", rawSlices.length, LIMITS.slices)) return undefined;
+    const slices: Bag[] = [];
     for (let k = 0; k < rawSlices.length; k++) {
-      const entry = rawSlices[k];
-      if (!isBag(entry)) continue;
-      checkKeys(entry, "slice", `slices[${k}]`, out);
-      const value = numberOf(entry["value"]);
+      const raw = rawSlices[k];
+      if (!isBag(raw)) continue;
+      const entry = open(raw, "slice", `slices[${k}]`, out);
+      const value = numberOf(entry.raw("value"));
       if (value === undefined || value <= 0) {
         out.leftOut(`slices[${k}].value`, "must be a number above 0; slice left out");
         continue;
       }
-      spec.slices.push({ label: firstText(entry, ["label", "name"], LIMITS.label), value });
+      entry.put("value", value);
+      spec.slices.push({ label: entry.text("label", LIMITS.label), value });
+      if (entry.canon !== undefined) slices.push(entry.canon);
     }
     if (spec.slices.length === 0) {
       out.error("slices", `a ${type} chart needs [{ "label", "value" }] with values above 0`);
       return undefined;
     }
+    top.put("slices", slices);
     return spec;
   }
   if (type === "histogram") {
-    const rawValues = listOf(bag["values"] ?? bag["data"]);
+    const rawValues = listOf(top.raw("values") ?? bag["data"]);
     if (out.tooMany("values", rawValues.length, LIMITS.histogramValues)) return undefined;
     for (const value of rawValues) {
       const number = numberOf(value);
       if (number !== undefined) spec.values.push(number);
     }
-    const bins = numberOf(bag["bins"]);
-    if (bins !== undefined) spec.bins = Math.max(2, Math.min(40, Math.round(bins)));
+    const bins = numberOf(top.raw("bins"));
+    if (bins !== undefined) spec.bins = clamped(Math.round(bins), BOUNDS.bins, "bins", out);
+    top.put("bins", spec.bins);
     if (spec.values.length === 0) {
       out.error("values", "a histogram needs a list of numbers");
       return undefined;
     }
+    top.put("values", spec.values);
     return spec;
   }
   if (type === "plot") {
-    const rawFunctions = listOf(bag["functions"]);
+    const rawFunctions = listOf(top.raw("functions"));
     if (out.tooMany("functions", rawFunctions.length, LIMITS.functions)) return undefined;
+    const functions: Bag[] = [];
     for (let k = 0; k < rawFunctions.length; k++) {
-      const entry = rawFunctions[k];
-      let expr = "";
-      let label = "";
-      if (typeof entry === "string") expr = entry;
-      else if (isBag(entry)) {
-        checkKeys(entry, "fn", `functions[${k}]`, out);
-        expr = typeof entry["expr"] === "string" ? entry["expr"] : "";
-        label = firstText(entry, ["label", "name"], LIMITS.label);
-      }
-      expr = expr.trim();
+      const raw = rawFunctions[k];
+      // A function may be written as its expression alone.
+      const entry = isBag(raw) ? open(raw, "fn", `functions[${k}]`, out) : open({ expr: raw }, "fn", `functions[${k}]`, out);
+      const given = entry.raw("expr");
+      const expr = typeof given === "string" ? given.trim() : "";
       if (expr === "") continue;
       if (expr.length > LIMITS.expression) {
         out.leftOut(`functions[${k}].expr`, `is longer than ${LIMITS.expression} characters; left out`);
         continue;
       }
-      spec.functions.push({ label: label || expr, expr });
+      entry.put("expr", expr);
+      spec.functions.push({ label: entry.text("label", LIMITS.label) || expr, expr });
+      if (entry.canon !== undefined) functions.push(entry.canon);
     }
     if (spec.functions.length === 0) {
       out.error("functions", 'a plot needs [{ "label", "expr": "sin(x)" }]');
       return undefined;
     }
+    top.put("functions", functions);
     return spec;
   }
-  const hasData = spec.series.some((series) => series.values.some((v) => v !== undefined) || series.points.length > 0);
+  const hasData = spec.series.some((entry) => entry.values.some((v) => v !== undefined) || entry.points.length > 0);
   if (!hasData) {
-    out.error("series", `a ${type} chart needs [{ "name", "values": [numbers] }]`);
+    out.error("series", `${article(type)} ${type} chart needs [{ "label", "values": [numbers] }]`);
     return undefined;
   }
   return spec;
@@ -590,8 +705,8 @@ export function typeOf(bag: Bag, out: Report): string {
   if ((ALL_TYPES as readonly string[]).includes(type)) return type;
   // A spec that forgot its type but has the parts of an illustration can only be one.
   if (type === "" && (Array.isArray(bag["parts"]) || Array.isArray(bag["panels"]))) {
-    out.warn("type", 'missing; read as "figure" because the spec has parts');
-    return "figure";
+    out.warn("type", 'missing; read as "illustration" because the spec has parts');
+    return "illustration";
   }
   if (type === "" && Array.isArray(bag["solids"])) {
     out.warn("type", 'missing; read as "solid" because the spec has solids');
@@ -600,28 +715,32 @@ export function typeOf(bag: Bag, out: Report): string {
   return "";
 }
 
+/** A version written as text: the number, with or without a `v` before it. */
+const VERSION_TEXT = /^\s*v?(\d{1,15})\s*$/i;
+
 /**
  * Whether this build reads the spec's version of the format. A spec that names none is version 1, as every spec
- * written before the field existed is. A version this build does not know is refused whole: a later format may
- * mean something else by the same keys, and half a figure drawn from a guess is worse than none.
+ * written before the field existed is. A version is a whole number. One this build does not know is refused whole:
+ * a later format may mean something else by the same keys, and half a figure drawn from a guess is worse than none.
  */
 function readVersion(bag: Bag, out: Report): boolean {
   const written = bag["version"];
   if (written === undefined) return true;
   if (typeof written === "number" && VERSIONS_READ.includes(written)) return true;
   const reads = `this build reads version ${VERSIONS_READ.join(", ")}`;
-  // The number written as text is still that number; anything else that is text is not a version at all.
-  const version = typeof written === "string" && /^\s*\d+(\.0+)?\s*$/.test(written) ? Number(written) : written;
-  if (typeof version === "number" && VERSIONS_READ.includes(version)) {
-    out.warn("version", `is text; write the number ${version}`);
-    return true;
+  let version: unknown = written;
+  const asText = typeof written === "string" ? VERSION_TEXT.exec(written) : null;
+  if (asText !== null) version = Number(asText[1]);
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
+    out.error("version", `is not a version: a version is a whole number, and ${reads}; write ${FORMAT_VERSION}, or leave it out`);
+    return false;
   }
-  if (typeof version === "number" && version > FORMAT_VERSION) {
+  if (!VERSIONS_READ.includes(version)) {
     out.error("version", `${quoted(String(written))} is a later version of the format than this build reads; ${reads}: write the spec as version ${FORMAT_VERSION}, or use a newer build`);
     return false;
   }
-  out.error("version", `must be the number ${VERSIONS_READ.join(" or ")}, or left out; ${reads}`);
-  return false;
+  out.warn("version", `is text; write the number ${version}`);
+  return true;
 }
 
 /** Reads a spec given as JSON text or as the value parsed from it, saying what it found into `out`. */
@@ -644,18 +763,27 @@ export function readSpec(input: unknown, out: Report): FigureSpec | undefined {
     out.error("spec", 'must be a JSON object with a "type"');
     return undefined;
   }
+  // The version comes first: nothing else of a spec means anything until it is known which format it is in.
+  if (!readVersion(value, out)) return undefined;
   const type = typeOf(value, out);
   let spec: FigureSpec | undefined;
-  if (!readVersion(value, out)) return undefined;
   if ((GRAPH_TYPES as readonly string[]).includes(type)) spec = readGraph(type as GraphType, value, out);
   else if (type === "sequence") spec = readSequence(value, out);
   else if ((CHART_TYPES as readonly string[]).includes(type)) spec = readChart(type as ChartType, value, out);
-  else if (type === "figure") spec = readIllustration(value, out);
+  else if (type === "illustration") spec = readIllustration(value, out);
   else if (type === "solid") spec = readSolidScene(value, out);
   else out.error("type", `must be one of: ${ALL_TYPES.join(", ")}`);
-  if (out.failed) return undefined;
+  if (out.failed || spec === undefined) return undefined;
   // Motion is read last and never refuses a figure: a step that cannot be read is left out of a still that stands.
-  if (spec !== undefined) spec.motion = readMotion(value, spec, out);
+  const motion = readMotion(value, spec, out);
+  spec.motion = motion.draft;
+  if (out.spec !== undefined) {
+    const written: Bag = { version: FORMAT_VERSION, type, ...out.spec };
+    if (motion.steps !== undefined) written["steps"] = motion.steps;
+    if (motion.draft?.animate === true) written["animate"] = true;
+    out.spec = written;
+  }
+  out.ids.report(out);
   return spec;
 }
 

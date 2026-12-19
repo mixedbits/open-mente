@@ -11,7 +11,7 @@ const BRIEF = [
   "- Diagrams: `architecture`, `state`, `flow` (`nodes`, `edges`, optional `groups`) and `sequence` (`participants`,",
   "  `messages`).",
   "- Charts: `bar`, `line`, `area`, `scatter`, `pie`, `donut`, `histogram`, and `plot` for functions of x.",
-  "- Illustrations: `figure`, a labelled picture of a thing (a cell, a volcano, an engine) built from `parts`, each a",
+  "- Illustrations: `illustration`, a labelled picture of a thing (a cell, a volcano, an engine) built from `parts`, each a",
   "  rough shape on a 0–100 canvas with a `material`, plus `flows` (bold arrows) and `panels` (stages side by side).",
   "- 3D: `solid`, shaded solids placed by size and relation, with dimensions, vectors, cut-aways, three views, nets.",
   "Prefer a figure when structure, change over time, quantities or anatomy are easier to see than to read. The full",

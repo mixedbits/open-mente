@@ -1,4 +1,4 @@
-{"type":"figure","title":"A block on a spring","caption":"The further the spring is stretched or squeezed, the harder it pushes the block back toward rest.","parts":[
+{"type":"illustration","title":"A block on a spring","caption":"The further the spring is stretched or squeezed, the harder it pushes the block back toward rest.","parts":[
 {"id":"wall","rect":[8,40,6,26],"material":"rock","cut":true,"label":"Wall"},
 {"rect":[14,62,78,4],"material":"wood","label":"Floor"},
 {"id":"spring","link":["wall.right","block.left"],"coils":7,"width":8,"material":"steel","label":"Spring"},

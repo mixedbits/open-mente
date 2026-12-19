@@ -1,4 +1,4 @@
-import { FLOW_KIND_ALIASES, FLOW_KINDS, STATE_KIND_ALIASES, STATE_KINDS } from "./format.ts";
+import { ROLE_KIND_ALIASES, ROLE_KINDS, type RoleKind } from "./format.ts";
 import type { IconName } from "./icons.ts";
 import { type LineMark, mark, markLine, markRing } from "./motion/marks.ts";
 import { type Box, type Hop, layoutLayered, type LayeredOutput } from "./layered.ts";
@@ -21,7 +21,8 @@ interface Role {
   hue: HueName;
 }
 
-const ROLES: Readonly<Record<string, Role>> = table({
+/** How each role the format has is drawn: its icon and its hue. */
+export const ROLES: Readonly<Record<RoleKind, Role>> = table({
   service: { icon: "server", hue: "blue" },
   api: { icon: "code", hue: "blue" },
   database: { icon: "database", hue: "green" },
@@ -46,114 +47,11 @@ const ROLES: Readonly<Record<string, Role>> = table({
   model: { icon: "spark", hue: "violet" },
 });
 
-/** Other words a spec may use for a role, or that give one away in a label. */
-export const ROLE_WORDS: Readonly<Record<string, string>> = table({
-  server: "service",
-  microservice: "service",
-  backend: "service",
-  app: "service",
-  db: "database",
-  sql: "database",
-  postgres: "database",
-  postgresql: "database",
-  mysql: "database",
-  mongodb: "database",
-  datastore: "database",
-  replica: "database",
-  redis: "cache",
-  memcached: "cache",
-  kafka: "queue",
-  topic: "queue",
-  stream: "queue",
-  bus: "queue",
-  broker: "queue",
-  pubsub: "queue",
-  sqs: "queue",
-  rabbitmq: "queue",
-  browser: "client",
-  web: "client",
-  frontend: "client",
-  webapp: "client",
-  spa: "client",
-  person: "user",
-  actor: "user",
-  customer: "user",
-  learner: "user",
-  phone: "mobile",
-  ios: "mobile",
-  android: "mobile",
-  thirdparty: "external",
-  saas: "external",
-  internet: "external",
-  stripe: "external",
-  apigateway: "gateway",
-  proxy: "gateway",
-  router: "gateway",
-  ingress: "gateway",
-  lb: "loadbalancer",
-  balancer: "loadbalancer",
-  bucket: "storage",
-  s3: "storage",
-  blob: "storage",
-  objectstorage: "storage",
-  objectstore: "storage",
-  disk: "storage",
-  lambda: "function",
-  serverless: "function",
-  edge: "cdn",
-  job: "worker",
-  consumer: "worker",
-  processor: "worker",
-  identity: "auth",
-  idp: "auth",
-  login: "auth",
-  oauth: "auth",
-  index: "search",
-  elasticsearch: "search",
-  metrics: "monitor",
-  logs: "monitor",
-  monitoring: "monitor",
-  observability: "monitor",
-  email: "mail",
-  smtp: "mail",
-  notification: "mail",
-  notifications: "mail",
-  document: "file",
-  cron: "scheduler",
-  timer: "scheduler",
-  ml: "model",
-  ai: "model",
-  llm: "model",
-});
-
-/** Whether `kind` names a role: one of the format's list, or another word read as one. */
-export function isRoleKind(kind: string): boolean {
-  return roleNamed(kind) !== undefined;
-}
-
+/** The role a word names: one of the format's, or another word read as one. */
 function roleNamed(word: string): Role | undefined {
-  const direct = ROLES[word];
-  if (direct !== undefined) return direct;
-  const other = ROLE_WORDS[word];
-  if (other !== undefined) return ROLES[other];
-  return undefined;
-}
-
-/** Whether `kind` is a word this type of diagram draws differently, or its plain default. */
-function kindKnown(type: GraphSpec["type"], kind: string): boolean {
-  if (type === "flow") return (FLOW_KINDS as readonly string[]).includes(kind) || FLOW_KIND_ALIASES[kind] !== undefined;
-  if (type === "state") return (STATE_KINDS as readonly string[]).includes(kind) || STATE_KIND_ALIASES[kind] !== undefined;
-  return roleNamed(kind) !== undefined;
-}
-
-const DEFAULT_KIND = { architecture: "a service, or what its label suggests", flow: "a step", state: "a state" } as const;
-
-/** Warns about each node whose kind is not a word this type of diagram knows; it is drawn as the default. */
-function warnUnknownKinds(spec: GraphSpec, report: Report): void {
-  for (const node of spec.nodes) {
-    if (node.kind === "" || kindKnown(spec.type, node.kind)) continue;
-    report.warn(`node "${quoted(node.id)}"`, `kind "${node.kind}" is not known in a ${spec.type} diagram; drawn as ${DEFAULT_KIND[spec.type]}`);
-  }
+  const kind = ROLE_KINDS.find((name) => name === word) ?? ROLE_KIND_ALIASES[word];
+  if (kind === undefined) return undefined;
+  return ROLES[kind];
 }
 
 /** The role of an architecture node: the kind it names, else one a word of its label gives away, else a service. */
@@ -166,7 +64,7 @@ export function roleOf(kind: string, label: string): Role {
     const found = roleNamed(words[k] ?? "");
     if (found !== undefined) return found;
   }
-  return ROLES["service"]!;
+  return ROLES.service;
 }
 
 type Shape = "card" | "step" | "pill" | "decision" | "io" | "dot" | "ring";
@@ -222,13 +120,13 @@ function flowView(node: GraphNode): NodeView {
   const kind = node.kind;
   let shape: Shape = "step";
   let hue: HueName | undefined;
-  if (kind === "start" || kind === "end" || kind === "terminal" || kind === "stop") {
+  if (kind === "start" || kind === "end") {
     shape = "pill";
     hue = kind === "start" ? "green" : "slate";
-  } else if (kind === "decision" || kind === "condition" || kind === "if" || (kind === "" && node.label.endsWith("?"))) {
+  } else if (kind === "decision" || (kind === "" && node.label.endsWith("?"))) {
     shape = "decision";
     hue = "amber";
-  } else if (kind === "io" || kind === "input" || kind === "output" || kind === "data") {
+  } else if (kind === "io") {
     shape = "io";
     hue = "violet";
   }
@@ -247,10 +145,10 @@ function flowView(node: GraphNode): NodeView {
 }
 
 function stateView(node: GraphNode): NodeView {
-  if (node.kind === "initial" || node.kind === "start") {
+  if (node.kind === "initial") {
     return { shape: "dot", w: 16, h: 16, lines: [], detail: "", hue: undefined, icon: undefined, loops: [] };
   }
-  if (node.kind === "final" || node.kind === "end") {
+  if (node.kind === "final") {
     return { shape: "ring", w: 22, h: 22, lines: [], detail: "", hue: undefined, icon: undefined, loops: [] };
   }
   const text = shapeText(node, 160);
@@ -980,7 +878,6 @@ function ringOf(view: NodeView, box: Box): string {
 }
 
 export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidth: number, report: Report): Rendered {
-  warnUnknownKinds(spec, report);
   const views = spec.nodes.map((node) => viewOf(spec, node));
   const count = spec.nodes.length;
   for (const edge of spec.edges) {

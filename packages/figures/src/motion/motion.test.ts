@@ -83,7 +83,7 @@ describe("steps", () => {
       }
       const panels = drawn(text, { maxWidth: 760, stepsAsPanels: true });
       // An illustration's panels are one figure's; any other kind is drawn once for each step.
-      const nestedFigures = JSON.parse(text).type === "figure" ? 0 : timeline.steps.length;
+      const nestedFigures = JSON.parse(text).type === "illustration" ? 0 : timeline.steps.length;
       expect(panels.svg.match(/<svg /g)!.length).toBe(nestedFigures + 1);
       expect(panels.svg).toContain(">(a)<");
       expect(panels.svg).not.toContain("data-timeline");

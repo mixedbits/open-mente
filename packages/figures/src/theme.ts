@@ -3,6 +3,8 @@
  * of type, so a new look is a new theme and a spec can never choose any of them.
  */
 
+import { type ColorName, COLORS } from "./format.ts";
+
 export type HueName =
   | "blue"
   | "indigo"
@@ -67,8 +69,27 @@ export interface Theme {
   flows: Record<FlowName, FlowColour>;
 }
 
-export const FLOW_NAMES = ["red", "blue", "orange", "yellow", "green", "teal", "purple", "grey", "dark", "white"] as const;
-export type FlowName = (typeof FLOW_NAMES)[number];
+/** The colours a spec may name: one list, the format's, wherever a colour is named. */
+export const FLOW_NAMES = COLORS;
+export type FlowName = ColorName;
+
+/** The hue of the theme each colour a spec may name is drawn in, on a node, a group or a series. */
+export const HUE_OF: Readonly<Record<ColorName, HueName>> = {
+  red: "rose",
+  orange: "orange",
+  yellow: "amber",
+  green: "green",
+  teal: "teal",
+  cyan: "cyan",
+  blue: "blue",
+  indigo: "indigo",
+  purple: "violet",
+  pink: "pink",
+  grey: "slate",
+  // A card or a series is never black or white: on those the two neutral names are the grey.
+  dark: "slate",
+  white: "slate",
+};
 
 /** A flow arrow's colour, and the colour of the numbered badge that names the arrow in the labels. */
 export interface FlowColour {
@@ -81,12 +102,15 @@ function flowsOf(hues: Record<HueName, Hue>, dark: FlowColour, white: FlowColour
   const from = (hue: Hue): FlowColour => ({ fill: hue.solid, badge: hue.ink });
   return {
     red: from(hues.rose),
-    blue: from(hues.blue),
     orange: from(hues.orange),
     yellow: from(hues.amber),
     green: from(hues.green),
     teal: from(hues.teal),
+    cyan: from(hues.cyan),
+    blue: from(hues.blue),
+    indigo: from(hues.indigo),
     purple: from(hues.violet),
+    pink: from(hues.pink),
     grey: from(hues.slate),
     dark,
     white,

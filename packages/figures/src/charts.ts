@@ -54,6 +54,13 @@ function colourOf(theme: Theme, index: number): string {
   return theme.series[index] ?? theme.seriesOther;
 }
 
+/** The colour of a chart's series: the one it asked for by name, or the theme's next. */
+function seriesColour(theme: Theme, series: readonly ChartSeries[], index: number): string {
+  const hue = series[index]?.hue;
+  if (hue !== undefined) return theme.hues[hue].solid;
+  return colourOf(theme, index);
+}
+
 function paintLegendMark(item: LegendItem, x: number, y: number): string {
   if (item.mark === "line") {
     return `<path d="M${n(x)} ${n(y)}h14" stroke="${item.colour}" stroke-width="2.5" stroke-linecap="round"/>`;
@@ -247,7 +254,7 @@ function renderBar(spec: ChartSpec, theme: Theme, id: string, width: number, rep
   const ticks = niceTicks(low, high, 5);
   const labels = yTickLabels(ticks, spec.unit);
   const names = namesOf(series);
-  const legend: LegendItem[] = series.length > 1 ? names.map((name, k) => ({ name, colour: colourOf(theme, k), mark: "swatch" as const })) : [];
+  const legend: LegendItem[] = series.length > 1 ? names.map((name, k) => ({ name, colour: seriesColour(theme, series, k), mark: "swatch" as const })) : [];
   const shell = openShell(spec, theme, id, { legend, leftRoom: leftRoomFor(labels), rightRoom: 4, xTicks: true, plotHeight: PLOT_HEIGHT, width });
   const { plot, parts } = shell;
   const scale = yScaleOf(ticks, plot);
@@ -271,7 +278,7 @@ function renderBar(spec: ChartSpec, theme: Theme, id: string, width: number, rep
     for (let s = 0; s < series.length; s++) {
       const value = series[s]!.values[k];
       if (value === undefined || value === 0) continue;
-      const colour = colourOf(theme, s);
+      const colour = seriesColour(theme, series, s);
       if (spec.stacked) {
         const from = value >= 0 ? up : down;
         const to = from - (value / (ticks.high - ticks.low)) * plot.h;
@@ -443,7 +450,7 @@ function renderLine(spec: ChartSpec, theme: Theme, id: string, width: number, re
   }
   const legend: LegendItem[] = [];
   if (!direct && spec.series.length > 1) {
-    for (let k = 0; k < names.length; k++) legend.push({ name: names[k]!, colour: colourOf(theme, k), mark: area ? "swatch" : "line" });
+    for (let k = 0; k < names.length; k++) legend.push({ name: names[k]!, colour: seriesColour(theme, spec.series, k), mark: area ? "swatch" : "line" });
   }
   const shell = openShell(spec, theme, id, { legend, leftRoom: leftRoomFor(labels), rightRoom, xTicks: true, plotHeight: PLOT_HEIGHT, width });
   const { plot, parts } = shell;
@@ -473,7 +480,7 @@ function renderLine(spec: ChartSpec, theme: Theme, id: string, width: number, re
   const lines: string[] = [];
   const dots: string[] = [];
   for (let s = 0; s < data.length; s++) {
-    const colour = colourOf(theme, s);
+    const colour = seriesColour(theme, spec.series, s);
     const trace: Trace = { name: truncate(names[s]!, 120, TYPE.legend, 500), colour, runs: [] };
     for (const run of data[s]!) {
       const points = run.map((point) => ({ x: xAt(point.x), y: yScale.at(point.y) }));
@@ -547,7 +554,7 @@ function renderScatter(spec: ChartSpec, theme: Theme, id: string, width: number)
   const xTicks = niceTicks(xLow, xHigh, 6);
   const yTicks = niceTicks(yLow, yHigh, 5);
   const labels = yTickLabels(yTicks, spec.unit);
-  const legend: LegendItem[] = spec.series.length > 1 ? names.map((name, k) => ({ name, colour: colourOf(theme, k), mark: "dot" as const })) : [];
+  const legend: LegendItem[] = spec.series.length > 1 ? names.map((name, k) => ({ name, colour: seriesColour(theme, spec.series, k), mark: "dot" as const })) : [];
   const shell = openShell(spec, theme, id, { legend, leftRoom: leftRoomFor(labels), rightRoom: 12, xTicks: true, plotHeight: PLOT_HEIGHT, width });
   const { plot, parts } = shell;
   const xScale = xScaleOf(xTicks, plot);
@@ -579,7 +586,7 @@ function renderScatter(spec: ChartSpec, theme: Theme, id: string, width: number)
     );
   }
   for (let s = 0; s < spec.series.length; s++) {
-    const colour = colourOf(theme, s);
+    const colour = seriesColour(theme, spec.series, s);
     let points = "";
     for (const point of spec.series[s]!.points) {
       points +=
