@@ -73,15 +73,17 @@ describe("what a report card says (GI6)", () => {
       ],
     };
     const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-    expect(levelWhy(concept({ level: "mastered", score: 0.9, history }))).toBe(`Since ${day("2026-12-12T10:00:00Z")} · Practised, then answered well again on a later day`);
-    expect(levelWhy(concept({ level: "proficient", score: 0.96, history: { points: [], changes: history.changes.slice(0, 1) } }))).toMatch(/^Since .* · Reached 80%\. Not mastered yet: that takes practice, then good answers on a later day$/);
+    expect(levelWhy(concept({ level: "mastered", score: 0.9, history }))).toBe(`Since ${day("2026-12-12T10:00:00Z")} · Practised, then answered well again two or more days later`);
+    expect(levelWhy(concept({ level: "proficient", score: 0.96, history: { points: [], changes: history.changes.slice(0, 1) } }))).toMatch(/^Since .* · Not mastered yet: that takes practice, then good answers two or more days later$/);
     expect(levelWhy(concept({ level: null, score: 0.5 }))).toBe("Not at 80% yet");
+    // At the mark on too few answers: no level, and it isn't said to be under 80%.
+    expect(levelWhy(concept({ level: null, score: 1 }))).toMatch(/^Good answers, but too few yet/);
     expect(levelWhy(concept({ placed: true }))).toBe("From your starting-point check");
   });
 
   it("a mastered concept whose recent answers slipped under 80% is said to have, left out of what went well, and given to review", () => {
     const slipped = concept({ title: "Limits", level: "mastered", score: 0.69 });
-    expect(levelWhy(slipped)).toBe("Practised, then answered well again on a later day. Your recent answers have slipped");
+    expect(levelWhy(slipped)).toBe("Practised, then answered well again two or more days later. Your recent answers have slipped");
     const both = card([slipped, concept({ title: "Continuity", level: "mastered", score: 0.94 })]);
     expect(wentWellText(both)).toBe("Continuity: mastered.");
     expect(keepPractising(both)).toEqual([{ title: "Limits", text: expect.stringMatching(/^Review it: your recent answers are at 69%\./) }]);
@@ -90,6 +92,9 @@ describe("what a report card says (GI6)", () => {
   it("puts a checkpoint question on one line: a formula shown apart drawn in it, one cut short dropped", () => {
     expect(questionLine("Use $$E = \\frac{p}{q}$$ to estimate.\n\nGive $2\\%$.")).toBe("Use $E = \\frac{p}{q}$ to estimate. Give $2\\%$.");
     expect(questionLine("At $p = 75$, use $E = \\frac{p}{q}…")).toBe("At $p = 75$, use…");
+    expect(questionLine("Solve $$x^2 + 2x + 1 = 0 and then…")).toBe("Solve…");
     expect(questionLine("It costs \\$5 at $p$.")).toBe("It costs \\$5 at $p$.");
+    // A price in a question not cut short stays.
+    expect(questionLine("A pen costs $3. How much do 4 pens cost?")).toBe("A pen costs $3. How much do 4 pens cost?");
   });
 });

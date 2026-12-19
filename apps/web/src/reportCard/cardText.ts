@@ -22,7 +22,7 @@ const MARK = 0.8;
 
 /** What the two columns mean, said once above them. */
 export const COLUMNS_KEY =
-  "Level is what you've earned: Proficient at 80% (on a lesson's check or in practice), Mastered once you've practised it and answered well again on a later day. " +
+  "Level is what you've earned: Proficient at 80% (on a lesson's check or in practice), Mastered once you've practised it and answered well again two or more days later. " +
   "Recent answers is how your latest answers went, the newest counting most: it can dip below a level you've earned without losing it.";
 
 /** Mastered, but its recent answers have fallen under the mark. */
@@ -40,23 +40,32 @@ export function levelWhy(c: ConceptReport): string {
   const day = reachedOn(c);
   const since = (how: string): string => (day ? `Since ${day} · ${how}` : how);
   if (c.level === "mastered") {
-    const how = since("Practised, then answered well again on a later day");
+    const how = since("Practised, then answered well again two or more days later");
     return slipping(c) ? `${how}. Your recent answers have slipped` : how;
   }
-  if (c.level === "proficient") return since("Reached 80%. Not mastered yet: that takes practice, then good answers on a later day");
+  if (c.level === "proficient") return since("Not mastered yet: that takes practice, then good answers two or more days later");
+  // No level with a score at the mark: too few answers back it, and no lesson's check was passed.
+  if (c.score !== null && c.score >= MARK) return "Good answers, but too few yet: a passed lesson check or more practice makes it proficient";
   return "Not at 80% yet";
 }
 
 /**
- * A checkpoint's question on one line: a formula shown apart ("$$…$$") is drawn in the line, and a question cut
- * short in the middle of a formula (a card keeps at most 240 characters) loses the formula's start, not its "$".
+ * A checkpoint's question on one line: a formula shown apart ("$$…$$") is drawn in the line, and a question the card
+ * cut short (at 240 characters, ending "…") in the middle of a formula loses that formula's start, not just its end.
  */
 export function questionLine(text: string): string {
-  const line = text.replace(/\$\$([^$]+)\$\$/g, "$$$1$$").replace(/\s+/g, " ").trim();
-  const dollars = [...line.matchAll(/(?<!\\)\$/g)];
-  if (dollars.length % 2 === 0) return line;
-  const cut = line.slice(0, dollars[dollars.length - 1]!.index).trimEnd();
-  return cut.endsWith("…") ? cut : `${cut}…`;
+  const cut = text.endsWith("…") ? `${withoutOpenFormula(text.slice(0, -1)).trimEnd()}…` : text;
+  return cut.replace(/\$\$([^$]+)\$\$/g, "$$$1$$").replace(/\s+/g, " ").trim();
+}
+
+/** The text up to a formula left open at its end ("$$…" or "$…"); the text itself when none is. */
+function withoutOpenFormula(text: string): string {
+  const doubles = text.split("$$").length - 1;
+  if (doubles % 2 === 1) return text.slice(0, text.lastIndexOf("$$"));
+  // Single "$" outside the "$$" pairs (blanked, keeping the places), not escaped.
+  const singles = [...text.replace(/\$\$/g, "  ").matchAll(/(?<!\\)\$/g)];
+  if (singles.length % 2 === 1) return text.slice(0, singles[singles.length - 1]!.index);
+  return text;
 }
 
 /** "2 of 3 objectives shown", or nothing when its lessons named none. */
@@ -95,7 +104,7 @@ export function keepPractising(card: ReportCard): { title: string; text: string 
 }
 
 function practiseText(c: ConceptReport, at: Date): string {
-  if (slipping(c)) return `Review it: your recent answers are at ${pct(c.score!)}. It stays mastered, but two misses in a row from here could drop it to proficient.`;
+  if (slipping(c)) return `Review it: your recent answers are at ${pct(c.score!)}. It stays mastered for now, but another miss or two could drop it to proficient.`;
   return nextStepText(c.next, at) ?? (c.placed ? "Placed out: a lesson or practice shows it holds up." : "Practise it.");
 }
 

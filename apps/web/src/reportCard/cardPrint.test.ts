@@ -40,8 +40,8 @@ describe("a report card's text on paper (GI6b)", () => {
       kind: "table",
       head: ["Concept", "Level", "Recent answers", "Objectives"],
       rows: [
-        ["Limits", "Proficient. Reached 80%. Not mastered yet: that takes practice, then good answers on a later day", "84%", "1 of 1 objective shown"],
-        ["Continuity", "Mastered. Practised, then answered well again on a later day", "95%", "—"],
+        ["Limits", "Proficient. Not mastered yet: that takes practice, then good answers two or more days later", "84%", "1 of 1 objective shown"],
+        ["Continuity", "Mastered. Practised, then answered well again two or more days later", "95%", "—"],
       ],
     });
     expect(blocks[4]).toEqual({ kind: "list", items: ["Evaluate $\\lim_{x\\to 0} x$. (Limits)"] });
