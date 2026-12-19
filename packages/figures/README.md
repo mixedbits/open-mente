@@ -95,3 +95,21 @@ figure's own `parts` appear in every panel. `"labels": "left"` or `"right"` keep
 
 Label what matters (6–12). Big forms first, details after. Maps are not a strength: draw a route as land and
 sea blobs with a flow.
+
+## 3D: `solid`
+
+Solids; z is up.
+
+```json
+{"type":"solid","solids":[{"id":"c","cylinder":[2,4],"ghost":true},{"cone":[2,4],"in":"c","label":"Cone"}],
+ "dims":[{"of":"c","measure":"h","label":"h"}]}
+```
+
+- Solids: `box` [w,d,h], `sphere`, `hemisphere` r, `cylinder`, `cone` [r,h], `frustum` [r1,r2,h], `prism`, `pyramid`
+  [sides,edge,h], `wedge` [run,rise,depth], `plane` [w,d], `extrude` [[x,y],…] + `height`, `revolve` [[r,z],…].
+- Place by `at` [x,y,z] or `on`, `beside`, `in` an id; a rod by `from`, `to`. Also `material`, `ghost`, `label`, `note`.
+- Sphere: `cut` (octant, quarter, half), `layers` [{r, material, label}].
+- Point: [x,y,z], `"id"`, or `"id.+-+"` (box corner by x, y, z sign; 0 = middle).
+- `vectors` {from, to | dir, length, color} (dir: [x,y,z], up, down, normal, uphill), `lines` {from, to, dashed},
+  `points` {at}, `angles` {at, from, to}, `dims` {of, measure: r|d|h|w|l} or {from, to}: each with `label`.
+- `axes`, `hidden` (dash far edges), `net`: true. `views`: "three".

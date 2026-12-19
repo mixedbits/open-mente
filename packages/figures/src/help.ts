@@ -97,7 +97,25 @@ grey, dark, white.
 figure's own \`parts\` appear in every panel. \`"labels": "left"\` or \`"right"\` keeps labels to one side.
 
 Label what matters (6–12). Big forms first, details after. Maps are not a strength: draw a route as land and
-sea blobs with a flow.`;
+sea blobs with a flow.
+
+## 3D: \`solid\`
+
+Solids; z is up.
+
+\`\`\`json
+{"type":"solid","solids":[{"id":"c","cylinder":[2,4],"ghost":true},{"cone":[2,4],"in":"c","label":"Cone"}],
+ "dims":[{"of":"c","measure":"h","label":"h"}]}
+\`\`\`
+
+- Solids: \`box\` [w,d,h], \`sphere\`, \`hemisphere\` r, \`cylinder\`, \`cone\` [r,h], \`frustum\` [r1,r2,h], \`prism\`, \`pyramid\`
+  [sides,edge,h], \`wedge\` [run,rise,depth], \`plane\` [w,d], \`extrude\` [[x,y],…] + \`height\`, \`revolve\` [[r,z],…].
+- Place by \`at\` [x,y,z] or \`on\`, \`beside\`, \`in\` an id; a rod by \`from\`, \`to\`. Also \`material\`, \`ghost\`, \`label\`, \`note\`.
+- Sphere: \`cut\` (octant, quarter, half), \`layers\` [{r, material, label}].
+- Point: [x,y,z], \`"id"\`, or \`"id.+-+"\` (box corner by x, y, z sign; 0 = middle).
+- \`vectors\` {from, to | dir, length, color} (dir: [x,y,z], up, down, normal, uphill), \`lines\` {from, to, dashed},
+  \`points\` {at}, \`angles\` {at, from, to}, \`dims\` {of, measure: r|d|h|w|l} or {from, to}: each with \`label\`.
+- \`axes\`, \`hidden\` (dash far edges), \`net\`: true. \`views\`: "three".`;
 
 /** A few lines for a prompt that only needs to say drawing is possible. */
 export const FIGURES_BRIEF = `You can draw. A figure is one JSON object with a \`type\`; you say what is in it and the engine lays it out, styles
@@ -107,5 +125,6 @@ it and places every label (never give colours, fonts or sizes). Every type takes
 - Charts: \`bar\`, \`line\`, \`area\`, \`scatter\`, \`pie\`, \`donut\`, \`histogram\`, and \`plot\` for functions of x.
 - Illustrations: \`figure\`, a labelled picture of a thing (a cell, a volcano, an engine) built from \`parts\`, each a
   rough shape on a 0–100 canvas with a \`material\`, plus \`flows\` (bold arrows) and \`panels\` (stages side by side).
+- 3D: \`solid\`, shaded solids placed by size and relation, with dimensions, vectors, cut-aways, three views, nets.
 Prefer a figure when structure, change over time, quantities or anatomy are easier to see than to read. The full
 instructions say how to write each type.`;
