@@ -100,6 +100,21 @@ describe("drawing vectors (X2)", () => {
     expect(count(draw(BLOCKS.sum), /class="head ringed"/g)).toBe(1);
   });
 
+  it("keeps the numbers on the axes in space unless one sits on an arrow's tip or an axis's head", () => {
+    // u ends at x = 2 and v at y = 2, beside their numbers but not on them, so every 2 stays; u × v's head is on
+    // z's 4 and y's 4 is on the y axis's own head (the axis comes toward the viewer), so only x keeps its 4.
+    const cross = draw(BLOCKS.cross);
+    const ticks = (n: string) => count(cross, new RegExp(`class="tick"[^>]*>${n}<`, "g"));
+    expect(ticks("2")).toBe(3);
+    expect(ticks("4")).toBe(1);
+    // A field beside arrows is drawn in the quieter colour, not the first arrow's.
+    expect(draw("a = (1, 2)\nfield: (-y, x)")).toContain('<g class="muted"><path class="field');
+    expect(draw(BLOCKS.field)).toContain('<g class="v0"><path class="field');
+    // A point's name near the right edge is moved in, whole on the picture.
+    const [, x] = /<text class="name start[^"]*" x="([\d.]+)"[^>]*>Pfar<\/text>/.exec(draw("a = (-4, 0)\nPfar = point (4, 0)"))!;
+    expect(Number(x) + "Pfar".length * 9).toBeLessThanOrEqual(336);
+  });
+
   it("escapes what was written: a name or title is text, never markup", () => {
     const html = draw('title: <script>alert(1)</script>\nx<b>y</b>&"q = (1, 2)\nP" onload="x = point (1, 1)');
     expect(html).not.toMatch(/<script|<b>|" onload=/);

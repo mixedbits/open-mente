@@ -4,10 +4,15 @@ import { angleBetween, frame2d, planeAxes, plainFormula, project3d, reach3d, sho
 
 /**
  * The arrows take the colours `v0` … `v5` in turn (blue, orange, green, purple, red, teal: set in the styles,
- * a shade for light and one for dark, so the picture follows the app's theme). Lines, planes and what a matrix
- * does are in the `accent` colour; a field in the text's own.
+ * a shade for light and one for dark, so the picture follows the app's theme). Lines, planes and what a
+ * matrix does are in the `accent` colour (angles too). A field is blue when it is drawn alone, and in the text's
+ * quieter colour (`muted`) beside arrows or points, so it is never taken for one of them.
  */
 const HUES = 6;
+/** A field's colour: blue alone, the quieter text colour beside arrows or points. */
+const fieldHue = (spec: VectorSpec) => (spec.vectors.length ? "muted" : "v0");
+/** A field's formulas as written, kept on one line when the key wraps (its spaces are no-break spaces). */
+const formula = (parts: readonly string[]) => `(${parts.join(", ")})`.replace(/ /g, "\u00a0");
 const hue = (i: number) => `v${i % HUES}`;
 const SIZE = 340;
 const PAD = 34;
@@ -93,7 +98,7 @@ export function VectorDiagram({ spec }: { spec: VectorSpec }) {
           {spec.planes.map((p, i) => <li key={`p${i}`}>{keyMark({ kind: "plane", hue: "accent" })}<span>{keyName({ label: p.label, or: "plane" })}: normal {tuple(p.normal)} through {tuple(p.through)}</span></li>)}
           {spec.angles.map((a, i) => <li key={`a${i}`}>{keyMark({ kind: "angle", hue: "accent" })}<span>{keyName({ label: a.label, or: "angle" })} = {show(angleBetween(spec.vectors[a.a]!.by, spec.vectors[a.b]!.by))}° between {keyName({ label: spec.vectors[a.a]!.label, or: "" })} and {keyName({ label: spec.vectors[a.b]!.label, or: "" })}</span></li>)}
           {spec.matrix && <li>{keyMark({ kind: "plane", hue: "accent" })}<span>The grid under the matrix with rows {tuple(spec.matrix[0])} and {tuple(spec.matrix[1])}: (1, 0) goes to {tuple([spec.matrix[0][0], spec.matrix[1][0]])}, (0, 1) to {tuple([spec.matrix[0][1], spec.matrix[1][1]])}</span></li>}
-          {spec.field && <li>{keyMark({ kind: "arrow", hue: "v0" })}<span>The field ({spec.field.join(", ")}){fieldAt(spec.field, spec.dim) ? ", its arrows scaled to fit, darker where it is stronger" : ": its formulas couldn't be read, so it isn't drawn"}</span></li>}
+          {spec.field && <li>{keyMark({ kind: "arrow", hue: fieldHue(spec) })}<span>The field {formula(spec.field)}{fieldAt(spec.field, spec.dim) ? ", its arrows scaled to fit, darker where it is stronger" : ": its formulas couldn't be read, so it isn't drawn"}</span></li>}
         </ul>
         {spec.dim === 3 && <span className="hint">Drag the picture to turn it.</span>}
       </figcaption>
@@ -167,7 +172,7 @@ type PageArrow = { x1: number; y1: number; x2: number; y2: number };
  * A field's arrows, in four shades of one colour by their length (how strong the field is there), each shade
  * one path: the faintest for the weakest quarter, full colour for the strongest.
  */
-function fieldShape({ arrows }: { arrows: PageArrow[] }) {
+function fieldShape({ arrows, hue }: { arrows: PageArrow[]; hue: string }) {
   const length = (a: PageArrow) => Math.hypot(a.x2 - a.x1, a.y2 - a.y1);
   const longest = Math.max(1e-9, ...arrows.map(length));
   const shades: PageArrow[][] = [[], [], [], []];
@@ -176,7 +181,7 @@ function fieldShape({ arrows }: { arrows: PageArrow[] }) {
     if (length(a) >= 4) shades[Math.min(3, Math.floor((length(a) / longest) * 4))]!.push(a);
   }
   return (
-    <g className="v0">
+    <g className={hue}>
       {shades.map((group, k) => group.length > 0 && <path key={k} className={`field f${k}`} d={arrowsPath(group, FIELD_HEAD)} />)}
     </g>
   );
@@ -278,17 +283,36 @@ function sharedTips(tips: Spot[]): boolean[] {
   return tips.map((t, i) => tips.slice(0, i).some((u) => Math.hypot(t.x - u.x, t.y - u.y) < 3));
 }
 
-/** Whether a number beside an axis, its line of text at (x, y), would sit on one of these arrow tips. */
-const onATip = (x: number, y: number, tips: Spot[]) => tips.some((t) => Math.hypot(t.x - x, t.y - (y - 4)) < 11);
-
-/** Whether a number beside an axis, its line of text at (x, y), would touch the head of the axis from `o` to `end`. */
-function onAxisHead(x: number, y: number, o: Spot, end: Spot): boolean {
-  const len = Math.hypot(end.x - o.x, end.y - o.y) || 1;
-  const back = AXIS_HEAD + 4;
-  const head: Segment = [end.x, end.y, end.x - ((end.x - o.x) * back) / len, end.y - ((end.y - o.y) * back) / len];
-  // (A number's middle is about 4 px above its line of text, and it is about 8 px across.)
-  return distance(x, y - 4, head) < 11;
+/** The box a number beside an axis takes (11 px figures, about 6 px each), its line of text at (x, y). */
+interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
 }
+function numberBox(x: number, y: number, text: string, anchor: "middle" | "end"): Box {
+  const width = text.length * 6;
+  const left = anchor === "end" ? x - width : x - width / 2;
+  return { left, right: left + width, top: y - 9, bottom: y + 1 };
+}
+
+/** Whether a point on the page is in a box, or within `margin` of it. */
+const near = (p: Spot, b: Box, margin: number) => p.x > b.left - margin && p.x < b.right + margin && p.y > b.top - margin && p.y < b.bottom + margin;
+
+/**
+ * Whether a number's box would touch the head, `size` long, of an arrow from `from` to `end` (the head itself,
+ * with 2 px to spare). A point is an arrow with no length: its dot.
+ */
+function onHead(box: Box, from: Spot, end: Spot, size: number): boolean {
+  const len = Math.hypot(end.x - from.x, end.y - from.y) || 1;
+  const [ux, uy] = [(end.x - from.x) / len, (end.y - from.y) / len];
+  // Points along the head's middle, from its tip back to its base, each with the head's half-width there (0.4 of
+  // its length at the base, nothing at the tip) and 2 px to spare.
+  return [0, 0.25, 0.5, 0.75, 1].some((t) => near({ x: end.x - ux * size * t, y: end.y - uy * size * t }, box, size * 0.4 * t + 2));
+}
+
+/** Whether a number's box would touch the head of any of these arrows. */
+const onAnArrow = (box: Box, arrows: { from: Spot; to: Spot }[]) => arrows.some((a) => onHead(box, a.from, a.to, HEAD));
 
 /**
  * Where an angle's label goes: on the line halfway between its arms (`along`, a unit vector on the page), outside
@@ -355,8 +379,11 @@ function placeNames(spec: VectorSpec, page: (p: readonly number[]) => Spot, line
   const taken: Spot[] = [];
   const beside = (p: readonly number[], label: string, hue: string) => {
     const at = page(p);
-    names.push({ x: at.x + 8, y: at.y - 8, label, hue, start: true });
-    taken.push({ x: at.x + 14, y: at.y - 13 });
+    // (Moved left or down if it must be, so the whole name is on the picture: about 9 px a letter.)
+    const x = Math.min(at.x + 8, SIZE - 4 - label.length * 9);
+    const y = Math.max(18, at.y - 8);
+    names.push({ x, y, label, hue, start: true });
+    taken.push({ x: x + 6, y: y - 5 });
   };
   for (const l of spec.lines) {
     const len = Math.hypot(...l.dir);
@@ -403,11 +430,16 @@ function Plane({ spec, id }: { spec: VectorSpec; id: string }) {
   const names = placeNames(spec, (p) => ({ x: X(p[0]!), y: Y(p[1]!) }), segments);
   const arrowTips = spec.vectors.map((v) => ({ x: X(tip(v)[0]!), y: Y(tip(v)[1]!) }));
   const ringed = sharedTips(arrowTips);
-  // Where arrows end, which the numbers on the axes keep off.
+  // The arrows (and points), whose heads the numbers on the axes keep off.
   const m = spec.matrix;
   // When the grid is dense, every other line is numbered.
   const numbered = (v: number) => step * scale >= 30 || Math.round(v / step) % 2 === 0;
-  const tips = [...arrowTips, ...(m ? [{ x: X(m[0][0]), y: Y(m[1][0]) }, { x: X(m[0][1]), y: Y(m[1][1]) }] : [])];
+  const page = (p: readonly number[]) => ({ x: X(p[0]!), y: Y(p[1]!) });
+  const origin = page([0, 0]);
+  const arrows = [
+    ...spec.vectors.map((v) => ({ from: page(v.from), to: page(tip(v)) })),
+    ...(m ? [{ from: origin, to: page([m[0][0], m[1][0]]) }, { from: origin, to: page([m[0][1], m[1][1]]) }] : []),
+  ];
   return (
     <svg viewBox={`0 0 ${SIZE} ${SIZE}`} role="img" aria-label={alt}>
       <path className="grid" d={grid} />
@@ -438,6 +470,7 @@ function Plane({ spec, id }: { spec: VectorSpec; id: string }) {
         })}
         {field &&
           fieldShape({
+            hue: fieldHue(spec),
             arrows:
               // In the middle of each square of the grid, each arrow centred on its place and at most 0.6 of a square
               // long: none reaches an axis or its numbers.
@@ -454,8 +487,8 @@ function Plane({ spec, id }: { spec: VectorSpec; id: string }) {
       {/* The axes' letters beside their arrowheads: x above its end, y to the right of its end. */}
       <text className="axis-name" x={r1(right + 12)} y={r1(oy - 8)}>x</text>
       <text className="axis-name start" x={r1(ox + 9)} y={r1(top - 9)}>y</text>
-      {xs.filter((x) => x !== 0 && numbered(x) && !onATip(X(x), oy + 16, tips)).map((x) => <text key={`tx${x}`} className="tick" x={r1(X(x))} y={r1(oy + 16)}>{tickText(x)}</text>)}
-      {ys.filter((y) => y !== 0 && numbered(y) && !onATip(ox - 7, Y(y) + 4, tips)).map((y) => <text key={`ty${y}`} className="tick y-tick" x={r1(ox - 7)} y={r1(Y(y) + 4)}>{tickText(y)}</text>)}
+      {xs.filter((x) => x !== 0 && numbered(x) && !onAnArrow(numberBox(X(x), oy + 16, tickText(x), "middle"), arrows)).map((x) => <text key={`tx${x}`} className="tick" x={r1(X(x))} y={r1(oy + 16)}>{tickText(x)}</text>)}
+      {ys.filter((y) => y !== 0 && numbered(y) && !onAnArrow(numberBox(ox - 7, Y(y) + 4, tickText(y), "end"), arrows)).map((y) => <text key={`ty${y}`} className="tick y-tick" x={r1(ox - 7)} y={r1(Y(y) + 4)}>{tickText(y)}</text>)}
       {spec.matrix && (
         <g className="accent">
           {arrowShape({ x1: ox, y1: oy, x2: X(spec.matrix[0][0]), y2: Y(spec.matrix[1][0]) })}
@@ -559,8 +592,8 @@ function Space({ spec }: { spec: VectorSpec }) {
   // Furthest first, so a nearer arrow is drawn over a farther one.
   const order = spec.vectors.map((v, i) => ({ v, i, depth: at(tip(v)).depth + at(v.from).depth })).sort((a, b) => a.depth - b.depth);
   const ringed = sharedTips(order.map(({ v }) => at(tip(v))));
-  // Where arrows end, which the numbers on the axes keep off.
-  const tips = [...spec.vectors.map((v) => at(tip(v))), ...fieldOnPage.map((f) => ({ x: f.x2, y: f.y2 }))];
+  // The arrows (and points), whose heads the numbers on the axes keep off.
+  const arrows = spec.vectors.map((v) => ({ from: at(v.from), to: at(tip(v)) }));
   return (
     <svg
       viewBox={`0 0 ${SIZE} ${SIZE}`}
@@ -585,7 +618,8 @@ function Space({ spec }: { spec: VectorSpec }) {
             {marks.map((m) => {
               const t = at(a.end.map((v) => (v ? m : 0)));
               // (Not one that would sit on the axis's arrowhead or on an arrow's tip.)
-              if (onAxisHead(t.x + 7, t.y + 12, o, axisEnds[k]!) || onATip(t.x + 7, t.y + 12, tips)) return null;
+              const box = numberBox(t.x + 7, t.y + 12, tickText(m), "middle");
+              if (onHead(box, o, axisEnds[k]!, AXIS_HEAD) || onAnArrow(box, arrows)) return null;
               return <text key={m} className="tick" x={r1(t.x + 7)} y={r1(t.y + 12)}>{tickText(m)}</text>;
             })}
           </g>
@@ -605,7 +639,7 @@ function Space({ spec }: { spec: VectorSpec }) {
         const [a, b] = [end(-1), end(1)];
         return <line key={`l${i}`} className="line accent" x1={r1(a.x)} y1={r1(a.y)} x2={r1(b.x)} y2={r1(b.y)} />;
       })}
-      {field && fieldShape({ arrows: fieldOnPage })}
+      {field && fieldShape({ arrows: fieldOnPage, hue: fieldHue(spec) })}
       {/* An angle in space: the wedge from one vector round to the other, in the plane they span. */}
       {spec.angles.map((g, i) => {
         const [va, vb] = [spec.vectors[g.a]!, spec.vectors[g.b]!];
