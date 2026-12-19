@@ -39,6 +39,8 @@ execFileSync(
     join(repoRoot, "packages", "gateway", "src", "main.ts"),
     // The worker that draws a worksheet's formulas (stopped when its time is up).
     join(repoRoot, "packages", "gateway", "src", "worksheet", "math-worker.ts"),
+    // The worker that finds a saved page's article (stopped when its time is up).
+    join(repoRoot, "packages", "gateway", "src", "library", "reader-worker.ts"),
     "--outfile",
     outfile,
   ],

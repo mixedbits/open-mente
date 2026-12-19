@@ -14,6 +14,7 @@ import { ReplayOfferView } from "./CleanUp.tsx";
 import { ChangeMark, highlightsNow, marksByBlock, TakenOutHighlights } from "./CopyChanges.tsx";
 import { TUTOR_WORDS, VersionsMenu, VersionView } from "./Versions.tsx";
 import type { CopyState, CopyVersion, Note, NoteSummary, ReplayOffer, Snapshot, SnapshotBlock } from "./api.ts";
+import { appLink } from "./links.ts";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
@@ -651,7 +652,7 @@ export function Reader({
           )}
           <span className="row-end">
             {!embedded && highlights.length > 0 && <button type="button" className="btn ghost small" onClick={onNotebooks}>{highlights.length === 1 ? "1 highlight" : `${highlights.length} highlights`} in your notebook</button>}
-            {source.url && <a className="btn ghost small" href={source.url} target="_blank" rel="noreferrer noopener">Open on the web</a>}
+            {source.url && <a {...appLink} className="btn ghost small" href={source.url} target="_blank" rel="noreferrer noopener">Open on the web</a>}
             {!embedded && notebookId && <button type="button" className="btn secondary small" onClick={() => setNotes((n) => ({ ...n, open: !n.open }))}>Notes</button>}
           </span>
         </div>

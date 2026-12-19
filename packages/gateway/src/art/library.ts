@@ -48,8 +48,9 @@ const IMAGE_HOSTS = new Set(["www.artic.edu", "images.metmuseum.org", "upload.wi
 const WIKIMEDIA_CLIENT = "OpenMente (https://github.com/joelpaulino/open-mente)";
 const wikimedia = (url: string) => /(^|\.)(wikipedia|wikimedia)\.org$/.test(new URL(url).hostname);
 /**
- * The longest search sent to a museum or Wikipedia. A model's words reach the art hosts only as search words
- * (a work a tutor names, a lesson's suggested searches): at most this many characters, and no address (D151).
+ * The longest search sent to a museum or Wikipedia, and never an address (D151). Practice searches are chosen by code
+ * (PI7, D156): a concept's title and artists from museum records. A model's words reach the art hosts only as a work a
+ * tutor names, which the learner sees, and asks for beside a page anyone can have written (OV1).
  */
 const MAX_QUERY = 200;
 /** A work that wasn't found is looked for again after this long. */

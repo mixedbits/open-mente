@@ -7,7 +7,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { addSource, getSource, updateSource } from "./library.ts";
-import { addFromLink, extractArticle, fetchImages, fetchPage, getSnapshot, pasteSnapshot, quoteInSnapshot, ReaderError, snapshotImage, type Fetch } from "./reader.ts";
+import { addFromLink, extractArticle, fetchImages, fetchPage, getSnapshot, pasteSnapshot, quoteInSnapshot, readArticle, ReaderError, snapshotImage, type Fetch } from "./reader.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const para = (n: number) => `Paragraph ${n}: the eigenvalues of a symmetric matrix are real, and its eigenvectors can be chosen orthogonal, which is why the spectral theorem matters so much in practice.`;
@@ -214,6 +214,29 @@ describe("the reader (RD1)", () => {
     expect(snap).toMatchObject({ via: "paste", title: "My book", site: null });
     expect(snap.blocks).toHaveLength(4);
     expect(getSource(store, own.id).excerpt).toContain("My own pasted passage");
+  });
+});
+
+describe("a page read apart from the gateway, in its time (PI7)", () => {
+  it("reads a page as it did before", async () => {
+    expect(await readArticle(PAGE, "https://example.test/a")).toEqual(extractArticle(PAGE, "https://example.test/a"));
+  });
+
+  it("stops a page that would hold the reader up, with a plain message, and the gateway answers meanwhile", async () => {
+    // 6 MB of links: within the limits on parts, and 19 s of work for the reader.
+    const part = "<a href=/x>lorem ipsum</a> ";
+    const slow = `<!doctype html><html><body><article>${part.repeat(6_000_000 / part.length)}</article></body></html>`;
+    let ticks = 0;
+    const clock = setInterval(() => ticks++, 50);
+    const start = Date.now();
+    await expect(readArticle(slow, "https://example.test/a", 1500)).rejects.toThrow(/too complex to read here.*paste its text/);
+    clearInterval(clock);
+    expect(Date.now() - start).toBeLessThan(4000);
+    expect(ticks).toBeGreaterThan(10);
+  });
+
+  it("gives the reader's own message for a page with no article", async () => {
+    await expect(readArticle("<p>Sign in</p>", "https://example.test/a")).rejects.toThrow(/no readable article/);
   });
 });
 

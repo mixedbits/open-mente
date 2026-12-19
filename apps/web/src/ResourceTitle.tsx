@@ -1,17 +1,29 @@
+import { appLink } from "./links.ts";
+
 /**
  * A resource's title as a link. A link the learner added opens directly; otherwise a "find it" link
  * searches the web for the title. Suggested resources come without links on purpose (DESIGN D35: a
  * model-written URL is often made up), so the search is built here from the title, never by a model.
  */
 export function searchUrl(title: string): string {
-  return `https://duckduckgo.com/?q=${encodeURIComponent(title)}`;
+  return `https://duckduckgo.com/?q=${encodeURIComponent(plainSearch(title))}`;
+}
+
+/**
+ * A title as words to search for, and nothing the search engine acts on: a model can write the title, and DuckDuckGo
+ * goes straight to the first result for a search that starts with "\" and to another site for a "!bang" word (written
+ * "bang!" too). A word that ends in "!" ("Oklahoma!") is left out with them.
+ */
+export function plainSearch(title: string): string {
+  const words = title.split(/\s+/).filter((w) => w && !w.startsWith("!") && !w.endsWith("!"));
+  return words.join(" ").replace(/^[\s\\]+/, "");
 }
 
 /** `search`: offer "find it" when there's no link (tutor suggestions; not titles the learner typed). */
 export function ResourceTitle({ title, url, search = false }: { title: string; url?: string | null; search?: boolean }) {
   if (url) {
     return (
-      <a href={url} target="_blank" rel="noreferrer noopener">
+      <a {...appLink} href={url} target="_blank" rel="noreferrer noopener">
         <strong>{title}</strong>
       </a>
     );
@@ -20,7 +32,7 @@ export function ResourceTitle({ title, url, search = false }: { title: string; u
   return (
     <>
       <strong>{title}</strong>{" "}
-      <a className="find-link" href={searchUrl(title)} target="_blank" rel="noreferrer noopener" title={`Search the web for "${title}"`}>
+      <a {...appLink} className="find-link" href={searchUrl(title)} target="_blank" rel="noreferrer noopener" title={`Search the web for "${title}"`}>
         find it ↗
       </a>
     </>

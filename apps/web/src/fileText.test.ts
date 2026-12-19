@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isUnseenPdfText, keepLeftOut } from "./fileText.ts";
+import { checkPdfPages, FileTextError, isUnseenPdfText, keepLeftOut, MAX_PDF_PAGES } from "./fileText.ts";
 
 /** A US Letter page's box: left, bottom, right, top, in points. */
 const PAGE = [0, 0, 612, 792];
@@ -40,5 +40,14 @@ describe("a PDF's text that isn't seen on its page (PI1)", () => {
     expect(isUnseenPdfText(item("A wide line", 560, 400, 10, 100), PAGE)).toBe(false);
     expect(isUnseenPdfText(item("Bottom line", 72, -4), PAGE)).toBe(false);
     expect(isUnseenPdfText(item(" ", -500, 400), PAGE)).toBe(false);
+  });
+});
+
+describe("how many pages a PDF read for its text may have (PI7)", () => {
+  it("takes a long book, and refuses more pages than are read with a plain message", () => {
+    expect(() => checkPdfPages(1500)).not.toThrow();
+    expect(() => checkPdfPages(MAX_PDF_PAGES)).not.toThrow();
+    expect(() => checkPdfPages(MAX_PDF_PAGES + 1)).toThrow(FileTextError);
+    expect(() => checkPdfPages(1_000_000)).toThrow("That PDF has over 2,000 pages. Try a shorter one, or paste the part you need.");
   });
 });

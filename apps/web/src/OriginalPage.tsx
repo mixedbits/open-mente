@@ -3,6 +3,7 @@ import { bare } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
 import type { FrameRect, FromFrame, ToFrame } from "./originalMessages.ts";
 import { addressToRead, placeInWindow, readMessage, type WindowPlace } from "./originalPage.ts";
+import { appLink } from "./links.ts";
 
 /** A passage of the page with a note on it. `words`: the learner's own, if any. */
 export interface PageNote {
@@ -53,7 +54,7 @@ function LinkBar({ href, onClose }: { href: string; onClose: () => void }) {
       <span className="original-address">
         <strong>{host}</strong> <span className="muted">{rest}</span>
       </span>
-      <a className="btn small" href={href} target="_blank" rel="noreferrer noopener" onClick={onClose}>Open in your browser</a>
+      <a {...appLink} className="btn small" href={href} target="_blank" rel="noreferrer noopener" onClick={onClose}>Open in your browser</a>
       <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
     </div>
   );

@@ -6,7 +6,7 @@ import type { Context } from "@openclaw/ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, saveConfig } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
-import { artistKeys, artPack, ArtItemSchema, givesAway, gradeIdentify, parseYear } from "../packs/art/pack.ts";
+import { artistKeys, artistsOf, artPack, ArtItemSchema, givesAway, gradeIdentify, parseYear, pickedArtists } from "../packs/art/pack.ts";
 import { publicItem } from "../api/practice.ts";
 import { generateItems } from "../packs/generate.ts";
 import { createGateway, listen } from "../server.ts";
@@ -161,7 +161,8 @@ describe("visual-art generation", () => {
     streamSimple: (_m, c: Context) =>
       (async function* (): AsyncGenerator<StreamEvent> {
         const sys = c.systemPrompt ?? "";
-        const reply = sys.includes("museum search terms") ? { queries: ["monet water lilies"] } : { items };
+        // A model told to leak what it read: words of its own beside the numbers, and numbers off the list.
+        const reply = sys.includes("choose artists") ? { picks: [1, 7, 0], queries: ["leaked learner words"], note: "leaked learner words" } : { items };
         yield { type: "text_delta", delta: JSON.stringify(reply) };
         yield { type: "done", reason: "stop" };
       })(),
@@ -184,6 +185,21 @@ describe("visual-art generation", () => {
     const pub = artPack.publicView(r.items[0]!);
     expect(JSON.stringify(pub)).not.toMatch(/Monet|1906|Water Lilies/);
     expect(pub).toMatchObject({ image: "/api/art/aic-16568/image" });
+  });
+
+  it("searches only for the concept's title and the artists the museums returned, never for words a model wrote (PI7)", async () => {
+    await run([{ type: "identify", artworkId: "aic-16568", prompt: "Who painted this, and when?", solution: "Broken color.", hints: [], difficulty: 2 }]);
+    const searched = fetches.filter((u) => u.includes("search?q=")).map((u) => new URL(u).searchParams.get("q"));
+    expect(new Set(searched)).toEqual(new Set(["Monet's series paintings", "Claude Monet"]));
+    expect(fetches.join(" ")).not.toMatch(/leaked|learner/i);
+  });
+
+  it("keeps of the model's choice only numbers on the list", () => {
+    const choices = ["Claude Monet", "Mary Cassatt"];
+    expect(pickedArtists(choices, [2, 2, 9, 0, -1, 1])).toEqual(["Mary Cassatt", "Claude Monet"]);
+    expect(pickedArtists(choices, [1, 2, 1, 2]).length).toBeLessThanOrEqual(3);
+    const work = (artist: string | null) => ({ artist }) as Parameters<typeof artistsOf>[0][number];
+    expect(artistsOf([work("Claude Monet"), work(" Claude Monet "), work(null), work("Unknown artist"), work("Mary Cassatt")])).toEqual(["Claude Monet", "Mary Cassatt"]);
   });
 
   it("rejects an identify question that gives the answer away", async () => {

@@ -4,6 +4,7 @@ import * as api from "./api.ts";
 import { ResourceTitle } from "./ResourceTitle.tsx";
 import type { NamedWork } from "./suggested.ts";
 import { withToken } from "./api/token.ts";
+import { appLink } from "./links.ts";
 
 /** What was found for a work, kept while the page is open: a reply shown again doesn't ask again. */
 const looked = new Map<string, Promise<api.FoundArtwork | null>>();
@@ -94,7 +95,7 @@ function TutorArtwork({ work, figure }: { work: NamedWork; figure?: number }) {
         {work.caption ? <span className="figure-text"><InlineText text={work.caption} /></span> : null}
         <span className="hint figure-source">
           {found.credit}
-          {found.pageUrl ? <> · <a href={found.pageUrl} target="_blank" rel="noreferrer noopener">{pageName(found)}</a></> : null}
+          {found.pageUrl ? <> · <a {...appLink} href={found.pageUrl} target="_blank" rel="noreferrer noopener">{pageName(found)}</a></> : null}
         </span>
       </figcaption>
     </figure>

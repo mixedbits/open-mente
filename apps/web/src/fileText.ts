@@ -69,6 +69,14 @@ export function keepLeftOut(leftOut: string[], run: string): void {
   if (text && leftOut.length < MAX_LEFT_OUT_RUNS) leftOut.push(text.slice(0, MAX_LEFT_OUT));
 }
 
+/** The most pages a PDF read for its text may have (PI7): a long textbook has about 1,500; a file with more is refused before any is read. */
+export const MAX_PDF_PAGES = 2000;
+
+/** Refuses a PDF with more pages than are read, with a message the learner can act on. */
+export function checkPdfPages(pages: number): void {
+  if (pages > MAX_PDF_PAGES) throw new FileTextError(`That PDF has over ${MAX_PDF_PAGES.toLocaleString("en-US")} pages. Try a shorter one, or paste the part you need.`);
+}
+
 /**
  * Text in reading order: pdf.js's own items joined as they are (it emits the spaces itself, and
  * splits words where the font changes, so adding spaces would give "H 2 O"), lines by newlines,
@@ -81,6 +89,7 @@ async function pdfText(data: ArrayBuffer, maxChars: number): Promise<{ text: str
   const task = pdfjs.getDocument({ data });
   try {
     const doc = await task.promise;
+    checkPdfPages(doc.numPages);
     const pages: string[] = [];
     const leftOut: string[] = [];
     let total = 0;
@@ -136,6 +145,7 @@ export async function readFileText(file: File, maxChars: number, scans = false):
     try {
       ({ text, pages, encrypted, leftOut } = await pdfText(await file.arrayBuffer(), maxChars));
     } catch (err) {
+      if (err instanceof FileTextError) throw err;
       if ((err as Error).name === "PasswordException") throw new FileTextError("That PDF is password-protected.");
       throw new FileTextError("That PDF couldn't be read.");
     }
