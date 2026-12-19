@@ -11,6 +11,7 @@ const VECTORS = "You can draw vectors";
 const GRAPHS = "You can graph functions";
 const COUNTING = "ten-frame";
 const SYMPY = "SymPy";
+const STATS = "Prob(event), Expect(X)";
 const ARTWORKS = '"artworks"';
 const PROGRAMS = '"code": the complete example program';
 const FIGURES = "Figures from the learner's course document";
@@ -18,7 +19,7 @@ const FIGURES = "Figures from the learner's course document";
 /** Which rules a lesson's writer is told, of those that only some lessons can use. */
 function rulesFor(g: Goal, c: ConceptView, figures = false): string[] {
   const system = lessonSystem(g, c, figures ? { figures: [{ id: "f", code: "F1", caption: "A figure", page: 3 }] } : {});
-  return [VECTORS, GRAPHS, COUNTING, SYMPY, ARTWORKS, PROGRAMS, FIGURES].filter((rule) => system.includes(rule));
+  return [VECTORS, GRAPHS, COUNTING, SYMPY, STATS, ARTWORKS, PROGRAMS, FIGURES].filter((rule) => system.includes(rule));
 }
 
 describe("the lesson writer is told only the rules its concept can use (LQ5)", () => {
@@ -55,19 +56,20 @@ describe("the lesson writer is told only the rules its concept can use (LQ5)", (
     expect(lessonSystem(goal("Learn calculus"), concept("math", "Limits"))).not.toContain("Matrix(");
   });
 
-  it("a lesson and practice on statistics are told the check's statistics names; others aren't (PS1)", () => {
-    const stats = "Prob(event), Expect(X)";
+  it("a math lesson and practice on statistics are told the check's statistics names; science, general and others aren't (PS1)", () => {
     const practice = (g: Goal, c: ConceptView) => mathUserPrompt({ goal: g, concept: c, count: 3, difficulty: 2, types: ["numeric"], avoid: [] });
-    expect(lessonSystem(goal("Learn AP Statistics"), concept("math", "The normal distribution"))).toContain(stats);
-    expect(lessonSystem(goal("Learn statistics"), concept("general", "Hypothesis testing with t-tests"))).toContain(stats);
-    expect(practice(goal("Learn AP Statistics"), concept("math", "Binomial probability"))).toContain(stats);
-    expect(lessonSystem(goal("Learn calculus"), concept("math", "Limits"))).not.toContain(stats);
-    expect(practice(goal("Learn calculus"), concept("math", "Limits"))).not.toContain(stats);
-    expect(lessonSystem(goal("Learn statistics"), concept("history", "The history of statistics"))).not.toContain(stats);
+    expect(rulesFor(goal("Learn AP Statistics"), concept("math", "The normal distribution"))).toEqual([GRAPHS, SYMPY, STATS]);
+    expect(practice(goal("Learn AP Statistics"), concept("math", "Binomial probability"))).toContain(STATS);
+    // Science checks don't see sympy.stats, and a general concept's checks aren't run.
+    expect(rulesFor(goal("Learn statistics"), concept("general", "Hypothesis testing with t-tests"))).toEqual([GRAPHS, SYMPY]);
+    expect(rulesFor(goal("Learn genetics"), concept("science", "Probability in Mendelian inheritance"))).toEqual([GRAPHS, SYMPY]);
+    expect(rulesFor(goal("Aprender biología", null, "es"), concept("science", "Herencia"))).toEqual([VECTORS, GRAPHS, SYMPY]);
+    expect(rulesFor(goal("Learn calculus"), concept("math", "Limits"))).toEqual([GRAPHS, SYMPY]);
+    expect(practice(goal("Learn calculus"), concept("math", "Limits"))).not.toContain(STATS);
   });
 
   it("in another language, where the words can't be read, sends what the subject may need", () => {
-    expect(rulesFor(goal("Aprender álgebra", null, "es"), concept("math", "Ecuaciones"))).toEqual([VECTORS, GRAPHS, COUNTING, SYMPY]);
+    expect(rulesFor(goal("Aprender álgebra", null, "es"), concept("math", "Ecuaciones"))).toEqual([VECTORS, GRAPHS, COUNTING, SYMPY, STATS]);
   });
 
   it("asks for three check questions where the lesson keeps three: two problems and one more, never a fourth", () => {

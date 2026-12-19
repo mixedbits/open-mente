@@ -212,11 +212,12 @@ describe("verifier (Python + SymPy under wasmtime)", { timeout: 180_000 }, () =>
     expect(await check("Prob(Normal('X', 100, 15) < 130)", "0.9772")).toMatchObject({ ok: true });
     expect(await check("Expect(Binomial('B', 20, Rational(3, 10)))", "6")).toMatchObject({ ok: true });
     expect(await check("2*(1 - cdf(StudentT('T', 14))(2.145))", "0.05")).toMatchObject({ ok: true });
-    // And the rest of what a statistics course states.
+    // And the rest of what a statistics course states: each example the writers are told (STATS_CHECK_RULE) is here.
     expect(await check("Prob(Normal('Z', 0, 1) > 1.96)", "0.025")).toMatchObject({ ok: true });
     expect(await check("variance(Binomial('B', 20, Rational(3, 10)))", "21/5")).toMatchObject({ ok: true });
     expect(await check("Prob(Eq(Binomial('B', 10, Rational(1, 2)), 5))", "63/256")).toMatchObject({ ok: true });
     expect(await check("Prob(Eq(Poisson('K', 3), 2))", "9*exp(-3)/2")).toMatchObject({ ok: true });
+    expect(await check("Prob(Binomial('B', 10, Rational(1, 2)) <= 3)", "11/64")).toMatchObject({ ok: true });
     expect(await check("1 - cdf(ChiSquared('C', 3))(7.815)", "0.05")).toMatchObject({ ok: true });
     expect(await check("std(Uniform('U', 0, 12))", "2*sqrt(3)")).toMatchObject({ ok: true });
     expect(await check("quantile(Normal('Z', 0, 1))(0.975)", "1.96")).toMatchObject({ ok: true });

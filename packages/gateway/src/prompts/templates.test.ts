@@ -38,8 +38,8 @@ const LESSON_BEFORE: Record<string, string> = {
   "vermeer": "117b2338d9f603a63137b0087be3e0ffbf247b9e0fe8a7f34dc0d537d6933816",
   "essays, grade 5": "87a51e92869e360e217f0adf02c1affd46e6c4d2a5aba1171c169a14ebc20286",
   "poetry, grade 3": "87a51e92869e360e217f0adf02c1affd46e6c4d2a5aba1171c169a14ebc20286",
-  "statistics, general": "892d2a6bb408190f690760d85d93b9c234ec7c199732e7c0dbdebd89efe54a4e",
-  "spanish, general": "06432b3bd2f4e6f0698ef909fd1bd7e7e10f04d1bafea3ae41cbdc62a22b5ea5",
+  "statistics, general": "f931e0d5c0386a623fd87783d35f2fd4d15a26295f6a492a0a80cfc885eced63",
+  "spanish, general": "bef7ae2f37086cfecab1814ed389b3b9a0f5fe213d606622cf2c8a239f6d5218",
   "public speaking": "87a51e92869e360e217f0adf02c1affd46e6c4d2a5aba1171c169a14ebc20286",
 };
 
