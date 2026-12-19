@@ -828,9 +828,10 @@ function noteNodes(spec: GraphSpec, views: NodeView[], report: Report): void {
   for (let k = 0; k < views.length; k++) {
     const view = views[k]!;
     const node = spec.nodes[k]!;
-    const lastLine = view.lines[view.lines.length - 1] ?? "";
-    if (lastLine.endsWith("…") && !node.label.endsWith("…")) report.note(`node "${quoted(node.id)}"`, "its label is too long for the node and was cut; shorten it");
-    if (view.detail.endsWith("…") && !node.detail.endsWith("…")) report.note(`node "${quoted(node.id)}"`, "its detail is too long for one line and was cut; shorten it");
+    // A dot or a ring shows no text at all; any other node that does not say its whole label had it cut.
+    const cut = view.lines.length > 0 && view.lines.join(" ") !== node.label;
+    if (cut) report.note(`node "${quoted(node.id)}"`, "its label is too long for the node and was cut; shorten it");
+    if (view.detail !== "" && view.detail !== node.detail) report.note(`node "${quoted(node.id)}"`, "its detail is too long for one line and was cut; shorten it");
     if (view.loops.length > 1) report.note(`node "${quoted(node.id)}"`, `has ${view.loops.length} edges to itself; only the first is drawn`);
   }
 }

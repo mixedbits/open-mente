@@ -1,37 +1,33 @@
 /**
  * Draws every example in `examples/` in both themes and saves each as a PNG at twice the size
- * (`node scripts/shots.ts [outDir] [name…]`), so the look can be judged by eye. Not shipped.
+ * (`node scripts/shots.ts [outDir] [filter]`), plus a few at phone width, so the look can be judged by eye. Prints
+ * each example's notes. Not shipped.
  */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
-import { DARK, LIGHT, renderFigure } from "../src/index.ts";
+import { openShooter } from "./png.ts";
 
 const examples = new URL("../examples/", import.meta.url).pathname;
-const outDir = process.argv[2] ?? "/tmp/engine-shots/a";
-const only = process.argv.slice(3);
+const outDir = process.argv[2] ?? "/tmp/engine-shots/u";
+const filter = process.argv[3] ?? "";
+/** Examples also drawn as a phone would show them. */
+const PHONE = ["figure-01-neuron", "figure-06-water-cycle", "system-design", "chart-bar"];
 mkdirSync(outDir, { recursive: true });
 
-const browser = await chromium.launch();
-const page = await browser.newPage({ deviceScaleFactor: 2 });
+const shooter = await openShooter();
 for (const file of readdirSync(examples).sort()) {
-  if (!file.endsWith(".json")) continue;
+  if (!file.endsWith(".json") || !file.includes(filter)) continue;
   const name = file.replace(/\.json$/, "");
-  if (only.length > 0 && !only.includes(name)) continue;
   const text = readFileSync(join(examples, file), "utf8");
-  for (const theme of [LIGHT, DARK]) {
-    const result = renderFigure(text, { theme: theme.name });
-    if (!result.ok) {
-      console.log(`${name}: ${result.errors.join(" ")}`);
+  for (const theme of ["light", "dark"] as const) {
+    const shot = await shooter.shoot(text, { theme, out: join(outDir, `${name}-${theme}.png`) });
+    if (!shot.result.ok) {
+      console.log(`${name}: ${shot.result.errors.join(" ")}`);
       continue;
     }
-    for (const warning of result.warnings) console.log(`${name}: ${warning}`);
-    writeFileSync(join(outDir, `${name}-${theme.name}.svg`), result.svg);
-    const pad = 20;
-    const backdrop = theme.name === "dark" ? "#050608" : "#F1F2F4";
-    await page.setViewportSize({ width: Math.ceil(result.width) + 2 * pad, height: Math.ceil(result.height) + 2 * pad });
-    await page.setContent(`<body style="margin:0;padding:${pad}px;background:${backdrop}">${result.svg}</body>`);
-    await page.screenshot({ path: join(outDir, `${name}-${theme.name}.png`) });
+    writeFileSync(join(outDir, `${name}-${theme}.svg`), shot.result.svg);
+    if (theme === "light") for (const note of shot.result.notes) console.log(`${name}: ${note}`);
   }
+  if (PHONE.includes(name)) await shooter.shoot(text, { width: 390, out: join(outDir, `${name}-phone.png`) });
 }
-await browser.close();
+await shooter.close();

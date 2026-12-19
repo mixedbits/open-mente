@@ -26,7 +26,11 @@ function material(colour: Hsl, shade: ShadeName, texture: TextureName = "none", 
   return { colour, shade, texture, alpha };
 }
 
-/** What a part can be made of. Natural stuff first, then plain colours for anything else. */
+/**
+ * What a part can be made of. Natural stuff first, then plain colours for anything else. The plain colours sit within
+ * a few degrees of hue of the theme's colour of the same name (its rose, amber, green, violet…), softer because they
+ * fill large shaded areas, so a "blue" part, a "blue" arrow and a blue card on one page are one blue.
+ */
 export const MATERIALS = {
   rock: material([28, 24, 60], "soft", "strata"),
   bedrock: material([218, 10, 56], "soft", "speckle"),
@@ -55,16 +59,16 @@ export const MATERIALS = {
   membrane: material([34, 72, 72], "round"),
   fluid: material([78, 52, 86], "soft", "stipple"),
   vapour: material([205, 30, 94], "round", "none", 0.75),
-  red: material([356, 70, 54], "round"),
+  red: material([352, 70, 54], "round"),
   orange: material([26, 86, 58], "round"),
-  yellow: material([46, 88, 62], "round"),
-  green: material([128, 46, 46], "round"),
+  yellow: material([42, 88, 62], "round"),
+  green: material([146, 46, 44], "round"),
   lime: material([86, 54, 62], "round"),
   teal: material([180, 48, 46], "round"),
   blue: material([218, 62, 56], "round"),
   sky: material([200, 68, 72], "round"),
-  purple: material([268, 42, 60], "round"),
-  pink: material([338, 62, 74], "round"),
+  purple: material([258, 44, 60], "round"),
+  pink: material([330, 62, 74], "round"),
   brown: material([24, 40, 42], "round"),
   grey: material([215, 8, 62], "round"),
   white: material([210, 20, 97], "round"),

@@ -25,7 +25,17 @@ export function measure(text: string, size: number, weight: Weight = 400): numbe
   const table = weight >= 500 ? SEMIBOLD_WIDTHS : REGULAR_WIDTHS;
   let total = 0;
   for (const ch of text) total += charWidth(ch.codePointAt(0) ?? 0, table);
-  return (total * size) / 1000;
+  return (total * size * trackingAt(size)) / 1000;
+}
+
+/**
+ * How much wider than the table text is set at `size`. The table was measured at a large size, and a system font
+ * spaces its letters further apart the smaller it is set (up to 7% at 10.5 px); without this a wrapped caption
+ * runs past the width it was wrapped to.
+ */
+function trackingAt(size: number): number {
+  const below = Math.max(0, 16.5 - size);
+  return 1 + below * 0.0115;
 }
 
 /** `text` cut to fit `max` px, ending in an ellipsis when cut. */

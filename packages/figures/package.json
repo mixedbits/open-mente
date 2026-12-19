@@ -12,6 +12,7 @@
     "typecheck": "tsc -p . && tsc -p tsconfig.node.json",
     "test": "vitest run",
     "bench": "node scripts/bench.ts",
-    "shots": "node scripts/shots.ts"
+    "shots": "node scripts/shots.ts",
+    "png": "node scripts/png.ts"
   }
 }

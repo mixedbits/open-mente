@@ -526,10 +526,10 @@ function leaderCrossesFlow(leader: readonly Pt[], flow: DrawnFlow, shiftY: numbe
   return false;
 }
 
+/** Whether wrapping lost some of `whole`: the lines no longer say all of it. */
 function wasCut(lines: readonly string[], whole: string | undefined): boolean {
-  const last = lines[lines.length - 1];
-  if (last === undefined || whole === undefined) return false;
-  return last.endsWith("…") && !whole.endsWith("…");
+  if (whole === undefined) return false;
+  return lines.join(" ") !== whole;
 }
 
 function labelName(name: string): string {
