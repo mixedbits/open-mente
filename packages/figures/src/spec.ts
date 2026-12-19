@@ -30,7 +30,7 @@ import { LIMITS } from "./limits.ts";
 import { type Bag, isBag, listOf, numberOf, textOf, wordOf } from "./read.ts";
 import { clamped, Entry, NO_ALIASES, readName, titlesOf } from "./reading.ts";
 import { readJson } from "./repair.ts";
-import { quoted, Report } from "./report.ts";
+import { quoted, Report, shown } from "./report.ts";
 import { type MotionDraft, readMotion } from "./motion/steps.ts";
 import type { Scene3 } from "./solid/types.ts";
 import { readSolidScene } from "./solid/validate.ts";
@@ -755,7 +755,11 @@ const VERSION_TEXT = /^\s*v?(\d{1,15})\s*$/i;
  * a later format may mean something else by the same keys, and half a figure drawn from a guess is worse than none.
  */
 function readVersion(bag: Bag, out: Report): boolean {
-  const written = bag["version"];
+  let written = bag["version"];
+  // The key in any case: a spec of a later format is not read as this one for a capital letter.
+  if (written === undefined) {
+    for (const key of Object.keys(bag)) if (key.toLowerCase() === "version") written = bag[key];
+  }
   if (written === undefined) return true;
   if (typeof written === "number" && VERSIONS_READ.includes(written)) return true;
   const reads = `this build reads version ${VERSIONS_READ.join(", ")}`;
@@ -767,22 +771,93 @@ function readVersion(bag: Bag, out: Report): boolean {
     return false;
   }
   if (!VERSIONS_READ.includes(version)) {
-    out.error("version", `${quoted(String(written))} is a later version of the format than this build reads; ${reads}: write the spec as version ${FORMAT_VERSION}, or use a newer build`);
+    out.error("version", `${shown(written)} is a later version of the format than this build reads; ${reads}: write the spec as version ${FORMAT_VERSION}, or use a newer build`);
     return false;
   }
   out.warn("version", `is text; write the number ${version}`);
   return true;
 }
 
+/** Every place a version is written in a spec's text, in any case of the key: the number after it. */
+const VERSION_IN_TEXT = /"version"\s*:\s*"?\s*v?(\d{1,15})/gi;
+
+/**
+ * Whether the text of a spec names a later version anywhere. It is looked for in the text as it came, before
+ * anything is parsed or mended: JSON keeps only the last of a key written twice, and the repair pass moves keys,
+ * and neither may be a way to have a spec of a later format read as this one.
+ */
+function namesLaterVersion(text: string, out: Report): boolean {
+  if (!/version/i.test(text)) return false;
+  for (const match of text.matchAll(VERSION_IN_TEXT)) {
+    const version = Number(match[1]);
+    if (VERSIONS_READ.includes(version) || version < 1) continue;
+    out.error("version", `${version} is a later version of the format than this build reads; this build reads version ${VERSIONS_READ.join(", ")}: write the spec as version ${FORMAT_VERSION}, or use a newer build`);
+    return true;
+  }
+  return false;
+}
+
+/** How deep a spec given as a value may nest: no spec nests a fifth as deep. */
+const MOST_DEPTH = 64;
+
+/**
+ * Holds a spec given as a value to what one given as text is held to: about as many characters as its JSON would
+ * be, and no deeper than a spec ever is. A value can be what text cannot: circular, endless, or not data at all.
+ * It is walked with a budget and without recursion, so none of those costs more than the limit allows.
+ */
+function valueFits(value: unknown, out: Report): boolean {
+  let size = 0;
+  const waiting: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  while (waiting.length > 0) {
+    const { value: one, depth } = waiting.pop()!;
+    if (typeof one === "string") size += one.length + 2;
+    else if (typeof one !== "object" || one === null) size += 4;
+    else {
+      if (depth >= MOST_DEPTH) {
+        out.error("spec", `is nested more than ${MOST_DEPTH} deep`);
+        return false;
+      }
+      // A list or an object of keys: not a date, a map, a buffer or anything else that only looks like data.
+      const plain = Array.isArray(one) || Object.prototype.toString.call(one) === "[object Object]";
+      if (!plain) {
+        out.error("spec", "holds a value that is not JSON: only objects, lists, text, numbers, true, false and null are read");
+        return false;
+      }
+      size += 2;
+      if (Array.isArray(one)) {
+        size += one.length;
+        // Counted before any of it is looked at: a list too long is refused for its length alone.
+        if (size <= LIMITS.input) for (const entry of one) waiting.push({ value: entry, depth: depth + 1 });
+      } else {
+        for (const key of Object.keys(one)) {
+          size += key.length + 3;
+          if (size > LIMITS.input) break;
+          waiting.push({ value: (one as Bag)[key], depth: depth + 1 });
+        }
+      }
+    }
+    if (size > LIMITS.input) {
+      out.error("spec", `is larger than a spec may be (about ${size} characters as JSON; the limit is ${LIMITS.input})`);
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Reads a spec given as JSON text or as the value parsed from it, saying what it found into `out`. */
-export function readSpec(input: unknown, out: Report): FigureSpec | undefined {
-  let value = input;
+export function readSpec(given: unknown, out: Report): FigureSpec | undefined {
+  let input = given;
+  let value = given;
   if (typeof input === "string") {
     if (input.length > LIMITS.input) {
       out.error("spec", `is ${input.length} characters; the limit is ${LIMITS.input}`);
       return undefined;
     }
-    const read = readJson(input);
+    // What stands round the JSON and cannot be seen (a byte-order mark, a no-break space, a line separator) is no
+    // part of it; `trim` knows all of those but the zero-width space.
+    input = input.replace(/^[\s\u200b]+|[\s\u200b]+$/g, "");
+    if (namesLaterVersion(input as string, out)) return undefined;
+    const read = readJson(input as string);
     if (!read.ok) {
       out.error("spec", read.message);
       return undefined;
@@ -794,6 +869,7 @@ export function readSpec(input: unknown, out: Report): FigureSpec | undefined {
     out.error("spec", 'must be a JSON object with a "type"');
     return undefined;
   }
+  if (typeof given !== "string" && !valueFits(value, out)) return undefined;
   out.ids.source = value;
   // The version comes first: nothing else of a spec means anything until it is known which format it is in.
   if (!readVersion(value, out)) return undefined;
@@ -822,6 +898,10 @@ export function readSpec(input: unknown, out: Report): FigureSpec | undefined {
 /** Reads a spec on its own, for a caller that wants to check one without drawing it. */
 export function parseSpec(input: unknown): Parsed {
   const out = new Report();
-  const spec = readSpec(input, out);
-  return { spec, errors: out.errors, warnings: out.warnings };
+  try {
+    const spec = readSpec(input, out);
+    return { spec, errors: out.errors, warnings: out.warnings };
+  } catch {
+    return { spec: undefined, errors: ["spec: could not be read"], warnings: [] };
+  }
 }

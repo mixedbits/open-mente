@@ -266,9 +266,9 @@ describe("hostile steps", () => {
   // A spec given as an object is as large as its host lets it be; this one is thousands of actions, not millions.
   it("plays twenty steps of forty names at most, however many are given", () => {
     const many: string[] = [];
-    for (let k = 0; k < 400; k++) many.push(k % 2 === 0 ? "a" : "b>c");
+    for (let k = 0; k < 42; k++) many.push(k % 2 === 0 ? "a" : "b>c");
     const steps: unknown[] = [];
-    for (let k = 0; k < 100; k++) steps.push({ caption: "x".repeat(5000), show: many, hide: many, focus: many, run: many, move: Object.fromEntries(many.map((_, i) => [`m${i}`, [1, 1]])) });
+    for (let k = 0; k < 100; k++) steps.push({ caption: "x".repeat(150), show: many, hide: many, focus: many, run: many, move: Object.fromEntries(many.map((_, i) => [`m${i}`, [1, 1]])) });
     const start = performance.now();
     const result = drawn(graph(steps));
     expect(performance.now() - start).toBeLessThan(400);

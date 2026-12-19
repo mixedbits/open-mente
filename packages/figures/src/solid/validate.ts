@@ -29,7 +29,7 @@ import {
 import { LIMITS } from "../limits.ts";
 import { type Bag, isBag, listOf, table, textOf, wordOf } from "../read.ts";
 import { Entry, nameIn, NO_ALIASES, readName, titlesOf } from "../reading.ts";
-import { quoted, type Report } from "../report.ts";
+import { quoted, type Report, shown } from "../report.ts";
 import type { Pt } from "../svg.ts";
 import { FLOW_NAMES, type FlowName } from "../theme.ts";
 import { ballBody, boundsOf, frameAlong, ownBox, ownPoint, type LayerDraft, polyBody, prismBody, pyramidBody, rectangleOutline, regularOutline, roundBody, sheetBody } from "./build.ts";
@@ -139,7 +139,7 @@ function readMaterial(entry: Entry, out: Report): MaterialName {
     entry.put("material", name);
     return name;
   }
-  out.warn(`${entry.where}.material`, `unknown material "${quoted(String(value))}"; drawn as ${DEFAULT_MATERIAL}`);
+  out.warn(`${entry.where}.material`, `unknown material "${shown(value)}"; drawn as ${DEFAULT_MATERIAL}`);
   return DEFAULT_MATERIAL;
 }
 
@@ -515,11 +515,11 @@ class Placer {
     const id = readId(value);
     const index = id === undefined ? undefined : this.indexById.get(id);
     if (index === undefined) {
-      this.out.leftOut(where, `names no solid ("${quoted(String(value))}"); ignored`);
+      this.out.leftOut(where, `names no solid ("${shown(value)}"); ignored`);
       return undefined;
     }
     if (this.state[index] === 1) {
-      this.out.leftOut(where, `"${quoted(String(value))}" is placed by this solid in turn (a cycle); ignored`);
+      this.out.leftOut(where, `"${shown(value)}" is placed by this solid in turn (a cycle); ignored`);
       return undefined;
     }
     return this.place(index);
@@ -1222,7 +1222,7 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
       const draftIndex = of === undefined ? undefined : placer.indexOf(of);
       const index = draftIndex === undefined ? undefined : solidIndex.get(draftIndex);
       if (of === undefined || index === undefined) {
-        out.warn(`${at}.of`, `names no solid ("${quoted(String(given))}")`);
+        out.warn(`${at}.of`, `names no solid ("${shown(given)}")`);
         return undefined;
       }
       const letter = nameIn(mark.raw("measure"), MEASURES, MEASURE_ALIASES);

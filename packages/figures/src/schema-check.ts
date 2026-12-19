@@ -14,6 +14,9 @@ export const KEYWORDS: readonly string[] = [
   "minimum", "maximum", "exclusiveMinimum", "minLength", "maxLength", "pattern",
 ];
 
+/** How deep a value is looked into: deeper than the schema describes anything. */
+const MOST_DEPTH = 40;
+
 /** The most problems reported for one value: a spec that is wrong everywhere says so a few times. */
 const MOST = 12;
 
@@ -72,6 +75,8 @@ function sameValue(a: unknown, b: unknown): boolean {
 class Checker {
   readonly problems: string[] = [];
   private readonly root: Schema;
+  /** How deep the value being checked is, for what is checked inside it. */
+  private depth = 0;
 
   constructor(root: Schema) {
     this.root = root;
@@ -84,11 +89,15 @@ class Checker {
   /** Whether `value` is what `schema` describes, without reporting why not. */
   private fits(value: unknown, schema: Schema): boolean {
     const trial = new Checker(this.root);
-    trial.check(value, schema, "");
+    trial.check(value, schema, "", this.depth);
     return trial.problems.length === 0;
   }
 
-  check(value: unknown, given: Schema, at: string): void {
+  check(value: unknown, given: Schema, at: string, depth = 0): void {
+    // Enough has been said, or the value nests deeper than anything the schema describes: nothing more is looked at.
+    if (this.problems.length >= MOST) return;
+    if (depth > MOST_DEPTH) return this.say(at, "is nested too deep");
+    this.depth = depth;
     const schema = resolve(this.root, given);
     const choices = schema["oneOf"];
     if (Array.isArray(choices)) {
@@ -117,7 +126,7 @@ class Checker {
     let best: string[] | undefined;
     for (const choice of meant === undefined ? choices : [meant]) {
       const trial = new Checker(this.root);
-      trial.check(value, choice, at);
+      trial.check(value, choice, at, this.depth);
       if (best === undefined || trial.problems.length < best.length) best = trial.problems;
     }
     for (const problem of best ?? []) if (this.problems.length < MOST) this.problems.push(problem);
@@ -143,11 +152,14 @@ class Checker {
     if (typeof minItems === "number" && value.length < minItems) this.say(at, `must have at least ${minItems} entries`);
     if (typeof maxItems === "number" && value.length > maxItems) this.say(at, `must have at most ${maxItems} entries`);
     const places = Array.isArray(schema["prefixItems"]) ? (schema["prefixItems"] as Schema[]) : [];
-    for (let k = 0; k < value.length; k++) {
+    // No further than the list may be long: what is past that has been said to be too much already.
+    const upTo = typeof maxItems === "number" ? Math.min(value.length, maxItems) : value.length;
+    const depth = this.depth + 1;
+    for (let k = 0; k < upTo && this.problems.length < MOST; k++) {
       const place = places[k];
-      if (place !== undefined) this.check(value[k], place, `${at}[${k}]`);
+      if (place !== undefined) this.check(value[k], place, `${at}[${k}]`, depth);
       else if (items === false) this.say(at, `must have at most ${places.length} entries`);
-      else if (isObject(items)) this.check(value[k], items, `${at}[${k}]`);
+      else if (isObject(items)) this.check(value[k], items, `${at}[${k}]`, depth);
     }
   }
 
@@ -159,13 +171,15 @@ class Checker {
     const keys = Object.keys(value);
     const most = schema["maxProperties"];
     if (typeof most === "number" && keys.length > most) this.say(at, `must have at most ${most} keys`);
+    const depth = this.depth + 1;
     for (const key of keys) {
-      const where = at === "" ? key : `${at}.${key}`;
+      if (this.problems.length >= MOST) return;
+      const where = at === "" ? key.slice(0, 60) : `${at}.${key.slice(0, 60)}`;
       // Only a key the schema lists itself: every object inherits "constructor" and its like, and none is a key.
       const property = Object.hasOwn(properties, key) ? properties[key] : undefined;
-      if (property !== undefined) this.check(value[key], property, where);
+      if (property !== undefined) this.check(value[key], property, where, depth);
       else if (additional === false) this.say(where, "is not a key of the format");
-      else if (isObject(additional)) this.check(value[key], additional, where);
+      else if (isObject(additional)) this.check(value[key], additional, where, depth);
     }
   }
 }

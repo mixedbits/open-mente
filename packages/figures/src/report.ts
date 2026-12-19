@@ -1,6 +1,7 @@
 import type { ObjectFormat } from "./format.ts";
 import { LIMITS } from "./limits.ts";
 import { Ids } from "./reading.ts";
+import { wellFormed } from "./text.ts";
 
 /**
  * What the engine has to say about one spec, in one format for every kind of figure: `where: what`. `where` is the
@@ -38,11 +39,11 @@ export class Report {
   readonly advice: string[] = [];
 
   error(where: string, message: string): void {
-    if (this.errors.length < LIMITS.errors) this.errors.push(`${where}: ${message}`);
+    if (this.errors.length < LIMITS.errors) this.errors.push(`${placed(where)}: ${message}`);
   }
 
   warn(where: string, message: string): void {
-    if (this.warnings.length < LIMITS.warnings) this.warnings.push(`${where}: ${message}`);
+    if (this.warnings.length < LIMITS.warnings) this.warnings.push(`${placed(where)}: ${message}`);
   }
 
   /** A warning for something the spec asked for that is not in the picture: it also needs fixing. */
@@ -53,12 +54,12 @@ export class Report {
 
   /** A note that the picture should not be shown as it is. */
   must(where: string, message: string): void {
-    if (this.noteCount < LIMITS.notes) this.mustFix.push(`${where}: ${message}`);
+    if (this.noteCount < LIMITS.notes) this.mustFix.push(`${placed(where)}: ${message}`);
   }
 
   /** A note of advice: the picture can be shown, and could be better. */
   note(where: string, message: string): void {
-    if (this.noteCount < LIMITS.notes) this.advice.push(`${where}: ${message}`);
+    if (this.noteCount < LIMITS.notes) this.advice.push(`${placed(where)}: ${message}`);
   }
 
   private get noteCount(): number {
@@ -122,10 +123,29 @@ export class Report {
   }
 }
 
+/** The most of a spec's own text a message quotes: a key, an id, a name. */
+const QUOTED = 40;
+
+/** Where a message is about, kept to one line of sound text: it may hold an id or a key of the spec's. */
+function placed(where: string): string {
+  if (where.length <= 120 && /^[\x20-\x7e]*$/.test(where)) return where;
+  return wellFormed(where.slice(0, 120)).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ");
+}
+
 /** A piece of the spec's own text as it is shown inside a message: short, on one line, without quotes of its own. */
 export function quoted(text: string): string {
-  const plain = text.replace(/[\u0000-\u001f\u007f"]/g, " ").trim();
+  // Cut first, so a very long text costs no more than a long one.
+  const plain = wellFormed(text.slice(0, 4 * QUOTED)).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029"]/g, " ").trim();
   const chars = [...plain];
-  if (chars.length <= 30) return plain;
-  return chars.slice(0, 29).join("") + "…";
+  if (chars.length <= QUOTED) return plain;
+  return chars.slice(0, QUOTED - 1).join("") + "…";
+}
+
+/** Any value of a spec as a message shows it: text and numbers cut short, anything else by a word for it. */
+export function shown(value: unknown): string {
+  if (typeof value === "string") return quoted(value);
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "a list";
+  return `a${typeof value === "object" ? "n" : ""} ${typeof value}`;
 }

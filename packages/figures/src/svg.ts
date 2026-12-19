@@ -3,12 +3,14 @@
  * `n`. Every tag, attribute name, colour and path is the engine's own, so a spec cannot add markup, a link or a style.
  */
 
+import { wellFormed } from "./text.ts";
+
 const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
 /** `text` safe as SVG text or an attribute value: markup characters escaped, control characters dropped. */
 export function esc(text: string): string {
   // eslint-disable-next-line no-control-regex
-  const clean = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f￾￿]/g, "");
+  const clean = wellFormed(text).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f￾￿]/g, "");
   return clean.replace(/[&<>"']/g, (ch) => ENTITIES[ch] ?? "");
 }
 

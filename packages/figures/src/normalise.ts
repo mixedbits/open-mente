@@ -25,12 +25,20 @@ export type Normalised =
 export function normalise(input: unknown): Normalised {
   const report = new Report();
   report.writes = true;
-  const read = readSpec(input, report);
-  if (read === undefined || report.spec === undefined) return { ok: false, errors: report.errors, warnings: report.warnings };
-  return { ok: true, spec: report.spec, warnings: report.warnings };
+  try {
+    const read = readSpec(input, report);
+    if (read === undefined || report.spec === undefined) return { ok: false, errors: report.errors, warnings: report.warnings };
+    return { ok: true, spec: report.spec, warnings: report.warnings };
+  } catch {
+    return { ok: false, errors: ["spec: could not be read"], warnings: [] };
+  }
 }
 
 /** What is wrong with a spec as an instance of the schema: nothing when it is in the format's own form. */
 export function checkSpec(value: unknown): string[] {
-  return checkAgainst(FIGURE_SCHEMA, value);
+  try {
+    return checkAgainst(FIGURE_SCHEMA, value);
+  } catch {
+    return ["spec: could not be checked"];
+  }
 }

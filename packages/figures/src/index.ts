@@ -14,6 +14,7 @@ import { Stage } from "./solid/stage.ts";
 import type { Scene3 } from "./solid/types.ts";
 import { type FigureSpec, readSpec } from "./spec.ts";
 import { esc, hashId, isPlainId } from "./svg.ts";
+import { wellFormed } from "./text.ts";
 import { READABLE, type Theme, themeOf, TYPE } from "./theme.ts";
 
 /**
@@ -51,6 +52,11 @@ export interface RenderOptions {
   step?: number;
   /** For a figure with steps: draws every step as a lettered panel with its caption, for print or a still image. */
   stepsAsPanels?: boolean;
+  /**
+   * For paper: a figure that needs no filter to read well. Converters to PDF commonly drop filters, and with them
+   * every soft shadow; with `print` the engine draws none and gives what stood on a shadow an outline instead.
+   */
+  print?: boolean;
 }
 
 export type RenderResult =
@@ -140,27 +146,68 @@ function tooTallAdvice(spec: FigureSpec): string {
   return "simplify it";
 }
 
+/** The narrowest and the widest a figure is ever laid out for, whatever a host asks. */
+const LEAST_WIDTH = 160;
+const MOST_WIDTH = 4000;
+
 function widthOf(options: RenderOptions): number {
-  const given = options.maxWidth;
-  if (given === undefined || !Number.isFinite(given) || given <= 0) return DEFAULT_WIDTH;
-  return Math.round(given);
+  const given: unknown = options.maxWidth;
+  if (typeof given !== "number" || !Number.isFinite(given) || given <= 0) return DEFAULT_WIDTH;
+  return Math.max(LEAST_WIDTH, Math.min(MOST_WIDTH, Math.round(given)));
+}
+
+/** What a host passed beside the spec, when it is anything a host may pass: otherwise nothing. */
+function optionsOf(given: unknown): RenderOptions {
+  if (typeof given !== "object" || given === null || Array.isArray(given)) return {};
+  return given as RenderOptions;
+}
+
+/** The step a host asked for, as a whole number within the figure's steps; nothing when it asked for none. */
+function stepOf(options: RenderOptions, steps: number): number | undefined {
+  const given: unknown = options.step;
+  if (given === undefined || given === null) return undefined;
+  const number = typeof given === "number" || typeof given === "string" ? Number(given) : Number.NaN;
+  if (!Number.isFinite(number)) return 0;
+  return Math.max(0, Math.min(steps, Math.round(number)));
+}
+
+/**
+ * The text a figure's own id is made from: the spec and everything else that changes the drawing. The same spec
+ * drawn twice on one page, at two widths or at two steps, then never shares an id between the two drawings.
+ */
+function idSource(input: unknown, themeName: string, maxWidth: number, options: RenderOptions): string {
+  let source: string;
+  try {
+    source = typeof input === "string" ? input : JSON.stringify(input, (_key, value: unknown) => (typeof value === "bigint" ? String(value) : value));
+  } catch {
+    source = "";
+  }
+  const step = options.step === undefined ? "" : String(Number(options.step));
+  return `${source}|${themeName}|${maxWidth}|${step}|${options.stepsAsPanels === true ? "panels" : ""}|${options.print === true ? "print" : ""}`;
 }
 
 /**
  * Draws a figure of any kind from a spec (JSON text, or the value parsed from it) as an SVG string. Never throws on
  * a bad spec: it answers with the errors, worded for whoever wrote the spec to fix it.
  */
-export function renderFigure(input: unknown, options: RenderOptions = {}): RenderResult {
+export function renderFigure(input: unknown, given: RenderOptions = {}): RenderResult {
+  try {
+    return drawFigure(input, optionsOf(given));
+  } catch {
+    // Nothing a spec or a host can say should get here; if something does, the answer is still an answer.
+    return { ok: false, errors: ["spec: could not be drawn"], warnings: [] };
+  }
+}
+
+function drawFigure(input: unknown, options: RenderOptions): RenderResult {
   const report = new Report();
   const spec = readSpec(input, report);
   if (spec === undefined) return { ok: false, errors: report.errors, warnings: report.warnings };
   const themeName = options.theme === "dark" ? "dark" : "light";
-  let id = options.id;
-  if (id === undefined || !isPlainId(id)) {
-    const source = typeof input === "string" ? input : JSON.stringify(input);
-    id = hashId(source + themeName);
-  }
   const maxWidth = widthOf(options);
+  let id: unknown = options.id;
+  if (typeof id !== "string" || !isPlainId(id)) id = hashId(idSource(input, themeName, maxWidth, options));
+  if (typeof id !== "string") throw new Error("a figure has an id");
   const theme = themeOf(themeName);
   const plan = planMotion(spec, spec.motion, report);
   const setting: Setting = { spec, plan, stage: undefined, theme, id, maxWidth };
@@ -177,14 +224,14 @@ export function renderFigure(input: unknown, options: RenderOptions = {}): Rende
   }
   let svg: string;
   let moving: Moving;
-  if (options.step === undefined) {
+  const asked = stepOf(options, steps);
+  if (asked === undefined) {
     // The figure as it ends, with its timeline: a still to anything that only shows it, playable to `mount`.
     moving = drawMoving(setting, steps, report);
     svg = withTimeline(applyStates(moving.svg, stateAt(moving.timeline, steps - 1)), moving.timeline);
   } else {
-    const step = Math.max(0, Math.min(steps, Math.round(Number(options.step)) || 0));
-    moving = drawMoving(setting, step, report);
-    svg = applyStates(moving.svg, stateAt(moving.timeline, step - 1));
+    moving = drawMoving(setting, asked, report);
+    svg = applyStates(moving.svg, stateAt(moving.timeline, asked - 1));
   }
   const result = finished(spec, { ...moving, svg }, maxWidth, report);
   if (result.ok) result.timeline = moving.timeline;
@@ -277,8 +324,9 @@ const IN_SINGLE_QUOTES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">
 function withTimeline(svg: string, timeline: Timeline): string {
   // JSON is mostly double quotes: inside single quotes they can stay as they are, which halves the attribute.
   // JSON writes control characters as escapes, so beside these four only what XML has no place for is left to drop.
-  const data = JSON.stringify(timeline).replace(/[&<>'\u007f\ufffe\uffff]/g, (character) => IN_SINGLE_QUOTES[character] ?? "");
-  return svg.replace("<svg ", `<svg data-timeline='${data}' `);
+  const data = wellFormed(JSON.stringify(timeline)).replace(/[&<>'\u007f\ufffe\uffff]/g, (character) => IN_SINGLE_QUOTES[character] ?? "");
+  // Put in by a function: as text to put in, `$&` and its like in a caption would be read as patterns.
+  return svg.replace("<svg ", () => `<svg data-timeline='${data}' `);
 }
 
 /**

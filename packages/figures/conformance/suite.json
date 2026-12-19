@@ -5885,7 +5885,7 @@
   },
   {
    "id": "case/version-twice-later-last",
-   "about": "A key written twice is read as JSON reads it: the last one counts.",
+   "about": "A later version written anywhere in the text refuses the spec, whatever was written before it.",
    "case": "version-twice-later-last",
    "expect": {
     "must": {
@@ -5903,50 +5903,19 @@
   },
   {
    "id": "case/version-twice-1-last",
-   "about": "A key written twice is read as JSON reads it: the last one counts.",
+   "about": "A later version written anywhere in the text refuses the spec, whatever is written after it.",
    "case": "version-twice-1-last",
    "expect": {
     "must": {
-     "outcome": "drawn",
+     "outcome": "refused",
      "validAsWritten": true,
      "repairs": 0,
-     "mustFix": [],
-     "strictFormDrawsTheSame": true,
-     "probes": {
-      "read": {
-       "nodes.usual": 1
-      },
-      "labels": [
-       0,
-       0
-      ],
-      "dashed": 0,
-      "arrowheads": [
-       0,
-       0
-      ],
-      "where": {}
-     },
-     "normalised": {
-      "version": 1,
-      "type": "flow",
-      "nodes": [
-       {
-        "id": "a"
-       }
-      ]
-     }
+     "errors": [
+      "version"
+     ]
     },
     "engine": {
-     "warnings": [],
-     "advice": [],
-     "size": [
-      168,
-      100
-     ],
-     "texts": 1,
-     "elements": 16,
-     "normalise": "unchanged"
+     "warnings": []
     }
    }
   },

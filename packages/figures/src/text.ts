@@ -93,12 +93,34 @@ export function widest(lines: readonly string[], size: number, weight: Weight = 
 export function cleanText(raw: string, limit: number): string {
   // Most text is short, plain and already tidy.
   if (raw.length <= limit && PLAIN.test(raw)) return raw;
-  // eslint-disable-next-line no-control-regex
-  const visible = raw.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff\ufffe\uffff]/g, " ");
+  // Cut first: nothing past this could be kept, and what is cleaned is then never much longer than what is shown.
+  const near = raw.length > limit * CUT_AHEAD ? raw.slice(0, limit * CUT_AHEAD) : raw;
+  const visible = near.replace(UNSEEN, " ");
   const collapsed = visible.replace(/\s+/g, " ").trim();
   const chars = [...collapsed];
   if (chars.length <= limit) return collapsed;
   return chars.slice(0, limit - 1).join("").trimEnd() + "…";
+}
+
+/** How many times its limit a text is cut to before it is cleaned: room for what cleaning takes out. */
+const CUT_AHEAD = 8;
+
+/**
+ * Every character that is not seen as itself, by its Unicode class and not by a list: control and format
+ * characters (the ones that reorder or hide text among them), tags, fillers that take up no room or look like
+ * a space, line and paragraph separators, characters not assigned or for private use, and half a surrogate pair.
+ * U+2800, a braille pattern of no dots, is the one blank no class names.
+ */
+const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
+/** Half a surrogate pair, which is no character at all and makes text that cannot be encoded. */
+const HALF_PAIR = /\p{Cs}/gu;
+const ANY_SURROGATE = /[\ud800-\udfff]/;
+
+/** `text` without any half of a surrogate pair that has lost its other half. */
+export function wellFormed(text: string): string {
+  if (!ANY_SURROGATE.test(text)) return text;
+  return text.replace(HALF_PAIR, "");
 }
 
 /** Printable ASCII with single spaces inside and none at the ends: text that cleaning would leave as it is. */

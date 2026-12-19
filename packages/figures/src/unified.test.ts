@@ -302,7 +302,7 @@ describe("notes for a second look", () => {
     }).notes;
     expect(notes).toContain('label "Buried": nothing of its part shows: it is covered by later parts or an arrow; draw it later or move it');
     expect(notes).toContain('part "Mountain": reaches 48 units past the 0–100 width, so the whole drawing is framed wider and drawn smaller');
-    expect(notes).toContain('label "A name that is far too long t…": is too long for its column and was cut; shorten it');
+    expect(notes).toContain('label "A name that is far too long to fit in a…": is too long for its column and was cut; shorten it');
     expect(notes.join("\n")).toMatch(/flows\[0\]: its path is too short to show as an arrow, so it is drawn longer; make it at least \d+ units long/);
   });
 

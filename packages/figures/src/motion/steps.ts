@@ -2,7 +2,7 @@ import { type Bounds, BOUNDS, MATERIAL_ALIASES, MATERIALS, OBJECTS, VIEW_ALIASES
 import { LIMITS } from "../limits.ts";
 import { type Bag, isBag, listOf, numberOf, textOf } from "../read.ts";
 import { clamped, Entry, nameIn } from "../reading.ts";
-import type { Report } from "../report.ts";
+import { quoted, type Report } from "../report.ts";
 import type { Pt } from "../svg.ts";
 
 /**
@@ -144,7 +144,7 @@ function readMoves(step: Entry, reach: number, out: Report): MoveDraft[] {
   for (const [ref, entry] of readNamed(step, "move", out)) {
     const way = readWay(entry, reach);
     if (ref === "" || way === undefined) {
-      out.warn(`${where}.${ref}`, "must be [dx, dy] from where the part was drawn, or a path of them; ignored");
+      out.warn(`${where}.${quoted(ref)}`, "must be [dx, dy] from where the part was drawn, or a path of them; ignored");
       continue;
     }
     moves.push({ ref, way });
@@ -159,8 +159,8 @@ function readAmounts(step: Entry, key: string, bounds: Bounds, out: Report): { r
   const where = `${step.where}.${key}`;
   for (const [ref, entry] of readNamed(step, key, out)) {
     const amount = numberOf(entry);
-    if (ref === "" || amount === undefined) out.warn(`${where}.${ref}`, "must be a number; ignored");
-    else amounts.push({ ref, amount: clamped(amount, bounds, `${where}.${ref}`, out) });
+    if (ref === "" || amount === undefined) out.warn(`${where}.${quoted(ref)}`, "must be a number; ignored");
+    else amounts.push({ ref, amount: clamped(amount, bounds, `${where}.${quoted(ref)}`, out) });
   }
   putNamed(step, key, amounts.map(({ ref, amount }) => [ref, amount]), out);
   return amounts;
@@ -194,7 +194,7 @@ function readSet(step: Entry, out: Report): StepDraft["set"] {
   const set: StepDraft["set"] = [];
   for (const [ref, entry] of readNamed(step, "set", out)) {
     const material = nameIn(entry, MATERIALS, MATERIAL_ALIASES);
-    if (ref === "" || material === undefined) out.warn(`${step.where}.set.${ref}`, "must name a material; ignored");
+    if (ref === "" || material === undefined) out.warn(`${step.where}.set.${quoted(ref)}`, "must name a material; ignored");
     else set.push({ ref, material });
   }
   putNamed(step, "set", set.map(({ ref, material }) => [ref, material]), out);
