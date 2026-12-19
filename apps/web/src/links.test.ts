@@ -61,7 +61,7 @@ function page() {
   const asked: string[] = [];
   const view = { dispatchEvent: (e: CustomEvent<string>) => (e.type === CHECK_LINK && asked.push(e.detail), true) };
   const doc = { addEventListener: (type: string, fn: (e: unknown) => void) => listeners.set(type, fn), defaultView: view } as unknown as Document;
-  const press = (type: "click" | "auxclick", link: ReturnType<typeof anchor>, button = type === "click" ? 0 : 1) => {
+  const press = (type: "click" | "auxclick" | "contextmenu", link: ReturnType<typeof anchor>, button = type === "click" ? 0 : 1) => {
     const e = { target: { closest: () => link }, button, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, defaultPrevented: false, preventDefault: vi.fn(), stopPropagation: vi.fn() };
     listeners.get(type)!(e);
     return e;
@@ -93,5 +93,13 @@ describe("the listener on the page", () => {
     // A made-up mark isn't the app's: the attribute must be there.
     press("click", anchor({ href: web, target: "_blank", "data-app": "" }));
     expect(asked).toHaveLength(3);
+  });
+
+  it("gives a link that isn't the app's no right-click menu (its Open Link in New Window would skip the question), and leaves the app's own", () => {
+    const { doc, asked, press } = page();
+    openLinksOutside(doc);
+    expect(press("contextmenu", anchor({ href: web, target: "_blank" }), 2).preventDefault).toHaveBeenCalled();
+    expect(press("contextmenu", anchor({ href: "https://console.example/keys", target: "_blank", [APP_LINK]: "" }), 2).preventDefault).not.toHaveBeenCalled();
+    expect(asked).toEqual([]);
   });
 });

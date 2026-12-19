@@ -145,7 +145,7 @@ export function givesAway(text: string, work: Work): boolean {
   return title.length >= 4 && t.includes(title);
 }
 
-/** The artists named in museum records, each once: besides the concept's title, the only words ever searched for. */
+/** The artists named in museum records, each once: besides the concept's title, the only words practice searches for. */
 export function artistsOf(works: Artwork[]): string[] {
   const named = works.map((w) => w.artist?.trim() ?? "").filter((a) => a && !ANONYMOUS.test(a));
   return [...new Set(named)].slice(0, MAX_ARTIST_CHOICES);
@@ -179,9 +179,9 @@ async function chooseArtists(ctx: PackContext, concept: { title: string; mastery
 }
 
 /**
- * The works to write about. What is searched is chosen by code, never written by a model (PI7): the concept's title,
- * then the artists the museums returned for it that the model picks by number. A model can't put a word of its own,
- * or of the learner's, into a search.
+ * The works to write about. What is searched is chosen by code (PI7): the concept's title, then the artists the museums
+ * returned for it that the model picks by number. The concept's title was written by the planner, but it is the name
+ * the learner sees for the concept; nothing this call's model writes is ever searched.
  */
 async function gather(ctx: PackContext, concept: { title: string; masteryCriteria: string }) {
   if (!ctx.art) return null;

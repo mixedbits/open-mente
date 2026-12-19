@@ -6,7 +6,17 @@ import { appLink } from "./links.ts";
  * model-written URL is often made up), so the search is built here from the title, never by a model.
  */
 export function searchUrl(title: string): string {
-  return `https://duckduckgo.com/?q=${encodeURIComponent(title)}`;
+  return `https://duckduckgo.com/?q=${encodeURIComponent(plainSearch(title))}`;
+}
+
+/**
+ * A title as words to search for, and nothing the search engine acts on: a model can write the title, and DuckDuckGo
+ * goes straight to the first result for a search that starts with "\" and to another site for a "!bang" word (written
+ * "bang!" too). A word that ends in "!" ("Oklahoma!") is left out with them.
+ */
+export function plainSearch(title: string): string {
+  const words = title.split(/\s+/).filter((w) => w && !w.startsWith("!") && !w.endsWith("!"));
+  return words.join(" ").replace(/^[\s\\]+/, "");
 }
 
 /** `search`: offer "find it" when there's no link (tutor suggestions; not titles the learner typed). */

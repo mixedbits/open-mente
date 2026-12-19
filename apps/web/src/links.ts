@@ -11,7 +11,7 @@
  * Only a link the app built itself, marked with `appLink`, opens at once (PI7, D156). Any other link (one in text a model
  * wrote, which a page or a document can have told it to write, with the learner's words in its address) opens only
  * after the learner has seen where it goes and said yes (`LinkCheck`), whichever way it is opened: a click, Enter, a
- * middle click or a click with a key held.
+ * middle click or a click with a key held; and it has no right-click menu, whose "Open Link in New Window" would skip the question.
  */
 
 /** The attribute that marks a link the app built itself. Set only by the app's own components, never on a model's text. */
@@ -108,4 +108,14 @@ export function openLinksOutside(doc: Document = document): void {
   doc.addEventListener("click", (e) => onPress(e, false), true);
   // A middle click opens a link in a new tab without a click event.
   doc.addEventListener("auxclick", (e) => onPress(e, true), true);
+  // The system's menu on a link offers to open it in a new window, which the desktop app hands to the browser unasked:
+  // on a link that isn't the app's, there is no menu.
+  doc.addEventListener(
+    "contextmenu",
+    (e) => {
+      const a = linkPressed(e);
+      if (a && !a.hasAttribute(APP_LINK)) e.preventDefault();
+    },
+    true,
+  );
 }
