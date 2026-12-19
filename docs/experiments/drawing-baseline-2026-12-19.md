@@ -1,5 +1,9 @@
 # Drawing baseline, 2026-12-19
 
+> The drawing track this baseline was written for (DW1–DW9, D160) was replaced the same day by the figures engine
+> track (FE1–FE9, D161). The numbers and pictures here stand: FE7 judges against them, and
+> [`figures-live-2026-12-19.md`](figures-live-2026-12-19.md) is the new engine's first run of the same prompts.
+
 The numbers the drawing track ([`PLAN.md`](../../PLAN.md), rows DW1–DW9; [`DESIGN.md`](../DESIGN.md), D160) starts
 from. The question: asked for a picture of almost anything in a lesson, how good is what the tutor draws today, and
 what does it cost?
