@@ -1,0 +1,80 @@
+{
+  "type": "flow",
+  "title": "How a transformer processes a sentence",
+  "direction": "down",
+  "nodes": [
+    {
+      "id": "in",
+      "label": "Sentence: \"The cat sat on the\"",
+      "kind": "io"
+    },
+    {
+      "id": "tok",
+      "label": "Tokenize into IDs"
+    },
+    {
+      "id": "emb",
+      "label": "Embed + add position"
+    },
+    {
+      "id": "att",
+      "label": "Self-attention: tokens look at each other",
+      "group": "blk"
+    },
+    {
+      "id": "ff",
+      "label": "Feed-forward: refine each token",
+      "group": "blk"
+    },
+    {
+      "id": "out",
+      "label": "Output layer: score every word"
+    },
+    {
+      "id": "res",
+      "label": "Prediction: \"mat\"",
+      "kind": "io"
+    }
+  ],
+  "groups": [
+    {
+      "id": "blk",
+      "label": "Repeated block"
+    }
+  ],
+  "edges": [
+    {
+      "from": "in",
+      "to": "tok"
+    },
+    {
+      "from": "tok",
+      "to": "emb",
+      "label": "token IDs"
+    },
+    {
+      "from": "emb",
+      "to": "att",
+      "label": "vectors"
+    },
+    {
+      "from": "att",
+      "to": "ff"
+    },
+    {
+      "from": "ff",
+      "to": "att",
+      "label": "next block",
+      "style": "async"
+    },
+    {
+      "from": "ff",
+      "to": "out"
+    },
+    {
+      "from": "out",
+      "to": "res",
+      "label": "probabilities"
+    }
+  ]
+}

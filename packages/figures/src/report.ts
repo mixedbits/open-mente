@@ -8,12 +8,17 @@ import { LIMITS } from "./limits.ts";
  * - A warning is something in the spec that was ignored, left out or replaced; the figure is drawn all the same.
  * - A note is about the picture as it came out: what a second look would catch and a revised spec could fix.
  *
+ * Notes and warnings come in two classes. `mustFix` holds what makes the picture wrong to show as it is: something
+ * the spec asked for is not there, is cut or is hidden, or the text is too small to read. `advice` holds the rest:
+ * what could be better in a picture that can be shown. Only the first is worth another round with the writer.
+ *
  * Each list is capped, so a spec that is wrong a thousand times says so a few dozen times.
  */
 export class Report {
   readonly errors: string[] = [];
   readonly warnings: string[] = [];
-  readonly notes: string[] = [];
+  readonly mustFix: string[] = [];
+  readonly advice: string[] = [];
 
   error(where: string, message: string): void {
     if (this.errors.length < LIMITS.errors) this.errors.push(`${where}: ${message}`);
@@ -23,8 +28,29 @@ export class Report {
     if (this.warnings.length < LIMITS.warnings) this.warnings.push(`${where}: ${message}`);
   }
 
+  /** A warning for something the spec asked for that is not in the picture: it also needs fixing. */
+  leftOut(where: string, message: string): void {
+    this.warn(where, message);
+    this.must(where, message);
+  }
+
+  /** A note that the picture should not be shown as it is. */
+  must(where: string, message: string): void {
+    if (this.noteCount < LIMITS.notes) this.mustFix.push(`${where}: ${message}`);
+  }
+
+  /** A note of advice: the picture can be shown, and could be better. */
   note(where: string, message: string): void {
-    if (this.notes.length < LIMITS.notes) this.notes.push(`${where}: ${message}`);
+    if (this.noteCount < LIMITS.notes) this.advice.push(`${where}: ${message}`);
+  }
+
+  private get noteCount(): number {
+    return this.mustFix.length + this.advice.length;
+  }
+
+  /** Every warning and note once, warnings first: all a revised spec could fix. */
+  get notes(): string[] {
+    return [...new Set([...this.warnings, ...this.mustFix, ...this.advice])];
   }
 
   get failed(): boolean {

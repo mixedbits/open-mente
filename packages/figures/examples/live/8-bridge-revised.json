@@ -1,0 +1,356 @@
+{
+  "type": "figure",
+  "title": "A suspension bridge and its forces",
+  "caption": "The load hangs from the cable, the cable pulls on towers and anchorages, and those push into the ground.",
+  "parts": [
+    {
+      "rect": [
+        0,
+        0,
+        100,
+        100
+      ],
+      "material": "air"
+    },
+    {
+      "rect": [
+        0,
+        74,
+        100,
+        26
+      ],
+      "material": "water",
+      "label": "River"
+    },
+    {
+      "poly": [
+        [
+          0,
+          58
+        ],
+        [
+          14,
+          58
+        ],
+        [
+          20,
+          100
+        ],
+        [
+          0,
+          100
+        ]
+      ],
+      "material": "soil",
+      "cut": true
+    },
+    {
+      "poly": [
+        [
+          86,
+          58
+        ],
+        [
+          100,
+          58
+        ],
+        [
+          100,
+          100
+        ],
+        [
+          80,
+          100
+        ]
+      ],
+      "material": "soil",
+      "cut": true
+    },
+    {
+      "rect": [
+        25.5,
+        58,
+        5,
+        42
+      ],
+      "material": "rock"
+    },
+    {
+      "rect": [
+        69.5,
+        58,
+        5,
+        42
+      ],
+      "material": "rock"
+    },
+    {
+      "rect": [
+        26.5,
+        18,
+        3,
+        42
+      ],
+      "material": "steel",
+      "label": "Tower",
+      "note": "pushed down: compression"
+    },
+    {
+      "rect": [
+        70.5,
+        18,
+        3,
+        42
+      ],
+      "material": "steel"
+    },
+    {
+      "capsule": [
+        12,
+        45,
+        12,
+        58
+      ],
+      "width": 0.5,
+      "material": "metal"
+    },
+    {
+      "capsule": [
+        20,
+        32,
+        20,
+        58
+      ],
+      "width": 0.5,
+      "material": "metal"
+    },
+    {
+      "capsule": [
+        34,
+        35,
+        34,
+        58
+      ],
+      "width": 0.5,
+      "material": "metal"
+    },
+    {
+      "capsule": [
+        42,
+        47.8,
+        42,
+        58
+      ],
+      "width": 0.5,
+      "material": "metal",
+      "label": "Hanger",
+      "note": "pulled: tension"
+    },
+    {
+      "capsule": [
+        50,
+        52,
+        50,
+        58
+      ],
+      "width": 0.5,
+      "material": "metal"
+    },
+    {
+      "capsule": [
+        58,
+        47.8,
+        58,
+        58
+      ],
+      "width": 0.5,
+      "material": "metal"
+    },
+    {
+      "capsule": [
+        66,
+        35,
+        66,
+        58
+      ],
+      "width": 0.5,
+      "material": "metal"
+    },
+    {
+      "capsule": [
+        80,
+        32,
+        80,
+        58
+      ],
+      "width": 0.5,
+      "material": "metal"
+    },
+    {
+      "capsule": [
+        88,
+        45,
+        88,
+        58
+      ],
+      "width": 0.5,
+      "material": "metal"
+    },
+    {
+      "tube": [
+        [
+          4,
+          55
+        ],
+        [
+          12,
+          45
+        ],
+        [
+          20,
+          32
+        ],
+        [
+          28,
+          19
+        ],
+        [
+          34,
+          35
+        ],
+        [
+          42,
+          47.8
+        ],
+        [
+          50,
+          52
+        ],
+        [
+          58,
+          47.8
+        ],
+        [
+          66,
+          35
+        ],
+        [
+          72,
+          19
+        ],
+        [
+          80,
+          32
+        ],
+        [
+          88,
+          45
+        ],
+        [
+          96,
+          55
+        ]
+      ],
+      "width": 1,
+      "material": "steel",
+      "label": "Main cable",
+      "note": "pulled: tension"
+    },
+    {
+      "rect": [
+        8,
+        58,
+        84,
+        2.5
+      ],
+      "material": "dark",
+      "label": "Deck"
+    },
+    {
+      "rect": [
+        0,
+        50,
+        8,
+        9
+      ],
+      "material": "rock",
+      "label": "Anchorage",
+      "note": "heavy block holds the cable ends"
+    },
+    {
+      "rect": [
+        92,
+        50,
+        8,
+        9
+      ],
+      "material": "rock"
+    }
+  ],
+  "flows": [
+    {
+      "path": [
+        [
+          50,
+          61
+        ],
+        [
+          50,
+          80
+        ]
+      ],
+      "color": "red",
+      "label": "Weight of deck + traffic"
+    },
+    {
+      "path": [
+        [
+          54,
+          50
+        ],
+        [
+          63,
+          43
+        ],
+        [
+          70,
+          22
+        ]
+      ],
+      "color": "blue",
+      "label": "Cable tension"
+    },
+    {
+      "path": [
+        [
+          24,
+          24
+        ],
+        [
+          15,
+          38
+        ],
+        [
+          6,
+          50
+        ]
+      ],
+      "color": "blue",
+      "label": "Pull on anchorage"
+    },
+    {
+      "path": [
+        [
+          28,
+          23
+        ],
+        [
+          28,
+          56
+        ]
+      ],
+      "color": "orange",
+      "label": "Tower compression"
+    }
+  ]
+}

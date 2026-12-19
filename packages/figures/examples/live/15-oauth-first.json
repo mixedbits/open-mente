@@ -1,0 +1,98 @@
+{
+  "type": "sequence",
+  "title": "OAuth 2.0 authorization-code login",
+  "subtitle": "Front channel via the browser, back channel server to server",
+  "participants": [
+    {
+      "id": "u",
+      "label": "User's browser",
+      "kind": "user"
+    },
+    {
+      "id": "app",
+      "label": "Client app (server)"
+    },
+    {
+      "id": "as",
+      "label": "Authorization server"
+    },
+    {
+      "id": "api",
+      "label": "Resource server (API)"
+    }
+  ],
+  "messages": [
+    {
+      "from": "u",
+      "to": "app",
+      "label": "Click \"Log in with X\""
+    },
+    {
+      "from": "app",
+      "to": "u",
+      "label": "302 to /authorize?client_id, redirect_uri, scope, state",
+      "kind": "reply"
+    },
+    {
+      "from": "u",
+      "to": "as",
+      "label": "GET /authorize ..."
+    },
+    {
+      "from": "as",
+      "to": "u",
+      "label": "Login and consent page",
+      "kind": "reply"
+    },
+    {
+      "from": "u",
+      "to": "as",
+      "label": "Password + \"Allow\""
+    },
+    {
+      "from": "as",
+      "to": "u",
+      "label": "302 to redirect_uri?code=abc&state",
+      "kind": "reply"
+    },
+    {
+      "from": "u",
+      "to": "app",
+      "label": "GET /callback?code=abc&state"
+    },
+    {
+      "note": "Checks state matches (blocks CSRF)",
+      "over": [
+        "app"
+      ]
+    },
+    {
+      "from": "app",
+      "to": "as",
+      "label": "POST /token: code + client secret"
+    },
+    {
+      "from": "as",
+      "to": "app",
+      "label": "Access token (+ ID token, refresh token)",
+      "kind": "reply"
+    },
+    {
+      "from": "app",
+      "to": "api",
+      "label": "GET /me, Authorization: Bearer token"
+    },
+    {
+      "from": "api",
+      "to": "app",
+      "label": "Profile data",
+      "kind": "reply"
+    },
+    {
+      "from": "app",
+      "to": "u",
+      "label": "Logged in: session cookie",
+      "kind": "reply"
+    }
+  ]
+}

@@ -2,6 +2,7 @@ import { readIllustration } from "./figure/validate.ts";
 import type { Figure } from "./figure/types.ts";
 import { LIMITS } from "./limits.ts";
 import { type Bag, firstText, isBag, listOf, numberOf, textOf, titlesOf, wordOf } from "./read.ts";
+import { readJson } from "./repair.ts";
 import { quoted, Report } from "./report.ts";
 import type { HueName } from "./theme.ts";
 
@@ -181,13 +182,13 @@ function readGroups(bag: Bag, out: Report): { groups: GraphGroup[]; members: Map
     const entry = raw[k];
     const where = `groups[${k}]`;
     if (!isBag(entry)) {
-      out.warn(where, "is not an object; left out");
+      out.leftOut(where, "is not an object; left out");
       continue;
     }
     checkKeys(entry, "group", where, out);
     const id = textOf(entry["id"], LIMITS.label);
     if (id === "" || index.has(id)) {
-      out.warn(where, "has no id of its own; left out");
+      out.leftOut(where, "has no id of its own; left out");
       continue;
     }
     index.set(id, groups.length);
@@ -262,17 +263,17 @@ function readGraph(type: GraphType, bag: Bag, out: Report): GraphSpec | undefine
       continue;
     }
     if (!isBag(entry)) {
-      out.warn(where, "is not an object; left out");
+      out.leftOut(where, "is not an object; left out");
       continue;
     }
     checkKeys(entry, "node", where, out);
     const id = textOf(entry["id"], LIMITS.label) || firstText(entry, ["label", "name"], LIMITS.label);
     if (id === "") {
-      out.warn(where, "has no id and no label; left out");
+      out.leftOut(where, "has no id and no label; left out");
       continue;
     }
     if (nodeIndex.has(id) || groupIndex.has(id)) {
-      out.warn(where, `the id "${quoted(id)}" is already used; left out`);
+      out.leftOut(where, `the id "${quoted(id)}" is already used; left out`);
       continue;
     }
     const groupName = textOf(entry["group"], LIMITS.label);
@@ -308,14 +309,14 @@ function readGraph(type: GraphType, bag: Bag, out: Report): GraphSpec | undefine
     const entry = rawEdges[k];
     const where = `edges[${k}]`;
     if (!isBag(entry)) {
-      out.warn(where, "is not an object; left out");
+      out.leftOut(where, "is not an object; left out");
       continue;
     }
     checkKeys(entry, "edge", where, out);
     const fromName = firstText(entry, ["from", "source"], LIMITS.label);
     const toName = firstText(entry, ["to", "target"], LIMITS.label);
     if (fromName === "" || toName === "") {
-      out.warn(where, 'needs both "from" and "to"; left out');
+      out.leftOut(where, 'needs both "from" and "to"; left out');
       continue;
     }
     const from = endOf(fromName, "from", where);
@@ -369,13 +370,13 @@ function readSequence(bag: Bag, out: Report): SequenceSpec | undefined {
       continue;
     }
     if (!isBag(entry)) {
-      out.warn(where, "is not an object; left out");
+      out.leftOut(where, "is not an object; left out");
       continue;
     }
     checkKeys(entry, "participant", where, out);
     const id = textOf(entry["id"], LIMITS.label) || firstText(entry, ["label", "name"], LIMITS.label);
     if (id === "" || index.has(id)) {
-      out.warn(where, "has no id of its own; left out");
+      out.leftOut(where, "has no id of its own; left out");
       continue;
     }
     add(id, firstText(entry, ["label", "name"], LIMITS.label) || id, wordOf(entry["kind"] ?? entry["type"]));
@@ -392,7 +393,7 @@ function readSequence(bag: Bag, out: Report): SequenceSpec | undefined {
     const entry = rawSteps[k];
     const where = `messages[${k}]`;
     if (!isBag(entry)) {
-      out.warn(where, "is not an object; left out");
+      out.leftOut(where, "is not an object; left out");
       continue;
     }
     checkKeys(entry, "message", where, out);
@@ -410,7 +411,7 @@ function readSequence(bag: Bag, out: Report): SequenceSpec | undefined {
     const from = find(firstText(entry, ["from", "source"], LIMITS.label), `${where}.from`);
     const to = find(firstText(entry, ["to", "target"], LIMITS.label), `${where}.to`);
     if (from === undefined || to === undefined) {
-      out.warn(where, 'needs both "from" and "to"; left out');
+      out.leftOut(where, 'needs both "from" and "to"; left out');
       continue;
     }
     const word = wordOf(entry["kind"] ?? entry["type"] ?? entry["style"]);
@@ -435,7 +436,7 @@ function readSeries(bag: Bag, out: Report): ChartSeries[] {
     const entry = raw[k];
     const where = `series[${k}]`;
     if (!isBag(entry)) {
-      out.warn(where, "is not an object; left out");
+      out.leftOut(where, "is not an object; left out");
       continue;
     }
     checkKeys(entry, "series", where, out);
@@ -468,7 +469,7 @@ function readSeries(bag: Bag, out: Report): ChartSeries[] {
     }
     series.push({ name, values, points });
   }
-  if (dropped > 0) out.warn("series", `${dropped} value(s) are not finite numbers; left out`);
+  if (dropped > 0) out.leftOut("series", `${dropped} value(s) are not finite numbers; left out`);
   return series;
 }
 
@@ -518,7 +519,7 @@ function readChart(type: ChartType, bag: Bag, out: Report): ChartSpec | undefine
       checkKeys(entry, "slice", `slices[${k}]`, out);
       const value = numberOf(entry["value"]);
       if (value === undefined || value <= 0) {
-        out.warn(`slices[${k}].value`, "must be a number above 0; slice left out");
+        out.leftOut(`slices[${k}].value`, "must be a number above 0; slice left out");
         continue;
       }
       spec.slices.push({ label: firstText(entry, ["label", "name"], LIMITS.label), value });
@@ -560,7 +561,7 @@ function readChart(type: ChartType, bag: Bag, out: Report): ChartSpec | undefine
       expr = expr.trim();
       if (expr === "") continue;
       if (expr.length > LIMITS.expression) {
-        out.warn(`functions[${k}].expr`, `is longer than ${LIMITS.expression} characters; left out`);
+        out.leftOut(`functions[${k}].expr`, `is longer than ${LIMITS.expression} characters; left out`);
         continue;
       }
       spec.functions.push({ label: label || expr, expr });
@@ -603,12 +604,13 @@ export function readSpec(input: unknown, out: Report): FigureSpec | undefined {
       out.error("spec", `is ${input.length} characters; the limit is ${LIMITS.input}`);
       return undefined;
     }
-    try {
-      value = JSON.parse(input);
-    } catch {
-      out.error("spec", "is not valid JSON");
+    const read = readJson(input);
+    if (!read.ok) {
+      out.error("spec", read.message);
       return undefined;
     }
+    for (const repair of read.repairs) out.warn("spec", `repaired: ${repair}`);
+    value = read.value;
   }
   if (!isBag(value)) {
     out.error("spec", 'must be a JSON object with a "type"');

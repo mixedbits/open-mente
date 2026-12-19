@@ -1,0 +1,24 @@
+{
+  "type": "bar",
+  "title": "Boiling points at 1 atm",
+  "x": [
+    "Acetone",
+    "Ethanol",
+    "Water",
+    "Mercury"
+  ],
+  "yLabel": "Boiling point (°C)",
+  "xLabel": "Substance",
+  "series": [
+    {
+      "name": "Boiling point (°C)",
+      "values": [
+        56,
+        78,
+        100,
+        357
+      ]
+    }
+  ],
+  "caption": "Stronger attraction between particles means more energy is needed to boil."
+}

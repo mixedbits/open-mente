@@ -39,7 +39,7 @@ describe("one entry point", () => {
     for (const { name, text } of examples) {
       for (const theme of ["light", "dark"] as const) {
         const result = drawn(text, { theme });
-        expect(Object.keys(result).sort(), name).toEqual(["height", "notes", "ok", "svg", "warnings", "width"]);
+        expect(Object.keys(result).sort(), name).toEqual(["advice", "height", "mustFix", "notes", "ok", "svg", "warnings", "width"]);
         expect(result.warnings, name).toEqual([]);
         expect(result.svg.startsWith("<svg"), name).toBe(true);
         expect(result.svg.endsWith("</svg>"), name).toBe(true);
@@ -200,7 +200,7 @@ describe("lenient reading, the same for every kind", () => {
 
   it("refuses only what cannot be drawn at all, in the same words for every kind", () => {
     const refused: [unknown, string][] = [
-      ["{", "spec: is not valid JSON"],
+      ["{", "spec: is not valid JSON at line 1 column 2: expected a \"key\" in double quotes after «{» but the text ends"],
       [[], 'spec: must be a JSON object with a "type"'],
       [{ type: "flow", nodes: Array.from({ length: LIMITS.nodes + 1 }, (_, k) => `n${k}`) }, `nodes: has ${LIMITS.nodes + 1} entries; the limit is ${LIMITS.nodes}`],
       [{ type: "sequence", participants: Array.from({ length: 13 }, (_, k) => `p${k}`) }, "participants: has 13 entries; the limit is 12"],

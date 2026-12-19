@@ -1,0 +1,197 @@
+{
+  "type": "figure",
+  "title": "A neuron",
+  "subtitle": "Signals flow from dendrites to axon terminals",
+  "parts": [
+    {
+      "tree": [
+        14,
+        44
+      ],
+      "angle": 140,
+      "length": 9,
+      "depth": 3,
+      "spread": 35,
+      "width": 1.6,
+      "material": "tissue",
+      "label": "Dendrites",
+      "note": "receive signals"
+    },
+    {
+      "tree": [
+        14,
+        56
+      ],
+      "angle": 220,
+      "length": 9,
+      "depth": 3,
+      "spread": 35,
+      "width": 1.6,
+      "material": "tissue"
+    },
+    {
+      "tree": [
+        20,
+        41
+      ],
+      "angle": 95,
+      "length": 8,
+      "depth": 3,
+      "spread": 35,
+      "width": 1.4,
+      "material": "tissue"
+    },
+    {
+      "tree": [
+        20,
+        59
+      ],
+      "angle": 265,
+      "length": 8,
+      "depth": 3,
+      "spread": 35,
+      "width": 1.4,
+      "material": "tissue"
+    },
+    {
+      "id": "soma",
+      "ellipse": [
+        20,
+        50,
+        9,
+        8
+      ],
+      "material": "tissue",
+      "label": "Cell body (soma)",
+      "note": "adds up inputs"
+    },
+    {
+      "ellipse": [
+        19,
+        50,
+        3.5
+      ],
+      "material": "purple",
+      "label": "Nucleus",
+      "in": "soma"
+    },
+    {
+      "tube": [
+        [
+          27,
+          50
+        ],
+        [
+          31,
+          50
+        ]
+      ],
+      "width": [
+        5,
+        1.5
+      ],
+      "material": "tissue",
+      "label": "Axon hillock",
+      "note": "spike starts here"
+    },
+    {
+      "tube": [
+        [
+          31,
+          50
+        ],
+        [
+          80,
+          50
+        ]
+      ],
+      "width": 1.5,
+      "material": "tissue"
+    },
+    {
+      "capsule": [
+        -2,
+        0,
+        2,
+        0
+      ],
+      "width": 3.5,
+      "material": "fat",
+      "repeat": {
+        "along": [
+          [
+            36,
+            50
+          ],
+          [
+            74,
+            50
+          ]
+        ],
+        "count": 5
+      },
+      "label": "Myelin sheath",
+      "note": "insulates, speeds signal"
+    },
+    {
+      "ellipse": [
+        40.75,
+        50,
+        0.9
+      ],
+      "material": "membrane",
+      "label": "Node of Ranvier",
+      "note": "signal jumps gap to gap"
+    },
+    {
+      "tube": [
+        [
+          76,
+          50
+        ],
+        [
+          80,
+          50
+        ]
+      ],
+      "width": 1.5,
+      "material": "tissue",
+      "label": "Axon",
+      "note": "carries the spike"
+    },
+    {
+      "tree": [
+        80,
+        50
+      ],
+      "angle": 0,
+      "length": 7,
+      "depth": 3,
+      "spread": 40,
+      "width": 1.2,
+      "material": "tissue",
+      "label": "Axon terminals",
+      "note": "talk to next cell"
+    }
+  ],
+  "flows": [
+    {
+      "path": [
+        [
+          30,
+          38
+        ],
+        [
+          55,
+          37
+        ],
+        [
+          80,
+          38
+        ]
+      ],
+      "color": "orange",
+      "label": "Signal direction"
+    }
+  ]
+}

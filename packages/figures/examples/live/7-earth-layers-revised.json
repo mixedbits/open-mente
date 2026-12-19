@@ -1,0 +1,111 @@
+{
+  "type": "figure",
+  "title": "Layers of the Earth",
+  "subtitle": "A cross-section from the surface to the centre",
+  "caption": "Radius about 6,370 km. The crust is exaggerated; really it is thinner than an apple's skin by comparison.",
+  "parts": [
+    {
+      "id": "crust",
+      "ellipse": [
+        50,
+        50,
+        45
+      ],
+      "material": "rock",
+      "cut": true,
+      "label": "Crust",
+      "note": "solid rock, 5–70 km thick"
+    },
+    {
+      "id": "upper",
+      "ellipse": [
+        50,
+        50,
+        43.5
+      ],
+      "material": "lava",
+      "cut": true,
+      "label": "Upper mantle",
+      "note": "hot rock that flows very slowly"
+    },
+    {
+      "id": "lower",
+      "ellipse": [
+        50,
+        50,
+        40
+      ],
+      "material": "magma",
+      "cut": true,
+      "label": "Lower mantle",
+      "note": "solid, under huge pressure, to 2,900 km"
+    },
+    {
+      "id": "outer",
+      "ellipse": [
+        50,
+        50,
+        24.6
+      ],
+      "material": "orange",
+      "cut": true,
+      "label": "Outer core",
+      "note": "liquid iron and nickel"
+    },
+    {
+      "id": "inner",
+      "ellipse": [
+        50,
+        50,
+        8.6
+      ],
+      "material": "yellow",
+      "cut": true,
+      "label": "Inner core",
+      "note": "solid iron, about 5,400 °C"
+    }
+  ],
+  "flows": [
+    {
+      "path": [
+        [
+          34,
+          78
+        ],
+        [
+          50,
+          82.5
+        ],
+        [
+          66,
+          78
+        ]
+      ],
+      "color": [
+        "red",
+        "blue"
+      ],
+      "label": "Mantle convection",
+      "note": "slowly drives the tectonic plates"
+    },
+    {
+      "path": [
+        [
+          50,
+          34
+        ],
+        [
+          61,
+          37
+        ],
+        [
+          66,
+          48
+        ]
+      ],
+      "color": "yellow",
+      "label": "Swirling liquid iron",
+      "note": "makes Earth's magnetic field"
+    }
+  ]
+}

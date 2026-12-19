@@ -1,0 +1,243 @@
+{
+  "type": "figure",
+  "title": "The Silk Road's main route (c. 100 BCE – 1400 CE)",
+  "subtitle": "Simplified sketch, not to scale",
+  "parts": [
+    {
+      "rect": [
+        0,
+        0,
+        100,
+        75
+      ],
+      "material": "soil"
+    },
+    {
+      "blob": [
+        [
+          0,
+          38
+        ],
+        [
+          7,
+          37
+        ],
+        [
+          10,
+          42
+        ],
+        [
+          8,
+          52
+        ],
+        [
+          3,
+          58
+        ],
+        [
+          0,
+          60
+        ]
+      ],
+      "material": "water",
+      "label": "Mediterranean Sea"
+    },
+    {
+      "ellipse": [
+        16,
+        26,
+        7,
+        4
+      ],
+      "material": "water"
+    },
+    {
+      "ellipse": [
+        33,
+        27,
+        3,
+        7
+      ],
+      "material": "water",
+      "label": "Caspian Sea"
+    },
+    {
+      "ellipse": [
+        74,
+        42,
+        9,
+        5
+      ],
+      "material": "sand",
+      "label": "Taklamakan Desert",
+      "note": "routes skirt its edges"
+    },
+    {
+      "band": [
+        [
+          [
+            52,
+            57
+          ],
+          [
+            70,
+            53
+          ],
+          [
+            92,
+            57
+          ]
+        ],
+        [
+          [
+            52,
+            68
+          ],
+          [
+            92,
+            68
+          ]
+        ]
+      ],
+      "material": "rock",
+      "label": "Himalaya and Tibetan Plateau"
+    },
+    {
+      "ellipse": [
+        60,
+        46,
+        3,
+        4
+      ],
+      "material": "rock",
+      "label": "Pamir Mountains"
+    },
+    {
+      "ellipse": [
+        97,
+        50,
+        1.3
+      ],
+      "material": "red",
+      "label": "Chang'an (Xi'an)",
+      "note": "eastern start"
+    },
+    {
+      "ellipse": [
+        86,
+        38,
+        1.3
+      ],
+      "material": "red",
+      "label": "Dunhuang"
+    },
+    {
+      "ellipse": [
+        62,
+        40,
+        1.3
+      ],
+      "material": "red",
+      "label": "Kashgar"
+    },
+    {
+      "ellipse": [
+        50,
+        35,
+        1.3
+      ],
+      "material": "red",
+      "label": "Samarkand"
+    },
+    {
+      "ellipse": [
+        40,
+        40,
+        1.3
+      ],
+      "material": "red",
+      "label": "Merv"
+    },
+    {
+      "ellipse": [
+        22,
+        50,
+        1.3
+      ],
+      "material": "red",
+      "label": "Baghdad"
+    },
+    {
+      "ellipse": [
+        10,
+        45,
+        1.3
+      ],
+      "material": "red",
+      "label": "Antioch",
+      "note": "to Rome by sea"
+    }
+  ],
+  "flows": [
+    {
+      "path": [
+        [
+          97,
+          50
+        ],
+        [
+          86,
+          38
+        ],
+        [
+          75,
+          34
+        ],
+        [
+          62,
+          40
+        ],
+        [
+          50,
+          35
+        ],
+        [
+          40,
+          40
+        ],
+        [
+          22,
+          50
+        ],
+        [
+          10,
+          45
+        ]
+      ],
+      "color": "orange",
+      "label": "Northern route"
+    },
+    {
+      "path": [
+        [
+          86,
+          38
+        ],
+        [
+          78,
+          49
+        ],
+        [
+          68,
+          48
+        ],
+        [
+          62,
+          40
+        ]
+      ],
+      "color": "yellow",
+      "label": "Southern route"
+    }
+  ]
+}

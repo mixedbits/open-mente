@@ -537,8 +537,8 @@ function labelName(name: string): string {
 }
 
 function noteCutText(name: string, note: string | undefined, nameLines: readonly string[], noteLines: readonly string[], report: Report): void {
-  if (wasCut(nameLines, name)) report.note(labelName(name), "is too long for its column and was cut; shorten it");
-  if (wasCut(noteLines, note)) report.note(labelName(name), "its note was cut after four lines; shorten it");
+  if (wasCut(nameLines, name)) report.must(labelName(name), "is too long for its column and was cut; shorten it");
+  if (wasCut(noteLines, note)) report.must(labelName(name), "its note was cut after four lines; shorten it");
 }
 
 /** Says what the placed labels of one drawing still get wrong: leaders across arrows or each other, text cut short. */
@@ -579,7 +579,7 @@ function sideLabels(scene: Scene, extent: Box, frame: Box, scale: number, room: 
       const lean = side === "left" ? -1 : 1;
       const anchor = chooseAnchor(drawing.built, source.partIndex, lean, frame, drawing.placement, arrows, anchors);
       anchors.push(anchor.at);
-      if (anchor.hidden) context.report.note(labelName(source.name), HIDDEN_PART);
+      if (anchor.hidden) context.report.must(labelName(source.name), HIDDEN_PART);
       return { name: source.name, note: source.note, anchor: anchor.at, side };
     }
     step++;
@@ -684,7 +684,7 @@ function keyedLabels(scene: Scene, extent: Box, frame: Box, scale: number, keyX:
   const markers: Marker[] = sources.map((source, i) => {
     if (source.partIndex !== undefined) {
       const anchor = chooseAnchor(drawing.built, source.partIndex, 0, frame, drawing.placement, arrows, []);
-      if (anchor.hidden) context.report.note(labelName(source.name), HIDDEN_PART);
+      if (anchor.hidden) context.report.must(labelName(source.name), HIDDEN_PART);
       return { at: anchor.at, number: i + 1, colour: context.theme.text };
     }
     const flow = flowOf(source, scene, drawing);
@@ -880,7 +880,7 @@ function noteGrid(figure: Figure, grid: Grid, extent: Box, width: number, contex
   }
   const drawn = Math.round(grid.scale * extent.w);
   if (drawn < MIN_DRAWING_WIDTH) {
-    context.report.note("figure", `each drawing is only ${drawn} px wide at ${width} px; use fewer panels or fewer labels`);
+    context.report.must("figure", `each drawing is only ${drawn} px wide at ${width} px; use fewer panels or fewer labels`);
   }
   for (const scene of figure.scenes) {
     const count = labelSources(scene).length;

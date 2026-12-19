@@ -1,0 +1,84 @@
+{
+  "type": "flow",
+  "title": "How a transformer processes a sentence",
+  "direction": "down",
+  "nodes": [
+    {
+      "id": "in",
+      "label": "Sentence",
+      "detail": "\"The cat sat on the\"",
+      "kind": "io"
+    },
+    {
+      "id": "tok",
+      "label": "Tokenize",
+      "detail": "split into tokens → IDs"
+    },
+    {
+      "id": "emb",
+      "label": "Embed + position",
+      "detail": "each token → a vector, plus where it sits"
+    },
+    {
+      "id": "att",
+      "label": "Self-attention",
+      "detail": "each token looks at all the others",
+      "group": "blk"
+    },
+    {
+      "id": "ff",
+      "label": "Feed-forward",
+      "detail": "each token's vector refined on its own",
+      "group": "blk"
+    },
+    {
+      "id": "out",
+      "label": "Output layer",
+      "detail": "vector → score for every word"
+    },
+    {
+      "id": "res",
+      "label": "Prediction",
+      "detail": "\"mat\" (most likely next token)",
+      "kind": "io"
+    }
+  ],
+  "groups": [
+    {
+      "id": "blk",
+      "label": "Transformer block (stacked many times)"
+    }
+  ],
+  "edges": [
+    {
+      "from": "in",
+      "to": "tok"
+    },
+    {
+      "from": "tok",
+      "to": "emb"
+    },
+    {
+      "from": "emb",
+      "to": "att"
+    },
+    {
+      "from": "att",
+      "to": "ff"
+    },
+    {
+      "from": "ff",
+      "to": "att",
+      "label": "next block",
+      "style": "async"
+    },
+    {
+      "from": "ff",
+      "to": "out"
+    },
+    {
+      "from": "out",
+      "to": "res"
+    }
+  ]
+}

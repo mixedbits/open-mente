@@ -1,0 +1,402 @@
+{
+  "type": "figure",
+  "title": "The water cycle",
+  "caption": "Sunlight lifts water up as vapour; gravity brings it back down as rain, rivers and groundwater.",
+  "parts": [
+    {
+      "rect": [
+        0,
+        0,
+        100,
+        100
+      ],
+      "material": "air"
+    },
+    {
+      "id": "sun",
+      "ellipse": [
+        10,
+        10,
+        6
+      ],
+      "material": "yellow",
+      "label": "Sun",
+      "note": "powers evaporation"
+    },
+    {
+      "id": "land",
+      "band": [
+        [
+          [
+            0,
+            72
+          ],
+          [
+            40,
+            72
+          ],
+          [
+            55,
+            60
+          ],
+          [
+            75,
+            35
+          ],
+          [
+            90,
+            50
+          ],
+          [
+            100,
+            55
+          ]
+        ],
+        [
+          [
+            0,
+            100
+          ],
+          [
+            100,
+            100
+          ]
+        ]
+      ],
+      "material": "soil",
+      "cut": true,
+      "label": "Land"
+    },
+    {
+      "id": "gw",
+      "band": [
+        [
+          [
+            52,
+            86
+          ],
+          [
+            100,
+            83
+          ]
+        ],
+        [
+          [
+            50,
+            94
+          ],
+          [
+            100,
+            92
+          ]
+        ]
+      ],
+      "material": "water",
+      "in": "land",
+      "label": "Groundwater"
+    },
+    {
+      "id": "ocean",
+      "poly": [
+        [
+          0,
+          70
+        ],
+        [
+          46,
+          70
+        ],
+        [
+          50,
+          76
+        ],
+        [
+          48,
+          100
+        ],
+        [
+          0,
+          100
+        ]
+      ],
+      "material": "water",
+      "label": "Ocean"
+    },
+    {
+      "poly": [
+        [
+          70,
+          40
+        ],
+        [
+          75,
+          35
+        ],
+        [
+          80,
+          40
+        ],
+        [
+          77,
+          42
+        ],
+        [
+          73,
+          42
+        ]
+      ],
+      "material": "ice",
+      "label": "Snow"
+    },
+    {
+      "tube": [
+        [
+          78,
+          44
+        ],
+        [
+          66,
+          56
+        ],
+        [
+          56,
+          65
+        ],
+        [
+          47,
+          71
+        ]
+      ],
+      "width": [
+        1.2,
+        2.8
+      ],
+      "material": "water",
+      "label": "River"
+    },
+    {
+      "ellipse": [
+        0,
+        0,
+        1.2
+      ],
+      "material": "vapour",
+      "repeat": {
+        "along": [
+          [
+            20,
+            64
+          ],
+          [
+            22,
+            50
+          ],
+          [
+            25,
+            36
+          ]
+        ],
+        "count": 5
+      }
+    },
+    {
+      "blob": [
+        [
+          22,
+          24
+        ],
+        [
+          26,
+          18
+        ],
+        [
+          33,
+          17
+        ],
+        [
+          38,
+          21
+        ],
+        [
+          37,
+          27
+        ],
+        [
+          28,
+          28
+        ]
+      ],
+      "material": "cloud",
+      "label": "Cloud",
+      "note": "vapour condenses into droplets"
+    },
+    {
+      "blob": [
+        [
+          58,
+          20
+        ],
+        [
+          62,
+          13
+        ],
+        [
+          70,
+          12
+        ],
+        [
+          75,
+          17
+        ],
+        [
+          73,
+          23
+        ],
+        [
+          63,
+          24
+        ]
+      ],
+      "material": "cloud"
+    },
+    {
+      "ellipse": [
+        0,
+        0,
+        0.5,
+        1.2
+      ],
+      "material": "water",
+      "repeat": {
+        "along": [
+          [
+            62,
+            27
+          ],
+          [
+            66,
+            33
+          ],
+          [
+            70,
+            38
+          ]
+        ],
+        "count": 6
+      },
+      "label": "Rain"
+    }
+  ],
+  "flows": [
+    {
+      "path": [
+        [
+          14,
+          66
+        ],
+        [
+          16,
+          50
+        ],
+        [
+          19,
+          34
+        ]
+      ],
+      "color": [
+        "blue",
+        "white"
+      ],
+      "label": "Evaporation"
+    },
+    {
+      "path": [
+        [
+          39,
+          19
+        ],
+        [
+          48,
+          16
+        ],
+        [
+          56,
+          16
+        ]
+      ],
+      "color": "grey",
+      "label": "Wind carries clouds"
+    },
+    {
+      "path": [
+        [
+          76,
+          25
+        ],
+        [
+          78,
+          36
+        ]
+      ],
+      "color": [
+        "white",
+        "blue"
+      ],
+      "label": "Precipitation"
+    },
+    {
+      "path": [
+        [
+          64,
+          52
+        ],
+        [
+          52,
+          64
+        ],
+        [
+          44,
+          69
+        ]
+      ],
+      "color": "blue",
+      "label": "Runoff"
+    },
+    {
+      "path": [
+        [
+          90,
+          56
+        ],
+        [
+          90,
+          70
+        ],
+        [
+          88,
+          80
+        ]
+      ],
+      "color": "teal",
+      "label": "Infiltration"
+    },
+    {
+      "path": [
+        [
+          75,
+          89
+        ],
+        [
+          62,
+          90
+        ],
+        [
+          50,
+          88
+        ]
+      ],
+      "color": "teal",
+      "label": "Flows to the sea"
+    }
+  ]
+}

@@ -1,0 +1,134 @@
+{
+  "type": "architecture",
+  "title": "URL shortener at scale",
+  "direction": "down",
+  "nodes": [
+    {
+      "id": "u",
+      "label": "Users",
+      "kind": "user"
+    },
+    {
+      "id": "cdn",
+      "label": "CDN",
+      "detail": "hot redirects",
+      "kind": "cdn"
+    },
+    {
+      "id": "lb",
+      "label": "Load balancer",
+      "detail": "+ rate limit",
+      "kind": "loadbalancer"
+    },
+    {
+      "id": "wr",
+      "label": "Write service",
+      "detail": "POST /shorten",
+      "kind": "service",
+      "group": "app"
+    },
+    {
+      "id": "rd",
+      "label": "Redirect service",
+      "detail": "GET /abc123",
+      "kind": "service",
+      "group": "app"
+    },
+    {
+      "id": "kgs",
+      "label": "ID generator",
+      "detail": "ID ranges",
+      "kind": "service",
+      "group": "app"
+    },
+    {
+      "id": "cache",
+      "label": "Redis cache",
+      "kind": "cache",
+      "group": "data"
+    },
+    {
+      "id": "db",
+      "label": "Key-value DB",
+      "detail": "sharded",
+      "kind": "database",
+      "group": "data"
+    },
+    {
+      "id": "q",
+      "label": "Click queue",
+      "kind": "queue",
+      "group": "analytics"
+    },
+    {
+      "id": "w",
+      "label": "Analytics",
+      "detail": "workers + store",
+      "kind": "worker",
+      "group": "analytics"
+    }
+  ],
+  "groups": [
+    {
+      "id": "app",
+      "label": "App tier"
+    },
+    {
+      "id": "data",
+      "label": "Storage"
+    },
+    {
+      "id": "analytics",
+      "label": "Off hot path"
+    }
+  ],
+  "edges": [
+    {
+      "from": "u",
+      "to": "cdn"
+    },
+    {
+      "from": "cdn",
+      "to": "lb",
+      "label": "miss"
+    },
+    {
+      "from": "lb",
+      "to": "wr"
+    },
+    {
+      "from": "lb",
+      "to": "rd"
+    },
+    {
+      "from": "wr",
+      "to": "kgs",
+      "label": "next ID"
+    },
+    {
+      "from": "wr",
+      "to": "db",
+      "label": "store"
+    },
+    {
+      "from": "rd",
+      "to": "cache",
+      "label": "lookup"
+    },
+    {
+      "from": "cache",
+      "to": "db",
+      "label": "miss"
+    },
+    {
+      "from": "rd",
+      "to": "q",
+      "style": "async"
+    },
+    {
+      "from": "q",
+      "to": "w",
+      "style": "async"
+    }
+  ]
+}

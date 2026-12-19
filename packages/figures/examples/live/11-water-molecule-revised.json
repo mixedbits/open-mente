@@ -1,0 +1,151 @@
+{
+  "type": "figure",
+  "title": "A water molecule and its polarity",
+  "subtitle": "Bent shape, about 104.5° between the O–H bonds",
+  "parts": [
+    {
+      "id": "cloud",
+      "blob": [
+        [
+          50,
+          10
+        ],
+        [
+          66,
+          18
+        ],
+        [
+          80,
+          48
+        ],
+        [
+          76,
+          64
+        ],
+        [
+          60,
+          64
+        ],
+        [
+          50,
+          58
+        ],
+        [
+          40,
+          64
+        ],
+        [
+          24,
+          64
+        ],
+        [
+          20,
+          48
+        ],
+        [
+          34,
+          18
+        ]
+      ],
+      "material": "sky",
+      "label": "Electron cloud",
+      "note": "denser around oxygen"
+    },
+    {
+      "capsule": [
+        50,
+        40,
+        31,
+        55
+      ],
+      "width": 4,
+      "material": "grey",
+      "label": "Covalent bond",
+      "note": "electrons shared unequally"
+    },
+    {
+      "capsule": [
+        50,
+        40,
+        69,
+        55
+      ],
+      "width": 4,
+      "material": "grey"
+    },
+    {
+      "ellipse": [
+        41,
+        22,
+        3,
+        5
+      ],
+      "rot": -30,
+      "material": "purple",
+      "label": "Lone pairs"
+    },
+    {
+      "ellipse": [
+        59,
+        22,
+        3,
+        5
+      ],
+      "rot": 30,
+      "material": "purple"
+    },
+    {
+      "ellipse": [
+        50,
+        40,
+        13
+      ],
+      "material": "red",
+      "label": "Oxygen (δ−)",
+      "note": "pulls electrons toward itself"
+    },
+    {
+      "ellipse": [
+        31,
+        55,
+        8
+      ],
+      "material": "white",
+      "label": "Hydrogen (δ+)"
+    },
+    {
+      "ellipse": [
+        69,
+        55,
+        8
+      ],
+      "material": "white",
+      "label": "Hydrogen (δ+)"
+    }
+  ],
+  "flows": [
+    {
+      "path": [
+        [
+          90,
+          72
+        ],
+        [
+          90,
+          52
+        ],
+        [
+          90,
+          30
+        ]
+      ],
+      "color": [
+        "blue",
+        "red"
+      ],
+      "label": "Net dipole",
+      "note": "points from the δ+ end to the δ− end"
+    }
+  ],
+  "caption": "The two bond pulls point up and outward; their sideways parts cancel, their upward parts add."
+}

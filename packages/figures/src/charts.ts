@@ -713,7 +713,7 @@ function renderPlot(spec: ChartSpec, theme: Theme, id: string, width: number, re
   for (const entry of spec.functions) {
     const compiled = compile(entry.expr);
     if (compiled.fn === undefined) {
-      report.warn(`function "${quoted(entry.expr)}"`, `left out: ${compiled.error}`);
+      report.leftOut(`function "${quoted(entry.expr)}"`, `left out: ${compiled.error}`);
       continue;
     }
     const fn: Fn = compiled.fn;

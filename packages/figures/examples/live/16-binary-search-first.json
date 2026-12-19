@@ -1,0 +1,119 @@
+{
+  "type": "flow",
+  "title": "Binary search",
+  "subtitle": "Find target t in a sorted list A of n items",
+  "direction": "down",
+  "nodes": [
+    {
+      "id": "s",
+      "label": "Start",
+      "kind": "start"
+    },
+    {
+      "id": "in",
+      "label": "Input sorted list A and target t",
+      "kind": "io"
+    },
+    {
+      "id": "init",
+      "label": "lo = 0, hi = n − 1",
+      "detail": "search the whole list"
+    },
+    {
+      "id": "loop",
+      "label": "lo ≤ hi ?",
+      "kind": "decision"
+    },
+    {
+      "id": "mid",
+      "label": "mid = (lo + hi) ÷ 2",
+      "detail": "rounded down"
+    },
+    {
+      "id": "eq",
+      "label": "A[mid] = t ?",
+      "kind": "decision"
+    },
+    {
+      "id": "lt",
+      "label": "A[mid] < t ?",
+      "kind": "decision"
+    },
+    {
+      "id": "right",
+      "label": "lo = mid + 1",
+      "detail": "keep the right half"
+    },
+    {
+      "id": "left",
+      "label": "hi = mid − 1",
+      "detail": "keep the left half"
+    },
+    {
+      "id": "found",
+      "label": "Return mid",
+      "kind": "end"
+    },
+    {
+      "id": "none",
+      "label": "Return \"not found\"",
+      "kind": "end"
+    }
+  ],
+  "edges": [
+    {
+      "from": "s",
+      "to": "in"
+    },
+    {
+      "from": "in",
+      "to": "init"
+    },
+    {
+      "from": "init",
+      "to": "loop"
+    },
+    {
+      "from": "loop",
+      "to": "mid",
+      "label": "yes"
+    },
+    {
+      "from": "loop",
+      "to": "none",
+      "label": "no"
+    },
+    {
+      "from": "mid",
+      "to": "eq"
+    },
+    {
+      "from": "eq",
+      "to": "found",
+      "label": "yes"
+    },
+    {
+      "from": "eq",
+      "to": "lt",
+      "label": "no"
+    },
+    {
+      "from": "lt",
+      "to": "right",
+      "label": "yes"
+    },
+    {
+      "from": "lt",
+      "to": "left",
+      "label": "no"
+    },
+    {
+      "from": "right",
+      "to": "loop"
+    },
+    {
+      "from": "left",
+      "to": "loop"
+    }
+  ]
+}

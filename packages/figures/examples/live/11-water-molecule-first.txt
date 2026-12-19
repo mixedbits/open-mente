@@ -1,0 +1,21 @@
+Water is **bent**, and that shape is what makes it polar.
+
+- **Oxygen** is more *electronegative* than hydrogen: it pulls the shared electrons in each O–H bond towards itself. So O carries a partial negative charge, $\delta^-$, and each H a partial positive charge, $\delta^+$.
+- The two **lone pairs** on oxygen push the hydrogens down, giving an angle of about $104.5^\circ$.
+- Because the molecule is bent, the two bond pulls **don't cancel**. They add up to a net **dipole**: a negative end (O) and a positive end (between the H's).
+
+```figure
+{"type":"figure","title":"A water molecule and its polarity","subtitle":"Bent shape, about 104.5° between the O–H bonds","parts":[
+{"id":"cloud","blob":[[50,12],[66,20],[80,48],[76,64],[60,64],[50,58],[40,64],[24,64],[20,48],[34,20]],"material":"sky","label":"Electron cloud","note":"denser around oxygen"},
+{"capsule":[50,40,31,55],"width":4,"material":"grey","label":"Covalent bond","note":"electrons shared unequally"},
+{"capsule":[50,40,69,55],"width":4,"material":"grey"},
+{"ellipse":[42,24,3,5,"rot":-30],"material":"purple","label":"Lone pairs"},
+{"ellipse":[58,24,3,5,"rot":30],"material":"purple"},
+{"ellipse":[50,40,13],"material":"red","label":"Oxygen (δ−)","note":"pulls electrons toward itself"},
+{"ellipse":[31,55,8],"material":"white","label":"Hydrogen (δ+)"},
+{"ellipse":[69,55,8],"material":"white","label":"Hydrogen (δ+)"}],
+"flows":[{"path":[[90,72],[90,52],[90,30]],"color":["blue","red"],"label":"Net dipole","note":"points from the δ+ end to the δ− end"}],
+"caption":"The two bond pulls point up and outward; their sideways parts cancel, their upward parts add."}
+```
+
+**Check:** carbon dioxide, O=C=O, also has polar bonds, but it is *straight*. Do you think CO₂ has a net dipole? Why?

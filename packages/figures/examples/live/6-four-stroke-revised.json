@@ -1,0 +1,524 @@
+{
+  "type": "figure",
+  "title": "The four-stroke cycle",
+  "subtitle": "One cylinder, cut in half",
+  "caption": "The crankshaft turns twice per cycle. Only stroke (c) delivers power; a heavy flywheel carries the engine through the other three.",
+  "parts": [
+    {
+      "rect": [
+        30,
+        12,
+        40,
+        8
+      ],
+      "material": "steel",
+      "cut": true,
+      "label": "Cylinder head"
+    },
+    {
+      "rect": [
+        30,
+        20,
+        4,
+        44
+      ],
+      "material": "steel",
+      "cut": true,
+      "label": "Cylinder wall"
+    },
+    {
+      "rect": [
+        66,
+        20,
+        4,
+        44
+      ],
+      "material": "steel",
+      "cut": true
+    },
+    {
+      "tube": [
+        [
+          6,
+          8
+        ],
+        [
+          22,
+          10
+        ],
+        [
+          38,
+          17
+        ]
+      ],
+      "width": 5,
+      "material": "air",
+      "label": "Intake port"
+    },
+    {
+      "tube": [
+        [
+          62,
+          17
+        ],
+        [
+          78,
+          10
+        ],
+        [
+          94,
+          8
+        ]
+      ],
+      "width": 5,
+      "material": "air",
+      "label": "Exhaust port"
+    },
+    {
+      "rect": [
+        48,
+        4,
+        4,
+        13
+      ],
+      "material": "metal",
+      "label": "Spark plug"
+    },
+    {
+      "ring": [
+        50,
+        82,
+        10,
+        7
+      ],
+      "material": "grey",
+      "label": "Crankshaft"
+    }
+  ],
+  "panels": [
+    {
+      "title": "Intake",
+      "note": "Piston moves down and sucks in fuel and air",
+      "parts": [
+        {
+          "rect": [
+            34,
+            20,
+            32,
+            26
+          ],
+          "material": "sky",
+          "label": "Fuel–air mix"
+        },
+        {
+          "capsule": [
+            40,
+            4,
+            40,
+            22
+          ],
+          "width": 1.2,
+          "material": "metal"
+        },
+        {
+          "ellipse": [
+            40,
+            23,
+            5,
+            1.5
+          ],
+          "material": "metal",
+          "label": "Intake valve",
+          "note": "open"
+        },
+        {
+          "capsule": [
+            60,
+            4,
+            60,
+            19
+          ],
+          "width": 1.2,
+          "material": "metal"
+        },
+        {
+          "ellipse": [
+            60,
+            20,
+            5,
+            1.5
+          ],
+          "material": "metal"
+        },
+        {
+          "rect": [
+            34,
+            46,
+            32,
+            10
+          ],
+          "material": "steel",
+          "label": "Piston"
+        },
+        {
+          "capsule": [
+            50,
+            51,
+            50,
+            90
+          ],
+          "width": 3,
+          "material": "metal",
+          "label": "Connecting rod"
+        }
+      ],
+      "flows": [
+        {
+          "path": [
+            [
+              8,
+              9
+            ],
+            [
+              24,
+              10
+            ],
+            [
+              34,
+              14
+            ],
+            [
+              44,
+              22
+            ],
+            [
+              48,
+              34
+            ]
+          ],
+          "color": "blue",
+          "label": "Mix drawn in"
+        },
+        {
+          "path": [
+            [
+              74,
+              36
+            ],
+            [
+              74,
+              52
+            ]
+          ],
+          "color": "grey",
+          "label": "Down"
+        }
+      ]
+    },
+    {
+      "title": "Compression",
+      "note": "Both valves shut; piston squeezes the mix",
+      "parts": [
+        {
+          "rect": [
+            34,
+            20,
+            32,
+            10
+          ],
+          "material": "orange",
+          "label": "Squeezed mix"
+        },
+        {
+          "capsule": [
+            40,
+            4,
+            40,
+            19
+          ],
+          "width": 1.2,
+          "material": "metal"
+        },
+        {
+          "ellipse": [
+            40,
+            20,
+            5,
+            1.5
+          ],
+          "material": "metal"
+        },
+        {
+          "capsule": [
+            60,
+            4,
+            60,
+            19
+          ],
+          "width": 1.2,
+          "material": "metal"
+        },
+        {
+          "ellipse": [
+            60,
+            20,
+            5,
+            1.5
+          ],
+          "material": "metal"
+        },
+        {
+          "rect": [
+            34,
+            30,
+            32,
+            10
+          ],
+          "material": "steel"
+        },
+        {
+          "capsule": [
+            50,
+            35,
+            50,
+            74
+          ],
+          "width": 3,
+          "material": "metal"
+        }
+      ],
+      "flows": [
+        {
+          "path": [
+            [
+              74,
+              52
+            ],
+            [
+              74,
+              36
+            ]
+          ],
+          "color": "grey",
+          "label": "Up"
+        }
+      ]
+    },
+    {
+      "title": "Power",
+      "note": "Spark ignites the mix; hot gas shoves the piston down",
+      "parts": [
+        {
+          "rect": [
+            34,
+            20,
+            32,
+            26
+          ],
+          "material": "fire",
+          "label": "Burning gas"
+        },
+        {
+          "capsule": [
+            40,
+            4,
+            40,
+            19
+          ],
+          "width": 1.2,
+          "material": "metal"
+        },
+        {
+          "ellipse": [
+            40,
+            20,
+            5,
+            1.5
+          ],
+          "material": "metal"
+        },
+        {
+          "capsule": [
+            60,
+            4,
+            60,
+            19
+          ],
+          "width": 1.2,
+          "material": "metal"
+        },
+        {
+          "ellipse": [
+            60,
+            20,
+            5,
+            1.5
+          ],
+          "material": "metal"
+        },
+        {
+          "rect": [
+            34,
+            46,
+            32,
+            10
+          ],
+          "material": "steel"
+        },
+        {
+          "capsule": [
+            50,
+            51,
+            50,
+            90
+          ],
+          "width": 3,
+          "material": "metal"
+        }
+      ],
+      "flows": [
+        {
+          "path": [
+            [
+              50,
+              28
+            ],
+            [
+              50,
+              44
+            ]
+          ],
+          "color": "red",
+          "label": "Push!"
+        },
+        {
+          "path": [
+            [
+              62,
+              90
+            ],
+            [
+              58,
+              72
+            ],
+            [
+              42,
+              72
+            ]
+          ],
+          "color": "orange",
+          "label": "Crank turns"
+        }
+      ]
+    },
+    {
+      "title": "Exhaust",
+      "note": "Piston rises and pushes the burnt gas out",
+      "parts": [
+        {
+          "rect": [
+            34,
+            20,
+            32,
+            10
+          ],
+          "material": "vapour",
+          "label": "Burnt gas"
+        },
+        {
+          "capsule": [
+            40,
+            4,
+            40,
+            19
+          ],
+          "width": 1.2,
+          "material": "metal"
+        },
+        {
+          "ellipse": [
+            40,
+            20,
+            5,
+            1.5
+          ],
+          "material": "metal"
+        },
+        {
+          "capsule": [
+            60,
+            4,
+            60,
+            22
+          ],
+          "width": 1.2,
+          "material": "metal"
+        },
+        {
+          "ellipse": [
+            60,
+            23,
+            5,
+            1.5
+          ],
+          "material": "metal",
+          "label": "Exhaust valve",
+          "note": "open"
+        },
+        {
+          "rect": [
+            34,
+            30,
+            32,
+            10
+          ],
+          "material": "steel"
+        },
+        {
+          "capsule": [
+            50,
+            35,
+            50,
+            74
+          ],
+          "width": 3,
+          "material": "metal"
+        }
+      ],
+      "flows": [
+        {
+          "path": [
+            [
+              58,
+              26
+            ],
+            [
+              72,
+              12
+            ],
+            [
+              90,
+              9
+            ]
+          ],
+          "color": "grey",
+          "label": "Gas out"
+        },
+        {
+          "path": [
+            [
+              74,
+              52
+            ],
+            [
+              74,
+              36
+            ]
+          ],
+          "color": "grey",
+          "label": "Up"
+        }
+      ]
+    }
+  ]
+}

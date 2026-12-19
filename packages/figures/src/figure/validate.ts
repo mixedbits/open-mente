@@ -367,19 +367,19 @@ function shapeOf(raw: Bag): NamedShape | undefined {
 
 function readPart(raw: unknown, where: string, out: Report): PartDraft | undefined {
   if (!isBag(raw)) {
-    out.warn(where, "is not an object; left out");
+    out.leftOut(where, "is not an object; left out");
     return undefined;
   }
   const named = shapeOf(raw);
   if (!named) {
-    out.warn(where, `needs exactly one shape (${SHAPE_KEYS.join(", ")}); left out`);
+    out.leftOut(where, `needs exactly one shape (${SHAPE_KEYS.join(", ")}); left out`);
     return undefined;
   }
   out.unknownKeys(raw, PART_KEYS, [named.written, ...SHAPE_OPTIONS[named.key]], where);
 
   const shape = readShape(raw, named.key, named.value, where, out);
   if (!shape) {
-    out.warn(where, "left out: its shape could not be read");
+    out.leftOut(where, "left out: its shape could not be read");
     return undefined;
   }
   let material: MaterialName = "grey";
@@ -422,13 +422,13 @@ function readFlowColours(value: unknown, where: string, out: Report): [FlowName,
 
 function readFlow(raw: unknown, where: string, out: Report): Flow | undefined {
   if (!isBag(raw)) {
-    out.warn(where, "is not an object; left out");
+    out.leftOut(where, "is not an object; left out");
     return undefined;
   }
   out.unknownKeys(raw, FLOW_KEYS, ["colour", "points"], where);
   const points = readPoints(raw["path"] ?? raw["points"], 2, `${where}.path`, out);
   if (!points) {
-    out.warn(where, "left out: its path could not be read");
+    out.leftOut(where, "left out: its path could not be read");
     return undefined;
   }
   const colours = readFlowColours(raw["color"] ?? raw["colour"], `${where}.color`, out);
@@ -512,7 +512,7 @@ function linkParts(drafts: readonly PartDraft[], out: Report): Part[] {
     part.fuse = lookUp(draft.fuseId, index, `${draft.where}.fuse`);
     if (!part.repeat) return;
     if (repeatTotal + part.repeat.count > LIMITS.repeatTotal) {
-      out.warn(`${draft.where}.repeat`, `repeats add up to more than ${LIMITS.repeatTotal} copies; this one is drawn once`);
+      out.leftOut(`${draft.where}.repeat`, `repeats add up to more than ${LIMITS.repeatTotal} copies; this one is drawn once`);
       part.repeat = undefined;
       return;
     }
@@ -557,7 +557,7 @@ function readPanels(raw: Bag, out: Report): Bag[] {
   for (let index = 0; index < list.length; index++) {
     const panel = list[index];
     if (isBag(panel)) panels.push(panel);
-    else out.warn(`panels[${index}]`, "is not an object; left out");
+    else out.leftOut(`panels[${index}]`, "is not an object; left out");
   }
   return panels;
 }

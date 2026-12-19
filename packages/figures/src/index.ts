@@ -37,9 +37,16 @@ export type RenderResult =
       svg: string;
       width: number;
       height: number;
-      /** What in the spec was ignored, left out or replaced. */
+      /** What in the spec was ignored, left out, replaced or repaired. */
       warnings: string[];
-      /** The warnings, and after them what a look at the picture would catch: everything a revised spec could fix. */
+      /**
+       * What makes the picture wrong to show as it is: something the spec asked for was left out, is cut or is
+       * hidden, or the text is too small to read at `maxWidth`.
+       */
+      mustFix: string[];
+      /** What could be better in a picture that can be shown as it is. */
+      advice: string[];
+      /** Every warning and note once: all a revised spec could fix. */
       notes: string[];
     }
   | { ok: false; errors: string[]; warnings: string[] };
@@ -82,7 +89,7 @@ function noteIfShrunk(spec: FigureSpec, drawn: Drawn, maxWidth: number, report: 
   const shown = (TYPE.node * maxWidth) / drawn.width;
   if (shown >= READABLE) return;
   const size = Math.round(shown * 10) / 10;
-  report.note("figure", `is ${Math.round(drawn.width)} px wide; shown at ${maxWidth} px its text would be ${size} px (under ${READABLE} px): ${tooWideAdvice(spec)}`);
+  report.must("figure", `is ${Math.round(drawn.width)} px wide; shown at ${maxWidth} px its text would be ${size} px (under ${READABLE} px): ${tooWideAdvice(spec)}`);
 }
 
 function widthOf(options: RenderOptions): number {
@@ -109,5 +116,16 @@ export function renderFigure(input: unknown, options: RenderOptions = {}): Rende
   const drawn = drawSpec(spec, themeOf(themeName), id, maxWidth, report);
   noteIfShrunk(spec, drawn, maxWidth, report);
   const { svg, width, height } = drawn;
-  return { ok: true, svg, width, height, warnings: report.warnings, notes: [...report.warnings, ...report.notes] };
+  const { warnings, mustFix, advice, notes } = report;
+  return { ok: true, svg, width, height, warnings, mustFix, advice, notes };
+}
+
+/**
+ * Whether a figure should go back to whoever wrote its spec: it was refused, or it was drawn but is wrong to show
+ * as it is. Advice alone is not worth another round: a live run with a real model showed revising on it changes
+ * little and sometimes loses content.
+ */
+export function needsRevision(result: RenderResult): boolean {
+  if (!result.ok) return true;
+  return result.mustFix.length > 0;
 }

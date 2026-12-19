@@ -1,0 +1,147 @@
+{
+  "type": "architecture",
+  "title": "URL shortener at scale",
+  "direction": "right",
+  "nodes": [
+    {
+      "id": "u",
+      "label": "Users",
+      "kind": "user"
+    },
+    {
+      "id": "cdn",
+      "label": "CDN / edge",
+      "detail": "caches hot redirects",
+      "kind": "cdn"
+    },
+    {
+      "id": "lb",
+      "label": "Load balancer",
+      "detail": "+ rate limiting",
+      "kind": "loadbalancer"
+    },
+    {
+      "id": "wr",
+      "label": "Write service",
+      "detail": "POST /shorten",
+      "kind": "service",
+      "group": "app"
+    },
+    {
+      "id": "rd",
+      "label": "Redirect service",
+      "detail": "GET /abc123 → 301/302",
+      "kind": "service",
+      "group": "app"
+    },
+    {
+      "id": "kgs",
+      "label": "ID generator",
+      "detail": "hands out ID ranges",
+      "kind": "service",
+      "group": "app"
+    },
+    {
+      "id": "cache",
+      "label": "Redis cache",
+      "detail": "short code → long URL",
+      "kind": "cache",
+      "group": "data"
+    },
+    {
+      "id": "db",
+      "label": "Key-value DB",
+      "detail": "sharded by short code",
+      "kind": "database",
+      "group": "data"
+    },
+    {
+      "id": "q",
+      "label": "Event queue",
+      "detail": "click events",
+      "kind": "queue",
+      "group": "analytics"
+    },
+    {
+      "id": "w",
+      "label": "Analytics workers",
+      "kind": "worker",
+      "group": "analytics"
+    },
+    {
+      "id": "adb",
+      "label": "Analytics store",
+      "kind": "database",
+      "group": "analytics"
+    }
+  ],
+  "groups": [
+    {
+      "id": "app",
+      "label": "Stateless app tier"
+    },
+    {
+      "id": "data",
+      "label": "Storage"
+    },
+    {
+      "id": "analytics",
+      "label": "Analytics (off the hot path)"
+    }
+  ],
+  "edges": [
+    {
+      "from": "u",
+      "to": "cdn",
+      "label": "HTTPS"
+    },
+    {
+      "from": "cdn",
+      "to": "lb",
+      "label": "cache miss"
+    },
+    {
+      "from": "lb",
+      "to": "wr"
+    },
+    {
+      "from": "lb",
+      "to": "rd"
+    },
+    {
+      "from": "wr",
+      "to": "kgs",
+      "label": "next ID"
+    },
+    {
+      "from": "wr",
+      "to": "db",
+      "label": "store mapping"
+    },
+    {
+      "from": "rd",
+      "to": "cache",
+      "label": "lookup"
+    },
+    {
+      "from": "cache",
+      "to": "db",
+      "label": "on miss"
+    },
+    {
+      "from": "rd",
+      "to": "q",
+      "style": "async"
+    },
+    {
+      "from": "q",
+      "to": "w",
+      "style": "async"
+    },
+    {
+      "from": "w",
+      "to": "adb",
+      "style": "data"
+    }
+  ]
+}

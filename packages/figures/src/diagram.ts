@@ -502,6 +502,8 @@ function segmentHitsBox(a: Pt, b: Pt, box: Box): boolean {
   return true;
 }
 
+const ON_AN_EDGE = "sits on another edge";
+
 /** The budget of collision tests for placing all labels of one diagram. */
 const LABEL_WORK = 250_000;
 
@@ -531,7 +533,7 @@ function placeLabels(views: EdgeView[], obstacles: Box[], curved: boolean, direc
         for (let k = 1; k < other.line.length; k++) {
           if (segmentHitsBox(other.line[k - 1]!, other.line[k]!, box)) {
             cost += 150;
-            covers = "sits on another edge";
+            covers = ON_AN_EDGE;
             break;
           }
         }
@@ -553,7 +555,13 @@ function placeLabels(views: EdgeView[], obstacles: Box[], curved: boolean, direc
       }
     }
     if (best === undefined) continue;
-    if (bestCovers !== "") report.note(`edge label "${quoted(view.edge.label)}"`, `${bestCovers}: no clear place along its edge; shorten or drop it`);
+    if (bestCovers !== "") {
+      const where = `edge label "${quoted(view.edge.label)}"`;
+      const message = `${bestCovers}: no clear place along its edge; shorten or drop it`;
+      // A label over a line still reads; one over a node or another label hides part of it.
+      if (bestCovers === ON_AN_EDGE) report.note(where, message);
+      else report.must(where, message);
+    }
     view.label = best.at;
     placed.push({ x: best.at.x - w / 2, y: best.at.y - h / 2, w, h });
   }
@@ -830,9 +838,9 @@ function noteNodes(spec: GraphSpec, views: NodeView[], report: Report): void {
     const node = spec.nodes[k]!;
     // A dot or a ring shows no text at all; any other node that does not say its whole label had it cut.
     const cut = view.lines.length > 0 && view.lines.join(" ") !== node.label;
-    if (cut) report.note(`node "${quoted(node.id)}"`, "its label is too long for the node and was cut; shorten it");
-    if (view.detail !== "" && view.detail !== node.detail) report.note(`node "${quoted(node.id)}"`, "its detail is too long for one line and was cut; shorten it");
-    if (view.loops.length > 1) report.note(`node "${quoted(node.id)}"`, `has ${view.loops.length} edges to itself; only the first is drawn`);
+    if (cut) report.must(`node "${quoted(node.id)}"`, "its label is too long for the node and was cut; shorten it");
+    if (view.detail !== "" && view.detail !== node.detail) report.must(`node "${quoted(node.id)}"`, "its detail is too long for one line and was cut; shorten it");
+    if (view.loops.length > 1) report.must(`node "${quoted(node.id)}"`, `has ${view.loops.length} edges to itself; only the first is drawn`);
   }
 }
 
@@ -866,7 +874,7 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
     const line = curved ? curveOf(hops, direction).line : squareLine(hops, direction);
     edgeViews.push({ edge, hops, line, label: undefined });
     if (line.length < 2 && edge.from !== edge.to) {
-      report.note(`edge "${quoted(endName(spec, edge.from))}" to "${quoted(endName(spec, edge.to))}"`, "could not be drawn: an edge can't join a group and something inside it");
+      report.must(`edge "${quoted(endName(spec, edge.from))}" to "${quoted(endName(spec, edge.to))}"`, "could not be drawn: an edge can't join a group and something inside it");
     }
   }
   const obstacles: Box[] = [...nodeBoxes];

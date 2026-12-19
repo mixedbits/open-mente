@@ -1,0 +1,73 @@
+{
+  "type": "state",
+  "title": "Traffic light with a pedestrian button",
+  "direction": "down",
+  "nodes": [
+    {
+      "id": "green",
+      "label": "Green / Don't walk"
+    },
+    {
+      "id": "req",
+      "label": "Green, request waiting"
+    },
+    {
+      "id": "yellow",
+      "label": "Yellow / Don't walk"
+    },
+    {
+      "id": "allred",
+      "label": "All red"
+    },
+    {
+      "id": "walk",
+      "label": "Red / Walk"
+    },
+    {
+      "id": "flash",
+      "label": "Red / Flashing don't walk"
+    }
+  ],
+  "edges": [
+    {
+      "from": "*",
+      "to": "green"
+    },
+    {
+      "from": "green",
+      "to": "req",
+      "label": "button"
+    },
+    {
+      "from": "req",
+      "to": "req",
+      "label": "button (ignored)"
+    },
+    {
+      "from": "req",
+      "to": "yellow",
+      "label": "min green over"
+    },
+    {
+      "from": "yellow",
+      "to": "allred",
+      "label": "3 s"
+    },
+    {
+      "from": "allred",
+      "to": "walk",
+      "label": "2 s"
+    },
+    {
+      "from": "walk",
+      "to": "flash",
+      "label": "10 s"
+    },
+    {
+      "from": "flash",
+      "to": "green",
+      "label": "5 s"
+    }
+  ],
+  "caption": "Each state shows cars' light / walkers' signal. Edges are events: a button press or a timer."
+}

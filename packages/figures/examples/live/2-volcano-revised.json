@@ -1,0 +1,292 @@
+{
+  "type": "figure",
+  "title": "Inside an erupting volcano",
+  "caption": "Cross-section: magma rises from the chamber, gas bubbles expand, and the eruption blasts out ash and lava.",
+  "parts": [
+    {
+      "rect": [
+        0,
+        0,
+        100,
+        100
+      ],
+      "material": "air"
+    },
+    {
+      "band": [
+        [
+          [
+            0,
+            68
+          ],
+          [
+            12,
+            70
+          ],
+          [
+            88,
+            70
+          ],
+          [
+            100,
+            68
+          ]
+        ],
+        [
+          [
+            0,
+            100
+          ],
+          [
+            100,
+            100
+          ]
+        ]
+      ],
+      "material": "bedrock",
+      "cut": true,
+      "label": "Crust"
+    },
+    {
+      "id": "cone",
+      "poly": [
+        [
+          12,
+          70
+        ],
+        [
+          44,
+          28
+        ],
+        [
+          48,
+          31
+        ],
+        [
+          52,
+          31
+        ],
+        [
+          56,
+          28
+        ],
+        [
+          88,
+          70
+        ]
+      ],
+      "material": "rock",
+      "cut": true,
+      "label": "Cone",
+      "note": "layers of old ash and lava"
+    },
+    {
+      "ellipse": [
+        50,
+        87,
+        22,
+        7
+      ],
+      "material": "magma",
+      "label": "Magma chamber",
+      "note": "molten rock, 700–1200 °C"
+    },
+    {
+      "tube": [
+        [
+          50,
+          82
+        ],
+        [
+          50,
+          56
+        ],
+        [
+          50,
+          31
+        ]
+      ],
+      "width": [
+        5,
+        3.5
+      ],
+      "material": "magma",
+      "label": "Main vent",
+      "note": "the conduit"
+    },
+    {
+      "tube": [
+        [
+          50,
+          62
+        ],
+        [
+          61,
+          55.5
+        ],
+        [
+          72,
+          49.5
+        ]
+      ],
+      "width": [
+        2.5,
+        1.5
+      ],
+      "material": "magma",
+      "label": "Side vent"
+    },
+    {
+      "ellipse": [
+        0,
+        0,
+        1.3
+      ],
+      "material": "vapour",
+      "repeat": {
+        "along": [
+          [
+            50,
+            78
+          ],
+          [
+            50,
+            60
+          ],
+          [
+            50,
+            38
+          ]
+        ],
+        "count": 5
+      },
+      "label": "Gas bubbles"
+    },
+    {
+      "tube": [
+        [
+          55,
+          30
+        ],
+        [
+          62,
+          37.5
+        ],
+        [
+          70,
+          47.5
+        ],
+        [
+          80,
+          60.5
+        ]
+      ],
+      "width": [
+        3,
+        1.5
+      ],
+      "material": "lava",
+      "label": "Lava flow"
+    },
+    {
+      "blob": [
+        [
+          47,
+          29
+        ],
+        [
+          42,
+          22
+        ],
+        [
+          36,
+          16
+        ],
+        [
+          34,
+          8
+        ],
+        [
+          42,
+          2
+        ],
+        [
+          52,
+          1
+        ],
+        [
+          62,
+          3
+        ],
+        [
+          68,
+          10
+        ],
+        [
+          64,
+          18
+        ],
+        [
+          57,
+          23
+        ],
+        [
+          53,
+          29
+        ]
+      ],
+      "material": "ash",
+      "label": "Ash cloud"
+    },
+    {
+      "ellipse": [
+        0,
+        0,
+        1.2
+      ],
+      "material": "lava",
+      "repeat": {
+        "along": [
+          [
+            38,
+            25
+          ],
+          [
+            30,
+            21
+          ],
+          [
+            23,
+            22
+          ]
+        ],
+        "count": 3
+      },
+      "label": "Volcanic bombs"
+    }
+  ],
+  "flows": [
+    {
+      "path": [
+        [
+          40,
+          86
+        ],
+        [
+          44,
+          70
+        ],
+        [
+          45,
+          48
+        ]
+      ],
+      "color": [
+        "orange",
+        "red"
+      ],
+      "label": "Magma rises",
+      "note": "less dense than the rock around it"
+    }
+  ]
+}

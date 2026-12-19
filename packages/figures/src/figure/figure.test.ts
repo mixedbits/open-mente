@@ -61,7 +61,7 @@ describe("reading an illustration", () => {
   });
 
   it("refuses what is not a figure", () => {
-    expect(errorsOf("not json")).toEqual(["spec: is not valid JSON"]);
+    expect(errorsOf("not json")).toEqual(["spec: is not valid JSON at line 1 column 1: expected a value but found «not json»"]);
     expect(errorsOf("[]")).toEqual(['spec: must be a JSON object with a "type"']);
     expect(errorsOf({})[0]).toContain("nothing to draw");
     expect(errorsOf("x".repeat(LIMITS.input + 1))[0]).toContain("limit");

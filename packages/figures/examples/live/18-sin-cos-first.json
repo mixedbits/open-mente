@@ -1,0 +1,25 @@
+{
+  "type": "plot",
+  "title": "sin x and cos x over one full turn",
+  "xLabel": "x (radians)",
+  "yLabel": "value",
+  "functions": [
+    {
+      "label": "sin x",
+      "expr": "sin(x)"
+    },
+    {
+      "label": "cos x",
+      "expr": "cos(x)"
+    }
+  ],
+  "domain": [
+    0,
+    6.2832
+  ],
+  "range": [
+    -1.2,
+    1.2
+  ],
+  "caption": "Both waves have the same shape; cos x is sin x shifted left by π/2."
+}

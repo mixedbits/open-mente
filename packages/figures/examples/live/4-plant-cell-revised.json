@@ -1,0 +1,201 @@
+{
+  "type": "figure",
+  "title": "A plant cell",
+  "subtitle": "Cross-section, simplified",
+  "parts": [
+    {
+      "id": "wall",
+      "rect": [
+        5,
+        5,
+        90,
+        70
+      ],
+      "r": 6,
+      "material": "stem",
+      "label": "Cell wall",
+      "note": "rigid cellulose box"
+    },
+    {
+      "id": "mem",
+      "rect": [
+        8,
+        8,
+        84,
+        64
+      ],
+      "r": 5,
+      "material": "membrane",
+      "label": "Cell membrane",
+      "note": "controls what enters and leaves"
+    },
+    {
+      "id": "cyto",
+      "rect": [
+        9.5,
+        9.5,
+        81,
+        61
+      ],
+      "r": 4,
+      "material": "fluid",
+      "label": "Cytoplasm"
+    },
+    {
+      "id": "vac",
+      "blob": [
+        [
+          24,
+          20
+        ],
+        [
+          40,
+          15
+        ],
+        [
+          56,
+          18
+        ],
+        [
+          62,
+          32
+        ],
+        [
+          60,
+          48
+        ],
+        [
+          51,
+          59
+        ],
+        [
+          35,
+          61
+        ],
+        [
+          24,
+          52
+        ],
+        [
+          21,
+          35
+        ]
+      ],
+      "material": "water",
+      "label": "Central vacuole",
+      "note": "stores water, keeps the cell firm"
+    },
+    {
+      "id": "nuc",
+      "ellipse": [
+        78,
+        23,
+        9,
+        8
+      ],
+      "material": "purple",
+      "label": "Nucleus",
+      "note": "holds the DNA"
+    },
+    {
+      "ellipse": [
+        79,
+        23,
+        3
+      ],
+      "material": "dark",
+      "label": "Nucleolus"
+    },
+    {
+      "tube": [
+        [
+          68,
+          36
+        ],
+        [
+          71,
+          46
+        ],
+        [
+          68,
+          56
+        ]
+      ],
+      "width": 1.6,
+      "material": "membrane",
+      "label": "Endoplasmic reticulum"
+    },
+    {
+      "capsule": [
+        -5,
+        0,
+        5,
+        0
+      ],
+      "width": 1.5,
+      "material": "orange",
+      "repeat": {
+        "along": [
+          [
+            81,
+            39
+          ],
+          [
+            81,
+            47
+          ]
+        ],
+        "count": 3
+      },
+      "label": "Golgi apparatus"
+    },
+    {
+      "ellipse": [
+        0,
+        0,
+        4,
+        2
+      ],
+      "material": "leaf",
+      "repeat": {
+        "along": [
+          [
+            14,
+            20
+          ],
+          [
+            14,
+            45
+          ],
+          [
+            20,
+            66
+          ],
+          [
+            45,
+            67
+          ],
+          [
+            64,
+            66
+          ]
+        ],
+        "count": 6
+      },
+      "label": "Chloroplasts",
+      "note": "photosynthesis"
+    },
+    {
+      "ellipse": [
+        82,
+        60,
+        4,
+        2
+      ],
+      "rot": 30,
+      "material": "red",
+      "label": "Mitochondrion",
+      "note": "releases energy"
+    }
+  ]
+}

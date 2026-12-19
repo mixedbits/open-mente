@@ -1,0 +1,78 @@
+{
+  "type": "state",
+  "title": "Traffic light with a pedestrian button",
+  "direction": "right",
+  "nodes": [
+    {
+      "id": "green",
+      "label": "Cars: Green",
+      "detail": "Walkers: Don't walk"
+    },
+    {
+      "id": "req",
+      "label": "Green, request waiting",
+      "detail": "button was pressed"
+    },
+    {
+      "id": "yellow",
+      "label": "Cars: Yellow",
+      "detail": "Walkers: Don't walk"
+    },
+    {
+      "id": "allred",
+      "label": "All red",
+      "detail": "clear the crossing"
+    },
+    {
+      "id": "walk",
+      "label": "Cars: Red",
+      "detail": "Walkers: Walk"
+    },
+    {
+      "id": "flash",
+      "label": "Cars: Red",
+      "detail": "Walkers: flashing Don't walk"
+    }
+  ],
+  "edges": [
+    {
+      "from": "*",
+      "to": "green"
+    },
+    {
+      "from": "green",
+      "to": "req",
+      "label": "button pressed"
+    },
+    {
+      "from": "req",
+      "to": "req",
+      "label": "button pressed again (ignored)"
+    },
+    {
+      "from": "req",
+      "to": "yellow",
+      "label": "min green time over"
+    },
+    {
+      "from": "yellow",
+      "to": "allred",
+      "label": "after 3 s"
+    },
+    {
+      "from": "allred",
+      "to": "walk",
+      "label": "after 2 s"
+    },
+    {
+      "from": "walk",
+      "to": "flash",
+      "label": "after 10 s"
+    },
+    {
+      "from": "flash",
+      "to": "green",
+      "label": "after 5 s"
+    }
+  ]
+}
