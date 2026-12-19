@@ -44,8 +44,6 @@ const KEY_BELOW = 560;
 const KEY_GAP = 16;
 const KEY_ROW_GAP = 8;
 const KEY_COLUMN_GAP = 18;
-/** The least part of its room a picture among other drawings keeps when it has labels beside it. */
-const SHARED_PICTURE = 0.5;
 /** The least a picture is drawn across with columns of labels beside it. */
 const LEAST_PICTURE = 120;
 
@@ -315,6 +313,20 @@ function hasCallouts(scene: Scene3): boolean {
 type Share = { height: number; dimensions: ViewOptions["dimensions"] };
 
 /**
+ * Whether the labels of a picture that shares the figure can stand beside it as they are: every name whole on its
+ * line, in the room the picture leaves when it is drawn as large as it would be with no label at all. A picture
+ * among other drawings is never made smaller for a label, and a name is never cut to fit: the title usually says it.
+ */
+function labelsFitBeside(sided: readonly Sided[], columns: number, cap: number, camera: Camera, inner: number, share: Share, context: Context): boolean {
+  for (const side of ["left", "right"] as const) {
+    const requests = requestsOf(sided, side, { x: 0, y: 0 });
+    if (requests.length > 0 && naturalColumnWidth(requests, Infinity, LABEL_STYLE) > cap) return false;
+  }
+  const alone = fitView(camera, inner, share.height, { ...PICTURE, dimensions: share.dimensions }, context);
+  return columns <= inner - alone.drawn.box.w;
+}
+
+/**
  * The picture with its labels beside it, or numbered with a key below in a narrow figure. `stable` fixes the
  * scale, so a scene being turned does not swell and shrink. With a `share` the picture is one drawing among
  * several, in the room it is given: where that leaves no room for labels beside it, they are left out with a note.
@@ -345,9 +357,9 @@ function pictureWithLabels(camera: Camera, x: number, y: number, inner: number, 
     rightWidth = leftWidth;
   }
   const keyed = share === undefined && context.width < KEY_BELOW && sided.length > 0;
-  if (share !== undefined && sided.length > 0 && inner - leftWidth - rightWidth < Math.max(LEAST_PICTURE, inner * SHARED_PICTURE)) {
+  if (share !== undefined && sided.length > 0 && !labelsFitBeside(sided, leftWidth + rightWidth, cap, camera, inner, share, context)) {
     for (const entry of sided) {
-      report.note(`label "${entry.spot.name}"`, "is not drawn: beside the other drawings of this figure there is no room for it; say it in the caption, or leave out the views or the net");
+      report.note(`label "${entry.spot.name}"`, "is not drawn: beside the other drawings of this figure there is no room for it; say it in the title or the caption, or leave out the views or the net");
     }
     sided = [];
   }

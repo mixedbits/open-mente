@@ -198,20 +198,50 @@ describe("solids", () => {
     for (const size of ["60", "50", "30", "15"]) expect(svg.split(`>${size}</text>`)).toHaveLength(2);
   });
 
-  it("draws a solid's label beside the picture of three views or a net, or says that it could not", () => {
-    const box = { id: "b", box: [4, 3, 2], label: "Crate", note: "pine" };
+  it("draws a solid's label beside the picture of three views or a net where the picture leaves room, or says that it could not", () => {
+    // A tall solid's picture is as high as its row and narrow: the label has room beside it.
+    const post = { id: "b", box: [1, 1, 4], label: "Post", note: "pine" };
     for (const layout of [{ views: "three" }, { net: true }]) {
-      const result = drawn({ type: "solid", solids: [box], ...layout }, { maxWidth: 760 });
-      expect(result.svg).toContain(">Crate</text>");
+      const result = drawn({ type: "solid", solids: [post], ...layout }, { maxWidth: 760 });
+      expect(result.svg).toContain(">Post</text>");
       expect(result.notes).toEqual([]);
       // With no room for it, it is left out and that is said: never dropped without a word.
-      const long = { ...box, label: "A crate with a very long name indeed", note: undefined };
+      const long = { ...post, label: "A post with a very long name indeed", note: undefined };
       const narrow = drawn({ type: "solid", solids: [long], ...layout }, { maxWidth: 300 });
-      const there = narrow.svg.includes(">A crate with");
-      const said = narrow.notes.some((note) => note.includes('label "A crate with a very long name indeed": is not drawn'));
-      expect(there || said).toBe(true);
+      expect(narrow.svg).not.toContain(">A post with");
+      expect(narrow.advice.join(" ")).toContain('label "A post with a very long name indeed": is not drawn');
     }
-    // A dimension no flat view shows at its true length goes on the picture.
+  });
+
+  it("never makes the picture of three views or a net smaller for a label, and never cuts the label", () => {
+    const live = readFileSync(new URL("../../examples/live3d/9-bracket-views-first.json", import.meta.url), "utf8");
+    const bare = JSON.parse(live) as { solids: { label?: string }[] };
+    delete bare.solids[0]!.label;
+    const cases: { labelled: unknown; plain: unknown }[] = [{ labelled: JSON.parse(live), plain: bare }];
+    const block = { extrude: [[0, 0], [6, 0], [6, 1], [1, 1], [1, 4], [0, 4]], height: 3 };
+    for (const layout of [{ views: "three" }, { net: true }]) {
+      const solid = layout.net === true ? { box: [6, 4, 3] } : block;
+      cases.push({ labelled: { type: "solid", solids: [{ ...solid, label: "A long label for it" }], ...layout }, plain: { type: "solid", solids: [solid], ...layout } });
+    }
+    for (const { labelled, plain } of cases) {
+      const withLabel = drawn(labelled, { id: "f", maxWidth: 680 });
+      const without = drawn(plain, { id: "f", maxWidth: 680 });
+      const written = withLabel.svg.match(/>(L-bracket|A long label for it)<\/text>/) !== null;
+      // Either the whole label stands beside a picture of the same size, or it is left out and that is said.
+      expect(withLabel.svg).not.toMatch(/>[^<]*…<\/text>/);
+      if (written) continue;
+      expect(withLabel.svg).toBe(without.svg);
+      expect(withLabel.advice.join(" ")).toMatch(/label "(L-bracket|A long label for it)": is not drawn: beside the other drawings/);
+      expect(withLabel.mustFix).toEqual([]);
+    }
+    // The live spec that showed it: its label is in its title, and the picture keeps its corner of the three views.
+    const bracket = drawn(JSON.parse(live), { maxWidth: 680 });
+    expect(bracket.svg).not.toContain("L-brack");
+    expect(bracket.advice).toHaveLength(1);
+  });
+
+  it("draws a dimension no flat view shows true on the picture of three views", () => {
+    const box = { id: "b", box: [4, 3, 2], label: "Crate", note: "pine" };
     const diagonal = drawn({ type: "solid", views: "three", solids: [box], dims: [{ from: "b.---", to: "b.+++", label: "d" }] });
     expect(diagonal.svg.split(">d</text>")).toHaveLength(2);
   });
