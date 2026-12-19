@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { redoRoadmap, type QueueItem } from "./api.ts";
 import { howText } from "./howMade.ts";
-import { aboutText, ChangeMarks, offersEditAgain, PromptArea, PromptChoiceControl, PromptFailureActions, startFor, targetOf } from "./PromptChoice.tsx";
+import { aboutText, ChangeMarks, LeftOut, offersEditAgain, PromptArea, PromptChoiceControl, PromptFailureActions, startFor, targetOf } from "./PromptChoice.tsx";
 import { aroundChanges, choiceHint, choiceToSend, editorPieces, isChanged, sameState, sentPieces, undone, withMaterialToggled, withText, wordDiff } from "./promptChoice.ts";
 
 // Building a lesson or a roadmap again with the prompt chosen (PX3).
@@ -142,5 +142,15 @@ describe("starting the roadmap over with a prompt chosen (PX3)", () => {
     vi.stubGlobal("fetch", async () => (calls++, Response.json({ ok: false, error: "pdf_not_sendable", message: "The draft you have was planned from the goal's PDF itself." }, { status: 409 })));
     await expect(redoRoadmap("stats", { how: "same", fromRecordId: 7 })).rejects.toThrow("planned from the goal's PDF");
     expect(calls).toBe(1);
+  });
+});
+
+describe("what a roadmap's prompt leaves out (PO3)", () => {
+  it("lists it, with how to have it back, and shows nothing when nothing was left out", () => {
+    const html = renderToStaticMarkup(<LeftOut items={['5 concepts of other goals that aren\'t about Chemistry or Biology: from "Probability theory".', "What you've proven in Mathematics."]} />);
+    expect(html).toContain("Left out, as not about this goal (to have something back, say so in the request):");
+    expect(html).toContain("<li>5 concepts of other goals that aren&#x27;t about Chemistry or Biology: from &quot;Probability theory&quot;.</li>");
+    expect(html).toContain("<li>What you&#x27;ve proven in Mathematics.</li>");
+    expect(renderToStaticMarkup(<LeftOut items={[]} />)).toBe("");
   });
 });

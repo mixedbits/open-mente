@@ -173,7 +173,7 @@ describe("the prompt a fresh build sends, made without building (PX3)", () => {
     const made = freshPlanPrompt(store, g, "Fewer concepts", {});
     const end = await runPlanBuild({ store, streamer, home }, await loadConfig(home), g, "Fewer concepts", new AbortController().signal, () => {});
     expect(end.type).toBe("done");
-    expect(sent[0]).toEqual(made);
+    expect(sent[0]).toEqual({ system: made.system, user: made.user });
   });
 });
 

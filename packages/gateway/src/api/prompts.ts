@@ -101,6 +101,8 @@ interface PromptText {
   user: string;
   /** A PDF was sent with it (a roadmap's). */
   pdf?: boolean;
+  /** What a fresh roadmap's prompt leaves out as not about the goal (PO3). */
+  leftOut?: string[];
 }
 
 /** Made with one main step for each of its concepts (PX4): a worksheet, a check. */
@@ -542,11 +544,13 @@ interface PromptToEdit {
   system: PromptPiece[];
   user: PromptPiece[];
   tokens: number;
+  /** What it leaves out as not about the goal, in words (PO3); a fresh roadmap's only. */
+  leftOut: string[];
 }
 
 function toEdit(start: PromptToEdit["start"], prompt: PromptText | null, recordId: number | null, version: number | null): PromptToEdit {
-  if (!prompt) return { available: true, start, recordId, version, system: [], user: [], tokens: 0 };
-  return { available: true, start, recordId, version, system: piecesOf(prompt.system), user: piecesOf(prompt.user), tokens: tokensOf(prompt) };
+  if (!prompt) return { available: true, start, recordId, version, system: [], user: [], tokens: 0, leftOut: [] };
+  return { available: true, start, recordId, version, system: piecesOf(prompt.system), user: piecesOf(prompt.user), tokens: tokensOf(prompt), leftOut: prompt.leftOut ?? [] };
 }
 
 /** The version an item's edit was taken from, if it is still kept. */

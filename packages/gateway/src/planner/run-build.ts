@@ -5,6 +5,7 @@ import { isScan, pdfToSend, planningPdf, readerIsKnown, SCAN_LOST, SCAN_NOT_READ
 import { CancelledError, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { checkPath, planningRules, planningSources } from "../space/space.ts";
 import { plannerKnown } from "../standing/next.ts";
+import { standingView } from "../standing/view.ts";
 import type { Goal, Store } from "../state/store.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import type { BuildEnd } from "./builds.ts";
@@ -71,8 +72,38 @@ function planInputs(store: Store, goal: Goal, feedback: string | null): PlanInpu
  * instructions those in use (`overrides`, PX5). A goal whose PDF itself is sent to a model that reads it sends this with
  * the document's text left out.
  */
-export function freshPlanPrompt(store: Store, goal: Goal, feedback: string | null, overrides: PromptOverrides | undefined): { system: string; user: string } {
-  return { system: plannerSystem(overrides).system, user: plannerUserPrompt(planInputs(store, goal, feedback)) };
+export function freshPlanPrompt(store: Store, goal: Goal, feedback: string | null, overrides: PromptOverrides | undefined): { system: string; user: string; leftOut: string[] } {
+  return { system: plannerSystem(overrides).system, user: plannerUserPrompt(planInputs(store, goal, feedback)), leftOut: leftOutOf(store, goal) };
+}
+
+/** At most this many goals are named in what was left out; the rest are counted. */
+const NAMED_GOALS = 3;
+
+/**
+ * What the planner isn't told because it doesn't touch the goal (PO1), in words for the prompt's editor (PO3): other
+ * goals' concepts, and the standing in other fields. A learner who wants one back can say so in their changes.
+ */
+export function leftOutOf(store: Store, goal: Goal): string[] {
+  if (goal.space) return [];
+  const sources = planningSourcesWithDocument(store, goal.id);
+  const subject = subjectOf(goal, sources);
+  const fields: readonly string[] = fieldsOf(goal, subject);
+  if (!fields.length) return [];
+  const out: string[] = [];
+  const all = candidatesOf(store, goal);
+  const kept = new Set(relevantCandidates(subject, fields, all).map((c) => c.id));
+  const dropped = all.filter((c) => !kept.has(c.id));
+  if (dropped.length) {
+    const goals = [...new Set(dropped.map((c) => c.goal))];
+    const named = goals.slice(0, NAMED_GOALS).map((g) => JSON.stringify(g.slice(0, 80)));
+    const more = goals.length > NAMED_GOALS ? ` and ${goals.length - NAMED_GOALS} more` : "";
+    out.push(`${dropped.length} concept${dropped.length === 1 ? "" : "s"} of other goals that aren't about ${fields.join(" or ")}: from ${named.join(", ")}${more}.`);
+  }
+  const otherFields = standingView(store, new Date(), goal.learnerId)
+    .map((f) => f.field)
+    .filter((f) => !fields.includes(f) && plannerKnown(store, goal, new Date(), [f]) !== null);
+  if (otherFields.length) out.push(`What you've proven in ${otherFields.join(", ")}.`);
+  return out;
 }
 
 /** The build itself: asks the planner for a draft and saves it, and says how that ended. */
@@ -200,8 +231,7 @@ function fieldsOf(goal: Goal, subject: string): Field[] {
 function othersFor(store: Store, goal: Goal, subject: string, fields: readonly string[]): OtherConcept[] {
   if (goal.space) return [];
   try {
-    const all = store.sameAsCandidates(goal.id).flatMap((group) => group.concepts.map((c) => ({ ...c, goal: group.goal.statement, field: fieldOf(store, c.id) })));
-    return relevantCandidates(subject, fields, all).map((c, i) => ({
+    return relevantCandidates(subject, fields, candidatesOf(store, goal)).map((c, i) => ({
       code: `S${i + 1}`,
       conceptId: c.id,
       title: c.title,
@@ -212,6 +242,11 @@ function othersFor(store: Store, goal: Goal, subject: string, fields: readonly s
     console.error(`planner: other goals' concepts skipped: ${(err as Error).message}`);
     return [];
   }
+}
+
+/** The concepts of the learner's other goals, each with its goal and field. */
+function candidatesOf(store: Store, goal: Goal) {
+  return store.sameAsCandidates(goal.id).flatMap((group) => group.concepts.map((c) => ({ ...c, goal: group.goal.statement, field: fieldOf(store, c.id) })));
 }
 
 /** The field a concept was sorted into (K1); null until its roadmap's concepts are sorted. */

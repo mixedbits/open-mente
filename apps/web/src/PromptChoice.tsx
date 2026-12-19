@@ -180,6 +180,17 @@ const CHECKED: Record<PromptKind, string> = {
   syllabus: "What comes back is still checked by code: the form the app reads, and how many levels there are. An edit can change what is asked, not what is accepted.",
 };
 
+/** What a roadmap's prompt leaves out as not about the goal (PO3): to have one back, say so in the request. */
+export function LeftOut({ items }: { items: string[] }) {
+  if (!items.length) return null;
+  return (
+    <div className="hint" data-testid="prompt-left-out">
+      <p>Left out, as not about this goal (to have something back, say so in the request):</p>
+      <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>
+    </div>
+  );
+}
+
 /** "≈ 12k tokens in · ≈ $0.02–0.05". */
 function EditorCost({ tokens, estimate }: { tokens: number | null; estimate: Estimate | null }) {
   if (tokens === null) return null;
@@ -192,6 +203,8 @@ function EditorCost({ tokens, estimate }: { tokens: number | null; estimate: Est
 export interface KeptEdit {
   prompt: EditorPrompt;
   recordId: number | null;
+  /** What the prompt leaves out as not about the goal (PO3). */
+  leftOut?: string[];
 }
 
 /** Where the editor opens: the version there is, a fresh prompt, a queue item's edit, or an edit the page kept. */
@@ -248,7 +261,7 @@ function useStartingPrompt(target: PromptTarget, start: EditorStart) {
       .then((p) => {
         if (!live) return;
         if (!p.available) return setError(p.reason);
-        setOpened({ prompt: { system: editorPieces(p.system), user: editorPieces(p.user) }, recordId: p.recordId });
+        setOpened({ prompt: { system: editorPieces(p.system), user: editorPieces(p.user) }, recordId: p.recordId, leftOut: p.leftOut ?? [] });
       })
       .catch((e: Error) => live && setError(e.message));
     return () => {
@@ -345,6 +358,7 @@ export function PromptEditor({ target, about, start: firstStart, same, onBuild, 
             <PromptArea title="Instructions" pieces={opened.prompt.system} onChange={(p) => change("system", p)} />
             <PromptArea title="Request" pieces={opened.prompt.user} onChange={(p) => change("user", p)} />
             <p className="hint">{CHECKED[target.kind]}</p>
+            <LeftOut items={opened.leftOut ?? []} />
           </>
         )}
         {buildError && <p className="error-text" role="alert">{buildError}</p>}
