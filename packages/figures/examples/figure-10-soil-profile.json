@@ -6,7 +6,7 @@
 {"band":[[[0,37],[35,35],[70,38],[100,36]],[[0,60],[50,62],[100,59]]],"material":"clay","label":"B horizon","note":"subsoil where minerals collect"},
 {"id":"c","band":[[[0,59],[50,61],[100,58]],[[0,80],[40,78],[100,81]]],"material":"sand","label":"C horizon","note":"weathered parent rock"},
 {"band":[[[0,79],[40,77],[100,80]],[[0,92],[100,92]]],"material":"bedrock","label":"R horizon","note":"solid bedrock"},
-{"blob":[[-3,0],[-1.6,-2.2],[1.8,-2],[3,0.4],[1,2.2],[-2,1.8]],"material":"grey","repeat":{"inside":"c","count":14,"turn":true}},
+{"blob":[[-3,0],[-1.6,-2.2],[1.8,-2],[3,0.4],[1,2.2],[-2,1.8]],"material":"grey","repeat":{"in":"c","count":14,"turn":true}},
 {"tree":[30,12],"angle":-90,"length":12,"depth":4,"spread":38,"width":1.2,"material":"brown","label":"Roots"},
 {"tree":[30,12.5],"angle":90,"length":5,"depth":3,"spread":28,"width":1.1,"seed":3,"material":"green"},
 {"tree":[72,12],"angle":-95,"length":9,"depth":3,"spread":40,"width":0.9,"seed":7,"material":"brown"},

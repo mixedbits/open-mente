@@ -10,7 +10,7 @@
 {"tube":[[17,45],[23,42],[30,45]],"width":1.5,"material":"orange","in":"cyto","label":"Golgi apparatus"},
 {"tube":[[17,48],[23,45],[30,48]],"width":1.5,"material":"orange","in":"cyto"},
 {"tube":[[18,51],[23,48],[29,51]],"width":1.5,"material":"orange","in":"cyto"},
-{"ellipse":[0,0,4.4,2.4],"material":"green","repeat":{"inside":"cyto","count":8,"turn":true},"label":"Chloroplast","note":"makes sugar from sunlight"},
-{"capsule":[-2.2,0,2.2,0],"width":2.6,"material":"red","repeat":{"inside":"cyto","count":5,"turn":true,"seed":4},"label":"Mitochondrion","note":"releases energy"},
-{"ellipse":[0,0,0.5],"material":"dark","repeat":{"inside":"cyto","count":28,"seed":9},"label":"Ribosomes"}
+{"ellipse":[0,0,4.4,2.4],"material":"green","repeat":{"in":"cyto","count":8,"turn":true},"label":"Chloroplast","note":"makes sugar from sunlight"},
+{"capsule":[-2.2,0,2.2,0],"width":2.6,"material":"red","repeat":{"in":"cyto","count":5,"turn":true,"seed":4},"label":"Mitochondrion","note":"releases energy"},
+{"ellipse":[0,0,0.5],"material":"dark","repeat":{"in":"cyto","count":28,"seed":9},"label":"Ribosomes"}
 ]}

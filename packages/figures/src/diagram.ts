@@ -1,3 +1,4 @@
+import { FLOW_KIND_ALIASES, FLOW_KINDS, STATE_KIND_ALIASES, STATE_KINDS } from "./format.ts";
 import type { IconName } from "./icons.ts";
 import { type LineMark, mark, markLine, markRing } from "./motion/marks.ts";
 import { type Box, type Hop, layoutLayered, type LayeredOutput } from "./layered.ts";
@@ -45,7 +46,7 @@ const ROLES: Record<string, Role> = {
 };
 
 /** Other words a spec may use for a role, or that give one away in a label. */
-const ROLE_WORDS: Record<string, string> = {
+export const ROLE_WORDS: Readonly<Record<string, string>> = {
   server: "service",
   microservice: "service",
   backend: "service",
@@ -124,6 +125,11 @@ const ROLE_WORDS: Record<string, string> = {
   llm: "model",
 };
 
+/** Whether `kind` names a role: one of the format's list, or another word read as one. */
+export function isRoleKind(kind: string): boolean {
+  return roleNamed(kind) !== undefined;
+}
+
 function roleNamed(word: string): Role | undefined {
   const direct = ROLES[word];
   if (direct !== undefined) return direct;
@@ -132,13 +138,10 @@ function roleNamed(word: string): Role | undefined {
   return undefined;
 }
 
-const FLOW_KINDS: readonly string[] = ["start", "end", "terminal", "stop", "decision", "condition", "if", "io", "input", "output", "data", "step", "process", "action"];
-const STATE_KINDS: readonly string[] = ["initial", "start", "final", "end", "state"];
-
 /** Whether `kind` is a word this type of diagram draws differently, or its plain default. */
 function kindKnown(type: GraphSpec["type"], kind: string): boolean {
-  if (type === "flow") return FLOW_KINDS.includes(kind);
-  if (type === "state") return STATE_KINDS.includes(kind);
+  if (type === "flow") return (FLOW_KINDS as readonly string[]).includes(kind) || FLOW_KIND_ALIASES[kind] !== undefined;
+  if (type === "state") return (STATE_KINDS as readonly string[]).includes(kind) || STATE_KIND_ALIASES[kind] !== undefined;
   return roleNamed(kind) !== undefined;
 }
 

@@ -18,7 +18,7 @@ import { READABLE, type Theme, themeOf, TYPE } from "./theme.ts";
 
 /**
  * Figures from a JSON spec: diagrams (architecture, state, flow, sequence), charts, and illustrations, all drawn
- * from one theme as one SVG string. `README.md` is the spec as a model is told to write it; `help.ts` has the same
+ * from one theme as one SVG string. `HELP.md` is the spec as a model is told to write it; `help.ts` has the same
  * text as a string for a prompt.
  */
 export { FIGURES_BRIEF, FIGURES_HELP } from "./help.ts";

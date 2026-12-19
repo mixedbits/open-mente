@@ -21,14 +21,14 @@
   {
    "id": "api",
    "label": "API",
-   "detail": "3 pods",
+   "note": "3 pods",
    "kind": "service",
    "group": "vpc"
   },
   {
    "id": "cache",
    "label": "Redis",
-   "detail": "cache",
+   "note": "cache",
    "kind": "cache",
    "group": "vpc"
   },

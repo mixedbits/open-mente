@@ -29,7 +29,7 @@ const disc = (extra: object = {}) => ({ ellipse: [50, 40, 12], material: "rock",
 const ONE_OF_EACH = {
   diagram: { type: "flow", title: "T", subtitle: "S", caption: "C", nodes: [{ id: "a", label: "A" }, { id: "b", label: "B" }], edges: [{ from: "a", to: "b" }] },
   sequence: { type: "sequence", title: "T", subtitle: "S", caption: "C", participants: ["a", "b"], messages: [{ from: "a", to: "b", label: "hi" }] },
-  chart: { type: "bar", title: "T", subtitle: "S", caption: "C", x: ["p", "q"], series: [{ name: "s", values: [1, 2] }] },
+  chart: { type: "bar", title: "T", subtitle: "S", caption: "C", x: ["p", "q"], series: [{ label: "s", values: [1, 2] }] },
   figure: { type: "figure", title: "T", subtitle: "S", caption: "C", parts: [disc({ label: "Rock" })] },
 };
 
@@ -152,15 +152,15 @@ describe("one design system", () => {
 describe("lenient reading, the same for every kind", () => {
   it("ignores unknown keys with a warning that names the known ones", () => {
     const cases: [object, string][] = [
-      [{ ...ONE_OF_EACH.diagram, colour: "red" }, 'spec: unknown key "colour" ignored (known: type, title, subtitle, caption, nodes, edges, groups, direction)'],
-      [{ type: "flow", nodes: [{ id: "a", fill: "#f00", shape: "star" }] }, 'nodes[0]: unknown key "fill", "shape" ignored (known: id, label, detail, kind, group)'],
-      [{ type: "flow", nodes: ["a", "b"], edges: [{ from: "a", to: "b", weight: 3 }] }, 'edges[0]: unknown key "weight" ignored (known: from, to, label, style, arrows)'],
-      [{ ...ONE_OF_EACH.sequence, lifelines: true }, 'spec: unknown key "lifelines" ignored (known: type, title, subtitle, caption, participants, messages)'],
+      [{ ...ONE_OF_EACH.diagram, colour: "red" }, 'spec: unknown key "colour" ignored (known: version, type, title, subtitle, caption, nodes, edges, groups, direction, steps, animate)'],
+      [{ type: "flow", nodes: [{ id: "a", fill: "#f00", shape: "star" }] }, 'nodes[0]: unknown key "fill", "shape" ignored (known: id, label, note, kind, group, color)'],
+      [{ type: "flow", nodes: ["a", "b"], edges: [{ from: "a", to: "b", weight: 3 }] }, 'edges[0]: unknown key "weight" ignored (known: id, from, to, label, kind, arrows)'],
+      [{ ...ONE_OF_EACH.sequence, lifelines: true }, 'spec: unknown key "lifelines" ignored (known: version, type, title, subtitle, caption, participants, messages, steps, animate)'],
       [{ ...ONE_OF_EACH.chart, colors: ["red"] }, 'spec: unknown key "colors" ignored'],
-      [{ type: "bar", x: ["p"], series: [{ name: "s", values: [1], color: "red" }] }, 'series[0]: unknown key "color" ignored (known: name, values, points)'],
-      [{ ...ONE_OF_EACH.figure, background: "black" }, 'spec: unknown key "background" ignored (known: type, title, subtitle, caption, labels, parts, flows, panels)'],
+      [{ type: "bar", x: ["p"], series: [{ label: "s", values: [1], color: "red" }] }, 'series[0]: unknown key "color" ignored (known: label, values, points)'],
+      [{ ...ONE_OF_EACH.figure, background: "black" }, 'spec: unknown key "background" ignored (known: version, type, title, subtitle, caption, labels, columns, parts, flows, panels, steps, animate)'],
       [{ type: "figure", parts: [disc({ fill: "red" })] }, 'parts[0]: unknown key "fill" ignored (known: id, material'],
-      [{ type: "figure", parts: [disc()], flows: [{ path: [[0, 0], [30, 30]], dashed: true }] }, 'flows[0]: unknown key "dashed" ignored (known: path, color, label, note, width)'],
+      [{ type: "figure", parts: [disc()], flows: [{ path: [[0, 0], [30, 30]], dashed: true }] }, 'flows[0]: unknown key "dashed" ignored (known: id, path, color, label, note, width)'],
     ];
     for (const [spec, warning] of cases) {
       const result = drawn(spec);
@@ -275,7 +275,7 @@ describe("notes for a second look", () => {
 
   it("say what a chart had to thin or fold", () => {
     const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    const bar = drawn({ type: "bar", x: months, series: [{ name: "s", values: months.map((_, k) => k) }] }, { maxWidth: 420 });
+    const bar = drawn({ type: "bar", x: months, series: [{ label: "s", values: months.map((_, k) => k) }] }, { maxWidth: 420 });
     expect(bar.notes[0]).toMatch(/^x: the names would run into each other, so only every \w+ is written/);
     const pie = drawn({ type: "pie", slices: Array.from({ length: 10 }, (_, k) => ({ label: `s${k}`, value: 10 - k })) });
     expect(pie.notes).toEqual(['slices: more than 7: the last 4 are shown together as "Other"; put the largest first']);
@@ -324,9 +324,9 @@ describe("notes for a second look", () => {
 });
 
 describe("the instructions a model is given", () => {
-  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8").trim();
+  const readme = readFileSync(new URL("../HELP.md", import.meta.url), "utf8").trim();
 
-  it("are the README, as a string, and short", () => {
+  it("are HELP.md, as a string, and short", () => {
     expect(FIGURES_HELP).toBe(readme);
     expect([...FIGURES_HELP].length).toBeLessThan(7000);
     expect([...FIGURES_BRIEF].length).toBeLessThan(1050);
@@ -347,7 +347,7 @@ describe("the instructions a model is given", () => {
   });
 
   it("name only keys, kinds and materials the reader knows", () => {
-    // Every word offered in a list of the README is accepted without a warning.
+    // Every word offered in a list of the help is accepted without a warning.
     const listed = (heading: string): string[] => {
       const match = new RegExp(`${heading}([^.]*)\\.`).exec(readme);
       if (!match) throw new Error(`no list "${heading}"`);

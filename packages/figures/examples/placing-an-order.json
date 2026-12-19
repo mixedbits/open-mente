@@ -18,7 +18,7 @@
     { "from": "gw", "to": "stock" },
     { "from": "orders", "to": "stock" },
     { "from": "orders", "to": "db", "label": "write" },
-    { "from": "stock", "to": "db", "style": "async" },
+    { "from": "stock", "to": "db", "kind": "async" },
     { "from": "stock", "to": "cache" }
   ]
 }

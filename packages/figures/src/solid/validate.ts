@@ -5,6 +5,20 @@
  * named by reference ("box.+-+") are worked out here, so the scene that leaves holds only places in the world.
  */
 import { MATERIAL_NAMES, MATERIALS, type MaterialName } from "../figure/materials.ts";
+import {
+  AXES,
+  LINE_COLOR_ALIASES,
+  MATERIAL_ALIASES,
+  MEASURE_ALIASES,
+  MEASURES,
+  OBJECTS,
+  SOLID_PLACE_ALIASES,
+  SOLID_SHAPE_ALIASES,
+  SOLID_SHAPE_OPTIONS,
+  SOLID_SHAPES,
+  VECTOR_DIRECTION_ALIASES,
+  VIEW_ALIASES,
+} from "../format.ts";
 import { LIMITS } from "../limits.ts";
 import { type Bag, isBag, listOf, textOf, titlesOf, wordOf } from "../read.ts";
 import { quoted, type Report } from "../report.ts";
@@ -17,14 +31,8 @@ import { penetration } from "./order.ts";
 import { CUT_NAMES, type CutName, VIEW_NAMES, VIEWS } from "./types.ts";
 import { add, along, cameraAt, dot, type Frame, norm, ORIGIN, scale, sub, turned, unit, vec, type Vec3, WORLD, X_AXIS, Y_AXIS, Z_AXIS } from "./vec.ts";
 
-const SHAPE_KEYS = ["box", "sphere", "hemisphere", "cylinder", "cone", "frustum", "prism", "pyramid", "wedge", "plane", "extrude", "revolve"] as const;
-const SHAPE_ALIASES: Record<string, ShapeName> = { cuboid: "box", cube: "box", ball: "sphere", dome: "hemisphere", ramp: "wedge", quad: "plane", lathe: "revolve" };
-const SOLID_KEYS = ["id", "material", "at", "on", "beside", "in", "axis", "turn", "from", "to", "label", "note", "ghost", "cut", "layers", "height"];
-const SCENE_KEYS = ["type", "title", "subtitle", "caption", "solids", "axes", "vectors", "lines", "points", "angles", "dims", "view", "views", "net", "hidden"];
-const LAYER_KEYS = ["r", "material", "label", "note"];
-const MEASURES: readonly Measure[] = ["r", "d", "h", "w", "l"];
-const MEASURE_ALIASES: Record<string, Measure> = { radius: "r", diameter: "d", height: "h", width: "w", length: "l", depth: "l" };
-const VIEW_ALIASES: Record<string, ViewName> = { isometric: "iso", "3d": "iso", default: "iso", plan: "top", elevation: "front" };
+const SHAPE_KEYS = SOLID_SHAPES;
+const SHAPE_ALIASES: Readonly<Record<string, ShapeName>> = SOLID_SHAPE_ALIASES;
 const DEFAULT_MATERIAL: MaterialName = "sky";
 
 function isNumber(value: unknown): value is number {
@@ -118,7 +126,8 @@ function readId(value: unknown): string | undefined {
 function readMaterial(value: unknown, where: string, out: Report): MaterialName {
   if (value === undefined) return DEFAULT_MATERIAL;
   const word = wordOf(value);
-  if ((MATERIAL_NAMES as string[]).includes(word)) return word as MaterialName;
+  const name = MATERIAL_NAMES.find((entry) => entry === word) ?? MATERIAL_NAMES.find((entry) => entry === MATERIAL_ALIASES[word]);
+  if (name !== undefined) return name;
   out.warn(where, `unknown material "${quoted(String(value))}"; drawn as ${DEFAULT_MATERIAL}`);
   return DEFAULT_MATERIAL;
 }
@@ -166,7 +175,7 @@ function readLayers(value: unknown, outer: number, where: string, out: Report): 
       out.warn(at, "must be { r, material, label }");
       return;
     }
-    out.unknownKeys(raw, LAYER_KEYS, [], at);
+    out.checkKeys(raw, OBJECTS.layer, at);
     const r = readSize(raw["r"], `${at}.r`, out);
     if (r === undefined) return;
     const isOwn = Math.abs(r - outer) <= outer * 1e-6;
@@ -370,6 +379,16 @@ function shapeOf(raw: Bag): NamedShape | undefined {
   return undefined;
 }
 
+/**
+ * `layers` and `height` each go with one shape. On any other they change nothing, and that is said: a spec that
+ * wrote one expected something of it.
+ */
+function noteKeysOfOtherShapes(raw: Bag, shape: ShapeName, where: string, out: Report): void {
+  const own = SOLID_SHAPE_OPTIONS[shape];
+  if (raw["layers"] !== undefined && !own.includes("layers")) out.warn(`${where}.layers`, `only a sphere has layers; ignored on a ${shape}`);
+  if (raw["height"] !== undefined && !own.includes("height")) out.warn(`${where}.height`, `only an extrude has a "height" beside it; ignored on a ${shape} (its height is in its sizes)`);
+}
+
 function readDraft(raw: unknown, where: string, view: ViewName, out: Report): Draft | undefined {
   if (!isBag(raw)) {
     out.leftOut(where, "must be an object with a shape; left out");
@@ -380,7 +399,8 @@ function readDraft(raw: unknown, where: string, view: ViewName, out: Report): Dr
     out.leftOut(where, `has no shape (one of: ${SHAPE_KEYS.join(", ")}); left out`);
     return undefined;
   }
-  out.unknownKeys(raw, SOLID_KEYS, [named.written], where);
+  out.checkKeys(raw, OBJECTS.solid, where, [named.written]);
+  noteKeysOfOtherShapes(raw, named.shape, where, out);
   const material = readMaterial(raw["material"], `${where}.material`, out);
   const before = out.warnings.length;
   const maker = readShape(raw, named.shape, named.written, material, where, view, out);
@@ -472,9 +492,9 @@ class Placer {
     const solid = this.target(id, where);
     if (!solid) return undefined;
     let signs = part ?? "000";
-    if (signs === "top" || signs === "apex") signs = "00+";
-    if (signs === "bottom" || signs === "base") signs = "00-";
-    if (signs === "centre" || signs === "center") signs = "000";
+    signs = SOLID_PLACE_ALIASES[signs] ?? signs;
+    if (signs === "top") signs = "00+";
+    if (signs === "bottom") signs = "00-";
     if (!/^[+\-0]{3}$/.test(signs)) {
       this.out.warn(where, `"${quoted(value)}": after the dot give three signs such as +-+ (0 for the middle), or top, bottom`);
       return undefined;
@@ -506,7 +526,7 @@ class Placer {
 
     const axis = raw["axis"] === undefined ? "z" : wordOf(raw["axis"]);
     if (AXIS_FRAMES[axis]) frame = AXIS_FRAMES[axis];
-    else out.warn(`${where}.axis`, "must be x, y or z; ignored");
+    else out.warn(`${where}.axis`, `must be one of: ${AXES.join(", ")}; ignored`);
     if (raw["turn"] !== undefined) {
       if (isNumber(raw["turn"])) frame = turned(frame, raw["turn"]);
       else out.warn(`${where}.turn`, "must be a number of degrees; ignored");
@@ -653,7 +673,8 @@ const DIRECTIONS: Record<string, Vec3> = { up: Z_AXIS, down: vec(0, 0, -1), x: X
 function readColour(value: unknown, where: string, out: Report): FlowName | undefined {
   if (value === undefined) return undefined;
   const word = wordOf(value);
-  if ((FLOW_NAMES as readonly string[]).includes(word)) return word as FlowName;
+  const name = FLOW_NAMES.find((entry) => entry === word) ?? FLOW_NAMES.find((entry) => entry === LINE_COLOR_ALIASES[word]);
+  if (name !== undefined) return name;
   out.warn(where, `must be one of: ${FLOW_NAMES.join(", ")}; drawn dark`);
   return undefined;
 }
@@ -672,7 +693,8 @@ function readDirection(value: unknown, from: Solid | undefined, where: string, o
     if (!direction || norm(direction) < 1e-9) return undefined;
     return unit(direction);
   }
-  const text = typeof value === "string" ? value.trim().toLowerCase() : "";
+  const written = typeof value === "string" ? value.trim().toLowerCase() : "";
+  const text = VECTOR_DIRECTION_ALIASES[written] ?? written;
   const negative = text.startsWith("-");
   const word = negative ? text.slice(1) : text;
   let direction = DIRECTIONS[word];
@@ -694,7 +716,7 @@ function readView(value: unknown, out: Report): ViewName {
   if (value === undefined) return "iso";
   const word = typeof value === "string" ? value.toLowerCase().replace(/[^a-z0-9]/g, "") : "";
   if ((VIEW_NAMES as string[]).includes(word)) return word as ViewName;
-  const alias = VIEW_ALIASES[word];
+  const alias = VIEW_NAMES.find((name) => name === VIEW_ALIASES[word]);
   if (alias) return alias;
   out.warn("view", `must be one of: ${VIEW_NAMES.join(", ")}; drawn as iso`);
   return "iso";
@@ -713,7 +735,7 @@ function readAxes(value: unknown, reach: number, out: Report): Axes | undefined 
     out.warn("axes", "must be true, a length, or { length, labels }");
     return axes;
   }
-  out.unknownKeys(value, ["length", "labels", "at"], [], "axes");
+  out.checkKeys(value, OBJECTS.axes, "axes");
   if (value["length"] !== undefined) axes.length = readSize(value["length"], "axes.length", out) ?? reach;
   if (value["at"] !== undefined) axes.origin = readPoint3(value["at"], "axes.at", out) ?? ORIGIN;
   const labels = listOf(value["labels"]);
@@ -935,7 +957,7 @@ function noteOverlaps(solids: readonly Solid[], out: Report): void {
 }
 
 export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
-  out.unknownKeys(raw, SCENE_KEYS, ["steps", "animate"], "spec");
+  out.checkKeys(raw, OBJECTS.scene, "spec");
   const view = readView(raw["view"], out);
   const rawSolids = listOf(raw["solids"]);
   if (raw["solids"] !== undefined && !Array.isArray(raw["solids"])) out.warn("solids", "must be a list");
@@ -981,7 +1003,7 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
   };
 
   const arrows = readMarks<Arrow>(raw["vectors"], "vectors", out, (mark, at) => {
-    out.unknownKeys(mark, ["id", "from", "to", "dir", "length", "label", "color"], ["colour"], at);
+    out.checkKeys(mark, OBJECTS.vector, at);
     const from = mark["from"] === undefined ? { at: ORIGIN } : endOf(mark["from"], `${at}.from`);
     if (!from) return undefined;
     const arrow: Arrow = { from: from.at, to: from.at };
@@ -1002,7 +1024,7 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
     return named(arrow, mark);
   });
   const segments = readMarks<Segment>(raw["lines"], "lines", out, (mark, at) => {
-    out.unknownKeys(mark, ["id", "from", "to", "label", "dashed"], [], at);
+    out.checkKeys(mark, OBJECTS.line, at);
     const from = endOf(mark["from"], `${at}.from`);
     const to = endOf(mark["to"], `${at}.to`);
     if (!from || !to) return undefined;
@@ -1012,7 +1034,7 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
     return named(segment, mark);
   });
   const dots = readMarks<Dot>(raw["points"], "points", out, (mark, at) => {
-    out.unknownKeys(mark, ["id", "at", "label"], [], at);
+    out.checkKeys(mark, OBJECTS.point, at);
     const point = endOf(mark["at"], `${at}.at`);
     if (!point) return undefined;
     const dot: Dot = { at: point.at };
@@ -1020,7 +1042,7 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
     return named(dot, mark);
   });
   const angles = readMarks<AngleMark>(raw["angles"], "angles", out, (mark, at) => {
-    out.unknownKeys(mark, ["id", "at", "from", "to", "label"], [], at);
+    out.checkKeys(mark, OBJECTS.angle, at);
     const vertex = endOf(mark["at"], `${at}.at`);
     const from = endOf(mark["from"], `${at}.from`);
     const to = endOf(mark["to"], `${at}.to`);
@@ -1032,7 +1054,7 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
     return named(angle, mark);
   });
   const dimensions = readMarks<Dimension>(raw["dims"], "dims", out, (mark, at) => {
-    out.unknownKeys(mark, ["id", "of", "measure", "from", "to", "label"], [], at);
+    out.checkKeys(mark, OBJECTS.dim, at);
     const label = textOf(mark["label"], LIMITS.label);
     const id = readId(mark["id"]);
     if (mark["of"] !== undefined) {
@@ -1044,7 +1066,7 @@ export function readSolidScene(raw: Bag, out: Report): Scene3 | undefined {
         return undefined;
       }
       const word = wordOf(mark["measure"]);
-      const measure = MEASURES.find((name) => name === word) ?? MEASURE_ALIASES[word];
+      const measure = MEASURES.find((name) => name === word) ?? MEASURES.find((name) => name === MEASURE_ALIASES[word]);
       if (!measure) {
         out.warn(`${at}.measure`, `must be one of: ${MEASURES.join(", ")}`);
         return undefined;

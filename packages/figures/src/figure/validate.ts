@@ -7,6 +7,7 @@
  * material or colour outside the lists is replaced by the default, a reference to nothing is dropped. Each of these
  * is a warning; the figure is drawn from what is left.
  */
+import { LABEL_SIDES, LINE_COLOR_ALIASES, LINK_SIDES, MATERIAL_ALIASES, OBJECTS, PART_FORMATS, PART_SHAPE_ALIASES, PART_SHAPES, type PartShape } from "../format.ts";
 import { LIMITS } from "../limits.ts";
 import { type Bag, isBag, textOf, titlesOf, wordOf } from "../read.ts";
 import { quoted, Report } from "../report.ts";
@@ -18,76 +19,8 @@ import { parsePathData } from "./pathdata.ts";
 import { buildGeometry } from "./shapes.ts";
 import type { Figure, Flow, LabelSides, LinkEnd, Part, Repeat, Scene, Shape } from "./types.ts";
 
-const SHAPE_KEYS = ["blob", "poly", "path", "ellipse", "rect", "capsule", "ring", "sector", "band", "tube", "tree", "link"] as const;
-type ShapeKey = (typeof SHAPE_KEYS)[number];
-
-/** Other words a spec may use for a shape. */
-const SHAPE_ALIASES: Record<string, ShapeKey> = { circle: "ellipse", polygon: "poly" };
-
-/** The keys that go with each shape, besides the ones every part may have. */
-const SHAPE_OPTIONS: Record<ShapeKey, readonly string[]> = {
-  blob: [],
-  poly: [],
-  path: [],
-  ellipse: ["rot"],
-  rect: ["r"],
-  capsule: ["width"],
-  ring: [],
-  sector: ["inner"],
-  band: [],
-  tube: ["width"],
-  tree: ["angle", "length", "depth", "spread", "width", "seed"],
-  link: ["width", "coils"],
-};
-
-const PART_KEYS = ["id", "material", "label", "note", "in", "fuse", "cut", "shade", "texture", "repeat", "anchor"];
-const FIGURE_KEYS = ["type", "title", "subtitle", "caption", "labels", "parts", "flows", "panels"];
-const PANEL_KEYS = ["title", "note", "parts", "flows"];
-const FLOW_KEYS = ["path", "color", "label", "note", "width"];
-const REPEAT_KEYS = ["along", "inside", "count", "turn"];
-
-/** Other words for a material: what a spec is likely to write for something the list has under another name. */
-const MATERIAL_ALIASES: Record<string, MaterialName> = {
-  stone: "rock",
-  granite: "bedrock",
-  concrete: "bedrock",
-  dirt: "soil",
-  earth: "soil",
-  mud: "clay",
-  snow: "ice",
-  smoke: "ash",
-  iron: "steel",
-  copper: "metal",
-  plant: "leaf",
-  grass: "leaf",
-  bark: "wood",
-  skin: "tissue",
-  flesh: "tissue",
-  blood: "red",
-  liquid: "fluid",
-  oil: "fluid",
-  gas: "vapour",
-  steam: "vapour",
-  vapor: "vapour",
-  gray: "grey",
-  black: "dark",
-  violet: "purple",
-  cyan: "teal",
-  gold: "yellow",
-  amber: "yellow",
-  rose: "pink",
-};
-
-const FLOW_ALIASES: Record<string, FlowName> = {
-  gray: "grey",
-  black: "dark",
-  violet: "purple",
-  cyan: "teal",
-  gold: "yellow",
-  amber: "yellow",
-  pink: "red",
-  rose: "red",
-};
+const SHAPE_KEYS = PART_SHAPES;
+type ShapeKey = PartShape;
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -163,10 +96,10 @@ function readText(value: unknown, limit: number): string | undefined {
  * A name from a closed list. A word the list does not have is looked up among its other names; failing that it is
  * replaced by `fallback` and the spec is told which names there are.
  */
-function readName<T extends string>(value: unknown, names: readonly T[], aliases: Record<string, T>, fallback: T, where: string, out: Report): T {
+function readName<T extends string>(value: unknown, names: readonly T[], aliases: Readonly<Record<string, string>>, fallback: T, where: string, out: Report): T {
   const word = wordOf(value);
   if ((names as readonly string[]).includes(word)) return word as T;
-  const other = aliases[word];
+  const other = names.find((name) => name === aliases[word]);
   if (other !== undefined) return other;
   const given = typeof value === "string" ? `"${quoted(value)}"` : "it";
   out.warn(where, `${given} is not one of: ${names.join(", ")}; "${fallback}" used`);
@@ -201,7 +134,6 @@ function readTubeWidth(value: unknown, where: string, out: Report): [number, num
   return [width, width];
 }
 
-const LINK_SIDES = ["left", "right", "top", "bottom"] as const;
 type LinkSide = (typeof LINK_SIDES)[number];
 
 /** An end of a link as the spec wrote it: the id of a part (its middle, or the middle of one side), or a point. */
@@ -278,7 +210,7 @@ function readShape(raw: Bag, key: ShapeKey, value: unknown, where: string, out: 
       // A circle gives one radius.
       const ry = numbers[3] === undefined ? rx : positive(numbers[3], at, out);
       if (ry === undefined) return undefined;
-      const rot = readOptionalNumber(raw["rot"], 0, -360, 360, `${where}.rot`, out);
+      const rot = readOptionalNumber(raw["turn"] ?? raw["rot"], 0, -360, 360, `${where}.turn`, out);
       return { kind: "ellipse", cx: numbers[0]!, cy: numbers[1]!, rx, ry, rot };
     }
     case "rect": {
@@ -371,15 +303,16 @@ function readId(value: unknown): string | undefined {
 
 function readRepeat(value: unknown, where: string, out: Report): { repeat: Repeat; insideId?: string } | undefined {
   if (!isBag(value)) {
-    out.warn(where, 'must be {"along": points, "count": n} or {"inside": id, "count": n}; ignored');
+    out.warn(where, 'must be {"along": points, "count": n} or {"in": id, "count": n}; ignored');
     return undefined;
   }
-  out.unknownKeys(value, REPEAT_KEYS, ["seed"], where);
+  out.checkKeys(value, OBJECTS.repeat, where);
   const count = Math.round(readOptionalNumber(value["count"], 6, 1, LIMITS.repeatCount, `${where}.count`, out));
   const hasAlong = value["along"] !== undefined;
-  const hasInside = value["inside"] !== undefined;
+  const inside = value["in"] ?? value["inside"];
+  const hasInside = inside !== undefined;
   if (hasAlong === hasInside) {
-    out.warn(where, 'needs exactly one of "along" or "inside"; ignored');
+    out.warn(where, 'needs exactly one of "along" or "in"; ignored');
     return undefined;
   }
   if (hasAlong) {
@@ -388,9 +321,9 @@ function readRepeat(value: unknown, where: string, out: Report): { repeat: Repea
     const turn = value["turn"] === undefined ? true : readFlag(value["turn"], `${where}.turn`, out);
     return { repeat: { mode: "along", path, count, turn } };
   }
-  const insideId = readId(value["inside"]);
+  const insideId = readId(inside);
   if (!insideId) {
-    out.warn(`${where}.inside`, "must be the id of another part; ignored");
+    out.warn(`${where}.in`, "must be the id of another part; ignored");
     return undefined;
   }
   const seed = Math.round(readOptionalNumber(value["seed"], 1, 0, 1_000_000, `${where}.seed`, out));
@@ -405,7 +338,7 @@ function shapeOf(raw: Bag): NamedShape | undefined {
   let found: NamedShape | undefined;
   let count = 0;
   for (const written of Object.keys(raw)) {
-    let key: ShapeKey | undefined = SHAPE_ALIASES[written];
+    let key: ShapeKey | undefined = PART_SHAPE_ALIASES[written];
     if ((SHAPE_KEYS as readonly string[]).includes(written)) key = written as ShapeKey;
     if (key === undefined || raw[written] === undefined) continue;
     count++;
@@ -425,7 +358,7 @@ function readPart(raw: unknown, where: string, out: Report): PartDraft | undefin
     out.leftOut(where, `needs exactly one shape (${SHAPE_KEYS.join(", ")}); left out`);
     return undefined;
   }
-  out.unknownKeys(raw, PART_KEYS, [named.written, ...SHAPE_OPTIONS[named.key]], where);
+  out.checkKeys(raw, PART_FORMATS[named.key], where, [named.written]);
 
   const shape = readShape(raw, named.key, named.value, where, out);
   if (!shape) {
@@ -433,7 +366,7 @@ function readPart(raw: unknown, where: string, out: Report): PartDraft | undefin
     return undefined;
   }
   let material: MaterialName = "grey";
-  if (raw["material"] !== undefined) material = readName(raw["material"], MATERIAL_NAMES, MATERIAL_ALIASES, "grey", `${where}.material`, out);
+  if (raw["material"] !== undefined) material = readName<MaterialName>(raw["material"], MATERIAL_NAMES, MATERIAL_ALIASES, "grey", `${where}.material`, out);
 
   const part: Part = { shape, material, cut: readFlag(raw["cut"], `${where}.cut`, out) };
   if (raw["texture"] !== undefined) part.texture = readName<TextureName>(raw["texture"], TEXTURE_NAMES, {}, "none", `${where}.texture`, out);
@@ -454,7 +387,7 @@ function readPart(raw: unknown, where: string, out: Report): PartDraft | undefin
     return draft;
   }
   if (raw["repeat"] === undefined) return draft;
-  if (shape.kind === "tree" || shape.kind === "tube") {
+  if (named.key === "tree" || named.key === "tube") {
     out.warn(`${where}.repeat`, "a tree or a tube can't be repeated; ignored");
     return draft;
   }
@@ -472,11 +405,11 @@ function readPart(raw: unknown, where: string, out: Report): PartDraft | undefin
 function readFlowColours(value: unknown, where: string, out: Report): [FlowName, FlowName] {
   if (value === undefined) return ["dark", "dark"];
   if (Array.isArray(value) && value.length === 2) {
-    const from = readName(value[0], FLOW_NAMES, FLOW_ALIASES, "dark", where, out);
-    const to = readName(value[1], FLOW_NAMES, FLOW_ALIASES, "dark", where, out);
+    const from = readName<FlowName>(value[0], FLOW_NAMES, LINE_COLOR_ALIASES, "dark", where, out);
+    const to = readName<FlowName>(value[1], FLOW_NAMES, LINE_COLOR_ALIASES, "dark", where, out);
     return [from, to];
   }
-  const colour = readName(value, FLOW_NAMES, FLOW_ALIASES, "dark", where, out);
+  const colour = readName<FlowName>(value, FLOW_NAMES, LINE_COLOR_ALIASES, "dark", where, out);
   return [colour, colour];
 }
 
@@ -485,7 +418,7 @@ function readFlow(raw: unknown, where: string, out: Report): Flow | undefined {
     out.leftOut(where, "is not an object; left out");
     return undefined;
   }
-  out.unknownKeys(raw, FLOW_KEYS, ["colour", "points", "id"], where);
+  out.checkKeys(raw, OBJECTS.flow, where);
   const points = readPoints(raw["path"] ?? raw["points"], 2, `${where}.path`, out);
   if (!points) {
     out.leftOut(where, "left out: its path could not be read");
@@ -662,7 +595,7 @@ function readScenes(raw: Bag, out: Report): { scenes: Scene[]; panelled: boolean
   const scenes: Scene[] = [];
   panels.forEach((panel, index) => {
     const where = `panels[${index}]`;
-    out.unknownKeys(panel, PANEL_KEYS, [], where);
+    out.checkKeys(panel, OBJECTS.panel, where);
     // The figure's own parts are drawn in every panel and labelled in the first only.
     const shared = index === 0 ? sharedDrafts : sharedDrafts.map(withoutLabels);
     const drafts = [...shared, ...readDrafts(panel["parts"], `${where}.parts`, out)];
@@ -681,12 +614,12 @@ function readScenes(raw: Bag, out: Report): { scenes: Scene[]; panelled: boolean
 
 function readLabelSides(value: unknown, out: Report): LabelSides {
   if (value === undefined) return "both";
-  return readName<LabelSides>(value, ["both", "left", "right"], {}, "both", "labels", out);
+  return readName<LabelSides>(value, LABEL_SIDES, {}, "both", "labels", out);
 }
 
 /** Reads the value of an illustration's spec, already known to be an object. */
 export function readIllustration(raw: Bag, out: Report): Figure | undefined {
-  out.unknownKeys(raw, FIGURE_KEYS, ["columns", "steps", "animate"], "spec");
+  out.checkKeys(raw, OBJECTS.figure, "spec");
   const { scenes, panelled } = readScenes(raw, out);
   if (out.failed) return undefined;
   const figure: Figure = { type: "figure", ...titlesOf(raw), labels: readLabelSides(raw["labels"], out), panelled, scenes };

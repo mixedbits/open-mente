@@ -1,4 +1,4 @@
-import { CAPTION_GAP, type Rendered, roleOf } from "./diagram.ts";
+import { CAPTION_GAP, isRoleKind, type Rendered, roleOf } from "./diagram.ts";
 import { type LineMark, mark, markLine } from "./motion/marks.ts";
 import { arrowHead, caption, cardFace, heading, icon, openFigure, openHead, textAt } from "./paint.ts";
 import { quoted, type Report } from "./report.ts";
@@ -216,7 +216,16 @@ function paintCard(theme: Theme, id: string, lines: readonly string[], label: st
   );
 }
 
+/** Warns about each participant whose kind is not a word the format knows; it is drawn as its label suggests. */
+function warnUnknownKinds(spec: SequenceSpec, report: Report): void {
+  for (const who of spec.participants) {
+    if (who.kind === "" || isRoleKind(who.kind)) continue;
+    report.warn(`participant "${quoted(who.id)}"`, `kind "${who.kind}" is not known; drawn as a service, or what its label suggests`);
+  }
+}
+
 export function renderSequence(spec: SequenceSpec, theme: Theme, id: string, maxWidth: number, report: Report): Rendered {
+  warnUnknownKinds(spec, report);
   const plan = planFor(spec, maxWidth, report);
   const { widths, gaps, cardHeight } = plan;
   const head = heading(theme, spec.title, spec.subtitle, SPACE.margin, SPACE.margin);

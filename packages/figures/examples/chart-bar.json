@@ -6,8 +6,8 @@
   "unit": "%",
   "x": ["North", "South", "East", "West"],
   "series": [
-    { "name": "Renewables", "values": [41, 36, 28, 47] },
-    { "name": "Gas", "values": [27, 31, 24, 30] },
-    { "name": "Coal", "values": [18, 22, 39, 9] }
+    { "label": "Renewables", "values": [41, 36, 28, 47] },
+    { "label": "Gas", "values": [27, 31, 24, 30] },
+    { "label": "Coal", "values": [18, 22, 39, 9] }
   ]
 }

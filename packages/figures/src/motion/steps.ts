@@ -1,3 +1,4 @@
+import { OBJECTS } from "../format.ts";
 import { LIMITS } from "../limits.ts";
 import { type Bag, isBag, listOf, numberOf, textOf } from "../read.ts";
 import type { Report } from "../report.ts";
@@ -40,8 +41,6 @@ export interface MotionDraft {
   animate: boolean;
 }
 
-const STEP_KEYS = ["caption", "show", "hide", "focus", "run", "move", "turn", "grow", "set", "view"];
-const STEP_ALSO = ["text", "title", "highlight"];
 
 /** A step's list of names: one name, or a list of them, cut at the limit. */
 function readRefs(value: unknown, where: string, out: Report): string[] {
@@ -132,7 +131,7 @@ function readView(value: unknown, where: string, out: Report): ViewDraft | undef
 }
 
 function readStep(raw: Bag, reach: number, where: string, out: Report): StepDraft {
-  out.unknownKeys(raw, STEP_KEYS, STEP_ALSO, where);
+  out.checkKeys(raw, OBJECTS.step, where);
   const set: StepDraft["set"] = [];
   for (const [ref, entry] of readNamed(raw["set"], `${where}.set`, out)) {
     const material = typeof entry === "string" ? entry.toLowerCase().replace(/[^a-z]/g, "").slice(0, 20) : "";

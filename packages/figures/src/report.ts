@@ -1,3 +1,4 @@
+import type { ObjectFormat } from "./format.ts";
 import { LIMITS } from "./limits.ts";
 
 /**
@@ -64,18 +65,44 @@ export class Report {
     return true;
   }
 
+  /** The spellings from before the format was fixed that this spec has been told about already. */
+  private told: Set<string> | undefined;
+
   /**
-   * Warns about the keys of `bag` that are in neither list. `keys` are the ones a spec is told to write and are
-   * named in the warning; `alsoRead` are other spellings the reader accepts without comment.
+   * Checks the keys of `bag` against the format of the object it is. A key of the format, or one of `also` (the
+   * keys that go with this one object, such as its shape's), passes. Another spelling of a key is read without
+   * comment. A spelling from before the format was fixed is read too, and said once for the whole spec. Anything
+   * else is ignored with a warning that names the keys there are.
    */
-  unknownKeys(bag: Record<string, unknown>, keys: readonly string[], alsoRead: readonly string[], where: string): void {
+  checkKeys(bag: Record<string, unknown>, format: ObjectFormat, where: string, also: readonly string[] = []): void {
     let unknown = "";
     for (const key of Object.keys(bag)) {
-      if (keys.includes(key) || alsoRead.includes(key)) continue;
+      if (format.keys.includes(key) || also.includes(key)) continue;
+      if (format.aliases[key] !== undefined) continue;
+      const now = format.renamed[key];
+      if (now !== undefined) {
+        this.renamed(where, key, now);
+        continue;
+      }
+      this.unknownKeyCount += 1;
       if (unknown !== "") unknown += ", ";
       unknown += `"${quoted(key)}"`;
     }
-    if (unknown !== "") this.warn(where, `unknown key ${unknown} ignored (known: ${keys.join(", ")})`);
+    if (unknown === "") return;
+    const known = also.length === 0 ? format.keys : [...format.keys, ...also];
+    this.warn(where, `unknown key ${unknown} ignored (known: ${known.join(", ")})`);
+  }
+
+  /** How many keys this spec had that the format does not: what a spec in its canonical form has none of. */
+  unknownKeyCount = 0;
+
+  /** Says, once for each spelling, that `old` is read as the key the format has for it. */
+  renamed(where: string, old: string, now: string): void {
+    const pair = `${old}>${now}`;
+    this.told ??= new Set();
+    if (this.told.has(pair)) return;
+    this.told.add(pair);
+    this.warn(where, `"${old}" is read as "${now}": write "${now}"`);
   }
 }
 

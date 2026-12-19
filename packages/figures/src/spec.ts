@@ -1,5 +1,24 @@
 import { readIllustration } from "./figure/validate.ts";
 import type { Figure } from "./figure/types.ts";
+import {
+  ALL_TYPES,
+  ARROWS,
+  CHART_TYPES,
+  DIRECTION_ALIASES,
+  DIRECTIONS,
+  EDGE_KIND_ALIASES,
+  EDGE_KINDS,
+  FORMAT_VERSION,
+  GRAPH_TYPES,
+  MESSAGE_KIND_ALIASES,
+  MESSAGE_KINDS,
+  NODE_COLOR_ALIASES,
+  NODE_COLORS,
+  OBJECTS,
+  type ObjectName,
+  TYPE_ALIASES,
+  VERSIONS_READ,
+} from "./format.ts";
 import { LIMITS } from "./limits.ts";
 import { type Bag, firstText, isBag, listOf, numberOf, textOf, titlesOf, wordOf } from "./read.ts";
 import { readJson } from "./repair.ts";
@@ -129,57 +148,43 @@ export interface Parsed {
 }
 
 
-const HUES: readonly string[] = ["blue", "indigo", "violet", "pink", "rose", "orange", "amber", "green", "teal", "cyan", "slate"];
-const GRAPH_TYPES: readonly string[] = ["architecture", "state", "flow"];
-const CHART_TYPES: readonly string[] = ["bar", "line", "area", "scatter", "pie", "donut", "histogram", "plot"];
-const TYPE_ALIASES: Record<string, string> = {
-  system: "architecture",
-  systemdesign: "architecture",
-  statemachine: "state",
-  flowchart: "flow",
-  process: "flow",
-  function: "plot",
-  functions: "plot",
-  doughnut: "donut",
-  column: "bar",
-  illustration: "figure",
-  drawing: "figure",
-  picture: "figure",
-  "3d": "solid",
-  solids: "solid",
-  scene3d: "solid",
+/** The theme's hue for each tint a node or a group may ask for. */
+const HUE_OF: Record<(typeof NODE_COLORS)[number], HueName> = {
+  red: "rose",
+  orange: "orange",
+  yellow: "amber",
+  green: "green",
+  teal: "teal",
+  cyan: "cyan",
+  blue: "blue",
+  indigo: "indigo",
+  purple: "violet",
+  pink: "pink",
+  grey: "slate",
 };
 
-/**
- * The keys of each object of a spec: first the ones a spec is told to write, then other spellings that are read
- * without comment. Anything else is ignored with a warning.
- */
-const EVERY_FIGURE = ["type", "title", "subtitle", "caption"];
-const KEYS = {
-  graph: [[...EVERY_FIGURE, "nodes", "edges", "groups", "direction"], ["states", "steps", "transitions", "links", "animate"]],
-  node: [["id", "label", "detail", "kind", "group"], ["name", "description", "subtitle", "type", "tone"]],
-  group: [["id", "label", "parent"], ["name", "tone", "nodes"]],
-  edge: [["from", "to", "label", "style", "arrows"], ["source", "target", "text", "on", "kind", "type", "id"]],
-  sequence: [[...EVERY_FIGURE, "participants", "messages"], ["actors", "steps", "animate"]],
-  participant: [["id", "label", "kind"], ["name", "type"]],
-  message: [["from", "to", "label", "kind", "note", "over"], ["source", "target", "text", "type", "style", "id"]],
-  chart: [
-    [...EVERY_FIGURE, "source", "xLabel", "yLabel", "unit", "x", "series", "stacked", "trend", "slices", "values", "bins", "functions", "domain", "range"],
-    ["chart", "categories", "data", "steps", "animate"],
-  ],
-  series: [["name", "values", "points"], ["label", "data"]],
-  slice: [["label", "value"], ["name"]],
-  fn: [["label", "expr"], ["name"]],
-} as const;
-
-function checkKeys(bag: Bag, kind: keyof typeof KEYS, where: string, out: Report): void {
-  out.unknownKeys(bag, KEYS[kind][0], KEYS[kind][1], where);
+function checkKeys(bag: Bag, kind: ObjectName, where: string, out: Report): void {
+  out.checkKeys(bag, OBJECTS[kind], where);
 }
 
-function toneOf(value: unknown): HueName | undefined {
+/**
+ * A name from a closed list: the word itself, another word read as one of the list, or nothing. A word that is
+ * neither is said, with the names there are, and what is drawn in its place.
+ */
+function nameOf<T extends string>(value: unknown, names: readonly T[], aliases: Readonly<Record<string, string>>, where: string, instead: string, out: Report): T | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
   const word = wordOf(value);
-  if (HUES.includes(word)) return word as HueName;
+  const name = names.find((entry) => entry === word) ?? names.find((entry) => entry === aliases[word]);
+  if (name !== undefined) return name;
+  const given = typeof value === "string" ? `"${quoted(value)}"` : "it";
+  out.warn(where, `${given} is not one of: ${names.join(", ")}; ${instead}`);
   return undefined;
+}
+
+function toneOf(entry: Bag, where: string, out: Report): HueName | undefined {
+  const color = nameOf(entry["color"] ?? entry["tone"], NODE_COLORS, NODE_COLOR_ALIASES, `${where}.color`, "the usual tint is used", out);
+  if (color === undefined) return undefined;
+  return HUE_OF[color];
 }
 
 function readGroups(bag: Bag, out: Report): { groups: GraphGroup[]; members: Map<string, number> } {
@@ -203,7 +208,7 @@ function readGroups(bag: Bag, out: Report): { groups: GraphGroup[]; members: Map
       continue;
     }
     index.set(id, groups.length);
-    groups.push({ id, label: firstText(entry, ["label", "name"], LIMITS.label) || id, parent: -1, tone: toneOf(entry["tone"]) });
+    groups.push({ id, label: firstText(entry, ["label", "name"], LIMITS.label) || id, parent: -1, tone: toneOf(entry, where, out) });
     parents.push(textOf(entry["parent"], LIMITS.label));
     // A group may list its members instead of each node naming its group.
     for (const member of listOf(entry["nodes"])) {
@@ -233,18 +238,13 @@ function readGroups(bag: Bag, out: Report): { groups: GraphGroup[]; members: Map
   return { groups, members };
 }
 
-function styleOf(entry: Bag): EdgeStyle {
-  const word = wordOf(entry["style"] ?? entry["kind"] ?? entry["type"]);
-  if (word === "async" || word === "dashed" || word === "event" || word === "asynchronous") return "async";
-  if (word === "data" || word === "dotted") return "data";
-  return "sync";
+function styleOf(entry: Bag, where: string, out: Report): EdgeStyle {
+  const written = entry["kind"] ?? entry["style"] ?? entry["type"];
+  return nameOf(written, EDGE_KINDS, EDGE_KIND_ALIASES, `${where}.kind`, '"sync" used', out) ?? "sync";
 }
 
-function arrowsOf(entry: Bag): GraphEdge["arrows"] {
-  const word = wordOf(entry["arrows"]);
-  if (word === "both") return "both";
-  if (word === "none") return "none";
-  return "end";
+function arrowsOf(entry: Bag, where: string, out: Report): GraphEdge["arrows"] {
+  return nameOf(entry["arrows"], ARROWS, {}, `${where}.arrows`, '"end" used', out) ?? "end";
 }
 
 function readGraph(type: GraphType, bag: Bag, out: Report): GraphSpec | undefined {
@@ -295,8 +295,8 @@ function readGraph(type: GraphType, bag: Bag, out: Report): GraphSpec | undefine
       else group = at;
     }
     const label = firstText(entry, ["label", "name"], LIMITS.label) || id;
-    const detail = firstText(entry, ["detail", "subtitle", "description"], LIMITS.label);
-    addNode(id, label, detail, wordOf(entry["kind"] ?? entry["type"]), toneOf(entry["tone"]), group);
+    const detail = firstText(entry, ["note", "detail", "subtitle", "description"], LIMITS.label);
+    addNode(id, label, detail, wordOf(entry["kind"] ?? entry["type"]), toneOf(entry, where, out), group);
   }
 
   const edges: GraphEdge[] = [];
@@ -333,7 +333,7 @@ function readGraph(type: GraphType, bag: Bag, out: Report): GraphSpec | undefine
     const from = endOf(fromName, "from", where);
     const to = endOf(toName, "to", where);
     if (from === undefined || to === undefined) continue;
-    edges.push({ id: textOf(entry["id"], LIMITS.label), from, to, label: firstText(entry, ["label", "text", "on"], LIMITS.label), style: styleOf(entry), arrows: arrowsOf(entry) });
+    edges.push({ id: textOf(entry["id"], LIMITS.label), from, to, label: firstText(entry, ["label", "text", "on"], LIMITS.label), style: styleOf(entry, where, out), arrows: arrowsOf(entry, where, out) });
   }
   for (const edge of edges) {
     edge.from = settleEnd(edge.from, nodes.length);
@@ -343,20 +343,13 @@ function readGraph(type: GraphType, bag: Bag, out: Report): GraphSpec | undefine
     out.error("nodes", `a ${type} diagram needs a list of { "id", "label" }`);
     return undefined;
   }
-  const direction = directionOf(bag["direction"]);
+  const direction = nameOf(bag["direction"], DIRECTIONS, DIRECTION_ALIASES, "direction", "the engine chooses", out);
   return { type, ...titlesOf(bag), direction, nodes, groups, edges };
 }
 
 function settleEnd(end: number, nodeCount: number): number {
   if (end >= 0) return end;
   return nodeCount + (-end - 1);
-}
-
-function directionOf(value: unknown): "right" | "down" | undefined {
-  const word = wordOf(value);
-  if (word === "right" || word === "lr" || word === "horizontal" || word === "leftright") return "right";
-  if (word === "down" || word === "tb" || word === "td" || word === "vertical" || word === "topbottom") return "down";
-  return undefined;
 }
 
 function readSequence(bag: Bag, out: Report): SequenceSpec | undefined {
@@ -425,10 +418,8 @@ function readSequence(bag: Bag, out: Report): SequenceSpec | undefined {
       out.leftOut(where, 'needs both "from" and "to"; left out');
       continue;
     }
-    const word = wordOf(entry["kind"] ?? entry["type"] ?? entry["style"]);
-    let kind: "sync" | "reply" | "async" = "sync";
-    if (word === "reply" || word === "return" || word === "response" || word === "dashed") kind = "reply";
-    if (word === "async" || word === "event") kind = "async";
+    const written = entry["kind"] ?? entry["type"] ?? entry["style"];
+    const kind = nameOf(written, MESSAGE_KINDS, MESSAGE_KIND_ALIASES, `${where}.kind`, '"sync" used', out) ?? "sync";
     steps.push({ type: "message", id: textOf(entry["id"], LIMITS.label), from, to, label: firstText(entry, ["label", "text"], LIMITS.label), kind });
   }
   if (participants.length === 0) {
@@ -451,7 +442,7 @@ function readSeries(bag: Bag, out: Report): ChartSeries[] {
       continue;
     }
     checkKeys(entry, "series", where, out);
-    const name = firstText(entry, ["name", "label"], LIMITS.label);
+    const name = firstText(entry, ["label", "name"], LIMITS.label);
     const rawValues = listOf(entry["values"] ?? entry["data"]);
     const rawPoints = listOf(entry["points"] ?? entry["data"]);
     if (out.tooMany(`${where}.values`, Math.max(rawValues.length, rawPoints.length), LIMITS.points)) return [];
@@ -591,14 +582,12 @@ function readChart(type: ChartType, bag: Bag, out: Report): ChartSpec | undefine
   return spec;
 }
 
-const ALL_TYPES = [...GRAPH_TYPES, "sequence", ...CHART_TYPES, "figure", "solid"];
-
 /** The spec's type as one of the engine's own words, or "" when it names none. */
 function typeOf(bag: Bag, out: Report): string {
   let type = wordOf(bag["type"]);
   type = TYPE_ALIASES[type] ?? type;
   if (type === "chart") type = wordOf(bag["chart"]);
-  if (ALL_TYPES.includes(type)) return type;
+  if ((ALL_TYPES as readonly string[]).includes(type)) return type;
   // A spec that forgot its type but has the parts of an illustration can only be one.
   if (type === "" && (Array.isArray(bag["parts"]) || Array.isArray(bag["panels"]))) {
     out.warn("type", 'missing; read as "figure" because the spec has parts');
@@ -609,6 +598,30 @@ function typeOf(bag: Bag, out: Report): string {
     return "solid";
   }
   return "";
+}
+
+/**
+ * Whether this build reads the spec's version of the format. A spec that names none is version 1, as every spec
+ * written before the field existed is. A version this build does not know is refused whole: a later format may
+ * mean something else by the same keys, and half a figure drawn from a guess is worse than none.
+ */
+function readVersion(bag: Bag, out: Report): boolean {
+  const written = bag["version"];
+  if (written === undefined) return true;
+  if (typeof written === "number" && VERSIONS_READ.includes(written)) return true;
+  const reads = `this build reads version ${VERSIONS_READ.join(", ")}`;
+  // The number written as text is still that number; anything else that is text is not a version at all.
+  const version = typeof written === "string" && /^\s*\d+(\.0+)?\s*$/.test(written) ? Number(written) : written;
+  if (typeof version === "number" && VERSIONS_READ.includes(version)) {
+    out.warn("version", `is text; write the number ${version}`);
+    return true;
+  }
+  if (typeof version === "number" && version > FORMAT_VERSION) {
+    out.error("version", `${quoted(String(written))} is a later version of the format than this build reads; ${reads}: write the spec as version ${FORMAT_VERSION}, or use a newer build`);
+    return false;
+  }
+  out.error("version", `must be the number ${VERSIONS_READ.join(" or ")}, or left out; ${reads}`);
+  return false;
 }
 
 /** Reads a spec given as JSON text or as the value parsed from it, saying what it found into `out`. */
@@ -633,9 +646,10 @@ export function readSpec(input: unknown, out: Report): FigureSpec | undefined {
   }
   const type = typeOf(value, out);
   let spec: FigureSpec | undefined;
-  if (GRAPH_TYPES.includes(type)) spec = readGraph(type as GraphType, value, out);
+  if (!readVersion(value, out)) return undefined;
+  if ((GRAPH_TYPES as readonly string[]).includes(type)) spec = readGraph(type as GraphType, value, out);
   else if (type === "sequence") spec = readSequence(value, out);
-  else if (CHART_TYPES.includes(type)) spec = readChart(type as ChartType, value, out);
+  else if ((CHART_TYPES as readonly string[]).includes(type)) spec = readChart(type as ChartType, value, out);
   else if (type === "figure") spec = readIllustration(value, out);
   else if (type === "solid") spec = readSolidScene(value, out);
   else out.error("type", `must be one of: ${ALL_TYPES.join(", ")}`);

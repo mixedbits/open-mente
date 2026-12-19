@@ -9,8 +9,8 @@
     { "id": "lb", "label": "Load balancer", "kind": "loadbalancer" },
     { "id": "app1", "label": "App 1", "kind": "service" },
     { "id": "app2", "label": "App 2", "kind": "service" },
-    { "id": "redis", "label": "Redis", "detail": "sessions", "kind": "cache" },
-    { "id": "pg", "label": "Postgres", "detail": "primary", "kind": "database" }
+    { "id": "redis", "label": "Redis", "note": "sessions", "kind": "cache" },
+    { "id": "pg", "label": "Postgres", "note": "primary", "kind": "database" }
   ],
   "edges": [
     { "from": "learner", "to": "browser" },

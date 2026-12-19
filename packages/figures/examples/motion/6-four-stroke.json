@@ -238,7 +238,7 @@
     ]
    },
    "turn": {
-    "crank": 180
+    "crank": -180
    },
    "set": {
     "gas": "sky"
@@ -263,7 +263,7 @@
     ]
    },
    "turn": {
-    "crank": 360
+    "crank": -360
    },
    "set": {
     "gas": "blue"
@@ -284,7 +284,7 @@
     ]
    },
    "turn": {
-    "crank": 540
+    "crank": -540
    }
   },
   {
@@ -306,7 +306,7 @@
     ]
    },
    "turn": {
-    "crank": 720
+    "crank": -720
    },
    "show": [
     "out"

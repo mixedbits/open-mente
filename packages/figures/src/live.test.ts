@@ -61,9 +61,11 @@ describe("the specs a real model wrote", () => {
   it("draw the two first shots that were not valid JSON, saying what was repaired", () => {
     for (const name of ["4-plant-cell-first.txt", "11-water-molecule-first.txt"]) {
       const result = onCard(liveSpec(name));
-      expect(result.warnings, name).toHaveLength(2);
+      expect(result.warnings, name).toHaveLength(3);
       expect(result.warnings[0], name).toBe("spec: repaired: the JSON was taken from inside the text around it; send the JSON object alone");
       expect(result.warnings[1], name).toMatch(/^spec: repaired: \d "key": value pair\(s\) were written inside an array and were moved out beside it/);
+      // They were written before the format was fixed, when an ellipse's turn was spelt "rot": still read, and said once.
+      expect(result.warnings[2], name).toMatch(/^parts\[\d+\]: "rot" is read as "turn": write "turn"$/);
     }
   });
 
@@ -212,7 +214,7 @@ describe("whether a result is worth another round", () => {
   it("is not when there is only advice, a repair or a replaced word", () => {
     const advised = onCard({ type: "figure", parts: [disc()], flows: [{ path: [[10, 10], [10, 12]], label: "Short" }] });
     expect(advised.advice).toHaveLength(1);
-    const repaired = onCard('{"type":"figure","parts":[{"ellipse":[50,40,12,6,"rot":30],"material":"rock"},]}');
+    const repaired = onCard('{"type":"figure","parts":[{"ellipse":[50,40,12,6,"turn":30],"material":"rock"},]}');
     expect(repaired.warnings).toHaveLength(2);
     const replaced = onCard({ type: "flow", nodes: [{ id: "a", label: "A", kind: "wizard" }], edges: [] });
     expect(replaced.warnings).toHaveLength(1);
@@ -285,8 +287,8 @@ describe("the repair of JSON a model wrote", () => {
   });
 
   it("gives the same answer through the engine as a spec written right", () => {
-    const right = onCard('{"type":"figure","parts":[{"ellipse":[50,40,12,6],"rot":30,"material":"rock"}]}', 700);
-    const slipped = onCard('Here:\n```figure\n{"type":"figure","parts":[{"ellipse":[50,40,12,6,"rot":30],"material":"rock",},]}\n```', 700);
+    const right = onCard('{"type":"figure","parts":[{"ellipse":[50,40,12,6],"turn":30,"material":"rock"}]}', 700);
+    const slipped = onCard('Here:\n```figure\n{"type":"figure","parts":[{"ellipse":[50,40,12,6,"turn":30],"material":"rock",},]}\n```', 700);
     expect(slipped.width).toBe(right.width);
     expect(slipped.height).toBe(right.height);
     expect(slipped.warnings).toHaveLength(3);
@@ -400,19 +402,19 @@ describe("the help a model is given", () => {
 
   it("says what the live run showed a model needs to be told", () => {
     expect(FIGURES_HELP).toContain("A shape's array holds numbers only");
-    expect(FIGURES_HELP).toContain('{"ellipse":[40,30,6,3],"rot":30}');
+    expect(FIGURES_HELP).toContain('{"ellipse":[40,30,6,3],"turn":30}');
     expect(FIGURES_HELP).toContain("Leave `direction`");
     expect(FIGURES_HELP).toContain("680 px wide");
     expect(FIGURES_HELP).toContain("Keep names and messages short");
-    expect(FIGURES_HELP).toContain("at\nleast 15 units long, kept off labelled parts");
+    expect(FIGURES_HELP).toContain("at least 15 units\nlong, kept off labelled parts");
     expect(FIGURES_HELP).toContain("Maps are not a strength");
     // No shape is shown with an option inside its array.
-    expect(FIGURES_HELP).not.toMatch(/\[[^\]]*"(rot|r|width|inner)"\s*:/);
+    expect(FIGURES_HELP).not.toMatch(/\[[^\]]*"(turn|rot|r|width|inner)"\s*:/);
   });
 
-  it("has a worked example that draws clean, rot beside the array", () => {
+  it("has a worked example that draws clean, the turn beside the array", () => {
     const example = /```json\n(\{"type":"figure"[\s\S]*?)\n```/.exec(FIGURES_HELP)?.[1] ?? "";
-    expect(example).toContain('"ellipse":[0,0,2.4,1.6],"rot":20');
+    expect(example).toContain('"ellipse":[0,0,2.4,1.6],"turn":20');
     const result = onCard(example);
     expect(result.warnings).toEqual([]);
     expect(result.mustFix).toEqual([]);

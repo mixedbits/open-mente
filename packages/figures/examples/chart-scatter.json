@@ -8,7 +8,7 @@
  "trend": true,
  "series": [
   {
-   "name": "Learners",
+   "label": "Learners",
    "points": [
     [
      3.9,

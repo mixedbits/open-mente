@@ -1,5 +1,6 @@
 import { MATERIAL_NAMES, type MaterialName } from "../figure/materials.ts";
 import type { Figure, LinkEnd, Part, Scene } from "../figure/types.ts";
+import { MATERIAL_ALIASES, VIEW_ALIASES } from "../format.ts";
 import { LIMITS } from "../limits.ts";
 import { quoted, type Report } from "../report.ts";
 import type { ChartSpec, FigureSpec, GraphSpec, SequenceSpec } from "../spec.ts";
@@ -396,7 +397,7 @@ function addVariants(scene: Scene, drafts: readonly StepDraft[], out: Report): v
   drafts.forEach((draft, k) => {
     for (const change of draft.set) {
       const target = lookup(change.ref);
-      const material = MATERIAL_NAMES.find((name) => name === change.material);
+      const material = MATERIAL_NAMES.find((name) => name === change.material) ?? MATERIAL_NAMES.find((name) => name === MATERIAL_ALIASES[change.material]);
       const where = `steps[${k}].set.${quoted(change.ref)}`;
       if (target?.part === undefined) continue;
       if (material === undefined) {
@@ -486,7 +487,7 @@ function viewOf(draft: ViewDraft, scene: Scene3, where: string, out: Report): { 
     return undefined;
   }
   if ("azimuth" in draft) return { azimuth: draft.azimuth, elevation: draft.elevation };
-  const name = VIEW_NAMES.find((view) => view === draft.name);
+  const name = VIEW_NAMES.find((view) => view === draft.name) ?? VIEW_NAMES.find((view) => view === VIEW_ALIASES[draft.name]);
   if (name === undefined) {
     out.warn(where, `must be one of: ${VIEW_NAMES.join(", ")}, or [degrees round, degrees up]; ignored`);
     return undefined;
@@ -633,7 +634,10 @@ export function planMotion(spec: FigureSpec, motion: MotionDraft | undefined, ou
     }
     for (const turn of draft.turn) {
       const found = poseOf(turn.ref, "turn");
-      if (found !== undefined) found.pose.rot = turn.degrees;
+      if (found === undefined) continue;
+      // A turn is anticlockwise, as every angle of the format is. A part is turned on the page, where the SVG
+      // counts clockwise; a solid is turned in space about its own upright, where the two agree.
+      found.pose.rot = solid === undefined ? -turn.degrees : turn.degrees;
     }
     for (const grow of draft.grow) {
       const found = poseOf(grow.ref, "grow");
