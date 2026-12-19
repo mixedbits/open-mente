@@ -4,6 +4,9 @@ The first live run of the figures engine ([`PLAN.md`](../../PLAN.md), rows FE1â€
 D161), against [the drawing baseline](drawing-baseline-2026-12-19.md) of the same day. The question: asked for the
 same pictures in the same way, how good is what the tutor draws with the new engine, and what does it cost?
 
+*Since this was written* (D162, the same day): the engine is its own project, FigureFactory, in its own repository.
+Where this page says FE1, read FE8 and FE10; FE2 and FE3 land in that repository; the rows now run to FE16.
+
 **How it was run.** The tutor was asked for 18 pictures, one a call, each request built the same way as the
 baseline's; in place of the sketch help, the request carried the whole figures help (5,494 characters). The 18 are
 the baseline's 12 subjects and 6 prompts for diagrams and charts. The model replied with a JSON spec; the engine on
