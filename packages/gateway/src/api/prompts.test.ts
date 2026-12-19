@@ -173,7 +173,17 @@ describe("the prompt a fresh build sends, made without building (PX3)", () => {
     const made = freshPlanPrompt(store, g, "Fewer concepts", {});
     const end = await runPlanBuild({ store, streamer, home }, await loadConfig(home), g, "Fewer concepts", new AbortController().signal, () => {});
     expect(end.type).toBe("done");
-    expect(sent[0]).toEqual({ system: made.system, user: made.user });
+    expect(sent[0]).toEqual(made);
+  });
+});
+
+describe("what a fresh roadmap prompt leaves out (PO3)", () => {
+  it("is listed with a fresh roadmap prompt, and not with last time's", async () => {
+    const g = store.createGoal({ kind: "competence", statement: "Linear algebra", weeklyHours: 6, targetLevel: "proficient", mode: "strict", language: "en" });
+    const fresh = (await getJson<ToEdit & { leftOut: string[] }>(`/api/prompts/plan?goal=${g.id}&start=fresh`)).body;
+    expect(fresh.leftOut).toEqual(['2 concepts of other goals that aren\'t about Mathematics: from "Biology basics".']);
+    const lesson = (await getJson<ToEdit & { leftOut: string[] }>(`/api/prompts/lesson?goal=${goalId}&concept=${conceptId}&start=fresh`)).body;
+    expect(lesson.leftOut).toEqual([]);
   });
 });
 

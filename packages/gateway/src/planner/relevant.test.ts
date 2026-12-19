@@ -124,7 +124,8 @@ describe("the planner's prompt for a biochemistry refresher, with five unrelated
     const g = store.createGoal({ kind: "course", statement: "Give me a refresher on Biochemistry", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
     const [concepts] = leftOutOf(store, g);
     expect(concepts).toBe('9 concepts of other goals that aren\'t about Chemistry or Biology: from "I want to have the skills of a Math Olympiad", "I want to pass an introductory Quantum Mechanics course.", "I am want to learn about Impressionism" and 2 more.');
-    expect(freshPlanPrompt(store, g, null, {}).leftOut).toEqual(leftOutOf(store, g));
+    // What it says is so: none of those goals' concepts is in the prompt.
+    expect(freshPlanPrompt(store, g, null, {}).user).not.toContain("Monet");
     // A goal the code can't place loses nothing, so nothing is said.
     expect(leftOutOf(store, goal("Learn to cook Thai food"))).toEqual([]);
   });
