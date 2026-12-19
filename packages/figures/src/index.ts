@@ -1,4 +1,6 @@
+import { renderChart } from "./charts.ts";
 import { renderDiagram } from "./diagram.ts";
+import { renderSequence } from "./sequence.ts";
 import { type FigureSpec, parseSpec } from "./spec.ts";
 import { hashId } from "./svg.ts";
 import { themeOf } from "./theme.ts";
@@ -20,13 +22,12 @@ export type RenderResult =
   | { ok: true; svg: string; width: number; height: number; warnings: string[] }
   | { ok: false; errors: string[]; warnings: string[] };
 
-function renderSpec(spec: FigureSpec, options: RenderOptions, id: string): { svg: string; width: number; height: number } {
+function renderSpec(spec: FigureSpec, options: RenderOptions, id: string, warnings: string[]): { svg: string; width: number; height: number } {
   const theme = themeOf(options.theme ?? "light");
   const maxWidth = options.maxWidth ?? 860;
-  if (spec.type === "architecture" || spec.type === "state" || spec.type === "flow") {
-    return renderDiagram(spec, theme, id, maxWidth);
-  }
-  throw new Error("not built yet");
+  if ("nodes" in spec) return renderDiagram(spec, theme, id, maxWidth);
+  if ("participants" in spec) return renderSequence(spec, theme, id);
+  return renderChart(spec, theme, id, maxWidth, warnings);
 }
 
 /**
@@ -39,6 +40,6 @@ export function renderFigure(input: unknown, options: RenderOptions = {}): Rende
   let seed = "";
   if (options.id === undefined) seed = typeof input === "string" ? input : JSON.stringify(input);
   const id = options.id ?? hashId(seed + (options.theme ?? "light"));
-  const drawn = renderSpec(parsed.spec, options, id);
+  const drawn = renderSpec(parsed.spec, options, id, parsed.warnings);
   return { ok: true, ...drawn, warnings: parsed.warnings };
 }

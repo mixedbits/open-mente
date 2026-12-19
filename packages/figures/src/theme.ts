@@ -51,8 +51,13 @@ export interface Theme {
   grid: string;
   axis: string;
   hues: Record<HueName, Hue>;
-  /** Colours of a chart's series, in the order they are given out. */
-  series: readonly HueName[];
+  /**
+   * Colours of a chart's series, in the order they are given out: never cycled, so a chart shows at most this many.
+   * Each list is checked against its own surface for lightness, chroma, and separation under colour-blindness.
+   */
+  series: readonly string[];
+  /** The colour of what is folded into "Other". */
+  seriesOther: string;
 }
 
 /** Sizes of type and the spacing grid, the same in both themes. */
@@ -78,8 +83,6 @@ export const SPACE = {
 } as const;
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-
-const SERIES: readonly HueName[] = ["blue", "orange", "teal", "violet", "rose", "amber", "cyan", "slate"];
 
 export const LIGHT: Theme = {
   name: "light",
@@ -114,7 +117,8 @@ export const LIGHT: Theme = {
     cyan: { tint: "#DFF4FA", border: "#A1DAE9", ink: "#0A7893", solid: "#1AA3C4" },
     slate: { tint: "#EEF1F5", border: "#CCD2DB", ink: "#465166", solid: "#6B7689" },
   },
-  series: SERIES,
+  series: ["#3D72EA", "#EC7A2E", "#17A398", "#8061E8", "#E24D71", "#DE9A1F"],
+  seriesOther: "#B4BAC6",
 };
 
 export const DARK: Theme = {
@@ -150,7 +154,8 @@ export const DARK: Theme = {
     cyan: { tint: "#0F3140", border: "#1C5B72", ink: "#69D3ED", solid: "#30B4D3" },
     slate: { tint: "#262B34", border: "#3E4553", ink: "#B5BECC", solid: "#8892A4" },
   },
-  series: SERIES,
+  series: ["#4F86EC", "#E0763A", "#1FA598", "#8A72EE", "#E25C7E", "#C9922B"],
+  seriesOther: "#566070",
 };
 
 export function themeOf(name: "light" | "dark"): Theme {

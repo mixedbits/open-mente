@@ -1,0 +1,13 @@
+{
+  "type": "bar",
+  "title": "Renewables overtook coal in three of four regions",
+  "subtitle": "Share of electricity generation by source, 2024",
+  "source": "Source: illustrative data",
+  "unit": "%",
+  "x": ["North", "South", "East", "West"],
+  "series": [
+    { "name": "Renewables", "values": [41, 36, 28, 47] },
+    { "name": "Gas", "values": [27, 31, 24, 30] },
+    { "name": "Coal", "values": [18, 22, 39, 9] }
+  ]
+}

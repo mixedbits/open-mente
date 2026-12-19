@@ -1,0 +1,23 @@
+{
+  "type": "sequence",
+  "title": "Signing in",
+  "subtitle": "Password login with a session cookie",
+  "participants": [
+    { "id": "user", "label": "User", "kind": "user" },
+    { "id": "app", "label": "Web app", "kind": "client" },
+    { "id": "api", "label": "Auth API", "kind": "auth" },
+    { "id": "db", "label": "Users DB", "kind": "database" },
+    { "id": "cache", "label": "Session store", "kind": "cache" }
+  ],
+  "messages": [
+    { "from": "user", "to": "app", "label": "Enter email + password" },
+    { "from": "app", "to": "api", "label": "POST /login" },
+    { "from": "api", "to": "db", "label": "Find user by email" },
+    { "from": "db", "to": "api", "label": "User row + hash", "kind": "reply" },
+    { "from": "api", "to": "api", "label": "Verify hash (argon2)" },
+    { "note": "Same error for a wrong email or a wrong password", "over": ["api"] },
+    { "from": "api", "to": "cache", "label": "Create session", "kind": "async" },
+    { "from": "api", "to": "app", "label": "200 + Set-Cookie", "kind": "reply" },
+    { "from": "app", "to": "user", "label": "Show dashboard", "kind": "reply" }
+  ]
+}

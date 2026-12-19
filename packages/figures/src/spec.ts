@@ -18,7 +18,7 @@ export const LIMITS = {
   title: 120,
   participants: 12,
   messages: 60,
-  series: 8,
+  series: 6,
   points: 400,
   categories: 40,
   slices: 12,

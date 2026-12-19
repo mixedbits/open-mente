@@ -1,0 +1,10 @@
+{
+  "type": "plot",
+  "title": "A sine wave and its damped twin",
+  "subtitle": "The envelope e^(−x/4) shrinks each swing",
+  "functions": [
+    { "label": "sin(x)", "expr": "sin(x)" },
+    { "label": "e^(−x/4) · sin(2x)", "expr": "exp(-x/4) * sin(2x)" }
+  ],
+  "domain": [0, 12.566]
+}

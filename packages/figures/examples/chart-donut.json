@@ -1,0 +1,13 @@
+{
+  "type": "donut",
+  "title": "Where a request spends its time",
+  "subtitle": "Median latency by stage, milliseconds",
+  "unit": "ms",
+  "slices": [
+    { "label": "Database", "value": 118 },
+    { "label": "Application code", "value": 64 },
+    { "label": "Network", "value": 41 },
+    { "label": "Cache lookups", "value": 12 },
+    { "label": "TLS handshake", "value": 9 }
+  ]
+}

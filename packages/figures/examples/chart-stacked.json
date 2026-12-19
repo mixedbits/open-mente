@@ -1,0 +1,13 @@
+{
+  "type": "bar",
+  "stacked": true,
+  "title": "Cloud spend by quarter",
+  "subtitle": "Thousands of dollars",
+  "unit": "$",
+  "x": ["Q1", "Q2", "Q3", "Q4", "Q1", "Q2"],
+  "series": [
+    { "name": "Compute", "values": [42000, 45000, 51000, 58000, 61000, 66000] },
+    { "name": "Storage", "values": [12000, 14000, 15000, 19000, 22000, 24000] },
+    { "name": "Network", "values": [6000, 7000, 7000, 9000, 9000, 11000] }
+  ]
+}
