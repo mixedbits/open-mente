@@ -121,11 +121,10 @@ function rect(x: number, y: number, w: number, h: number, look: { fill: string; 
   if (look.rx) attrs += ` rx="${look.rx}"`;
   return `<rect ${attrs}/>`;
 }
-/** Words or a number, centred on x; the size, weight and colour are left to its group when not given. */
-function label(x: number, y: number, text: string, look: { size?: number; weight?: number; fill?: string } = {}): string {
+/** Words or a number, centred on x by its group; the size and colour are the group's when not given. */
+function label(x: number, y: number, text: string, look: { size?: number; fill?: string } = {}): string {
   let attrs = `x="${r1(x)}" y="${r1(y)}"`;
   if (look.size) attrs += ` font-size="${look.size}"`;
-  if (look.weight) attrs += ` font-weight="${look.weight}"`;
   if (look.fill) attrs += ` fill="${look.fill}"`;
   return `<text ${attrs}>${text}</text>`;
 }
