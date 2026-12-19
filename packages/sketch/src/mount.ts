@@ -1,4 +1,4 @@
-import { FONT, LIGHT, renderSvg, type RenderOptions } from "./render.ts";
+import { FONT, inkOf, LIGHT, renderSvg, type RenderOptions } from "./render.ts";
 import { cssTransform, plan, type State, type StepPlan } from "./timeline.ts";
 import type { Scene } from "./types.ts";
 import { turnThree } from "./views.ts";
@@ -50,7 +50,7 @@ export function mount(host: Element, scene: Scene, options: MountOptions = {}): 
   let disposed = false;
   const three = scene.three;
   const palette = { ...LIGHT, ...options.palette };
-  const turning = three && turnThree(host, three, scene.width, scene.height, palette, options.font ?? FONT, reduced, () => visible);
+  const turning = three && turnThree(host, three, scene.width, scene.height, palette, options.font ?? FONT, reduced, () => visible, inkOf(options));
 
   function setStates(states: ReadonlyMap<string, State>): void {
     for (const [name, el] of elements) {

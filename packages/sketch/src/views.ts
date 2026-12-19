@@ -153,19 +153,19 @@ function projector(three: Three, camera: Camera, width: number, height: number):
   };
 }
 
-function polygon(pts: Vec3[], fill: string, stroke: string, opacity: number): string {
+function polygon(pts: Vec3[], fill: string, stroke: string, opacity: number, ink: number): string {
   const points = pts.map((p) => `${n(p[0])},${n(p[1])}`).join(" ");
   const see = opacity < 1 ? ` fill-opacity="${n(opacity)}"` : "";
-  return `<polygon points="${points}" fill="${fill}" stroke="${stroke}" stroke-width="0.6" stroke-linejoin="round"${see}/>`;
+  return `<polygon points="${points}" fill="${fill}" stroke="${stroke}" stroke-width="${n(0.6 * ink)}" stroke-linejoin="round"${see}/>`;
 }
 
-function labelText(at: Vec3, text: string, palette: Palette, font: string): string {
-  const halo = `stroke="${palette.paper}" stroke-width="3" paint-order="stroke"`;
-  return `<text x="${n(at[0])}" y="${n(at[1])}" font-size="11" font-family="${escapeXml(font)}" text-anchor="middle" dominant-baseline="central" fill="${palette.ink}" ${halo}>${escapeXml(text)}</text>`;
+function labelText(at: Vec3, text: string, palette: Palette, font: string, ink: number): string {
+  const halo = `stroke="${palette.paper}" stroke-width="${n(3 * ink)}" paint-order="stroke"`;
+  return `<text x="${n(at[0])}" y="${n(at[1])}" font-size="${n(11 * ink)}" font-family="${escapeXml(font)}" text-anchor="middle" dominant-baseline="central" fill="${palette.ink}" ${halo}>${escapeXml(text)}</text>`;
 }
 
 /** A solid's faces the camera can see, each shaded and with its depth for sorting. */
-function solidFaces(solid: Solid, basis: Basis, eye: Vec3 | undefined, project: (p: Vec3) => Vec3, palette: Palette): Drawn[] {
+function solidFaces(solid: Solid, basis: Basis, eye: Vec3 | undefined, project: (p: Vec3) => Vec3, palette: Palette, ink: number): Drawn[] {
   const light = lightOf(basis);
   const out: Drawn[] = [];
   for (const face of solid.faces) {
@@ -181,7 +181,7 @@ function solidFaces(solid: Solid, basis: Basis, eye: Vec3 | undefined, project: 
     const stroke = solid.smooth ? fill : darker(fill);
     out.push({
       depth: dot(middle, basis.d),
-      svg: polygon(pts.map(project), fill, stroke, solid.opacity),
+      svg: polygon(pts.map(project), fill, stroke, solid.opacity, ink),
     });
   }
   return out;
@@ -195,21 +195,21 @@ function lightOf(basis: Basis): Vec3 {
 }
 
 /** Faces from farthest to nearest (the painter's order), then labels on top. */
-function drawTurnable(three: Three, camera: Camera, width: number, height: number, palette: Palette, font: string): string {
+function drawTurnable(three: Three, camera: Camera, width: number, height: number, palette: Palette, font: string, ink: number): string {
   const basis = basisOf(camera);
   const project = projector(three, camera, width, height);
   const { centre, radius } = extent(three);
   // A perspective camera sees from a point; an isometric one from far away, along d.
   let eye: Vec3 | undefined;
   if (!three.iso) eye = [centre[0] + basis.d[0] * radius * 3.5, centre[1] + basis.d[1] * radius * 3.5, centre[2] + basis.d[2] * radius * 3.5];
-  const faces = three.solids.flatMap((s) => solidFaces(s, basis, eye, project, palette));
+  const faces = three.solids.flatMap((s) => solidFaces(s, basis, eye, project, palette, ink));
   faces.sort((a, b) => a.depth - b.depth);
   const labels: string[] = [];
-  for (const s of three.solids) if (s.label) labels.push(labelText(project(s.centre), s.label, palette, font));
+  for (const s of three.solids) if (s.label) labels.push(labelText(project(s.centre), s.label, palette, font, ink));
   for (const l of three.labels) {
     const at = project(l.at);
     labels.push(`<circle cx="${n(at[0])}" cy="${n(at[1])}" r="1.8" fill="${palette.ink}"/>`);
-    labels.push(labelText([at[0], at[1] - 9, 0], l.text, palette, font));
+    labels.push(labelText([at[0], at[1] - 9, 0], l.text, palette, font, ink));
   }
   return faces.map((f) => f.svg).join("") + labels.join("");
 }
@@ -470,7 +470,7 @@ function pathOf(segments: Segment[], scale: number, origin: [number, number]): s
 }
 
 /** The views in their places, all at one scale so they line up, each named underneath. */
-function drawViews(three: Three, width: number, height: number, palette: Palette, font: string): string {
+function drawViews(three: Three, width: number, height: number, palette: Palette, font: string, ink: number): string {
   const columns = [...new Set(three.views.map((v) => VIEWS[v].at[0]))].sort((a, b) => a - b);
   const rows = [...new Set(three.views.map((v) => VIEWS[v].at[1]))].sort((a, b) => a - b);
   const cellW = width / columns.length;
@@ -504,18 +504,21 @@ function drawViews(three: Three, width: number, height: number, palette: Palette
     const seen = segments.filter((s) => !s.hidden);
     out.push(`<g data-view="${name}">`);
     if (hidden.length)
-      out.push(`<path d="${pathOf(hidden, scale, origin)}" fill="none" stroke="${palette.gray}" stroke-width="1" stroke-dasharray="4 3"/>`);
+      out.push(`<path d="${pathOf(hidden, scale, origin)}" fill="none" stroke="${palette.gray}" stroke-width="${n(ink)}" stroke-dasharray="${n(4 * ink)} ${n(3 * ink)}"/>`);
     if (seen.length)
-      out.push(`<path d="${pathOf(seen, scale, origin)}" fill="none" stroke="${palette.ink}" stroke-width="1.5" stroke-linecap="round"/>`);
-    out.push(labelText([cx, (rows.indexOf(row) + 1) * cellH - LABEL_SPACE / 2, 0], VIEWS[name].title, palette, font), "</g>");
+      out.push(`<path d="${pathOf(seen, scale, origin)}" fill="none" stroke="${palette.ink}" stroke-width="${n(1.5 * ink)}" stroke-linecap="round"/>`);
+    out.push(labelText([cx, (rows.indexOf(row) + 1) * cellH - LABEL_SPACE / 2, 0], VIEWS[name].title, palette, font, ink), "</g>");
   });
   return out.join("");
 }
 
-/** The solids' markup for a canvas `width` by `height`, seen from `camera` (the sketch's own when not given). */
-export function drawThree(three: Three, width: number, height: number, palette: Palette = LIGHT, font = "sans-serif", camera = three.camera): string {
-  if (three.views.length) return drawViews(three, width, height, palette, font);
-  return drawTurnable(three, camera, width, height, palette, font);
+/**
+ * The solids' markup for a canvas `width` by `height`, seen from `camera` (the sketch's own when not given). `ink`: how
+ * large its lines and labels are drawn beside their usual size (the renderer's `ink`).
+ */
+export function drawThree(three: Three, width: number, height: number, palette: Palette = LIGHT, font = "sans-serif", camera = three.camera, ink = 1): string {
+  if (three.views.length) return drawViews(three, width, height, palette, font, ink);
+  return drawTurnable(three, camera, width, height, palette, font, ink);
 }
 
 // Turning it --------------------------------------------------------------------------------------------------------
@@ -593,6 +596,7 @@ export function turnThree(
   font: string,
   reduced: boolean,
   visible: () => boolean,
+  ink = 1,
 ): Turning | undefined {
   const group = host.querySelector("g.sk-3d");
   const svg = host.querySelector("svg");
@@ -605,7 +609,7 @@ export function turnThree(
   const draw = () => {
     frame = 0;
     // The markup is built by drawThree from numbers and escaped labels only.
-    group.innerHTML = drawThree(three, width, height, palette, font, camera);
+    group.innerHTML = drawThree(three, width, height, palette, font, camera, ink);
   };
   const turnTo = (next: Camera) => {
     camera = next;

@@ -2,6 +2,7 @@ import SVGtoPDF from "svg-to-pdfkit";
 import { BANDS, type BandId } from "../learner/band.ts";
 import { DEFAULT_WORKSHEET_HEADER } from "../state/store-types.ts";
 import type { Drawn } from "../draw/drawings.ts";
+import { sketchOnPaper } from "../draw/sketch.ts";
 import type { TextStyle } from "./fonts.ts";
 import { naturalWidth, setLines, type Box, type Line, type Span } from "./lines.ts";
 import { readMarkdown, type Align, type Block, type Inline } from "./markdown.ts";
@@ -327,6 +328,13 @@ function drawingRow(page: Page, drawing: Drawn, width: number, size: number, par
   return pictureRow(page, drawing.svg, { width: wide, height: (wide * drawing.height) / drawing.width }, { x: 0, gap: BETWEEN * size, element: page.element("Figure", parent, { alt: drawing.alt }) });
 }
 
+/** A sketch on a line of its own, fitted to the column (DW2): as wide as it, or as tall as a picture is made. */
+function sketchRow(page: Page, block: string, drawing: Drawn, width: number, size: number, parent: Element): Row {
+  const fitted = sketchOnPaper(block, Math.min(460, width));
+  if (!fitted) return drawingRow(page, drawing, width, size, parent);
+  return pictureRow(page, fitted.svg, { width: fitted.width, height: fitted.height }, { x: 0, gap: BETWEEN * size, element: page.element("Figure", parent, { alt: drawing.alt }) });
+}
+
 function displayMath(page: Page, block: Extract<Block, { kind: "math" }>, width: number, style: TextStyle, parent: Element): Row[] {
   if (!block.drawn) return paragraph(page, [styled(block.tex, { ...style, size: style.size * CODE_SIZE, mono: true })], width, style.size, parent);
   const size = mathSize(block.drawn, style.size, width);
@@ -346,6 +354,7 @@ export function blocksToRows(page: Page, blocks: readonly Block[], width: number
     else if (block.kind === "list") rows.push(...listRows(page, block, width, style, parent));
     else if (block.kind === "code") rows.push(...codeRows(page, block.text, width, style, parent));
     else if (block.kind === "table") rows.push(...tableRows(page, block, width, style, parent));
+    else if (block.kind === "drawing" && block.sketch) rows.push(sketchRow(page, block.sketch, block.drawing, width, size, parent));
     else if (block.kind === "drawing") rows.push(drawingRow(page, block.drawing, width, size, parent));
     else rows.push(...displayMath(page, block, width, style, parent));
   }

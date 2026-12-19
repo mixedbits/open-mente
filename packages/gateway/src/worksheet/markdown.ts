@@ -24,7 +24,7 @@ export type Block =
   | { kind: "math"; tex: string; drawn: DrawnMath | null }
   | { kind: "code"; text: string }
   | { kind: "table"; aligns: Align[]; head: Inline[][]; rows: Inline[][][] }
-  | { kind: "drawing"; drawing: Drawn };
+  | { kind: "drawing"; drawing: Drawn; /** A sketch's lines, so paper can fit it to its column (DW2). */ sketch?: string };
 
 /** Formulas that are hard to read squeezed into a line of text: on paper they are drawn at full size where they stand. */
 const FULL_SIZE = /\\(d?frac|begin|sum|int|lim|binom|prod)\b/;
@@ -202,7 +202,7 @@ export function readMarkdown(text: string, draw: DrawMath = () => null): Block[]
     if (language === "sketch") {
       // A sketch (SK2), drawn as it ends: paper doesn't move. One with nothing to draw is shown as written.
       const still = sketchIn(fenced);
-      blocks.push(still ? { kind: "drawing", drawing: still } : { kind: "code", text: fenced.replace(/\n$/, "") });
+      blocks.push(still ? { kind: "drawing", drawing: still, sketch: fenced } : { kind: "code", text: fenced.replace(/\n$/, "") });
       continue;
     }
     if (language !== "draw") {

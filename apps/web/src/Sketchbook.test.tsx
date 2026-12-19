@@ -93,9 +93,9 @@ describe("Expand on a sketch (SK8)", () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it("draws it at most four times its own size (SK10)", () => {
-    expect(EXPAND_AT_MOST).toBe(4);
-    expect(expandedLimit('<svg role="img" height="136" width="370.5" viewBox="0 0 370.5 136">')).toEqual({ "--sketch-max-w": "1482px", "--sketch-max-h": "544px" });
+  it("draws it at most six times its own size (SK10, DW2)", () => {
+    expect(EXPAND_AT_MOST).toBe(6);
+    expect(expandedLimit('<svg role="img" height="136" width="370.5" viewBox="0 0 370.5 136">')).toEqual({ "--sketch-max-w": "2223px", "--sketch-max-h": "816px" });
   });
 
   it("Esc closes an open dialog before the find bar (SK10)", () => {

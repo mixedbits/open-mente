@@ -10,6 +10,7 @@ import { layout } from "./layout.ts";
 import { parse } from "./parse.ts";
 import type { Scene } from "./types.ts";
 
+export { CARD_HEIGHT, fitScale, GROW_AT_MOST, INK_AT_MOST, inkFor, LEAST_TEXT, leastScale, type PictureSize, sizeOfStill } from "./fit.ts";
 export { SKETCH_BRIEF, SKETCH_HELP } from "./help.ts";
 export { type Mounted, mount, type MountOptions } from "./mount.ts";
 export { LIMITS } from "./parse.ts";

@@ -1,5 +1,5 @@
-import { hasDrawing, mount, plan, read, still, type Mounted, type Scene } from "@openmente/sketch";
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { hasDrawing, INK_AT_MOST, inkFor, leastScale, mount, plan, read, sizeOfStill, still, type Mounted, type PictureSize, type Scene } from "@openmente/sketch";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from "react";
 import { LuMaximize2 } from "react-icons/lu";
 
 /**
@@ -31,23 +31,47 @@ function prefersReducedMotion(): boolean {
 
 function stillImage(drawn: SketchDrawn) {
   return (
-    <div className="sketch-scroll" style={sizedAt(drawn.width)}>
+    <div className="sketch-scroll" style={sizedAt(drawn.svg)}>
       <img className="drawing sketch" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawn.svg)}`} width={drawn.width} height={drawn.height} alt={drawn.alt} />
     </div>
   );
 }
 
 /**
- * A sketch's own width, for the page's styles (SK12): it is drawn a little larger than its own size where there is
- * room, and never so much smaller that its text is hard to read; past that it scrolls across.
+ * What the page's styles fit a sketch to its card with (DW2, D160), from its still: its own width and height, and the
+ * least it is scaled (its smallest text is then 11 px; past that it scrolls across).
  */
-function sizedAt(width: number): CSSProperties {
-  return { "--sketch-w": width } as CSSProperties;
+export function sizedAt(svg: string): CSSProperties {
+  const size = sizeOfStill(svg);
+  return { "--sketch-w": size.width, "--sketch-h": size.height, "--sketch-least": Math.round(leastScale(size) * 1000) / 1000 } as CSSProperties;
 }
 
-/** The width the package gives a sketch's still, from its own `<svg …>`. */
-function widthOf(svg: string): number {
-  return Number(/\bwidth="([\d.]+)"/.exec(svg)?.[1] ?? 400);
+/** How much larger than its own size a picture is shown in a box: it is fitted inside, so the lesser of across and down. */
+export function shownScale(box: { width: number; height: number }, size: PictureSize): number {
+  return Math.min(box.width / size.width, box.height / size.height);
+}
+
+/**
+ * What a sketch is drawn with where it is shown (the sketchbook's `ink`): its text and strokes at most `most` times
+ * their written size, however large its shapes are shown. Null until its card has been measured; measured again when
+ * the card's size changes. Reading the size here and drawing in a later effect keeps a page of sketches to one layout.
+ */
+function useInk(host: RefObject<HTMLElement | null>, size: PictureSize, most: number): number | null {
+  const [ink, setInk] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const card = host.current;
+    if (!card) return;
+    const measure = () => {
+      const svg = card.querySelector("svg");
+      if (svg) setInk(inkFor(shownScale(svg.getBoundingClientRect(), size), most));
+    };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [host, size, most]);
+  return ink;
 }
 
 /** A sketch block: drawn and set moving, or on the phone its still; a short note when nothing in it could be drawn. */
@@ -122,13 +146,14 @@ export function sketchName(scene: Scene): string {
   return scene.title?.trim() || "A sketch";
 }
 
-/** How much larger than its own size a sketch is drawn at most in the dialog: a small one doesn't fill the window. */
-export const EXPAND_AT_MOST = 4;
+/** How much larger than its own size a sketch is drawn at most in the dialog: a lone dot doesn't fill the window. */
+export const EXPAND_AT_MOST = 6;
+/** How much larger than written a sketch's text and strokes are drawn at most in the dialog. */
+export const EXPANDED_INK_AT_MOST = 2;
 
 /** The largest a sketch is drawn in the dialog, from the size its still is drawn at (the package writes it). */
 export function expandedLimit(svg: string): CSSProperties {
-  const width = widthOf(svg);
-  const height = Number(/\bheight="([\d.]+)"/.exec(svg)?.[1] ?? 300);
+  const { width, height } = sizeOfStill(svg);
   return { "--sketch-max-w": `${width * EXPAND_AT_MOST}px`, "--sketch-max-h": `${height * EXPAND_AT_MOST}px` } as CSSProperties;
 }
 
@@ -158,7 +183,7 @@ export function SketchDialog({ block, opener, onClose }: { block: string; opener
           <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
         </div>
         <p id={wordsId} className="visually-hidden">{drawn.words}</p>
-        {hasDrawing(scene) ? <MovingSketch scene={scene} /> : <p className="sketch-failed muted">{SKETCH_FAILED}</p>}
+        {hasDrawing(scene) ? <MovingSketch scene={scene} inkAtMost={EXPANDED_INK_AT_MOST} /> : <p className="sketch-failed muted">{SKETCH_FAILED}</p>}
       </div>
     </dialog>
   );
@@ -166,9 +191,13 @@ export function SketchDialog({ block, opener, onClose }: { block: string; opener
 
 /** A sketch as it ends, drawn here: on the phone, for one the computer didn't send drawn. */
 function StillSketch({ scene }: { scene: Scene }) {
+  const host = useRef<HTMLDivElement>(null);
   const { svg, words } = useMemo(() => still(scene), [scene]);
+  const size = useMemo(() => sizeOfStill(svg), [svg]);
+  const ink = useInk(host, size, INK_AT_MOST);
+  const fitted = useMemo(() => still(scene, { ink: ink ?? 1 }).svg, [scene, ink]);
   // The markup is built by the sketchbook from numbers and escaped labels only.
-  return <div className="sketch-picture" style={sizedAt(widthOf(svg))} role="img" aria-label={words} dangerouslySetInnerHTML={{ __html: svg }} />;
+  return <div ref={host} className="sketch-picture" style={sizedAt(svg)} role="img" aria-label={words} dangerouslySetInnerHTML={{ __html: fitted }} />;
 }
 
 /** What a step says, with where it is among the steps. */
@@ -179,24 +208,34 @@ function stepLabel(step: number, steps: number): string {
 /**
  * A sketch drawn and set moving. Before it is mounted (and on a page drawn on the server) it is its still, as it ends.
  * Steps get Back and Next, and motion gets Replay; with reduced motion each step is shown as it ends, so there is no
- * Replay. `onExpand`: it has Expand, to see it large (SK8).
+ * Replay. `onExpand`: it has Expand, to see it large (SK8). `inkAtMost`: how much its text and strokes may grow.
  */
-function MovingSketch({ scene, onExpand }: { scene: Scene; onExpand?: (opener: HTMLElement) => void }) {
+function MovingSketch({ scene, onExpand, inkAtMost = INK_AT_MOST }: { scene: Scene; onExpand?: (opener: HTMLElement) => void; inkAtMost?: number }) {
   const host = useRef<HTMLDivElement>(null);
   const mounted = useRef<Mounted | null>(null);
   const [reduced] = useState(prefersReducedMotion);
   const [step, setStep] = useState(0);
   const plans = useMemo(() => plan(scene), [scene]);
   const first = useMemo(() => still(scene), [scene]);
+  const size = useMemo(() => sizeOfStill(first.svg), [first]);
+  const ink = useInk(host, size, inkAtMost);
+  const playing = useRef<{ scene: Scene; step: number } | null>(null);
   useLayoutEffect(() => {
-    if (!host.current) return;
-    const m = mount(host.current, scene, { reducedMotion: reduced, onStep: setStep });
+    if (!host.current || ink === null) return;
+    const before = playing.current;
+    const onStep = (at: number) => {
+      playing.current = { scene, step: at };
+      setStep(at);
+    };
+    const m = mount(host.current, scene, { reducedMotion: reduced, onStep, ink });
+    // Drawn again because its card's size changed: it stays on the step it was on, as it ends, and doesn't play again.
+    if (before?.scene === scene) m.show(before.step);
     mounted.current = m;
     return () => {
       m.dispose();
       mounted.current = null;
     };
-  }, [scene, reduced]);
+  }, [scene, reduced, ink]);
 
   const steps = plans.length;
   const moves = plans.some((p) => p.tracks.length > 0);
@@ -205,7 +244,7 @@ function MovingSketch({ scene, onExpand }: { scene: Scene; onExpand?: (opener: H
   return (
     <figure className="sketch">
       {/* The markup is built by the sketchbook from numbers and escaped labels only. */}
-      <div ref={host} className="sketch-picture" style={sizedAt(widthOf(first.svg))} role="img" aria-label={first.words} dangerouslySetInnerHTML={{ __html: first.svg }} />
+      <div ref={host} className="sketch-picture" style={sizedAt(first.svg)} role="img" aria-label={first.words} dangerouslySetInnerHTML={{ __html: first.svg }} />
       {(steps > 1 || showReplay || onExpand) && (
         <div className="sketch-controls">
           {steps > 1 && (

@@ -2,7 +2,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { textToDoc } from "./api/notes.ts";
 import { MathText } from "./MathText.tsx";
-import { GivenSketches, ReplySketch, SKETCH_FAILED } from "./SketchFigure.tsx";
+import { readFileSync } from "node:fs";
+import { CARD_HEIGHT, GROW_AT_MOST, INK_AT_MOST, read, still } from "@openmente/sketch";
+import { EXPANDED_INK_AT_MOST, GivenSketches, ReplySketch, shownScale, sizedAt, SKETCH_FAILED } from "./SketchFigure.tsx";
 import { keptText } from "./SpaceTutor.tsx";
 import type { SpaceMessage } from "./api.ts";
 
@@ -29,8 +31,8 @@ describe("a sketch block in the text (SK2)", () => {
   it("is drawn as a picture, said in words, with no step controls when nothing moves: Expand alone (SK8)", () => {
     const html = shown(STILL);
     expect(html).toContain('<figure class="sketch">');
-    // Its own width goes to the page's styles, which draw it larger where there's room and scroll it where there isn't (SK12).
-    expect(html).toMatch(/<div class="sketch-picture" style="--sketch-w:[\d.]+" role="img" aria-label="The sun and the earth\. Labelled: Sun, Earth\.">\s*<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    // Its own size and least scale go to the page's styles, which fit it to its card and scroll it where it can't fit (DW2).
+    expect(html).toMatch(/<div class="sketch-picture" style="--sketch-w:[\d.]+;--sketch-h:[\d.]+;--sketch-least:[\d.]+" role="img" aria-label="The sun and the earth\. Labelled: Sun, Earth\.">\s*<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
     expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).toMatch(/<button type="button" class="sketch-expand" aria-haspopup="dialog">.*Expand<\/button>/);
     // The block's lines aren't shown as text.
@@ -104,7 +106,7 @@ describe("a sketch block in the text (SK2)", () => {
         <MathText text={fenced(block)} />
       </GivenSketches.Provider>,
     );
-    expect(html).toContain('<div class="sketch-scroll" style="--sketch-w:200"><img class="drawing sketch" src="data:image/svg+xml;charset=utf-8,');
+    expect(html).toContain('<div class="sketch-scroll" style="--sketch-w:200;--sketch-h:120;--sketch-least:0.917"><img class="drawing sketch" src="data:image/svg+xml;charset=utf-8,');
     expect(html).toContain('alt="An API and a database."');
     expect(html).not.toContain("<button");
     const drawnHere = renderToStaticMarkup(
@@ -112,7 +114,7 @@ describe("a sketch block in the text (SK2)", () => {
         <MathText text={fenced(STILL)} />
       </GivenSketches.Provider>,
     );
-    expect(drawnHere).toMatch(/<div class="sketch-picture" style="--sketch-w:[\d.]+" role="img" aria-label="[^"]+"><svg /);
+    expect(drawnHere).toMatch(/<div class="sketch-picture" style="--sketch-w:[\d.]+;--sketch-h:[\d.]+;--sketch-least:[\d.]+" role="img" aria-label="[^"]+"><svg /);
     expect(drawnHere).not.toContain("<button");
   });
 });
@@ -144,5 +146,41 @@ describe("a kept reply's sketch (SK2)", () => {
     const reply = { sentences: [{ text: "The sun is lit.", quote: null, sourceId: null, title: null, where: null }], sketch: STILL } as unknown as SpaceMessage;
     const doc = textToDoc(keptText(reply)) as { content: { type: string }[] };
     expect(doc.content.map((n) => n.type)).toEqual(["paragraph", "image"]);
+  });
+});
+
+describe("a sketch fitted to its card (DW2)", () => {
+  /** A rule's declarations in the app's styles. */
+  function ruleOf(selector: string): string {
+    const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+    const at = css.indexOf(`\n${selector} {`);
+    expect(at, selector).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf("}", at));
+  }
+
+  it("gives the styles its own size and the least it is scaled: small text holds it at its own size", () => {
+    const usual = still(read('a = rect "Orders API"')).svg;
+    expect(sizedAt(usual)).toMatchObject({ "--sketch-least": 0.917 });
+    const small = still(read('a = rect "Orders API" small')).svg;
+    expect(sizedAt(small)).toMatchObject({ "--sketch-least": 1 });
+    expect(sizedAt('<svg width="10000" height="1">')).toEqual({ "--sketch-w": 10000, "--sketch-h": 1, "--sketch-least": 0.917 });
+    expect(sizedAt("")).toEqual({ "--sketch-w": 200, "--sketch-h": 120, "--sketch-least": 0.917 });
+  });
+
+  it("is fitted by the styles with the package's numbers: the card's width or its greatest height, and the most it grows", () => {
+    const fit = `min(100%, calc(${CARD_HEIGHT}px * var(--sketch-w, 400) / var(--sketch-h, 240)), calc(var(--sketch-w, 400) * `;
+    const least = "min-width: calc(var(--sketch-w, 400) * var(--sketch-least, 0.92) * 1px)";
+    // Drawn here, its shapes grow and its ink doesn't; sent as an image, the whole picture grows no more than its ink may.
+    expect(ruleOf(".sketch-picture svg")).toContain(`width: ${fit}${GROW_AT_MOST}px));`);
+    expect(ruleOf(".math-text .drawing.sketch")).toContain(`width: ${fit}${INK_AT_MOST}px));`);
+    for (const selector of [".sketch-picture svg", ".math-text .drawing.sketch", ".sketch-dialog .sketch-picture svg"]) expect(ruleOf(selector)).toContain(least);
+    expect(EXPANDED_INK_AT_MOST).toBeGreaterThan(INK_AT_MOST);
+  });
+
+  it("measures how much larger a picture is shown from its box: fitted inside, so the lesser of across and down", () => {
+    const size = { width: 200, height: 100, smallestText: 12 };
+    expect(shownScale({ width: 600, height: 300 }, size)).toBe(3);
+    expect(shownScale({ width: 1000, height: 300 }, size)).toBe(3);
+    expect(shownScale({ width: 0, height: 0 }, size)).toBe(0);
   });
 });

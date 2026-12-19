@@ -1,6 +1,6 @@
 import { SKETCH_HELP } from "@openmente/sketch";
 import { describe, expect, it } from "vitest";
-import { asksToDraw, SKETCH_HELP_TOKENS, sketchBlocks, sketchHelpFor, sketchIn } from "./sketch.ts";
+import { asksToDraw, SKETCH_HELP_TOKENS, sketchBlocks, sketchHelpFor, sketchIn, sketchOnPaper } from "./sketch.ts";
 
 describe("a turn that asks for a picture (SK2)", () => {
   it("is one that asks to draw, sketch, visualize, illustrate, or for a picture or a diagram to be made", () => {
@@ -92,5 +92,36 @@ describe("a sketch's still (SK2)", () => {
     // A long label is wrapped at its spaces (SK12), each line escaped.
     expect(drawn.svg).toContain(">&#60;b</tspan>");
     expect(drawn.svg).toContain(">onclick=alert(1)&#62;hi&#60;/b&#62;</tspan>");
+  });
+});
+
+describe("a sketch fitted to a column on paper (DW2)", () => {
+  const SMALL = 'a = rect "Sun" fill yellow\nb = circle "Earth"\nrow a b\na -> b';
+  const sizes = (svg: string, name: string) => [...svg.matchAll(new RegExp(` ${name}="([\\d.]+)"`, "g"))].map((m) => Number(m[1]));
+
+  it("fills the column or the greatest height, with its text grown no more than 1.25 times", () => {
+    const plain = sketchIn(SMALL)!;
+    const fitted = sketchOnPaper(SMALL, 460)!;
+    // 400 px is 300 points: the tallest a picture is made.
+    expect(Math.max(fitted.width / 460, fitted.height / 300)).toBeGreaterThanOrEqual(0.7);
+    expect(fitted.width).toBeLessThanOrEqual(460.01);
+    expect(fitted.height).toBeLessThanOrEqual(300.01);
+    expect(fitted.width / fitted.height).toBeCloseTo(plain.width / plain.height, 3);
+    // On the page, its text is its written size times 1.25 (and 0.75 points a pixel), though the picture is larger.
+    const scale = fitted.width / 0.75 / plain.width;
+    expect(scale).toBeGreaterThan(1.25);
+    const written = sizes(plain.svg, "font-size");
+    const drawn = sizes(fitted.svg, "font-size");
+    expect(drawn).toHaveLength(written.length);
+    drawn.forEach((size, k) => expect((size * scale) / written[k]!).toBeCloseTo(1.25, 1));
+  });
+
+  it("shrinks a picture wider than the column to it (paper can't scroll), and draws nothing for an empty block", () => {
+    const boxes = Array.from({ length: 12 }, (_, k) => `b${k} = rect "A box with a long name ${k}"`).join("\n");
+    const wide = sketchOnPaper(`${boxes}\nrow ${Array.from({ length: 12 }, (_, k) => `b${k}`).join(" ")}`, 460)!;
+    expect(wide.width).toBeCloseTo(460, 3);
+    expect(sizes(wide.svg, "font-size")).toEqual(sizes(wide.svg, "font-size").map(() => 12));
+    expect(sketchOnPaper("", 460)).toBeNull();
+    expect(sketchOnPaper("nothing to draw here", 460)).toBeNull();
   });
 });

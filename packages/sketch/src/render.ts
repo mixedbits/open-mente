@@ -50,6 +50,17 @@ export const DARK: Palette = {
 export interface RenderOptions {
   palette?: Partial<Palette>;
   font?: string;
+  /**
+   * How large text and strokes are drawn beside their written size, from just above 0 to 1 (1 when not given). Under 1
+   * for a picture shown larger than its own size: its shapes grow with it and its letters and lines grow less (DW2).
+   */
+  ink?: number;
+}
+
+/** The `ink` asked for, or 1 when it isn't a number from just above 0 to 1. */
+export function inkOf(options: RenderOptions): number {
+  const ink = options.ink ?? 1;
+  return ink > 0 && ink <= 1 ? ink : 1;
 }
 
 /** The margin around the whole picture. */
@@ -80,8 +91,8 @@ function pathData(steps: PathStep[]): string {
 }
 
 /** How far a line with a head stops short of its end, so it ends inside the head and never shows past its tip. */
-function headInset(width: number): number {
-  return headLength(width) * 0.5;
+function headInset(size: number): number {
+  return size * 0.5;
 }
 
 /** A unit step from `from` toward `to`. */
@@ -96,9 +107,8 @@ function moved(p: Pt, u: Pt, by: number): Pt {
 }
 
 /** A filled arrowhead with its tip exactly at `tip`, pointing away from `from`: slim, its back gently curved in. */
-function head(tip: Pt, from: Pt, width: number): string {
+function head(tip: Pt, from: Pt, size: number): string {
   const u = unit(from, tip);
-  const size = headLength(width);
   const half = size * 0.42;
   const back = moved(tip, u, -size);
   const inward = moved(tip, u, -size * 0.62);
@@ -183,9 +193,9 @@ function fillOpacity(fill: Item["style"]["fill"]): number {
 }
 
 /** A dash pattern long enough to read as dashed at a thin width; dots are round. */
-function dashAttrs(dash: Item["style"]["dash"]): string {
-  if (dash === "dashed") return ` stroke-dasharray="6 4.5"`;
-  if (dash === "dotted") return ` stroke-dasharray="0.1 3.5"`;
+function dashAttrs(dash: Item["style"]["dash"], ink: number): string {
+  if (dash === "dashed") return ` stroke-dasharray="${n(6 * ink)} ${n(4.5 * ink)}"`;
+  if (dash === "dotted") return ` stroke-dasharray="${n(0.1 * ink)} ${n(3.5 * ink)}"`;
   return "";
 }
 
@@ -250,6 +260,7 @@ function intoDot(dot: Item | undefined, from: Pt, width: number): Pt | undefined
 class Painter {
   palette: Palette;
   font: string;
+  ink: number;
   scene: Scene;
 
   byName: Map<string, Item>;
@@ -259,6 +270,14 @@ class Painter {
     this.byName = new Map(scene.items.map((it) => [it.name, it]));
     this.palette = { ...LIGHT, ...options.palette };
     this.font = options.font ?? FONT;
+    this.ink = inkOf(options);
+  }
+
+  /** An item as it is drawn: its stroke and text scaled by `ink`. Where it is and how large stay as laid out. */
+  inked(item: Item): Item {
+    if (this.ink === 1) return item;
+    const style = { ...item.style, width: item.style.width * this.ink, textSize: item.style.textSize * this.ink };
+    return { ...item, style };
   }
 
   /**
@@ -266,7 +285,7 @@ class Painter {
    * beside their lines, so it is a margin, not a backing: where `paint-order` is ignored (a PDF), it is left out.
    */
   halo(): string {
-    return ` stroke="${this.palette.paper}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"`;
+    return ` stroke="${this.palette.paper}" stroke-width="${n(3 * this.ink)}" stroke-linejoin="round" paint-order="stroke"`;
   }
 
   /** A shape's outline colour: its own, or for an ink outline round a coloured fill, the fill's colour (darker than its tint). */
@@ -285,7 +304,7 @@ class Painter {
     else if (st.fill) fillColour = this.palette[st.fill];
     const fill = fillColour ? `fill="${fillColour}" fill-opacity="${fillOpacity(st.fill)}"` : `fill="none"`;
     const length = drawable && !st.dash ? ` pathLength="1"` : "";
-    return `class="sk-d" stroke="${colour}" stroke-width="${n(st.width)}" stroke-linecap="${capOf(st.dash)}" stroke-linejoin="round" ${fill}${dashAttrs(st.dash)}${length}`;
+    return `class="sk-d" stroke="${colour}" stroke-width="${n(st.width)}" stroke-linecap="${capOf(st.dash)}" stroke-linejoin="round" ${fill}${dashAttrs(st.dash, this.ink)}${length}`;
   }
 
   /** An item's label centred at `at`, a long one on several lines; beside a line, with a halo. */
@@ -365,6 +384,11 @@ class Painter {
     return this.dotNamed(s.from) !== undefined || this.dotNamed(s.to) !== undefined;
   }
 
+  /** How long the head is on a line drawn `width` wide: its length as written, scaled as the line is by `ink`. */
+  headSize(width: number): number {
+    return headLength(width / this.ink) * this.ink;
+  }
+
   /** Lines, curves, polygons, paths and links, with their arrowheads. */
   stroked(item: Item, given: string): string {
     const wire = this.meetsDot(item.shape);
@@ -376,29 +400,29 @@ class Painter {
     const drawn = drawnSteps(s, steps);
     if (heads === "none") return `<path d="${pathData(drawn)}" ${attrs}/>`;
     const gap = s.kind === "link" ? TARGET_GAP : 0;
-    const width = item.style.width;
-    let out = `<path d="${pathData(shortAtHeads(drawn, heads, gap + headInset(width)))}" ${attrs}/>`;
+    const size = this.headSize(item.style.width);
+    let out = `<path d="${pathData(shortAtHeads(drawn, heads, gap + headInset(size)))}" ${attrs}/>`;
     const tips = shortAtHeads(steps, heads, gap);
     const colour = this.palette[item.style.stroke];
-    if (heads === "end" || heads === "both") out += this.endHead(tips, width, colour);
-    if (heads === "start" || heads === "both") out += this.startHead(tips, width, colour);
+    if (heads === "end" || heads === "both") out += this.endHead(tips, size, colour);
+    if (heads === "start" || heads === "both") out += this.startHead(tips, size, colour);
     return out;
   }
 
   /** The head at a line's end, pointing the way its last step arrives. */
-  endHead(steps: PathStep[], width: number, colour: string): string {
+  endHead(steps: PathStep[], size: number, colour: string): string {
     const last = steps[steps.length - 1];
     const before = steps[steps.length - 2];
     if (!last || !before || last.op === "Z" || before.op === "Z") return "";
-    return `<path class="sk-h" d="${head(last.to, arrivesFrom(last, before.to), width)}" fill="${colour}"/>`;
+    return `<path class="sk-h" d="${head(last.to, arrivesFrom(last, before.to), size)}" fill="${colour}"/>`;
   }
 
   /** The head at a line's start, pointing back the way its first step leaves. */
-  startHead(steps: PathStep[], width: number, colour: string): string {
+  startHead(steps: PathStep[], size: number, colour: string): string {
     const first = steps[0];
     const toward = steps[1] && leavesToward(steps[1]);
     if (!first || first.op === "Z" || !toward) return "";
-    return `<path class="sk-h" d="${head(first.to, toward, width)}" fill="${colour}"/>`;
+    return `<path class="sk-h" d="${head(first.to, toward, size)}" fill="${colour}"/>`;
   }
 
   /** Where a line's label goes: an arc's outside its middle; any other's beside its line (`labels.ts`). */
@@ -414,11 +438,12 @@ class Painter {
     if (transform) outer.push(`transform="${transform}"`);
     const opacity = state?.opacity ?? 1;
     if (opacity !== 1) outer.push(`opacity="${n(opacity)}"`);
-    const inner: string[] = [this.shape(item)];
+    const drawn = this.inked(item);
+    const inner: string[] = [this.shape(drawn)];
     if (item.label) {
       const onLine = labelOnLine(item);
       const at = onLine ? this.lineLabelAt(item) : [0, 0];
-      if (at) inner.push(this.text(item, at as Pt, onLine));
+      if (at) inner.push(this.text(drawn, at as Pt, onLine));
     }
     const own = item.style.opacity !== 1 ? ` opacity="${n(item.style.opacity)}"` : "";
     const place = item.x || item.y ? ` transform="translate(${n(item.x)} ${n(item.y)})"` : "";
@@ -477,7 +502,7 @@ class Painter {
     const w = b.x1 - b.x0 + PAD * 2;
     const h = b.y1 - b.y0 + PAD * 2;
     const title = this.scene.title ? `<title>${escapeXml(this.scene.title)}</title>` : "";
-    const three = this.scene.three ? `<g class="sk-3d">${drawThree(this.scene.three, this.scene.width, this.scene.height, this.palette, this.font)}</g>` : "";
+    const three = this.scene.three ? `<g class="sk-3d">${drawThree(this.scene.three, this.scene.width, this.scene.height, this.palette, this.font, this.scene.three.camera, this.ink)}</g>` : "";
     const body = three + this.scene.items.map((it) => this.item(it, states.get(it.name))).join("");
     // The picture starts at 0 0, so a CSS transform's origin and the SVG's agree.
     return (

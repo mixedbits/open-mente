@@ -1,4 +1,4 @@
-import { hasDrawing, read, SKETCH_BRIEF, SKETCH_HELP, still } from "@openmente/sketch";
+import { fitScale, hasDrawing, inkFor, read, SKETCH_BRIEF, SKETCH_HELP, sizeOfStill, still } from "@openmente/sketch";
 import type { Drawn } from "./drawings.ts";
 
 /**
@@ -116,4 +116,24 @@ export function sketchIn(block: string): Drawn | null {
   if (!hasDrawing(scene)) return null;
   const { svg, words } = still(scene);
   return { svg, ...sizeOf(svg), alt: words || "A sketch." };
+}
+
+/** Points on paper to a CSS pixel. */
+const POINTS_A_PIXEL = 0.75;
+
+/**
+ * A sketch's still fitted to a column on paper (DW2, D160), sizes in points: scaled as a card that wide would scale
+ * it, with its text and strokes grown no more than the page's rule allows. Paper can't scroll, so a picture wider
+ * than the column at its least size is shrunk to it. Null when nothing in it could be drawn.
+ */
+export function sketchOnPaper(block: string, columnPoints: number): { svg: string; width: number; height: number } | null {
+  const scene = read(block);
+  if (!hasDrawing(scene)) return null;
+  const plain = still(scene).svg;
+  const size = sizeOfStill(plain);
+  const column = columnPoints / POINTS_A_PIXEL;
+  const scale = Math.min(fitScale(size, column), column / size.width);
+  const ink = inkFor(scale);
+  const svg = ink === 1 ? plain : still(scene, { ink }).svg;
+  return { svg, width: size.width * scale * POINTS_A_PIXEL, height: size.height * scale * POINTS_A_PIXEL };
 }
