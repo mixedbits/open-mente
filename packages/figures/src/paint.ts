@@ -1,7 +1,7 @@
 import { ICONS, type IconName } from "./icons.ts";
 import { esc, n, roundedRect } from "./svg.ts";
-import { measure, type Weight } from "./text.ts";
-import { type Hue, SPACE, type Theme, TYPE } from "./theme.ts";
+import { measure, type Weight, widest, wrap } from "./text.ts";
+import { type Hue, LEADING, SPACE, type Theme, TYPE } from "./theme.ts";
 
 /**
  * The pieces every kind of figure is painted from: the frame it sits in, its heading, a card, an arrowhead, a label
@@ -42,23 +42,55 @@ export interface Heading {
   width: number;
 }
 
-/** A figure's title and subtitle, set from the top-left corner `(x, y)`. */
-export function heading(theme: Theme, title: string, subtitle: string, x: number, y: number): Heading {
+/**
+ * A figure's title and subtitle, set from the top-left corner `(x, y)`: the same for every kind of figure. Given a
+ * `maxWidth`, each is broken over at most two lines to fit it; without one they stay on a line and the figure is
+ * made as wide as they are.
+ */
+export function heading(theme: Theme, title: string, subtitle: string, x: number, y: number, maxWidth?: number): Heading {
   const parts: string[] = [];
   let height = 0;
   let width = 0;
   if (title !== "") {
-    parts.push(textAt(x, y + 10, title, { size: TYPE.title, weight: 600, fill: theme.text }));
-    width = measure(title, TYPE.title, 600);
-    height = 22;
+    const lines = maxWidth === undefined ? [title] : wrap(title, maxWidth, TYPE.title, 600, 2);
+    for (const line of lines) {
+      parts.push(textAt(x, y + height + 10, line, { size: TYPE.title, weight: 600, fill: theme.text }));
+      height += LEADING.title;
+    }
+    width = widest(lines, TYPE.title, 600);
   }
   if (subtitle !== "") {
-    parts.push(textAt(x, y + height + 9, subtitle, { size: TYPE.subtitle, fill: theme.textMuted }));
-    width = Math.max(width, measure(subtitle, TYPE.subtitle));
-    height += 19;
+    const lines = maxWidth === undefined ? [subtitle] : wrap(subtitle, maxWidth, TYPE.subtitle, 400, 2);
+    for (const line of lines) {
+      parts.push(textAt(x, y + height + 9, line, { size: TYPE.subtitle, fill: theme.textMuted }));
+      height += LEADING.subtitle;
+    }
+    height += 2;
+    width = Math.max(width, widest(lines, TYPE.subtitle));
   }
   if (height > 0) height += 18;
   return { svg: parts.join(""), height, width };
+}
+
+export interface Caption {
+  svg: string;
+  height: number;
+}
+
+/**
+ * A figure's caption: a sentence or two under it, set like the subtitle and wrapped to `maxWidth`. `y` is the top of
+ * its first line. The same for every kind of figure.
+ */
+export function caption(theme: Theme, text: string, x: number, y: number, maxWidth: number): Caption {
+  if (text === "") return { svg: "", height: 0 };
+  const lines = wrap(text, maxWidth, TYPE.subtitle, 400, 5);
+  let svg = "";
+  let height = 0;
+  for (const line of lines) {
+    svg += textAt(x, y + height + LEADING.subtitle / 2, line, { size: TYPE.subtitle, fill: theme.textMuted });
+    height += LEADING.subtitle;
+  }
+  return { svg, height };
 }
 
 export interface FrameOptions {
@@ -67,6 +99,8 @@ export interface FrameOptions {
   height: number;
   /** A faint grid of dots behind a diagram; a chart sits on a plain surface. */
   dots: boolean;
+  /** Whether anything in the figure is a lifted card; an illustration has none and leaves their definitions out. */
+  cards?: boolean;
   label: string;
 }
 
@@ -79,7 +113,21 @@ export function openFigure(theme: Theme, options: FrameOptions): string {
       `role="img" aria-label="${esc(options.label)}" font-family='${theme.font}' ` +
       `style="font-variant-numeric:tabular-nums;max-width:100%;height:auto">`,
   );
-  parts.push("<defs>");
+  let defs = "";
+  if (options.cards !== false) defs += cardDefs(theme, id, width, height);
+  if (options.dots) {
+    defs += `<pattern id="${id}-dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="9" cy="9" r="0.9" fill="${theme.dot}"/></pattern>`;
+  }
+  if (defs !== "") parts.push(`<defs>${defs}</defs>`);
+  const frame = roundedRect(0.5, 0.5, width - 1, height - 1, SPACE.frameRadius);
+  parts.push(`<path d="${frame}" fill="${theme.canvas}" stroke="${theme.groupBorder}"/>`);
+  if (options.dots) parts.push(`<path d="${frame}" fill="url(#${id}-dots)"/>`);
+  return parts.join("");
+}
+
+/** The face of a card and the shadow that lifts it, defined once for every card of a figure. */
+function cardDefs(theme: Theme, id: string, width: number, height: number): string {
+  const parts: string[] = [];
   parts.push(
     `<linearGradient id="${id}-card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${theme.cardTop}"/>` +
       `<stop offset="1" stop-color="${theme.cardBottom}"/></linearGradient>`,
@@ -90,16 +138,6 @@ export function openFigure(theme: Theme, options: FrameOptions): string {
       `<feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="${theme.shadow}" flood-opacity="${n(theme.shadowNear)}"/>` +
       `<feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="${theme.shadow}" flood-opacity="${n(theme.shadowFar)}"/></filter>`,
   );
-  if (options.dots) {
-    parts.push(
-      `<pattern id="${id}-dots" width="18" height="18" patternUnits="userSpaceOnUse">` +
-        `<circle cx="9" cy="9" r="0.9" fill="${theme.dot}"/></pattern>`,
-    );
-  }
-  parts.push("</defs>");
-  const frame = roundedRect(0.5, 0.5, width - 1, height - 1, SPACE.frameRadius);
-  parts.push(`<path d="${frame}" fill="${theme.canvas}" stroke="${theme.groupBorder}"/>`);
-  if (options.dots) parts.push(`<path d="${frame}" fill="url(#${id}-dots)"/>`);
   return parts.join("");
 }
 

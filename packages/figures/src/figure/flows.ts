@@ -2,8 +2,9 @@
  * A flow arrow: a bold ribbon that follows a smooth path through the figure, thin at its tail and widening into its
  * head, so the direction reads at a glance even where the path bends.
  */
-import { cubicsToPath, cubicsToSegments, flatten, fmt, pathLength, resample, ribbon, smoothOpen } from "./geometry.ts";
-import type { Pt } from "./geometry.ts";
+import { cubicsToPath, cubicsToSegments, flatten, pathLength, resample, ribbon, smoothOpen } from "./geometry.ts";
+import { n1 } from "../svg.ts";
+import type { Pt } from "../svg.ts";
 
 export type FlowGeometry = {
   /** The arrow's outline, body and head as one closed path. */
@@ -53,8 +54,8 @@ export function buildFlow(points: readonly Pt[], width: number): FlowGeometry | 
   const firstRight = right[0]!;
   const d =
     cubicsToPath(smoothOpen(left), false) +
-    `L${fmt(barbLeft.x)} ${fmt(barbLeft.y)}L${fmt(tip.x)} ${fmt(tip.y)}L${fmt(barbRight.x)} ${fmt(barbRight.y)}` +
-    `L${fmt(firstRight.x)} ${fmt(firstRight.y)}${cubicsToSegments(smoothOpen(right))}Z`;
+    `L${n1(barbLeft.x)} ${n1(barbLeft.y)}L${n1(tip.x)} ${n1(tip.y)}L${n1(barbRight.x)} ${n1(barbRight.y)}` +
+    `L${n1(firstRight.x)} ${n1(firstRight.y)}${cubicsToSegments(smoothOpen(right))}Z`;
   const polygon = [...left, barbLeft, tip, barbRight, ...right];
   const along = resample(line, 9);
   const stations = [4, 3, 5, 2, 6].map((k) => along[k]!.at);

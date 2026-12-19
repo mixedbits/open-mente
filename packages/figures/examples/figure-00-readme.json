@@ -1,4 +1,4 @@
-{"title":"A hot spring","parts":[
+{"type":"figure","title":"A hot spring","parts":[
 {"rect":[0,0,100,30],"material":"air"},
 {"id":"ground","band":[[[0,28],[50,30],[100,27]],[[0,70],[100,70]]],"material":"rock","cut":true,"label":"Rock"},
 {"id":"pool","ellipse":[50,60,24,7],"material":"magma","label":"Magma","note":"heats the water"},

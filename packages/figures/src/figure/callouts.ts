@@ -3,8 +3,9 @@
  * a textbook figure follows: labels line up in a column, none overlaps another, each sits as near the height of
  * what it names as its neighbours allow, and leaders don't cross.
  */
-import type { Box, Pt } from "./geometry.ts";
-import { textWidth, wrapText } from "./text.ts";
+import type { Box, Pt } from "../svg.ts";
+import { measure as measureText, wrap } from "../text.ts";
+import { LEADING, TYPE } from "../theme.ts";
 
 export type Side = "left" | "right";
 
@@ -30,7 +31,14 @@ export type Callout = {
 
 export type TextStyle = { nameSize: number; noteSize: number; nameLine: number; noteLine: number; badgeRadius: number };
 
-export const WIDE_STYLE: TextStyle = { nameSize: 13.5, noteSize: 12, nameLine: 17, noteLine: 15, badgeRadius: 8.5 };
+/** A label is set like a diagram's node: its name in the node's type, its note in the detail's. */
+export const LABEL_STYLE: TextStyle = {
+  nameSize: TYPE.node,
+  noteSize: TYPE.detail,
+  nameLine: LEADING.node,
+  noteLine: LEADING.detail,
+  badgeRadius: 8.5,
+};
 
 /** Space between a label and the next one in its column. */
 const LABEL_GAP = 9;
@@ -47,11 +55,11 @@ function badgeSpace(request: CalloutRequest, style: TextStyle): number {
 
 function measure(request: CalloutRequest, columnWidth: number, style: TextStyle): Measured {
   const textRoom = columnWidth - badgeSpace(request, style);
-  const nameLines = wrapText(request.name, textRoom, style.nameSize, true, 2);
-  const noteLines = request.note ? wrapText(request.note, textRoom, style.noteSize, false, 4) : [];
+  const nameLines = wrap(request.name, textRoom, style.nameSize, 600, 2);
+  const noteLines = request.note ? wrap(request.note, textRoom, style.noteSize, 400, 4) : [];
   let width = 0;
-  for (const line of nameLines) width = Math.max(width, textWidth(line, style.nameSize, true));
-  for (const line of noteLines) width = Math.max(width, textWidth(line, style.noteSize));
+  for (const line of nameLines) width = Math.max(width, measureText(line, style.nameSize, 600));
+  for (const line of noteLines) width = Math.max(width, measureText(line, style.noteSize));
   const height = nameLines.length * style.nameLine + noteLines.length * style.noteLine;
   return { request, nameLines, noteLines, width: width + badgeSpace(request, style), height };
 }
@@ -61,8 +69,8 @@ export function naturalColumnWidth(requests: readonly CalloutRequest[], cap: num
   let widest = 0;
   for (const request of requests) {
     const extra = badgeSpace(request, style);
-    widest = Math.max(widest, textWidth(request.name, style.nameSize, true) + extra);
-    if (request.note) widest = Math.max(widest, Math.min(cap, textWidth(request.note, style.noteSize) + extra));
+    widest = Math.max(widest, measureText(request.name, style.nameSize, 600) + extra);
+    if (request.note) widest = Math.max(widest, Math.min(cap, measureText(request.note, style.noteSize) + extra));
   }
   return Math.min(cap, Math.ceil(widest));
 }
@@ -109,7 +117,7 @@ export function spreadColumn(wanted: readonly number[], heights: readonly number
   return tops;
 }
 
-function segmentsCross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+export function segmentsCross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
   const turn = (p: Pt, q: Pt, r: Pt): number => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
   const d1 = turn(c, d, a);
   const d2 = turn(c, d, b);
@@ -165,6 +173,19 @@ function placeColumn(measured: readonly Measured[], column: Column, style: TextS
     }
     return callout;
   });
+}
+
+/** The pairs of labels whose leaders cross, for telling whoever wrote the spec what the layout could not untangle. */
+export function crossingLeaders(callouts: readonly Callout[]): [Callout, Callout][] {
+  const pairs: [Callout, Callout][] = [];
+  for (let i = 0; i < callouts.length; i++) {
+    for (let j = i + 1; j < callouts.length; j++) {
+      const first = callouts[i]!.leader;
+      const second = callouts[j]!.leader;
+      if (first && second && leadersCross(first, second)) pairs.push([callouts[i]!, callouts[j]!]);
+    }
+  }
+  return pairs;
 }
 
 function countCrossings(callouts: readonly Callout[]): number {

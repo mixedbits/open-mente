@@ -1,4 +1,4 @@
-{"title":"Inside an erupting volcano","caption":"A composite volcano in cross-section. Magma rises from the chamber through the main vent; each eruption adds a layer of ash and lava to the cone.",
+{"type":"figure","title":"Inside an erupting volcano","caption":"A composite volcano in cross-section. Magma rises from the chamber through the main vent; each eruption adds a layer of ash and lava to the cone.",
 "parts":[
 {"rect":[0,0,100,54],"material":"air"},
 {"id":"ash","ellipse":[52,7,13,6],"material":"ash","label":"Ash cloud","note":"gas, ash and rock fragments"},

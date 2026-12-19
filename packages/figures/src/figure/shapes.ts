@@ -8,7 +8,6 @@ import {
   cubicsToSegments,
   degreesToRadians,
   flatten,
-  fmt,
   pathLength,
   polygonToPath,
   resample,
@@ -17,7 +16,9 @@ import {
   smoothClosed,
   smoothOpen,
 } from "./geometry.ts";
-import type { Box, PathPoint, Pt } from "./geometry.ts";
+import { n1 } from "../svg.ts";
+import type { PathPoint } from "./geometry.ts";
+import type { Box, Pt } from "../svg.ts";
 import type { Shape, Subpath } from "./types.ts";
 
 /** From the figure's units to pixels: scale, then shift. */
@@ -67,19 +68,19 @@ function ellipsePolygon(centre: Pt, rx: number, ry: number, rotation: number): P
 function ellipsePath(centre: Pt, rx: number, ry: number, rotation: number): string {
   const ax = Math.cos(rotation) * rx;
   const ay = Math.sin(rotation) * rx;
-  const degrees = fmt((rotation * 180) / Math.PI);
-  const arc = `A${fmt(rx)} ${fmt(ry)} ${degrees} 1 0 `;
-  const start = `${fmt(centre.x - ax)} ${fmt(centre.y - ay)}`;
-  const opposite = `${fmt(centre.x + ax)} ${fmt(centre.y + ay)}`;
+  const degrees = n1((rotation * 180) / Math.PI);
+  const arc = `A${n1(rx)} ${n1(ry)} ${degrees} 1 0 `;
+  const start = `${n1(centre.x - ax)} ${n1(centre.y - ay)}`;
+  const opposite = `${n1(centre.x + ax)} ${n1(centre.y + ay)}`;
   return `M${start}${arc}${opposite}${arc}${start}Z`;
 }
 
 function roundedRectPath(x: number, y: number, w: number, h: number, r: number): string {
-  if (r <= 0) return `M${fmt(x)} ${fmt(y)}h${fmt(w)}v${fmt(h)}h${fmt(-w)}Z`;
-  const corner = (dx: number, dy: number): string => `a${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(dx)} ${fmt(dy)}`;
+  if (r <= 0) return `M${n1(x)} ${n1(y)}h${n1(w)}v${n1(h)}h${n1(-w)}Z`;
+  const corner = (dx: number, dy: number): string => `a${n1(r)} ${n1(r)} 0 0 1 ${n1(dx)} ${n1(dy)}`;
   return (
-    `M${fmt(x + r)} ${fmt(y)}h${fmt(w - 2 * r)}${corner(r, r)}v${fmt(h - 2 * r)}${corner(-r, r)}` +
-    `h${fmt(2 * r - w)}${corner(-r, -r)}v${fmt(2 * r - h)}${corner(r, -r)}Z`
+    `M${n1(x + r)} ${n1(y)}h${n1(w - 2 * r)}${corner(r, r)}v${n1(h - 2 * r)}${corner(-r, r)}` +
+    `h${n1(2 * r - w)}${corner(-r, -r)}v${n1(2 * r - h)}${corner(r, -r)}Z`
   );
 }
 
@@ -119,17 +120,17 @@ function sectorGeometry(centre: Pt, radius: number, inner: number, from: number,
   const large = to - from > 180 ? 1 : 0;
   const outerStart = onCircle(centre, radius, from);
   const outerEnd = onCircle(centre, radius, to);
-  const outerArc = `A${fmt(radius)} ${fmt(radius)} 0 ${large} 0 ${fmt(outerEnd.x)} ${fmt(outerEnd.y)}`;
+  const outerArc = `A${n1(radius)} ${n1(radius)} 0 ${large} 0 ${n1(outerEnd.x)} ${n1(outerEnd.y)}`;
   const middle = onCircle(centre, (radius + inner) / 2, (from + to) / 2);
   if (inner <= 0) {
-    const d = `M${fmt(centre.x)} ${fmt(centre.y)}L${fmt(outerStart.x)} ${fmt(outerStart.y)}${outerArc}Z`;
+    const d = `M${n1(centre.x)} ${n1(centre.y)}L${n1(outerStart.x)} ${n1(outerStart.y)}${outerArc}Z`;
     return area(d, [[centre, ...arcPoints(centre, radius, from, to)]], [middle]);
   }
   const innerStart = onCircle(centre, inner, from);
   const innerEnd = onCircle(centre, inner, to);
   const d =
-    `M${fmt(innerStart.x)} ${fmt(innerStart.y)}L${fmt(outerStart.x)} ${fmt(outerStart.y)}${outerArc}` +
-    `L${fmt(innerEnd.x)} ${fmt(innerEnd.y)}A${fmt(inner)} ${fmt(inner)} 0 ${large} 1 ${fmt(innerStart.x)} ${fmt(innerStart.y)}Z`;
+    `M${n1(innerStart.x)} ${n1(innerStart.y)}L${n1(outerStart.x)} ${n1(outerStart.y)}${outerArc}` +
+    `L${n1(innerEnd.x)} ${n1(innerEnd.y)}A${n1(inner)} ${n1(inner)} 0 ${large} 1 ${n1(innerStart.x)} ${n1(innerStart.y)}Z`;
   const polygon = [...arcPoints(centre, radius, from, to), ...arcPoints(centre, inner, to, from)];
   return area(d, [polygon], [middle]);
 }
@@ -138,10 +139,10 @@ function capsulePath(a: Pt, b: Pt, radius: number): string {
   const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
   const nx = (-(b.y - a.y) / length) * radius;
   const ny = ((b.x - a.x) / length) * radius;
-  const cap = `A${fmt(radius)} ${fmt(radius)} 0 0 0 `;
+  const cap = `A${n1(radius)} ${n1(radius)} 0 0 0 `;
   return (
-    `M${fmt(a.x + nx)} ${fmt(a.y + ny)}L${fmt(b.x + nx)} ${fmt(b.y + ny)}${cap}${fmt(b.x - nx)} ${fmt(b.y - ny)}` +
-    `L${fmt(a.x - nx)} ${fmt(a.y - ny)}${cap}${fmt(a.x + nx)} ${fmt(a.y + ny)}Z`
+    `M${n1(a.x + nx)} ${n1(a.y + ny)}L${n1(b.x + nx)} ${n1(b.y + ny)}${cap}${n1(b.x - nx)} ${n1(b.y - ny)}` +
+    `L${n1(a.x - nx)} ${n1(a.y - ny)}${cap}${n1(a.x + nx)} ${n1(a.y + ny)}Z`
   );
 }
 
@@ -151,7 +152,7 @@ function subpathGeometry(subpaths: readonly Subpath[], map: (p: Pt) => Pt): Geom
   for (const subpath of subpaths) {
     let cursor = map(subpath.start);
     const polygon: Pt[] = [cursor];
-    d += `M${fmt(cursor.x)} ${fmt(cursor.y)}`;
+    d += `M${n1(cursor.x)} ${n1(cursor.y)}`;
     for (const segment of subpath.segments) {
       const end = map(segment.p);
       if (segment.c1 && segment.c2) {
@@ -159,7 +160,7 @@ function subpathGeometry(subpaths: readonly Subpath[], map: (p: Pt) => Pt): Geom
         d += cubicsToSegments([cubic]);
         polygon.push(...flatten([cubic], 6).slice(1));
       } else {
-        d += `L${fmt(end.x)} ${fmt(end.y)}`;
+        d += `L${n1(end.x)} ${n1(end.y)}`;
         polygon.push(end);
       }
       cursor = end;
@@ -184,15 +185,15 @@ function ribbonPath(spine: readonly PathPoint[], widthAt: (t: number) => number)
   const half = outline.length / 2;
   const left = outline.slice(0, half);
   const right = outline.slice(half);
-  const endRadius = fmt(Math.max(0.1, widthAt(1) / 2));
-  const startRadius = fmt(Math.max(0.1, widthAt(0) / 2));
+  const endRadius = n1(Math.max(0.1, widthAt(1) / 2));
+  const startRadius = n1(Math.max(0.1, widthAt(0) / 2));
   const firstRight = right[0]!;
   const firstLeft = left[0]!;
   return (
     cubicsToPath(smoothOpen(left), false) +
-    `A${endRadius} ${endRadius} 0 0 0 ${fmt(firstRight.x)} ${fmt(firstRight.y)}` +
+    `A${endRadius} ${endRadius} 0 0 0 ${n1(firstRight.x)} ${n1(firstRight.y)}` +
     cubicsToSegments(smoothOpen(right)) +
-    `A${startRadius} ${startRadius} 0 0 0 ${fmt(firstLeft.x)} ${fmt(firstLeft.y)}Z`
+    `A${startRadius} ${startRadius} 0 0 0 ${n1(firstLeft.x)} ${n1(firstLeft.y)}Z`
   );
 }
 
@@ -321,7 +322,7 @@ export function buildGeometry(shape: Shape, placement: Placement): Geometry {
       const top = smoothOpen(shape.top.map(map));
       const bottom = smoothOpen([...shape.bottom].reverse().map(map));
       const firstBottom = bottom[0]!.p0;
-      const d = `${cubicsToPath(top, false)}L${fmt(firstBottom.x)} ${fmt(firstBottom.y)}${cubicsToSegments(bottom)}Z`;
+      const d = `${cubicsToPath(top, false)}L${n1(firstBottom.x)} ${n1(firstBottom.y)}${cubicsToSegments(bottom)}Z`;
       return area(d, [[...flatten(top, 6), ...flatten(bottom, 6)]]);
     }
     case "tube":

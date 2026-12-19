@@ -1,4 +1,4 @@
-{"title":"A soil profile","caption":"Soil forms in layers called horizons, from loose organic matter at the surface down to solid bedrock.","labels":"right",
+{"type":"figure","title":"A soil profile","caption":"Soil forms in layers called horizons, from loose organic matter at the surface down to solid bedrock.","labels":"right",
 "parts":[
 {"rect":[0,0,100,14],"material":"air"},
 {"band":[[[0,12],[30,11],[70,12],[100,11]],[[0,19],[40,18],[100,19]]],"material":"humus","label":"O horizon","note":"leaf litter and humus"},

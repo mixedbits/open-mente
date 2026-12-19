@@ -70,3 +70,16 @@ export function widest(lines: readonly string[], size: number, weight: Weight = 
   for (const line of lines) w = Math.max(w, measure(line, size, weight));
   return w;
 }
+
+/**
+ * A text from a spec as it will be shown: control characters and the characters that reorder or hide text are
+ * dropped, runs of white space become one space, and it is cut to `limit` characters.
+ */
+export function cleanText(raw: string, limit: number): string {
+  // eslint-disable-next-line no-control-regex
+  const visible = raw.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff\ufffe\uffff]/g, " ");
+  const collapsed = visible.replace(/\s+/g, " ").trim();
+  const chars = [...collapsed];
+  if (chars.length <= limit) return collapsed;
+  return chars.slice(0, limit - 1).join("").trimEnd() + "…";
+}

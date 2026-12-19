@@ -1,36 +1,59 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { LIMITS, parseSpec, renderFigure } from "../index.ts";
+import { Report } from "../report.ts";
+import { readSpec } from "../spec.ts";
+import { themeOf } from "../theme.ts";
 import { spreadColumn } from "./callouts.ts";
-import { LIMITS, parseFigure, renderFigure } from "./index.ts";
-import type { RenderResult } from "./index.ts";
 import { parsePathData } from "./pathdata.ts";
+import { type Illustration, renderIllustration } from "./render.ts";
 
-const examplesDir = join(import.meta.dirname, "examples");
+const examplesDir = join(import.meta.dirname, "../../examples");
 const examples = readdirSync(examplesDir)
-  .filter((file) => file.endsWith(".json"))
+  .filter((file) => file.startsWith("figure-") && file.endsWith(".json"))
   .sort()
   .map((file) => ({ name: file, spec: readFileSync(join(examplesDir, file), "utf8") }));
 
-type Drawn = Extract<RenderResult, { ok: true }>;
+/** A spec written as an object in a test is an illustration unless it says otherwise. */
+function asFigure(input: unknown): unknown {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return input;
+  return { type: "figure", ...input };
+}
 
-function drawn(input: unknown, options: Parameters<typeof renderFigure>[1] = {}): Drawn {
-  const result = renderFigure(input, options);
+type DrawOptions = { theme?: "light" | "dark"; width?: number };
+
+/** Draws an illustration through its own renderer, which also says where every label ended up. */
+function drawn(input: unknown, options: DrawOptions = {}): Illustration {
+  const report = new Report();
+  const spec = readSpec(asFigure(input), report);
+  if (spec === undefined || spec.type !== "figure") throw new Error(report.errors.join("; "));
+  return renderIllustration(spec, themeOf(options.theme ?? "light"), "t", options.width ?? 820, report);
+}
+
+function svgOf(input: unknown, options: Parameters<typeof renderFigure>[1] = {}): string {
+  const result = renderFigure(asFigure(input), options);
   if (!result.ok) throw new Error(result.errors.join("; "));
-  return result;
+  return result.svg;
 }
 
 function errorsOf(input: unknown): string[] {
-  const result = parseFigure(input);
-  return result.ok ? [] : result.errors;
+  return parseSpec(asFigure(input)).errors;
+}
+
+function warningsOf(input: unknown): string[] {
+  return parseSpec(asFigure(input)).warnings;
 }
 
 const circle = (extra: object = {}) => ({ ellipse: [50, 30, 10], material: "rock", ...extra });
 
-describe("reading a spec", () => {
-  it("reads every example", () => {
+describe("reading an illustration", () => {
+  it("reads every example without a warning", () => {
     expect(examples.length).toBeGreaterThanOrEqual(10);
-    for (const example of examples) expect(errorsOf(example.spec), example.name).toEqual([]);
+    for (const example of examples) {
+      expect(errorsOf(example.spec), example.name).toEqual([]);
+      expect(warningsOf(example.spec), example.name).toEqual([]);
+    }
   });
 
   it("keeps the examples within the size a model is asked to write", () => {
@@ -39,60 +62,83 @@ describe("reading a spec", () => {
 
   it("refuses what is not a figure", () => {
     expect(errorsOf("not json")).toEqual(["spec: is not valid JSON"]);
-    expect(errorsOf("[]")).toEqual(["spec: must be a JSON object"]);
-    expect(errorsOf({})).toEqual(["spec: has no parts to draw"]);
-    expect(errorsOf("x".repeat(LIMITS.specChars + 1))[0]).toContain("limit");
+    expect(errorsOf("[]")).toEqual(['spec: must be a JSON object with a "type"']);
+    expect(errorsOf({})[0]).toContain("nothing to draw");
+    expect(errorsOf("x".repeat(LIMITS.input + 1))[0]).toContain("limit");
   });
 
-  it("refuses numbers that are not finite or are out of range", () => {
-    expect(errorsOf({ parts: [{ ellipse: [Number.NaN, 0, 5] }] })[0]).toContain("must be a number");
-    expect(errorsOf({ parts: [{ ellipse: [Infinity, 0, 5] }] })[0]).toContain("must be a number");
-    expect(errorsOf({ parts: [{ ellipse: [1e9, 0, 5] }] })[0]).toContain("between");
-    expect(errorsOf({ parts: [{ ellipse: ["50", 0, 5] }] })[0]).toContain("must be a number");
-    expect(errorsOf({ parts: [{ ellipse: [50, 30, -4] }] })[0]).toContain("greater than 0");
-    expect(errorsOf('{"parts":[{"blob":[[0,0],[1e999,5],[5,5]]}]}')[0]).toContain("must be a number");
+  it("leaves out a part whose numbers are not finite or are out of range, and says which", () => {
+    const bad = [
+      [{ ellipse: [Number.NaN, 0, 5] }, "must be a number"],
+      [{ ellipse: [Infinity, 0, 5] }, "must be a number"],
+      [{ ellipse: [1e9, 0, 5] }, "between"],
+      [{ ellipse: ["50", 0, 5] }, "must be a number"],
+      [{ ellipse: [50, 30, -4] }, "greater than 0"],
+    ] as const;
+    for (const [part, message] of bad) {
+      const parsed = parseSpec({ type: "figure", parts: [circle(), part] });
+      expect(parsed.errors).toEqual([]);
+      expect(parsed.warnings[0]).toContain(message);
+      expect(parsed.warnings[1]).toBe("parts[1]: left out: its shape could not be read");
+      if (parsed.spec?.type === "figure") expect(parsed.spec.scenes[0]!.parts).toHaveLength(1);
+    }
+    expect(warningsOf('{"type":"figure","parts":[{"blob":[[0,0],[1e999,5],[5,5]]}]}')[0]).toContain("must be a number");
+    // With nothing left to draw the spec is refused, and the warnings say why.
+    const empty = parseSpec({ type: "figure", parts: [{ ellipse: [Number.NaN, 0, 5] }] });
+    expect(empty.errors[0]).toContain("nothing to draw");
+    expect(empty.warnings.length).toBe(2);
   });
 
-  it("refuses names outside the closed lists and unknown keys", () => {
-    expect(errorsOf({ parts: [circle({ material: "url(#x)" })] })[0]).toContain("must be one of");
-    expect(errorsOf({ parts: [circle({ texture: "<pattern>" })] })[0]).toContain("must be one of");
-    expect(errorsOf({ parts: [circle({ shade: "javascript:" })] })[0]).toContain("must be one of");
-    expect(errorsOf({ parts: [circle({ style: "fill:red" })] })[0]).toContain("unknown key");
-    expect(errorsOf({ parts: [circle()], flows: [{ path: [[0, 0], [9, 9]], color: "#f00" }] })[0]).toContain("must be one of");
-    expect(errorsOf({ parts: [circle()], onload: "alert(1)" })[0]).toContain("unknown key");
-    expect(errorsOf({ parts: [circle({ id: "a b<" })] })[0]).toContain("id");
+  it("replaces names outside the closed lists and ignores unknown keys, with a warning each", () => {
+    expect(warningsOf({ parts: [circle({ material: "url(#x)" })] })[0]).toContain('is not one of: rock');
+    expect(warningsOf({ parts: [circle({ material: "url(#x)" })] })[0]).toContain('"grey" used');
+    expect(warningsOf({ parts: [circle({ texture: "<pattern>" })] })[0]).toContain("is not one of");
+    expect(warningsOf({ parts: [circle({ shade: "javascript:" })] })[0]).toContain("is not one of");
+    expect(warningsOf({ parts: [circle({ style: "fill:red" })] })[0]).toContain('unknown key "style" ignored');
+    expect(warningsOf({ parts: [circle()], flows: [{ path: [[0, 0], [9, 9]], color: "#f00" }] })[0]).toContain('"dark" used');
+    expect(warningsOf({ parts: [circle()], onload: "alert(1)" })[0]).toContain('unknown key "onload" ignored');
+    // None of it reaches the picture.
+    const svg = svgOf({ parts: [circle({ material: "url(#x)", texture: "<pattern>", style: "fill:red", id: "a b<" })], onload: "alert(1)" });
+    expect(svg).not.toMatch(/url\(#x\)|fill:red|alert|a b</);
+  });
+
+  it("reads the other words a spec may use for a material, a colour or a shape", () => {
+    expect(warningsOf({ parts: [{ circle: [50, 30, 10], material: "Stone" }], flows: [{ path: [[0, 0], [9, 9]], colour: "gray" }] })).toEqual([]);
   });
 
   it("holds every count to its limit", () => {
     const many = (count: number) => Array.from({ length: count }, () => circle());
     expect(errorsOf({ parts: many(LIMITS.parts + 1) })[0]).toContain("limit");
-    const points = Array.from({ length: 5000 }, (_, i) => [i % 100, i % 50]);
-    expect(errorsOf({ parts: [{ blob: points }] })[0]).toContain("points");
-    expect(errorsOf({ parts: [circle({ repeat: { along: [[0, 0], [9, 9]], count: 100000 } })] })[0]).toContain("between");
-    const repeats = Array.from({ length: 8 }, () => circle({ repeat: { along: [[0, 0], [9, 9]], count: 60 } }));
-    expect(errorsOf({ parts: repeats }).join()).toContain("copies");
-    expect(errorsOf({ parts: [{ tree: [50, 50], depth: 40 }] })[0]).toContain("between");
     expect(errorsOf({ parts: [circle()], panels: Array.from({ length: 30 }, () => ({})) })[0]).toContain("limit");
-    expect(errorsOf({ parts: Array.from({ length: 79 }, () => ({ tre: 1 })) }).length).toBe(LIMITS.errors);
+    const points = Array.from({ length: 5000 }, (_, i) => [i % 100, i % 50]);
+    expect(warningsOf({ parts: [circle(), { blob: points }] })[0]).toContain("points");
+    expect(warningsOf({ parts: [circle({ repeat: { along: [[0, 0], [9, 9]], count: 100000 } })] })[0]).toContain("between");
+    const repeats = Array.from({ length: 8 }, () => circle({ repeat: { along: [[0, 0], [9, 9]], count: 60 } }));
+    expect(warningsOf({ parts: repeats }).join()).toContain("copies");
+    expect(warningsOf({ parts: [circle(), { tree: [50, 50], depth: 40 }] })[0]).toContain("between");
+    // A spec that is wrong many times over says so a bounded number of times.
+    const parsed = parseSpec({ type: "figure", parts: Array.from({ length: 79 }, () => ({ tre: 1 })) });
+    expect(parsed.warnings.length).toBe(LIMITS.warnings);
   });
 
-  it("refuses clip and fuse loops and dangling references", () => {
+  it("drops clip and fuse loops and dangling references, leaving a figure that draws", () => {
     const loop = { parts: [circle({ id: "a", in: "b" }), circle({ id: "b", in: "a" })] };
-    expect(errorsOf(loop).join()).toContain("comes back to itself");
-    expect(errorsOf({ parts: [circle({ id: "a", in: "a" })] })[0]).toContain("itself");
-    expect(errorsOf({ parts: [circle({ in: "nowhere" })] })[0]).toContain("no part has the id");
+    expect(warningsOf(loop).join()).toContain("comes back to itself");
+    expect(warningsOf({ parts: [circle({ id: "a", in: "a" })] })[0]).toContain("itself");
+    expect(warningsOf({ parts: [circle({ in: "nowhere" })] })[0]).toContain("no part has the id");
     const fused = { parts: [circle({ id: "a", fuse: "b" }), circle({ id: "b", fuse: "a" })] };
-    expect(errorsOf(fused).join()).toContain("not itself fused");
+    expect(warningsOf(fused).join()).toContain("not itself fused");
     const ids = ["a", "b", "c", "d", "e", "f"];
     const deep = { parts: ids.map((id, i) => circle({ id, in: ids[i + 1] })) };
     deep.parts[5] = circle({ id: "f" });
-    expect(errorsOf(deep).join()).toContain("nested more than");
+    expect(warningsOf(deep).join()).toContain("nested more than");
+    for (const spec of [loop, fused, deep]) expect(svgOf(spec)).not.toMatch(/NaN|undefined/);
   });
 
   it("cuts long text and drops characters that hide or reorder it", () => {
-    const result = parseFigure({ parts: [circle({ label: `a‮b\u0000c ${"x".repeat(500)}` })] });
-    if (!result.ok) throw new Error("should parse");
-    const label = result.figure.scenes[0]!.parts[0]!.label!;
+    const parsed = parseSpec({ type: "figure", parts: [circle({ label: `a‮b\u0000c ${"x".repeat(500)}` })] });
+    if (parsed.spec?.type !== "figure") throw new Error("should parse");
+    const label = parsed.spec.scenes[0]!.parts[0]!.label!;
     expect(Array.from(label).length).toBeLessThanOrEqual(LIMITS.label);
     expect(label).not.toMatch(/[\u0000-\u001f‮]/);
   });
@@ -112,7 +158,7 @@ describe("path data", () => {
   });
 
   it("draws a path from its numbers, never from its text", () => {
-    const svg = drawn({ parts: [{ path: "M10,10 L30,10 L30,30 Z", material: "rock" }] }).svg;
+    const svg = svgOf({ parts: [{ path: "M10,10 L30,10 L30,30 Z", material: "rock" }] });
     expect(svg).not.toContain("M10,10");
   });
 });
@@ -120,8 +166,8 @@ describe("path data", () => {
 describe("drawing", () => {
   it("is the same every time", () => {
     for (const example of examples) {
-      expect(drawn(example.spec).svg, example.name).toBe(drawn(example.spec).svg);
-      expect(drawn(example.spec, { theme: "dark" }).svg).not.toBe(drawn(example.spec).svg);
+      expect(svgOf(example.spec), example.name).toBe(svgOf(example.spec));
+      expect(svgOf(example.spec, { theme: "dark" })).not.toBe(svgOf(example.spec));
     }
   });
 
@@ -129,13 +175,14 @@ describe("drawing", () => {
     const hostile = '</text><script>alert(1)</script><img src=x onerror="y">&';
     const spec = {
       title: hostile,
+      subtitle: hostile,
       caption: hostile,
       parts: [circle({ label: hostile, note: hostile })],
       flows: [{ path: [[10, 10], [40, 40]], label: hostile, note: hostile }],
       panels: [{ title: hostile, note: hostile }],
     };
-    for (const width of [820, 390]) {
-      const svg = drawn(spec, { width }).svg;
+    for (const maxWidth of [820, 390]) {
+      const svg = svgOf(spec, { maxWidth });
       expect(svg).not.toMatch(/<script|<img|onerror="/);
       expect(svg).toContain("&lt;script&gt;");
       const tags = new Set((svg.match(/<[a-zA-Z]+/g) ?? []).map((tag) => tag.slice(1)));
@@ -146,18 +193,18 @@ describe("drawing", () => {
   });
 
   it("makes its own ids and refuses a hostile prefix", () => {
-    const svg = drawn({ parts: [circle({ id: "evil" })] }, { idPrefix: '"><script>' }).svg;
+    const svg = svgOf({ parts: [circle({ id: "evil" })] }, { id: '"><script>' });
     expect(svg).not.toContain("script");
     expect(svg).not.toContain("evil");
-    expect(drawn({ parts: [circle()] }, { idPrefix: "fig7" }).svg).toContain('id="fig7-1"');
+    expect(svgOf({ parts: [circle()] }, { id: "fig7" })).toContain('id="fig7-1"');
   });
 
   it("writes shared paint once, and only what is used", () => {
-    const plain = drawn({ parts: [circle({ material: "red" }), circle({ material: "red" }), circle({ material: "red" })] }).svg;
+    const plain = svgOf({ parts: [circle({ material: "red" }), circle({ material: "red" }), circle({ material: "red" })] });
     expect(plain.match(/<radialGradient/g)?.length).toBe(1);
     expect(plain).not.toContain("<pattern");
     expect(plain).not.toContain("<filter");
-    expect(drawn({ parts: [circle({ material: "rock" })] }).svg.match(/<pattern/g)?.length).toBe(1);
+    expect(svgOf({ parts: [circle({ material: "rock" })] }).match(/<pattern/g)?.length).toBe(1);
   });
 
   it("frames the drawing to what is drawn, whatever the coordinates", () => {
@@ -171,7 +218,7 @@ function overlap(a: { x: number; y: number; w: number; h: number }, b: typeof a)
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-function checkLabels(result: Drawn, name: string): void {
+function checkLabels(result: Illustration, name: string): void {
   result.labels.forEach((label, i) => {
     expect(label.box.x, `${name}: ${label.text}`).toBeGreaterThanOrEqual(0);
     expect(label.box.y, `${name}: ${label.text}`).toBeGreaterThanOrEqual(0);
@@ -218,8 +265,8 @@ describe("labels", () => {
 
 describe("bounded work", () => {
   it("draws the largest spec it accepts quickly and to a bounded size", () => {
-    const points = Array.from({ length: LIMITS.points }, (_, i) => {
-      const angle = (i / LIMITS.points) * Math.PI * 2;
+    const points = Array.from({ length: LIMITS.outlinePoints }, (_, i) => {
+      const angle = (i / LIMITS.outlinePoints) * Math.PI * 2;
       return [50 + Math.cos(angle) * (30 + (i % 2) * 15), 50 + Math.sin(angle) * (30 + (i % 2) * 15)];
     });
     const parts: object[] = [{ id: "big", blob: points, material: "rock", label: "Big" }];

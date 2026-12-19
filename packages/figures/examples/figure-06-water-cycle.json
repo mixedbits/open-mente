@@ -1,4 +1,4 @@
-{"title":"The water cycle","caption":"The Sun's heat drives water from the ocean into the air and back to the land and sea.",
+{"type":"figure","title":"The water cycle","caption":"The Sun's heat drives water from the ocean into the air and back to the land and sea.",
 "parts":[
 {"rect":[0,0,100,62],"material":"air"},
 {"ellipse":[12,10,6],"material":"yellow","shade":"glow","label":"Sun","note":"provides the energy"},

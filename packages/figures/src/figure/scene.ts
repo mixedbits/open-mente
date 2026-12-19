@@ -16,7 +16,7 @@ import {
   smoothOpen,
   unionBox,
 } from "./geometry.ts";
-import type { Box, Pt } from "./geometry.ts";
+import type { Box, Pt } from "../svg.ts";
 import { buildFlow } from "./flows.ts";
 import { buildGeometry, placePoint } from "./shapes.ts";
 import type { Geometry, Instance, Placement } from "./shapes.ts";
@@ -223,6 +223,9 @@ function gridCandidates(part: BuiltPart): Pt[] {
   return candidates;
 }
 
+/** Where a leader ends, and whether nothing of the part shows there: it is under a later part or an arrow. */
+export type Anchor = { at: Pt; hidden: boolean };
+
 /**
  * The spot on a part its leader ends at. `side` is -1 when the label sits to the left, 1 to the right: among spots
  * that are clear enough, the one nearer the label wins, which keeps leaders short and off the rest of the figure.
@@ -235,10 +238,11 @@ export function chooseAnchor(
   placement: Placement,
   arrows: readonly Pt[][],
   taken: readonly Pt[],
-): Pt {
+): Anchor {
   const part = built[index]!;
   if (part.part.anchor) {
-    return { x: placement.dx + part.part.anchor.x * placement.scale, y: placement.dy + part.part.anchor.y * placement.scale };
+    const at = { x: placement.dx + part.part.anchor.x * placement.scale, y: placement.dy + part.part.anchor.y * placement.scale };
+    return { at, hidden: false };
   }
   const hints = part.geometry.hints;
   let candidates = hints;
@@ -246,6 +250,7 @@ export function chooseAnchor(
   if (!part.instances && !part.geometry.linear) candidates = [...candidates, ...edgeCandidates(part)];
   const centreX = part.box.x + part.box.w / 2;
   let best: Pt | undefined;
+  let bestSeen = false;
   let bestScore = -Infinity;
   candidates.forEach((candidate, order) => {
     if (!boxContains(frame, candidate)) return;
@@ -265,24 +270,28 @@ export function chooseAnchor(
     if (score > bestScore) {
       bestScore = score;
       best = candidate;
+      bestSeen = seen;
     }
   });
-  return best ?? { x: centreX, y: part.box.y + part.box.h / 2 };
+  if (!best) return { at: { x: centreX, y: part.box.y + part.box.h / 2 }, hidden: true };
+  return { at: best, hidden: !bestSeen };
 }
 
 /**
  * The box that holds everything a scene draws, in the figure's own units. The drawing is framed to this, so a spec
  * need not know how far a tree's branches reach or leave room around what it draws.
  */
-export function sceneExtent(scene: Scene): Box | undefined {
+export function sceneExtent(scene: Scene, eachPart?: (index: number, box: Box) => void): Box | undefined {
   let extent: Box | undefined;
   const include = (box: Box): void => {
     extent = extent ? unionBox(extent, box) : box;
   };
   // Copies scattered inside a part lie within it, so they add nothing to the extent and are not placed here.
-  for (const part of buildParts(scene, { scale: 1, dx: 0, dy: 0 }, false)) {
-    if (part.filled.length > 0) include(part.box);
-  }
+  buildParts(scene, { scale: 1, dx: 0, dy: 0 }, false).forEach((part, index) => {
+    if (part.filled.length === 0) return;
+    include(part.box);
+    eachPart?.(index, part.box);
+  });
   for (const flow of scene.flows) {
     const arrow = buildFlow(flow.points, flow.width);
     if (arrow) include(boundsOf(arrow.polygon));

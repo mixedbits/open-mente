@@ -1,4 +1,4 @@
-{"title":"Cross-section of a leaf","caption":"Light is captured in the tightly packed palisade cells; gases move through the air spaces and in and out through the stomata.",
+{"type":"figure","title":"Cross-section of a leaf","caption":"Light is captured in the tightly packed palisade cells; gases move through the air spaces and in and out through the stomata.",
 "parts":[
 {"id":"inside","rect":[3,9,94,53],"r":2,"material":"white"},
 {"band":[[[2,6],[50,5],[98,6]],[[2,9.5],[98,9.5]]],"material":"fat","label":"Waxy cuticle","note":"keeps water in"},

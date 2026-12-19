@@ -15,6 +15,7 @@
  * layers side by side, `down` one under another. Every loop that could grow with a hostile graph draws on one budget
  * of work; when it is spent the layout stops improving and returns what it has, which is still a valid picture.
  */
+import type { Box } from "./svg.ts";
 
 export interface LayeredNode {
   w: number;
@@ -47,12 +48,7 @@ export interface LayeredInput {
   compact: boolean;
 }
 
-export interface Box {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
+export type { Box };
 
 /** One stretch of an edge from a layer to the next: straight, or turning at `bend` (a place along the flow). */
 export interface Hop {

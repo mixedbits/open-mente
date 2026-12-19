@@ -1,4 +1,4 @@
-{"title":"The human heart and its blood flow","caption":"Front view. Oxygen-poor blood (blue) enters the right side and is pumped to the lungs; oxygen-rich blood (red) returns to the left side and is pumped to the body.",
+{"type":"figure","title":"The human heart and its blood flow","caption":"Front view. Oxygen-poor blood (blue) enters the right side and is pumped to the lungs; oxygen-rich blood (red) returns to the left side and is pumped to the body.",
 "parts":[
 {"tube":[[33,4],[33,34]],"width":7,"material":"blue","label":"Superior vena cava"},
 {"tube":[[31,92],[32,60]],"width":7,"material":"blue","label":"Inferior vena cava"},

@@ -4,22 +4,14 @@
  * drawing and is bounded by the number of points handed in.
  */
 
-export type Pt = { x: number; y: number };
-
-export type Box = { x: number; y: number; w: number; h: number };
+import { n1 } from "../svg.ts";
+import type { Box, Pt } from "../svg.ts";
 
 /** A cubic Bézier piece from `p0` to `p1`. */
 export type Cubic = { p0: Pt; c1: Pt; c2: Pt; p1: Pt };
 
 /** How many straight pieces a curve piece is cut into for hit tests and lengths. */
 const STEPS_PER_CUBIC = 8;
-
-/** A coordinate as it is written into the SVG: one decimal is below what the eye can see at any size we draw. */
-export function fmt(value: number): string {
-  const rounded = Math.round(value * 10) / 10;
-  if (Object.is(rounded, -0)) return "0";
-  return String(rounded);
-}
 
 export function pt(x: number, y: number): Pt {
   return { x, y };
@@ -98,9 +90,9 @@ export function flatten(cubics: readonly Cubic[], steps: number = STEPS_PER_CUBI
 export function cubicsToPath(cubics: readonly Cubic[], closed: boolean): string {
   const first = cubics[0];
   if (!first) return "";
-  let d = `M${fmt(first.p0.x)} ${fmt(first.p0.y)}`;
+  let d = `M${n1(first.p0.x)} ${n1(first.p0.y)}`;
   for (const cubic of cubics) {
-    d += `C${fmt(cubic.c1.x)} ${fmt(cubic.c1.y)} ${fmt(cubic.c2.x)} ${fmt(cubic.c2.y)} ${fmt(cubic.p1.x)} ${fmt(cubic.p1.y)}`;
+    d += `C${n1(cubic.c1.x)} ${n1(cubic.c1.y)} ${n1(cubic.c2.x)} ${n1(cubic.c2.y)} ${n1(cubic.p1.x)} ${n1(cubic.p1.y)}`;
   }
   if (closed) d += "Z";
   return d;
@@ -110,7 +102,7 @@ export function cubicsToPath(cubics: readonly Cubic[], closed: boolean): string 
 export function cubicsToSegments(cubics: readonly Cubic[]): string {
   let d = "";
   for (const cubic of cubics) {
-    d += `C${fmt(cubic.c1.x)} ${fmt(cubic.c1.y)} ${fmt(cubic.c2.x)} ${fmt(cubic.c2.y)} ${fmt(cubic.p1.x)} ${fmt(cubic.p1.y)}`;
+    d += `C${n1(cubic.c1.x)} ${n1(cubic.c1.y)} ${n1(cubic.c2.x)} ${n1(cubic.c2.y)} ${n1(cubic.p1.x)} ${n1(cubic.p1.y)}`;
   }
   return d;
 }
@@ -119,7 +111,7 @@ export function polygonToPath(points: readonly Pt[], closed: boolean = true): st
   let d = "";
   for (let i = 0; i < points.length; i++) {
     const p = points[i]!;
-    d += `${i === 0 ? "M" : "L"}${fmt(p.x)} ${fmt(p.y)}`;
+    d += `${i === 0 ? "M" : "L"}${n1(p.x)} ${n1(p.y)}`;
   }
   if (closed && d) d += "Z";
   return d;

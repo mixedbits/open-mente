@@ -1,22 +1,27 @@
 /**
- * Turns an untrusted figure spec (JSON text or an already parsed value) into the typed model, or into a list of
- * plain messages saying what to fix. Everything is checked here, once: numbers are finite and in range, names come
- * from the closed lists, counts are under the limits, and text is cleaned. The renderer trusts the model it is given.
+ * Reads an illustration's spec (`"type": "figure"`) into the typed model. Everything is checked here, once: numbers
+ * are finite and in range, names come from the closed lists, counts are under the limits, and text is cleaned. The
+ * renderer trusts the model it is given.
+ *
+ * Like the rest of the reader it is lenient: a key it does not know is ignored, a part it cannot read is left out, a
+ * material or colour outside the lists is replaced by the default, a reference to nothing is dropped. Each of these
+ * is a warning; the figure is drawn from what is left.
  */
-import type { Pt } from "./geometry.ts";
-import { FLOW_COLOUR_NAMES, MATERIAL_NAMES, SHADE_NAMES, TEXTURE_NAMES } from "./materials.ts";
-import type { FlowColourName, MaterialName, ShadeName, TextureName } from "./materials.ts";
+import { LIMITS } from "../limits.ts";
+import { type Bag, isBag, textOf, titlesOf, wordOf } from "../read.ts";
+import { quoted, type Report } from "../report.ts";
+import type { Pt } from "../svg.ts";
+import { FLOW_NAMES, type FlowName } from "../theme.ts";
+import { MATERIAL_NAMES, SHADE_NAMES, TEXTURE_NAMES } from "./materials.ts";
+import type { MaterialName, ShadeName, TextureName } from "./materials.ts";
 import { parsePathData } from "./pathdata.ts";
-import { cleanText } from "./text.ts";
-import { LIMITS } from "./types.ts";
 import type { Figure, Flow, LabelSides, Part, Repeat, Scene, Shape } from "./types.ts";
-
-export type ParseResult = { ok: true; figure: Figure } | { ok: false; errors: string[] };
-
-type Json = Record<string, unknown>;
 
 const SHAPE_KEYS = ["blob", "poly", "path", "ellipse", "rect", "capsule", "ring", "sector", "band", "tube", "tree"] as const;
 type ShapeKey = (typeof SHAPE_KEYS)[number];
+
+/** Other words a spec may use for a shape. */
+const SHAPE_ALIASES: Record<string, ShapeKey> = { circle: "ellipse", polygon: "poly" };
 
 /** The keys that go with each shape, besides the ones every part may have. */
 const SHAPE_OPTIONS: Record<ShapeKey, readonly string[]> = {
@@ -33,82 +38,99 @@ const SHAPE_OPTIONS: Record<ShapeKey, readonly string[]> = {
   tree: ["angle", "length", "depth", "spread", "width", "seed"],
 };
 
-const PART_KEYS = ["id", "material", "texture", "shade", "cut", "label", "note", "in", "fuse", "repeat", "anchor"];
-const FIGURE_KEYS = ["title", "caption", "labels", "columns", "parts", "flows", "panels"];
+const PART_KEYS = ["id", "material", "label", "note", "in", "fuse", "cut", "shade", "texture", "repeat", "anchor"];
+const FIGURE_KEYS = ["type", "title", "subtitle", "caption", "labels", "parts", "flows", "panels"];
 const PANEL_KEYS = ["title", "note", "parts", "flows"];
-const FLOW_KEYS = ["path", "color", "width", "label", "note"];
-const ID_PATTERN = /^[a-z][a-z0-9_-]{0,23}$/;
+const FLOW_KEYS = ["path", "color", "label", "note", "width"];
+const REPEAT_KEYS = ["along", "inside", "count", "turn"];
 
-/** Collects what is wrong with a spec, up to a limit, so one bad figure can't produce an endless report. */
-class Problems {
-  readonly list: string[] = [];
+/** Other words for a material: what a spec is likely to write for something the list has under another name. */
+const MATERIAL_ALIASES: Record<string, MaterialName> = {
+  stone: "rock",
+  granite: "bedrock",
+  concrete: "bedrock",
+  dirt: "soil",
+  earth: "soil",
+  mud: "clay",
+  snow: "ice",
+  smoke: "ash",
+  iron: "steel",
+  copper: "metal",
+  plant: "leaf",
+  grass: "leaf",
+  bark: "wood",
+  skin: "tissue",
+  flesh: "tissue",
+  blood: "red",
+  liquid: "fluid",
+  oil: "fluid",
+  gas: "vapour",
+  steam: "vapour",
+  vapor: "vapour",
+  gray: "grey",
+  black: "dark",
+  violet: "purple",
+  cyan: "teal",
+  gold: "yellow",
+  amber: "yellow",
+  rose: "pink",
+};
 
-  add(where: string, message: string): void {
-    if (this.list.length < LIMITS.errors) this.list.push(`${where}: ${message}`);
-  }
-}
-
-function isObject(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const FLOW_ALIASES: Record<string, FlowName> = {
+  gray: "grey",
+  black: "dark",
+  violet: "purple",
+  cyan: "teal",
+  gold: "yellow",
+  amber: "yellow",
+  pink: "red",
+  rose: "red",
+};
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function checkKeys(value: Json, allowed: readonly string[], where: string, problems: Problems): void {
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) problems.add(where, `unknown key "${cleanText(key, 30)}" (allowed: ${allowed.join(", ")})`);
-  }
-}
-
-function readNumber(value: unknown, low: number, high: number, where: string, problems: Problems): number | undefined {
+function readNumber(value: unknown, low: number, high: number, where: string, out: Report): number | undefined {
   if (!isFiniteNumber(value)) {
-    problems.add(where, "must be a number");
+    out.warn(where, "must be a number");
     return undefined;
   }
   if (value < low || value > high) {
-    problems.add(where, `must be between ${low} and ${high}`);
+    out.warn(where, `must be between ${low} and ${high}`);
     return undefined;
   }
   return value;
 }
 
-function readOptionalNumber(
-  value: unknown,
-  fallback: number,
-  low: number,
-  high: number,
-  where: string,
-  problems: Problems,
-): number {
+function readOptionalNumber(value: unknown, fallback: number, low: number, high: number, where: string, out: Report): number {
   if (value === undefined) return fallback;
-  return readNumber(value, low, high, where, problems) ?? fallback;
+  return readNumber(value, low, high, where, out) ?? fallback;
 }
 
-function readPoint(value: unknown, where: string, problems: Problems): Pt | undefined {
+function readPoint(value: unknown, where: string, out: Report): Pt | undefined {
   if (!Array.isArray(value) || value.length !== 2) {
-    problems.add(where, "must be a point [x, y]");
+    out.warn(where, "must be a point [x, y]");
     return undefined;
   }
-  const x = readNumber(value[0], LIMITS.coordMin, LIMITS.coordMax, where, problems);
-  const y = readNumber(value[1], LIMITS.coordMin, LIMITS.coordMax, where, problems);
+  const x = readNumber(value[0], LIMITS.coordMin, LIMITS.coordMax, where, out);
+  const y = readNumber(value[1], LIMITS.coordMin, LIMITS.coordMax, where, out);
   if (x === undefined || y === undefined) return undefined;
   return { x, y };
 }
 
-function readPoints(value: unknown, least: number, where: string, problems: Problems): Pt[] | undefined {
+function readPoints(value: unknown, least: number, where: string, out: Report): Pt[] | undefined {
   if (!Array.isArray(value)) {
-    problems.add(where, "must be a list of points [[x, y], …]");
+    out.warn(where, "must be a list of points [[x, y], …]");
     return undefined;
   }
-  if (value.length < least || value.length > LIMITS.points) {
-    problems.add(where, `must have ${least} to ${LIMITS.points} points`);
+  if (value.length < least || value.length > LIMITS.outlinePoints) {
+    out.warn(where, `must have ${least} to ${LIMITS.outlinePoints} points`);
     return undefined;
   }
   const points: Pt[] = [];
   for (let i = 0; i < value.length; i++) {
-    const point = readPoint(value[i], `${where}[${i}]`, problems);
+    const point = readPoint(value[i], `${where}[${i}]`, out);
     if (!point) return undefined;
     points.push(point);
   }
@@ -116,171 +138,174 @@ function readPoints(value: unknown, least: number, where: string, problems: Prob
 }
 
 /** A fixed-length list of numbers such as an ellipse's `[cx, cy, rx, ry]`; the last `optional` may be left off. */
-function readNumbers(value: unknown, names: readonly string[], optional: number, where: string, problems: Problems): number[] | undefined {
+function readNumbers(value: unknown, names: readonly string[], optional: number, where: string, out: Report): number[] | undefined {
   const shortest = names.length - optional;
   if (!Array.isArray(value) || value.length < shortest || value.length > names.length) {
-    problems.add(where, `must be [${names.join(", ")}]`);
+    out.warn(where, `must be [${names.join(", ")}]`);
     return undefined;
   }
   const numbers: number[] = [];
   for (let i = 0; i < value.length; i++) {
-    const number = readNumber(value[i], LIMITS.coordMin, LIMITS.coordMax, `${where}[${i}]`, problems);
+    const number = readNumber(value[i], LIMITS.coordMin, LIMITS.coordMax, `${where}[${i}]`, out);
     if (number === undefined) return undefined;
     numbers.push(number);
   }
   return numbers;
 }
 
-function readText(value: unknown, limit: number, where: string, problems: Problems): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "string") {
-    problems.add(where, "must be text");
-    return undefined;
-  }
-  const cleaned = cleanText(value, limit);
-  return cleaned || undefined;
+function readText(value: unknown, limit: number): string | undefined {
+  return textOf(value, limit) || undefined;
 }
 
-function readName<T extends string>(value: unknown, names: readonly T[], where: string, problems: Problems): T | undefined {
-  if (typeof value === "string" && (names as readonly string[]).includes(value)) return value as T;
-  problems.add(where, `must be one of: ${names.join(", ")}`);
-  return undefined;
+/**
+ * A name from a closed list. A word the list does not have is looked up among its other names; failing that it is
+ * replaced by `fallback` and the spec is told which names there are.
+ */
+function readName<T extends string>(value: unknown, names: readonly T[], aliases: Record<string, T>, fallback: T, where: string, out: Report): T {
+  const word = wordOf(value);
+  if ((names as readonly string[]).includes(word)) return word as T;
+  const other = aliases[word];
+  if (other !== undefined) return other;
+  const given = typeof value === "string" ? `"${quoted(value)}"` : "it";
+  out.warn(where, `${given} is not one of: ${names.join(", ")}; "${fallback}" used`);
+  return fallback;
 }
 
-function readFlag(value: unknown, where: string, problems: Problems): boolean {
+function readFlag(value: unknown, where: string, out: Report): boolean {
   if (value === undefined) return false;
-  if (typeof value !== "boolean") problems.add(where, "must be true or false");
+  if (typeof value !== "boolean") out.warn(where, "must be true or false");
   return value === true;
 }
 
-function positive(value: number | undefined, where: string, problems: Problems): number | undefined {
+function positive(value: number | undefined, where: string, out: Report): number | undefined {
   if (value === undefined) return undefined;
   if (value <= 0) {
-    problems.add(where, "sizes must be greater than 0");
+    out.warn(where, "sizes must be greater than 0");
     return undefined;
   }
   return value;
 }
 
-function readTubeWidth(value: unknown, where: string, problems: Problems): [number, number] | undefined {
+function readTubeWidth(value: unknown, where: string, out: Report): [number, number] | undefined {
   if (value === undefined) return [3, 3];
   if (Array.isArray(value) && value.length === 2) {
-    const start = readNumber(value[0], 0.2, 40, where, problems);
-    const end = readNumber(value[1], 0.2, 40, where, problems);
+    const start = readNumber(value[0], 0.2, 40, where, out);
+    const end = readNumber(value[1], 0.2, 40, where, out);
     if (start === undefined || end === undefined) return undefined;
     return [start, end];
   }
-  const width = readNumber(value, 0.2, 40, where, problems);
+  const width = readNumber(value, 0.2, 40, where, out);
   if (width === undefined) return undefined;
   return [width, width];
 }
 
-function readShape(raw: Json, key: ShapeKey, where: string, problems: Problems): Shape | undefined {
-  const value = raw[key];
+function readShape(raw: Bag, key: ShapeKey, value: unknown, where: string, out: Report): Shape | undefined {
   const at = `${where}.${key}`;
   switch (key) {
     case "blob":
     case "poly": {
-      const points = readPoints(value, 3, at, problems);
+      const points = readPoints(value, 3, at, out);
       if (!points) return undefined;
       return { kind: key, points };
     }
     case "path": {
       if (typeof value !== "string") {
-        problems.add(at, "must be path data text, such as \"M10 10 C20 0 40 0 50 10 L50 40 Z\"");
+        out.warn(at, 'must be path data text, such as "M10 10 C20 0 40 0 50 10 L50 40 Z"');
         return undefined;
       }
       const parsed = parsePathData(value);
       if (!parsed.ok) {
-        problems.add(at, parsed.error);
+        out.warn(at, parsed.error);
         return undefined;
       }
       return { kind: "path", subpaths: parsed.subpaths };
     }
     case "ellipse": {
-      const numbers = readNumbers(value, ["cx", "cy", "rx", "ry"], 1, at, problems);
+      const numbers = readNumbers(value, ["cx", "cy", "rx", "ry"], 1, at, out);
       if (!numbers) return undefined;
-      const rx = positive(numbers[2], at, problems);
-      const ry = positive(numbers[3] ?? numbers[2], at, problems);
-      if (rx === undefined || ry === undefined) return undefined;
-      const rot = readOptionalNumber(raw.rot, 0, -360, 360, `${where}.rot`, problems);
+      const rx = positive(numbers[2], at, out);
+      if (rx === undefined) return undefined;
+      // A circle gives one radius.
+      const ry = numbers[3] === undefined ? rx : positive(numbers[3], at, out);
+      if (ry === undefined) return undefined;
+      const rot = readOptionalNumber(raw["rot"], 0, -360, 360, `${where}.rot`, out);
       return { kind: "ellipse", cx: numbers[0]!, cy: numbers[1]!, rx, ry, rot };
     }
     case "rect": {
-      const numbers = readNumbers(value, ["x", "y", "w", "h"], 0, at, problems);
+      const numbers = readNumbers(value, ["x", "y", "w", "h"], 0, at, out);
       if (!numbers) return undefined;
-      const w = positive(numbers[2], at, problems);
-      const h = positive(numbers[3], at, problems);
+      const w = positive(numbers[2], at, out);
+      const h = positive(numbers[3], at, out);
       if (w === undefined || h === undefined) return undefined;
-      const r = readOptionalNumber(raw.r, 0, 0, 50, `${where}.r`, problems);
+      const r = readOptionalNumber(raw["r"], 0, 0, 50, `${where}.r`, out);
       return { kind: "rect", x: numbers[0]!, y: numbers[1]!, w, h, r: Math.min(r, w / 2, h / 2) };
     }
     case "capsule": {
-      const numbers = readNumbers(value, ["x1", "y1", "x2", "y2"], 0, at, problems);
+      const numbers = readNumbers(value, ["x1", "y1", "x2", "y2"], 0, at, out);
       if (!numbers) return undefined;
-      const width = readOptionalNumber(raw.width, 4, 0.2, 60, `${where}.width`, problems);
+      const width = readOptionalNumber(raw["width"], 4, 0.2, 60, `${where}.width`, out);
       return { kind: "capsule", a: { x: numbers[0]!, y: numbers[1]! }, b: { x: numbers[2]!, y: numbers[3]! }, width };
     }
     case "ring": {
-      const numbers = readNumbers(value, ["cx", "cy", "outer", "inner"], 0, at, problems);
+      const numbers = readNumbers(value, ["cx", "cy", "outer", "inner"], 0, at, out);
       if (!numbers) return undefined;
-      const outer = positive(numbers[2], at, problems);
-      const inner = positive(numbers[3], at, problems);
+      const outer = positive(numbers[2], at, out);
+      const inner = positive(numbers[3], at, out);
       if (outer === undefined || inner === undefined) return undefined;
       if (inner >= outer) {
-        problems.add(at, "the inner radius must be smaller than the outer");
+        out.warn(at, "the inner radius must be smaller than the outer");
         return undefined;
       }
       return { kind: "ring", cx: numbers[0]!, cy: numbers[1]!, outer, inner };
     }
     case "sector": {
       if (!Array.isArray(value) || value.length !== 5) {
-        problems.add(at, "must be [cx, cy, r, fromDegrees, toDegrees]");
+        out.warn(at, "must be [cx, cy, r, fromDegrees, toDegrees]");
         return undefined;
       }
-      const cx = readNumber(value[0], LIMITS.coordMin, LIMITS.coordMax, at, problems);
-      const cy = readNumber(value[1], LIMITS.coordMin, LIMITS.coordMax, at, problems);
-      const r = positive(readNumber(value[2], 0, LIMITS.coordMax, at, problems), at, problems);
-      const from = readNumber(value[3], -720, 720, at, problems);
-      const to = readNumber(value[4], -720, 720, at, problems);
+      const cx = readNumber(value[0], LIMITS.coordMin, LIMITS.coordMax, at, out);
+      const cy = readNumber(value[1], LIMITS.coordMin, LIMITS.coordMax, at, out);
+      const r = positive(readNumber(value[2], 0, LIMITS.coordMax, at, out), at, out);
+      const from = readNumber(value[3], -720, 720, at, out);
+      const to = readNumber(value[4], -720, 720, at, out);
       if (cx === undefined || cy === undefined || r === undefined || from === undefined || to === undefined) return undefined;
       const sweep = Math.abs(to - from);
       if (sweep < 1 || sweep > 359) {
-        problems.add(at, "the two angles must be 1 to 359 degrees apart");
+        out.warn(at, "the two angles must be 1 to 359 degrees apart");
         return undefined;
       }
-      const inner = readOptionalNumber(raw.inner, 0, 0, r * 0.98, `${where}.inner`, problems);
+      const inner = readOptionalNumber(raw["inner"], 0, 0, r * 0.98, `${where}.inner`, out);
       return { kind: "sector", cx, cy, r, inner, from: Math.min(from, to), to: Math.max(from, to) };
     }
     case "band": {
       if (!Array.isArray(value) || value.length !== 2) {
-        problems.add(at, "must be [topPoints, bottomPoints]");
+        out.warn(at, "must be [topPoints, bottomPoints]");
         return undefined;
       }
-      const top = readPoints(value[0], 2, `${at}[0]`, problems);
-      const bottom = readPoints(value[1], 2, `${at}[1]`, problems);
+      const top = readPoints(value[0], 2, `${at}[0]`, out);
+      const bottom = readPoints(value[1], 2, `${at}[1]`, out);
       if (!top || !bottom) return undefined;
       return { kind: "band", top, bottom };
     }
     case "tube": {
-      const points = readPoints(value, 2, at, problems);
-      const width = readTubeWidth(raw.width, `${where}.width`, problems);
+      const points = readPoints(value, 2, at, out);
+      const width = readTubeWidth(raw["width"], `${where}.width`, out);
       if (!points || !width) return undefined;
       return { kind: "tube", points, widthStart: width[0], widthEnd: width[1] };
     }
     case "tree": {
-      const root = readPoint(value, at, problems);
+      const root = readPoint(value, at, out);
       if (!root) return undefined;
-      const length = readOptionalNumber(raw.length, 20, 1, 120, `${where}.length`, problems);
+      const length = readOptionalNumber(raw["length"], 20, 1, 120, `${where}.length`, out);
       return {
         kind: "tree",
         root,
-        angle: readOptionalNumber(raw.angle, 90, -720, 720, `${where}.angle`, problems),
+        angle: readOptionalNumber(raw["angle"], 90, -720, 720, `${where}.angle`, out),
         length,
-        depth: Math.round(readOptionalNumber(raw.depth, 3, 1, LIMITS.treeDepth, `${where}.depth`, problems)),
-        spread: readOptionalNumber(raw.spread, 32, 0, 90, `${where}.spread`, problems),
-        width: readOptionalNumber(raw.width, Math.max(0.8, length / 9), 0.2, 30, `${where}.width`, problems),
-        seed: Math.round(readOptionalNumber(raw.seed, 1, 0, 1_000_000, `${where}.seed`, problems)),
+        depth: Math.round(readOptionalNumber(raw["depth"], 3, 1, LIMITS.treeDepth, `${where}.depth`, out)),
+        spread: readOptionalNumber(raw["spread"], 32, 0, 90, `${where}.spread`, out),
+        width: readOptionalNumber(raw["width"], Math.max(0.8, length / 9), 0.2, 30, `${where}.width`, out),
+        seed: Math.round(readOptionalNumber(raw["seed"], 1, 0, 1_000_000, `${where}.seed`, out)),
       };
     }
   }
@@ -289,144 +314,159 @@ function readShape(raw: Json, key: ShapeKey, where: string, problems: Problems):
 /** A part as read, before the ids it refers to are looked up. */
 type PartDraft = { part: Part; id?: string; inId?: string; fuseId?: string; repeatInId?: string; where: string };
 
-function readReference(value: unknown, where: string, problems: Problems): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "string" || !ID_PATTERN.test(value)) {
-    problems.add(where, "must be the id of another part");
-    return undefined;
-  }
-  return value;
+/** The id of a part, as the spec wrote it. Ids only join parts to each other; none is ever written into the SVG. */
+function readId(value: unknown): string | undefined {
+  return textOf(value, 40) || undefined;
 }
 
-function readRepeat(value: unknown, where: string, problems: Problems): { repeat: Repeat; insideId?: string } | undefined {
-  if (!isObject(value)) {
-    problems.add(where, 'must be {"along": points, "count": n} or {"inside": id, "count": n}');
+function readRepeat(value: unknown, where: string, out: Report): { repeat: Repeat; insideId?: string } | undefined {
+  if (!isBag(value)) {
+    out.warn(where, 'must be {"along": points, "count": n} or {"inside": id, "count": n}; ignored');
     return undefined;
   }
-  checkKeys(value, ["along", "inside", "count", "seed", "turn"], where, problems);
-  const count = Math.round(readOptionalNumber(value.count, 6, 1, LIMITS.repeatCount, `${where}.count`, problems));
-  const hasAlong = value.along !== undefined;
-  const hasInside = value.inside !== undefined;
+  out.unknownKeys(value, REPEAT_KEYS, ["seed"], where);
+  const count = Math.round(readOptionalNumber(value["count"], 6, 1, LIMITS.repeatCount, `${where}.count`, out));
+  const hasAlong = value["along"] !== undefined;
+  const hasInside = value["inside"] !== undefined;
   if (hasAlong === hasInside) {
-    problems.add(where, 'needs exactly one of "along" or "inside"');
+    out.warn(where, 'needs exactly one of "along" or "inside"; ignored');
     return undefined;
   }
   if (hasAlong) {
-    const path = readPoints(value.along, 2, `${where}.along`, problems);
+    const path = readPoints(value["along"], 2, `${where}.along`, out);
     if (!path) return undefined;
-    const turn = value.turn === undefined ? true : readFlag(value.turn, `${where}.turn`, problems);
+    const turn = value["turn"] === undefined ? true : readFlag(value["turn"], `${where}.turn`, out);
     return { repeat: { mode: "along", path, count, turn } };
   }
-  const insideId = readReference(value.inside, `${where}.inside`, problems);
-  if (!insideId) return undefined;
-  const seed = Math.round(readOptionalNumber(value.seed, 1, 0, 1_000_000, `${where}.seed`, problems));
-  const turn = readFlag(value.turn, `${where}.turn`, problems);
+  const insideId = readId(value["inside"]);
+  if (!insideId) {
+    out.warn(`${where}.inside`, "must be the id of another part; ignored");
+    return undefined;
+  }
+  const seed = Math.round(readOptionalNumber(value["seed"], 1, 0, 1_000_000, `${where}.seed`, out));
+  const turn = readFlag(value["turn"], `${where}.turn`, out);
   return { repeat: { mode: "inside", target: -1, count, seed, turn }, insideId };
 }
 
-function readPart(raw: unknown, where: string, problems: Problems): PartDraft | undefined {
-  if (!isObject(raw)) {
-    problems.add(where, "must be an object");
+type NamedShape = { key: ShapeKey; value: unknown; written: string };
+
+/** The one shape a part names, under the engine's own word for it; nothing if it names none or several. */
+function shapeOf(raw: Bag): NamedShape | undefined {
+  let found: NamedShape | undefined;
+  let count = 0;
+  for (const written of Object.keys(raw)) {
+    let key: ShapeKey | undefined = SHAPE_ALIASES[written];
+    if ((SHAPE_KEYS as readonly string[]).includes(written)) key = written as ShapeKey;
+    if (key === undefined || raw[written] === undefined) continue;
+    count++;
+    found = { key, value: raw[written], written };
+  }
+  if (count !== 1) return undefined;
+  return found;
+}
+
+function readPart(raw: unknown, where: string, out: Report): PartDraft | undefined {
+  if (!isBag(raw)) {
+    out.warn(where, "is not an object; left out");
     return undefined;
   }
-  const shapeKeys = SHAPE_KEYS.filter((key) => raw[key] !== undefined);
-  if (shapeKeys.length !== 1) {
-    problems.add(where, `needs exactly one shape: ${SHAPE_KEYS.join(", ")}`);
+  const named = shapeOf(raw);
+  if (!named) {
+    out.warn(where, `needs exactly one shape (${SHAPE_KEYS.join(", ")}); left out`);
     return undefined;
   }
-  const shapeKey = shapeKeys[0]!;
-  checkKeys(raw, [...PART_KEYS, shapeKey, ...SHAPE_OPTIONS[shapeKey]], where, problems);
+  out.unknownKeys(raw, PART_KEYS, [named.written, ...SHAPE_OPTIONS[named.key]], where);
 
-  const shape = readShape(raw, shapeKey, where, problems);
-  const material = raw.material === undefined ? "grey" : readName<MaterialName>(raw.material, MATERIAL_NAMES, `${where}.material`, problems);
-  if (!shape || !material) return undefined;
-
-  const part: Part = { shape, material, cut: readFlag(raw.cut, `${where}.cut`, problems) };
-  if (raw.texture !== undefined) part.texture = readName<TextureName>(raw.texture, TEXTURE_NAMES, `${where}.texture`, problems);
-  if (raw.shade !== undefined) part.shade = readName<ShadeName>(raw.shade, SHADE_NAMES, `${where}.shade`, problems);
-  part.label = readText(raw.label, LIMITS.label, `${where}.label`, problems);
-  part.note = readText(raw.note, LIMITS.note, `${where}.note`, problems);
-  if (raw.anchor !== undefined) part.anchor = readPoint(raw.anchor, `${where}.anchor`, problems);
-
-  const draft: PartDraft = { part, where };
-  if (raw.id !== undefined) {
-    if (typeof raw.id === "string" && ID_PATTERN.test(raw.id)) draft.id = raw.id;
-    else problems.add(`${where}.id`, "must be a short lower-case name (letters, digits, - and _)");
+  const shape = readShape(raw, named.key, named.value, where, out);
+  if (!shape) {
+    out.warn(where, "left out: its shape could not be read");
+    return undefined;
   }
-  draft.inId = readReference(raw.in, `${where}.in`, problems);
-  draft.fuseId = readReference(raw.fuse, `${where}.fuse`, problems);
-  if (raw.repeat !== undefined) {
-    const read = readRepeat(raw.repeat, `${where}.repeat`, problems);
-    if (read) {
-      part.repeat = read.repeat;
-      draft.repeatInId = read.insideId;
-    }
-    if (shape.kind === "tree" || shape.kind === "tube") problems.add(`${where}.repeat`, "a tree or a tube can't be repeated");
-    if (draft.fuseId) problems.add(`${where}.repeat`, "a repeated part can't be fused");
+  let material: MaterialName = "grey";
+  if (raw["material"] !== undefined) material = readName(raw["material"], MATERIAL_NAMES, MATERIAL_ALIASES, "grey", `${where}.material`, out);
+
+  const part: Part = { shape, material, cut: readFlag(raw["cut"], `${where}.cut`, out) };
+  if (raw["texture"] !== undefined) part.texture = readName<TextureName>(raw["texture"], TEXTURE_NAMES, {}, "none", `${where}.texture`, out);
+  if (raw["shade"] !== undefined) part.shade = readName<ShadeName>(raw["shade"], SHADE_NAMES, {}, "round", `${where}.shade`, out);
+  part.label = readText(raw["label"], LIMITS.label);
+  part.note = readText(raw["note"], LIMITS.note);
+  if (raw["anchor"] !== undefined) part.anchor = readPoint(raw["anchor"], `${where}.anchor`, out);
+
+  const draft: PartDraft = { part, where, id: readId(raw["id"]), inId: readId(raw["in"]), fuseId: readId(raw["fuse"]) };
+  if (raw["repeat"] === undefined) return draft;
+  if (shape.kind === "tree" || shape.kind === "tube") {
+    out.warn(`${where}.repeat`, "a tree or a tube can't be repeated; ignored");
+    return draft;
+  }
+  const read = readRepeat(raw["repeat"], `${where}.repeat`, out);
+  if (!read) return draft;
+  part.repeat = read.repeat;
+  draft.repeatInId = read.insideId;
+  if (draft.fuseId) {
+    out.warn(`${where}.fuse`, "a repeated part can't be fused; ignored");
+    draft.fuseId = undefined;
   }
   return draft;
 }
 
-function readFlowColours(value: unknown, where: string, problems: Problems): [FlowColourName, FlowColourName] | undefined {
+function readFlowColours(value: unknown, where: string, out: Report): [FlowName, FlowName] {
   if (value === undefined) return ["dark", "dark"];
   if (Array.isArray(value) && value.length === 2) {
-    const from = readName<FlowColourName>(value[0], FLOW_COLOUR_NAMES, where, problems);
-    const to = readName<FlowColourName>(value[1], FLOW_COLOUR_NAMES, where, problems);
-    if (!from || !to) return undefined;
+    const from = readName(value[0], FLOW_NAMES, FLOW_ALIASES, "dark", where, out);
+    const to = readName(value[1], FLOW_NAMES, FLOW_ALIASES, "dark", where, out);
     return [from, to];
   }
-  const colour = readName<FlowColourName>(value, FLOW_COLOUR_NAMES, where, problems);
-  if (!colour) return undefined;
+  const colour = readName(value, FLOW_NAMES, FLOW_ALIASES, "dark", where, out);
   return [colour, colour];
 }
 
-function readFlow(raw: unknown, where: string, problems: Problems): Flow | undefined {
-  if (!isObject(raw)) {
-    problems.add(where, "must be an object");
+function readFlow(raw: unknown, where: string, out: Report): Flow | undefined {
+  if (!isBag(raw)) {
+    out.warn(where, "is not an object; left out");
     return undefined;
   }
-  checkKeys(raw, FLOW_KEYS, where, problems);
-  const points = readPoints(raw.path, 2, `${where}.path`, problems);
-  const colours = readFlowColours(raw.color, `${where}.color`, problems);
-  if (!points || !colours) return undefined;
+  out.unknownKeys(raw, FLOW_KEYS, ["colour", "points"], where);
+  const points = readPoints(raw["path"] ?? raw["points"], 2, `${where}.path`, out);
+  if (!points) {
+    out.warn(where, "left out: its path could not be read");
+    return undefined;
+  }
+  const colours = readFlowColours(raw["color"] ?? raw["colour"], `${where}.color`, out);
   return {
     points,
     from: colours[0],
     to: colours[1],
-    width: readOptionalNumber(raw.width, 2.2, 0.5, 8, `${where}.width`, problems),
-    label: readText(raw.label, LIMITS.label, `${where}.label`, problems),
-    note: readText(raw.note, LIMITS.note, `${where}.note`, problems),
+    width: readOptionalNumber(raw["width"], 2.2, 0.5, 8, `${where}.width`, out),
+    label: readText(raw["label"], LIMITS.label),
+    note: readText(raw["note"], LIMITS.note),
   };
 }
 
-function readList(value: unknown, limit: number, where: string, problems: Problems): unknown[] {
+function readList(value: unknown, limit: number, where: string, out: Report): unknown[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) {
-    problems.add(where, "must be a list");
+    out.warn(where, "must be a list; ignored");
     return [];
   }
-  if (value.length > limit) {
-    problems.add(where, `has ${value.length} entries; the limit is ${limit}`);
-    return [];
-  }
+  if (out.tooMany(where, value.length, limit)) return [];
   return value;
 }
 
-function readDrafts(value: unknown, where: string, problems: Problems): PartDraft[] {
+function readDrafts(value: unknown, where: string, out: Report): PartDraft[] {
   const drafts: PartDraft[] = [];
-  const list = readList(value, LIMITS.parts, where, problems);
+  const list = readList(value, LIMITS.parts, where, out);
   for (let i = 0; i < list.length; i++) {
-    const draft = readPart(list[i], `${where}[${i}]`, problems);
+    const draft = readPart(list[i], `${where}[${i}]`, out);
     if (draft) drafts.push(draft);
   }
   return drafts;
 }
 
-function readFlows(value: unknown, where: string, problems: Problems): Flow[] {
+function readFlows(value: unknown, where: string, out: Report): Flow[] {
   const flows: Flow[] = [];
-  const list = readList(value, LIMITS.flows, where, problems);
+  const list = readList(value, LIMITS.flows, where, out);
   for (let i = 0; i < list.length; i++) {
-    const flow = readFlow(list[i], `${where}[${i}]`, problems);
+    const flow = readFlow(list[i], `${where}[${i}]`, out);
     if (flow) flows.push(flow);
   }
   return flows;
@@ -446,19 +486,19 @@ function clipChainProblem(parts: readonly Part[], start: number): string | undef
 }
 
 /** Looks up the ids the drafts refer to and returns the finished parts of one scene. */
-function linkParts(drafts: readonly PartDraft[], problems: Problems): Part[] {
+function linkParts(drafts: readonly PartDraft[], out: Report): Part[] {
   const indexById = new Map<string, number>();
   drafts.forEach((draft, index) => {
     if (!draft.id) return;
-    if (indexById.has(draft.id)) problems.add(`${draft.where}.id`, `"${draft.id}" is used twice`);
+    if (indexById.has(draft.id)) out.warn(`${draft.where}.id`, `"${quoted(draft.id)}" is used twice; references go to the later part`);
     indexById.set(draft.id, index);
   });
 
   const lookUp = (id: string | undefined, self: number, where: string): number | undefined => {
     if (id === undefined) return undefined;
     const index = indexById.get(id);
-    if (index === undefined) problems.add(where, `no part has the id "${id}"`);
-    else if (index === self) problems.add(where, "a part can't refer to itself");
+    if (index === undefined) out.warn(where, `no part has the id "${quoted(id)}"; ignored`);
+    else if (index === self) out.warn(where, "a part can't refer to itself; ignored");
     else return index;
     return undefined;
   };
@@ -470,27 +510,39 @@ function linkParts(drafts: readonly PartDraft[], problems: Problems): Part[] {
     const part = parts[index]!;
     part.inside = lookUp(draft.inId, index, `${draft.where}.in`);
     part.fuse = lookUp(draft.fuseId, index, `${draft.where}.fuse`);
-    if (part.repeat) {
-      repeatTotal += part.repeat.count;
-      if (part.repeat.mode === "inside") {
-        const target = lookUp(draft.repeatInId, index, `${draft.where}.repeat.inside`);
-        if (target === undefined) part.repeat = undefined;
-        else part.repeat = { ...part.repeat, target };
-        // A scattered part belongs to the region it is scattered in: it is clipped to it, and later scatters keep off it.
-        part.inside ??= target;
-      }
+    if (!part.repeat) return;
+    if (repeatTotal + part.repeat.count > LIMITS.repeatTotal) {
+      out.warn(`${draft.where}.repeat`, `repeats add up to more than ${LIMITS.repeatTotal} copies; this one is drawn once`);
+      part.repeat = undefined;
+      return;
+    }
+    repeatTotal += part.repeat.count;
+    if (part.repeat.mode === "inside") {
+      const target = lookUp(draft.repeatInId, index, `${draft.where}.repeat.inside`);
+      if (target === undefined) part.repeat = undefined;
+      else part.repeat = { ...part.repeat, target };
+      // A scattered part belongs to the region it is scattered in: it is clipped to it, and later scatters keep off it.
+      part.inside ??= target;
     }
   });
-  if (repeatTotal > LIMITS.repeatTotal) problems.add("parts", `repeats add up to ${repeatTotal} copies; the limit is ${LIMITS.repeatTotal}`);
 
+  // What is left of a reference that can't be drawn is dropped, one part at a time, so no loop survives.
   drafts.forEach((draft, index) => {
+    const part = parts[index]!;
     const problem = clipChainProblem(parts, index);
-    if (problem) problems.add(`${draft.where}.in`, problem);
-    const parent = parts[index]!.inside;
-    if (parent !== undefined && parts[parent]!.repeat) problems.add(`${draft.where}.in`, "a part can't be inside a repeated part");
+    if (problem) {
+      out.warn(`${draft.where}.in`, `${problem}; ignored`);
+      part.inside = undefined;
+    }
+    if (part.inside !== undefined && parts[part.inside]!.repeat) {
+      out.warn(`${draft.where}.in`, "a part can't be inside a repeated part; ignored");
+      part.inside = undefined;
+    }
     // A fused part joins the body of a part that is itself not fused, so a group has one root and no loops.
-    const fuse = parts[index]!.fuse;
-    if (fuse !== undefined && parts[fuse]!.fuse !== undefined) problems.add(`${draft.where}.fuse`, "must name a part that is not itself fused");
+    if (part.fuse !== undefined && parts[part.fuse]!.fuse !== undefined) {
+      out.warn(`${draft.where}.fuse`, "must name a part that is not itself fused; ignored");
+      part.fuse = undefined;
+    }
   });
   return parts;
 }
@@ -499,72 +551,62 @@ function withoutLabels(draft: PartDraft): PartDraft {
   return { ...draft, part: { ...draft.part, label: undefined, note: undefined } };
 }
 
-function readScenes(raw: Json, problems: Problems): { scenes: Scene[]; panelled: boolean } {
-  const sharedDrafts = readDrafts(raw.parts, "parts", problems);
-  const sharedFlows = readFlows(raw.flows, "flows", problems);
-  if (raw.panels === undefined) {
-    return { scenes: [{ parts: linkParts(sharedDrafts, problems), flows: sharedFlows }], panelled: false };
+function readPanels(raw: Bag, out: Report): Bag[] {
+  const panels: Bag[] = [];
+  const list = readList(raw["panels"], LIMITS.panels, "panels", out);
+  for (let index = 0; index < list.length; index++) {
+    const panel = list[index];
+    if (isBag(panel)) panels.push(panel);
+    else out.warn(`panels[${index}]`, "is not an object; left out");
+  }
+  return panels;
+}
+
+function readScenes(raw: Bag, out: Report): { scenes: Scene[]; panelled: boolean } {
+  const sharedDrafts = readDrafts(raw["parts"], "parts", out);
+  const sharedFlows = readFlows(raw["flows"], "flows", out);
+  const panels = readPanels(raw, out);
+  if (panels.length === 0) {
+    return { scenes: [{ parts: linkParts(sharedDrafts, out), flows: sharedFlows }], panelled: false };
   }
 
-  const panels = readList(raw.panels, LIMITS.panels, "panels", problems);
-  if (panels.length === 0) problems.add("panels", "needs at least one panel");
   const scenes: Scene[] = [];
   panels.forEach((panel, index) => {
     const where = `panels[${index}]`;
-    if (!isObject(panel)) {
-      problems.add(where, "must be an object");
-      return;
-    }
-    checkKeys(panel, PANEL_KEYS, where, problems);
+    out.unknownKeys(panel, PANEL_KEYS, [], where);
     // The figure's own parts are drawn in every panel and labelled in the first only.
     const shared = index === 0 ? sharedDrafts : sharedDrafts.map(withoutLabels);
-    const drafts = [...shared, ...readDrafts(panel.parts, `${where}.parts`, problems)];
-    if (drafts.length > LIMITS.parts) problems.add(where, `has ${drafts.length} parts with the shared ones; the limit is ${LIMITS.parts}`);
-    const flows = [...sharedFlows, ...readFlows(panel.flows, `${where}.flows`, problems)];
-    if (flows.length > LIMITS.flows) problems.add(where, `has ${flows.length} flows with the shared ones; the limit is ${LIMITS.flows}`);
+    const drafts = [...shared, ...readDrafts(panel["parts"], `${where}.parts`, out)];
+    const flows = [...sharedFlows, ...readFlows(panel["flows"], `${where}.flows`, out)];
+    out.tooMany(`${where}.parts with the shared ones`, drafts.length, LIMITS.parts);
+    out.tooMany(`${where}.flows with the shared ones`, flows.length, LIMITS.flows);
     scenes.push({
-      title: readText(panel.title, LIMITS.label, `${where}.title`, problems),
-      note: readText(panel.note, LIMITS.note, `${where}.note`, problems),
-      parts: linkParts(drafts.slice(0, LIMITS.parts), problems),
+      title: readText(panel["title"], LIMITS.label),
+      note: readText(panel["note"], LIMITS.note),
+      parts: linkParts(drafts.slice(0, LIMITS.parts), out),
       flows: flows.slice(0, LIMITS.flows),
     });
   });
   return { scenes, panelled: true };
 }
 
-function parseJsonText(input: string, problems: Problems): unknown {
-  if (input.length > LIMITS.specChars) {
-    problems.add("spec", `is ${input.length} characters; the limit is ${LIMITS.specChars}`);
-    return undefined;
-  }
-  try {
-    return JSON.parse(input);
-  } catch {
-    problems.add("spec", "is not valid JSON");
-    return undefined;
-  }
+function readLabelSides(value: unknown, out: Report): LabelSides {
+  if (value === undefined) return "both";
+  return readName<LabelSides>(value, ["both", "left", "right"], {}, "both", "labels", out);
 }
 
-/** Reads a figure spec. `input` is JSON text or a value already parsed from it. */
-export function parseFigure(input: unknown): ParseResult {
-  const problems = new Problems();
-  const raw = typeof input === "string" ? parseJsonText(input, problems) : input;
-  if (problems.list.length > 0) return { ok: false, errors: problems.list };
-  if (!isObject(raw)) return { ok: false, errors: ["spec: must be a JSON object"] };
-
-  checkKeys(raw, FIGURE_KEYS, "spec", problems);
-  const { scenes, panelled } = readScenes(raw, problems);
-  const figure: Figure = {
-    title: readText(raw.title, LIMITS.title, "title", problems),
-    caption: readText(raw.caption, LIMITS.caption, "caption", problems),
-    labels: raw.labels === undefined ? "both" : (readName<LabelSides>(raw.labels, ["both", "left", "right"], "labels", problems) ?? "both"),
-    panelled,
-    scenes,
-  };
-  if (raw.columns !== undefined) figure.columns = Math.round(readOptionalNumber(raw.columns, 2, 1, 4, "columns", problems));
+/** Reads the value of an illustration's spec, already known to be an object. */
+export function readIllustration(raw: Bag, out: Report): Figure | undefined {
+  out.unknownKeys(raw, FIGURE_KEYS, ["columns"], "spec");
+  const { scenes, panelled } = readScenes(raw, out);
+  if (out.failed) return undefined;
+  const figure: Figure = { type: "figure", ...titlesOf(raw), labels: readLabelSides(raw["labels"], out), panelled, scenes };
+  if (raw["columns"] !== undefined) figure.columns = Math.round(readOptionalNumber(raw["columns"], 2, 1, 4, "columns", out));
 
   const drawsSomething = scenes.some((scene) => scene.parts.length > 0 || scene.flows.length > 0);
-  if (!drawsSomething && problems.list.length === 0) problems.add("spec", "has no parts to draw");
-  if (problems.list.length > 0) return { ok: false, errors: problems.list };
-  return { ok: true, figure };
+  if (!drawsSomething) {
+    out.error("parts", 'nothing to draw: a figure needs "parts", each with one shape');
+    return undefined;
+  }
+  return figure;
 }

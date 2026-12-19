@@ -1,4 +1,4 @@
-{"title":"The layers of the Earth","caption":"A wedge cut from the planet shows its four main layers. Thicknesses are not to scale.",
+{"type":"figure","title":"The layers of the Earth","caption":"A wedge cut from the planet shows its four main layers. Thicknesses are not to scale.",
 "parts":[
 {"ring":[50,40,39,36],"material":"vapour","label":"Atmosphere"},
 {"id":"earth","ellipse":[50,40,36],"material":"blue","shade":"sphere"},

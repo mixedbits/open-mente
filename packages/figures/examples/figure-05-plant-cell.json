@@ -1,4 +1,4 @@
-{"title":"A plant cell","caption":"Unlike animal cells, plant cells have a rigid cell wall, chloroplasts and one large central vacuole.",
+{"type":"figure","title":"A plant cell","caption":"Unlike animal cells, plant cells have a rigid cell wall, chloroplasts and one large central vacuole.",
 "parts":[
 {"rect":[8,5,84,60],"r":9,"material":"leaf","label":"Cell wall","note":"rigid, made of cellulose"},
 {"rect":[10.5,7.5,79,55],"r":7,"material":"membrane","label":"Cell membrane"},

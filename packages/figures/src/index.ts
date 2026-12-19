@@ -1,45 +1,113 @@
 import { renderChart } from "./charts.ts";
 import { renderDiagram } from "./diagram.ts";
+import { renderIllustration } from "./figure/render.ts";
+import { Report } from "./report.ts";
 import { renderSequence } from "./sequence.ts";
-import { type FigureSpec, parseSpec } from "./spec.ts";
-import { hashId } from "./svg.ts";
-import { themeOf } from "./theme.ts";
+import { type FigureSpec, readSpec } from "./spec.ts";
+import { hashId, isPlainId } from "./svg.ts";
+import { type Theme, themeOf, TYPE } from "./theme.ts";
 
-export { LIMITS, parseSpec } from "./spec.ts";
+/**
+ * Figures from a JSON spec: diagrams (architecture, state, flow, sequence), charts, and illustrations, all drawn
+ * from one theme as one SVG string. `README.md` is the spec as a model is told to write it; `help.ts` has the same
+ * text as a string for a prompt.
+ */
+export { FIGURES_BRIEF, FIGURES_HELP } from "./help.ts";
+export { LIMITS } from "./limits.ts";
+export { parseSpec } from "./spec.ts";
 export type { FigureSpec } from "./spec.ts";
 export { DARK, LIGHT } from "./theme.ts";
 export type { Theme } from "./theme.ts";
 
 export interface RenderOptions {
   theme?: "light" | "dark";
-  /** The width the figure will be shown at: a diagram too wide for it is laid out the other way if that is narrower. */
+  /**
+   * The width the figure will be shown at, 860 by default. A diagram too wide for it is laid out the other way if
+   * that is narrower, a chart is drawn narrower, and an illustration is laid out to it exactly (under 560 its labels
+   * go in a numbered key below).
+   */
   maxWidth?: number;
   /** A prefix for the ids inside the SVG; by default one made from the spec, so figures on one page do not clash. */
   id?: string;
 }
 
 export type RenderResult =
-  | { ok: true; svg: string; width: number; height: number; warnings: string[] }
+  | {
+      ok: true;
+      svg: string;
+      width: number;
+      height: number;
+      /** What in the spec was ignored, left out or replaced. */
+      warnings: string[];
+      /** The warnings, and after them what a look at the picture would catch: everything a revised spec could fix. */
+      notes: string[];
+    }
   | { ok: false; errors: string[]; warnings: string[] };
 
-function renderSpec(spec: FigureSpec, options: RenderOptions, id: string, warnings: string[]): { svg: string; width: number; height: number } {
-  const theme = themeOf(options.theme ?? "light");
-  const maxWidth = options.maxWidth ?? 860;
-  if ("nodes" in spec) return renderDiagram(spec, theme, id, maxWidth);
+interface Drawn {
+  svg: string;
+  width: number;
+  height: number;
+}
+
+const DEFAULT_WIDTH = 860;
+/** Text smaller than this on screen is hard to read. */
+const READABLE = 11;
+
+function drawSpec(spec: FigureSpec, theme: Theme, id: string, maxWidth: number, report: Report): Drawn {
+  if (spec.type === "figure") return renderIllustration(spec, theme, id, maxWidth, report);
+  if ("nodes" in spec) return renderDiagram(spec, theme, id, maxWidth, report);
   if ("participants" in spec) return renderSequence(spec, theme, id);
-  return renderChart(spec, theme, id, maxWidth, warnings);
+  return renderChart(spec, theme, id, maxWidth, report);
+}
+
+const TOO_WIDE_ADVICE = {
+  graph: 'use fewer nodes, shorter labels or "direction": "down"',
+  sequence: "use fewer participants or shorter labels",
+  other: "simplify it",
+} as const;
+
+function tooWideAdvice(spec: FigureSpec): string {
+  if ("nodes" in spec) return TOO_WIDE_ADVICE.graph;
+  if ("participants" in spec) return TOO_WIDE_ADVICE.sequence;
+  return TOO_WIDE_ADVICE.other;
 }
 
 /**
- * Draws a figure from a spec (JSON text, or the value parsed from it) as an SVG string. Never throws on a bad spec:
- * it answers with the errors, worded for whoever wrote the spec to fix it.
+ * A figure wider than the width it will be shown at is scaled down to fit, and its text with it. Says so when a
+ * node's label would come out too small to read.
+ */
+function noteIfShrunk(spec: FigureSpec, drawn: Drawn, maxWidth: number, report: Report): void {
+  if (drawn.width <= maxWidth) return;
+  const shown = (TYPE.node * maxWidth) / drawn.width;
+  if (shown >= READABLE) return;
+  const size = Math.round(shown * 10) / 10;
+  report.note("figure", `is ${Math.round(drawn.width)} px wide; shown at ${maxWidth} px its text would be ${size} px (under ${READABLE} px): ${tooWideAdvice(spec)}`);
+}
+
+function widthOf(options: RenderOptions): number {
+  const given = options.maxWidth;
+  if (given === undefined || !Number.isFinite(given) || given <= 0) return DEFAULT_WIDTH;
+  return Math.round(given);
+}
+
+/**
+ * Draws a figure of any kind from a spec (JSON text, or the value parsed from it) as an SVG string. Never throws on
+ * a bad spec: it answers with the errors, worded for whoever wrote the spec to fix it.
  */
 export function renderFigure(input: unknown, options: RenderOptions = {}): RenderResult {
-  const parsed = parseSpec(input);
-  if (parsed.spec === undefined) return { ok: false, errors: parsed.errors, warnings: parsed.warnings };
-  let seed = "";
-  if (options.id === undefined) seed = typeof input === "string" ? input : JSON.stringify(input);
-  const id = options.id ?? hashId(seed + (options.theme ?? "light"));
-  const drawn = renderSpec(parsed.spec, options, id, parsed.warnings);
-  return { ok: true, ...drawn, warnings: parsed.warnings };
+  const report = new Report();
+  const spec = readSpec(input, report);
+  if (spec === undefined) return { ok: false, errors: report.errors, warnings: report.warnings };
+  const themeName = options.theme === "dark" ? "dark" : "light";
+  let id = options.id;
+  if (id === undefined || !isPlainId(id)) {
+    const source = typeof input === "string" ? input : JSON.stringify(input);
+    id = hashId(source + themeName);
+  }
+  const maxWidth = widthOf(options);
+  const drawn = drawSpec(spec, themeOf(themeName), id, maxWidth, report);
+  noteIfShrunk(spec, drawn, maxWidth, report);
+  const { svg, width, height } = drawn;
+  return { ok: true, svg, width, height, warnings: report.warnings, notes: [...report.warnings, ...report.notes] };
 }

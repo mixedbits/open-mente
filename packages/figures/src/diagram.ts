@@ -1,6 +1,7 @@
 import type { IconName } from "./icons.ts";
 import { type Box, type Hop, layoutLayered, type LayeredOutput } from "./layered.ts";
-import { arrowHead, captionWidth, cardFace, chip, CHIP, chipWidth, heading, icon, openFigure, textAt } from "./paint.ts";
+import { arrowHead, caption, captionWidth, cardFace, chip, CHIP, chipWidth, heading, icon, openFigure, textAt } from "./paint.ts";
+import { quoted, type Report } from "./report.ts";
 import type { GraphEdge, GraphNode, GraphSpec } from "./spec.ts";
 import { n, type Pt, roundedPath, roundedRect } from "./svg.ts";
 import { measure, widest, wrap } from "./text.ts";
@@ -128,6 +129,26 @@ function roleNamed(word: string): Role | undefined {
   const other = ROLE_WORDS[word];
   if (other !== undefined) return ROLES[other];
   return undefined;
+}
+
+const FLOW_KINDS: readonly string[] = ["start", "end", "terminal", "stop", "decision", "condition", "if", "io", "input", "output", "data", "step", "process", "action"];
+const STATE_KINDS: readonly string[] = ["initial", "start", "final", "end", "state"];
+
+/** Whether `kind` is a word this type of diagram draws differently, or its plain default. */
+function kindKnown(type: GraphSpec["type"], kind: string): boolean {
+  if (type === "flow") return FLOW_KINDS.includes(kind);
+  if (type === "state") return STATE_KINDS.includes(kind);
+  return roleNamed(kind) !== undefined;
+}
+
+const DEFAULT_KIND = { architecture: "a service, or what its label suggests", flow: "a step", state: "a state" } as const;
+
+/** Warns about each node whose kind is not a word this type of diagram knows; it is drawn as the default. */
+function warnUnknownKinds(spec: GraphSpec, report: Report): void {
+  for (const node of spec.nodes) {
+    if (node.kind === "" || kindKnown(spec.type, node.kind)) continue;
+    report.warn(`node "${quoted(node.id)}"`, `kind "${node.kind}" is not known in a ${spec.type} diagram; drawn as ${DEFAULT_KIND[spec.type]}`);
+  }
 }
 
 /** The role of an architecture node: the kind it names, else one a word of its label gives away, else a service. */
@@ -488,7 +509,7 @@ const LABEL_WORK = 250_000;
  * Chooses a place for each edge's label: of the candidates along its own line, the one that covers no node, no other
  * label and as few other lines as it can. Labels are placed in the spec's order, each seeing those before it.
  */
-function placeLabels(views: EdgeView[], obstacles: Box[], curved: boolean, direction: "right" | "down"): void {
+function placeLabels(views: EdgeView[], obstacles: Box[], curved: boolean, direction: "right" | "down", report: Report): void {
   const placed: Box[] = [];
   let work = LABEL_WORK;
   for (const view of views) {
@@ -498,31 +519,41 @@ function placeLabels(views: EdgeView[], obstacles: Box[], curved: boolean, direc
     const candidates = curved ? curveCandidates(view.line, w, h, direction) : squareCandidates(view.line, w, h);
     let best: Candidate | undefined;
     let bestCost = Number.POSITIVE_INFINITY;
+    let bestCovers = "";
     for (const candidate of candidates) {
       const box: Box = { x: candidate.at.x - w / 2, y: candidate.at.y - h / 2, w, h };
       let cost = candidate.cost;
-      for (const obstacle of obstacles) {
-        if (boxesOverlap(box, obstacle, 3)) cost += 1000;
-      }
-      for (const other of placed) {
-        if (boxesOverlap(box, other, 4)) cost += 500;
-      }
+      // The worst thing this place would cover, for the note if no better place is found.
+      let covers = "";
       for (const other of views) {
         if (other === view || work <= 0) continue;
         work -= other.line.length;
         for (let k = 1; k < other.line.length; k++) {
           if (segmentHitsBox(other.line[k - 1]!, other.line[k]!, box)) {
             cost += 150;
+            covers = "sits on another edge";
             break;
           }
         }
       }
+      for (const other of placed) {
+        if (!boxesOverlap(box, other, 4)) continue;
+        cost += 500;
+        covers = "overlaps another edge's label";
+      }
+      for (const obstacle of obstacles) {
+        if (!boxesOverlap(box, obstacle, 3)) continue;
+        cost += 1000;
+        covers = "overlaps a node";
+      }
       if (cost < bestCost) {
         bestCost = cost;
         best = candidate;
+        bestCovers = covers;
       }
     }
     if (best === undefined) continue;
+    if (bestCovers !== "") report.note(`edge label "${quoted(view.edge.label)}"`, `${bestCovers}: no clear place along its edge; shorten or drop it`);
     view.label = best.at;
     placed.push({ x: best.at.x - w / 2, y: best.at.y - h / 2, w, h });
   }
@@ -729,6 +760,9 @@ function paintCaption(theme: Theme, box: Box, label: string, tone: HueName | und
   return textAt(box.x + 16, box.y + 19, label.toUpperCase(), { size: TYPE.group, weight: 600, fill: look.ink, tracking: GROUP_TRACKING, halo });
 }
 
+/** Room between a diagram and a caption under it. */
+export const CAPTION_GAP = 16;
+
 export interface Rendered {
   svg: string;
   width: number;
@@ -789,12 +823,33 @@ function groupDepth(spec: GraphSpec, index: number): number {
   return depth;
 }
 
-export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidth: number): Rendered {
+/** Says which nodes lost part of their text to the width a node may have, and which have loops that are not drawn. */
+function noteNodes(spec: GraphSpec, views: NodeView[], report: Report): void {
+  for (let k = 0; k < views.length; k++) {
+    const view = views[k]!;
+    const node = spec.nodes[k]!;
+    const lastLine = view.lines[view.lines.length - 1] ?? "";
+    if (lastLine.endsWith("…") && !node.label.endsWith("…")) report.note(`node "${quoted(node.id)}"`, "its label is too long for the node and was cut; shorten it");
+    if (view.detail.endsWith("…") && !node.detail.endsWith("…")) report.note(`node "${quoted(node.id)}"`, "its detail is too long for one line and was cut; shorten it");
+    if (view.loops.length > 1) report.note(`node "${quoted(node.id)}"`, `has ${view.loops.length} edges to itself; only the first is drawn`);
+  }
+}
+
+/** What an edge's end is called in a note. */
+function endName(spec: GraphSpec, end: number): string {
+  const node = spec.nodes[end];
+  if (node !== undefined) return node.id;
+  return spec.groups[end - spec.nodes.length]?.id ?? "";
+}
+
+export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidth: number, report: Report): Rendered {
+  warnUnknownKinds(spec, report);
   const views = spec.nodes.map((node) => viewOf(spec, node));
   const count = spec.nodes.length;
   for (const edge of spec.edges) {
     if (edge.from === edge.to && edge.from < count) views[edge.from]!.loops.push(edge.label);
   }
+  noteNodes(spec, views, report);
   const { direction, out } = chooseLayout(spec, views, maxWidth);
   const curved = spec.type === "state";
 
@@ -809,6 +864,9 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
     trimEnds(hops, views[edge.from], nodeBoxes[edge.from], views[edge.to], nodeBoxes[edge.to], direction);
     const line = curved ? curveOf(hops, direction).line : squareLine(hops, direction);
     edgeViews.push({ edge, hops, line, label: undefined });
+    if (line.length < 2 && edge.from !== edge.to) {
+      report.note(`edge "${quoted(endName(spec, edge.from))}" to "${quoted(endName(spec, edge.to))}"`, "could not be drawn: an edge can't join a group and something inside it");
+    }
   }
   const obstacles: Box[] = [...nodeBoxes];
   for (let g = 0; g < groupBoxes.length; g++) {
@@ -816,7 +874,7 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
     const captionW = captionWidth(spec.groups[g]!.label, TYPE.group, GROUP_TRACKING);
     obstacles.push({ x: box.x + 12, y: box.y + 8, w: captionW + 8, h: 22 });
   }
-  placeLabels(edgeViews, obstacles, curved, direction);
+  placeLabels(edgeViews, obstacles, curved, direction, report);
 
   const loops: { line: string; label: string }[] = [];
   const reach: Box = { x: 0, y: 0, w: out.width, h: out.height };
@@ -835,7 +893,10 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
 
   const head = heading(theme, spec.title, spec.subtitle, SPACE.margin, SPACE.margin);
   const width = Math.max(reach.w, head.width) + 2 * SPACE.margin;
-  const height = reach.h + head.height + 2 * SPACE.margin;
+  const footTop = SPACE.margin + head.height + reach.h + CAPTION_GAP;
+  const foot = caption(theme, spec.caption, SPACE.margin, footTop, width - 2 * SPACE.margin);
+  let height = reach.h + head.height + 2 * SPACE.margin;
+  if (foot.height > 0) height += CAPTION_GAP + foot.height;
   // Content narrower than the heading is centred under it.
   const dx = SPACE.margin + (width - 2 * SPACE.margin - reach.w) / 2 - reach.x;
   const dy = SPACE.margin + head.height - reach.y;
@@ -843,6 +904,7 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
   const parts: string[] = [];
   parts.push(openFigure(theme, { id, width, height, dots: true, label: spec.title || `${spec.type} diagram` }));
   parts.push(head.svg);
+  parts.push(foot.svg);
   parts.push(`<g transform="translate(${n(dx)} ${n(dy)})">`);
   // Outer groups first, so an inner one is drawn over its parent.
   const order = spec.groups.map((_, g) => g).sort((p, q) => groupDepth(spec, p) - groupDepth(spec, q));

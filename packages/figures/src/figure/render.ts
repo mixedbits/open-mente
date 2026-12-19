@@ -3,81 +3,60 @@
  * drawn is decided here: the shading and rim of every body from one light direction, outlines in a deeper tone of
  * the fill, textures, parts clipped inside others, flow arrows, and the labels set in columns beside the drawing.
  */
-import { layoutColumn, columnHeight, naturalColumnWidth, WIDE_STYLE } from "./callouts.ts";
+import { caption, heading, openFigure, textAt } from "../paint.ts";
+import { quoted, type Report } from "../report.ts";
+import { type Box, type Pt, n1 } from "../svg.ts";
+import { measure, wrap } from "../text.ts";
+import { LEADING, SPACE, type Theme, TYPE } from "../theme.ts";
+import { crossingLeaders, layoutColumn, columnHeight, naturalColumnWidth, LABEL_STYLE, segmentsCross } from "./callouts.ts";
 import type { Callout, CalloutRequest, Column, Side, TextStyle } from "./callouts.ts";
 import { buildFlow } from "./flows.ts";
-import { fmt, unionBox } from "./geometry.ts";
-import type { Box, Pt } from "./geometry.ts";
-import { MATERIALS, THEMES, flowTones, materialTones } from "./materials.ts";
-import type { ShadeName, Theme, ThemeName, Tones } from "./materials.ts";
+import { boundsOf, unionBox } from "./geometry.ts";
+import { MATERIALS, materialTones } from "./materials.ts";
+import type { ShadeName, Tones } from "./materials.ts";
 import { Defs, shadeGradient, texturePattern } from "./paint.ts";
 import { buildParts, chooseAnchor, sceneExtent } from "./scene.ts";
 import type { BuiltPart } from "./scene.ts";
 import type { Placement } from "./shapes.ts";
-import { FONT_FAMILY, escapeText, likelyWidth, textWidth, wrapText } from "./text.ts";
 import type { Figure, Flow, Scene } from "./types.ts";
-import { parseFigure } from "./validate.ts";
-
-export type RenderOptions = {
-  theme?: ThemeName;
-  /** The width the figure is laid out for, in pixels. Under 560 it is drawn compact, with a numbered key below. */
-  width?: number;
-  /** Starts every id in the SVG; give each figure on a page its own. Defaults to a hash of the spec. */
-  idPrefix?: string;
-  /** Whether to paint the surface behind the figure. */
-  background?: boolean;
-};
 
 /** A block of label text as placed, for checks and for anything that wants to hit-test labels. */
 export type PlacedLabel = { text: string; box: Box };
 
-export type RenderResult =
-  | { ok: true; svg: string; width: number; height: number; labels: PlacedLabel[]; markers: Box[] }
-  | { ok: false; errors: string[] };
+/** An illustration as drawn: its SVG, and where its labels and numbered markers ended up. */
+export type Illustration = { svg: string; width: number; height: number; labels: PlacedLabel[]; markers: Box[] };
 
 type Context = {
   theme: Theme;
   defs: Defs;
+  /** Too narrow for labels beside the drawing: they go in a numbered key beneath it. */
   compact: boolean;
   style: TextStyle;
+  report: Report;
 };
 
 type SceneResult = { svg: string; height: number; labels: PlacedLabel[]; markers: Box[] };
 
-const DEFAULT_WIDTH = 820;
 const MIN_WIDTH = 280;
 const MAX_WIDTH = 1600;
 const COMPACT_BELOW = 560;
-const PAD = 22;
+const PAD = SPACE.margin;
 const PANEL_GAP = 28;
 const ROW_GAP = 22;
 /** Between the drawing and a column of labels: room for a leader to start level before it turns. */
 const COLUMN_GAP = 30;
 const MAX_DRAWING_HEIGHT = 540;
-const TITLE_SIZE = 17;
-const TITLE_LINE = 23;
-const CAPTION_SIZE = 12.5;
-const CAPTION_LINE = 17;
-const PANEL_TITLE_SIZE = 13.5;
 const PANEL_TITLE_LINE = 24;
-const COMPACT_STYLE: TextStyle = { nameSize: 13, noteSize: 12, nameLine: 17, noteLine: 15, badgeRadius: 8.5 };
 
 function clamp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, value));
 }
 
-/** A short stable name for a spec, so two figures on one page don't share ids. */
-function hashOf(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(36);
-}
+type LineStyle = { size: number; fill: string; weight?: 400 | 600; anchor?: "start" | "middle" | "end" };
 
-function textElement(text: string, x: number, y: number, size: number, fill: string, extra: string = ""): string {
-  return `<text x="${fmt(x)}" y="${fmt(y)}" font-size="${size}" fill="${fill}"${extra}>${escapeText(text)}</text>`;
+/** One line of text set on its baseline: label blocks are stacked by line, so they count from baselines. */
+function lineAt(text: string, x: number, baseline: number, style: LineStyle): string {
+  return textAt(x, baseline - style.size * 0.35, text, style);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -153,8 +132,8 @@ class PartPainter {
     const shade = this.shadeOf(part);
     const size = clamp(Math.min(part.geometry.box.w, part.geometry.box.h) * 0.09, 1.5, 7);
     const use = (colour: string, opacity: number, reach: number, direction: number): string => {
-      const shift = direction === 0 ? "" : ` transform="translate(${fmt(direction * reach * 0.6)} ${fmt(direction * reach * 0.8)})"`;
-      return `<use href="#${pathId}" stroke="${colour}" stroke-opacity="${opacity}" stroke-width="${fmt(reach * 2)}"${shift}/>`;
+      const shift = direction === 0 ? "" : ` transform="translate(${n1(direction * reach * 0.6)} ${n1(direction * reach * 0.8)})"`;
+      return `<use href="#${pathId}" stroke="${colour}" stroke-opacity="${opacity}" stroke-width="${n1(reach * 2)}"${shift}/>`;
     };
     const dark = this.context.theme.name === "dark";
     const glint = dark ? 0.1 : 0.2;
@@ -178,7 +157,7 @@ class PartPainter {
     const part = this.built[index]!;
     const tones = materialTones(part.part.material, this.context.theme.name);
     const pathId = this.pathId(index);
-    const outline = `stroke="${tones.outline}" stroke-width="${fmt(this.outlineWidth * 2)}" stroke-linejoin="round"`;
+    const outline = `stroke="${tones.outline}" stroke-width="${n1(this.outlineWidth * 2)}" stroke-linejoin="round"`;
     if (part.geometry.linear) {
       let streaks = "";
       if (part.geometry.shadow) streaks += `<path d="${part.geometry.shadow}" fill="${tones.deep}" opacity="0.28"/>`;
@@ -189,7 +168,7 @@ class PartPainter {
         detail: streaks,
       };
     }
-    const cutEdge = part.part.cut ? ` stroke-width="${fmt(this.outlineWidth * 2.8)}"` : "";
+    const cutEdge = part.part.cut ? ` stroke-width="${n1(this.outlineWidth * 2.8)}"` : "";
     return {
       under: `<use href="#${pathId}" fill="none" ${outline}${cutEdge}/>`,
       fill: `<use href="#${pathId}" fill="${this.fillPaint(part, tones)}"/>${this.textureLayer(part, pathId, tones)}`,
@@ -211,8 +190,8 @@ class PartPainter {
     this.context.defs.add(`<g id="${id}">${layers.under}${layers.fill}${layers.detail}</g>`);
     let stamps = "";
     for (const instance of part.instances ?? []) {
-      let transform = `translate(${fmt(instance.at.x)} ${fmt(instance.at.y)})`;
-      if (instance.angle !== 0) transform += ` rotate(${fmt((instance.angle * 180) / Math.PI)})`;
+      let transform = `translate(${n1(instance.at.x)} ${n1(instance.at.y)})`;
+      if (instance.angle !== 0) transform += ` rotate(${n1((instance.angle * 180) / Math.PI)})`;
       if (instance.size !== 1) transform += ` scale(${Math.round(instance.size * 100) / 100})`;
       stamps += `<use href="#${id}" transform="${transform}"/>`;
     }
@@ -242,14 +221,14 @@ class PartPainter {
       box = unionBox(box, this.built[index]!.box);
       shapes += `<use href="#${this.pathId(index)}"/>`;
     }
-    const area = `x="${fmt(box.x - 2)}" y="${fmt(box.y - 2)}" width="${fmt(box.w + 4)}" height="${fmt(box.h + 4)}"`;
+    const area = `x="${n1(box.x - 2)}" y="${n1(box.y - 2)}" width="${n1(box.w + 4)}" height="${n1(box.h + 4)}"`;
     const clipId = defs.nextId();
     defs.add(`<clipPath id="${clipId}">${shapes}</clipPath>`);
     const tones = materialTones(this.built[members[0]!]!.part.material, this.context.theme.name);
     const size = clamp(Math.min(box.w, box.h) * 0.09, 1.5, 7);
     const band = (colour: string, opacity: number, reach: number, direction: number): string => {
       const maskId = defs.nextId();
-      const shift = `translate(${fmt(direction * reach * 0.6)} ${fmt(direction * reach * 0.8)})`;
+      const shift = `translate(${n1(direction * reach * 0.6)} ${n1(direction * reach * 0.8)})`;
       defs.add(`<mask id="${maskId}" maskUnits="userSpaceOnUse" ${area}><rect ${area} fill="#fff"/><g transform="${shift}" fill="#000">${shapes}</g></mask>`);
       return `<rect ${area} fill="${colour}" opacity="${opacity}" mask="url(#${maskId})"/>`;
     };
@@ -304,7 +283,7 @@ class PartPainter {
 // ---------------------------------------------------------------------------------------------------------------
 // Flows
 
-type DrawnFlow = { flow: Flow; markup: string; middle: Pt; polygon: Pt[]; stations: Pt[]; tones: Tones };
+type DrawnFlow = { flow: Flow; markup: string; middle: Pt; polygon: Pt[]; box: Box; stations: Pt[]; badge: string };
 
 function drawFlows(scene: Scene, placement: Placement, context: Context): DrawnFlow[] {
   const drawn: DrawnFlow[] = [];
@@ -312,33 +291,48 @@ function drawFlows(scene: Scene, placement: Placement, context: Context): DrawnF
     const points = flow.points.map((p) => ({ x: placement.dx + p.x * placement.scale, y: placement.dy + p.y * placement.scale }));
     const width = clamp(flow.width * placement.scale, 3.5, 16);
     const geometry = buildFlow(points, width);
-    if (!geometry) continue;
-    const from = flowTones(flow.from, context.theme.name);
-    const to = flowTones(flow.to, context.theme.name);
-    let paint = from.base;
+    if (!geometry) {
+      context.report.note(flowName(scene, flow), "is too short to draw as an arrow; give its path two points further apart");
+      continue;
+    }
+    const from = context.theme.flows[flow.from];
+    const to = context.theme.flows[flow.to];
+    let paint = from.fill;
     if (flow.from !== flow.to) {
       const id = context.defs.nextId();
       // The colour turns along the arrow, from its first point to its last.
       context.defs.add(
-        `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${fmt(geometry.start.x)}" y1="${fmt(geometry.start.y)}" ` +
-          `x2="${fmt(geometry.end.x)}" y2="${fmt(geometry.end.y)}"><stop offset="0.15" stop-color="${from.base}"/>` +
-          `<stop offset="0.85" stop-color="${to.base}"/></linearGradient>`,
+        `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${n1(geometry.start.x)}" y1="${n1(geometry.start.y)}" ` +
+          `x2="${n1(geometry.end.x)}" y2="${n1(geometry.end.y)}"><stop offset="0.15" stop-color="${from.fill}"/>` +
+          `<stop offset="0.85" stop-color="${to.fill}"/></linearGradient>`,
       );
       paint = `url(#${id})`;
     }
     // A rim in the surface colour lifts the arrow off whatever it crosses.
-    const markup = `<path d="${geometry.d}" fill="${paint}" stroke="${context.theme.surface}" stroke-width="2" stroke-linejoin="round" paint-order="stroke"/>`;
-    drawn.push({ flow, markup, middle: geometry.middle, polygon: geometry.polygon, stations: geometry.stations, tones: from.base === to.base ? from : to });
+    const markup = `<path d="${geometry.d}" fill="${paint}" stroke="${context.theme.canvas}" stroke-width="2" stroke-linejoin="round" paint-order="stroke"/>`;
+    const { middle, polygon, stations } = geometry;
+    drawn.push({ flow, markup, middle, polygon, box: boundsOf(polygon), stations, badge: to.badge });
   }
   return drawn;
 }
 
+/** What a flow is called in a note: its label if it has one, else its place in the spec. */
+function flowName(scene: Scene, flow: Flow): string {
+  if (flow.label) return `flow "${quoted(flow.label)}"`;
+  return `flows[${scene.flows.indexOf(flow)}]`;
+}
+
+/**
+ * A numbered disc: an arrow's step number, or a label's number in a key. It is filled with an ink of the theme and
+ * numbered in the surface's colour, so it reads the same way round in light and in dark.
+ */
 function badge(centre: Pt, number: number, colour: string, context: Context): string {
   const radius = context.style.badgeRadius;
-  const size = number > 9 ? 9.5 : 11;
+  const size = number > 9 ? TYPE.caption : TYPE.edge;
+  const { canvas } = context.theme;
   return (
-    `<circle cx="${fmt(centre.x)}" cy="${fmt(centre.y)}" r="${radius}" fill="${colour}" stroke="${context.theme.surface}" stroke-width="1.5"/>` +
-    textElement(String(number), centre.x, centre.y + size * 0.36, size, "#fff", ' font-weight="700" text-anchor="middle"')
+    `<circle cx="${n1(centre.x)}" cy="${n1(centre.y)}" r="${radius}" fill="${colour}" stroke="${canvas}" stroke-width="1.5"/>` +
+    textAt(centre.x, centre.y, String(number), { size, weight: 600, fill: canvas, anchor: "middle" })
   );
 }
 
@@ -396,22 +390,22 @@ function drawCallout(callout: Callout, context: Context): string {
   const alignEnd = request.side === "left";
   const badgeSpace = hasBadge ? style.badgeRadius * 2 + 6 : 0;
   const x = alignEnd ? callout.box.x + callout.box.w : callout.box.x + badgeSpace;
-  const anchor = alignEnd ? ' text-anchor="end"' : "";
+  const anchor = alignEnd ? "end" : "start";
   let markup = "";
   let y = callout.box.y;
   if (hasBadge) {
     // The badge sits just before the first line of the name, wherever that line starts.
     const firstLine = callout.nameLines[0] ?? "";
-    const nameStart = alignEnd ? x - likelyWidth(firstLine, style.nameSize, true) : x;
+    const nameStart = alignEnd ? x - measure(firstLine, style.nameSize, 600) : x;
     const centre = { x: nameStart - 6 - style.badgeRadius, y: callout.box.y + style.nameLine / 2 };
     markup += badge(centre, request.badge!, request.badgeColour ?? theme.text, context);
   }
   for (const line of callout.nameLines) {
-    markup += textElement(line, x, y + style.nameLine * 0.74, style.nameSize, theme.text, ` font-weight="600"${anchor}`);
+    markup += lineAt(line, x, y + style.nameLine * 0.74, { size: style.nameSize, weight: 600, fill: theme.text, anchor });
     y += style.nameLine;
   }
   for (const line of callout.noteLines) {
-    markup += textElement(line, x, y + style.noteLine * 0.74, style.noteSize, theme.muted, anchor);
+    markup += lineAt(line, x, y + style.noteLine * 0.74, { size: style.noteSize, fill: theme.textMuted, anchor });
     y += style.noteLine;
   }
   return markup;
@@ -424,13 +418,13 @@ function drawLeaders(callouts: readonly Callout[], context: Context): string {
     const leader = callout.leader;
     if (!leader) continue;
     leader.forEach((point, i) => {
-      lines += `${i === 0 ? "M" : "L"}${fmt(point.x)} ${fmt(point.y)}`;
+      lines += `${i === 0 ? "M" : "L"}${n1(point.x)} ${n1(point.y)}`;
     });
     const end = leader[leader.length - 1]!;
-    dots += `<circle cx="${fmt(end.x)}" cy="${fmt(end.y)}" r="2.6"/>`;
+    dots += `<circle cx="${n1(end.x)}" cy="${n1(end.y)}" r="2.6"/>`;
   }
   if (!lines) return "";
-  const { surface, leader: colour } = context.theme;
+  const { canvas: surface, leader: colour } = context.theme;
   // Each leader is drawn twice: a wider pale line beneath keeps the thin dark one readable across the figure.
   return (
     `<g fill="none" stroke-linecap="round" stroke-linejoin="round">` +
@@ -473,10 +467,10 @@ function framed(drawing: Drawing, shiftY: number, extra: string, context: Contex
   const { frame } = drawing;
   const id = context.defs.nextId();
   context.defs.add(
-    `<clipPath id="${id}"><rect x="${fmt(frame.x - FRAME_BLEED)}" y="${fmt(frame.y - FRAME_BLEED)}" ` +
-      `width="${fmt(frame.w + 2 * FRAME_BLEED)}" height="${fmt(frame.h + 2 * FRAME_BLEED)}" rx="5"/></clipPath>`,
+    `<clipPath id="${id}"><rect x="${n1(frame.x - FRAME_BLEED)}" y="${n1(frame.y - FRAME_BLEED)}" ` +
+      `width="${n1(frame.w + 2 * FRAME_BLEED)}" height="${n1(frame.h + 2 * FRAME_BLEED)}" rx="5"/></clipPath>`,
   );
-  const shift = shiftY === 0 ? "" : ` transform="translate(0 ${fmt(shiftY)})"`;
+  const shift = shiftY === 0 ? "" : ` transform="translate(0 ${n1(shiftY)})"`;
   return `<g clip-path="url(#${id})"${shift}>${drawing.markup}${extra}</g>`;
 }
 
@@ -506,8 +500,66 @@ function badgeSpot(flow: DrawnFlow | undefined, taken: readonly Pt[], frame: Box
   return flow.middle;
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Notes: what a second look at the drawing would catch, from what the layout already knows
+
+function segmentBox(a: Pt, b: Pt): Box {
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
+}
+
+function boxesMeet(a: Box, b: Box): boolean {
+  return a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
+}
+
+/** Whether a leader's line runs across an arrow. `shiftY` is how far the leader was moved down after the arrow was drawn. */
+function leaderCrossesFlow(leader: readonly Pt[], flow: DrawnFlow, shiftY: number): boolean {
+  const outline = flow.polygon;
+  for (let i = 0; i + 1 < leader.length; i++) {
+    const a = { x: leader[i]!.x, y: leader[i]!.y - shiftY };
+    const b = { x: leader[i + 1]!.x, y: leader[i + 1]!.y - shiftY };
+    // Most leaders are nowhere near most arrows; the outline is walked only for those that are.
+    if (!boxesMeet(segmentBox(a, b), flow.box)) continue;
+    for (let k = 0; k < outline.length; k++) {
+      if (segmentsCross(a, b, outline[k]!, outline[(k + 1) % outline.length]!)) return true;
+    }
+  }
+  return false;
+}
+
+function wasCut(lines: readonly string[], whole: string | undefined): boolean {
+  const last = lines[lines.length - 1];
+  if (last === undefined || whole === undefined) return false;
+  return last.endsWith("…") && !whole.endsWith("…");
+}
+
+function labelName(name: string): string {
+  return `label "${quoted(name)}"`;
+}
+
+function noteCutText(name: string, note: string | undefined, nameLines: readonly string[], noteLines: readonly string[], report: Report): void {
+  if (wasCut(nameLines, name)) report.note(labelName(name), "is too long for its column and was cut; shorten it");
+  if (wasCut(noteLines, note)) report.note(labelName(name), "its note was cut after four lines; shorten it");
+}
+
+/** Says what the placed labels of one drawing still get wrong: leaders across arrows or each other, text cut short. */
+function noteCallouts(scene: Scene, callouts: readonly Callout[], flows: readonly DrawnFlow[], shiftY: number, report: Report): void {
+  for (const callout of callouts) {
+    const { name, note } = callout.request;
+    noteCutText(name, note, callout.nameLines, callout.noteLines, report);
+    const leader = callout.leader;
+    if (!leader) continue;
+    const crossed = flows.find((flow) => leaderCrossesFlow(leader, flow, shiftY));
+    if (crossed) report.note(labelName(name), `its leader runs across ${flowName(scene, crossed.flow)}; move the part or the flow's path`);
+  }
+  for (const [first, second] of crossingLeaders(callouts)) {
+    report.note(labelName(first.request.name), `its leader crosses the leader of "${quoted(second.request.name)}"; the two parts sit too close for both labels`);
+  }
+}
+
 /** What a scene's labels were given to work with: which sides, and how wide a column of them is. */
 type LabelRoom = { sides: Figure["labels"]; width: number };
+
+const HIDDEN_PART = "nothing of its part shows: it is covered by later parts or an arrow; draw it later or move it";
 
 function sideLabels(scene: Scene, extent: Box, frame: Box, scale: number, room: LabelRoom, context: Context): SceneResult {
   const style = context.style;
@@ -526,13 +578,14 @@ function sideLabels(scene: Scene, extent: Box, frame: Box, scale: number, room: 
     if (source.partIndex !== undefined) {
       const lean = side === "left" ? -1 : 1;
       const anchor = chooseAnchor(drawing.built, source.partIndex, lean, frame, drawing.placement, arrows, anchors);
-      anchors.push(anchor);
-      return { name: source.name, note: source.note, anchor, side };
+      anchors.push(anchor.at);
+      if (anchor.hidden) context.report.note(labelName(source.name), HIDDEN_PART);
+      return { name: source.name, note: source.note, anchor: anchor.at, side };
     }
     step++;
     const flow = flowOf(source, scene, drawing);
     const at = badgeSpot(flow, steps.map((placed) => placed.at), frame, style.badgeRadius);
-    const colour = flow?.tones.deep ?? context.theme.text;
+    const colour = flow?.badge ?? context.theme.text;
     if (flow) steps.push({ at, number: step, colour });
     return { name: source.name, note: source.note, anchor: at, side, badge: step, badgeColour: colour };
   });
@@ -541,6 +594,9 @@ function sideLabels(scene: Scene, extent: Box, frame: Box, scale: number, room: 
   const right = requests.filter((request) => request.side === "right");
   const needed = Math.max(columnHeight(left, room.width, style), columnHeight(right, room.width, style));
   const regionHeight = Math.max(frame.h, needed);
+  if (needed > frame.h) {
+    context.report.note("labels", `${Math.max(left.length, right.length)} on one side need more height than the drawing; use fewer labels or shorter notes`);
+  }
   // When the labels need more height than the drawing, it is centred beside them.
   const shiftY = (regionHeight - frame.h) / 2;
   for (const request of requests) request.anchor = { x: request.anchor.x, y: request.anchor.y + shiftY };
@@ -553,6 +609,7 @@ function sideLabels(scene: Scene, extent: Box, frame: Box, scale: number, room: 
     bottom: frame.y + regionHeight,
   });
   const callouts = [...layoutColumn(left, columnFor("left"), style), ...layoutColumn(right, columnFor("right"), style)];
+  noteCallouts(scene, callouts, drawing.flows, shiftY, context.report);
 
   let svg = framed(drawing, shiftY, "", context);
   svg += drawLeaders(callouts, context);
@@ -568,7 +625,6 @@ function sideLabels(scene: Scene, extent: Box, frame: Box, scale: number, room: 
 
 type Marker = { at: Pt; number: number; colour: string };
 
-const MARKER_COLOUR = "#2b313a";
 const KEY_GAP = 16;
 const KEY_ROW_GAP = 8;
 const KEY_COLUMN_GAP = 18;
@@ -609,11 +665,11 @@ function drawKeyEntry(entry: KeyEntry, x: number, y: number, context: Context): 
   let markup = badge({ x: x + style.badgeRadius, y: y + style.nameLine / 2 }, entry.marker.number, entry.marker.colour, context);
   let lineY = y;
   for (const line of entry.nameLines) {
-    markup += textElement(line, x + indent, lineY + style.nameLine * 0.74, style.nameSize, theme.text, ' font-weight="600"');
+    markup += lineAt(line, x + indent, lineY + style.nameLine * 0.74, { size: style.nameSize, weight: 600, fill: theme.text });
     lineY += style.nameLine;
   }
   for (const line of entry.noteLines) {
-    markup += textElement(line, x + indent, lineY + style.noteLine * 0.74, style.noteSize, theme.muted);
+    markup += lineAt(line, x + indent, lineY + style.noteLine * 0.74, { size: style.noteSize, fill: theme.textMuted });
     lineY += style.noteLine;
   }
   return markup;
@@ -627,11 +683,12 @@ function keyedLabels(scene: Scene, extent: Box, frame: Box, scale: number, keyX:
 
   const markers: Marker[] = sources.map((source, i) => {
     if (source.partIndex !== undefined) {
-      const at = chooseAnchor(drawing.built, source.partIndex, 0, frame, drawing.placement, arrows, []);
-      return { at, number: i + 1, colour: MARKER_COLOUR };
+      const anchor = chooseAnchor(drawing.built, source.partIndex, 0, frame, drawing.placement, arrows, []);
+      if (anchor.hidden) context.report.note(labelName(source.name), HIDDEN_PART);
+      return { at: anchor.at, number: i + 1, colour: context.theme.text };
     }
     const flow = flowOf(source, scene, drawing);
-    return { at: badgeSpot(flow, [], frame, style.badgeRadius), number: i + 1, colour: flow?.tones.deep ?? MARKER_COLOUR };
+    return { at: badgeSpot(flow, [], frame, style.badgeRadius), number: i + 1, colour: flow?.badge ?? context.theme.text };
   });
   separateMarkers(markers, frame, style.badgeRadius);
   let marks = "";
@@ -643,8 +700,9 @@ function keyedLabels(scene: Scene, extent: Box, frame: Box, scale: number, keyX:
   const columnWidth = (keyWidth - (columns - 1) * KEY_COLUMN_GAP) / columns;
   const textRoom = columnWidth - (style.badgeRadius * 2 + 7);
   const entries: KeyEntry[] = sources.map((source, i) => {
-    const nameLines = wrapText(source.name, textRoom, style.nameSize, true, 2);
-    const noteLines = source.note ? wrapText(source.note, textRoom, style.noteSize, false, 4) : [];
+    const nameLines = wrap(source.name, textRoom, style.nameSize, 600, 2);
+    const noteLines = source.note ? wrap(source.note, textRoom, style.noteSize, 400, 4) : [];
+    noteCutText(source.name, source.note, nameLines, noteLines, context.report);
     const height = nameLines.length * style.nameLine + noteLines.length * style.noteLine;
     return { marker: markers[i]!, nameLines, noteLines, height };
   });
@@ -760,61 +818,101 @@ function panelTag(index: number): string {
   return `(${String.fromCharCode(97 + index)})`;
 }
 
-const PANEL_NOTE_SIZE = 12;
-const PANEL_NOTE_LINE = 15;
-
-type Heading = { svg: string; height: number };
+type PanelHeading = { svg: string; height: number };
 
 /** A panel's tag and title, and under them its note, wrapped to the panel's width. */
-function panelHeading(scene: Scene, index: number, x: number, y: number, width: number, context: Context): Heading {
+function panelHeading(scene: Scene, index: number, x: number, y: number, width: number, context: Context): PanelHeading {
+  const { theme } = context;
   const tag = panelTag(index);
-  const baseline = y + PANEL_TITLE_SIZE;
-  let svg = textElement(tag, x, baseline, PANEL_TITLE_SIZE, context.theme.text, ' font-weight="700"');
+  const baseline = y + TYPE.node;
+  let svg = lineAt(tag, x, baseline, { size: TYPE.node, weight: 600, fill: theme.text });
   if (scene.title) {
-    const offset = textWidth(`${tag} `, PANEL_TITLE_SIZE, true);
-    svg += textElement(scene.title, x + offset, baseline, PANEL_TITLE_SIZE, context.theme.text, ' font-weight="600"');
+    const offset = measure(`${tag} `, TYPE.node, 600);
+    const title = wrap(scene.title, Math.max(40, width - offset), TYPE.node, 600, 1)[0] ?? "";
+    svg += lineAt(title, x + offset, baseline, { size: TYPE.node, weight: 600, fill: theme.text });
   }
   let height = PANEL_TITLE_LINE;
   if (scene.note) {
     let lineY = y + PANEL_TITLE_LINE - 4;
-    for (const line of wrapText(scene.note, width, PANEL_NOTE_SIZE, false, 4)) {
-      svg += textElement(line, x, lineY + PANEL_NOTE_SIZE * 0.8, PANEL_NOTE_SIZE, context.theme.muted);
-      lineY += PANEL_NOTE_LINE;
+    for (const line of wrap(scene.note, width, TYPE.detail, 400, 4)) {
+      svg += lineAt(line, x, lineY + TYPE.detail * 0.8, { size: TYPE.detail, fill: theme.textMuted });
+      lineY += LEADING.detail;
     }
     height = lineY - y + 8;
   }
   return { svg, height };
 }
 
-/** The box, in the figure's units, that every panel is framed to: the same for all, so panels can be compared. */
-function figureExtent(figure: Figure): Box {
+/** How far past the 0–100 canvas a part may reach before it is worth saying: a little overhang is normal. */
+const CANVAS_SLACK = 12;
+
+/** What a part is called in a note: its label if it has one, else its place among the scene's parts. */
+function partName(scene: Scene, index: number): string {
+  const label = scene.parts[index]?.label;
+  if (label) return `part "${quoted(label)}"`;
+  return `part ${index + 1}`;
+}
+
+/**
+ * The box, in the figure's units, that every panel is framed to: the same for all, so panels can be compared. A part
+ * drawn far outside the 0–100 canvas widens that box and so shrinks everything else, which is worth a note.
+ */
+function figureExtent(figure: Figure, report: Report): Box {
   let extent: Box | undefined;
   for (const scene of figure.scenes) {
-    const box = sceneExtent(scene);
+    const box = sceneExtent(scene, (index, part) => {
+      const beyond = Math.max(-part.x, part.x + part.w - 100);
+      if (beyond > CANVAS_SLACK) {
+        report.note(partName(scene, index), `reaches ${Math.round(beyond)} units past the 0–100 width, so the whole drawing is framed wider and drawn smaller`);
+      }
+    });
     if (box) extent = extent ? unionBox(extent, box) : box;
   }
   if (!extent) return { x: 0, y: 0, w: 100, h: 60 };
   return { x: extent.x, y: extent.y, w: Math.max(extent.w, 4), h: Math.max(extent.h, 4) };
 }
 
-function drawFigure(figure: Figure, width: number, context: Context, background: boolean): RenderResult {
-  const { theme } = context;
+/** Says where the layout had to fall back: labels moved into a key, or a drawing too small to read. */
+function noteGrid(figure: Figure, grid: Grid, extent: Box, width: number, context: Context): void {
+  const labelled = figure.scenes.some((scene) => labelSources(scene).length > 0);
+  if (grid.keyed && labelled && !context.compact) {
+    context.report.note("labels", `no room beside the drawing at ${width} px, so they are numbered with a key below; use fewer panels or shorter labels`);
+  }
+  const drawn = Math.round(grid.scale * extent.w);
+  if (drawn < MIN_DRAWING_WIDTH) {
+    context.report.note("figure", `each drawing is only ${drawn} px wide at ${width} px; use fewer panels or fewer labels`);
+  }
+  for (const scene of figure.scenes) {
+    const count = labelSources(scene).length;
+    if (count > MANY_LABELS) context.report.note("labels", `${count} on one drawing; 6 to 12 read best`);
+  }
+}
+
+/** More labels than this on one drawing and their leaders start to tangle. */
+const MANY_LABELS = 14;
+
+/** Room between the drawings and a caption under them. */
+const CAPTION_GAP = 16;
+
+/**
+ * Draws an illustration that has been read from its spec. `maxWidth` is the width it is laid out for: under 560 px it
+ * is drawn compact, with its labels in a numbered key below.
+ */
+export function renderIllustration(figure: Figure, theme: Theme, id: string, maxWidth: number, report: Report): Illustration {
+  const width = clamp(Math.round(maxWidth), MIN_WIDTH, MAX_WIDTH);
+  const context: Context = { theme, defs: new Defs(id), compact: width < COMPACT_BELOW, style: LABEL_STYLE, report };
   const inner = width - 2 * PAD;
   let body = "";
-  let y = PAD;
   const labels: PlacedLabel[] = [];
   const markers: Box[] = [];
 
-  if (figure.title) {
-    for (const line of wrapText(figure.title, inner, TITLE_SIZE, true, 2)) {
-      body += textElement(line, PAD, y + TITLE_SIZE, TITLE_SIZE, theme.text, ' font-weight="700"');
-      y += TITLE_LINE;
-    }
-    y += 12;
-  }
+  const head = heading(theme, figure.title, figure.subtitle, PAD, PAD, inner);
+  body += head.svg;
+  let y = PAD + head.height;
 
-  const extent = figureExtent(figure);
+  const extent = figureExtent(figure, report);
   const grid = chooseGrid(figure, extent, inner, context);
+  noteGrid(figure, grid, extent, width, context);
   const drawingWidth = extent.w * grid.scale;
   const drawingHeight = extent.h * grid.scale;
   const cellWidth = (column: number): number => grid.left[column]! + drawingWidth + grid.right[column]!;
@@ -834,9 +932,9 @@ function drawFigure(figure: Figure, width: number, context: Context, background:
     let headingHeight = 0;
     if (figure.panelled) {
       row.forEach((scene, column) => {
-        const heading = panelHeading(scene, first + column, cellX[column]!, y, cellWidth(column), context);
-        body += heading.svg;
-        headingHeight = Math.max(headingHeight, heading.height);
+        const panel = panelHeading(scene, first + column, cellX[column]!, y, cellWidth(column), context);
+        body += panel.svg;
+        headingHeight = Math.max(headingHeight, panel.height);
       });
     }
     const top = y + headingHeight;
@@ -859,42 +957,12 @@ function drawFigure(figure: Figure, width: number, context: Context, background:
   }
   y -= ROW_GAP;
 
-  if (figure.caption) {
-    y += 16;
-    for (const line of wrapText(figure.caption, inner, CAPTION_SIZE, false, 5)) {
-      body += textElement(line, PAD, y + CAPTION_SIZE, CAPTION_SIZE, theme.muted);
-      y += CAPTION_LINE;
-    }
-  }
+  const foot = caption(theme, figure.caption, PAD, y + CAPTION_GAP, inner);
+  body += foot.svg;
+  if (foot.height > 0) y += CAPTION_GAP + foot.height;
 
   const height = Math.ceil(y + PAD);
-  const label = figure.title ? ` aria-label="${escapeText(figure.title)}"` : "";
-  const surface = background ? `<rect width="${width}" height="${height}" rx="10" fill="${theme.surface}"/>` : "";
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img"${label} ` +
-    `font-family='${FONT_FAMILY}'>${context.defs.toString()}${surface}${body}</svg>`;
-  return { ok: true, svg, width, height, labels, markers };
-}
-
-function safePrefix(given: string | undefined, fallback: string): string {
-  if (given && /^[A-Za-z][A-Za-z0-9_-]{0,23}$/.test(given)) return `${given}-`;
-  return `f${fallback}-`;
-}
-
-/** Draws a figure spec (JSON text or a parsed value) as an SVG string, or says what is wrong with the spec. */
-export function renderFigure(input: unknown, options: RenderOptions = {}): RenderResult {
-  const parsed = parseFigure(input);
-  if (!parsed.ok) return parsed;
-  const wanted = Number.isFinite(options.width) ? Math.round(options.width!) : DEFAULT_WIDTH;
-  const width = clamp(wanted, MIN_WIDTH, MAX_WIDTH);
-  const compact = width < COMPACT_BELOW;
-  const themeName = options.theme === "dark" ? "dark" : "light";
-  const source = typeof input === "string" ? input : JSON.stringify(input);
-  const context: Context = {
-    theme: THEMES[themeName],
-    defs: new Defs(safePrefix(options.idPrefix, hashOf(source))),
-    compact,
-    style: compact ? COMPACT_STYLE : WIDE_STYLE,
-  };
-  return drawFigure(parsed.figure, width, context, options.background !== false);
+  const opening = openFigure(theme, { id, width, height, dots: false, cards: false, label: figure.title || "figure" });
+  const svg = `${opening}${context.defs.toString()}${body}</svg>`;
+  return { svg, width, height, labels, markers };
 }

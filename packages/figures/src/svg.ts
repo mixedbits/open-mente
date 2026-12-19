@@ -19,9 +19,27 @@ export function n(value: number): string {
   return String(rounded);
 }
 
+/**
+ * A coordinate of a dense outline (an illustration's shapes): one decimal, which is below what the eye can see at
+ * the sizes drawn and keeps a figure of many curves small.
+ */
+export function n1(value: number): string {
+  if (!Number.isFinite(value)) return "0";
+  const rounded = Math.round(value * 10) / 10;
+  if (Object.is(rounded, -0)) return "0";
+  return String(rounded);
+}
+
 export interface Pt {
   x: number;
   y: number;
+}
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 /** A rounded rectangle as a path: lets one element carry corners of any radius, clamped to the box. */
@@ -82,4 +100,13 @@ export function hashId(text: string): string {
     h = Math.imul(h, 0x01000193);
   }
   return "f" + (h >>> 0).toString(36);
+}
+
+/**
+ * Whether `text` can be the prefix of every id inside one SVG: a plain name, so nothing a host passes on from
+ * elsewhere can break out of an attribute. Named definitions are `<id>-card`, `<id>-lift`…; numbered ones are
+ * `<id>-1`, `<id>-2`…
+ */
+export function isPlainId(text: string): boolean {
+  return /^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(text);
 }

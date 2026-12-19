@@ -1,5 +1,5 @@
-import { type Rendered, roleOf } from "./diagram.ts";
-import { arrowHead, cardFace, heading, icon, openFigure, openHead, textAt } from "./paint.ts";
+import { CAPTION_GAP, type Rendered, roleOf } from "./diagram.ts";
+import { arrowHead, caption, cardFace, heading, icon, openFigure, openHead, textAt } from "./paint.ts";
 import type { SequenceSpec, SequenceStep } from "./spec.ts";
 import { n, roundedRect } from "./svg.ts";
 import { measure, widest, wrap } from "./text.ts";
@@ -113,7 +113,9 @@ export function renderSequence(spec: SequenceSpec, theme: Theme, id: string): Re
     cursor += stepHeight(step);
   }
   const foot = cursor - 10;
-  const height = foot + CARD.height + SPACE.margin;
+  const under = caption(theme, spec.caption, SPACE.margin, foot + CARD.height + CAPTION_GAP, width - 2 * SPACE.margin);
+  let height = foot + CARD.height + SPACE.margin;
+  if (under.height > 0) height += CAPTION_GAP + under.height;
 
   // Who is active when: a call opens a bar on its target, the target's reply closes it.
   const open: { from: number; depth: number }[][] = lanes.map(() => []);
@@ -142,6 +144,7 @@ export function renderSequence(spec: SequenceSpec, theme: Theme, id: string): Re
   const parts: string[] = [];
   parts.push(openFigure(theme, { id, width, height, dots: false, label: spec.title || "sequence diagram" }));
   parts.push(head.svg);
+  parts.push(under.svg);
   for (const lane of lanes) {
     parts.push(`<path d="M${n(lane.x)} ${n(top + CARD.height)}V${n(foot)}" stroke="${theme.cardBorder}" stroke-width="1.25"/>`);
   }

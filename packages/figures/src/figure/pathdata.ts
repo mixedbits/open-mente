@@ -2,8 +2,8 @@
  * Reads the small subset of SVG path data a part's outline may be given in (M L H V C Q Z, absolute or relative)
  * into the engine's own segments. The text is never passed on: the renderer writes its own path from the numbers.
  */
-import type { Pt } from "./geometry.ts";
-import { LIMITS } from "./types.ts";
+import type { Pt } from "../svg.ts";
+import { LIMITS } from "../limits.ts";
 import type { PathSegment, Subpath } from "./types.ts";
 
 export type PathResult = { ok: true; subpaths: Subpath[] } | { ok: false; error: string };

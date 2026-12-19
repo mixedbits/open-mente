@@ -1,7 +1,8 @@
 /**
- * The closed lists a spec chooses its looks from: what a part is made of, how it is shaded, what texture lies on
- * it, and the colours a flow arrow may take. A spec names one of these; it never carries a colour of its own, so
- * every figure shares one palette in light and in dark.
+ * The closed lists a part chooses its looks from: what it is made of, how it is shaded, what texture lies on it. A
+ * spec names one of these; it never carries a colour of its own. Materials are the one palette that is not the
+ * theme's: they are the colours of rock, water and tissue, each in the tones a body needs to look lit. Everything
+ * else an illustration draws (text, leaders, arrows, the surface) comes from the theme, like any other figure.
  */
 
 /** A colour as hue (degrees), saturation and lightness (percent). */
@@ -73,37 +74,7 @@ export const MATERIALS = {
 export type MaterialName = keyof typeof MATERIALS;
 export const MATERIAL_NAMES = Object.keys(MATERIALS) as MaterialName[];
 
-export const FLOW_COLOURS = {
-  red: [356, 72, 50],
-  blue: [218, 68, 52],
-  orange: [24, 90, 52],
-  yellow: [44, 92, 50],
-  green: [140, 52, 38],
-  teal: [184, 62, 36],
-  purple: [272, 48, 54],
-  grey: [215, 10, 46],
-  dark: [215, 16, 24],
-  white: [210, 20, 97],
-} as const satisfies Record<string, Hsl>;
-
-export type FlowColourName = keyof typeof FLOW_COLOURS;
-export const FLOW_COLOUR_NAMES = Object.keys(FLOW_COLOURS) as FlowColourName[];
-
 export type ThemeName = "light" | "dark";
-
-export type Theme = {
-  name: ThemeName;
-  surface: string;
-  text: string;
-  muted: string;
-  leader: string;
-  rule: string;
-};
-
-export const THEMES: Record<ThemeName, Theme> = {
-  light: { name: "light", surface: "#ffffff", text: "#262b33", muted: "#5d6673", leader: "#4b5360", rule: "#e3e6ea" },
-  dark: { name: "dark", surface: "#15181d", text: "#e8ebf0", muted: "#a2abb8", leader: "#c5ccd6", rule: "#2b3038" },
-};
 
 function clamp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, value));
@@ -171,11 +142,4 @@ export function tonesOf(colour: Hsl, theme: ThemeName): Tones {
 
 export function materialTones(name: MaterialName, theme: ThemeName): Tones {
   return tonesOf(MATERIALS[name].colour, theme);
-}
-
-export function flowTones(name: FlowColourName, theme: ThemeName): Tones {
-  const colour = FLOW_COLOURS[name];
-  if (theme === "light") return tonesOf(colour, "light");
-  // An arrow has to stand out on the dark surface, so it is lifted rather than dimmed.
-  return tonesOf([colour[0], colour[1] * 0.9, Math.min(92, colour[2] + 14)], "light");
 }

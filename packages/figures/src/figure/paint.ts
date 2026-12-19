@@ -2,18 +2,23 @@
  * The shared paint of a figure: the gradients that shade a material and the patterns that give it a texture. Each
  * is written into the SVG's `<defs>` once, the first time a part needs it, under an id the engine makes up.
  */
-import { fmt, seededRandom } from "./geometry.ts";
+import { seededRandom } from "./geometry.ts";
+import { n1 } from "../svg.ts";
 import type { ShadeName, TextureName, Tones } from "./materials.ts";
 
-/** The `<defs>` of one figure. Asking twice for the same key gives the same id and writes nothing new. */
+/**
+ * The `<defs>` an illustration adds to its figure. Asking twice for the same key gives the same id and writes nothing
+ * new. Ids are the figure's id and a number in base 36 (`f1x2-1`, `f1x2-2`…); the count stays far below the four
+ * characters a named definition such as `-card` has, so the two never meet.
+ */
 export class Defs {
   private readonly prefix: string;
   private readonly idByKey = new Map<string, string>();
   private readonly markup: string[] = [];
   private count = 0;
 
-  constructor(prefix: string) {
-    this.prefix = prefix;
+  constructor(figureId: string) {
+    this.prefix = `${figureId}-`;
   }
 
   /** A fresh id, for something used once. */
@@ -43,7 +48,7 @@ export class Defs {
 }
 
 function stop(offset: number, colour: string): string {
-  return `<stop offset="${fmt(offset)}" stop-color="${colour}"/>`;
+  return `<stop offset="${n1(offset)}" stop-color="${colour}"/>`;
 }
 
 /**
@@ -82,7 +87,7 @@ function dots(size: number, count: number, minRadius: number, maxRadius: number,
     const dark = k % 3 !== 0;
     const colour = dark ? tones.deep : tones.lighter;
     const opacity = dark ? 0.4 : 0.55;
-    content += `<circle cx="${fmt(x)}" cy="${fmt(y)}" r="${fmt(radius)}" fill="${colour}" opacity="${opacity}"/>`;
+    content += `<circle cx="${n1(x)}" cy="${n1(y)}" r="${n1(radius)}" fill="${colour}" opacity="${opacity}"/>`;
   }
   return content;
 }
@@ -99,7 +104,7 @@ function speckles(size: number, count: number, tones: Tones, seed: number): stri
     const dark = k % 2 === 0;
     const colour = dark ? tones.deep : tones.lighter;
     const opacity = dark ? 0.3 : 0.45;
-    content += `<ellipse cx="${fmt(x)}" cy="${fmt(y)}" rx="${fmt(rx)}" ry="${fmt(ry)}" transform="rotate(${turn} ${fmt(x)} ${fmt(y)})" fill="${colour}" opacity="${opacity}"/>`;
+    content += `<ellipse cx="${n1(x)}" cy="${n1(y)}" rx="${n1(rx)}" ry="${n1(ry)}" transform="rotate(${turn} ${n1(x)} ${n1(y)})" fill="${colour}" opacity="${opacity}"/>`;
   }
   return content;
 }
@@ -111,7 +116,7 @@ function bubbles(size: number, count: number, tones: Tones, seed: number): strin
     const x = 5 + random() * (size - 10);
     const y = 5 + random() * (size - 10);
     const radius = 1.2 + random() * 2.4;
-    content += `<circle cx="${fmt(x)}" cy="${fmt(y)}" r="${fmt(radius)}" fill="${tones.hot}" opacity="0.35"/>`;
+    content += `<circle cx="${n1(x)}" cy="${n1(y)}" r="${n1(radius)}" fill="${tones.hot}" opacity="0.35"/>`;
   }
   return content;
 }

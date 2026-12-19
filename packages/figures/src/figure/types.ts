@@ -1,10 +1,11 @@
 /**
- * The typed model a figure spec is validated into. Nothing here is a string the model wrote except the text of
+ * The typed model an illustration's spec (`"type": "figure"`) is read into. Nothing here is a string the model wrote except the text of
  * titles, labels and notes, which is escaped where it is drawn; every other field is a number, a flag, or a name from
  * a closed list.
  */
-import type { Pt } from "./geometry.ts";
-import type { FlowColourName, MaterialName, ShadeName, TextureName } from "./materials.ts";
+import type { Pt } from "../svg.ts";
+import type { FlowName } from "../theme.ts";
+import type { MaterialName, ShadeName, TextureName } from "./materials.ts";
 
 /** One piece of an outline given as path data: a straight line to `p`, or a curve when it has control points. */
 export type PathSegment = { c1?: Pt; c2?: Pt; p: Pt };
@@ -50,8 +51,8 @@ export type Part = {
 
 export type Flow = {
   points: Pt[];
-  from: FlowColourName;
-  to: FlowColourName;
+  from: FlowName;
+  to: FlowName;
   width: number;
   label?: string;
   note?: string;
@@ -69,8 +70,10 @@ export type Scene = {
 export type LabelSides = "both" | "left" | "right";
 
 export type Figure = {
-  title?: string;
-  caption?: string;
+  type: "figure";
+  title: string;
+  subtitle: string;
+  caption: string;
   labels: LabelSides;
   /** Panels across, when the spec says. */
   columns?: number;
@@ -78,24 +81,3 @@ export type Figure = {
   panelled: boolean;
   scenes: Scene[];
 };
-
-export const LIMITS = {
-  specChars: 20_000,
-  parts: 80,
-  flows: 16,
-  panels: 6,
-  points: 64,
-  pathChars: 1_500,
-  pathSegments: 120,
-  repeatCount: 60,
-  repeatTotal: 300,
-  treeDepth: 5,
-  clipDepth: 4,
-  label: 60,
-  note: 140,
-  title: 120,
-  caption: 320,
-  coordMin: -50,
-  coordMax: 150,
-  errors: 20,
-} as const;

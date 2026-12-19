@@ -1,4 +1,4 @@
-{"title":"The human eye","caption":"Horizontal section. The cornea and lens bend light so that it comes to a focus on the retina.",
+{"type":"figure","title":"The human eye","caption":"Horizontal section. The cornea and lens bend light so that it comes to a focus on the retina.",
 "parts":[
 {"tube":[[78,37],[98,43]],"width":7,"material":"fat","label":"Optic nerve","note":"carries signals to the brain"},
 {"ellipse":[27,35,9,14],"material":"glass","label":"Cornea","note":"clear front window"},

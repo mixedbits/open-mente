@@ -1,4 +1,4 @@
-{"title":"The four-stroke engine cycle","caption":"One power stroke in every four: the crankshaft turns twice for each complete cycle.","labels":"right",
+{"type":"figure","title":"The four-stroke engine cycle","caption":"One power stroke in every four: the crankshaft turns twice for each complete cycle.","labels":"right",
 "parts":[
 {"rect":[22,10,6,62],"material":"steel","cut":true,"texture":"hatch","label":"Cylinder"},
 {"rect":[72,10,6,62],"material":"steel","cut":true,"texture":"hatch"},

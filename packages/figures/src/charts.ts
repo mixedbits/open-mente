@@ -1,6 +1,7 @@
-import type { Rendered } from "./diagram.ts";
+import { CAPTION_GAP, type Rendered } from "./diagram.ts";
 import { compile, type Fn } from "./expr.ts";
-import { heading, openFigure, textAt } from "./paint.ts";
+import { caption, heading, openFigure, textAt } from "./paint.ts";
+import { quoted, type Report } from "./report.ts";
 import { formatNumber, formatPlain, niceTicks, type Ticks } from "./scale.ts";
 import type { ChartSeries, ChartSpec } from "./spec.ts";
 import { n } from "./svg.ts";
@@ -83,7 +84,7 @@ function paintLegend(theme: Theme, items: LegendItem[], x: number, y: number, wi
 function openShell(spec: ChartSpec, theme: Theme, id: string, options: ShellOptions): Shell {
   const parts: string[] = [];
   const inner = options.width - 2 * SPACE.margin;
-  const head = heading(theme, spec.title, spec.subtitle, SPACE.margin, SPACE.margin);
+  const head = heading(theme, spec.title, spec.subtitle, SPACE.margin, SPACE.margin, inner);
   const body: string[] = [head.svg];
   let y = SPACE.margin + head.height;
   y += paintLegend(theme, options.legend, SPACE.margin, y - 4, inner, body);
@@ -105,9 +106,12 @@ function openShell(spec: ChartSpec, theme: Theme, id: string, options: ShellOpti
     bottom += 22;
   }
   if (spec.source !== "") {
-    body.push(textAt(SPACE.margin, bottom + 14, spec.source, { size: TYPE.caption, fill: theme.textFaint }));
+    body.push(textAt(SPACE.margin, bottom + 14, truncate(spec.source, inner, TYPE.caption), { size: TYPE.caption, fill: theme.textFaint }));
     bottom += 22;
   }
+  const foot = caption(theme, spec.caption, SPACE.margin, bottom + CAPTION_GAP - 4, inner);
+  body.push(foot.svg);
+  if (foot.height > 0) bottom += CAPTION_GAP + foot.height - 4;
   const height = bottom + SPACE.margin - 4;
   parts.push(openFigure(theme, { id, width: options.width, height, dots: false, label: spec.title || `${spec.type} chart` }));
   parts.push(body.join(""));
@@ -171,16 +175,25 @@ function paintXAxis(theme: Theme, shell: Shell, scale: Scale, grid: boolean): vo
 }
 
 /** Category names under their bands; when they would run into each other, only every few are written. */
-function paintBandLabels(theme: Theme, shell: Shell, names: string[], centre: (index: number) => number, band: number): void {
+function paintBandLabels(theme: Theme, shell: Shell, names: string[], centre: (index: number) => number, band: number, report: Report): void {
   let widestName = 0;
   const shown = names.map((name) => truncate(name, 110, TYPE.axis));
   for (const name of shown) widestName = Math.max(widestName, measure(name, TYPE.axis));
   const every = Math.max(1, Math.ceil((widestName + 10) / Math.max(1, band)));
+  if (every > 1 && names.length > 1) {
+    report.note("x", `the names would run into each other, so only every ${ordinal(every)} is written; use shorter names or fewer of them`);
+  }
   for (let k = 0; k < shown.length; k += every) {
     shell.parts.push(
       textAt(centre(k), shell.plot.y + shell.plot.h + 14, shown[k] ?? "", { size: TYPE.axis, fill: theme.textMuted, anchor: "middle" }),
     );
   }
+}
+
+function ordinal(count: number): string {
+  if (count === 2) return "second";
+  if (count === 3) return "third";
+  return `${count}th`;
 }
 
 function extentOf(values: Iterable<number>): [number, number] {
@@ -209,7 +222,7 @@ function barPath(x: number, from: number, to: number, w: number, roundEnd: boole
   );
 }
 
-function renderBar(spec: ChartSpec, theme: Theme, id: string, width: number): Rendered {
+function renderBar(spec: ChartSpec, theme: Theme, id: string, width: number, report: Report): Rendered {
   const series = spec.series;
   const count = Math.max(spec.categories.length, ...series.map((entry) => entry.values.length));
   const categories: string[] = [];
@@ -295,7 +308,7 @@ function renderBar(spec: ChartSpec, theme: Theme, id: string, width: number): Re
     }
   }
   parts.push(valueLabels.join(""));
-  paintBandLabels(theme, shell, categories, (k) => plot.x + band * (k + 0.5), band);
+  paintBandLabels(theme, shell, categories, (k) => plot.x + band * (k + 0.5), band, report);
   return closeShell(shell);
 }
 
@@ -347,7 +360,7 @@ function paintEndLabels(theme: Theme, shell: Shell, traces: Trace[]): void {
   }
 }
 
-function renderLine(spec: ChartSpec, theme: Theme, id: string, width: number): Rendered {
+function renderLine(spec: ChartSpec, theme: Theme, id: string, width: number, report: Report): Rendered {
   const area = spec.type === "area";
   const stacked = area && spec.stacked;
   const names = namesOf(spec.series);
@@ -431,7 +444,7 @@ function renderLine(spec: ChartSpec, theme: Theme, id: string, width: number): R
     xAt = (k) => (count > 1 ? plot.x + inset + step * k : plot.x + plot.w / 2);
     const categories: string[] = [];
     for (let k = 0; k < count; k++) categories.push(spec.categories[k] ?? String(k + 1));
-    paintBandLabels(theme, shell, categories, xAt, step);
+    paintBandLabels(theme, shell, categories, xAt, step, report);
   }
 
   const traces: Trace[] = [];
@@ -558,8 +571,12 @@ function foldSlices(spec: ChartSpec, max: number): { label: string; value: numbe
   return kept;
 }
 
-function renderPie(spec: ChartSpec, theme: Theme, id: string, width: number): Rendered {
-  const slices = foldSlices(spec, theme.series.length + 1);
+function renderPie(spec: ChartSpec, theme: Theme, id: string, width: number, report: Report): Rendered {
+  const most = theme.series.length + 1;
+  const slices = foldSlices(spec, most);
+  if (spec.slices.length > most) {
+    report.note("slices", `more than ${most}: the last ${spec.slices.length - most + 1} are shown together as "Other"; put the largest first`);
+  }
   let total = 0;
   for (const slice of slices) total += slice.value;
   const radius = 104;
@@ -690,13 +707,13 @@ function autoRange(sampled: Sampled[]): [number, number] {
   return [low - span * 0.1, high + span * 0.1];
 }
 
-function renderPlot(spec: ChartSpec, theme: Theme, id: string, width: number, warnings: string[]): Rendered {
+function renderPlot(spec: ChartSpec, theme: Theme, id: string, width: number, report: Report): Rendered {
   const [xLow, xHigh] = spec.domain;
   const sampled: Sampled[] = [];
   for (const entry of spec.functions) {
     const compiled = compile(entry.expr);
     if (compiled.fn === undefined) {
-      warnings.push(`The function "${entry.expr}" was left out: ${compiled.error}.`);
+      report.warn(`function "${quoted(entry.expr)}"`, `left out: ${compiled.error}`);
       continue;
     }
     const fn: Fn = compiled.fn;
@@ -749,15 +766,15 @@ function renderPlot(spec: ChartSpec, theme: Theme, id: string, width: number, wa
   return closeShell(shell);
 }
 
-export function renderChart(spec: ChartSpec, theme: Theme, id: string, maxWidth: number, warnings: string[]): Rendered {
+export function renderChart(spec: ChartSpec, theme: Theme, id: string, maxWidth: number, report: Report): Rendered {
   const width = Math.max(320, Math.min(WIDTH, maxWidth));
   if (spec.series.length > theme.series.length) {
-    warnings.push(`Only the first ${theme.series.length} series have colours of their own.`);
+    report.warn("series", `only the first ${theme.series.length} have colours of their own`);
   }
-  if (spec.type === "bar") return renderBar(spec, theme, id, width);
-  if (spec.type === "line" || spec.type === "area") return renderLine(spec, theme, id, width);
+  if (spec.type === "bar") return renderBar(spec, theme, id, width, report);
+  if (spec.type === "line" || spec.type === "area") return renderLine(spec, theme, id, width, report);
   if (spec.type === "scatter") return renderScatter(spec, theme, id, width);
-  if (spec.type === "pie" || spec.type === "donut") return renderPie(spec, theme, id, width);
+  if (spec.type === "pie" || spec.type === "donut") return renderPie(spec, theme, id, width, report);
   if (spec.type === "histogram") return renderHistogram(spec, theme, id, width);
-  return renderPlot(spec, theme, id, width, warnings);
+  return renderPlot(spec, theme, id, width, report);
 }
