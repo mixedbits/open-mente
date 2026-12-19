@@ -289,12 +289,20 @@ const PAGE_TOKENS: Record<string, number> = { google: 560, "openrouter/google": 
  * past roadmaps were planned from documents' text too, so their average stands for a call with the text in it; a call
  * with the PDF is counted as the prompt without a document, and the pages.
  */
-export function estimatePlanFrom(ctx: EstimateContext, document: { pdfPages: number; provider: string } | { textChars: number }): Promise<Estimate> {
+export function estimatePlanFrom(ctx: EstimateContext, document: { pdfPages: number; provider: string } | { textChars: number }, before?: SmallCall): Promise<Estimate> {
   const input =
     "pdfPages" in document
       ? { wholeInput: DEFAULT_PROFILES.plan.input + document.pdfPages * (PAGE_TOKENS[document.provider] ?? PDF_PAGE_TOKENS) }
       : { extraUntilCalibrated: Math.ceil(document.textChars / 4) };
-  return estimateParts(ctx, [{ purpose: "plan", calls: PLAN_CALLS, ...input }]);
+  // A small call first on the planner's model (sorting the goal into fields, PO4): counted at the high end with the roadmap's.
+  const small = before ? { mayAddInput: before.input, mayAddOutput: before.output } : {};
+  return estimateParts(ctx, [{ purpose: "plan", calls: PLAN_CALLS, ...input, ...small }]);
+}
+
+/** A small call made before a build on the same model, by its tokens (PO4). */
+export interface SmallCall {
+  input: number;
+  output: number;
 }
 
 /** Building (or rebuilding) a roadmap once. `materialChars`: text the planner is given to plan from (a research space's material). */

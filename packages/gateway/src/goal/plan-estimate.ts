@@ -2,15 +2,19 @@ import { planningChars } from "../space/space.ts";
 import type { Goal, Store } from "../state/store.ts";
 import { estimatePlan, estimatePlanFrom, type Estimate, type EstimateContext } from "../usage/estimate.ts";
 import { planningTextChars } from "./document.ts";
+import { FIELD_SORT_TOKENS } from "../planner/goal-fields.ts";
+import { needsFieldSort } from "../planner/run-build.ts";
 import { choiceFor, goalPdf, isScan, pdfReader, pdfToSend, type GoalPdf, type PlanFrom } from "./pdf.ts";
 
 /** What building this goal's roadmap costs as things are set: the PDF's pages where the PDF is sent, else the text it is planned from. */
 export async function estimateGoalPlan(store: Store, ctx: EstimateContext, goal: Goal): Promise<Estimate> {
   // Planning a research space (again, or deeper) reads its material.
   if (goal.space) return estimatePlan(ctx, planningChars(store, goal));
+  // A goal whose words don't tell its fields is sorted into them first, by one small call (PO4).
+  const sort = needsFieldSort(store, goal) ? FIELD_SORT_TOKENS : undefined;
   const sending = await pdfToSend(store, ctx, goal);
-  if (sending) return estimatePlanFrom(ctx, { pdfPages: sending.pdf.pages, provider: sending.reader.id });
-  return estimatePlanFrom(ctx, { textChars: planningTextChars(store, goal.id) });
+  if (sending) return estimatePlanFrom(ctx, { pdfPages: sending.pdf.pages, provider: sending.reader.id }, sort);
+  return estimatePlanFrom(ctx, { textChars: planningTextChars(store, goal.id) }, sort);
 }
 
 /** The two ways to plan from a PDF, each with what it costs, and who the file would go to. */

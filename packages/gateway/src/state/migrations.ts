@@ -1351,4 +1351,13 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE snapshots ADD COLUMN left_out TEXT;
   `,
+  // 79 — the fields a model sorted a goal into, when code couldn't tell from its words (PO4): kept with a hash of the
+  // words it was asked about, so a goal whose words changed is asked again. Its fields are a JSON array of field names.
+  `
+  CREATE TABLE goal_fields (
+    goal_id  TEXT PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
+    subject  TEXT NOT NULL,
+    fields   TEXT NOT NULL
+  );
+  `,
 ];
