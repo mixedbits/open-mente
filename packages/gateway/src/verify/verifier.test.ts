@@ -241,6 +241,32 @@ describe("verifier (Python + SymPy under wasmtime)", { timeout: 180_000 }, () =>
     for (const resp of ["x = 2, x = x + 1", "x = 2, x > 3", "x = 2, x =", "x = 2 or", ", x = 2", "x = 2,, x = 3", "x == 2, x == 3"]) {
       expect((await g(resp, "2, 3")).correct, resp).toBe(false);
     }
+    // A letter of the problem after a number is the problem's letter, not a unit: read as a solution's value.
+    expect(await g("x = 2m, x = 3m", "2m, 3m", ["x", "m"])).toMatchObject({ correct: true });
+    expect(await g("x = 2m, x = 3m", "x = 2m or x = 3m", ["x", "m"])).toMatchObject({ correct: true });
+    expect(await g("x = 2m, x = 4m", "2m, 3m", ["x", "m"])).toMatchObject({ correct: false });
+    expect(await check("solve((x - 2*m)*(x - 3*m), x)", "x = 2m, x = 3m", ["x", "m"])).toMatchObject({ ok: true });
+    expect(await g("x = 2 m, x = 3 m", "2, 3")).toMatchObject({ correct: false, unreadable: true });
+    // Brackets nested past any real answer are refused before the parser sees them (it would stop the job), alone or in a list.
+    const nested = (open: string, close: string, depth: number, inside = "2") => `${open.repeat(depth)}${inside}${close.repeat(depth)}`;
+    for (const depth of [61, 150, 200]) {
+      for (const [open, close] of [["(", ")"], ["[", "]"], ["sin(", ")"], ["sqrt(", ")"], ["((", "))"]]) {
+        const deep = nested(open!, close!, open === "((" ? depth / 2 + 1 : depth);
+        for (const text of [deep, `x = ${deep}, x = 3`, `x = 3 or x = ${deep}`, `x ∈ {${deep}, 3}`, `2 + ${deep}`]) {
+          const t0 = Date.now();
+          expect(await g(text, "2, 3"), `${open} x${depth}: ${text.slice(0, 20)}`).toMatchObject({ correct: false, unreadable: true });
+          expect((await check("solve(x**2 - 5*x + 6, x)", text)).reason, `${open} x${depth}`).toMatch(/doesn't parse/);
+          expect(Date.now() - t0).toBeLessThan(2000);
+        }
+      }
+    }
+    for (const form of ["expanded", "factored", "simplified"]) expect(await v.call<Grade>("om_grade", ["expression", nested("(", ")", 150, "x + 1"), "x + 1", ["x"], 1e-9, 1e-9, null, form]), form).toMatchObject({ unreadable: true });
+    // Nesting a real answer has is read as before.
+    expect(await g(nested("(", ")", 10), "2")).toMatchObject({ correct: true });
+    expect(await g(nested("(", ")", 60), "2")).toMatchObject({ correct: true });
+    expect(await g(`x = ${nested("(", ")", 10)}, x = ${nested("sqrt(", ")", 3, "6561")}`, "2, 3")).toMatchObject({ correct: true });
+    expect(await g("sqrt(1 + sqrt(1 + sqrt(1 + (2x + 1)^2)))", "sqrt(1 + sqrt(1 + sqrt(1 + (2x + 1)^2)))")).toMatchObject({ correct: true });
+    expect(await g("[[1, (2 + (3))], [((4)), 5]]", "[[1, 5], [4, 5]]")).toMatchObject({ correct: true });
     // Hostile answers stay data: each part goes through the math-only parser, and long or nested ones are refused at once.
     const hostile = [
       "x = __import__('os').system('true'), x = 3",
@@ -456,8 +482,37 @@ describe("verifier (Python + SymPy under wasmtime)", { timeout: 180_000 }, () =>
       expect(await g(longSum, longSum, "expanded")).toMatchObject({ correct: true });
       expect((await g(longSum, longSum, "factored")).correct).toBe(false);
       expect(await g(longSum, longSum, "simplified")).toMatchObject({ correct: true });
-      const deep = `${"(".repeat(100)}x + 1${")".repeat(100)}`;
+      const deep = `${"(".repeat(60)}x + 1${")".repeat(60)}`;
       for (const form of ["expanded", "factored", "simplified"]) expect((await g(deep, "x + 1", form)).correct, form).toBe(true);
+    });
+
+    it("holds the parser's own functions and a problem's letters to the same rules, and bounds work with several letters", async () => {
+      // sum, pow, max, min and round are the parser's own: they would do the work too. abs is plain math, as Abs is.
+      await unread("simplified", "5x", ["sum((2x, 3x))", "sum([2x, 3x])", "max(5x, 5x)", "min(5x, 5x)", "round(5)x"], /write it out yourself, without (sum|max|min|round)\(\)/);
+      await unread("expanded", "x^2 + 2x + 1", ["pow(x + 1, 2)"], /without pow\(\)/);
+      await unread("factored", "(x - 2)(x - 3)", ["sum((x^2, -5x, 6))"], /without sum\(\)/);
+      expect(await g("abs(x) + 1", "Abs(x) + 1", "simplified")).toMatchObject({ correct: true });
+      expect(await g("x*abs(x) + abs(x)", "x*Abs(x) + Abs(x)", "expanded")).toMatchObject({ correct: true });
+      // Several letters: a high power is refused before SymPy factors it, at once.
+      const timed = async (what: string, run: () => Promise<Grade | Check>) => {
+        const t0 = Date.now();
+        const result = await run();
+        expect(Date.now() - t0, what).toBeLessThan(300);
+        return result;
+      };
+      await g("x", "x", "factored", ["x", "y", "z"]);
+      for (const form of ["factored", "common_factor"]) {
+        for (const big of ["x^60 - y^60", "x^30 - y^30", "(x+y+z+1)^60 + 1", "(x+y+z+1)^20 + 1", "x^40 y - x y^40"]) {
+          expect(await timed(`${big} (${form})`, () => g(big, big, form, ["x", "y", "z"])), `${big} (${form})`).toMatchObject({ correct: false, unreadable: true });
+          expect(((await timed(`${big} (${form})`, () => check(big.replaceAll("^", "**").replace("y -", "*y -").replace("x y", "x*y"), big, form, ["x", "y", "z"]))) as Check).reason, big).toMatch(/can't be held to the form/);
+        }
+      }
+      // Ordinary factoring in two letters is still judged.
+      await right("factored", "(x - y)(x + y)(x^2 + y^2)", ["(x - y)(x + y)(x^2 + y^2)"], ["x", "y"]);
+      await notInForm("factored", "(x - y)(x + y)(x^2 + y^2)", ["x^4 - y^4", "(x^2 - y^2)(x^2 + y^2)"], /isn't factored/, ["x", "y"]);
+      await right("factored", "(x - y)(x^2 + x y + y^2)", ["(x - y)(x^2 + x*y + y^2)"], ["x", "y"]);
+      await notInForm("factored", "(x - y)(x^2 + x y + y^2)", ["x^3 - y^3"], /isn't factored/, ["x", "y"]);
+      await right("common_factor", "x y(x^5 - y^5)", ["x*y*(x^5 - y^5)"], ["x", "y"]);
     });
 
     it("reads the answer a second time, unevaluated, by the same math-only parser", async () => {

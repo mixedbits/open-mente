@@ -62,6 +62,12 @@ _LIST_STARTS_AFTER = frozenset({"(", "[", ",", "+", "-", "*", "/", "**", "^", "=
 # lambda (a wavelength, a rate) is a letter in math, a keyword in Python: read under SymPy's spelling.
 _LAMBDA_WORD = _re_t.compile(r"\blambda\b")
 
+# Brackets nested deeper than any answer written by hand: the parser works through them by recursion, and enough of
+# them (about 150) end the job instead of raising an error.
+_OPENING_BRACKETS = frozenset({"(", "[", "{"})
+_CLOSING_BRACKETS = frozenset({")", "]", "}"})
+_DEEPEST_NESTING = 60
+
 def _unsafe_name(name):
     """A name math text may not use: one with a leading or double underscore, or one from the list."""
     name = _unicodedata.normalize("NFKC", name)
@@ -75,7 +81,14 @@ def _require_plain_math(text):
     except (_tokenize.TokenError, SyntaxError) as err:
         raise ValueError("not a formula") from err
     previous = None
+    depth = 0
     for tok in tokens:
+        if tok.type == _tokenize.OP and tok.string in _OPENING_BRACKETS:
+            depth += 1
+            if depth > _DEEPEST_NESTING:
+                raise ValueError("brackets nested too deeply")
+        elif tok.type == _tokenize.OP and tok.string in _CLOSING_BRACKETS:
+            depth -= 1
         if tok.type not in _SAFE_TOKEN_TYPES:
             raise ValueError("not a formula")
         if tok.type == _tokenize.OP and tok.string in _UNSAFE_OPERATORS:
@@ -366,11 +379,12 @@ def _names_itself(letter, value):
     """Is the unknown in its own value ("x = x + 1")? Then it is no solution."""
     return _re_s.search(rf"(?<![A-Za-z]){letter}(?![A-Za-z])", value) is not None
 
-def _has_unit(value):
-    """Does a value end in a unit from the list ("20 cm")? Answers with units are read by their own rules."""
-    return _split_unit(value, set())[1] is not None
+def _has_unit(value, variables):
+    """Does a value end in a unit from the list ("20 cm")? Answers with units are read by their own rules. A letter
+    of the problem's is no unit ("2m" where m is a variable)."""
+    return _split_unit(value, set(variables or []))[1] is not None
 
-def _solutions_listed(text):
+def _solutions_listed(text, variables=None):
     """The values of an answer that gives one unknown's solutions one by one, as the list alone: "x = 2, x = 3",
     "x = 2 or x = 3" -> "2, 3"; "x ∈ {2, 3}" -> "{2, 3}". None for any other answer: another name or number on the
     left, the unknown in a value, a value with a unit."""
@@ -394,7 +408,7 @@ def _solutions_listed(text):
     if len(names) != 1:
         return None
     letter, _ = names.pop()
-    if any(_names_itself(letter, value) or _has_unit(value) for value in values):
+    if any(_names_itself(letter, value) or _has_unit(value, variables) for value in values):
         return None
     return ", ".join(values)
 
@@ -449,7 +463,7 @@ _FORM_HINTS = {
 # Functions an answer held to a form may be written with; any other SymPy function (expand, factor, simplify,
 # cancel, together, apart, collect, Mul, Pow, ...) could do the work the answer is meant to show.
 _PLAIN_FUNCTIONS = frozenset({
-    "sqrt", "cbrt", "root", "exp", "ln", "log", "Abs", "factorial", "binomial",
+    "sqrt", "cbrt", "root", "exp", "ln", "log", "Abs", "abs", "factorial", "binomial",
     "sin", "cos", "tan", "sec", "csc", "cot", "asin", "acos", "atan", "arcsin", "arccos", "arctan",
     "sinh", "cosh", "tanh", "asinh", "acosh", "atanh",
 })
@@ -457,7 +471,10 @@ _NAME_IN_TEXT = _re_s.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # The classes SymPy's unevaluated reading builds with; a variable of the same name is read under another.
 _OPERATOR_NAMES = ("Add", "Mul", "Pow")
 _MOST_NODES = 400
+# The highest power SymPy is asked to factor or take a common factor from: with one letter, and with several (where
+# the work grows much faster: x^60 - y^60, (x + y + z + 1)^60 + 1).
 _HIGHEST_POWER = 60
+_HIGHEST_POWER_SEVERAL_LETTERS = 8
 
 def _known_form(form):
     """The form asked for when it is one from the list, else None: a form is a word looked up, never read as math."""
@@ -472,7 +489,8 @@ def _require_written_out(text, variables):
     for name in _NAME_IN_TEXT.findall(text):
         if name in (variables or []) or name in _PLAIN_FUNCTIONS:
             continue
-        if callable(_NS.get(name)):
+        # SymPy's functions, and the few the parser lends from Python (sum, pow, max, min, round).
+        if callable(_NS.get(name)) or callable(_PARSE_GLOBALS.get(name)):
             raise _NotWrittenOut(f"write it out yourself, without {name}()")
 
 def _written(text, variables):
@@ -498,12 +516,15 @@ def _nodes(written):
 
 def _require_checkable(expr):
     """Refuse what is too large for SymPy to work on in a check's time: very many parts, or a very high power."""
+    highest = _HIGHEST_POWER
+    if len(expr.free_symbols) > 1:
+        highest = _HIGHEST_POWER_SEVERAL_LETTERS
     count = 0
     for node in _nodes(expr):
         count += 1
         if count > _MOST_NODES:
             raise _TooLongToTell("it is too long")
-        if node.is_Pow and node.exp.is_number and abs(node.exp) > _HIGHEST_POWER:
+        if node.is_Pow and node.exp.is_number and abs(node.exp) > highest:
             raise _TooLongToTell("its powers are too high")
 
 def _whole_power(power):
@@ -777,7 +798,7 @@ def _in_form(form, text, value, want_text, variables):
 def _stated_answer(stated, computed, variables):
     """A stated answer as (value, unit, the text it was read from). "x = 5" is the answer 5, and "x = 2, x = 3" the
     answers 2 and 3, as when grading; not when the check itself computes an equation."""
-    listed = None if "=" in sp.sstr(computed) else _solutions_listed(stated)
+    listed = None if "=" in sp.sstr(computed) else _solutions_listed(stated, variables)
     if listed is not None:
         return _as_solutions(_parse(listed, _symbols(variables))), None, listed
     answer = _answer_side(stated, sp.sstr(computed))
@@ -906,12 +927,12 @@ def om_grade(kind, response, expected, variables, rel, abs_, check=None, form=No
     (expanded, factored, common_factor, simplified), an equal answer must also be in it."""
     form = _known_form(form)
     # The expected answer is read as a stated one was when it was proved: "x = 2, x = 3" is its values, "x = 5" is 5.
-    expected_listed = _solutions_listed(expected)
+    expected_listed = _solutions_listed(expected, variables)
     if expected_listed is not None:
         expected = expected_listed
     else:
         expected = _answer_side(expected, "")
-    listed = None if "=" in str(expected) else _solutions_listed(response)
+    listed = None if "=" in str(expected) else _solutions_listed(response, variables)
     if listed is not None:
         response = listed
     else:

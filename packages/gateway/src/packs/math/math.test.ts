@@ -104,7 +104,7 @@ describe("the form a problem asks its answer in (MU2)", { timeout: 180_000 }, ()
     for (const form of ["expanded", "factored", "common_factor", "simplified"]) expect(expression({ ...expand, form }).form, form).toBe(form);
     expect(MATH_SYSTEM).toMatch(/"form" is for an expression problem whose point is the form of its answer/);
     // The writer is told each form by the wording that asks for it, and not to use "factored" for a common factor.
-    for (const said of ['"expanded" for "Expand', '"factored" for "Factor ... completely"', '"common_factor" for "Factor out the greatest common factor', '"simplified" for "Simplify', 'never "factored" for such a problem']) expect(MATH_SYSTEM).toContain(said);
+    for (const said of ['"expanded" for "Expand', '"factored" for "Factor ... completely"', '"common_factor" for "Factor out the greatest common factor', '"simplified" for "Simplify', 'never "factored" for such a problem', "no sum divided by anything", "no base written twice in a product", 'fractions not left added up when "answer" is one fraction']) expect(MATH_SYSTEM).toContain(said);
   });
 
   it("refuses an item whose own answer isn't in the form it asks for", async () => {
