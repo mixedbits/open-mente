@@ -333,7 +333,7 @@ describe("the instructions a model is given", () => {
     expect(FIGURES_HELP).toBe(readme);
     expect([...FIGURES_HELP].length).toBeLessThan(7000);
     expect([...FIGURES_BRIEF].length).toBeLessThan(1050);
-    for (const type of ["architecture", "state", "flow", "sequence", "bar", "line", "area", "scatter", "pie", "donut", "histogram", "plot", "figure", "solid"]) {
+    for (const type of ["architecture", "state", "flow", "sequence", "bar", "line", "area", "scatter", "pie", "donut", "histogram", "plot", "illustration", "solid"]) {
       expect(FIGURES_HELP, type).toContain(`\`${type}\``);
       expect(FIGURES_BRIEF, type).toContain(`\`${type}\``);
     }
@@ -356,11 +356,14 @@ describe("the instructions a model is given", () => {
       if (!match) throw new Error(`no list "${heading}"`);
       return match[1]!.split(",").map((word) => word.trim());
     };
-    const materials = listed("Materials: ");
-    expect(materials).toHaveLength(41);
-    for (const material of materials) expect(drawn({ type: "figure", parts: [disc({ material })] }).warnings, material).toEqual([]);
     const colours = listed("Colours: ");
-    expect(colours).toHaveLength(10);
+    expect(colours).toHaveLength(13);
+    // The materials are listed by name, and then every colour is one too.
+    const named = listed("Materials: ");
+    expect(named.pop()).toBe("and every colour");
+    const materials = [...named, ...colours];
+    expect(materials).toHaveLength(43);
+    for (const material of materials) expect(drawn({ type: "figure", parts: [disc({ material })] }).warnings, material).toEqual([]);
     for (const color of colours) expect(drawn({ type: "figure", parts: [disc()], flows: [{ path: [[0, 0], [30, 30]], color }] }).warnings, color).toEqual([]);
     const kinds = listed("Architecture `kind`: ");
     expect(kinds).toHaveLength(22);

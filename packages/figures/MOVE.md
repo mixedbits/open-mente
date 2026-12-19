@@ -18,6 +18,11 @@ the new repository is meant to have.
 | `scripts/` except `exp-live.ts` | bench, generators, and the browser checks |
 | `package.json`, `tsconfig.json`, `tsconfig.node.json` | to be rewritten as below |
 
+The schema's `$id` is `https://raw.githubusercontent.com/mixedbits/figurefactory/main/schema/figure.v1.schema.json`:
+the file has to be at `schema/figure.v1.schema.json` at the **root** of the new repository, on its `main` branch,
+for that address to answer. If the package ends up in a subfolder there, the schema file still goes at the root (or
+the `$id` changes before anything is published).
+
 ## What does not move
 
 - **`scripts/exp-live.ts`**: excluded. It is the script of the live experiment and is built on the host project:

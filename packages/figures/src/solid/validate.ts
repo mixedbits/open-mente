@@ -167,6 +167,8 @@ type Maker = {
   /** The same shape stretched between two points: a rod, a bond, a pointer; and how thick it is. */
   between?: (frame: Frame, length: number) => Body;
   radius?: number;
+  /** How high it stands when it is not stretched between two points. */
+  height?: number;
 };
 
 function cutCells(cut: CutName | undefined): number[] {
@@ -323,7 +325,7 @@ function readShape(entry: Entry, shape: ShapeName, written: string, material: Ma
       const top = shape === "cone" ? 0 : r;
       const build = (frame: Frame, height: number): Body => roundBody(frame, [{ r, z: 0, rim: true }, { r: top, z: height, rim: true }]);
       const height = sizes[1] ?? 1;
-      return { shape, lift: 0, build: (frame) => build(frame, height), net: { kind: shape, r, height }, between: build, radius: r };
+      return { shape, lift: 0, build: (frame) => build(frame, height), net: { kind: shape, r, height }, between: build, radius: r, height };
     }
     case "frustum": {
       const sizes = readSizes(value, ["r1", "r2", "h"], at, out);
@@ -463,7 +465,7 @@ function readDraft(raw: unknown, where: string, view: ViewName, out: Report): Dr
   return { where, entry, id, maker, material, look, label: readText(entry, "label", LIMITS.label), note: readText(entry, "note", LIMITS.note) };
 }
 
-const AXIS_FRAMES: Readonly<Record<(typeof AXES)[number], Frame>> = table({
+export const AXIS_FRAMES: Readonly<Record<(typeof AXES)[number], Frame>> = table({
   z: WORLD,
   // A solid's up laid along x or y; its floor plan then stands upright, seen from the front or the side.
   x: { origin: ORIGIN, ex: Y_AXIS, ey: Z_AXIS, ez: X_AXIS },
@@ -606,6 +608,8 @@ class Placer {
         return this.finish(draft, maker.between(rod, norm(sub(to, from))), rod);
       }
       out.leftOut(where, '"from" and "to" must be two different points; drawn upright at the origin');
+      // What is drawn then is the solid standing by itself, as high as it said or one unit: that is written down.
+      entry.putShape(maker.shape, [maker.radius ?? 1, maker.height ?? 1]);
     } else if (between) {
       out.warn(where, '"from" and "to" place a cylinder or a cone only; ignored');
     }
@@ -750,7 +754,7 @@ function readMarks<T>(scene: Entry, key: string, format: ObjectFormat, out: Repo
 }
 
 /** Where each direction a vector may name points; the three that follow the solid it starts on are worked out there. */
-const DIRECTION_VECTORS: Readonly<Record<(typeof VECTOR_DIRECTIONS)[number], Vec3 | undefined>> = table({
+export const DIRECTION_VECTORS: Readonly<Record<(typeof VECTOR_DIRECTIONS)[number], Vec3 | undefined>> = table({
   up: Z_AXIS,
   down: vec(0, 0, -1),
   x: X_AXIS,

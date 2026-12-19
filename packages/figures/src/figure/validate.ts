@@ -121,12 +121,16 @@ function readName<T extends string>(value: unknown, names: readonly T[], aliases
 }
 
 /** A flag of an object: true or false, written down when it is one of the two. */
-function readFlag(entry: Entry, key: string, out: Report): boolean {
+function readFlag(entry: Entry, key: string, out: Report, unsaid = false): boolean {
   const value = entry.raw(key);
-  if (value === undefined) return false;
-  if (typeof value !== "boolean") out.warn(`${entry.where}.${key}`, "must be true or false");
-  else entry.put(key, value);
-  return value === true;
+  if (value === undefined) return unsaid;
+  if (typeof value !== "boolean") {
+    // What is neither is read as if nothing had been said.
+    out.warn(`${entry.where}.${key}`, "must be true or false");
+    return unsaid;
+  }
+  entry.put(key, value);
+  return value;
 }
 
 function positive(value: number | undefined, where: string, out: Report): number | undefined {
@@ -212,7 +216,9 @@ function readShape(entry: Entry, key: ShapeKey, value: unknown, out: Report): Sh
       if (!readLinkEnds(value, at, out)) return undefined;
       const width = readOption(entry, "width", 4, BOUNDS.rodWidth, out);
       const rod: Shape = { kind: "capsule", a: { x: 0, y: 0 }, b: { x: 0, y: 0 }, width };
-      if (entry.raw("coils") !== undefined) rod.coils = readCount(entry, "coils", 6, BOUNDS.coils, out);
+      // Coils that cannot be read leave a plain rod, as none would.
+      const coils = readCount(entry, "coils", 0, BOUNDS.coils, out);
+      if (coils > 0) rod.coils = coils;
       return rod;
     }
     case "blob":
@@ -361,7 +367,7 @@ function readRepeat(value: unknown, where: string, out: Report): { repeat: Repea
     if (!path) return undefined;
     entry.put("along", writtenPoints(path));
     if (entry.raw("seed") !== undefined) out.warn(`${where}.seed`, 'goes with "in", where copies are scattered; ignored along a path');
-    const follow = entry.raw("follow") === undefined ? true : readFlag(entry, "follow", out);
+    const follow = readFlag(entry, "follow", out, true);
     return { repeat: { mode: "along", path, count, turn: follow }, entry };
   }
   const insideId = readId(inside);
@@ -456,7 +462,8 @@ function readPart(raw: unknown, where: string, out: Report): PartDraft | undefin
   part.repeat = read.repeat;
   draft.repeatInId = read.insideId;
   draft.repeat = read.entry;
-  entry.put("repeat", read.entry.canon);
+  // Copies scattered in another part are written down once that part is found: without it there are none.
+  if (read.repeat.mode === "along") entry.put("repeat", read.entry.canon);
   if (draft.fuseId) {
     out.warn(`${where}.fuse`, "a repeated part can't be fused; ignored");
     draft.fuseId = undefined;
@@ -542,7 +549,13 @@ function readFlows(value: unknown, where: string, out: Report): { flows: Flow[];
 
 function writtenParts(drafts: readonly PartDraft[]): Bag[] {
   const written: Bag[] = [];
-  for (const draft of drafts) if (draft.entry.canon !== undefined) written.push(draft.entry.canon);
+  for (const draft of drafts) {
+    const canon = draft.entry.canon;
+    if (canon === undefined) continue;
+    // A link with an end that names nothing was left out: its ends were never written down.
+    if (draft.linkEnds !== undefined && canon["link"] === undefined) continue;
+    written.push(canon);
+  }
   return written;
 }
 
@@ -611,7 +624,10 @@ function linkParts(given: readonly PartDraft[], out: Report): Part[] {
       const target = lookUp(draft.repeatInId, index, `${draft.where}.repeat.in`);
       if (target === undefined) part.repeat = undefined;
       else part.repeat = { ...part.repeat, target };
-      if (target !== undefined && draft.repeatInId !== undefined) draft.repeat?.put("in", out.ids.declare(draft.repeatInId));
+      if (target !== undefined && draft.repeatInId !== undefined && draft.repeat !== undefined) {
+        draft.repeat.put("in", out.ids.declare(draft.repeatInId));
+        draft.entry.put("repeat", draft.repeat.canon);
+      }
       // A scattered part belongs to the region it is scattered in: it is clipped to it, and later scatters keep off it.
       part.inside ??= target;
     }

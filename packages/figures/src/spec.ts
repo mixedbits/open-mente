@@ -184,6 +184,16 @@ function roleKindOf(entry: Entry, out: Report): string {
   return readName<string>(entry, "kind", ROLE_KINDS, ROLE_KIND_ALIASES, KIND_LISTS.architecture.instead, out) ?? "";
 }
 
+/**
+ * Writes down the id of a node, a group or a participant. Where it has no label its id is its label: an id that
+ * had to be respelt to be one is then written as the label too, so the name that is drawn stays the one given.
+ */
+function putId(entry: Entry, id: string, out: Report): void {
+  const written = out.ids.declare(id);
+  entry.put("id", written);
+  if (written !== id && entry.text("label", LIMITS.label) === "") entry.put("label", id);
+}
+
 function readGroups(top: Entry, out: Report): { groups: GraphGroup[]; members: Map<string, number>; written: Bag[] } {
   const raw = listOf(top.raw("groups"));
   const groups: GraphGroup[] = [];
@@ -206,14 +216,14 @@ function readGroups(top: Entry, out: Report): { groups: GraphGroup[]; members: M
       out.leftOut(where, "has no id of its own; left out");
       continue;
     }
-    entry.put("id", out.ids.declare(id));
+    putId(entry, id, out);
     index.set(id, groups.length);
     groups.push({ id, label: entry.text("label", LIMITS.label) || id, parent: -1, tone: colorOf(entry, out) });
     parents.push(textOf(entry.raw("parent"), LIMITS.label));
     entries.push(entry);
     if (entry.canon !== undefined) written.push(entry.canon);
     // A group may list its members instead of each node naming its group.
-    for (const member of listOf(bag["nodes"])) {
+    for (const member of listOf(entry.other("nodes"))) {
       const name = textOf(member, LIMITS.label);
       if (name !== "") members.set(name, groups.length - 1);
     }
@@ -304,7 +314,7 @@ function readGraph(type: GraphType, bag: Bag, out: Report): GraphSpec | undefine
       out.leftOut(where, `the id "${quoted(id)}" is already used; left out`);
       continue;
     }
-    entry.put("id", out.ids.declare(id));
+    putId(entry, id, out);
     const groupName = textOf(entry.raw("group"), LIMITS.label);
     let group = members.get(id) ?? -1;
     if (groupName !== "") {
@@ -370,6 +380,7 @@ function readGraph(type: GraphType, bag: Bag, out: Report): GraphSpec | undefine
     edges.push({ id, from, to, label: entry.text("label", LIMITS.label), style, arrows });
     if (entry.canon !== undefined) writtenEdges.push(entry.canon);
   }
+  engineNodesLast(nodes, edges);
   for (const edge of edges) {
     edge.from = settleEnd(edge.from, nodes.length);
     edge.to = settleEnd(edge.to, nodes.length);
@@ -385,6 +396,26 @@ function readGraph(type: GraphType, bag: Bag, out: Report): GraphSpec | undefine
   if (writtenGroups.length > 0) top.put("groups", writtenGroups);
   out.spec = top.canon;
   return { type, ...titles, direction, nodes, groups, edges };
+}
+
+/**
+ * Puts the dot a state diagram starts at and the ring it ends in after every node of the spec, whenever they were
+ * made. A node made for a name an edge used then stands where it would if the spec had listed it, so a spec and
+ * its strict form, which does list it, are laid out and painted in one order.
+ */
+function engineNodesLast(nodes: GraphNode[], edges: GraphEdge[]): void {
+  const made = (node: GraphNode): boolean => node.id === "[initial]" || node.id === "[final]";
+  const order = [...nodes.keys()].filter((k) => !made(nodes[k]!)).concat([...nodes.keys()].filter((k) => made(nodes[k]!)));
+  if (order.every((from, to) => from === to)) return;
+  const placeOf = new Map<number, number>();
+  order.forEach((from, to) => placeOf.set(from, to));
+  const moved = order.map((from) => nodes[from]!);
+  nodes.splice(0, nodes.length, ...moved);
+  for (const edge of edges) {
+    // An end below zero is a group's, settled once the nodes are counted.
+    if (edge.from >= 0) edge.from = placeOf.get(edge.from) ?? edge.from;
+    if (edge.to >= 0) edge.to = placeOf.get(edge.to) ?? edge.to;
+  }
 }
 
 export function article(word: string): string {
@@ -437,7 +468,7 @@ function readSequence(bag: Bag, out: Report): SequenceSpec | undefined {
       out.leftOut(where, "has no id of its own; left out");
       continue;
     }
-    entry.put("id", out.ids.declare(id));
+    putId(entry, id, out);
     add({ id, label: label || id, kind: roleKindOf(entry, out) }, entry.canon ?? {});
   }
   const find = (name: string, where: string): number | undefined => {
@@ -530,8 +561,8 @@ function readSeries(top: Entry, out: Report): { series: ChartSeries[]; written: 
     const entry = open(bag, "series", where, out);
     const name = entry.text("label", LIMITS.label);
     // A series' numbers may also be under `data`: plain values, or points.
-    const rawValues = listOf(entry.raw("values") ?? bag["data"]);
-    const rawPoints = listOf(entry.raw("points") ?? bag["data"]);
+    const rawValues = listOf(entry.raw("values") ?? entry.other("data"));
+    const rawPoints = listOf(entry.raw("points") ?? entry.other("data"));
     if (out.tooMany(`${where}.values`, Math.max(rawValues.length, rawPoints.length), LIMITS.points)) return { series: [], written: [] };
     const values: (number | undefined)[] = [];
     const points: { x: number; y: number }[] = [];
@@ -623,7 +654,7 @@ function readChart(type: ChartType, bag: Bag, out: Report): ChartSpec | undefine
   if (out.failed) return undefined;
 
   if (type === "pie" || type === "donut") {
-    const rawSlices = listOf(top.raw("slices") ?? bag["data"]);
+    const rawSlices = listOf(top.raw("slices") ?? top.other("data"));
     if (out.tooMany("slices", rawSlices.length, LIMITS.slices)) return undefined;
     const slices: Bag[] = [];
     for (let k = 0; k < rawSlices.length; k++) {
@@ -647,7 +678,7 @@ function readChart(type: ChartType, bag: Bag, out: Report): ChartSpec | undefine
     return spec;
   }
   if (type === "histogram") {
-    const rawValues = listOf(top.raw("values") ?? bag["data"]);
+    const rawValues = listOf(top.raw("values") ?? top.other("data"));
     if (out.tooMany("values", rawValues.length, LIMITS.histogramValues)) return undefined;
     for (const value of rawValues) {
       const number = numberOf(value);
@@ -763,6 +794,7 @@ export function readSpec(input: unknown, out: Report): FigureSpec | undefined {
     out.error("spec", 'must be a JSON object with a "type"');
     return undefined;
   }
+  out.ids.source = value;
   // The version comes first: nothing else of a spec means anything until it is known which format it is in.
   if (!readVersion(value, out)) return undefined;
   const type = typeOf(value, out);

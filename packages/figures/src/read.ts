@@ -20,7 +20,8 @@ export function listOf(value: unknown): unknown[] {
 /** A text from the spec: numbers are written out, anything else is empty; cleaned and cut to `max` characters. */
 export function textOf(value: unknown, max: number): string {
   if (typeof value === "string") return cleanText(value, max);
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  // A number written where text goes is that number as text, and is cut to its place like any other.
+  if (typeof value === "number" && Number.isFinite(value)) return cleanText(String(value), max);
   return "";
 }
 

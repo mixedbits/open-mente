@@ -44,6 +44,12 @@ export class Entry {
     return undefined;
   }
 
+  /** The value under a key of another form of the object: a chart's numbers under `data`, a group's `nodes`. */
+  other(key: string): unknown {
+    if (!this.format.otherForms.includes(key)) throw new Error(`the reader asked for "${key}", which is not another form of the format here (${this.where})`);
+    return this.bag[key] ?? undefined;
+  }
+
   /** The text under `key`, or under the first other spelling of it that has any; written down when there is some. */
   text(key: string, max: number): string {
     for (const spelling of this.spellings(key)) {
@@ -75,6 +81,28 @@ export class Entry {
 
 const ID = new RegExp(ID_PATTERN);
 
+/** The most of a spec that is looked through for its ids: more values than any spec within the limits has. */
+const MOST_VALUES = 50_000;
+
+/** Every id of a spec that is already one of the format's: the text under each `id` key. */
+function idsIn(spec: unknown): Set<string> {
+  const found = new Set<string>();
+  const waiting: unknown[] = [spec];
+  for (let seen = 0; waiting.length > 0 && seen < MOST_VALUES; seen++) {
+    const value = waiting.pop();
+    if (Array.isArray(value)) {
+      for (const entry of value) waiting.push(entry);
+      continue;
+    }
+    if (typeof value !== "object" || value === null) continue;
+    for (const [key, entry] of Object.entries(value)) {
+      if (key === "id" && typeof entry === "string" && ID.test(entry)) found.add(entry);
+      else if (typeof entry === "object") waiting.push(entry);
+    }
+  }
+  return found;
+}
+
 /**
  * The ids of one spec. An id is letters, digits, `_` and `-`, so that it can never be taken for a reference with a
  * dot or an arrow in it. A spec whose ids are anything else is still read by them as they are; where the spec is
@@ -85,6 +113,9 @@ export class Ids {
   private readonly names = new Map<string, string>();
   private readonly taken = new Set<string>();
   private readonly respelt: string[] = [];
+  /** The spec being read, looked through for the ids it has the first time one of them has to be respelt. */
+  source: unknown;
+  private reserved: Set<string> | undefined;
 
   /** Whether `raw` is an id something in the spec has. */
   has(raw: string): boolean {
@@ -111,8 +142,11 @@ export class Ids {
   private free(raw: string): string {
     let base = raw;
     if (!ID.test(raw)) base = raw.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, ID_LENGTH - 4) || "id";
+    // A name given to an id that had to be respelt is never one another id of the spec already is.
+    const mine = ID.test(raw);
+    if (!mine) this.reserved ??= idsIn(this.source);
     let name = base;
-    for (let k = 2; this.taken.has(name); k++) name = `${base}_${k}`;
+    for (let k = 2; this.taken.has(name) || (!mine && this.reserved?.has(name) === true); k++) name = `${base}_${k}`;
     return name;
   }
 

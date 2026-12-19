@@ -4,7 +4,6 @@
  * change to `src/format.ts` or `src/limits.ts`; a test fails if the file and the engine drift apart.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { ROLE_WORDS } from "../src/diagram.ts";
 import * as format from "../src/format.ts";
 import { LIMITS } from "../src/limits.ts";
 
@@ -57,6 +56,7 @@ function objectRows(): string[] {
     const others: string[] = [];
     if (Object.keys(one.aliases).length > 0) others.push(spellings(one.aliases));
     if (one.otherForms.length > 0) others.push(`another form under ${code(one.otherForms)}`);
+    if (one.style.length > 0) others.push(`style, not part of the format: ${code(one.style)}`);
     rows.push(`| ${OBJECT_TITLES[name]} | ${code(one.keys)} | ${others.join("; ")} | ${spellings(one.renamed)} |`);
   }
   return rows;
@@ -82,18 +82,15 @@ function shapeRows(): string[] {
 function listRows(): string[] {
   const lists: [string, readonly string[], Readonly<Record<string, string>>][] = [
     ["`type`", format.ALL_TYPES, format.TYPE_ALIASES],
-    ["`kind` of an architecture node or a participant", format.ROLE_KINDS, ROLE_WORDS],
+    ["`kind` of an architecture node or a participant", format.ROLE_KINDS, format.ROLE_KIND_ALIASES],
     ["`kind` of a flow node", format.FLOW_KINDS, format.FLOW_KIND_ALIASES],
     ["`kind` of a state node", format.STATE_KINDS, format.STATE_KIND_ALIASES],
     ["`kind` of an edge", format.EDGE_KINDS, format.EDGE_KIND_ALIASES],
     ["`kind` of a message", format.MESSAGE_KINDS, format.MESSAGE_KIND_ALIASES],
     ["`arrows` of an edge", format.ARROWS, {}],
     ["`direction` of a diagram", format.DIRECTIONS, format.DIRECTION_ALIASES],
-    ["`color` of a node or a group", format.NODE_COLORS, format.NODE_COLOR_ALIASES],
+    ["`color` of a node, a group, a flow, a vector, a series", format.COLORS, format.COLOR_ALIASES],
     ["`material` of a part, a solid, a layer; a step's `set`", format.MATERIALS, format.MATERIAL_ALIASES],
-    ["`color` of a flow or a vector", format.LINE_COLORS, format.LINE_COLOR_ALIASES],
-    ["`shade` of a part", format.SHADES, {}],
-    ["`texture` of a part", format.TEXTURES, {}],
     ["`labels` of an illustration", format.LABEL_SIDES, {}],
     ["side of a part a link ends on (`\"id.left\"`)", format.LINK_SIDES, {}],
     ["`view` of a 3D figure or of a step", format.VIEWS_NAMED, format.VIEW_ALIASES],
@@ -105,6 +102,12 @@ function listRows(): string[] {
   ];
   const rows = ["| List | Names | Other words read as one of them |", "|---|---|---|"];
   for (const [title, names, others] of lists) rows.push(`| ${title} | ${code(names)} | ${spellings(others)} |`);
+  return rows;
+}
+
+function boundRows(): string[] {
+  const rows = ["| Number | Least | Most |", "|---|---|---|"];
+  for (const [name, [least, most]] of Object.entries(format.BOUNDS)) rows.push(`| \`${name}\` | ${least} | ${most} |`);
   return rows;
 }
 
@@ -133,6 +136,10 @@ export function tables(): string {
     "### Limits",
     "",
     ...limitRows(),
+    "",
+    "### Bounds of numbers",
+    "",
+    ...boundRows(),
     "",
     END,
   ];

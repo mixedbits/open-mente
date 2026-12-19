@@ -25,6 +25,7 @@ export { FIGURES_BRIEF, FIGURES_HELP } from "./help.ts";
 export { FORMAT_VERSION, VERSIONS_READ } from "./format.ts";
 export { LIMITS } from "./limits.ts";
 export { checkSpec, normalise } from "./normalise.ts";
+export { Entry } from "./reading.ts";
 export type { Normalised } from "./normalise.ts";
 export { FIGURE_SCHEMA } from "./schema.ts";
 export { parseSpec } from "./spec.ts";

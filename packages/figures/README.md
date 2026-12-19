@@ -5,7 +5,7 @@ where everything goes and how it looks, and gives back an SVG and notes on what 
 
 - Diagrams: `architecture`, `state`, `flow`, `sequence`.
 - Charts: `bar`, `line`, `area`, `scatter`, `pie`, `donut`, `histogram`, `plot`.
-- Illustrations: `figure`, a labelled picture of a thing built from rough shapes with a material each.
+- Illustrations: `illustration`, a labelled picture of a thing built from rough shapes with a material each.
 - 3D: `solid`, shaded solids placed by size and relation, with dimensions, vectors, cut-aways, three views and nets.
 - Any of them can be played in steps.
 
@@ -52,13 +52,17 @@ changes only by polish. Anything that breaks that (a key or a name removed or re
 default changed, a reference form changed) is version 2, which a version 1 reader refuses with a message that says
 which versions it reads.
 
-Frozen in version 1: the type names; the key names; the shape of every value; the members of every closed list; the
-ways one thing names another (`"from>to"`, `"id.top"`, `"id.+-+"`); the 0–100 box of an illustration, with y down;
+Frozen in version 1: the type names; the key names; the shape of every value; the members of every closed list; ids
+(letters, digits, `_` and `-`); the ways one thing names another (`"from>to"`, `"id.top"`, `"id.+-+"`); the 0–100 box of an illustration, with y down;
 the axes of a 3D figure (x toward the viewer, y to the right, z up); angles in degrees, anticlockwise; the defaults.
 
 The reader is lenient where the schema is strict: it reads other spellings, mends common slips in the JSON, ignores
-a key it does not know and leaves out what it cannot read, each with a warning. `normalise` turns what it read into
-the strict form.
+a key it does not know and leaves out what it cannot read. `normalise` gives the strict form of what it read: the one
+reader writes it down as it reads, so the strict form draws exactly the same picture. The other spellings are a
+convenience outside the contract; [`SPEC.md`](SPEC.md) says what is guaranteed.
+
+A copy of the schema is a snapshot: the schema grows with the format, so a host must not use an old copy to turn a
+spec down. Warnings never call for another round with the writer; only a refusal or a must-fix does.
 
 ## Checking an implementation
 
@@ -72,8 +76,8 @@ pnpm test          unit tests, the schema against the reader, the conformance su
 pnpm typecheck
 pnpm bench         median draw time of every example
 pnpm mount-test    the player in a real browser
-pnpm help          writes src/help.ts from HELP.md
-pnpm schema        writes schema/figure.v1.schema.json from the format's tables
-pnpm spec          writes the tables of SPEC.md
+pnpm run help      writes src/help.ts from HELP.md (plain `pnpm help` is pnpm's own)
+pnpm run schema    writes schema/figure.v1.schema.json from the format's tables
+pnpm run spec      writes the tables of SPEC.md
 pnpm conformance   runs the suite; `-- --write` records a change that is meant
 ```
