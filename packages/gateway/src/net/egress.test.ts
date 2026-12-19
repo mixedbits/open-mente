@@ -236,6 +236,10 @@ describe("no way around the gate", () => {
     // Shows one of the app's own folders in Finder, Explorer or the Linux file manager (`open`, `explorer`,
     // `xdg-open` with the folder's path as the one argument, no shell).
     "api/learner-shared.ts node:child_process": ["execFile"],
+    // The person's own key command (D154): a program they named in Setup or the config, run without a shell. It may
+    // use the network itself (a password manager's CLI); that's their tool, outside the gateway's requests, and no
+    // model text reaches it.
+    "models/key-command.ts node:child_process": ["execFile"],
   };
 
   /** Every import from those modules, as "file module: name" for each name imported, "*" for a whole module. */

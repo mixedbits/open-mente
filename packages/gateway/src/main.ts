@@ -2,7 +2,7 @@
 import "./net/gate-on.ts";
 import { setGatewayHost } from "./net/egress.ts";
 import { visionChain } from "./models/vision.ts";
-import { loadConfig, openmenteHome } from "./config.ts";
+import { loadConfig, openmenteHome, tightenPrivateHome } from "./config.ts";
 import { phoneGrading, phoneQuestions } from "./api/phone.ts";
 import { PhoneLinks } from "./phone/phone.ts";
 import { createStreamer } from "./models/runtime.ts";
@@ -30,11 +30,8 @@ import { budgetStatus } from "./usage/budget.ts";
 import { notifyLine, Reminders } from "./session/reminders.ts";
 import { shownInPractice } from "./packs/math/pack.ts";
 import { goalDir } from "./workspace/write.ts";
-import { useKeyStore } from "./models/credentials.ts";
-import { chooseKeyStore, HostKeyStore } from "./models/key-store.ts";
 import { randomBytes } from "node:crypto";
 import { readdirSync } from "node:fs";
-import { createInterface } from "node:readline";
 import { join } from "node:path";
 
 /**
@@ -46,9 +43,6 @@ import { join } from "node:path";
  *   OPENMENTE_EXIT_ON_STDIN_CLOSE   "1" = exit when stdin closes (desktop sidecar: dies with its parent)
  *   OPENMENTE_QUEUE_GAP_MS          how long the queue rests between builds, in ms (default 5000; the e2e run uses 0)
  *   OPENMENTE_TEST_LOCAL_PAGES      "1" = pages served by this computer itself can be saved (only the e2e run, which serves its own)
- *   OPENMENTE_KEYS                  where API keys are kept (D153): "keychain", asked of the desktop host over stdout and
- *                                   stdin; "file", credentials.json (the host found no keychain, and setup says so);
- *                                   not set, credentials.json
  *   OPENMENTE_TOKEN                 the launch's token, at least 32 characters (D152): every /api request must carry it. The
  *                                   desktop app makes one each launch; without one, one is made here and the app's
  *                                   address with it is printed on stderr
@@ -79,16 +73,8 @@ function launchToken(): { token: string; made: boolean } {
 const { token, made: tokenMade } = launchToken();
 
 const home = openmenteHome();
-// API keys (D153): asked of the desktop host when it keeps them, the keys in the credentials file moved there first.
-useKeyStore(chooseKeyStore(process.env.OPENMENTE_KEYS, home, askTheHost));
-/** The host's store: requests on stdout, answers on stdin. */
-function askTheHost(): HostKeyStore {
-  const host = new HostKeyStore((line) => process.stdout.write(line), token);
-  const answers = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  answers.on("line", (line) => host.receive(line));
-  answers.on("close", () => host.close());
-  return host;
-}
+// The home folder only this user can open, and the credentials file only this user can read (D154).
+await tightenPrivateHome(home);
 const store = new Store(statePath(home));
 // Estimates as of now, by this version's rules.
 store.recomputeAllMastery();

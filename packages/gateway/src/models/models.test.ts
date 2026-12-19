@@ -29,7 +29,7 @@ describe("parseModelRef", () => {
       expect(parseModelRef(bad)).toBeNull();
     }
   });
-  it("takes a provider id the desktop keychain takes: at most 64 characters", () => {
+  it("takes a provider id of at most 64 characters", () => {
     expect(parseModelRef(`${"a".repeat(64)}/m`)).not.toBeNull();
     expect(parseModelRef(`${"a".repeat(65)}/m`)).toBeNull();
     const apiKey = { source: "store" };

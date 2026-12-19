@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmod, copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import JSON5 from "json5";
@@ -20,9 +20,17 @@ const ModelRefString = z.string().refine((s) => parseModelRef(s) !== null, {
   message: 'expected "provider/model"',
 });
 
+/** A key command's argv: the program, then its arguments, run without a shell (D154). */
+export const KeyCommandSchema = z.array(z.string().min(1).max(1000).refine((word) => !word.includes("\0"), "No NUL characters.")).min(1).max(32);
+
+/**
+ * Where a provider's API key comes from, like OpenClaw's secret references: the credentials file (`store`), an
+ * environment variable, or what a command prints (D154).
+ */
 export const SecretRefSchema = z.union([
   z.strictObject({ source: z.literal("env"), id: z.string().min(1) }),
   z.strictObject({ source: z.literal("store") }),
+  z.strictObject({ source: z.literal("command"), command: KeyCommandSchema }),
 ]);
 export type SecretRef = z.infer<typeof SecretRefSchema>;
 
@@ -177,11 +185,61 @@ export function updateConfig(change: (config: Config) => Config | Promise<Config
   return run;
 }
 
-/** Write a JSON file readable only by the current user. */
+/** Whether file modes mean anything here: on Windows the user profile's ACL protects the folder instead. */
+const HAS_FILE_MODES = process.platform !== "win32";
+
+/**
+ * Write a JSON file readable only by the current user, atomically: a temp file created 0600, written and synced,
+ * then renamed over the old one. Its folder is created 0700.
+ */
 export async function writePrivateJson(path: string, value: unknown): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.tmp`;
-  await writeFile(tmp, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
-  await chmod(tmp, 0o600);
-  await rename(tmp, path);
+  const body = JSON.stringify(value, null, 2) + "\n";
+  const tmp = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeSynced(tmp, body);
+    // The mode given at creation is masked by the umask: set it outright.
+    if (HAS_FILE_MODES) await chmod(tmp, 0o600);
+    await rename(tmp, path);
+  } catch (err) {
+    // Nothing left behind: the old file is as it was.
+    await rm(tmp, { force: true });
+    throw err;
+  }
+}
+
+/** A new file created 0600 with `body`, synced to disk. */
+async function writeSynced(path: string, body: string): Promise<void> {
+  const file = await open(path, "wx", 0o600);
+  try {
+    await file.writeFile(body);
+    await file.sync();
+  } finally {
+    await file.close();
+  }
+}
+
+/**
+ * At start: the home folder 0700 (created so, when missing) and the credentials file 0600, tightened when they are
+ * looser, with a one-line note. Nothing on Windows (D154).
+ */
+export async function tightenPrivateHome(home = openmenteHome()): Promise<void> {
+  if (!HAS_FILE_MODES) return;
+  await mkdir(home, { recursive: true, mode: 0o700 });
+  if (await tighten(home, 0o700)) console.error("[keys] the OpenMente folder was readable by others: now only you can open it (0700)");
+  if (await tighten(credentialsPath(home), 0o600)) console.error("[keys] the credentials file was readable by others: now only you can read it (0600)");
+}
+
+/** Sets `mode` on a path whose group or others have any access; true when it did. A missing path is left alone. */
+async function tighten(path: string, mode: number): Promise<boolean> {
+  let current: number;
+  try {
+    current = (await stat(path)).mode & 0o777;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw err;
+  }
+  if ((current & 0o077) === 0) return false;
+  await chmod(path, mode);
+  return true;
 }
