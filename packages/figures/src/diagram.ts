@@ -923,10 +923,11 @@ function endName(spec: GraphSpec, end: number): string {
 const EDGE_COVER = 16;
 
 /** An edge as a line something can be drawn along or run along: its path from end to end, tips included. */
-function guideOf(view: EdgeView, curved: boolean): LineMark {
+function guideOf(view: EdgeView, curved: boolean, direction: "right" | "down"): LineMark {
   const line = view.line;
   let d = roundedPath(line, 9);
-  if (curved) d = line.map((p, k) => `${k === 0 ? "M" : "L"}${n(p.x)} ${n(p.y)}`).join("");
+  // A curved edge is followed along the curve itself, as it was painted, not along the points it was measured by.
+  if (curved) d = curveOf(view.hops, direction).path;
   let left = Number.POSITIVE_INFINITY;
   let top = Number.POSITIVE_INFINITY;
   let right = Number.NEGATIVE_INFINITY;
@@ -1022,7 +1023,7 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
     parts.push(mark(`g${g}`, paintGroup(theme, groupBoxes[g]!, spec.groups[g]!.tone, groupDepth(spec, g))));
   }
   edgeViews.forEach((view, e) => {
-    parts.push(markLine(`e${e}`, paintEdge(theme, view, curved, direction), guideOf(view, curved)));
+    parts.push(markLine(`e${e}`, paintEdge(theme, view, curved, direction), guideOf(view, curved, direction)));
   });
   for (const g of order) {
     const groupCaption = paintCaption(theme, groupBoxes[g]!, out.captions[g] ?? 16, spec.groups[g]!.label, spec.groups[g]!.tone, groupDepth(spec, g));
