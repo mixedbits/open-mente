@@ -1,10 +1,10 @@
-import { type Box, boxOf, pillSize, sampleSteps, stepsOf } from "./geometry.ts";
+import { type Box, boxOf, headLength, labelSize, pillSize, sampleSteps, segmentHitsBox, stepsOf, TARGET_GAP } from "./geometry.ts";
 import type { Item, Pt, Scene } from "./types.ts";
 
 /**
- * Room for links' labels (D143). Shapes placed side by side are spread far enough apart for the labels of the links
- * between them, and each link's label is put where it covers no shape and no other label: on its line, backed by a
- * paper-coloured pill, or beside it.
+ * Room for lines' labels (D143). Shapes placed side by side are spread far enough apart for the labels of the links
+ * between them, and each label is put beside its line, never on it: where it covers no shape, no other label and no
+ * arrowhead, and crosses as few lines as it can. It is drawn with a halo of the paper's colour, not on a pill.
  */
 
 type Names = ReadonlyMap<string, Item>;
@@ -16,9 +16,17 @@ const ARROW_ROOM = 10;
 /** The least gap between two linked shapes, so the arrow between them is long enough to read. */
 const LINKED_GAP = 32;
 /** How far a label keeps from a shape or another label. */
-const CLEARANCE = 4;
+const CLEARANCE = 3;
+/** How far a label's box keeps from its own line. */
+const BESIDE = 3;
+/** How far a labelled arrow's label keeps from it: past the half-width of its head. */
+const BESIDE_HEADED = 5;
+/** The halo drawn round a label's letters, in the paper's colour: part of its box. */
+const HALO = 1.5;
 /** Where along its link a label is tried, as a share of the link's length: the middle first. */
-const ALONG = [0.5, 0.4, 0.6, 0.3, 0.7];
+const ALONG = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8];
+/** Where along each of a link's stretches a label is tried, after the shares of the whole link. */
+const ALONG_STRETCH = [0.5, 0.25, 0.75];
 
 /** Whether a link name refers to a shape or to a part of it. */
 function refersTo(end: string, name: string): boolean {
@@ -61,21 +69,19 @@ function overlap(a: Box, b: Box): number {
   return w > 0 && h > 0 ? w * h : 0;
 }
 
-/** A label's box as drawn, pill and all, centred at `at`. */
-export function labelBoxAt(link: Item, at: Pt): Box {
-  const [w, h] = pillSize(link);
-  return { x0: at[0] - w / 2, y0: at[1] - h / 2, x1: at[0] + w / 2, y1: at[1] + h / 2 };
+/** How much wider a label may be drawn than its width is reckoned: capitals and wide letters run past it. */
+const WIDTH_SLACK = 1.1;
+
+/** A line's label's size as drawn, its halo included. */
+function drawnLabelSize(item: Item): Pt {
+  const [w, h] = labelSize(item);
+  return [w * WIDTH_SLACK + 2 * HALO, h + 2 * HALO];
 }
 
-/** The boxes of every drawn shape that isn't a link: what a label mustn't cover. */
-function shapeBoxes(scene: Scene, byName: Names): Box[] {
-  const boxes: Box[] = [];
-  for (const item of scene.items) {
-    if (item.hidden || item.shape.kind === "link" || item.shape.kind === "group") continue;
-    const box = boxOf(item, byName);
-    if (box) boxes.push(grow(box, CLEARANCE));
-  }
-  return boxes;
+/** A line's label's box as drawn, its halo included, centred at `at`. */
+export function labelBoxAt(item: Item, at: Pt): Box {
+  const [w, h] = drawnLabelSize(item);
+  return { x0: at[0] - w / 2, y0: at[1] - h / 2, x1: at[0] + w / 2, y1: at[1] + h / 2 };
 }
 
 /** The point a share of the way along a run of points, and the direction there. */
@@ -116,64 +122,190 @@ function bowOf(pts: Pt[]): Pt {
   return [at[0] - (first[0] + last[0]) / 2, at[1] - (first[1] + last[1]) / 2];
 }
 
-/**
- * Where a link's label could go, best first: on the line itself on its pill, then beside it (above it, or right of
- * it), then the other side, at each share of the way from the middle out. On the line, it reads as the link's own.
- */
-function spots(link: Item): Pt[] {
-  const steps = stepsOf(link.shape);
+/** The centre of a label of a size beside a line at `at`, out to one side, its box `gap` clear of the line. */
+function besideAt(at: Pt, side: Pt, size: Pt, gap: number): Pt {
+  const away = Math.abs(side[0]) * (size[0] / 2) + Math.abs(side[1]) * (size[1] / 2) + gap;
+  return [at[0] + side[0] * away, at[1] + side[1] * away];
+}
+
+/** The points a line is drawn through, its curves sampled. */
+function drawnPoints(item: Item): Pt[] {
+  // A link drawn straight or square is its points (the usual case: no steps to build).
+  if (item.shape.kind === "link" && item.shape.route !== "curved") return item.shape.pts;
+  const steps = stepsOf(item.shape);
   if (!steps || steps.length < 2) return [];
-  const pts = sampleSteps(steps, 8);
-  const [w, h] = pillSize(link);
-  const bow = bowOf(pts);
-  const out: Pt[] = [];
-  for (const share of ALONG) {
-    const { at, dir } = along(pts, share);
-    const side = firstSide(dir, bow);
-    // Out from the line by half the label's extent that way, and a little more.
-    const away = Math.abs(side[0]) * (w / 2) + Math.abs(side[1]) * (h / 2) + CLEARANCE;
-    out.push(at, [at[0] + side[0] * away, at[1] + side[1] * away], [at[0] - side[0] * away, at[1] - side[1] * away]);
+  const curved = steps.some((s) => s.op === "Q" || s.op === "C");
+  if (!curved && item.shape.kind === "link") return item.shape.pts;
+  return sampleSteps(steps, 8);
+}
+
+function hasHeads(item: Item): boolean {
+  return "heads" in item.shape && item.shape.heads !== "none";
+}
+
+/**
+ * Where a line's label goes, around the line's own origin: where layout put a link's; for any other line (a labelled
+ * arrow), beside its middle, above it or right of it, past its head.
+ */
+export function lineLabelAt(item: Item): Pt | undefined {
+  if (item.shape.kind === "link") return item.shape.labelAt;
+  const pts = drawnPoints(item);
+  if (pts.length < 2) return undefined;
+  const { at, dir } = along(pts, 0.5);
+  const side = firstSide(dir, bowOf(pts));
+  const gap = hasHeads(item) ? BESIDE_HEADED : BESIDE;
+  return besideAt(at, side, drawnLabelSize(item), gap);
+}
+
+/** The box of an arrowhead whose tip is at `tip`, arriving from `from`. */
+function headBox(tip: Pt, from: Pt, width: number): Box {
+  const len = Math.hypot(tip[0] - from[0], tip[1] - from[1]) || 1;
+  const u: Pt = [(tip[0] - from[0]) / len, (tip[1] - from[1]) / len];
+  const size = headLength(width);
+  const half = size * 0.42;
+  const back: Pt = [tip[0] - u[0] * size, tip[1] - u[1] * size];
+  const corners: Pt[] = [tip, [back[0] - u[1] * half, back[1] + u[0] * half], [back[0] + u[1] * half, back[1] - u[0] * half]];
+  const xs = corners.map((p) => p[0]);
+  const ys = corners.map((p) => p[1]);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+/** The tip of a head at the end of a run of points, drawn short of a link's target by the target gap. */
+function tipAt(end: Pt, before: Pt, gap: number): Pt {
+  const len = Math.hypot(end[0] - before[0], end[1] - before[1]) || 1;
+  const cut = Math.min(gap, len / 3);
+  return [end[0] - ((end[0] - before[0]) / len) * cut, end[1] - ((end[1] - before[1]) / len) * cut];
+}
+
+/** The boxes of every arrowhead drawn, on the page, with the line each belongs to. */
+export function arrowheadBoxes(scene: Scene): { item: Item; box: Box }[] {
+  const out: { item: Item; box: Box }[] = [];
+  for (const item of scene.items) {
+    if (item.hidden || !("heads" in item.shape) || item.shape.heads === "none") continue;
+    const pts = drawnPoints(item).map((p): Pt => [p[0] + item.x, p[1] + item.y]);
+    if (pts.length < 2) continue;
+    const heads = item.shape.heads;
+    const gap = item.shape.kind === "link" ? TARGET_GAP : 0;
+    const width = item.style.width;
+    if (heads === "end" || heads === "both") {
+      const end = pts[pts.length - 1]!;
+      const before = pts[pts.length - 2]!;
+      out.push({ item, box: headBox(tipAt(end, before, gap), before, width) });
+    }
+    if (heads === "start" || heads === "both") {
+      const start = pts[0]!;
+      const next = pts[1]!;
+      out.push({ item, box: headBox(tipAt(start, next, gap), next, width) });
+    }
   }
   return out;
 }
 
-/** How much a label at a spot covers of shapes and labels already placed. */
-function covered(box: Box, blocked: Box[]): number {
-  return blocked.reduce((sum, b) => sum + overlap(box, b), 0);
+/** The points beside a link a label is tried at, with the link's direction there: from its middle out, then along each stretch. */
+function anchors(pts: Pt[]): { at: Pt; dir: Pt }[] {
+  const out = ALONG.map((share) => along(pts, share));
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1]!;
+    const b = pts[k]!;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < 1e-6) continue;
+    const dir: Pt = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+    for (const t of ALONG_STRETCH) out.push({ at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], dir });
+  }
+  return out;
 }
 
-/** The best spot for a label: the first that covers nothing, else the one that covers least. */
-function bestSpot(link: Item, blocked: Box[]): Pt | undefined {
-  let best: Pt | undefined;
-  let least = Infinity;
-  for (const spot of spots(link)) {
-    const cover = covered(labelBoxAt(link, spot), blocked);
-    if (cover === 0) return spot;
-    if (cover < least) {
-      least = cover;
-      best = spot;
+/**
+ * Where a link's label could go, best first: just beside the link, on its first side then the other, at each anchor;
+ * then a label's depth further out, twice (past a link running alongside, too close to have a label between).
+ */
+function* spots(link: Item, pts: Pt[]): Generator<Pt> {
+  const size = drawnLabelSize(link);
+  const bow = bowOf(pts);
+  const tried = anchors(pts);
+  for (let ring = 0; ring < 3; ring++) {
+    for (const { at, dir } of tried) {
+      const side = firstSide(dir, bow);
+      const other: Pt = [-side[0], -side[1]];
+      // A label's own depth across the line, and a little more, for each ring out.
+      const depth = Math.abs(side[0]) * size[0] + Math.abs(side[1]) * size[1] + CLEARANCE;
+      const gap = BESIDE + ring * depth;
+      yield besideAt(at, side, size, gap);
+      yield besideAt(at, other, size, gap);
     }
+  }
+}
+
+/** What a label must keep off, and the lines it should keep off if it can. */
+interface Obstacles {
+  /** Shapes, labels and arrowheads: a label covering any of these is a fault. */
+  solid: Box[];
+  /** Every link's stretches: a label crossing one hides part of it. */
+  lines: [Pt, Pt][];
+}
+
+/** How much of the solid things a box covers. */
+function covered(box: Box, solid: Box[]): number {
+  return solid.reduce((sum, b) => sum + overlap(box, b), 0);
+}
+
+/** How many lines a box crosses. */
+function linesCrossed(box: Box, lines: [Pt, Pt][]): number {
+  let count = 0;
+  for (const [a, b] of lines) if (segmentHitsBox(a, b, box, 0)) count++;
+  return count;
+}
+
+/** The best spot for a label: covering the least, then crossing the fewest lines, then the earliest tried. */
+function bestSpot(link: Item, pts: Pt[], obstacles: Obstacles): Pt | undefined {
+  let best: Pt | undefined;
+  let leastCover = Infinity;
+  let fewestLines = Infinity;
+  for (const spot of spots(link, pts)) {
+    const box = labelBoxAt(link, spot);
+    const cover = covered(box, obstacles.solid);
+    if (cover > leastCover) continue;
+    const lines = linesCrossed(box, obstacles.lines);
+    const better = cover < leastCover || lines < fewestLines;
+    if (!better) continue;
+    best = spot;
+    leastCover = cover;
+    fewestLines = lines;
+    if (cover === 0 && lines === 0) break;
   }
   return best;
 }
 
-/**
- * Gives each labelled link that layout didn't place a label for (`layout graph` places its own) a spot that covers
- * no shape and no label placed before it, if there is one along it.
- */
-export function placeLinkLabels(scene: Scene, byName: Names): void {
-  const blocked = shapeBoxes(scene, byName);
-  const pending: Item[] = [];
+/** Every drawn shape, every labelled arrow's label and every arrowhead: what a link's label must keep off. */
+function solidBoxes(scene: Scene, byName: Names): Box[] {
+  const boxes: Box[] = [];
   for (const item of scene.items) {
-    if (item.shape.kind !== "link" || !item.label || item.hidden) continue;
-    if (item.shape.labelAt) blocked.push(grow(labelBoxAt(item, item.shape.labelAt), CLEARANCE));
-    else pending.push(item);
+    if (item.hidden || item.shape.kind === "link" || item.shape.kind === "group") continue;
+    const box = boxOf(item, byName);
+    if (box) boxes.push(grow(box, CLEARANCE));
+    const at = item.label && "pts" in item.shape ? lineLabelAt(item) : undefined;
+    if (at) boxes.push(grow(labelBoxAt(item, [item.x + at[0], item.y + at[1]]), CLEARANCE));
   }
-  for (const link of pending) {
-    if (link.shape.kind !== "link") continue;
-    const at = bestSpot(link, blocked);
-    if (!at) continue;
-    link.shape.labelAt = at;
-    blocked.push(grow(labelBoxAt(link, at), CLEARANCE));
+  for (const head of arrowheadBoxes(scene)) boxes.push(head.box);
+  return boxes;
+}
+
+/** Each stretch of every link. */
+function linkLines(links: { pts: Pt[] }[]): [Pt, Pt][] {
+  const lines: [Pt, Pt][] = [];
+  for (const { pts } of links) for (let k = 1; k < pts.length; k++) lines.push([pts[k - 1]!, pts[k]!]);
+  return lines;
+}
+
+/** Gives each labelled link a spot beside it that covers no shape, label or arrowhead, if there is one along it. */
+export function placeLinkLabels(scene: Scene, byName: Names): void {
+  if (!scene.items.some((it) => it.shape.kind === "link" && it.label && !it.hidden)) return;
+  const links = scene.items.filter((it) => it.shape.kind === "link" && !it.hidden).map((item) => ({ item, pts: drawnPoints(item) }));
+  const obstacles: Obstacles = { solid: solidBoxes(scene, byName), lines: linkLines(links) };
+  for (const { item, pts } of links) {
+    if (item.shape.kind !== "link" || !item.label || pts.length < 2) continue;
+    const at = bestSpot(item, pts, obstacles);
+    item.shape.labelAt = at;
+    if (at) obstacles.solid.push(grow(labelBoxAt(item, at), CLEARANCE));
   }
 }

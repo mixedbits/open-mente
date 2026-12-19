@@ -63,6 +63,19 @@ describe("the chemistry library's gallery", () => {
     expect(ring[0]!.shape.kind === "poly" && ring[0]!.shape.pts.length).toBe(6);
   });
 
+  it("draws a wedge from its atom's outline as long as a plain bond, its wide end clear of the atom it points to", () => {
+    const { scene } = drawn(MOLECULE_SHAPES);
+    const wedge = partsOf(scene, "m").find((it) => it.shape.kind === "poly")!;
+    if (wedge.shape.kind !== "poly") throw new Error("no wedge");
+    const [tip, left, right] = wedge.shape.pts.map((p): Pt => [p[0] + wedge.x, p[1] + wedge.y]);
+    const wide: Pt = [(left![0] + right![0]) / 2, (left![1] + right![1]) / 2];
+    expect(distance(tip!, wide)).toBeGreaterThanOrEqual(18 - 1e-6);
+    const atoms = atomsOf(scene, "m");
+    const outer = atoms.reduce((best, a) => (distance(a.at, wide) < distance(best.at, wide) ? a : best));
+    // The atom's outline is 10 out, with half its stroke; the wedge's corners and half its stroke stay clear of it.
+    for (const corner of [left!, right!]) expect(distance(corner, outer.at) - wedge.style.width / 2).toBeGreaterThan(10 + 0.625 + 0.5);
+  });
+
   it("fits a two-letter symbol in an atom's circle", () => {
     const { scene } = drawn('use chemistry\nt = tetrahedral "Si" "Cl"');
     for (const atom of partsOf(scene, "t").filter((it) => it.shape.kind === "circle")) {

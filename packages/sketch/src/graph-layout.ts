@@ -2,16 +2,22 @@ import { type Box, boxOf, centre, moveBy, pillSize, union } from "./geometry.ts"
 import type { Item, Placement, Pt, Scene } from "./types.ts";
 
 /**
- * `layout graph` and `layout tree`: boxes joined by links put in layers, and the links routed around them.
+ * `layout graph` and `layout tree`: boxes joined by links put in layers, and the links routed between them.
  *
- * A graph is laid out in four stages (Sugiyama): links that close a cycle are turned round, each shape gets a layer
- * (the longest path to it), the shapes in each layer are ordered to cross fewer links (barycentres, a few sweeps), and
- * then given places as near their neighbours as the gaps allow. A tree is laid out tidily instead (Reingold–Tilford):
- * each subtree as close to the one before as their outlines allow, each parent centred over its children.
+ * A graph is laid out in stages (Sugiyama). Links that close a cycle are turned round; each shape gets a layer (the
+ * longest path to it, a shape nothing points to just before the first it points to); a link longer than one layer
+ * gets a bend in each layer it passes. The shapes in each layer are ordered to cross fewer links: a few sweeps that
+ * sort each layer by its neighbours' medians, each followed by swapping neighbours that cross less swapped. Then each
+ * gets a place as near its neighbours as the gaps allow. A tree is laid out tidily instead (Reingold–Tilford).
+ *
+ * Links are routed square, in channels: each side of a shape gives its links their own ports, spread evenly and in the
+ * order of where they go, so they don't cross at the shape; across each gap between layers, runs that would overlap
+ * get tracks of their own, ordered so runs cross as little as they can. A link goes out of its shape, along to its
+ * track, across, and on into the next layer: it never crosses a box (the gaps hold none) and never turns back.
+ * Labels are placed afterwards, beside their links (`labels.ts`); the gaps are made deep enough for them.
  *
  * Everything is worked out across (`u`) and along (`v`) the layers, then turned to the page: `down` puts layers one
- * under another, `right` side by side. A link longer than one layer passes its in-between layers through a bend, a
- * slot of its own, so it never crosses a box; its corners are in the gaps between layers, which hold no box.
+ * under another, `right` side by side.
  */
 
 type Graph = Extract<Placement, { kind: "graph" }>;
@@ -21,21 +27,40 @@ type Link = Item & { shape: { kind: "link" } };
 /** A link's points as laid out, and where its ends were then: if a later line moves them, it is routed afresh. */
 export interface Routed {
   pts: Pt[];
-  labelAt?: Pt;
   ends: [Pt, Pt];
 }
 
 /** Bends of links across layers, in all: a cap on the work, far above any drawing that can be read. */
 const MAX_BENDS = 2000;
-const SWEEPS = 4;
+/**
+ * Sweeps of the crossing reduction, and passes of swapping neighbours after each: caps on the work. It also stops
+ * once two sweeps in a row find no fewer crossings.
+ */
+const SWEEPS = 6;
+const SWAP_PASSES = 4;
+const SWEEPS_WITHOUT_GAIN = 2;
+/** Rounds of moving each layer's shapes toward their neighbours. */
 const ROUNDS = 4;
+/** How far short of a shape a link ends. */
 const MARGIN = 2;
-const LABEL_PAD = 4;
-/** Room a label on its link leaves before the gap's far end, for an arrowhead and its gap. */
-const HEAD_ROOM = 14;
-/** Space between runs across a gap, and the least room a port needs on a side shared with others. */
+/** Space between tracks across a gap, and between runs on one track. */
 const TRACK = 8;
-const PORT_ROOM = 8;
+/** The widest spacing of a side's ports, and the share of a side they may spread over (less on a round shape). */
+const PORT_STEP = 24;
+const PORT_SPAN = 0.7;
+const ROUND_PORT_SPAN = 0.5;
+/** The least distance between two ports on a side. */
+const PORT_MIN = 8;
+/** How far along its side a link alone there may move to run straight: most of a box's side, none of a round one's. */
+const STRAIGHT_REACH = 0.4;
+/** Room round a label along a gap, and for an arrowhead and its gap. */
+const LABEL_PAD = 4;
+const HEAD_ROOM = 14;
+/**
+ * The least depth of a gap with tracks in it, besides the tracks: a stub out of the shape above and one into the
+ * shape below, each long enough for an arrowhead after the turn.
+ */
+const STUBS = 40;
 
 interface Node {
   /** The shape, or undefined for a bend of a long link. */
@@ -166,7 +191,10 @@ function breakCycles(nodes: Node[], edges: Edge[]): void {
   });
 }
 
-/** Each node's layer: one past the furthest layer pointing at it. */
+/**
+ * Each node's layer: one past the furthest layer pointing at it. Then a node nothing points to moves down to just
+ * before the first node it points to, so its links are no longer than they must be.
+ */
 function assignLayers(nodes: Node[], edges: Edge[]): void {
   const outs = outgoing(nodes, edges);
   const waiting = nodes.map(() => 0);
@@ -180,6 +208,11 @@ function assignLayers(nodes: Node[], edges: Edge[]): void {
       if (--waiting[to]! === 0) queue.push(to);
     }
   }
+  const pointedAt = new Set(edges.map((e) => e.chain[1]!));
+  nodes.forEach((node, n) => {
+    if (pointedAt.has(n) || !outs[n]!.length) return;
+    node.layer = Math.min(...outs[n]!.map((k) => nodes[edges[k]!.chain[1]!]!.layer)) - 1;
+  });
 }
 
 /** Puts a bend in each layer a long edge passes; an edge past the cap is left out, to be drawn straight. */
@@ -222,12 +255,20 @@ function mean(values: number[]): number {
   return values.reduce((sum, v) => sum + v, 0) / values.length;
 }
 
-/** Orders a layer by the mean place of each node's neighbours on one side; a node with none keeps its place. */
-function sortByBarycentre(layer: number[], nodes: Node[], side: "up" | "down", place: number[]): void {
+/** The middle value; for an even count, the mean of the two middle ones. */
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2) return sorted[mid]!;
+  return (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+/** Orders a layer by the median place of each node's neighbours on one side; a node with none keeps its place. */
+function sortByMedian(layer: number[], nodes: Node[], side: "up" | "down", place: number[]): void {
   const key = new Map<number, number>();
   for (const n of layer) {
     const near = nodes[n]![side];
-    key.set(n, near.length ? mean(near.map((m) => place[m]!)) : place[n]!);
+    key.set(n, near.length ? median(near.map((m) => place[m]!)) : place[n]!);
   }
   layer.sort((a, b) => key.get(a)! - key.get(b)! || place[a]! - place[b]!);
   layer.forEach((n, i) => (place[n] = i));
@@ -256,19 +297,55 @@ function crossings(layers: number[][], nodes: Node[]): number {
   return count;
 }
 
-/** Sweeps down and up the layers a few times, keeping the order with the fewest crossings. */
+/** How many of two neighbours' links to one side cross, with `a` before `b`. */
+function pairCrossings(a: number, b: number, nodes: Node[], side: "up" | "down", place: number[]): number {
+  let count = 0;
+  for (const p of nodes[a]![side]) for (const q of nodes[b]![side]) if (place[p]! > place[q]!) count++;
+  return count;
+}
+
+/** Swaps each pair of neighbours in a layer whose links cross less swapped; true if any were. */
+function swapNeighbours(layer: number[], nodes: Node[], place: number[]): boolean {
+  let swapped = false;
+  for (let i = 0; i + 1 < layer.length; i++) {
+    const a = layer[i]!;
+    const b = layer[i + 1]!;
+    const now = pairCrossings(a, b, nodes, "up", place) + pairCrossings(a, b, nodes, "down", place);
+    const after = pairCrossings(b, a, nodes, "up", place) + pairCrossings(b, a, nodes, "down", place);
+    if (after >= now) continue;
+    layer[i] = b;
+    layer[i + 1] = a;
+    place[a] = i + 1;
+    place[b] = i;
+    swapped = true;
+  }
+  return swapped;
+}
+
+/**
+ * Orders each layer to cross fewer links: sweeps down and up in turn, sorting by medians, each sweep followed by a few
+ * passes of swapping neighbours. Keeps the order with the fewest crossings.
+ */
 function reduceCrossings(layers: number[][], nodes: Node[]): number[][] {
   let best = layers.map((layer) => [...layer]);
   let fewest = crossings(best, nodes);
   const current = layers.map((layer) => [...layer]);
   const place = placesOf(current, nodes.length);
-  for (let round = 0; round < SWEEPS && fewest > 0; round++) {
-    for (let k = 1; k < current.length; k++) sortByBarycentre(current[k]!, nodes, "up", place);
-    for (let k = current.length - 2; k >= 0; k--) sortByBarycentre(current[k]!, nodes, "down", place);
+  let sinceGain = 0;
+  for (let sweep = 0; sweep < SWEEPS && fewest > 0 && sinceGain < SWEEPS_WITHOUT_GAIN; sweep++) {
+    if (sweep % 2 === 0) for (let k = 1; k < current.length; k++) sortByMedian(current[k]!, nodes, "up", place);
+    else for (let k = current.length - 2; k >= 0; k--) sortByMedian(current[k]!, nodes, "down", place);
+    for (let pass = 0; pass < SWAP_PASSES; pass++) {
+      let swapped = false;
+      for (const layer of current) if (swapNeighbours(layer, nodes, place)) swapped = true;
+      if (!swapped) break;
+    }
     const count = crossings(current, nodes);
+    sinceGain++;
     if (count < fewest) {
       fewest = count;
       best = current.map((layer) => [...layer]);
+      sinceGain = 0;
     }
   }
   return best;
@@ -429,62 +506,93 @@ function layoutTree(nodes: Node[], edges: Edge[], gap: number): number[][] {
   return layersOf(nodes);
 }
 
-interface Band {
-  v0: number;
-  v1: number;
+// ── Ports ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Where each edge leaves its first node and enters its last, across the layers. */
+interface Ports {
+  out: number[];
+  into: number[];
 }
 
-/** One stretch of an edge, across the gap after `layer`: down from `from` to the gap, across, and on at `to`. */
-interface Stretch {
-  layer: number;
-  from: number;
-  to: number;
-  /** Which of the gap's tracks its run across is on; −1 when it goes straight on. */
-  track: number;
+function isRound(node: Node): boolean {
+  const kind = node.item?.shape.kind;
+  return kind === "circle" || kind === "ellipse";
 }
 
-/** A label's size across and along the layers. */
-function labelSize(link: Link, dir: Graph["dir"]): [number, number] {
-  if (!link.label) return [0, 0];
-  const [w, h] = pillSize(link);
-  return dir === "down" ? [w, h] : [h, w];
+/** Whether a node is met at its middle only: a bend, a dot, or a round shape (off its middle, a link meets its curve at a slant). */
+function metAtMiddle(node: Node): boolean {
+  return !node.item || node.item.shape.kind === "dot" || isRound(node);
 }
 
-/** Spreads the ends of a shape's edges on one side along it, in the order of where they go, if there's room. */
-function spreadPorts(node: Node, list: number[], ends: number[], toward: (k: number) => number): void {
-  const span = node.w * 0.6;
-  if (list.length < 2 || span / list.length < PORT_ROOM) return;
+/** How much of a node's side its ports may spread over: none on a bend or a dot. */
+function portSpan(node: Node): number {
+  if (!node.item || node.item.shape.kind === "dot") return 0;
+  return node.w * (isRound(node) ? ROUND_PORT_SPAN : PORT_SPAN);
+}
+
+/** Spreads the edges on one side of a node evenly along it, in the order of where each goes, so none cross at the node. */
+function spreadSide(node: Node, list: number[], ends: number[], toward: (k: number) => number): void {
   list.sort((a, b) => toward(a) - toward(b) || a - b);
-  list.forEach((k, i) => (ends[k] = node.u - span / 2 + (span * (i + 0.5)) / list.length));
+  const step = list.length > 1 ? Math.min(PORT_STEP, portSpan(node) / (list.length - 1)) : 0;
+  list.forEach((k, i) => (ends[k] = node.u + (i - (list.length - 1) / 2) * step));
 }
 
-/** Edges joining the same two shapes would be drawn on top of each other: each gets its own way, a little apart. */
-function separateParallel(nodes: Node[], edges: Edge[], out: number[], into: number[]): void {
-  const groups = new Map<string, number[]>();
-  edges.forEach((e, k) => {
-    if (e.chain.length < 2) return;
-    const key = `${e.chain[0]} ${e.chain[e.chain.length - 1]}`;
-    groups.set(key, [...(groups.get(key) ?? []), k]);
+/**
+ * Where along its side an end may move, keeping clear of the side's other ends and its order among them: most of a
+ * box's side; a round shape, a dot or a bend stays where it is.
+ */
+function freeRange(node: Node, at: number, others: number[]): [number, number] {
+  if (metAtMiddle(node)) return [at, at];
+  const reach = node.w * STRAIGHT_REACH;
+  const lower = others.filter((u) => u < at).map((u) => u + PORT_MIN);
+  const upper = others.filter((u) => u > at).map((u) => u - PORT_MIN);
+  return [Math.max(node.u - reach, ...lower), Math.min(node.u + reach, ...upper)];
+}
+
+/** The place in both ranges nearest `wish`, if they meet. */
+function meetIn(a: [number, number], b: [number, number], wish: number): number | undefined {
+  const lo = Math.max(a[0], b[0]);
+  const hi = Math.min(a[1], b[1]);
+  if (lo > hi + 1e-9) return undefined;
+  return Math.min(hi, Math.max(lo, wish));
+}
+
+/**
+ * A link that would jog across a gap runs straight instead where its ends can move along their sides to meet: each
+ * keeps clear of its side's other ends and its order among them. One that can't keeps its place, so its side stays
+ * evenly spread.
+ */
+function straighten(nodes: Node[], edges: Edge[], ports: Ports, leaving: number[][], entering: number[][]): void {
+  const othersOut = (n: number, k: number) => leaving[n]!.filter((j) => j !== k).map((j) => ports.out[j]!);
+  const othersIn = (n: number, k: number) => entering[n]!.filter((j) => j !== k).map((j) => ports.into[j]!);
+  edges.forEach(({ chain }, k) => {
+    if (chain.length < 2) return;
+    const first = chain[0]!;
+    const last = chain[chain.length - 1]!;
+    const short = chain.length === 2;
+    // The first gap: from the first node to the next, where a bend's place is fixed.
+    const nextAt = short ? ports.into[k]! : nodes[chain[1]!]!.u;
+    const a = freeRange(nodes[first]!, ports.out[k]!, othersOut(first, k));
+    const b = short ? freeRange(nodes[last]!, nextAt, othersIn(last, k)) : ([nextAt, nextAt] as [number, number]);
+    const shared = meetIn(a, b, (ports.out[k]! + nextAt) / 2);
+    if (shared !== undefined) {
+      ports.out[k] = shared;
+      if (short) ports.into[k] = shared;
+    }
+    if (short) return;
+    // The last gap: from the bend before the last node into it.
+    const beforeAt = nodes[chain[chain.length - 2]!]!.u;
+    const c = freeRange(nodes[last]!, ports.into[k]!, othersIn(last, k));
+    const into = meetIn([beforeAt, beforeAt], c, beforeAt);
+    if (into !== undefined) ports.into[k] = into;
   });
-  for (const list of groups.values()) {
-    const apart = new Set(list.map((k) => out[k])).size === list.length;
-    if (apart) continue;
-    const first = edges[list[0]!]!.chain;
-    const from = nodes[first[0]!]!;
-    const to = nodes[first[first.length - 1]!]!;
-    const step = Math.min(PORT_ROOM, (Math.min(from.w, to.w) * 0.8) / list.length);
-    list.forEach((k, i) => {
-      const shift = (i - (list.length - 1) / 2) * step;
-      out[k] = from.u + shift;
-      into[k] = to.u + shift;
-    });
-  }
 }
 
-/** Where each edge leaves and enters its shapes. */
-function ports(nodes: Node[], edges: Edge[], spread: boolean): { out: number[]; into: number[] } {
+/** Where each edge leaves and enters its shapes: spread on each side and straightened (in a tree, from each middle). */
+function portsOf(nodes: Node[], edges: Edge[], spread: boolean): Ports {
   const out = edges.map((e) => nodes[e.chain[0] ?? 0]!.u);
   const into = edges.map((e) => nodes[e.chain[e.chain.length - 1] ?? 0]!.u);
+  if (!spread) return { out, into };
   const leaving: number[][] = nodes.map(() => []);
   const entering: number[][] = nodes.map(() => []);
   edges.forEach(({ chain }, k) => {
@@ -492,65 +600,26 @@ function ports(nodes: Node[], edges: Edge[], spread: boolean): { out: number[]; 
     leaving[chain[0]!]!.push(k);
     entering[chain[chain.length - 1]!]!.push(k);
   });
-  if (spread) {
-    const next = (k: number) => nodes[edges[k]!.chain[1]!]!.u;
-    const before = (k: number) => nodes[edges[k]!.chain[edges[k]!.chain.length - 2]!]!.u;
-    nodes.forEach((node, n) => {
-      spreadPorts(node, leaving[n]!, out, next);
-      spreadPorts(node, entering[n]!, into, before);
-    });
-  }
-  separateParallel(nodes, edges, out, into);
-  clearOfLeaving(nodes, edges, out, into);
-  return { out, into };
-}
-
-/**
- * A link arriving where another leaves the layer above would run along it across the gap: its end on the shape moves
- * to the nearest place on that side at least a track's width from every link leaving there, and from the shape's
- * other ends, behind the link it met if it can (so the two don't cross); it stays where it was when the side has no
- * such place. One that would only jog a little goes straight.
- */
-function clearOfLeaving(nodes: Node[], edges: Edge[], out: number[], into: number[]): void {
-  edges.forEach(({ chain }, k) => {
-    if (chain.length < 2) return;
-    const last = chain[chain.length - 1]!;
-    const target = nodes[last]!;
-    const layer = nodes[chain[chain.length - 2]!]!.layer;
-    const leaving: { u: number; heading: number }[] = [];
-    const arriving: number[] = [];
-    edges.forEach((other, j) => {
-      if (j === k || other.chain.length < 2) return;
-      if (nodes[other.chain[0]!]!.layer === layer) leaving.push({ u: out[j]!, heading: Math.sign(nodes[other.chain[1]!]!.u - out[j]!) });
-      if (other.chain[other.chain.length - 1] === last) arriving.push(into[j]!);
-    });
-    const was = into[k]!;
-    // Clear of the links leaving, and of the shape's other ends, keeping its place among them.
-    const clear = (u: number) =>
-      leaving.every((l) => Math.abs(l.u - u) >= TRACK) && arriving.every((v) => Math.abs(v - u) >= PORT_ROOM && Math.sign(v - u) === Math.sign(v - was));
-    // A round shape is met at its middle: off it, a link would meet its curve at a slant.
-    const round = ["circle", "ellipse", "dot"].includes(target.item?.shape.kind ?? "");
-    const reach = round ? 0 : target.w * 0.4;
-    // A link that would jog a little is drawn straight, where its shape's side allows.
-    const straight = out[k]!;
-    const jogs = chain.length === 2 && Math.abs(straight - into[k]!) < 2 * TRACK;
-    if (jogs && Math.abs(straight - target.u) <= reach && clear(straight)) into[k] = straight;
-    if (clear(into[k]!)) return;
-    // Best behind the link it meets, away from where that one heads, so the two don't cross; else the nearest place.
-    const met = leaving.find((l) => Math.abs(l.u - into[k]!) < TRACK);
-    const behind = (u: number) => !met || met.heading === 0 || Math.sign(u - met.u) !== met.heading;
-    const best = nearestClear(into[k]!, target.u - reach, target.u + reach, (u) => clear(u) && behind(u)) ?? nearestClear(into[k]!, target.u - reach, target.u + reach, clear);
-    if (best !== undefined) into[k] = best;
+  const next = (k: number) => nodes[edges[k]!.chain[1]!]!.u;
+  const before = (k: number) => nodes[edges[k]!.chain[edges[k]!.chain.length - 2]!]!.u;
+  nodes.forEach((node, n) => {
+    spreadSide(node, leaving[n]!, out, next);
+    spreadSide(node, entering[n]!, into, before);
   });
+  const ports = { out, into };
+  straighten(nodes, edges, ports, leaving, entering);
+  return ports;
 }
 
-/** The place between `lo` and `hi`, a unit at a time, nearest `from` that passes `ok`. */
-function nearestClear(from: number, lo: number, hi: number, ok: (u: number) => boolean): number | undefined {
-  let best: number | undefined;
-  for (let u = lo; u <= hi; u += 1) {
-    if (ok(u) && (best === undefined || Math.abs(u - from) < Math.abs(best - from))) best = u;
-  }
-  return best;
+// ── Channels ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** One stretch of an edge, across the gap after `layer`: down from `from` to its track, across, and on at `to`. */
+interface Stretch {
+  layer: number;
+  from: number;
+  to: number;
+  /** Which of the gap's tracks its run across is on, counted from the upper layer; −1 when it goes straight on. */
+  track: number;
 }
 
 /** An edge's stretches, one for each gap it crosses. */
@@ -566,74 +635,165 @@ function stretchesOf(edge: Edge, nodes: Node[], outU: number, intoU: number): St
   return list;
 }
 
-/** Gives each run across a gap a track, so runs that would overlap don't (fewest tracks, first fit); returns each gap's count. */
-function assignTracks(all: Stretch[], layerCount: number): number[] {
-  const counts = new Array<number>(layerCount).fill(0);
-  const runs = all.filter((s) => Math.abs(s.from - s.to) > 1e-6);
-  const span = (s: Stretch): [number, number] => [Math.min(s.from, s.to), Math.max(s.from, s.to)];
-  runs.sort((a, b) => a.layer - b.layer || span(a)[0] - span(b)[0] || span(a)[1] - span(b)[1]);
-  let ends: number[] = [];
-  let layer = -1;
-  for (const run of runs) {
-    if (run.layer !== layer) {
-      ends = [];
-      layer = run.layer;
-    }
-    const [lo, hi] = span(run);
-    let track = ends.findIndex((end) => end < lo - TRACK);
-    if (track < 0) track = ends.length;
-    ends[track] = hi;
-    run.track = track;
-    counts[layer] = ends.length;
+function byGap(stretches: Stretch[]): Map<number, Stretch[]> {
+  const gaps = new Map<number, Stretch[]>();
+  for (const s of stretches) {
+    const inGap = gaps.get(s.layer);
+    if (inGap) inGap.push(s);
+    else gaps.set(s.layer, [s]);
   }
-  untangleStubs(runs);
-  return counts;
-}
-
-/** A run's span across the layers, padded by a track's room. */
-function spanOf(s: Stretch): [number, number] {
-  return [Math.min(s.from, s.to) - TRACK, Math.max(s.from, s.to) + TRACK];
-}
-
-/** Whether a run could take a track: it overlaps no other run on it. */
-function fitsOn(run: Stretch, track: number, runs: Stretch[], besides: Stretch): boolean {
-  const [lo, hi] = spanOf(run);
-  return runs.every((other) => {
-    if (other === run || other === besides || other.track !== track) return true;
-    const [olo, ohi] = spanOf(other);
-    return ohi <= lo || hi <= olo;
-  });
+  return gaps;
 }
 
 /**
- * A run leaves its shape along the gap to its track, and the next run arrives along the gap from its own track: when
- * one leaves where another arrives, the one leaving must be on the nearer track, or the two would be drawn on top of
- * each other. Swaps the two runs' tracks where that's so and both still fit.
+ * A run's end on a shape in line with a run leaving the layer above: the two would be drawn one over the other. The
+ * end moves along its side to the nearest place clear of every run leaving, between the side's neighbouring ports so
+ * their order stays; it stays put when there is no such place.
  */
-function untangleStubs(runs: Stretch[]): void {
-  const byLayer = new Map<number, Stretch[]>();
-  for (const run of runs) byLayer.set(run.layer, [...(byLayer.get(run.layer) ?? []), run]);
-  for (const gap of byLayer.values()) untangleGap(gap);
+function clearOfLeaving(gap: Stretch[], arriving: Stretch, range: [number, number], ports: number[]): number {
+  const clear = (u: number): boolean => gap.every((other) => other === arriving || Math.abs(other.from - u) >= TRACK);
+  if (clear(arriving.to)) return arriving.to;
+  const lower = ports.filter((p) => p < arriving.to).map((p) => p + TRACK);
+  const upper = ports.filter((p) => p > arriving.to).map((p) => p - TRACK);
+  const lo = Math.max(range[0], ...lower);
+  const hi = Math.min(range[1], ...upper);
+  let best: number | undefined;
+  for (let u = Math.ceil(lo); u <= hi; u += 1) {
+    const nearer = best === undefined || Math.abs(u - arriving.to) < Math.abs(best - arriving.to);
+    if (nearer && clear(u)) best = u;
+  }
+  return best ?? arriving.to;
 }
 
-function untangleGap(runs: Stretch[]): void {
-  for (const leaving of runs) {
-    for (const arriving of runs) {
-      if (leaving === arriving) continue;
-      const meet = Math.abs(leaving.from - arriving.to) < TRACK;
-      if (!meet || leaving.track <= arriving.track) continue;
-      const [a, b] = [leaving.track, arriving.track];
-      if (!fitsOn(leaving, b, runs, arriving) || !fitsOn(arriving, a, runs, leaving)) continue;
-      leaving.track = b;
-      arriving.track = a;
+/** Moves each link's end on its last shape clear of the runs leaving the layer above, its stretch with it. */
+function separateEnds(nodes: Node[], edges: Edge[], ports: Ports, stretches: Stretch[][]): void {
+  const gaps = byGap(stretches.flat());
+  const entering: number[][] = nodes.map(() => []);
+  edges.forEach(({ chain }, k) => {
+    if (chain.length >= 2) entering[chain[chain.length - 1]!]!.push(k);
+  });
+  edges.forEach(({ chain }, k) => {
+    if (chain.length < 2) return;
+    const last = chain[chain.length - 1]!;
+    const node = nodes[last]!;
+    if (metAtMiddle(node)) return;
+    const arriving = stretches[k]![stretches[k]!.length - 1]!;
+    const others = entering[last]!.filter((j) => j !== k).map((j) => ports.into[j]!);
+    const reach = node.w * STRAIGHT_REACH;
+    const u = clearOfLeaving(gaps.get(arriving.layer)!, arriving, [node.u - reach, node.u + reach], others);
+    ports.into[k] = u;
+    arriving.to = u;
+  });
+}
+
+/** How many crossings two runs across a gap make with `a` on a track above `b`; a run drawn over another counts double. */
+function crossingsAbove(a: Stretch, b: Stretch): number {
+  const aLo = Math.min(a.from, a.to);
+  const aHi = Math.max(a.from, a.to);
+  const bLo = Math.min(b.from, b.to);
+  const bHi = Math.max(b.from, b.to);
+  let count = 0;
+  // `b` comes down past `a`'s track to its own; `a` goes on down past `b`'s.
+  if (b.from > aLo && b.from < aHi) count++;
+  if (a.to > bLo && a.to < bHi) count++;
+  // `a` going on down where `b` comes down: one drawn over the other.
+  if (Math.abs(a.to - b.from) < TRACK / 2) count += 2;
+  return count;
+}
+
+/** Whether two runs need tracks of their own: their spans meet, unless they share an end (drawn as one there). */
+function needApart(a: Stretch, b: Stretch): boolean {
+  if (Math.abs(a.from - b.from) < 1e-6 || Math.abs(a.to - b.to) < 1e-6) return false;
+  const aLo = Math.min(a.from, a.to);
+  const aHi = Math.max(a.from, a.to);
+  const bLo = Math.min(b.from, b.to);
+  const bHi = Math.max(b.from, b.to);
+  return aLo < bHi + TRACK && bLo < aHi + TRACK;
+}
+
+/**
+ * The runs across one gap, ordered from the top track down: each pair that needs tracks apart votes for the order
+ * that crosses less, and runs are ranked by their votes (Copeland), ties left to right.
+ */
+function rankRuns(runs: Stretch[]): Stretch[] {
+  const score = runs.map(() => 0);
+  for (let i = 0; i < runs.length; i++) {
+    for (let j = i + 1; j < runs.length; j++) {
+      const a = runs[i]!;
+      const b = runs[j]!;
+      if (!needApart(a, b)) continue;
+      const aFirst = crossingsAbove(a, b);
+      const bFirst = crossingsAbove(b, a);
+      if (aFirst < bFirst) score[i]!++;
+      if (bFirst < aFirst) score[j]!++;
     }
   }
+  const left = (s: Stretch) => Math.min(s.from, s.to);
+  const order = runs.map((_, i) => i);
+  order.sort((i, j) => score[j]! - score[i]! || left(runs[i]!) - left(runs[j]!) || i - j);
+  return order.map((i) => runs[i]!);
 }
 
-/** Where each layer lies along the layout: each gap deep enough for its tracks and, below them, its labels. */
-function bandsOf(layers: number[][], nodes: Node[], tracks: number[], labels: { layer: number; along: number }[], p: Graph): Band[] {
-  const gaps = layers.map((_, k) => Math.max(p.gap + 20, tracksDepth(tracks[k]!) + 16));
-  for (const { layer, along } of labels) gaps[layer] = Math.max(gaps[layer]!, tracksDepth(tracks[layer]!) + 2 * (along + 2 * LABEL_PAD + HEAD_ROOM));
+/** Gives each run across a gap a track below every run ranked before it that it must be apart from; returns the count. */
+function assignGapTracks(runs: Stretch[]): number {
+  const placed: Stretch[] = [];
+  let count = 0;
+  for (const run of rankRuns(runs)) {
+    let track = 0;
+    for (const other of placed) if (needApart(run, other)) track = Math.max(track, other.track + 1);
+    run.track = track;
+    count = Math.max(count, track + 1);
+    placed.push(run);
+  }
+  return count;
+}
+
+/** Gives the runs of every gap their tracks; a stretch that goes straight on needs none. Returns each gap's count. */
+function assignTracks(all: Stretch[], layerCount: number): number[] {
+  const counts = new Array<number>(layerCount).fill(0);
+  const runs = all.filter((s) => Math.abs(s.from - s.to) >= 0.5);
+  for (const [layer, inGap] of byGap(runs)) counts[layer] = assignGapTracks(inGap);
+  return counts;
+}
+
+// ── Routes ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+interface Band {
+  v0: number;
+  v1: number;
+}
+
+function tracksDepth(count: number): number {
+  return Math.max(0, count - 1) * TRACK;
+}
+
+/** The room a label takes along the layers. */
+function labelAlong(link: Link, dir: Graph["dir"]): number {
+  if (!link.label) return 0;
+  const [w, h] = pillSize(link);
+  return dir === "down" ? h : w;
+}
+
+/**
+ * How deep each gap is: enough for its tracks and a stub out of each shape; with a label, enough for it beside its
+ * link clear of an arrowhead: by the middle of a link straight across, or beside a stub past the tracks.
+ */
+function gapDepths(layerCount: number, tracks: number[], edges: Edge[], stretches: Stretch[][], p: Graph): number[] {
+  const gaps = Array.from({ length: layerCount }, (_, k) => Math.max(p.gap + 20, tracksDepth(tracks[k]!) + STUBS));
+  edges.forEach((edge, k) => {
+    const first = stretches[k]![0];
+    const along = labelAlong(edge.link, p.dir);
+    if (!first || !along) return;
+    const beside = along + 2 * LABEL_PAD;
+    const straight = beside + 2 * HEAD_ROOM;
+    const turning = tracksDepth(tracks[first.layer]!) + 2 * beside + HEAD_ROOM;
+    gaps[first.layer] = Math.max(gaps[first.layer]!, first.track < 0 ? straight : turning);
+  });
+  return gaps;
+}
+
+/** Where each layer lies along the layout. */
+function bandsOf(layers: number[][], nodes: Node[], gaps: number[]): Band[] {
   let v = 0;
   return layers.map((layer, k) => {
     const depth = Math.max(0, ...layer.map((n) => nodes[n]!.d));
@@ -643,16 +803,12 @@ function bandsOf(layers: number[][], nodes: Node[], tracks: number[], labels: { 
   });
 }
 
-function tracksDepth(count: number): number {
-  return Math.max(0, count - 1) * TRACK;
-}
-
 /** Where a node's outline is crossed at `u`, on its far side (+1) or near side (−1). */
 function border(node: Node, band: Band, u: number, side: 1 | -1): number {
   const mid = (band.v0 + band.v1) / 2;
-  const kind = node.item?.shape.kind;
   const half = node.d / 2;
-  if (kind !== "circle" && kind !== "ellipse" && kind !== "dot") return mid + side * half;
+  const curved = isRound(node) || node.item?.shape.kind === "dot";
+  if (!curved) return mid + side * half;
   const along = (u - node.u) / (node.w / 2 || 1);
   return mid + side * half * Math.sqrt(Math.max(0, 1 - along * along));
 }
@@ -671,13 +827,6 @@ function simplify(pts: Pt[]): Pt[] {
   return out;
 }
 
-/** The middle of the gap after a layer, and how far its tracks reach either side of it. */
-function gapOf(bands: Band[], layer: number, tracks: number[]): { mid: number; reach: number; end: number } {
-  const start = bands[layer]!.v1;
-  const end = bands[layer + 1]!.v0;
-  return { mid: (start + end) / 2, reach: tracksDepth(tracks[layer]!) / 2, end };
-}
-
 /** An edge's points across and along the layers: out of its shape, across each gap on its track, into the other shape. */
 function routeEdge(edge: Edge, nodes: Node[], bands: Band[], stretches: Stretch[], tracks: number[]): Pt[] {
   const first = nodes[edge.chain[0]!]!;
@@ -686,103 +835,12 @@ function routeEdge(edge: Edge, nodes: Node[], bands: Band[], stretches: Stretch[
   const intoU = stretches[stretches.length - 1]!.to;
   const pts: Pt[] = [[outU, border(first, bands[first.layer]!, outU, 1) + MARGIN]];
   for (const s of stretches) {
-    const { mid, reach } = gapOf(bands, s.layer, tracks);
-    const v = s.track < 0 ? mid : mid - reach + s.track * TRACK;
+    const mid = (bands[s.layer]!.v1 + bands[s.layer + 1]!.v0) / 2;
+    const v = s.track < 0 ? mid : mid - tracksDepth(tracks[s.layer]!) / 2 + s.track * TRACK;
     pts.push([s.from, v], [s.to, v]);
   }
   pts.push([intoU, border(last, bands[last.layer]!, intoU, -1) - MARGIN]);
   return simplify(pts);
-}
-
-/** Which side of its link a label goes: the side with more room; on a tie, above a link drawn across the page. */
-function sideOf(left: number, right: number, aboveFirst: boolean): 1 | -1 {
-  if (left === right) return aboveFirst ? -1 : 1;
-  return right > left ? 1 : -1;
-}
-
-/**
- * A label's box beside its link's first stretch, just past the tracks (by its middle when nothing turns in that gap), on the side with more room before the next link
- * coming down that gap, and further out past any label already there. The gap was made deep enough for it, so it
- * never covers a shape.
- */
-function labelBox(first: Stretch, size: [number, number], bands: Band[], tracks: number[], lanes: Stretch[], taken: Box[], aboveFirst: boolean, headAtTop: boolean): Box {
-  const onLine = headAtTop ? undefined : onLineBox(first, size, bands, tracks, lanes, taken);
-  if (onLine) {
-    taken.push(onLine);
-    return onLine;
-  }
-  const { mid, reach } = gapOf(bands, first.layer, tracks);
-  const u = first.to;
-  let right = Infinity;
-  let left = Infinity;
-  for (const lane of lanes) {
-    if (lane === first) continue;
-    if (lane.to > u + 1e-6) right = Math.min(right, lane.to - u);
-    if (lane.to < u - 1e-6) left = Math.min(left, u - lane.to);
-  }
-  const side = sideOf(left, right, aboveFirst);
-  // A link straight across a gap no other link turns in has its label by its middle; else it goes past the turns.
-  const straight = first.track < 0 && tracks[first.layer] === 0;
-  const v0 = straight ? mid - size[1] / 2 : mid + reach + LABEL_PAD;
-  let u0 = side > 0 ? u + 5 : u - 5 - size[0];
-  // Past each label in the way, nearest first: all of a gap's labels share their depth.
-  const inTheWay = [...taken].sort((a, b) => (side > 0 ? a.x0 - b.x0 : b.x1 - a.x1));
-  for (const other of inTheWay) {
-    const overlaps = other.x0 < u0 + size[0] && u0 < other.x1;
-    if (!overlaps) continue;
-    u0 = side > 0 ? other.x1 + 2 : other.x0 - 2 - size[0];
-  }
-  const box = { x0: u0, y0: v0, x1: u0 + size[0], y1: v0 + size[1] };
-  taken.push(box);
-  return box;
-}
-
-function overlap(a: Box, b: Box): boolean {
-  return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
-}
-
-/**
- * A label's box on its own link: by the middle of a gap no link turns in; else on the stretch before its turn, or
- * failing that the stretch after it. None when each would cover another link there, another label, a turn or the
- * arrowhead: it then goes beside its link.
- */
-function onLineBox(first: Stretch, size: [number, number], bands: Band[], tracks: number[], lanes: Stretch[], taken: Box[]): Box | undefined {
-  const { mid, reach, end } = gapOf(bands, first.layer, tracks);
-  const start = bands[first.layer]!.v1;
-  const others = lanes.filter((lane) => lane !== first);
-  if (first.track < 0 && tracks[first.layer] === 0) {
-    return labelOnStretch(first.from, [start + 2, end - HEAD_ROOM], mid, size, taken, (lane) => [lane.from, lane.to], others);
-  }
-  const before = labelOnStretch(first.from, [start + 2, mid - reach - 2], undefined, size, taken, (lane) => [lane.from], others);
-  return before ?? labelOnStretch(first.to, [mid + reach + 2, end - HEAD_ROOM], undefined, size, taken, (lane) => [lane.to], others);
-}
-
-/**
- * A label's box centred on a stretch of link at `u` running between `room`'s two ends (by `at`, or their middle):
- * none when it doesn't fit there, or would cover a label taken or another link running there.
- */
-function labelOnStretch(u: number, room: [number, number], at: number | undefined, size: [number, number], taken: Box[], runsOf: (lane: Stretch) => number[], others: Stretch[]): Box | undefined {
-  const along = at ?? (room[0] + room[1]) / 2;
-  const box = { x0: u - size[0] / 2, y0: along - size[1] / 2, x1: u + size[0] / 2, y1: along + size[1] / 2 };
-  if (box.y0 < room[0] || box.y1 > room[1]) return undefined;
-  const near = (v: number) => v > box.x0 - 3 && v < box.x1 + 3;
-  if (others.some((lane) => runsOf(lane).some(near))) return undefined;
-  if (taken.some((other) => overlap(other, box))) return undefined;
-  return box;
-}
-
-/** Whether a link's head is at the end that leaves the upper layer (it points up, or it was turned round). */
-function headAtTop(edge: Edge): boolean {
-  const heads = edge.link.shape.heads;
-  const turned = edge.chain[0] !== edge.start;
-  if (heads === "both") return true;
-  return turned ? heads === "end" : heads === "start";
-}
-
-function centreOf(name: string, byName: Names): Pt | undefined {
-  const item = byName.get(name);
-  const box = item && boxOf(item, byName);
-  return box && centre(box);
 }
 
 /** How far to move the laid-out picture: centred on `at`, or under what is already laid out, or on the canvas. */
@@ -793,52 +851,35 @@ function placement(extent: Box, p: Graph, scene: Scene, above: Box | undefined):
   return [scene.width / 2 - cx, scene.height / 2 - cy];
 }
 
-/** Each labelled edge's label box, across and along the layers. */
-function labelBoxes(edges: Edge[], stretches: Stretch[][], bands: Band[], tracks: number[], dir: Graph["dir"]): Map<number, Box> {
-  const lanes = new Map<number, Stretch[]>();
-  for (const s of stretches.flat()) lanes.set(s.layer, [...(lanes.get(s.layer) ?? []), s]);
-  const taken = new Map<number, Box[]>();
-  const boxes = new Map<number, Box>();
-  edges.forEach((edge, k) => {
-    const first = stretches[k]![0];
-    if (!first || !edge.link.label) return;
-    const inGap = taken.get(first.layer) ?? [];
-    taken.set(first.layer, inGap);
-    boxes.set(k, labelBox(first, labelSize(edge.link, dir), bands, tracks, lanes.get(first.layer)!, inGap, dir !== "down", headAtTop(edge)));
-  });
-  return boxes;
+function centreOf(name: string, byName: Names): Pt | undefined {
+  const item = byName.get(name);
+  const box = item && boxOf(item, byName);
+  return box && centre(box);
 }
 
 /**
- * Lays out one `layout` line's shapes and records its links' routes. Returns what it covers on the page: shapes,
- * bends and labels.
+ * Lays out one `layout` line's shapes and records its links' routes. Returns what it covers on the page: its shapes
+ * and the gaps between them.
  */
 export function arrangeGraph(p: Graph, scene: Scene, byName: Names, above: Box | undefined, routes: Map<string, Routed>): Box | undefined {
   const { nodes, edges, boxes } = build(p, scene, byName);
   if (!nodes.length) return undefined;
   const layers = p.tree ? layoutTree(nodes, edges, p.gap) : layoutGraph(nodes, edges, p.gap);
-  const { out, into } = ports(nodes, edges, !p.tree);
-  const stretches = edges.map((edge, k) => stretchesOf(edge, nodes, out[k]!, into[k]!));
+  const ports = portsOf(nodes, edges, !p.tree);
+  const stretches = edges.map((edge, k) => stretchesOf(edge, nodes, ports.out[k]!, ports.into[k]!));
+  if (!p.tree) separateEnds(nodes, edges, ports, stretches);
   const tracks = assignTracks(stretches.flat(), layers.length);
-  const labelled = edges.flatMap((edge, k) => {
-    const first = stretches[k]![0];
-    return first && edge.link.label ? [{ layer: first.layer, along: labelSize(edge.link, p.dir)[1] }] : [];
-  });
-  const bands = bandsOf(layers, nodes, tracks, labelled, p);
-  const labels = labelBoxes(edges, stretches, bands, tracks, p.dir);
+  const bands = bandsOf(layers, nodes, gapDepths(layers.length, tracks, edges, stretches, p));
 
   // Everything worked out across and along the layers, turned to the page and moved as one.
   const toPage = (q: Pt): Pt => (p.dir === "down" ? q : [q[1], q[0]]);
-  const pageBox = (b: Box): Box => {
-    const [x0, y0] = toPage([b.x0, b.y0]);
-    const [x1, y1] = toPage([b.x1, b.y1]);
-    return { x0, y0, x1, y1 };
-  };
   const covered = nodes.map((node) => {
     const band = bands[node.layer]!;
-    return pageBox({ x0: node.u - node.w / 2, y0: band.v0, x1: node.u + node.w / 2, y1: band.v1 });
+    const [x0, y0] = toPage([node.u - node.w / 2, band.v0]);
+    const [x1, y1] = toPage([node.u + node.w / 2, band.v1]);
+    return { x0, y0, x1, y1 };
   });
-  const extent = union([...covered, ...[...labels.values()].map(pageBox)])!;
+  const extent = union(covered)!;
   const [dx, dy] = placement(extent, p, scene, above);
   const onPage = (q: Pt): Pt => {
     const [x, y] = toPage(q);
@@ -856,9 +897,7 @@ export function arrangeGraph(p: Graph, scene: Scene, byName: Names, above: Box |
     if (edge.chain[0] !== edge.start) pts.reverse();
     const a = centreOf(edge.link.shape.from, byName);
     const b = centreOf(edge.link.shape.to, byName);
-    const label = labels.get(k);
-    const labelAt = label && onPage(centre(label));
-    if (a && b) routes.set(edge.link.name, { pts, labelAt, ends: [a, b] });
+    if (a && b) routes.set(edge.link.name, { pts, ends: [a, b] });
   });
   return { x0: extent.x0 + dx, y0: extent.y0 + dy, x1: extent.x1 + dx, y1: extent.y1 + dy };
 }
@@ -875,6 +914,5 @@ export function applyRoute(link: Item, byName: Names, routes: ReadonlyMap<string
   const b = centreOf(link.shape.to, byName);
   if (!a || !b || !samePoint(a, routed.ends[0]) || !samePoint(b, routed.ends[1])) return false;
   link.shape.pts = routed.pts;
-  link.shape.labelAt = routed.labelAt;
   return true;
 }

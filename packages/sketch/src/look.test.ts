@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { DARK, headLength, LIGHT } from "./render.ts";
 import { read, still } from "./index.ts";
+import { labelBoxAt } from "./labels.ts";
 
 // The look (D143 and its textbook polish): arrowheads that end exactly at a line's end with the line stopping inside
-// them, labels over a line backed by paper, links a step lighter than shapes, and a dark palette for every colour.
+// them, labels beside their lines with a paper-coloured halo, links in full ink, and a dark palette for every colour.
 
 /** The numbers of a path's `d`, as points. */
 function pointsOf(d: string): [number, number][] {
@@ -31,14 +32,19 @@ describe("the look of a sketch", () => {
     expect(head).toMatch(/^M[^LQ]+L[^LQ]+Q[^LQ]+Z$/);
   });
 
-  it("puts a link's label on its line, on a thinly outlined paper pill, at the middle", () => {
+  it("puts a link's label beside its line at the middle, above it, with a paper-coloured halo and no pill", () => {
     const scene = read('a = rect "A"\nb = rect "B"\nrow a b gap 80\na -> b "sends"');
     const out = still(scene).svg;
-    expect(out).toMatch(new RegExp(`<rect [^>]*fill="${LIGHT.paper}" stroke="${LIGHT.ink}" stroke-opacity="0.3" stroke-width="0.75"/><text [^>]*>sends</text>`));
+    expect(out).toMatch(new RegExp(`<text [^>]*stroke="${LIGHT.paper}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">sends</text>`));
+    expect(out).not.toMatch(/<rect [^>]*stroke-opacity/);
     const link = scene.items.find((it) => it.shape.kind === "link")!;
     if (link.shape.kind !== "link") throw new Error("no link");
     const [start, end] = [link.shape.pts[0]!, link.shape.pts.at(-1)!];
-    expect(link.shape.labelAt).toEqual([(start[0] + end[0]) / 2, start[1]]);
+    const box = labelBoxAt(link, link.shape.labelAt!);
+    expect((box.x0 + box.x1) / 2).toBeCloseTo((start[0] + end[0]) / 2);
+    // Clear of its line: its box ends above it.
+    expect(box.y1).toBeLessThan(start[1]);
+    expect(start[1] - box.y1).toBeLessThan(6);
   });
 
   it("stops a link's arrowhead a little short of the shape it points at", () => {

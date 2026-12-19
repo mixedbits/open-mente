@@ -197,7 +197,8 @@ describe("room for labels (SK12)", () => {
     for (const [, text] of FIXTURES) {
       const scene = read(text);
       const { svg } = still(scene);
-      expect(svg).not.toContain("paint-order");
+      // A halo only round a label's letters (paint-order on text), never on a stroke.
+      expect(svg).not.toMatch(/<(?!text)[a-z]+ [^>]*paint-order/);
       for (const item of scene.items) {
         expect(item.style.width).toBe(1.25);
         expect(item.style.textSize).toBeGreaterThanOrEqual(12);

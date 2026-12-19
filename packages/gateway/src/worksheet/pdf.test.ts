@@ -205,7 +205,7 @@ describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
     expect(split(sketch).questions).toContain("Orders API");
     expect(split(sketch).questions).not.toContain("row api db");
     expect(sketch.alts.some((a) => a.includes("Orders API to Ledger"))).toBe(true);
-    // A line's label is backed by a box, not stroked over in white: a PDF ignores paint-order, so a stroke would hide the letters.
+    // A line's label's halo is left out: a PDF ignores paint-order, so its white stroke would hide the letters.
     const labelled = await worksheetPdf({ ...SHEET, items: [numeric('Which way?\n\n```sketch\na = rect "A"\nb = rect "B"\nrow a b gap 60\na -> b "HTTPS"\n```')] });
     expect(split(await readPdf(labelled.pdf)).questions).toContain("HTTPS");
     expect(await textModes(labelled.pdf)).not.toContain(2);

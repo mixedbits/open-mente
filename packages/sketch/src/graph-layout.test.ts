@@ -162,7 +162,8 @@ describe("layered graph layout", () => {
   });
 
   it("rounds a curved link's corners", () => {
-    const { svg } = still(read('a = rect "A"\nb = rect "B"\nc = rect "C"\na -> b\na -> c curved\nlayout graph down'));
+    // Three below one: the outer two turn (with two, each now runs straight down from its own port).
+    const { svg } = still(read('a = rect "A"\nb = rect "B"\nc = rect "C"\nd = rect "D"\na -> b\na -> c\na -> d curved\nlayout graph down'));
     expect(svg).toMatch(/<path d="M[^"]*Q[^"]*"[^>]*class="sk-d"/);
   });
 });

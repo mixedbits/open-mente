@@ -119,7 +119,8 @@ describe("shapes and bonds built from them", () => {
     const [tip, left, right] = (w.shape as { pts: Pt[] }).pts;
     expect(tip).toEqual([0, 0]);
     expect(left![0]).toBeCloseTo(30);
-    expect(Math.abs(left![1] - right![1])).toBeCloseTo(5.75);
+    // 3 + 3 × the line's width, wide enough to read as solid.
+    expect(Math.abs(left![1] - right![1])).toBeCloseTo(6.75);
     const h = item(scene, "h");
     expect(h.shape.kind).toBe("path");
     const svg = still(scene).svg;

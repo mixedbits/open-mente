@@ -40,8 +40,8 @@ def triple $a $b:
   single $a $b
   line {perp($a, $b, toward($a, $b, 11), 3)} {perp($a, $b, toward($b, $a, 11), 3)}
   line {perp($a, $b, toward($a, $b, 11), -3)} {perp($a, $b, toward($b, $a, 11), -3)}
-def wedge $a $b: line {toward($a, $b, 13)} {toward($b, $a, 13)} wedge
-def hash $a $b: line {toward($a, $b, 13)} {toward($b, $a, 13)} hash
+def wedge $a $b: line {toward($a, $b, 10)} {toward($b, $a, 12)} wedge
+def hash $a $b: line {toward($a, $b, 10)} {toward($b, $a, 12)} hash
 def _arm $t $x:
   single (0, 0) {polar((0, 0), 40, $t)}
   atom $x at {polar((0, 0), 40, $t)}

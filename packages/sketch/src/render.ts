@@ -1,4 +1,5 @@
-import { type Box, boxOf, LINE_HEIGHT, labelLines, labelSize, pillSize, roundedSteps, sampleSteps, stepsOf, union } from "./geometry.ts";
+import { type Box, boxOf, headLength, LINE_HEIGHT, labelLines, labelSize, roundedSteps, stepsOf, TARGET_GAP, union } from "./geometry.ts";
+import { labelBoxAt, lineLabelAt } from "./labels.ts";
 import { plan, type State, svgTransform } from "./timeline.ts";
 import type { Colour, Item, PathStep, Pt, Scene, Shape } from "./types.ts";
 import { drawThree } from "./views.ts";
@@ -78,10 +79,7 @@ function pathData(steps: PathStep[]): string {
     .join("");
 }
 
-/** How long an arrowhead is for a line's width: larger for a thicker line. */
-export function headLength(width: number): number {
-  return 6.5 + width * 2.4;
-}
+export { headLength };
 
 /** How far a line with a head stops short of its end, so it ends inside the head and never shows past its tip. */
 function headInset(width: number): number {
@@ -172,9 +170,6 @@ function shortAtHeads(steps: PathStep[], heads: string, by: number): PathStep[] 
   return out;
 }
 
-/** How far a link's arrowhead stops short of the shape it points at, so the tip never touches its outline. */
-const TARGET_GAP = 2.5;
-
 /** A label's weight: bold if asked; a shape's own name a little heavier than the words on a line or loose text. */
 function labelWeight(item: Item, onLine: boolean): string {
   if (item.style.bold) return ` font-weight="600"`;
@@ -205,6 +200,18 @@ function capOf(dash: Item["style"]["dash"]): string {
 function cornerOf(item: Item, h: number): number {
   const radius = item.style.round ? ROUND_CORNER : CORNER;
   return Math.min(radius, h);
+}
+
+/** Motions that may take something anywhere on the canvas. */
+const MOVES = new Set(["move", "along", "rotate", "scale"]);
+/** How much a pulse grows a shape at its largest (`timeline.ts`), and a little more for its outline. */
+const PULSE = 1.2;
+
+/** A box grown about its centre. */
+function scaledBox(b: Box, by: number): Box {
+  const [cx, cy] = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+  const [hw, hh] = [((b.x1 - b.x0) / 2) * by, ((b.y1 - b.y0) / 2) * by];
+  return { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh };
 }
 
 /** A box of a size centred at a point. */
@@ -257,14 +264,11 @@ class Painter {
   }
 
   /**
-   * A paper-coloured pill, thinly outlined in the line's colour, behind a line's label centred at `at`, so the label
-   * reads over its line. A shape, not a
-   * stroke behind the letters: a PDF ignores `paint-order`.
+   * A halo of the paper's colour round a line's label, so a line passing near never runs into its letters. Labels sit
+   * beside their lines, so it is a margin, not a backing: where `paint-order` is ignored (a PDF), it is left out.
    */
-  pill(item: Item, at: Pt): string {
-    const [width, height] = pillSize(item);
-    const radius = Math.min(height / 2, 10);
-    return `<rect x="${n(at[0] - width / 2)}" y="${n(at[1] - height / 2)}" width="${n(width)}" height="${n(height)}" rx="${n(radius)}" fill="${this.palette.paper}" stroke="${this.palette[item.style.stroke]}" stroke-opacity="0.3" stroke-width="0.75"/>`;
+  halo(): string {
+    return ` stroke="${this.palette.paper}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"`;
   }
 
   /** A shape's outline colour: its own, or for an ink outline round a coloured fill, the fill's colour (darker than its tint). */
@@ -286,19 +290,19 @@ class Painter {
     return `class="sk-d" stroke="${colour}" stroke-width="${n(st.width)}" stroke-linecap="${capOf(st.dash)}" stroke-linejoin="round" ${fill}${dashAttrs(st.dash)}${length}`;
   }
 
-  /** An item's label centred at `at`, a long one on several lines; over a line, on a pill. */
+  /** An item's label centred at `at`, a long one on several lines; beside a line, with a halo. */
   text(item: Item, at: Pt, onLine: boolean): string {
     const st = item.style;
     const colour = item.shape.kind === "text" ? this.palette[st.stroke] : this.palette.ink;
     const weight = labelWeight(item, onLine);
-    const backing = onLine ? this.pill(item, at) : "";
-    const attrs = `font-size="${n(st.textSize)}" text-anchor="middle" dominant-baseline="central" fill="${colour}"${weight}`;
+    const halo = onLine ? this.halo() : "";
+    const attrs = `font-size="${n(st.textSize)}" text-anchor="middle" dominant-baseline="central" fill="${colour}"${weight}${halo}`;
     const lines = labelLines(item);
-    if (lines.length === 1) return `${backing}<text x="${n(at[0])}" y="${n(at[1])}" ${attrs}>${escapeXml(lines[0]!)}</text>`;
+    if (lines.length === 1) return `<text x="${n(at[0])}" y="${n(at[1])}" ${attrs}>${escapeXml(lines[0]!)}</text>`;
     const step = st.textSize * LINE_HEIGHT;
     const top = at[1] - (step * (lines.length - 1)) / 2;
     const spans = lines.map((line, k) => `<tspan x="${n(at[0])}" y="${n(top + k * step)}">${escapeXml(line)}</tspan>`);
-    return `${backing}<text ${attrs}>${spans.join("")}</text>`;
+    return `<text ${attrs}>${spans.join("")}</text>`;
   }
 
   /** The shape's own elements, around its origin. */
@@ -399,16 +403,10 @@ class Painter {
     return `<path class="sk-h" d="${head(first.to, toward, width)}" fill="${colour}"/>`;
   }
 
-  /** Where a line's label goes: where layout put a link's, else just above the middle of the line, clear of it. */
+  /** Where a line's label goes: an arc's outside its middle; any other's beside its line (`labels.ts`). */
   lineLabelAt(item: Item): Pt | undefined {
-    if (item.shape.kind === "link" && item.shape.labelAt) return item.shape.labelAt;
     if (item.shape.kind === "arc") return arcLabelAt(item, item.shape.r, item.shape.from, item.shape.to);
-    const steps = stepsOf(item.shape);
-    if (!steps) return undefined;
-    const pts = sampleSteps(steps, 6);
-    const mid = pts[Math.floor(pts.length / 2)];
-    const above = pillSize(item)[1] / 2 + 1;
-    return mid && [mid[0], mid[1] - above];
+    return lineLabelAt(item);
   }
 
   item(item: Item, state: State | undefined): string {
@@ -430,13 +428,14 @@ class Painter {
   }
 
   /**
-   * What the picture covers: its shapes and labels, with no empty canvas around them. The whole canvas when something
-   * moves (it may move anywhere on it) or there are solids (drawn to fill it).
+   * What the picture covers: its shapes and labels, with no empty canvas around them, and room for a shape that
+   * pulses to grow. The whole canvas when something moves (it may move anywhere on it) or there are solids (drawn to
+   * fill it).
    */
   bounds(): Box {
     const byName = this.byName;
     const canvas: Box = { x0: 0, y0: 0, x1: this.scene.width, y1: this.scene.height };
-    const boxes: Box[] = this.keepsCanvas() ? [canvas] : [];
+    const boxes: Box[] = this.keepsCanvas() ? [canvas] : this.pulsed();
     for (const it of this.scene.items) {
       if (it.hidden || it.shape.kind === "group") continue;
       const b = boxOf(it, byName);
@@ -444,7 +443,7 @@ class Painter {
       if (!it.label) continue;
       if (labelOnLine(it)) {
         const at = this.lineLabelAt(it);
-        if (at) boxes.push(centredBox([it.x + at[0], it.y + at[1]], pillSize(it)));
+        if (at) boxes.push(labelBoxAt(it, [it.x + at[0], it.y + at[1]]));
       } else {
         // A shape's label is drawn at its middle, and may be wider than the shape (a small dot's long name).
         boxes.push(centredBox([it.x, it.y], labelSize(it)));
@@ -453,8 +452,26 @@ class Painter {
     return union(boxes) ?? canvas;
   }
 
+  /** Whether the picture keeps its whole canvas: something moves on it, or there are solids. */
   keepsCanvas(): boolean {
-    return this.scene.motions.length > 0 || this.scene.three !== undefined;
+    const moving = this.scene.motions.some((line) => line.motions.some((m) => MOVES.has(m.verb)));
+    return moving || this.scene.three !== undefined;
+  }
+
+  /** The boxes of shapes that pulse (or are highlighted, which pulses them), at their largest. */
+  pulsed(): Box[] {
+    const boxes: Box[] = [];
+    for (const line of this.scene.motions) {
+      for (const m of line.motions) {
+        if (m.verb !== "pulse" && m.verb !== "highlight") continue;
+        for (const name of m.targets) {
+          const item = this.byName.get(name);
+          const box = item && boxOf(item, this.byName);
+          if (box) boxes.push(scaledBox(box, PULSE));
+        }
+      }
+    }
+    return boxes;
   }
 
   svg(states: ReadonlyMap<string, State>): string {

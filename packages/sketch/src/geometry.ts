@@ -141,13 +141,44 @@ export function labelSize(item: Item): Pt {
   return [w, lines.length * item.style.textSize * LINE_HEIGHT];
 }
 
-/** The room around a line's label inside the paper-coloured pill drawn behind it, across and down. */
+/** The room kept round a line's label when shapes are spread for it, across and down. */
 const PILL: Pt = [6, 2];
 
-/** How wide and tall a line's label is drawn with its pill. */
+/** How much room a line's label takes when shapes are spread for it: its letters and a little round them. */
 export function pillSize(item: Item): Pt {
   const [w, h] = labelSize(item);
   return [w + 2 * PILL[0], h + 2 * PILL[1]];
+}
+
+/** How long an arrowhead is for a line's width: larger for a thicker line. */
+export function headLength(width: number): number {
+  return 6.5 + width * 2.4;
+}
+
+/** How far a link's arrowhead stops short of the shape it points at, so the tip never touches its outline. */
+export const TARGET_GAP = 2.5;
+
+/** Whether a segment passes through the inside of a box shrunk by `by` (clipped, Liang–Barsky). */
+export function segmentHitsBox(a: Pt, b: Pt, box: Box, by: number): boolean {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const sides: [number, number][] = [
+    [-dx, a[0] - (box.x0 + by)],
+    [dx, box.x1 - by - a[0]],
+    [-dy, a[1] - (box.y0 + by)],
+    [dy, box.y1 - by - a[1]],
+  ];
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, q] of sides) {
+    if (p === 0) {
+      if (q <= 0) return false;
+      continue;
+    }
+    if (p < 0) t0 = Math.max(t0, q / p);
+    else t1 = Math.min(t1, q / p);
+  }
+  return t0 < t1;
 }
 
 function boxOfPoints(pts: Pt[]): Box {
@@ -196,12 +227,21 @@ function localBox(shape: Shape, item: Item): Box | undefined {
 
 /** The box an item covers on the page; a group's is its members'. */
 export function boxOf(item: Item, byName: ReadonlyMap<string, Item>): Box | undefined {
+  // A shape on its own is its own box: no group to open (the usual case, and a hot one).
+  if (item.shape.kind !== "group") return pageBox(item);
   const boxes: Box[] = [];
   for (const leaf of leaves(item, byName)) {
     const b = localBox(leaf.shape, leaf);
     if (b) boxes.push({ x0: b.x0 + leaf.x, y0: b.y0 + leaf.y, x1: b.x1 + leaf.x, y1: b.y1 + leaf.y });
   }
   return union(boxes);
+}
+
+/** A shape's box on the page: its own box moved to where it is. */
+function pageBox(item: Item): Box | undefined {
+  const b = localBox(item.shape, item);
+  if (!b) return undefined;
+  return { x0: b.x0 + item.x, y0: b.y0 + item.y, x1: b.x1 + item.x, y1: b.y1 + item.y };
 }
 
 export function union(boxes: Box[]): Box | undefined {

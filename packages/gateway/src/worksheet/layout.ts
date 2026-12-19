@@ -95,11 +95,20 @@ export function textsOf(svg: string): string[] {
   return Array.from(svg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g), (m) => m[1]!.replace(/<[^>]*>/g, ""));
 }
 
+/**
+ * An SVG with the halos round its labels left out: a halo is a paper-coloured stroke drawn under the letters by
+ * `paint-order`, which a PDF ignores, so there it would be drawn over them and hide them.
+ */
+function withoutHalos(svg: string): string {
+  const halo = / stroke="[^"]*" stroke-width="[^"]*"(?: stroke-linejoin="[^"]*")? paint-order="stroke"/g;
+  return svg.replace(/<text [^>]*>/g, (tag) => tag.replace(halo, ""));
+}
+
 /** Draw an SVG of the app's own making (`cleanSvg`, `drawings.ts`) at a size. */
 function drawSvg(page: Page, svg: string, x: number, y: number, width: number, height: number): void {
   // The size is the one given here, not the one written on it (a formula's is in units of its own font).
   // ("currentColor" is the ink; the SVG reader leaves out a stroke that is named so.)
-  const sized = svg.replace(/"currentColor"/g, `"${INK}"`).replace(/^<svg[^>]*>/, (tag) => tag.replace(/ (width|height)="[^"]*"/g, "").replace(/^<svg/, `<svg width="${width}" height="${height}"`));
+  const sized = withoutHalos(svg).replace(/"currentColor"/g, `"${INK}"`).replace(/^<svg[^>]*>/, (tag) => tag.replace(/ (width|height)="[^"]*"/g, "").replace(/^<svg/, `<svg width="${width}" height="${height}"`));
   // The letters a drawing may hold (a number on a chart, a word in a formula) are set in one font that has them.
   const letters = textsOf(svg).join("");
   const beyondLatin = Array.from(letters).find((c) => c.codePointAt(0)! > 0x2ff) ?? "0";
