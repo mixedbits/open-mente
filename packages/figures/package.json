@@ -13,6 +13,7 @@
     "test": "vitest run",
     "bench": "node scripts/bench.ts",
     "shots": "node scripts/shots.ts",
-    "png": "node scripts/png.ts"
+    "png": "node scripts/png.ts",
+    "help": "node scripts/help.ts"
   }
 }

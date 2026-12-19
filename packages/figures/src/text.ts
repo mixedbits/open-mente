@@ -51,6 +51,8 @@ export function truncate(text: string, max: number, size: number, weight: Weight
  * if words are left over. A word wider than a line is cut too, never left to overflow.
  */
 export function wrap(text: string, max: number, size: number, weight: Weight = 400, maxLines = 2): string[] {
+  // Nearly every text fits on its line. One from a spec is already clean, so it is then its own only line.
+  if (text !== "" && measure(text, size, weight) <= max && !UNTIDY.test(text)) return [text];
   const words = text.split(/\s+/).filter((w) => w.length > 0);
   const lines: string[] = [];
   let line = "";
@@ -74,6 +76,9 @@ export function wrap(text: string, max: number, size: number, weight: Weight = 4
   return lines;
 }
 
+/** White space that wrapping would tidy away: at either end, doubled, or not a plain space. */
+const UNTIDY = /^\s|\s$|\s\s|[^\S ]/;
+
 /** The widest of `lines`. */
 export function widest(lines: readonly string[], size: number, weight: Weight = 400): number {
   let w = 0;
@@ -86,6 +91,8 @@ export function widest(lines: readonly string[], size: number, weight: Weight = 
  * dropped, runs of white space become one space, and it is cut to `limit` characters.
  */
 export function cleanText(raw: string, limit: number): string {
+  // Most text is short, plain and already tidy.
+  if (raw.length <= limit && PLAIN.test(raw)) return raw;
   // eslint-disable-next-line no-control-regex
   const visible = raw.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff\ufffe\uffff]/g, " ");
   const collapsed = visible.replace(/\s+/g, " ").trim();
@@ -93,3 +100,6 @@ export function cleanText(raw: string, limit: number): string {
   if (chars.length <= limit) return collapsed;
   return chars.slice(0, limit - 1).join("").trimEnd() + "…";
 }
+
+/** Printable ASCII with single spaces inside and none at the ends: text that cleaning would leave as it is. */
+const PLAIN = /^(?:[\x21-\x7e]+(?: [\x21-\x7e]+)*)?$/;
