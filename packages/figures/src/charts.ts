@@ -1,5 +1,5 @@
 import { CAPTION_GAP, type Rendered } from "./diagram.ts";
-import { mark, markKey, marking, markLine } from "./motion/marks.ts";
+import { type LineMark, mark, markKey, marking, markLine } from "./motion/marks.ts";
 import { compile, type Fn } from "./expr.ts";
 import { caption, heading, openFigure, textAt } from "./paint.ts";
 import { quoted, type Report } from "./report.ts";
@@ -282,7 +282,8 @@ function renderBar(spec: ChartSpec, theme: Theme, id: string, width: number, rep
         if (Math.abs(to - from) > 3) shrink = value >= 0 ? 1 : -1;
         const isEnd = isLastOfStack(series, s, k, value >= 0);
         const segment = `<path d="${barPath(left, from - shrink, to + (isEnd ? 0 : shrink), barWidth, isEnd)}" fill="${colour}"/>`;
-        parts.push(mark(`s${s}~${k}`, segment, { parent: `s${s}`, when: "with" }));
+        // A segment grows from where it stands on the one beneath it.
+        parts.push(mark(`s${s}~${k}`, segment, { parent: `s${s}`, when: "with", reveal: "grow", origin: { x: left, y: from } }));
         continue;
       }
       const x = left + s * (barWidth + gap);
@@ -624,7 +625,8 @@ function renderPie(spec: ChartSpec, theme: Theme, id: string, width: number, rep
     const slice = slices[k]!;
     const sweep = (slice.value / total) * Math.PI * 2;
     const colour = slice.other ? theme.seriesOther : colourOf(theme, k);
-    parts.push(mark(`s${k}`, slicePath(cx, cy, radius, inner, angle, angle + sweep, colour, theme.canvas, slices.length > 1)));
+    const drawn = slicePath(cx, cy, radius, inner, angle, angle + sweep, colour, theme.canvas, slices.length > 1);
+    parts.push(markLine(`s${k}`, drawn, sliceGuide(cx, cy, radius, inner, angle, sweep)));
     angle += sweep;
   }
   if (spec.type === "donut") {
@@ -645,11 +647,28 @@ function renderPie(spec: ChartSpec, theme: Theme, id: string, width: number, rep
       `<rect x="${n(listX)}" y="${n(rowY - 5)}" width="10" height="10" rx="2.5" fill="${colour}"/>` +
       textAt(listX + 18, rowY, name, { size: TYPE.node, fill: theme.text }) +
       textAt(listRight, rowY, share, { size: TYPE.node, weight: 600, fill: theme.text, anchor: "end" });
-    parts.push(mark(`s${k}`, row));
+    // A slice's row in the list arrives as the slice has swept in.
+    parts.push(mark(`s${k}~t`, row, { parent: `s${k}`, when: "after" }));
     if (k > 0) parts.push(`<path d="M${n(listX)} ${n(rowY - rowHeight / 2 + 0.5)}H${n(listRight)}" stroke="${theme.grid}" stroke-width="1"/>`);
     rowY += rowHeight;
   }
   return closeShell(shell);
+}
+
+/**
+ * The way a slice sweeps in when a step shows it: the arc through the middle of it, to be covered by a stroke as
+ * wide as the slice is deep, so that what is uncovered along it is the slice from its first edge to its last.
+ */
+function sliceGuide(cx: number, cy: number, r: number, inner: number, from: number, sweep: number): LineMark {
+  const middle = (r + inner) / 2;
+  const at = (angle: number): string => `${n(cx + middle * Math.cos(angle))} ${n(cy + middle * Math.sin(angle))}`;
+  const arc = (to: number, large: number): string => `A${n(middle)} ${n(middle)} 0 ${large} 1 ${at(to)}`;
+  let d = `M${at(from)}`;
+  // More than half a turn is two arcs: one arc cannot say which way round a half circle or more goes.
+  if (sweep > Math.PI) d += arc(from + sweep / 2, 0) + arc(from + sweep, 0);
+  else d += arc(from + sweep, 0);
+  const box = { x: cx - r, y: cy - r, w: 2 * r, h: 2 * r };
+  return { d, length: middle * sweep, cover: r - inner + 6, box };
 }
 
 function slicePath(cx: number, cy: number, r: number, inner: number, from: number, to: number, fill: string, surface: string, gap: boolean): string {

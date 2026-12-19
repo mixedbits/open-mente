@@ -162,6 +162,30 @@ describe("steps", () => {
     for (const direction of ["right", "down"]) expect(drawn({ ...spec, direction }).svg).toContain('data-k="e1~b"');
   });
 
+  it("grows the segments of stacked bars, and sweeps the slices of a pie round", () => {
+    const stacked = { type: "bar", stacked: true, x: ["a", "b"], series: [{ name: "one", values: [1, 2] }, { name: "two", values: [3, 4] }], animate: true };
+    const [first, second] = timelineOf(drawn(stacked)).steps;
+    const grown = (step: typeof first, key: string) => step!.a.find((action) => action[0] === 1 && action[1] === key);
+    // Each grows from its own foot: the second series from the top of the first.
+    expect(grown(first, "s0~0")).toBeDefined();
+    expect(Number(grown(second, "s1~0")![6])).toBeLessThan(Number(grown(first, "s0~0")![6]));
+    for (const type of ["pie", "donut"]) {
+      const pie = { type, slices: [{ label: "A", value: 3 }, { label: "B", value: 1 }, { label: "C", value: 6 }], animate: true };
+      const result = drawn(pie);
+      const [all] = timelineOf(result).steps;
+      const swept = all!.a.filter((action) => action[0] === 2).map((action) => action[1]);
+      expect(swept).toEqual(["s0~m", "s1~m", "s2~m"]);
+      // One after another, round the circle; each row of the list comes in with its slice.
+      const starts = all!.a.filter((action) => action[0] === 2).map((action) => Number(action[2]));
+      expect(starts[1]).toBeGreaterThan(starts[0]!);
+      expect(all!.a.some((action) => action[0] === 0 && action[1] === "s2~t" && action[4] === 1)).toBe(true);
+      expect(result.svg).toContain('<path data-k="s2~m"');
+      // Without steps a pie is as it was: no mask, no key.
+      expect(drawn({ ...pie, animate: undefined }).svg).not.toMatch(/data-k|<mask/);
+    }
+    expect(drawn({ type: "pie", slices: [{ label: "All", value: 1 }], animate: true }).svg).toContain('data-k="s0~m"');
+  });
+
   it("moves a part, what is inside it and its leader, and puts a still where the step leaves them", () => {
     const result = drawn(picture([{ move: { lid: [0, -10] }, turn: { lid: 20 } }, { move: { pot: [5, 0] } }]));
     const [lift, slide] = timelineOf(result).steps;

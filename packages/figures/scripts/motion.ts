@@ -77,6 +77,12 @@ declare global {
 async function holdAt(page: Page, ms: number): Promise<void> {
   await page.evaluate((at) => {
     for (const animation of document.getAnimations()) {
+      // One that is over is ended, not held past its end: held there, the browser shows it as before it began.
+      const end = Number(animation.effect?.getComputedTiming().endTime ?? 0);
+      if (at >= end) {
+        animation.finish();
+        continue;
+      }
       animation.pause();
       animation.currentTime = at;
     }
