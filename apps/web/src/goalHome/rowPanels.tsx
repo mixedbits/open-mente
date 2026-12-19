@@ -114,7 +114,7 @@ export function BuildAgainPanel({ c, again, rows }: { c: ConceptView; again: Bui
     return error;
   };
 
-  let whatHappens = "gets a new lesson in place of this one, built first: this one stays until you start the new one.";
+  let whatHappens = "gets a new lesson in place of this one, built first: this one stays until you start the new one, then it is thrown away (what you answered stays counted).";
   if (again.replacedAtOnce) whatHappens = "gets a new lesson in place of this one, built first.";
   return (
     <div
