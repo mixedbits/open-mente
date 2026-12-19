@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import * as api from "../api.ts";
-import { atLeastProficient, type ConceptView } from "../api.ts";
+import { atLeastProficient, type ConceptView, type QueueItem } from "../api.ts";
 import { CostHint, costText } from "../CostEstimate.tsx";
 import { QueueProgress } from "../QueueProgress.tsx";
 import { RowMenu } from "../RowMenu.tsx";
@@ -195,6 +195,12 @@ function lessonAction(state: RowState, parts: RowParts): Action {
 }
 
 /** What a proficient or mastered concept's Review does, and its hint: the first of these that applies. */
+/** The hint on a built refresher's Start lesson: one built again says the lesson it replaces is thrown away once started. */
+function refresherStartHint(item: QueueItem | null): string {
+  if (item?.rebuild) return REBUILT_START;
+  return "Start your refresher lesson: it is built, nothing is written again";
+}
+
 function reviewAction(state: RowState, parts: RowParts, read: (() => void) | null, due: number): [(() => void) | null, string] {
   const { c, rows, cost, study } = parts;
   const { reviewing, setReviewing, onStartQueued, onPractice } = rows;
@@ -202,7 +208,7 @@ function reviewAction(state: RowState, parts: RowParts, read: (() => void) | nul
   const busy = state.kind === "queued" || state.kind === "building";
   if (due) return [() => setReviewing(reviewing === c.id ? null : c.id), `${due} card${due === 1 ? "" : "s"} due`];
   if (state.kind === "open") return [study, "Continue the lesson in progress, where you left off"];
-  if (state.kind === "built") return [() => (state.item && onStartQueued ? onStartQueued(state.item) : study()), "Start your refresher lesson: it is built, nothing is written again"];
+  if (state.kind === "built") return [() => (state.item && onStartQueued ? onStartQueued(state.item) : study()), refresherStartHint(state.item)];
   if (read) return [read, "Read the lesson you took, as it was: free, nothing is written again"];
   if (c.practice) return [() => onPractice(c.id), "Problems on this concept, without a lesson"];
   if (busy) return [null, refresherStatus(state, rows.lessons.queueView) ?? ""];
