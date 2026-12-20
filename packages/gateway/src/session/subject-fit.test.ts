@@ -138,6 +138,7 @@ describe("lessons draw figures where a figure teaches (FE4)", () => {
   it("a science concept about an organ or the blood is biology, so it gets biology's drawing guidance", () => {
     expect(groups(goal("Understand the human body"), concept("science", "How the heart pumps blood"))).toContain("biology");
     expect(groups(goal("Learn some science"), concept("science", "The lungs and breathing"))).toContain("biology");
+    expect(groups(goal("Learn earth science"), concept("science", "Ocean circulation"))).not.toContain("biology");
   });
   const DRAWN = 'that section\'s "figure" is one JSON object';
 

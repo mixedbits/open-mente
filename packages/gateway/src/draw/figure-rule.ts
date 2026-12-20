@@ -70,7 +70,9 @@ export function subjectFigureGuidance(subjects: readonly FigureSubject[]): strin
 /** The most the subject guidance adds, at the app's four characters a token: the two longest recipes. */
 export const SUBJECT_GUIDANCE_TOKENS = (() => {
   const lengths = RECIPE_SUBJECTS.map((name) => recipeFor(name)?.length ?? 0).sort((a, b) => b - a);
-  const separators = (RECIPES_MOST - 1) * 2;
+  // The line that introduces the guidance in a turn or a look ("How figures are drawn in this subject:").
+  const heading = 60;
+  const separators = (RECIPES_MOST - 1) * 2 + heading;
   const longest = lengths.slice(0, RECIPES_MOST).reduce((sum, n) => sum + n, separators);
   return Math.ceil(longest / 4);
 })();

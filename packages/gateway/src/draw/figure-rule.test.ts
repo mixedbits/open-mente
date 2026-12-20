@@ -45,6 +45,8 @@ describe("a subject's drawing guidance (FigureFactory's recipes)", () => {
   it("is the recipe of each group, at most two, none for the general science group", () => {
     expect(subjectFigureGuidance(["biology"])).toBe(recipeFor("biology"));
     expect(subjectFigureGuidance(["system-design"])).toBe(recipeFor("computing"));
+    expect(subjectFigureGuidance(["earth-science"])).toBe(recipeFor("earth-science"));
+    expect(recipeFor("earth-science")).toBeTruthy();
     expect(subjectFigureGuidance(["science"])).toBe("");
     expect(subjectFigureGuidance([])).toBe("");
     const three = subjectFigureGuidance(["chemistry", "biochemistry", "biology"]);
