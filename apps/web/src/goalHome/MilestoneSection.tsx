@@ -60,9 +60,12 @@ interface Props extends CheckpointProps {
 function ReportCardLinks({ slug, cards, concepts, rows }: { slug: string; cards: readonly StoredReportCard[]; concepts: readonly ConceptView[]; rows: RowTools }) {
   const { onPractice, onReadLesson, lastLesson } = rows;
   const [open, setOpen] = useState<StoredReportCard | null>(null);
+  /** The current card as recalibrated here: shown again in its place until the page reads the cards again. */
+  const [recalibrated, setRecalibrated] = useState<StoredReportCard | null>(null);
   const practicable = new Set(concepts.filter((c) => c.practice && !c.sameAs && !c.subgoal).map((c) => c.id));
   if (!cards.length) return null;
-  const current = cards.find((c) => c.current);
+  const listed = cards.find((c) => c.current);
+  const current = listed && recalibrated?.card.passedAt === listed.card.passedAt ? recalibrated : listed;
   const earlier = cards.find((c) => !c.current);
   return (
     <span className="report-card-links">
@@ -73,6 +76,7 @@ function ReportCardLinks({ slug, cards, concepts, rows }: { slug: string; cards:
           slug={slug}
           stored={open}
           onClose={() => setOpen(null)}
+          onRecalibrated={setRecalibrated}
           review={{
             can: (conceptId) => practicable.has(conceptId),
             open: (conceptId) => {

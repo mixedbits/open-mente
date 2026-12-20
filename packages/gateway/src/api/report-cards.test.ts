@@ -79,3 +79,38 @@ describe("a report card as a PDF (GI6b)", () => {
     expect((await save(goal.slug, "m1", { passedAt, blocks: [{ kind: "list", items: Array.from({ length: 300 }, (_, i) => `Mix-up ${i}`) }] })).status).toBe(200);
   });
 });
+
+describe("recalibrating a report card", () => {
+  const recalibrate = (slug: string, milestoneId: string, body: unknown) =>
+    fetch(`${base}/api/goals/${slug}/report-cards/${milestoneId}/recalibrate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("builds the current card again under today's grading, keeps it, and refuses any other", async () => {
+    const { goal, passedAt } = await passedMilestone();
+    // A card kept under older rules: its concept read as mastered then.
+    const kept = JSON.parse(store.db.get<{ card: string }>("SELECT card FROM milestone_reports WHERE milestone_id = 'm1'")!.card);
+    kept.concepts[0].level = "mastered";
+    store.db.run("UPDATE milestone_reports SET card = ? WHERE milestone_id = 'm1'", JSON.stringify(kept));
+
+    const res = await recalibrate(goal.slug, "m1", { passedAt });
+    expect(res.status).toBe(200);
+    const { card } = (await res.json()) as { card: { current: boolean; card: { passedAt: string; concepts: { level: string | null }[] } } };
+    expect(card).toMatchObject({ current: true, card: { passedAt } });
+    // Built again from the work recorded by the pass (none): no longer mastered, and kept so.
+    expect(card.card.concepts[0]!.level).not.toBe("mastered");
+    const { cards } = (await (await fetch(`${base}/api/goals/${goal.slug}/report-cards`)).json()) as { cards: { card: { concepts: { level: string | null }[] } }[] };
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.card.concepts[0]!.level).toBe(card.card.concepts[0]!.level);
+
+    // The card keeps what it was about: a concept made optional and renamed since stays, by its name at the pass.
+    store.db.run("UPDATE concepts SET optional = 1, title = 'Limits, renamed' WHERE goal_id = ?", goal.id);
+    const again = (await (await recalibrate(goal.slug, "m1", { passedAt })).json()) as { card: { card: { concepts: { title: string }[]; milestoneTitle: string } } };
+    expect(again.card.card.concepts.map((c) => c.title)).toEqual(["Limits"]);
+    expect(again.card.card.milestoneTitle).toBe("Foundations");
+
+    // Not a pass the milestone has now (an earlier card), not a milestone or goal there is, nor without saying which.
+    expect((await recalibrate(goal.slug, "m1", { passedAt: "2020-01-01T00:00:00.000Z" })).status).toBe(409);
+    expect((await recalibrate(goal.slug, "nope", { passedAt })).status).toBe(409);
+    expect((await recalibrate("nope", "m1", { passedAt })).status).toBe(404);
+    expect((await recalibrate(goal.slug, "m1", {})).status).toBe(400);
+  });
+});

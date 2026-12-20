@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { z } from "zod";
 import { openmenteHome } from "../config.ts";
-import { reportCards, type StoredReportCard } from "../goal/report-card.ts";
+import { recalibrateReportCard, reportCards, type StoredReportCard } from "../goal/report-card.ts";
 import { bandOf } from "../learner/band.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { documentPdf } from "../worksheet/pdf.ts";
@@ -84,19 +84,34 @@ async function saveCardPdf(deps: LearnerDeps & { store: Store }, req: IncomingMe
 }
 
 /**
+ * `POST /api/goals/:slug/report-cards/:milestoneId/recalibrate` { passedAt }: the milestone's current card built again
+ * under today's grading, from the work recorded by its pass (`recalibrateReportCard`). No model is called.
+ */
+async function recalibrateCard(store: Store, req: IncomingMessage, res: ServerResponse, slug: string, milestoneId: string): Promise<void> {
+  const body = (await readJsonBody(req)) as { passedAt?: unknown } | null;
+  if (typeof body?.passedAt !== "string") throw new HttpError(400, "bad_request", "Say which pass's card to recalibrate.");
+  const stored = recalibrateReportCard(store, store.getGoal(slug), milestoneId, body.passedAt);
+  if (!stored) throw new HttpError(409, "not_current", "Only the current report card can be recalibrated.");
+  sendJson(res, 200, { card: stored });
+}
+
+/**
  * `GET /api/goals/:slug/report-cards`: the goal's milestone report cards (GI6). A milestone passed with no card for
  * its pass gets one on this read. And `POST …/report-cards/:milestoneId/pdf` (above). No model is called.
  */
 export async function handleReportCards(deps: LearnerDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const ofGoal = /^\/api\/goals\/([A-Za-z0-9-]+)\/report-cards$/.exec(path);
   const pdf = /^\/api\/goals\/([A-Za-z0-9-]+)\/report-cards\/([A-Za-z0-9-]+)\/pdf$/.exec(path);
+  const recal = /^\/api\/goals\/([A-Za-z0-9-]+)\/report-cards\/([A-Za-z0-9-]+)\/recalibrate$/.exec(path);
   const listing = ofGoal !== null && req.method === "GET";
   const printing = pdf !== null && req.method === "POST";
-  if (!listing && !printing) return false;
+  const recalibrating = recal !== null && req.method === "POST";
+  if (!listing && !printing && !recalibrating) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Report cards aren't available.");
   try {
     if (printing) await saveCardPdf({ ...deps, store }, req, res, pdf![1]!, pdf![2]!);
+    else if (recalibrating) await recalibrateCard(store, req, res, recal![1]!, recal![2]!);
     else sendJson(res, 200, { cards: reportCards(store, store.getGoal(ofGoal![1]!)) });
   } catch (err) {
     if (err instanceof StateError) throw new HttpError(404, err.code, err.message);

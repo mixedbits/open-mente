@@ -1725,6 +1725,7 @@ html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
 /* A report card (GI6d) is a page of tables: its dialog is wide, as How it was made's is, and scrolls when tall. */
 dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 32px); }
 /* Where a report card's PDF was saved (GI6b): a long path wraps inside the dialog. */
+.report-card-recalibrate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; }
 .report-card-saved, .report-card-saved code { overflow-wrap: anywhere; }
 .card-rating { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 8px 0 2px; }
 .card-rating-word { font-size: 1.6rem; }

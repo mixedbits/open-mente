@@ -37,7 +37,9 @@ function ConceptName({ id, title, lessons }: { id: string | undefined; title: st
   );
 }
 
-export function ReportCardDialog({ slug, stored, onClose, review, lessons }: { slug: string; stored: StoredReportCard; onClose: () => void; review?: Review; lessons?: Lessons }) {
+export function ReportCardDialog({ slug, stored: given, onClose, review, lessons, onRecalibrated }: { slug: string; stored: StoredReportCard; onClose: () => void; review?: Review; lessons?: Lessons; /** The card was built again (Recalibrate): the page keeps the new one. */ onRecalibrated?: (stored: StoredReportCard) => void }) {
+  // Recalibrate replaces the card shown.
+  const [stored, setStored] = useState(given);
   const { card, current } = stored;
   const objectives = hasObjectives(card);
   // A missed question names its concept by title: linked only when one concept has that title.
@@ -62,6 +64,16 @@ export function ReportCardDialog({ slug, stored, onClose, review, lessons }: { s
         </div>
         <p className="hint">{passedByText(card)}</p>
         {!current && <p className="hint">{EARLIER_CARD}</p>}
+        {current && (
+          <Recalibrate
+            slug={slug}
+            stored={stored}
+            onDone={(fresh) => {
+              setStored(fresh);
+              onRecalibrated?.(fresh);
+            }}
+          />
+        )}
 
         {warnings.length > 0 && (
           <div className="slip-warning" role="note" aria-label="Needs attention">
@@ -162,6 +174,36 @@ function MixUps({ card }: { card: ReportCard }) {
       </ul>
       {slips > 0 && <p className="hint">{slipsText(slips)}</p>}
     </section>
+  );
+}
+
+/** What Recalibrate does, by its button. */
+export const RECALIBRATE_HINT = "Builds this card again under the current grading, from the work done by the day it was passed. Free: no model is called.";
+
+/**
+ * Recalibrate (the current card only): the card built again under today's grading, from the work recorded by its pass,
+ * so one kept under older rules reads as they now are. An earlier card is about a milestone since changed, and isn't.
+ */
+function Recalibrate({ slug, stored, onDone }: { slug: string; stored: StoredReportCard; onDone: (fresh: StoredReportCard) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  async function recalibrate() {
+    setBusy(true);
+    setSaid(null);
+    try {
+      onDone(await api.recalibrateReportCard(slug, stored));
+      setSaid({ ok: true, text: "Recalibrated under the current grading." });
+    } catch (e) {
+      setSaid({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <p className="report-card-recalibrate">
+      <button type="button" className="btn ghost small" disabled={busy} title={RECALIBRATE_HINT} onClick={() => void recalibrate()}>{busy ? "Recalibrating…" : "Recalibrate"}</button>
+      <span className={said && !said.ok ? "error-text" : "hint"} role="status">{said ? said.text : RECALIBRATE_HINT}</span>
+    </p>
   );
 }
 
