@@ -36,10 +36,10 @@ describe("a report card's text on paper (GI6b)", () => {
       ],
     });
     const blocks = printBlocks(card);
-    expect(blocks.map((b) => (b.kind === "heading" ? b.text : b.kind))).toEqual(["paragraph", "paragraph", "paragraph", "paragraph", "table", "Missed on the checkpoint", "list", "Mix-ups", "list", "paragraph", "paragraph"]);
+    expect(blocks.map((b) => (b.kind === "heading" ? b.text : b.kind))).toEqual(["paragraph", "paragraph", "paragraph", "paragraph", "table", "paragraph", "Missed on the checkpoint", "list", "Mix-ups", "list", "paragraph", "paragraph"]);
     expect(blocks[0]).toEqual({ kind: "paragraph", text: "**Shaky.** Passed, but something below needs attention." });
     expect(blocks[1]).toEqual({ kind: "paragraph", text: "Checkpoint 83% · 1 mastered · 1 proficient · 1 slipping", muted: true });
-    expect(blocks[3]).toEqual({ kind: "paragraph", text: "**Slipping: Continuity.** by the pass, your recent answers were at 69%. A short review keeps it mastered." });
+    expect(blocks[3]).toEqual({ kind: "paragraph", text: "**Slipping: Continuity.** by the pass, your recent answers were at 69%, and not climbing. A short review keeps it mastered." });
     expect(blocks[4]).toEqual({
       kind: "table",
       head: ["Concept", "Rating", "Direction", "Next", "Objectives"],
@@ -48,9 +48,10 @@ describe("a report card's text on paper (GI6b)", () => {
         ["Continuity", "●●● Mastered, slipping", "69%", "Review it: a few good answers bring it back over 80%", "—"],
       ],
     });
-    expect(blocks[6]).toEqual({ kind: "list", items: ["Evaluate $\\lim_{x\\to 0} x$. (Limits)"] });
-    expect(blocks[8]).toEqual({ kind: "list", items: ["Fixed: sign of the limit (Limits)", "Still open: one-sided limits (Limits)"] });
-    expect(blocks[9]).toMatchObject({ muted: true, text: expect.stringMatching(/^2 slips/) });
+    expect(blocks[5]).toMatchObject({ kind: "paragraph", muted: true, text: expect.stringMatching(/^●●● Mastered/) });
+    expect(blocks[7]).toEqual({ kind: "list", items: ["Evaluate $\\lim_{x\\to 0} x$. (Limits)"] });
+    expect(blocks[9]).toEqual({ kind: "list", items: ["Fixed: sign of the limit (Limits)", "Still open: one-sided limits (Limits)"] });
+    expect(blocks[10]).toMatchObject({ muted: true, text: expect.stringMatching(/^2 slips/) });
   });
 
   it("has no Objectives column when no lesson named objectives, and no warning when nothing slipped", () => {

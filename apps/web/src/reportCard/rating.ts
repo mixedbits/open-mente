@@ -27,11 +27,6 @@ export const ratingOf = (c: ConceptReport): Rating => c.level ?? "learning";
 /** Its rating as dots, "●●○". */
 export const dotsOf = (c: ConceptReport): string => RATING_DOTS[ratingOf(c)];
 
-/**
- * Slipping: it has a level, but its recent answers had fallen under 80%. An early warning: the level is only lost
- * when the score is under 60% and two answers in a row fall short (D126). Not a placement with no work since.
- */
-export const slipping = (c: ConceptReport): boolean => c.level !== null && !c.placed && c.score !== null && c.score < MARK;
 
 /** Where its score was heading at the pass: up, steady or down, with the score it is compared with. */
 export interface Direction {
@@ -67,40 +62,77 @@ export function directionText(c: ConceptReport, passedAt: string): string {
   return `→ ${d.now}%`;
 }
 
+/**
+ * How a concept with a level was holding up at the pass, by its score and its direction together, so the two never
+ * disagree: under 80% and not climbing is slipping; under 80% and climbing, recovering; still at 80% but down five
+ * points or more, dipping; otherwise holding (null). An early warning: the level itself is only lost when the score is
+ * under 60% and two answers in a row fall short (D126). None for a concept with no level, or placed with no work since.
+ */
+export type Trend = "slipping" | "recovering" | "dipping";
+
+export function trendOf(c: ConceptReport, passedAt: string): Trend | null {
+  if (c.level === null || c.placed || c.score === null) return null;
+  const way = directionOf(c, passedAt)?.way;
+  if (c.score < MARK) return way === "up" ? "recovering" : "slipping";
+  return way === "down" ? "dipping" : null;
+}
+
+/** Under 80% at the pass, whichever way it was going: what the card warns of. */
+export const needsAttention = (c: ConceptReport, passedAt: string): boolean => {
+  const trend = trendOf(c, passedAt);
+  return trend === "slipping" || trend === "recovering";
+};
+
 /** What moves it up next, with its date when there is one. */
 export function nextText(c: ConceptReport, passedAt: string): string {
-  if (slipping(c)) return "Review it: a few good answers bring it back over 80%";
+  const trend = trendOf(c, passedAt);
+  if (trend === "slipping") return "Review it: a few good answers bring it back over 80%";
+  if (trend === "recovering") return "Keep going: a few more good answers bring it back over 80%";
   if (c.placed) return "Show it holds up, in a lesson or in practice";
   if (c.level === "mastered") return "Mastered: keep it fresh with your reviews";
   return nextStepText(c.next, new Date(passedAt)) ?? "Practise it";
 }
 
-/** The warning for a slipping concept, as it stood at the pass: how far its answers had fallen, and what keeps its level. */
-export function slipText(c: ConceptReport, passedAt: string): string {
+/**
+ * The warning for a concept under 80% at the pass, as it stood then: "Limits is slipping: …" or "Limits is
+ * recovering: …", with how its answers had moved and what keeps its level. Null for one that isn't under 80%.
+ */
+export function warningOf(c: ConceptReport, passedAt: string): { trend: "slipping" | "recovering"; text: string } | null {
+  const trend = trendOf(c, passedAt);
+  if (trend !== "slipping" && trend !== "recovering") return null;
   const d = directionOf(c, passedAt);
-  const fell = d?.way === "down" ? `by the pass, your answers had fallen from ${d.from}% to ${d.now}%` : `by the pass, your recent answers were at ${percent(c.score!)}%`;
-  return `${fell}. A short review keeps it ${RATING_NAME[ratingOf(c)].toLowerCase()}.`;
+  const level = RATING_NAME[ratingOf(c)].toLowerCase();
+  if (trend === "recovering") return { trend, text: `by the pass, your answers had climbed from ${d!.from}% to ${d!.now}%, still under 80%. A few more good answers bring it back.` };
+  const fell = d?.way === "down" ? `your answers had fallen from ${d.from}% to ${d.now}%` : `your recent answers were at ${percent(c.score!)}%, and not climbing`;
+  return { trend, text: `by the pass, ${fell}. A short review keeps it ${level}.` };
 }
 
 /** The milestone's rating in one word. */
 export type CardRating = "Strong" | "Solid" | "Shaky";
 
 /**
- * Strong: every concept proficient or better, none slipping, half or more mastered. Solid: every concept proficient
- * or better, none slipping. Shaky: passed, but a concept is slipping or still being learned.
+ * Strong: every concept proficient or better and holding (none slipping, recovering or dipping), half or more
+ * mastered. Solid: every concept proficient or better and at 80% or more (some may be dipping). Shaky: passed, but a
+ * concept is under 80% or still being learned.
  */
 export function cardRating(card: ReportCard): CardRating {
-  const { concepts } = card;
-  if (concepts.some((c) => slipping(c) || ratingOf(c) === "learning")) return "Shaky";
+  const { concepts, passedAt } = card;
+  if (concepts.some((c) => needsAttention(c, passedAt) || ratingOf(c) === "learning")) return "Shaky";
   const mastered = concepts.filter((c) => ratingOf(c) === "mastered").length;
-  return mastered * 2 >= concepts.length ? "Strong" : "Solid";
+  const holding = concepts.every((c) => trendOf(c, passedAt) === null);
+  return holding && mastered * 2 >= concepts.length ? "Strong" : "Solid";
 }
 
 export const CARD_RATING_MEANS: Record<CardRating, string> = {
-  Strong: "Every concept is proficient or better, nothing is slipping, and half or more are mastered.",
-  Solid: "Every concept is proficient or better, and nothing is slipping.",
+  Strong: "Every concept is proficient or better and holding steady, and half or more are mastered.",
+  Solid: "Every concept is proficient or better and at 80% or more.",
   Shaky: "Passed, but something below needs attention.",
 };
+
+/** What the dots and the words beside them mean, under the table. */
+export const LEGEND =
+  "●●● Mastered · ●●○ Proficient · ●○○ Learning. Slipping: under 80% and not climbing. Recovering: under 80% and climbing. " +
+  "Dipping: at 80% or more, but down 5 points or more. Direction: your score at the pass against a week or five rounds of work earlier.";
 
 /** "Checkpoint 83% · 2 mastered · 3 proficient · 1 slipping": the parts with none left out. */
 export function cardCounts(card: ReportCard): string {
@@ -111,7 +143,7 @@ export function cardCounts(card: ReportCard): string {
     [count("mastered"), "mastered"],
     [count("proficient"), "proficient"],
     [count("learning"), "still learning"],
-    [card.concepts.filter(slipping).length, "slipping"],
+    ...(["slipping", "recovering", "dipping"] as const).map((trend): [number, string] => [card.concepts.filter((c) => trendOf(c, card.passedAt) === trend).length, trend]),
   ];
   for (const [n, what] of counted) if (n > 0) parts.push(`${n} ${what}`);
   return parts.join(" · ");

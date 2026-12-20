@@ -6,10 +6,10 @@ import { Modal } from "../Modal.tsx";
 import { ConceptHistoryChart } from "../practice/ConceptHistory.tsx";
 import { printBlocks } from "./cardPrint.ts";
 import { EARLIER_CARD, effortText, hasObjectives, mixUps, objectivesText, passedByText, questionLine, slipsText } from "./cardText.ts";
-import { CARD_RATING_MEANS, cardCounts, cardRating, directionOf, directionText, dotsOf, nextText, RATING_NAME, ratingOf, slipping, slipText } from "./rating.ts";
+import { CARD_RATING_MEANS, cardCounts, cardRating, directionOf, directionText, dotsOf, LEGEND, nextText, RATING_NAME, ratingOf, trendOf, warningOf } from "./rating.ts";
 
 /**
- * A milestone's report card (GI6): its rating in a word, a warning for what was slipping, each concept's rating, the
+ * A milestone's report card (GI6): its rating in a word, a warning for what was under 80%, each concept's rating, the
  * way its score was heading and what moves it up next (GI6f); then the checkpoint's missed questions, mix-ups, the
  * effort and how each concept got there (its history, GI5). Read from what was recorded: no model is called.
  * `review`: from the roadmap, which concepts can be practised there and how to open one's practice.
@@ -23,7 +23,10 @@ export function ReportCardDialog({ slug, stored, onClose, review }: { slug: stri
   const { card, current } = stored;
   const objectives = hasObjectives(card);
   const rating = cardRating(card);
-  const slipped = card.concepts.filter(slipping);
+  const warnings = card.concepts.flatMap((c) => {
+    const warning = warningOf(c, card.passedAt);
+    return warning ? [{ c, ...warning }] : [];
+  });
   return (
     <Modal title={`Report card: ${card.milestoneTitle}`} onClose={onClose}>
       <div className="report-card">
@@ -39,11 +42,11 @@ export function ReportCardDialog({ slug, stored, onClose, review }: { slug: stri
         <p className="hint">{passedByText(card)}</p>
         {!current && <p className="hint">{EARLIER_CARD}</p>}
 
-        {slipped.length > 0 && (
-          <div className="slip-warning" role="note" aria-label="Slipping">
-            {slipped.map((c) => (
+        {warnings.length > 0 && (
+          <div className="slip-warning" role="note" aria-label="Needs attention">
+            {warnings.map(({ c, trend, text }) => (
               <p key={c.id}>
-                <strong>⚠ <InlineText text={c.title} /> is slipping:</strong> {slipText(c, card.passedAt)}
+                <strong>{trend === "slipping" ? "⚠" : "↗"} <InlineText text={c.title} /> is {trend}:</strong> {text}
                 {current && review?.can(c.id) && (
                   <>
                     {" "}
@@ -66,21 +69,24 @@ export function ReportCardDialog({ slug, stored, onClose, review }: { slug: stri
             </tr>
           </thead>
           <tbody>
-            {card.concepts.map((c) => (
-              <tr key={c.id} className={slipping(c) ? "slipping" : undefined}>
+            {card.concepts.map((c) => {
+              const trend = trendOf(c, card.passedAt);
+              return (
+              <tr key={c.id} className={trend ?? undefined}>
                 <th scope="row"><InlineText text={c.title} /></th>
                 <td className="rating">
                   <span className={`dots ${ratingOf(c)}`} aria-hidden="true">{dotsOf(c)}</span> {RATING_NAME[ratingOf(c)]}
-                  {slipping(c) && <span className="slip-tag">slipping</span>}
+                  {trend && <span className="slip-tag">{trend}</span>}
                 </td>
                 <td className={`direction ${directionOf(c, card.passedAt)?.way ?? ""}`}>{directionText(c, card.passedAt)}</td>
                 <td>{nextText(c, card.passedAt)}</td>
                 {objectives && <td>{objectivesText(c) ?? "—"}</td>}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
-        <p className="hint">●●● Mastered · ●●○ Proficient · ●○○ Learning. Direction: your score at the pass against a week or five rounds of work earlier.</p>
+        <p className="hint">{LEGEND}</p>
 
         {card.checkpoint && card.checkpoint.missed.length > 0 && (
           <section aria-label="Missed on the checkpoint">
