@@ -60,13 +60,20 @@ export function lookSystem(spec: string): string {
 }
 
 /**
- * What a look's input carries at most, at four characters a token: its rules and the longest kind's help, the largest
- * figure, the notes and the request, and the picture at its largest (an image costs about width × height / 750 tokens
- * on Claude: 800 × 1,000 px is about 1,070). Counted at the high end of a tutor's estimate (D56).
+ * What a look's input usually carries, at four characters a token (the estimate's spread adds its high end, D56): its
+ * rules and the longest kind's help, a figure as long as the tutor may write one (`FIGURE_OUTPUT_TOKENS`), the notes
+ * and the request, and the picture at its largest (an image costs about width × height / 750 tokens on Claude:
+ * 800 × 1,000 px is about 1,070).
  */
 const LONGEST_KIND_HELP = 3000;
 export const LOOK_IMAGE_TOKENS = Math.ceil((LOOK_IMAGE_WIDTH * LOOK_IMAGE_HEIGHT) / 750);
-export const FIGURE_LOOK_INPUT_TOKENS = Math.ceil((LOOK_RULES.length + LONGEST_KIND_HELP + FIGURE_CHARS + NOTES_SENT * NOTE_CHARS + REQUEST_CHARS + 200) / 4) + LOOK_IMAGE_TOKENS;
+export const FIGURE_LOOK_INPUT_TOKENS = Math.ceil((LOOK_RULES.length + LONGEST_KIND_HELP + NOTES_SENT * NOTE_CHARS + REQUEST_CHARS + 200) / 4) + FIGURE_OUTPUT_TOKENS + LOOK_IMAGE_TOKENS;
+
+/**
+ * What a look usually writes: FINE after some thinking, or a fixed figure; a figure's tokens (`FIGURE_OUTPUT_TOKENS`),
+ * the estimate's spread adding the thinking of a fix at high effort at its high end.
+ */
+export const FIGURE_LOOK_OUTPUT_TOKENS = FIGURE_OUTPUT_TOKENS;
 
 /** One part of a look's message: its words, or the drawing. */
 export type LookPart = { type: "text"; text: string } | { type: "image"; data: string; mimeType: "image/png" };

@@ -5,7 +5,7 @@ import type { Db } from "../state/db.ts";
 import { costOf, resolvePrice, type OpenRouterPrices, type Price } from "./prices.ts";
 import { FIGURE_RETRY_INPUT_TOKENS } from "../draw/figure-revise.ts";
 import { FIGURE_OUTPUT_TOKENS, LESSON_FIGURE_RULE_TOKENS, LESSON_FIGURES_MOST } from "../draw/figure-rule.ts";
-import { FIGURE_LOOK_INPUT_TOKENS, LOOK_OUTPUT_TOKENS } from "../draw/figure-look.ts";
+import { FIGURE_LOOK_INPUT_TOKENS, FIGURE_LOOK_OUTPUT_TOKENS } from "../draw/figure-look.ts";
 import type { Purpose } from "./scope.ts";
 
 /** Tokens for one model call. Output includes thinking: current Claude models always think. */
@@ -71,9 +71,9 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   figure_retry: { input: FIGURE_RETRY_INPUT_TOKENS, output: FIGURE_OUTPUT_TOKENS, cacheRead: 0 },
   /**
    * A tutor's look at its figure (D165): its rules and the kind's help, the request, the spec, the notes and the
-   * drawing in; FINE or a whole fixed figure out, with its thinking at high effort, at the high end.
+   * drawing in; FINE or a fixed figure out, with its thinking at high effort. Estimated, not yet measured.
    */
-  figure_look: { input: FIGURE_LOOK_INPUT_TOKENS, output: LOOK_OUTPUT_TOKENS, cacheRead: 0 },
+  figure_look: { input: FIGURE_LOOK_INPUT_TOKENS, output: FIGURE_LOOK_OUTPUT_TOKENS, cacheRead: 0 },
   /**
    * A change to a research copy (RT3, RT8): each call's input is counted where it is estimated; this is its reply, a
    * few rules and edits with the model's thinking (a rule names a kind of edit once for the whole copy). Estimated, not

@@ -7,8 +7,8 @@ import { SKETCH_BRIEF, SKETCH_HELP } from "@openmente/sketch";
 import { FIGURES_BRIEF, FIGURES_HELP } from "figurefactory";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
-import { FIGURE_HELP_TOKENS, FIGURE_RULE, FIGURE_RULE_TOKENS } from "../draw/figure-rule.ts";
-import { FIGURE_LOOK_INPUT_TOKENS, LOOK_IMAGE_TOKENS, LOOK_OUTPUT_TOKENS } from "../draw/figure-look.ts";
+import { FIGURE_HELP_TOKENS, FIGURE_OUTPUT_TOKENS, FIGURE_RULE, FIGURE_RULE_TOKENS } from "../draw/figure-rule.ts";
+import { FIGURE_LOOK_INPUT_TOKENS, FIGURE_LOOK_OUTPUT_TOKENS, LOOK_IMAGE_TOKENS } from "../draw/figure-look.ts";
 import type { SketchbookEntry } from "../draw/sketchbook.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
@@ -268,13 +268,13 @@ describe("the estimate", () => {
     const lessonBefore = await estimateCalls(ctx, [{ ...one, extraInput: LESSON_TEXT_TOKENS, mayAddOutput: CHANGE_TOKENS }, ...others, { purpose: "figures", calls: [0, 1] }]);
     // Two calls at most, each with room for a figure, its thinking and the rule in its input; and the looks, each the
     // drawing, the spec and the notes in and a figure out: two a draft, two drafts for the lesson's tutor.
-    const look = FIGURE_LOOK_INPUT_TOKENS + LOOK_OUTPUT_TOKENS;
+    const look = FIGURE_LOOK_INPUT_TOKENS + FIGURE_LOOK_OUTPUT_TOKENS;
     for (const [now, before, looks] of [[actions.tutor!, tutorBefore, 2], [actions.lessonTutor!, lessonBefore, 4]] as const) {
       expect(now.tokens[0]).toBeGreaterThan(before.tokens[0]);
       expect(now.tokens[1] - before.tokens[1]).toBeGreaterThanOrEqual(2 * (DRAWING_OUTPUT_TOKENS + FIGURE_RULE_TOKENS) + looks * look);
     }
-    // A look's input counts the picture at its largest and the largest figure.
-    expect(FIGURE_LOOK_INPUT_TOKENS).toBeGreaterThanOrEqual(LOOK_IMAGE_TOKENS + 5000);
+    // A look's input counts the picture at its largest and a figure as long as the tutor writes one.
+    expect(FIGURE_LOOK_INPUT_TOKENS).toBeGreaterThanOrEqual(LOOK_IMAGE_TOKENS + FIGURE_OUTPUT_TOKENS);
     // The advisor (no rule to draw unasked): the help when asked, a figure and its thinking out, and up to two looks.
     const withoutLooks = await estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 1], mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }]);
     expect(actions.advisor!.tokens[0]).toBe(withoutLooks.tokens[0]);
