@@ -153,8 +153,19 @@ export function SpaceRoom({
       setError((e as Error).message);
     }
   }
+  /** The materials listed to switch between (or remove one); otherwise only the one open shows. */
+  const [switching, setSwitching] = useState(false);
   const several = (view?.material.length ?? 0) > 1;
   const current = view?.material.find((m) => m.sourceId === sourceId) ?? null;
+  /** Each material, to open it or remove it: listed only while switching, else just the one open shows. */
+  const materialRow = (m: SpaceView["material"][number]) => (
+    <div key={m.sourceId} className="contents-doc">
+      <button type="button" className={m.sourceId === sourceId ? "active" : ""} aria-current={m.sourceId === sourceId ? "true" : undefined} onClick={() => (setSwitching(false), open(m.sourceId))}>{m.title}</button>
+      <ConfirmButton className="link" label={`Remove ${m.title}`} ask={`Remove "${m.title}" from this space? Its saved copy and highlights' marks go with it; your notes stay.`} yes="Remove it" onConfirm={() => void api.deleteSource(m.sourceId).then(() => (setSwitching(false), load())).catch((e: Error) => setError(e.message))}>
+        Remove
+      </ConfirmButton>
+    </div>
+  );
 
   return (
     <section className={`space-room workspace ${panelOpen ? "with-tutor" : ""}`}>
@@ -179,7 +190,7 @@ export function SpaceRoom({
       <header className="space-head">
         <div>
           <h1>{titleOf(goal.statement)}</h1>
-          {current && <p className="muted">{[several ? current.title : null, current.site, `${current.words.toLocaleString()} words`, current.sections.length === 1 ? null : `${current.sections.length} sections`].filter(Boolean).join(" · ")}</p>}
+          {current && <p className="muted">{[current.site, `${current.words.toLocaleString()} words`, current.sections.length === 1 ? null : `${current.sections.length} sections`].filter(Boolean).join(" · ")}</p>}
         </div>
         <span className="row-end">
           {view && (
@@ -215,16 +226,21 @@ export function SpaceRoom({
         {/* Left out when it would be empty, so it adds no gap above the text. */}
         {view && (several || !adding) && (
           <nav className="space-contents" aria-label="Materials">
-            {several &&
-              view?.material.map((m) => (
-                <div key={m.sourceId} className="contents-doc">
-                  <button type="button" className={m.sourceId === sourceId ? "active" : ""} onClick={() => open(m.sourceId)}>{m.title}</button>
-                  <ConfirmButton className="link" label={`Remove ${m.title}`} ask={`Remove "${m.title}" from this space? Its saved copy and highlights' marks go with it; your notes stay.`} yes="Remove it" onConfirm={() => void api.deleteSource(m.sourceId).then(load).catch((e: Error) => setError(e.message))}>
-                    Remove
-                  </ConfirmButton>
-                </div>
-              ))}
-            {!adding && <button type="button" className="btn ghost small" onClick={() => setAdding(true)}>+ Add material</button>}
+            {/* Only the material open shows; Switch lists them all, to open another or remove one. */}
+            {/* Nothing open that is listed (one removed, opened from an old citation): the list shows, to pick another. */}
+            {several && !switching && current && (
+              <div className="contents-current">
+                <span className="contents-title">{current.title}</span>
+                <button type="button" className="btn ghost small" aria-expanded={false} onClick={() => setSwitching(true)}>Switch ({view.material.length}) ▾</button>
+              </div>
+            )}
+            {several && (switching || !current) && (
+              <>
+                {view.material.map(materialRow)}
+                {current && <button type="button" className="btn ghost small contents-close" aria-expanded onClick={() => setSwitching(false)}>Done ▴</button>}
+              </>
+            )}
+            {!adding && (!several || switching || !current) && <button type="button" className="btn ghost small" onClick={() => setAdding(true)}>+ Add material</button>}
           </nav>
         )}
 
@@ -246,7 +262,7 @@ export function SpaceRoom({
               onNoted={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
               askCost={askEstimate ? costText(askEstimate) : null}
               onPlace={(block) => {
-                reading.current = { sourceId, block };
+                reading.current = block === null ? null : { sourceId, block };
               }}
               onAsk={(text, explain) => {
                 setTab("tutor");
