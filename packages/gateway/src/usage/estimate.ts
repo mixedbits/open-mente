@@ -332,8 +332,7 @@ export function estimatePromptCalls(ctx: EstimateContext, purpose: Exclude<Purpo
 }
 
 /**
- * What a lesson that draws figures (FE4) adds: its figures in the output, at the high end, and the one retry of a figure
- * the engine flags. The rule's text is in the writer's prompt, counted where its length is known; else `ruleTokens`.
+ * What a lesson that draws figures (FE4) adds: its figures in the output, at the high end, and a look at each figure (D166), with the subject's recipe. The rule's text is in the writer's prompt, counted where its length is known; else `ruleTokens`.
  */
 function withLessonFigures(parts: Part[], lookCalls: [number, number], ruleTokens: number): Part[] {
   const drawn = parts.map((part) => {
@@ -375,7 +374,7 @@ export function estimateSession(
     const mid = (c![0] + c![1]) / 2;
     return { purpose: purpose as Part["purpose"], calls: (many ? [mid, mid] : c!) as [number, number], ...(purpose === "lesson" && documentTokens ? { extraUntilCalibrated: documentTokens } : {}) };
   });
-  // A lesson has none or one retry; over many sessions, the middle count, as for the other jobs.
+  // A lesson has none to two looks (one a figure); over many sessions, the middle count, as for the other jobs.
   const lookCalls: [number, number] = many ? [LESSON_FIGURE_LOOKS / 2, LESSON_FIGURE_LOOKS / 2] : [0, LESSON_FIGURE_LOOKS];
   return estimateParts(ctx, figures ? withLessonFigures(parts, lookCalls, LESSON_FIGURE_RULE_TOKENS) : parts, sessions, calibrated);
 }

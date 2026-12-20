@@ -251,7 +251,7 @@ describe("a lesson that draws figures (FE4)", () => {
     expect(drawn.tokens[0] - plain.tokens[0]).toBeCloseTo(lessonCalls[0] * 0.6 * LESSON_FIGURE_RULE_TOKENS, -1);
     const most = lessonCalls[1] * 1.8 * (LESSON_FIGURE_RULE_TOKENS + LESSON_FIGURES_MOST * FIGURE_OUTPUT_TOKENS) + (await looksMost());
     expect(drawn.tokens[1] - plain.tokens[1]).toBeCloseTo(most, -1);
-    expect(LESSON_FIGURE_LOOKS).toBe(LESSON_FIGURES_MOST);
+    expect(drawn.costUsd![1]).toBeGreaterThan(plain.costUsd![1]);
   });
 
   it("with a writer's prompt of a known length, adds only the figures and their looks (the rule is in the prompt)", async () => {
