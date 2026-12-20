@@ -2,7 +2,7 @@ import katex from "katex";
 import "katex/dist/katex.min.css";
 import { createContext, Fragment, lazy, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
 import { FigureBlock } from "./FigureBlock.tsx";
-import { FIGURE_FENCED } from "./figureBlock.ts";
+import { textParts, type TextPart } from "@openmente/sketch/fences";
 import { closesAt, mathEnd, mathParts, plainDollars } from "./inlineMath.ts";
 import { MovingFigure, type FigureDrawing, type Movable } from "./MovingFigure.tsx";
 import { SketchBlock } from "./SketchFigure.tsx";
@@ -344,10 +344,26 @@ export function GeometryPicture({ block, drawing, movable }: { block: string; dr
 }
 
 /**
- * Fenced code and display math, split out of a text first. A figure block (FE4) that ends at a fence on a line of its
- * own is taken whole, so a "```" inside its JSON's strings doesn't cut it; any other block ends at the first "```".
+ * The most figures (FE4) a text draws by itself: each takes the engine a moment, so a text with many draws the first
+ * ones and offers to draw the rest.
  */
-const BLOCKS = new RegExp(String.raw`(${FIGURE_FENCED}|\`\`\`[\s\S]*?\`\`\`|\$\$[\s\S]+?\$\$)`, "g");
+export const FIGURES_DRAWN = 12;
+
+/** The note in place of the figures past the first twelve, with a button that draws them. */
+function MoreFigures({ count, onDraw }: { count: number; onDraw: () => void }) {
+  const figures = count === 1 ? "1 more figure isn't drawn." : `${count} more figures aren't drawn.`;
+  return (
+    <p className="figure-more muted">
+      {figures}{" "}
+      <button type="button" className="link" onClick={onDraw}>
+        Draw them
+      </button>
+    </p>
+  );
+}
+
+/** Whether a piece of the text is a figure block. */
+const isFigure = (part: TextPart) => part.kind === "fence" && part.line && part.lang === "figure";
 
 /**
  * `movable`: geometry figures in the text can be moved (GM4). Off by default: a figure in a problem or a check could
@@ -356,11 +372,16 @@ const BLOCKS = new RegExp(String.raw`(${FIGURE_FENCED}|\`\`\`[\s\S]*?\`\`\`|\$\$
 export function MathText({ text, className, movable = false }: { text: string; className?: string; movable?: boolean }) {
   const blocks: ReactNode[] = [];
   const drawBlocks: string[] = [];
-  // Split out fenced code and display math first; everything else is paragraphs.
-  const parts = text.split(BLOCKS);
-  parts.forEach((part, pi) => {
+  const [allFigures, setAllFigures] = useState(false);
+  // Split out fenced code and display math first, as the gateway reads them (`@openmente/sketch/fences`); everything
+  // else is paragraphs.
+  const pieces = textParts(text);
+  const figureCount = pieces.filter(isFigure).length;
+  let figuresSeen = 0;
+  pieces.forEach((piece, pi) => {
+    const part = piece.text;
     if (!part) return;
-    if (part.startsWith("```")) {
+    if (piece.kind === "fence") {
       const body = part.replace(/^```[a-zA-Z]*\n?/, "").replace(/```$/, "");
       // A block of vectors is drawn (X2); one with nothing to draw in it is shown as written.
       const vectors = /^```vectors?\b/i.test(part) ? parseVectors(body) : null;
@@ -377,14 +398,17 @@ export function MathText({ text, className, movable = false }: { text: string; c
       } else if (/^```sketch[ \t]*\n/i.test(part)) {
         // A sketch (SK2): drawn here by the sketchbook and set moving.
         blocks.push(<SketchBlock key={`sk${pi}`} block={body.trim()} />);
-      } else if (/^```figure[ \t]*\n/i.test(part)) {
-        // A figure (FE4): drawn by FigureFactory and set playing.
-        blocks.push(<FigureBlock key={`fig${pi}`} block={body.trim()} />);
+      } else if (isFigure(piece)) {
+        // A figure (FE4): drawn by FigureFactory and set playing; past the first twelve, only when asked.
+        figuresSeen++;
+        const hidden = !allFigures && figuresSeen > FIGURES_DRAWN;
+        if (!hidden) blocks.push(<FigureBlock key={`fig${pi}`} block={piece.body.trim()} />);
+        else if (figuresSeen === FIGURES_DRAWN + 1) blocks.push(<MoreFigures key={`fig${pi}`} count={figureCount - FIGURES_DRAWN} onDraw={() => setAllFigures(true)} />);
       } else if (/^```draw[ \t]*\n/i.test(part)) {
         blocks.push(<Drawings key={`w${pi}`} block={body.trim()} before={drawBlocks.join("\n")} />);
         drawBlocks.push(body.trim());
       } else blocks.push(vectors ? <VectorDiagram key={`v${pi}`} spec={vectors} /> : <pre key={`c${pi}`}><code>{body}</code></pre>);
-    } else if (part.startsWith("$$")) {
+    } else if (piece.kind === "math") {
       blocks.push(renderMath(part.slice(2, -2).trim(), true, `d${pi}`));
     } else {
       part

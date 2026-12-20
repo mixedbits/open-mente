@@ -23,7 +23,9 @@ function answerArea(q: Question, phone: PhoneState) {
 function promptText(q: Question) {
   const figures = new Map<string, GeometryDrawn>();
   const sketches = new Map<string, SketchDrawn>();
-  for (const { block, sketch, figure, ...drawn } of q.figures ?? []) {
+  for (const shown of q.figures ?? []) {
+    if ("kept" in shown) continue;
+    const { block, sketch, figure, id: _id, ...drawn } = shown;
     if (sketch || figure) sketches.set(block, drawn);
     else figures.set(block, drawn);
   }

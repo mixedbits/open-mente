@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readMarkdown } from "../worksheet/markdown.ts";
 import { drawFigure, FIGURE_CHARS, figureBlocks, figureIn, figureName, withoutFigureBlocks } from "./figure.ts";
 
 // FE4: figure blocks, drawn by FigureFactory.
@@ -38,8 +39,8 @@ describe("a figure's still (FE4)", () => {
     expect(drawn.alt).toBe("Password reset");
     expect(drawn.width).toBeGreaterThan(0);
     expect(figureName(JSON.stringify(FLOW))).toBe("Password reset");
-    // With no title, what the engine calls it.
-    expect(figureName(JSON.stringify({ type: "flow", nodes: [{ id: "a", label: "A" }] }))).toBe("Flow diagram");
+    // With no title, "A figure".
+    expect(figureName(JSON.stringify({ type: "flow", nodes: [{ id: "a", label: "A" }] }))).toBe("A figure");
   });
 
   it("for paper has no filter (a PDF converter drops them)", () => {
@@ -72,9 +73,53 @@ describe("a figure's still (FE4)", () => {
     expect(refused.ok === false && refused.error).toContain(`over ${FIGURE_CHARS}`);
   });
 
-  it("is a stepped figure's last step, with no script in it", () => {
+  it("is a stepped figure's last step, with no script and no timeline in it", () => {
+    // The first step shows only the web page; the last, the API and the arrow to it, at full strength.
+    const first = drawFigure(JSON.stringify(STEPPED));
+    expect(first.ok).toBe(true);
     const drawn = figureIn(JSON.stringify(STEPPED))!;
+    const opacities = [...drawn.svg.matchAll(/data-k="([^"]+)"[^>]*?opacity="([\d.]+)"/g)].map((m) => [m[1], m[2]]);
+    expect(opacities.filter(([, o]) => Number(o) < 1)).toEqual([]);
     expect(drawn.svg).toContain("API");
     expect(drawn.svg).not.toContain("<script");
+    expect(drawn.svg).not.toContain("data-timeline");
+  });
+
+  it("names a figure from its spec without drawing it", () => {
+    const R = (n: number, f: (i: number) => unknown) => Array.from({ length: n }, (_, i) => f(i));
+    const forest = JSON.stringify({ type: "illustration", title: "Forest", parts: R(80, (i) => ({ tree: [10 + (i % 10) * 9, 95], angle: 90, length: 40, depth: 5, spread: 80, width: 3, seed: i, material: "wood" })) });
+    const started = performance.now();
+    for (let k = 0; k < 10; k++) expect(figureName(forest)).toBe("Forest");
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(figureName("<svg/>")).toBeNull();
+  });
+});
+
+describe("every reader of a text finds the same figures (FE4)", () => {
+  const SPEC = JSON.stringify({ type: "flow", title: "A ``` in it", nodes: [{ id: "a", label: "A" }] });
+  const PLAIN = JSON.stringify({ type: "flow", title: "Plain", nodes: [{ id: "a", label: "A" }] });
+  const cases: [string, string, number][] = [
+    ["upper case", "```FIGURE\n" + SPEC + "\n```\n\nAfter.", 1],
+    ["mixed case", "```Figure\n" + SPEC + "\n```", 1],
+    ["CRLF", "Before.\r\n\r\n```figure\r\n" + SPEC + "\r\n```\r\n\r\nAfter.", 1],
+    ["inside a code block", "```text\nexample:\n```figure\n" + PLAIN + "\n", 0],
+    ["inside display math", "$$ x ```figure\n" + PLAIN + "\n``` $$", 0],
+    ["left open at the start", "```figure\n" + PLAIN, 0],
+  ];
+
+  for (const [name, text, count] of cases) {
+    it(`${name}: the finder and the worksheet agree`, () => {
+      expect(figureBlocks(text)).toHaveLength(count);
+      const drawings = readMarkdown(text).filter((b) => b.kind === "drawing");
+      expect(drawings).toHaveLength(count);
+    });
+  }
+
+  it("reads 200 KB of fences that never close quickly", () => {
+    const text = "```figure\nA```".repeat(15_000);
+    const started = performance.now();
+    figureBlocks(text);
+    readMarkdown(text.slice(0, 20_000));
+    expect(performance.now() - started).toBeLessThan(200);
   });
 });

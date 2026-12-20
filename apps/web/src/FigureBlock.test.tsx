@@ -5,9 +5,11 @@ import type { SpaceMessage } from "./api.ts";
 import { noteDoc, textToDoc } from "./api/notes.ts";
 import { FigureBlock, ReplyFigure } from "./FigureBlock.tsx";
 import { FIGURE_CHARS, FIGURE_FAILED, figureBlocks, figureId, figureStill } from "./figureBlock.ts";
-import FigureView, { stepLabel, StillFigure, widthFor } from "./FigureView.tsx";
-import { MathText } from "./MathText.tsx";
-import { drawnEntry, SketchbookList } from "./Sketchbook.tsx";
+import FigureView, { stepLabel, widthFor } from "./FigureView.tsx";
+import { useColorScheme } from "./useColorScheme.ts";
+import { FIGURES_DRAWN, MathText } from "./MathText.tsx";
+import { KeptStills } from "./phone/stills.ts";
+import { drawnEntry, figureThumb, SketchbookList } from "./Sketchbook.tsx";
 import { GivenSketches } from "./SketchFigure.tsx";
 import { keptText } from "./SpaceTutor.tsx";
 import { replyWithSketch, type TutorMessage } from "./TutorDrawer.tsx";
@@ -89,13 +91,21 @@ describe("a figure drawn and played (FE4)", () => {
     expect(renderToStaticMarkup(<FigureView block={spec(SOLID)} />)).toContain("Drag the picture to turn it.");
   });
 
-  it("is drawn in the dark theme when the computer is dark", () => {
+  it("is drawn in the dark theme when the computer is dark: its card is dark", () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("dark"), addEventListener() {}, removeEventListener() {} }));
-    const light = figureStill(renderFigure, spec(FLOW), { theme: "light" });
-    const dark = figureStill(renderFigure, spec(FLOW), { theme: "dark" });
-    expect(light.ok && dark.ok && light.svg !== dark.svg).toBe(true);
-    const html = renderToStaticMarkup(<StillFigure block={spec(FLOW)} />);
-    expect(html).toContain(encodeURIComponent((dark.ok && dark.svg.slice(0, 200)) || "").slice(0, 60));
+    function Scheme() {
+      return <>{useColorScheme()}</>;
+    }
+    expect(renderToStaticMarkup(<Scheme />)).toBe("dark");
+    // The card's fill: the first path the engine draws.
+    const card = (theme: "light" | "dark") => {
+      const still = figureStill(renderFigure, spec(FLOW), { theme });
+      const fill = still.ok ? /<path d="M16\.5[^"]*" fill="#([0-9A-Fa-f]{6})"/.exec(still.svg)?.[1] : undefined;
+      return parseInt(fill ?? "0", 16);
+    };
+    const brightness = (rgb: number) => ((rgb >> 16) & 255) + ((rgb >> 8) & 255) + (rgb & 255);
+    expect(brightness(card("light"))).toBeGreaterThan(600);
+    expect(brightness(card("dark"))).toBeLessThan(200);
   });
 
   it("a block that is SVG text, not a spec, isn't drawn: the engine's first error is shown as text", () => {
@@ -117,10 +127,7 @@ describe("a figure drawn and played (FE4)", () => {
       expect(attributes.filter((a) => /^on/i.test(a) || a === "href")).toEqual([]);
       expect(still.alt).toBe('<img src=x onerror="alert(1)">');
     }
-    // As an image, its name in alt (escaped by React), nothing of it markup.
-    const html = renderToStaticMarkup(<StillFigure block={spec(hostile)} />);
-    expect(html).toMatch(/^<img class="drawing figure-still" src="data:image\/svg\+xml;charset=utf-8,%3Csvg/);
-    expect(html).not.toMatch(/<script|<foreignObject/i);
+
     const refused = renderToStaticMarkup(<FigureView block={'{"type": "flow", "nodes": [{"id": "<b>x</b>"'} />);
     expect(refused).not.toContain("<b>");
   });
@@ -135,6 +142,16 @@ describe("a figure drawn and played (FE4)", () => {
 });
 
 describe("a figure on the phone (FE4)", () => {
+  it("one the computer didn't send drawn says it is shown on the computer: the engine isn't loaded there", () => {
+    const html = renderToStaticMarkup(
+      <GivenSketches.Provider value={new Map()}>
+        <MathText text={fenced(FLOW)} />
+      </GivenSketches.Provider>,
+    );
+    expect(html).toContain("This figure is shown on the computer.");
+    expect(html).not.toContain("figure-loading");
+  });
+
   it("is the still the computer sent, as an image", () => {
     const given = new Map([[spec(FLOW), { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>', width: 10, height: 10, alt: "Password reset" }]]);
     const html = renderToStaticMarkup(
@@ -173,19 +190,56 @@ describe("a research tutor's reply with a figure (FE4)", () => {
 });
 
 describe("figures in the Sketchbook (FE4)", () => {
-  const entry = (block: string, format: "sketch" | "figure", name: string) => ({ id: name.length, block, format, name, at: "2026-12-10T10:00:00Z", from: { kind: "goal" as const, messageId: 1 }, linked: true });
+  let nextId = 1000;
+  const entry = (block: string, format: "sketch" | "figure", name: string) => ({ id: nextId++, block, format, name, at: "2026-12-10T10:00:00Z", from: { kind: "goal" as const, messageId: 1 }, linked: true });
+  const counting = () => {
+    const calls = { n: 0 };
+    const render = ((...args: Parameters<typeof renderFigure>) => {
+      calls.n++;
+      return renderFigure(...args);
+    }) as typeof renderFigure;
+    return { calls, render };
+  };
 
-  it("draws a figure's card as an image of its still, beside a sketch's", () => {
-    const list = [drawnEntry(entry(spec(FLOW), "figure", "Password reset"), renderFigure), drawnEntry(entry(SKETCH, "sketch", "The sun"), renderFigure)];
-    const html = renderToStaticMarkup(<SketchbookList sketches={list} older={0} onOpen={() => {}} onRemove={() => {}} linkTo={() => null} />);
+  it("draws a figure's card as an image of its still, once for each theme, beside a sketch's", () => {
+    const { calls, render } = counting();
+    const figure = entry(spec(FLOW), "figure", "Password reset");
+    const thumb = figureThumb(render, figure, "light");
+    expect(thumb && "image" in thumb && thumb.image).toMatch(/^data:image\/svg\+xml;charset=utf-8,%3Csvg/);
+    expect(figureThumb(render, figure, "light")).toBe(thumb);
+    figureThumb(render, figure, "dark");
+    figureThumb(render, figure, "dark");
+    expect(calls.n).toBe(2);
+    const html = renderToStaticMarkup(<SketchbookList sketches={[drawnEntry(figure), drawnEntry(entry(SKETCH, "sketch", "The sun"))]} older={0} onOpen={() => {}} onRemove={() => {}} linkTo={() => null} render={render} />);
     expect(html).toMatch(/<span class="sketchbook-thumb figure-thumb" aria-hidden="true"><img src="data:image\/svg\+xml;charset=utf-8,%3Csvg[^"]*" alt=""\/><\/span>/);
     expect(html).toContain('<span class="sketchbook-thumb" aria-hidden="true"><svg ');
     expect(html).toContain('<span class="note-name">Password reset</span>');
+    expect(calls.n).toBe(2);
+  });
+
+  it("taking a card out draws none of the others again", () => {
+    const { calls, render } = counting();
+    const cards = [0, 1, 2].map((k) => entry(spec({ ...FLOW, title: `Flow ${k}` }), "figure", `Flow ${k}`));
+    const list = (shown: typeof cards) => renderToStaticMarkup(<SketchbookList sketches={shown.map((c) => drawnEntry(c))} older={0} onOpen={() => {}} onRemove={() => {}} linkTo={() => null} render={render} />);
+    list(cards);
+    expect(calls.n).toBe(3);
+    list(cards.slice(1));
+    expect(calls.n).toBe(3);
+  });
+
+  it("shows a still too large for a card as its name instead", () => {
+    const R = (n: number, f: (i: number) => unknown) => Array.from({ length: n }, (_, i) => f(i));
+    const forest = JSON.stringify({ type: "illustration", title: "Forest", parts: R(80, (i) => ({ tree: [10 + (i % 10) * 9, 95], angle: 90, length: 40, depth: 5, spread: 80, width: 3, seed: i, material: "wood" })) });
+    const card = entry(forest, "figure", "Forest");
+    expect(figureThumb(renderFigure, card, "light")).toEqual({ large: true });
+    const html = renderToStaticMarkup(<SketchbookList sketches={[drawnEntry(card)]} older={0} onOpen={() => {}} onRemove={() => {}} linkTo={() => null} render={renderFigure} />);
+    expect(html).toContain('<span class="sketchbook-thumb figure-thumb figure-thumb-large" aria-hidden="true">Forest</span>');
   });
 
   it("before the engine is loaded, and for one it refuses, the card has no picture", () => {
-    expect(drawnEntry(entry(spec(FLOW), "figure", "x")).image).toBeNull();
-    expect(drawnEntry(entry("<svg/>", "figure", "x"), renderFigure).image).toBeNull();
+    const html = renderToStaticMarkup(<SketchbookList sketches={[drawnEntry(entry(spec(FLOW), "figure", "x"))]} older={0} onOpen={() => {}} onRemove={() => {}} linkTo={() => null} />);
+    expect(html).toContain('<span class="sketchbook-thumb figure-thumb" aria-hidden="true"></span>');
+    expect(figureThumb(renderFigure, entry("<svg/>", "figure", "x"), "light")).toBeNull();
   });
 
   it("goes back to the reply a figure was drawn in, holding it whole", () => {
@@ -194,5 +248,99 @@ describe("figures in the Sketchbook (FE4)", () => {
       { id: 2, role: "assistant", text: `Here.\n\n${fenced(FLOW)}`, ts: "t1" },
     ];
     expect(replyWithSketch(messages, { messageId: 99, block: spec(FLOW), at: "t1" })).toBe(1);
+  });
+});
+
+describe("the page finds the figures the gateway finds (FE4)", () => {
+  const SPEC = JSON.stringify({ type: "flow", title: "A ``` in it", nodes: [{ id: "a", label: "A" }] });
+  const PLAIN = JSON.stringify({ type: "flow", title: "Plain", nodes: [{ id: "a", label: "A" }] });
+  const drawn = (text: string) => (renderToStaticMarkup(<MathText text={text} />).match(/class="figure-(loading|block|failed)/g) ?? []).length;
+  const cases: [string, string, number][] = [
+    ["upper case", "```FIGURE\n" + SPEC + "\n```\n\nAfter.", 1],
+    ["mixed case", "```Figure\n" + SPEC + "\n```", 1],
+    ["CRLF", "Before.\r\n\r\n```figure\r\n" + SPEC + "\r\n```\r\n\r\nAfter.", 1],
+    ["inside a code block", "```text\nexample:\n```figure\n" + PLAIN + "\n", 0],
+    ["inside display math", "$$ x ```figure\n" + PLAIN + "\n``` $$", 0],
+    ["left open at the start", "```figure\n" + PLAIN, 0],
+  ];
+  for (const [name, text, count] of cases) {
+    it(`${name}: drawn as the gateway's finder says`, async () => {
+      const gateway = await import("../../../packages/gateway/src/draw/figure.ts");
+      expect(gateway.figureBlocks(text)).toHaveLength(count);
+      expect(figureBlocks(text)).toHaveLength(count);
+      expect(drawn(text)).toBe(count);
+    });
+  }
+
+  it("upper case: the prose after the block is prose, not the block's", () => {
+    const html = renderToStaticMarkup(<MathText text={"```FIGURE\n" + SPEC + "\n```\n\nAfter."} />);
+    expect(html).toContain("<p>After.</p>");
+    expect(html).not.toContain("in it");
+  });
+
+  it("an old sketch left open at the start isn't drawn either", () => {
+    expect(renderToStaticMarkup(<MathText text={'```sketch\nsun = circle "Sun"'} />)).not.toContain("<figure");
+  });
+
+  it("splits 200 KB of fences that never close quickly", () => {
+    const text = "```figure\nA```".repeat(15_000);
+    const started = performance.now();
+    figureBlocks(text);
+    expect(performance.now() - started).toBeLessThan(50);
+  });
+});
+
+describe("a figure kept in a note, at the limits (FE4)", () => {
+  const R = (n: number, f: (i: number) => unknown) => Array.from({ length: n }, (_, i) => f(i));
+  const forest = (seed: number) => JSON.stringify({ type: "illustration", title: `Forest ${seed}`, parts: R(80, (i) => ({ tree: [10 + (i % 10) * 9, 95], angle: 90, length: 40, depth: 5, spread: 80, width: 3, seed: i + seed * 100, material: "wood" })) });
+
+  it("keeps a figure too large for a picture as its block, with a short note, so the note isn't refused", async () => {
+    const doc = await noteDoc(`Here:\n\n${fenced(forest(1))}\n\nDone.`);
+    expect(JSON.stringify(doc).length).toBeLessThan(3_000_000);
+    const types = (doc as { content: { type: string }[] }).content.map((n) => n.type);
+    expect(types).toContain("codeBlock");
+    expect(types).not.toContain("image");
+    expect(JSON.stringify(doc)).toContain("too large to keep as a picture");
+  });
+
+  it("keeps pictures only while the note has room for them", async () => {
+    const heart = JSON.stringify({ ...FLOW, title: "Small" });
+    const doc = await noteDoc(R(3, () => fenced(heart)).join("\n\n"));
+    expect((doc as { content: { type: string }[] }).content.filter((n) => n.type === "image")).toHaveLength(3);
+  });
+
+  it("draws no picture for a figure fence that never closes, as the gateway finds none", async () => {
+    const doc = await noteDoc(`\`\`\`figure\n${spec(FLOW)}`);
+    expect((doc as { content: { type: string }[] }).content.map((n) => n.type)).not.toContain("image");
+    expect((await noteDoc("```FIGURE\n" + spec(FLOW) + "\n```") as { content: { type: string }[] }).content[0]!.type).toBe("image");
+  });
+
+  it("strips the timeline from a still: nothing plays in a picture", async () => {
+    const still = figureStill(renderFigure, spec(STEPPED), { theme: "light" });
+    expect(still.ok && still.svg).not.toContain("data-timeline");
+  });
+});
+
+describe("many figures in one text (FE4)", () => {
+  it("draws the first twelve, and offers to draw the rest", () => {
+    const text = Array.from({ length: 15 }, (_, k) => fenced({ ...FLOW, title: `Flow ${k}` })).join("\n\n");
+    const html = renderToStaticMarkup(<MathText text={text} />);
+    expect((html.match(/class="figure-(loading|block)/g) ?? []).length).toBe(FIGURES_DRAWN);
+    expect(html).toContain("3 more figures aren&#x27;t drawn.");
+    expect(html).toContain(">Draw them</button>");
+  });
+});
+
+describe("the phone keeps the stills it was sent (FE4)", () => {
+  const still = { id: "aaaaaaaaaaaaaaaa", block: "{}", svg: "<svg/>", width: 10, height: 10, alt: "A figure", figure: true as const };
+
+  it("shows one named only from what it kept, and tells the computer what it keeps", () => {
+    const kept = new KeptStills();
+    const q = { key: "q", group: "g", prompt: "p", typed: true };
+    expect(kept.fill([{ ...q, figures: [still] }])[0]!.figures).toEqual([still]);
+    expect(kept.names()).toEqual([still.id]);
+    expect(kept.fill([{ ...q, figures: [{ id: still.id, kept: true }] }])[0]!.figures).toEqual([still]);
+    // One it never had is left out.
+    expect(kept.fill([{ ...q, figures: [{ id: "bbbbbbbbbbbbbbbb", kept: true }] }])[0]!.figures).toEqual([]);
   });
 });

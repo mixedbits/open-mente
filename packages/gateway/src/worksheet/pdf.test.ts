@@ -251,14 +251,53 @@ describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
     expect(split(read).questions).not.toContain('"type"');
     expect(read.alts).toContain("Orders system");
     expect(read.roles).toContain("Figure");
-    // A tall one (a long chain, laid out top-down) is set no taller than a page holds: none of it runs past the foot.
-    const chain = { type: "flow", nodes: Array.from({ length: 14 }, (_, k) => ({ id: `n${k}`, label: `Stage ${k + 1}` })), edges: Array.from({ length: 13 }, (_, k) => ({ from: `n${k}`, to: `n${k + 1}` })) };
-    const tall = await made({ items: [numeric("Which stage is last?\n\n```figure\n" + JSON.stringify(chain) + "\n```")] });
-    const stages = tall.pages.flatMap((p) => p.pieces).filter((p) => p.text.startsWith("Stage"));
-    expect(stages.length).toBeGreaterThanOrEqual(14);
-    expect(Math.min(...stages.map((p) => p.y))).toBeGreaterThan(cmToPt(2));
+    // A tall one (a long chain, laid out top-down) is set no taller than a page holds, its text at 6 points at least:
+    // none of it runs past the foot.
+    for (const length of [10, 12]) {
+      const chain = { type: "flow", nodes: Array.from({ length }, (_, k) => ({ id: `n${k}`, label: `Stage ${k + 1}` })), edges: Array.from({ length: length - 1 }, (_, k) => ({ from: `n${k}`, to: `n${k + 1}` })) };
+      const tall = await made({ items: [numeric("Which stage is last?\n\n```figure\n" + JSON.stringify(chain) + "\n```")] });
+      const stages = tall.pages.flatMap((p) => p.pieces).filter((p) => p.text.startsWith("Stage"));
+      expect(stages.length).toBeGreaterThanOrEqual(length);
+      expect(Math.min(...stages.map((p) => p.y))).toBeGreaterThan(cmToPt(2));
+      expect(Math.min(...stages.map((p) => p.size))).toBeGreaterThanOrEqual(5.9);
+    }
     const refused = await made({ items: [numeric("```figure\n<svg onload=alert(1)></svg>\n```")] });
     expect(split(refused).questions).toContain("<svg onload=alert(1)></svg>");
+  });
+
+  it("prints at most four figures a text, none too large for paper and none too tall to read: a note for the rest (FE4)", async () => {
+    const R = (n: number, f: (i: number) => unknown) => Array.from({ length: n }, (_, i) => f(i));
+    const flow = (k: number) => "```figure\n" + JSON.stringify({ type: "flow", title: `Flow ${k}`, nodes: [{ id: "a", label: `Start ${k}` }, { id: "b", label: "End" }], edges: [{ from: "a", to: "b" }] }) + "\n```";
+    const five = await made({ items: [numeric(R(5, flow).join("\n\n"))] });
+    const text = split(five).questions;
+    expect(text).toContain("Start 3");
+    expect(text).not.toContain("Start 4");
+    expect(text).toContain("isn't printed here");
+    // Very large (a forest of trees, about 1.8 MB of SVG): not drawn on paper.
+    const forest = JSON.stringify({ type: "illustration", title: "Forest", parts: R(80, (i) => ({ tree: [10 + (i % 10) * 9, 95], angle: 90, length: 40, depth: 5, spread: 80, width: 3, seed: i, material: "wood" })) });
+    const started = Date.now();
+    const large = await made({ items: [numeric("```figure\n" + forest + "\n```")] });
+    expect(Date.now() - started).toBeLessThan(800);
+    expect(split(large).questions).toContain("too large to print");
+    // A 60-node chain: printed so small its text would be under 6 points: a note instead.
+    const chain = { type: "flow", nodes: R(60, (k) => ({ id: `n${k}`, label: `Stage ${k + 1}` })), edges: R(59, (k) => ({ from: `n${k}`, to: `n${k + 1}` })) };
+    const tall = await made({ items: [numeric("```figure\n" + JSON.stringify(chain) + "\n```")] });
+    expect(split(tall).questions).not.toContain("Stage 30");
+    expect(split(tall).questions).toContain("too tall to print");
+  });
+
+  it("draws at most eight figures a sheet, each once however often the sheet is read: twenty large ones don't hold it up (FE4)", async () => {
+    const R = <T,>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i));
+    const forest = (seed: number) => JSON.stringify({ type: "illustration", title: `Forest ${seed}`, parts: R(80, (i) => ({ tree: [10 + (i % 10) * 9, 95], angle: 90, length: 40, depth: 5, spread: 80, width: 3, seed: i + seed * 100, material: "wood" })) });
+    const started = Date.now();
+    await made({ items: R(20, (i) => numeric(`Q${i}\n\n\`\`\`figure\n${forest(i)}\n\`\`\``)) });
+    // Drawing one takes about a tenth of a second: eight, once each.
+    expect(Date.now() - started).toBeLessThan(2500);
+    const flows = R(10, (i) => numeric("```figure\n" + JSON.stringify({ type: "flow", title: `F${i}`, nodes: [{ id: "a", label: `Node ${i}` }] }) + "\n```"));
+    const sheet = split(await made({ items: flows })).questions;
+    expect(sheet).toContain("Node 7");
+    expect(sheet).not.toContain("Node 8");
+    expect(sheet).toContain("isn't printed here");
   });
 
   it("comes out whatever the text holds: other scripts, emoji, markup characters, formulas that can't be read", async () => {

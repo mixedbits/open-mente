@@ -1,4 +1,5 @@
-import { renderFigure } from "figurefactory";
+import { fencedBlocks, withoutFencedBlocks } from "@openmente/sketch/fences";
+import { normalise, renderFigure } from "figurefactory";
 import type { Drawn } from "./drawings.ts";
 
 /**
@@ -16,17 +17,9 @@ import type { Drawn } from "./drawings.ts";
  */
 export const FIGURE_CHARS = 20_000;
 
-/**
- * A figure block in Markdown. Its closing fence is looked for at the start of a line first: JSON can't hold a raw line
- * break inside a string, so a "```" within a label never ends the block. When there is no such fence before the next
- * line that starts with one, the first "```" anywhere ends it, as for other blocks. (The page reads it the same way:
- * `apps/web/src/figureBlock.ts`.)
- */
-const FIGURE_BLOCK = /```figure[ \t]*\n(?:((?:(?!\n```)[\s\S])*)\n```(?=[ \t]*(?:\n|$))|([\s\S]*?)```)/gi;
-
-/** The spec of each figure block in a text, as written, with where its fence starts. */
+/** The spec of each figure block in a text, as written, with where its fence starts (`@openmente/sketch/fences`: the page reads them the same way). */
 export function figureBlocksAt(text: string): { block: string; at: number }[] {
-  return [...text.matchAll(FIGURE_BLOCK)].map((m) => ({ block: m[1] ?? m[2] ?? "", at: m.index }));
+  return fencedBlocks(text, "figure").map((f) => ({ block: f.body, at: f.at }));
 }
 
 /** The spec of each figure block in a text, as written. */
@@ -36,7 +29,7 @@ export function figureBlocks(text: string): string[] {
 
 /** The text with its figure blocks taken out, and one left open at the end (cut off) too. */
 export function withoutFigureBlocks(text: string): string {
-  return text.replace(FIGURE_BLOCK, "").replace(/```figure[ \t]*\n[\s\S]*$/i, "");
+  return withoutFencedBlocks(text, "figure");
 }
 
 /** Whether a text has a figure fence on a line of its own (closed or not). */
@@ -67,13 +60,24 @@ function nameIn(svg: string): string | null {
 export function figureIn(block: string, options: { print?: boolean; maxWidth?: number } = {}): Drawn | null {
   const drawn = drawFigure(block, options);
   if (!drawn.ok) return null;
-  return { svg: drawn.svg, width: drawn.width, height: drawn.height, alt: nameIn(drawn.svg) ?? "A figure." };
+  return { svg: withoutTimeline(drawn.svg), width: drawn.width, height: drawn.height, alt: nameIn(drawn.svg) ?? "A figure." };
 }
 
-/** A figure's name for the Sketchbook: its title, or what the engine calls it ("Flow diagram"). Null when it can't be drawn. */
+/** A still's SVG without the steps' timeline the engine writes on it for the player: nothing plays in a still. */
+export function withoutTimeline(svg: string): string {
+  return svg.replace(/^(<svg\b[^>]*?) data-timeline='[^']*'/, "$1");
+}
+
+/**
+ * A figure's name for the Sketchbook: its title, or "A figure". Read from the spec, not drawn: the engine's reader
+ * takes a moment where drawing a large figure takes a long one. Null when the reader refuses the spec, or it is over
+ * the limit.
+ */
 export function figureName(block: string): string | null {
-  const drawn = figureIn(block);
-  if (!drawn) return null;
-  const name = drawn.alt.replace(/\.$/, "");
-  return name.charAt(0).toUpperCase() + name.slice(1);
+  const spec = block.trim();
+  if (!spec || spec.length > FIGURE_CHARS) return null;
+  const read = normalise(spec);
+  if (!read.ok) return null;
+  const title = typeof read.spec.title === "string" ? read.spec.title.trim() : "";
+  return title || "A figure";
 }

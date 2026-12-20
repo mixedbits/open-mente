@@ -1,6 +1,8 @@
 import { read, still } from "@openmente/sketch";
 import type { renderFigure } from "figurefactory";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { inTurn } from "./figureTurns.ts";
+import { useOnScreen, watches } from "./useOnScreen.ts";
 import * as api from "./api.ts";
 import type { Sketchbook as Book, SketchbookEntry, SketchFrom } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
@@ -27,11 +29,9 @@ export interface SketchLink {
   go: () => void;
 }
 
-/** A sketch with its still drawn, for the list: a sketch's SVG, or a figure's still as an image's address (FE4). */
+/** A sketch with its still drawn, for the list: a sketch's SVG; a figure's card is drawn when it comes into view (FE4). */
 export interface DrawnEntry extends SketchbookEntry {
   svg: string;
-  /** A figure's still as an image (light or dark, as the page); null before the engine is loaded, or if it can't be drawn. */
-  image: string | null;
 }
 
 /**
@@ -40,11 +40,43 @@ export interface DrawnEntry extends SketchbookEntry {
  */
 const THUMB_WIDTH = 860;
 
-/** A sketch's still, drawn by the sketchbook; a figure's, by the engine when it is given. */
-export function drawnEntry(entry: SketchbookEntry, render: typeof renderFigure | null = null, theme: "light" | "dark" = "light"): DrawnEntry {
-  if (entry.format !== "figure") return { ...entry, svg: still(read(entry.block)).svg, image: null };
-  const drawn = render ? figureStill(render, entry.block, { theme, maxWidth: THUMB_WIDTH }) : null;
-  return { ...entry, svg: "", image: drawn?.ok ? svgDataUrl(drawn.svg) : null };
+/** The largest still a card shows, in characters of its image's address: past it, the card shows the figure's name. */
+const THUMB_CHARS = 300_000;
+
+/** The most cards' stills kept drawn, by entry and theme; the oldest are let go first. */
+const THUMBS_KEPT = 400;
+
+/** A figure card's still: an image, or too large for a card. */
+export type FigureThumb = { image: string } | { large: true };
+
+const thumbs = new Map<string, FigureThumb | null>();
+const sketchStills = new Map<number, string>();
+
+/** Keeps a value by its key, letting the oldest go past the most kept. */
+function keep<K, V>(kept: Map<K, V>, key: K, value: V): V {
+  kept.set(key, value);
+  if (kept.size > THUMBS_KEPT) kept.delete(kept.keys().next().value!);
+  return value;
+}
+
+/**
+ * A figure card's still, drawn once for each entry and theme and kept: a change to the list, or the theme changing
+ * back, draws nothing again. Null for one the engine refuses.
+ */
+export function figureThumb(render: typeof renderFigure, entry: SketchbookEntry, theme: "light" | "dark"): FigureThumb | null {
+  const key = `${entry.id}|${theme}|${entry.block.length}`;
+  if (thumbs.has(key)) return thumbs.get(key)!;
+  const drawn = figureStill(render, entry.block, { theme, maxWidth: THUMB_WIDTH });
+  if (!drawn.ok) return keep(thumbs, key, null);
+  const image = svgDataUrl(drawn.svg);
+  return keep(thumbs, key, image.length > THUMB_CHARS ? { large: true } : { image });
+}
+
+/** A sketch's still, drawn by the sketchbook once for each entry; a figure's card is drawn by `FigureCard`. */
+export function drawnEntry(entry: SketchbookEntry): DrawnEntry {
+  if (entry.format === "figure") return { ...entry, svg: "" };
+  const kept = sketchStills.get(entry.id);
+  return { ...entry, svg: kept ?? keep(sketchStills, entry.id, still(read(entry.block)).svg) };
 }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -72,24 +104,48 @@ interface ListProps {
   onRemove: (entry: DrawnEntry) => void;
   /** Where a sketch can be gone to, when where it was drawn is still there. */
   linkTo: (entry: DrawnEntry) => SketchLink | null;
+  /** FigureFactory's renderer, for figures' cards (FE4); none until it is loaded. */
+  render?: typeof renderFigure | null;
 }
 
 /** A card's small still: a sketch's SVG, or a figure's still as an image (FE4). */
-function Thumb({ entry }: { entry: DrawnEntry }) {
-  if (entry.format === "figure") {
-    return <span className="sketchbook-thumb figure-thumb" aria-hidden="true">{entry.image && <img src={entry.image} alt="" />}</span>;
-  }
+function Thumb({ entry, render }: { entry: DrawnEntry; render: typeof renderFigure | null }) {
+  if (entry.format === "figure") return <FigureCard entry={entry} render={render} />;
   // The markup is built by the sketchbook from numbers and escaped labels only.
   return <span className="sketchbook-thumb" aria-hidden="true" dangerouslySetInnerHTML={{ __html: entry.svg }} />;
 }
 
+/**
+ * A figure card's still (FE4): drawn when the card comes into view, in its turn, light or dark as the page; one too
+ * large for a card shows the figure's name. Outside a browser (tests) it is drawn at once.
+ */
+function FigureCard({ entry, render }: { entry: DrawnEntry; render: typeof renderFigure | null }) {
+  const theme = useColorScheme();
+  const place = useRef<HTMLSpanElement>(null);
+  const onScreen = useOnScreen(place);
+  const now = () => (render ? figureThumb(render, entry, theme) : null);
+  const [thumb, setThumb] = useState<FigureThumb | null>(() => (watches() ? null : now()));
+  useEffect(() => {
+    if (!watches() || !render || !onScreen) return;
+    let live = true;
+    inTurn(() => {
+      if (live) setThumb(now());
+    });
+    return () => {
+      live = false;
+    };
+  }, [render, onScreen, theme, entry.id]);
+  if (thumb && "large" in thumb) return <span ref={place} className="sketchbook-thumb figure-thumb figure-thumb-large" aria-hidden="true">{entry.name}</span>;
+  return <span ref={place} className="sketchbook-thumb figure-thumb" aria-hidden="true">{thumb && <img src={thumb.image} alt="" />}</span>;
+}
+
 /** One sketch's card: open it, go where it was drawn, take it out. */
-function SketchCard({ entry, onOpen, onRemove, linkTo }: Omit<ListProps, "sketches" | "older"> & { entry: DrawnEntry }) {
+function SketchCard({ entry, onOpen, onRemove, linkTo, render = null }: Omit<ListProps, "sketches" | "older"> & { entry: DrawnEntry }) {
   const link = entry.linked ? linkTo(entry) : null;
   return (
     <li className="sketchbook-card">
       <button type="button" className="sketchbook-open" data-sketch={entry.id} aria-haspopup="dialog" onClick={(e) => onOpen(entry, e.currentTarget)}>
-        <Thumb entry={entry} />
+        <Thumb entry={entry} render={render} />
         <span className="sketchbook-text">
           <span className="note-name">{entry.name}</span>
           <span className="muted">{`${day(entry.at)} · ${whereDrawn(entry.from)}`}</span>
@@ -181,8 +237,7 @@ export function Sketchbook({ slug, sessionId, linkTo }: { slug: string; sessionI
     focusNext.current = undefined;
   }, [book]);
   const render = useFigureEngine(book?.sketches.some((s) => s.format === "figure") ?? false);
-  const theme = useColorScheme();
-  const list = useMemo(() => (book?.sketches ?? []).map((s) => drawnEntry(s, render, theme)), [book, render, theme]);
+  const list = useMemo(() => (book?.sketches ?? []).map((s) => drawnEntry(s)), [book]);
   const remove = async (entry: DrawnEntry) => {
     setError(null);
     setStatus("");
@@ -201,7 +256,7 @@ export function Sketchbook({ slug, sessionId, linkTo }: { slug: string; sessionI
     <div ref={panel}>
       <p className="visually-hidden" role="status">{status}</p>
       {error && <p className="error-text" role="alert">{error}</p>}
-      <SketchbookList sketches={list} older={book.older} onOpen={(entry, opener) => setOpen({ entry, opener })} onRemove={(entry) => void remove(entry)} linkTo={linkTo} />
+      <SketchbookList sketches={list} older={book.older} onOpen={(entry, opener) => setOpen({ entry, opener })} onRemove={(entry) => void remove(entry)} linkTo={linkTo} render={render} />
       {open && <EntryDialog entry={open.entry} opener={open.opener} onClose={() => setOpen(null)} />}
     </div>
   );

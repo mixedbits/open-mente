@@ -1,3 +1,4 @@
+import { fencedBlocks } from "@openmente/sketch/fences";
 import type { renderFigure } from "figurefactory";
 
 /**
@@ -13,19 +14,9 @@ import type { renderFigure } from "figurefactory";
  */
 export const FIGURE_CHARS = 20_000;
 
-/**
- * A figure block that ends at a fence on a line of its own, as a pattern's source: JSON can't hold a raw line break
- * inside a string, so a "```" within a label never ends it. (A figure block with no such fence before the next line
- * that starts with one is read like any other block, to the first "```"; the gateway reads them the same way.)
- */
-export const FIGURE_FENCED = String.raw`\`\`\`figure[ \t]*\n(?:(?!\n\`\`\`)[\s\S])*\n\`\`\`(?=[ \t]*(?:\n|$))`;
-
-/** A figure block, either way it can end: its spec in the first group (a fence on a line of its own) or the second. */
-const FIGURE_BLOCK = new RegExp(String.raw`\`\`\`figure[ \t]*\n(?:((?:(?!\n\`\`\`)[\s\S])*)\n\`\`\`(?=[ \t]*(?:\n|$))|([\s\S]*?)\`\`\`)`, "gi");
-
-/** The spec of each figure block in a text, as written. */
+/** The spec of each figure block in a text, as written, read as the gateway reads them (`@openmente/sketch/fences`). */
 export function figureBlocks(text: string): string[] {
-  return [...text.matchAll(FIGURE_BLOCK)].map((m) => m[1] ?? m[2] ?? "");
+  return fencedBlocks(text, "figure").map((f) => f.body);
 }
 
 /** An id for the engine's SVG from React's `useId`: letters, digits, `_` and `-` only, as the engine's ids are. */
@@ -52,6 +43,12 @@ function nameIn(svg: string): string {
   return label.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 
+/** A figure's name for its dialog: what the engine called it (its title, or its kind), from the SVG it drew. */
+export function figureName(svg: string): string {
+  const name = nameIn(svg).replace(/\.$/, "");
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 /**
  * A figure drawn still, as it stands after its last step, by the engine passed in (loaded by the caller, so this file
  * doesn't bring it into the page). For a picture that doesn't move: a note's image, a Sketchbook card, the phone.
@@ -62,7 +59,12 @@ export function figureStill(render: typeof renderFigure, block: string, options:
   if (over) return { ok: false, error: over };
   const result = render(spec, options);
   if (!result.ok) return { ok: false, error: result.errors[0] ?? FIGURE_FAILED };
-  return { ok: true, svg: result.svg, width: result.width, height: result.height, alt: nameIn(result.svg) };
+  return { ok: true, svg: withoutTimeline(result.svg), width: result.width, height: result.height, alt: nameIn(result.svg) };
+}
+
+/** A still's SVG without the steps' timeline the engine writes on it for the player: nothing plays in a picture. */
+export function withoutTimeline(svg: string): string {
+  return svg.replace(/^(<svg\b[^>]*?) data-timeline='[^']*'/, "$1");
 }
 
 /** The SVG as an image's address: an image can run nothing and reach nothing. */

@@ -76,6 +76,16 @@ function pictureOf(code: string, sketch: boolean, render: typeof renderFigure | 
 }
 
 /**
+ * How much of a note its kept pictures may take, in characters: a note is at most 3,000,000 (the gateway's
+ * `MAX_DOC_CHARS`, pasted images included), so a figure whose still would take more than what is left is kept as its
+ * block instead, and the note can still be saved.
+ */
+const PICTURES_CHARS = 2_000_000;
+
+/** Said under a figure kept as its block because its picture was too large. */
+export const FIGURE_TOO_LARGE = "(This figure is too large to keep as a picture; its spec is kept above.)";
+
+/**
  * A figure kept in a note (FE4): its still, light, as it stands after its last step, as an image with its name. Null
  * for a block the engine refuses (kept as written). The SVG is the engine's, as an image: it can run nothing.
  */
@@ -93,6 +103,7 @@ function figureImage(render: typeof renderFigure, block: string): Record<string,
  */
 export function textToDoc(text: string, render?: typeof renderFigure): Record<string, unknown> {
   type Node = Record<string, unknown>;
+  let picturesLeft = PICTURES_CHARS;
   const inline = (line: string): Node[] => {
     const out: Node[] = [];
     // Formulas first (a formula on its own line is kept inline), then bold in what's left. A price's "$" is text.
@@ -130,9 +141,17 @@ export function textToDoc(text: string, render?: typeof renderFigure): Record<st
       const figure = /^\s*```figure\s*$/i.test(line);
       const code: string[] = [];
       for (i++; i < lines.length && !/^\s*```/.test(lines[i]!); i++) code.push(lines[i]!);
-      const picture = pictureOf(code.join("\n"), sketch, figure && render ? render : null);
-      if (picture) content.push(picture);
-      else content.push({ type: "codeBlock", ...(code.join("\n") ? { content: [{ type: "text", text: code.join("\n") }] } : {}) });
+      // A fence that never closes isn't a block (as the gateway reads it): no picture for it.
+      const closed = i < lines.length;
+      const picture = closed ? pictureOf(code.join("\n"), sketch, figure && render ? render : null) : null;
+      const size = picture ? JSON.stringify(picture).length : 0;
+      if (picture && size <= picturesLeft) {
+        picturesLeft -= size;
+        content.push(picture);
+        continue;
+      }
+      content.push({ type: "codeBlock", ...(code.join("\n") ? { content: [{ type: "text", text: code.join("\n") }] } : {}) });
+      if (picture && figure) content.push({ type: "paragraph", content: [{ type: "text", text: FIGURE_TOO_LARGE }] });
       continue;
     }
     const bullet = /^\s*[-*•]\s+(.*)$/.exec(line);

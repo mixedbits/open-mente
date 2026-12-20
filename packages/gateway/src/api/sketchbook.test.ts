@@ -193,6 +193,21 @@ describe("figures in the Sketchbook (FE4)", () => {
     ]);
   });
 
+  it("keeps heavy figures without drawing them: thirty in well under the time drawing them takes", async () => {
+    const R = (n: number, f: (i: number) => unknown) => Array.from({ length: n }, (_, i) => f(i));
+    const forest = (seed: number) => JSON.stringify({ type: "illustration", title: `Forest ${seed}`, parts: R(80, (i) => ({ tree: [10 + (i % 10) * 9, 95], angle: 90, length: 40, depth: 5, spread: 80, width: 3, seed: i + seed * 100, material: "wood" })) });
+    const goal = newGoal("Learn forests");
+    const session = lesson(goal.id, "Forests", "done");
+    const started = performance.now();
+    for (let m = 0; m < 10; m++) store.addTutorMessage(session, "assistant", R(3, (k) => figure(forest(m * 3 + k))).join("\n\n"));
+    goalReply(goal.id, figure(forest(99)), "2026-12-02T10:00:00Z");
+    const kept = await book(goal.slug);
+    // Drawing each takes about a tenth of a second.
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(kept.sketches).toHaveLength(31);
+    expect(kept.sketches[0]!.name).toMatch(/^Forest \d+$/);
+  });
+
   it("reads every picture kept before as a sketch", () => {
     const goal = newGoal("Learn old rows");
     store.db.run("INSERT INTO sketches (goal_id, kind, message_id, message_at, n, name, block) VALUES (?, 'goal', 1, '2026-12-02T12:00:00Z', 0, 'Old', ?)", goal.id, SUN);

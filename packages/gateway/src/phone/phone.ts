@@ -6,7 +6,7 @@ import { extname, join, resolve } from "node:path";
 import qrcode from "qrcode-generator";
 import nacl from "tweetnacl";
 import { resolveStaticPath } from "../server.ts";
-import { phoneFigures, type PhoneFigure } from "./figures.ts";
+import { figuresFor, type KeptFigure, type PhoneFigure } from "./figures.ts";
 
 /**
  * Answering a lesson's questions from a phone (PH1, D78). The gateway itself only listens on this
@@ -54,8 +54,8 @@ export interface PhoneQuestion {
    */
   exam?: boolean;
   answered?: boolean;
-  /** The geometry figures and sketches in its prompt, drawn here (GM2, SK2): set as it is sent to the phone. */
-  figures?: PhoneFigure[];
+  /** The geometry figures, sketches and figure blocks in its prompt, drawn here (GM2, SK2, FE4): set as it is sent to the phone; one the phone keeps is named only. */
+  figures?: (PhoneFigure | KeptFigure)[];
 }
 
 /**
@@ -167,8 +167,8 @@ export function qrModules(text: string): boolean[][] {
 }
 
 /** A question's figures as the phone gets them (GM2): none sent when it has none. */
-function withFigures(prompt: string): { figures?: PhoneFigure[] } {
-  const figures = phoneFigures(prompt);
+function withFigures(prompt: string, has: ReadonlySet<string>): { figures?: (PhoneFigure | KeptFigure)[] } {
+  const figures = figuresFor(prompt, has);
   return figures.length ? { figures } : {};
 }
 
@@ -467,7 +467,7 @@ export class PhoneLinks {
 
   /** Decrypt one request, act on it, and encrypt the reply (`over`: the link ends with it). Null when the request wasn't made with the link's key. */
   private async answer(link: Link, body: string): Promise<{ body: string; over?: boolean } | null> {
-    let request: { dir?: unknown; device?: unknown; seq?: unknown; op?: unknown; key?: unknown; text?: unknown; data?: unknown; photo?: unknown };
+    let request: { dir?: unknown; device?: unknown; seq?: unknown; op?: unknown; key?: unknown; text?: unknown; data?: unknown; photo?: unknown; has?: unknown };
     try {
       const { n, c } = JSON.parse(body) as { n: string; c: string };
       const nonce = unb64(n);
@@ -507,6 +507,8 @@ export class PhoneLinks {
     // The lesson is over: the phone is told, and the link ends with this reply.
     if (!lesson) return seal({ error: "ended" }, true);
     if (request.op === "open") {
+      // The stills the phone says it keeps (FE4): named only, not sent again.
+      const has = new Set(Array.isArray(request.has) ? request.has.filter((id): id is string => typeof id === "string" && id.length <= 32).slice(0, 200) : []);
       const submit = !!this.opts.submit;
       const cost = submit && lesson.questions.some((q) => q.gradable && q.byModel) ? await this.opts.gradeCost?.().catch(() => null) : null;
       // Whether a photo can be read here, and what it costs (PH5).
@@ -516,7 +518,7 @@ export class PhoneLinks {
       // Submitting the photo itself, graded from it (PH9): for the questions that can be, when the grader can see it.
       const photoGraded = submit && lesson.questions.some((q) => q.photo && q.gradable) && !!(await this.opts.sees?.("grader").catch(() => false));
       const photoCost = photoGraded ? await this.opts.photoCost?.().catch(() => null) : null;
-      return seal({ title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, ...withFigures(q.prompt), gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null });
+      return seal({ title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, ...withFigures(q.prompt, has), gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null });
     }
     // Submit (PH4): graded at once, as on the computer; the phone is told how it went.
     if (request.op === "submit") {

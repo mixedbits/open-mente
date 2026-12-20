@@ -12,6 +12,7 @@ import { timeFit } from "../planner/timefit.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
+import { withFigure } from "./tutor.ts";
 import { UsageLedger } from "../usage/ledger.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
@@ -110,6 +111,13 @@ describe("the tutor on a goal's page (D94)", () => {
     replies.push("```json\n" + JSON.stringify({ reply: "They build on each other.", changes: [] }) + "\n```\n\n```figure\n" + spec + "\n```");
     const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Can you draw how they fit together?" })).json();
     expect(messages[1].text).toBe("They build on each other.\n\n```figure\n" + spec + "\n```");
+  });
+
+  it("doesn't add a figure block again when the reply has one in upper case (FE4)", () => {
+    const spec = JSON.stringify({ type: "flow", title: "Milestones", nodes: [{ id: "a", label: "Vectors" }] });
+    const reply = "Like this:\n\n```FIGURE\n" + spec + "\n```";
+    expect(withFigure(reply, spec)).toBe(reply);
+    expect(withFigure("Like this.", spec)).toBe("Like this.\n\n```figure\n" + spec + "\n```");
   });
 
   it("keeps a sketch block written after its JSON, as asked, in its reply (SK9)", async () => {

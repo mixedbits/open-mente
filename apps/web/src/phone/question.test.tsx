@@ -25,7 +25,7 @@ describe("a question's geometry figure on the phone (GM2)", () => {
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80"><text>4 cm</text></svg>';
 
   it("is shown as the picture the computer drew, with its words for a screen reader", () => {
-    const html = card(examQuestion({ prompt, answered: true, figures: [{ block, svg, width: 120, height: 80, alt: "A triangle ABC; AB = 4 cm." }] }));
+    const html = card(examQuestion({ prompt, answered: true, figures: [{ block, svg, width: 120, height: 80, alt: "A triangle ABC; AB = 4 cm.", id: "0123456789abcdef" }] }));
     expect(html).toContain('class="drawing geometry"');
     expect(html).toContain('src="data:image/svg+xml;charset=utf-8,');
     expect(html).toContain('alt="A triangle ABC; AB = 4 cm."');

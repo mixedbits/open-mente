@@ -1,4 +1,5 @@
 import { hasDrawing, read, SKETCH_BRIEF, SKETCH_HELP, still } from "@openmente/sketch";
+import { fencedBlocks } from "@openmente/sketch/fences";
 import type { Drawn } from "./drawings.ts";
 
 /**
@@ -93,12 +94,12 @@ export const SKETCH_RULE_TOKENS = Math.ceil(SKETCH_RULE.length / 4);
 /** What a sketch may add to a reply's output, at the high end: a long one, about 8,000 characters (SK13). */
 export const SKETCH_OUTPUT_TOKENS = 2000;
 
-/** A sketch block in Markdown: its fence, on a line of its own, and its lines up to the closing fence. */
-const SKETCH_BLOCK = /```sketch[ \t]*\n([\s\S]*?)```/gi;
-
-/** The lines of each sketch block in a text, as written, with where its fence starts. */
+/**
+ * The lines of each sketch block in a text, as written, with where its fence starts: its fence on a line of its own,
+ * up to the closing fence, read as the page reads it (`@openmente/sketch/fences`).
+ */
 export function sketchBlocksAt(text: string): { block: string; at: number }[] {
-  return [...text.matchAll(SKETCH_BLOCK)].map((m) => ({ block: m[1] ?? "", at: m.index }));
+  return fencedBlocks(text, "sketch").map((f) => ({ block: f.body, at: f.at }));
 }
 
 /** The lines of each sketch block in a text, as written. */

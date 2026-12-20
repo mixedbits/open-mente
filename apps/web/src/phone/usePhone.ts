@@ -4,6 +4,7 @@ import { base64 } from "./encoding.ts";
 import { linkId, linkKey } from "./link.ts";
 import { LinkError, idle, send } from "./send.ts";
 import { shrink } from "./shrink.ts";
+import { KeptStills } from "./stills.ts";
 import type { Draft, Opened, Photo, Question } from "./types.ts";
 
 /** Everything the page holds, and what it can do with a question: answer it, take its photo, read or submit that photo. */
@@ -11,6 +12,8 @@ export type PhoneState = ReturnType<typeof usePhone>;
 
 export function usePhone() {
   const key = useRef(linkKey());
+  /** The pictures sent before, which the computer then names only (FE4). */
+  const stills = useRef(new KeptStills());
   const [lesson, setLesson] = useState<{ title: string; questions: Question[] } | null>(null);
   /** What a model's grading of one answer costs (shown by Submit where a model grades). */
   const [cost, setCost] = useState<Estimate | null>(null);
@@ -44,7 +47,7 @@ export function usePhone() {
   const hasPhotos = (list: Photo[]) => setPhotos(new Set(list.map((p) => p.key)));
   /** The lesson as the computer has it now: its questions, what they cost, and what was sent. */
   const show = (r: Opened) => {
-    setLesson({ title: r.title, questions: r.questions });
+    setLesson({ title: r.title, questions: stills.current.fill(r.questions) });
     if (r.cost) setCost(r.cost);
     setCanRead(!!r.read);
     if (r.readCost) setReadCost(r.readCost);
@@ -79,7 +82,7 @@ export function usePhone() {
 
   useEffect(() => {
     if (!key.current) return;
-    const read = () => send<Opened>(key.current!, { op: "open" }).then(show);
+    const read = () => send<Opened>(key.current!, { op: "open", has: stills.current.names() }).then(show);
     // Looked at again every little while (and when the page comes back into view), so a question graded on
     // the computer shows how it went here. Not while something is being sent: that goes first.
     const look = () => {

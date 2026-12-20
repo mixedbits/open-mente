@@ -1,5 +1,6 @@
 import { FIGURE_CHARS, figureBlocks, hasFigureFence, withoutFigureBlocks } from "../draw/figure.ts";
 import { sketchBlocks } from "../draw/sketch.ts";
+import { withoutFencedBlocks } from "@openmente/sketch/fences";
 import { escapeControlCharsInStrings, extractJson } from "../planner/draft.ts";
 
 /**
@@ -46,8 +47,7 @@ const SKETCH_FENCE = /```sketch[ \t]*\n/gi;
 
 /** The text with its sketch blocks taken out, and one left open at the end (cut off) too. */
 function withoutSketchBlocks(text: string): string {
-  const closed = text.replace(/```sketch[ \t]*\n[\s\S]*?```/gi, "");
-  return closed.replace(/```sketch[ \t]*\n[\s\S]*$/i, "");
+  return withoutFencedBlocks(text, "sketch");
 }
 
 /** A sketch's lines without the fence a model may still put around them ("```sketch" first, "```" last). */

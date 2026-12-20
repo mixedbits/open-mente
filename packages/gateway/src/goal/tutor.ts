@@ -93,8 +93,8 @@ function withSketch(reply: string, sketch: string | null): string {
 }
 
 /** The same for a figure block written after the JSON (FE4). */
-function withFigure(reply: string, figure: string | null): string {
-  if (!figure || reply.includes("```figure")) return reply;
+export function withFigure(reply: string, figure: string | null): string {
+  if (!figure || /```figure/i.test(reply)) return reply;
   return `${reply}\n\n\`\`\`figure\n${figure}\n\`\`\``;
 }
 const ReplySchema = z.object({
