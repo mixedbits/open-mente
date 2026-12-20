@@ -96,7 +96,8 @@ input, select, textarea {
   width: 100%; min-width: 0;
 }
 input, select { height: var(--control-h); padding: 0 12px; }
-textarea { padding: 10px 12px; resize: vertical; min-height: 72px; }
+/* Text boxes grow with their text (growingBoxes.ts) up to this, then scroll. */
+textarea { padding: 10px 12px; resize: vertical; min-height: 72px; max-height: 50vh; }
 select { appearance: none; background-image: var(--chevron); background-repeat: no-repeat; background-position: right 12px center; padding-right: 34px; text-overflow: ellipsis; }
 input::placeholder, textarea::placeholder { color: var(--faint); }
 input:hover, select:hover, textarea:hover { border-color: var(--faint); }
@@ -1484,7 +1485,7 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .goal-tutor > .hint { margin: 0; }
 .goal-tutor-thread { flex: 1; min-height: 0; }
 .goal-tutor-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.goal-tutor-ask input { flex: 1 1 180px; min-width: 0; }
+.goal-tutor-ask textarea { flex: 1 1 180px; min-width: 0; }
 .roadmap-proposal { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line-strong); display: flex; flex-direction: column; gap: 6px; }
 .roadmap-proposal ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
 .roadmap-proposal .actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -1492,7 +1493,9 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .tutor-ask-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .tutor-foot { font-size: 12.5px; }
 .tutor-foot .hint, .tutor-foot .link { font-size: 12.5px; }
-.tutor-ask-row input { flex: 1; min-width: 160px; }
+.tutor-ask-row input, .tutor-ask-row textarea { flex: 1; min-width: 160px; }
+/* A chat box starts one line tall and grows as it is typed in. */
+.goal-tutor-ask textarea, .tutor-ask-row textarea[rows="1"] { min-height: 40px; resize: none; }
 .tutor-about { display: grid; gap: 2px; }
 
 /* A research space: the document, its contents, and the tutor and notebook beside it (D66) */

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { lessonPage } from "./lesson.tsx";
 import { usePhone } from "./usePhone.ts";
 import "../styles.css";
+import { growTextBoxes } from "../growingBoxes.ts";
 
 /**
  * The page a phone opens to answer a lesson's questions (PH1, D78). It is served by the computer on
@@ -22,6 +23,8 @@ function Phone() {
 
   return lessonPage(lesson, phone);
 }
+
+growTextBoxes();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
