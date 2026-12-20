@@ -16,7 +16,7 @@ import { setUsageRecorder } from "../usage/scope.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
-// D165: the tutor looks at its reply's first figure before the learner sees it, and may fix it once (the model here sees
+// D166: the tutor looks at its reply's first figure before the learner sees it, and may fix it once (the model here sees
 // no pictures, so one look), in the lesson's tutor (streamed, and replayed to a page that comes back), on graded work
 // (before the review), and beside practice. A card stands in the figure's place meanwhile.
 

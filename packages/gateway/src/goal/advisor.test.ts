@@ -80,7 +80,7 @@ describe("the advisor (AD1, AD2)", () => {
     expect(view.messages[2].text).toBe("Can you draw a map of how my goals connect?");
   });
 
-  it("looks at its figure and fixes it; the broken one is never shown, and the fix is what is kept (D165)", async () => {
+  it("looks at its figure and fixes it; the broken one is never shown, and the fix is what is kept (D166)", async () => {
     const good = JSON.stringify({ type: "flow", title: "Your goals", nodes: [{ id: "a", label: "Algebra" }, { id: "b", label: "Music" }], edges: [{ from: "a", to: "b" }] });
     const broken = '{"type":"flow","nodes":';
     replies.push(`Like this:\n\n\`\`\`figure\n${broken}\n\`\`\`\n\nThen pick one.`, `\`\`\`figure\n${good}\n\`\`\``);

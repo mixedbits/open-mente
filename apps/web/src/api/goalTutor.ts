@@ -29,7 +29,7 @@ const goalTutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/
 export const goalTutor = (slug: string) => call<GoalTutorView>(goalTutorPath(slug));
 /**
  * `signal` stops it (Stop pressed): the gateway stops the model, and keeps nothing. With `onFigure`, the turn is
- * streamed, so the page hears when the reply's figure is drawn and then checked (D165); else it comes whole.
+ * streamed, so the page hears when the reply's figure is drawn and then checked (D166); else it comes whole.
  */
 export async function askGoalTutor(slug: string, question: string, signal?: AbortSignal, onFigure?: (stage: FigureStage) => void): Promise<GoalMessage[]> {
   if (!onFigure) return call<{ messages: GoalMessage[] }>(goalTutorPath(slug), { question }, signal).then((r) => r.messages);

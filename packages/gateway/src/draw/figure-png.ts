@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 
 /**
- * A figure's drawing as a PNG, for the tutor's model to look at (D165). The engine's own SVG is rasterised by resvg
+ * A figure's drawing as a PNG, for the tutor's model to look at (D166). The engine's own SVG is rasterised by resvg
  * (MPL-2.0) built as WebAssembly: no native module, so it runs the same under Node and in the Bun-compiled sidecar,
  * which carries the WebAssembly inside it. Only the engine's output is drawn: no SVG from the model.
  *

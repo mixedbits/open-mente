@@ -37,7 +37,7 @@ export function ReplyFigure({ figure }: { figure: string | null | undefined }) {
   return <FigureBlock block={figure} />;
 }
 
-/** What a figure's card says while the tutor draws it and then looks at it (D165). */
+/** What a figure's card says while the tutor draws it and then looks at it (D166). */
 export const FIGURE_STAGES = { drawing: "Drawing the figure…", checking: "Checking the drawing…" } as const;
 export type FigureStage = keyof typeof FIGURE_STAGES;
 

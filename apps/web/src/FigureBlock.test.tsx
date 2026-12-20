@@ -143,7 +143,7 @@ describe("a figure drawn and played (FE4)", () => {
     expect(figureId(":r1a:")).toBe("fig-r1a");
     expect(figureId("«r2»")).toBe("fig-r2");
     expect(widthFor(0)).toBe(860);
-    // Laid out at 680 at the narrowest, and scaled down to a narrower room (D165).
+    // Laid out at 680 at the narrowest, and scaled down to a narrower room (D166).
     expect(widthFor(200)).toBe(680);
     expect(widthFor(640.7)).toBe(680);
     expect(widthFor(700.7)).toBe(700);
@@ -383,7 +383,7 @@ describe("the phone keeps every still of a long lesson (FE4)", () => {
   });
 });
 
-describe("the card where a tutor's figure will be (D165)", () => {
+describe("the card where a tutor's figure will be (D166)", () => {
   it("says the figure is being drawn, then checked, with a spinner; nothing of a spec is drawn", () => {
     const drawing = renderToStaticMarkup(<MathText text={"Here.\n\n```figure-status\ndrawing\n```\n\nAfter it."} />);
     expect(drawing).toContain("Drawing the figure…");

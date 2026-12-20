@@ -19,4 +19,4 @@ This product includes software developed by MixedBits, LLC.
 
 - Source: https://github.com/yisibl/resvg-js (`@resvg/resvg-wasm` 2.6.2, unmodified), built from resvg, https://github.com/linebender/resvg
 - Licence: Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/); the Rust libraries compiled into it with resvg (tiny-skia, usvg, fontdb, rustybuzz and others) are under the MIT, Apache 2.0 or BSD licences
-- Used for: drawing a tutor's figure as a PNG on this computer, for the tutor's model to look at (D165). The library is used as published; its source is at the addresses above.
+- Used for: drawing a tutor's figure as a PNG on this computer, for the tutor's model to look at (D166). The library is used as published; its source is at the addresses above.

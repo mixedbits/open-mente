@@ -117,7 +117,7 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(messages[1].text).toBe("They build on each other.\n\n```figure\n" + spec + "\n```");
   });
 
-  it("looks at its figure with the request in a line, the block and its notes, and keeps the fix (D165)", async () => {
+  it("looks at its figure with the request in a line, the block and its notes, and keeps the fix (D166)", async () => {
     const good = JSON.stringify({ type: "flow", title: "Milestones", nodes: [{ id: "a", label: "Vectors" }, { id: "b", label: "Matrices" }], edges: [{ from: "a", to: "b" }] });
     const broken = '{"type":"flow","nodes":';
     replies.push("```json\n" + JSON.stringify({ reply: "They build on each other.", changes: [] }) + "\n```\n\n```figure\n" + broken + "\n```", "```figure\n" + good + "\n```");
@@ -136,7 +136,7 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(calls.map((c) => c.purpose)).toEqual(["tutor", "figure_look"]);
   });
 
-  it("streamed, says when its figure is drawn and then checked, then the turn (D165)", async () => {
+  it("streamed, says when its figure is drawn and then checked, then the turn (D166)", async () => {
     const good = JSON.stringify({ type: "flow", title: "Milestones", nodes: [{ id: "a", label: "Vectors" }, { id: "b", label: "Matrices" }], edges: [{ from: "a", to: "b" }] });
     replies.push("```json\n" + JSON.stringify({ reply: "They build on each other.", changes: [] }) + "\n```\n\n```figure\n" + good + "\n```", "FINE");
     const sse = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Can you draw how they fit together?", stream: true })).text();

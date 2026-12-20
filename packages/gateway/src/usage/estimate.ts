@@ -70,7 +70,7 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   /** The one retry of a tutor's figure the engine flagged (FE4): its instructions with the figures help, the figure and the engine's notes in, a figure out, at the high end. */
   figure_retry: { input: FIGURE_RETRY_INPUT_TOKENS, output: FIGURE_OUTPUT_TOKENS, cacheRead: 0 },
   /**
-   * A tutor's look at its figure (D165): its rules and the kind's help, the request, the spec, the notes and the
+   * A tutor's look at its figure (D166): its rules and the kind's help, the request, the spec, the notes and the
    * drawing in; FINE or a fixed figure out, with its thinking at high effort. Estimated, not yet measured.
    */
   figure_look: { input: FIGURE_LOOK_INPUT_TOKENS, output: FIGURE_LOOK_OUTPUT_TOKENS, cacheRead: 0 },

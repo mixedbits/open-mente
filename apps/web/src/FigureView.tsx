@@ -22,7 +22,7 @@ import { useOnScreen, watches } from "./useOnScreen.ts";
  */
 
 /**
- * The widest a figure is laid out to in a text, and the narrowest (D165): 680, as the tutor checks it at, so in the
+ * The widest a figure is laid out to in a text, and the narrowest (D166): 680, as the tutor checks it at, so in the
  * 420 px side panel an illustration's labels stay beside its parts (under 560 they go in a numbered key); the drawing
  * is scaled down to the room it has, and Expand shows it at full size.
  */

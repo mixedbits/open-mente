@@ -7,7 +7,7 @@ import { FIGURES_LOOKED, lookAtFigure, lookAtFigures, LOOKS_PER_FIGURE, LOOKS_WI
 import { DRAW_THINKING_TOKENS, drawingTurn } from "./figure-rule.ts";
 import { renderFigure } from "figurefactory";
 
-// D165: the tutor looks at its figure, within the limits, and only a parsed spec reaches the reply.
+// D166: the tutor looks at its figure, within the limits, and only a parsed spec reaches the reply.
 
 const GOOD = JSON.stringify({ type: "flow", title: "The water cycle", nodes: [{ id: "sea", label: "Sea" }, { id: "cloud", label: "Cloud" }], edges: [{ from: "sea", to: "cloud", label: "evaporation" }] });
 const BETTER = JSON.stringify({ type: "flow", title: "The water cycle", nodes: [{ id: "sea", label: "Sea" }, { id: "cloud", label: "Cloud" }, { id: "rain", label: "Rain" }], edges: [{ from: "sea", to: "cloud" }, { from: "cloud", to: "rain" }] });

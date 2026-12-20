@@ -265,7 +265,7 @@ export async function askGoalTutor(deps: LookDeps & { onFigure?: (stage: FigureS
     .filter(Boolean)
     .join("\n\n");
 
-  // A request for a picture is asked at high effort (D165), and the page says a figure is being drawn.
+  // A request for a picture is asked at high effort (D166), and the page says a figure is being drawn.
   const call = drawingTurn(asked, REPLY_TOKENS);
   if (asksToDraw(asked)) deps.onFigure?.("drawing");
   const first = await jsonCall(deps, "tutor", "tutor", SYSTEM, user, ReplySchema, call);
@@ -292,7 +292,7 @@ export async function askGoalTutor(deps: LookDeps & { onFigure?: (stage: FigureS
       if (!value.changes?.length) couldNot = undefined; // it explained instead
     }
   }
-  // The reply as shown, its figure after its words, once the tutor has looked at the figure (D165).
+  // The reply as shown, its figure after its words, once the tutor has looked at the figure (D166).
   const look = await tutorFigureLook(deps, asked, { goalId: goal.id }, () => deps.onFigure?.("checking"));
   const shown = (await lookAtFigures(withFigure(withSketch(value.reply, sketch), figure), look)).text;
   // Stopped (Stop pressed, or the page left) after the model finished: nothing is kept.

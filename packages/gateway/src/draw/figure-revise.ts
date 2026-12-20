@@ -16,7 +16,7 @@ import { FIGURE_OUTPUT_TOKENS } from "./figure-rule.ts";
  */
 
 /**
- * The width a tutor's figure is checked at, and laid out at on the page (D165): 680 px, wider than the side panel
+ * The width a tutor's figure is checked at, and laid out at on the page (D166): 680 px, wider than the side panel
  * every tutor replies in (420 px by default), so an illustration's labels stay beside its parts instead of going in a
  * numbered key; the page scales the drawing down to the panel, and Expand shows it at full size.
  */
@@ -239,7 +239,7 @@ export interface FigureStream {
 }
 
 /**
- * What stands in a figure's place while the tutor draws and checks it (D165): a block the page shows as a card that
+ * What stands in a figure's place while the tutor draws and checks it (D166): a block the page shows as a card that
  * says so ("Drawing the figure…", "Checking the drawing…"). Only the stream carries it: the reply kept never does.
  */
 export const FIGURE_STATUS_LANG = "figure-status";
@@ -252,7 +252,7 @@ export const figureStatus = (stage: FigureStage): string => `\`\`\`${FIGURE_STAT
  * reply ends and `finish` is given the reply as it is to be shown (retried, or not). So the learner never sees a figure
  * that is then replaced, and a turn's replay holds only what was shown.
  *
- * With `look` (the tutors, D165), the reply's first figure is always held, since the tutor looks at it once the reply
+ * With `look` (the tutors, D166), the reply's first figure is always held, since the tutor looks at it once the reply
  * is complete: a card stands in its place from its opening fence on ("drawing"; `stage` turns it to "checking"), the
  * words after the block go on streaming, and `finish` sends the whole reply in place of what was shown. Any figure after
  * the first is passed on as written.

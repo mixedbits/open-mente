@@ -82,13 +82,13 @@ export const estimateAssessment = (ctx: EstimateContext, concepts: number): Prom
 const MAY_DRAW = { extraUntilCalibrated: FIGURE_RULE_TOKENS };
 
 /**
- * What a tutor's reply may add to its output when it draws (D165): the figure, and, in a turn that asks for one, the
+ * What a tutor's reply may add to its output when it draws (D166): the figure, and, in a turn that asks for one, the
  * thinking at high effort before it. Counted at the high end.
  */
 export const DRAWING_OUTPUT_TOKENS = FIGURE_OUTPUT_TOKENS + DRAW_THINKING_TOKENS;
 
 /**
- * The tutor's looks at its figure (D165, D56): none, or up to `LOOKS_PER_FIGURE` a reply (the drawing, the spec and the
+ * The tutor's looks at its figure (D166, D56): none, or up to `LOOKS_PER_FIGURE` a reply (the drawing, the spec and the
  * notes in; FINE or a fixed figure out: the job's profile). `drafts`: two for the lesson's tutor, whose graded reply
  * may be written twice (D26), each draft's figure looked at.
  */
@@ -109,7 +109,7 @@ export async function estimateActions(ctx: EstimateContext, secondOpinion?: Esti
   const entries: [string, Parameters<typeof estimateCalls>[1]][] = [
     // A tutor reply; graded-work questions are also checked, and rewritten (and checked) once if flagged (D26). A
     // question that asks for a picture carries the figures help (SK2, FE4). Its instructions say it may draw (until the
-    // learner's history has them), a reply may hold a figure (SK13), and the tutor looks at its figure (D165). (The tutor
+    // learner's history has them), a reply may hold a figure (SK13), and the tutor looks at its figure (D166). (The tutor
     // beside practice or a check: graded work is asked in a lesson.)
     ["tutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, one("integrity", [0, 2]), figureLooks()]],
     // A lesson's tutor (LC1): it is given the lesson's text, and its reply may end with a change to it (a section or

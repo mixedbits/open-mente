@@ -100,7 +100,7 @@ export const FIGURE_HELP_TOKENS = Math.ceil((figureNote("").length + 300) / 4);
 export const FIGURE_OUTPUT_TOKENS = 2400;
 
 /**
- * What thinking at high effort may add to a call that draws (D165): a turn that asks for a picture, and a look at a
+ * What thinking at high effort may add to a call that draws (D166): a turn that asks for a picture, and a look at a
  * figure. At low effort the live runs wrote 1,100 to 1,800 output tokens a figure, thinking with it; high effort is
  * assumed to think up to about twice as long before a figure, so 3,000 more tokens, at the high end. The call's output
  * limit is raised by as much, so thinking can't cut the reply short.
@@ -108,7 +108,7 @@ export const FIGURE_OUTPUT_TOKENS = 2400;
 export const DRAW_THINKING_TOKENS = 3000;
 
 /**
- * How a tutor's turn is asked: at high effort, with room for its thinking, when the learner asks for a picture (D165);
+ * How a tutor's turn is asked: at high effort, with room for its thinking, when the learner asks for a picture (D166);
  * as before otherwise. `maxTokens`: the turn's usual output limit.
  */
 export function drawingTurn(asked: string, maxTokens: number): { maxTokens: number; effort?: "high" } {

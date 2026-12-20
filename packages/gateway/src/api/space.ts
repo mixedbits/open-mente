@@ -408,7 +408,7 @@ async function spaceEstimates(ctx: EstimateContext, store: Store, goal: Goal) {
       const plan = await estimatePlan(ctx, planningChars(store, goal));
       return Promise.all(DEPTHS.map(async (d) => ({ depth: d, plan, sessions: await estimateSession(ctx, DEPTH_INFO[d].concepts) })));
     }),
-    // One question to the tutor about the first document (RT1), and the tutor's looks at its figure (D165).
+    // One question to the tutor about the first document (RT1), and the tutor's looks at its figure (D166).
     quickEstimate(() => estimateCalls(ctx, [question.part, figureLooks()])),
     // Explaining a reply back: one grading call, once more if its reply can't be used.
     quickEstimate(() => estimateCalls(ctx, [{ purpose: "grade", calls: [1, 2] }])),
@@ -517,7 +517,7 @@ async function streamTutorTurn({ deps, store, res }: SpaceContext, goal: Goal, c
   const selection = turnInput.selection;
   const info = { goalId: goal.id, kind: "reply" as const, asked: askedQuestion(turnInput), quote: selection?.text ?? null, sourceId: selection?.sourceId ?? null, messageId: null, key };
   const running = turns.start(spaceConversation(goal.id), info, async (run) => {
-    // `figure`: the reply's figure is being drawn, or checked (D165): the page shows a card in its place.
+    // `figure`: the reply's figure is being drawn, or checked (D166): the page shows a card in its place.
     const llm = { streamer: deps.streamer, config, signal: run.signal, openrouter: deps.openrouterPrices, onFigure: (stage: string) => run.emit("figure", { stage }) };
     const turn = await withUsage({ goalId: goal.id }, () => askTutor(llm, store, goal, turnInput, (sentence) => run.emit("sentence", { sentence }), () => run.changing()));
     run.emit("done", { messages: [turn.asked, turn.reply] });

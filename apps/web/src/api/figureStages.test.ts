@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { askGoalTutor } from "./goalTutor.ts";
 import { askSpaceTutor } from "./space.ts";
 
-// D165: the tutors that don't stream their words still say when their figure is drawn and then checked.
+// D166: the tutors that don't stream their words still say when their figure is drawn and then checked.
 
 afterEach(() => vi.unstubAllGlobals());
 

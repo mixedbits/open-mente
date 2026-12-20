@@ -27,7 +27,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
   const [view, setView] = useState<api.GoalTutorView | null>(null);
   const [question, setQuestion] = useState("");
   const [waiting, setWaiting] = useState<string | null>(null);
-  /** The reply's figure, while it is drawn or checked (D165): a card stands where it will be. */
+  /** The reply's figure, while it is drawn or checked (D166): a card stands where it will be. */
   const [figureStage, setFigureStage] = useState<FigureStage | null>(null);
   /** The question last stopped (TS1): it stays, with no reply, until the next is asked. */
   const [stopped, setStopped] = useState<string | null>(null);

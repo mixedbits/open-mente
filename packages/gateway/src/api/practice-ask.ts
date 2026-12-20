@@ -177,7 +177,7 @@ export async function askPracticeTutor({ deps, store, home, req, res }: Practice
   const { send, abort } = openEventStream(res);
   try {
     const content = tutorMessage(body);
-    // The first figure is held behind a card until the tutor has looked at it (D165).
+    // The first figure is held behind a card until the tutor has looked at it (D166).
     const figures = holdBackFigures({ forward: (d) => send("delta", { text: d }), replace: (text) => send("replace", { text }) }, { look: true });
     const answer = await withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id }, () =>
       streamWithFallback(

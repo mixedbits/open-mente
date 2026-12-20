@@ -43,7 +43,7 @@ interface TutorTurn {
   ctx: LessonContext;
   /** The question as kept in the conversation: the quote, if any, after it. */
   question: string;
-  /** The learner's own words, without the quote: read for a request to draw (D165). */
+  /** The learner's own words, without the quote: read for a request to draw (D166). */
   asked: string;
   /** What the tutor is told about the quote after the question (empty with no quote). */
   quoteNote: string;
@@ -159,20 +159,20 @@ function callTutor(turn: TutorTurn, extra: string | null, onDelta: (d: string) =
       },
       onDelta,
       resolveTarget,
-      // A turn that asks for a picture is asked at high effort, with room for its thinking (D165).
+      // A turn that asks for a picture is asked at high effort, with room for its thinking (D166).
       { ...drawingTurn(turn.asked, replyTokens(turn.changes)), signal: turn.signal, live },
     ),
   );
 }
 
-/** The tutor's look at its reply's figure (D165): through the tutor's models, stopped by Stop. `onLook`: a look starts. */
+/** The tutor's look at its reply's figure (D166): through the tutor's models, stopped by Stop. `onLook`: a look starts. */
 function figureLook(turn: TutorTurn, onLook?: () => void) {
   const { ctx } = turn;
   const openrouter = (ctx.deps as { openrouterPrices?: OpenRouterPrices }).openrouterPrices;
   return tutorFigureLook({ ...ctx.llm, signal: turn.signal, openrouter }, turn.asked, { goalId: ctx.goal.id, sessionId: ctx.session.id }, onLook);
 }
 
-/** A draft of a reply with its figure looked at (D165): what the reviewer reads and the learner is shown. */
+/** A draft of a reply with its figure looked at (D166): what the reviewer reads and the learner is shown. */
 async function withFiguresRevised(turn: TutorTurn, draft: string): Promise<string> {
   return (await lookAtFigures(draft, await figureLook(turn))).text.trim();
 }
@@ -198,7 +198,7 @@ async function checkedGradedReply(turn: TutorTurn): Promise<string> {
   const { store, goal } = ctx;
   const usage = { goalId: goal.id, sessionId: ctx.session.id };
   turn.send("checking", {});
-  // Each draft's figure is looked at before it is reviewed, so the reviewer reads the reply that is shown (D26, D165).
+  // Each draft's figure is looked at before it is reviewed, so the reviewer reads the reply that is shown (D26, D166).
   let draft = await withFiguresRevised(turn, (await callTutor(turn, GRADED_RULES, () => {})).text);
   // Stop stops the check too.
   const checker = { ...ctx.llm, signal: turn.signal };
@@ -234,7 +234,7 @@ function replaceShown(turn: TutorTurn, text: string): void {
 /** The tutor's reply, sent to the page: as it is written, or, about graded work, only once checked (or not at all). */
 async function tutorReply(turn: TutorTurn, graded: boolean | undefined): Promise<string> {
   if (!graded) {
-    // Read as it is written, its first figure held behind a card until the tutor has looked at it (D165); a reply
+    // Read as it is written, its first figure held behind a card until the tutor has looked at it (D166); a reply
     // about graded work is checked whole first.
     const figures = holdBackFigures({ forward: turn.changes ? heldBack(turn) : (d) => turn.send("delta", { text: d }), replace: (text) => replaceShown(turn, text) }, { look: true });
     const answer = await callTutor(turn, null, figures.push, true);

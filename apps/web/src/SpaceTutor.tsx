@@ -180,7 +180,7 @@ export function SpaceTutor({
   const [changeOffer, setChangeOffer] = useState<ReadOffer | null>(null);
   /** The tutor is making the change its reply carries (RT6), or one a reply offered. */
   const [changingCopy, setChangingCopy] = useState(false);
-  /** The reply's figure, while it is drawn or checked (D165): a card stands where it will be. */
+  /** The reply's figure, while it is drawn or checked (D166): a card stands where it will be. */
   const [figureStage, setFigureStage] = useState<FigureStage | null>(null);
   /** The turn waits for the tutor's last request to finish (JB1). */
   const [queued, setQueued] = useState(false);

@@ -27,7 +27,7 @@ export interface GoalTutorDeps {
 
 const AskSchema = z.object({
   question: z.string().trim().min(2).max(GOAL_TUTOR_CHARS),
-  /** Answer as server-sent events: what is happening to a figure (D165), then the turn; else the turn whole. */
+  /** Answer as server-sent events: what is happening to a figure (D166), then the turn; else the turn whole. */
   stream: z.boolean().optional(),
 });
 
@@ -84,7 +84,7 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     const history = messages.slice(-GOAL_TUTOR_HISTORY).reduce((chars, m) => chars + m.text.length, 0);
     const promptTokens = 1200 + Math.ceil((roadmapForTutor(store, goal).text.length + otherGoalsForTutor(store, goal, ids).length + history) / 4);
     // One question: the roadmap and the recent turns go with it; a proposed change the roadmap refuses is asked for once
-    // more. A question that asks for a picture carries the figures help (FE4), at high effort, and the tutor looks at its figure (D165).
+    // more. A question that asks for a picture carries the figures help (FE4), at high effort, and the tutor looks at its figure (D166).
     const parts = [{ purpose: "tutor" as const, calls: [1, 2] as [number, number], extraInput: promptTokens, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, figureLooks()];
     const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, parts)) : null;
     sendJson(res, 200, { messages, ask: model ? { estimate, model } : null });
@@ -126,7 +126,7 @@ function goalTutorError(err: unknown): string {
 }
 
 /**
- * The goal tutor's turn as server-sent events (D165): `figure` while a figure is drawn and then checked, so the page
+ * The goal tutor's turn as server-sent events (D166): `figure` while a figure is drawn and then checked, so the page
  * shows a card in its place, then `done` with the turn (or `error`). Stop, or the page leaving, stops it.
  */
 async function streamGoalTutor(deps: GoalTutorDeps, store: Store, goal: Goal, config: Config, question: string, res: ServerResponse): Promise<void> {

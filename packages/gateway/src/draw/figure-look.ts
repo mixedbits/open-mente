@@ -11,7 +11,7 @@ import { figuresOf, specIn, TUTOR_FIGURE_WIDTH, verdict, worthRetrying } from ".
 import { DRAW_THINKING_TOKENS, FIGURE_OUTPUT_TOKENS } from "./figure-rule.ts";
 
 /**
- * The tutor looks at what it drew (D165), as a person drawing with FigureFactory's `draw` tool does: once a reply is
+ * The tutor looks at what it drew (D166), as a person drawing with FigureFactory's `draw` tool does: once a reply is
  * complete, its first figure is drawn here, and the tutor's model is shown the picture, the spec, the engine's notes
  * and the learner's request in a line, and asked whether the figure teaches the request correctly and reads well. It
  * answers FINE, or with one fixed spec, whose picture it may look at once more. It replaces the blind retry (one call

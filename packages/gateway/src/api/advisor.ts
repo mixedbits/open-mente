@@ -85,7 +85,7 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
       .slice(-ADVISOR_HISTORY)
       .map((m) => `${m.role === "user" ? "Learner" : "Advisor"}: ${m.text.slice(0, 4000)}`)
       .join("\n\n");
-    // The first figure is held behind a card until the advisor has looked at it (D165).
+    // The first figure is held behind a card until the advisor has looked at it (D166).
     const figures = holdBackFigures({ forward: (d) => send("delta", { text: d }), replace: (text) => send("replace", { text }) }, { look: true });
     const answer = await withUsage({ purpose: "tutor", role: "tutor" }, () =>
       streamWithFallback(

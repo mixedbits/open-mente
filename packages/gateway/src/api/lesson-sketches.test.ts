@@ -258,7 +258,7 @@ describe("a figure put in the lesson (FE4)", () => {
 });
 
 describe("the estimate", () => {
-  it("counts a drawing turn's output at high effort, the rule in the input, and the tutor's looks at its figure (D165)", async () => {
+  it("counts a drawing turn's output at high effort, the rule in the input, and the tutor's looks at its figure (D166)", async () => {
     const ctx = { db: store.db, config: await loadConfig(home) };
     const actions = await estimateActions(ctx);
     const one = { purpose: "tutor" as const, calls: [1, 2] as [number, number], mayAddInput: FIGURE_HELP_TOKENS };

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createStreamer, buildModel, streamText, type StreamEvent, type Streamer } from "./runtime.ts";
 import { resolveProvider } from "./providers.ts";
 
-// D165: a look at a figure sends its drawing, and a turn that draws thinks harder, on the models that take each.
+// D166: a look at a figure sends its drawing, and a turn that draws thinks harder, on the models that take each.
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
 const withPicture = { messages: [{ role: "user" as const, content: [{ type: "image" as const, data: PNG, mimeType: "image/png" }, { type: "text" as const, text: "Is it right?" }], timestamp: 0 }] };

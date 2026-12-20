@@ -199,7 +199,7 @@ export async function askSpaceTutor(
   onChanging: () => void = () => {},
   /** The tutor is still on an earlier request: this one waits for it (JB1). */
   onQueued: () => void = () => {},
-  /** The reply's figure is being drawn, or checked (D165). */
+  /** The reply's figure is being drawn, or checked (D166). */
   onFigure: (stage: FigureStage) => void = () => {},
 ): Promise<SpaceMessage[]> {
   // The turn is the gateway's (JB1): leaving the page doesn't stop it; Stop tells the gateway.
@@ -231,7 +231,7 @@ interface SpaceTurnHandlers {
   onFigure?: (stage: FigureStage) => void;
 }
 
-/** What a research tutor's turn says as it goes: a sentence written, its figure drawn or checked (D165), its change being made, or that it waits (JB1). */
+/** What a research tutor's turn says as it goes: a sentence written, its figure drawn or checked (D166), its change being made, or that it waits (JB1). */
 function spaceTurnEvent(name: string, data: unknown, on: SpaceTurnHandlers): void {
   if (name === "sentence") on.onSentence((data as { sentence: TutorSentence }).sentence);
   else if (name === "figure") on.onFigure?.((data as { stage: FigureStage }).stage);

@@ -83,7 +83,7 @@ describe("a Claude reply as it is written", () => {
     expect((await run("end_turn", { content: "Why sleep?", stablePrefix: true })).sent.body.messages).toEqual([{ role: "user", content: "Why sleep?" }]);
   });
 
-  it("thinks at high effort only when asked to (a turn that draws, D165)", async () => {
+  it("thinks at high effort only when asked to (a turn that draws, D166)", async () => {
     expect((await run("end_turn", { effort: "high" })).sent.body.output_config).toEqual({ effort: "high" });
     expect((await run("end_turn")).sent.body.output_config).toEqual({ effort: "low" });
   });
