@@ -76,7 +76,6 @@ export function App() {
         onNewGoal={() => setView("goal-new")}
         onNewSpace={() => setView("space-new")}
         onModel={() => setView("models")}
-        onProfile={() => setView("profile")}
         onSettings={() => setView("profile")}
         settings={isSettings(view)}
         onStanding={() => setView("standing")}

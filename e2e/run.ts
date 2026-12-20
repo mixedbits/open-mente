@@ -3993,16 +3993,16 @@ try {
     await empty.getByRole("button", { name: "Talk to your advisor" }).click();
     await page.waitForFunction(() => document.activeElement?.closest('aside.tutor[aria-label="Your advisor"]') !== null, undefined, { timeout: 5_000 });
     await shot(page, "13c-home-empty");
-    // T33: the learner shown is edited from the switch: what is written about them is kept, for the planner and the writers.
+    // T33: the learner shown is edited in Settings: what is written about them is kept, for the planner and the writers.
     const about = "Loves football and drawing; reads above grade level; gets anxious with timed work.";
-    await learner.selectOption("edit");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("heading", { name: "Maya's profile" }).waitFor({ timeout: 10_000 });
     await page.getByLabel(/^About/).fill(about);
     await shot(page, "13d-edit-learner");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     // (Saved, the app goes on to her first goal; opened again, the form reads what was kept.)
     await page.getByRole("heading", { name: "New goal" }).waitFor({ timeout: 15_000 });
-    await learner.selectOption("edit");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("heading", { name: "Maya's profile" }).waitFor({ timeout: 10_000 });
     if ((await page.getByLabel(/^About/).inputValue()) !== about) throw new Error("what was written about a learner wasn't kept");
     const first = (await learner.locator("option").first().getAttribute("value"))!;
