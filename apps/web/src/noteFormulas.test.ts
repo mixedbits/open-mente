@@ -30,5 +30,10 @@ describe("formulas written in a note's own text", () => {
     expect(typedFormula("from $5 to $")).toBeNull();
     expect(typedFormula("$$x$")).toBeNull();
     expect(typedFormula("$$x$$")).toEqual({ index: 0, text: "$$x$$", tex: "x" });
+    // A price range isn't a formula while it is typed; nor is anything starting with a digit, until the note is opened again.
+    expect(typedFormula("Tickets $5-$")).toBeNull();
+    expect(typedFormula("so $2x$")).toBeNull();
+    // A formula typed straight after another (shown as "$a$" in the line's text).
+    expect(typedFormula("$a$$x$")).toEqual({ index: 3, text: "$x$", tex: "x" });
   });
 });

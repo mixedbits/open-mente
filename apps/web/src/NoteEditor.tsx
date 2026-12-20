@@ -155,6 +155,8 @@ const MathNode = TipTapNode.create({
       new PasteRule({
         find: (text) => formulaSpans(text).map((s) => ({ index: s.from, text: text.slice(s.from, s.to), data: { tex: s.tex } })),
         handler: ({ state, range, match }) => {
+          // Pasted code is kept as written. (Returning nothing, not null: null would drop the paste's other formulas.)
+          if (state.doc.rangeHasMark(range.from, range.to, state.schema.marks.code!)) return;
           state.tr.replaceWith(range.from, range.to, this.type.create({ tex: match.data?.tex ?? "" }));
         },
       }),

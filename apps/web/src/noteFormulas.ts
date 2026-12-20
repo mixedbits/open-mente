@@ -45,14 +45,17 @@ const tidy = (tex: string) => tex.replace(/\s+/g, " ").trim();
 
 /**
  * The formula just closed by the "$" typed last, at the end of `before` (the text of the line up to the caret), or
- * null. A `$$` being typed waits for its second closing "$".
+ * null. A `$$` being typed waits for its second closing "$". One that starts with a digit waits too: whether it is a
+ * price ("$5-$10") depends on what comes after its "$", not typed yet; it becomes a formula when the note is opened again.
  */
 export function typedFormula(before: string): { index: number; text: string; tex: string } | null {
   if (!before.endsWith("$")) return null;
   const last = formulaSpans(before).at(-1);
   if (!last || last.to !== before.length) return null;
-  // "$$x$" is a display formula half closed, not "$" and then "$x$".
-  if (before[last.from - 1] === "$") return null;
+  if (/^\$?\.?\d/.test(before.slice(last.from + 1))) return null;
+  // "$$x$" is a display formula half closed, not "$" and then "$x$"; a formula just before ("$a$$x$") closed its own "$".
+  const previous = formulaSpans(before.slice(0, last.from)).at(-1);
+  if (before[last.from - 1] === "$" && previous?.to !== last.from) return null;
   return { index: last.from, text: before.slice(last.from), tex: last.tex };
 }
 
