@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { figureHelpFor } from "../draw/figure-rule.ts";
-import { holdBackFigures, reviseFigures, tutorFigureCall, type FigureCall } from "../draw/figure-revise.ts";
+import { drawingTurn, figureHelpFor } from "../draw/figure-rule.ts";
+import { holdBackFigures } from "../draw/figure-revise.ts";
+import { lookAtFigures, tutorFigureLook } from "../draw/figure-look.ts";
 import { CancelledError, ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { notesPrompt } from "../notes/notes.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
@@ -41,6 +42,8 @@ interface TutorTurn {
   ctx: LessonContext;
   /** The question as kept in the conversation: the quote, if any, after it. */
   question: string;
+  /** The learner's own words, without the quote: read for a request to draw (D166). */
+  asked: string;
   /** What the tutor is told about the quote after the question (empty with no quote). */
   quoteNote: string;
   /** The figures help, when the question asks for a picture (SK2, FE4); else empty. */
@@ -155,20 +158,22 @@ function callTutor(turn: TutorTurn, extra: string | null, onDelta: (d: string) =
       },
       onDelta,
       resolveTarget,
-      { maxTokens: replyTokens(turn.changes), signal: turn.signal, live },
+      // A turn that asks for a picture is asked at high effort, with room for its thinking (D166).
+      { ...drawingTurn(turn.asked, replyTokens(turn.changes)), signal: turn.signal, live },
     ),
   );
 }
 
-/** The one retry of a reply's flagged figure (FE4): through the tutor's models, stopped by Stop. */
-function figureCall(turn: TutorTurn): FigureCall {
+/** The tutor's look at its reply's figure (D166): through the tutor's models, stopped by Stop. `onLook`: a look starts. */
+function figureLook(turn: TutorTurn, onLook?: () => void) {
   const { ctx } = turn;
-  return tutorFigureCall({ ...ctx.llm, signal: turn.signal }, { goalId: ctx.goal.id, sessionId: ctx.session.id });
+  const openrouter = ctx.deps.openrouterPrices;
+  return tutorFigureLook({ ...ctx.llm, signal: turn.signal, openrouter }, turn.asked, { goalId: ctx.goal.id, sessionId: ctx.session.id }, onLook);
 }
 
-/** A draft of a reply with its flagged figure retried once (FE4): what the reviewer reads and the learner is shown. */
+/** A draft of a reply with its figure looked at (D166): what the reviewer reads and the learner is shown. */
 async function withFiguresRevised(turn: TutorTurn, draft: string): Promise<string> {
-  return (await reviseFigures(draft, figureCall(turn))).text.trim();
+  return (await lookAtFigures(draft, figureLook(turn))).text.trim();
 }
 
 /** The course forbids help on graded work: no model call at all. */
@@ -192,7 +197,7 @@ async function checkedGradedReply(turn: TutorTurn): Promise<string> {
   const { store, goal } = ctx;
   const usage = { goalId: goal.id, sessionId: ctx.session.id };
   turn.send("checking", {});
-  // Each draft's figure is retried before it is reviewed, so the reviewer reads the reply that is shown (D26, FE4).
+  // Each draft's figure is looked at before it is reviewed, so the reviewer reads the reply that is shown (D26, D166).
   let draft = await withFiguresRevised(turn, (await callTutor(turn, GRADED_RULES, () => {})).text);
   // Stop stops the check too.
   const checker = { ...ctx.llm, signal: turn.signal };
@@ -228,11 +233,11 @@ function replaceShown(turn: TutorTurn, text: string): void {
 /** The tutor's reply, sent to the page: as it is written, or, about graded work, only once checked (or not at all). */
 async function tutorReply(turn: TutorTurn, graded: boolean | undefined): Promise<string> {
   if (!graded) {
-    // Read as it is written, a figure block held until it is checked (and retried once if flagged, FE4); a reply
+    // Read as it is written, its first figure held behind a card until the tutor has looked at it (D166); a reply
     // about graded work is checked whole first.
-    const figures = holdBackFigures({ forward: turn.changes ? heldBack(turn) : (d) => turn.send("delta", { text: d }), replace: (text) => replaceShown(turn, text) });
+    const figures = holdBackFigures({ forward: turn.changes ? heldBack(turn) : (d) => turn.send("delta", { text: d }), replace: (text) => replaceShown(turn, text) }, { look: true });
     const answer = await callTutor(turn, null, figures.push, true);
-    const reply = await reviseFigures(answer.text, figureCall(turn));
+    const reply = await lookAtFigures(answer.text, figureLook(turn, () => figures.stage("checking")));
     figures.finish(reply.text);
     turn.flush?.();
     turn.model = answer.ref;
@@ -286,7 +291,7 @@ async function answer(ctx: LessonContext, { question: asked, quote, graded, abou
   const history = store.tutorMessages(sessionId).slice(-10);
   const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
   // The learner's own words are read for a request to draw, not the passage they quote.
-  const turn: TutorTurn = { ctx, question, quoteNote: quoteNoteFor(quote, about), figureHelp: figureHelpFor(asked), transcript, system, changes, send: run.emit, signal: run.signal };
+  const turn: TutorTurn = { ctx, question, asked, quoteNote: quoteNoteFor(quote, about), figureHelp: figureHelpFor(asked), transcript, system, changes, send: run.emit, signal: run.signal };
   const reply = await tutorReply(turn, graded);
   const split: SplitReply = changes ? splitReply(reply) : { before: reply, block: null, after: "" };
   // The words have stopped while the change is proved and checked: the page says it is being made.

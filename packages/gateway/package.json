@@ -19,6 +19,7 @@
     "@mozilla/readability": "^0.6.0",
     "@openclaw/ai": "2026.11.12",
     "@openmente/sketch": "workspace:*",
+    "@resvg/resvg-wasm": "2.6.2",
     "bidi-js": "1.1.0",
     "croner": "^11.0.1",
     "figurefactory": "github:mixedbits/figurefactory#v0.1.1",

@@ -13,9 +13,9 @@ const BROKEN = '{"type":"flow","nodes":';
 /** Drawn, with a must-fix note: a node's label too long, cut. */
 const CUT = JSON.stringify({ type: "flow", title: "Cut", nodes: [{ id: "a", label: "x".repeat(200) }, { id: "b", label: "B" }], edges: [{ from: "a", to: "b" }] });
 /** Drawn, with a must-fix note only for being too wide for the tutor's panel (its text under 11 px there). */
-const WIDE = JSON.stringify({ type: "architecture", nodes: Array.from({ length: 14 }, (_, i) => ({ id: `n${i}`, label: `A very long service name number ${i}` })), edges: Array.from({ length: 13 }, (_, i) => ({ from: "n0", to: `n${i + 1}` })) });
+const WIDE = JSON.stringify({ type: "architecture", nodes: Array.from({ length: 30 }, (_, i) => ({ id: `n${i}`, label: `A very long service name number ${i}` })), edges: Array.from({ length: 29 }, (_, i) => ({ from: "n0", to: `n${i + 1}` })) });
 /** Too wide for the panel, and a node's label cut. */
-const WIDE_AND_CUT = JSON.stringify({ type: "architecture", nodes: [{ id: "z", label: "y".repeat(300) }, ...Array.from({ length: 14 }, (_, i) => ({ id: `n${i}`, label: `A very long service name number ${i}` }))], edges: Array.from({ length: 13 }, (_, i) => ({ from: "n0", to: `n${i + 1}` })) });
+const WIDE_AND_CUT = JSON.stringify({ type: "architecture", nodes: [{ id: "z", label: "y".repeat(300) }, ...Array.from({ length: 30 }, (_, i) => ({ id: `n${i}`, label: `A very long service name number ${i}` }))], edges: Array.from({ length: 29 }, (_, i) => ({ from: "n0", to: `n${i + 1}` })) });
 const fenced = (spec: string) => "```figure\n" + spec + "\n```";
 
 /** A fake retry: answers in order, and records what it was sent. */

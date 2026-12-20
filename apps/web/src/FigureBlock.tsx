@@ -1,3 +1,4 @@
+import type { TextPart } from "@openmente/sketch/fences";
 import { lazy, Suspense, useContext } from "react";
 import { tooLong } from "./figureBlock.ts";
 import { FigureFailed } from "./FigureFailed.tsx";
@@ -34,4 +35,29 @@ export function FigureBlock({ block }: { block: string }) {
 export function ReplyFigure({ figure }: { figure: string | null | undefined }) {
   if (!figure) return null;
   return <FigureBlock block={figure} />;
+}
+
+/** What a figure's card says while the tutor draws it and then looks at it (D166). */
+export const FIGURE_STAGES = { drawing: "Drawing the figure…", checking: "Checking the drawing…" } as const;
+export type FigureStage = keyof typeof FIGURE_STAGES;
+
+/**
+ * The stage a `figure-status` block names, as the gateway puts one in a streamed reply where its figure will be; null
+ * for any other part (and for such a block naming anything else, which is shown as written).
+ */
+export function figureStage(part: TextPart): FigureStage | null {
+  if (part.kind !== "fence" || !part.line || part.lang !== "figure-status") return null;
+  const stage = part.body.trim();
+  if (stage === "drawing" || stage === "checking") return stage;
+  return null;
+}
+
+/** The card where a tutor's figure will appear, while it is drawn or checked. */
+export function FigureStatus({ stage }: { stage: FigureStage }) {
+  return (
+    <div className="figure-loading figure-status" role="status">
+      <span className="spinner" aria-hidden="true" />
+      <span className="muted">{FIGURE_STAGES[stage]}</span>
+    </div>
+  );
 }

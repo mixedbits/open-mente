@@ -1,13 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
-import { FIGURE_HELP_TOKENS, FIGURE_OUTPUT_TOKENS, figureHelpFor } from "../draw/figure-rule.ts";
-import { holdBackFigures, reviseFigures, tutorFigureCall } from "../draw/figure-revise.ts";
+import { drawingTurn, FIGURE_HELP_TOKENS, figureHelpFor } from "../draw/figure-rule.ts";
+import { holdBackFigures } from "../draw/figure-revise.ts";
+import { lookAtFigures, tutorFigureLook } from "../draw/figure-look.ts";
 import { ADVISOR_CHARS, ADVISOR_HISTORY, advisorMessages, advisorSystemPrompt, clearAdvisor, keepAdvisorTurn, startAdvisedGoal } from "../goal/advisor.ts";
 import { chainFor, ModelCallError, resolveTarget, streamWithFallback, type Streamer } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { estimateCalls } from "../usage/estimate.ts";
-import { figureRetry, quickEstimate } from "../usage/features.ts";
+import { DRAWING_OUTPUT_TOKENS, figureLooks, quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { withUsage } from "../usage/scope.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -62,7 +63,7 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
     // What goes with every question: the instructions with the learner's goals, and the recent turns, at about four characters a token.
     const history = learner ? advisorMessages(store, learner.id).slice(-ADVISOR_HISTORY).reduce((n, m) => n + m.text.length, 0) : 0;
     const extraInput = learner ? Math.ceil((advisorSystemPrompt(store, learner).length + history) / 4) : 0;
-    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [{ purpose: "tutor", calls: [1, 1], extraInput, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: FIGURE_OUTPUT_TOKENS }, figureRetry()])) : null;
+    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [{ purpose: "tutor", calls: [1, 1], extraInput, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, figureLooks()])) : null;
     sendJson(res, 200, { messages: learner ? advisorMessages(store, learner.id) : [], ask: model ? { estimate, model } : null });
     return true;
   }
@@ -84,8 +85,8 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
       .slice(-ADVISOR_HISTORY)
       .map((m) => `${m.role === "user" ? "Learner" : "Advisor"}: ${m.text.slice(0, 4000)}`)
       .join("\n\n");
-    // A figure block is held until it is checked, and retried once if the engine flags it (FE4).
-    const figures = holdBackFigures({ forward: (d) => send("delta", { text: d }), replace: (text) => send("replace", { text }) });
+    // The first figure is held behind a card until the advisor has looked at it (D166).
+    const figures = holdBackFigures({ forward: (d) => send("delta", { text: d }), replace: (text) => send("replace", { text }) }, { look: true });
     const answer = await withUsage({ purpose: "tutor", role: "tutor" }, () =>
       streamWithFallback(
         deps.streamer,
@@ -95,10 +96,11 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
         { systemPrompt: advisorSystemPrompt(store, learner), messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\nLearner: ` : ""}${question}${figureHelpFor(question)}`, timestamp: Date.now() }] },
         figures.push,
         resolveTarget,
-        { maxTokens: ADVISOR_REPLY_TOKENS, signal: abort.signal, live: true },
+        { ...drawingTurn(question, ADVISOR_REPLY_TOKENS), signal: abort.signal, live: true },
       ),
     );
-    const { text } = await reviseFigures(answer.text, tutorFigureCall({ streamer: deps.streamer, config, signal: abort.signal }));
+    const look = tutorFigureLook({ streamer: deps.streamer, config, signal: abort.signal, openrouter: deps.openrouterPrices }, question, {}, () => figures.stage("checking"));
+    const { text } = await lookAtFigures(answer.text, look);
     figures.finish(text);
     // A reply stopped half way (the learner left the page) isn't kept.
     if (!abort.signal.aborted && text.trim()) keepAdvisorTurn(store, learner.id, question, text.trim());

@@ -1,4 +1,5 @@
-import { call, sendAs } from "./http.ts";
+import type { FigureStage } from "../FigureBlock.tsx";
+import { ApiError, call, readEvents, sendAs } from "./http.ts";
 import type { Estimate } from "./usage.ts";
 
 // The tutor on a goal's page (D94): a conversation about the plan; a reply can propose changes to the roadmap, which the learner applies or puts aside.
@@ -26,8 +27,23 @@ export interface GoalTutorView {
 
 const goalTutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/tutor`;
 export const goalTutor = (slug: string) => call<GoalTutorView>(goalTutorPath(slug));
-/** `signal` stops it (Stop pressed): the gateway stops the model, and keeps nothing. */
-export const askGoalTutor = (slug: string, question: string, signal?: AbortSignal) => call<{ messages: GoalMessage[] }>(goalTutorPath(slug), { question }, signal).then((r) => r.messages);
+/**
+ * `signal` stops it (Stop pressed): the gateway stops the model, and keeps nothing. With `onFigure`, the turn is
+ * streamed, so the page hears when the reply's figure is drawn and then checked (D166); else it comes whole.
+ */
+export async function askGoalTutor(slug: string, question: string, signal?: AbortSignal, onFigure?: (stage: FigureStage) => void): Promise<GoalMessage[]> {
+  if (!onFigure) return call<{ messages: GoalMessage[] }>(goalTutorPath(slug), { question }, signal).then((r) => r.messages);
+  const res = await fetch(goalTutorPath(slug), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question, stream: true }), ...(signal ? { signal } : {}) });
+  let messages: GoalMessage[] | null = null;
+  let failed: string | null = null;
+  await readEvents(res, (name, data) => {
+    if (name === "figure") onFigure((data as { stage: FigureStage }).stage);
+    else if (name === "done") messages = (data as { messages: GoalMessage[] }).messages;
+    else if (name === "error") failed = (data as { message: string }).message;
+  });
+  if (failed || !messages) throw new ApiError(failed ?? "The tutor's reply was cut off. Ask again.");
+  return messages;
+}
 /** Apply the changes a reply proposed, or put them aside. No model is called. */
 export const settleRoadmapProposal = (slug: string, messageId: number, what: "apply" | "discard") => call<{ message: GoalMessage }>(`${goalTutorPath(slug)}/${messageId}/${what}`, {}).then((r) => r.message);
 export const clearGoalTutor = (slug: string) => sendAs<{ messages: GoalMessage[] }>("DELETE", goalTutorPath(slug), {}).then((r) => r.messages);

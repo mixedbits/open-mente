@@ -143,8 +143,10 @@ describe("a figure drawn and played (FE4)", () => {
     expect(figureId(":r1a:")).toBe("fig-r1a");
     expect(figureId("«r2»")).toBe("fig-r2");
     expect(widthFor(0)).toBe(860);
-    expect(widthFor(200)).toBe(320);
-    expect(widthFor(640.7)).toBe(640);
+    // Laid out at 680 at the narrowest, and scaled down to a narrower room (D166).
+    expect(widthFor(200)).toBe(680);
+    expect(widthFor(640.7)).toBe(680);
+    expect(widthFor(700.7)).toBe(700);
   });
 });
 
@@ -378,5 +380,25 @@ describe("the phone keeps every still of a long lesson (FE4)", () => {
     // The next reply names all 150 as kept, and a new one first: none of the 150 is let go for it.
     const named = [still(500), ...Array.from({ length: 150 }, (_, i) => ({ id: still(i).id, kept: true as const }))];
     expect(kept.fill(q(named))[0]!.figures).toHaveLength(151);
+  });
+});
+
+describe("the card where a tutor's figure will be (D166)", () => {
+  it("in a reply still streaming, says the figure is being drawn, then checked, with a spinner", () => {
+    const drawing = renderToStaticMarkup(<MathText live text={"Here.\n\n```figure-status\ndrawing\n```\n\nAfter it."} />);
+    expect(drawing).toContain("Drawing the figure…");
+    expect(drawing).toContain('role="status"');
+    expect(drawing).toContain("spinner");
+    expect(drawing).toContain("After it.");
+    expect(renderToStaticMarkup(<MathText live text={"```figure-status\nchecking\n```"} />)).toContain("Checking the drawing…");
+  });
+
+  it("anywhere else (a block the model wrote, a kept reply), and saying anything else, it shows nothing", () => {
+    for (const html of [renderToStaticMarkup(<MathText text={"Before.\n\n```figure-status\ndrawing\n```\n\nAfter."} />), renderToStaticMarkup(<MathText live text={"Before.\n\n```figure-status\n<b>hi</b>\n```\n\nAfter."} />)]) {
+      expect(html).not.toContain("spinner");
+      expect(html).not.toContain("Drawing the figure");
+      expect(html).not.toContain("hi");
+      expect(html).toContain("After.");
+    }
   });
 });

@@ -1,5 +1,6 @@
 import type { Db } from "../state/db.ts";
-import { FIGURE_HELP_TOKENS, FIGURE_OUTPUT_TOKENS, FIGURE_RULE_TOKENS } from "../draw/figure-rule.ts";
+import { DRAW_THINKING_TOKENS, FIGURE_HELP_TOKENS, FIGURE_OUTPUT_TOKENS, FIGURE_RULE_TOKENS } from "../draw/figure-rule.ts";
+import { LOOK_MAY_ADD_INPUT, LOOK_MAY_ADD_OUTPUT, LOOKS_PER_FIGURE } from "../draw/figure-look.ts";
 import { CHANGE_TOKENS, LESSON_FIGURES_TEXT_TOKENS, LESSON_TEXT_TOKENS } from "../session/lesson-change.ts";
 import { estimateCalls, type Estimate, type EstimateContext, type Part } from "./estimate.ts";
 import { usageTotals, type UsageTotals } from "./ledger.ts";
@@ -81,11 +82,17 @@ export const estimateAssessment = (ctx: EstimateContext, concepts: number): Prom
 const MAY_DRAW = { extraUntilCalibrated: FIGURE_RULE_TOKENS };
 
 /**
- * The retry of a tutor's figure the engine flags (FE4, D56): none, or one a reply, its figure and notes in and a figure
- * out (the job's profile). `most`: two for the lesson's tutor, whose graded reply may be written twice (D26), each
- * draft's figure retried.
+ * What a tutor's reply may add to its output when it draws (D166): the figure, and, in a turn that asks for one, the
+ * thinking at high effort before it. Counted at the high end.
  */
-export const figureRetry = (most = 1): Part => ({ purpose: "figure_retry", calls: [0, most] });
+export const DRAWING_OUTPUT_TOKENS = FIGURE_OUTPUT_TOKENS + DRAW_THINKING_TOKENS;
+
+/**
+ * The tutor's looks at its figure (D166, D56): none, or up to `LOOKS_PER_FIGURE` a reply (the drawing, the spec and the
+ * notes in; FINE or a fixed figure out: the job's profile, and at the high end its caps). `drafts`: two for the lesson's tutor, whose graded reply
+ * may be written twice (D26), each draft's figure looked at.
+ */
+export const figureLooks = (drafts = 1): Part => ({ purpose: "figure_look", calls: [0, drafts * LOOKS_PER_FIGURE], mayAddInput: LOOK_MAY_ADD_INPUT, mayAddOutput: LOOK_MAY_ADD_OUTPUT });
 
 /** An estimate for a page, or null if it takes longer than 1.5 s or fails: an estimate never blocks a page. */
 export function quickEstimate<T>(work: () => Promise<T>): Promise<T | null> {
@@ -102,15 +109,15 @@ export async function estimateActions(ctx: EstimateContext, secondOpinion?: Esti
   const entries: [string, Parameters<typeof estimateCalls>[1]][] = [
     // A tutor reply; graded-work questions are also checked, and rewritten (and checked) once if flagged (D26). A
     // question that asks for a picture carries the figures help (SK2, FE4). Its instructions say it may draw (until the
-    // learner's history has them), a reply may hold a figure (SK13), and a flagged figure is retried once. (The tutor
+    // learner's history has them), a reply may hold a figure (SK13), and the tutor looks at its figure (D166). (The tutor
     // beside practice or a check: graded work is asked in a lesson.)
-    ["tutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: FIGURE_OUTPUT_TOKENS }, one("integrity", [0, 2]), figureRetry()]],
+    ["tutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, one("integrity", [0, 2]), figureLooks()]],
     // A lesson's tutor (LC1): it is given the lesson's text, and its reply may end with a change to it (a section or
     // a worked example written again), whose new figures may need one call to fix them; and it may draw, as above. A
     // lesson that drew figures (FE4) carries their specs in its text: counted at the high end.
-    ["lessonTutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, extraInput: LESSON_TEXT_TOKENS, mayAddInput: FIGURE_HELP_TOKENS + LESSON_FIGURES_TEXT_TOKENS, mayAddOutput: CHANGE_TOKENS + FIGURE_OUTPUT_TOKENS }, one("integrity", [0, 2]), one("figures", [0, 1]), figureRetry(2)]],
+    ["lessonTutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, extraInput: LESSON_TEXT_TOKENS, mayAddInput: FIGURE_HELP_TOKENS + LESSON_FIGURES_TEXT_TOKENS, mayAddOutput: CHANGE_TOKENS + DRAWING_OUTPUT_TOKENS }, one("integrity", [0, 2]), one("figures", [0, 1]), figureLooks(2)]],
     // The advisor (not a lesson's instructions: no rule to draw unasked); its page's own estimate, when it is quick enough, counts its instructions.
-    ["advisor", [{ ...one("tutor"), mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: FIGURE_OUTPUT_TOKENS }, figureRetry()]],
+    ["advisor", [{ ...one("tutor"), mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, figureLooks()]],
     // An answer graded by a model (open answers, writing, tasks, explain-it checks), or its second opinion.
     ["grade", [one("grade")]],
     // Reading a photo of handwritten work sent from the phone.

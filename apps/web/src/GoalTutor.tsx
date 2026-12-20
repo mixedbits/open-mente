@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { CostHint } from "./CostEstimate.tsx";
+import { FigureStatus, type FigureStage } from "./FigureBlock.tsx";
 import { InlineText, MathText } from "./MathText.tsx";
 import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 
@@ -26,6 +27,8 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
   const [view, setView] = useState<api.GoalTutorView | null>(null);
   const [question, setQuestion] = useState("");
   const [waiting, setWaiting] = useState<string | null>(null);
+  /** The reply's figure, while it is drawn or checked (D166): a card stands where it will be. */
+  const [figureStage, setFigureStage] = useState<FigureStage | null>(null);
   /** The question last stopped (TS1): it stays, with no reply, until the next is asked. */
   const [stopped, setStopped] = useState<string | null>(null);
   const box = useRef<HTMLInputElement>(null);
@@ -58,7 +61,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
     const signal = replyStop.begin();
     const savedBefore = view?.messages.length ?? 0;
     try {
-      const turn = await api.askGoalTutor(slug, q, signal);
+      const turn = await api.askGoalTutor(slug, q, signal, setFigureStage);
       setView((v) => withTurn(v, turn));
     } catch (e) {
       if (signal.aborted) showStopped(q, savedBefore);
@@ -69,6 +72,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
     } finally {
       replyStop.finish(signal);
       setWaiting(null);
+      setFigureStage(null);
     }
   };
   /**
@@ -150,6 +154,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
             <>
               <div className="bubble user">{waiting}</div>
               <p className="hint" role="status">The tutor is answering…</p>
+              {figureStage && <FigureStatus stage={figureStage} />}
             </>
           )}
       </div>
