@@ -173,6 +173,13 @@ describe("answering a lesson from a phone (PH1)", () => {
     await c.call({ op: "answer", key: "check:0", text: "Because." });
     expect((await c.call({ op: "open" })).asked).toBeNull();
     expect(phone.status("s1")).toMatchObject({ asked: null });
+    // Answered on the computer since it was asked (its result changed): done with there too. A question already graded can be asked, to try again.
+    lesson!.questions[0] = { ...lesson!.questions[0]!, result: { score: 0.5, correct: null } };
+    phone.ask("s1", "check:0");
+    expect((await c.call({ op: "open" })).asked).toMatchObject({ key: "check:0" });
+    lesson!.questions[0] = { ...lesson!.questions[0]!, result: { score: 0.9, correct: null } };
+    expect((await c.call({ op: "open" })).asked).toBeNull();
+    expect(phone.status("s1")).toMatchObject({ asked: null });
     // A question it doesn't have, or no link, isn't asked; nor is one unknown when opening.
     expect(phone.ask("s1", "check:9")).toEqual({ error: "unknown_question" });
     // Nor one answered on the computer only.

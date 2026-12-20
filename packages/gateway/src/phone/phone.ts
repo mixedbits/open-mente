@@ -111,7 +111,7 @@ interface Link {
    * The question the computer asked to be answered on the phone (PH12), and how many times one was asked: the phone
    * scrolls to it when this changes. It travels only inside the encrypted reply, never in an address.
    */
-  asked: { key: string; n: number } | null;
+  asked: { key: string; n: number; /** How the question stood when asked: answered on the computer since, it is done with. */ was: string } | null;
 }
 
 /** How long a link lives, and how much one answer (what a written answer may hold on the computer) and one request may hold. */
@@ -191,8 +191,22 @@ export function validAnswer(q: PhoneQuestion, text: string): boolean {
   return true;
 }
 
-/** The question asked of the phone (PH12), for it to scroll to when `n` changes; null when none is, or it was answered. */
-const askedOf = (link: Link): { key: string; n: number } | null => (link.asked?.key ? link.asked : null);
+/** How a question stands (graded, or an exam's answer recorded): a change since it was asked means it was answered. */
+const standing = (q: PhoneQuestion | undefined): string => JSON.stringify([q?.result ?? null, q?.answered ?? false]);
+
+/**
+ * The question asked of the phone (PH12), for it to scroll to when `n` changes; null when none is, or it was answered
+ * (on the phone, or on the computer since it was asked: then it is done with here too).
+ */
+function askedOf(link: Link, questions: PhoneQuestion[] | undefined): { key: string; n: number } | null {
+  const a = link.asked;
+  if (!a?.key) return null;
+  if (standing(questions?.find((q) => q.key === a.key)) !== a.was) {
+    link.asked = { key: "", n: a.n, was: "" };
+    return null;
+  }
+  return { key: a.key, n: a.n };
+}
 
 const photosOf = (link: Link): PhonePhoto[] => [...link.photos].map(([key, p]) => ({ key, at: p.at, bytes: p.data.length }));
 
@@ -253,7 +267,8 @@ export class PhoneLinks {
     // Looked up once listening: two opens for one lesson at the same moment leave one link, not two.
     const earlier = this.forSession(sessionId);
     const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), photos: new Map(), graded: 0, grading: new Set(), submits: new Map(), lastSubmit: 0, read: new Map(), reads: 0, reading: false, lastSeen: null, asked: null };
-    if (ask && lesson.questions.some((q) => q.key === ask && q.typed)) link.asked = { key: ask, n: 1 };
+    const first = ask ? lesson.questions.find((q) => q.key === ask && q.typed) : undefined;
+    if (first) link.asked = { key: first.key, n: 1, was: standing(first) };
     this.links.set(link.id, link);
     // The earlier link for this lesson stops working; the listener stays, since the new one needs it.
     if (earlier) this.links.delete(earlier.id);
@@ -265,7 +280,7 @@ export class PhoneLinks {
   status(sessionId: string): { open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos: PhonePhoto[]; graded: number; asked: string | null } | { open: false } {
     const link = this.forSession(sessionId);
     if (!link) return { open: false };
-    return { open: true, connected: link.device !== null, expiresAt: new Date(link.expiresAt).toISOString(), drafts: [...link.drafts.values()], photos: photosOf(link), graded: link.graded, asked: askedOf(link)?.key ?? null };
+    return { open: true, connected: link.device !== null, expiresAt: new Date(link.expiresAt).toISOString(), drafts: [...link.drafts.values()], photos: photosOf(link), graded: link.graded, asked: askedOf(link, this.opts.questions(sessionId)?.questions)?.key ?? null };
   }
 
   /**
@@ -276,14 +291,15 @@ export class PhoneLinks {
   ask(sessionId: string, key: string): { ok: true } | { error: "no_link" | "unknown_question" } {
     const link = this.forSession(sessionId);
     if (!link) return { error: "no_link" };
-    if (!this.opts.questions(sessionId)?.questions.some((q) => q.key === key && q.typed)) return { error: "unknown_question" };
-    link.asked = { key, n: (link.asked?.n ?? 0) + 1 };
+    const question = this.opts.questions(sessionId)?.questions.find((q) => q.key === key && q.typed);
+    if (!question) return { error: "unknown_question" };
+    link.asked = { key, n: (link.asked?.n ?? 0) + 1, was: standing(question) };
     return { ok: true };
   }
 
   /** The asked question was answered (a draft sent, or graded): the prompt is done with. */
   private answered(link: Link, key: string): void {
-    if (link.asked?.key === key) link.asked = { key: "", n: link.asked.n };
+    if (link.asked?.key === key) link.asked = { key: "", n: link.asked.n, was: "" };
   }
 
   /** The photo sent for a question, for the computer to show and have read. Null when there is none. */
@@ -552,7 +568,7 @@ export class PhoneLinks {
       // Submitting the photo itself, graded from it (PH9): for the questions that can be, when the grader can see it.
       const photoGraded = submit && lesson.questions.some((q) => q.photo && q.gradable) && !!(await this.opts.sees?.("grader").catch(() => false));
       const photoCost = photoGraded ? await this.opts.photoCost?.().catch(() => null) : null;
-      return seal({ title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, ...withFigures(q.prompt, has), gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null, asked: askedOf(link) });
+      return seal({ title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, ...withFigures(q.prompt, has), gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null, asked: askedOf(link, lesson.questions) });
     }
     // Submit (PH4): graded at once, as on the computer; the phone is told how it went.
     if (request.op === "submit") {

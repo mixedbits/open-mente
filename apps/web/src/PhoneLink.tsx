@@ -221,6 +221,9 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
   const gradedRef = useRef(0);
   const onGradedRef = useRef(onGraded);
   onGradedRef.current = onGraded;
+  /** The page shown now: a reply that comes back after it changed is for the old one (PH12). */
+  const targetRef = useRef(target);
+  targetRef.current = target;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -296,6 +299,7 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
     }
   }
   async function stop() {
+    setError(null);
     if (target) await api.closePhoneLink(target).catch(() => {});
     setLink(null);
     setStatus(null);
@@ -322,15 +326,18 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
   /** On my phone (PH12): the phone, once connected, scrolls to this question; with no link yet, one is opened at it. */
   const ask = (key: string) => {
     if (!target) return;
-    if (!open) return void start(key);
-    // No phone yet: the code is shown again, if this page still has it.
+    // No link, or one picked up after a reload with no phone and no code to show: a new one is opened at this question.
+    if (!open || (!link && !status!.connected)) return void start(key);
+    // No phone yet: the code is shown again.
     if (!status!.connected) setShown(true);
+    setError(null);
     const forTarget = target;
     void api.askPhoneQuestion(forTarget, key).then(
       (now) => {
-        if (forTarget === target && now.open) setStatus({ connected: now.connected, drafts: now.drafts, photos: now.photos ?? [], asked: now.asked ?? null });
+        if (forTarget === targetRef.current && now.open) setStatus({ connected: now.connected, drafts: now.drafts, photos: now.photos ?? [], asked: now.asked ?? null });
       },
       (e) => {
+        if (forTarget !== targetRef.current) return;
         setError((e as Error).message);
         setShown(true);
       },
@@ -347,6 +354,8 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
       {children(button)}
       {shown && (
         <div className="phone-link panel" role="dialog" aria-label="Answer on my phone">
+          {/* A question the phone couldn't be asked for, with the link still open (PH12). */}
+          {error && open && <p className="error-text" role="alert">{error}</p>}
           {error && !open ? (
             <p className="error-text" role="alert">{error}</p>
           ) : link ? (
