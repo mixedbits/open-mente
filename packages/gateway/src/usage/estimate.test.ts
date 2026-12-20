@@ -11,8 +11,8 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { budgetStatus } from "./budget.ts";
 import { DEFAULT_PROFILES, DEFAULT_SESSION_CALLS, estimateCalls, estimatePlan, estimateSession, estimateSessionWithLesson, estimateTestMessage, sessionsFor, TEST_MESSAGE } from "./estimate.ts";
-import { FIGURE_RETRY_INPUT_TOKENS } from "../draw/figure-revise.ts";
-import { FIGURE_OUTPUT_TOKENS, LESSON_FIGURE_RULE_TOKENS, LESSON_FIGURES_MOST } from "../draw/figure-rule.ts";
+import { LOOK_MAY_ADD_INPUT, LOOK_MAY_ADD_OUTPUT } from "../draw/figure-look.ts";
+import { FIGURE_OUTPUT_TOKENS, LESSON_FIGURE_LOOKS, LESSON_FIGURE_RULE_TOKENS, LESSON_FIGURES_MOST, SUBJECT_GUIDANCE_TOKENS } from "../draw/figure-rule.ts";
 import { UsageLedger } from "./ledger.ts";
 import type { ModelCallRecord } from "./scope.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
@@ -238,22 +238,26 @@ describe("the test message sent when connecting a model (T7)", () => {
 
 describe("a lesson that draws figures (FE4)", () => {
   const lessonCalls = DEFAULT_SESSION_CALLS.lesson!;
-  const retry = FIGURE_RETRY_INPUT_TOKENS + FIGURE_OUTPUT_TOKENS;
+  /** The high end of a lesson's looks: one at each of its figures, each with the subject's guidance (D166). */
+  const looksMost = async () => {
+    const looks = await estimateCalls({ db: store.db, config }, [{ purpose: "figure_look", calls: [0, LESSON_FIGURE_LOOKS], mayAddInput: LOOK_MAY_ADD_INPUT + SUBJECT_GUIDANCE_TOKENS, mayAddOutput: LOOK_MAY_ADD_OUTPUT }]);
+    return looks.tokens[1];
+  };
 
-  it("counts the figure rule, its figures and the one retry, only when the lesson draws", async () => {
+  it("counts the figure rule, its figures and a look at each, only when the lesson draws", async () => {
     const plain = await estimateSession({ db: store.db, config });
     const drawn = await estimateSession({ db: store.db, config }, [1, 1], 0, true);
-    // Low end: the rule's text in each lesson's input; high end: that, the figures written and a retry.
+    // Low end: the rule's text in each lesson's input; high end: that, the figures written and their looks.
     expect(drawn.tokens[0] - plain.tokens[0]).toBeCloseTo(lessonCalls[0] * 0.6 * LESSON_FIGURE_RULE_TOKENS, -1);
-    const most = lessonCalls[1] * 1.8 * (LESSON_FIGURE_RULE_TOKENS + LESSON_FIGURES_MOST * FIGURE_OUTPUT_TOKENS) + 1.8 * retry;
+    const most = lessonCalls[1] * 1.8 * (LESSON_FIGURE_RULE_TOKENS + LESSON_FIGURES_MOST * FIGURE_OUTPUT_TOKENS) + (await looksMost());
     expect(drawn.tokens[1] - plain.tokens[1]).toBeCloseTo(most, -1);
     expect(drawn.costUsd![1]).toBeGreaterThan(plain.costUsd![1]);
   });
 
-  it("with a writer's prompt of a known length, adds only the figures and the retry (the rule is in the prompt)", async () => {
+  it("with a writer's prompt of a known length, adds only the figures and their looks (the rule is in the prompt)", async () => {
     const plain = await estimateSessionWithLesson({ db: store.db, config }, 9000);
     const drawn = await estimateSessionWithLesson({ db: store.db, config }, 9000, true);
     expect(drawn.tokens[0]).toBe(plain.tokens[0]);
-    expect(drawn.tokens[1] - plain.tokens[1]).toBeCloseTo(lessonCalls[1] * 1.8 * LESSON_FIGURES_MOST * FIGURE_OUTPUT_TOKENS + 1.8 * retry, -1);
+    expect(drawn.tokens[1] - plain.tokens[1]).toBeCloseTo(lessonCalls[1] * 1.8 * LESSON_FIGURES_MOST * FIGURE_OUTPUT_TOKENS + (await looksMost()), -1);
   });
 });

@@ -15,7 +15,7 @@ import { DRAW_THINKING_TOKENS, FIGURE_OUTPUT_TOKENS } from "./figure-rule.ts";
  * complete, its first figure is drawn here, and the tutor's model is shown the picture, the spec, the engine's notes
  * and the learner's request in a line, and asked whether the figure teaches the request correctly and reads well. It
  * answers FINE, or with one fixed spec, whose picture it may look at once more. It replaces the blind retry (one call
- * only on the engine's must-fix notes) for the tutors; `reviseFigures` stays for the lesson writer.
+ * only on the engine's must-fix notes) for the tutors; a lesson's figures get one look each.
  *
  * Nothing the look writes reaches the reply but `JSON.stringify` of the spec it holds (`specIn`), and a fix is kept
  * only when the engine draws it without a must-fix note; otherwise the version before it stays.
@@ -97,6 +97,8 @@ export interface FigureLook {
   request: string;
   /** How figures are drawn in the subject being taught (FigureFactory's recipes), when it is known. */
   guidance?: string;
+  /** At most this many looks at a figure, when fewer than the usual (a lesson's figures get one). */
+  most?: number;
   onLook?: () => void;
 }
 
@@ -158,7 +160,8 @@ export async function lookAtFigure(spec: string, look: FigureLook): Promise<{ sp
   let looks = 0;
   if (!verdict(current)) return { spec, looks };
   const sees = await look.sees();
-  const most = sees ? LOOKS_PER_FIGURE : LOOKS_WITHOUT_PICTURES;
+  const usual = sees ? LOOKS_PER_FIGURE : LOOKS_WITHOUT_PICTURES;
+  const most = Math.min(usual, look.most ?? usual);
   while (looks < most) {
     const result = verdict(current);
     if (!result) break;

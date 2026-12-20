@@ -27,6 +27,12 @@ export const FIGURE_RULE_TOKENS = Math.ceil(FIGURE_RULE.length / 4);
  */
 export const LESSON_FIGURES_MOST = 2;
 
+/** At most this many looks at each of a lesson's figures: one, to keep a build's cost down (a tutor's figure gets two). */
+export const LESSON_LOOKS_PER_FIGURE = 1;
+
+/** The most looks a lesson's figures take: what its estimate counts. */
+export const LESSON_FIGURE_LOOKS = LESSON_FIGURES_MOST * LESSON_LOOKS_PER_FIGURE;
+
 /**
  * The rule in the lesson writer's instructions, for a subject where a figure teaches (lesson-prompt.ts's picture
  * rules). A figure is a section's field, an object in the lesson's JSON, not a block inside its text: there every quote

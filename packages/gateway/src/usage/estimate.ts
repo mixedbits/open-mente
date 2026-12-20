@@ -4,7 +4,8 @@ import { parseModelRef } from "../models/refs.ts";
 import type { Db } from "../state/db.ts";
 import { costOf, resolvePrice, type OpenRouterPrices, type Price } from "./prices.ts";
 import { FIGURE_RETRY_INPUT_TOKENS } from "../draw/figure-revise.ts";
-import { FIGURE_OUTPUT_TOKENS, LESSON_FIGURE_RULE_TOKENS, LESSON_FIGURES_MOST } from "../draw/figure-rule.ts";
+import { FIGURE_OUTPUT_TOKENS, LESSON_FIGURE_LOOKS, LESSON_FIGURE_RULE_TOKENS, LESSON_FIGURES_MOST, SUBJECT_GUIDANCE_TOKENS } from "../draw/figure-rule.ts";
+import { LOOK_MAY_ADD_INPUT, LOOK_MAY_ADD_OUTPUT } from "../draw/figure-look.ts";
 import { FIGURE_LOOK_INPUT_TOKENS, FIGURE_LOOK_OUTPUT_TOKENS } from "../draw/figure-look.ts";
 import type { Purpose } from "./scope.ts";
 
@@ -331,16 +332,16 @@ export function estimatePromptCalls(ctx: EstimateContext, purpose: Exclude<Purpo
 }
 
 /**
- * What a lesson that draws figures (FE4) adds: its figures in the output, at the high end, and the one retry of a figure
- * the engine flags. The rule's text is in the writer's prompt, counted where its length is known; else `ruleTokens`.
+ * What a lesson that draws figures (FE4) adds: its figures in the output, at the high end, and a look at each figure (D166), with the subject's recipe. The rule's text is in the writer's prompt, counted where its length is known; else `ruleTokens`.
  */
-function withLessonFigures(parts: Part[], retryCalls: [number, number], ruleTokens: number): Part[] {
+function withLessonFigures(parts: Part[], lookCalls: [number, number], ruleTokens: number): Part[] {
   const drawn = parts.map((part) => {
     if (part.purpose !== "lesson") return part;
     const extraUntilCalibrated = (part.extraUntilCalibrated ?? 0) + ruleTokens;
     return { ...part, mayAddOutput: LESSON_FIGURES_MOST * FIGURE_OUTPUT_TOKENS, ...(extraUntilCalibrated ? { extraUntilCalibrated } : {}) };
   });
-  return [...drawn, { purpose: "figure_retry", calls: retryCalls }];
+  // Each look carries the subject's drawing guidance after the usual look (D166).
+  return [...drawn, { purpose: "figure_look", calls: lookCalls, mayAddInput: LOOK_MAY_ADD_INPUT + SUBJECT_GUIDANCE_TOKENS, mayAddOutput: LOOK_MAY_ADD_OUTPUT }];
 }
 
 /**
@@ -354,7 +355,7 @@ export function estimateSessionWithLesson(ctx: EstimateContext, lessonInputToken
     if (purpose === "lesson") part.wholeInput = lessonInputTokens;
     return part;
   });
-  return estimateParts(ctx, figures ? withLessonFigures(parts, [0, 1], 0) : parts, [1, 1], calibrated);
+  return estimateParts(ctx, figures ? withLessonFigures(parts, [0, LESSON_FIGURE_LOOKS], 0) : parts, [1, 1], calibrated);
 }
 
 /**
@@ -373,9 +374,9 @@ export function estimateSession(
     const mid = (c![0] + c![1]) / 2;
     return { purpose: purpose as Part["purpose"], calls: (many ? [mid, mid] : c!) as [number, number], ...(purpose === "lesson" && documentTokens ? { extraUntilCalibrated: documentTokens } : {}) };
   });
-  // A lesson has none or one retry; over many sessions, the middle count, as for the other jobs.
-  const retryCalls: [number, number] = many ? [0.5, 0.5] : [0, 1];
-  return estimateParts(ctx, figures ? withLessonFigures(parts, retryCalls, LESSON_FIGURE_RULE_TOKENS) : parts, sessions, calibrated);
+  // A lesson has none to two looks (one a figure); over many sessions, the middle count, as for the other jobs.
+  const lookCalls: [number, number] = many ? [LESSON_FIGURE_LOOKS / 2, LESSON_FIGURE_LOOKS / 2] : [0, LESSON_FIGURE_LOOKS];
+  return estimateParts(ctx, figures ? withLessonFigures(parts, lookCalls, LESSON_FIGURE_RULE_TOKENS) : parts, sessions, calibrated);
 }
 
 /**
