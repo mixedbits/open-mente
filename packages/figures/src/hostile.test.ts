@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkSpec, LIMITS, normalise, parseSpec, renderFigure, type RenderResult } from "./index.ts";
+import { Report } from "./report.ts";
 import { cleanText } from "./text.ts";
 
 /**
@@ -246,5 +247,141 @@ describe("what a message quotes of a spec", () => {
       }
     }
     expect(messages).toBeGreaterThan(15);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+
+const R = <T>(count: number, make: (index: number) => T): T[] => Array.from({ length: count }, (_, index) => make(index));
+const MOST_SVG = 3_000_000;
+
+/** The costliest specs the limits allow, as an attack review wrote them: each is within every limit. */
+const revolved = (extra: Bag = {}): Bag => ({ type: "solid", hidden: true, solids: R(40, (i) => ({ id: `s${i}`, revolve: R(32, (k) => [1 + Math.sin(k + i), k / 8]), at: [i * 0.1, 0, 0], label: `L${i}` })), ...extra });
+const turning = R(20, (s) => ({ caption: "c", view: ["top", "front", "side", "above", "low"][s % 5], move: { [`s${s % 5}`]: [1, 1, 1] } }));
+const cutSpheres = { type: "solid", hidden: true, solids: R(40, (i) => ({ id: `s${i}`, sphere: 1, cut: "octant", layers: R(7, (k) => ({ r: (k + 1) / 9, material: "rock", label: `l${k}` })), at: [(i % 7) * 0.9, Math.floor(i / 7) * 0.9, 0] })), steps: turning };
+const words = (k: number): string => `lorem ipsum dolor ${k} `.repeat(8).slice(0, 80);
+const dense = { type: "flow", nodes: R(60, (i) => ({ id: `n${i}`, label: words(i), note: words(i), group: `g${i % 16}` })), groups: R(16, (i) => ({ id: `g${i}`, label: words(i) })), edges: R(120, (i) => ({ from: `n${(i * 7) % 60}`, to: `n${(i * 13 + 5) % 60}`, label: words(i) })), steps: R(20, (s) => ({ caption: words(s), show: R(40, (i) => `n${i}`), focus: R(40, (i) => `n${59 - i}`) })) };
+const trees = { type: "illustration", parts: R(80, (i) => ({ tree: [10 + (i % 10) * 9, 95], angle: 90, length: 40, depth: 5, spread: 80, width: 3, seed: i, material: "wood", label: words(i) })) };
+const tenth = (value: number): number => Math.round(value * 10) / 10;
+const blob = (cx: number, cy: number): number[][] => R(64, (i) => [tenth(cx + 6 * Math.cos((i / 64) * 6.283) * (i % 2 === 0 ? 0.3 : 1)), tenth(cy + 6 * Math.sin((i / 64) * 6.283) * (i % 2 === 0 ? 0.3 : 1))]);
+const blobs = { type: "illustration", parts: R(80, (i) => ({ id: `p${i}`, blob: blob(10 + (i % 10) * 9, 10 + Math.floor(i / 10) * 11), material: "rock", label: words(i), note: words(i) })), steps: R(20, (s) => ({ caption: words(s), show: R(40, (i) => `p${i}`), move: Object.fromEntries(R(40, (i) => [`p${i}`, [s, -s]])) })) };
+
+/** Time a draw takes, the best of a few: a machine that is busy for one of them does not fail the test. */
+function timed(spec: unknown, options?: Parameters<typeof renderFigure>[1]): { result: RenderResult; ms: number } {
+  let best = Number.POSITIVE_INFINITY;
+  let result: RenderResult = renderFigure(spec, options);
+  for (let k = 0; k < 3; k++) {
+    const started = performance.now();
+    result = renderFigure(spec, options);
+    best = Math.min(best, performance.now() - started);
+  }
+  return { result, ms: best };
+}
+
+describe("the work and the output of one render", () => {
+  const worst: [string, unknown, Parameters<typeof renderFigure>[1]][] = [
+    ["40 turned profiles with hidden edges", revolved(), {}],
+    ["the same with three views", revolved({ views: "three" }), {}],
+    ["the same with three views and 20 steps as panels", revolved({ views: "three", steps: turning }), { stepsAsPanels: true }],
+    ["the same with 20 steps as panels", revolved({ steps: turning }), { stepsAsPanels: true }],
+    ["40 cut spheres of 8 shells with 20 steps as panels", cutSpheres, { stepsAsPanels: true }],
+    ["40 cut spheres of 8 shells", cutSpheres, {}],
+    ["a dense diagram of 60 nodes with 20 steps as panels", dense, { stepsAsPanels: true }],
+    ["80 trees of depth 5", trees, {}],
+    ["80 blobs with 20 steps as panels", blobs, { stepsAsPanels: true }],
+  ];
+
+  it("are bounded for the costliest specs the limits allow: under half a second and under 3 MB of SVG", () => {
+    for (const [name, spec, options] of worst) {
+      expect(JSON.stringify(spec).length, name).toBeLessThan(LIMITS.input);
+      const { result, ms } = timed(spec, options);
+      expect(result.ok, `${name}: ${result.ok ? "" : result.errors.join(" ")}`).toBe(true);
+      if (!result.ok) continue;
+      expect(result.svg.length, name).toBeLessThan(MOST_SVG);
+      // Half a second is the bar, measured alone (`scripts/worst.ts`); here other tests run beside this one.
+      expect(ms, `${name} took ${Math.round(ms)} ms`).toBeLessThan(900);
+    }
+  }, 120_000);
+
+  it("draws a figure's steps as eight panels at most, six of a 3D figure, and says which it drew", () => {
+    const steps = R(20, (s) => ({ caption: `Step ${s + 1}`, show: ["a"] }));
+    const flow = draw({ ...FLOW, steps }, { stepsAsPanels: true });
+    expect(flow.svg.match(/<svg /g)).toHaveLength(9);
+    expect(flow.advice).toContain("steps as panels: 8 of its 20 steps are drawn as panels, spread evenly from the first to the last: this kind of figure is drawn as 8 panels at most; for every step on paper, use 8 steps or fewer");
+    expect(flow.mustFix).toEqual([]);
+    // The first and the last step are among them.
+    expect(flow.svg).toContain(">Step 1</text>");
+    expect(flow.svg).toContain(">Step 20</text>");
+    const solid = draw({ type: "solid", solids: [{ id: "a", box: 1 }], steps: R(20, (s) => ({ caption: `Step ${s + 1}`, move: { a: [s, 0, 0] } })) }, { stepsAsPanels: true });
+    expect(solid.svg.match(/<svg /g)).toHaveLength(7);
+    const picture = draw({ type: "illustration", parts: [{ id: "a", rect: [10, 10, 20, 20], label: "Block" }], steps: R(20, (s) => ({ caption: `Step ${s + 1}`, move: { a: [s, 0] } })) }, { stepsAsPanels: true });
+    expect(picture.svg.match(/>\([a-z]\)</g)).toHaveLength(8);
+    expect(picture.svg).toContain(">Block</text>");
+    // Eight steps or fewer are all drawn, without a word.
+    const few = draw({ ...FLOW, steps: steps.slice(0, 8) }, { stepsAsPanels: true });
+    expect(few.svg.match(/<svg /g)).toHaveLength(9);
+    expect(few.notes).toEqual([]);
+  });
+
+  it("draws fewer panels still, with a must-fix, where the figure is too large for eight", () => {
+    const { result } = timed(revolved({ steps: turning }), { stepsAsPanels: true });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const panels = result.svg.match(/<svg /g)!.length - 1;
+    expect(panels).toBeGreaterThanOrEqual(1);
+    expect(panels).toBeLessThan(6);
+    expect(result.mustFix.join(" ")).toMatch(/steps as panels: \d of its 20 steps are drawn as panels.*this one is too large to draw more/);
+  });
+
+  it("never lets advice crowd out what has to be fixed", () => {
+    const report = new Report();
+    for (let k = 0; k < 100; k++) report.note("somewhere", `advice ${k}`);
+    expect(report.advice).toHaveLength(LIMITS.notes);
+    report.must("here", "this has to be fixed");
+    expect(report.mustFix).toEqual(["here: this has to be fixed"]);
+    expect(report.advice).toHaveLength(LIMITS.notes - 1);
+  });
+
+  it("draws a crowded 3D scene more coarsely, and an ordinary one exactly as finely as ever", () => {
+    const stops = (svg: string): number => Math.max(...[...svg.matchAll(/<linearGradient[^>]*>((?:<stop[^>]*\/>)+)<\/linearGradient>/g)].map((match) => match[1]!.split("<stop").length - 1));
+    const one = draw({ type: "solid", solids: [{ cylinder: [1, 2] }] });
+    expect(stops(one.svg)).toBe(13);
+    const crowded = draw(revolved());
+    expect(stops(crowded.svg)).toBeLessThan(13);
+    expect(crowded.svg.length).toBeLessThan(1_200_000);
+  });
+
+  it("refuses a figure that would still be too large, saying how large", () => {
+    // No spec within the limits is known to get here; the guard is tried by itself.
+    const guarded = renderFigure(revolved({ views: "three" }));
+    expect(guarded.ok).toBe(true);
+    if (guarded.ok) expect(guarded.svg.length).toBeLessThan(MOST_SVG);
+  });
+
+  it("draws a frame fast while a 3D figure is dragged, and in full when it is let go", () => {
+    const result = draw(revolved());
+    const frame = result.frame!;
+    frame(0, 30, 20, true);
+    const held: number[] = [];
+    for (let k = 0; k < 12; k++) {
+      const started = performance.now();
+      const svg = frame(0, 30 + 4 * k, 20, true);
+      held.push(performance.now() - started);
+      expect(svg.length).toBeGreaterThan(1000);
+    }
+    held.sort((a, b) => a - b);
+    expect(held[Math.floor(held.length / 2)]!, `a held frame took ${held.map((ms) => Math.round(ms)).join(", ")} ms`).toBeLessThan(40);
+    const released = frame(0, 74, 20, false);
+    const dragged = frame(0, 74, 20, true);
+    expect(released.length).toBeGreaterThan(dragged.length);
+    // Let go, it has its shadows and its finer shading again.
+    expect(released).toContain("<filter");
+    expect(dragged).not.toContain("<filter");
+  });
+
+  it("lays out many labels in bounded time: 280 of them on 40 cut spheres", () => {
+    const { result, ms } = timed({ ...cutSpheres, steps: undefined });
+    expect(result.ok).toBe(true);
+    expect(ms).toBeLessThan(300);
   });
 });

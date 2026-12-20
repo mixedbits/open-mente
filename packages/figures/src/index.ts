@@ -10,12 +10,13 @@ import { Report } from "./report.ts";
 import { renderSequence } from "./sequence.ts";
 import type { Kept } from "./solid/labels.ts";
 import { renderSolid, type Turn } from "./solid/render.ts";
+import { beginWork, endWork, Work } from "./solid/work.ts";
 import { Stage } from "./solid/stage.ts";
 import type { Scene3 } from "./solid/types.ts";
 import { type FigureSpec, readSpec } from "./spec.ts";
 import { esc, hashId, isPlainId } from "./svg.ts";
 import { wellFormed } from "./text.ts";
-import { READABLE, type Theme, themeOf, TYPE } from "./theme.ts";
+import { READABLE, SPACE, type Theme, themeOf, TYPE } from "./theme.ts";
 
 /**
  * Figures from a JSON spec: diagrams (architecture, state, flow, sequence), charts, and illustrations, all drawn
@@ -199,10 +200,69 @@ export function renderFigure(input: unknown, given: RenderOptions = {}): RenderR
   }
 }
 
+/**
+ * The most panels a figure's steps are drawn as: each panel is the whole figure again. A 3D figure is drawn afresh
+ * for every panel, from its solids up, so it gets fewer.
+ */
+const MOST_PANELS = 8;
+const MOST_SOLID_PANELS = 6;
+
+function mostPanels(spec: FigureSpec): number {
+  if (spec.type === "solid") return MOST_SOLID_PANELS;
+  return MOST_PANELS;
+}
+/** The most a figure's SVG may be, in characters: what a page, a PDF or a model's context can be handed. */
+const MOST_OUTPUT = 3_000_000;
+
+/** Which steps are drawn when there are more than there are panels: spread evenly, the first and the last among them. */
+function panelSteps(steps: number, panels: number): number[] {
+  if (steps <= panels) return Array.from({ length: steps }, (_, k) => k);
+  if (panels <= 1) return [steps - 1];
+  const chosen: number[] = [];
+  for (let k = 0; k < panels; k++) chosen.push(Math.round((k * (steps - 1)) / (panels - 1)));
+  return chosen;
+}
+
 function drawFigure(input: unknown, options: RenderOptions): RenderResult {
   const report = new Report();
   const spec = readSpec(input, report);
   if (spec === undefined) return { ok: false, errors: report.errors, warnings: report.warnings };
+  // Everything this call draws shares one count of its work, however many views and panels that is.
+  const panels = options.stepsAsPanels === true ? Math.min(mostPanels(spec), spec.motion?.steps.length ?? 1) : 1;
+  beginWork(new Work(panels));
+  try {
+    const first = drawRead(spec, input, options, report);
+    if (!first.ok || first.svg.length <= MOST_OUTPUT || spec.type !== "solid") return bounded(first);
+  } finally {
+    endWork();
+  }
+  // A 3D figure that came out too large is drawn once more as plainly as the engine draws anything.
+  return drawPlainly(input, options, panels);
+}
+
+function drawPlainly(input: unknown, options: RenderOptions, panels: number): RenderResult {
+  const report = new Report();
+  const spec = readSpec(input, report);
+  if (spec === undefined) return { ok: false, errors: report.errors, warnings: report.warnings };
+  const plain = new Work(panels);
+  plain.plain = true;
+  beginWork(plain);
+  try {
+    report.note("figure", "has so much in it that it is drawn plainly, without soft shading or shadows, to keep it small enough to show");
+    return bounded(drawRead(spec, input, options, report));
+  } finally {
+    endWork();
+  }
+}
+
+/** A figure too large to hand to anything is not handed over: it is refused, saying how large it would be. */
+function bounded(result: RenderResult): RenderResult {
+  if (!result.ok || result.svg.length <= MOST_OUTPUT) return result;
+  const size = (result.svg.length / 1_000_000).toFixed(1);
+  return { ok: false, errors: [`figure: would be ${size} MB of SVG; the most is ${MOST_OUTPUT / 1_000_000} MB: use fewer or simpler parts`], warnings: result.warnings };
+}
+
+function drawRead(spec: FigureSpec, input: unknown, options: RenderOptions, report: Report): RenderResult {
   const themeName = options.theme === "dark" ? "dark" : "light";
   const maxWidth = widthOf(options);
   let id: unknown = options.id;
@@ -269,13 +329,16 @@ function turnable(result: RenderResult, setting: Setting): RenderResult {
     const at = Number.isFinite(played) ? played : 0;
     const scene = stage === undefined ? spec : stage.sceneAt(at);
     const turn: Turn | undefined = turns && Number.isFinite(azimuth) && Number.isFinite(elevation) ? { azimuth, elevation, kept } : undefined;
-    if (plan === undefined) return renderSolid(scene, theme, id, maxWidth, new Report(), turn).svg;
-    const marks = new Marks(plan, theme, id);
-    beginMarks(marks);
+    // While it is held and dragged a frame is drawn coarsely and fast; let go, it is drawn in full.
+    const frameWork = new Work();
+    frameWork.held = holding === true;
+    beginWork(frameWork);
+    if (plan !== undefined) beginMarks(new Marks(plan, theme, id));
     try {
       return renderSolid(scene, theme, id, maxWidth, new Report(), turn).svg;
     } finally {
-      endMarks();
+      if (plan !== undefined) endMarks();
+      endWork();
     }
   };
   return result;
@@ -338,15 +401,74 @@ function drawPanels(setting: Setting, report: Report): Drawn {
   if (plan === undefined) throw new Error("a figure without steps has no panels");
   if (spec.type === "figure") return drawFigurePanels(spec, plan, setting, report);
   let noted = false;
-  const pictureAt = (step: number, width: number): PanelPicture => {
+  const drawn = new Map<string, PanelPicture>();
+  /** The figure as it is drawn at one width, before any step is applied: the same for every panel but a 3D one. */
+  const bases = new Map<number, Moving>();
+  const baseId = `${id}sx`;
+  const movingAt = (step: number, width: number): Moving => {
     // Notes about the drawing are the same for every panel: only the first draw's are kept.
-    const quiet = step === 0 && !noted ? report : new Report();
+    const quiet = !noted ? report : new Report();
     noted = true;
-    const moving = drawMoving({ ...setting, id: `${id}s${step}`, maxWidth: width }, step + 1, quiet, true);
+    // A 3D figure's solids are somewhere else after each step: it is drawn again for each.
+    if (spec.type === "solid") return drawMoving({ ...setting, id: `${id}s${step}`, maxWidth: width }, step + 1, quiet, true);
+    let base = bases.get(width);
+    if (base === undefined) bases.set(width, (base = drawMoving({ ...setting, id: baseId, maxWidth: width }, step + 1, quiet, true)));
+    // Laid out once and used for every panel, each under ids of its own.
+    return { ...base, svg: withIds(base.svg, baseId, `${id}s${step}`) };
+  };
+  const draw = (step: number, width: number): PanelPicture => {
+    const moving = movingAt(step, width);
     const svg = applyStates(moving.svg, stateAt(moving.timeline, step));
     return { svg, width: moving.width, height: moving.height, caption: moving.timeline.steps[step]?.c ?? "" };
   };
-  return renderStepPanels(theme, id, maxWidth, spec, plan.steps.length, pictureAt, { leastPanel: 250 }, report);
+  const most = mostPanels(spec);
+  let shown = panelSteps(plan.steps.length, most);
+  /** A panel's picture, drawn once for each width it is tried at however often the panels are laid out. */
+  const pictureAt = (panel: number, width: number): PanelPicture => {
+    const step = shown[panel] ?? 0;
+    const key = `${step}:${Math.round(width)}`;
+    let picture = drawn.get(key);
+    if (picture === undefined) drawn.set(key, (picture = draw(step, width)));
+    return picture;
+  };
+  // One panel says how large the rest will be: only as many are drawn as the figure has room for.
+  // Drawn at the width of a panel that has a row to itself, which is where a figure this large ends up: the
+  // drawing is then the one the layout asks for, and is not made twice.
+  const alone = Math.floor(Math.max(280, Math.round(maxWidth)) - 2 * SPACE.margin);
+  // The last step, which is drawn however few panels there turn out to be room for.
+  const one = pictureAt(shown.length - 1, alone).svg.length;
+  let room = Math.max(1, Math.floor(MOST_OUTPUT / Math.max(1, one)));
+  for (let attempt = 0; attempt < MOST_ATTEMPTS; attempt++) {
+    if (room < shown.length) shown = panelSteps(plan.steps.length, room);
+    const quiet = new Report();
+    const figure = renderStepPanels(theme, id, maxWidth, spec, shown.length, pictureAt, { leastPanel: 250 }, quiet);
+    const fits = figure.svg.length <= MOST_OUTPUT;
+    if (fits || shown.length === 1 || attempt === MOST_ATTEMPTS - 1) {
+      for (const message of quiet.mustFix) report.mustFix.push(message);
+      notePanelsLeftOut(plan.steps.length, shown.length, most, report);
+      return figure;
+    }
+    // Too large with this many: as many fewer as it is too large by, and one fewer for good measure.
+    room = Math.max(1, Math.floor((shown.length * MOST_OUTPUT) / figure.svg.length) - 1);
+  }
+  throw new Error("the panels are drawn within their attempts");
+}
+
+/** How often the panels are laid out again with fewer of them, to come under the most a figure may be. */
+const MOST_ATTEMPTS = 4;
+
+/** `svg` with every id the engine made under `from` made under `to` instead: where one is given, and where one is referred to. */
+function withIds(svg: string, from: string, to: string): string {
+  return svg.replace(new RegExp(`(id="|#)${from}(?=[-"])`, "g"), (_whole, lead: string) => lead + to);
+}
+
+/** Says when a figure's steps are not all drawn as panels, and why. */
+function notePanelsLeftOut(steps: number, panels: number, most: number, report: Report): void {
+  if (panels >= steps) return;
+  const which = `${panels} of its ${steps} steps are drawn as panels, spread evenly from the first to the last`;
+  // Fewer than a page holds: the figure itself is too large for more. That is for whoever wrote it to fix.
+  if (panels < Math.min(most, steps)) report.must("steps as panels", `${which}: every panel is the whole figure again, and this one is too large to draw more; use fewer or simpler parts`);
+  else report.note("steps as panels", `${which}: this kind of figure is drawn as ${most} panels at most; for every step on paper, use ${most} steps or fewer`);
 }
 
 /** The step at which each key of an illustration is first there: 0 for what is there from the start. */
@@ -370,15 +492,19 @@ function drawFigurePanels(spec: Figure, plan: Plan, setting: Setting, report: Re
   const { theme, id, maxWidth } = setting;
   const scene = spec.scenes[0]!;
   const first = firstShown(plan);
-  const scenes = plan.steps.map((step, k) => ({
-    note: step.caption,
-    parts: scene.parts.map((part, index) => (first(bodyKey(scene.parts, index)) === k ? part : { ...part, label: undefined, note: undefined })),
-    flows: scene.flows.map((flow, index) => (first(`f${index}`) === k ? flow : { ...flow, label: undefined, note: undefined })),
+  const shown = panelSteps(plan.steps.length, MOST_PANELS);
+  notePanelsLeftOut(plan.steps.length, shown.length, MOST_PANELS, report);
+  /** The panel a thing's label is written in: the first drawn at or after the step the thing first appears in. */
+  const labelled = (key: string): number => shown.findIndex((step) => step >= first(key));
+  const scenes = shown.map((step, panel) => ({
+    note: plan.steps[step]!.caption,
+    parts: scene.parts.map((part, index) => (labelled(bodyKey(scene.parts, index)) === panel ? part : { ...part, label: undefined, note: undefined })),
+    flows: scene.flows.map((flow, index) => (labelled(`f${index}`) === panel ? flow : { ...flow, label: undefined, note: undefined })),
   }));
   const marks = new Marks(plan, theme, id);
   marks.panelDone = (index, markup) => {
     // The timeline is worked out from this panel's own drawing: where its parts' middles are, how long its flows.
-    const states = stateAt(buildTimeline(plan, marks, theme), index);
+    const states = stateAt(buildTimeline(plan, marks, theme), shown[index] ?? index);
     marks.forget();
     return applyStates(markup, states);
   };

@@ -54,6 +54,8 @@ export class Report {
 
   /** A note that the picture should not be shown as it is. */
   must(where: string, message: string): void {
+    // What has to be fixed is never crowded out by advice: the last piece of advice gives way to it.
+    if (this.noteCount >= LIMITS.notes && this.advice.length > 0) this.advice.pop();
     if (this.noteCount < LIMITS.notes) this.mustFix.push(`${placed(where)}: ${message}`);
   }
 

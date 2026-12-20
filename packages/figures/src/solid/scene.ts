@@ -16,6 +16,7 @@ import { paintOrder } from "./order.ts";
 import { lightOf, litColour, mixHex } from "./shade.ts";
 import type { AngleMark, Dimension, Scene3, Solid } from "./types.ts";
 import { add, along, dot, mix3, norm, project, projectDirection, scale, sub, unit, vec, type Vec3, type View, X_AXIS, Y_AXIS, Z_AXIS } from "./vec.ts";
+import { work } from "./work.ts";
 
 export type ViewOptions = {
   /** Dashed far edges, whatever the scene says: an orthographic view always shows them. */
@@ -256,7 +257,6 @@ function head(tip: Pt, direction: Pt, length: number, colour: string): string {
 }
 
 /** How far apart the page is sampled when measuring what a leader would have to cross. */
-const COVER_STEP = 6;
 /** Text on a solid: dark on a pale one, pale on a dark one, whatever the theme. */
 const INK = { dark: "#161A23", pale: "#F4F6F9" };
 
@@ -716,7 +716,7 @@ export function drawView(scene: Scene3, view: View, theme: Theme, defs: Defs, op
   for (const solid of scene.solids) solidExtent(solid, view, extent);
 
   let svg = "";
-  if (options.shadow) svg += drawShadows(scene, view, theme, light, defs, extent);
+  if (options.shadow && work().detail.shadows) svg += drawShadows(scene, view, theme, light, defs, extent);
 
   const measured = new Set<number>();
   if (options.dimensions === "all") {
@@ -809,8 +809,11 @@ export function drawView(scene: Scene3, view: View, theme: Theme, defs: Defs, op
     const box = extent.toBox();
     const coverBetween = (from: Pt, toX: number): number => {
       let covered = 0;
-      const step = toX > from.x ? COVER_STEP : -COVER_STEP;
-      for (let x = from.x + step; (toX - x) * step > 0; x += step) if (solidUnder({ x, y: from.y })) covered += COVER_STEP;
+      // While the figure is dragged its labels keep their sides: nothing is asked about what lies in their way.
+      if (work().held) return covered;
+      const stride = work().detail.coverStep;
+      const step = toX > from.x ? stride : -stride;
+      for (let x = from.x + step; (toX - x) * step > 0; x += step) if (solidUnder({ x, y: from.y })) covered += stride;
       return covered;
     };
     for (const spot of spots) {

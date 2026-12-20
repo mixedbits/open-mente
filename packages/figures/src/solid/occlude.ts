@@ -6,6 +6,7 @@
 import { CELLS } from "./build.ts";
 import type { BallBody, PolyBody, RoundBody, Solid } from "./types.ts";
 import { add, along, dot, mix3, norm, scale, sub, unit, type Vec3 } from "./vec.ts";
+import { work } from "./work.ts";
 
 /** How far along the line a hit must be to count: a point on a surface is not hidden by that surface. */
 const SKIN = 1e-4;
@@ -136,6 +137,9 @@ function ballHides(body: BallBody, p: Vec3, toward: Vec3, skin: number): boolean
 /** Whether `solid` stands between `p` and the camera. What is seen through hides nothing. */
 export function hides(solid: Solid, p: Vec3, toward: Vec3, size: number): boolean {
   if (solid.look !== "solid" || solid.absent === true) return false;
+  if (missesBall(solid, p, toward)) return false;
+  // What is hidden by what is counted work: past its budget nothing more is found to be hidden.
+  if (!work().mayAsk(solid)) return false;
   const skin = SKIN * size;
   switch (solid.body.kind) {
     case "poly":
@@ -147,6 +151,19 @@ export function hides(solid: Solid, p: Vec3, toward: Vec3, size: number): boolea
     case "sheet":
       return false;
   }
+}
+
+/**
+ * Whether the line of sight through `p` passes clear of the ball round a solid's box: then the solid cannot hide
+ * the point, and its surfaces need not be looked at. Most solids of a scene are nowhere near most lines of sight.
+ */
+function missesBall(solid: Solid, p: Vec3, toward: Vec3): boolean {
+  const centre = { x: (solid.low.x + solid.high.x) / 2, y: (solid.low.y + solid.high.y) / 2, z: (solid.low.z + solid.high.z) / 2 };
+  const radius = norm(sub(solid.high, solid.low)) / 2;
+  const to = sub(centre, p);
+  const alongSight = dot(to, toward);
+  const apart = dot(to, to) - alongSight * alongSight;
+  return apart > radius * radius * 1.0001;
 }
 
 export function hiddenAt(solids: readonly Solid[], p: Vec3, toward: Vec3, size: number): boolean {

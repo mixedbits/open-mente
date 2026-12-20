@@ -218,6 +218,9 @@ export function columnHeight(requests: readonly CalloutRequest[], columnWidth: n
   return Math.max(0, total - LABEL_GAP);
 }
 
+/** The most labels of one column whose leaders are untangled by swapping neighbours. */
+const UNTANGLED_UP_TO = 48;
+
 /**
  * The labels of one column, placed. They start in the order of what they point at, top to bottom; then, a bounded
  * number of times, two neighbours whose leaders cross are swapped if that leaves fewer crossings.
@@ -226,6 +229,9 @@ export function layoutColumn(requests: readonly CalloutRequest[], column: Column
   let order = requests.map((request) => measure(request, column.width, style));
   order.sort((a, b) => a.request.anchor.y - b.request.anchor.y || a.request.anchor.x - b.request.anchor.x);
   let placed = placeColumn(order, column, style);
+  // Untangling tries every pair of neighbours against every pair of leaders: past this many labels a column is
+  // left in the order of what its labels point at, which is the order that crosses least to begin with.
+  if (order.length > UNTANGLED_UP_TO) return placed;
   let crossings = countCrossings(placed);
   for (let pass = 0; pass < 3 && crossings > 0; pass++) {
     for (let i = 0; i + 1 < order.length && crossings > 0; i++) {

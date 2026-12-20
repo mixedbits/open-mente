@@ -18,6 +18,7 @@ import { drawNet, netBox } from "./net.ts";
 import { type CalloutSpot, type DrawnView, drawView, flatDimensions, type ViewOptions } from "./scene.ts";
 import { type Scene3, type ViewName, VIEWS } from "./types.ts";
 import { type Camera, cameraAt, dot, type View } from "./vec.ts";
+import { work } from "./work.ts";
 
 export type SolidFigure = { svg: string; width: number; height: number };
 
@@ -101,7 +102,8 @@ function quietly<T>(draw: () => T): T {
   const marks = marking();
   beginMarks(undefined);
   try {
-    return draw();
+    // Only its size is used: it is drawn as coarsely as anything is.
+    return work().measure(draw);
   } finally {
     beginMarks(marks);
   }
@@ -530,6 +532,8 @@ export function renderSolid(scene: Scene3, theme: Theme, id: string, maxWidth: n
   let body = head.svg;
   let y = PAD + head.height;
 
+  // How many times the layout draws the scene: three views are four drawings, a picture with its net one and a bit.
+  work().scene(scene, turn === undefined && scene.threeViews ? 4 : 1);
   let drawn: Body;
   if (turn !== undefined) drawn = pictureWithLabels(cameraAt(turn.azimuth, turn.elevation), PAD, y, inner, true, context);
   else if (scene.threeViews) drawn = threeViews(PAD, y, inner, context);
@@ -537,6 +541,10 @@ export function renderSolid(scene: Scene3, theme: Theme, id: string, maxWidth: n
   else drawn = pictureWithLabels(pictureCamera(scene), PAD, y, inner, false, context);
   body += drawn.svg;
   y += drawn.height;
+  if (work().spent && !work().told) {
+    work().told = true;
+    report.note("figure", "has too much in it for the engine to work out everything that is hidden behind something else: some labels and lines may stand over what should cover them; use fewer solids, or simpler ones");
+  }
 
   const foot = caption(theme, scene.caption, PAD, y + CAPTION_GAP, inner);
   body += foot.svg;

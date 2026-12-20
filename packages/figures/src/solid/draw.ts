@@ -12,6 +12,7 @@ import { CELLS, cellSign } from "./build.ts";
 import { ballGradient, brightness, HIGHLIGHT, lineGradient, litColour, roundBrightness } from "./shade.ts";
 import type { BallBody, BallLayer, Look, PolyBody, RoundBody, SheetBody } from "./types.ts";
 import { along, anyPerpendicular, cross, dot, norm, project, projectDirection, scale, sub, unit, type Vec3, type View } from "./vec.ts";
+import { work } from "./work.ts";
 
 export type Pen = {
   view: View;
@@ -271,7 +272,6 @@ function sideNormal(band: Band, axis: Vec3, angle: number): Vec3 {
   return unit(along(outward, axis, Math.max(-50, Math.min(50, band.taper))));
 }
 
-const SIDE_STOPS = 13;
 
 /** The gradient across a band's side: each stop lit as the strip of surface that is seen there. */
 function sidePaint(band: Band, body: RoundBody, tones: Tones, pen: Pen): string {
@@ -280,8 +280,10 @@ function sidePaint(band: Band, body: RoundBody, tones: Tones, pen: Pen): string 
   const from = project(pen.view, along(middle, widest.e2, -widest.r));
   const to = project(pen.view, along(middle, widest.e2, widest.r));
   const colours: string[] = [];
-  for (let i = 0; i < SIDE_STOPS; i++) {
-    const across = -1 + (2 * i) / (SIDE_STOPS - 1);
+  // As many stops as the scene's detail allows: fewer where there is a great deal to draw.
+  const stops = work().detail.sideStops;
+  for (let i = 0; i < stops; i++) {
+    const across = -1 + (2 * i) / (stops - 1);
     const angle = Math.asin(across);
     colours.push(litColour(tones, roundBrightness(sideNormal(band, body.axis, angle), pen.light, pen.view.camera.toward)));
   }
@@ -311,7 +313,6 @@ function isPointed(band: Band): boolean {
   return wide > 0 && Math.min(band.lower.r, band.upper.r) / wide < 0.55;
 }
 
-const FAN_SLICES = 48;
 
 /**
  * The visible side of a strongly tapered band as a fan of thin slices, each in the tone of its own strip of
@@ -321,9 +322,10 @@ function fanFill(band: Band, body: RoundBody, tones: Tones, lowerReach: number, 
   const { view } = pen;
   const reach = band.reach >= Math.PI ? Math.PI : Math.max(lowerReach, upperReach);
   let fills = "";
-  for (let i = 0; i < FAN_SLICES; i++) {
-    const from = -reach + (2 * reach * i) / FAN_SLICES;
-    const to = -reach + (2 * reach * (i + 1)) / FAN_SLICES;
+  const slices = work().detail.fanSlices;
+  for (let i = 0; i < slices; i++) {
+    const from = -reach + (2 * reach * i) / slices;
+    const to = -reach + (2 * reach * (i + 1)) / slices;
     const corners = [hoopPoint(view, band.lower, from), hoopPoint(view, band.lower, to), hoopPoint(view, band.upper, to), hoopPoint(view, band.upper, from)];
     const level = roundBrightness(sideNormal(band, body.axis, (from + to) / 2), pen.light, view.camera.toward);
     const colour = litColour(tones, level);
@@ -466,7 +468,6 @@ function quarterArc(from: Vec3, to: Vec3, steps: number, before: number = 0, aft
 /** How far a quarter of a flat face reaches under the quarter beside it, so no hairline shows where they join. */
 const TUCK = 0.02;
 
-const ARC_STEPS = 18;
 
 /** The edge that follows a point of a patch's outline: one of the cell's three planes (0, 1, 2), or the ball's outline. */
 const LIMB = -1;
@@ -490,10 +491,11 @@ function crossing(a: Vec3, b: Vec3, toward: Vec3): Vec3 {
  */
 function facingPatch(signed: readonly Vec3[], toward: Vec3): PatchPoint[] {
   const samples: { direction: Vec3; edge: number; facing: boolean }[] = [];
+  const steps = work().detail.arcSteps;
   for (let axis = 0; axis < 3; axis++) {
     // The arc opposite `axis` lies in the plane of the other two.
-    const arc = quarterArc(signed[(axis + 1) % 3]!, signed[(axis + 2) % 3]!, ARC_STEPS);
-    for (let i = 0; i < ARC_STEPS; i++) samples.push({ direction: arc[i]!, edge: axis, facing: dot(arc[i]!, toward) >= 0 });
+    const arc = quarterArc(signed[(axis + 1) % 3]!, signed[(axis + 2) % 3]!, steps);
+    for (let i = 0; i < steps; i++) samples.push({ direction: arc[i]!, edge: axis, facing: dot(arc[i]!, toward) >= 0 });
   }
   const start = samples.findIndex((sample) => sample.facing);
   if (start < 0) return [];
@@ -603,7 +605,7 @@ export function drawCellBall(body: BallBody, tonesOf: (layer: number) => Tones, 
       const wAxis = (axis + 2) % 3;
       const u = signed[uAxis]!;
       const w = signed[wAxis]!;
-      const arc = quarterArc(u, w, ARC_STEPS);
+      const arc = quarterArc(u, w, work().detail.arcSteps);
       // A straight side of this quarter is an edge only where the flat face ends there: where the cell on its
       // other side has no face in this plane to carry it on (a half cut is one flat disc, not four quarters).
       const carriesOn = (across: number): boolean => {
@@ -613,7 +615,7 @@ export function drawCellBall(body: BallBody, tonesOf: (layer: number) => Tones, 
       const sides: Vec3[] = [];
       if (!carriesOn(wAxis)) sides.push(u);
       if (!carriesOn(uAxis)) sides.push(w);
-      const filled = quarterArc(u, w, ARC_STEPS, carriesOn(wAxis) ? TUCK : 0, carriesOn(uAxis) ? TUCK : 0);
+      const filled = quarterArc(u, w, work().detail.arcSteps, carriesOn(wAxis) ? TUCK : 0, carriesOn(uAxis) ? TUCK : 0);
       const corner = project(view, body.centre);
       for (let layer = outer; layer < layers.length; layer++) {
         const r = layers[layer]!.r;
