@@ -242,7 +242,7 @@ describe("the schema", () => {
     sameKeys(["sequenceFigure"], OBJECTS.sequence.keys);
     sameKeys(["participant"], OBJECTS.participant.keys);
     sameKeys(["noteMessage", "callMessage"], OBJECTS.message.keys);
-    for (const chart of ["seriesChart", "slicesChart", "histogramChart", "plotChart"]) sameKeys([chart], OBJECTS.chart.keys);
+    for (const chart of ["barChart", "seriesChart", "slicesChart", "histogramChart", "plotChart"]) sameKeys([chart], OBJECTS.chart.keys);
     sameKeys(["series"], OBJECTS.series.keys);
     sameKeys(["slice"], OBJECTS.slice.keys);
     sameKeys(["fn"], OBJECTS.fn.keys);

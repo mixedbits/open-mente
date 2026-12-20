@@ -152,6 +152,18 @@ describe("a spec given as a value, not as text", () => {
     const circular: Bag = { type: "flow", nodes: [] };
     (circular["nodes"] as unknown[]).push(circular);
     expect(() => checkSpec(circular)).not.toThrow();
+    // Very long text and an object of very many keys cost no more than long ones.
+    const long = { type: "flow", title: "t ".repeat(10_000_000), nodes: [{ id: "a", label: "x".repeat(5_000_000) }] };
+    const keys = Object.fromEntries(Array.from({ length: 300_000 }, (_, k) => [`k${k}`, 1]));
+    const wide = { type: "flow", nodes: [{ id: "a" }], steps: [{ move: keys }], ...keys };
+    const huge = performance.now();
+    expect(checkSpec(long).join(" ")).toContain("title: must have at most 120 characters");
+    expect(checkSpec(wide).length).toBeGreaterThan(0);
+    expect(performance.now() - huge).toBeLessThan(200);
+    // A line may have as many places along x as it has points; a bar chart has fewer.
+    const x = Array.from({ length: 100 }, (_, k) => k);
+    expect(checkSpec({ type: "line", x, series: [{ label: "s", values: x }] })).toEqual([]);
+    expect(checkSpec({ type: "bar", x, series: [{ label: "s", values: x }] }).join(" ")).toContain("x: must have at most 40 entries");
   });
 });
 
@@ -210,6 +222,14 @@ describe("the version, against ways round its check", () => {
 });
 
 describe("text round a spec", () => {
+  it("costs no more to trim for a long run of spaces in the middle of it", () => {
+    const text = `["${"a".repeat(100)}"${" ".repeat(199_000)}:1]`;
+    const started = performance.now();
+    expect(renderFigure(text).ok).toBe(false);
+    expect(renderFigure(`{"type":"flow",${" ".repeat(199_000)}"nodes":[{"id":"a"}]}`).ok).toBe(true);
+    expect(performance.now() - started).toBeLessThan(150);
+  });
+
   it("is trimmed of a byte-order mark, no-break spaces and line separators before the spec is read", () => {
     const text = JSON.stringify(FLOW);
     const plain = draw(text, { id: "t" });

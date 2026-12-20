@@ -844,6 +844,24 @@ function valueFits(value: unknown, out: Report): boolean {
   return true;
 }
 
+/** Whether a character is white space, or the zero-width space that `trim` does not know. */
+function isBlank(character: string): boolean {
+  return character === "\u200b" || character.trim() === "";
+}
+
+/**
+ * `text` without the white space at its two ends. Walked from each end, one character at a time: a pattern that
+ * looks for white space "up to the end" is tried again at every space of a long run in the middle.
+ */
+function trimmed(text: string): string {
+  let from = 0;
+  let to = text.length;
+  while (from < to && isBlank(text[from]!)) from += 1;
+  while (to > from && isBlank(text[to - 1]!)) to -= 1;
+  if (from === 0 && to === text.length) return text;
+  return text.slice(from, to);
+}
+
 /** Reads a spec given as JSON text or as the value parsed from it, saying what it found into `out`. */
 export function readSpec(given: unknown, out: Report): FigureSpec | undefined {
   let input = given;
@@ -855,7 +873,7 @@ export function readSpec(given: unknown, out: Report): FigureSpec | undefined {
     }
     // What stands round the JSON and cannot be seen (a byte-order mark, a no-break space, a line separator) is no
     // part of it; `trim` knows all of those but the zero-width space.
-    input = input.replace(/^[\s\u200b]+|[\s\u200b]+$/g, "");
+    input = trimmed(input);
     if (namesLaterVersion(input as string, out)) return undefined;
     const read = readJson(input as string);
     if (!read.ok) {

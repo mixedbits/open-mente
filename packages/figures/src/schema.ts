@@ -425,7 +425,9 @@ function buildSchema(): Schema {
     { ...everyFigure(["sequence"]), participants: list(ref("participant"), 1, LIMITS.participants), messages: list(ref("message"), 0, LIMITS.messages) },
     ["type", "participants"],
   );
-  defs["seriesChart"] = chartSchema(["bar", "line", "area", "scatter"], "series");
+  // A bar chart has a bar for every name along x, so fewer of them than a line has points.
+  defs["barChart"] = chartSchema(["bar"], "series");
+  defs["seriesChart"] = chartSchema(["line", "area", "scatter"], "series");
   defs["slicesChart"] = chartSchema(["pie", "donut"], "slices");
   defs["histogramChart"] = chartSchema(["histogram"], "values");
   defs["plotChart"] = chartSchema(["plot"], "functions");
@@ -450,7 +452,7 @@ function buildSchema(): Schema {
     ["type"],
   );
 
-  const figures = ["architectureFigure", "stateFigure", "flowFigure", "sequenceFigure", "seriesChart", "slicesChart", "histogramChart", "plotChart", "illustration", "solidFigure"];
+  const figures = ["architectureFigure", "stateFigure", "flowFigure", "sequenceFigure", "barChart", "seriesChart", "slicesChart", "histogramChart", "plotChart", "illustration", "solidFigure"];
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: SCHEMA_ID,
@@ -470,7 +472,8 @@ export function definitionName(type: string): string {
   if (type === "pie" || type === "donut") return "slicesChart";
   if (type === "histogram") return "histogramChart";
   if (type === "plot") return "plotChart";
-  if (type === "bar" || type === "line" || type === "area" || type === "scatter") return "seriesChart";
+  if (type === "bar") return "barChart";
+  if (type === "line" || type === "area" || type === "scatter") return "seriesChart";
   return `${type}Figure`;
 }
 

@@ -12,6 +12,14 @@ where everything goes and how it looks, and gives back an SVG and notes on what 
 No runtime dependencies. Nothing in a spec is run or becomes markup: it is parsed as JSON, validated against closed
 lists and hard limits, and all text is escaped.
 
+Every input is bounded. A spec is at most 200,000 characters, as text or as a value. One render has one budget of
+work and of output: a figure's steps are drawn as eight panels at most (six of a 3D figure), a crowded 3D scene is
+shaded more coarsely, and no figure is more than 3 MB of SVG. `node scripts/worst.ts` times the costliest specs the
+limits allow.
+
+**Messages are text.** Errors, warnings and notes quote the spec (a key, an id, a label, cut to 40 characters).
+Show them as text, never as HTML, and do not hand them to anything that interprets them.
+
 ## Use
 
 ```ts
@@ -37,7 +45,11 @@ needsRevision(result); // whether to ask the writer again, once
 - `normalise(spec)` gives the spec in the format's own strict form; `checkSpec(value)` checks one against the
   schema; `FIGURE_SCHEMA` is the schema.
 - `mount(element, figure)` from `runtime/mount.ts` shows a figure in a page, plays its steps and lets a 3D one be
-  turned.
+  turned. `figure` is a result of `renderFigure`, or a spec (text is always read as a spec). SVG as text is never
+  mounted: the player takes only what the engine wrote, checks it against the list of elements and attributes
+  the engine writes, and refuses anything else whole.
+- Options: `maxWidth`, `theme` (`light`, `dark`), `step`, `stepsAsPanels`, `id`, and `print` for paper: a figure
+  drawn with nothing a PDF converter commonly drops (no filter, no `paint-order`).
 
 ## The format, and what may change
 

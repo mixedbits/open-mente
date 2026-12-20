@@ -14,6 +14,28 @@ export const KEYWORDS: readonly string[] = [
   "minimum", "maximum", "exclusiveMinimum", "minLength", "maxLength", "pattern",
 ];
 
+/** The most keys of one object that are looked at, and the longest text a pattern is tried on. */
+const MOST_KEYS = 200;
+const MOST_TEXT = 10_000;
+
+/** The keys of an object, as far as one past the most it may have: an object of a million keys costs no more. */
+function keysOf(value: Record<string, unknown>, most: number): string[] {
+  // An object is looked at once for each form it might take: its keys are listed once.
+  const known = listed.get(value);
+  if (known !== undefined && known.most >= most) return known.keys;
+  const keys: string[] = [];
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    keys.push(key);
+    if (keys.length > most) break;
+  }
+  listed.set(value, { keys, most });
+  return keys;
+}
+
+/** The keys listed so far in the check under way: forgotten when it is done, since a value may change after. */
+let listed = new WeakMap<object, { keys: string[]; most: number }>();
+
 /** How deep a value is looked into: deeper than the schema describes anything. */
 const MOST_DEPTH = 40;
 
@@ -141,6 +163,9 @@ class Checker {
 
   private checkText(value: string, schema: Schema, at: string): void {
     const { minLength, maxLength, pattern } = schema;
+    // Counted in characters only when it could matter: a text several times too long is too long however counted.
+    if (typeof maxLength === "number" && value.length > 2 * maxLength) return this.say(at, `must have at most ${maxLength} characters`);
+    if (typeof maxLength !== "number" && value.length > MOST_TEXT) return this.say(at, "is too long");
     const length = [...value].length;
     if (typeof minLength === "number" && length < minLength) this.say(at, `must have at least ${minLength} character(s)`);
     if (typeof maxLength === "number" && length > maxLength) this.say(at, `must have at most ${maxLength} characters`);
@@ -168,8 +193,8 @@ class Checker {
     const additional = schema["additionalProperties"];
     const required = Array.isArray(schema["required"]) ? (schema["required"] as string[]) : [];
     for (const key of required) if (!Object.hasOwn(value, key)) this.say(at, `needs "${key}"`);
-    const keys = Object.keys(value);
     const most = schema["maxProperties"];
+    const keys = keysOf(value, typeof most === "number" ? most : MOST_KEYS);
     if (typeof most === "number" && keys.length > most) this.say(at, `must have at most ${most} keys`);
     const depth = this.depth + 1;
     for (const key of keys) {
@@ -193,7 +218,9 @@ function describeType(type: unknown): string {
 
 /** What is wrong with `value` as an instance of `schema`: nothing when it is valid. */
 export function checkAgainst(schema: Schema, value: unknown): string[] {
+  listed = new WeakMap();
   const checker = new Checker(schema);
   checker.check(value, schema, "");
+  listed = new WeakMap();
   return checker.problems;
 }

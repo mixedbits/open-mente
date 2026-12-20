@@ -17,6 +17,9 @@
       "$ref": "#/$defs/sequenceFigure"
     },
     {
+      "$ref": "#/$defs/barChart"
+    },
+    {
       "$ref": "#/$defs/seriesChart"
     },
     {
@@ -3033,6 +3036,115 @@
         "participants"
       ]
     },
+    "barChart": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "type": {
+          "const": "bar"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "xLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "yLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 6
+        },
+        "x": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "maxItems": 40
+        },
+        "series": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/series"
+          },
+          "maxItems": 6
+        },
+        "stacked": {
+          "type": "boolean"
+        },
+        "trend": {
+          "type": "boolean"
+        },
+        "slices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/slice"
+          },
+          "maxItems": 12
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 5000
+        },
+        "bins": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 40
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fn"
+          },
+          "maxItems": 4
+        },
+        "domain": {
+          "$ref": "#/$defs/span"
+        },
+        "range": {
+          "$ref": "#/$defs/span"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "maxItems": 20
+        },
+        "animate": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "series"
+      ]
+    },
     "seriesChart": {
       "type": "object",
       "properties": {
@@ -3041,7 +3153,6 @@
         },
         "type": {
           "enum": [
-            "bar",
             "line",
             "area",
             "scatter"
@@ -3083,7 +3194,7 @@
               "number"
             ]
           },
-          "maxItems": 40
+          "maxItems": 400
         },
         "series": {
           "type": "array",

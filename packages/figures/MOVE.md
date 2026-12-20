@@ -94,7 +94,7 @@ Entry points of core, as the code is laid out today:
 | Entry | File | What it gives | Needs a page |
 |---|---|---|---|
 | `.` | `src/index.ts` | `renderFigure`, `needsRevision`, `parseSpec`, `normalise`, `checkSpec`, `FIGURE_SCHEMA`, `FIGURES_HELP`, `FIGURES_BRIEF`, `LIMITS`, `FORMAT_VERSION`, the themes | no |
-| `./player` | `runtime/player.ts` | `mount` for a result or its SVG: plays steps, turns a 3D figure | yes |
+| `./player` | `runtime/player.ts` | `mount` for a result of the engine (never SVG as text): plays steps, turns a 3D figure | yes |
 | `./mount` | `runtime/mount.ts` | the player with the engine at hand: `mount` also takes a spec | yes |
 | `./schema.json` | `schema/figure.v1.schema.json` | the schema as a file | no |
 
