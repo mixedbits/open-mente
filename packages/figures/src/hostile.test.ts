@@ -67,6 +67,42 @@ describe("text that is not well formed", () => {
     expect(result.svg).toMatch(/>safe ?text<\/text>/);
   });
 
+  it("keeps the two joiners that letters need: a joined emoji and a Persian word are whole", () => {
+    const coder = "\u{1f469}\u200d\u{1f4bb}";
+    const persian = "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645";
+    expect(cleanText(coder, 80)).toBe(coder);
+    expect(cleanText(persian, 80)).toBe(persian);
+    expect(cleanText(`Coder ${coder} at work`, 80)).toBe(`Coder ${coder} at work`);
+    const spec = { type: "flow", nodes: [{ id: "a", label: coder, note: persian }] };
+    const result = draw(spec);
+    expect(result.svg).toContain(`>${coder}</text>`);
+    expect(result.svg).toContain(`>${persian}</text>`);
+    expect(result.warnings).toEqual([]);
+    // The strict form has them as they were written, and is valid.
+    const normalised = normalise(spec);
+    expect(normalised.ok && normalised.spec["nodes"]).toEqual([{ id: "a", label: coder, note: persian }]);
+    expect(normalised.ok && checkSpec(normalised.spec)).toEqual([]);
+  });
+
+  it("trims a joiner that joins nothing: at the start or the end of a text, beside a space, or left by a cut", () => {
+    for (const joiner of ["\u200d", "\u200c"]) {
+      expect(cleanText(`${joiner}Label`, 80)).toBe("Label");
+      expect(cleanText(`Label${joiner}`, 80)).toBe("Label");
+      expect(cleanText(`${joiner}${joiner}Label${joiner}${joiner}`, 80)).toBe("Label");
+      expect(cleanText(`  ${joiner} Label ${joiner}  `, 80)).toBe("Label");
+      expect(cleanText(joiner.repeat(9), 80)).toBe("");
+      // Still there between two letters; every other unseen character beside it is gone.
+      expect(cleanText(`a${joiner}b`, 80)).toBe(`a${joiner}b`);
+      expect(cleanText(`a\u200b${joiner}\u202eb`, 80)).toBe(`a ${joiner} b`.replace(` ${joiner} `, " "));
+      // Cut just after a joiner, the text does not end in one.
+      const cut = cleanText(`${"x".repeat(78)}${joiner}yyyy`, 80);
+      expect(cut.endsWith("…")).toBe(true);
+      expect(cut).not.toContain(joiner);
+    }
+    const result = draw({ type: "flow", nodes: [{ id: "a", label: "\u200dEdge\u200c" }] });
+    expect(result.svg).toContain(">Edge</text>");
+  });
+
   it("is cut before it is cleaned, so a very long text costs no more than a long one", () => {
     const long = "‮ a ".repeat(60_000);
     const started = performance.now();

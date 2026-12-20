@@ -96,10 +96,28 @@ export function cleanText(raw: string, limit: number): string {
   // Cut first: nothing past this could be kept, and what is cleaned is then never much longer than what is shown.
   const near = raw.length > limit * CUT_AHEAD ? raw.slice(0, limit * CUT_AHEAD) : raw;
   const visible = near.replace(UNSEEN, " ");
-  const collapsed = visible.replace(/\s+/g, " ").trim();
+  const collapsed = withoutLooseJoiners(visible.replace(/\s+/g, " ").trim());
   const chars = [...collapsed];
   if (chars.length <= limit) return collapsed;
-  return chars.slice(0, limit - 1).join("").trimEnd() + "…";
+  // Cut between two characters a joiner held together, the text does not end in the joiner.
+  const kept = chars.slice(0, limit - 1).join("").replace(JOINERS_AT_END, "").trimEnd();
+  return kept + "…";
+}
+
+/**
+ * The two characters that are not seen and that letters need: the joiner that makes one emoji of several and the
+ * non-joiner that Persian and other scripts spell with. They are kept where they stand between two characters,
+ * and nowhere else: at an end of a text or beside a space one joins nothing.
+ */
+const JOINERS = "\u200c\u200d";
+const LOOSE_JOINERS = new RegExp(`(^| )[${JOINERS}]+|[${JOINERS}]+(?= |$)`, "g");
+const JOINERS_AT_END = new RegExp(`[${JOINERS}]+$`);
+const ANY_JOINER = new RegExp(`[${JOINERS}]`);
+
+function withoutLooseJoiners(text: string): string {
+  if (!ANY_JOINER.test(text)) return text;
+  // Taking one out may bring two spaces together, or leave one at an end.
+  return text.replace(LOOSE_JOINERS, "$1").replace(/ +/g, " ").trim();
 }
 
 /** How many times its limit a text is cut to before it is cleaned: room for what cleaning takes out. */
@@ -109,9 +127,10 @@ const CUT_AHEAD = 8;
  * Every character that is not seen as itself, by its Unicode class and not by a list: control and format
  * characters (the ones that reorder or hide text among them), tags, fillers that take up no room or look like
  * a space, line and paragraph separators, characters not assigned or for private use, and half a surrogate pair.
- * U+2800, a braille pattern of no dots, is the one blank no class names.
+ * U+2800, a braille pattern of no dots, is the one blank no class names. The two joiners letters need are left
+ * for `withoutLooseJoiners`.
  */
-const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+const UNSEEN = /(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 
 /** Half a surrogate pair, which is no character at all and makes text that cannot be encoded. */
 const HALF_PAIR = /\p{Cs}/gu;

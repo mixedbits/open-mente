@@ -131,7 +131,9 @@ write them, and a later build of version 1 may give one of them a meaning of its
     | a plot's `domain` | `[-10, 10]` |
 
 12. **Text is text.** Nothing in a spec is markup, a style, a script or a link. All text is escaped where it is
-    drawn. Ids never reach the picture.
+    drawn. Ids never reach the picture. Characters that are not seen (control, format and tag characters, fillers)
+    are taken out of text, but for the two joiners that letters need, U+200D and U+200C, which are kept where they
+    stand between two characters.
 
 ## Keys and names that need a word
 
