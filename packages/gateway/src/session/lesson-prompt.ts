@@ -92,7 +92,7 @@ function linesAfter(lines: readonly (string | null)[]): string {
 
 /** The slots of the lesson writer's instructions (PX5): what the app puts in each, for each lesson. */
 export const LESSON_SLOTS: Readonly<Record<string, string>> = {
-  "picture fields": "The fields for pictures a section can have: works of art, figures of the course document.",
+  "picture fields": "The fields for pictures a section can have: works of art, figures of the course document, a figure the app draws.",
   "worked example form": "The form of a worked example: with an answer to compute (math), a program to run (programming), or neither.",
   "check question forms": "The forms of the check questions: problems to work out first, where the concept is worked with numbers.",
   "worked example rule": "How the subject's worked examples are proved: computed for math, run for programming.",
@@ -185,7 +185,7 @@ export function lessonSlots(goal: Goal, concept: ConceptView, opts: Pick<LessonO
   const fit = subjectFit(goal, concept);
   const hasFigures = !!opts.figures?.length;
   return {
-    "picture fields": `${fit.artworks ? ', "artworks": []' : ""}${hasFigures ? ', "figures": []' : ""}`,
+    "picture fields": `${fit.artworks ? ', "artworks": []' : ""}${hasFigures ? ', "figures": []' : ""}${fit.figureSubjects.length ? ', "figure": null' : ""}`,
     "worked example form": workedExampleShape(concept),
     "check question forms": checkShapes(fit),
     "worked example rule": linesAfter([workedExampleRule(concept, fit)]),

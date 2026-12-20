@@ -50,6 +50,13 @@ const figureCodes = (value: unknown): LessonFigure[] =>
 /** A section's text: its explanation, with room for the one figure it may hold (FE4), whose spec can be long. Edits and changes keep the same limit. */
 export const SECTION_BODY_CHARS = 6000 + FIGURE_CHARS;
 
+/** A figure the writer drew for a section (FE4): its spec as one JSON object, written again by code; anything else, or one over the limit, is none. */
+const drawnSpec = (value: unknown): string | undefined => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const spec = JSON.stringify(value);
+  return spec.length <= FIGURE_CHARS ? spec : undefined;
+};
+
 export const LessonSchema = z.object({
   title: text(160, 2),
   // What the learner will be able to do, the structure the lesson follows and a harder task for afterwards (LD1, D117).
@@ -63,7 +70,7 @@ export const LessonSchema = z.object({
   // Let go rather than failing the lesson: it stands without it. (Lessons written before have none of the three.)
   explore: validItems(5, text(400, 3)).catch([]).optional(),
   // A section may carry the one rule it teaches (shown in a box of its own) and a margin note (a hint or a side fact).
-  sections: atMost(6, z.object({ heading: text(120, 2), body: text(SECTION_BODY_CHARS, 10), rule: optionalText(400).catch(null).optional(), note: optionalText(400).catch(null).optional(), artworks: z.unknown().transform(namedWorksIn).optional(), figures: z.unknown().transform(figureCodes).optional() })).refine((a) => a.length >= 1, "at least one section"),
+  sections: atMost(6, z.object({ heading: text(120, 2), body: text(SECTION_BODY_CHARS, 10), rule: optionalText(400).catch(null).optional(), note: optionalText(400).catch(null).optional(), artworks: z.unknown().transform(namedWorksIn).optional(), figures: z.unknown().transform(figureCodes).optional(), figure: z.unknown().transform(drawnSpec).optional() })).refine((a) => a.length >= 1, "at least one section"),
   // Code and checks can't be shortened: an example that doesn't fit is left out, not the lesson.
   workedExamples: validItems(4, WorkedExampleSchema).default([]),
   keyIdeas: atMost(6, text(400, 3)).refine((a) => a.length >= 1, "at least one key idea"),

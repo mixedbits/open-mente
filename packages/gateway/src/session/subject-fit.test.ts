@@ -134,7 +134,7 @@ describe("the lesson writer is told only the rules its concept can use (LQ5)", (
 
 describe("lessons draw figures where a figure teaches (FE4)", () => {
   const groups = (g: Goal, c: ConceptView) => subjectFit(g, c).figureSubjects;
-  const DRAWN = 'a fenced block whose language is "figure"';
+  const DRAWN = 'that section\'s "figure" is one JSON object';
 
   it("is on for the sciences and system design, by subject group", () => {
     expect(groups(goal("Learn biochemistry"), concept("science", "Enzyme kinetics"))).toContain("biochemistry");
@@ -159,6 +159,7 @@ describe("lessons draw figures where a figure teaches (FE4)", () => {
   it("puts the figure rule and the figures help in the instructions only when on", () => {
     const biochem = lessonSystem(goal("Learn biochemistry"), concept("science", "Glycolysis"));
     expect(biochem).toContain(DRAWN);
+    expect(biochem).toContain('"figure": null');
     expect(biochem).toContain(FIGURES_BRIEF);
     expect(biochem).toContain(FIGURES_HELP);
     expect(biochem).toContain("the figures you draw (below) are the pictures you make");
@@ -169,6 +170,7 @@ describe("lessons draw figures where a figure teaches (FE4)", () => {
     ] as const) {
       const system = lessonSystem(g, c);
       expect(system).not.toContain(DRAWN);
+      expect(system).not.toContain('"figure"');
       expect(system).not.toContain(FIGURES_BRIEF.slice(0, 60));
       expect(system).toContain("- You can't show, download or link to images yourself.");
     }
