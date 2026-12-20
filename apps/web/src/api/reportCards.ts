@@ -44,6 +44,9 @@ export interface StoredReportCard {
 }
 
 /** The goal's report cards: one for each pass of a milestone. No model is called. */
+/** Build the current card again under today's grading, from the work recorded by its pass. No model is called. */
+export const recalibrateReportCard = (slug: string, stored: StoredReportCard) =>
+  send<{ card: StoredReportCard }>("POST", `/api/goals/${encodeURIComponent(slug)}/report-cards/${encodeURIComponent(stored.milestoneId)}/recalibrate`, { passedAt: stored.card.passedAt }).then((r) => r.card);
 export const listReportCards = (slug: string) => call<{ cards: StoredReportCard[] }>(`/api/goals/${encodeURIComponent(slug)}/report-cards`).then((r) => r.cards);
 
 /** A part of a report card as it goes on paper (GI6b): its text as the card words it on screen. */

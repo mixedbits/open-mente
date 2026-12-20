@@ -39,6 +39,14 @@ const noop = () => {};
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 describe("the report card on screen (GI6f)", () => {
+  it("can be recalibrated on its front when it is the current card, for free; an earlier card can't", () => {
+    const html = renderToStaticMarkup(<ReportCardDialog slug="g" stored={stored([concept({})])} onClose={noop} />);
+    expect(html).toContain(">Recalibrate</button>");
+    expect(html).toContain("Free: no model is called.");
+    const earlier = renderToStaticMarkup(<ReportCardDialog slug="g" stored={{ ...stored([concept({})]), current: false }} onClose={noop} />);
+    expect(earlier).not.toContain("Recalibrate");
+  });
+
   it("leads with the rating, warns of what slipped with a way to review it, and rates each concept with its direction and next step", () => {
     const html = renderToStaticMarkup(
       <ReportCardDialog slug="g" stored={stored([concept({ id: "a", title: "Continuity", level: "mastered", score: 0.69 }), concept({ id: "b", title: "Extrema", score: 0.96 })])} onClose={noop} review={{ can: (id) => id === "a", open: noop }} />,

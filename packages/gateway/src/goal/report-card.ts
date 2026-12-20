@@ -233,6 +233,21 @@ export function reportCards(store: Store, goal: Goal): StoredReportCard[] {
 }
 
 /**
+ * Build a milestone's current card again (recalibrate): from the work recorded by its pass, as when it was passed, but
+ * under the grading as it is now, so a card kept under older rules reads as they now are. Only the current pass's card:
+ * an earlier one is about a milestone a roadmap change has changed since. Null when the milestone isn't passed by
+ * `passedAt` (any more).
+ */
+export function recalibrateReportCard(store: Store, goal: Goal, milestoneId: string, passedAt: string): StoredReportCard | null {
+  const milestone = store.milestones(goal.id).find((m) => m.id === milestoneId);
+  if (!milestone?.passedAt || milestone.passedAt !== passedAt) return null;
+  const card = buildReportCard(store, goal, milestone, passedAt);
+  const kept = store.db.run("UPDATE milestone_reports SET card = ? WHERE milestone_id = ? AND passed_at = ?", JSON.stringify(card), milestoneId, passedAt);
+  if (kept.changes === 0) store.db.run("INSERT INTO milestone_reports (milestone_id, passed_at, card, created_at) VALUES (?, ?, ?, ?)", milestoneId, passedAt, JSON.stringify(card), new Date().toISOString());
+  return { milestoneId, current: true, card };
+}
+
+/**
  * A card kept before cards had each concept's history gets it now, up to its pass, and is kept with it. Only work
  * recorded by the pass is read, so it is the history the card would have had.
  */
