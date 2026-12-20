@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
@@ -41,7 +40,7 @@ interface Fonts {
 /** The renderer's WebAssembly file: inside the sidecar under Bun, else in node_modules. */
 async function wasmFile(): Promise<string> {
   if (process.versions.bun) return (await import("./resvg-wasm-file.ts")).default;
-  return createRequire(import.meta.url).resolve("@resvg/resvg-wasm/index_bg.wasm");
+  return fileURLToPath(import.meta.resolve("@resvg/resvg-wasm/index_bg.wasm"));
 }
 
 async function loadFonts(): Promise<Fonts> {
