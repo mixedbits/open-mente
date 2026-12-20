@@ -10,7 +10,9 @@ import type { SessionPreparer } from "../session/prepare.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { budgetStatus } from "./budget.ts";
-import { DEFAULT_PROFILES, estimateCalls, estimatePlan, estimateSession, estimateTestMessage, sessionsFor, TEST_MESSAGE } from "./estimate.ts";
+import { DEFAULT_PROFILES, DEFAULT_SESSION_CALLS, estimateCalls, estimatePlan, estimateSession, estimateSessionWithLesson, estimateTestMessage, sessionsFor, TEST_MESSAGE } from "./estimate.ts";
+import { FIGURE_RETRY_INPUT_TOKENS } from "../draw/figure-revise.ts";
+import { FIGURE_OUTPUT_TOKENS, LESSON_FIGURE_RULE_TOKENS, LESSON_FIGURES_MOST } from "../draw/figure-rule.ts";
 import { UsageLedger } from "./ledger.ts";
 import type { ModelCallRecord } from "./scope.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
@@ -231,5 +233,27 @@ describe("the test message sent when connecting a model (T7)", () => {
   it("uses a price the learner set", async () => {
     const e = await estimateTestMessage({ config: cfg({ usage: { prices: { "openai/a-model-with-no-list-price": { input: 1, output: 2 } } } }) }, "openai", "a-model-with-no-list-price");
     expect(e.costUsd![1]).toBeCloseTo((TEST_MESSAGE.input * 1 + TEST_MESSAGE.maxOutput * 2) / 1e6);
+  });
+});
+
+describe("a lesson that draws figures (FE4)", () => {
+  const lessonCalls = DEFAULT_SESSION_CALLS.lesson!;
+  const retry = FIGURE_RETRY_INPUT_TOKENS + FIGURE_OUTPUT_TOKENS;
+
+  it("counts the figure rule, its figures and the one retry, only when the lesson draws", async () => {
+    const plain = await estimateSession({ db: store.db, config });
+    const drawn = await estimateSession({ db: store.db, config }, [1, 1], 0, true);
+    // Low end: the rule's text in each lesson's input; high end: that, the figures written and a retry.
+    expect(drawn.tokens[0] - plain.tokens[0]).toBeCloseTo(lessonCalls[0] * 0.6 * LESSON_FIGURE_RULE_TOKENS, -1);
+    const most = lessonCalls[1] * 1.8 * (LESSON_FIGURE_RULE_TOKENS + LESSON_FIGURES_MOST * FIGURE_OUTPUT_TOKENS) + 1.8 * retry;
+    expect(drawn.tokens[1] - plain.tokens[1]).toBeCloseTo(most, -1);
+    expect(drawn.costUsd![1]).toBeGreaterThan(plain.costUsd![1]);
+  });
+
+  it("with a writer's prompt of a known length, adds only the figures and the retry (the rule is in the prompt)", async () => {
+    const plain = await estimateSessionWithLesson({ db: store.db, config }, 9000);
+    const drawn = await estimateSessionWithLesson({ db: store.db, config }, 9000, true);
+    expect(drawn.tokens[0]).toBe(plain.tokens[0]);
+    expect(drawn.tokens[1] - plain.tokens[1]).toBeCloseTo(lessonCalls[1] * 1.8 * LESSON_FIGURES_MOST * FIGURE_OUTPUT_TOKENS + 1.8 * retry, -1);
   });
 });
