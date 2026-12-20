@@ -12,7 +12,8 @@ describe("the figure rule in a text tutor's instructions", () => {
     expect(FIGURE_RULE).toContain("one figure a reply unless asked for more");
     expect(FIGURE_RULE).toContain("never works out, shows or hints at the answer");
     // The dedicated paths come first where they fit (D161, until FE6).
-    expect(FIGURE_RULE).toContain("vectors, graph or geometry block");
+    expect(FIGURE_RULE).toContain("vectors, graph and geometry blocks only for math objects");
+    expect(FIGURE_RULE).toContain("a molecule, an organ, apparatus");
     expect(FIGURE_RULE).not.toContain(SKETCH_BRIEF.slice(0, 80));
     expect(FIGURE_RULE).not.toContain("```sketch");
     expect(FIGURE_RULE).not.toContain(FIGURES_HELP.slice(0, 200));
