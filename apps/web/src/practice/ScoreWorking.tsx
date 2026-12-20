@@ -3,7 +3,7 @@ import { InlineText } from "../MathText.tsx";
 import { answerLabel, lastMoveText, restText, shareText, shortDay } from "./scoreWorking.ts";
 
 /** How the score is weighed, in plain words (D92). */
-const HOW_IT_COUNTS = "Your score weighs your answers, and recent work counts most: each answer counts for less as more graded work comes after it. Flashcards you rate yourself only nudge it.";
+const HOW_IT_COUNTS = "Your score is the average of all your graded answers, old and new: a checked answer counts most, a multiple-choice one half, and an answer you revealed counts as a miss. Flashcards you rate yourself don't count once you have graded answers.";
 
 /** Why a concept's score is what it is (GI1): the answers it is made of, with how much each counts, and the one that moved it last. */
 export function ScoreWorkingPanel({ working }: { working: ScoreWorking }) {

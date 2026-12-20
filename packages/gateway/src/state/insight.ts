@@ -17,7 +17,7 @@ export interface CountedAnswer {
   grader: LevelEvidence["grader"];
   artifactRef: string | null;
   note: string | null;
-  /** How much of the estimate it carries, 0..1: recent graded work carries most (D92). */
+  /** How much of the estimate it carries, 0..1: each graded answer at its weight, for good (D164); a self-rated flashcard carries none once there is graded work. */
   share: number;
 }
 
