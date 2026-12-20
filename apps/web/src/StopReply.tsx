@@ -62,6 +62,16 @@ export function stopsWithEither(page: AbortSignal, reply: AbortSignal): { signal
  * Esc in the question box while the tutor answers: the same as Stop. The key goes no further, so the desktop app's
  * find bar, which also closes on Esc, stays as it was.
  */
+/**
+ * In a chat box, Enter sends and Shift+Enter starts a new line; not while a word is still being composed (an IME), nor
+ * from a held key. Prevents the new line when it sends.
+ */
+export function sendsOnEnter(e: { key: string; shiftKey: boolean; repeat: boolean; nativeEvent: { isComposing?: boolean }; preventDefault: () => void }): boolean {
+  if (e.key !== "Enter" || e.shiftKey || e.repeat || e.nativeEvent.isComposing) return false;
+  e.preventDefault();
+  return true;
+}
+
 export function stopOnEscape(e: { key: string; preventDefault: () => void; stopPropagation: () => void }, busy: boolean, stop: () => void): boolean {
   if (!busy || e.key !== "Escape") return false;
   e.preventDefault();

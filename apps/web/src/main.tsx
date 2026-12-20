@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { startWithToken } from "./api/token.ts";
 import { FindBar } from "./FindBar.tsx";
+import { growTextBoxes } from "./growingBoxes.ts";
 import { LinkCheck } from "./LinkCheck.tsx";
 import { openLinksOutside } from "./links.ts";
 import { showTitlesAsTips } from "./tips.ts";
@@ -14,6 +15,7 @@ startWithToken();
 openLinksOutside();
 showTitlesAsTips();
 copyFormulasAsWritten();
+growTextBoxes();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -5,7 +5,7 @@ import { CostHint } from "./CostEstimate.tsx";
 import { FigureStatus, type FigureStage } from "./FigureBlock.tsx";
 import { InlineText, MathText } from "./MathText.tsx";
 import { ToLatest, useLatestMessage } from "./chatScroll.tsx";
-import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
+import { keptAfterStop, SendOrStop, sendsOnEnter, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 
 /** What a settled proposal says under its changes. */
 const SETTLED: Record<Exclude<api.RoadmapProposal["status"], "proposed">, string> = {
@@ -32,7 +32,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
   const [figureStage, setFigureStage] = useState<FigureStage | null>(null);
   /** The question last stopped (TS1): it stays, with no reply, until the next is asked. */
   const [stopped, setStopped] = useState<string | null>(null);
-  const box = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const replyStop = useReplyStop(() => box.current?.focus());
   const [settling, setSettling] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -168,7 +168,19 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
           void ask();
         }}
       >
-        <input type="text" value={question} maxLength={2000} placeholder="Ask about your plan, or say what to change" aria-label="Your question or request for the tutor" onChange={(e) => setQuestion(e.target.value)} ref={box} onKeyDown={(e) => stopOnEscape(e, !!waiting, () => replyStop.stop())} />
+        <textarea
+          rows={1}
+          value={question}
+          maxLength={2000}
+          placeholder="Ask about your plan, or say what to change"
+          aria-label="Your question or request for the tutor"
+          onChange={(e) => setQuestion(e.target.value)}
+          ref={box}
+          onKeyDown={(e) => {
+            if (stopOnEscape(e, !!waiting, () => replyStop.stop())) return;
+            if (sendsOnEnter(e)) e.currentTarget.form?.requestSubmit();
+          }}
+        />
         {/* While the tutor answers, Stop takes Ask's place. */}
         <SendOrStop busy={!!waiting} onStop={() => replyStop.stop()}>
           <button type="submit" className="btn" disabled={question.trim().length < 2 || !view?.ask}>Ask</button>

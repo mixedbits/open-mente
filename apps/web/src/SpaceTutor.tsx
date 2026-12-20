@@ -10,7 +10,7 @@ import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { InlineText } from "./MathText.tsx";
 import { FigureStatus, ReplyFigure, type FigureStage } from "./FigureBlock.tsx";
 import { ReplySketch } from "./SketchFigure.tsx";
-import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
+import { keptAfterStop, SendOrStop, sendsOnEnter, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 import { ToLatest, useLatestMessage } from "./chatScroll.tsx";
 import { TurnFailed, WAITING_TEXT } from "./TurnFailed.tsx";
@@ -161,7 +161,7 @@ export function SpaceTutor({
   const [waiting, setWaiting] = useState<{ text: string; quote: string | null } | null>(null);
   /** The turn last stopped (TS1): its question stays, with no reply, until the next is asked. */
   const [stopped, setStopped] = useState<{ text: string; quote: string | null } | null>(null);
-  const input = useRef<HTMLInputElement | null>(null);
+  const input = useRef<HTMLTextAreaElement | null>(null);
   const replyStop = useReplyStop(() => input.current?.focus());
   /** The reply being written: its sentences so far, each already checked against the document. */
   const [arriving, setArriving] = useState<TutorSentence[]>([]);
@@ -671,7 +671,19 @@ export function SpaceTutor({
             so they push the conversation up instead of moving the box (TI1). */}
         {offer && <ChangeCostRow question={estimate} offer={offer} read={read.now} />}
         <div className="tutor-ask-row">
-          <input ref={input} type="text" value={question} maxLength={500} placeholder={about ? "Your question about this passage" : "Ask about this document"} aria-label="Your question for the tutor" onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => stopOnEscape(e, busy, () => replyStop.stop())} />
+          <textarea
+            ref={input}
+            rows={1}
+            value={question}
+            maxLength={500}
+            placeholder={about ? "Your question about this passage" : "Ask about this document"}
+            aria-label="Your question for the tutor"
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if (stopOnEscape(e, busy, () => replyStop.stop())) return;
+              if (sendsOnEnter(e)) e.currentTarget.form?.requestSubmit();
+            }}
+          />
           {/* While the tutor answers, or reads the copy for a change, Stop takes the send button's place. */}
           <SendOrStop busy={busy} onStop={() => replyStop.stop()}>
             <button type="submit" className="btn" disabled={!ready || !who || !canSend}>Ask</button>
