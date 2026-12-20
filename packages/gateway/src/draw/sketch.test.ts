@@ -28,6 +28,74 @@ describe("a turn that asks for a picture (SK2)", () => {
     }
   });
 
+  it("is one that asks for an animation, in each of the six languages", () => {
+    for (const asked of [
+      "Animate how a four-stroke engine works, step by step",
+      "Can you animate the water cycle?",
+      "make an animation of the heart",
+      "An animation of mitosis would help.",
+      "Haz una animación del ciclo del agua",
+      "Quiero una animación de la mitosis",
+      "Fais une animation du cycle de l'eau",
+      "Je voudrais une animation de la photosynthèse",
+      "Mach eine Animation vom Herz",
+      "Ich hätte gern eine Animation vom Herzschlag",
+      "Fammi un'animazione del motore",
+      "Vorrei un'animazione della mitosi",
+      "Faça uma animação do ciclo da água",
+      "Quero uma animação da mitose",
+    ]) {
+      expect(asksToDraw(asked), asked).toBe(true);
+    }
+  });
+
+  it("isn't a question that only uses a word for animation, or asks for steps", () => {
+    for (const asked of [
+      "Explain step by step how to solve 2x+3=7",
+      "Tell me about the history of animation",
+      "What is suspended animation?",
+      "They had an animated discussion.",
+      "Animated films are popular.",
+      "Animate and inanimate objects differ how?",
+      "Explícalo paso a paso",
+      "Anímate, tú puedes",
+      "La animación japonesa es popular",
+      "Qui va animer la réunion ?",
+      "Explique-le étape par étape",
+      "Erklär es Schritt für Schritt",
+      "Er hat mich animiert, mehr zu lernen",
+      "Wie kann ich meine Schüler animieren?",
+      "Wie animiere ich mein Team?",
+      "Was bedeutet animieren?",
+      "Animiere deine Freunde zum Mitmachen",
+      "Die Animation der Fans war laut",
+      "Do animation jobs pay well?",
+      "Do the animation jobs pay well?",
+      "Animate, as an adjective, means living.",
+      "Animate subjects take this verb form.",
+      "Are animate entities agents?",
+      "the animation of the crowd was amazing",
+      "Who did the animation of the crowd scenes?",
+      "animation de réunion",
+      "Qui s'occupe de l'animation de la soirée ?",
+      "la animación de la fiesta fue genial",
+      "¿Quién hace la animación de la fiesta?",
+      "Hay que hacer la animación de la fiesta",
+      "a animação da torcida foi incrível",
+      "Quem faz a animação da festa?",
+      "un corso di animazione digitale",
+      "Il villaggio ha un'animazione divertente",
+      "l'animazione della festa",
+      "Die Animationsbranche wächst",
+      "L'anima del poeta",
+      "Spiegalo passo per passo",
+      "Eu gosto de anime",
+      "Explique passo a passo",
+    ]) {
+      expect(asksToDraw(asked), asked).toBe(false);
+    }
+  });
+
   it("isn't a question that only uses a word like it", () => {
     for (const asked of [
       "show me how to solve 2x+3=7",

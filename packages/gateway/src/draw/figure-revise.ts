@@ -9,9 +9,10 @@ import { FIGURE_OUTPUT_TOKENS } from "./figure-rule.ts";
 /**
  * One automatic retry of a tutor's figure (FE4, D161 rule 4): once a reply is complete, its figure blocks are drawn
  * here as the page will show them, and when the engine says one is wrong to show (`needsRevision`: refused, or a
- * must-fix note), the tutor's model is asked once for a corrected block. The call sends that block and the engine's
- * notes, nothing else the model wrote. The corrected block takes its place only if the engine no longer flags it;
- * otherwise the original stays and the page shows the engine's quiet failure note. Never more than one retry a reply.
+ * must-fix note other than "too wide for the panel"), the tutor's model is asked once for a corrected block. The
+ * call sends that block and the engine's notes, nothing else the model wrote. The corrected block takes its place only
+ * if the engine no longer flags it; otherwise the original stays and the page shows the engine's quiet failure note.
+ * Never more than one retry a reply.
  */
 
 /**
@@ -66,10 +67,28 @@ function verdict(spec: string): RenderResult | null {
   return result;
 }
 
+/**
+ * The engine's note that a figure is wider than the width it was checked at, so its text would be too small to read
+ * there (figurefactory's `noteIfShrunk`). The engine gives its notes as text only, so this one is known by its wording,
+ * which starts with "figure", a place no spec's own text can name.
+ */
+const TOO_WIDE_NOTE = /^figure: is \d+ px wide; shown at \d+ px its text would be [\d.]+ px \(under [\d.]+ px\)/;
+
+/**
+ * Whether the engine's verdict is worth the one retry: a refused spec, or a must-fix note other than the width one.
+ * Too wide for the panel alone isn't: a model seldom makes such a figure narrower, and it reads well expanded to full
+ * width. The page still shows the engine's notes as before.
+ */
+function worthRetrying(result: RenderResult): boolean {
+  if (!needsRevision(result)) return false;
+  if (!result.ok) return true;
+  return result.mustFix.some((note) => !TOO_WIDE_NOTE.test(note));
+}
+
 /** Whether the engine would flag a spec (a block over the limit isn't checked, so it isn't flagged: it is never retried). */
 export function figureFlagged(spec: string): boolean {
   const result = verdict(spec);
-  return result !== null && needsRevision(result);
+  return result !== null && worthRetrying(result);
 }
 
 /** The engine's errors or must-fix notes, as sent back with the block. */
@@ -120,7 +139,7 @@ async function retried(spec: string, result: RenderResult, call: FigureCall): Pr
   const fixed = specIn(reply);
   if (!fixed || fixed.length > FIGURE_CHARS) return null;
   const again = verdict(fixed);
-  if (!again || needsRevision(again)) return null;
+  if (!again || worthRetrying(again)) return null;
   return fixed;
 }
 
@@ -130,7 +149,7 @@ async function retried(spec: string, result: RenderResult, call: FigureCall): Pr
  */
 export async function reviseFigure(spec: string, call: FigureCall): Promise<string> {
   const result = verdict(spec);
-  if (!result || !needsRevision(result)) return spec;
+  if (!result || !worthRetrying(result)) return spec;
   return (await retried(spec, result, call)) ?? spec;
 }
 
@@ -163,7 +182,7 @@ export async function reviseFigures(reply: string, call: FigureCall): Promise<{ 
   const text = plainLines(reply);
   for (const figure of figuresOf(text)) {
     const result = verdict(figure.spec);
-    if (!result || !needsRevision(result)) continue;
+    if (!result || !worthRetrying(result)) continue;
     const fixed = await retried(figure.spec, result, call);
     if (fixed === null) return { text, retried: true };
     return { text: `${text.slice(0, figure.start)}${fixed}${text.slice(figure.end)}`, retried: true };

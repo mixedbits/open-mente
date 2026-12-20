@@ -14,8 +14,12 @@ const anyOf = (words: string[]) => `(?:${words.join("|")})`;
 /** Where a request starts: the start of the turn or a sentence, or after "can you", "please", "you to", "let's", "help me". */
 const REQUEST_START = String.raw`(?:^\s*|[.!?;:]\s+|\b(?:can|could|would|will) you\s+(?:please\s+)?|\bplease\s+|\byou to\s+|\blet's\s+|\bhelp me\s+)`;
 
-/** English verbs that ask for a picture. Not "draw a conclusion", "draw on", "draw blood". */
-const DRAW_VERB = String.raw`(?:draw|sketch|visuali[sz]e|illustrate|diagram)(?!\s+(?:a\s+)?(?:conclusions?|inferences?|on|upon|blood|attention)\b)`;
+/** Verbs to draw, not "draw a conclusion", "draw on", "draw blood". */
+const DRAWING_VERB = String.raw`(?:draw|sketch|visuali[sz]e|illustrate|diagram)(?!\s+(?:a\s+)?(?:conclusions?|inferences?|on|upon|blood|attention)\b)`;
+/** "Animate", not as the adjective: "animate and inanimate", "animate objects", "Animate, as an adjective, …". */
+const ANIMATE_VERB = String.raw`animate(?!\s*[,.]|\s+(?:and|or|objects?|subjects?|entities|entity|nouns?|beings?|things?)\b)`;
+/** English verbs that ask for a picture. */
+const DRAW_VERB = `(?:${DRAWING_VERB}|${ANIMATE_VERB})`;
 
 /** One of those verbs, said as a request: "draw the water cycle", "can you sketch it". Not "the author draws on Kant". */
 const ASKED_TO_DRAW = new RegExp(`${REQUEST_START}${DRAW_VERB}(?![\\p{L}])`, "iu");
@@ -32,12 +36,34 @@ const ASKED_FOR_A_PICTURE = new RegExp(
   "iu",
 );
 
+/** What an animation is called, in the six languages. */
+const ANIMATION_NOUNS = ["animation", "animaci[oó]n", "animazione", "anima[çc][ãa]o"];
+/** "An animation" in the six languages: the article is needed, as the bare noun is often an industry or an event's. */
+const AN_ANIMATION = String.raw`(?:(?:an|a|une|un|una|uma|um|eine|ein)\s+|un['’]\s?)(?:\p{L}+\s+)?${anyOf(ANIMATION_NOUNS)}`;
 /**
- * Words that ask for a picture wherever they are: "a picture of", "show me what a neuron looks like", a scheme in
- * Spanish or French, and the verbs to draw or sketch in Spanish, Portuguese, French, German and Italian.
+ * An animation asked to be made or shown: "make an animation of the heart", "fammi un'animazione". Not after "do"
+ * ("do the animation jobs pay?"), and only with "an": "hacer la animación de la fiesta" is running it.
+ */
+const ASKED_FOR_AN_ANIMATION = new RegExp(
+  String.raw`(?<!\p{L})${anyOf(MAKE_VERBS.filter((v) => v !== "do"))}(?:\s+(?:me|us|mir|moi))?\s+${AN_ANIMATION}s?(?!\p{L})`,
+  "iu",
+);
+
+/**
+ * Words that ask for a picture wherever they are: "a picture of", "an animation of" in the six languages, "show me what
+ * a neuron looks like", a scheme in Spanish or French, and the verbs to draw or sketch in Spanish, Portuguese, French,
+ * German and Italian. An animation only with "an" ("the animation of the crowd", "animation de réunion" are its
+ * liveliness or an event's), and no verb to animate but the English one (German "animieren" is mostly "to
+ * encourage"). Not "step by step": it is far more often said of an explanation than of a picture.
  */
 const PICTURE_WORDS = [
   "picture of",
+  "an animation of",
+  String.raw`une animation (?:de|du|des|d(?=['’]))`,
+  "una animaci[oó]n de",
+  String.raw`un['’]\s?animazione (?:di|del|dello|della|dei|degli|delle|dell(?=['’]))`,
+  "uma anima[çc][ãa]o d[aeo]s?",
+  String.raw`eine animation (?:vo[mn]|des|der|zum|zur)`,
   String.raw`show (?:me|us) what\b.*\blooks? like`,
   "esquema",
   "schéma",
@@ -56,7 +82,7 @@ const SAYS_PICTURE = new RegExp(String.raw`(?<!\p{L})${anyOf(PICTURE_WORDS)}(?!\
  * alone ("show me how to solve it") doesn't count.
  */
 export function asksToDraw(text: string): boolean {
-  return ASKED_TO_DRAW.test(text) || ASKED_FOR_A_PICTURE.test(text) || SAYS_PICTURE.test(text);
+  return ASKED_TO_DRAW.test(text) || ASKED_FOR_A_PICTURE.test(text) || ASKED_FOR_AN_ANIMATION.test(text) || SAYS_PICTURE.test(text);
 }
 
 /**
