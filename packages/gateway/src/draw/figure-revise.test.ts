@@ -188,12 +188,22 @@ describe("figures held back while streaming", () => {
     }
   });
 
-  it("a ```figure written mid-line holds nothing", async () => {
-    const reply = "Write ```figure\nthen ok. lots of text after\nmore text\n";
+  it("a ```figure opening mid-line is held as the fence reader takes it: no broken figure shown, no replace needed", async () => {
+    for (const reply of ["a ```figure\n" + BROKEN + "\n```\nb", "x ```figure\ny```z"]) {
+      for (const size of SIZES) {
+        const r = await streamed(reply, size);
+        expect(r.before, `${JSON.stringify(reply)} size ${size}`).not.toContain("```figure");
+        expect(r.replaced, `${JSON.stringify(reply)} size ${size}`).toBe(false);
+        expect(r.shown).toBe(r.kept);
+      }
+    }
+  });
+
+  it("```figure with no line break after it isn't an opening: nothing is held", async () => {
+    const reply = "write ```figure and then lots of text after it\nmore text\n";
     for (const size of SIZES) {
       const r = await streamed(reply, size);
       expect(r.before, `size ${size}`).toBe(reply);
-      expect(r.shown).toBe(r.kept);
     }
   });
 

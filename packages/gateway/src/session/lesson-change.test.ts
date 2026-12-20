@@ -16,6 +16,20 @@ const LESSON = {
 
 const change = (ops: unknown[]): LessonChange => readChange(JSON.stringify({ summary: "A change", ops }))!;
 
+describe("where a change block starts", () => {
+  it("only at the start of a line: one named mid-line (a figure's label) is words, streamed or not", () => {
+    const reply = 'A figure:\n```figure\n{"type":"flow","title":"Cycle ```lesson-change"}\n```\nThe end.';
+    expect(splitReply(reply)).toEqual({ before: reply, block: null, after: "" });
+    const shown: string[] = [];
+    const words = holdBackChange((d) => shown.push(d));
+    for (const piece of reply.match(/[\s\S]{1,2}/g)!) words.push(piece);
+    words.flush();
+    expect(shown.join("")).toBe(reply);
+    // Indented on its own line, it still is one.
+    expect(splitReply(`Done.\n  ${CHANGE_FENCE}\n{"summary": "x", "ops": [{"op": "remove", "id": "s1"}]}\n\`\`\``).block).not.toBeNull();
+  });
+});
+
 describe("the change block in a streamed reply", () => {
   it("is held back from the page, even when its fence comes in pieces", () => {
     const shown: string[] = [];

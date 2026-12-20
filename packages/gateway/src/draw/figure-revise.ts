@@ -203,17 +203,13 @@ function fencePrefixAtEnd(text: string): number {
   return "figure".startsWith(word) ? tail[0].length : 0;
 }
 
-/** A figure fence's opening ("```figure" and a line break). */
+/** A figure fence's opening: "```figure" and a line break, anywhere on a line, as the shared fence reader takes it. */
 const FIGURE_OPENING = /```figure[ \t]*\n/gi;
 
-/** Where the first figure fence opening at the start of a line is, at or after `from`; -1 when there is none. */
+/** Where the first figure fence opening is, at or after `from`; -1 when there is none. */
 function openingAt(text: string, from: number): number {
   FIGURE_OPENING.lastIndex = from;
-  for (let found = FIGURE_OPENING.exec(text); found; found = FIGURE_OPENING.exec(text)) {
-    const lineStart = text.lastIndexOf("\n", found.index - 1) + 1;
-    if (/^[ \t]*$/.test(text.slice(lineStart, found.index))) return found.index;
-  }
-  return -1;
+  return FIGURE_OPENING.exec(text)?.index ?? -1;
 }
 
 /** How a streamed reply's words are passed on: as they come, and once, at the end, whole in place of what was shown. */

@@ -292,3 +292,23 @@ describe("a CRLF reply streamed a character at a time", () => {
     expect(shownIn(sse)).toBe(kept);
   });
 });
+
+describe("a figure whose label says ```lesson-change", () => {
+  const TITLED = JSON.stringify({ type: "flow", title: "Cycle ```lesson-change", nodes: [{ id: "sea", label: "Sea" }, { id: "cloud", label: "Cloud" }], edges: [{ from: "sea", to: "cloud" }] });
+
+  it("doesn't cut the lesson tutor's reply short, written first or by a retry", async () => {
+    for (const [first, fix] of [
+      [`Here.\n\n${fenced(TITLED)}\n\nThe end.`, null],
+      [`Here.\n\n${fenced(BROKEN)}\n\nThe end.`, fenced(TITLED)],
+    ] as const) {
+      const { sessionId } = lesson();
+      replies = [first];
+      fixes = fix ? [fix] : [];
+      const sse = await (await post(`/api/sessions/${sessionId}/ask`, { question: "Draw the cycle" })).text();
+      const kept = store.tutorMessages(sessionId).at(-1)!.text;
+      expect(kept).toBe(`Here.\n\n${fenced(TITLED)}\n\nThe end.`);
+      expect(shownIn(sse)).toBe(kept);
+      expect(sse).not.toContain("event: change");
+    }
+  });
+});

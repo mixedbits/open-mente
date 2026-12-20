@@ -19,8 +19,8 @@ import type { LlmDeps } from "./llm.ts";
 
 /** The fence a change is written in, at the end of the tutor's reply. */
 export const CHANGE_FENCE = "```lesson-change";
-/** The fence as it is read: backticks or tildes, spaces before the word, any case. */
-const OPENING = /(`{3}|~{3})[ \t]*lesson-change/i;
+/** The fence as it is read: at the start of a line, backticks or tildes, spaces before the word, any case. (Not in the middle of a line, as in a figure's label.) */
+const OPENING = /(?<=^|\n)[ \t]*(`{3}|~{3})[ \t]*lesson-change/i;
 /** A line that closes a fence. */
 const CLOSING = /\n[ \t]*(`{3}|~{3})[ \t]*(?=\n|$)/g;
 
