@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { FIGURE_AFTER_JSON, figureHelpFor } from "../draw/figure-rule.ts";
-import { reviseFigures, tutorFigureCall } from "../draw/figure-revise.ts";
+import { drawingTurn, FIGURE_AFTER_JSON, figureHelpFor } from "../draw/figure-rule.ts";
+import type { FigureStage } from "../draw/figure-revise.ts";
+import { lookAtFigures, tutorFigureLook, type LookDeps } from "../draw/figure-look.ts";
+import { asksToDraw } from "../draw/sketch.ts";
 import { keepGoalSketches } from "../draw/sketchbook.ts";
 import { CancelledError } from "../models/runtime.ts";
-import type { LlmDeps } from "../session/llm.ts";
 import { jsonCall } from "../session/llm.ts";
 import { figureAfterJson, sketchAfterJson } from "../space/reply-end.ts";
 import { PACKS } from "../planner/draft.ts";
@@ -243,7 +244,7 @@ function resolve(raw: readonly unknown[], ids: Map<string, string>): RoadmapChan
  * one. The changes are tried against the roadmap (and undone) before anything is shown; a set that
  * can't be applied goes back to the tutor once with the reason. Both turns are kept, or neither.
  */
-export async function askGoalTutor(deps: LlmDeps, store: Store, goal: Goal, question: string, now: () => Date = () => new Date()): Promise<{ asked: GoalMessage; reply: GoalMessage }> {
+export async function askGoalTutor(deps: LookDeps & { onFigure?: (stage: FigureStage) => void }, store: Store, goal: Goal, question: string, now: () => Date = () => new Date()): Promise<{ asked: GoalMessage; reply: GoalMessage }> {
   const asked = question.replace(/\s+/g, " ").trim().slice(0, GOAL_TUTOR_CHARS);
   if (asked.length < 2) throw new StateError("invalid", "Ask a question, or say what should change.");
   // (A research space has its own tutor, and its steps are tied to readings: its path isn't changed from here.)
@@ -264,7 +265,10 @@ export async function askGoalTutor(deps: LlmDeps, store: Store, goal: Goal, ques
     .filter(Boolean)
     .join("\n\n");
 
-  const first = await jsonCall(deps, "tutor", "tutor", SYSTEM, user, ReplySchema, { maxTokens: REPLY_TOKENS });
+  // A request for a picture is asked at high effort (D165), and the page says a figure is being drawn.
+  const call = drawingTurn(asked, REPLY_TOKENS);
+  if (asksToDraw(asked)) deps.onFigure?.("drawing");
+  const first = await jsonCall(deps, "tutor", "tutor", SYSTEM, user, ReplySchema, call);
   let value = first.value;
   let sketch = sketchAfterJson(first.text);
   let figure = figureAfterJson(first.text);
@@ -281,15 +285,16 @@ export async function askGoalTutor(deps: LlmDeps, store: Store, goal: Goal, ques
       if (attempt === 1) break;
       // Once more, told what the roadmap refused.
       const again = `${user}\n\nYou replied:\n${JSON.stringify(value)}\n\nThe app tried those changes against the roadmap and refused them: ${err.message}\nReply again in the same form: with changes that work, or, if what was asked can't be done, with "changes" empty and a reply that says why and what could be done instead.`;
-      const retried = await jsonCall(deps, "tutor", "tutor", SYSTEM, again, ReplySchema, { maxTokens: REPLY_TOKENS });
+      const retried = await jsonCall(deps, "tutor", "tutor", SYSTEM, again, ReplySchema, call);
       value = retried.value;
       sketch = sketchAfterJson(retried.text) ?? sketch;
       figure = figureAfterJson(retried.text) ?? figure;
       if (!value.changes?.length) couldNot = undefined; // it explained instead
     }
   }
-  // The reply as shown, its figure after its words; one the engine flags is asked for once more (FE4).
-  const shown = (await reviseFigures(withFigure(withSketch(value.reply, sketch), figure), tutorFigureCall(deps, { goalId: goal.id }))).text;
+  // The reply as shown, its figure after its words, once the tutor has looked at the figure (D165).
+  const look = await tutorFigureLook(deps, asked, { goalId: goal.id }, () => deps.onFigure?.("checking"));
+  const shown = (await lookAtFigures(withFigure(withSketch(value.reply, sketch), figure), look)).text;
   // Stopped (Stop pressed, or the page left) after the model finished: nothing is kept.
   if (deps.signal?.aborted) throw new CancelledError();
   const at = now().toISOString();

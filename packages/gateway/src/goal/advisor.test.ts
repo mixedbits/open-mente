@@ -27,7 +27,13 @@ const post = (path: string, body: unknown = {}) => fetch(`${base}${path}`, { met
 const ask = async (question: string) => {
   const text = await (await post("/api/advisor", { question })).text();
   const events = [...text.matchAll(/event: (\w+)\ndata: (.*)\n\n/g)].map((m) => ({ event: m[1]!, data: JSON.parse(m[2]!) as { text?: string; message?: string } }));
-  return { events, reply: events.filter((e) => e.event === "delta").map((e) => e.data.text).join("") };
+  // As the page shows it: each delta added, a replace in place of all.
+  let reply = "";
+  for (const e of events) {
+    if (e.event === "delta") reply += e.data.text;
+    if (e.event === "replace") reply = e.data.text!;
+  }
+  return { events, reply };
 };
 
 beforeEach(async () => {
@@ -42,7 +48,7 @@ beforeEach(async () => {
     streamSimple: (_model: Model, ctx) =>
       (async function* (): AsyncGenerator<StreamEvent> {
         const content = ctx.messages[0]!.content;
-        prompts.push({ system: ctx.systemPrompt ?? "", user: typeof content === "string" ? content : "" });
+        prompts.push({ system: ctx.systemPrompt ?? "", user: typeof content === "string" ? content : content.map((c) => (c as { text?: string }).text ?? "").join("") });
         const reply = replies.shift() ?? "Nothing queued.";
         // In two pieces, as a model streams.
         yield { type: "text_delta", delta: reply.slice(0, 10) };
@@ -74,14 +80,15 @@ describe("the advisor (AD1, AD2)", () => {
     expect(view.messages[2].text).toBe("Can you draw a map of how my goals connect?");
   });
 
-  it("asks once more for a figure the engine flags; the broken one is never streamed, and the fix is what is kept (FE4)", async () => {
+  it("looks at its figure and fixes it; the broken one is never shown, and the fix is what is kept (D165)", async () => {
     const good = JSON.stringify({ type: "flow", title: "Your goals", nodes: [{ id: "a", label: "Algebra" }, { id: "b", label: "Music" }], edges: [{ from: "a", to: "b" }] });
     const broken = '{"type":"flow","nodes":';
     replies.push(`Like this:\n\n\`\`\`figure\n${broken}\n\`\`\`\n\nThen pick one.`, `\`\`\`figure\n${good}\n\`\`\``);
     const { reply } = await ask("Can you draw how my goals connect?");
     expect(prompts).toHaveLength(2);
-    expect(prompts[1]!.system).toContain("You correct one figure");
+    expect(prompts[1]!.system).toContain("You check one figure");
     expect(prompts[1]!.user).toContain(broken);
+    expect(prompts[1]!.user).toContain("The learner asked: Can you draw how my goals connect?");
     expect(reply).toBe(`Like this:\n\n\`\`\`figure\n${good}\n\`\`\`\n\nThen pick one.`);
     expect(reply).not.toContain(broken);
     const view = await (await fetch(`${base}/api/advisor`)).json();

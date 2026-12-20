@@ -1,18 +1,20 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { loadConfig, openmenteHome } from "../config.ts";
+import { loadConfig, openmenteHome, type Config } from "../config.ts";
+import type { FigureStage } from "../draw/figure-revise.ts";
 import { FIGURE_HELP_TOKENS } from "../draw/figure-rule.ts";
 import { askGoalTutor, clearGoalMessages, GOAL_TUTOR_CHARS, GOAL_TUTOR_HISTORY, goalMessages, otherGoalsForTutor, roadmapForTutor, settleProposal } from "../goal/tutor.ts";
-import { chainFor, type Streamer } from "../models/runtime.ts";
+import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
 import type { Fields } from "../standing/fields.ts";
-import { StateError, type Store } from "../state/store.ts";
+import { StateError, type Goal, type Store } from "../state/store.ts";
 import { estimateCalls } from "../usage/estimate.ts";
 import { DRAWING_OUTPUT_TOKENS, figureLooks, quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { withUsage } from "../usage/scope.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { abortOnClose, HttpError, readJsonBody, sendJson } from "./http.ts";
+import { modelErrorMessage, openEventStream } from "./practice-shared.ts";
 
 export interface GoalTutorDeps {
   store?: Store;
@@ -23,7 +25,11 @@ export interface GoalTutorDeps {
   preparer?: SessionPreparer;
 }
 
-const AskSchema = z.object({ question: z.string().trim().min(2).max(GOAL_TUTOR_CHARS) });
+const AskSchema = z.object({
+  question: z.string().trim().min(2).max(GOAL_TUTOR_CHARS),
+  /** Answer as server-sent events: what is happening to a figure (D165), then the turn; else the turn whole. */
+  stream: z.boolean().optional(),
+});
 
 /**
  * The tutor on a goal's page (D94). `GET /api/goals/:id/tutor`: the conversation, and what one
@@ -78,7 +84,7 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     const history = messages.slice(-GOAL_TUTOR_HISTORY).reduce((chars, m) => chars + m.text.length, 0);
     const promptTokens = 1200 + Math.ceil((roadmapForTutor(store, goal).text.length + otherGoalsForTutor(store, goal, ids).length + history) / 4);
     // One question: the roadmap and the recent turns go with it; a proposed change the roadmap refuses is asked for once
-    // more. A question that asks for a picture carries the figures help, and a flagged figure is retried once (FE4).
+    // more. A question that asks for a picture carries the figures help (FE4), at high effort, and the tutor looks at its figure (D165).
     const parts = [{ purpose: "tutor" as const, calls: [1, 2] as [number, number], extraInput: promptTokens, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, figureLooks()];
     const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, parts)) : null;
     sendJson(res, 200, { messages, ask: model ? { estimate, model } : null });
@@ -90,13 +96,17 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     return true;
   }
   if (one && method === "POST") {
-    const { question } = AskSchema.parse(await readJsonBody(req));
+    const { question, stream } = AskSchema.parse(await readJsonBody(req));
     const config = await loadConfig(home);
     if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+    if (stream) {
+      await streamGoalTutor(deps, store, goal, config, question, res);
+      return true;
+    }
     // Stop pressed, or the page left: the browser drops the request, and the model call stops with it.
     const abort = abortOnClose(res);
     try {
-      const turn = await withUsage({ goalId: goal.id }, () => askGoalTutor({ streamer: deps.streamer, config, signal: abort.signal }, store, goal, question));
+      const turn = await withUsage({ goalId: goal.id }, () => askGoalTutor({ streamer: deps.streamer, config, signal: abort.signal, openrouter: deps.openrouterPrices }, store, goal, question));
       sendJson(res, 200, { messages: [turn.asked, turn.reply] });
     } catch (err) {
       // No one is waiting for an answer, and nothing was kept.
@@ -106,4 +116,27 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     return true;
   }
   throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+}
+
+/** What the page is told when a streamed turn fails. */
+function goalTutorError(err: unknown): string {
+  if (err instanceof ModelCallError) return modelErrorMessage(err);
+  if (err instanceof StateError) return err.message;
+  return "The tutor couldn't answer.";
+}
+
+/**
+ * The goal tutor's turn as server-sent events (D165): `figure` while a figure is drawn and then checked, so the page
+ * shows a card in its place, then `done` with the turn (or `error`). Stop, or the page leaving, stops it.
+ */
+async function streamGoalTutor(deps: GoalTutorDeps, store: Store, goal: Goal, config: Config, question: string, res: ServerResponse): Promise<void> {
+  const { send, abort } = openEventStream(res);
+  try {
+    const llm = { streamer: deps.streamer, config, signal: abort.signal, openrouter: deps.openrouterPrices, onFigure: (stage: FigureStage) => send("figure", { stage }) };
+    const turn = await withUsage({ goalId: goal.id }, () => askGoalTutor(llm, store, goal, question));
+    send("done", { messages: [turn.asked, turn.reply] });
+  } catch (err) {
+    if (!abort.signal.aborted) send("error", { message: goalTutorError(err) });
+  }
+  res.end();
 }

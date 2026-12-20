@@ -59,7 +59,7 @@ beforeEach(async () => {
     streamSimple: (_model: Model, ctx) =>
       (async function* (): AsyncGenerator<StreamEvent> {
         const content = ctx.messages[0]!.content;
-        prompts.push(typeof content === "string" ? content : "");
+        prompts.push(typeof content === "string" ? content : content.map((c) => (c as { text?: string }).text ?? "").join(""));
         systems.push(ctx.systemPrompt ?? "");
         // A test can queue the reply's whole text as a string.
         const reply = replies.shift() ?? { reply: "Nothing queued." };
@@ -117,7 +117,7 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(messages[1].text).toBe("They build on each other.\n\n```figure\n" + spec + "\n```");
   });
 
-  it("asks once more for a figure the engine flags, sending only the block and its notes, and keeps the fix (FE4)", async () => {
+  it("looks at its figure with the request in a line, the block and its notes, and keeps the fix (D165)", async () => {
     const good = JSON.stringify({ type: "flow", title: "Milestones", nodes: [{ id: "a", label: "Vectors" }, { id: "b", label: "Matrices" }], edges: [{ from: "a", to: "b" }] });
     const broken = '{"type":"flow","nodes":';
     replies.push("```json\n" + JSON.stringify({ reply: "They build on each other.", changes: [] }) + "\n```\n\n```figure\n" + broken + "\n```", "```figure\n" + good + "\n```");
@@ -127,12 +127,13 @@ describe("the tutor on a goal's page (D94)", () => {
     setUsageRecorder(null);
     await ledger.flush();
     expect(prompts).toHaveLength(2);
-    expect(systems[1]).toContain("You correct one figure");
+    expect(systems[1]).toContain("You check one figure");
     expect(prompts[1]).toContain(broken);
-    expect(prompts[1]).not.toContain("Can you draw");
+    expect(prompts[1]).toContain("The learner asked: Can you draw how they fit together?");
+    expect(prompts[1]).not.toContain("The goal:");
     expect(messages[1].text).toBe("They build on each other.\n\n```figure\n" + good + "\n```");
     const calls = store.db.all<{ purpose: string }>("SELECT purpose FROM model_calls ORDER BY purpose DESC");
-    expect(calls.map((c) => c.purpose)).toEqual(["tutor", "figure_retry"]);
+    expect(calls.map((c) => c.purpose)).toEqual(["tutor", "figure_look"]);
   });
 
   it("asks for a figure only once: a fix that is still flagged leaves the original (FE4)", async () => {
