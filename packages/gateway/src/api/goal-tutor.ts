@@ -1,14 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
-import { SKETCH_HELP_TOKENS } from "../draw/sketch.ts";
+import { FIGURE_HELP_TOKENS, FIGURE_OUTPUT_TOKENS } from "../draw/figure-rule.ts";
 import { askGoalTutor, clearGoalMessages, GOAL_TUTOR_CHARS, GOAL_TUTOR_HISTORY, goalMessages, otherGoalsForTutor, roadmapForTutor, settleProposal } from "../goal/tutor.ts";
 import { chainFor, type Streamer } from "../models/runtime.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
 import type { Fields } from "../standing/fields.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { estimateCalls } from "../usage/estimate.ts";
-import { quickEstimate } from "../usage/features.ts";
+import { figureRetry, quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { withUsage } from "../usage/scope.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -77,8 +77,10 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     const messages = goalMessages(store, goal.id);
     const history = messages.slice(-GOAL_TUTOR_HISTORY).reduce((chars, m) => chars + m.text.length, 0);
     const promptTokens = 1200 + Math.ceil((roadmapForTutor(store, goal).text.length + otherGoalsForTutor(store, goal, ids).length + history) / 4);
-    // One question: the roadmap and the recent turns go with it; a proposed change the roadmap refuses is asked for once more.
-    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [{ purpose: "tutor", calls: [1, 2], extraInput: promptTokens, mayAddInput: SKETCH_HELP_TOKENS }])) : null;
+    // One question: the roadmap and the recent turns go with it; a proposed change the roadmap refuses is asked for once
+    // more. A question that asks for a picture carries the figures help, and a flagged figure is retried once (FE4).
+    const parts = [{ purpose: "tutor" as const, calls: [1, 2] as [number, number], extraInput: promptTokens, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: FIGURE_OUTPUT_TOKENS }, figureRetry()];
+    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, parts)) : null;
     sendJson(res, 200, { messages, ask: model ? { estimate, model } : null });
     return true;
   }

@@ -1,7 +1,7 @@
 import type { Db } from "../state/db.ts";
-import { SKETCH_HELP_TOKENS, SKETCH_OUTPUT_TOKENS, SKETCH_RULE_TOKENS } from "../draw/sketch.ts";
+import { FIGURE_HELP_TOKENS, FIGURE_OUTPUT_TOKENS, FIGURE_RULE_TOKENS } from "../draw/figure-rule.ts";
 import { CHANGE_TOKENS, LESSON_TEXT_TOKENS } from "../session/lesson-change.ts";
-import { estimateCalls, type Estimate, type EstimateContext } from "./estimate.ts";
+import { estimateCalls, type Estimate, type EstimateContext, type Part } from "./estimate.ts";
 import { usageTotals, type UsageTotals } from "./ledger.ts";
 import type { Feature, Purpose } from "./scope.ts";
 
@@ -77,8 +77,15 @@ export const estimateAssessment = (ctx: EstimateContext, concepts: number): Prom
     { purpose: "grade", calls: [0, concepts * 2] },
   ]);
 
-/** The rule that a tutor may draw (SK13), in its instructions: counted until the learner's history has it. */
-const MAY_DRAW = { extraUntilCalibrated: SKETCH_RULE_TOKENS };
+/** The rule that a tutor may draw (SK13, FE4), in its instructions: counted until the learner's history has it. */
+const MAY_DRAW = { extraUntilCalibrated: FIGURE_RULE_TOKENS };
+
+/**
+ * The retry of a tutor's figure the engine flags (FE4, D56): none, or one a reply, its figure and notes in and a figure
+ * out (the job's profile). `most`: two for the lesson's tutor, whose graded reply may be written twice (D26), each
+ * draft's figure retried.
+ */
+export const figureRetry = (most = 1): Part => ({ purpose: "figure_retry", calls: [0, most] });
 
 /** An estimate for a page, or null if it takes longer than 1.5 s or fails: an estimate never blocks a page. */
 export function quickEstimate<T>(work: () => Promise<T>): Promise<T | null> {
@@ -94,14 +101,15 @@ export async function estimateActions(ctx: EstimateContext, secondOpinion?: Esti
   const one = (purpose: Exclude<Purpose, "test">, calls: [number, number] = [1, 1]) => ({ purpose, calls });
   const entries: [string, Parameters<typeof estimateCalls>[1]][] = [
     // A tutor reply; graded-work questions are also checked, and rewritten (and checked) once if flagged (D26). A
-    // question that asks for a picture carries the sketch help (SK2). Its instructions say it may draw (until the
-    // learner's history has them), and a reply may hold a sketch (SK13).
-    ["tutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, mayAddInput: SKETCH_HELP_TOKENS, mayAddOutput: SKETCH_OUTPUT_TOKENS }, one("integrity", [0, 2])]],
+    // question that asks for a picture carries the figures help (SK2, FE4). Its instructions say it may draw (until the
+    // learner's history has them), a reply may hold a figure (SK13), and a flagged figure is retried once. (The tutor
+    // beside practice or a check: graded work is asked in a lesson.)
+    ["tutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: FIGURE_OUTPUT_TOKENS }, one("integrity", [0, 2]), figureRetry()]],
     // A lesson's tutor (LC1): it is given the lesson's text, and its reply may end with a change to it (a section or
     // a worked example written again), whose new figures may need one call to fix them; and it may draw, as above.
-    ["lessonTutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, extraInput: LESSON_TEXT_TOKENS, mayAddInput: SKETCH_HELP_TOKENS, mayAddOutput: CHANGE_TOKENS + SKETCH_OUTPUT_TOKENS }, one("integrity", [0, 2]), one("figures", [0, 1])]],
+    ["lessonTutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, extraInput: LESSON_TEXT_TOKENS, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: CHANGE_TOKENS + FIGURE_OUTPUT_TOKENS }, one("integrity", [0, 2]), one("figures", [0, 1]), figureRetry(2)]],
     // The advisor (not a lesson's instructions: no rule to draw unasked); its page's own estimate, when it is quick enough, counts its instructions.
-    ["advisor", [{ ...one("tutor"), mayAddInput: SKETCH_HELP_TOKENS }]],
+    ["advisor", [{ ...one("tutor"), mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: FIGURE_OUTPUT_TOKENS }, figureRetry()]],
     // An answer graded by a model (open answers, writing, tasks, explain-it checks), or its second opinion.
     ["grade", [one("grade")]],
     // Reading a photo of handwritten work sent from the phone.

@@ -4,14 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context } from "@openclaw/ai";
 import { SKETCH_BRIEF, SKETCH_HELP } from "@openmente/sketch";
+import { FIGURES_BRIEF, FIGURES_HELP } from "figurefactory";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
-import { SKETCH_HELP_TOKENS, SKETCH_OUTPUT_TOKENS, SKETCH_RULE, SKETCH_RULE_TOKENS } from "../draw/sketch.ts";
+import { FIGURE_HELP_TOKENS, FIGURE_OUTPUT_TOKENS, FIGURE_RULE, FIGURE_RULE_TOKENS } from "../draw/figure-rule.ts";
+import { FIGURE_RETRY_INPUT_TOKENS } from "../draw/figure-revise.ts";
 import type { SketchbookEntry } from "../draw/sketchbook.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { CHANGE_TOKENS, LESSON_TEXT_TOKENS } from "../session/lesson-change.ts";
-import { NO_SKETCH_OF_THE_PROBLEM } from "../session/integrity.ts";
+import { NO_FIGURE_OF_THE_PROBLEM } from "../session/integrity.ts";
 import { lessonVersions } from "../session/lesson-versions.ts";
 import type { VerifiedLesson } from "../session/lesson.ts";
 import { SessionPreparer } from "../session/prepare.ts";
@@ -113,22 +115,27 @@ function lessons(...titles: string[]): { goalId: string; ids: string[] } {
 const lessonOf = (id: string) => (store.session(id).assets as { lesson: VerifiedLesson }).lesson;
 
 describe("the lesson's tutor may draw", () => {
-  it("is told so in its instructions, with the language's core, without being asked; the whole help only when asked", async () => {
+  it("is told so in its instructions, with the figures brief, without being asked; the whole help only when asked (FE4)", async () => {
     const { ids } = lessons("Water cycle");
     await ask(ids[0]!, "Why does the sea not run out?");
-    expect(systems[0]).toContain(SKETCH_RULE);
-    expect(systems[0]).toContain(SKETCH_BRIEF);
+    expect(systems[0]).toContain(FIGURE_RULE);
+    expect(systems[0]).toContain(FIGURES_BRIEF);
     expect(systems[0]).toContain("never works out, shows or hints at the answer");
+    expect(messages[0]).not.toContain(FIGURES_HELP.slice(0, 60));
+    // No longer the sketch language, anywhere (FE4).
+    expect(systems[0]).not.toContain(SKETCH_BRIEF.slice(0, 60));
     expect(messages[0]).not.toContain(SKETCH_HELP.slice(0, 60));
     // Not drawing the graded problem is said only where there is one.
-    expect(systems[0]).not.toContain(NO_SKETCH_OF_THE_PROBLEM);
+    expect(systems[0]).not.toContain(NO_FIGURE_OF_THE_PROBLEM);
     // The instructions are the same from one turn to the next, drawing asked for or not: the provider's cache holds.
     await ask(ids[0]!, "Can you draw the water cycle?");
     expect(systems[1]).toBe(systems[0]);
-    expect(messages[1]).toContain(SKETCH_HELP.slice(0, 60));
+    expect(messages[1]).toContain(FIGURES_HELP.slice(0, 60));
+    expect(messages[1]).not.toContain(SKETCH_HELP.slice(0, 60));
+    expect(systems[1]).not.toContain(SKETCH_BRIEF.slice(0, 60));
   });
 
-  it("about graded work too, under its rules, with no sketch of the graded problem; the reply reviewed whole", async () => {
+  it("about graded work too, under its rules, with no picture of the graded problem; the reply reviewed whole", async () => {
     const { ids } = lessons("Water cycle");
     // A long reply, a sketch and all, is reviewed whole.
     const long = `${"Think about where the heat goes. ".repeat(300)}\n\n${fenced(CYCLE)}`;
@@ -136,15 +143,16 @@ describe("the lesson's tutor may draw", () => {
     await ask(ids[0]!, "Explain this", { graded: true });
     expect(long.length).toBeGreaterThan(8000);
     expect(messages[1]).toContain(CYCLE);
-    expect(systems[0]).toContain(SKETCH_RULE);
+    expect(systems[0]).toContain(FIGURE_RULE);
     expect(systems[0]).toContain("This question is about GRADED work");
-    expect(systems[0]).toContain(NO_SKETCH_OF_THE_PROBLEM);
+    expect(systems[0]).toContain(NO_FIGURE_OF_THE_PROBLEM);
   });
 
   it("the practice tutor shares the instructions, so it may draw too", async () => {
     const { goalId } = lessons("Water cycle");
     await (await post(`/api/goals/${goalId}/practice/ask`, { question: "Where do I start?", history: [] })).text();
-    expect(systems.at(-1)).toContain(SKETCH_RULE);
+    expect(systems.at(-1)).toContain(FIGURE_RULE);
+    expect(systems.at(-1)).not.toContain(SKETCH_BRIEF.slice(0, 60));
   });
 });
 
@@ -250,21 +258,30 @@ describe("a figure put in the lesson (FE4)", () => {
 });
 
 describe("the estimate", () => {
-  it("counts a sketch's output at the high end of a tutor's reply and a lesson tutor's, and the rule in the input", async () => {
+  it("counts a figure's output at the high end of a tutor's reply and a lesson tutor's, the rule in the input, and the figure's retry (FE4)", async () => {
     const ctx = { db: store.db, config: await loadConfig(home) };
     const actions = await estimateActions(ctx);
-    const one = { purpose: "tutor" as const, calls: [1, 2] as [number, number], mayAddInput: SKETCH_HELP_TOKENS };
+    const one = { purpose: "tutor" as const, calls: [1, 2] as [number, number], mayAddInput: FIGURE_HELP_TOKENS };
     const others: Part[] = [{ purpose: "integrity", calls: [0, 2] }];
-    // As it was before (SK2, LC1): no rule in the instructions, no sketch in the reply.
+    // As it was before (SK2, LC1): no rule in the instructions, no figure in the reply, no retry.
     const tutorBefore = await estimateCalls(ctx, [one, ...others]);
     const lessonBefore = await estimateCalls(ctx, [{ ...one, extraInput: LESSON_TEXT_TOKENS, mayAddOutput: CHANGE_TOKENS }, ...others, { purpose: "figures", calls: [0, 1] }]);
-    // Two calls at most, each with room for a sketch, and the rule in each call's input.
-    for (const [now, before] of [[actions.tutor!, tutorBefore], [actions.lessonTutor!, lessonBefore]] as const) {
+    // Two calls at most, each with room for a figure and the rule in its input; and the retries, each a figure and its
+    // notes in and a figure out: two for the lesson's tutor (a graded draft and its rewrite), one beside practice.
+    const retry = FIGURE_RETRY_INPUT_TOKENS + FIGURE_OUTPUT_TOKENS;
+    for (const [now, before, retries] of [[actions.tutor!, tutorBefore, 1], [actions.lessonTutor!, lessonBefore, 2]] as const) {
       expect(now.tokens[0]).toBeGreaterThan(before.tokens[0]);
-      expect(now.tokens[1] - before.tokens[1]).toBeGreaterThanOrEqual(2 * (SKETCH_OUTPUT_TOKENS + SKETCH_RULE_TOKENS));
+      expect(now.tokens[1] - before.tokens[1]).toBeGreaterThanOrEqual(2 * (FIGURE_OUTPUT_TOKENS + FIGURE_RULE_TOKENS) + retries * retry);
     }
-    // The advisor's usual estimate (its page's own, when slow) has no rule to draw unasked, nor a sketch's output.
-    const advisor = await estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 1], mayAddInput: SKETCH_HELP_TOKENS }]);
+    const withTwo = await estimateCalls(ctx, [{ ...one, ...{ extraUntilCalibrated: FIGURE_RULE_TOKENS }, mayAddOutput: FIGURE_OUTPUT_TOKENS }, ...others, { purpose: "figure_retry", calls: [0, 2] }]);
+    expect(actions.tutor!.tokens[1]).toBeLessThan(withTwo.tokens[1]);
+    // The retry's input counts the largest figure checked.
+    expect(FIGURE_RETRY_INPUT_TOKENS).toBeGreaterThanOrEqual(5000 + FIGURE_OUTPUT_TOKENS / 2);
+    // The advisor (no rule to draw unasked): the help when asked, a figure out, and one retry.
+    const advisor = await estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 1], mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: FIGURE_OUTPUT_TOKENS }, { purpose: "figure_retry", calls: [0, 1] }]);
     expect(actions.advisor!.tokens).toEqual(advisor.tokens);
+    const withoutRetry = await estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 1], mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: FIGURE_OUTPUT_TOKENS }]);
+    expect(actions.advisor!.tokens[0]).toBe(withoutRetry.tokens[0]);
+    expect(actions.advisor!.tokens[1] - withoutRetry.tokens[1]).toBeGreaterThanOrEqual(FIGURE_RETRY_INPUT_TOKENS + FIGURE_OUTPUT_TOKENS);
   });
 });

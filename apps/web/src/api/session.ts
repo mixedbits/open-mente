@@ -1,4 +1,4 @@
-import { ApiError, call, readEvents, send } from "./http.ts";
+import { ApiError, call, readEvents, type OnDelta, send } from "./http.ts";
 import type { LessonFigure } from "./goals.ts";
 import type { SchoolGrade } from "./learners.ts";
 import type { SessionSource } from "./library.ts";
@@ -257,7 +257,7 @@ function aboutOf(problem: boolean, graph: boolean): { about?: "problem" | "graph
 export async function askTutor(
   sessionId: string,
   question: string,
-  onDelta: (t: string) => void,
+  onDelta: OnDelta,
   signal?: AbortSignal,
   graded = false,
   onChecking?: () => void,
@@ -300,7 +300,7 @@ export async function askTutor(
 
 /** What the lesson tutor's turn says as it goes (JB1: also to a page that came back to it). */
 export interface LessonTurnHandlers {
-  onDelta: (t: string) => void;
+  onDelta: OnDelta;
   onChecking?: (() => void) | undefined;
   onChange?: ((change: LessonChangeMade, session: SessionView) => void) | undefined;
   onChanging?: (() => void) | undefined;
@@ -310,6 +310,7 @@ export interface LessonTurnHandlers {
 function lessonTurnEvent(name: string, data: unknown, on: LessonTurnHandlers): void {
   if (name === "checking") on.onChecking?.();
   else if (name === "delta") on.onDelta((data as { text: string }).text);
+  else if (name === "replace") on.onDelta((data as { text: string }).text, true);
   else if (name === "changing") on.onChanging?.();
   else if (name === "queued") on.onQueued?.();
   else if (name === "change") {

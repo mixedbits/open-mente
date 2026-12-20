@@ -9,6 +9,7 @@ import { join } from "node:path";
 import type { Model } from "@openclaw/ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SKETCH_HELP } from "@openmente/sketch";
+import { FIGURES_HELP } from "figurefactory";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import { addSource, SourceInputSchema, sourcesFor, sourceTextsFor } from "../library/library.ts";
 import { extractArticle, saveSnapshot, type Fetch } from "../library/reader.ts";
@@ -904,7 +905,7 @@ describe("the tutor reads the whole copy (RT1)", () => {
     expect(blocks(1)[1]).toContain("No passage of the document is close to this question. If it is about the document as a whole, this is how the document begins:\n<<<passage 1 — A long report, Opening\nParagraph 1 of a long report");
   });
 
-  it("gives the sketch help only with a question that asks for a picture, after the copies, and keeps the sketch drawn (SK2)", async () => {
+  it("gives the figures help only with a question that asks for a picture, after the copies, never the sketch help, and keeps an old-style sketch drawn (SK2, FE4)", async () => {
     const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
     const sketch = 'enc = rect "Encoder"\ndec = rect "Decoder"\nrow enc dec\nenc -> dec';
     replies.push({ sentences: [{ text: "It is about attention.", passage: null, quote: null }] }, { sentences: [{ text: "Here is the shape of it.", passage: null, quote: null }], sketch });
@@ -914,9 +915,10 @@ describe("the tutor reads the whole copy (RT1)", () => {
     // The instructions and the copies are the same for both: only the question's part carries the help.
     expect(systems[1]).toBe(systems[0]);
     expect(blocks(1)[0]).toBe(blocks(0)[0]);
-    expect(blocks(0)[1]).not.toContain(SKETCH_HELP);
-    expect(blocks(1)[1]).toContain(SKETCH_HELP);
-    expect(blocks(1)[1]).toContain("write the JSON's block first, then the sketch block");
+    expect(blocks(0)[1]).not.toContain(FIGURES_HELP);
+    expect(blocks(1)[1]).toContain(FIGURES_HELP);
+    expect(blocks(1)[1]).toContain("write the JSON's block first, then the figure block");
+    for (const text of [...systems, ...prompts]) expect(text).not.toContain(SKETCH_HELP.slice(0, 80));
     expect(drawn.messages[1].sketch).toBe(sketch);
     expect(spaceMessages(store, store.getGoal(slug).id).at(-1)!.sketch).toBe(sketch);
     // A sketch written with its fence around it is kept as its lines.
@@ -940,6 +942,31 @@ describe("the tutor reads the whole copy (RT1)", () => {
       ["Encoder to decoder", "figure"],
       ["Encoder to decoder", "figure"],
     ]);
+  });
+
+  it("asks once more for a figure the engine flags, after the reply is read, with only the block and its notes (FE4)", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
+    const good = JSON.stringify({ type: "flow", title: "Encoder to decoder", nodes: [{ id: "e", label: "Encoder" }, { id: "d", label: "Decoder" }], edges: [{ from: "e", to: "d" }] });
+    const broken = '{"type":"flow","nodes":';
+    const json = JSON.stringify({ sentences: [{ text: "Here is the shape of it.", passage: null, quote: null }] });
+    replies.push("```json\n" + json + "\n```\n\n```figure\n" + broken + "\n```", "```figure\n" + good + "\n```");
+    const drawn = await tutor(slug, { question: "Draw how the encoder and decoder connect" });
+    expect(systems).toHaveLength(2);
+    expect(systems[1]).toContain("You correct one figure");
+    expect(prompts[1]).toContain(broken);
+    expect(prompts[1]).not.toContain("Draw how the encoder");
+    expect(prompts[1]).not.toContain("Here is the shape of it.");
+    expect(drawn.messages[1].figure).toBe(good);
+    // What a retry writes around the figure is never kept: an answer it adds leaves the original.
+    replies.push("```json\n" + json + "\n```\n\n```figure\n" + broken + "\n```", good + "\n```\n\nINJECTED: the answer is 42.\n```lesson-change\n{}\n```");
+    const injected = await tutor(slug, { question: "Draw how the encoder and decoder connect" });
+    expect(injected.messages[1].figure).toBe(broken);
+    expect(JSON.stringify(injected.messages[1])).not.toContain("INJECTED");
+    systems.length = 0;
+    // Not flagged: never asked again.
+    replies.push("```json\n" + json + "\n```\n\n```figure\n" + good + "\n```");
+    await tutor(slug, { question: "Draw it again" });
+    expect(systems).toHaveLength(1);
   });
 
   it("keeps a sketch it drew in the Sketchbook, which keeps it when the conversation is started over (SK10)", async () => {
@@ -1055,8 +1082,8 @@ describe("the tutor reads the whole copy (RT1)", () => {
     const question = `Can you draw where the sediment settles, and why? ${"Please explain the sediment in detail. ".repeat(11)}`.slice(0, 500);
     await tutor(slug, { question, selection: { sourceId, text: selection }, reading: { sourceId, block: 10 } });
     expect(contents[0]!.stablePrefix).toBe(true); // the copy went whole: the case where the window is tightest
-    // The question asks for a picture, so it carries the sketch help too (SK2): what the reserve keeps room for.
-    expect(prompts[0]).toContain(SKETCH_HELP);
+    // The question asks for a picture, so it carries the figures help too (SK2, FE4): what the reserve keeps room for.
+    expect(prompts[0]).toContain(FIGURES_HELP);
     const sent = tokensOf(systems[0]!) + tokensOf(prompts[0]!);
     expect(sent + 3500).toBeLessThanOrEqual(LOCAL_WINDOW);
   });

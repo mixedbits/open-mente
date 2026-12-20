@@ -1,6 +1,5 @@
-import { SKETCH_HELP } from "@openmente/sketch";
 import { describe, expect, it } from "vitest";
-import { asksToDraw, SKETCH_HELP_TOKENS, sketchBlocks, sketchHelpFor, sketchIn } from "./sketch.ts";
+import { asksToDraw, sketchBlocks, sketchIn } from "./sketch.ts";
 
 describe("a turn that asks for a picture (SK2)", () => {
   it("is one that asks to draw, sketch, visualize, illustrate, or for a picture or a diagram to be made", () => {
@@ -48,18 +47,6 @@ describe("a turn that asks for a picture (SK2)", () => {
     ]) {
       expect(asksToDraw(asked), asked).toBe(false);
     }
-  });
-
-  it("carries the help after the learner's words, and nothing otherwise", () => {
-    expect(sketchHelpFor("What is a cell?")).toBe("");
-    const help = sketchHelpFor("Draw a cell", 'Put it in "reply".');
-    // It offers a picture; it doesn't say the learner asked for one.
-    expect(help.startsWith("\n\n(If a picture would help answer this, you can draw one: ")).toBe(true);
-    expect(help).not.toContain("The learner asks");
-    expect(help).toContain(SKETCH_HELP);
-    expect(help.endsWith(' Put it in "reply".)')).toBe(true);
-    // The estimate counts at least all of it.
-    expect(SKETCH_HELP_TOKENS * 4).toBeGreaterThanOrEqual(help.length);
   });
 });
 

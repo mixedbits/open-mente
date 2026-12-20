@@ -3,6 +3,8 @@ import { chainFor } from "../models/runtime.ts";
 import { parseModelRef } from "../models/refs.ts";
 import type { Db } from "../state/db.ts";
 import { costOf, resolvePrice, type OpenRouterPrices, type Price } from "./prices.ts";
+import { FIGURE_RETRY_INPUT_TOKENS } from "../draw/figure-revise.ts";
+import { FIGURE_OUTPUT_TOKENS } from "../draw/figure-rule.ts";
 import type { Purpose } from "./scope.ts";
 
 /** Tokens for one model call. Output includes thinking: current Claude models always think. */
@@ -29,6 +31,7 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
   handwriting: "tutor",
   checks: "tutor",
   figures: "tutor",
+  figure_retry: "tutor",
   copy_changes: "tutor",
   tutor_sources: "tutor",
   goal_fields: "planner",
@@ -62,6 +65,8 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   checks: { input: 1200, output: 1100, cacheRead: 0 },
   /** Fixing a lesson's geometry figures that disagree with their labels (GM3). Estimated, not yet measured. */
   figures: { input: 1000, output: 800, cacheRead: 0 },
+  /** The one retry of a tutor's figure the engine flagged (FE4): its instructions with the figures help, the figure and the engine's notes in, a figure out, at the high end. */
+  figure_retry: { input: FIGURE_RETRY_INPUT_TOKENS, output: FIGURE_OUTPUT_TOKENS, cacheRead: 0 },
   /**
    * A change to a research copy (RT3, RT8): each call's input is counted where it is estimated; this is its reply, a
    * few rules and edits with the model's thinking (a rule names a kind of edit once for the whole copy). Estimated, not

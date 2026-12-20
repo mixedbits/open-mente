@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { sketchHelpFor } from "../draw/sketch.ts";
+import { figureHelpFor } from "../draw/figure-rule.ts";
+import { holdBackFigures, reviseFigures, tutorFigureCall, type FigureCall } from "../draw/figure-revise.ts";
 import { CancelledError, ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { notesPrompt } from "../notes/notes.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
@@ -42,8 +43,8 @@ interface TutorTurn {
   question: string;
   /** What the tutor is told about the quote after the question (empty with no quote). */
   quoteNote: string;
-  /** The sketch help, when the question asks for a picture (SK2); else empty. */
-  sketchHelp: string;
+  /** The figures help, when the question asks for a picture (SK2, FE4); else empty. */
+  figureHelp: string;
   /** The conversation so far, as text. */
   transcript: string;
   system: string;
@@ -93,11 +94,11 @@ function withCheckGuard(ctx: LessonContext, prompt: string): string {
   return [prompt, guard].join("\n");
 }
 
-/** The message the tutor's model gets: the conversation so far, the question, the note about its quote, and the sketch help when it asks for a picture. */
+/** The message the tutor's model gets: the conversation so far, the question, the note about its quote, and the figures help when it asks for a picture. */
 function tutorMessage(turn: TutorTurn): string {
   const { transcript } = turn;
   const before = transcript ? `Conversation so far:\n${transcript}\n\nLearner: ` : "";
-  return `${before}${turn.question}${turn.quoteNote}${turn.sketchHelp}`;
+  return `${before}${turn.question}${turn.quoteNote}${turn.figureHelp}`;
 }
 
 /** What the tutor is told when a change can't be made now: the lesson's own check is under way. */
@@ -159,6 +160,17 @@ function callTutor(turn: TutorTurn, extra: string | null, onDelta: (d: string) =
   );
 }
 
+/** The one retry of a reply's flagged figure (FE4): through the tutor's models, stopped by Stop. */
+function figureCall(turn: TutorTurn): FigureCall {
+  const { ctx } = turn;
+  return tutorFigureCall({ ...ctx.llm, signal: turn.signal }, { goalId: ctx.goal.id, sessionId: ctx.session.id });
+}
+
+/** A draft of a reply with its flagged figure retried once (FE4): what the reviewer reads and the learner is shown. */
+async function withFiguresRevised(turn: TutorTurn, draft: string): Promise<string> {
+  return (await reviseFigures(draft, figureCall(turn))).text.trim();
+}
+
 /** The course forbids help on graded work: no model call at all. */
 function refuseGradedHelp(turn: TutorTurn): string {
   const { ctx } = turn;
@@ -180,14 +192,15 @@ async function checkedGradedReply(turn: TutorTurn): Promise<string> {
   const { store, goal } = ctx;
   const usage = { goalId: goal.id, sessionId: ctx.session.id };
   turn.send("checking", {});
-  let draft = (await callTutor(turn, GRADED_RULES, () => {})).text.trim();
+  // Each draft's figure is retried before it is reviewed, so the reviewer reads the reply that is shown (D26, FE4).
+  let draft = await withFiguresRevised(turn, (await callTutor(turn, GRADED_RULES, () => {})).text);
   // Stop stops the check too.
   const checker = { ...ctx.llm, signal: turn.signal };
   let verdict = await withUsage(usage, () => checkGradedReply(checker, goal, question, draft));
   let rewritten = false;
   if (verdict.ghostwritten) {
     rewritten = true;
-    draft = (await callTutor(turn, `${GRADED_RULES}\n\nA reviewer rejected your previous reply because: ${verdict.reason} Answer again without doing the graded work.`, () => {})).text.trim();
+    draft = await withFiguresRevised(turn, (await callTutor(turn, `${GRADED_RULES}\n\nA reviewer rejected your previous reply because: ${verdict.reason} Answer again without doing the graded work.`, () => {})).text);
     verdict = await withUsage(usage, () => checkGradedReply(checker, goal, question, draft));
   }
   const reply = verdict.ghostwritten ? SAFE_FALLBACK : draft;
@@ -203,14 +216,27 @@ function heldBack(turn: TutorTurn): (d: string) => void {
   return words.push;
 }
 
+/**
+ * What was shown isn't the start of the reply as kept (FE4): the page is sent the words in its place, without a
+ * change's block (whose words after it come once it is made), and nothing held back is passed on after them.
+ */
+function replaceShown(turn: TutorTurn, text: string): void {
+  turn.flush = undefined;
+  turn.send("replace", { text: turn.changes ? splitReply(text).before : text });
+}
+
 /** The tutor's reply, sent to the page: as it is written, or, about graded work, only once checked (or not at all). */
 async function tutorReply(turn: TutorTurn, graded: boolean | undefined): Promise<string> {
   if (!graded) {
-    // Read as it is written; a reply about graded work is checked whole first.
-    const answer = await callTutor(turn, null, turn.changes ? heldBack(turn) : (d) => turn.send("delta", { text: d }), true);
+    // Read as it is written, a figure block held until it is checked (and retried once if flagged, FE4); a reply
+    // about graded work is checked whole first.
+    const figures = holdBackFigures({ forward: turn.changes ? heldBack(turn) : (d) => turn.send("delta", { text: d }), replace: (text) => replaceShown(turn, text) });
+    const answer = await callTutor(turn, null, figures.push, true);
+    const reply = await reviseFigures(answer.text, figureCall(turn));
+    figures.finish(reply.text);
     turn.flush?.();
     turn.model = answer.ref;
-    return answer.text.trim();
+    return reply.text.trim();
   }
   if (turn.ctx.goal.integrity === "no_outside_help") return refuseGradedHelp(turn);
   return checkedGradedReply(turn);
@@ -260,7 +286,7 @@ async function answer(ctx: LessonContext, { question: asked, quote, graded, abou
   const history = store.tutorMessages(sessionId).slice(-10);
   const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
   // The learner's own words are read for a request to draw, not the passage they quote.
-  const turn: TutorTurn = { ctx, question, quoteNote: quoteNoteFor(quote, about), sketchHelp: sketchHelpFor(asked), transcript, system, changes, send: run.emit, signal: run.signal };
+  const turn: TutorTurn = { ctx, question, quoteNote: quoteNoteFor(quote, about), figureHelp: figureHelpFor(asked), transcript, system, changes, send: run.emit, signal: run.signal };
   const reply = await tutorReply(turn, graded);
   const split: SplitReply = changes ? splitReply(reply) : { before: reply, block: null, after: "" };
   // The words have stopped while the change is proved and checked: the page says it is being made.

@@ -1,0 +1,57 @@
+import { FIGURES_BRIEF, FIGURES_HELP } from "figurefactory";
+import { asksToDraw } from "./sketch.ts";
+
+/**
+ * What the tutors are told about drawing (FE4, D161, D147's split): the tutors that reply in text carry a short rule
+ * and the figures brief in their instructions, every turn, so they can draw unasked; the whole figures help comes
+ * after the learner's words only in a turn that asks for a picture, so the instructions stay the same from one turn
+ * to the next and a provider's cache of them still holds. They are no longer told the sketch language (FE9 removes its
+ * writing side); `sketch` blocks already written still draw.
+ */
+
+/**
+ * The rule in a text tutor's instructions. The dedicated paths come first where they fit (D161, until FE6), and a
+ * figure keeps the rules the words keep. The brief's last line points to the full instructions, which a turn that
+ * asks for a picture carries.
+ */
+export const FIGURE_RULE = `${FIGURES_BRIEF}
+When a picture would teach something here better than words, draw one in your reply, even unasked: a fenced block whose language is "figure", on lines of its own, holding one JSON object. Most replies need none; one figure a reply unless asked for more. Where a vectors, graph or geometry block, or an artwork line, fits what is asked, use that instead. A figure keeps every rule your words keep: it never works out, shows or hints at the answer to a problem the learner is solving or to a check question.`;
+
+/** What the rule adds to every call's input, at the app's four characters a token. */
+export const FIGURE_RULE_TOKENS = Math.ceil(FIGURE_RULE.length / 4);
+
+/** What a turn that asks for a picture carries after the learner's words. */
+function figureNote(placement: string): string {
+  const where = placement ? `\n${placement}` : "";
+  return `\n\n(If a picture would help answer this, you can draw one: a fenced block whose language is "figure", on lines of its own, holding one JSON object.\n${FIGURES_HELP}${where})`;
+}
+
+/**
+ * The figures help for a turn, to add after the learner's words: empty unless they ask for a picture. `placement`:
+ * where a tutor that replies in JSON puts the block.
+ */
+export function figureHelpFor(asked: string, placement = ""): string {
+  if (!asksToDraw(asked)) return "";
+  return figureNote(placement);
+}
+
+/**
+ * Where a tutor that replies in JSON (the goal's, the research tutor) puts a figure: after the JSON's block, not in a
+ * JSON field. In a string every quote of the spec would need escaping; as an object, a spec with a slip would make the
+ * whole reply's JSON unreadable, its changes or goals with it. After the JSON, a spec that doesn't parse costs only
+ * itself, and the one retry splices one block.
+ */
+export const FIGURE_AFTER_JSON = "Here the figure isn't put in the JSON: write the JSON's block first, then the figure block, on lines of its own after it.";
+
+/**
+ * The help's tokens, at four characters a token (with the longest placement and some room): what a turn that asks
+ * for a picture adds to its input, counted at the high end of a tutor's estimate.
+ */
+export const FIGURE_HELP_TOKENS = Math.ceil((figureNote("").length + 300) / 4);
+
+/**
+ * What a figure may add to a reply's output, at the high end. The engine's live runs wrote about 1,100 to 1,800
+ * output tokens a figure, and its longest spec was under 9,000 characters (a four-stroke engine in four steps), about
+ * 2,250 tokens; rounded up.
+ */
+export const FIGURE_OUTPUT_TOKENS = 2400;

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Model } from "@openclaw/ai";
 import { SKETCH_HELP } from "@openmente/sketch";
+import { FIGURES_HELP } from "figurefactory";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
@@ -14,6 +15,7 @@ import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
 import { withFigure } from "./tutor.ts";
 import { UsageLedger } from "../usage/ledger.ts";
+import { setUsageRecorder } from "../usage/scope.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const DRAFT = DraftSchema.parse({
@@ -93,16 +95,18 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(view.ask.model).toBe("ollama/test");
   });
 
-  it("is given the sketch help only in a turn that asks for a picture, after the learner's words, and keeps the sketch in its reply (SK2)", async () => {
+  it("is given the figures help only in a turn that asks for a picture, after the learner's words, and never the sketch help; an old sketch block is still kept (SK2, FE4)", async () => {
     const sketch = 'a = rect "Vectors"\nb = rect "Matrices"\nrow a b\na -> b';
     replies.push({ reply: "They build on each other.", changes: [] }, { reply: `Like this:\n\n\`\`\`sketch\n${sketch}\n\`\`\``, changes: [] });
     await post(`/api/goals/${goal.slug}/tutor`, { question: "How do the milestones fit together?" });
     const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Can you sketch how they fit together?" })).json();
     expect(systems[1]).toBe(systems[0]);
-    expect(systems[0]).not.toContain(SKETCH_HELP);
-    expect(prompts[0]).not.toContain(SKETCH_HELP);
+    expect(systems[0]).not.toContain(FIGURES_HELP);
+    expect(prompts[0]).not.toContain(FIGURES_HELP);
     expect(prompts[1]).toMatch(/Can you sketch how they fit together\?\n>>>\n\n\(If a picture would help answer this, you can draw one:/);
-    expect(prompts[1]).toContain(SKETCH_HELP);
+    expect(prompts[1]).toContain(FIGURES_HELP);
+    expect(prompts[1]).toContain("write the JSON's block first, then the figure block");
+    for (const text of [...systems, ...prompts]) expect(text).not.toContain(SKETCH_HELP.slice(0, 80));
     expect(messages[1].text).toContain("```sketch\n" + sketch);
   });
 
@@ -111,6 +115,32 @@ describe("the tutor on a goal's page (D94)", () => {
     replies.push("```json\n" + JSON.stringify({ reply: "They build on each other.", changes: [] }) + "\n```\n\n```figure\n" + spec + "\n```");
     const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Can you draw how they fit together?" })).json();
     expect(messages[1].text).toBe("They build on each other.\n\n```figure\n" + spec + "\n```");
+  });
+
+  it("asks once more for a figure the engine flags, sending only the block and its notes, and keeps the fix (FE4)", async () => {
+    const good = JSON.stringify({ type: "flow", title: "Milestones", nodes: [{ id: "a", label: "Vectors" }, { id: "b", label: "Matrices" }], edges: [{ from: "a", to: "b" }] });
+    const broken = '{"type":"flow","nodes":';
+    replies.push("```json\n" + JSON.stringify({ reply: "They build on each other.", changes: [] }) + "\n```\n\n```figure\n" + broken + "\n```", "```figure\n" + good + "\n```");
+    const ledger = new UsageLedger(store.db, { config: () => loadConfig(home) });
+    setUsageRecorder(ledger.recorder);
+    const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Can you draw how they fit together?" })).json();
+    setUsageRecorder(null);
+    await ledger.flush();
+    expect(prompts).toHaveLength(2);
+    expect(systems[1]).toContain("You correct one figure");
+    expect(prompts[1]).toContain(broken);
+    expect(prompts[1]).not.toContain("Can you draw");
+    expect(messages[1].text).toBe("They build on each other.\n\n```figure\n" + good + "\n```");
+    const calls = store.db.all<{ purpose: string }>("SELECT purpose FROM model_calls ORDER BY purpose DESC");
+    expect(calls.map((c) => c.purpose)).toEqual(["tutor", "figure_retry"]);
+  });
+
+  it("asks for a figure only once: a fix that is still flagged leaves the original (FE4)", async () => {
+    const broken = '{"type":"flow","nodes":';
+    replies.push("```json\n" + JSON.stringify({ reply: "Here.", changes: [] }) + "\n```\n\n```figure\n" + broken + "\n```", "```figure\n{\"type\":\n```");
+    const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Draw the plan" })).json();
+    expect(prompts).toHaveLength(2);
+    expect(messages[1].text).toBe("Here.\n\n```figure\n" + broken + "\n```");
   });
 
   it("doesn't add a figure block again when the reply has one in upper case (FE4)", () => {
@@ -124,7 +154,6 @@ describe("the tutor on a goal's page (D94)", () => {
     const sketch = 'a = rect "Vectors"\nb = rect "Matrices"\nrow a b\na -> b';
     replies.push("```json\n" + JSON.stringify({ reply: "They build on each other.", changes: [] }) + "\n```\n\n```sketch\n" + sketch + "\n```");
     const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Can you sketch how they fit together?" })).json();
-    expect(prompts[0]).toContain("write the JSON's block first, then the sketch block");
     expect(messages[1].text).toBe("They build on each other.\n\n```sketch\n" + sketch + "\n```");
   });
 
