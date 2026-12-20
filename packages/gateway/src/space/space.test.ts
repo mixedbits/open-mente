@@ -700,6 +700,14 @@ describe("research spaces (RS1)", () => {
     const prompt = prompts.at(-1)!;
     expect(prompt).toContain('The learner selected the words "positional encoding" in the document and asks you to explain them simply. They name a concept');
     expect(prompt).toContain("Don't remark on the selection");
+    // Simply means short: the definition in a few sentences, the document's use only where it helps (RT9).
+    expect(prompt).toContain("in 1 to 3 short sentences");
+    expect(prompt).toContain("Simply means short and plain");
+    // Every turn: what was asked and only that, no longer than the last reply, the level not a layer of its own.
+    expect(systems.at(-1)).toContain("Give the learner what they asked for, and only that");
+    expect(systems.at(-1)).toContain("A follow-up answers the follow-up");
+    expect(systems.at(-1)).not.toContain("1 to 8 sentences");
+    expect(prompt).toContain('don\'t add a layer for the level, or say "at an expert level"');
     // The two words aren't offered as a passage to restate; the passages are the document's own (the whole copy).
     expect(prompt).not.toContain("(the learner selected this one)");
     expect(prompt).toMatch(/<<<passage 4 — Attention Is Enough, 3 Positional Encoding \{#\d+ heading\}\n/);

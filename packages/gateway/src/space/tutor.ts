@@ -192,7 +192,8 @@ Reply with one JSON object in a \`\`\`json code block:
 {"sentences": [{"text": "one sentence"}, {"text": "another sentence"}]}
 
 Rules:
-- The reply is 1 to 8 sentences, in order, each a plain statement the learner can read on its own. Write formulas between $…$.
+- Give the learner what they asked for, and only that, as the lesson's tutor does: you know the document, but the reply is about their question. Usually 1 to 4 short sentences (well under 100 words); up to 8 only when they ask for detail, a full explanation or several things. No background, context from the document, contrasts, caveats, examples or an expert's view they didn't ask for, and no closing summary. This limits the words: a figure, a drawing or artworks, where the rules below call for them, are still added. Each sentence is a plain statement the learner can read on its own, in order. Write formulas between $…$.
+- A follow-up answers the follow-up: don't repeat or restate what an earlier reply in the conversation already said unless they ask you to ("say that again more simply"), and don't grow longer from one reply to the next unless they ask for more. Your earlier replies may have been long: that isn't the length to keep.
 - Don't cite the passages or say which passage something is in, unless the learner asks where the document says something or for its sources ("with sources", "where in the text is this?", "can you back that up?"). Only then is the reply cited: each sentence is one of two kinds, never mixed in one:
   1. What the document says. It carries "passage" (the passage's number) and "quote", like {"text": "one sentence", "passage": 2, "quote": "words copied from passage 2"}. ${QUOTE_RULES} State it directly, without "according to the passage".
   2. Your own explanation: a definition, an analogy, a simpler way to put it, background the document assumes. Like {"text": "one sentence", "passage": null, "quote": null}. Never use this kind to say what the document says, argues or found.
@@ -336,7 +337,7 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
   const notes = notesPrompt(store, goal, null);
   const fenced = (p: Passage, i: number) => `<<<passage ${i + 1}${i === selected ? " (the learner selected this one)" : ""} — ${flat(p.title)}${p.where ? `, ${clean(p.where)}` : ""}\n${clean(p.passage)}\npassage>>>`;
   const rest = [
-    `The document: ${clean(goal.statement)}. The learner wants to understand it at this level: ${level.label} (able to ${level.can}). Pitch the reply to that. Answer in this language: ${goal.language}.`,
+    `The document: ${clean(goal.statement)}. The learner wants to understand it at this level: ${level.label} (able to ${level.can}). It sets the words you may use and how deep an answer goes, not how much you write: don't add a layer for the level, or say "at an expert level". Answer in this language: ${goal.language}.`,
     ...audienceLines(goal),
     ...optionalLine(aboutLearnerLine(goal)),
     // Each turn on one line, and cut: a long reply can't crowd the passages out or pass for another speaker.
@@ -352,8 +353,8 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
       ? [
           term
             ? // "Explain" on a word or phrase: explain the concept. The selection isn't a passage to restate, and isn't to be commented on.
-              `The learner selected the words "${flat(term)}" in the document and asks you to explain them simply. They name a concept: say in plain words what it is (your own explanation), then, where the passages show it, how this document uses it. Explain the concept itself. Don't remark on the selection: not that it is short, a fragment, or cut from a sentence. This reply also has "goals", with one entry: a goal for learning this concept properly, which the learner can start from the definition. Don't mention it in the sentences.`
-            : "The learner asks you to explain the selected passage simply: say what it means in plainer words, then what in it matters. Don't remark on the selection itself (its length, or where it starts and ends).",
+              `The learner selected the words "${flat(term)}" in the document and asks you to explain them simply. They name a concept: say in plain words what it is (your own explanation), in 1 to 3 short sentences, then, only where it helps and the passages show it, how this document uses it, in one sentence. Simply means short and plain: no contrasts, lists of differences or expert's view. Explain the concept itself. Don't remark on the selection: not that it is short, a fragment, or cut from a sentence. This reply also has "goals", with one entry: a goal for learning this concept properly, which the learner can start from the definition. Don't mention it in the sentences.`
+            : "The learner asks you to explain the selected passage simply: say what it means in plainer words, then what in it matters, in 2 to 4 short sentences. Don't remark on the selection itself (its length, or where it starts and ends).",
         ]
       : ["The learner's question:", question, ...(term ? [`(It is about the words "${flat(term)}", which they selected in the document: take them as the concept they name.)`] : []), ...figureLines(input.question)]),
   ].join("\n");
