@@ -166,6 +166,9 @@ export function qrModules(text: string): boolean[][] {
   return Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => qr.isDark(r, c)));
 }
 
+/** The most stills the phone may say it keeps: three figures a question, for a few hundred questions. */
+const PHONE_HAS_MAX = 1000;
+
 /** A question's figures as the phone gets them (GM2): none sent when it has none. */
 function withFigures(prompt: string, has: ReadonlySet<string>): { figures?: (PhoneFigure | KeptFigure)[] } {
   const figures = figuresFor(prompt, has);
@@ -507,8 +510,8 @@ export class PhoneLinks {
     // The lesson is over: the phone is told, and the link ends with this reply.
     if (!lesson) return seal({ error: "ended" }, true);
     if (request.op === "open") {
-      // The stills the phone says it keeps (FE4): named only, not sent again.
-      const has = new Set(Array.isArray(request.has) ? request.has.filter((id): id is string => typeof id === "string" && id.length <= 32).slice(0, 200) : []);
+      // The stills the phone says it keeps (FE4): named only, not sent again. (As many as a lesson's questions have.)
+      const has = new Set(Array.isArray(request.has) ? request.has.slice(0, PHONE_HAS_MAX).filter((id): id is string => typeof id === "string" && id.length <= 32) : []);
       const submit = !!this.opts.submit;
       const cost = submit && lesson.questions.some((q) => q.gradable && q.byModel) ? await this.opts.gradeCost?.().catch(() => null) : null;
       // Whether a photo can be read here, and what it costs (PH5).

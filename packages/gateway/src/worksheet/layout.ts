@@ -78,14 +78,19 @@ function readKey(item: SheetItem, draw: DrawMath, figures: PaperFigures): Block[
 /** Read every text of the sheet; `draw` is asked for each formula. `figures`: the sheet's figures, drawn once for every reading (FE4). */
 export function readSheet(sheet: Sheet, draw: DrawMath, figures = new PaperFigures()): ReadSheet {
   const read = (text: string) => readMarkdown(text, draw, figures);
-  const items = sheet.items.map((item) => ({
-    item,
-    prompt: read(item.prompt),
-    options: (item.type === "choice" ? (item.options ?? []) : []).map(read),
-    events: (item.type === "chronology" ? (item.events ?? []) : []).map(read),
-    passage: item.type === "revise" ? read(item.passage ?? "") : [],
-    key: readKey(item, draw, figures),
-  }));
+  figures.startReading();
+  const items = sheet.items.map((item) => {
+    // An item's figures count together: its prompt's, options' and key's.
+    figures.startItem();
+    return {
+      item,
+      prompt: read(item.prompt),
+      options: (item.type === "choice" ? (item.options ?? []) : []).map(read),
+      events: (item.type === "chronology" ? (item.events ?? []) : []).map(read),
+      passage: item.type === "revise" ? read(item.passage ?? "") : [],
+      key: readKey(item, draw, figures),
+    };
+  });
   return { sheet, items };
 }
 

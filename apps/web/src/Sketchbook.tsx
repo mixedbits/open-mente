@@ -115,6 +115,9 @@ function Thumb({ entry, render }: { entry: DrawnEntry; render: typeof renderFigu
   return <span className="sketchbook-thumb" aria-hidden="true" dangerouslySetInnerHTML={{ __html: entry.svg }} />;
 }
 
+/** On a figure's card when the engine can't draw it. */
+export const FIGURE_CARD_FAILED = "Couldn't be drawn";
+
 /**
  * A figure card's still (FE4): drawn when the card comes into view, in its turn, light or dark as the page; one too
  * large for a card shows the figure's name. Outside a browser (tests) it is drawn at once.
@@ -123,8 +126,9 @@ function FigureCard({ entry, render }: { entry: DrawnEntry; render: typeof rende
   const theme = useColorScheme();
   const place = useRef<HTMLSpanElement>(null);
   const onScreen = useOnScreen(place);
-  const now = () => (render ? figureThumb(render, entry, theme) : null);
-  const [thumb, setThumb] = useState<FigureThumb | null>(() => (watches() ? null : now()));
+  // Undefined: not drawn yet (or the engine isn't loaded); null: the engine refused it.
+  const now = () => (render ? figureThumb(render, entry, theme) : undefined);
+  const [thumb, setThumb] = useState<FigureThumb | null | undefined>(() => (watches() ? undefined : now()));
   useEffect(() => {
     if (!watches() || !render || !onScreen) return;
     let live = true;
@@ -135,6 +139,7 @@ function FigureCard({ entry, render }: { entry: DrawnEntry; render: typeof rende
       live = false;
     };
   }, [render, onScreen, theme, entry.id]);
+  if (thumb === null) return <span ref={place} className="sketchbook-thumb figure-thumb figure-thumb-large" aria-hidden="true">{FIGURE_CARD_FAILED}</span>;
   if (thumb && "large" in thumb) return <span ref={place} className="sketchbook-thumb figure-thumb figure-thumb-large" aria-hidden="true">{entry.name}</span>;
   return <span ref={place} className="sketchbook-thumb figure-thumb" aria-hidden="true">{thumb && <img src={thumb.image} alt="" />}</span>;
 }

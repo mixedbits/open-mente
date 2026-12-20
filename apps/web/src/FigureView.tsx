@@ -1,4 +1,4 @@
-import { renderFigure, type RenderResult } from "figurefactory";
+import { normalise, renderFigure, type RenderResult } from "figurefactory";
 import { mount, type Player } from "figurefactory/mount";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { LuMaximize2 } from "react-icons/lu";
@@ -133,7 +133,6 @@ function PlayingFigure({ block, onExpand, wide }: { block: string; onExpand?: (o
   if (result && refusedFor === result) return <FigureFailed />;
   const turns = result?.ok === true && result.view !== undefined;
   const showReplay = steps > 0 && !reduced;
-  const name = result?.ok ? figureName(result.svg) : "A figure";
   return (
     <figure ref={frame} className="figure-block">
       <div ref={host} className={result ? "figure-picture" : "figure-picture figure-loading"} />
@@ -156,7 +155,7 @@ function PlayingFigure({ block, onExpand, wide }: { block: string; onExpand?: (o
             </button>
           )}
           {onExpand && (
-            <button type="button" className="sketch-expand" aria-haspopup="dialog" onClick={(e) => onExpand(e.currentTarget, name)}>
+            <button type="button" className="sketch-expand" aria-haspopup="dialog" onClick={(e) => onExpand(e.currentTarget, expandName(block, result))}>
               <LuMaximize2 aria-hidden="true" /> Expand
             </button>
           )}
@@ -166,6 +165,17 @@ function PlayingFigure({ block, onExpand, wide }: { block: string; onExpand?: (o
       {turns && <p className="hint muted">Drag the picture to turn it.</p>}
     </figure>
   );
+}
+
+/**
+ * The name of a figure's expanded view: what the engine called the drawing, or, before it is drawn, the spec's title
+ * as the engine's reader reads it; "A figure" without one.
+ */
+export function expandName(block: string, result: RenderResult | null): string {
+  if (result?.ok) return figureName(result.svg);
+  const read = normalise(block.trim());
+  const title = read.ok && typeof read.spec.title === "string" ? read.spec.title.trim() : "";
+  return title || "A figure";
 }
 
 /** The widest a figure is drawn in the dialog: the window, less the dialog's margins and padding. */

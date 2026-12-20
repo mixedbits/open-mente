@@ -300,6 +300,24 @@ describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
     expect(sheet).toContain("isn't printed here");
   });
 
+  it("counts every print of a figure, the same one printed many times too, and how much a sheet prints in all (FE4)", async () => {
+    const R = <T,>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i));
+    // About 370,000 characters of SVG: under the limit for one figure.
+    const forest = JSON.stringify({ type: "illustration", parts: R(16, (i) => ({ tree: [10 + (i % 10) * 9, 95], angle: 90, length: 40, depth: 5, spread: 80, width: 3, seed: i, material: "wood" })) });
+    const four = R(4, () => "```figure\n" + forest + "\n```").join("\n\n");
+    const items: SheetItem[] = R(20, (i) => ({ type: "choice", prompt: `Q${i}\n\n${four}`, options: R(4, () => `opt\n\n${four}`), key: "0" }));
+    const started = Date.now();
+    const { pdf } = await worksheetPdf({ ...SHEET, items });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(pdf.length).toBeLessThan(3_000_000);
+    // Four a text counts the item's prompt, options and key together.
+    const flow = (k: number) => "```figure\n" + JSON.stringify({ type: "flow", title: `F${k}`, nodes: [{ id: "a", label: `Node ${k}` }] }) + "\n```";
+    const item: SheetItem = { type: "choice", prompt: `${flow(1)}\n\n${flow(2)}`, options: [flow(3), flow(4), flow(5)], key: "0" };
+    const read = split(await made({ items: [item] }));
+    expect(read.questions).toContain("Node 4");
+    expect(read.questions).not.toContain("Node 5");
+  });
+
   it("comes out whatever the text holds: other scripts, emoji, markup characters, formulas that can't be read", async () => {
     const read = await made({
       language: "es",

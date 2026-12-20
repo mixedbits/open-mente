@@ -214,24 +214,55 @@ const FIGURE_NOT_PRINTED = {
 /** Whether a drawing set on paper (a page's height at most, with `wholePage`) keeps its text readable. */
 const readableOnPaper = (still: Drawn, wholePage: boolean) => drawingWidth(still, Number.POSITIVE_INFINITY, wholePage) / still.width >= LEAST_FIGURE_SCALE;
 
-/** The most figures a sheet draws, all its texts together: drawing a large one takes the engine a tenth of a second. */
+/** The most figures a sheet prints, all its texts together, the same figure printed again included. */
 export const SHEET_FIGURES_MAX = 8;
+
+/**
+ * The most SVG a sheet prints in figures, in characters: turning a figure into PDF takes time and room in proportion
+ * to its SVG, so a sheet of many large figures prints the first and notes the rest.
+ */
+export const SHEET_FIGURE_CHARS = 1_000_000;
 
 type PaperFigure = Extract<Block, { kind: "drawing" }> | keyof typeof FIGURE_NOT_PRINTED | null;
 
 /**
- * A sheet's figures for paper (FE4): each block drawn once, however often the sheet is read (its formulas are read in
- * two passes), and at most `SHEET_FIGURES_MAX` drawn in all; past that, a note.
+ * A sheet's figures for paper (FE4): each block drawn once however often the sheet is read (its formulas are read in
+ * two passes) or the figure is printed; and, in each reading, at most four printed in an item (its prompt, options and
+ * key together), `SHEET_FIGURES_MAX` in the sheet, and `SHEET_FIGURE_CHARS` of SVG in all. Past those, a note.
  */
 export class PaperFigures {
-  #tried = 0;
   readonly #drawn = new Map<string, PaperFigure>();
+  #prints = 0;
+  #chars = 0;
+  #inItem = 0;
 
-  of(block: string): PaperFigure {
+  /** A new reading of the sheet: what it prints is counted again. */
+  startReading(): void {
+    this.#prints = 0;
+    this.#chars = 0;
+    this.#inItem = 0;
+  }
+
+  /** A new item: its prompt, options and key count together. */
+  startItem(): void {
+    this.#inItem = 0;
+  }
+
+  /** A figure to print here: its drawing, or the note that stands in for it; null when the engine refuses it. */
+  print(block: string): PaperFigure {
+    if (this.#inItem >= PAPER_FIGURES_MAX || this.#prints >= SHEET_FIGURES_MAX) return "many";
+    const figure = this.#draw(block);
+    if (figure === null || typeof figure === "string") return figure;
+    if (this.#chars + figure.drawing.svg.length > SHEET_FIGURE_CHARS) return "many";
+    this.#inItem++;
+    this.#prints++;
+    this.#chars += figure.drawing.svg.length;
+    return figure;
+  }
+
+  #draw(block: string): PaperFigure {
     const kept = this.#drawn.get(block);
     if (kept !== undefined) return kept;
-    if (this.#tried >= SHEET_FIGURES_MAX) return "many";
-    this.#tried++;
     const figure = paperFigure(block);
     this.#drawn.set(block, figure);
     return figure;
@@ -257,7 +288,6 @@ export function readMarkdown(text: string, draw: DrawMath = () => null, figures:
   // Fenced code first: nothing inside it is Markdown. Fences are read as the page reads them (`@openmente/sketch/fences`):
   // a figure block's JSON ends at a fence on a line of its own, and display math or a fence left open is prose.
   let drawings = 0;
-  let printed = 0;
   let prose = "";
   for (const part of textParts(text)) {
     // A fence whose language doesn't stand on its own line ("```x```") was never a block here: it stays prose.
@@ -284,13 +314,10 @@ export function readMarkdown(text: string, draw: DrawMath = () => null, figures:
     if (language === "figure") {
       // A figure (FE4), drawn by FigureFactory as it ends, light, for paper (nothing a PDF converter drops). One the
       // engine refuses is shown as written; past four, or too large or too tall to read on paper, a note.
-      const still = printed >= PAPER_FIGURES_MAX ? "many" : figures.of(fenced);
+      const still = figures.print(fenced);
       if (still === null) blocks.push({ kind: "code", text: fenced });
       else if (typeof still === "string") blocks.push(...readProse(FIGURE_NOT_PRINTED[still], draw));
-      else {
-        printed++;
-        blocks.push(still);
-      }
+      else blocks.push(still);
       continue;
     }
     if (language !== "draw") {

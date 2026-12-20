@@ -5,7 +5,7 @@ import type { SpaceMessage } from "./api.ts";
 import { noteDoc, textToDoc } from "./api/notes.ts";
 import { FigureBlock, ReplyFigure } from "./FigureBlock.tsx";
 import { FIGURE_CHARS, FIGURE_FAILED, figureBlocks, figureId, figureStill } from "./figureBlock.ts";
-import FigureView, { stepLabel, widthFor } from "./FigureView.tsx";
+import FigureView, { expandName, stepLabel, widthFor } from "./FigureView.tsx";
 import { useColorScheme } from "./useColorScheme.ts";
 import { FIGURES_DRAWN, MathText } from "./MathText.tsx";
 import { KeptStills } from "./phone/stills.ts";
@@ -132,6 +132,13 @@ describe("a figure drawn and played (FE4)", () => {
     expect(refused).not.toContain("<b>");
   });
 
+  it("names its expanded view by the spec's title before it is drawn, and by the drawing after", () => {
+    expect(expandName(spec(FLOW), null)).toBe("Password reset");
+    expect(expandName(spec({ type: "flow", nodes: [{ id: "a", label: "A" }] }), null)).toBe("A figure");
+    expect(expandName("<svg/>", null)).toBe("A figure");
+    expect(expandName(spec(FLOW), renderFigure(spec(FLOW)))).toBe("Password reset");
+  });
+
   it("gets an id of its own for the engine from React's, as the engine's ids are written", () => {
     expect(figureId(":r1a:")).toBe("fig-r1a");
     expect(figureId("«r2»")).toBe("fig-r2");
@@ -236,10 +243,13 @@ describe("figures in the Sketchbook (FE4)", () => {
     expect(html).toContain('<span class="sketchbook-thumb figure-thumb figure-thumb-large" aria-hidden="true">Forest</span>');
   });
 
-  it("before the engine is loaded, and for one it refuses, the card has no picture", () => {
+  it("before the engine is loaded, the card has no picture yet; one the engine refuses says it couldn't be drawn", () => {
     const html = renderToStaticMarkup(<SketchbookList sketches={[drawnEntry(entry(spec(FLOW), "figure", "x"))]} older={0} onOpen={() => {}} onRemove={() => {}} linkTo={() => null} />);
     expect(html).toContain('<span class="sketchbook-thumb figure-thumb" aria-hidden="true"></span>');
-    expect(figureThumb(renderFigure, entry("<svg/>", "figure", "x"), "light")).toBeNull();
+    const refused = entry("<svg/>", "figure", "x");
+    expect(figureThumb(renderFigure, refused, "light")).toBeNull();
+    const card = renderToStaticMarkup(<SketchbookList sketches={[drawnEntry(refused)]} older={0} onOpen={() => {}} onRemove={() => {}} linkTo={() => null} render={renderFigure} />);
+    expect(card).toContain('<span class="sketchbook-thumb figure-thumb figure-thumb-large" aria-hidden="true">Couldn&#x27;t be drawn</span>');
   });
 
   it("goes back to the reply a figure was drawn in, holding it whole", () => {
@@ -342,5 +352,31 @@ describe("the phone keeps the stills it was sent (FE4)", () => {
     expect(kept.fill([{ ...q, figures: [{ id: still.id, kept: true }] }])[0]!.figures).toEqual([still]);
     // One it never had is left out.
     expect(kept.fill([{ ...q, figures: [{ id: "bbbbbbbbbbbbbbbb", kept: true }] }])[0]!.figures).toEqual([]);
+  });
+});
+
+describe("the phone keeps every still of a long lesson (FE4)", () => {
+  const still = (i: number) => ({ id: `id${String(i).padStart(14, "0")}`, block: `b${i}`, svg: "<svg/>", width: 1, height: 1, alt: "", figure: true as const });
+
+  it("with 120 stills: nothing missing, and nothing sent again after the first poll", () => {
+    const all = Array.from({ length: 120 }, (_, i) => still(i));
+    const kept = new KeptStills();
+    for (let poll = 0; poll < 4; poll++) {
+      const has = new Set(kept.names());
+      const questions = all.map((f, i) => ({ key: `q${i}`, group: "g", prompt: "p", typed: true, figures: [has.has(f.id) ? { id: f.id, kept: true as const } : f] }));
+      const sentInFull = questions.filter((q) => !("kept" in q.figures[0]!)).length;
+      expect(sentInFull).toBe(poll === 0 ? 120 : 0);
+      const filled = kept.fill(questions);
+      expect(filled.filter((q) => q.figures!.length === 0)).toHaveLength(0);
+    }
+  });
+
+  it("never lets go of a still the current reply names, however many it names", () => {
+    const kept = new KeptStills();
+    const q = (figures: NonNullable<Parameters<KeptStills["fill"]>[0][number]["figures"]>) => [{ key: "q", group: "g", prompt: "p", typed: true, figures }];
+    kept.fill(q(Array.from({ length: 150 }, (_, i) => still(i))));
+    // The next reply names all 150 as kept, and a new one first: none of the 150 is let go for it.
+    const named = [still(500), ...Array.from({ length: 150 }, (_, i) => ({ id: still(i).id, kept: true as const }))];
+    expect(kept.fill(q(named))[0]!.figures).toHaveLength(151);
   });
 });

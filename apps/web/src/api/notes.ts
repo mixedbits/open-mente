@@ -1,5 +1,6 @@
 import { hasDrawing, read, still } from "@openmente/sketch";
 import type { renderFigure } from "figurefactory";
+import { fencedBlocks, textParts, type TextPart } from "@openmente/sketch/fences";
 import { figureStill, loadFigureEngine, svgDataUrl } from "../figureBlock.ts";
 import { mathParts } from "../inlineMath.ts";
 import { call, sendAs } from "./http.ts";
@@ -126,52 +127,53 @@ export function textToDoc(text: string, render?: typeof renderFigure): Record<st
   const item = (line: string): Node => ({ type: "listItem", content: [paragraph(line)] });
 
   const content: Node[] = [];
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
   let buf: string[] = [];
   const flush = () => {
     if (buf.length) content.push(paragraph(buf.join(" ")));
     buf = [];
   };
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    if (/^\s*```/.test(line)) {
-      // Fenced code: kept exactly, formulas and all; a sketch or a figure as its picture.
-      flush();
-      const sketch = /^\s*```sketch\s*$/i.test(line);
-      const figure = /^\s*```figure\s*$/i.test(line);
-      const code: string[] = [];
-      for (i++; i < lines.length && !/^\s*```/.test(lines[i]!); i++) code.push(lines[i]!);
-      // A fence that never closes isn't a block (as the gateway reads it): no picture for it.
-      const closed = i < lines.length;
-      const picture = closed ? pictureOf(code.join("\n"), sketch, figure && render ? render : null) : null;
-      const size = picture ? JSON.stringify(picture).length : 0;
-      if (picture && size <= picturesLeft) {
-        picturesLeft -= size;
-        content.push(picture);
+  /** Fenced code: kept exactly, formulas and all; a sketch or a figure as its picture, while the note has room for it. */
+  const fenced = (part: Extract<TextPart, { kind: "fence" }>) => {
+    flush();
+    const sketch = part.line && part.lang === "sketch";
+    const figure = part.line && part.lang === "figure";
+    const picture = pictureOf(part.body, sketch, figure && render ? render : null);
+    const size = picture ? JSON.stringify(picture).length : 0;
+    if (picture && size <= picturesLeft) {
+      picturesLeft -= size;
+      content.push(picture);
+      return;
+    }
+    content.push({ type: "codeBlock", ...(part.body ? { content: [{ type: "text", text: part.body }] } : {}) });
+    if (picture && figure) content.push({ type: "paragraph", content: [{ type: "text", text: FIGURE_TOO_LARGE }] });
+  };
+  /** Prose: paragraphs, lists and headings, line by line. */
+  const prose = (written: string) => {
+    for (const line of written.split("\n")) {
+      const bullet = /^\s*[-*•]\s+(.*)$/.exec(line);
+      const numbered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+      if (bullet || numbered) {
+        flush();
+        const type = bullet ? "bulletList" : "orderedList";
+        const last = content[content.length - 1];
+        if (last?.type === type) (last.content as Node[]).push(item((bullet ?? numbered)![1]!));
+        else content.push({ type, content: [item((bullet ?? numbered)![1]!)] });
         continue;
       }
-      content.push({ type: "codeBlock", ...(code.join("\n") ? { content: [{ type: "text", text: code.join("\n") }] } : {}) });
-      if (picture && figure) content.push({ type: "paragraph", content: [{ type: "text", text: FIGURE_TOO_LARGE }] });
-      continue;
+      const heading = /^\s*#{1,6}\s+(.*)$/.exec(line);
+      if (heading) {
+        flush();
+        content.push({ type: "heading", attrs: { level: 3 }, content: inline(heading[1]!.trim()) });
+        continue;
+      }
+      if (!line.trim()) flush();
+      else buf.push(line.trim());
     }
-    const bullet = /^\s*[-*•]\s+(.*)$/.exec(line);
-    const numbered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
-    if (bullet || numbered) {
-      flush();
-      const type = bullet ? "bulletList" : "orderedList";
-      const last = content[content.length - 1];
-      if (last?.type === type) (last.content as Node[]).push(item((bullet ?? numbered)![1]!));
-      else content.push({ type, content: [item((bullet ?? numbered)![1]!)] });
-      continue;
-    }
-    const heading = /^\s*#{1,6}\s+(.*)$/.exec(line);
-    if (heading) {
-      flush();
-      content.push({ type: "heading", attrs: { level: 3 }, content: inline(heading[1]!.trim()) });
-      continue;
-    }
-    if (!line.trim()) flush();
-    else buf.push(line.trim());
+  };
+  // Fences are read as the page and the gateway read them (`@openmente/sketch/fences`): one never closed is prose.
+  for (const part of textParts(text)) {
+    if (part.kind === "fence") fenced(part);
+    else prose(part.text);
   }
   flush();
   return { type: "doc", content: content.length ? content : [{ type: "paragraph" }] };
@@ -179,7 +181,7 @@ export function textToDoc(text: string, render?: typeof renderFigure): Record<st
 
 /** `textToDoc`, with FigureFactory loaded first when the text has a figure block (FE4), so the figure is kept as its picture. */
 export async function noteDoc(text: string): Promise<Record<string, unknown>> {
-  if (!/^\s*```figure\s*$/im.test(text)) return textToDoc(text);
+  if (fencedBlocks(text, "figure").length === 0) return textToDoc(text);
   const { renderFigure } = await loadFigureEngine();
   return textToDoc(text, renderFigure);
 }
