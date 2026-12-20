@@ -22,7 +22,7 @@
     "@resvg/resvg-wasm": "2.6.2",
     "bidi-js": "1.1.0",
     "croner": "^11.0.1",
-    "figurefactory": "github:mixedbits/figurefactory#v0.1.5",
+    "figurefactory": "github:mixedbits/figurefactory#v0.1.6",
     "htmlparser2": "10.1.0",
     "json5": "^2.2.3",
     "linkedom": "^0.18.15",
