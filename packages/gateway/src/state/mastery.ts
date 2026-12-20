@@ -7,10 +7,11 @@
  *
  * Weights: deterministic checks count most, LLM grading less; a multiple-choice answer counts half
  * (D102), and a revealed answer counts as a miss at an LLM-graded answer's weight. Self-reports
- * (flashcard ratings) are left out of the estimate once there is graded work: they say how a
- * review felt, not what was answered; with no graded work yet, the estimate is their mean.
- * Confidence counts every piece at its weight, faded with age by a half-life, so a concept learned
- * months ago with no review loses confidence; the estimate doesn't fade.
+ * (flashcard ratings) are left out once there is an answer (graded, not revealed): they say how a
+ * review felt, not what was answered, so they count toward neither the estimate nor confidence;
+ * before any, they are what there is. Confidence counts every piece that counts at its weight,
+ * faded with age by a half-life, so a concept learned months ago with no review loses confidence;
+ * the estimate doesn't fade.
  *
  * A concept's level (D126) is read from its evidence history by `conceptLevel`: Proficient once
  * the learner passed its check, Mastered once it was practised, held up on a later day and the
@@ -88,16 +89,17 @@ function weightOf(e: EvidenceInput): number {
 
 /**
  * Each piece of evidence with what it counts for (D164), newest first. Every graded answer counts toward the estimate
- * at its weight, however old and whatever came after it; self-reports count only while there is no graded answer.
+ * at its weight, however old and whatever came after it. Self-reports count, toward the estimate and confidence alike,
+ * only while there is no answer (graded, not revealed): ten flashcards rated Again and one right answer aren't ten
+ * pieces of evidence behind a perfect score.
  */
 export function weighEvidence<E extends EvidenceInput>(evidence: readonly E[], now: Date = new Date()): Weighed<E>[] {
-  const anyGraded = evidence.some((e) => e.grader !== "self");
+  const answered = evidence.some((e) => e.grader !== "self" && e.kind !== "revealed");
   const newestFirst = evidence.map((e) => ({ ...e, at: validTime(e.ts) })).sort((a, b) => b.at - a.at);
   return newestFirst.map((e) => {
-    const weight = weightOf(e);
+    const weight = e.grader === "self" && answered ? 0 : weightOf(e);
     const backing = weight * Math.pow(0.5, Math.max(0, (now.getTime() - e.at) / DAY_MS) / HALF_LIFE_DAYS);
-    const counts = e.grader === "self" && anyGraded ? 0 : weight;
-    return { ...e, backing, counts };
+    return { ...e, backing, counts: weight };
   });
 }
 

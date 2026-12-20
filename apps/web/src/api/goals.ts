@@ -43,7 +43,7 @@ export interface Goal extends Required<Omit<GoalInput, "grade">> {
 /** What is left to a concept's next level, by the rules of D126 and what has been done (GI2). */
 export type NextStep =
   | { to: "proficient"; estimate: number; enoughEvidence: boolean; /** A lesson's check begun and not finished, in a lesson still open; `passable`: 80% on it can still be reached. */ openCheck: { answered: number; total: number; passable: boolean } | null }
-  | { to: "mastered"; since: string; practised: boolean; /** The day (local midnight) from which later recall counts. */ recallFrom: string; laterAnswers: number; laterAverage: number | null }
+  | { to: "mastered"; since: string; practised: boolean; /** The day (local midnight) from which later recall counts. */ recallFrom: string; laterAnswers: number; laterAverage: number | null; /** The score now: Mastered also needs it at 80% (D164); absent from a card made before. */ estimate?: number | null }
   | { to: null; since: string };
 
 export interface ConceptView {

@@ -39,13 +39,13 @@ describe("a report card's text on paper (GI6b)", () => {
     expect(blocks.map((b) => (b.kind === "heading" ? b.text : b.kind))).toEqual(["paragraph", "paragraph", "paragraph", "paragraph", "table", "paragraph", "Missed on the checkpoint", "list", "Mix-ups", "list", "paragraph", "paragraph"]);
     expect(blocks[0]).toEqual({ kind: "paragraph", text: "**Shaky.** Passed, but something below needs attention." });
     expect(blocks[1]).toEqual({ kind: "paragraph", text: "Checkpoint 83% · 1 mastered · 1 proficient · 1 slipping", muted: true });
-    expect(blocks[3]).toEqual({ kind: "paragraph", text: "**Slipping: Continuity.** by the pass, your recent answers were at 69%. A short review keeps it mastered." });
+    expect(blocks[3]).toEqual({ kind: "paragraph", text: "**Slipping: Continuity.** by the pass, your score was at 69%. A short review keeps it mastered." });
     expect(blocks[4]).toEqual({
       kind: "table",
       head: ["Concept", "Rating", "Direction", "Next", "Objectives"],
       rows: [
         ["Limits", "●●○ Proficient", "84%", "Practise it", "1 of 1 objective shown"],
-        ["Continuity", "●●● Mastered, slipping", "69%", "Review it: a few good answers bring it back over 80%", "—"],
+        ["Continuity", "●●● Mastered, slipping", "69%", "Review it: good answers bring your score back over 80%", "—"],
       ],
     });
     expect(blocks[5]).toMatchObject({ kind: "paragraph", muted: true, text: expect.stringMatching(/^●●● Mastered/) });

@@ -45,9 +45,9 @@ describe("the report card on screen (GI6f)", () => {
     );
     const said = text(html);
     expect(said).toMatch(/Shaky Passed, but something below needs attention\. Checkpoint 83% · 1 mastered · 1 proficient · 1 slipping/);
-    expect(said).toMatch(/⚠ Continuity is slipping: by the pass, your recent answers were at 69%\. A short review keeps it mastered\. Review it now/);
+    expect(said).toMatch(/⚠ Continuity is slipping: by the pass, your score was at 69%\. A short review keeps it mastered\. Review it now/);
     expect(said).toMatch(/Concept Rating Direction Next/);
-    expect(said).toMatch(/Continuity ●●● Mastered slipping 69% Review it: a few good answers/);
+    expect(said).toMatch(/Continuity ●●● Mastered slipping 69% Review it: good answers/);
     expect(said).toMatch(/Extrema ●●○ Proficient 96% Practise it/);
     expect(said).not.toMatch(/Objectives/);
   });

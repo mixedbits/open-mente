@@ -95,8 +95,9 @@ export function provisionalRung(rungs: readonly { rung: number; met: boolean }[]
  */
 export function evidenceMastery(store: Store, now: Date): (conceptId: string) => boolean {
   const db = store.db;
-  const evidence = new Map<string, { score: number; grader: Grader; ts: string; weight: number }[]>();
-  for (const e of db.all<{ concept_id: string; score: number; grader: Grader; ts: string; weight: number }>("SELECT concept_id, score, grader, ts, weight FROM evidence")) {
+  const evidence = new Map<string, { score: number; grader: Grader; ts: string; weight: number; kind: string }[]>();
+  // With its kind: a revealed answer weighs less (D164).
+  for (const e of db.all<{ concept_id: string; score: number; grader: Grader; ts: string; weight: number; kind: string }>("SELECT concept_id, score, grader, ts, weight, kind FROM evidence")) {
     const list = evidence.get(e.concept_id) ?? [];
     list.push(e);
     evidence.set(e.concept_id, list);

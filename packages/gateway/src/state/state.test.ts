@@ -463,8 +463,14 @@ describe("mastery", () => {
     expect(computeMastery([...llm(Array(30).fill(1)), ...cards(Array(12).fill(0))], now).estimate).toBe(1);
     // With nothing graded yet, the ratings are all there is.
     expect(computeMastery(cards([1, 0.85, 0]), now).estimate).toBeCloseTo(1.85 / 3, 10);
-    // They still count as evidence for confidence.
-    expect(computeMastery([...lesson, ...cards([1])], now).confidence).toBeGreaterThan(computeMastery(lesson, now).confidence);
+    // Nor toward confidence: ten rated Again and one right answer aren't eleven pieces of evidence behind a perfect score.
+    expect(computeMastery([...lesson, ...cards([1])], now).confidence).toBe(computeMastery(lesson, now).confidence);
+    const oneRight = [...cards(Array(10).fill(0)), { score: 1, grader: "deterministic" as const, ts: at2(200) }];
+    expect(computeMastery(oneRight, now)).toMatchObject({ estimate: 1 });
+    expect(computeMastery(oneRight, now).confidence).toBeLessThan(PROFICIENT.confidence);
+    // A revealed answer isn't an answer: with only reveals and ratings, the ratings still count (a reveal as a miss).
+    const revealed = { score: 0, grader: "deterministic" as const, ts: at2(300), kind: "revealed" };
+    expect(computeMastery([...cards([1, 1]), revealed], now).estimate).toBeCloseTo(0.5 / 1.1, 10);
   });
   it("ranks what was recorded at one moment together, whatever order it was written in", () => {
     const exam = (scores: number[]) => scores.map((score) => ({ score, grader: "deterministic" as const, ts: at(0) }));

@@ -91,8 +91,8 @@ export const needsAttention = (c: ConceptReport, passedAt: string): boolean => {
 /** What moves it up next, with its date when there is one. */
 export function nextText(c: ConceptReport, passedAt: string): string {
   const trend = trendOf(c, passedAt);
-  if (trend === "slipping") return "Review it: a few good answers bring it back over 80%";
-  if (trend === "recovering") return "Keep going: a few more good answers bring it back over 80%";
+  if (trend === "slipping") return "Review it: good answers bring your score back over 80%";
+  if (trend === "recovering") return "Keep going: more good answers bring your score back over 80%";
   if (c.placed) return "Show it holds up, in a lesson or in practice";
   if (c.level === "mastered") return "Mastered: keep it fresh with your reviews";
   return nextStepText(c.next, new Date(passedAt)) ?? "Practise it";
@@ -107,16 +107,16 @@ export function warningOf(c: ConceptReport, passedAt: string): { trend: "slippin
   if (trend !== "slipping" && trend !== "recovering") return null;
   const d = directionOf(c, passedAt);
   const level = RATING_NAME[ratingOf(c)].toLowerCase();
-  if (trend === "recovering") return { trend, text: `by the pass, your answers had climbed from ${d!.from}% to ${d!.now}%, still under 80%. A few more good answers bring it back.` };
+  if (trend === "recovering") return { trend, text: `by the pass, your score had climbed from ${d!.from}% to ${d!.now}%, still under 80%. More good answers bring it back.` };
   const fell = fellText(c, d);
   return { trend, text: `by the pass, ${fell}. A short review keeps it ${level}.` };
 }
 
 /** How a slipping concept's answers had moved: fallen, steady ("not climbing"), or just where they were with nothing to compare. */
 function fellText(c: ConceptReport, d: Direction | null): string {
-  if (d?.way === "down") return `your answers had fallen from ${d.from}% to ${d.now}%`;
-  if (d) return `your recent answers were at ${d.now}%, and not climbing`;
-  return `your recent answers were at ${percent(c.score!)}%`;
+  if (d?.way === "down") return `your score had fallen from ${d.from}% to ${d.now}%`;
+  if (d) return `your score was at ${d.now}%, and not climbing`;
+  return `your score was at ${percent(c.score!)}%`;
 }
 
 /** The milestone's rating in one word. */
