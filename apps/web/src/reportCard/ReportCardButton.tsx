@@ -14,12 +14,15 @@ export function ReportCardButton({ slug, milestoneId, onReadLesson }: { slug: st
   const [error, setError] = useState<string | null>(null);
   const show = () => {
     setError(null);
-    // The lessons only make the names links: the card is shown without them if they can't be read.
-    if (onReadLesson) api.getFinishedLessons(slug).then((r) => setLastLesson(latestLessons(r.lessons))).catch(() => {});
-    api
-      .listReportCards(slug)
-      .then((cards) => {
+    // The lessons only make the names links: read with the card, so it opens with them, and shown without them if
+    // they can't be read.
+    const lessons = onReadLesson
+      ? api.getFinishedLessons(slug).then((r) => latestLessons(r.lessons), () => new Map<string, string>())
+      : Promise.resolve(new Map<string, string>());
+    Promise.all([api.listReportCards(slug), lessons])
+      .then(([cards, latest]) => {
         const card = cards.find((c) => c.milestoneId === milestoneId && c.current);
+        setLastLesson(latest);
         if (card) setOpen(card);
         else setError("Its report card isn't ready yet.");
       })
