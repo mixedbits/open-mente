@@ -11,6 +11,7 @@ import { replyParts, type OfferedWorksheet } from "./suggested.ts";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 import { TutorArtworks } from "./TutorArtworks.tsx";
 import { TurnFailed, WAITING_TEXT } from "./TurnFailed.tsx";
+import { ToLatest, useLatestMessage } from "./chatScroll.tsx";
 import { WorkedAnswer } from "./WorkedAnswer.tsx";
 
 /** The longest question a tutor takes. */
@@ -244,14 +245,10 @@ export function TutorDrawer({
       setError(`Couldn't keep it in your notebook: ${(e as Error).message}`);
     }
   }
-  const endRef = useRef<HTMLDivElement | null>(null);
-  // A block body: newer browsers return a Promise from scrollIntoView, and an effect must return
-  // nothing or a cleanup function (React crashes on anything else).
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, open]);
-  // After the scroll to the end: a reply asked for from the Sketchbook is shown instead.
+  // Opened on the latest message, and kept there while the learner is (an arrow back when they scrolled up).
+  // After it: a reply asked for from the Sketchbook is shown instead.
   const logRef = useRef<HTMLDivElement | null>(null);
+  const latest = useLatestMessage(logRef, messages, messages.filter((m) => m.role === "user").length, open);
   /** The last reveal shown: the tutor opened again later stays at the end. */
   const revealed = useRef(0);
   useEffect(() => {
@@ -497,7 +494,7 @@ export function TutorDrawer({
             )}
           </div>
         ))}
-        <div ref={endRef} />
+        <ToLatest away={latest.away} onClick={latest.toLatest} />
       </div>
       <StopStatus stopped={!!messages.at(-1)?.stopped} />
       {error && <p className="error-text">{error}</p>}

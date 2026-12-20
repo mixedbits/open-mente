@@ -278,6 +278,7 @@ export function SpaceRoom({
           {/* These two stay mounted from the start: a question half typed, or a note half written, survives a look at the other tab. */}
           <div hidden={tab !== "tutor"}>
             <SpaceTutor
+              shown={panelOpen && tab === "tutor"}
               slug={goal.slug}
               request={request}
               current={current ? { sourceId: current.sourceId, title: current.title } : null}
