@@ -1,4 +1,4 @@
-import { mergeAttributes, Node as TipTapNode } from "@tiptap/core";
+import { InputRule, mergeAttributes, PasteRule, Node as TipTapNode } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
 import Mention from "@tiptap/extension-mention";
 import { Placeholder } from "@tiptap/extensions";
@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { loadMathLive } from "./MathAnswer.tsx";
 import { katexMacros } from "./MathText.tsx";
 import { withToken, withoutToken } from "./api/token.ts";
+import { formulaSpans, typedFormula, withFormulas } from "./noteFormulas.ts";
 
 /** Something a note can link to with `@`: a concept or a resource of the notebook's goal. */
 export interface NoteLink {
@@ -134,6 +135,30 @@ const MathNode = TipTapNode.create({
   },
   renderText({ node }) {
     return `$${node.attrs.tex}$`;
+  },
+  // A formula typed or pasted between "$…$" becomes one, as in a tutor's reply kept here (a price's "$" stays text).
+  addInputRules() {
+    return [
+      new InputRule({
+        find: (text) => {
+          const found = typedFormula(text);
+          return found ? { index: found.index, text: found.text, data: { tex: found.tex } } : null;
+        },
+        handler: ({ state, range, match }) => {
+          state.tr.replaceWith(range.from, range.to, this.type.create({ tex: match.data?.tex ?? "" }));
+        },
+      }),
+    ];
+  },
+  addPasteRules() {
+    return [
+      new PasteRule({
+        find: (text) => formulaSpans(text).map((s) => ({ index: s.from, text: text.slice(s.from, s.to), data: { tex: s.tex } })),
+        handler: ({ state, range, match }) => {
+          state.tr.replaceWith(range.from, range.to, this.type.create({ tex: match.data?.tex ?? "" }));
+        },
+      }),
+    ];
   },
   addNodeView() {
     // Typing in the formula's own editor belongs to the formula, not to the note around it.
@@ -332,7 +357,8 @@ export default function NoteEditor({ doc, links, onChange, autoFocus = false }: 
         suggestion: linkSuggestion(() => linksRef.current),
       }),
     ],
-    content: doc,
+    // Formulas left as "$…$" in the note's text (typed before they were turned into formulas) are shown typeset.
+    content: withFormulas(doc),
     autofocus: autoFocus ? "end" : false,
     editorProps: {
       attributes: { class: "note-body", "aria-label": "Note" },

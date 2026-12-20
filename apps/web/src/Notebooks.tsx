@@ -341,7 +341,7 @@ export function NotebookPane({
               {notes.map((n) => (
                 <li key={n.id}>
                   <button type="button" onClick={() => void open(n.id)}>
-                    <span className="note-name">{nameOf(n)}</span>
+                    <span className="note-name"><FormulaText text={nameOf(n)} /></span>
                     <span className="muted">
                       {n.kind === "question" ? (n.answered ? "Question, answered · " : "Open question · ") : n.kind === "explanation" ? "Your explanation · " : n.origin?.by === "tutor" ? "From your tutor · " : n.quote ? "Highlight · " : ""}
                       {day(n.updatedAt)}
