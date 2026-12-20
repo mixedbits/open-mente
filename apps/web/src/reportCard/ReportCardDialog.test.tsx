@@ -72,6 +72,11 @@ describe("the report card on screen (GI6f)", () => {
     const html = renderToStaticMarkup(<ReportCardDialog slug="g" stored={card} onClose={noop} lessons={{ of: (id) => (id === "a" ? "s1" : undefined), open: noop }} />);
     const links = [...html.matchAll(/<button[^>]*concept-lesson[^>]*>(.*?)<\/button>/g)].map((m) => text(m[1]!).trim());
     expect(links).toEqual(["Continuity", "Continuity"]);
+    // Two concepts with one title: the missed question's isn't linked, as it can't say which.
+    const twins = stored([concept({ id: "a", title: "Limits" }), concept({ id: "b", title: "Limits" })]);
+    twins.card.checkpoint = { score: 0.83, concepts: [], missed: [{ concept: "Limits", question: "Q" }] };
+    const twinHtml = renderToStaticMarkup(<ReportCardDialog slug="g" stored={twins} onClose={noop} lessons={{ of: () => "s1", open: noop }} />);
+    expect(twinHtml.match(/concept-lesson/g)).toHaveLength(2);
     // Opened from where lessons can't be read: names only.
     expect(renderToStaticMarkup(<ReportCardDialog slug="g" stored={card} onClose={noop} />)).not.toMatch(/concept-lesson/);
   });

@@ -31,7 +31,7 @@ function ConceptName({ id, title, lessons }: { id: string | undefined; title: st
   const session = id === undefined ? undefined : lessons?.of(id);
   if (!lessons || !session) return <InlineText text={title} />;
   return (
-    <button type="button" className="link concept-lesson" title="Read its lesson again" onClick={() => lessons.open(session)}>
+    <button type="button" className="link concept-lesson" title="Read its latest lesson" aria-label={`${title}: read its latest lesson`} onClick={() => lessons.open(session)}>
       <InlineText text={title} />
     </button>
   );
@@ -40,8 +40,9 @@ function ConceptName({ id, title, lessons }: { id: string | undefined; title: st
 export function ReportCardDialog({ slug, stored, onClose, review, lessons }: { slug: string; stored: StoredReportCard; onClose: () => void; review?: Review; lessons?: Lessons }) {
   const { card, current } = stored;
   const objectives = hasObjectives(card);
-  // A missed question names its concept by title.
-  const idByTitle = new Map(card.concepts.map((c) => [c.title, c.id]));
+  // A missed question names its concept by title: linked only when one concept has that title.
+  const titled = card.concepts.filter((c, _, all) => all.filter((o) => o.title === c.title).length === 1);
+  const idByTitle = new Map(titled.map((c) => [c.title, c.id]));
   const rating = cardRating(card);
   const warnings = card.concepts.flatMap((c) => {
     const warning = warningOf(c, card.passedAt);
