@@ -237,7 +237,7 @@ interface PhoneContext {
  */
 export async function handlePhone(deps: PhoneDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   // …/phone/photo/<question> is the photo sent for a question (GET shows it, DELETE forgets it); …/phone/read/<question> has it read.
-  const match = /^\/api\/(?:sessions\/([A-Za-z0-9-]+)|concepts\/([A-Za-z0-9-]+)\/practice|worksheets\/([A-Za-z0-9-]+)|assessments\/([A-Za-z0-9-]+))\/phone(?:\/(photo|read|submit)\/([A-Za-z0-9:_%-]{1,160}))?$/.exec(path);
+  const match = /^\/api\/(?:sessions\/([A-Za-z0-9-]+)|concepts\/([A-Za-z0-9-]+)\/practice|worksheets\/([A-Za-z0-9-]+)|assessments\/([A-Za-z0-9-]+))\/phone(?:\/(photo|read|submit|ask)\/([A-Za-z0-9:_%-]{1,160}))?$/.exec(path);
   if (!match) return false;
   const { store, phone } = deps;
   if (!store || !phone) throw new HttpError(503, "unavailable", "Answering from a phone isn't available.");
@@ -294,6 +294,7 @@ async function handleQuestionPhoto(ctx: PhoneContext, action: string, question: 
     throw new HttpError(404, "not_found", "There's no photo for that question.");
   }
   if (action === "submit") return submitPhoto(ctx, key);
+  if (action === "ask") return askQuestion(ctx, key);
   const photo = phone.photo(sessionId, key);
   // Which photo these bytes are: taken with them, so a photo taken again meanwhile isn't credited with this reading.
   const at = phone.photoAt(sessionId, key);
@@ -326,6 +327,15 @@ async function submitPhoto({ phone, req, res, sessionId }: PhoneContext, key: st
   }
   const [status, message] = REFUSED[r.error] ?? [502, r.message ?? "It couldn't be graded."];
   throw new HttpError(status, r.error, message);
+}
+
+/** POST …/ask/<question> — have the phone scroll to this question (PH12); the reply is the link's status. */
+async function askQuestion({ phone, req, res, sessionId }: PhoneContext, key: string): Promise<void> {
+  if (req.method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+  await readJsonBody(req);
+  const r = phone.ask(sessionId, key);
+  if ("error" in r) throw r.error === "no_link" ? new HttpError(404, "no_link", "There's no phone link open here.") : new HttpError(404, "not_found", "There's no such question here.");
+  sendJson(res, 200, phone.status(sessionId));
 }
 
 /** DELETE …/photo/<question> — forget the question's photo. */
@@ -376,11 +386,12 @@ async function sendLinkStatus({ deps, phone, res, sessionId }: PhoneContext): Pr
   sendJson(res, 200, { ...status, sees: { read: read.length > 0, grade: grade.length > 0 } });
 }
 
-/** POST …/phone — open a link: its address and QR code. */
+/** POST …/phone { ask? } — open a link: its address and QR code. `ask`: a question for the phone to open at (PH12), never put in the address. */
 async function openLink({ phone, req, res, sessionId }: PhoneContext): Promise<void> {
-  await readJsonBody(req);
+  const body = (await readJsonBody(req)) as { ask?: unknown } | null;
+  const ask = typeof body?.ask === "string" && body.ask.length <= 160 ? body.ask : null;
   try {
-    sendJson(res, 201, await phone.open(sessionId));
+    sendJson(res, 201, await phone.open(sessionId, ask));
   } catch (err) {
     throw new HttpError(409, "conflict", (err as Error).message);
   }

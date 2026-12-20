@@ -138,7 +138,7 @@ describe("answering a lesson from a phone (PH1)", () => {
     const opened = await c.call({ op: "open" });
     // The reply says it is the computer's, and which request it answers.
     // No grader or reader given: nothing is gradable here, no photo is read here, and no cost is asked for.
-    expect(opened).toEqual({ title: "Limits", questions: lesson!.questions.map((q) => ({ ...q, gradable: false })), drafts: [], photos: [], cost: null, read: false, readCost: null, photoCost: null, dir: "s", re: 1 });
+    expect(opened).toEqual({ title: "Limits", questions: lesson!.questions.map((q) => ({ ...q, gradable: false })), drafts: [], photos: [], cost: null, read: false, readCost: null, photoCost: null, asked: null, dir: "s", re: 1 });
     expect(phone.status("s1")).toMatchObject({ connected: true });
     const sent = await c.call({ op: "answer", key: "check:0", text: "Because the limit is about values near a, not at a." });
     expect(sent.drafts).toMatchObject([{ key: "check:0", text: "Because the limit is about values near a, not at a." }]);
@@ -149,6 +149,37 @@ describe("answering a lesson from a phone (PH1)", () => {
     // No longer than a written answer may be on the computer.
     expect((await c.call({ op: "answer", key: "check:0", text: "x".repeat(9000) })).drafts[0].text).toHaveLength(6000);
     expect((await c.call({ op: "answer", key: "check:0", text: "  " })).drafts).toEqual([]);
+  });
+
+  it("asks the phone for one question, only inside the sealed reply: the address is the same with or without one (PH12)", async () => {
+    lesson!.questions.push({ key: "check:1", group: "Check", prompt: "And this one?", typed: true });
+    // Opened from a question's button: the phone opens at it, though the address holds nothing about it.
+    const link = await phone.open("s1", "check:1");
+    const url = new URL(link.url);
+    expect(url.pathname).toMatch(/^\/p\/[A-Za-z0-9_-]{22}$/);
+    expect(url.search).toBe("");
+    expect(link.url).not.toMatch(/check|ask|1$/i);
+    const c = client(link.url);
+    expect((await c.call({ op: "open" })).asked).toEqual({ key: "check:1", n: 1 });
+    expect(phone.status("s1")).toMatchObject({ asked: "check:1" });
+    // Asked again from the computer: another question moves it; each asking is new, so the phone scrolls again.
+    expect(phone.ask("s1", "check:0")).toEqual({ ok: true });
+    expect((await c.call({ op: "open" })).asked).toEqual({ key: "check:0", n: 2 });
+    expect(phone.ask("s1", "check:0")).toEqual({ ok: true });
+    expect((await c.call({ op: "open" })).asked).toEqual({ key: "check:0", n: 3 });
+    // Answering it is done with the prompt; answering another isn't.
+    await c.call({ op: "answer", key: "check:1", text: "x" });
+    expect((await c.call({ op: "open" })).asked).toEqual({ key: "check:0", n: 3 });
+    await c.call({ op: "answer", key: "check:0", text: "Because." });
+    expect((await c.call({ op: "open" })).asked).toBeNull();
+    expect(phone.status("s1")).toMatchObject({ asked: null });
+    // A question it doesn't have, or no link, isn't asked; nor is one unknown when opening.
+    expect(phone.ask("s1", "check:9")).toEqual({ error: "unknown_question" });
+    // Nor one answered on the computer only.
+    expect(phone.ask("s1", "item:abc")).toEqual({ error: "unknown_question" });
+    expect(phone.ask("s2", "check:0")).toEqual({ error: "no_link" });
+    const plain = await phone.open("s1", "check:9");
+    expect((await client(plain.url).call({ op: "open" })).asked).toBeNull();
   });
 
   it("refuses what wasn't made with the key, what was sent before, and a second phone", async () => {

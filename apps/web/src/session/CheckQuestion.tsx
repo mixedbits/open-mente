@@ -3,7 +3,7 @@ import * as api from "../api.ts";
 import type { CheckResult } from "../api.ts";
 import { ActionCost, useActionEstimates } from "../CostEstimate.tsx";
 import { MathText } from "../MathText.tsx";
-import { PhoneDraft, usePhotoSubmitted } from "../PhoneLink.tsx";
+import { AskOnPhone, PhoneDraft, usePhotoSubmitted } from "../PhoneLink.tsx";
 import { ProblemTools } from "../ProblemTools.tsx";
 import { WorkedAnswer } from "../WorkedAnswer.tsx";
 import { CheckGrade, CheckOptions, gradingHint, SecondOpinion, submitLabel } from "./checkParts.tsx";
@@ -100,7 +100,11 @@ export function CheckQuestion({ sessionId, index, question, problem = false, opt
     <div className={`panel check-question ${problem ? "problem" : ""}`} {...(band ? { "data-band": band } : {})}>
       <div className="head-row">
         {problem ? <span className="badge soft">Problem</span> : <span />}
-        <ProblemTools parts={{ prompt: question, options }} onAsk={onAsk} />
+        <span className="row-end">
+          {/* A multiple-choice question is answered once: once it is, there is nothing to answer on the phone. */}
+          {!(options && result) && <AskOnPhone k={`check:${index}`} />}
+          <ProblemTools parts={{ prompt: question, options }} onAsk={onAsk} />
+        </span>
       </div>
       <MathText text={question} />
       {answerBox()}

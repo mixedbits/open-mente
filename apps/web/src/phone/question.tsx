@@ -4,6 +4,7 @@ import { choiceAnswer } from "./choice.tsx";
 import { orderAnswer } from "./order.tsx";
 import { Result } from "./Result.tsx";
 import type { Question } from "./types.ts";
+import { questionId } from "./asked.ts";
 import type { PhoneState } from "./usePhone.ts";
 import { writtenAnswer } from "./written.tsx";
 
@@ -42,10 +43,21 @@ function promptText(q: Question) {
 const EXAM_ANSWERED = "Answered. You can change it on your computer until you finish, and see how it went then.";
 
 /** One question: what it asks, where it is answered, and how it went. */
+/** Said on the question the computer asked to be answered here (PH12). */
+export const ASKED = "Asked from your computer";
+
+/** The card's frame: where to scroll to, and marked when the computer asked for it. */
+function cardProps(q: Question, phone: PhoneState) {
+  const asked = phone.asked === q.key;
+  return { id: questionId(q.key), className: asked ? "panel phone-question asked" : "panel phone-question", asked };
+}
+
 export function questionCard(q: Question, phone: PhoneState) {
   if (q.exam) return examCard(q, phone);
+  const { asked, ...frame } = cardProps(q, phone);
   return (
-    <article key={q.key} className="panel phone-question">
+    <article key={q.key} {...frame}>
+      {asked && <p className="asked-note">{ASKED}</p>}
       {promptText(q)}
       {answerArea(q, phone)}
       {q.result && <Result r={q.result} />}
@@ -62,8 +74,10 @@ export function questionCard(q: Question, phone: PhoneState) {
 /** A question of an open exam (PH11): answered once, and nothing of how it went until it is finished on the computer. */
 function examCard(q: Question, phone: PhoneState) {
   const answered = q.answered || !!q.result?.recorded;
+  const { asked, ...frame } = cardProps(q, phone);
   return (
-    <article key={q.key} className="panel phone-question">
+    <article key={q.key} {...frame}>
+      {asked && <p className="asked-note">{ASKED}</p>}
       {promptText(q)}
       {answered ? <p className="hint">{EXAM_ANSWERED}</p> : answerArea(q, phone)}
     </article>

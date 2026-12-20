@@ -4,8 +4,9 @@ import { base64 } from "./encoding.ts";
 import { linkId, linkKey } from "./link.ts";
 import { LinkError, idle, send } from "./send.ts";
 import { shrink } from "./shrink.ts";
+import { scrollToQuestion, typingElsewhere } from "./asked.ts";
 import { KeptStills } from "./stills.ts";
-import type { Draft, Opened, Photo, Question } from "./types.ts";
+import type { Asked, Draft, Opened, Photo, Question } from "./types.ts";
 
 /** Everything the page holds, and what it can do with a question: answer it, take its photo, read or submit that photo. */
 export type PhoneState = ReturnType<typeof usePhone>;
@@ -31,6 +32,10 @@ export function usePhone() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
+  /** The question the computer asked for (PH12), and whether it was asked while typing elsewhere (so not scrolled to yet). */
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const scrolledFor = useRef(0);
 
   const fail = (e: unknown) => {
     if (!(e instanceof LinkError)) return setError((e as Error).message);
@@ -54,6 +59,22 @@ export function usePhone() {
     if (r.photoCost) setPhotoCost(r.photoCost);
     took(r.drafts);
     hasPhotos(r.photos ?? []);
+    setAsked(r.asked ?? null);
+  };
+  // A question newly asked from the computer is scrolled to, once (the next look brings the same one).
+  useEffect(() => {
+    if (!asked || asked.n === scrolledFor.current) return;
+    scrolledFor.current = asked.n;
+    if (typingElsewhere(asked.key)) setWaiting(true);
+    else {
+      setWaiting(false);
+      scrollToQuestion(asked.key);
+    }
+  }, [asked, lesson]);
+  /** Go to the asked question, when it wasn't scrolled to because something else was being typed. */
+  const goToAsked = () => {
+    setWaiting(false);
+    if (asked) scrollToQuestion(asked.key);
   };
   /** How a question went, shown on it; with no result in the reply, the one it had stays. */
   const graded = (q: Question, result: Question["result"] | undefined) =>
@@ -88,7 +109,8 @@ export function usePhone() {
     const look = () => {
       if (document.visibilityState === "visible" && idle()) read().catch((e) => e instanceof LinkError && fail(e));
     };
-    const again = setInterval(look, 8000);
+    // Every few seconds, so a question asked from the computer arrives soon (PH12).
+    const again = setInterval(look, 3000);
     document.addEventListener("visibilitychange", look);
     send<Opened>(key.current, { op: "open" })
       .then((r) => {
@@ -194,6 +216,9 @@ export function usePhone() {
     busy,
     error,
     ended,
+    asked: asked?.key ?? null,
+    waiting: waiting && !!asked,
+    goToAsked,
     answer,
     photo,
     submitPhoto,

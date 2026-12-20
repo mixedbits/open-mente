@@ -11,6 +11,11 @@ export function lessonPage(lesson: { title: string; questions: Question[] }, pho
       <h1>{lesson.title}</h1>
       <p className="hint">Submit grades an answer now, and how it went shows here and on your computer. A photo of handwritten work can be submitted as it is, or read into the answer box for you to check first, when your models can see pictures.{lesson.questions.some((q) => q.key === "teach") ? " A teach-back is done on your computer." : ""}</p>
       {error && <p className="alert error" role="alert">{error}</p>}
+      {phone.waiting && (
+        <button type="button" className="btn small asked-go" onClick={phone.goToAsked}>
+          Your computer asked for a question: go to it
+        </button>
+      )}
       {groups.map((g) => (
         <section key={g}>
           <h2>{g}</h2>

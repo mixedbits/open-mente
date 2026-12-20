@@ -17,7 +17,26 @@ const Drafts = createContext<{
   used: (key: string, at: string) => void;
   /** A question's answer was submitted here: the photo whose reading is in its box is done with (PH10). */
   submitted: (key: string) => void;
-}>({ target: null, drafts: new Map(), photos: new Map(), took: () => {}, sees: { read: true, grade: false }, used: () => {}, submitted: () => {} });
+  /** The question asked of the phone, until it is answered there (PH12); and asking for one. */
+  asked: string | null;
+  ask: (key: string) => void;
+}>({ target: null, drafts: new Map(), photos: new Map(), took: () => {}, sees: { read: true, grade: false }, used: () => {}, submitted: () => {}, asked: null, ask: () => {} });
+
+/**
+ * On my phone (PH12): answer this one question on the phone. With no phone link open, it opens one (its QR code shows)
+ * at this question; with one open, the phone scrolls to it. Nothing about the question goes into the link's address.
+ */
+export function AskOnPhone({ k }: { /** The question's key, as its `PhoneDraft` has it. */ k: string }) {
+  const { target, asked, ask } = useContext(Drafts);
+  if (!target) return null;
+  const waiting = asked === k;
+  return (
+    <button type="button" className={`btn ${waiting ? "secondary" : "ghost"} small ask-phone`} onClick={() => ask(k)} title={waiting ? "Send it to your phone again" : "Answer this question on your phone"}>
+      <LuSmartphone aria-hidden="true" />
+      {waiting ? "Waiting for your phone…" : "On my phone"}
+    </button>
+  );
+}
 
 /**
  * Call once a question's answer is submitted on this page (PH10): a phone photo whose reading was put in the box stays
@@ -194,7 +213,7 @@ function Qr({ modules }: { modules: boolean[][] }) {
  */
 export function PhoneAnswers({ target, children, onGraded }: { /** The page's address (a lesson's, a practice page's, a worksheet's: see `api.phonePath`), or null when there is nothing to answer. */ target: string | null; children: (button: ReactNode) => ReactNode; /** An answer submitted on the phone was graded: the page is read again (PH4). */ onGraded?: () => void }) {
   const [link, setLink] = useState<Link | null>(null);
-  const [status, setStatus] = useState<{ connected: boolean; drafts: Draft[]; photos: Photo[] } | null>(null);
+  const [status, setStatus] = useState<{ connected: boolean; drafts: Draft[]; photos: Photo[]; asked?: string | null } | null>(null);
   /** What a photo can be used for here (PH9), as the gateway last said. */
   const [sees, setSees] = useState<PhoneSees>({ read: true, grade: false });
   const [shown, setShown] = useState(false);
@@ -218,7 +237,7 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
       .then((s) => {
         if (!live || !s.open) return;
         gradedRef.current = s.graded ?? 0;
-        setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] });
+        setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [], asked: s.asked ?? null });
         if (s.sees) setSees(s.sees);
       })
       .catch(() => {});
@@ -242,7 +261,7 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
             onGradedRef.current?.();
           }
           if (s.open) {
-            setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [] });
+            setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [], asked: s.asked ?? null });
             if (s.sees) setSees(s.sees);
           } else {
             // It ended (it ran out, or the lesson did): the panel with its code goes too.
@@ -259,14 +278,15 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
     };
   }, [open, target]);
 
-  async function start() {
+  /** Open a link, at a question when one was asked for (PH12). */
+  async function start(ask?: string) {
     if (busy || !target) return;
     setBusy(true);
     setError(null);
     try {
-      setLink(await api.openPhoneLink(target));
+      setLink(await api.openPhoneLink(target, ask));
       gradedRef.current = 0;
-      setStatus({ connected: false, drafts: [], photos: [] });
+      setStatus({ connected: false, drafts: [], photos: [], asked: ask ?? null });
       setShown(true);
     } catch (e) {
       setError((e as Error).message);
@@ -286,7 +306,7 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
   const photos = new Map((status?.photos ?? []).map((p) => [p.key, p]));
   /** What the phone has sent, as the computer was just told (a photo was used or discarded): for the lesson shown now only. */
   const took = (forSession: string, now: Sent) => {
-    if (forSession === target && now.open) setStatus({ connected: now.connected, drafts: now.drafts, photos: now.photos ?? [] });
+    if (forSession === target && now.open) setStatus((s) => ({ connected: now.connected, drafts: now.drafts, photos: now.photos ?? [], asked: s?.asked ?? null }));
   };
   /** Which photo's reading is in each question's box (PH10): that one, and only that one, goes when the answer is submitted. */
   const usedRef = useRef(new Map<string, string>());
@@ -299,6 +319,23 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
     const forTarget = target;
     void api.discardPhonePhoto(forTarget, key, at).then((now) => took(forTarget, now), () => {});
   };
+  /** On my phone (PH12): the phone, once connected, scrolls to this question; with no link yet, one is opened at it. */
+  const ask = (key: string) => {
+    if (!target) return;
+    if (!open) return void start(key);
+    // No phone yet: the code is shown again, if this page still has it.
+    if (!status!.connected) setShown(true);
+    const forTarget = target;
+    void api.askPhoneQuestion(forTarget, key).then(
+      (now) => {
+        if (forTarget === target && now.open) setStatus({ connected: now.connected, drafts: now.drafts, photos: now.photos ?? [], asked: now.asked ?? null });
+      },
+      (e) => {
+        setError((e as Error).message);
+        setShown(true);
+      },
+    );
+  };
   const button = !target ? null : (
     <button type="button" className={`btn ${open ? "secondary" : "ghost"} small phone-button`} disabled={busy} onClick={() => (open || error ? setShown((s) => !s) : void start())}>
       <LuSmartphone aria-hidden="true" />
@@ -306,7 +343,7 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
     </button>
   );
   return (
-    <Drafts.Provider value={{ target, drafts, photos, took, sees, used, submitted }}>
+    <Drafts.Provider value={{ target, drafts, photos, took, sees, used, submitted, asked: status?.asked ?? null, ask }}>
       {children(button)}
       {shown && (
         <div className="phone-link panel" role="dialog" aria-label="Answer on my phone">
