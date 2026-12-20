@@ -1,7 +1,7 @@
 import { SKETCH_BRIEF, SKETCH_HELP } from "@openmente/sketch";
-import { FIGURES_BRIEF, FIGURES_HELP } from "figurefactory";
+import { FIGURES_BRIEF, FIGURES_HELP, recipeFor } from "figurefactory";
 import { describe, expect, it } from "vitest";
-import { FIGURE_AFTER_JSON, FIGURE_HELP_TOKENS, FIGURE_RULE, FIGURE_RULE_TOKENS, figureHelpFor } from "./figure-rule.ts";
+import { FIGURE_AFTER_JSON, FIGURE_HELP_TOKENS, FIGURE_RULE, FIGURE_RULE_TOKENS, figureHelpFor, lessonFigureRule, SUBJECT_GUIDANCE_TOKENS, subjectFigureGuidance } from "./figure-rule.ts";
 
 // FE4: what the tutors are told about drawing, figures in place of sketches.
 
@@ -38,5 +38,30 @@ describe("the figures help in a turn", () => {
     const help = figureHelpFor("Can you sketch the water cycle?", FIGURE_AFTER_JSON);
     expect(help.endsWith(`\n${FIGURE_AFTER_JSON})`)).toBe(true);
     expect(FIGURE_HELP_TOKENS * 4).toBeGreaterThanOrEqual(help.length);
+  });
+});
+
+describe("a subject's drawing guidance (FigureFactory's recipes)", () => {
+  it("is the recipe of each group, at most two, none for the general science group", () => {
+    expect(subjectFigureGuidance(["biology"])).toBe(recipeFor("biology"));
+    expect(subjectFigureGuidance(["system-design"])).toBe(recipeFor("computing"));
+    expect(subjectFigureGuidance(["science"])).toBe("");
+    expect(subjectFigureGuidance([])).toBe("");
+    const three = subjectFigureGuidance(["chemistry", "biochemistry", "biology"]);
+    expect(three).toBe(`${recipeFor("chemistry")}\n\n${recipeFor("biochemistry")}`);
+  });
+
+  it("goes with the lesson rule and with a turn that asks for a picture, and nowhere else", () => {
+    expect(lessonFigureRule(["biology"])).toContain(recipeFor("biology")!);
+    expect(lessonFigureRule([])).toBeNull();
+    expect(figureHelpFor("draw me a heart", "", ["biology"])).toContain(recipeFor("biology")!);
+    expect(figureHelpFor("why do hearts beat?", "", ["biology"])).toBe("");
+    expect(figureHelpFor("draw me a heart")).not.toContain(recipeFor("biology")!);
+  });
+
+  it("is counted at its most: the two longest recipes", () => {
+    const longest = Math.max(...(["chemistry", "physics", "biology"] as const).map((s) => recipeFor(s)!.length));
+    expect(SUBJECT_GUIDANCE_TOKENS * 4).toBeGreaterThanOrEqual(longest);
+    expect(subjectFigureGuidance(["chemistry", "physics"]).length).toBeLessThanOrEqual(SUBJECT_GUIDANCE_TOKENS * 4);
   });
 });

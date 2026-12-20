@@ -240,8 +240,8 @@ importers:
         specifier: 3.35.1
         version: 3.35.1(@floating-ui/dom@1.8.0)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)
       figurefactory:
-        specifier: github:mixedbits/figurefactory#v0.1.1
-        version: https://codeload.github.com/mixedbits/figurefactory/tar.gz/d370307e4ade98c5545b01a90a0fc12e3d05ffd7
+        specifier: github:mixedbits/figurefactory#v0.1.2
+        version: https://codeload.github.com/mixedbits/figurefactory/tar.gz/46483e79da1c54a0878db134a1c23144d7bb6ca5
       katex:
         specifier: ^0.19.1
         version: 0.19.1
@@ -315,8 +315,8 @@ importers:
         specifier: ^11.0.1
         version: 11.0.1
       figurefactory:
-        specifier: github:mixedbits/figurefactory#v0.1.1
-        version: https://codeload.github.com/mixedbits/figurefactory/tar.gz/d370307e4ade98c5545b01a90a0fc12e3d05ffd7
+        specifier: github:mixedbits/figurefactory#v0.1.2
+        version: https://codeload.github.com/mixedbits/figurefactory/tar.gz/46483e79da1c54a0878db134a1c23144d7bb6ca5
       htmlparser2:
         specifier: 10.1.0
         version: 10.1.0
@@ -1336,9 +1336,9 @@ packages:
   fflate@0.8.4:
     resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
-  figurefactory@https://codeload.github.com/mixedbits/figurefactory/tar.gz/d370307e4ade98c5545b01a90a0fc12e3d05ffd7:
-    resolution: {gitHosted: true, integrity: sha512-VlDq4POB0csmzr+EHXC1CI8h4Rp9cVOJNKdDtMKT0wT4vtIOmbVI1BrQfjqOHN8VkDPUf3wpeCyRCRGRpYpWJA==, tarball: https://codeload.github.com/mixedbits/figurefactory/tar.gz/d370307e4ade98c5545b01a90a0fc12e3d05ffd7}
-    version: 0.1.1
+  figurefactory@https://codeload.github.com/mixedbits/figurefactory/tar.gz/46483e79da1c54a0878db134a1c23144d7bb6ca5:
+    resolution: {gitHosted: true, integrity: sha512-/e+zW78y0L9Sxa/lKd8+N2j7Zh1AWEXaGdfjiZ9jJcaJXgHyEqseMgLw9pu66pa7v73sUq6FYP4uyBpbtzuvoA==, tarball: https://codeload.github.com/mixedbits/figurefactory/tar.gz/46483e79da1c54a0878db134a1c23144d7bb6ca5}
+    version: 0.1.2
     engines: {node: '>=24.11'}
 
   fontkit@3.0.0:
@@ -2623,7 +2623,7 @@ snapshots:
 
   fflate@0.8.4: {}
 
-  figurefactory@https://codeload.github.com/mixedbits/figurefactory/tar.gz/d370307e4ade98c5545b01a90a0fc12e3d05ffd7: {}
+  figurefactory@https://codeload.github.com/mixedbits/figurefactory/tar.gz/46483e79da1c54a0878db134a1c23144d7bb6ca5: {}
 
   fontkit@3.0.0:
     dependencies:

@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { drawingTurn, figureHelpFor } from "../draw/figure-rule.ts";
+import { drawingTurn, figureHelpFor, subjectFigureGuidance } from "../draw/figure-rule.ts";
 import { holdBackFigures } from "../draw/figure-revise.ts";
 import { lookAtFigures, tutorFigureLook } from "../draw/figure-look.ts";
 import { CancelledError, ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { notesPrompt } from "../notes/notes.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
 import { checkGradedReply, GRADED_RULES, NO_OUTSIDE_HELP_REPLY, SAFE_FALLBACK, TUTOR_REPLY_TOKENS } from "../session/integrity.ts";
-import { drawsGeometry } from "../session/subject-fit.ts";
+import { drawsGeometry, type FigureSubject, subjectFit } from "../session/subject-fit.ts";
 import { WORKSHEET_SKILL_PACKS } from "../session/suggested.ts";
 import { tutorBrief } from "../standing/transcript.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -75,6 +75,14 @@ function quoteNoteFor(quote: string | null | undefined, about: "problem" | "grap
   if (about === "problem") return PROBLEM_NOTE;
   if (about === "graph") return GRAPH_NOTE;
   return PASSAGE_NOTE;
+}
+
+/** The subject groups of the lesson's concept that draw figures, for the subject's drawing guidance in a turn that asks for a picture. */
+function lessonFigureSubjects(ctx: LessonContext): FigureSubject[] {
+  const focus = ctx.bp.focus;
+  const concept = focus ? ctx.store.concepts(ctx.goal.id).find((c) => c.id === focus.conceptId) : undefined;
+  if (!concept) return [];
+  return subjectFit(ctx.goal, concept).figureSubjects;
 }
 
 /** The tutor's instructions for this lesson: the goal, the concept, the key ideas, and what is known of the learner. */
@@ -168,7 +176,7 @@ function callTutor(turn: TutorTurn, extra: string | null, onDelta: (d: string) =
 function figureLook(turn: TutorTurn, onLook?: () => void) {
   const { ctx } = turn;
   const openrouter = ctx.deps.openrouterPrices;
-  return tutorFigureLook({ ...ctx.llm, signal: turn.signal, openrouter }, turn.asked, { goalId: ctx.goal.id, sessionId: ctx.session.id }, onLook);
+  return tutorFigureLook({ ...ctx.llm, signal: turn.signal, openrouter }, turn.asked, { goalId: ctx.goal.id, sessionId: ctx.session.id }, onLook, subjectFigureGuidance(lessonFigureSubjects(ctx)));
 }
 
 /** A draft of a reply with its figure looked at (D166): what the reviewer reads and the learner is shown. */
@@ -291,7 +299,7 @@ async function answer(ctx: LessonContext, { question: asked, quote, graded, abou
   const history = store.tutorMessages(sessionId).slice(-10);
   const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
   // The learner's own words are read for a request to draw, not the passage they quote.
-  const turn: TutorTurn = { ctx, question, asked, quoteNote: quoteNoteFor(quote, about), figureHelp: figureHelpFor(asked), transcript, system, changes, send: run.emit, signal: run.signal };
+  const turn: TutorTurn = { ctx, question, asked, quoteNote: quoteNoteFor(quote, about), figureHelp: figureHelpFor(asked, "", lessonFigureSubjects(ctx)), transcript, system, changes, send: run.emit, signal: run.signal };
   const reply = await tutorReply(turn, graded);
   const split: SplitReply = changes ? splitReply(reply) : { before: reply, block: null, after: "" };
   // The words have stopped while the change is proved and checked: the page says it is being made.
