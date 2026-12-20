@@ -117,4 +117,20 @@ describe.runIf(existsSync(CHROME))("a figure in a real browser (FE4)", () => {
     await expect.poll(() => toggle.innerText(), { timeout: 5_000 }).toBe("Play");
     await other.close();
   }, 20_000);
+
+  it("plays a figure moved by physics once: the ball falls, and Play comes back when it has landed", async () => {
+    const other = await browser.newPage({ viewport: { width: 1000, height: 900 } });
+    await other.goto(url);
+    const figure = other.locator(".figure-block", { has: other.locator('svg[aria-label="A ball dropped"]') });
+    await figure.scrollIntoViewIfNeeded({ timeout: 10_000 });
+    await figure.locator(".figure-picture svg").waitFor({ timeout: 10_000 });
+    const toggle = figure.getByRole("button", { name: /^(Play|Pause)$/ });
+    await expect.poll(() => toggle.innerText(), { timeout: 5_000 }).toBe("Pause");
+    const ball = () => figure.locator('.figure-picture [data-k="p1"]').evaluate((e) => e.getBoundingClientRect().top);
+    const start = await ball();
+    // It plays for its 1.5 s period, once, and stops on the floor.
+    await expect.poll(() => toggle.innerText(), { timeout: 6_000 }).toBe("Play");
+    expect(await ball()).toBeGreaterThan(start + 100);
+    await other.close();
+  }, 20_000);
 });

@@ -31,7 +31,7 @@ const LESSON_BEFORE: Record<string, string> = {
   "triangle area with figures": "beeb4047010ddb53e7a986e64237ec1537e7282260a142e4dd0729c1ac1e7300",
   "shapes, kindergarten": "b2f298adb6075ea662b13c620457c7846c5046a9a6ac70f8b5526b1074961ae0",
   // The two science lessons draw figures since FE4: their instructions carry the figure rule.
-  "newton, grade 10": "3da2f899a2d407b51aba5e626a34823372c99a45ba3392d643c63faed4177cdc",
+  "newton, grade 10": "6855945112153ed9b059147b479209f6ebaefed130b1222ff083028659ec554a",
   "cells, adult": "d2ccf577e03c3e070c4414841a08950f812da2235c8abb05f7561f64dba2237d",
   "loops": "0f7b4b2549acdf6c37361c897cfac3dd45356de1f8a8db912b3663d221202a84",
   "estates-general": "87a51e92869e360e217f0adf02c1affd46e6c4d2a5aba1171c169a14ebc20286",
