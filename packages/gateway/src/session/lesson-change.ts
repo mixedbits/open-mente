@@ -7,6 +7,7 @@ import type { Verifier } from "../verify/verifier.ts";
 import { applyEdits, lessonParts } from "./correct.ts";
 import { checkChangedFigures } from "./lesson-figures.ts";
 import { proveWorkedExamples } from "./lesson-prove.ts";
+import { SECTION_BODY_CHARS } from "./lesson-schema.ts";
 import type { LessonText } from "./lesson-versions.ts";
 import type { VerifiedLesson, WorkedExample } from "./lesson.ts";
 import type { LlmDeps } from "./llm.ts";
@@ -36,7 +37,7 @@ const MAX_EXAMPLES = 4;
 
 const sectionFields = {
   heading: z.string().trim().min(2).max(120),
-  body: z.string().trim().min(10).max(6000),
+  body: z.string().trim().min(10).max(SECTION_BODY_CHARS),
   rule: z.string().trim().min(3).max(400).nullish(),
   note: z.string().trim().min(3).max(400).nullish(),
 };

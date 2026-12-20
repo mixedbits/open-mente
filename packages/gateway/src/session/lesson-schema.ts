@@ -47,8 +47,8 @@ const figureCodes = (value: unknown): LessonFigure[] =>
     .slice(0, 4)
     .map((code) => ({ id: "", caption: "", page: 0, code: code.trim() }));
 
-/** A section's text: its explanation, with room for the one figure it may hold (FE4), whose spec can be long. */
-const SECTION_BODY_CHARS = 6000 + FIGURE_CHARS;
+/** A section's text: its explanation, with room for the one figure it may hold (FE4), whose spec can be long. Edits and changes keep the same limit. */
+export const SECTION_BODY_CHARS = 6000 + FIGURE_CHARS;
 
 export const LessonSchema = z.object({
   title: text(160, 2),
