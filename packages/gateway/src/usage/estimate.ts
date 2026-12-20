@@ -4,7 +4,7 @@ import { parseModelRef } from "../models/refs.ts";
 import type { Db } from "../state/db.ts";
 import { costOf, resolvePrice, type OpenRouterPrices, type Price } from "./prices.ts";
 import { FIGURE_RETRY_INPUT_TOKENS } from "../draw/figure-revise.ts";
-import { FIGURE_OUTPUT_TOKENS } from "../draw/figure-rule.ts";
+import { FIGURE_OUTPUT_TOKENS, LESSON_FIGURE_RULE_TOKENS, LESSON_FIGURES_MOST } from "../draw/figure-rule.ts";
 import type { Purpose } from "./scope.ts";
 
 /** Tokens for one model call. Output includes thinking: current Claude models always think. */
@@ -323,29 +323,52 @@ export function estimatePromptCalls(ctx: EstimateContext, purpose: Exclude<Purpo
   return estimateParts(ctx, [{ purpose, calls, wholeInput: inputTokens }]);
 }
 
-/** A lesson built with a writer's prompt of a known length (PX3): a study session, as `estimateSession`, its lesson's input counted from that length. */
-export function estimateSessionWithLesson(ctx: EstimateContext, lessonInputTokens: number): Promise<Estimate> {
+/**
+ * What a lesson that draws figures (FE4) adds: its figures in the output, at the high end, and the one retry of a figure
+ * the engine flags. The rule's text is in the writer's prompt, counted where its length is known; else `ruleTokens`.
+ */
+function withLessonFigures(parts: Part[], retryCalls: [number, number], ruleTokens: number): Part[] {
+  const drawn = parts.map((part) => {
+    if (part.purpose !== "lesson") return part;
+    const extraUntilCalibrated = (part.extraUntilCalibrated ?? 0) + ruleTokens;
+    return { ...part, mayAddOutput: LESSON_FIGURES_MOST * FIGURE_OUTPUT_TOKENS, ...(extraUntilCalibrated ? { extraUntilCalibrated } : {}) };
+  });
+  return [...drawn, { purpose: "figure_retry", calls: retryCalls }];
+}
+
+/**
+ * A lesson built with a writer's prompt of a known length (PX3): a study session, as `estimateSession`, its lesson's
+ * input counted from that length. `figures`: the lesson's subject draws figures (FE4).
+ */
+export function estimateSessionWithLesson(ctx: EstimateContext, lessonInputTokens: number, figures = false): Promise<Estimate> {
   const { calls, calibrated } = sessionCalls(ctx);
   const parts = Object.entries(calls).map(([purpose, c]) => {
     const part: Part = { purpose: purpose as Part["purpose"], calls: c! };
     if (purpose === "lesson") part.wholeInput = lessonInputTokens;
     return part;
   });
-  return estimateParts(ctx, parts, [1, 1], calibrated);
+  return estimateParts(ctx, figures ? withLessonFigures(parts, [0, 1], 0) : parts, [1, 1], calibrated);
 }
 
 /**
  * Preparing and running study sessions. One session spans its fewest to most calls per job; over
  * many sessions those even out, so a run of sessions uses the expected (middle) count per job.
  */
-export function estimateSession(ctx: EstimateContext, sessions: [number, number] = [1, 1], /** Tokens of the goal's course document that each lesson is given to read (D97). */ documentTokens = 0): Promise<Estimate> {
+export function estimateSession(
+  ctx: EstimateContext,
+  sessions: [number, number] = [1, 1],
+  /** Tokens of the goal's course document that each lesson is given to read (D97). */ documentTokens = 0,
+  /** The lessons' subject draws figures (FE4). */ figures = false,
+): Promise<Estimate> {
   const { calls, calibrated } = sessionCalls(ctx);
   const many = sessions[1] > 1;
   const parts = Object.entries(calls).map(([purpose, c]) => {
     const mid = (c![0] + c![1]) / 2;
     return { purpose: purpose as Part["purpose"], calls: (many ? [mid, mid] : c!) as [number, number], ...(purpose === "lesson" && documentTokens ? { extraUntilCalibrated: documentTokens } : {}) };
   });
-  return estimateParts(ctx, parts, sessions, calibrated);
+  // A lesson has none or one retry; over many sessions, the middle count, as for the other jobs.
+  const retryCalls: [number, number] = many ? [0.5, 0.5] : [0, 1];
+  return estimateParts(ctx, figures ? withLessonFigures(parts, retryCalls, LESSON_FIGURE_RULE_TOKENS) : parts, sessions, calibrated);
 }
 
 /**

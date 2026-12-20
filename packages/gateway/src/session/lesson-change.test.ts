@@ -92,3 +92,24 @@ describe("a change applied to the lesson's text", () => {
     expect(applied.lesson.checkQuestions).toBe(LESSON.checkQuestions);
   });
 });
+
+describe("a section that holds a figure (FE4)", () => {
+  // A long spec: the section's body is over 6,000 characters with it.
+  const spec = JSON.stringify({ type: "flow", title: "Steps", nodes: Array.from({ length: 120 }, (_, i) => ({ id: `n${i}`, label: `Step number ${i} of the long pathway` })), edges: [] });
+  const body = "```figure\n" + spec + "\n```\n\nRead the steps from left to right.";
+  const WITH_FIGURE = { ...LESSON, sections: [{ heading: "Halves", body }] } as VerifiedLesson;
+
+  it("can be edited in place", () => {
+    expect(body.length).toBeGreaterThan(6000);
+    const applied = applyChange(WITH_FIGURE, change([{ op: "edit", part: "s1.body", find: "left to right", replace: "start to end" }]));
+    expect(applied.refused).toEqual([]);
+    expect(applied.lesson.sections[0]!.body).toContain("Read the steps from start to end.");
+  });
+
+  it("can be written again whole", () => {
+    const rewritten = body.replace("Read the steps", "Follow the steps");
+    const applied = applyChange(WITH_FIGURE, change([{ op: "section", id: "s1", heading: "Halves", body: rewritten }]));
+    expect(applied.refused).toEqual([]);
+    expect(applied.lesson.sections[0]!.body).toBe(rewritten);
+  });
+});

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Goal } from "../state/store.ts";
 import type { VerifiedLesson } from "./lesson.ts";
+import { SECTION_BODY_CHARS } from "./lesson-schema.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { audienceLines } from "../learner/band.ts";
 
@@ -47,7 +48,7 @@ export function lessonParts(lesson: VerifiedLesson): Part[] {
   lesson.sections.forEach((s, i) => {
     const put = (key: "heading" | "body" | "rule" | "note") => (l: VerifiedLesson, text: string) => ({ ...l, sections: l.sections.map((x, j) => (j === i ? { ...x, [key]: text } : x)) });
     parts.push({ id: `s${i + 1}.heading`, label: `the heading "${s.heading}"`, text: s.heading, min: 2, max: 120, set: put("heading") });
-    parts.push({ id: `s${i + 1}.body`, label: `"${s.heading}"`, text: s.body, min: 10, max: 6000, set: put("body") });
+    parts.push({ id: `s${i + 1}.body`, label: `"${s.heading}"`, text: s.body, min: 10, max: SECTION_BODY_CHARS, set: put("body") });
     if (s.rule) parts.push({ id: `s${i + 1}.rule`, label: `the rule of "${s.heading}"`, text: s.rule, min: 3, max: 400, set: put("rule") });
     if (s.note) parts.push({ id: `s${i + 1}.note`, label: `the margin note of "${s.heading}"`, text: s.note, min: 3, max: 400, set: put("note") });
   });

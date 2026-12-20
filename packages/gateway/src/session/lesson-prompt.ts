@@ -2,6 +2,7 @@ import { DRAW_GRAPH_RULE, DRAW_VECTORS_RULE } from "./suggested.ts";
 import type { ConceptView, Goal } from "../state/store.ts";
 import { adultLevel, audienceLines, bandOf, youngChecksLine, type Band } from "../learner/band.ts";
 import { DRAWINGS_HELP } from "../draw/drawings.ts";
+import { lessonFigureRule } from "../draw/figure-rule.ts";
 import { GEOMETRY_HELP } from "../draw/geometry.ts";
 import { LESSON_BRIEF } from "./lesson-brief.ts";
 import { aboutLearnerLine } from "../learner/about.ts";
@@ -55,7 +56,8 @@ function checkRules(concept: ConceptView, fit: SubjectFit): string[] {
 /** What the writer can have shown: works of art, figures of the course document, and the drawings that fit the concept. */
 function pictureRules(fit: SubjectFit, hasFigures: boolean): (string | null)[] {
   const inBody = 'In a lesson it goes inside a section\'s "body" (or a worked example\'s "steps"), as part of that Markdown';
-  const artworks = fit.artworks ? `- You can't show, download or link to images yourself. When a section is about a particular work of art the learner should look at while reading (a painting, sculpture, print, photograph or building), name it in that section's "artworks": up to 3 entries like {"artist": "Johannes Vermeer", "title": "The Milkmaid", "caption": "Light from the window at the left models the figure against a bare wall."}, the title being the one it is best known by in English, "artist" null for an anonymous work or a building, and "caption" one sentence, in the learner's language, on what to look at in it. The app looks each one up and shows it as a numbered figure above the section's text, as in a textbook, with its title, artist and your caption (or a link to find it): so give a work its own section, write as if the learner is looking at it, and don't write a web address. Name real works only, each in one section, and leave "artworks" empty everywhere else.` : "- You can't show, download or link to images yourself.";
+  const noImages = noImagesLine(fit);
+  const artworks = fit.artworks ? `${noImages} When a section is about a particular work of art the learner should look at while reading (a painting, sculpture, print, photograph or building), name it in that section's "artworks": up to 3 entries like {"artist": "Johannes Vermeer", "title": "The Milkmaid", "caption": "Light from the window at the left models the figure against a bare wall."}, the title being the one it is best known by in English, "artist" null for an anonymous work or a building, and "caption" one sentence, in the learner's language, on what to look at in it. The app looks each one up and shows it as a numbered figure above the section's text, as in a textbook, with its title, artist and your caption (or a link to find it): so give a work its own section, write as if the learner is looking at it, and don't write a web address. Name real works only, each in one section, and leave "artworks" empty everywhere else.` : noImages;
   return [
     artworks,
     hasFigures ? `- Figures from the learner's course document are listed (codes F1, F2, …, each with its page and caption). Use them: a figure that shows what a section explains (a diagram, a worked example, a plot) goes in that section's "figures", as its code, like ["F2"]. The app shows it above the section's text with its caption and page, as a textbook does, so write the section around it ("in the figure above, from page 12 of your document, …"). You can't see the figures: go by caption and page, and place only those that clearly belong. At most 2 a section, each figure once in the lesson; never a code that wasn't listed; "figures" is empty in the other sections.` : null,
@@ -63,7 +65,14 @@ function pictureRules(fit: SubjectFit, hasFigures: boolean): (string | null)[] {
     fit.graphs ? `- ${DRAW_GRAPH_RULE} ${inBody}, where the section is about what the graph shows.` : null,
     fit.geometry ? `- Geometry figures. ${GEOMETRY_HELP} ${inBody}, where a figure shows what the section explains. A lesson about shapes, angles, area, perimeter, volume, surface area, circles, solids, constructions, transformations or a theorem of geometry has at least one figure: a formula is shown on the figure it measures (its sides, heights and radii labelled), not on its own.` : null,
     fit.counting ? `- Drawings for arithmetic and early algebra. ${DRAWINGS_HELP} For a student in grade 5 or below, a lesson about counting, adding, taking away, place value, skip counting or fractions has at least one.` : null,
+    lessonFigureRule(fit.figureSubjects),
   ];
+}
+
+/** That the writer can't bring in pictures from elsewhere: where it draws figures (FE4), those are the pictures it makes. */
+function noImagesLine(fit: SubjectFit): string {
+  if (fit.figureSubjects.length) return "- You can't show, download or link to images from elsewhere yourself: the figures you draw (below) are the pictures you make.";
+  return "- You can't show, download or link to images yourself.";
 }
 
 /** How mathematics is written. */
@@ -83,13 +92,13 @@ function linesAfter(lines: readonly (string | null)[]): string {
 
 /** The slots of the lesson writer's instructions (PX5): what the app puts in each, for each lesson. */
 export const LESSON_SLOTS: Readonly<Record<string, string>> = {
-  "picture fields": "The fields for pictures a section can have: works of art, figures of the course document.",
+  "picture fields": "The fields for pictures a section can have: works of art, figures of the course document, a figure the app draws.",
   "worked example form": "The form of a worked example: with an answer to compute (math), a program to run (programming), or neither.",
   "check question forms": "The forms of the check questions: problems to work out first, where the concept is worked with numbers.",
   "worked example rule": "How the subject's worked examples are proved: computed for math, run for programming.",
   "check rules": "The rules on check questions for the concept's subject.",
   "math rules": "How mathematics is written in the lesson.",
-  "picture rules": "What can be shown: works of art, the course document's figures, and the drawings that fit the concept (geometry figures, graphs, vectors, ten-frames).",
+  "picture rules": "What can be shown: works of art, the course document's figures, the drawings that fit the concept (geometry figures, graphs, vectors, ten-frames), and, where a figure teaches (the sciences, engineering, system design), figures the app draws.",
 };
 
 /**
@@ -176,7 +185,7 @@ export function lessonSlots(goal: Goal, concept: ConceptView, opts: Pick<LessonO
   const fit = subjectFit(goal, concept);
   const hasFigures = !!opts.figures?.length;
   return {
-    "picture fields": `${fit.artworks ? ', "artworks": []' : ""}${hasFigures ? ', "figures": []' : ""}`,
+    "picture fields": `${fit.artworks ? ', "artworks": []' : ""}${hasFigures ? ', "figures": []' : ""}${fit.figureSubjects.length ? ', "figure": null' : ""}`,
     "worked example form": workedExampleShape(concept),
     "check question forms": checkShapes(fit),
     "worked example rule": linesAfter([workedExampleRule(concept, fit)]),

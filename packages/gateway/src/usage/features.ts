@@ -1,6 +1,6 @@
 import type { Db } from "../state/db.ts";
 import { FIGURE_HELP_TOKENS, FIGURE_OUTPUT_TOKENS, FIGURE_RULE_TOKENS } from "../draw/figure-rule.ts";
-import { CHANGE_TOKENS, LESSON_TEXT_TOKENS } from "../session/lesson-change.ts";
+import { CHANGE_TOKENS, LESSON_FIGURES_TEXT_TOKENS, LESSON_TEXT_TOKENS } from "../session/lesson-change.ts";
 import { estimateCalls, type Estimate, type EstimateContext, type Part } from "./estimate.ts";
 import { usageTotals, type UsageTotals } from "./ledger.ts";
 import type { Feature, Purpose } from "./scope.ts";
@@ -106,8 +106,9 @@ export async function estimateActions(ctx: EstimateContext, secondOpinion?: Esti
     // beside practice or a check: graded work is asked in a lesson.)
     ["tutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: FIGURE_OUTPUT_TOKENS }, one("integrity", [0, 2]), figureRetry()]],
     // A lesson's tutor (LC1): it is given the lesson's text, and its reply may end with a change to it (a section or
-    // a worked example written again), whose new figures may need one call to fix them; and it may draw, as above.
-    ["lessonTutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, extraInput: LESSON_TEXT_TOKENS, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: CHANGE_TOKENS + FIGURE_OUTPUT_TOKENS }, one("integrity", [0, 2]), one("figures", [0, 1]), figureRetry(2)]],
+    // a worked example written again), whose new figures may need one call to fix them; and it may draw, as above. A
+    // lesson that drew figures (FE4) carries their specs in its text: counted at the high end.
+    ["lessonTutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, extraInput: LESSON_TEXT_TOKENS, mayAddInput: FIGURE_HELP_TOKENS + LESSON_FIGURES_TEXT_TOKENS, mayAddOutput: CHANGE_TOKENS + FIGURE_OUTPUT_TOKENS }, one("integrity", [0, 2]), one("figures", [0, 1]), figureRetry(2)]],
     // The advisor (not a lesson's instructions: no rule to draw unasked); its page's own estimate, when it is quick enough, counts its instructions.
     ["advisor", [{ ...one("tutor"), mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: FIGURE_OUTPUT_TOKENS }, figureRetry()]],
     // An answer graded by a model (open answers, writing, tasks, explain-it checks), or its second opinion.

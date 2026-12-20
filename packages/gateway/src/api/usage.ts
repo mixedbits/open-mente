@@ -1,6 +1,7 @@
 import { readerIsKnown } from "../goal/pdf.ts";
 import { planningChars } from "../space/space.ts";
 import { lessonDocumentTokens } from "../goal/document.ts";
+import { subjectFit } from "../session/subject-fit.ts";
 import { estimateGoalPlan, goalPdfChoice, pdfChoice } from "../goal/plan-estimate.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -175,6 +176,12 @@ async function sendActionEstimates(ctx: UsageContext): Promise<void> {
   sendJson(ctx.res, 200, { actions });
 }
 
+/** Whether the goal's next lesson draws figures (FE4): its first concept not yet learned is in a subject where a figure teaches. */
+function nextLessonDraws(store: Store, goal: Goal): boolean {
+  const next = store.concepts(goal.id).find((c) => !atLeastProficient(c.status) && !c.sameAs && !c.subgoal);
+  return !!next && subjectFit(goal, next).figureSubjects.length > 0;
+}
+
 /** GET /api/goals/:id/estimate — what the next actions on a goal will likely cost, and what finishing its roadmap will (DESIGN §13.3). */
 async function sendGoalEstimate(ctx: UsageContext): Promise<void> {
   const { store, home, res } = ctx;
@@ -184,9 +191,10 @@ async function sendGoalEstimate(ctx: UsageContext): Promise<void> {
   const sessions = left ? sessionsFor(left.hours, sessionMinutes(store, g.id)) : null;
   // A goal with a course document (D97): each lesson also reads the pages about its concept, counted by their length.
   const docTokens = lessonDocumentTokens(store, g.id);
+  const figures = nextLessonDraws(store, g);
   let roadmap: (Estimate & { sessions: [number, number]; hours: number; planStatus: string }) | null = null;
   if (left && sessions) {
-    const estimate = await estimateSession(estimateContext(ctx, config), sessions, docTokens);
+    const estimate = await estimateSession(estimateContext(ctx, config), sessions, docTokens, figures);
     roadmap = { ...estimate, sessions, hours: left.hours, planStatus: left.planStatus };
   }
   sendJson(res, 200, {
@@ -194,7 +202,7 @@ async function sendGoalEstimate(ctx: UsageContext): Promise<void> {
     // Going further with an approved roadmap plans from the roadmap, and a research space's material: never from the PDF (D133).
     extend: await estimatePlan(estimateContext(ctx, config), g.space ? planningChars(store, g) : 0),
     pdf: await goalPdfChoice(store, estimateContext(ctx, config), g),
-    session: await estimateSession(estimateContext(ctx, config), [1, 1], docTokens),
+    session: await estimateSession(estimateContext(ctx, config), [1, 1], docTokens, figures),
     roadmap,
     spent: usageTotals(store.db, { goalId: g.id }),
   });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FIGURES_BRIEF, FIGURES_HELP } from "figurefactory";
 import { mathUserPrompt } from "../packs/math/prompt.ts";
 import { lessonSystem } from "./lesson-prompt.ts";
 import { drawsGeometry, subjectFit } from "./subject-fit.ts";
@@ -128,5 +129,59 @@ describe("the lesson writer is told only the rules its concept can use (LQ5)", (
     expect(drawsGeometry(goal("Learn calculus"), concept("math", "Volumes of revolution"))).toBe(true);
     expect(drawsGeometry(goal("Learn calculus"), concept("math", "Limits"))).toBe(false);
     expect(drawsGeometry(goal("Pass the geometry regents"), null)).toBe(true);
+  });
+});
+
+describe("lessons draw figures where a figure teaches (FE4)", () => {
+  const groups = (g: Goal, c: ConceptView) => subjectFit(g, c).figureSubjects;
+  const DRAWN = 'that section\'s "figure" is one JSON object';
+
+  it("is on for the sciences and system design, by subject group", () => {
+    expect(groups(goal("Learn biochemistry"), concept("science", "Enzyme kinetics"))).toContain("biochemistry");
+    expect(groups(goal("Learn chemistry"), concept("science", "Covalent bonds"))).toContain("chemistry");
+    expect(groups(goal("Learn biology"), concept("science", "Cell membranes"))).toEqual(["biology"]);
+    expect(groups(goal("Learn physics"), concept("science", "Simple circuits"))).toEqual(["physics"]);
+    expect(groups(goal("Prepare for interviews"), concept("general", "System design: caching"))).toEqual(["system-design"]);
+    expect(groups(goal("Learn backend work"), concept("programming", "Distributed systems basics"))).toEqual(["system-design"]);
+    // A science concept whose words name no group still draws.
+    expect(groups(goal("Learn science"), concept("science", "Fair tests"))).toEqual(["science"]);
+  });
+
+  it("is off for other subjects", () => {
+    expect(groups(goal("Learn the French Revolution"), concept("history", "The Estates-General"))).toEqual([]);
+    expect(groups(goal("Read novels"), concept("general", "Narrators in literature"))).toEqual([]);
+    expect(groups(goal("Learn to add", "1"), concept("math", "Adding within 10"))).toEqual([]);
+    expect(groups(goal("Learn Python"), concept("programming", "For loops"))).toEqual([]);
+    // Words that name a science only in a science concept, and a goal's words, don't turn it on for a general one.
+    expect(groups(goal("Learn investing"), concept("general", "Government bonds"))).toEqual([]);
+    expect(groups(goal("Learn history"), concept("general", "Reactions to the treaty"))).toEqual([]);
+    expect(groups(goal("Plan my career"), concept("general", "Career pathways"))).toEqual([]);
+    expect(groups(goal("Repair phones"), concept("general", "Battery cells"))).toEqual([]);
+    expect(groups(goal("Learn jazz"), concept("general", "The evolution of bebop"))).toEqual([]);
+    expect(groups(goal("Learn politics"), concept("general", "Climate policy"))).toEqual([]);
+    expect(groups(goal("Learn SQL"), concept("programming", "Joins in relational databases"))).toEqual([]);
+    expect(groups(goal("Learn biology and literature"), concept("general", "Narrators in novels"))).toEqual([]);
+    // Words in another language can't name a group: a general concept there gets no figure text.
+    expect(groups(goal("Aprender historia", null, "es"), concept("general", "La revolución"))).toEqual([]);
+  });
+
+  it("puts the figure rule and the figures help in the instructions only when on", () => {
+    const biochem = lessonSystem(goal("Learn biochemistry"), concept("science", "Glycolysis"));
+    expect(biochem).toContain(DRAWN);
+    expect(biochem).toContain('"figure": null');
+    expect(biochem).toContain(FIGURES_BRIEF);
+    expect(biochem).toContain(FIGURES_HELP);
+    expect(biochem).toContain("the figures you draw (below) are the pictures you make");
+    for (const [g, c] of [
+      [goal("Learn the French Revolution"), concept("history", "The Estates-General")],
+      [goal("Read novels"), concept("general", "Narrators in literature")],
+      [goal("Learn to add", "1"), concept("math", "Adding within 10")],
+    ] as const) {
+      const system = lessonSystem(g, c);
+      expect(system).not.toContain(DRAWN);
+      expect(system).not.toContain('"figure"');
+      expect(system).not.toContain(FIGURES_BRIEF.slice(0, 60));
+      expect(system).toContain("- You can't show, download or link to images yourself.");
+    }
   });
 });

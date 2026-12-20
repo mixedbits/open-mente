@@ -18,6 +18,7 @@ import { offeredSections } from "../space/space.ts";
 import { recommendPrompt } from "../space/recommend.ts";
 import { freshSyllabusPrompt } from "../standing/fields.ts";
 import { latestRecordIn, mainPromptOf, mainPromptsByConcept, recordIn, recordOwner, textPieces, type BuildRecord, type RecordScope } from "../state/build-records.ts";
+import { asksForLessonFigures } from "../draw/figure-rule.ts";
 import { StateError, type Goal, type Store, type TargetLevel } from "../state/store.ts";
 import { estimatePlanPrompt, estimatePromptCalls, estimateSessionWithLesson, type Estimate } from "../usage/estimate.ts";
 import { quickEstimate } from "../usage/features.ts";
@@ -522,12 +523,13 @@ function promptCalls(deps: ReadyDeps, store: Store, target: PromptTarget): { pur
   return { purpose: "standing", calls: [1, 2] };
 }
 
-async function estimateFor(deps: ReadyDeps, store: Store, target: PromptTarget, tokens: number): Promise<Estimate | null> {
+async function estimateFor(deps: ReadyDeps, store: Store, target: PromptTarget, prompt: PromptText): Promise<Estimate | null> {
+  const tokens = tokensOf(prompt);
   const config = await loadConfig(deps.home ?? openmenteHome());
   if (!config.models.primary) return null;
   const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
   if (target.kind === "plan" || target.kind === "extension") return quickEstimate(() => estimatePlanPrompt(ctx, tokens));
-  if (target.kind === "lesson") return quickEstimate(() => estimateSessionWithLesson(ctx, tokens));
+  if (target.kind === "lesson") return quickEstimate(() => estimateSessionWithLesson(ctx, tokens, asksForLessonFigures(prompt.system)));
   const { purpose, calls } = promptCalls(deps, store, target);
   return quickEstimate(() => estimatePromptCalls(ctx, purpose, calls, tokens));
 }
@@ -687,7 +689,7 @@ export async function handlePrompts(given: PromptsDeps, req: IncomingMessage, re
       const target = targetFor(store, body.kind, { ...body, concept: body.concept ?? body.conceptId ?? undefined });
       const prompt = assembleEdit(deps, store, target, { how: "edited", fromRecordId: body.fromRecordId, system: body.system, user: body.user });
       const tokens = tokensOf(prompt);
-      sendJson(res, 200, { tokens, estimate: await estimateFor(deps, store, target, tokens) });
+      sendJson(res, 200, { tokens, estimate: await estimateFor(deps, store, target, prompt) });
       return true;
     }
     return false;
