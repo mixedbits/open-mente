@@ -59,7 +59,7 @@ export function practiceScreen(app: AppState, actions: AppActions) {
 export function assessmentScreen(app: AppState, actions: AppActions) {
   const { goal, assessment } = app;
   return goal && assessment ? (
-    <Assessment key={JSON.stringify(assessment)} slug={goal.goal.slug} goalStatement={goal.goal.statement} start={assessment} onExit={() => void actions.load(goal.goal.slug)} onQueueChanged={() => void app.readQueue()} onOpenGoal={(other) => void actions.load(other)} />
+    <Assessment key={JSON.stringify(assessment)} slug={goal.goal.slug} goalStatement={goal.goal.statement} start={assessment} onExit={() => void actions.load(goal.goal.slug)} onQueueChanged={() => void app.readQueue()} onOpenGoal={(other) => void actions.load(other)} onReadLesson={(id) => actions.readLesson(id, "goal")} />
   ) : null;
 }
 
