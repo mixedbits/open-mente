@@ -5,7 +5,7 @@ import { CostHint } from "./CostEstimate.tsx";
 import { FigureStatus, type FigureStage } from "./FigureBlock.tsx";
 import { InlineText, MathText } from "./MathText.tsx";
 import { ToLatest, useLatestMessage } from "./chatScroll.tsx";
-import { keptAfterStop, SendOrStop, sendsOnEnter, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
+import { keptAfterStop, SendOrStop, sendsOnEnter, stopOnEscape, submitLikeItsButton, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 
 /** What a settled proposal says under its changes. */
 const SETTLED: Record<Exclude<api.RoadmapProposal["status"], "proposed">, string> = {
@@ -178,7 +178,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
           ref={box}
           onKeyDown={(e) => {
             if (stopOnEscape(e, !!waiting, () => replyStop.stop())) return;
-            if (sendsOnEnter(e)) e.currentTarget.form?.requestSubmit();
+            if (sendsOnEnter(e)) submitLikeItsButton(e.currentTarget.form);
           }}
         />
         {/* While the tutor answers, Stop takes Ask's place. */}

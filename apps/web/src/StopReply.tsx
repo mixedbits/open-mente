@@ -72,6 +72,15 @@ export function sendsOnEnter(e: { key: string; shiftKey: boolean; repeat: boolea
   return true;
 }
 
+/**
+ * Send a chat box's form as its send button would: not at all while that button is disabled (no model yet, too short)
+ * or gone (Stop in its place). `requestSubmit()` alone would send past a disabled button.
+ */
+export function submitLikeItsButton(form: HTMLFormElement | null): void {
+  const button = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+  if (form && button && !button.disabled) form.requestSubmit(button);
+}
+
 export function stopOnEscape(e: { key: string; preventDefault: () => void; stopPropagation: () => void }, busy: boolean, stop: () => void): boolean {
   if (!busy || e.key !== "Escape") return false;
   e.preventDefault();

@@ -10,7 +10,7 @@ import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { InlineText } from "./MathText.tsx";
 import { FigureStatus, ReplyFigure, type FigureStage } from "./FigureBlock.tsx";
 import { ReplySketch } from "./SketchFigure.tsx";
-import { keptAfterStop, SendOrStop, sendsOnEnter, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
+import { keptAfterStop, SendOrStop, sendsOnEnter, stopOnEscape, submitLikeItsButton, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
 import { ToLatest, useLatestMessage } from "./chatScroll.tsx";
 import { TurnFailed, WAITING_TEXT } from "./TurnFailed.tsx";
@@ -681,7 +681,7 @@ export function SpaceTutor({
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={(e) => {
               if (stopOnEscape(e, busy, () => replyStop.stop())) return;
-              if (sendsOnEnter(e)) e.currentTarget.form?.requestSubmit();
+              if (sendsOnEnter(e)) submitLikeItsButton(e.currentTarget.form);
             }}
           />
           {/* While the tutor answers, or reads the copy for a change, Stop takes the send button's place. */}

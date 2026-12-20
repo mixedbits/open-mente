@@ -27,15 +27,28 @@ export function fitToText(box: Sizable): void {
   box.style.overflowY = box.scrollHeight > box.clientHeight + 1 ? "auto" : "hidden";
 }
 
+/**
+ * Size a box without moving the page: for a moment the box is back at its own size, and a page (or panel) scrolled near
+ * its end would be pulled up by it. Every scrolled container around the box keeps its place.
+ */
+function fit(box: HTMLTextAreaElement): void {
+  const scrolled: [Element, number][] = [];
+  for (let el = box.parentElement; el; el = el.parentElement) if (el.scrollTop > 0) scrolled.push([el, el.scrollTop]);
+  const page = document.scrollingElement;
+  if (page && page.scrollTop > 0 && !scrolled.some(([el]) => el === page)) scrolled.push([page, page.scrollTop]);
+  fitToText(box);
+  for (const [el, top] of scrolled) el.scrollTop = top;
+}
+
 /** Size a box once it is laid out (a box just put on the page has no height yet). */
 function fitSoon(box: HTMLTextAreaElement): void {
-  requestAnimationFrame(() => fitToText(box));
+  requestAnimationFrame(() => fit(box));
 }
 
 /** Grow every text box on the page with its text. Call once, before the page is drawn. */
 export function growTextBoxes(doc: Document = document): void {
   doc.addEventListener("input", (e) => {
-    if (e.target instanceof HTMLTextAreaElement) fitToText(e.target);
+    if (e.target instanceof HTMLTextAreaElement) fit(e.target);
   });
 
   // Text put in without typing (sent and cleared, a draft back, a reply quoted in).
@@ -64,6 +77,6 @@ export function growTextBoxes(doc: Document = document): void {
   let pending = 0;
   doc.defaultView?.addEventListener("resize", () => {
     cancelAnimationFrame(pending);
-    pending = requestAnimationFrame(() => doc.querySelectorAll("textarea").forEach((box) => fitToText(box)));
+    pending = requestAnimationFrame(() => doc.querySelectorAll("textarea").forEach(fit));
   });
 }
