@@ -93,8 +93,17 @@ function pictureClass(drawn: boolean, turns: boolean): string {
   return "figure-picture";
 }
 
+/** What a figure's step (or, for one that moves over time, its phase) says, counted from 1. */
+function captionAt(result: RenderResult | null, step: number): string {
+  if (!result?.ok) return "";
+  const loop = result.timeline?.loop;
+  if (loop) return loop.ph[step - 1]?.[2] ?? "";
+  return result.timeline?.steps[step - 1]?.c ?? "";
+}
+
 /**
- * A figure drawn by the engine and mounted by its player, with the app's own Back, Next, Replay and Expand under it.
+ * A figure drawn by the engine and mounted by its player, with the app's own Back, Next, Replay and Expand under it;
+ * one that moves over time has Play/Pause, and Back and Next walk its phases.
  * `wide`: the room it has, when known (the dialog); else it is measured.
  */
 function PlayingFigure({ block, onExpand, wide }: { block: string; onExpand?: (opener: HTMLElement, name: string) => void; wide?: number }) {
@@ -125,16 +134,19 @@ function PlayingFigure({ block, onExpand, wide }: { block: string; onExpand?: (o
   const result = drawn?.result ?? null;
   // The player refuses what isn't the engine's own drawing: said of that drawing only, so a new one is tried again.
   const [refusedFor, setRefusedFor] = useState<RenderResult | null>(null);
+  const loop = result?.ok ? result.timeline?.loop : undefined;
   const timeline = result?.ok ? (result.timeline?.steps ?? []) : [];
-  const steps = timeline.length;
-  const [at, setAt] = useState<At>(() => ({ step: steps, caption: timeline[steps - 1]?.c ?? "" }));
+  const steps = loop ? loop.ph.length : timeline.length;
+  const [at, setAt] = useState<At>(() => ({ step: steps, caption: captionAt(result, steps) }));
+  const [playing, setPlaying] = useState(false);
   useLayoutEffect(() => {
     const el = host.current;
     if (!el || !result?.ok) return;
     const mounted = mount(el, result, { controls: false, onStep: (step, caption) => setAt({ step, caption }) });
     if (!mounted) return setRefusedFor(result);
     player.current = mounted;
-    setAt({ step: mounted.step, caption: result.timeline?.steps[mounted.step - 1]?.c ?? "" });
+    setAt({ step: mounted.step, caption: captionAt(result, mounted.step) });
+    setPlaying(mounted.playing === true);
     return () => {
       mounted.destroy();
       player.current = null;
@@ -143,21 +155,34 @@ function PlayingFigure({ block, onExpand, wide }: { block: string; onExpand?: (o
   if (result && !result.ok) return <FigureFailed reason={result.errors[0]} />;
   if (result && refusedFor === result) return <FigureFailed />;
   const turns = result?.ok === true && result.view !== undefined;
-  const showReplay = steps > 0 && !reduced;
+  const showReplay = steps > 0 && !reduced && !loop;
+  const showPlay = loop !== undefined && !reduced;
+  // After a control, the player says whether it plays on (Next and Back play one phase and stop).
+  const control = (act: (p: Player) => void) => {
+    const p = player.current;
+    if (!p) return;
+    act(p);
+    setPlaying(p.playing === true);
+  };
   return (
     <figure ref={frame} className="figure-block">
       <div ref={host} className={pictureClass(result !== null, turns)} />
       {(steps > 0 || onExpand) && (
         <div className="sketch-controls">
           {steps > 0 && (
-            <button type="button" onClick={() => player.current?.back()} disabled={at.step <= 0}>
+            <button type="button" onClick={() => control((p) => p.back())} disabled={at.step <= (loop ? 1 : 0)}>
               Back
             </button>
           )}
           {steps > 0 && <span className="muted">{stepLabel(at.step, steps)}</span>}
           {steps > 0 && (
-            <button type="button" onClick={() => player.current?.next()} disabled={at.step >= steps}>
+            <button type="button" onClick={() => control((p) => p.next())} disabled={at.step >= steps}>
               Next
+            </button>
+          )}
+          {showPlay && (
+            <button type="button" aria-pressed={playing} onClick={() => control((p) => (playing ? p.pause?.() : p.play?.()))}>
+              {playing ? "Pause" : "Play"}
             </button>
           )}
           {showReplay && (

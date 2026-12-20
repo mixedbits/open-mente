@@ -16,6 +16,7 @@ describe.runIf(existsSync(CHROME))("a figure in a real browser (FE4)", () => {
   let server: ViteDevServer;
   let browser: Browser;
   let page: Page;
+  let url = "";
 
   beforeAll(async () => {
     server = await createServer({ root, configFile: false, plugins: [react()], logLevel: "silent", server: { port: 0, host: "127.0.0.1" } });
@@ -23,7 +24,8 @@ describe.runIf(existsSync(CHROME))("a figure in a real browser (FE4)", () => {
     const address = server.httpServer!.address() as { port: number };
     browser = await chromium.launch({ executablePath: CHROME });
     page = await browser.newPage({ viewport: { width: 1000, height: 900 }, reducedMotion: "reduce" });
-    await page.goto(`http://127.0.0.1:${address.port}/src/testing/figure-harness.html`);
+    url = `http://127.0.0.1:${address.port}/src/testing/figure-harness.html`;
+    await page.goto(url);
     await page.waitForFunction(() => document.querySelectorAll(".figure-picture svg").length >= 2 && document.querySelector(".figure-failed"), null, { timeout: 30_000 });
   }, 60_000);
 
@@ -72,4 +74,39 @@ describe.runIf(existsSync(CHROME))("a figure in a real browser (FE4)", () => {
     expect(await page.locator("[onload], script:not([type])").count()).toBe(0);
     expect(await page.evaluate(() => (window as { __figureScript?: number }).__figureScript)).toBeUndefined();
   });
+
+  const moving = (on: Page) => on.locator(".figure-block").last();
+
+  it("walks a figure that moves over time by its phases with Back and Next; no Play under reduced motion", async () => {
+    const figure = moving(page);
+    const label = () => figure.locator(".sketch-controls .muted").innerText();
+    await figure.locator(".figure-picture svg").waitFor({ timeout: 10_000 });
+    expect(await figure.getByRole("button", { name: /^(Play|Pause)$/ }).count()).toBe(0);
+    await figure.getByRole("button", { name: "Next" }).click();
+    expect(await label()).toMatch(/of 2$/);
+    const first = await label();
+    if (first !== "Step 2 of 2") await figure.getByRole("button", { name: "Next" }).click();
+    expect(await label()).toBe("Step 2 of 2");
+    expect(await figure.locator("figcaption").innerText()).toBe("It swings back");
+    await figure.getByRole("button", { name: "Back" }).click();
+    expect(await label()).toBe("Step 1 of 2");
+    expect(await figure.locator("figcaption").innerText()).toBe("It swings right");
+    expect(await figure.getByRole("button", { name: "Back" }).isDisabled()).toBe(true);
+  }, 20_000);
+
+  it("plays and pauses a figure that moves over time", async () => {
+    const other = await browser.newPage({ viewport: { width: 1000, height: 900 } });
+    await other.goto(url);
+    const figure = moving(other);
+    await figure.scrollIntoViewIfNeeded({ timeout: 10_000 });
+    await figure.locator(".figure-picture svg").waitFor({ timeout: 10_000 });
+    const toggle = figure.getByRole("button", { name: /^(Play|Pause)$/ });
+    await toggle.waitFor({ timeout: 10_000 });
+    const before = await toggle.innerText();
+    await toggle.click();
+    expect(await toggle.innerText()).toBe(before === "Play" ? "Pause" : "Play");
+    await toggle.click();
+    expect(await toggle.innerText()).toBe(before);
+    await other.close();
+  }, 20_000);
 });
