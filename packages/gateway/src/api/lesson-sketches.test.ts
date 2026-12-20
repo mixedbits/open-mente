@@ -266,13 +266,17 @@ describe("the estimate", () => {
     // As it was before (SK2, LC1): no rule in the instructions, no figure in the reply, no retry.
     const tutorBefore = await estimateCalls(ctx, [one, ...others]);
     const lessonBefore = await estimateCalls(ctx, [{ ...one, extraInput: LESSON_TEXT_TOKENS, mayAddOutput: CHANGE_TOKENS }, ...others, { purpose: "figures", calls: [0, 1] }]);
-    // Two calls at most, each with room for a figure and the rule in its input; and up to two retries (a graded draft
-    // and its rewrite), each a figure and its notes in and a figure out.
-    const retries = 2 * (FIGURE_RETRY_INPUT_TOKENS + FIGURE_OUTPUT_TOKENS);
-    for (const [now, before] of [[actions.tutor!, tutorBefore], [actions.lessonTutor!, lessonBefore]] as const) {
+    // Two calls at most, each with room for a figure and the rule in its input; and the retries, each a figure and its
+    // notes in and a figure out: two for the lesson's tutor (a graded draft and its rewrite), one beside practice.
+    const retry = FIGURE_RETRY_INPUT_TOKENS + FIGURE_OUTPUT_TOKENS;
+    for (const [now, before, retries] of [[actions.tutor!, tutorBefore, 1], [actions.lessonTutor!, lessonBefore, 2]] as const) {
       expect(now.tokens[0]).toBeGreaterThan(before.tokens[0]);
-      expect(now.tokens[1] - before.tokens[1]).toBeGreaterThanOrEqual(2 * (FIGURE_OUTPUT_TOKENS + FIGURE_RULE_TOKENS) + retries);
+      expect(now.tokens[1] - before.tokens[1]).toBeGreaterThanOrEqual(2 * (FIGURE_OUTPUT_TOKENS + FIGURE_RULE_TOKENS) + retries * retry);
     }
+    const withTwo = await estimateCalls(ctx, [{ ...one, ...{ extraUntilCalibrated: FIGURE_RULE_TOKENS }, mayAddOutput: FIGURE_OUTPUT_TOKENS }, ...others, { purpose: "figure_retry", calls: [0, 2] }]);
+    expect(actions.tutor!.tokens[1]).toBeLessThan(withTwo.tokens[1]);
+    // The retry's input counts the largest figure checked.
+    expect(FIGURE_RETRY_INPUT_TOKENS).toBeGreaterThanOrEqual(5000 + FIGURE_OUTPUT_TOKENS / 2);
     // The advisor (no rule to draw unasked): the help when asked, a figure out, and one retry.
     const advisor = await estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 1], mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: FIGURE_OUTPUT_TOKENS }, { purpose: "figure_retry", calls: [0, 1] }]);
     expect(actions.advisor!.tokens).toEqual(advisor.tokens);

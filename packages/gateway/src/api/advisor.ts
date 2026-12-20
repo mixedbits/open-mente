@@ -85,7 +85,7 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
       .map((m) => `${m.role === "user" ? "Learner" : "Advisor"}: ${m.text.slice(0, 4000)}`)
       .join("\n\n");
     // A figure block is held until it is checked, and retried once if the engine flags it (FE4).
-    const figures = holdBackFigures((d) => send("delta", { text: d }));
+    const figures = holdBackFigures({ forward: (d) => send("delta", { text: d }), replace: (text) => send("replace", { text }) });
     const answer = await withUsage({ purpose: "tutor", role: "tutor" }, () =>
       streamWithFallback(
         deps.streamer,

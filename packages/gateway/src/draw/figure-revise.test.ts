@@ -121,58 +121,181 @@ describe("a reply's figures, retried once", () => {
   });
 });
 
-/** A reply streamed in small pieces through the holder: what was shown, as the page would get it. */
-function stream(reply: string, size: number): { shown: string[]; finish: (final: string) => void } {
-  const shown: string[] = [];
-  const held = holdBackFigures((d) => shown.push(d));
+/** Every chunk size from 1 to 64, and a few odd larger ones. */
+const SIZES = [...Array.from({ length: 64 }, (_, i) => i + 1), 97, 131, 257];
+
+/**
+ * A reply streamed in pieces of `size` through the holder, then finished with the reply as `reviseFigures` makes it
+ * (retried with `fix`): what was shown before the end, what the page ends with, and what is kept.
+ */
+async function streamed(reply: string, size: number, fix: string = fenced(GOOD)): Promise<{ before: string; shown: string; kept: string; replaced: boolean }> {
+  let shown = "";
+  let replaced = false;
+  const held = holdBackFigures({
+    forward: (d) => (shown += d),
+    replace: (text) => {
+      shown = text;
+      replaced = true;
+    },
+  });
   for (let i = 0; i < reply.length; i += size) held.push(reply.slice(i, i + size));
-  return { shown, finish: held.finish };
+  const before = shown;
+  const kept = (await reviseFigures(reply, fakeCall(fix))).text;
+  held.finish(kept);
+  return { before, shown, kept, replaced };
 }
 
 describe("figures held back while streaming", () => {
-  it("words pass as they come; a good figure passes whole once it closes", () => {
-    for (const size of [1, 3, 7, 50]) {
-      const reply = `Look at this:\n\n${fenced(GOOD)}\n\nThat's the cycle.`;
-      const { shown, finish } = stream(reply, size);
-      // No piece of the figure is shown before the whole of it.
-      const firstFigure = shown.findIndex((d) => d.includes("```figure"));
-      expect(shown[firstFigure]).toContain(`${fenced(GOOD)}`);
-      finish(reply);
-      expect(shown.join("")).toBe(reply);
+  it("words pass as they come; a good figure passes whole once its closing fence's line ends", async () => {
+    const reply = `Look at this:\n\n${fenced(GOOD)}\n\nThat's the cycle.`;
+    for (const size of SIZES) {
+      const r = await streamed(reply, size);
+      // Before the end, either the figure isn't shown at all, or all of it is.
+      expect(r.before.includes("```figure") ? r.before.includes(fenced(GOOD)) : true, `size ${size}`).toBe(true);
+      expect(r.before.startsWith("Look at this:"), `size ${size}`).toBe(size >= reply.length || r.before.length > 0);
+      expect(r.shown, `size ${size}`).toBe(r.kept);
+      expect(r.replaced).toBe(false);
     }
   });
 
-  it("a flagged figure is never shown: nothing from it on passes until the reply's final form does", () => {
-    for (const size of [1, 4, 64]) {
-      const reply = `Look:\n\n${fenced(BROKEN)}\n\nThat's it.`;
-      const { shown, finish } = stream(reply, size);
-      expect(shown.join("")).toBe("Look:\n\n");
-      const final = `Look:\n\n${fenced(GOOD)}\n\nThat's it.`;
-      finish(final);
-      expect(shown.join("")).toBe(final);
-      expect(shown.join("")).not.toContain(BROKEN);
+  it("a flagged figure is never shown: nothing from it on passes until the reply's final form does", async () => {
+    const reply = `Look:\n\n${fenced(BROKEN)}\n\nThat's it.`;
+    for (const size of SIZES) {
+      const r = await streamed(reply, size);
+      expect(r.before, `size ${size}`).toBe("Look:\n\n");
+      expect(r.shown, `size ${size}`).toBe(`Look:\n\n${fenced(GOOD)}\n\nThat's it.`);
+      expect(r.replaced).toBe(false);
     }
   });
 
-  it("a figure left open (cut off) is held, and passes as written when the reply ends", () => {
+  it("a ``` inside a label doesn't end the figure early", async () => {
+    const label = JSON.stringify({ type: "flow", title: "Fences", nodes: [{ id: "a", label: "a ``` b" }, { id: "b", label: "B" }], edges: [{ from: "a", to: "b" }] });
+    const reply = `Start.\n${fenced(label)}\nend words here`;
+    for (const size of SIZES) {
+      const r = await streamed(reply, size);
+      expect(r.before.includes("a ``` b") ? r.before.includes(fenced(label)) : true, `size ${size}`).toBe(true);
+      expect(r.shown, `size ${size}`).toBe(r.kept);
+    }
+  });
+
+  it("a figure the reader closes on its own line's ``` isn't released early: held to the end, the kept text shown", async () => {
+    const reply = "Intro.\n```figure\n" + GOOD + " ```\nSECRET-BROKEN-TAIL }\n```\nAfter.";
+    for (const size of SIZES) {
+      const r = await streamed(reply, size, fenced(GOOD_TOO));
+      expect(r.before, `size ${size}`).not.toContain("SECRET");
+      expect(r.before, `size ${size}`).not.toContain(GOOD);
+      expect(r.shown, `size ${size}`).toBe(r.kept);
+    }
+  });
+
+  it("a ```figure written mid-line holds nothing", async () => {
+    const reply = "Write ```figure\nthen ok. lots of text after\nmore text\n";
+    for (const size of SIZES) {
+      const r = await streamed(reply, size);
+      expect(r.before, `size ${size}`).toBe(reply);
+      expect(r.shown).toBe(r.kept);
+    }
+  });
+
+  it("CRLF replies, a \r and its \n split between pieces: the page shows exactly what is kept", async () => {
+    const crlf = (t: string) => t.replace(/\n/g, "\r\n");
+    for (const [name, reply] of [
+      ["flagged", crlf(`Line one\nLine two\n\n${fenced(BROKEN)}\nAfter\n`)],
+      ["good", crlf(`Line one\nLine two\n\n${fenced(GOOD)}\nAfter\n`)],
+      ["wide", crlf(`A\n${fenced(WIDE)}\n\nB`)],
+      ["two", crlf(`${fenced(GOOD)}\nmid\n${fenced(BROKEN)}\nend`)],
+    ] as const) {
+      for (const size of SIZES) {
+        const r = await streamed(reply, size);
+        expect(r.shown, `${name} size ${size}`).toBe(r.kept);
+        expect(r.kept, name).not.toContain("\r");
+        expect(r.replaced, `${name} size ${size}`).toBe(false);
+        expect(r.before, `${name} size ${size}`).not.toContain(BROKEN);
+      }
+    }
+  });
+
+  it("a figure left open (cut off) is held, and passes as written when the reply ends", async () => {
     const reply = `Here:\n\n\`\`\`figure\n{"type":"flow"`;
-    const { shown, finish } = stream(reply, 5);
-    expect(shown.join("")).toBe("Here:\n\n");
-    finish(reply);
-    expect(shown.join("")).toBe(reply);
+    for (const size of SIZES) {
+      const r = await streamed(reply, size);
+      expect(r.before, `size ${size}`).toBe("Here:\n\n");
+      expect(r.shown).toBe(reply);
+    }
   });
 
-  it("other fences and backticks pass, held only while they could still be a figure's fence", () => {
-    const reply = "Use `x` and ``y``.\n\n```python\nprint(1)\n```\n\n```figures are fun";
-    const { shown, finish } = stream(reply, 2);
-    finish(reply);
-    expect(shown.join("")).toBe(reply);
-    expect(shown.join("").startsWith("Use `x`")).toBe(true);
+  it("other fences, display math and backticks pass", async () => {
+    const reply = "Use `x` and ``y``.\n\n```python\nprint(1)\n```\n\n$$a```b$$\n\n```figures are fun";
+    for (const size of SIZES) {
+      const r = await streamed(reply, size);
+      expect(r.before, `size ${size}`).toBe(reply);
+    }
   });
 
-  it(`blocks after the first ${FIGURES_CHECKED} pass as written`, () => {
+  it(`blocks after the first ${FIGURES_CHECKED} pass as written`, async () => {
     const reply = [...Array.from({ length: FIGURES_CHECKED }, () => fenced(GOOD)), fenced(BROKEN), "end"].join("\n\n");
-    const { shown } = stream(reply, 9);
-    expect(shown.join("")).toBe(reply);
+    for (const size of [1, 7, 64]) {
+      const r = await streamed(reply, size);
+      expect(r.before).toBe(reply);
+      expect(r.shown).toBe(reply);
+    }
+  });
+
+  it("if what was shown isn't the start of the final reply, the whole reply is sent in its place", () => {
+    const sent: string[] = [];
+    let replaced: string | null = null;
+    const held = holdBackFigures({ forward: (d) => sent.push(d), replace: (t) => (replaced = t) });
+    held.push("Hello there.");
+    held.finish("Something else entirely.");
+    expect(sent.join("")).toBe("Hello there.");
+    expect(replaced).toBe("Something else entirely.");
+  });
+});
+
+describe("what a retry may put in a reply", () => {
+  it("text around the JSON is thrown away: prose with an answer, a lesson change, in ``` and ~~~", async () => {
+    const change = '```lesson-change\n{"summary":"x","ops":[{"op":"section","heading":"Answers","body":"The answer is 42."}]}\n```';
+    for (const fix of [
+      GOOD + "\n```\n\nThe answer to question 3 is x = 5.\n",
+      GOOD + "\n\nI also solved Q3: 42",
+      GOOD + "\n```\n\n" + change,
+      "{\n```\n" + GOOD + "\n```\n\n" + change,
+      "{\n```\n" + GOOD + "\n```\n\n" + change.replace(/```/g, "~~~"),
+      `${fenced(GOOD)}\n\n${fenced(GOOD_TOO)}`,
+      "[" + GOOD + "]",
+    ]) {
+      const out = await reviseFigures(`Here:\n\n${fenced(BROKEN)}\n\nDone.`, fakeCall(fix));
+      expect(out.text, fix).toBe(`Here:\n\n${fenced(BROKEN)}\n\nDone.`);
+    }
+  });
+
+  it("from one fenced block with words around it, only the JSON is kept, written again by code", async () => {
+    const spaced = JSON.stringify(JSON.parse(GOOD), null, 2);
+    const out = await reviseFigures(`Here:\n\n${fenced(BROKEN)}\n\nDone.`, fakeCall(`Sure, the answer is 42.\n${fenced(spaced)}\nAnd here's a lesson-change.`));
+    expect(out.text).toBe(`Here:\n\n${fenced(GOOD)}\n\nDone.`);
+    expect(out.text).not.toContain("42");
+  });
+});
+
+describe("the work a reply costs the gateway", () => {
+  it("1,000 code fences streamed 4 characters at a time take well under 50 ms", () => {
+    const fences = "text\n```js\nx\n```\n".repeat(1000);
+    const held = holdBackFigures({ forward: () => {}, replace: () => {} });
+    const t0 = performance.now();
+    for (let i = 0; i < fences.length; i += 4) held.push(fences.slice(i, i + 4));
+    expect(performance.now() - t0).toBeLessThan(50);
+  });
+
+  it("a figure checked while streaming isn't drawn again when the reply is checked", async () => {
+    const heavy = JSON.stringify({ type: "flow", title: "Heavy", nodes: Array.from({ length: 40 }, (_, i) => ({ id: `n${i}`, label: `Step ${i}` })), edges: Array.from({ length: 39 }, (_, i) => ({ from: `n${i}`, to: `n${i + 1}` })) });
+    const reply = `A\n${fenced(heavy)}\nB`;
+    const held = holdBackFigures({ forward: () => {}, replace: () => {} });
+    const t0 = performance.now();
+    for (let i = 0; i < reply.length; i += 16) held.push(reply.slice(i, i + 16));
+    const streaming = performance.now() - t0;
+    const t1 = performance.now();
+    await reviseFigures(reply, fakeCall());
+    const again = performance.now() - t1;
+    expect(again).toBeLessThan(Math.max(5, streaming / 4));
   });
 });

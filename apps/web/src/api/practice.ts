@@ -1,4 +1,4 @@
-import { ApiError, call, readEvents, send } from "./http.ts";
+import { ApiError, call, readEvents, type OnDelta, send } from "./http.ts";
 import type { ArtworkLabel } from "./art.ts";
 import type { ConceptView, NextStep } from "./goals.ts";
 import type { PromptChoice } from "./prompts.ts";
@@ -182,7 +182,7 @@ export async function generatePractice(
 export async function askPracticeTutor(
   slug: string,
   body: { question: string; quote: string | null; problem: boolean; conceptId: string | null; history: { role: "user" | "assistant"; text: string }[]; /** Asked beside an open check (CT1). */ assessmentId?: string | null },
-  onDelta: (t: string) => void,
+  onDelta: OnDelta,
   signal?: AbortSignal,
 ): Promise<void> {
   const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/practice/ask`, {
@@ -195,6 +195,7 @@ export async function askPracticeTutor(
   let error: string | null = null;
   await readEvents(res, (name, data) => {
     if (name === "delta") onDelta((data as { text: string }).text);
+    else if (name === "replace") onDelta((data as { text: string }).text, true);
     else if (name === "error") error = (data as { message: string }).message;
   });
   if (error) throw new ApiError(error);

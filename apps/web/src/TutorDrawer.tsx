@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Estimate, LessonChangeMade, SessionView, TurnEnd, TutorTurnView } from "./api.ts";
+import type { OnDelta } from "./api/http.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { fencedBlocks } from "@openmente/sketch/fences";
 import { isGraphBlock } from "./graphSaved.ts";
@@ -24,7 +25,7 @@ export type TutorMessage = SessionView["messages"][number] & { stopped?: boolean
  */
 export type TutorSend = (
   question: string,
-  onDelta: (text: string) => void,
+  onDelta: OnDelta,
   opts: { graded: boolean; /** The quote is a problem being worked on. */ problem: boolean; /** The quote is a graph from the Graph tab (GC6). */ graph: boolean; quote: string | null; /** The conversation before this question. */ history: TutorMessage[] } & TurnShowing,
 ) => Promise<LessonChangeMade | void>;
 
@@ -45,7 +46,7 @@ export interface TurnShowing {
  */
 export interface TutorRejoin {
   current: () => Promise<TutorTurnView | null>;
-  follow: (turnId: number, onDelta: (text: string) => void, opts: TurnShowing) => Promise<{ end: TurnEnd; change?: LessonChangeMade }>;
+  follow: (turnId: number, onDelta: OnDelta, opts: TurnShowing) => Promise<{ end: TurnEnd; change?: LessonChangeMade }>;
 }
 
 
@@ -326,7 +327,7 @@ export function TutorDrawer({
   }, []);
 
   /** One turn, shown as it comes: "done", "stopped" (the question stays, marked) or "failed" (taken out, and said). */
-  async function showTurn(before: TutorMessage[], shown: string, run: (onDelta: (d: string) => void, showing: TurnShowing) => Promise<LessonChangeMade | void>): Promise<"done" | "stopped" | "failed"> {
+  async function showTurn(before: TutorMessage[], shown: string, run: (onDelta: OnDelta, showing: TurnShowing) => Promise<LessonChangeMade | void>): Promise<"done" | "stopped" | "failed"> {
     setBusy(true);
     setError(null);
     setFailed(null);
@@ -334,10 +335,10 @@ export function TutorDrawer({
     const base = [...before, { role: "user" as const, text: shown, ts: "" }];
     setMessages([...base, { role: "assistant", text: "", ts: "" }]);
     let text = "";
-    const onDelta = (d: string) => {
+    const onDelta: OnDelta = (d, replace) => {
       setChecking(false);
       setQueued(false);
-      text += d;
+      text = replace ? d : text + d;
       setMessages([...base, { role: "assistant", text, ts: "" }]);
     };
     try {

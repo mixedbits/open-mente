@@ -216,12 +216,21 @@ function heldBack(turn: TutorTurn): (d: string) => void {
   return words.push;
 }
 
+/**
+ * What was shown isn't the start of the reply as kept (FE4): the page is sent the words in its place, without a
+ * change's block (whose words after it come once it is made), and nothing held back is passed on after them.
+ */
+function replaceShown(turn: TutorTurn, text: string): void {
+  turn.flush = undefined;
+  turn.send("replace", { text: turn.changes ? splitReply(text).before : text });
+}
+
 /** The tutor's reply, sent to the page: as it is written, or, about graded work, only once checked (or not at all). */
 async function tutorReply(turn: TutorTurn, graded: boolean | undefined): Promise<string> {
   if (!graded) {
     // Read as it is written, a figure block held until it is checked (and retried once if flagged, FE4); a reply
     // about graded work is checked whole first.
-    const figures = holdBackFigures(turn.changes ? heldBack(turn) : (d) => turn.send("delta", { text: d }));
+    const figures = holdBackFigures({ forward: turn.changes ? heldBack(turn) : (d) => turn.send("delta", { text: d }), replace: (text) => replaceShown(turn, text) });
     const answer = await callTutor(turn, null, figures.push, true);
     const reply = await reviseFigures(answer.text, figureCall(turn));
     figures.finish(reply.text);

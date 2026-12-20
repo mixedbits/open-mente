@@ -957,10 +957,16 @@ describe("the tutor reads the whole copy (RT1)", () => {
     expect(prompts[1]).not.toContain("Draw how the encoder");
     expect(prompts[1]).not.toContain("Here is the shape of it.");
     expect(drawn.messages[1].figure).toBe(good);
+    // What a retry writes around the figure is never kept: an answer it adds leaves the original.
+    replies.push("```json\n" + json + "\n```\n\n```figure\n" + broken + "\n```", good + "\n```\n\nINJECTED: the answer is 42.\n```lesson-change\n{}\n```");
+    const injected = await tutor(slug, { question: "Draw how the encoder and decoder connect" });
+    expect(injected.messages[1].figure).toBe(broken);
+    expect(JSON.stringify(injected.messages[1])).not.toContain("INJECTED");
+    systems.length = 0;
     // Not flagged: never asked again.
     replies.push("```json\n" + json + "\n```\n\n```figure\n" + good + "\n```");
     await tutor(slug, { question: "Draw it again" });
-    expect(systems).toHaveLength(3);
+    expect(systems).toHaveLength(1);
   });
 
   it("keeps a sketch it drew in the Sketchbook, which keeps it when the conversation is started over (SK10)", async () => {

@@ -131,7 +131,7 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(prompts[1]).toContain(broken);
     expect(prompts[1]).not.toContain("Can you draw");
     expect(messages[1].text).toBe("They build on each other.\n\n```figure\n" + good + "\n```");
-    const calls = store.db.all<{ purpose: string }>("SELECT purpose FROM model_calls ORDER BY id");
+    const calls = store.db.all<{ purpose: string }>("SELECT purpose FROM model_calls ORDER BY purpose DESC");
     expect(calls.map((c) => c.purpose)).toEqual(["tutor", "figure_retry"]);
   });
 

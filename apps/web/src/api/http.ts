@@ -23,6 +23,12 @@ export async function call<T>(path: string, body?: unknown, signal?: AbortSignal
 }
 
 /**
+ * A streamed reply's words as they come; with `replace`, the whole reply in place of what was shown so far (FE4: the
+ * gateway sends that only when the reply it kept doesn't start with what it had sent).
+ */
+export type OnDelta = (text: string, replace?: boolean) => void;
+
+/**
  * Read a server-sent-event stream from a POST response, calling onEvent(name, data) per event. Once a `done` event
  * has come, the reply is whole: a request stopped after it (Stop pressed just as the reply finished) isn't a failure.
  */
