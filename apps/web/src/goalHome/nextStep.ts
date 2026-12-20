@@ -22,8 +22,15 @@ function toProficient(step: Extract<NextStep, { to: "proficient" }>): string {
   return `${score} on little graded work: finish a lesson's check at 80% or more, or keep practising`;
 }
 
-/** What a proficient concept still needs to be mastered: practice since, then two good answers from a later day. */
+/**
+ * What a proficient concept still needs to be mastered: practice since, then two good answers from a later day, and its
+ * score at 80% (D164). With the score under the mark, that comes first: every answer counts, so it takes a run of good ones.
+ */
 function toMastered(step: Extract<NextStep, { to: "mastered" }>, now: Date): string | null {
+  if (step.estimate !== undefined && step.estimate !== null && Math.round(step.estimate * 100) < MARK * 100) {
+    const score = `Your score is ${percent(step.estimate)}: Mastered needs 80%`;
+    return step.practised ? `${score}. Keep answering well to bring it up` : `${score}. Practise it, answering well, to bring it up`;
+  }
   const waiting = new Date(step.recallFrom).getTime() > now.getTime();
   const onOrAfter = `on or after ${dayWithWeekday(step.recallFrom)}`;
   if (!step.practised) {

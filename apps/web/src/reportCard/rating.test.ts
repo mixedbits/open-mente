@@ -120,13 +120,13 @@ describe("a report card's ratings (GI6f)", () => {
     ]);
     expect(cardRating(derivatives)).toBe("Shaky");
     expect(cardCounts(derivatives)).toBe("Checkpoint 83% · 2 mastered · 3 proficient · 1 recovering · 2 dipping");
-    expect(warningOf(derivatives.concepts[0]!, PASSED)).toEqual({ trend: "recovering", text: "by the pass, your answers had climbed from 53% to 69%, still under 80%. A few more good answers bring it back." });
-    expect(nextText(derivatives.concepts[0]!, PASSED)).toBe("Keep going: a few more good answers bring it back over 80%");
+    expect(warningOf(derivatives.concepts[0]!, PASSED)).toEqual({ trend: "recovering", text: "by the pass, your score had climbed from 53% to 69%, still under 80%. More good answers bring it back." });
+    expect(nextText(derivatives.concepts[0]!, PASSED)).toBe("Keep going: more good answers bring your score back over 80%");
     // Falling to 69%: slipping, and the warning says so.
     const slipped = concept({ level: "mastered", score: 0.69, history: moments([6, 0.92], [1, 0.69]) });
-    expect(warningOf(slipped, PASSED)).toEqual({ trend: "slipping", text: "by the pass, your answers had fallen from 92% to 69%. A short review keeps it mastered." });
+    expect(warningOf(slipped, PASSED)).toEqual({ trend: "slipping", text: "by the pass, your score had fallen from 92% to 69%. A short review keeps it mastered." });
     expect(warningOf(derivatives.concepts[1]!, PASSED)).toBeNull();
     // Nothing to compare: no claim about climbing.
-    expect(warningOf(concept({ level: "proficient", score: 0.72 }), PASSED)?.text).toBe("by the pass, your recent answers were at 72%. A short review keeps it proficient.");
+    expect(warningOf(concept({ level: "proficient", score: 0.72 }), PASSED)?.text).toBe("by the pass, your score was at 72%. A short review keeps it proficient.");
   });
 });

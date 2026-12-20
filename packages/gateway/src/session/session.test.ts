@@ -394,23 +394,23 @@ describe("a study session", { timeout: 180_000 }, () => {
     expect(b.blueprint.remediation).toContain("mixes up sine and cosine derivatives");
   });
 
-  it("keeps a prepared lesson when the estimate moves a little, and says it is another lesson on the concept", async () => {
+  it("keeps a prepared lesson when flashcards are rated before it starts, and says it is another lesson on the concept", async () => {
     const goal = store.getGoal(goalSlug);
     const { session: a } = sseDone(await (await post(`/api/goals/${goalSlug}/session/prepare`)).text());
     // One lesson was finished on this concept before (above): this one is the second.
     expect(a.prior).toMatchObject({ lessons: 1 });
-    const fifth = () => Math.round(store.concepts(goal.id).find((c) => c.id === chain)!.mastery.estimate! * 5);
+    const estimate = () => store.concepts(goal.id).find((c) => c.id === chain)!.mastery.estimate!;
+    const fifth = () => Math.round(estimate() * 5);
     const fresh = async () => (await (await fetch(`${base}/api/goals/${goalSlug}/session`)).json()).session.fresh as boolean;
     const was = fifth();
-    // Flashcards rated before the lesson is started are evidence for its own concept: here they move its estimate by a fifth, then two.
+    // Flashcards rated before the lesson is started don't move a score that has graded answers (D164): the lesson stays.
+    const before = estimate();
+    for (let i = 0; i < 40; i++) store.recordEvidence(chain, { kind: "review", score: 1, grader: "self" });
+    expect(estimate()).toBe(before);
+    expect(await fresh()).toBe(true);
+    // A big shift from graded answers is another matter: the lesson's practice would be pitched wrong.
     const up = was <= 2;
-    for (let i = 0; i < 40 && fifth() === was; i++) store.recordEvidence(chain, { kind: "review", score: up ? 1 : 0, grader: "self" });
-    expect(Math.abs(fifth() - was)).toBe(1);
-    expect(await fresh()).toBe(true);
-    for (let i = 0; i < 40 && Math.abs(fifth() - was) < 2; i++) store.recordEvidence(chain, { kind: "review", score: up ? 1 : 0, grader: "self" });
-    expect(await fresh()).toBe(true);
-    // A shift that big is another matter: the lesson's practice would be pitched wrong.
-    for (let i = 0; i < 80 && Math.abs(fifth() - was) < 3; i++) store.recordEvidence(chain, { kind: "review", score: up ? 1 : 0, grader: "self" });
+    for (let i = 0; i < 80 && Math.abs(fifth() - was) < 3; i++) store.recordEvidence(chain, { kind: "problem", score: up ? 1 : 0, grader: "llm" });
     if (Math.abs(fifth() - was) >= 3 && !["proficient", "mastered"].includes(store.concepts(goal.id).find((c) => c.id === chain)!.status)) expect(await fresh()).toBe(false);
   });
 

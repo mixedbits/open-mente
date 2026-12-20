@@ -33,6 +33,7 @@ describe("why a concept's score is what it is (GI1)", () => {
     expect(lastMoveText({ ...working, answers: [working.answers[0]!, { ...working.answers[1]!, ts: working.lastMove!.ts }] })).toContain("(2 answers given together)");
     expect(shareText(0.42)).toBe("counts 42%");
     expect(shareText(0.001)).toBe("counts little");
+    expect(shareText(0)).toBe("doesn't count");
     expect(restText(working.rest)).toBe("4 older answers: together they count 8%.");
     expect(restText({ count: 0, share: 0 })).toBeNull();
   });
@@ -40,7 +41,7 @@ describe("why a concept's score is what it is (GI1)", () => {
   it("lists the answers under the score, the one that moved it marked, a check's question shown", () => {
     const html = renderToStaticMarkup(<ScoreWorkingPanel working={working} />);
     expect(html).toContain("Why 71%?");
-    expect(html).toContain("recent work counts most");
+    expect(html).toContain("the average of all your graded answers");
     expect(html).toContain('class="moved"');
     expect(html).toContain("katex");
     expect(html).toContain("counts 42%");

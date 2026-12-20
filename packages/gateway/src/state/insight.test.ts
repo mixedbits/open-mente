@@ -8,19 +8,17 @@ const ts = (at: number) => new Date(at).toISOString();
 const answer = (score: number, at: number, grader: Grader = "llm", extra: Partial<InsightEvidence> = {}): InsightEvidence => ({ score, grader, kind: "problem", artifactRef: null, ts: ts(at), ...extra });
 
 describe("why a concept's score is what it is (GI1)", () => {
-  it("lists its answers newest first, each with its share of the score; recent work counts most", () => {
+  it("lists its answers newest first, each with its share of the score: its weight, for good (D164)", () => {
     const evidence = [answer(0.2, DAY0), answer(0.4, DAY0 + MINUTE), answer(1, DAY0 + 2 * MINUTE, "llm", { note: "Why is the sky blue?", artifactRef: "check:s1:0" })];
     const w = scoreWorking(evidence, new Date(DAY0 + 3 * MINUTE));
     expect(w.estimate).toBeCloseTo(computeMastery(evidence, new Date(DAY0 + 3 * MINUTE)).estimate!, 10);
     expect(w.answers.map((a) => a.score)).toEqual([1, 0.4, 0.2]);
     expect(w.answers[0]).toMatchObject({ note: "Why is the sky blue?", artifactRef: "check:s1:0", grader: "llm" });
-    // Each later answer leaves an earlier one 70% of its weight (D92).
-    expect(w.answers[1]!.share / w.answers[0]!.share).toBeCloseTo(0.7, 4);
-    expect(w.answers.reduce((s, a) => s + a.share, 0)).toBeCloseTo(1, 10);
+    // Three model-graded answers: a third each, old or new.
+    for (const a of w.answers) expect(a.share).toBeCloseTo(1 / 3, 10);
     // The shares weigh the scores into the estimate.
     expect(w.answers.reduce((s, a) => s + a.share * a.score, 0)).toBeCloseTo(w.estimate!, 10);
   });
-
   it("says which answer moved it last, and from what to what", () => {
     const evidence = [answer(0.5, DAY0), answer(1, DAY0 + MINUTE)];
     const w = scoreWorking(evidence, new Date(DAY0 + 2 * MINUTE));
@@ -36,8 +34,8 @@ describe("why a concept's score is what it is (GI1)", () => {
     const w = scoreWorking(evidence, new Date(DAY0 + 100 * MINUTE));
     expect(w.answers.length).toBe(ANSWERS_SHOWN);
     expect(w.rest.count).toBe(5);
-    expect(w.rest.share).toBeGreaterThan(0);
-    expect(w.rest.share).toBeLessThan(0.05);
+    // Every answer counts the same: the five older carry a third.
+    expect(w.rest.share).toBeCloseTo(5 / 15, 10);
     expect(w.answers.reduce((s, a) => s + a.share, 0) + w.rest.share).toBeCloseTo(1, 10);
   });
 });
@@ -68,7 +66,7 @@ describe("what is left to the next level (GI2, D126)", () => {
   it("to Mastered: practise it, then two good answers from the second calendar day after it became proficient", () => {
     const passed = check("s1", [0.9, 0.9, 0.9]);
     const proficientAt = new Date(DAY0 + 2 * MINUTE).toISOString();
-    expect(stepOf(passed, DAY0 + DAY)).toEqual({ to: "mastered", since: proficientAt, practised: false, recallFrom: recallFrom(proficientAt).toISOString(), laterAnswers: 0, laterAverage: null });
+    expect(stepOf(passed, DAY0 + DAY)).toEqual({ to: "mastered", since: proficientAt, practised: false, recallFrom: recallFrom(proficientAt).toISOString(), laterAnswers: 0, laterAverage: null, estimate: expect.closeTo(0.9, 10) });
     // Two calendar days later, at local midnight.
     const from = recallFrom(proficientAt);
     expect(from.getHours()).toBe(0);

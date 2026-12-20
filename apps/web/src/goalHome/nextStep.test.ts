@@ -43,6 +43,14 @@ describe("what is left to the next level (GI2)", () => {
     expect(nextStepText(mastered({ practised: false }), later)).toContain("practise it; two good answers in a row");
   });
 
+  it("to Mastered with the score under 80%: that comes first, whatever the later answers (D164)", () => {
+    const later = new Date("2026-12-18T12:00:00Z");
+    expect(nextStepText(mastered({ laterAnswers: 2, laterAverage: 0.875, estimate: 0.69 }), later)).toBe("Your score is 69%: Mastered needs 80%. Keep answering well to bring it up");
+    expect(nextStepText(mastered({ practised: false, estimate: 0.72 }), later)).toBe("Your score is 72%: Mastered needs 80%. Practise it, answering well, to bring it up");
+    // Shown as 80%: the later answers are what's left.
+    expect(nextStepText(mastered({ laterAnswers: 1, laterAverage: 0.9, estimate: 0.796 }), later)).toBe("Practised: one more good answer makes it mastered");
+  });
+
   it("mastered: nothing left on the row; its page says since when", () => {
     expect(nextStepText({ to: null, since: SUNDAY })).toBeNull();
     expect(pageNextStep({ to: null, since: SUNDAY })).toContain(`Mastered since ${dayWithWeekday(SUNDAY)}`);

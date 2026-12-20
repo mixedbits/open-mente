@@ -1365,4 +1365,11 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE sketches ADD COLUMN format TEXT NOT NULL DEFAULT 'sketch' CHECK (format IN ('sketch','figure'));
   `,
+  // 81 — the score is cumulative and Mastered needs it at 80% (D164): the report card of each milestone still passed
+  // is made again from its evidence, with the new rules, the next time it is asked for. A card from a pass a roadmap
+  // change undid can't be made again (its milestone no longer has that pass) and is kept as it was.
+  `
+  DELETE FROM milestone_reports
+   WHERE EXISTS (SELECT 1 FROM milestones m WHERE m.id = milestone_reports.milestone_id AND m.passed_at = milestone_reports.passed_at);
+  `,
 ];

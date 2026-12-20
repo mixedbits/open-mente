@@ -21,6 +21,8 @@ export function answerLabel(a: Pick<CountedAnswer, "kind" | "artifactRef" | "not
 
 /** What a share of the score reads as: "counts 24%", or "counts little" under half a percent. */
 export function shareText(share: number): string {
+  // A self-rated flashcard once there are graded answers (D164).
+  if (share === 0) return "doesn't count";
   if (share < 0.005) return "counts little";
   return `counts ${percent(share)}`;
 }

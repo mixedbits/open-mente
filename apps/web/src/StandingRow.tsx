@@ -161,7 +161,7 @@ function Details({ s, ready, gap, diversity, setUp, setUpEstimate, action, onSet
       {/* (The row has room for one button: an exam takes it.) */}
       {canSetUp(setUp) && action?.kind !== "set-up" && <SetUpButton s={s} again={setUp?.kind === "failed"} estimate={setUpEstimate} onSetUp={onSetUp} failedEdit={failedEdit} />}
       {s.standing?.ahead && <p>Ahead: the {s.standing.ahead} topics are done already. That level is yours once the ones before it are reached.</p>}
-      {s.standing?.rusty && <p>Needs review: your recent work has slipped below this level. Reviews bring it back.</p>}
+      {s.standing?.rusty && <p>Needs review: your work no longer holds this level (a score that fell, or a while without practice). Reviews bring it back.</p>}
       {gap && gap.entries.length > 0 && (
         <p>
           <strong>Next: {gap.rungName}.</strong> {gap.needed} more topic{gap.needed === 1 ? "" : "s"}, out of {gap.entries.length} still open{inGoalsNote(uncovered)}

@@ -434,69 +434,76 @@ describe("mastery", () => {
     expect(computeMastery([], now)).toEqual({ estimate: null, confidence: 0, evidenceCount: 0 });
   });
 
-  it("follows recent graded work: early struggles fade as later answers come in (D92)", () => {
+  it("is the cumulative average of every graded answer: early struggles keep counting (D164)", () => {
     const answers = (scores: number[], grader: "llm" | "self" = "llm", from = 0) => scores.map((score, i) => ({ score, grader, ts: new Date(now.getTime() - 3_600_000 + (from + i) * 1000).toISOString() }));
-    // Two weak lessons, then a strong one: the strong one carries it (an all-time average would say 66%).
+    // Two weak lessons, then a strong one: every answer counts the same, so 66% (8.92 of 14).
     const struggled = answers([0.45, 0.7, 0.3, 0.7, 1, 0.15, 0.6, 0.4, 0.7, 0.5]);
     const then = computeMastery([...struggled, ...answers([0.75, 0.67, 1, 1], "llm", 20)], now);
-    expect(then.estimate).toBeGreaterThan(PROFICIENT.estimate);
-    expect(then.estimate).toBeLessThan(0.9);
-    // The order is what was answered when, not the order the evidence is handed over in.
+    expect(then.estimate).toBeCloseTo(8.92 / 14, 10);
+    // The order they are handed over in doesn't matter, nor does when.
     expect(computeMastery([...answers([0.75, 0.67, 1, 1], "llm", 20), ...struggled], now).estimate).toBeCloseTo(then.estimate!, 10);
-    // It cuts both ways: after mastery, one answer missed outright shows, and a middling one doesn't undo it.
+    // After eight right, one missed outright is one answer in nine.
     const mastered = answers(Array(8).fill(1));
-    expect(computeMastery([...mastered, ...answers([0], "llm", 20)], now).estimate).toBeLessThan(PROFICIENT.estimate);
-    expect(computeMastery([...mastered, ...answers([0.5], "llm", 20)], now).estimate).toBeGreaterThan(PROFICIENT.estimate);
-    // How much evidence there is doesn't shrink because the old part counts for less: confidence is as before.
+    expect(computeMastery([...mastered, ...answers([0], "llm", 20)], now).estimate).toBeCloseTo(8 / 9, 10);
+    // A checked answer weighs more than a model-graded one, a multiple-choice one half, a revealed one as a model-graded miss.
+    const at3 = (i: number) => new Date(now.getTime() - 3_600_000 + i * 1000).toISOString();
+    expect(computeMastery([{ score: 1, grader: "llm", ts: at3(0) }, { score: 0, grader: "deterministic", ts: at3(1) }], now).estimate).toBeCloseTo(0.6 / 1.6, 10);
+    expect(computeMastery([{ score: 1, grader: "deterministic", ts: at3(0) }, { score: 0, grader: "deterministic", ts: at3(1), weight: 0.5 }], now).estimate).toBeCloseTo(1 / 1.5, 10);
+    expect(computeMastery([{ score: 1, grader: "deterministic", ts: at3(0) }, { score: 0, grader: "deterministic", ts: at3(1), kind: "revealed" }], now).estimate).toBeCloseTo(1 / 1.6, 10);
+    // Confidence is how much evidence there is, faded by age only.
     expect(then.confidence).toBeCloseTo(1 - Math.exp(-(14 * 0.6 * Math.pow(0.5, 1 / 24 / 45)) / 3), 2);
   });
-
-  it("lets self-rated flashcards nudge the estimate, not stand in for graded work", () => {
+  it("leaves self-rated flashcards out of the score once there are graded answers, and uses them only before (D164)", () => {
     const at2 = (i: number) => new Date(now.getTime() - 3_600_000 + i * 1000).toISOString();
     const llm = (scores: number[]) => scores.map((score, i) => ({ score, grader: "llm" as const, ts: at2(i) }));
     const cards = (scores: number[]) => scores.map((score, i) => ({ score, grader: "self" as const, ts: at2(100 + i) }));
     const lesson = llm([0.45, 0.7, 0.3, 0.7, 1]);
-    // One card rated Easy and five Good after a 72% lesson: up a little, and short of mastery. (If ratings
-    // ranked like graded answers, these six would carry it past 80%.)
-    expect(computeMastery([...lesson, ...cards([1, 0.85, 0.85, 0.85, 0.85, 0.85])], now).estimate).toBeCloseTo(0.76, 2);
-    // However many are rated Again, they pull a well-evidenced concept down only so far.
-    const solid = llm(Array(30).fill(1));
-    expect(computeMastery([...solid, ...cards([0])], now).estimate).toBeCloseTo(0.889, 2);
-    expect(computeMastery([...solid, ...cards(Array(12).fill(0))], now).estimate).toBeGreaterThan(0.7);
+    // However they were rated, the score is the graded answers'.
+    expect(computeMastery([...lesson, ...cards([1, 0.85, 0.85, 0.85, 0.85, 0.85])], now).estimate).toBeCloseTo(0.63, 10);
+    expect(computeMastery([...llm(Array(30).fill(1)), ...cards(Array(12).fill(0))], now).estimate).toBe(1);
+    // With nothing graded yet, the ratings are all there is.
+    expect(computeMastery(cards([1, 0.85, 0]), now).estimate).toBeCloseTo(1.85 / 3, 10);
+    // Nor toward confidence: ten rated Again and one right answer aren't eleven pieces of evidence behind a perfect score.
+    expect(computeMastery([...lesson, ...cards([1])], now).confidence).toBe(computeMastery(lesson, now).confidence);
+    const oneRight = [...cards(Array(10).fill(0)), { score: 1, grader: "deterministic" as const, ts: at2(200) }];
+    expect(computeMastery(oneRight, now)).toMatchObject({ estimate: 1 });
+    expect(computeMastery(oneRight, now).confidence).toBeLessThan(PROFICIENT.confidence);
+    // A revealed answer isn't an answer: with only reveals and ratings, the ratings still count (a reveal as a miss).
+    const revealed = { score: 0, grader: "deterministic" as const, ts: at2(300), kind: "revealed" };
+    expect(computeMastery([...cards([1, 1]), revealed], now).estimate).toBeCloseTo(0.5 / 1.1, 10);
   });
-
   it("ranks what was recorded at one moment together, whatever order it was written in", () => {
     const exam = (scores: number[]) => scores.map((score) => ({ score, grader: "deterministic" as const, ts: at(0) }));
     expect(computeMastery(exam([1, 0, 0]), now).estimate).toBeCloseTo(1 / 3, 10);
     expect(computeMastery(exam([0, 0, 1]), now).estimate).toBeCloseTo(1 / 3, 10);
   });
 
-  it("holds a mastered concept through one slip, not through a run of them (D92)", () => {
+  it("holds a level through slips until the cumulative score is under 60% with two in a row short (D126, D164)", () => {
     const mk = (list: [number, "llm" | "deterministic" | "self"][]) => list.map(([score, grader], i) => ({ score, grader, ts: new Date(now.getTime() - 3_600_000 + i * 1000).toISOString() }));
     const held = (list: [number, "llm" | "deterministic" | "self"][]) => stillHeld(computeMastery(mk(list), now), mk(list));
     const perfect: [number, "llm"][] = Array(8).fill([1, "llm"]);
-    // One checked problem wrong takes the estimate to about 51%: forgiven. A second isn't.
-    expect(held([...perfect, [0, "deterministic"]])).toBe(true);
-    expect(held([...perfect, [0, "deterministic"], [0, "deterministic"]])).toBe(false);
-    expect(held([...perfect, [0, "llm"], [0, "llm"]])).toBe(false);
-    // Middling work for a long time isn't mastery; just under the mark is.
-    expect(held([...perfect, ...Array(20).fill([0.5, "llm"])])).toBe(false);
-    expect(held([...perfect, ...Array(20).fill([0.7, "llm"])])).toBe(true);
-    // Flashcards rated Again aren't slips: they can't take it away by themselves.
+    // Eight right (4.8 of weight) and checked problems wrong: three leave it at 62%, held; four at 55%, not.
+    const wrong = (n: number): [number, "deterministic"][] => Array(n).fill([0, "deterministic"]);
+    expect(held([...perfect, ...wrong(3)])).toBe(true);
+    expect(held([...perfect, ...wrong(4)])).toBe(false);
+    // Under 60% after a single slip: forgiven.
+    expect(held([...Array(2).fill([1, "llm"]), ...wrong(1)])).toBe(true);
+    // Middling work for long enough isn't a level; just under the mark is.
+    expect(held([...perfect, ...Array(40).fill([0.5, "llm"])])).toBe(false);
+    expect(held([...perfect, ...Array(40).fill([0.7, "llm"])])).toBe(true);
+    // Flashcards rated Again aren't slips, and don't count in the score.
     expect(held([...perfect, ...Array(12).fill([0, "self"])])).toBe(true);
     // The status follows what the store remembered; time passing takes confidence, not mastery.
     expect(conceptStatus({ estimate: 0.51, confidence: 0.86, evidenceCount: 9, level: "proficient" }, true)).toBe("proficient");
     expect(conceptStatus({ estimate: 0.51, confidence: 0.86, evidenceCount: 9 }, true)).toBe("in_progress");
     expect(conceptStatus({ estimate: 0.9, confidence: 0.3, evidenceCount: 8, level: "proficient" }, true)).toBe("proficient");
   });
-
-  it("doesn't hang or misrank on a time it can't read", () => {
+  it("doesn't hang on a time it can't read", () => {
     const m = computeMastery([{ score: 1, grader: "llm", ts: "garbage" }, { score: 0, grader: "llm", ts: at(0) }], now);
-    // The unreadable one counts as the oldest.
-    expect(m.estimate).toBeLessThan(0.5);
+    // Both count: the score doesn't depend on when.
+    expect(m.estimate).toBeCloseTo(0.5, 10);
   });
-
-  it("remembers that a concept was mastered, and forgets it when recent work falls away", () => {
+  it("remembers a concept's level, and forgets it once enough slips bring the cumulative score under 60%", () => {
     const goal = store.createGoal(GOAL);
     const id = store.addConcept(goal.id, { title: "Held", pack: "general", masteryCriteria: "x" });
     const status = () => store.concepts(goal.id).find((c) => c.id === id)!.status;
@@ -507,19 +514,19 @@ describe("mastery", () => {
     };
     for (let i = 0; i < 8; i++) answer(1, "llm");
     expect(status()).toBe("proficient");
+    // Three checked problems wrong: 62%, held.
+    for (let i = 0; i < 3; i++) answer(0, "deterministic");
+    expect(status()).toBe("proficient");
+    // A fourth: 55%, and two in a row short: dropped.
     answer(0, "deterministic");
     expect(store.concepts(goal.id).find((c) => c.id === id)!.mastery.estimate).toBeLessThan(0.6);
-    expect(status()).toBe("proficient");
-    answer(0, "deterministic");
     expect(status()).toBe("in_progress");
-    // Not held any more: one right answer doesn't restore it; it has to reach the mark again.
-    answer(1, "deterministic");
+    // Every answer counts for good: back to 80% takes twelve right (4.8 + 12 of 8.8 + 12), not one or two.
+    for (let i = 0; i < 11; i++) answer(1, "deterministic");
     expect(status()).toBe("in_progress");
-    answer(1, "deterministic");
     answer(1, "deterministic");
     expect(status()).toBe("proficient");
   });
-
   it("weights verified results over self-reports", () => {
     const m = computeMastery(
       [

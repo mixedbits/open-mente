@@ -81,20 +81,32 @@ describe("levels (D126)", () => {
     expect(conceptLevel(more).level).toBe("mastered");
   });
 
-  it("drops one level after a run of slips with the estimate falling, and keeps it through a single slip", () => {
+  it("drops one level once slips bring the cumulative score under 60%, and keeps it through a single slip", () => {
     const later = DAY0 + 2 * DAY;
+    // 9.2 of weight, all right.
     const mastered = [...check("s1", [1, 1]), ...[1, 2, 3, 4, 5, 6].map((i) => practice(1, DAY0 + i * HOUR)), answer(1, later), answer(1, later + 60_000)];
     expect(conceptLevel(mastered, sizes([["s1", 2]])).level).toBe("mastered");
-    // One slip, however low it takes the estimate: still mastered.
-    const oneSlip = [...mastered, answer(0, later + 120_000)];
-    expect(conceptLevel(oneSlip, sizes([["s1", 2]])).level).toBe("mastered");
-    // Two in a row with the estimate under 60%: proficient (one level down), not lower.
-    const twoSlips = [...oneSlip, answer(0, later + 180_000)];
-    expect(computeMastery(twoSlips, new Date(later + HOUR)).estimate).toBeLessThan(0.6);
-    expect(conceptLevel(twoSlips, sizes([["s1", 2]])).level).toBe("proficient");
-    // Another run of slips takes the proficient level too.
-    const fourSlips = [...twoSlips, answer(0, later + 240_000), answer(0, later + 300_000)];
-    expect(conceptLevel(fourSlips, sizes([["s1", 2]])).level).toBeNull();
+    const slips = (n: number) => [...mastered, ...Array.from({ length: n }, (_, i) => answer(0, later + (i + 2) * 60_000))];
+    // Six checked problems wrong: 61%, still mastered.
+    expect(conceptLevel(slips(6), sizes([["s1", 2]])).level).toBe("mastered");
+    // A seventh: under 60% with two in a row short: proficient (one level down), not lower.
+    expect(computeMastery(slips(7), new Date(later + HOUR)).estimate).toBeLessThan(0.6);
+    expect(conceptLevel(slips(7), sizes([["s1", 2]])).level).toBe("proficient");
+    // One more is forgiven at the new level; a second takes it too.
+    expect(conceptLevel(slips(8), sizes([["s1", 2]])).level).toBe("proficient");
+    expect(conceptLevel(slips(9), sizes([["s1", 2]])).level).toBeNull();
+  });
+
+  it("isn't mastered while the score is under 80%, however good the later answers (D164)", () => {
+    const later = DAY0 + 3 * DAY;
+    // Proficient by its check; practice with a miss (69%); then two good answers days later (74%).
+    const evidence = [...check("s1", [1, 1]), practice(0, DAY0 + HOUR), practice(1, DAY0 + 2 * HOUR), answer(0.9, later, "assessment", "llm"), answer(0.85, later + 1, "assessment", "llm")];
+    expect(computeMastery(evidence, new Date(later + HOUR)).estimate).toBeLessThan(0.8);
+    expect(conceptLevel(evidence, sizes([["s1", 2]])).level).toBe("proficient");
+    // With the misses made good, the same later answers master it.
+    const madeGood = [...evidence.slice(0, 4), ...[4, 5, 6, 7, 8].map((i) => practice(1, DAY0 + i * HOUR)), ...evidence.slice(4)];
+    expect(computeMastery(madeGood, new Date(later + HOUR)).estimate).toBeGreaterThanOrEqual(0.8);
+    expect(conceptLevel(madeGood, sizes([["s1", 2]])).level).toBe("mastered");
   });
 });
 

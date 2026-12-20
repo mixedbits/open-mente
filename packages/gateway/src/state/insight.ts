@@ -17,7 +17,7 @@ export interface CountedAnswer {
   grader: LevelEvidence["grader"];
   artifactRef: string | null;
   note: string | null;
-  /** How much of the estimate it carries, 0..1: recent graded work carries most (D92). */
+  /** How much of the estimate it carries, 0..1: each graded answer at its weight, for good (D164); a self-rated flashcard carries none once there is graded work. */
   share: number;
 }
 
@@ -75,7 +75,7 @@ function lastMove(evidence: readonly InsightEvidence[], now: Date, after: number
  */
 export type NextStep =
   | { to: "proficient"; estimate: number; enoughEvidence: boolean; openCheck: OpenCheck | null }
-  | { to: "mastered"; since: string; practised: boolean; recallFrom: string; laterAnswers: number; laterAverage: number | null }
+  | { to: "mastered"; since: string; practised: boolean; recallFrom: string; laterAnswers: number; laterAverage: number | null; /** The score now: Mastered also needs it at 80% (D164). */ estimate: number | null }
   | { to: null; since: string };
 
 /** A lesson's check begun and not finished: its own questions answered, of how many, and whether a finished check can still average `CHECK_PASS`. */
@@ -88,7 +88,7 @@ export interface OpenCheck {
 /** `openChecks`: how many own check questions each lesson still open has, by session id (lessons done can't be answered in any more). */
 export function nextStep(evidence: readonly InsightEvidence[], level: ConceptLevel, openChecks: ReadonlyMap<string, number>, now: Date = new Date()): NextStep | null {
   if (level.level === "mastered" && level.masteredAt) return { to: null, since: level.masteredAt };
-  if (level.level === "proficient" && level.proficientAt) return toMastered(evidence, level.proficientAt);
+  if (level.level === "proficient" && level.proficientAt) return toMastered(evidence, level.proficientAt, computeMastery(evidence, now).estimate);
   const m = computeMastery(evidence, now);
   if (m.estimate === null) return null;
   return { to: "proficient", estimate: m.estimate, enoughEvidence: m.confidence >= PROFICIENT.confidence, openCheck: openCheck(evidence, openChecks) };
@@ -101,7 +101,7 @@ export function recallFrom(proficientAt: string): Date {
 }
 
 /** What a proficient concept still needs to be mastered: practice since then, and graded work from the day later recall counts. */
-function toMastered(evidence: readonly InsightEvidence[], proficientAt: string): NextStep {
+function toMastered(evidence: readonly InsightEvidence[], proficientAt: string, estimate: number | null): NextStep {
   const since = timeOf(proficientAt);
   const from = recallFrom(proficientAt);
   const practised = evidence.some((e) => isPractice(e) && timeOf(e.ts) > since);
@@ -110,7 +110,7 @@ function toMastered(evidence: readonly InsightEvidence[], proficientAt: string):
     .sort((a, b) => timeOf(a.ts) - timeOf(b.ts));
   const latest = later.slice(-LATER_RECALL_ANSWERS).map((e) => e.score);
   const laterAverage = latest.length ? latest.reduce((a, b) => a + b, 0) / latest.length : null;
-  return { to: "mastered", since: proficientAt, practised, recallFrom: from.toISOString(), laterAnswers: later.length, laterAverage };
+  return { to: "mastered", since: proficientAt, practised, recallFrom: from.toISOString(), laterAnswers: later.length, laterAverage, estimate };
 }
 
 /** The latest lesson check begun and not finished, in a lesson still open: how far it is, and whether it can still pass. */
