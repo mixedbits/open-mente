@@ -17,6 +17,13 @@ describe("a turn that asks for a picture (SK2)", () => {
       "Could you make a chart of the results?",
       "show me what a neuron looks like",
       "show me a picture of a cell",
+      // A slip in the verb still asks, and so does a picture asked for in other words.
+      "dram me a diagram",
+      "drwa me a quick sketch",
+      "a diagram please",
+      "show it as a diagram",
+      "explain OLTP with a figure",
+      "put this into a flowchart",
     ]) {
       expect(asksToDraw(asked), asked).toBe(true);
     }
@@ -112,6 +119,10 @@ describe("a turn that asks for a picture (SK2)", () => {
       "Zeig mir die Lösung",
       "Mostrami la dimostrazione",
       "Zeichnung im Text erklären",
+      "The diagram on page 3 shows the flow; what does it mean?",
+      "Tell me about the figure in chapter 2",
+      "Give me a number: how many rows does it scan?",
+      "Does the paper have a diagram of the cache?",
     ]) {
       expect(asksToDraw(asked), asked).toBe(false);
     }

@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome, type Config } from "../config.ts";
-import { FIGURE_HELP_TOKENS } from "../draw/figure-rule.ts";
+import { FIGURE_HELP_TOKENS, FIGURE_RULE_TOKENS } from "../draw/figure-rule.ts";
 import { addSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { withBuildRecord } from "../models/build-record.ts";
@@ -443,8 +443,8 @@ async function questionPart(config: Config, store: Store, goal: Goal, open: numb
   const writes = !!ref && copy.reads === "whole" && writesCache(ref, config);
   const rest = DEFAULT_PROFILES.tutor.input + Math.ceil(TUTOR_CHARS / 4) + copy.sectionsTokens;
   const input = copyInput(tokensOf(copy.prefix), until !== null, writes);
-  // A question that asks for a picture carries the figures help too, and its reply a figure (SK2, FE4). The reply has no quotes unless asked (RT7).
-  const part: Part = { purpose: "tutor", calls: [1, 2], wholeInput: rest + input.sent, cache: input.cache, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS, extraOutputUntilCalibrated: -CITATIONS_OUTPUT };
+  // A question that asks for a picture carries the figures help too, and its reply a figure (SK2, FE4). Its instructions say it may draw (until the learner's history has them). The reply has no quotes unless asked (RT7).
+  const part: Part = { purpose: "tutor", calls: [1, 2], wholeInput: rest + input.sent, cache: input.cache, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS, extraOutputUntilCalibrated: -CITATIONS_OUTPUT, extraUntilCalibrated: FIGURE_RULE_TOKENS };
   return { part, copy, until };
 }
 

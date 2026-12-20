@@ -76,13 +76,24 @@ const PICTURE_WORDS = [
 ];
 const SAYS_PICTURE = new RegExp(String.raw`(?<!\p{L})${anyOf(PICTURE_WORDS)}(?!\p{L})`, "iu");
 
+/** English names for a picture, for the asks below: the nouns above, and a few more that are a picture with "a" before them. */
+const A_PICTURE = String.raw`(?:a|an)\s+(?:\p{L}+\s+)?${anyOf([...PICTURE_NOUNS, "figure", "visual", "graphic", "flowchart", "infographic"])}`;
+/**
+ * A picture asked for in other words: "X me a diagram" whatever the verb (a slip like "dram me a diagram" still asks),
+ * a thing put "as a diagram", "with a diagram" or "in a diagram", and "a diagram, please".
+ */
+const ASKED_FOR_IT_AS_A_PICTURE = new RegExp(
+  String.raw`(?<!\p{L})(?:\p{L}+\s+(?:me|us)\s+${A_PICTURE}|(?:as|with|in|into)\s+${A_PICTURE}|${A_PICTURE}s?,?\s+please)(?!\p{L})`,
+  "iu",
+);
+
 /**
  * Whether a learner's turn asks for something to be drawn: a verb to draw said as a request, a picture asked to be
  * made or shown, or words that mean a picture. Only the noun ("the sketch in the paper", "a Zeichnung") or "show me"
  * alone ("show me how to solve it") doesn't count.
  */
 export function asksToDraw(text: string): boolean {
-  return ASKED_TO_DRAW.test(text) || ASKED_FOR_A_PICTURE.test(text) || ASKED_FOR_AN_ANIMATION.test(text) || SAYS_PICTURE.test(text);
+  return ASKED_TO_DRAW.test(text) || ASKED_FOR_A_PICTURE.test(text) || ASKED_FOR_AN_ANIMATION.test(text) || SAYS_PICTURE.test(text) || ASKED_FOR_IT_AS_A_PICTURE.test(text);
 }
 
 /**
