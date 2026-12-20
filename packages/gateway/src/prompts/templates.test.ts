@@ -31,8 +31,8 @@ const LESSON_BEFORE: Record<string, string> = {
   "triangle area with figures": "beeb4047010ddb53e7a986e64237ec1537e7282260a142e4dd0729c1ac1e7300",
   "shapes, kindergarten": "b2f298adb6075ea662b13c620457c7846c5046a9a6ac70f8b5526b1074961ae0",
   // The two science lessons draw figures since FE4: their instructions carry the figure rule.
-  "newton, grade 10": "a406ad57ce60557c5980c5b175d4788c178baa81dfffc765b2c0c2967d41704d",
-  "cells, adult": "e1507bcf5fea80b7f79fa18822f9b5a86cfabfc3f85ac001faf23137466ceedc",
+  "newton, grade 10": "030a5e1e3c5a95aea21f96e4d658a98cd622672b813ec3f798308a5e9717cc58",
+  "cells, adult": "04c9f73aedc67a06bb57efd5e9fdc188fd12b046196f06e4140e13c56511c2ea",
   "loops": "0f7b4b2549acdf6c37361c897cfac3dd45356de1f8a8db912b3663d221202a84",
   "estates-general": "87a51e92869e360e217f0adf02c1affd46e6c4d2a5aba1171c169a14ebc20286",
   "gothic cathedrals": "568b7c25ca6c13926a26599b7216d2992d11c681feee4229d9b30b3b8e6d033b",
