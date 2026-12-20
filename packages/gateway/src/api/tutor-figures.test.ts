@@ -21,7 +21,8 @@ import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const GOOD = JSON.stringify({ type: "flow", title: "The water cycle", nodes: [{ id: "sea", label: "Sea" }, { id: "cloud", label: "Cloud" }], edges: [{ from: "sea", to: "cloud", label: "evaporation" }] });
 const BROKEN = '{"type":"flow","nodes":';
-const WIDE = JSON.stringify({ type: "architecture", nodes: Array.from({ length: 14 }, (_, i) => ({ id: `n${i}`, label: `A very long service name number ${i}` })), edges: Array.from({ length: 13 }, (_, i) => ({ from: "n0", to: `n${i + 1}` })) });
+/** Drawn, with a must-fix note: a node's label too long, cut. */
+const CUT = JSON.stringify({ type: "flow", title: "Cut", nodes: [{ id: "a", label: "x".repeat(200) }, { id: "b", label: "B" }], edges: [{ from: "a", to: "b" }] });
 const fenced = (spec: string) => "```figure\n" + spec + "\n```";
 const OK_VERDICT = '```json\n{"ghostwritten": false, "reason": "Teaches the idea."}\n```';
 const BAD_VERDICT = '```json\n{"ghostwritten": true, "reason": "Solves it."}\n```';
@@ -157,12 +158,12 @@ describe("the lesson's tutor", () => {
 
   it("a fix that is still flagged isn't asked for again: the original stays, once", async () => {
     const { sessionId } = lesson();
-    replies = [`Here.\n\n${fenced(WIDE)}`];
+    replies = [`Here.\n\n${fenced(CUT)}`];
     fixes = [fenced(BROKEN), fenced(GOOD)];
     const sse = await (await post(`/api/sessions/${sessionId}/ask`, { question: "Draw it" })).text();
     expect(jobs()).toEqual(["tutor", "retry"]);
-    expect(shownIn(sse)).toBe(`Here.\n\n${fenced(WIDE)}`);
-    expect(store.tutorMessages(sessionId).at(-1)!.text).toBe(`Here.\n\n${fenced(WIDE)}`);
+    expect(shownIn(sse)).toBe(`Here.\n\n${fenced(CUT)}`);
+    expect(store.tutorMessages(sessionId).at(-1)!.text).toBe(`Here.\n\n${fenced(CUT)}`);
   });
 
   it("a page that comes back to the turn while the retry runs is replayed the fix, never the broken figure", async () => {
@@ -188,7 +189,7 @@ describe("the lesson's tutor", () => {
 
   it("on graded work the draft's figure is retried before the review, so the reviewer reads what is shown; a rewrite's too", async () => {
     const { sessionId } = lesson();
-    replies = [`Think about heat.\n\n${fenced(BROKEN)}`, `Think about where the heat goes.\n\n${fenced(WIDE)}`];
+    replies = [`Think about heat.\n\n${fenced(BROKEN)}`, `Think about where the heat goes.\n\n${fenced(CUT)}`];
     fixes = [fenced(GOOD), fenced(GOOD)];
     verdicts = [BAD_VERDICT, OK_VERDICT];
     const sse = await (await post(`/api/sessions/${sessionId}/ask`, { question: "Explain this", graded: true })).text();
@@ -197,7 +198,7 @@ describe("the lesson's tutor", () => {
     for (const review of calls.filter((c) => c.job === "review")) {
       expect(review.message).toContain(GOOD);
       expect(review.message).not.toContain(BROKEN);
-      expect(review.message).not.toContain(WIDE);
+      expect(review.message).not.toContain(CUT);
     }
     expect(shownIn(sse)).toBe(`Think about where the heat goes.\n\n${fenced(GOOD)}`);
   });

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CancelledError } from "../models/runtime.ts";
 import { FIGURE_CHARS } from "./figure.ts";
-import { FIGURES_CHECKED, figureFlagged, holdBackFigures, reviseFigure, reviseFigures, type FigureCall } from "./figure-revise.ts";
+import { needsRevision, renderFigure } from "figurefactory";
+import { FIGURES_CHECKED, figureFlagged, holdBackFigures, reviseFigure, reviseFigures, TUTOR_FIGURE_WIDTH, type FigureCall } from "./figure-revise.ts";
 
 // FE4: one automatic retry of a tutor's figure, only when the engine flags it, and figures held back while streaming.
 
@@ -9,8 +10,12 @@ const GOOD = JSON.stringify({ type: "flow", title: "The water cycle", nodes: [{ 
 const GOOD_TOO = JSON.stringify({ type: "flow", title: "Rain", nodes: [{ id: "cloud", label: "Cloud" }, { id: "sea", label: "Sea" }], edges: [{ from: "cloud", to: "sea", label: "rain" }] });
 /** Refused: JSON cut off. */
 const BROKEN = '{"type":"flow","nodes":';
-/** Drawn, with a must-fix note: too wide for the tutor's panel. */
+/** Drawn, with a must-fix note: a node's label too long, cut. */
+const CUT = JSON.stringify({ type: "flow", title: "Cut", nodes: [{ id: "a", label: "x".repeat(200) }, { id: "b", label: "B" }], edges: [{ from: "a", to: "b" }] });
+/** Drawn, with a must-fix note only for being too wide for the tutor's panel (its text under 11 px there). */
 const WIDE = JSON.stringify({ type: "architecture", nodes: Array.from({ length: 14 }, (_, i) => ({ id: `n${i}`, label: `A very long service name number ${i}` })), edges: Array.from({ length: 13 }, (_, i) => ({ from: "n0", to: `n${i + 1}` })) });
+/** Too wide for the panel, and a node's label cut. */
+const WIDE_AND_CUT = JSON.stringify({ type: "architecture", nodes: [{ id: "z", label: "y".repeat(300) }, ...Array.from({ length: 14 }, (_, i) => ({ id: `n${i}`, label: `A very long service name number ${i}` }))], edges: Array.from({ length: 13 }, (_, i) => ({ from: "n0", to: `n${i + 1}` })) });
 const fenced = (spec: string) => "```figure\n" + spec + "\n```";
 
 /** A fake retry: answers in order, and records what it was sent. */
@@ -28,7 +33,7 @@ describe("the engine's flag", () => {
   it("is raised for a refused spec and a must-fix note, not for a good one or one over the limit", () => {
     expect(figureFlagged(GOOD)).toBe(false);
     expect(figureFlagged(BROKEN)).toBe(true);
-    expect(figureFlagged(WIDE)).toBe(true);
+    expect(figureFlagged(CUT)).toBe(true);
     expect(figureFlagged(`{"type":"flow","title":"${"x".repeat(FIGURE_CHARS)}"`)).toBe(false);
   });
 });
@@ -56,12 +61,36 @@ describe("a reply's figures, retried once", () => {
 
   it("a must-fix note is sent back as it is", async () => {
     const call = fakeCall(fenced(GOOD));
-    await reviseFigures(fenced(WIDE), call);
+    await reviseFigures(fenced(CUT), call);
+    expect(call.sent[0]!.user).toContain("was cut");
+  });
+
+  it("a figure flagged only for being too wide for the panel isn't retried", async () => {
+    // The engine flags it (so a change to the note's wording fails here), but it reads well expanded.
+    expect(needsRevision(renderFigure(WIDE, { theme: "light", maxWidth: TUTOR_FIGURE_WIDTH }))).toBe(true);
+    expect(figureFlagged(WIDE)).toBe(false);
+    const call = fakeCall(fenced(GOOD));
+    const reply = `Here.\n\n${fenced(WIDE)}`;
+    expect(await reviseFigures(reply, call)).toEqual({ text: reply, retried: false });
+    expect(await reviseFigure(WIDE, call)).toBe(WIDE);
+    expect(call.sent).toEqual([]);
+  });
+
+  it("a figure too wide and flagged for something else is retried, with both notes", async () => {
+    expect(figureFlagged(WIDE_AND_CUT)).toBe(true);
+    const call = fakeCall(fenced(GOOD));
+    expect(await reviseFigures(fenced(WIDE_AND_CUT), call)).toEqual({ text: fenced(GOOD), retried: true });
+    expect(call.sent).toHaveLength(1);
+    expect(call.sent[0]!.user).toContain("was cut");
     expect(call.sent[0]!.user).toContain("under 11 px");
   });
 
+  it("a fix flagged only for its width is taken", async () => {
+    expect((await reviseFigures(fenced(BROKEN), fakeCall(fenced(WIDE)))).text).toBe(fenced(WIDE));
+  });
+
   it("a fix the engine still flags isn't used, and nothing is asked again: the original stays", async () => {
-    const call = fakeCall(fenced(WIDE), fenced(GOOD));
+    const call = fakeCall(fenced(CUT), fenced(GOOD));
     const reply = `Here.\n\n${fenced(BROKEN)}`;
     expect(await reviseFigures(reply, call)).toEqual({ text: reply, retried: true });
     expect(call.sent).toHaveLength(1);
@@ -82,9 +111,9 @@ describe("a reply's figures, retried once", () => {
 
   it("with several flagged, only the first is sent back: one call a reply", async () => {
     const call = fakeCall(fenced(GOOD), fenced(GOOD));
-    const out = await reviseFigures(`${fenced(GOOD_TOO)}\n\n${fenced(BROKEN)}\n\n${fenced(WIDE)}`, call);
+    const out = await reviseFigures(`${fenced(GOOD_TOO)}\n\n${fenced(BROKEN)}\n\n${fenced(CUT)}`, call);
     expect(call.sent).toHaveLength(1);
-    expect(out.text).toBe(`${fenced(GOOD_TOO)}\n\n${fenced(GOOD)}\n\n${fenced(WIDE)}`);
+    expect(out.text).toBe(`${fenced(GOOD_TOO)}\n\n${fenced(GOOD)}\n\n${fenced(CUT)}`);
   });
 
   it(`checks only the first ${FIGURES_CHECKED} blocks of a reply with many`, async () => {
