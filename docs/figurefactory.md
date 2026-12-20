@@ -8,7 +8,7 @@ for someone who wants a model to draw with it from their own program.
 `draw_figure`, `figure_help`, `render`, the package name `figurefactory`) are the plan's; each is fixed by the row
 that builds it.
 
-OpenMente depends on the engine by the repository's tag `v0.1.1` until the first npm release (D163), and draws
+OpenMente depends on the engine by the repository's tag `v0.1.2` until the first npm release (D163), and draws
 `figure` blocks with it (FE4, step 1).
 
 ## The idea

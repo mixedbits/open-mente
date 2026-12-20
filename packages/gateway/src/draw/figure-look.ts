@@ -54,9 +54,11 @@ function helpOfKind(spec: string): string {
   return helpFor(kind);
 }
 
-/** A look's instructions: the same for every look at a figure of a kind, so a provider can cache them. */
-export function lookSystem(spec: string): string {
-  return `${LOOK_RULES}\n\n${helpOfKind(spec)}`;
+/** A look's instructions: the same for every look at a figure of a kind, so a provider can cache them; the subject's drawing guidance last, when known. */
+export function lookSystem(spec: string, guidance = ""): string {
+  const rules = `${LOOK_RULES}\n\n${helpOfKind(spec)}`;
+  if (!guidance) return rules;
+  return `${rules}\n\nHow figures are drawn in this subject:\n${guidance}`;
 }
 
 /**
@@ -93,6 +95,8 @@ export interface FigureLook {
   call: (system: string, content: LookPart[]) => Promise<string>;
   sees: () => Promise<boolean>;
   request: string;
+  /** How figures are drawn in the subject being taught (FigureFactory's recipes), when it is known. */
+  guidance?: string;
   onLook?: () => void;
 }
 
@@ -136,7 +140,7 @@ async function lookContent(spec: string, result: RenderResult, look: FigureLook,
 async function lookOnce(spec: string, result: RenderResult, look: FigureLook, sees: boolean): Promise<string | null> {
   let reply: string;
   try {
-    reply = await look.call(lookSystem(spec), await lookContent(spec, result, look, sees));
+    reply = await look.call(lookSystem(spec, look.guidance), await lookContent(spec, result, look, sees));
   } catch (err) {
     if (err instanceof CancelledError) throw err;
     return null;
@@ -189,7 +193,7 @@ export type LookDeps = LlmDeps & { openrouter?: OpenRouterPrices | undefined };
  * learns what one costs. Shown the picture when the chain's first model sees pictures (then only models that do are
  * asked), else the notes alone. `usage`: the goal and session it is for.
  */
-export function tutorFigureLook(deps: LookDeps, request: string, usage: { goalId?: string; sessionId?: string } = {}, onLook?: () => void): FigureLook {
+export function tutorFigureLook(deps: LookDeps, request: string, usage: { goalId?: string; sessionId?: string } = {}, onLook?: () => void, guidance = ""): FigureLook {
   const chain = chainFor(deps.config, "tutor");
   /** The chain's models that see pictures: asked once, and only when a figure is looked at. */
   let seeingAsked: Promise<string[]> | null = null;
@@ -214,5 +218,5 @@ export function tutorFigureLook(deps: LookDeps, request: string, usage: { goalId
     );
     return answer.text;
   };
-  return { call, sees, request, ...(onLook ? { onLook } : {}) };
+  return { call, sees, request, ...(guidance ? { guidance } : {}), ...(onLook ? { onLook } : {}) };
 }

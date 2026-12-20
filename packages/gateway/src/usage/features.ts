@@ -1,5 +1,5 @@
 import type { Db } from "../state/db.ts";
-import { DRAW_THINKING_TOKENS, FIGURE_HELP_TOKENS, FIGURE_OUTPUT_TOKENS, FIGURE_RULE_TOKENS } from "../draw/figure-rule.ts";
+import { DRAW_THINKING_TOKENS, FIGURE_HELP_TOKENS, FIGURE_OUTPUT_TOKENS, FIGURE_RULE_TOKENS, SUBJECT_GUIDANCE_TOKENS } from "../draw/figure-rule.ts";
 import { LOOK_MAY_ADD_INPUT, LOOK_MAY_ADD_OUTPUT, LOOKS_PER_FIGURE } from "../draw/figure-look.ts";
 import { CHANGE_TOKENS, LESSON_FIGURES_TEXT_TOKENS, LESSON_TEXT_TOKENS } from "../session/lesson-change.ts";
 import { estimateCalls, type Estimate, type EstimateContext, type Part } from "./estimate.ts";
@@ -11,6 +11,9 @@ import type { Feature, Purpose } from "./scope.ts";
  * (U2). Every model call they make is tagged with its feature (usage/scope.ts), so these are sums
  * over the ledger; the estimates use the same per-job token profiles as sessions and plans.
  */
+
+/** The lesson tutor sends its subject's drawing guidance with a drawing turn and each of its up to 4 looks; counted with the turn. */
+const LESSON_SUBJECT_GUIDANCE_TOKENS = SUBJECT_GUIDANCE_TOKENS * 5;
 
 export const STANDING_FEATURES = ["fields", "standing_exam", "original_work", "connections", "transcript"] as const satisfies readonly Feature[];
 export const LIBRARY_FEATURES = ["library", "vetting", "source_check"] as const satisfies readonly Feature[];
@@ -115,7 +118,7 @@ export async function estimateActions(ctx: EstimateContext, secondOpinion?: Esti
     // A lesson's tutor (LC1): it is given the lesson's text, and its reply may end with a change to it (a section or
     // a worked example written again), whose new figures may need one call to fix them; and it may draw, as above. A
     // lesson that drew figures (FE4) carries their specs in its text: counted at the high end.
-    ["lessonTutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, extraInput: LESSON_TEXT_TOKENS, mayAddInput: FIGURE_HELP_TOKENS + LESSON_FIGURES_TEXT_TOKENS, mayAddOutput: CHANGE_TOKENS + DRAWING_OUTPUT_TOKENS }, one("integrity", [0, 2]), one("figures", [0, 1]), figureLooks(2)]],
+    ["lessonTutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, extraInput: LESSON_TEXT_TOKENS, mayAddInput: FIGURE_HELP_TOKENS + LESSON_SUBJECT_GUIDANCE_TOKENS + LESSON_FIGURES_TEXT_TOKENS, mayAddOutput: CHANGE_TOKENS + DRAWING_OUTPUT_TOKENS }, one("integrity", [0, 2]), one("figures", [0, 1]), figureLooks(2)]],
     // The advisor (not a lesson's instructions: no rule to draw unasked); its page's own estimate, when it is quick enough, counts its instructions.
     ["advisor", [{ ...one("tutor"), mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, figureLooks()]],
     // An answer graded by a model (open answers, writing, tasks, explain-it checks), or its second opinion.
