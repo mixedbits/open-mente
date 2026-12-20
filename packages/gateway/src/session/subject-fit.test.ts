@@ -135,6 +135,21 @@ describe("the lesson writer is told only the rules its concept can use (LQ5)", (
 describe("lessons draw figures where a figure teaches (FE4)", () => {
   const groups = (g: Goal, c: ConceptView) => subjectFit(g, c).figureSubjects;
 
+  it("a chemistry or biology concept gets figures, not the vectors or geometry blocks; physics keeps them", () => {
+    const fit = (g: Goal, c: ConceptView) => subjectFit(g, c);
+    const polarity = fit(goal("Learn chemistry"), concept("science", "Polarity: bond dipoles, bond angles and intermolecular forces"));
+    expect(polarity.vectors).toBe(false);
+    expect(polarity.geometry).toBe(false);
+    expect(polarity.figureSubjects).toEqual(["chemistry"]);
+    const enzymes = fit(goal("Learn biochemistry"), concept("science", "Activation energy and enzymes"));
+    expect(enzymes.figureSubjects).toEqual(["biochemistry"]);
+    expect(enzymes.vectors).toBe(false);
+    expect(enzymes.graphs).toBe(true);
+    const forces = fit(goal("Learn mechanics"), concept("science", "Forces on an inclined plane"));
+    expect(forces.figureSubjects).toEqual(["physics"]);
+    expect(forces.vectors).toBe(true);
+  });
+
   it("a science concept about an organ or the blood is biology, so it gets biology's drawing guidance", () => {
     expect(groups(goal("Understand the human body"), concept("science", "How the heart pumps blood"))).toContain("biology");
     expect(groups(goal("Learn some science"), concept("science", "The lungs and breathing"))).toContain("biology");
