@@ -143,16 +143,6 @@ async function retried(spec: string, result: RenderResult, call: FigureCall): Pr
   return fixed;
 }
 
-/**
- * One figure's spec, as a JSON tutor (the goal's, the research tutor) keeps it apart from its words: retried once if
- * the engine flags it. Returns the spec to keep.
- */
-export async function reviseFigure(spec: string, call: FigureCall): Promise<string> {
-  const result = verdict(spec);
-  if (!result || !worthRetrying(result)) return spec;
-  return (await retried(spec, result, call)) ?? spec;
-}
-
 /** A figure block of a text: where its spec starts and ends. */
 export interface Placed {
   spec: string;
@@ -188,27 +178,6 @@ export async function reviseFigures(reply: string, call: FigureCall): Promise<{ 
     return { text: `${text.slice(0, figure.start)}${fixed}${text.slice(figure.end)}`, retried: true };
   }
   return { text, retried: false };
-}
-
-/**
- * The retry's call through the tutor's model chain, recorded as its own job (`figure_retry`) so the estimate learns
- * what one costs. `usage`: the goal and session it is for.
- */
-export function tutorFigureCall(deps: LlmDeps, usage: { goalId?: string; sessionId?: string } = {}): FigureCall {
-  return async (system, user) => {
-    const answer = await withUsage({ ...usage, purpose: "figure_retry", role: "tutor" }, () =>
-      streamWithFallback(
-        deps.streamer,
-        chainFor(deps.config, "tutor"),
-        deps.config,
-        { systemPrompt: system, messages: [{ role: "user", content: user, timestamp: Date.now() }] },
-        () => {},
-        deps.resolve ?? resolveTarget,
-        { maxTokens: FIGURE_OUTPUT_TOKENS, ...(deps.signal ? { signal: deps.signal } : {}) },
-      ),
-    );
-    return answer.text;
-  };
 }
 
 /** How many characters at the end of a text could be the start of a figure fence ("`", "``", "```fig", …). */

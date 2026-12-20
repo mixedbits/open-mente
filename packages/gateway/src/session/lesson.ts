@@ -8,8 +8,9 @@ import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 import { templateFor, type ChosenTemplate, type PromptOverrides } from "../prompts/overrides.ts";
 import { ASKS_FOR_CODE, LESSON_TEMPLATE, lessonRequest, lessonSystem, MORE_SYSTEM, moreChecksRequest, noCodeHere, type LessonOptions } from "./lesson-prompt.ts";
 import { checkLessonFigures } from "./lesson-figures.ts";
-import { figureFlagged, reviseFigure, tutorFigureCall } from "../draw/figure-revise.ts";
-import { LESSON_FIGURES_MOST } from "../draw/figure-rule.ts";
+import { lookAtFigure, tutorFigureLook } from "../draw/figure-look.ts";
+import { LESSON_FIGURES_MOST, LESSON_LOOKS_PER_FIGURE, subjectFigureGuidance } from "../draw/figure-rule.ts";
+import { subjectFit } from "./subject-fit.ts";
 import { proveChecks, proveWorkedExamples, withoutEssays } from "./lesson-prove.ts";
 import { LessonSchema, objectiveId, type CheckQuestion, type Lesson, type LessonFigure, type LessonReading, type VerifiedLesson } from "./lesson-schema.ts";
 
@@ -62,8 +63,8 @@ export async function generateLesson(
   // A fresh lesson's record says which template its instructions were made from (PX5).
   const drafted = await withTemplate(chosen ? null : lessonTemplate(deps.config.prompts), prompt.system, write);
   const { model, reading } = drafted;
-  // Its figures agree with what they state (GM3), before anything else is checked; a drawn figure the engine flags is asked for once more (FE4).
-  const value = await placeDrawnFigures(deps, await checkLessonFigures(deps, drafted.value));
+  // Its figures agree with what they state (GM3), before anything else is checked; each drawn figure is looked at once, its picture and the subject's guidance shown to the model (FE4, D166).
+  const value = await placeDrawnFigures(deps, goal, concept, await checkLessonFigures(deps, drafted.value));
   const workedExamples = await proveWorkedExamples(deps.verifier, concept, value.workedExamples);
   if (value.workedExamples.length) recordCodeStep("Prove the worked examples", examplesFound(value.workedExamples.length, workedExamples));
   const asked = await checksToAsk(deps, goal, concept, value.checkQuestions, opts.programming);
@@ -77,14 +78,14 @@ export async function generateLesson(
 
 /**
  * The figures the writer drew (FE4), each put at the top of its section as a figure block, at most
- * `LESSON_FIGURES_MOST` a lesson. They are checked as a tutor's are: the first one the engine flags is asked for once
- * more (`reviseFigure`), the corrected spec kept only if no longer flagged. One retry a lesson at most.
+ * `LESSON_FIGURES_MOST` a lesson. Each is looked at once (`lookAtFigure`, D166): its picture, the engine's notes and the
+ * subject's drawing guidance shown to the model, whose fix is kept only when the engine draws it without a must-fix note.
  */
-async function placeDrawnFigures(deps: LlmDeps, lesson: Lesson): Promise<Lesson> {
-  // The retry is recorded against the lesson's goal and session: a build runs in their usage scope (prepare.ts).
-  const call = tutorFigureCall(deps);
+async function placeDrawnFigures(deps: LlmDeps, goal: Goal, concept: ConceptView, lesson: Lesson): Promise<Lesson> {
+  // The looks are recorded against the lesson's goal and session: a build runs in their usage scope (prepare.ts).
+  const guidance = subjectFigureGuidance(subjectFit(goal, concept).figureSubjects);
   let placed = 0;
-  let retried = false;
+  let fixed = 0;
   const sections: Lesson["sections"] = [];
   for (const { figure, ...section } of lesson.sections) {
     if (!figure || placed === LESSON_FIGURES_MOST) {
@@ -92,14 +93,13 @@ async function placeDrawnFigures(deps: LlmDeps, lesson: Lesson): Promise<Lesson>
       continue;
     }
     placed++;
-    let spec = figure;
-    if (!retried && figureFlagged(spec)) {
-      retried = true;
-      spec = await reviseFigure(spec, call);
-      recordCodeStep("Check the drawn figures", "The engine flagged a figure: it was asked for once more.");
-    }
-    sections.push({ ...section, body: `\`\`\`figure\n${spec}\n\`\`\`\n\n${section.body}` });
+    const request = `A figure for the section "${section.heading}" of a lesson on ${concept.title}`;
+    const look = { ...tutorFigureLook(deps, request, {}, undefined, guidance), most: LESSON_LOOKS_PER_FIGURE };
+    const looked = await lookAtFigure(figure, look);
+    if (looked.spec !== figure) fixed++;
+    sections.push({ ...section, body: `\`\`\`figure\n${looked.spec}\n\`\`\`\n\n${section.body}` });
   }
+  if (placed) recordCodeStep("Look at the drawn figures", `${placed} looked at, ${fixed} redrawn.`);
   return { ...lesson, sections };
 }
 

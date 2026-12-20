@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CancelledError } from "../models/runtime.ts";
 import { FIGURE_CHARS } from "./figure.ts";
 import { needsRevision, renderFigure } from "figurefactory";
-import { FIGURES_CHECKED, figureFlagged, holdBackFigures, reviseFigure, reviseFigures, TUTOR_FIGURE_WIDTH, type FigureCall } from "./figure-revise.ts";
+import { FIGURES_CHECKED, figureFlagged, holdBackFigures, reviseFigures, TUTOR_FIGURE_WIDTH, type FigureCall } from "./figure-revise.ts";
 
 // FE4: one automatic retry of a tutor's figure, only when the engine flags it, and figures held back while streaming.
 
@@ -72,7 +72,6 @@ describe("a reply's figures, retried once", () => {
     const call = fakeCall(fenced(GOOD));
     const reply = `Here.\n\n${fenced(WIDE)}`;
     expect(await reviseFigures(reply, call)).toEqual({ text: reply, retried: false });
-    expect(await reviseFigure(WIDE, call)).toBe(WIDE);
     expect(call.sent).toEqual([]);
   });
 
@@ -141,12 +140,6 @@ describe("a reply's figures, retried once", () => {
     const reply = "```sketch\n%%% not a sketch\n```";
     expect(await reviseFigures(reply, call)).toEqual({ text: reply, retried: false });
     expect(call.sent).toEqual([]);
-  });
-
-  it("a JSON tutor's figure, kept apart from its words, is retried the same way", async () => {
-    expect(await reviseFigure(GOOD, fakeCall())).toBe(GOOD);
-    expect(await reviseFigure(BROKEN, fakeCall(fenced(GOOD)))).toBe(GOOD);
-    expect(await reviseFigure(BROKEN, fakeCall(fenced(BROKEN)))).toBe(BROKEN);
   });
 });
 
