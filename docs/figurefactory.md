@@ -4,9 +4,12 @@ FigureFactory is the figures engine ([`DESIGN.md`](DESIGN.md), D161 and D162; [`
 It lives in its own repository, [mixedbits/figurefactory](https://github.com/mixedbits/figurefactory). This page is
 for someone who wants a model to draw with it from their own program.
 
-**Status (2026-12-19): planned.** The repository is empty and nothing is published. The names below (`draw`,
+**Status (2026-12-19):** nothing is published on npm yet. The names below (`draw`,
 `draw_figure`, `figure_help`, `render`, the package name `figurefactory`) are the plan's; each is fixed by the row
 that builds it.
+
+OpenMente depends on the engine by the repository's tag `v0.1.0` until the first npm release (D163), and draws
+`figure` blocks with it (FE4, step 1).
 
 ## The idea
 

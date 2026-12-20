@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Estimate, LessonChangeMade, SessionView, TurnEnd, TutorTurnView } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
+import { fencedBlocks } from "@openmente/sketch/fences";
 import { isGraphBlock } from "./graphSaved.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
 import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
@@ -94,13 +95,11 @@ export interface SketchReply {
   at: string;
 }
 
-/** A sketch block in a reply's text: its lines up to the closing fence. */
-const SKETCH_FENCE = /```sketch[ \t]*\n([\s\S]*?)```/gi;
-
-/** Whether a message is a reply holding this very sketch, whole (not one that only starts with it). */
+/** Whether a message is a reply holding this very sketch or figure (FE4), whole (not one that only starts with it). */
 function drewExactly(m: TutorMessage, block: string): boolean {
   if (m.role !== "assistant") return false;
-  return [...m.text.matchAll(SKETCH_FENCE)].some((f) => (f[1] ?? "").trim() === block);
+  const drawn = [...fencedBlocks(m.text, "sketch"), ...fencedBlocks(m.text, "figure")];
+  return drawn.some((written) => written.body.trim() === block);
 }
 
 /**

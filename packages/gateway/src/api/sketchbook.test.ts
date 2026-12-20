@@ -160,3 +160,57 @@ describe("the Sketchbook's sketches (SK10)", () => {
     expect(listed.sketches[0]!.name).toBe(`Sketch ${SKETCHBOOK_LIMIT + 4}`);
   });
 });
+
+describe("figures in the Sketchbook (FE4)", () => {
+  const FLOW = JSON.stringify({ type: "flow", title: "Password reset", nodes: [{ id: "a", label: "Asked" }, { id: "b", label: "Sent" }], edges: [{ from: "a", to: "b" }] });
+  const SOLID = JSON.stringify({ type: "solid", title: "A cylinder", solids: [{ id: "c", cylinder: [2, 5], material: "blue" }] });
+  const figure = (spec: string) => "```figure\n" + spec + "\n```";
+
+  it("keeps a figure beside a sketch, each with its format, in the reply's order, and leaves out one the engine refuses", async () => {
+    const goal = newGoal("Learn security");
+    const session = lesson(goal.id, "Resets", "done");
+    store.addTutorMessage(session, "assistant", `${figure(FLOW)}\n\n${fenced(SUN)}\n\n${figure("<svg onload=alert(1)>")}`);
+    const { reply } = await askGoalTutor(replying(`A solid:\n\n${figure(SOLID)}`), store, goal, "Draw a cylinder");
+    const kept = await book(goal.slug);
+    expect(kept.sketches.map((s) => [s.name, s.format])).toEqual([
+      ["A cylinder", "figure"],
+      ["Password reset", "figure"],
+      ["The sun", "sketch"],
+    ]);
+    expect(kept.sketches[0]).toMatchObject({ block: SOLID, from: { kind: "goal", messageId: reply.id } });
+  });
+
+  it("copies earlier replies' figures in, a research reply's figure field too", async () => {
+    const goal = newGoal("Learn earlier figures");
+    goalReply(goal.id, figure(FLOW), "2026-12-02T10:00:00Z");
+    spaceReply(goal.id, { sentences: [], dropped: 0, figure: SOLID }, "2026-12-04T10:00:00Z");
+    oldLessonReply(lesson(goal.id, "Old", "done"), `Here: ${figure(FLOW)}`, "2026-12-03T10:00:00Z");
+    const kept = await book(goal.slug);
+    expect(kept.sketches.map((s) => [s.name, s.format, s.from.kind])).toEqual([
+      ["A cylinder", "figure", "space"],
+      ["Password reset", "figure", "lesson"],
+      ["Password reset", "figure", "goal"],
+    ]);
+  });
+
+  it("keeps heavy figures without drawing them: thirty in well under the time drawing them takes", async () => {
+    const R = (n: number, f: (i: number) => unknown) => Array.from({ length: n }, (_, i) => f(i));
+    const forest = (seed: number) => JSON.stringify({ type: "illustration", title: `Forest ${seed}`, parts: R(80, (i) => ({ tree: [10 + (i % 10) * 9, 95], angle: 90, length: 40, depth: 5, spread: 80, width: 3, seed: i + seed * 100, material: "wood" })) });
+    const goal = newGoal("Learn forests");
+    const session = lesson(goal.id, "Forests", "done");
+    const started = performance.now();
+    for (let m = 0; m < 10; m++) store.addTutorMessage(session, "assistant", R(3, (k) => figure(forest(m * 3 + k))).join("\n\n"));
+    goalReply(goal.id, figure(forest(99)), "2026-12-02T10:00:00Z");
+    const kept = await book(goal.slug);
+    // Drawing each takes about a tenth of a second.
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(kept.sketches).toHaveLength(31);
+    expect(kept.sketches[0]!.name).toMatch(/^Forest \d+$/);
+  });
+
+  it("reads every picture kept before as a sketch", () => {
+    const goal = newGoal("Learn old rows");
+    store.db.run("INSERT INTO sketches (goal_id, kind, message_id, message_at, n, name, block) VALUES (?, 'goal', 1, '2026-12-02T12:00:00Z', 0, 'Old', ?)", goal.id, SUN);
+    expect(store.db.get<{ format: string }>("SELECT format FROM sketches WHERE goal_id = ?", goal.id)!.format).toBe("sketch");
+  });
+});

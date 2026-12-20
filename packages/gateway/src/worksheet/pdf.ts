@@ -1,6 +1,7 @@
 import { layOutDocument, readDocument, type PrintDocument } from "./document.ts";
 import { Fonts } from "./fonts.ts";
 import { layOut, lookOf, lookOfBand, readSheet } from "./layout.ts";
+import { PaperFigures } from "./markdown.ts";
 import { drawAll, type DrawMath, type DrawnMath, type MathRequest } from "./math.ts";
 import { Page } from "./page.ts";
 import type { Sheet } from "./sheet.ts";
@@ -93,7 +94,8 @@ async function withFormulas<R>(read: (draw: DrawMath) => R, make: (read: R) => P
 /** A worksheet's PDF (D103): the sheet's problems laid out by the app (`layout.ts`), its formulas drawn. */
 export function worksheetPdf(sheet: Sheet, draw: Draw = drawAll): Promise<{ pdf: Buffer; plainMath: boolean }> {
   const setup = { title: sheet.title, language: sheet.language, rounded: lookOf(sheet).rounded };
-  return withFormulas((d) => readSheet(sheet, d), (read) => pdfOf(setup, (page) => layOut(page, read)), draw, "worksheet");
+  const figures = new PaperFigures();
+  return withFormulas((d) => readSheet(sheet, d, figures), (read) => pdfOf(setup, (page) => layOut(page, read)), draw, "worksheet");
 }
 
 /** A document of the app's own (a milestone's report card, GI6), laid out as a worksheet is (`document.ts`), its formulas drawn. */

@@ -108,7 +108,7 @@ describe("Expand on a sketch (SK8)", () => {
 
 let nextId = 1;
 const entry = (block: string, from: SketchbookEntry["from"], { at = "2026-12-10T10:00:00Z", linked = true, name = "A sketch" } = {}): DrawnEntry =>
-  drawnEntry({ id: nextId++, block, name, at, from, linked });
+  drawnEntry({ id: nextId++, block, format: "sketch", name, at, from, linked });
 const none = { onOpen: () => {}, onRemove: () => {}, linkTo: () => null };
 
 describe("the Sketchbook (SK8, SK10)", () => {

@@ -1,11 +1,16 @@
 import { hasDrawing, read, still } from "@openmente/sketch";
 import type { Store } from "../state/store.ts";
-import { sketchBlocks } from "./sketch.ts";
+import { figureBlocksAt, figureName } from "./figure.ts";
+import { sketchBlocksAt } from "./sketch.ts";
 
 /**
  * The Sketchbook (SK8, SK10; D139): every sketch a tutor drew for a goal or research space, kept in a table of its own
  * when its reply is saved, so a conversation started over keeps them. Only a sketch with something to draw is kept.
+ * A figure (FE4) is kept the same way, marked by its format: a `figure` block's spec, which FigureFactory draws.
  */
+
+/** How a kept picture is written: a `sketch` block's lines, or a `figure` block's JSON spec (FE4). */
+export type SketchFormat = "sketch" | "figure";
 
 /** Which tutor drew it. */
 export type SketchKind = "space" | "goal" | "lesson";
@@ -17,6 +22,7 @@ export type SketchFrom = { kind: "space"; messageId: number } | { kind: "goal"; 
 export interface SketchbookEntry {
   id: number;
   block: string;
+  format: SketchFormat;
   name: string;
   at: string;
   from: SketchFrom;
@@ -36,21 +42,35 @@ interface Reply {
   lessonTitle?: string | null;
 }
 
-/** A sketch's name: its title, or its words, or "A sketch". */
-function nameOf(block: string): string | null {
+/** A picture in a reply: its block's text and how it is written. */
+interface Kept {
+  block: string;
+  format: SketchFormat;
+}
+
+/** A reply's sketches and figures (FE4), as written, in the order they come in its text. */
+function blocksIn(text: string): Kept[] {
+  const sketches = sketchBlocksAt(text).map((s) => ({ ...s, format: "sketch" as const }));
+  const figures = figureBlocksAt(text).map((f) => ({ ...f, format: "figure" as const }));
+  return [...sketches, ...figures].sort((a, b) => a.at - b.at).map(({ block, format }) => ({ block, format }));
+}
+
+/** A picture's name, or null when it can't be drawn: a sketch's title, or its words, or "A sketch"; a figure's title. */
+function nameOf({ block, format }: Kept): string | null {
+  if (format === "figure") return figureName(block);
   const scene = read(block);
   if (!hasDrawing(scene)) return null;
   return scene.title?.trim() || still(scene).words || "A sketch";
 }
 
-/** Keeps a reply's sketches that can be drawn; one kept already (the same reply) isn't kept twice. */
-function keep(store: Store, reply: Reply, blocks: string[]): void {
+/** Keeps a reply's sketches and figures that can be drawn; one kept already (the same reply) isn't kept twice. */
+function keep(store: Store, reply: Reply, blocks: Kept[]): void {
   blocks.forEach((written, n) => {
-    const block = written.trim();
-    const name = nameOf(block);
+    const block = written.block.trim();
+    const name = nameOf({ block, format: written.format });
     if (name === null) return;
     store.db.run(
-      "INSERT OR IGNORE INTO sketches (goal_id, kind, message_id, message_at, n, session_id, lesson_title, name, block) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT OR IGNORE INTO sketches (goal_id, kind, message_id, message_at, n, session_id, lesson_title, name, block, format) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       reply.goalId,
       reply.kind,
       reply.messageId,
@@ -60,23 +80,27 @@ function keep(store: Store, reply: Reply, blocks: string[]): void {
       reply.lessonTitle ?? null,
       name,
       block,
+      written.format,
     );
   });
 }
 
-/** The research tutor's reply drew a sketch (kept in its data as the block's lines). */
-export function keepSpaceSketch(store: Store, goalId: string, messageId: number, at: string, sketch: string | undefined): void {
-  if (sketch) keep(store, { goalId, kind: "space", messageId, at }, [sketch]);
+/** The research tutor's reply drew a sketch (kept in its data as the block's lines) or a figure (its spec, FE4). */
+export function keepSpaceSketch(store: Store, goalId: string, messageId: number, at: string, sketch: string | undefined, figure?: string): void {
+  const blocks: Kept[] = [];
+  if (sketch) blocks.push({ block: sketch, format: "sketch" });
+  if (figure) blocks.push({ block: figure, format: "figure" });
+  if (blocks.length) keep(store, { goalId, kind: "space", messageId, at }, blocks);
 }
 
 /** The goal tutor's reply: the sketch blocks in its text. */
 export function keepGoalSketches(store: Store, goalId: string, messageId: number, at: string, text: string): void {
-  keep(store, { goalId, kind: "goal", messageId, at }, sketchBlocks(text));
+  keep(store, { goalId, kind: "goal", messageId, at }, blocksIn(text));
 }
 
 /** A lesson tutor's reply: the sketch blocks in its text, with the lesson's goal and concept. */
 export function keepLessonSketches(store: Store, sessionId: string, messageId: number, at: string, text: string): void {
-  const blocks = sketchBlocks(text);
+  const blocks = blocksIn(text);
   if (blocks.length === 0) return;
   const session = store.db.get<{ goal_id: string; title: string | null }>("SELECT goal_id, json_extract(blueprint, '$.focus.title') AS title FROM sessions WHERE id = ?", sessionId);
   if (!session) return;
@@ -92,15 +116,15 @@ function copyEarlierReplies(store: Store, goalId: string): void {
   const kept = store.db.get<{ sketches_kept: number }>("SELECT sketches_kept FROM goals WHERE id = ?", goalId);
   if (!kept || kept.sketches_kept) return;
   store.db.tx(() => {
-    const space = store.db.all<{ id: number; data: string; created_at: string }>("SELECT id, data, created_at FROM space_messages WHERE goal_id = ? AND role = 'tutor' AND data LIKE '%\"sketch\"%'", goalId);
+    const space = store.db.all<{ id: number; data: string; created_at: string }>("SELECT id, data, created_at FROM space_messages WHERE goal_id = ? AND role = 'tutor' AND (data LIKE '%\"sketch\"%' OR data LIKE '%\"figure\"%')", goalId);
     for (const r of space) {
-      const sketch = (JSON.parse(r.data) as { sketch?: unknown }).sketch;
-      keepSpaceSketch(store, goalId, r.id, r.created_at, typeof sketch === "string" ? sketch : undefined);
+      const { sketch, figure } = JSON.parse(r.data) as { sketch?: unknown; figure?: unknown };
+      keepSpaceSketch(store, goalId, r.id, r.created_at, typeof sketch === "string" ? sketch : undefined, typeof figure === "string" ? figure : undefined);
     }
-    const goal = store.db.all<{ id: number; text: string; created_at: string }>("SELECT id, text, created_at FROM goal_messages WHERE goal_id = ? AND role = 'tutor' AND text LIKE '%```sketch%'", goalId);
+    const goal = store.db.all<{ id: number; text: string; created_at: string }>("SELECT id, text, created_at FROM goal_messages WHERE goal_id = ? AND role = 'tutor' AND (text LIKE '%```sketch%' OR text LIKE '%```figure%')", goalId);
     for (const r of goal) keepGoalSketches(store, goalId, r.id, r.created_at, r.text);
     const lessons = store.db.all<{ id: number; session_id: string; ts: string; text: string }>(
-      "SELECT m.id, m.session_id, m.ts, m.text FROM tutor_messages m JOIN sessions s ON s.id = m.session_id WHERE s.goal_id = ? AND m.role = 'assistant' AND m.text LIKE '%```sketch%'",
+      "SELECT m.id, m.session_id, m.ts, m.text FROM tutor_messages m JOIN sessions s ON s.id = m.session_id WHERE s.goal_id = ? AND m.role = 'assistant' AND (m.text LIKE '%```sketch%' OR m.text LIKE '%```figure%')",
       goalId,
     );
     for (const r of lessons) keepLessonSketches(store, r.session_id, r.id, r.ts, r.text);
@@ -117,6 +141,7 @@ interface Row {
   lesson_title: string | null;
   name: string;
   block: string;
+  format: SketchFormat;
   linked: number;
 }
 
@@ -145,13 +170,13 @@ export function sketchbookOf(store: Store, goalId: string, sessionId: string | n
   const params = inLesson ? [goalId, sessionId] : [goalId];
   const linked = inLesson ? LINKED_IN_LESSON : LINKED;
   const rows = store.db.all<Row>(
-    `SELECT k.id, k.kind, k.message_id, k.message_at, k.session_id, k.lesson_title, k.name, k.block, ${linked} AS linked
+    `SELECT k.id, k.kind, k.message_id, k.message_at, k.session_id, k.lesson_title, k.name, k.block, k.format, ${linked} AS linked
        FROM sketches k WHERE ${where} ORDER BY k.message_at DESC, k.kind, k.message_id DESC, k.n LIMIT ?`,
     ...params,
     SKETCHBOOK_LIMIT,
   );
   const total = store.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM sketches k WHERE ${where}`, ...params)!.n;
-  const sketches = rows.map((r) => ({ id: r.id, block: r.block, name: r.name, at: r.message_at, from: fromOf(r), linked: r.linked === 1 }));
+  const sketches = rows.map((r) => ({ id: r.id, block: r.block, format: r.format, name: r.name, at: r.message_at, from: fromOf(r), linked: r.linked === 1 }));
   return { sketches, older: total - sketches.length };
 }
 

@@ -1360,4 +1360,9 @@ export const MIGRATIONS: readonly string[] = [
     fields   TEXT NOT NULL
   );
   `,
+  // 80 — figures in the Sketchbook (FE4, D163): how a kept picture is written, a `sketch` block's lines or a `figure`
+  // block's JSON spec, which FigureFactory draws. Every picture kept before is a sketch.
+  `
+  ALTER TABLE sketches ADD COLUMN format TEXT NOT NULL DEFAULT 'sketch' CHECK (format IN ('sketch','figure'));
+  `,
 ];

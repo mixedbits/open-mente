@@ -925,6 +925,23 @@ describe("the tutor reads the whole copy (RT1)", () => {
     expect(fencedReply.messages[1].sketch).toBe(sketch);
   });
 
+  it("keeps a figure it drew (FE4): a block after the JSON, or the spec in a figure field, and puts it in the Sketchbook", async () => {
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
+    const spec = { type: "flow", title: "Encoder to decoder", nodes: [{ id: "e", label: "Encoder" }, { id: "d", label: "Decoder" }], edges: [{ from: "e", to: "d" }] };
+    const json = JSON.stringify({ sentences: [{ text: "Here is the shape of it.", passage: null, quote: null }] });
+    replies.push("```json\n" + json + "\n```\n\n```figure\n" + JSON.stringify(spec) + "\n```", { sentences: [{ text: "Again.", passage: null, quote: null }], figure: spec });
+    const drawn = await tutor(slug, { question: "Draw how the encoder and decoder connect" });
+    expect(drawn.messages[1].figure).toBe(JSON.stringify(spec));
+    expect(drawn.messages[1].sentences.map((x: { text: string }) => x.text)).toEqual(["Here is the shape of it."]);
+    const again = await tutor(slug, { question: "Draw it again" });
+    expect(JSON.parse(again.messages[1].figure)).toEqual(spec);
+    const book = (await (await fetch(`${base}/api/goals/${slug}/sketches`)).json()) as { sketches: { name: string; format: string }[] };
+    expect(book.sketches.map((x) => [x.name, x.format])).toEqual([
+      ["Encoder to decoder", "figure"],
+      ["Encoder to decoder", "figure"],
+    ]);
+  });
+
   it("keeps a sketch it drew in the Sketchbook, which keeps it when the conversation is started over (SK10)", async () => {
     const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
     const sketch = 'title: Encoder and decoder\nenc = rect "Encoder"\ndec = rect "Decoder"\nrow enc dec\nenc -> dec';

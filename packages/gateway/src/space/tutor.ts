@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SKETCH_HELP_TOKENS, sketchHelpFor } from "../draw/sketch.ts";
 import { keepSpaceSketch } from "../draw/sketchbook.ts";
-import { readReplyEnd, sketchInSentence } from "./reply-end.ts";
+import { figureInSentence, readReplyEnd, sketchInSentence } from "./reply-end.ts";
 import { namedWorksIn, type NamedWork } from "../session/suggested.ts";
 import { getSnapshot, quoteFrom, quoteInSnapshot, quoteInText, snapshotText, type Snapshot } from "../library/reader.ts";
 import { addNote, goalNotebook, KEEP_ANSWER_SCORE, notesPrompt, textDoc, updateNote } from "../notes/notes.ts";
@@ -72,6 +72,8 @@ export interface SpaceMessage {
   sketch: string | null;
   /** For a reply: true when it had a sketch that couldn't be read (SK9); shown as a picture that couldn't be drawn. */
   sketchLost: boolean;
+  /** For a reply: a figure the tutor drew under it (FE4), as the spec of a `figure` block. */
+  figure: string | null;
   /** For a reply: it has sources, asked for with the question or with **Sources** after it (RT7). */
   cited: boolean;
   /** For a reply: the term it defines, when the learner selected a few words and asked to have them explained (D71). Shown as a definition. */
@@ -133,10 +135,10 @@ export interface SuggestedGoal {
 }
 
 type Row = { id: number; role: "user" | "tutor"; text: string; quote: string | null; data: string | null; created_at: string };
-type Data = { sentences: TutorSentence[]; dropped: number; goals?: SuggestedGoal[]; artworks?: NamedWork[]; drawing?: string; sketch?: string; sketchLost?: true; term?: string; termSourceId?: number; check?: UnderstandingCheck; passages?: Passage[]; change?: ConversationChange };
+type Data = { sentences: TutorSentence[]; dropped: number; goals?: SuggestedGoal[]; artworks?: NamedWork[]; drawing?: string; sketch?: string; sketchLost?: true; figure?: string; term?: string; termSourceId?: number; check?: UnderstandingCheck; passages?: Passage[]; change?: ConversationChange };
 const message = (r: Row): SpaceMessage => {
   const data = r.data ? (JSON.parse(r.data) as Data) : null;
-  return { id: r.id, role: r.role, text: r.text, quote: r.quote, sentences: data?.sentences ?? null, dropped: data?.dropped ?? 0, goals: data?.goals ?? [], artworks: data?.artworks ?? [], drawing: data?.drawing ?? null, sketch: data?.sketch ?? null, sketchLost: data?.sketchLost === true, cited: wasCited(data), term: data?.term ?? null, termSourceId: data?.termSourceId ?? null, check: data?.check ?? null, change: data?.change ?? null, createdAt: r.created_at };
+  return { id: r.id, role: r.role, text: r.text, quote: r.quote, sentences: data?.sentences ?? null, dropped: data?.dropped ?? 0, goals: data?.goals ?? [], artworks: data?.artworks ?? [], drawing: data?.drawing ?? null, sketch: data?.sketch ?? null, sketchLost: data?.sketchLost === true, figure: data?.figure ?? null, cited: wasCited(data), term: data?.term ?? null, termSourceId: data?.termSourceId ?? null, check: data?.check ?? null, change: data?.change ?? null, createdAt: r.created_at };
 };
 
 /** A reply has a quote checked against the copy (RT7): cited, as asked, or with **Sources** after it. */
@@ -157,8 +159,8 @@ export function clearSpaceMessages(store: Store, goalId: string): void {
 function add(store: Store, goalId: string, role: Row["role"], text: string, quote: string | null, data: Data | null): SpaceMessage {
   const at = new Date().toISOString();
   const { lastInsertRowid } = store.db.run("INSERT INTO space_messages (goal_id, role, text, quote, data, created_at) VALUES (?, ?, ?, ?, ?, ?)", goalId, role, text, quote, data ? JSON.stringify(data) : null, at);
-  // A sketch it drew goes in the Sketchbook too, which keeps it when the conversation is started over (SK10).
-  if (role === "tutor") keepSpaceSketch(store, goalId, Number(lastInsertRowid), at, data?.sketch);
+  // A sketch or figure it drew goes in the Sketchbook too, which keeps it when the conversation is started over (SK10).
+  if (role === "tutor") keepSpaceSketch(store, goalId, Number(lastInsertRowid), at, data?.sketch, data?.figure);
   return message(store.db.get<Row>("SELECT id, role, text, quote, data, created_at FROM space_messages WHERE id = ?", Number(lastInsertRowid))!);
 }
 
@@ -513,6 +515,8 @@ export async function askTutor(
   // One the reply has a sign of but that couldn't be read is shown as a picture that couldn't be drawn.
   const sketchLost = !sketch && end.sketchProblem !== null;
   if (sketchLost) console.debug(`space tutor: sketch lost: ${end.sketchProblem} (reply ${replySize})`);
+  // A figure (FE4): from its field or the block after the JSON, else a block written in a sentence.
+  const figure = end.figure ?? takeFigureFromSentences(sentences);
   // Suggested goals: each a short name, no repeats.
   const goals: { title: string; why: string }[] = [];
   for (const g of value.goals ?? []) {
@@ -527,7 +531,7 @@ export async function askTutor(
   // Both turns are kept together, or neither: a question whose answer failed isn't left hanging in the conversation.
   return store.db.tx(() => ({
     asked: add(store, goal.id, "user", question, selection?.text ?? null, null),
-    reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped, ...sourcesLater(sentences, prompt), ...(goals.length ? { goals } : {}), ...(value.artworks?.length ? { artworks: value.artworks } : {}), ...(value.drawing ? { drawing: value.drawing } : {}), ...(sketch ? { sketch } : {}), ...(sketchLost ? { sketchLost: true } : {}), ...(term && selection && input.explain ? { term, termSourceId: selection.sourceId } : {}), ...(change ? { change } : {}) }),
+    reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped, ...sourcesLater(sentences, prompt), ...(goals.length ? { goals } : {}), ...(value.artworks?.length ? { artworks: value.artworks } : {}), ...(value.drawing ? { drawing: value.drawing } : {}), ...(sketch ? { sketch } : {}), ...(sketchLost ? { sketchLost: true } : {}), ...(figure ? { figure } : {}), ...(term && selection && input.explain ? { term, termSourceId: selection.sourceId } : {}), ...(change ? { change } : {}) }),
   }));
 }
 
@@ -736,6 +740,18 @@ function takeSketchFromSentences(sentences: TutorSentence[]): string | null {
     if (found.rest) sentences[i] = { ...s, text: found.rest };
     else sentences.splice(i, 1);
     return found.sketch;
+  }
+  return null;
+}
+
+/** A figure block the model wrote inside a sentence (FE4), taken out as a sketch is. */
+function takeFigureFromSentences(sentences: TutorSentence[]): string | null {
+  for (const [i, s] of sentences.entries()) {
+    const found = figureInSentence(s.text);
+    if (!found) continue;
+    if (found.rest) sentences[i] = { ...s, text: found.rest };
+    else sentences.splice(i, 1);
+    return found.figure;
   }
   return null;
 }

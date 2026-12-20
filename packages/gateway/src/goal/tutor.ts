@@ -4,7 +4,7 @@ import { keepGoalSketches } from "../draw/sketchbook.ts";
 import { CancelledError } from "../models/runtime.ts";
 import type { LlmDeps } from "../session/llm.ts";
 import { jsonCall } from "../session/llm.ts";
-import { sketchAfterJson } from "../space/reply-end.ts";
+import { figureAfterJson, sketchAfterJson } from "../space/reply-end.ts";
 import { PACKS } from "../planner/draft.ts";
 import { RoadmapChangeError, type RoadmapChange } from "../state/roadmap-change.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
@@ -90,6 +90,12 @@ const SKETCH_PLACEMENT = "Here the picture isn't put in \"reply\": write the JSO
 function withSketch(reply: string, sketch: string | null): string {
   if (!sketch || reply.includes("```sketch")) return reply;
   return `${reply}\n\n\`\`\`sketch\n${sketch}\n\`\`\``;
+}
+
+/** The same for a figure block written after the JSON (FE4). */
+export function withFigure(reply: string, figure: string | null): string {
+  if (!figure || /```figure/i.test(reply)) return reply;
+  return `${reply}\n\n\`\`\`figure\n${figure}\n\`\`\``;
 }
 const ReplySchema = z.object({
   // Room for a sketch after the sentences (SK2).
@@ -263,6 +269,7 @@ export async function askGoalTutor(deps: LlmDeps, store: Store, goal: Goal, ques
   const first = await jsonCall(deps, "tutor", "tutor", SYSTEM, user, ReplySchema, { maxTokens: 3000 });
   let value = first.value;
   let sketch = sketchAfterJson(first.text);
+  let figure = figureAfterJson(first.text);
   let proposal: RoadmapProposal | undefined;
   let couldNot: string | undefined;
   for (let attempt = 0; approved && value.changes?.length; attempt++) {
@@ -279,6 +286,7 @@ export async function askGoalTutor(deps: LlmDeps, store: Store, goal: Goal, ques
       const retried = await jsonCall(deps, "tutor", "tutor", SYSTEM, again, ReplySchema, { maxTokens: 3000 });
       value = retried.value;
       sketch = sketchAfterJson(retried.text) ?? sketch;
+      figure = figureAfterJson(retried.text) ?? figure;
       if (!value.changes?.length) couldNot = undefined; // it explained instead
     }
   }
@@ -287,7 +295,7 @@ export async function askGoalTutor(deps: LlmDeps, store: Store, goal: Goal, ques
   const at = now().toISOString();
   return store.db.tx(() => ({
     asked: add(store, goal.id, "user", asked, null, at),
-    reply: add(store, goal.id, "tutor", withSketch(value.reply, sketch), proposal ? { proposal } : couldNot ? { couldNot } : null, at),
+    reply: add(store, goal.id, "tutor", withFigure(withSketch(value.reply, sketch), figure), proposal ? { proposal } : couldNot ? { couldNot } : null, at),
   }));
 }
 

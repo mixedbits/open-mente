@@ -116,7 +116,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     const focus = session.blueprint.focus;
     await api.addNote(notebookId, {
       title: (question || "From your tutor").replace(/\s+/g, " ").slice(0, 200),
-      doc: api.textToDoc(reply),
+      doc: await api.noteDoc(reply),
       // The passage the question was about travels with the answer; the note says these are the tutor's words.
       ...(about ? { quote: about.slice(0, 4000) } : {}),
       origin: { kind: "session", label: focus?.title ?? goalStatement, sessionId: session.id, by: "tutor", ...(focus ? { conceptId: focus.conceptId } : {}) },

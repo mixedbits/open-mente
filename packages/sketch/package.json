@@ -6,7 +6,8 @@
   "type": "module",
   "main": "src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./fences": "./src/fences.ts"
   },
   "scripts": {
     "typecheck": "tsc -p . && tsc -p tsconfig.node.json",

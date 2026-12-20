@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { figureBlocks, figureIn } from "../draw/figure.ts";
 import { sketchBlocks, sketchIn } from "../draw/sketch.ts";
 import { extractJson } from "../planner/draft.ts";
 import type { ConceptView } from "../state/store.ts";
@@ -346,6 +347,11 @@ function hasBrokenSketch(texts: string[]): boolean {
   return texts.some((t) => sketchBlocks(t).some((block) => !sketchIn(block)));
 }
 
+/** Whether any new text holds a figure (FE4) the engine refuses. */
+function hasBrokenFigure(texts: string[]): boolean {
+  return texts.some((t) => figureBlocks(t).some((block) => !figureIn(block)));
+}
+
 export interface MadeChange {
   /** The lesson as changed; null when nothing of the change could be made. */
   lesson: VerifiedLesson | null;
@@ -361,6 +367,7 @@ export interface MadeChange {
 export async function makeChange(deps: LlmDeps & { verifier?: Verifier | undefined }, concept: ConceptView | null, lesson: VerifiedLesson, change: LessonChange): Promise<MadeChange> {
   const work = applyChange(lesson, change);
   if (hasBrokenSketch(work.texts)) return { lesson: null, refused: ["a sketch in it couldn't be drawn"] };
+  if (hasBrokenFigure(work.texts)) return { lesson: null, refused: ["a figure in it couldn't be drawn"] };
   await proveFresh(deps.verifier, concept, work);
   const checked = await checkChangedFigures(deps, work.lesson, work.texts);
   const changed = { ...checked, checkQuestions: lesson.checkQuestions, ...lockedOf(lesson) };

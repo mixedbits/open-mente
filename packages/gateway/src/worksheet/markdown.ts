@@ -1,4 +1,7 @@
 import { DRAWINGS_MAX, drawingsIn, type Drawn } from "../draw/drawings.ts";
+import { textParts } from "@openmente/sketch/fences";
+import { figureIn } from "../draw/figure.ts";
+import { drawingWidth } from "./drawing-size.ts";
 import { geometryIn } from "../draw/geometry.ts";
 import { sketchIn } from "../draw/sketch.ts";
 import { mathEnd, plainDollars } from "./inline-math.ts";
@@ -24,7 +27,7 @@ export type Block =
   | { kind: "math"; tex: string; drawn: DrawnMath | null }
   | { kind: "code"; text: string }
   | { kind: "table"; aligns: Align[]; head: Inline[][]; rows: Inline[][][] }
-  | { kind: "drawing"; drawing: Drawn };
+  | { kind: "drawing"; drawing: Drawn; /** May take a page's height: a tall figure, too small to read at the usual height (FE4). */ wholePage?: boolean };
 
 /** Formulas that are hard to read squeezed into a line of text: on paper they are drawn at full size where they stand. */
 const FULL_SIZE = /\\(d?frac|begin|sum|int|lim|binom|prod)\b/;
@@ -183,30 +186,142 @@ function readProse(prose: string, draw: DrawMath): Block[] {
   return blocks;
 }
 
-export function readMarkdown(text: string, draw: DrawMath = () => null): Block[] {
+/**
+ * The width a figure (FE4) is laid out to for paper: a drawing is set at three quarters of its size, at most 460 points
+ * wide (`layout.ts`), so one laid out to 600 keeps its text at about the size it has on screen.
+ */
+const PAPER_FIGURE_WIDTH = 600;
+
+/**
+ * The most figures a text prints (as `DRAWINGS_MAX` for drawings): turning a large figure into PDF takes about a second,
+ * so a text with many can't hold up the worksheet. The rest are a note.
+ */
+export const PAPER_FIGURES_MAX = 4;
+
+/** The largest figure printed, in characters of SVG: a typical one is under 60,000; one of 2,000,000 takes seconds to print. */
+export const PAPER_FIGURE_CHARS = 400_000;
+
+/** The least a figure is scaled to on paper: its smallest text (11 px) stays at 6 points at least. */
+const LEAST_FIGURE_SCALE = 6 / 11;
+
+/** What stands in a figure's place on paper when it isn't printed. */
+const FIGURE_NOT_PRINTED = {
+  many: "(A figure isn't printed here: see it in the lesson.)",
+  large: "(This figure is too large to print: see it in the lesson.)",
+  tall: "(This figure is too tall to print: see it in the lesson.)",
+} as const;
+
+/** Whether a drawing set on paper (a page's height at most, with `wholePage`) keeps its text readable. */
+const readableOnPaper = (still: Drawn, wholePage: boolean) => drawingWidth(still, Number.POSITIVE_INFINITY, wholePage) / still.width >= LEAST_FIGURE_SCALE;
+
+/** The most figures a sheet prints, all its texts together, the same figure printed again included. */
+export const SHEET_FIGURES_MAX = 8;
+
+/**
+ * The most SVG a sheet prints in figures, in characters: turning a figure into PDF takes time and room in proportion
+ * to its SVG, so a sheet of many large figures prints the first and notes the rest.
+ */
+export const SHEET_FIGURE_CHARS = 1_000_000;
+
+type PaperFigure = Extract<Block, { kind: "drawing" }> | keyof typeof FIGURE_NOT_PRINTED | null;
+
+/**
+ * A sheet's figures for paper (FE4): each block drawn once however often the sheet is read (its formulas are read in
+ * two passes) or the figure is printed; and, in each reading, at most four printed in an item (its prompt, options and
+ * key together), `SHEET_FIGURES_MAX` in the sheet, and `SHEET_FIGURE_CHARS` of SVG in all. Past those, a note.
+ */
+export class PaperFigures {
+  readonly #drawn = new Map<string, PaperFigure>();
+  #prints = 0;
+  #chars = 0;
+  #inItem = 0;
+
+  /** A new reading of the sheet: what it prints is counted again. */
+  startReading(): void {
+    this.#prints = 0;
+    this.#chars = 0;
+    this.#inItem = 0;
+  }
+
+  /** A new item: its prompt, options and key count together. */
+  startItem(): void {
+    this.#inItem = 0;
+  }
+
+  /** A figure to print here: its drawing, or the note that stands in for it; null when the engine refuses it. */
+  print(block: string): PaperFigure {
+    if (this.#inItem >= PAPER_FIGURES_MAX || this.#prints >= SHEET_FIGURES_MAX) return "many";
+    const figure = this.#draw(block);
+    if (figure === null || typeof figure === "string") return figure;
+    if (this.#chars + figure.drawing.svg.length > SHEET_FIGURE_CHARS) return "many";
+    this.#inItem++;
+    this.#prints++;
+    this.#chars += figure.drawing.svg.length;
+    return figure;
+  }
+
+  #draw(block: string): PaperFigure {
+    const kept = this.#drawn.get(block);
+    if (kept !== undefined) return kept;
+    const figure = paperFigure(block);
+    this.#drawn.set(block, figure);
+    return figure;
+  }
+}
+
+/**
+ * A figure block for paper: its drawing block (taking a page's height when it must, to stay readable), or why it isn't
+ * printed; null when the engine refuses it.
+ */
+function paperFigure(block: string): PaperFigure {
+  const still = figureIn(block, { print: true, maxWidth: PAPER_FIGURE_WIDTH });
+  if (!still) return null;
+  if (still.svg.length > PAPER_FIGURE_CHARS) return "large";
+  // (The room is never narrower than the widest a drawing is set on a worksheet's page.)
+  if (readableOnPaper(still, false)) return { kind: "drawing", drawing: still };
+  if (readableOnPaper(still, true)) return { kind: "drawing", drawing: still, wholePage: true };
+  return "tall";
+}
+
+export function readMarkdown(text: string, draw: DrawMath = () => null, figures: PaperFigures = new PaperFigures()): Block[] {
   const blocks: Block[] = [];
-  // Fenced code first: nothing inside it is Markdown. The parts come in threes: text, a fence's language, what it holds.
-  const parts = text.replace(/\r\n/g, "\n").split(/```([A-Za-z0-9_+-]*)[ \t]*\n([\s\S]*?)```/g);
+  // Fenced code first: nothing inside it is Markdown. Fences are read as the page reads them (`@openmente/sketch/fences`):
+  // a figure block's JSON ends at a fence on a line of its own, and display math or a fence left open is prose.
   let drawings = 0;
-  for (let i = 0; i < parts.length; i += 3) {
-    blocks.push(...readProse(parts[i] ?? "", draw));
-    if (i + 2 >= parts.length) continue;
-    const fenced = parts[i + 2] ?? "";
-    const language = (parts[i + 1] ?? "").toLowerCase();
+  let prose = "";
+  for (const part of textParts(text)) {
+    // A fence whose language doesn't stand on its own line ("```x```") was never a block here: it stays prose.
+    if (part.kind !== "fence" || !part.line) {
+      prose += part.text;
+      continue;
+    }
+    blocks.push(...readProse(prose, draw));
+    prose = "";
+    const fenced = part.body;
+    const language = part.lang;
     if (language === "geometry") {
       // A geometry figure (GM1), drawn by code; one that can't be drawn is shown as written.
       const figure = geometryIn(fenced, { print: true });
-      blocks.push(figure ? { kind: "drawing", drawing: figure } : { kind: "code", text: fenced.replace(/\n$/, "") });
+      blocks.push(figure ? { kind: "drawing", drawing: figure } : { kind: "code", text: fenced });
       continue;
     }
     if (language === "sketch") {
       // A sketch (SK2), drawn as it ends: paper doesn't move. One with nothing to draw is shown as written.
       const still = sketchIn(fenced);
-      blocks.push(still ? { kind: "drawing", drawing: still } : { kind: "code", text: fenced.replace(/\n$/, "") });
+      blocks.push(still ? { kind: "drawing", drawing: still } : { kind: "code", text: fenced });
+      continue;
+    }
+    if (language === "figure") {
+      // A figure (FE4), drawn by FigureFactory as it ends, light, for paper (nothing a PDF converter drops). One the
+      // engine refuses is shown as written; past four, or too large or too tall to read on paper, a note.
+      const still = figures.print(fenced);
+      if (still === null) blocks.push({ kind: "code", text: fenced });
+      else if (typeof still === "string") blocks.push(...readProse(FIGURE_NOT_PRINTED[still], draw));
+      else blocks.push(still);
       continue;
     }
     if (language !== "draw") {
-      blocks.push({ kind: "code", text: fenced.replace(/\n$/, "") });
+      blocks.push({ kind: "code", text: fenced });
       continue;
     }
     // A drawing made by code (LR4), from a name and numbers, drawn for paper; a block with none is left out. (At most 4
@@ -215,5 +330,6 @@ export function readMarkdown(text: string, draw: DrawMath = () => null): Block[]
     drawings += more.length;
     for (const drawing of more) blocks.push({ kind: "drawing", drawing });
   }
+  blocks.push(...readProse(prose, draw));
   return blocks;
 }

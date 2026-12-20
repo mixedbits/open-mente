@@ -1,10 +1,11 @@
 import SVGtoPDF from "svg-to-pdfkit";
+import { drawingWidth } from "./drawing-size.ts";
 import { BANDS, type BandId } from "../learner/band.ts";
 import { DEFAULT_WORKSHEET_HEADER } from "../state/store-types.ts";
 import type { Drawn } from "../draw/drawings.ts";
 import type { TextStyle } from "./fonts.ts";
 import { naturalWidth, setLines, type Box, type Line, type Span } from "./lines.ts";
-import { readMarkdown, type Align, type Block, type Inline } from "./markdown.ts";
+import { PaperFigures, readMarkdown, type Align, type Block, type Inline } from "./markdown.ts";
 import type { DrawMath, DrawnMath } from "./math.ts";
 import { cm, drawRows, FOOTER_BASELINE, grey, heightOf, INK, LEFT, TEXT_WIDTH, type Page, type Row } from "./page.ts";
 import type { Sheet, SheetItem } from "./sheet.ts";
@@ -65,26 +66,31 @@ export interface ReadSheet {
 }
 
 /** The answer key's line: for multiple choice the option chosen, else the answer, not longer than a key needs. */
-function readKey(item: SheetItem, draw: DrawMath): Block[] {
+function readKey(item: SheetItem, draw: DrawMath, figures: PaperFigures): Block[] {
   const option = item.type === "choice" && /^\d+$/.test(item.key) ? Number(item.key) : null;
-  if (option === null) return readMarkdown(item.key.length > 600 ? `${item.key.slice(0, 600)}…` : item.key, draw);
+  if (option === null) return readMarkdown(item.key.length > 600 ? `${item.key.slice(0, 600)}…` : item.key, draw, figures);
   const letter: Inline = { kind: "text", text: `${LETTERS[option] ?? "?"}. `, bold: true, italic: false };
-  const [first, ...rest] = readMarkdown(item.options?.[option] ?? "", draw);
+  const [first, ...rest] = readMarkdown(item.options?.[option] ?? "", draw, figures);
   if (first?.kind === "paragraph") return [{ kind: "paragraph", text: [letter, ...first.text] }, ...rest];
   return [{ kind: "paragraph", text: [letter] }, ...(first ? [first] : []), ...rest];
 }
 
-/** Read every text of the sheet; `draw` is asked for each formula. */
-export function readSheet(sheet: Sheet, draw: DrawMath): ReadSheet {
-  const read = (text: string) => readMarkdown(text, draw);
-  const items = sheet.items.map((item) => ({
-    item,
-    prompt: read(item.prompt),
-    options: (item.type === "choice" ? (item.options ?? []) : []).map(read),
-    events: (item.type === "chronology" ? (item.events ?? []) : []).map(read),
-    passage: item.type === "revise" ? read(item.passage ?? "") : [],
-    key: readKey(item, draw),
-  }));
+/** Read every text of the sheet; `draw` is asked for each formula. `figures`: the sheet's figures, drawn once for every reading (FE4). */
+export function readSheet(sheet: Sheet, draw: DrawMath, figures = new PaperFigures()): ReadSheet {
+  const read = (text: string) => readMarkdown(text, draw, figures);
+  figures.startReading();
+  const items = sheet.items.map((item) => {
+    // An item's figures count together: its prompt's, options' and key's.
+    figures.startItem();
+    return {
+      item,
+      prompt: read(item.prompt),
+      options: (item.type === "choice" ? (item.options ?? []) : []).map(read),
+      events: (item.type === "chronology" ? (item.events ?? []) : []).map(read),
+      passage: item.type === "revise" ? read(item.passage ?? "") : [],
+      key: readKey(item, draw, figures),
+    };
+  });
   return { sheet, items };
 }
 
@@ -322,8 +328,8 @@ function pictureRow(page: Page, svg: string, size: { width: number; height: numb
   return { gap: options.gap, height, draw: (x, y) => page.tagged(options.element, "Figure", () => drawSvg(page, svg, page.across(x + options.x, width), y, width, height)) };
 }
 
-function drawingRow(page: Page, drawing: Drawn, width: number, size: number, parent: Element): Row {
-  const wide = Math.min(460, Math.round(drawing.width * 0.75), width);
+function drawingRow(page: Page, drawing: Drawn, width: number, size: number, parent: Element, wholePage = false): Row {
+  const wide = drawingWidth(drawing, width, wholePage);
   return pictureRow(page, drawing.svg, { width: wide, height: (wide * drawing.height) / drawing.width }, { x: 0, gap: BETWEEN * size, element: page.element("Figure", parent, { alt: drawing.alt }) });
 }
 
@@ -346,7 +352,7 @@ export function blocksToRows(page: Page, blocks: readonly Block[], width: number
     else if (block.kind === "list") rows.push(...listRows(page, block, width, style, parent));
     else if (block.kind === "code") rows.push(...codeRows(page, block.text, width, style, parent));
     else if (block.kind === "table") rows.push(...tableRows(page, block, width, style, parent));
-    else if (block.kind === "drawing") rows.push(drawingRow(page, block.drawing, width, size, parent));
+    else if (block.kind === "drawing") rows.push(drawingRow(page, block.drawing, width, size, parent, block.wholePage));
     else rows.push(...displayMath(page, block, width, style, parent));
   }
   return rows;

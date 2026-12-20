@@ -1,14 +1,23 @@
 import { read, still } from "@openmente/sketch";
-import { useEffect, useMemo, useRef, useState } from "react";
+import type { renderFigure } from "figurefactory";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { inTurn } from "./figureTurns.ts";
+import { useOnScreen, watches } from "./useOnScreen.ts";
 import * as api from "./api.ts";
 import type { Sketchbook as Book, SketchbookEntry, SketchFrom } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
+import { figureStill, loadFigureEngine, svgDataUrl } from "./figureBlock.ts";
 import { SketchDialog } from "./SketchFigure.tsx";
+import { useColorScheme } from "./useColorScheme.ts";
+
+/** A figure's dialog (FE4), with the engine and its player: loaded when a figure is first opened. */
+const FigureDialog = lazy(() => import("./FigureView.tsx").then((m) => ({ default: m.FigureDialog })));
 
 /**
  * The Sketchbook (SK8, SK10): the sketches the tutors drew for a goal or research space, newest first, each a card with
  * a small still, its title, its date and where it was drawn. One opens large in the same dialog as a sketch's Expand,
  * and can be taken out. Each is drawn by the sketchbook from its block, as in the text: nothing else of it becomes markup.
+ * A figure (FE4) is drawn by FigureFactory, its card's still as an image.
  */
 
 /** What the panel says when there is nothing in it yet. */
@@ -20,14 +29,54 @@ export interface SketchLink {
   go: () => void;
 }
 
-/** A sketch with its still drawn, for the list. */
+/** A sketch with its still drawn, for the list: a sketch's SVG; a figure's card is drawn when it comes into view (FE4). */
 export interface DrawnEntry extends SketchbookEntry {
   svg: string;
 }
 
-/** A sketch's still, drawn by the sketchbook. */
+/**
+ * The width a figure's card still is laid out to: wide, as in the text, so it keeps its shape at a card's size (laid
+ * out narrow, an illustration puts its labels in a key below and becomes a tall sliver).
+ */
+const THUMB_WIDTH = 860;
+
+/** The largest still a card shows, in characters of its image's address: past it, the card shows the figure's name. */
+const THUMB_CHARS = 300_000;
+
+/** The most cards' stills kept drawn, by entry and theme; the oldest are let go first. */
+const THUMBS_KEPT = 400;
+
+/** A figure card's still: an image, or too large for a card. */
+export type FigureThumb = { image: string } | { large: true };
+
+const thumbs = new Map<string, FigureThumb | null>();
+const sketchStills = new Map<number, string>();
+
+/** Keeps a value by its key, letting the oldest go past the most kept. */
+function keep<K, V>(kept: Map<K, V>, key: K, value: V): V {
+  kept.set(key, value);
+  if (kept.size > THUMBS_KEPT) kept.delete(kept.keys().next().value!);
+  return value;
+}
+
+/**
+ * A figure card's still, drawn once for each entry and theme and kept: a change to the list, or the theme changing
+ * back, draws nothing again. Null for one the engine refuses.
+ */
+export function figureThumb(render: typeof renderFigure, entry: SketchbookEntry, theme: "light" | "dark"): FigureThumb | null {
+  const key = `${entry.id}|${theme}|${entry.block.length}`;
+  if (thumbs.has(key)) return thumbs.get(key)!;
+  const drawn = figureStill(render, entry.block, { theme, maxWidth: THUMB_WIDTH });
+  if (!drawn.ok) return keep(thumbs, key, null);
+  const image = svgDataUrl(drawn.svg);
+  return keep(thumbs, key, image.length > THUMB_CHARS ? { large: true } : { image });
+}
+
+/** A sketch's still, drawn by the sketchbook once for each entry; a figure's card is drawn by `FigureCard`. */
 export function drawnEntry(entry: SketchbookEntry): DrawnEntry {
-  return { ...entry, svg: still(read(entry.block)).svg };
+  if (entry.format === "figure") return { ...entry, svg: "" };
+  const kept = sketchStills.get(entry.id);
+  return { ...entry, svg: kept ?? keep(sketchStills, entry.id, still(read(entry.block)).svg) };
 }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -55,16 +104,53 @@ interface ListProps {
   onRemove: (entry: DrawnEntry) => void;
   /** Where a sketch can be gone to, when where it was drawn is still there. */
   linkTo: (entry: DrawnEntry) => SketchLink | null;
+  /** FigureFactory's renderer, for figures' cards (FE4); none until it is loaded. */
+  render?: typeof renderFigure | null;
+}
+
+/** A card's small still: a sketch's SVG, or a figure's still as an image (FE4). */
+function Thumb({ entry, render }: { entry: DrawnEntry; render: typeof renderFigure | null }) {
+  if (entry.format === "figure") return <FigureCard entry={entry} render={render} />;
+  // The markup is built by the sketchbook from numbers and escaped labels only.
+  return <span className="sketchbook-thumb" aria-hidden="true" dangerouslySetInnerHTML={{ __html: entry.svg }} />;
+}
+
+/** On a figure's card when the engine can't draw it. */
+export const FIGURE_CARD_FAILED = "Couldn't be drawn";
+
+/**
+ * A figure card's still (FE4): drawn when the card comes into view, in its turn, light or dark as the page; one too
+ * large for a card shows the figure's name. Outside a browser (tests) it is drawn at once.
+ */
+function FigureCard({ entry, render }: { entry: DrawnEntry; render: typeof renderFigure | null }) {
+  const theme = useColorScheme();
+  const place = useRef<HTMLSpanElement>(null);
+  const onScreen = useOnScreen(place);
+  // Undefined: not drawn yet (or the engine isn't loaded); null: the engine refused it.
+  const now = () => (render ? figureThumb(render, entry, theme) : undefined);
+  const [thumb, setThumb] = useState<FigureThumb | null | undefined>(() => (watches() ? undefined : now()));
+  useEffect(() => {
+    if (!watches() || !render || !onScreen) return;
+    let live = true;
+    inTurn(() => {
+      if (live) setThumb(now());
+    });
+    return () => {
+      live = false;
+    };
+  }, [render, onScreen, theme, entry.id]);
+  if (thumb === null) return <span ref={place} className="sketchbook-thumb figure-thumb figure-thumb-large" aria-hidden="true">{FIGURE_CARD_FAILED}</span>;
+  if (thumb && "large" in thumb) return <span ref={place} className="sketchbook-thumb figure-thumb figure-thumb-large" aria-hidden="true">{entry.name}</span>;
+  return <span ref={place} className="sketchbook-thumb figure-thumb" aria-hidden="true">{thumb && <img src={thumb.image} alt="" />}</span>;
 }
 
 /** One sketch's card: open it, go where it was drawn, take it out. */
-function SketchCard({ entry, onOpen, onRemove, linkTo }: Omit<ListProps, "sketches" | "older"> & { entry: DrawnEntry }) {
+function SketchCard({ entry, onOpen, onRemove, linkTo, render = null }: Omit<ListProps, "sketches" | "older"> & { entry: DrawnEntry }) {
   const link = entry.linked ? linkTo(entry) : null;
   return (
     <li className="sketchbook-card">
       <button type="button" className="sketchbook-open" data-sketch={entry.id} aria-haspopup="dialog" onClick={(e) => onOpen(entry, e.currentTarget)}>
-        {/* The markup is built by the sketchbook from numbers and escaped labels only. */}
-        <span className="sketchbook-thumb" aria-hidden="true" dangerouslySetInnerHTML={{ __html: entry.svg }} />
+        <Thumb entry={entry} render={render} />
         <span className="sketchbook-text">
           <span className="note-name">{entry.name}</span>
           <span className="muted">{`${day(entry.at)} · ${whereDrawn(entry.from)}`}</span>
@@ -155,7 +241,8 @@ export function Sketchbook({ slug, sessionId, linkTo }: { slug: string; sessionI
     focusInPanel(panel.current, focusNext.current);
     focusNext.current = undefined;
   }, [book]);
-  const list = useMemo(() => (book?.sketches ?? []).map(drawnEntry), [book]);
+  const render = useFigureEngine(book?.sketches.some((s) => s.format === "figure") ?? false);
+  const list = useMemo(() => (book?.sketches ?? []).map((s) => drawnEntry(s)), [book]);
   const remove = async (entry: DrawnEntry) => {
     setError(null);
     setStatus("");
@@ -174,8 +261,34 @@ export function Sketchbook({ slug, sessionId, linkTo }: { slug: string; sessionI
     <div ref={panel}>
       <p className="visually-hidden" role="status">{status}</p>
       {error && <p className="error-text" role="alert">{error}</p>}
-      <SketchbookList sketches={list} older={book.older} onOpen={(entry, opener) => setOpen({ entry, opener })} onRemove={(entry) => void remove(entry)} linkTo={linkTo} />
-      {open && <SketchDialog block={open.entry.block} opener={open.opener} onClose={() => setOpen(null)} />}
+      <SketchbookList sketches={list} older={book.older} onOpen={(entry, opener) => setOpen({ entry, opener })} onRemove={(entry) => void remove(entry)} linkTo={linkTo} render={render} />
+      {open && <EntryDialog entry={open.entry} opener={open.opener} onClose={() => setOpen(null)} />}
     </div>
   );
+}
+
+/** An entry large: a sketch in its dialog, a figure in its own (FE4). */
+function EntryDialog({ entry, opener, onClose }: { entry: DrawnEntry; opener: HTMLElement; onClose: () => void }) {
+  if (entry.format !== "figure") return <SketchDialog block={entry.block} opener={opener} onClose={onClose} />;
+  return (
+    <Suspense fallback={null}>
+      <FigureDialog block={entry.block} name={entry.name} opener={opener} onClose={onClose} />
+    </Suspense>
+  );
+}
+
+/** FigureFactory's renderer, loaded once a list has a figure in it (FE4); null until then. */
+function useFigureEngine(needed: boolean): typeof renderFigure | null {
+  const [render, setRender] = useState<typeof renderFigure | null>(null);
+  useEffect(() => {
+    if (!needed || render) return;
+    let live = true;
+    loadFigureEngine()
+      .then((engine) => live && setRender(() => engine.renderFigure))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [needed, render]);
+  return render;
 }

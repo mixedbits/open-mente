@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fieldValue, outsideJson, readReplyEnd, SKETCH_CHARS, sketchAfterJson, sketchInSentence } from "./reply-end.ts";
+import { FIGURE_CHARS } from "../draw/figure.ts";
+import { fieldValue, figureAfterJson, figureInSentence, outsideJson, readReplyEnd, SKETCH_CHARS, sketchAfterJson, sketchInSentence } from "./reply-end.ts";
 
 const SKETCH = 'o = circle "O"\nh1 = circle "H"\nh2 = circle "H"\nrow h1 o h2\no -- h1\no -- h2';
 const SENTENCES = '"sentences": [{"text": "The sketch below shows the oxygen.", "passage": null, "quote": null}]';
@@ -105,5 +106,38 @@ describe("the end of a research tutor's reply (SK9)", () => {
     expect(outsideJson(reply)).not.toContain("Like this");
     expect(sketchAfterJson(reply)).toBeNull();
     expect(sketchAfterJson(`${reply}\n\n${fenced(SKETCH)}`)).toBe(SKETCH);
+  });
+});
+
+describe("a figure at the end of a reply (FE4)", () => {
+  const FIGURE = '{"type":"flow","title":"Bonds","nodes":[{"id":"o","label":"O"},{"id":"h","label":"H"}],"edges":[{"from":"o","to":"h"}]}';
+  const figureFenced = (spec: string) => "```figure\n" + spec + "\n```";
+
+  it("takes a figure block after the JSON, beside a sketch", () => {
+    const end = readReplyEnd(`${jsonBlock(SENTENCES)}\n\n${figureFenced(FIGURE)}\n\n${fenced(SKETCH)}`);
+    expect(end.figure).toBe(FIGURE);
+    expect(end.blockSketch).toBe(SKETCH);
+    expect(figureAfterJson(`${jsonBlock(SENTENCES)}\n${figureFenced(FIGURE)}`)).toBe(FIGURE);
+  });
+
+  it("takes a figure field: the spec as text, or as the JSON itself", () => {
+    expect(readReplyEnd(`{${SENTENCES}, "figure": ${JSON.stringify(FIGURE)}}`).figure).toBe(FIGURE);
+    expect(readReplyEnd(`{${SENTENCES}, "figure": ${FIGURE}}`).figure).toBe(FIGURE);
+    expect(readReplyEnd(`{${SENTENCES}, "figure": 3}`).figure).toBeNull();
+  });
+
+  it("isn't cut by a ``` inside its strings", () => {
+    const spec = '{"type":"flow","title":"Fences ``` inside","nodes":[{"id":"a","label":"A"}]}';
+    expect(readReplyEnd(`${jsonBlock(SENTENCES)}\n\n${figureFenced(spec)}`).figure).toBe(spec);
+  });
+
+  it("leaves out one over the limit", () => {
+    const big = JSON.stringify({ type: "flow", title: "x".repeat(FIGURE_CHARS), nodes: [{ id: "a", label: "A" }] });
+    expect(readReplyEnd(`${jsonBlock(SENTENCES)}\n\n${figureFenced(big)}`).figure).toBeNull();
+  });
+
+  it("finds one written inside a sentence, and the sentence without it", () => {
+    expect(figureInSentence(`Here: ${figureFenced(FIGURE)} It shows the bond.`)).toEqual({ figure: FIGURE, rest: "Here: It shows the bond." });
+    expect(figureInSentence("No figure.")).toBeNull();
   });
 });

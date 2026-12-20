@@ -26,10 +26,16 @@ export interface Question {
   answered?: boolean;
   /**
    * The geometry figures in its prompt, drawn by the computer (GM2), each with the block's statements it was drawn from;
-   * and its sketches' stills (SK2), marked `sketch`.
+   * and its sketches' stills (SK2), marked `sketch`, and its figure blocks' (FE4), marked `figure`. Each is named (`id`);
+   * one this page said it keeps comes named only (`kept`), and is shown from what it keeps.
    */
-  figures?: (GeometryDrawn & { block: string; sketch?: true })[];
+  figures?: (PhoneFigure | KeptFigure)[];
 }
+
+/** A picture of a question, drawn by the computer. */
+export type PhoneFigure = GeometryDrawn & { block: string; sketch?: true; figure?: true; id: string };
+/** A picture this page already has, named only. */
+export type KeptFigure = { id: string; kept: true };
 
 export interface Draft {
   key: string;

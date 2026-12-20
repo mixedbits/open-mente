@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { PhoneFigure } from "./figures.ts";
 import { PhoneLinks, qrModules, validAnswer, type PhoneQuestion } from "./phone.ts";
 
 let webDir: string;
@@ -76,13 +77,24 @@ describe("answering a lesson from a phone (PH1)", () => {
     const opened = await client((await phone.open("s1")).url).call({ op: "open" });
     const [figured, broken] = opened.questions as PhoneQuestion[];
     expect(figured!.figures).toHaveLength(1);
-    const figure = figured!.figures![0]!;
+    const figure = figured!.figures![0]! as PhoneFigure;
     expect(figure.block).toBe(block);
     expect(figure.svg).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
     expect(figure.svg).toContain("8 cm");
     expect(figure.alt).toContain("AB = 8 cm");
     // A block that can't be drawn goes without a figure: the phone shows it as written.
     expect(broken!.figures).toBeUndefined();
+  });
+
+  it("doesn't send a still again that the phone says it keeps (FE4)", async () => {
+    const spec = JSON.stringify({ type: "flow", title: "Order", nodes: [{ id: "a", label: "Placed" }, { id: "b", label: "Paid" }], edges: [{ from: "a", to: "b" }] });
+    lesson!.questions = [{ key: "item:fig", group: "Practice", prompt: "What next?\n\n```figure\n" + spec + "\n```", typed: true }];
+    const link = client((await phone.open("s1")).url);
+    const first = (await link.call({ op: "open" })).questions as PhoneQuestion[];
+    const still = first[0]!.figures![0]! as PhoneFigure;
+    expect(still).toMatchObject({ figure: true, alt: "Order" });
+    const again = (await link.call({ op: "open", has: [still.id] })).questions as PhoneQuestion[];
+    expect(again[0]!.figures).toEqual([{ id: still.id, kept: true }]);
   });
 
   it("sends a question's sketches as their stills, in the sealed reply, with nothing of the text as markup (SK2)", async () => {
@@ -94,7 +106,7 @@ describe("answering a lesson from a phone (PH1)", () => {
     const opened = await client((await phone.open("s1")).url).call({ op: "open" });
     const [sketched, empty] = opened.questions as PhoneQuestion[];
     expect(sketched!.figures).toHaveLength(1);
-    const still = sketched!.figures![0]!;
+    const still = sketched!.figures![0]! as PhoneFigure;
     expect(still).toMatchObject({ block, sketch: true });
     expect(still.svg).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
     expect(still.width).toBeGreaterThan(0);
