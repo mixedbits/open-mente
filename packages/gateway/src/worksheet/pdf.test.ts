@@ -29,6 +29,7 @@ const numeric = (prompt: string, key = "1"): SheetItem => ({ type: "numeric", pr
 /** Other scripts and emoji are set in macOS's own fonts. */
 const onMac = existsSync("/System/Library/Fonts/Supplemental/Arial.ttf");
 const PAGE = { width: 612, height: 792, side: 53 };
+const cmToPt = (cm: number) => (cm * 72) / 2.54;
 
 interface Piece {
   text: string;
@@ -238,6 +239,26 @@ describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
     expect(split(await readPdf(labelled.pdf)).questions).toContain("HTTPS");
     expect(await textModes(labelled.pdf)).not.toContain(2);
     for (const role of ["H1", "H2", "P", "L", "LI", "Formula", "Figure"]) expect(roles).toContain(role);
+  });
+
+  it("draws a figure block (FE4) as it ends, for paper, said in words; one the engine refuses is shown as written", async () => {
+    const spec = { type: "architecture", title: "Orders system", nodes: [{ id: "web", label: "Storefront" }, { id: "api", label: "Orders API" }, { id: "db", label: "Ledger \u0060\u0060\u0060 db" }], edges: [{ from: "web", to: "api" }, { from: "api", to: "db" }], steps: [{ caption: "First", show: ["web"] }, { caption: "Then", show: ["api", "db", "web>api", "api>db"] }] };
+    const read = await made({ items: [numeric("What stores the orders?\n\n```figure\n" + JSON.stringify(spec) + "\n```", "The ledger")] });
+    // The last step: every part, the backticks in a label included; the spec isn't written out.
+    expect(split(read).questions).toContain("Orders API");
+    expect(split(read).questions).toContain("Storefront");
+    expect(split(read).questions).toContain("Ledger");
+    expect(split(read).questions).not.toContain('"type"');
+    expect(read.alts).toContain("Orders system");
+    expect(read.roles).toContain("Figure");
+    // A tall one (a long chain, laid out top-down) is set no taller than a page holds: none of it runs past the foot.
+    const chain = { type: "flow", nodes: Array.from({ length: 14 }, (_, k) => ({ id: `n${k}`, label: `Stage ${k + 1}` })), edges: Array.from({ length: 13 }, (_, k) => ({ from: `n${k}`, to: `n${k + 1}` })) };
+    const tall = await made({ items: [numeric("Which stage is last?\n\n```figure\n" + JSON.stringify(chain) + "\n```")] });
+    const stages = tall.pages.flatMap((p) => p.pieces).filter((p) => p.text.startsWith("Stage"));
+    expect(stages.length).toBeGreaterThanOrEqual(14);
+    expect(Math.min(...stages.map((p) => p.y))).toBeGreaterThan(cmToPt(2));
+    const refused = await made({ items: [numeric("```figure\n<svg onload=alert(1)></svg>\n```")] });
+    expect(split(refused).questions).toContain("<svg onload=alert(1)></svg>");
   });
 
   it("comes out whatever the text holds: other scripts, emoji, markup characters, formulas that can't be read", async () => {

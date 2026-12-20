@@ -322,8 +322,14 @@ function pictureRow(page: Page, svg: string, size: { width: number; height: numb
   return { gap: options.gap, height, draw: (x, y) => page.tagged(options.element, "Figure", () => drawSvg(page, svg, page.across(x + options.x, width), y, width, height)) };
 }
 
+/**
+ * The tallest a drawing is set, in points: a page holds about 680 below its margins, so a tall one (a figure laid out
+ * top-down, FE4) fits on a page with its question's first line instead of running past the foot.
+ */
+const TALLEST_DRAWING = 520;
+
 function drawingRow(page: Page, drawing: Drawn, width: number, size: number, parent: Element): Row {
-  const wide = Math.min(460, Math.round(drawing.width * 0.75), width);
+  const wide = Math.min(460, Math.round(drawing.width * 0.75), width, Math.floor((TALLEST_DRAWING * drawing.width) / drawing.height));
   return pictureRow(page, drawing.svg, { width: wide, height: (wide * drawing.height) / drawing.width }, { x: 0, gap: BETWEEN * size, element: page.element("Figure", parent, { alt: drawing.alt }) });
 }
 

@@ -1,3 +1,4 @@
+import { FIGURE_CHARS, figureBlocks, hasFigureFence, withoutFigureBlocks } from "../draw/figure.ts";
 import { sketchBlocks } from "../draw/sketch.ts";
 import { escapeControlCharsInStrings, extractJson } from "../planner/draft.ts";
 
@@ -32,11 +33,13 @@ export interface ReplyEnd {
    * Never holds the reply's text. Only meaningful when no sketch was found anywhere.
    */
   sketchProblem: string | null;
+  /** A figure's spec (FE4): from a "figure" field (text, or the spec itself), else the first figure block outside the JSON; or null. */
+  figure: string | null;
   /** True when the JSON didn't parse whole, so its fields were read one at a time. */
   readByField: boolean;
 }
 
-const FIELDS = ["goals", "artworks", "drawing", "change", "sketch"] as const;
+const FIELDS = ["goals", "artworks", "drawing", "change", "sketch", "figure"] as const;
 
 /** A sketch fence that opens on a line of its own. */
 const SKETCH_FENCE = /```sketch[ \t]*\n/gi;
@@ -69,6 +72,31 @@ function sketchOfField(value: unknown): SketchRead {
   if (Array.isArray(value) && value.every((line) => typeof line === "string")) return sketchOfText(value.join("\n"));
   if (Array.isArray(value)) return { sketch: null, problem: '"sketch" is a list that isn\'t all text' };
   return { sketch: null, problem: `"sketch" is neither text nor a list of lines (${typeof value})` };
+}
+
+/** A figure's spec without the fence a model may still put around it; null when empty or over the limit (FE4). */
+function figureOfText(text: string): string | null {
+  const spec = text.replace(/^\s*```figure[ \t]*\n/i, "").replace(/\n?```\s*$/, "").trim();
+  if (!spec || spec.length > FIGURE_CHARS) return null;
+  return spec;
+}
+
+/** The "figure" field: the spec as text, or as the JSON value itself (written back as text for the engine to read). */
+function figureOfField(value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value === "string") return figureOfText(value);
+  if (typeof value === "object") return figureOfText(JSON.stringify(value));
+  return null;
+}
+
+/** The first figure block in a text that has a spec within the limit, or null. */
+function figureOfBlocks(text: string): string | null {
+  if (!hasFigureFence(text)) return null;
+  for (const block of figureBlocks(text)) {
+    const spec = figureOfText(block);
+    if (spec) return spec;
+  }
+  return null;
 }
 
 /** Where the JSON value that starts at `at` ends (just past it), or -1 when it doesn't end in the text. */
@@ -201,12 +229,30 @@ export function readReplyEnd(text: string): ReplyEnd {
   const block = sketchOfBlocks(outsideJson(text));
   let sketchProblem = field.problem ?? block.problem;
   if (!sketchProblem && readByField && topLevelKeys(json).has("sketch")) sketchProblem = '"sketch" is in JSON that doesn\'t parse';
-  return { goals: fields.goals, artworks: fields.artworks, drawing: fields.drawing, change: fields.change, fieldSketch: field.sketch, blockSketch: block.sketch, sketchProblem, readByField };
+  const figure = figureOfField(fields.figure) ?? figureOfBlocks(outsideJson(text));
+  return { goals: fields.goals, artworks: fields.artworks, drawing: fields.drawing, change: fields.change, fieldSketch: field.sketch, blockSketch: block.sketch, sketchProblem, figure, readByField };
 }
 
 /** The sketch block written after (or before) a reply's JSON, its lines, or null: for a tutor whose JSON has no sketch field. */
 export function sketchAfterJson(text: string): string | null {
   return sketchOfBlocks(outsideJson(text)).sketch;
+}
+
+/** The figure block written after (or before) a reply's JSON, its spec, or null (FE4): for a tutor whose JSON has no figure field. */
+export function figureAfterJson(text: string): string | null {
+  return figureOfBlocks(outsideJson(text));
+}
+
+/**
+ * A figure block written inside a sentence (FE4), as for a sketch: its spec, and the sentence without it. Null when the
+ * sentence has none.
+ */
+export function figureInSentence(text: string): { figure: string; rest: string } | null {
+  if (!hasFigureFence(text)) return null;
+  const [first] = figureBlocks(text);
+  const figure = first === undefined ? null : figureOfText(first);
+  if (!figure) return null;
+  return { figure, rest: withoutFigureBlocks(text).replace(/\s+/g, " ").trim() };
 }
 
 /**

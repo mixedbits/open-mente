@@ -446,6 +446,23 @@ dialog.sketch-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .sketch-dialog .sketch-picture { flex: 1; min-height: 0; max-width: none; overflow: auto; display: flex; align-items: safe center; justify-content: safe center; }
 /* At most four times its own size (SK10), centred: a small sketch's labels don't grow huge. */
 .sketch-dialog .sketch-picture svg { width: 100%; height: 100%; max-width: var(--sketch-max-w, none); max-height: var(--sketch-max-h, none); min-width: calc(var(--sketch-w, 400) * 0.92px); }
+/* A figure (FE4): FigureFactory draws its own card, in the light or dark theme, so it gets no frame of its own. Never
+   wider than the text: the engine lays it out to the room it has, and its SVG scales down past that. */
+.figure-block { margin: 10px 0; }
+.figure-picture { max-width: 100%; }
+.figure-picture svg { display: block; margin: 0 auto; max-width: 100%; height: auto; touch-action: none; }
+.figure-block figcaption { margin-top: 4px; font-size: 13.5px; }
+.figure-block .hint { margin: 4px 0 0; font-size: 13px; }
+.figure-loading { min-height: 120px; margin: 10px 0; border-radius: 16px; background: var(--surface); }
+.figure-failed { margin: 10px 0; font-size: 13.5px; }
+.math-text .drawing.figure-still { border: 0; background: none; }
+/* A figure large: drawn again to the window's width; one taller than the window scrolls. */
+.figure-dialog .figure-block { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 8px 0 0; }
+.figure-dialog .figure-picture { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: safe center; justify-content: safe center; }
+.figure-dialog .figure-picture > div { max-width: 100%; max-height: 100%; }
+.figure-dialog .figure-picture svg { max-height: calc(100vh - 200px); width: auto; }
+.figure-thumb { padding: 0; display: flex; align-items: center; justify-content: center; }
+.figure-thumb img { display: block; max-width: 100%; max-height: 100%; }
 /* The Sketchbook (SK8): each sketch a card, a small still beside its name, its date and where it was drawn. */
 .sketchbook-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .sketchbook-card { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }

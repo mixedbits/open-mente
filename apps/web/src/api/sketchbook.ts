@@ -7,6 +7,8 @@ export type SketchFrom = { kind: "space"; messageId: number } | { kind: "goal"; 
 export interface SketchbookEntry {
   id: number;
   block: string;
+  /** How it is written: a `sketch` block's lines, or a `figure` block's JSON spec (FE4). */
+  format: "sketch" | "figure";
   name: string;
   at: string;
   from: SketchFrom;

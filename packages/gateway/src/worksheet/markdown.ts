@@ -1,4 +1,5 @@
 import { DRAWINGS_MAX, drawingsIn, type Drawn } from "../draw/drawings.ts";
+import { figureIn } from "../draw/figure.ts";
 import { geometryIn } from "../draw/geometry.ts";
 import { sketchIn } from "../draw/sketch.ts";
 import { mathEnd, plainDollars } from "./inline-math.ts";
@@ -183,10 +184,23 @@ function readProse(prose: string, draw: DrawMath): Block[] {
   return blocks;
 }
 
+/**
+ * The width a figure (FE4) is laid out to for paper: a drawing is set at three quarters of its size, at most 460 points
+ * wide (`layout.ts`), so one laid out to 600 keeps its text at about the size it has on screen.
+ */
+const PAPER_FIGURE_WIDTH = 600;
+
+/**
+ * A fenced block: its language and what it holds, up to the first "```". A figure block's JSON (FE4) ends at a fence
+ * at the start of a line, so a "```" inside one of its strings doesn't cut it (JSON holds no raw line break in a string);
+ * one with no such fence ends at the first "```", as any other block.
+ */
+const FENCED = /```([A-Za-z0-9_+-]*)[ \t]*\n((?<=```figure[ \t]*\n)(?:(?!\n```)[\s\S])*\n(?=```[ \t]*(?:\n|$))|[\s\S]*?)```/gi;
+
 export function readMarkdown(text: string, draw: DrawMath = () => null): Block[] {
   const blocks: Block[] = [];
   // Fenced code first: nothing inside it is Markdown. The parts come in threes: text, a fence's language, what it holds.
-  const parts = text.replace(/\r\n/g, "\n").split(/```([A-Za-z0-9_+-]*)[ \t]*\n([\s\S]*?)```/g);
+  const parts = text.replace(/\r\n/g, "\n").split(FENCED);
   let drawings = 0;
   for (let i = 0; i < parts.length; i += 3) {
     blocks.push(...readProse(parts[i] ?? "", draw));
@@ -202,6 +216,13 @@ export function readMarkdown(text: string, draw: DrawMath = () => null): Block[]
     if (language === "sketch") {
       // A sketch (SK2), drawn as it ends: paper doesn't move. One with nothing to draw is shown as written.
       const still = sketchIn(fenced);
+      blocks.push(still ? { kind: "drawing", drawing: still } : { kind: "code", text: fenced.replace(/\n$/, "") });
+      continue;
+    }
+    if (language === "figure") {
+      // A figure (FE4), drawn by FigureFactory as it ends, light, for paper (nothing a PDF converter drops). One the
+      // engine refuses is shown as written.
+      const still = figureIn(fenced, { print: true, maxWidth: PAPER_FIGURE_WIDTH });
       blocks.push(still ? { kind: "drawing", drawing: still } : { kind: "code", text: fenced.replace(/\n$/, "") });
       continue;
     }

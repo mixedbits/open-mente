@@ -29,10 +29,11 @@ function prefersReducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function stillImage(drawn: SketchDrawn) {
+/** A still sent drawn (the phone): a sketch's, or a figure's (FE4, `className` "figure-still"), as an image. */
+export function SketchStillImage({ drawn, className = "sketch" }: { drawn: SketchDrawn; className?: string }) {
   return (
     <div className="sketch-scroll" style={sizedAt(drawn.width)}>
-      <img className="drawing sketch" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawn.svg)}`} width={drawn.width} height={drawn.height} alt={drawn.alt} />
+      <img className={`drawing ${className}`} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawn.svg)}`} width={drawn.width} height={drawn.height} alt={drawn.alt} />
     </div>
   );
 }
@@ -56,7 +57,7 @@ export function SketchBlock({ block }: { block: string }) {
   const scene = useMemo(() => read(block), [block]);
   if (!hasDrawing(scene)) return <p className="sketch-failed muted">{SKETCH_FAILED}</p>;
   const drawn = given?.get(block);
-  if (drawn) return stillImage(drawn);
+  if (drawn) return <SketchStillImage drawn={drawn} />;
   if (given) return <StillSketch scene={scene} />;
   return <ExpandableSketch key={block} block={block} scene={scene} />;
 }

@@ -105,6 +105,13 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(messages[1].text).toContain("```sketch\n" + sketch);
   });
 
+  it("keeps a figure block written after its JSON in its reply (FE4)", async () => {
+    const spec = JSON.stringify({ type: "flow", title: "Milestones", nodes: [{ id: "a", label: "Vectors" }, { id: "b", label: "Matrices" }], edges: [{ from: "a", to: "b" }] });
+    replies.push("```json\n" + JSON.stringify({ reply: "They build on each other.", changes: [] }) + "\n```\n\n```figure\n" + spec + "\n```");
+    const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Can you draw how they fit together?" })).json();
+    expect(messages[1].text).toBe("They build on each other.\n\n```figure\n" + spec + "\n```");
+  });
+
   it("keeps a sketch block written after its JSON, as asked, in its reply (SK9)", async () => {
     const sketch = 'a = rect "Vectors"\nb = rect "Matrices"\nrow a b\na -> b';
     replies.push("```json\n" + JSON.stringify({ reply: "They build on each other.", changes: [] }) + "\n```\n\n```sketch\n" + sketch + "\n```");

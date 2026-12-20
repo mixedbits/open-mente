@@ -239,6 +239,9 @@ importers:
       '@tiptap/suggestion':
         specifier: 3.35.1
         version: 3.35.1(@floating-ui/dom@1.8.0)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)
+      figurefactory:
+        specifier: github:mixedbits/figurefactory#v0.1.0
+        version: https://codeload.github.com/mixedbits/figurefactory/tar.gz/bc8bbbfd30a8e730faa43c2cb32fb2415362623f
       katex:
         specifier: ^0.19.1
         version: 0.19.1
@@ -308,6 +311,9 @@ importers:
       croner:
         specifier: ^11.0.1
         version: 11.0.1
+      figurefactory:
+        specifier: github:mixedbits/figurefactory#v0.1.0
+        version: https://codeload.github.com/mixedbits/figurefactory/tar.gz/bc8bbbfd30a8e730faa43c2cb32fb2415362623f
       htmlparser2:
         specifier: 10.1.0
         version: 10.1.0
@@ -1322,6 +1328,11 @@ packages:
 
   fflate@0.8.4:
     resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
+
+  figurefactory@https://codeload.github.com/mixedbits/figurefactory/tar.gz/bc8bbbfd30a8e730faa43c2cb32fb2415362623f:
+    resolution: {gitHosted: true, integrity: sha512-XCbNniyXkXxmR16RtWKawsh7khX75kkyMOi8dFX/6Np1gmcde2lQZ7ul8jLmXV9GA6HllBUh/z5+5UwbCKjaTQ==, tarball: https://codeload.github.com/mixedbits/figurefactory/tar.gz/bc8bbbfd30a8e730faa43c2cb32fb2415362623f}
+    version: 0.1.0
+    engines: {node: '>=24.11'}
 
   fontkit@3.0.0:
     resolution: {integrity: sha512-sjSkmtEw6RYJcvEbd+LHHLp2HFDaXdAia2RTbaGcBu/5QaDhxz35249eH9G07E0PzrtlkPF9FYXHF6YXxcAa1w==}
@@ -2602,6 +2613,8 @@ snapshots:
       web-streams-polyfill: 3.3.3
 
   fflate@0.8.4: {}
+
+  figurefactory@https://codeload.github.com/mixedbits/figurefactory/tar.gz/bc8bbbfd30a8e730faa43c2cb32fb2415362623f: {}
 
   fontkit@3.0.0:
     dependencies:

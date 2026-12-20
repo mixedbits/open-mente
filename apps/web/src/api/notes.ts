@@ -1,4 +1,6 @@
 import { hasDrawing, read, still } from "@openmente/sketch";
+import type { renderFigure } from "figurefactory";
+import { figureStill, loadFigureEngine, svgDataUrl } from "../figureBlock.ts";
 import { mathParts } from "../inlineMath.ts";
 import { call, sendAs } from "./http.ts";
 
@@ -66,12 +68,30 @@ function sketchImage(block: string): Record<string, unknown> | null {
   return { type: "image", attrs: { src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, alt: words } };
 }
 
+/** A fenced block's picture, when it is a sketch, or a figure with the engine at hand; else null (kept as written). */
+function pictureOf(code: string, sketch: boolean, render: typeof renderFigure | null): Record<string, unknown> | null {
+  if (sketch) return sketchImage(code);
+  if (render) return figureImage(render, code);
+  return null;
+}
+
+/**
+ * A figure kept in a note (FE4): its still, light, as it stands after its last step, as an image with its name. Null
+ * for a block the engine refuses (kept as written). The SVG is the engine's, as an image: it can run nothing.
+ */
+function figureImage(render: typeof renderFigure, block: string): Record<string, unknown> | null {
+  const drawn = figureStill(render, block, { theme: "light" });
+  if (!drawn.ok) return null;
+  return { type: "image", attrs: { src: svgDataUrl(drawn.svg), alt: drawn.alt } };
+}
+
 /**
  * Text written as a tutor writes it (paragraphs, lists, fenced code, **bold**, formulas between
  * `$…$`) as a note's document, so a reply kept in the notebook looks like the reply. A sketch is
- * kept as its picture (SK2). Anything it doesn't recognise stays as plain text.
+ * kept as its picture (SK2), and a figure too (FE4) when the engine is given (`noteDoc` loads it).
+ * Anything it doesn't recognise stays as plain text.
  */
-export function textToDoc(text: string): Record<string, unknown> {
+export function textToDoc(text: string, render?: typeof renderFigure): Record<string, unknown> {
   type Node = Record<string, unknown>;
   const inline = (line: string): Node[] => {
     const out: Node[] = [];
@@ -104,12 +124,13 @@ export function textToDoc(text: string): Record<string, unknown> {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     if (/^\s*```/.test(line)) {
-      // Fenced code: kept exactly, formulas and all; a sketch as its picture.
+      // Fenced code: kept exactly, formulas and all; a sketch or a figure as its picture.
       flush();
       const sketch = /^\s*```sketch\s*$/i.test(line);
+      const figure = /^\s*```figure\s*$/i.test(line);
       const code: string[] = [];
       for (i++; i < lines.length && !/^\s*```/.test(lines[i]!); i++) code.push(lines[i]!);
-      const picture = sketch ? sketchImage(code.join("\n")) : null;
+      const picture = pictureOf(code.join("\n"), sketch, figure && render ? render : null);
       if (picture) content.push(picture);
       else content.push({ type: "codeBlock", ...(code.join("\n") ? { content: [{ type: "text", text: code.join("\n") }] } : {}) });
       continue;
@@ -135,6 +156,13 @@ export function textToDoc(text: string): Record<string, unknown> {
   }
   flush();
   return { type: "doc", content: content.length ? content : [{ type: "paragraph" }] };
+}
+
+/** `textToDoc`, with FigureFactory loaded first when the text has a figure block (FE4), so the figure is kept as its picture. */
+export async function noteDoc(text: string): Promise<Record<string, unknown>> {
+  if (!/^\s*```figure\s*$/im.test(text)) return textToDoc(text);
+  const { renderFigure } = await loadFigureEngine();
+  return textToDoc(text, renderFigure);
 }
 
 export const listNotebooks = () => call<{ notebooks: Notebook[] }>("/api/notebooks").then((r) => r.notebooks);

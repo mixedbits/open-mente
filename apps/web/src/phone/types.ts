@@ -26,9 +26,9 @@ export interface Question {
   answered?: boolean;
   /**
    * The geometry figures in its prompt, drawn by the computer (GM2), each with the block's statements it was drawn from;
-   * and its sketches' stills (SK2), marked `sketch`.
+   * and its sketches' stills (SK2), marked `sketch`, and its figure blocks' (FE4), marked `figure`.
    */
-  figures?: (GeometryDrawn & { block: string; sketch?: true })[];
+  figures?: (GeometryDrawn & { block: string; sketch?: true; figure?: true })[];
 }
 
 export interface Draft {

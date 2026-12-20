@@ -219,6 +219,36 @@ describe("a sketch put in the lesson", () => {
   });
 });
 
+describe("a figure put in the lesson (FE4)", () => {
+  const figure = (spec: string) => "```figure\n" + spec + "\n```";
+  const FLOW = JSON.stringify({ type: "flow", title: "The water cycle", nodes: [{ id: "sea", label: "Sea" }, { id: "cloud", label: "Cloud" }], edges: [{ from: "sea", to: "cloud", label: "evaporation" }] });
+
+  it("is a change to a section's body when the engine draws it", async () => {
+    const { ids } = lessons("Water cycle");
+    const id = ids[0]!;
+    const body = LESSON.sections[0]!.body;
+    const added = { summary: "Added a figure", ops: [{ op: "edit", part: "s1.body", find: body, replace: `${body}\n\n${figure(FLOW)}` }] };
+    replies = [`Added.\n\n${fence(added)}`];
+    const sse = await ask(id, "add a figure to the lesson");
+    expect(sse).toContain("event: change");
+    expect(lessonOf(id).sections[0]!.body).toContain(FLOW);
+  });
+
+  it("one the engine refuses refuses the change: SVG as text, or JSON it can't read", async () => {
+    for (const spec of ['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', '{"type":"flow","nodes":']) {
+      const { ids } = lessons("Water cycle");
+      const id = ids[0]!;
+      const body = LESSON.sections[0]!.body;
+      const broken = { summary: "Added a figure", ops: [{ op: "edit", part: "s1.body", find: body, replace: `${body}\n\n${figure(spec)}` }] };
+      replies = [`Added.\n\n${fence(broken)}`];
+      const sse = await ask(id, "add a figure to the lesson");
+      expect(sse).not.toContain("event: change");
+      expect(sse).toContain("a figure in it couldn't be drawn");
+      expect(lessonOf(id)).toEqual(LESSON);
+    }
+  });
+});
+
 describe("the estimate", () => {
   it("counts a sketch's output at the high end of a tutor's reply and a lesson tutor's, and the rule in the input", async () => {
     const ctx = { db: store.db, config: await loadConfig(home) };

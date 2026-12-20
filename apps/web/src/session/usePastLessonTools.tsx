@@ -100,7 +100,7 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
     if (!notebookId) return;
     await api.addNote(notebookId, {
       title: (question || "From your tutor").replace(/\s+/g, " ").slice(0, 200),
-      doc: api.textToDoc(reply),
+      doc: await api.noteDoc(reply),
       ...(about ? { quote: about.slice(0, 4000) } : {}),
       origin: { ...origin, by: "tutor" },
     });

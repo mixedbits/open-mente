@@ -96,9 +96,14 @@ export const SKETCH_OUTPUT_TOKENS = 2000;
 /** A sketch block in Markdown: its fence, on a line of its own, and its lines up to the closing fence. */
 const SKETCH_BLOCK = /```sketch[ \t]*\n([\s\S]*?)```/gi;
 
+/** The lines of each sketch block in a text, as written, with where its fence starts. */
+export function sketchBlocksAt(text: string): { block: string; at: number }[] {
+  return [...text.matchAll(SKETCH_BLOCK)].map((m) => ({ block: m[1] ?? "", at: m.index }));
+}
+
 /** The lines of each sketch block in a text, as written. */
 export function sketchBlocks(text: string): string[] {
-  return [...text.matchAll(SKETCH_BLOCK)].map((m) => m[1] ?? "");
+  return sketchBlocksAt(text).map((s) => s.block);
 }
 
 /** The size the package gives the picture, from its own `<svg …>` (written by code, so always there). */

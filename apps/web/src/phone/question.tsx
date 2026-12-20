@@ -18,13 +18,13 @@ function answerArea(q: Question, phone: PhoneState) {
 
 /**
  * What a question asks, its geometry figures drawn by the computer (GM2): the phone has no gateway to draw them. Its
- * sketches come drawn too, as stills (SK2).
+ * sketches and figures (FE4) come drawn too, as stills (SK2).
  */
 function promptText(q: Question) {
   const figures = new Map<string, GeometryDrawn>();
   const sketches = new Map<string, SketchDrawn>();
-  for (const { block, sketch, ...drawn } of q.figures ?? []) {
-    if (sketch) sketches.set(block, drawn);
+  for (const { block, sketch, figure, ...drawn } of q.figures ?? []) {
+    if (sketch || figure) sketches.set(block, drawn);
     else figures.set(block, drawn);
   }
   return (

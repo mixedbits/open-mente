@@ -1,6 +1,8 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { createContext, Fragment, lazy, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
+import { FigureBlock } from "./FigureBlock.tsx";
+import { FIGURE_FENCED } from "./figureBlock.ts";
 import { closesAt, mathEnd, mathParts, plainDollars } from "./inlineMath.ts";
 import { MovingFigure, type FigureDrawing, type Movable } from "./MovingFigure.tsx";
 import { SketchBlock } from "./SketchFigure.tsx";
@@ -342,6 +344,12 @@ export function GeometryPicture({ block, drawing, movable }: { block: string; dr
 }
 
 /**
+ * Fenced code and display math, split out of a text first. A figure block (FE4) that ends at a fence on a line of its
+ * own is taken whole, so a "```" inside its JSON's strings doesn't cut it; any other block ends at the first "```".
+ */
+const BLOCKS = new RegExp(String.raw`(${FIGURE_FENCED}|\`\`\`[\s\S]*?\`\`\`|\$\$[\s\S]+?\$\$)`, "g");
+
+/**
  * `movable`: geometry figures in the text can be moved (GM4). Off by default: a figure in a problem or a check could
  * give its answer away when moved, so only a lesson's text, a tutor's reply and a solution ask for it.
  */
@@ -349,7 +357,7 @@ export function MathText({ text, className, movable = false }: { text: string; c
   const blocks: ReactNode[] = [];
   const drawBlocks: string[] = [];
   // Split out fenced code and display math first; everything else is paragraphs.
-  const parts = text.split(/(```[\s\S]*?```|\$\$[\s\S]+?\$\$)/g);
+  const parts = text.split(BLOCKS);
   parts.forEach((part, pi) => {
     if (!part) return;
     if (part.startsWith("```")) {
@@ -369,6 +377,9 @@ export function MathText({ text, className, movable = false }: { text: string; c
       } else if (/^```sketch[ \t]*\n/i.test(part)) {
         // A sketch (SK2): drawn here by the sketchbook and set moving.
         blocks.push(<SketchBlock key={`sk${pi}`} block={body.trim()} />);
+      } else if (/^```figure[ \t]*\n/i.test(part)) {
+        // A figure (FE4): drawn by FigureFactory and set playing.
+        blocks.push(<FigureBlock key={`fig${pi}`} block={body.trim()} />);
       } else if (/^```draw[ \t]*\n/i.test(part)) {
         blocks.push(<Drawings key={`w${pi}`} block={body.trim()} before={drawBlocks.join("\n")} />);
         drawBlocks.push(body.trim());

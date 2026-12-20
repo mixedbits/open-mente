@@ -8,6 +8,7 @@ import type { ChangeOffer, ConversationChange, Estimate, HeldChange, PricedChang
 import { CostHint, costText, modelsText } from "./CostEstimate.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { InlineText } from "./MathText.tsx";
+import { ReplyFigure } from "./FigureBlock.tsx";
 import { ReplySketch } from "./SketchFigure.tsx";
 import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
@@ -69,10 +70,11 @@ export function replyElementId(messageId: number): string {
   return `space-reply-${messageId}`;
 }
 
-/** A reply's text as a note keeps it: its sentences, each quote after its sentence, then the sketch it drew (SK2) as its block. */
+/** A reply's text as a note keeps it: its sentences, each quote after its sentence, then the sketch (SK2) or figure (FE4) it drew as its block. */
 export function keptText(reply: SpaceMessage): string {
   const sentences = (reply.sentences ?? []).map((s) => (s.quote ? `${s.text}\n\n“${s.quote}” (${s.title}${s.where ? `, ${s.where}` : ""})` : s.text));
   if (reply.sketch) sentences.push("```sketch\n" + reply.sketch + "\n```");
+  if (reply.figure) sentences.push("```figure\n" + reply.figure + "\n```");
   return sentences.join("\n\n");
 }
 
@@ -411,7 +413,7 @@ export function SpaceTutor({
       const origin = from ? { resourceId: from.sourceId!, label: from.title ?? "" } : current ? { resourceId: current.sourceId, label: current.title } : null;
       await api.addNote(notebook.id, {
         title: (asked?.text ?? "From your tutor").slice(0, 200),
-        doc: api.textToDoc(keptText(reply)),
+        doc: await api.noteDoc(keptText(reply)),
         ...(asked?.quote ? { quote: asked.quote.slice(0, 4000) } : {}),
         ...(origin ? { origin: { kind: "resource" as const, label: origin.label.slice(0, 200), resourceId: origin.resourceId, by: "tutor" as const } } : {}),
       });
@@ -543,6 +545,8 @@ export function SpaceTutor({
                 {m.drawing && parseVectors(m.drawing) && <VectorDiagram spec={parseVectors(m.drawing)!} />}
                 {/* A sketch the tutor drew when asked for a picture (SK2). */}
                 <ReplySketch sketch={m.sketch ?? null} lost={m.sketchLost === true} />
+                {/* A figure the tutor drew (FE4). */}
+                <ReplyFigure figure={m.figure} />
                 {m.change && (
                   <ChangeResult
                     change={m.change}

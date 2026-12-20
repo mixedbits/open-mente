@@ -1,13 +1,17 @@
 import type { Drawn } from "../draw/drawings.ts";
 import { geometryIn } from "../draw/geometry.ts";
 import { geometryBlocks } from "../draw/geometry-blocks.ts";
+import { figureBlocks, figureIn } from "../draw/figure.ts";
 import { sketchBlocks, sketchIn } from "../draw/sketch.ts";
 
 /**
  * A figure of a question, drawn for the phone, with the statements it was drawn from (how the page finds it). `sketch`:
- * it is a sketch's still (SK2), not a geometry figure.
+ * it is a sketch's still (SK2), not a geometry figure; `figure`: a figure block's still (FE4).
  */
-export type PhoneFigure = Drawn & { block: string; sketch?: true };
+export type PhoneFigure = Drawn & { block: string; sketch?: true; figure?: true };
+
+/** The width a figure is laid out to for the phone: under 560 its labels go in a numbered key, readable on a narrow screen. */
+const PHONE_FIGURE_WIDTH = 480;
 
 /** The most figures a question sends: a problem gives one; the rest are shown as written. */
 export const FIGURES_MAX = 3;
@@ -32,11 +36,19 @@ function drawFigures(prompt: string): PhoneFigure[] {
     const drawn = sketchIn(block);
     if (drawn) figures.push({ block, ...drawn, sketch: true });
   }
+  // Figures (FE4) as they end, light, as the page around them is.
+  for (const written of figureBlocks(prompt)) {
+    if (figures.length >= FIGURES_MAX) break;
+    const block = written.trim();
+    if (figures.some((f) => f.block === block && f.figure)) continue;
+    const drawn = figureIn(block, { maxWidth: PHONE_FIGURE_WIDTH });
+    if (drawn) figures.push({ block, ...drawn, figure: true });
+  }
   return figures;
 }
 
 /**
- * The geometry figures and sketches in a question's prompt, drawn here (GM2, SK2): the phone page has no gateway to
+ * The geometry figures, sketches and figure blocks in a question's prompt, drawn here (GM2, SK2, FE4): the phone page has no gateway to
  * ask, so they go to it with the question, encrypted like the rest of it. A block that can't be drawn is left out, and
  * the phone shows it as written. The SVG is the gateway's own drawing: nothing of the block is in it but cleaned,
  * escaped labels. Kept by prompt, the oldest forgotten first, so the phone's asking again doesn't draw them again.
