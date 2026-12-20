@@ -234,16 +234,26 @@ export function reportCards(store: Store, goal: Goal): StoredReportCard[] {
 
 /**
  * Build a milestone's current card again (recalibrate): from the work recorded by its pass, as when it was passed, but
- * under the grading as it is now, so a card kept under older rules reads as they now are. Only the current pass's card:
+ * under the grading as it is now, so a card kept under older rules reads as they now are. Its concepts, names and
+ * checkpoint stay as kept; only each concept's grading is worked out again. (A concept since studied in another goal
+ * is read where it is studied now.) Only the current pass's card:
  * an earlier one is about a milestone a roadmap change has changed since. Null when the milestone isn't passed by
  * `passedAt` (any more).
  */
 export function recalibrateReportCard(store: Store, goal: Goal, milestoneId: string, passedAt: string): StoredReportCard | null {
   const milestone = store.milestones(goal.id).find((m) => m.id === milestoneId);
   if (!milestone?.passedAt || milestone.passedAt !== passedAt) return null;
-  const card = buildReportCard(store, goal, milestone, passedAt);
-  const kept = store.db.run("UPDATE milestone_reports SET card = ? WHERE milestone_id = ? AND passed_at = ?", JSON.stringify(card), milestoneId, passedAt);
-  if (kept.changes === 0) store.db.run("INSERT INTO milestone_reports (milestone_id, passed_at, card, created_at) VALUES (?, ?, ?, ?)", milestoneId, passedAt, JSON.stringify(card), new Date().toISOString());
+  const row = store.db.get<{ card: string }>("SELECT card FROM milestone_reports WHERE milestone_id = ? AND passed_at = ?", milestoneId, passedAt);
+  if (!row) {
+    const card = buildReportCard(store, goal, milestone, passedAt);
+    store.db.run("INSERT INTO milestone_reports (milestone_id, passed_at, card, created_at) VALUES (?, ?, ?, ?)", milestoneId, passedAt, JSON.stringify(card), new Date().toISOString());
+    return { milestoneId, current: true, card };
+  }
+  // The card keeps what it was about: its concepts and names, and the checkpoint's result, as at the pass (a concept
+  // moved, made optional or renamed since doesn't change it). Only each concept's grading is worked out again.
+  const kept = JSON.parse(row.card) as ReportCard;
+  const card: ReportCard = { ...kept, concepts: kept.concepts.map((c) => conceptReport(store, { id: c.id, title: c.title }, passedAt)) };
+  store.db.run("UPDATE milestone_reports SET card = ? WHERE milestone_id = ? AND passed_at = ?", JSON.stringify(card), milestoneId, passedAt);
   return { milestoneId, current: true, card };
 }
 

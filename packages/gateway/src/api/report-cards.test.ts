@@ -101,6 +101,12 @@ describe("recalibrating a report card", () => {
     expect(cards).toHaveLength(1);
     expect(cards[0]!.card.concepts[0]!.level).toBe(card.card.concepts[0]!.level);
 
+    // The card keeps what it was about: a concept made optional and renamed since stays, by its name at the pass.
+    store.db.run("UPDATE concepts SET optional = 1, title = 'Limits, renamed' WHERE goal_id = ?", goal.id);
+    const again = (await (await recalibrate(goal.slug, "m1", { passedAt })).json()) as { card: { card: { concepts: { title: string }[]; milestoneTitle: string } } };
+    expect(again.card.card.concepts.map((c) => c.title)).toEqual(["Limits"]);
+    expect(again.card.card.milestoneTitle).toBe("Foundations");
+
     // Not a pass the milestone has now (an earlier card), not a milestone or goal there is, nor without saying which.
     expect((await recalibrate(goal.slug, "m1", { passedAt: "2020-01-01T00:00:00.000Z" })).status).toBe(409);
     expect((await recalibrate(goal.slug, "nope", { passedAt })).status).toBe(409);
