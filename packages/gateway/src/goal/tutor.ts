@@ -92,6 +92,9 @@ export function withFigure(reply: string, figure: string | null): string {
   if (!figure || /```figure/i.test(reply)) return reply;
   return `${reply}\n\n\`\`\`figure\n${figure}\n\`\`\``;
 }
+/** The longest reply, in output tokens: a few sentences and a figure after them (FE4: up to 2,400 tokens). */
+const REPLY_TOKENS = 4000;
+
 const ReplySchema = z.object({
   // Room for a sketch after the sentences (SK2).
   reply: z.string().trim().min(1).max(8000),
@@ -261,7 +264,7 @@ export async function askGoalTutor(deps: LlmDeps, store: Store, goal: Goal, ques
     .filter(Boolean)
     .join("\n\n");
 
-  const first = await jsonCall(deps, "tutor", "tutor", SYSTEM, user, ReplySchema, { maxTokens: 3000 });
+  const first = await jsonCall(deps, "tutor", "tutor", SYSTEM, user, ReplySchema, { maxTokens: REPLY_TOKENS });
   let value = first.value;
   let sketch = sketchAfterJson(first.text);
   let figure = figureAfterJson(first.text);
@@ -278,7 +281,7 @@ export async function askGoalTutor(deps: LlmDeps, store: Store, goal: Goal, ques
       if (attempt === 1) break;
       // Once more, told what the roadmap refused.
       const again = `${user}\n\nYou replied:\n${JSON.stringify(value)}\n\nThe app tried those changes against the roadmap and refused them: ${err.message}\nReply again in the same form: with changes that work, or, if what was asked can't be done, with "changes" empty and a reply that says why and what could be done instead.`;
-      const retried = await jsonCall(deps, "tutor", "tutor", SYSTEM, again, ReplySchema, { maxTokens: 3000 });
+      const retried = await jsonCall(deps, "tutor", "tutor", SYSTEM, again, ReplySchema, { maxTokens: REPLY_TOKENS });
       value = retried.value;
       sketch = sketchAfterJson(retried.text) ?? sketch;
       figure = figureAfterJson(retried.text) ?? figure;

@@ -39,6 +39,9 @@ export async function handleAdvisor(deps: AdvisorDeps, req: IncomingMessage, res
   }
 }
 
+/** The longest reply, in output tokens: an answer and a figure with it (FE4: up to 2,400 tokens). */
+const ADVISOR_REPLY_TOKENS = 4000;
+
 async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   if (path !== "/api/advisor" && path !== "/api/advisor/goals") return false;
   const { store } = deps;
@@ -92,7 +95,7 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
         { systemPrompt: advisorSystemPrompt(store, learner), messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\nLearner: ` : ""}${question}${figureHelpFor(question)}`, timestamp: Date.now() }] },
         figures.push,
         resolveTarget,
-        { maxTokens: 3000, signal: abort.signal, live: true },
+        { maxTokens: ADVISOR_REPLY_TOKENS, signal: abort.signal, live: true },
       ),
     );
     const { text } = await reviseFigures(answer.text, tutorFigureCall({ streamer: deps.streamer, config, signal: abort.signal }));
