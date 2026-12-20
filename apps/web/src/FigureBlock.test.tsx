@@ -384,18 +384,21 @@ describe("the phone keeps every still of a long lesson (FE4)", () => {
 });
 
 describe("the card where a tutor's figure will be (D166)", () => {
-  it("says the figure is being drawn, then checked, with a spinner; nothing of a spec is drawn", () => {
-    const drawing = renderToStaticMarkup(<MathText text={"Here.\n\n```figure-status\ndrawing\n```\n\nAfter it."} />);
+  it("in a reply still streaming, says the figure is being drawn, then checked, with a spinner", () => {
+    const drawing = renderToStaticMarkup(<MathText live text={"Here.\n\n```figure-status\ndrawing\n```\n\nAfter it."} />);
     expect(drawing).toContain("Drawing the figure…");
     expect(drawing).toContain('role="status"');
     expect(drawing).toContain("spinner");
     expect(drawing).toContain("After it.");
-    expect(renderToStaticMarkup(<MathText text={"```figure-status\nchecking\n```"} />)).toContain("Checking the drawing…");
+    expect(renderToStaticMarkup(<MathText live text={"```figure-status\nchecking\n```"} />)).toContain("Checking the drawing…");
   });
 
-  it("a block of that name saying anything else is shown as written, as any code is", () => {
-    const html = renderToStaticMarkup(<MathText text={"```figure-status\n<b>hi</b>\n```"} />);
-    expect(html).not.toContain("figure-status");
-    expect(html).toContain("&lt;b&gt;hi&lt;/b&gt;");
+  it("anywhere else (a block the model wrote, a kept reply), and saying anything else, it shows nothing", () => {
+    for (const html of [renderToStaticMarkup(<MathText text={"Before.\n\n```figure-status\ndrawing\n```\n\nAfter."} />), renderToStaticMarkup(<MathText live text={"Before.\n\n```figure-status\n<b>hi</b>\n```\n\nAfter."} />)]) {
+      expect(html).not.toContain("spinner");
+      expect(html).not.toContain("Drawing the figure");
+      expect(html).not.toContain("hi");
+      expect(html).toContain("After.");
+    }
   });
 });

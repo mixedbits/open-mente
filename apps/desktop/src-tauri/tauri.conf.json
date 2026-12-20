@@ -44,7 +44,9 @@
       "../../web/dist/": "web/",
       "../../../packages/checker/dist/lib/": "checker/lib/",
       "../../../packages/checker/dist/checker.cwasm": "checker/checker.cwasm",
-      "../../../packages/gateway/fonts/": "fonts/"
+      "../../../packages/gateway/fonts/": "fonts/",
+      "../../../licenses/": "licenses/",
+      "../../../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md"
     },
     "macOS": {
       "minimumSystemVersion": "11.0"

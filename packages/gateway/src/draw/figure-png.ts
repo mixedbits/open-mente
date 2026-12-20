@@ -18,6 +18,14 @@ import { initWasm, Resvg } from "@resvg/resvg-wasm";
 export const LOOK_IMAGE_WIDTH = 800;
 export const LOOK_IMAGE_HEIGHT = 1000;
 
+/**
+ * No picture for an SVG longer than this, or one that would be drawn smaller than half its size: rasterising runs on
+ * the gateway's one thread (a heavy figure took about half a second), and a figure shrunk below half is unreadable.
+ * The look is then made from the notes and the spec, as for a model that can't see pictures.
+ */
+export const PNG_SVG_CHARS = 500_000;
+export const PNG_MIN_ZOOM = 0.5;
+
 /** A plain sans-serif on the computer: its file and the family name in it. */
 const SANS_FONTS: [file: string, family: string][] = [
   ["/System/Library/Fonts/Supplemental/Arial.ttf", "Arial"],
@@ -70,8 +78,15 @@ export function lookZoom(width: number, height: number): number {
   return Math.min(LOOK_IMAGE_WIDTH / width, LOOK_IMAGE_HEIGHT / height, 2);
 }
 
-/** The engine's SVG of a figure, `width` by `height`, as a PNG on white; null when it can't be drawn. */
+/** Whether a drawing is drawn as a picture at all: not too long to rasterise quickly, nor shrunk past reading. */
+export function worthAPicture(svg: string, width: number, height: number): boolean {
+  return svg.length <= PNG_SVG_CHARS && lookZoom(width, height) >= PNG_MIN_ZOOM;
+}
+
+/** The engine's SVG of a figure, `width` by `height`, as a PNG on white; null when it isn't drawn (too heavy, too large, or it failed). */
 export async function figurePng(svg: string, width: number, height: number): Promise<Buffer | null> {
+  if (!worthAPicture(svg, width, height)) return null;
+  let resvg: InstanceType<typeof Resvg> | null = null;
   try {
     const fonts = await prepare();
     const options = {
@@ -79,12 +94,12 @@ export async function figurePng(svg: string, width: number, height: number): Pro
       background: "white",
       font: { fontBuffers: fonts.buffers, defaultFontFamily: fonts.sans, sansSerifFamily: fonts.sans, serifFamily: SERIF },
     };
-    const resvg = new Resvg(svg, options);
-    const png = resvg.render().asPng();
-    resvg.free();
-    return Buffer.from(png);
+    resvg = new Resvg(svg, options);
+    return Buffer.from(resvg.render().asPng());
   } catch (err) {
     console.debug(`figure png: ${err instanceof Error ? err.message : String(err)}`);
     return null;
+  } finally {
+    resvg?.free();
   }
 }

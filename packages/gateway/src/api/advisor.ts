@@ -99,7 +99,7 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
         { ...drawingTurn(question, ADVISOR_REPLY_TOKENS), signal: abort.signal, live: true },
       ),
     );
-    const look = await tutorFigureLook({ streamer: deps.streamer, config, signal: abort.signal, openrouter: deps.openrouterPrices }, question, {}, () => figures.stage("checking"));
+    const look = tutorFigureLook({ streamer: deps.streamer, config, signal: abort.signal, openrouter: deps.openrouterPrices }, question, {}, () => figures.stage("checking"));
     const { text } = await lookAtFigures(answer.text, look);
     figures.finish(text);
     // A reply stopped half way (the learner left the page) isn't kept.

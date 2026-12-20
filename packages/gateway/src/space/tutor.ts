@@ -750,7 +750,7 @@ function takeSketchFromSentences(sentences: TutorSentence[]): string | null {
 /** The tutor's figure once it has looked at it (D166); the page shows a card meanwhile. */
 async function lookedAt(deps: Parameters<typeof askTutor>[0], goal: Goal, request: string, spec: string): Promise<string> {
   deps.onFigure?.("drawing");
-  const look = await tutorFigureLook(deps, request, { goalId: goal.id }, () => deps.onFigure?.("checking"));
+  const look = tutorFigureLook(deps, request, { goalId: goal.id }, () => deps.onFigure?.("checking"));
   return (await lookAtFigure(spec, look)).spec;
 }
 

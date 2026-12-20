@@ -369,7 +369,7 @@ const isFigure = (part: TextPart) => part.kind === "fence" && part.line && part.
  * `movable`: geometry figures in the text can be moved (GM4). Off by default: a figure in a problem or a check could
  * give its answer away when moved, so only a lesson's text, a tutor's reply and a solution ask for it.
  */
-export function MathText({ text, className, movable = false }: { text: string; className?: string; movable?: boolean }) {
+export function MathText({ text, className, movable = false, live = false }: { text: string; className?: string; movable?: boolean; /** A tutor's reply still streaming: only there a figure's card is shown (D166). */ live?: boolean }) {
   const blocks: ReactNode[] = [];
   const drawBlocks: string[] = [];
   const [allFigures, setAllFigures] = useState(false);
@@ -398,9 +398,11 @@ export function MathText({ text, className, movable = false }: { text: string; c
       } else if (/^```sketch[ \t]*\n/i.test(part)) {
         // A sketch (SK2): drawn here by the sketchbook and set moving.
         blocks.push(<SketchBlock key={`sk${pi}`} block={body.trim()} />);
-      } else if (figureStage(piece)) {
-        // A card where the tutor's figure will be, while it is drawn and checked (D166): only while a reply streams.
-        blocks.push(<FigureStatus key={`fs${pi}`} stage={figureStage(piece)!} />);
+      } else if (piece.kind === "fence" && piece.line && piece.lang === "figure-status") {
+        // A card where the tutor's figure will be, while it is drawn and checked (D166): only in a reply still
+        // streaming. Anywhere else (a block the model wrote itself) it shows nothing.
+        const stage = live ? figureStage(piece) : null;
+        if (stage) blocks.push(<FigureStatus key={`fs${pi}`} stage={stage} />);
       } else if (isFigure(piece)) {
         // A figure (FE4): drawn by FigureFactory and set playing; past the first twelve, only when asked.
         figuresSeen++;

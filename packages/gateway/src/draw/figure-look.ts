@@ -1,5 +1,5 @@
-import { plainLines } from "@openmente/sketch/fences";
-import { helpFor, renderFigure, type RenderResult } from "figurefactory";
+import { plainLines, withoutFencedBlocks } from "@openmente/sketch/fences";
+import { HELP_KINDS, helpFor, type RenderResult } from "figurefactory";
 import { CancelledError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { visionChain } from "../models/vision.ts";
 import type { LlmDeps } from "../session/llm.ts";
@@ -7,7 +7,7 @@ import type { OpenRouterPrices } from "../usage/prices.ts";
 import { withUsage } from "../usage/scope.ts";
 import { FIGURE_CHARS } from "./figure.ts";
 import { figurePng, LOOK_IMAGE_HEIGHT, LOOK_IMAGE_WIDTH } from "./figure-png.ts";
-import { figuresOf, specIn, TUTOR_FIGURE_WIDTH, verdict, worthRetrying } from "./figure-revise.ts";
+import { FIGURE_STATUS_LANG, figuresOf, specIn, verdict, worthRetrying } from "./figure-revise.ts";
 import { DRAW_THINKING_TOKENS, FIGURE_OUTPUT_TOKENS } from "./figure-rule.ts";
 
 /**
@@ -65,7 +65,7 @@ export function lookSystem(spec: string): string {
  * and the request, and the picture at its largest (an image costs about width × height / 750 tokens on Claude:
  * 800 × 1,000 px is about 1,070).
  */
-const LONGEST_KIND_HELP = 3000;
+const LONGEST_KIND_HELP = Math.max(...HELP_KINDS.map((kind) => helpFor(kind).length));
 export const LOOK_IMAGE_TOKENS = Math.ceil((LOOK_IMAGE_WIDTH * LOOK_IMAGE_HEIGHT) / 750);
 export const FIGURE_LOOK_INPUT_TOKENS = Math.ceil((LOOK_RULES.length + LONGEST_KIND_HELP + NOTES_SENT * NOTE_CHARS + REQUEST_CHARS + 200) / 4) + FIGURE_OUTPUT_TOKENS + LOOK_IMAGE_TOKENS;
 
@@ -75,13 +75,23 @@ export const FIGURE_LOOK_INPUT_TOKENS = Math.ceil((LOOK_RULES.length + LONGEST_K
  */
 export const FIGURE_LOOK_OUTPUT_TOKENS = FIGURE_OUTPUT_TOKENS;
 
+/**
+ * What a look may carry beyond the usual, at its caps, counted at the high end (D56): a spec as long as one is checked
+ * (`FIGURE_CHARS`) in place of a usual one, and the thinking at high effort its output limit leaves room for.
+ */
+export const LOOK_MAY_ADD_INPUT = Math.ceil(FIGURE_CHARS / 4) - FIGURE_OUTPUT_TOKENS;
+export const LOOK_MAY_ADD_OUTPUT = LOOK_OUTPUT_TOKENS - FIGURE_LOOK_OUTPUT_TOKENS;
+
 /** One part of a look's message: its words, or the drawing. */
 export type LookPart = { type: "text"; text: string } | { type: "image"; data: string; mimeType: "image/png" };
 
-/** How a tutor looks: its call, whether its model sees pictures, the learner's request, and a note when a look starts. */
+/**
+ * How a tutor looks: its call, whether its model sees pictures (asked only once there is a figure to look at), the
+ * learner's request, and a note when a look starts.
+ */
 export interface FigureLook {
   call: (system: string, content: LookPart[]) => Promise<string>;
-  sees: boolean;
+  sees: () => Promise<boolean>;
   request: string;
   onLook?: () => void;
 }
@@ -97,23 +107,21 @@ function oneLine(request: string): string {
   return request.replace(/\s+/g, " ").trim().slice(0, REQUEST_CHARS);
 }
 
-/** The picture a look is shown: the figure laid out as the page lays it out, a stepped one as panels. Null if none. */
-async function pictureOf(spec: string, result: RenderResult): Promise<Buffer | null> {
+/** The picture a look is shown: the figure laid out as the page lays it out (a stepped one as it stands after its last step). Null if none. */
+async function pictureOf(result: RenderResult): Promise<Buffer | null> {
   if (!result.ok) return null;
-  const drawn = result.timeline ? renderFigure(spec, { theme: "light", maxWidth: TUTOR_FIGURE_WIDTH, stepsAsPanels: true }) : result;
-  if (!drawn.ok) return null;
-  return figurePng(drawn.svg, drawn.width, drawn.height);
+  return figurePng(result.svg, result.width, result.height);
 }
 
 /** A look's message: the drawing (when the model sees it), then the request, the spec and the notes. */
-async function lookContent(spec: string, result: RenderResult, look: FigureLook): Promise<LookPart[]> {
+async function lookContent(spec: string, result: RenderResult, look: FigureLook, sees: boolean): Promise<LookPart[]> {
   const notes = notesOf(result);
   const words = [
     `The learner asked: ${oneLine(look.request)}`,
     `The figure:\n\`\`\`figure\n${spec}\n\`\`\``,
     notes.length ? `What the engine noted:\n${notes.map((n) => `- ${n}`).join("\n")}` : "The engine noted nothing.",
   ].join("\n\n");
-  const png = look.sees ? await pictureOf(spec, result) : null;
+  const png = sees ? await pictureOf(result) : null;
   if (!png) return [{ type: "text", text: words }];
   return [
     { type: "image", data: png.toString("base64"), mimeType: "image/png" },
@@ -125,10 +133,10 @@ async function lookContent(spec: string, result: RenderResult, look: FigureLook)
  * One look: the fixed spec when the model returned one the engine draws without a must-fix note, else null (FINE, a
  * reply that isn't one figure, a failed call, or a fix no better). Stop stops it.
  */
-async function lookOnce(spec: string, result: RenderResult, look: FigureLook): Promise<string | null> {
+async function lookOnce(spec: string, result: RenderResult, look: FigureLook, sees: boolean): Promise<string | null> {
   let reply: string;
   try {
-    reply = await look.call(lookSystem(spec), await lookContent(spec, result, look));
+    reply = await look.call(lookSystem(spec), await lookContent(spec, result, look, sees));
   } catch (err) {
     if (err instanceof CancelledError) throw err;
     return null;
@@ -144,13 +152,15 @@ async function lookOnce(spec: string, result: RenderResult, look: FigureLook): P
 export async function lookAtFigure(spec: string, look: FigureLook): Promise<{ spec: string; looks: number }> {
   let current = spec.trim();
   let looks = 0;
-  const most = look.sees ? LOOKS_PER_FIGURE : LOOKS_WITHOUT_PICTURES;
+  if (!verdict(current)) return { spec, looks };
+  const sees = await look.sees();
+  const most = sees ? LOOKS_PER_FIGURE : LOOKS_WITHOUT_PICTURES;
   while (looks < most) {
     const result = verdict(current);
     if (!result) break;
     looks++;
     look.onLook?.();
-    const fixed = await lookOnce(current, result, look);
+    const fixed = await lookOnce(current, result, look, sees);
     if (fixed === null) break;
     current = fixed;
   }
@@ -158,11 +168,12 @@ export async function lookAtFigure(spec: string, look: FigureLook): Promise<{ sp
 }
 
 /**
- * A whole reply with its first figure looked at (`FIGURES_LOOKED`). Returns the reply as it should be shown and kept
- * (its line ends read as "\n", as the stream shows them), and how many looks it took.
+ * A whole reply with its first figure looked at (`FIGURES_LOOKED`), and without any `figure-status` block. Returns the
+ * reply as it should be shown and kept (its line ends read as "\n", as the stream shows them), and how many looks it took.
  */
 export async function lookAtFigures(reply: string, look: FigureLook): Promise<{ text: string; looks: number }> {
-  const text = plainLines(reply);
+  // A card's block the model wrote itself is no part of the reply: only the stream shows a card (D166).
+  const text = withoutFencedBlocks(plainLines(reply), FIGURE_STATUS_LANG);
   const first = figuresOf(text).slice(0, FIGURES_LOOKED)[0];
   if (!first) return { text, looks: 0 };
   const seen = await lookAtFigure(first.spec, look);
@@ -178,20 +189,27 @@ export type LookDeps = LlmDeps & { openrouter?: OpenRouterPrices | undefined };
  * learns what one costs. Shown the picture when the chain's first model sees pictures (then only models that do are
  * asked), else the notes alone. `usage`: the goal and session it is for.
  */
-export async function tutorFigureLook(deps: LookDeps, request: string, usage: { goalId?: string; sessionId?: string } = {}, onLook?: () => void): Promise<FigureLook> {
+export function tutorFigureLook(deps: LookDeps, request: string, usage: { goalId?: string; sessionId?: string } = {}, onLook?: () => void): FigureLook {
   const chain = chainFor(deps.config, "tutor");
-  const seeing = await visionChain(deps.config, "tutor", { openrouter: deps.openrouter });
-  const sees = seeing.length > 0 && seeing[0] === chain[0];
+  /** The chain's models that see pictures: asked once, and only when a figure is looked at. */
+  let seeingAsked: Promise<string[]> | null = null;
+  const seeing = () => (seeingAsked ??= visionChain(deps.config, "tutor", { openrouter: deps.openrouter }));
+  const sees = async () => {
+    const models = await seeing();
+    return models.length > 0 && models[0] === chain[0];
+  };
   const call = async (system: string, content: LookPart[]) => {
+    const withPictures = await sees();
+    const models = withPictures ? await seeing() : chain;
     const answer = await withUsage({ ...usage, purpose: "figure_look", role: "tutor" }, () =>
       streamWithFallback(
         deps.streamer,
-        sees ? seeing : chain,
+        models,
         deps.config,
         { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] },
         () => {},
         deps.resolve ?? resolveTarget,
-        { maxTokens: LOOK_OUTPUT_TOKENS, effort: "high", ...(sees ? { images: true } : {}), ...(deps.signal ? { signal: deps.signal } : {}) },
+        { maxTokens: LOOK_OUTPUT_TOKENS, effort: "high", ...(withPictures ? { images: true } : {}), ...(deps.signal ? { signal: deps.signal } : {}) },
       ),
     );
     return answer.text;

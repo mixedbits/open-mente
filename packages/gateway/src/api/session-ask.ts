@@ -2,7 +2,6 @@ import { z } from "zod";
 import { drawingTurn, figureHelpFor } from "../draw/figure-rule.ts";
 import { holdBackFigures } from "../draw/figure-revise.ts";
 import { lookAtFigures, tutorFigureLook } from "../draw/figure-look.ts";
-import type { OpenRouterPrices } from "../usage/prices.ts";
 import { CancelledError, ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { notesPrompt } from "../notes/notes.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
@@ -168,13 +167,13 @@ function callTutor(turn: TutorTurn, extra: string | null, onDelta: (d: string) =
 /** The tutor's look at its reply's figure (D166): through the tutor's models, stopped by Stop. `onLook`: a look starts. */
 function figureLook(turn: TutorTurn, onLook?: () => void) {
   const { ctx } = turn;
-  const openrouter = (ctx.deps as { openrouterPrices?: OpenRouterPrices }).openrouterPrices;
+  const openrouter = ctx.deps.openrouterPrices;
   return tutorFigureLook({ ...ctx.llm, signal: turn.signal, openrouter }, turn.asked, { goalId: ctx.goal.id, sessionId: ctx.session.id }, onLook);
 }
 
 /** A draft of a reply with its figure looked at (D166): what the reviewer reads and the learner is shown. */
 async function withFiguresRevised(turn: TutorTurn, draft: string): Promise<string> {
-  return (await lookAtFigures(draft, await figureLook(turn))).text.trim();
+  return (await lookAtFigures(draft, figureLook(turn))).text.trim();
 }
 
 /** The course forbids help on graded work: no model call at all. */
@@ -238,7 +237,7 @@ async function tutorReply(turn: TutorTurn, graded: boolean | undefined): Promise
     // about graded work is checked whole first.
     const figures = holdBackFigures({ forward: turn.changes ? heldBack(turn) : (d) => turn.send("delta", { text: d }), replace: (text) => replaceShown(turn, text) }, { look: true });
     const answer = await callTutor(turn, null, figures.push, true);
-    const reply = await lookAtFigures(answer.text, await figureLook(turn, () => figures.stage("checking")));
+    const reply = await lookAtFigures(answer.text, figureLook(turn, () => figures.stage("checking")));
     figures.finish(reply.text);
     turn.flush?.();
     turn.model = answer.ref;

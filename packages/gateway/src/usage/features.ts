@@ -1,6 +1,6 @@
 import type { Db } from "../state/db.ts";
 import { DRAW_THINKING_TOKENS, FIGURE_HELP_TOKENS, FIGURE_OUTPUT_TOKENS, FIGURE_RULE_TOKENS } from "../draw/figure-rule.ts";
-import { LOOKS_PER_FIGURE } from "../draw/figure-look.ts";
+import { LOOK_MAY_ADD_INPUT, LOOK_MAY_ADD_OUTPUT, LOOKS_PER_FIGURE } from "../draw/figure-look.ts";
 import { CHANGE_TOKENS, LESSON_FIGURES_TEXT_TOKENS, LESSON_TEXT_TOKENS } from "../session/lesson-change.ts";
 import { estimateCalls, type Estimate, type EstimateContext, type Part } from "./estimate.ts";
 import { usageTotals, type UsageTotals } from "./ledger.ts";
@@ -89,10 +89,10 @@ export const DRAWING_OUTPUT_TOKENS = FIGURE_OUTPUT_TOKENS + DRAW_THINKING_TOKENS
 
 /**
  * The tutor's looks at its figure (D166, D56): none, or up to `LOOKS_PER_FIGURE` a reply (the drawing, the spec and the
- * notes in; FINE or a fixed figure out: the job's profile). `drafts`: two for the lesson's tutor, whose graded reply
+ * notes in; FINE or a fixed figure out: the job's profile, and at the high end its caps). `drafts`: two for the lesson's tutor, whose graded reply
  * may be written twice (D26), each draft's figure looked at.
  */
-export const figureLooks = (drafts = 1): Part => ({ purpose: "figure_look", calls: [0, drafts * LOOKS_PER_FIGURE] });
+export const figureLooks = (drafts = 1): Part => ({ purpose: "figure_look", calls: [0, drafts * LOOKS_PER_FIGURE], mayAddInput: LOOK_MAY_ADD_INPUT, mayAddOutput: LOOK_MAY_ADD_OUTPUT });
 
 /** An estimate for a page, or null if it takes longer than 1.5 s or fails: an estimate never blocks a page. */
 export function quickEstimate<T>(work: () => Promise<T>): Promise<T | null> {

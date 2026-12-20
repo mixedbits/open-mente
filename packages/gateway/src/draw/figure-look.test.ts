@@ -1,7 +1,7 @@
 import { helpFor } from "figurefactory";
 import { describe, expect, it } from "vitest";
 import { CancelledError } from "../models/runtime.ts";
-import { figurePng, LOOK_IMAGE_HEIGHT, LOOK_IMAGE_WIDTH } from "./figure-png.ts";
+import { figurePng, LOOK_IMAGE_HEIGHT, LOOK_IMAGE_WIDTH, lookZoom, PNG_MIN_ZOOM, PNG_SVG_CHARS, worthAPicture } from "./figure-png.ts";
 import { holdBackFigures, figureStatus } from "./figure-revise.ts";
 import { FIGURES_LOOKED, lookAtFigure, lookAtFigures, LOOKS_PER_FIGURE, LOOKS_WITHOUT_PICTURES, lookSystem, type FigureLook, type LookPart } from "./figure-look.ts";
 import { DRAW_THINKING_TOKENS, drawingTurn } from "./figure-rule.ts";
@@ -22,8 +22,9 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47];
 function stubLook(sees: boolean, ...answers: string[]) {
   const sent: { system: string; content: LookPart[] }[] = [];
   let started = 0;
+  let asked = 0;
   const look: FigureLook = {
-    sees,
+    sees: async () => (asked++, sees),
     request: "Can you draw\nthe water cycle?",
     call: async (system, content) => {
       sent.push({ system, content });
@@ -31,7 +32,7 @@ function stubLook(sees: boolean, ...answers: string[]) {
     },
     onLook: () => started++,
   };
-  return { look, sent, started: () => started };
+  return { look, sent, started: () => started, seesAsked: () => asked };
 }
 
 const imageOf = (content: LookPart[]) => content.find((c) => c.type === "image");
@@ -90,9 +91,9 @@ describe("a look at a figure", () => {
   });
 
   it("a failed call keeps the figure; Stop stops", async () => {
-    const failing: FigureLook = { sees: true, request: "x", call: async () => Promise.reject(new Error("down")) };
+    const failing: FigureLook = { sees: async () => true, request: "x", call: async () => Promise.reject(new Error("down")) };
     expect(await lookAtFigure(GOOD, failing)).toEqual({ spec: GOOD, looks: 1 });
-    const stopped: FigureLook = { sees: true, request: "x", call: async () => Promise.reject(new CancelledError()) };
+    const stopped: FigureLook = { sees: async () => true, request: "x", call: async () => Promise.reject(new CancelledError()) };
     await expect(lookAtFigure(GOOD, stopped)).rejects.toThrow(CancelledError);
   });
 
@@ -115,10 +116,22 @@ describe("a reply's figures, looked at", () => {
     expect(sent.every((s) => !wordsOf(s.content).includes(CUT))).toBe(true);
   });
 
-  it("a reply with no figure costs no look", async () => {
-    const { look, sent } = stubLook(true);
+  it("a reply with no figure costs no look, and which models see pictures isn't even asked", async () => {
+    const { look, sent, seesAsked } = stubLook(true);
     expect(await lookAtFigures("Just words.", look)).toEqual({ text: "Just words.", looks: 0 });
     expect(sent).toEqual([]);
+    expect(seesAsked()).toBe(0);
+  });
+
+  it("a figure too heavy, or too large to read once shrunk, is looked at without its picture", async () => {
+    const { look, sent } = stubLook(true, "FINE");
+    // Tall: a long column of steps.
+    const tall = JSON.stringify({ type: "flow", direction: "down", nodes: Array.from({ length: 60 }, (_, i) => ({ id: `n${i}`, label: `Step ${i}` })), edges: Array.from({ length: 59 }, (_, i) => ({ from: `n${i}`, to: `n${i + 1}` })) });
+    const drawn = renderFigure(tall, { theme: "light", maxWidth: 680 });
+    if (!drawn.ok) throw new Error("not drawn");
+    expect(lookZoom(drawn.width, drawn.height)).toBeLessThan(PNG_MIN_ZOOM);
+    await lookAtFigure(tall, look);
+    expect(imageOf(sent[0]!.content)).toBeUndefined();
   });
 });
 
@@ -137,6 +150,17 @@ describe("the figure's drawing as a PNG", () => {
 
   it("anything that isn't an SVG is no picture, not an error", async () => {
     expect(await figurePng("not svg", 100, 100)).toBeNull();
+  });
+
+  it("no picture for an SVG over the limit, or one shrunk past half its size", async () => {
+    const drawn = renderFigure(BEST, { theme: "light", maxWidth: 680 });
+    if (!drawn.ok) throw new Error("not drawn");
+    const padded = drawn.svg.replace("</svg>", `<!--${"x".repeat(PNG_SVG_CHARS)}--></svg>`);
+    expect(worthAPicture(padded, drawn.width, drawn.height)).toBe(false);
+    expect(await figurePng(padded, drawn.width, drawn.height)).toBeNull();
+    expect(worthAPicture(drawn.svg, 680, 2400)).toBe(false);
+    expect(await figurePng(drawn.svg, 680, 2400)).toBeNull();
+    expect(worthAPicture(drawn.svg, drawn.width, drawn.height)).toBe(true);
   });
 });
 
@@ -167,6 +191,17 @@ describe("a streamed reply's first figure, held behind a card", () => {
     expect(shown()).toBe(`Here.\n\n${figureStatus("checking")}\n\nAfter it.`);
     held.finish(`Here.\n\n${fenced(BETTER)}\n\nAfter it.`);
     expect(shown()).toBe(`Here.\n\n${fenced(BETTER)}\n\nAfter it.`);
+  });
+
+  it("turns its own card to checking, not a block of the same words the model wrote before it; the reply kept has neither", async () => {
+    const { held, shown } = stream();
+    const written = `Mine:\n\n${figureStatus("drawing")}\n\nHere.\n\n${fenced(GOOD)}\n\nEnd.`;
+    held.push(written);
+    held.stage("checking");
+    expect(shown()).toBe(`Mine:\n\n${figureStatus("drawing")}\n\nHere.\n\n${figureStatus("checking")}\n\nEnd.`);
+    const { text } = await lookAtFigures(written, stubLook(true, "FINE").look);
+    expect(text).not.toContain("figure-status");
+    expect(text).toContain(fenced(GOOD));
   });
 
   it("a figure after the first is passed on as written; a reply with none is never replaced", () => {

@@ -284,6 +284,8 @@ export function holdBackFigures(
   let inBlock = false;
   /** With `look`: the card standing in the first figure's place, once passed on. */
   let card: FigureStage | null = null;
+  /** Where in `shown` the card starts: a block of the same words the model wrote itself is never taken for it. */
+  let cardAt = 0;
 
   const pass = (end: number) => {
     if (end > sent) {
@@ -300,6 +302,7 @@ export function holdBackFigures(
     if (card) return;
     card = "drawing";
     const text = figureStatus(card);
+    cardAt = shown.length;
     shown += text;
     out.forward(text);
   };
@@ -386,7 +389,7 @@ export function holdBackFigures(
   /** With `look`: the card says what is happening now ("checking" while the tutor looks at its drawing). */
   const stage = (next: FigureStage) => {
     if (!card || card === next) return;
-    shown = shown.replace(figureStatus(card), figureStatus(next));
+    shown = shown.slice(0, cardAt) + figureStatus(next) + shown.slice(cardAt + figureStatus(card).length);
     card = next;
     out.replace(shown);
   };

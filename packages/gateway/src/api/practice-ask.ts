@@ -4,7 +4,6 @@ import { loadConfig } from "../config.ts";
 import { drawingTurn, figureHelpFor } from "../draw/figure-rule.ts";
 import { holdBackFigures } from "../draw/figure-revise.ts";
 import { lookAtFigures, tutorFigureLook } from "../draw/figure-look.ts";
-import type { OpenRouterPrices } from "../usage/prices.ts";
 import { chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
 import { drawsGeometry } from "../session/subject-fit.ts";
@@ -190,8 +189,8 @@ export async function askPracticeTutor({ deps, store, home, req, res }: Practice
         { ...drawingTurn(body.question, 4000), signal: abort.signal, live: true },
       ),
     );
-    const openrouter = (deps as { openrouterPrices?: OpenRouterPrices }).openrouterPrices;
-    const look = await tutorFigureLook({ streamer: deps.streamer, config, signal: abort.signal, openrouter }, body.question, { goalId: goal.id }, () => figures.stage("checking"));
+    const openrouter = deps.openrouterPrices;
+    const look = tutorFigureLook({ streamer: deps.streamer, config, signal: abort.signal, openrouter }, body.question, { goalId: goal.id }, () => figures.stage("checking"));
     const reply = await lookAtFigures(answer.text, look);
     figures.finish(reply.text);
     send("done", {});

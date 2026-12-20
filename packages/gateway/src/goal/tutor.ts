@@ -293,7 +293,7 @@ export async function askGoalTutor(deps: LookDeps & { onFigure?: (stage: FigureS
     }
   }
   // The reply as shown, its figure after its words, once the tutor has looked at the figure (D166).
-  const look = await tutorFigureLook(deps, asked, { goalId: goal.id }, () => deps.onFigure?.("checking"));
+  const look = tutorFigureLook(deps, asked, { goalId: goal.id }, () => deps.onFigure?.("checking"));
   const shown = (await lookAtFigures(withFigure(withSketch(value.reply, sketch), figure), look)).text;
   // Stopped (Stop pressed, or the page left) after the model finished: nothing is kept.
   if (deps.signal?.aborted) throw new CancelledError();
