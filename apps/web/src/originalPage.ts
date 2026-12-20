@@ -202,16 +202,17 @@ export function sectionQuotes(blocks: readonly SnapshotBlock[], at: number): str
 const SHOWN_AS = "openmente.savedPage";
 export function opensAsOriginal(): boolean {
   try {
-    return sessionStorage.getItem(SHOWN_AS) === "original";
+    // The original is the default: a page opens in the reader only once Reader was picked.
+    return sessionStorage.getItem(SHOWN_AS) !== "reader";
   } catch {
-    return false;
+    return true;
   }
 }
 export function keepOpeningAs(original: boolean): void {
   try {
     sessionStorage.setItem(SHOWN_AS, original ? "original" : "reader");
   } catch {
-    // No storage: each page opens in the reader.
+    // No storage: each page opens as the original.
   }
 }
 

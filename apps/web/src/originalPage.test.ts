@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SnapshotBlock } from "./api.ts";
-import { addressToRead, lettersOfCopy, placeInWindow, quoteForFrame, readMessage, sectionQuotes, wordsInCopy } from "./originalPage.ts";
+import { addressToRead, keepOpeningAs, lettersOfCopy, opensAsOriginal, placeInWindow, quoteForFrame, readMessage, sectionQuotes, wordsInCopy } from "./originalPage.ts";
 
 const rect = { left: 10, top: 20, right: 110, bottom: 40 };
 
@@ -95,5 +95,24 @@ describe("the saved copy's words for a text of the page", () => {
   it("looks for a section by its heading and what follows, then its heading", () => {
     expect(sectionQuotes(blocks, 0)).toEqual(["Sleep and memory Sleep “consolidates” memory: it's replayed.", "Sleep and memory"]);
     expect(sectionQuotes(blocks, 3)).toEqual(["The end."]);
+  });
+});
+
+describe("how a page opens: the original by default", () => {
+  it("opens as the original until Reader is picked, and with no storage at all", () => {
+    expect(opensAsOriginal()).toBe(true);
+    const kept = new Map<string, string>();
+    const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+    const had = (globalThis as { sessionStorage?: unknown }).sessionStorage;
+    (globalThis as { sessionStorage?: unknown }).sessionStorage = storage;
+    try {
+      expect(opensAsOriginal()).toBe(true);
+      keepOpeningAs(false);
+      expect(opensAsOriginal()).toBe(false);
+      keepOpeningAs(true);
+      expect(opensAsOriginal()).toBe(true);
+    } finally {
+      (globalThis as { sessionStorage?: unknown }).sessionStorage = had;
+    }
   });
 });

@@ -185,8 +185,8 @@ export function ReaderFigure({ block, sourceId, version, className, mark }: { bl
 function ViewSwitch({ original, onPick }: { original: boolean; onPick: (original: boolean) => void }) {
   return (
     <div className="segmented" role="tablist" aria-label="How to show the page">
-      <button type="button" role="tab" aria-selected={!original} className={original ? "" : "active"} onClick={() => onPick(false)}>Reader</button>
       <button type="button" role="tab" aria-selected={original} className={original ? "active" : ""} onClick={() => onPick(true)}>Original</button>
+      <button type="button" role="tab" aria-selected={!original} className={original ? "" : "active"} onClick={() => onPick(false)}>Reader</button>
     </div>
   );
 }

@@ -357,10 +357,11 @@ describe("highlights on a changed copy", () => {
     expect(highlightsNow(HIGHLIGHTS, [])).toEqual({ marked: HIGHLIGHTS, takenOut: [] });
   });
 
-  it("show one whose passage was taken out with its words, and that it is kept", () => {
+  it("show one whose passage was taken out with its words, and that it is kept, folded into one line until opened", () => {
     const html = renderToStaticMarkup(<TakenOutHighlights highlights={[{ id: 2, quote: "النوم بعد التعلم" }]} />);
     expect(html).toContain("<blockquote>النوم بعد التعلم</blockquote>");
-    expect(html).toContain("Its passage was taken out of the copy. Your note is kept");
+    expect(html).toContain('<details class="taken-out"><summary>1 highlight whose passage was taken out of your copy</summary>');
+    expect(html).toContain("Your notes are kept; Undo brings a passage back.");
     expect(renderToStaticMarkup(<TakenOutHighlights highlights={[]} />)).toBe("");
   });
 });

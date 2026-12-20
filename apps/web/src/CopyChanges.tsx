@@ -68,18 +68,22 @@ export function highlightsNow<T extends { id: number; quote: string | null }>(hi
   return { marked, takenOut };
 }
 
-/** Highlights whose passage was taken out of the copy: kept, with their words. */
+/** Highlights whose passage was taken out of the copy: kept, with their words, folded into one line until opened. */
 export function TakenOutHighlights({ highlights }: { highlights: { id: number; quote: string | null }[] }) {
   if (!highlights.length) return null;
+  const count = highlights.length === 1 ? "1 highlight" : `${highlights.length} highlights`;
   return (
-    <section className="taken-out" aria-label="Highlights whose passage was taken out">
-      {highlights.map((h) => (
-        <figure key={h.id} className="quote-card">
-          <blockquote>{h.quote}</blockquote>
-          <figcaption className="hint">Its passage was taken out of the copy. Your note is kept; Undo brings the passage back.</figcaption>
-        </figure>
-      ))}
-    </section>
+    <details className="taken-out">
+      <summary>{count} whose passage was taken out of your copy</summary>
+      <p className="hint">Your notes are kept; Undo brings a passage back.</p>
+      <section aria-label="Highlights whose passage was taken out">
+        {highlights.map((h) => (
+          <figure key={h.id} className="quote-card">
+            <blockquote>{h.quote}</blockquote>
+          </figure>
+        ))}
+      </section>
+    </details>
   );
 }
 
