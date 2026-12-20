@@ -81,6 +81,7 @@ export async function generateLesson(
  * more (`reviseFigure`), the corrected spec kept only if no longer flagged. One retry a lesson at most.
  */
 async function placeDrawnFigures(deps: LlmDeps, lesson: Lesson): Promise<Lesson> {
+  // The retry is recorded against the lesson's goal and session: a build runs in their usage scope (prepare.ts).
   const call = tutorFigureCall(deps);
   let placed = 0;
   let retried = false;

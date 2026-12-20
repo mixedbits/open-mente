@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { figureBlocks, figureIn } from "../draw/figure.ts";
+import { FIGURE_OUTPUT_TOKENS, LESSON_FIGURES_MOST } from "../draw/figure-rule.ts";
 import { sketchBlocks, sketchIn } from "../draw/sketch.ts";
 import { extractJson } from "../planner/draft.ts";
 import type { ConceptView } from "../state/store.ts";
@@ -27,6 +28,8 @@ const CLOSING = /\n[ \t]*(`{3}|~{3})[ \t]*(?=\n|$)/g;
 
 /** About what the lesson's text and the rules for changing it add to a tutor call's input, in tokens (LC1's estimate). */
 export const LESSON_TEXT_TOKENS = 4000;
+/** What a lesson's drawn figures (FE4) may add to its text, at most: their specs, each about a figure's output. */
+export const LESSON_FIGURES_TEXT_TOKENS = LESSON_FIGURES_MOST * FIGURE_OUTPUT_TOKENS;
 /** About what a change at the end of a reply adds to its output: a section or a worked example written again. */
 export const CHANGE_TOKENS = 2000;
 

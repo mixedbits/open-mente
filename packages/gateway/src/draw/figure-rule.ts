@@ -33,7 +33,8 @@ export const LESSON_FIGURES_MOST = 2;
  * of the spec would need escaping, and one slip would make the whole lesson unreadable. Code puts it in the section. A lesson there is asked for a figure, so, unlike a tutor's turn, its instructions carry the whole figures
  * help after the brief: written without it, most specs would guess at their fields and be flagged.
  */
-const LESSON_FIGURE_RULE = `- Figures the app draws. A concept in this subject has at least one figure, in the section where it shows what that section explains (a molecule, a reaction, a pathway, a cell, an organ, a mechanism, a circuit, a system and its parts): that section's "figure" is one JSON object, the figure itself, written as part of the lesson's JSON (an object, not a string); "figure" is null in the other sections. The app shows it at the top of its section, above the text, so write the section around it ("in the figure above, ..."), with its labels in the learner's language. One figure a section, ${LESSON_FIGURES_MOST} in the lesson at most. Where a vectors, graph or geometry block, or an artwork, fits what the section shows, use that instead. A figure never works out, shows or hints at the answer to a check question.
+const LESSON_FIGURE_MARK = "- Figures the app draws.";
+const LESSON_FIGURE_RULE = `${LESSON_FIGURE_MARK} A concept in this subject has at least one figure, in the section where it shows what that section explains (a molecule, a reaction, a pathway, a cell, an organ, a mechanism, a circuit, a system and its parts): that section's "figure" is one JSON object, the figure itself, written as part of the lesson's JSON (an object, not a string); "figure" is null in the other sections. The app shows it at the top of its section, above the text, so write the section around it ("in the figure above, ..."), with its labels in the learner's language. One figure a section, ${LESSON_FIGURES_MOST} in the lesson at most. Where a vectors, graph or geometry block, or an artwork, fits what the section shows, use that instead. A figure never works out, shows or hints at the answer to a check question.
 ${FIGURES_BRIEF}
 
 ${FIGURES_HELP}`;
@@ -52,6 +53,11 @@ export function lessonFigureRule(subjects: readonly FigureSubject[]): string | n
   const guidance = subjectFigureGuidance(subjects);
   if (!guidance) return LESSON_FIGURE_RULE;
   return `${LESSON_FIGURE_RULE}\n\n${guidance}`;
+}
+
+/** Whether a lesson writer's instructions ask for figures: a chosen or edited prompt (PX3) may not. */
+export function asksForLessonFigures(system: string): boolean {
+  return system.includes(LESSON_FIGURE_MARK);
 }
 
 /** What the lesson rule adds to a lesson's input, at the app's four characters a token (no subject guidance yet). */
