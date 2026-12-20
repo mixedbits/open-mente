@@ -102,11 +102,19 @@ describe.runIf(existsSync(CHROME))("a figure in a real browser (FE4)", () => {
     await figure.locator(".figure-picture svg").waitFor({ timeout: 10_000 });
     const toggle = figure.getByRole("button", { name: /^(Play|Pause)$/ });
     await toggle.waitFor({ timeout: 10_000 });
-    const before = await toggle.innerText();
+    // On screen it plays by itself, and the button says so; a click pauses it, another plays it on.
+    await expect.poll(() => toggle.innerText(), { timeout: 5_000 }).toBe("Pause");
+    const pose = () => figure.locator(".figure-picture svg").evaluate((e) => e.innerHTML);
     await toggle.click();
-    expect(await toggle.innerText()).toBe(before === "Play" ? "Pause" : "Play");
+    expect(await toggle.innerText()).toBe("Play");
+    const paused = await pose();
+    await other.waitForTimeout(400);
+    expect(await pose()).toBe(paused);
     await toggle.click();
-    expect(await toggle.innerText()).toBe(before);
+    expect(await toggle.innerText()).toBe("Pause");
+    // Next plays one phase and stops: the button comes back to Play once it has.
+    await figure.getByRole("button", { name: "Next" }).click();
+    await expect.poll(() => toggle.innerText(), { timeout: 5_000 }).toBe("Play");
     await other.close();
   }, 20_000);
 });

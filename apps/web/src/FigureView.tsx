@@ -147,7 +147,11 @@ function PlayingFigure({ block, onExpand, wide }: { block: string; onExpand?: (o
     player.current = mounted;
     setAt({ step: mounted.step, caption: captionAt(result, mounted.step) });
     setPlaying(mounted.playing === true);
+    // The player starts, stops at a phase's end and stops off screen by itself, saying nothing: its state is read
+    // a few times a second so Play/Pause says what the figure is doing.
+    const watch = result.timeline?.loop ? setInterval(() => setPlaying(mounted.playing === true), 250) : undefined;
     return () => {
+      clearInterval(watch);
       mounted.destroy();
       player.current = null;
     };
