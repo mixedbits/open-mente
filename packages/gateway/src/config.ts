@@ -83,6 +83,8 @@ export const ConfigSchema = z.strictObject({
       prepareAhead: z.boolean().prefault(true),
     })
     .prefault({}),
+  /** How the app looks on this computer: light, dark, or following the system (auto). The desktop app's window is set to it. */
+  theme: z.enum(["auto", "light", "dark"]).prefault("auto"),
   /** Desktop notifications (P3). */
   reminders: z
     .strictObject({

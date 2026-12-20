@@ -57,6 +57,10 @@ export interface ReminderSettings {
   sessions: boolean;
   reviews: boolean;
 }
+/** How the app looks: light, dark, or the system's (auto). */
+export type Theme = "auto" | "light" | "dark";
+export const getTheme = () => call<{ theme: Theme }>("/api/settings/theme").then((r) => r.theme);
+export const saveTheme = (theme: Theme) => send<{ theme: Theme }>("PUT", "/api/settings/theme", { theme }).then((r) => r.theme);
 export const getReminders = () => call<{ reminders: ReminderSettings }>("/api/settings/reminders").then((r) => r.reminders);
 export const saveReminders = (r: Partial<ReminderSettings>) => send<{ reminders: ReminderSettings }>("PUT", "/api/settings/reminders", r).then((x) => x.reminders);
 export const saveProfile = (p: Profile) => send<{ profile: Profile }>("PUT", "/api/profile", p).then((r) => r.profile);

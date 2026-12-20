@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as api from "./api.ts";
 import { type Grade, type Profile, type Slot } from "./api.ts";
+import { inDesktopApp } from "./FindBar.tsx";
 import { GradeOptions } from "./GradeOptions.tsx";
 
 // Monday-first for display; values are JS weekdays (0 = Sunday).
@@ -186,6 +187,7 @@ export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Prop
         </div>
       </div>
 
+      {initial && inDesktopApp() && <ThemeChoice />}
       {initial && <ReminderSwitches />}
 
       {error && <p className="alert error" role="alert">{error}</p>}
@@ -196,6 +198,51 @@ export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Prop
         {onCancel && <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>}
       </div>
     </form>
+  );
+}
+
+/** The theme choices, in the order shown. */
+export const THEMES: readonly { value: api.Theme; label: string }[] = [
+  { value: "auto", label: "Auto" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
+/**
+ * Light, dark or auto (the system's), for the whole app on this computer: saved at once, and the app's window set to it
+ * by the desktop app. Shown only there: a browser follows its own setting.
+ */
+export function ThemeChoice({ initial = null }: { initial?: api.Theme | null }) {
+  const [theme, setTheme] = useState<api.Theme | null>(initial);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (initial) return;
+    api.getTheme().then(setTheme).catch(() => setTheme(null));
+  }, [initial]);
+  if (!theme) return null;
+  // On failure the choice goes back to what's actually saved.
+  const choose = (next: api.Theme) => {
+    const before = theme;
+    setTheme(next);
+    setError(null);
+    api.saveTheme(next).then(setTheme).catch((e: Error) => {
+      setTheme(before);
+      setError(e.message);
+    });
+  };
+  return (
+    <div className="section">
+      <h2>Appearance</h2>
+      <div className="segmented" role="radiogroup" aria-label="Theme">
+        {THEMES.map((t) => (
+          <button key={t.value} type="button" role="radio" aria-checked={theme === t.value} className={theme === t.value ? "active" : ""} onClick={() => choose(t.value)}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <p className="hint">Auto follows your computer's light or dark setting.</p>
+      {error && <p className="error-text" role="alert">{error}</p>}
+    </div>
   );
 }
 
