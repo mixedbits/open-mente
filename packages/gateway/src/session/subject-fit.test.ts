@@ -152,6 +152,15 @@ describe("lessons draw figures where a figure teaches (FE4)", () => {
     expect(groups(goal("Read novels"), concept("general", "Narrators in literature"))).toEqual([]);
     expect(groups(goal("Learn to add", "1"), concept("math", "Adding within 10"))).toEqual([]);
     expect(groups(goal("Learn Python"), concept("programming", "For loops"))).toEqual([]);
+    // Words that name a science only in a science concept, and a goal's words, don't turn it on for a general one.
+    expect(groups(goal("Learn investing"), concept("general", "Government bonds"))).toEqual([]);
+    expect(groups(goal("Learn history"), concept("general", "Reactions to the treaty"))).toEqual([]);
+    expect(groups(goal("Plan my career"), concept("general", "Career pathways"))).toEqual([]);
+    expect(groups(goal("Repair phones"), concept("general", "Battery cells"))).toEqual([]);
+    expect(groups(goal("Learn jazz"), concept("general", "The evolution of bebop"))).toEqual([]);
+    expect(groups(goal("Learn politics"), concept("general", "Climate policy"))).toEqual([]);
+    expect(groups(goal("Learn SQL"), concept("programming", "Joins in relational databases"))).toEqual([]);
+    expect(groups(goal("Learn biology and literature"), concept("general", "Narrators in novels"))).toEqual([]);
     // Words in another language can't name a group: a general concept there gets no figure text.
     expect(groups(goal("Aprender historia", null, "es"), concept("general", "La revolución"))).toEqual([]);
   });

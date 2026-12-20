@@ -44,14 +44,18 @@ const GEOMETRY =
 const COUNTING =
   /\b(?:count\w*|add(?:ing|ition)|subtract\w*|tak(?:e|ing) away|multipl\w*|divi(?:de|ding|sion)|fractions?|place value|number lines?|integers?|negative numbers?|whole numbers?|arithmetic|like terms|percent\w*|ratios?|decimals?|factor(?:s|ing)?|quadratics?)\b/i;
 const ART = /\b(?:arts?|artists?|artworks?|paint\w*|sculpt\w*|architect\w*|drawing|photograph\w*|museums?|aesthetic\w*|visual|illustrat\w*|renaissance|baroque|impressionis\w*|modernis\w*|gothic|cathedrals?|temples?|pyramids?|monuments?|statues?|mosaics?|frescos?|pottery|ceramics|posters?|portraits?|buildings?|drawings?)\b/i;
-/** The words that name each subject group whose lessons draw figures. */
-const FIGURE_SUBJECTS: readonly [Exclude<FigureSubject, "science">, RegExp][] = [
-  ["biochemistry", /\b(?:biochemi\w*|metabolis\w*|enzymes?|proteins?|pathways?|glycolysis|krebs|citric acid cycle|amino acids?|nucleic acids?|dna|rna)\b/i],
-  ["chemistry", /\b(?:chemi\w*|molecul\w*|reactions?|atoms?|atomic|bonds?|bonding|periodic table|compounds?|acids?|stoichiometr\w*|organic chemistry|ions?|ionic)\b/i],
-  ["biology", /\b(?:biolog\w*|cells?|cellular|anatom\w*|physiolog\w*|organs?|organisms?|genetics?|ecolog\w*|evolution|photosynthesis|mitosis|meiosis)\b/i],
-  ["physics", /\b(?:physics|mechanics|thermodynamics|optics|electricity|magnetism|circuits?|electronics)\b/i],
-  ["earth-science", /\b(?:earth sciences?|geolog\w*|plate tectonics|volcano\w*|earthquakes?|meteorolog\w*|climate|weather|oceanograph\w*|water cycle|rock cycle|astronom\w*)\b/i],
-  ["system-design", /\b(?:engineering|system design|systems design|distributed systems?|software architecture|system architecture|computer architecture|computing architecture|networking|computer networks?|operating systems?|databases?)\b/i],
+/**
+ * The words that name each subject group whose lessons draw figures: `clear`, words that say the subject wherever they
+ * are; `inScience`, words that say it only in a science concept ("bonds" in investing, "cells" in phones, "reactions"
+ * in history, "databases" in any SQL lesson), so they choose a science concept's group and never turn figures on.
+ */
+const FIGURE_SUBJECTS: readonly { subject: Exclude<FigureSubject, "science">; clear: RegExp; inScience: RegExp }[] = [
+  { subject: "biochemistry", clear: /\b(?:biochemi\w*|metabolis\w*|enzymes?|glycolysis|krebs cycle|citric acid cycle|amino acids?|nucleic acids?)\b/i, inScience: /\b(?:proteins?|pathways?|dna|rna)\b/i },
+  { subject: "chemistry", clear: /\b(?:chemistry|chemical (?:reactions?|bonds?|equations?)|molecul\w*|atoms?|atomic structure|covalent|periodic table|stoichiometr\w*|organic chemistry)\b/i, inScience: /\b(?:reactions?|bonds?|bonding|compounds?|acids?|ions?|ionic|elements?)\b/i },
+  { subject: "biology", clear: /\b(?:biolog\w*|anatom\w*|physiolog\w*|genetics|photosynthesis|mitosis|meiosis|cell (?:biology|membranes?|division|structure))\b/i, inScience: /\b(?:cells?|cellular|organs?|organisms?|ecolog\w*|evolution)\b/i },
+  { subject: "physics", clear: /\b(?:physics|thermodynamics|optics|electricity|magnetism|electronics|quantum mechanics|classical mechanics)\b/i, inScience: /\b(?:mechanics|circuits?|forces?|motion|waves?|energy)\b/i },
+  { subject: "earth-science", clear: /\b(?:earth sciences?|geolog\w*|plate tectonics|volcano\w*|earthquakes?|meteorolog\w*|oceanograph\w*|water cycle|rock cycle|astronom\w*)\b/i, inScience: /\b(?:climate|weather)\b/i },
+  { subject: "system-design", clear: /\b(?:system design|systems design|distributed systems?|software architecture|system architecture|computer architecture|computing architecture|computer networks?|operating systems?)\b/i, inScience: /\b(?:engineering|networking|databases?)\b/i },
 ];
 
 export function subjectFit(goal: Pick<Goal, "statement" | "language" | "audienceGrade">, concept: Pick<ConceptView, "pack" | "title" | "masteryCriteria">): SubjectFit {
@@ -71,21 +75,24 @@ export function subjectFit(goal: Pick<Goal, "statement" | "language" | "audience
     // At school up to grade 8 any math may use them; past that, only a concept about such things.
     counting: pack === "math" && ((band !== null && band !== "912") || says(COUNTING)),
     artworks: pack === "visual-art" || ((pack === "history" || pack === "general" || pack === "writing") && says(ART)),
-    figureSubjects: figureSubjectsOf(pack, words),
+    figureSubjects: figureSubjectsOf(pack, words, `${concept.title} ${concept.masteryCriteria}`),
   };
 }
 
 /**
- * The subject groups a concept's lesson draws figures for: those its words name, in a science, general or programming
- * concept; a science concept whose words name none is "science". Unlike the other rules, looked for in English even
- * when the learner's language is another: the figures help is long, and a lesson in another subject would pay for it
- * every time.
+ * The subject groups a concept's lesson draws figures for. A science concept: those its words or its goal's name, by
+ * any of their words, else "science". A general or programming concept: those its own title and criteria name by a
+ * clear word (a goal names many subjects, and a word like "cells" many things). Unlike the other rules, looked for in
+ * English even when the learner's language is another: the figures help is long, and a lesson in another subject
+ * would pay for it every time.
  */
-function figureSubjectsOf(pack: string, words: string): FigureSubject[] {
-  if (pack !== "science" && pack !== "general" && pack !== "programming") return [];
-  const named: FigureSubject[] = FIGURE_SUBJECTS.filter(([, pattern]) => pattern.test(words)).map(([subject]) => subject);
-  if (pack === "science" && !named.length) return ["science"];
-  return named;
+function figureSubjectsOf(pack: string, words: string, own: string): FigureSubject[] {
+  if (pack === "science") {
+    const named = FIGURE_SUBJECTS.filter((g) => g.clear.test(words) || g.inScience.test(words)).map((g) => g.subject);
+    return named.length ? named : ["science"];
+  }
+  if (pack !== "general" && pack !== "programming") return [];
+  return FIGURE_SUBJECTS.filter((g) => g.clear.test(own)).map((g) => g.subject);
 }
 
 /** Whether a tutor draws geometry figures: its concept is about geometry, or, with no concept, its goal is. */
