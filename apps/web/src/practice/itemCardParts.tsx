@@ -1,6 +1,7 @@
 import type { PracticeItem } from "../api.ts";
 import { ActionCost } from "../CostEstimate.tsx";
 import { MathText } from "../MathText.tsx";
+import { AskOnPhone } from "../PhoneLink.tsx";
 import { ProblemTools } from "../ProblemTools.tsx";
 import { MODEL_GRADED } from "./itemTypes.ts";
 import type { ItemCardState, LastResult } from "./useItemCard.ts";
@@ -12,13 +13,29 @@ export function resultClass({ item, last }: ItemCardState): string {
   return "is-wrong";
 }
 
+/** Kinds of problem answered as text on the phone (as the gateway's phone questions have them): with choices and orderings, what it can take. */
+const PHONE_TEXT = new Set(["numeric", "expression", "short", "essay", "analysis", "task", "revise"]);
+
+/**
+ * Whether On my phone is offered for this problem (PH12): it can be answered there, and isn't answered for good here
+ * (a multiple-choice problem is answered once; an exam's question once on the phone).
+ */
+function onThePhone({ item, worked, attempted }: ItemCardState): boolean {
+  const kind = item.type === "choice" || item.type === "chronology" || PHONE_TEXT.has(item.type) || worked;
+  if (!kind) return false;
+  if (item.type === "choice" && item.solution) return false;
+  return !(item.exam && attempted);
+}
+
 /** The problem's number, its difficulty, and its tools. */
-export function cardHead({ item, n, onAsk, worked, withWorking, response, working }: ItemCardState) {
+export function cardHead(card: ItemCardState) {
+  const { item, n, onAsk, worked, withWorking, response, working } = card;
   return (
     <div className="head-row">
       <span className="badge muted">Problem {n}</span>
       <span className="row-end">
         <span className="hint">{"●".repeat(item.difficulty)}{"○".repeat(3 - item.difficulty)}</span>
+        {onThePhone(card) && <AskOnPhone k={`item:${item.id}`} />}
         {/* Not in an exam, which is closed-book: nothing is copied out or put to a tutor there. */}
         {/* The tutor is shown the working too, when there is some. */}
         {!item.exam && <ProblemTools parts={item} onAsk={onAsk && ((text) => {

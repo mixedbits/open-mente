@@ -59,4 +59,11 @@ export interface Opened {
   readCost?: Estimate | null;
   /** What grading a photo as it is costs (PH9). */
   photoCost?: Estimate | null;
+  /** The question the computer asked to be answered here (PH12); `n` changes each time one is asked. */
+  asked?: Asked | null;
+}
+
+export interface Asked {
+  key: string;
+  n: number;
 }

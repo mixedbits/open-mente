@@ -18,7 +18,8 @@ export interface PhoneLink {
  * concept's practice page (`/api/concepts/<id>/practice`) or a worksheet's (`/api/worksheets/<id>`).
  */
 const phonePath = (target: string) => `${target}/phone`;
-export const openPhoneLink = (target: string) => send<PhoneLink>("POST", phonePath(target), {});
+/** `ask`: a question for the phone to open at (PH12); it never goes into the link's address. */
+export const openPhoneLink = (target: string, ask?: string) => send<PhoneLink>("POST", phonePath(target), ask ? { ask } : {});
 /** A photo of handwritten work the phone sent for a question: kept on the computer only until it is read and confirmed. */
 export interface PhonePhoto {
   key: string;
@@ -26,7 +27,7 @@ export interface PhonePhoto {
   bytes: number;
 }
 export const phoneStatus = (target: string) =>
-  call<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[]; /** Answers the phone had graded (PH4). */ graded?: number; /** What a photo can be used for here (PH9): read by the tutor's model, graded by the grader's. */ sees?: PhoneSees } | { open: false }>(phonePath(target));
+  call<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[]; /** Answers the phone had graded (PH4). */ graded?: number; /** The question asked of the phone, until it is answered (PH12). */ asked?: string | null; /** What a photo can be used for here (PH9): read by the tutor's model, graded by the grader's. */ sees?: PhoneSees } | { open: false }>(phonePath(target));
 /** Whether the tutor's models can read a photo into text, and the grader's grade one as it is (PH9): only models that can see pictures. */
 export interface PhoneSees {
   read: boolean;
@@ -42,4 +43,7 @@ export const readPhonePhoto = (target: string, key: string) => send<{ text: stri
 /** Forget the photo the learner was shown (`at`); the reply is what the phone has sent, as it is now. */
 export const discardPhonePhoto = (target: string, key: string, at: string) =>
   sendAs<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[] } | { open: false }>("DELETE", `${phonePath(target)}/photo/${encodeURIComponent(key)}`, { at });
+/** Ask for one question to be answered on the phone (PH12): the phone scrolls to it. The reply is the link's status. */
+export const askPhoneQuestion = (target: string, key: string) =>
+  sendAs<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[]; asked?: string | null } | { open: false }>("POST", `${phonePath(target)}/ask/${encodeURIComponent(key)}`, {});
 export const closePhoneLink = (target: string) => sendAs<{ open: false }>("DELETE", phonePath(target), {});

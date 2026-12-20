@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { questionCard } from "./question.tsx";
+import { ASKED, questionCard } from "./question.tsx";
 import type { Question } from "./types.ts";
 import type { PhoneState } from "./usePhone.ts";
 
@@ -36,5 +36,27 @@ describe("a question's geometry figure on the phone (GM2)", () => {
     const html = card(examQuestion({ prompt, answered: true }));
     expect(html).toContain("polygon A B C");
     expect(html).not.toContain("<img");
+  });
+});
+
+describe("the question asked from the computer (PH12)", () => {
+  const asked = (key: string | null) => ({ asked: key }) as unknown as PhoneState;
+
+  it("is marked, and every card can be scrolled to by its key", () => {
+    const q = examQuestion({ exam: false, key: "check:1", typed: false });
+    const html = renderToStaticMarkup(questionCard(q, asked("check:1")));
+    expect(html).toContain('id="q-check:1"');
+    expect(html).toContain("phone-question asked");
+    expect(html).toContain(ASKED);
+    const other = renderToStaticMarkup(questionCard(q, asked("check:0")));
+    expect(other).toContain('id="q-check:1"');
+    expect(other).not.toContain(ASKED);
+  });
+
+  it("keeps a checkpoint's rules: asked once answered, it is still answered once, with nothing of how it went", () => {
+    const html = renderToStaticMarkup(questionCard(examQuestion({ answered: true, gradable: false }), asked("item:1")));
+    expect(html).toContain(ASKED);
+    expect(html).toContain("Answered. You can change it on your computer until you finish");
+    expect(html).not.toContain("phone-result");
   });
 });

@@ -154,10 +154,19 @@ describe("the computer's side of answering from a phone", () => {
 
     // The routes: open, report, close; an unknown page is not found.
     for (const target of [`/api/concepts/${conceptId}/practice`, `/api/worksheets/${sheet.id}`, `/api/worksheets/${sheet.code}`]) {
-      const link = await (await fetch(`${base}${target}/phone`, { method: "POST", headers: json, body: "{}" })).json();
+      const opening = target.includes("practice") ? JSON.stringify({ ask: `item:${practised}` }) : "{}";
+      const link = await (await fetch(`${base}${target}/phone`, { method: "POST", headers: json, body: opening })).json();
+      // Opened at a question or not, the address holds nothing about it.
       expect(link.url).toMatch(/\/p\/[\w-]+#[\w-]+$/);
+      expect(link.url).not.toContain("item");
       expect(await (await fetch(`${base}${target}/phone`)).json()).toMatchObject({ open: true, connected: false });
+      // One question asked of the phone (PH12); one the page doesn't have isn't.
+      const key = target.includes("practice") ? `item:${practised}` : `item:${onSheet}`;
+      const asked = await fetch(`${base}${target}/phone/ask/${encodeURIComponent(key)}`, { method: "POST", headers: json, body: "{}" });
+      expect(await asked.json()).toMatchObject({ open: true, asked: key });
+      expect((await fetch(`${base}${target}/phone/ask/${encodeURIComponent("item:nope")}`, { method: "POST", headers: json, body: "{}" })).status).toBe(404);
       expect((await fetch(`${base}${target}/phone`, { method: "DELETE", headers: json, body: "{}" })).status).toBeLessThan(300);
+      expect((await fetch(`${base}${target}/phone/ask/${encodeURIComponent(key)}`, { method: "POST", headers: json, body: "{}" })).status).toBe(404);
       expect(await (await fetch(`${base}${target}/phone`)).json()).toEqual({ open: false });
     }
     expect((await fetch(`${base}/api/concepts/nope/practice/phone`)).status).toBe(404);
