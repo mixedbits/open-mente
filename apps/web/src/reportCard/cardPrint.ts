@@ -1,6 +1,6 @@
 import type { PrintBlock, StoredReportCard } from "../api.ts";
 import { EARLIER_CARD, effortText, hasObjectives, mixUps, objectivesText, passedByText, questionLine, slipsText } from "./cardText.ts";
-import { CARD_RATING_MEANS, cardCounts, cardRating, directionText, dotsOf, nextText, RATING_NAME, ratingOf, slipping, slipText } from "./rating.ts";
+import { CARD_RATING_MEANS, cardCounts, cardRating, directionText, dotsOf, LEGEND, nextText, RATING_NAME, ratingOf, trendOf, warningOf } from "./rating.ts";
 
 /**
  * A report card's text as it goes on paper (GI6b): the same lines as the card on screen, in the same order. The title
@@ -14,14 +14,18 @@ export function printBlocks({ card, current }: StoredReportCard): PrintBlock[] {
     { kind: "paragraph", text: passedByText(card), muted: true },
   ];
   if (!current) blocks.push({ kind: "paragraph", text: EARLIER_CARD, muted: true });
-  for (const c of card.concepts.filter(slipping)) blocks.push({ kind: "paragraph", text: `**Slipping: ${c.title}.** ${slipText(c, card.passedAt)}` });
+  for (const c of card.concepts) {
+    const warning = warningOf(c, card.passedAt);
+    if (warning) blocks.push({ kind: "paragraph", text: `**${warning.trend === "slipping" ? "Slipping" : "Recovering"}: ${c.title}.** ${warning.text}` });
+  }
   const objectives = hasObjectives(card);
   const head = ["Concept", "Rating", "Direction", "Next", ...(objectives ? ["Objectives"] : [])];
   const rows = card.concepts.map((c) => {
-    const rated = `${dotsOf(c)} ${RATING_NAME[ratingOf(c)]}${slipping(c) ? ", slipping" : ""}`;
+    const trend = trendOf(c, card.passedAt);
+    const rated = `${dotsOf(c)} ${RATING_NAME[ratingOf(c)]}${trend ? `, ${trend}` : ""}`;
     return [c.title, rated, directionText(c, card.passedAt), nextText(c, card.passedAt), ...(objectives ? [objectivesText(c) ?? "—"] : [])];
   });
-  blocks.push({ kind: "table", head, rows });
+  blocks.push({ kind: "table", head, rows }, { kind: "paragraph", text: LEGEND, muted: true });
 
   const missed = card.checkpoint?.missed ?? [];
   if (missed.length) {

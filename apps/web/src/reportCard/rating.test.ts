@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConceptReport, ReportCard } from "../api.ts";
-import { cardCounts, cardRating, directionOf, directionText, nextText, slipping, slipText } from "./rating.ts";
+import { cardCounts, cardRating, directionOf, directionText, nextText, trendOf, warningOf } from "./rating.ts";
 
 const PASSED = "2026-12-19T12:00:00Z";
 const DAY = 24 * 60 * 60 * 1000;
@@ -49,12 +49,29 @@ describe("a report card's ratings (GI6f)", () => {
     expect(cardRating(card([mastered, concept({ level: null, score: 0.5 })]))).toBe("Shaky");
   });
 
-  it("calls a concept with a level slipping once its score is under 80%, not at 80%, and not a placement untouched", () => {
-    expect(slipping(concept({ level: "mastered", score: 0.79 }))).toBe(true);
-    expect(slipping(concept({ level: "proficient", score: 0.7 }))).toBe(true);
-    expect(slipping(concept({ level: "mastered", score: 0.8 }))).toBe(false);
-    expect(slipping(concept({ level: null, score: 0.5 }))).toBe(false);
-    expect(slipping(concept({ level: "proficient", placed: true, score: 0.6 }))).toBe(false);
+  it("reads a concept's status from its score and its direction together, so they never disagree", () => {
+    const trend = (more: Partial<ConceptReport>) => trendOf(concept(more), PASSED);
+    // Under 80% and not climbing: slipping, falling or steady, or with nothing to compare.
+    expect(trend({ level: "mastered", score: 0.69, history: moments([2, 0.92], [1, 0.69]) })).toBe("slipping");
+    expect(trend({ level: "proficient", score: 0.7, history: moments([2, 0.72], [1, 0.7]) })).toBe("slipping");
+    expect(trend({ level: "mastered", score: 0.79 })).toBe("slipping");
+    // Under 80% and climbing: recovering.
+    expect(trend({ level: "mastered", score: 0.69, history: moments([2, 0.53], [1, 0.69]) })).toBe("recovering");
+    // At 80% or more but down five points or more: dipping; four, holding.
+    expect(trend({ level: "proficient", score: 0.81, history: moments([2, 0.88], [1, 0.81]) })).toBe("dipping");
+    expect(trend({ level: "proficient", score: 0.84, history: moments([2, 0.88], [1, 0.84]) })).toBeNull();
+    expect(trend({ level: "mastered", score: 0.8 })).toBeNull();
+    // Shown as 80%: not under it.
+    expect(trend({ level: "proficient", score: 0.796, history: moments([2, 0.79], [1, 0.796]) })).toBeNull();
+    // No level, or placed with no work since: no status.
+    expect(trend({ level: null, score: 0.5 })).toBeNull();
+    expect(trend({ level: "proficient", placed: true, score: 0.6 })).toBeNull();
+  });
+
+  it("is Solid, not Strong, with a concept dipping, and Shaky with one recovering", () => {
+    const mastered = concept({ level: "mastered", score: 0.95 });
+    expect(cardRating(card([mastered, concept({ level: "mastered", score: 0.82, history: moments([2, 0.93], [1, 0.82]) })]))).toBe("Solid");
+    expect(cardRating(card([mastered, concept({ level: "mastered", score: 0.69, history: moments([2, 0.53], [1, 0.69]) })]))).toBe("Shaky");
   });
 
   it("gives the direction against five moments back or a week back, whichever is nearer the pass", () => {
@@ -81,6 +98,8 @@ describe("a report card's ratings (GI6f)", () => {
     expect(directionText(concept({ score: 0.96, history: moments([2, 0.95], [1, 0.96]) }), PASSED)).toBe("→ 96%");
     expect(directionText(concept({ score: 0.9 }), PASSED)).toBe("90%");
     expect(directionText(concept({ score: null }), PASSED)).toBe("—");
+    // A placement's score is the starting-point check's: not shown as the concept's.
+    expect(directionText(concept({ placed: true, score: 0.72, history: moments([2, 0.85], [1, 0.72]) }), PASSED)).toBe("Placed out");
   });
 
   it("says what moves each concept up next", () => {
@@ -91,16 +110,23 @@ describe("a report card's ratings (GI6f)", () => {
     expect(nextText(concept({ level: "proficient", score: 0.96, next }), PASSED)).toMatch(/^Practised: now two good answers on or after /);
   });
 
-  it("reads the Derivatives card: Shaky, with Limits slipping from 92% to 69%", () => {
+  it("reads the Derivatives card as it was: Limits recovering from 53% to 69%, two concepts dipping, Shaky", () => {
     const derivatives = card([
-      concept({ title: "Limits and continuity", level: "mastered", score: 0.69, history: moments([6, 0.92], [3, 0.8], [1, 0.69]) }),
-      concept({ title: "The derivative", level: "proficient", score: 0.81 }),
-      concept({ title: "Chain rule", level: "mastered", score: 0.94 }),
-      concept({ title: "Linear approximation", level: "proficient", score: 0.82 }),
-      concept({ title: "Extrema", level: "proficient", score: 0.96 }),
+      concept({ title: "Limits and continuity", level: "mastered", score: 0.69, history: moments([6, 0.53], [3, 0.6], [1, 0.69]) }),
+      concept({ title: "The derivative", level: "proficient", score: 0.81, history: moments([3, 0.88], [1, 0.81]) }),
+      concept({ title: "Chain rule", level: "mastered", score: 0.94, history: moments([3, 0.93], [1, 0.94]) }),
+      concept({ title: "Linear approximation", level: "proficient", score: 0.82, history: moments([3, 0.93], [1, 0.82]) }),
+      concept({ title: "Extrema", level: "proficient", score: 0.96, history: moments([3, 0.95], [1, 0.96]) }),
     ]);
     expect(cardRating(derivatives)).toBe("Shaky");
-    expect(cardCounts(derivatives)).toBe("Checkpoint 83% · 2 mastered · 3 proficient · 1 slipping");
-    expect(slipText(derivatives.concepts[0]!, PASSED)).toBe("by the pass, your answers had fallen from 92% to 69%. A short review keeps it mastered.");
+    expect(cardCounts(derivatives)).toBe("Checkpoint 83% · 2 mastered · 3 proficient · 1 recovering · 2 dipping");
+    expect(warningOf(derivatives.concepts[0]!, PASSED)).toEqual({ trend: "recovering", text: "by the pass, your answers had climbed from 53% to 69%, still under 80%. A few more good answers bring it back." });
+    expect(nextText(derivatives.concepts[0]!, PASSED)).toBe("Keep going: a few more good answers bring it back over 80%");
+    // Falling to 69%: slipping, and the warning says so.
+    const slipped = concept({ level: "mastered", score: 0.69, history: moments([6, 0.92], [1, 0.69]) });
+    expect(warningOf(slipped, PASSED)).toEqual({ trend: "slipping", text: "by the pass, your answers had fallen from 92% to 69%. A short review keeps it mastered." });
+    expect(warningOf(derivatives.concepts[1]!, PASSED)).toBeNull();
+    // Nothing to compare: no claim about climbing.
+    expect(warningOf(concept({ level: "proficient", score: 0.72 }), PASSED)?.text).toBe("by the pass, your recent answers were at 72%. A short review keeps it proficient.");
   });
 });
