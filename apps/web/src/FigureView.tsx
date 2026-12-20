@@ -21,9 +21,13 @@ import { useOnScreen, watches } from "./useOnScreen.ts";
  * the figures on screen, and the others when they come into view.
  */
 
-/** The widest a figure is laid out to in a text, and the narrowest (under 560 an illustration's labels go in a key). */
+/**
+ * The widest a figure is laid out to in a text, and the narrowest (D165): 680, as the tutor checks it at, so in the
+ * 420 px side panel an illustration's labels stay beside its parts (under 560 they go in a numbered key); the drawing
+ * is scaled down to the room it has, and Expand shows it at full size.
+ */
 const WIDEST = 860;
-const NARROWEST = 320;
+const NARROWEST = 680;
 /** A change of width smaller than this doesn't draw a figure again. */
 const WIDTH_STEP = 40;
 

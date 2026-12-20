@@ -8,7 +8,7 @@ import type { ChangeOffer, ConversationChange, Estimate, HeldChange, PricedChang
 import { CostHint, costText, modelsText } from "./CostEstimate.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { InlineText } from "./MathText.tsx";
-import { ReplyFigure } from "./FigureBlock.tsx";
+import { FigureStatus, ReplyFigure, type FigureStage } from "./FigureBlock.tsx";
 import { ReplySketch } from "./SketchFigure.tsx";
 import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
@@ -180,6 +180,8 @@ export function SpaceTutor({
   const [changeOffer, setChangeOffer] = useState<ReadOffer | null>(null);
   /** The tutor is making the change its reply carries (RT6), or one a reply offered. */
   const [changingCopy, setChangingCopy] = useState(false);
+  /** The reply's figure, while it is drawn or checked (D165): a card stands where it will be. */
+  const [figureStage, setFigureStage] = useState<FigureStage | null>(null);
   /** The turn waits for the tutor's last request to finish (JB1). */
   const [queued, setQueued] = useState(false);
   /** The last turn failed: what it was, why, and what it spent (JB1). */
@@ -250,7 +252,7 @@ export function SpaceTutor({
     }
     try {
       // The document open, so the tutor reads it first, and where in it the learner is, when the page knows.
-      const added = await api.askSpaceTutor(slug, { ...turn, ...readingNow() }, onSentence, signal, onChanging, () => setQueued(true));
+      const added = await api.askSpaceTutor(slug, { ...turn, ...readingNow() }, onSentence, signal, onChanging, () => setQueued(true), setFigureStage);
       onAnswered();
       setMessages((m) => [...(m ?? []), ...added]);
       setArrived(added[added.length - 1]?.id ?? null);
@@ -271,6 +273,7 @@ export function SpaceTutor({
       setWaiting(null);
       setArriving([]);
       setChangingCopy(false);
+      setFigureStage(null);
       setQueued(false);
     }
   }
@@ -301,7 +304,7 @@ export function SpaceTutor({
     if (turn.changing || turn.kind === "change") setChangingCopy(true);
     const signal = replyStop.begin();
     try {
-      const end = await api.followSpaceTurn(slug, turn.id, { onSentence, onChanging, onQueued: () => setQueued(true) }, signal);
+      const end = await api.followSpaceTurn(slug, turn.id, { onSentence, onChanging, onQueued: () => setQueued(true), onFigure: setFigureStage }, signal);
       if (end.ended === "error") showFailure(end.message);
     } catch (e) {
       if (signal.aborted && turn.kind === "reply") setStopped(asking);
@@ -311,6 +314,7 @@ export function SpaceTutor({
       setWaiting(null);
       setArriving([]);
       setChangingCopy(false);
+      setFigureStage(null);
       setQueued(false);
     }
     // As kept: the reply, with what its change did (Undo, Versions); it may have ended before the page listened.
@@ -613,6 +617,7 @@ export function SpaceTutor({
             {/* Each sentence shows as soon as it is written and checked (RN2c); more are on the way. */}
             <div className="tutor-reply live">
               {arriving.length > 0 && <Prose sentences={arriving} live onRead={onRead} />}
+              {figureStage && <FigureStatus stage={figureStage} />}
               <div className="tutor-reading" role="status">
                 <span className="dots" aria-hidden="true"><i /><i /><i /></span>
                 {readingStatus(arriving.length > 0, changingCopy, queued)}

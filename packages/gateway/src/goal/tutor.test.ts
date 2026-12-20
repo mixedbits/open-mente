@@ -136,6 +136,16 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(calls.map((c) => c.purpose)).toEqual(["tutor", "figure_look"]);
   });
 
+  it("streamed, says when its figure is drawn and then checked, then the turn (D165)", async () => {
+    const good = JSON.stringify({ type: "flow", title: "Milestones", nodes: [{ id: "a", label: "Vectors" }, { id: "b", label: "Matrices" }], edges: [{ from: "a", to: "b" }] });
+    replies.push("```json\n" + JSON.stringify({ reply: "They build on each other.", changes: [] }) + "\n```\n\n```figure\n" + good + "\n```", "FINE");
+    const sse = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Can you draw how they fit together?", stream: true })).text();
+    const names = [...sse.matchAll(/event: (\w+)\ndata: (.*)\n\n/g)].map((m) => `${m[1]} ${m[2]}`);
+    expect(names.slice(0, 2)).toEqual(['figure {"stage":"drawing"}', 'figure {"stage":"checking"}']);
+    expect(names[2]).toMatch(/^done /);
+    expect(sse).toContain("They build on each other.");
+  });
+
   it("asks for a figure only once: a fix that is still flagged leaves the original (FE4)", async () => {
     const broken = '{"type":"flow","nodes":';
     replies.push("```json\n" + JSON.stringify({ reply: "Here.", changes: [] }) + "\n```\n\n```figure\n" + broken + "\n```", "```figure\n{\"type\":\n```");

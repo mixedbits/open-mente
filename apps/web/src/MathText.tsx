@@ -1,7 +1,7 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { createContext, Fragment, lazy, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
-import { FigureBlock } from "./FigureBlock.tsx";
+import { FigureBlock, FigureStatus, figureStage } from "./FigureBlock.tsx";
 import { textParts, type TextPart } from "@openmente/sketch/fences";
 import { closesAt, mathEnd, mathParts, plainDollars } from "./inlineMath.ts";
 import { MovingFigure, type FigureDrawing, type Movable } from "./MovingFigure.tsx";
@@ -398,6 +398,9 @@ export function MathText({ text, className, movable = false }: { text: string; c
       } else if (/^```sketch[ \t]*\n/i.test(part)) {
         // A sketch (SK2): drawn here by the sketchbook and set moving.
         blocks.push(<SketchBlock key={`sk${pi}`} block={body.trim()} />);
+      } else if (figureStage(piece)) {
+        // A card where the tutor's figure will be, while it is drawn and checked (D165): only while a reply streams.
+        blocks.push(<FigureStatus key={`fs${pi}`} stage={figureStage(piece)!} />);
       } else if (isFigure(piece)) {
         // A figure (FE4): drawn by FigureFactory and set playing; past the first twelve, only when asked.
         figuresSeen++;

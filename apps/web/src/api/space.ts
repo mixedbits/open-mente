@@ -1,3 +1,4 @@
+import type { FigureStage } from "../FigureBlock.tsx";
 import { ApiError, call, readEvents, send, sendAs } from "./http.ts";
 import { followTurn, newTurnKey, stopOnAbort, STOPPED_ELSEWHERE, type StopWhich, type TurnEnd, type TutorTurnView } from "./turns.ts";
 import type { Goal } from "./goals.ts";
@@ -198,6 +199,8 @@ export async function askSpaceTutor(
   onChanging: () => void = () => {},
   /** The tutor is still on an earlier request: this one waits for it (JB1). */
   onQueued: () => void = () => {},
+  /** The reply's figure is being drawn, or checked (D165). */
+  onFigure: (stage: FigureStage) => void = () => {},
 ): Promise<SpaceMessage[]> {
   // The turn is the gateway's (JB1): leaving the page doesn't stop it; Stop tells the gateway.
   // Stop names this turn by its key, so a question asked just after it isn't stopped too.
@@ -211,7 +214,7 @@ export async function askSpaceTutor(
       if (name === "done") messages = (data as { messages: SpaceMessage[] }).messages;
       else if (name === "error") failed = (data as { message: string }).message;
       else if (name === "stopped") failed = STOPPED_ELSEWHERE;
-      else spaceTurnEvent(name, data, { onSentence, onChanging, onQueued });
+      else spaceTurnEvent(name, data, { onSentence, onChanging, onQueued, onFigure });
     });
     if (failed || !messages) throw new ApiError(failed ?? "The tutor's reply was cut off. Ask again.");
     return messages;
@@ -220,9 +223,18 @@ export async function askSpaceTutor(
   }
 }
 
-/** What a research tutor's turn says as it goes: a sentence written, its change being made, or that it waits (JB1). */
-function spaceTurnEvent(name: string, data: unknown, on: { onSentence: (s: TutorSentence) => void; onChanging: () => void; onQueued: () => void }): void {
+/** What is done with what a research tutor's turn says as it goes. */
+interface SpaceTurnHandlers {
+  onSentence: (s: TutorSentence) => void;
+  onChanging: () => void;
+  onQueued: () => void;
+  onFigure?: (stage: FigureStage) => void;
+}
+
+/** What a research tutor's turn says as it goes: a sentence written, its figure drawn or checked (D165), its change being made, or that it waits (JB1). */
+function spaceTurnEvent(name: string, data: unknown, on: SpaceTurnHandlers): void {
   if (name === "sentence") on.onSentence((data as { sentence: TutorSentence }).sentence);
+  else if (name === "figure") on.onFigure?.((data as { stage: FigureStage }).stage);
   else if (name === "changing") on.onChanging();
   else if (name === "queued") on.onQueued();
 }
@@ -230,7 +242,7 @@ function spaceTurnEvent(name: string, data: unknown, on: { onSentence: (s: Tutor
 /** The research tutor's turn under way, or its last one when it failed (JB1); null when there is neither. */
 export const getSpaceTurn = (slug: string) => call<{ turn: TutorTurnView | null }>(`${tutorPath(slug)}/turn`).then((r) => r.turn);
 /** Follow a turn the page came back to, to its end: what it has said so far, then the rest. `signal`: Stop. */
-export function followSpaceTurn(slug: string, turnId: number, on: { onSentence: (s: TutorSentence) => void; onChanging: () => void; onQueued: () => void }, signal?: AbortSignal): Promise<TurnEnd> {
+export function followSpaceTurn(slug: string, turnId: number, on: SpaceTurnHandlers, signal?: AbortSignal): Promise<TurnEnd> {
   return followTurn(`${tutorPath(slug)}/turns/${turnId}`, (name, data) => spaceTurnEvent(name, data, on), (which) => stopSpaceTutor(slug, which), turnId, signal);
 }
 /** Stop (TS1, JB1): the research tutor's turn named is stopped, and nothing of it is kept. */
