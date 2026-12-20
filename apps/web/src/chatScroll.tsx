@@ -23,7 +23,8 @@ export function useLatestMessage(log: RefObject<HTMLElement | null>, content: un
   const atEnd = useRef(true);
   /** Whether the conversation was brought to its latest since it was shown. */
   const opened = useRef(false);
-  const lastSent = useRef(sent);
+  /** The most turns seen sent: a turn taken back (stopped, failed) and saved again isn't a new one. */
+  const mostSent = useRef(sent);
 
   useEffect(() => {
     const el = log.current;
@@ -33,8 +34,21 @@ export function useLatestMessage(log: RefObject<HTMLElement | null>, content: un
       atEnd.current = !far;
       setAway(far);
     };
+    // What grows after it is shown (a figure or a graph loaded late, an artwork's picture, a formula) keeps the
+    // learner at the latest when they were there, and shows the arrow when they weren't.
+    const grew = () => {
+      if (atEnd.current) el.scrollTop = el.scrollHeight;
+      else setAway(fromEnd(el) > NEAR_END);
+    };
+    const changes = new MutationObserver(grew);
+    changes.observe(el, { childList: true, subtree: true, characterData: true });
     el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
+    el.addEventListener("load", grew, true);
+    return () => {
+      changes.disconnect();
+      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("load", grew, true);
+    };
   }, [log, open]);
 
   useEffect(() => {
@@ -45,8 +59,10 @@ export function useLatestMessage(log: RefObject<HTMLElement | null>, content: un
   useLayoutEffect(() => {
     const el = log.current;
     if (!el || !open) return;
-    const sentOne = sent !== lastSent.current;
-    lastSent.current = sent;
+    // A conversation started over counts again from none.
+    if (sent === 0) mostSent.current = 0;
+    const sentOne = sent > mostSent.current;
+    mostSent.current = Math.max(mostSent.current, sent);
     if (opened.current && !atEnd.current && !sentOne) return;
     el.scrollTop = el.scrollHeight;
     opened.current = true;
