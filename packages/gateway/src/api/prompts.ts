@@ -526,7 +526,7 @@ function promptCalls(deps: ReadyDeps, store: Store, target: PromptTarget): { pur
 /** Whether a lesson on the concept draws figures (FE4): its estimate counts them. */
 function lessonDraws(store: Store, goal: Goal, conceptId: string): boolean {
   const concept = store.concepts(goal.id).find((c) => c.id === conceptId);
-  return !!concept && subjectFit(goal, concept).figures;
+  return !!concept && subjectFit(goal, concept).figureSubjects.length > 0;
 }
 
 async function estimateFor(deps: ReadyDeps, store: Store, target: PromptTarget, tokens: number): Promise<Estimate | null> {

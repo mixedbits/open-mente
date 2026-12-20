@@ -2,7 +2,7 @@ import { DRAW_GRAPH_RULE, DRAW_VECTORS_RULE } from "./suggested.ts";
 import type { ConceptView, Goal } from "../state/store.ts";
 import { adultLevel, audienceLines, bandOf, youngChecksLine, type Band } from "../learner/band.ts";
 import { DRAWINGS_HELP } from "../draw/drawings.ts";
-import { LESSON_FIGURE_RULE } from "../draw/figure-rule.ts";
+import { lessonFigureRule } from "../draw/figure-rule.ts";
 import { GEOMETRY_HELP } from "../draw/geometry.ts";
 import { LESSON_BRIEF } from "./lesson-brief.ts";
 import { aboutLearnerLine } from "../learner/about.ts";
@@ -65,13 +65,13 @@ function pictureRules(fit: SubjectFit, hasFigures: boolean): (string | null)[] {
     fit.graphs ? `- ${DRAW_GRAPH_RULE} ${inBody}, where the section is about what the graph shows.` : null,
     fit.geometry ? `- Geometry figures. ${GEOMETRY_HELP} ${inBody}, where a figure shows what the section explains. A lesson about shapes, angles, area, perimeter, volume, surface area, circles, solids, constructions, transformations or a theorem of geometry has at least one figure: a formula is shown on the figure it measures (its sides, heights and radii labelled), not on its own.` : null,
     fit.counting ? `- Drawings for arithmetic and early algebra. ${DRAWINGS_HELP} For a student in grade 5 or below, a lesson about counting, adding, taking away, place value, skip counting or fractions has at least one.` : null,
-    fit.figures ? LESSON_FIGURE_RULE : null,
+    lessonFigureRule(fit.figureSubjects),
   ];
 }
 
 /** That the writer can't bring in pictures from elsewhere: where it draws figures (FE4), those are the pictures it makes. */
 function noImagesLine(fit: SubjectFit): string {
-  if (fit.figures) return "- You can't show, download or link to images from elsewhere yourself: the figures you draw (below) are the pictures you make.";
+  if (fit.figureSubjects.length) return "- You can't show, download or link to images from elsewhere yourself: the figures you draw (below) are the pictures you make.";
   return "- You can't show, download or link to images yourself.";
 }
 

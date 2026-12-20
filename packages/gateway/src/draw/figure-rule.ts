@@ -1,4 +1,5 @@
 import { FIGURES_BRIEF, FIGURES_HELP } from "figurefactory";
+import type { FigureSubject } from "../session/subject-fit.ts";
 import { asksToDraw } from "./sketch.ts";
 
 /**
@@ -31,12 +32,28 @@ export const LESSON_FIGURES_MOST = 2;
  * rules). A lesson there is asked for a figure, so, unlike a tutor's turn, its instructions carry the whole figures
  * help after the brief: written without it, most specs would guess at their fields and be flagged.
  */
-export const LESSON_FIGURE_RULE = `- Figures the app draws. A concept in this subject has at least one figure, in the section where it shows what that section explains (a molecule, a reaction, a pathway, a cell, an organ, a mechanism, a circuit, a system and its parts): a fenced block whose language is "figure", on lines of its own in that section's "body", holding one JSON object (inside the JSON string its quotes are escaped, as any quote is). One figure a section at most, ${LESSON_FIGURES_MOST} in the lesson at most. Where a vectors, graph or geometry block, or an artwork, fits what the section shows, use that instead. A figure never works out, shows or hints at the answer to a check question. Write the section around its figure ("in the figure, ..."), with its labels in the learner's language.
+const LESSON_FIGURE_RULE = `- Figures the app draws. A concept in this subject has at least one figure, in the section where it shows what that section explains (a molecule, a reaction, a pathway, a cell, an organ, a mechanism, a circuit, a system and its parts): a fenced block whose language is "figure", on lines of its own in that section's "body", holding one JSON object (inside the JSON string its quotes are escaped, as any quote is). One figure a section at most, ${LESSON_FIGURES_MOST} in the lesson at most. Where a vectors, graph or geometry block, or an artwork, fits what the section shows, use that instead. A figure never works out, shows or hints at the answer to a check question. Write the section around its figure ("in the figure, ..."), with its labels in the learner's language.
 ${FIGURES_BRIEF}
 
 ${FIGURES_HELP}`;
 
-/** What the lesson rule adds to a lesson's input, at the app's four characters a token. */
+/**
+ * How each subject group draws (chemistry's structures, biology's cut-aways, a system's boxes and arrows): the one place
+ * a group's own guidance goes, after the general rule. None yet: it is to come from FigureFactory's subject recipes.
+ */
+export function subjectFigureGuidance(_subjects: readonly FigureSubject[]): string {
+  return "";
+}
+
+/** The rule for a lesson whose subject groups draw figures; null when none does (no figure text is sent). */
+export function lessonFigureRule(subjects: readonly FigureSubject[]): string | null {
+  if (!subjects.length) return null;
+  const guidance = subjectFigureGuidance(subjects);
+  if (!guidance) return LESSON_FIGURE_RULE;
+  return `${LESSON_FIGURE_RULE}\n\n${guidance}`;
+}
+
+/** What the lesson rule adds to a lesson's input, at the app's four characters a token (no subject guidance yet). */
 export const LESSON_FIGURE_RULE_TOKENS = Math.ceil(LESSON_FIGURE_RULE.length / 4);
 
 /** What a turn that asks for a picture carries after the learner's words. */

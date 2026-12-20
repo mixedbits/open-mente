@@ -30,8 +30,9 @@ const LESSON_BEFORE: Record<string, string> = {
   "triangle area, grade 7": "e078dcfd21c44063d3fb2116b047dda32819c1b1f9dbd3dd9b3f5608aeb0b2d2",
   "triangle area with figures": "beeb4047010ddb53e7a986e64237ec1537e7282260a142e4dd0729c1ac1e7300",
   "shapes, kindergarten": "b2f298adb6075ea662b13c620457c7846c5046a9a6ac70f8b5526b1074961ae0",
-  "newton, grade 10": "0bc3936f0f93f78ce53618467a4fbee22b342b23ffcbc3bb9c1b85b2b3cafd43",
-  "cells, adult": "ba09231408b3622b6cf828301a8b4a662a3e31819d4e9deeaca84d67f524e1bd",
+  // The two science lessons draw figures since FE4: their instructions carry the figure rule.
+  "newton, grade 10": "ec3d0f4ab16e695bf4fe8acc16db1e7a3691e7687f13b21c9bb452765b9b552d",
+  "cells, adult": "f164a94869199ab52303a4d2ee97b53733f80edf00bd7d28bd879c47b5ad039e",
   "loops": "0f7b4b2549acdf6c37361c897cfac3dd45356de1f8a8db912b3663d221202a84",
   "estates-general": "87a51e92869e360e217f0adf02c1affd46e6c4d2a5aba1171c169a14ebc20286",
   "gothic cathedrals": "568b7c25ca6c13926a26599b7216d2992d11c681feee4229d9b30b3b8e6d033b",

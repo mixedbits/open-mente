@@ -179,7 +179,7 @@ async function sendActionEstimates(ctx: UsageContext): Promise<void> {
 /** Whether the goal's next lesson draws figures (FE4): its first concept not yet learned is in a subject where a figure teaches. */
 function nextLessonDraws(store: Store, goal: Goal): boolean {
   const next = store.concepts(goal.id).find((c) => !atLeastProficient(c.status) && !c.sameAs && !c.subgoal);
-  return !!next && subjectFit(goal, next).figures;
+  return !!next && subjectFit(goal, next).figureSubjects.length > 0;
 }
 
 /** GET /api/goals/:id/estimate — what the next actions on a goal will likely cost, and what finishing its roadmap will (DESIGN §13.3). */

@@ -21,9 +21,15 @@ export interface SubjectFit {
   counting: boolean;
   /** Works of art to show. */
   artworks: boolean;
-  /** Figures the figure engine draws (FE4): subjects where a picture of the thing teaches (molecules, cells, circuits, a system's parts). */
-  figures: boolean;
+  /**
+   * The subject groups whose lessons draw figures (FE4): where a picture of the thing teaches (molecules, cells,
+   * circuits, a system's parts). Empty: no figure rule is sent.
+   */
+  figureSubjects: FigureSubject[];
 }
+
+/** A subject group whose lessons draw figures; each may get drawing guidance of its own (`subjectFigureGuidance`). */
+export type FigureSubject = "chemistry" | "biochemistry" | "biology" | "physics" | "earth-science" | "system-design" | "science";
 
 const QUANTITATIVE = /\b(?:math\w*|algebra|calculus|geometry|statistic\w*|probabilit\w*|engineering|financ\w*|accounting|econom\w*|physics|chemistry|quantitative|numerical|calculat\w*|graphs?|curves?|equations?|formulas?)\b/i;
 const VECTORS =
@@ -38,9 +44,15 @@ const GEOMETRY =
 const COUNTING =
   /\b(?:count\w*|add(?:ing|ition)|subtract\w*|tak(?:e|ing) away|multipl\w*|divi(?:de|ding|sion)|fractions?|place value|number lines?|integers?|negative numbers?|whole numbers?|arithmetic|like terms|percent\w*|ratios?|decimals?|factor(?:s|ing)?|quadratics?)\b/i;
 const ART = /\b(?:arts?|artists?|artworks?|paint\w*|sculpt\w*|architect\w*|drawing|photograph\w*|museums?|aesthetic\w*|visual|illustrat\w*|renaissance|baroque|impressionis\w*|modernis\w*|gothic|cathedrals?|temples?|pyramids?|monuments?|statues?|mosaics?|frescos?|pottery|ceramics|posters?|portraits?|buildings?|drawings?)\b/i;
-/** Subjects where a figure teaches, as a concept planned as "general" or "programming" names them. */
-const FIGURE_SUBJECTS =
-  /\b(?:chemi\w*|biochemi\w*|molecul\w*|reactions?|pathways?|metabolis\w*|enzymes?|proteins?|cells?|cellular|biolog\w*|anatom\w*|physiolog\w*|organs?|genetics?|ecolog\w*|physics|mechanics|thermodynamics|optics|electricity|circuits?|electronics|earth sciences?|geolog\w*|plate tectonics|meteorolog\w*|climate|weather|oceanograph\w*|astronom\w*|engineering|system design|systems design|distributed systems?|software architecture|system architecture|computer architecture|computing architecture|networking|computer networks?|operating systems?|databases?)\b/i;
+/** The words that name each subject group whose lessons draw figures. */
+const FIGURE_SUBJECTS: readonly [Exclude<FigureSubject, "science">, RegExp][] = [
+  ["biochemistry", /\b(?:biochemi\w*|metabolis\w*|enzymes?|proteins?|pathways?|glycolysis|krebs|citric acid cycle|amino acids?|nucleic acids?|dna|rna)\b/i],
+  ["chemistry", /\b(?:chemi\w*|molecul\w*|reactions?|atoms?|atomic|bonds?|bonding|periodic table|compounds?|acids?|stoichiometr\w*|organic chemistry|ions?|ionic)\b/i],
+  ["biology", /\b(?:biolog\w*|cells?|cellular|anatom\w*|physiolog\w*|organs?|organisms?|genetics?|ecolog\w*|evolution|photosynthesis|mitosis|meiosis)\b/i],
+  ["physics", /\b(?:physics|mechanics|thermodynamics|optics|electricity|magnetism|circuits?|electronics)\b/i],
+  ["earth-science", /\b(?:earth sciences?|geolog\w*|plate tectonics|volcano\w*|earthquakes?|meteorolog\w*|climate|weather|oceanograph\w*|water cycle|rock cycle|astronom\w*)\b/i],
+  ["system-design", /\b(?:engineering|system design|systems design|distributed systems?|software architecture|system architecture|computer architecture|computing architecture|networking|computer networks?|operating systems?|databases?)\b/i],
+];
 
 export function subjectFit(goal: Pick<Goal, "statement" | "language" | "audienceGrade">, concept: Pick<ConceptView, "pack" | "title" | "masteryCriteria">): SubjectFit {
   const { pack } = concept;
@@ -59,15 +71,21 @@ export function subjectFit(goal: Pick<Goal, "statement" | "language" | "audience
     // At school up to grade 8 any math may use them; past that, only a concept about such things.
     counting: pack === "math" && ((band !== null && band !== "912") || says(COUNTING)),
     artworks: pack === "visual-art" || ((pack === "history" || pack === "general" || pack === "writing") && says(ART)),
-    figures: drawsFigures(pack, says(FIGURE_SUBJECTS)),
+    figureSubjects: figureSubjectsOf(pack, words),
   };
 }
 
-/** Whether a lesson draws figures: every science concept, and a general or programming one whose words name such a subject. */
-function drawsFigures(pack: ConceptView["pack"], named: boolean): boolean {
-  if (pack === "science") return true;
-  if (pack === "general" || pack === "programming") return named;
-  return false;
+/**
+ * The subject groups a concept's lesson draws figures for: those its words name, in a science, general or programming
+ * concept; a science concept whose words name none is "science". Unlike the other rules, looked for in English even
+ * when the learner's language is another: the figures help is long, and a lesson in another subject would pay for it
+ * every time.
+ */
+function figureSubjectsOf(pack: string, words: string): FigureSubject[] {
+  if (pack !== "science" && pack !== "general" && pack !== "programming") return [];
+  const named: FigureSubject[] = FIGURE_SUBJECTS.filter(([, pattern]) => pattern.test(words)).map(([subject]) => subject);
+  if (pack === "science" && !named.length) return ["science"];
+  return named;
 }
 
 /** Whether a tutor draws geometry figures: its concept is about geometry, or, with no concept, its goal is. */
