@@ -61,6 +61,8 @@ describe("a report card's ratings (GI6f)", () => {
     expect(trend({ level: "proficient", score: 0.81, history: moments([2, 0.88], [1, 0.81]) })).toBe("dipping");
     expect(trend({ level: "proficient", score: 0.84, history: moments([2, 0.88], [1, 0.84]) })).toBeNull();
     expect(trend({ level: "mastered", score: 0.8 })).toBeNull();
+    // Shown as 80%: not under it.
+    expect(trend({ level: "proficient", score: 0.796, history: moments([2, 0.79], [1, 0.796]) })).toBeNull();
     // No level, or placed with no work since: no status.
     expect(trend({ level: null, score: 0.5 })).toBeNull();
     expect(trend({ level: "proficient", placed: true, score: 0.6 })).toBeNull();
@@ -96,6 +98,8 @@ describe("a report card's ratings (GI6f)", () => {
     expect(directionText(concept({ score: 0.96, history: moments([2, 0.95], [1, 0.96]) }), PASSED)).toBe("→ 96%");
     expect(directionText(concept({ score: 0.9 }), PASSED)).toBe("90%");
     expect(directionText(concept({ score: null }), PASSED)).toBe("—");
+    // A placement's score is the starting-point check's: not shown as the concept's.
+    expect(directionText(concept({ placed: true, score: 0.72, history: moments([2, 0.85], [1, 0.72]) }), PASSED)).toBe("Placed out");
   });
 
   it("says what moves each concept up next", () => {
@@ -122,5 +126,7 @@ describe("a report card's ratings (GI6f)", () => {
     const slipped = concept({ level: "mastered", score: 0.69, history: moments([6, 0.92], [1, 0.69]) });
     expect(warningOf(slipped, PASSED)).toEqual({ trend: "slipping", text: "by the pass, your answers had fallen from 92% to 69%. A short review keeps it mastered." });
     expect(warningOf(derivatives.concepts[1]!, PASSED)).toBeNull();
+    // Nothing to compare: no claim about climbing.
+    expect(warningOf(concept({ level: "proficient", score: 0.72 }), PASSED)?.text).toBe("by the pass, your recent answers were at 72%. A short review keeps it proficient.");
   });
 });

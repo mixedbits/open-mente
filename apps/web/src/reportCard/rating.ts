@@ -53,8 +53,12 @@ export function directionOf(c: ConceptReport, passedAt: string): Direction | nul
   return { way: "steady", now, from };
 }
 
-/** "↑ 81% (from 64%)", "→ 96%", "↓ 69% (from 92%)"; the score alone with nothing to compare; "—" with no score. */
+/**
+ * "↑ 81% (from 64%)", "→ 96%", "↓ 69% (from 92%)"; the score alone with nothing to compare; "—" with no score. A
+ * placement with no work since says so: its score is the starting-point check's, not work on the concept.
+ */
 export function directionText(c: ConceptReport, passedAt: string): string {
+  if (c.placed) return "Placed out";
   const d = directionOf(c, passedAt);
   if (!d) return c.score === null ? "—" : `${percent(c.score)}%`;
   if (d.way === "up") return `↑ ${d.now}% (from ${d.from}%)`;
@@ -73,7 +77,8 @@ export type Trend = "slipping" | "recovering" | "dipping";
 export function trendOf(c: ConceptReport, passedAt: string): Trend | null {
   if (c.level === null || c.placed || c.score === null) return null;
   const way = directionOf(c, passedAt)?.way;
-  if (c.score < MARK) return way === "up" ? "recovering" : "slipping";
+  // The score as the card shows it: one shown as 80% isn't called under 80%.
+  if (percent(c.score) < percent(MARK)) return way === "up" ? "recovering" : "slipping";
   return way === "down" ? "dipping" : null;
 }
 
@@ -103,8 +108,15 @@ export function warningOf(c: ConceptReport, passedAt: string): { trend: "slippin
   const d = directionOf(c, passedAt);
   const level = RATING_NAME[ratingOf(c)].toLowerCase();
   if (trend === "recovering") return { trend, text: `by the pass, your answers had climbed from ${d!.from}% to ${d!.now}%, still under 80%. A few more good answers bring it back.` };
-  const fell = d?.way === "down" ? `your answers had fallen from ${d.from}% to ${d.now}%` : `your recent answers were at ${percent(c.score!)}%, and not climbing`;
+  const fell = fellText(c, d);
   return { trend, text: `by the pass, ${fell}. A short review keeps it ${level}.` };
+}
+
+/** How a slipping concept's answers had moved: fallen, steady ("not climbing"), or just where they were with nothing to compare. */
+function fellText(c: ConceptReport, d: Direction | null): string {
+  if (d?.way === "down") return `your answers had fallen from ${d.from}% to ${d.now}%`;
+  if (d) return `your recent answers were at ${d.now}%, and not climbing`;
+  return `your recent answers were at ${percent(c.score!)}%`;
 }
 
 /** The milestone's rating in one word. */
@@ -124,15 +136,15 @@ export function cardRating(card: ReportCard): CardRating {
 }
 
 export const CARD_RATING_MEANS: Record<CardRating, string> = {
-  Strong: "Every concept is proficient or better and holding steady, and half or more are mastered.",
+  Strong: "Every concept is proficient or better, none is slipping, recovering or dipping, and half or more are mastered.",
   Solid: "Every concept is proficient or better and at 80% or more.",
   Shaky: "Passed, but something below needs attention.",
 };
 
 /** What the dots and the words beside them mean, under the table. */
 export const LEGEND =
-  "●●● Mastered · ●●○ Proficient · ●○○ Learning. Slipping: under 80% and not climbing. Recovering: under 80% and climbing. " +
-  "Dipping: at 80% or more, but down 5 points or more. Direction: your score at the pass against a week or five rounds of work earlier.";
+  "●●● Mastered · ●●○ Proficient · ●○○ Learning. For a proficient or mastered concept, slipping: under 80% and not climbing; recovering: under 80% and climbing; " +
+  "dipping: at 80% or more, but down 5 points or more. Direction: your score at the pass against a week or five rounds of work earlier.";
 
 /** "Checkpoint 83% · 2 mastered · 3 proficient · 1 slipping": the parts with none left out. */
 export function cardCounts(card: ReportCard): string {
