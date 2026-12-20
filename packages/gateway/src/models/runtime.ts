@@ -48,7 +48,7 @@ export function createStreamer(): Streamer {
     streamSimple: (model, context, { live, stablePrefix, ...options } = {}) =>
       // Text to be read as it is written: Claude's is held back by the library, so it is asked for directly.
       live && heldBack(model)
-        ? streamAnthropic(model, context, { ...options, ...(stablePrefix ? { stablePrefix } : {}) })
+        ? streamAnthropic(model, context, { ...options, ...(stablePrefix ? { stablePrefix } : {}), ...(options.reasoning === "high" ? { effort: "high" } : {}) })
         : (runtime.streamSimple(model, context, overHttp(options)) as unknown as AsyncIterable<StreamEvent>),
   };
 }
@@ -120,10 +120,11 @@ export interface StreamOptions {
   /** A PDF to send with the request, where the model can read it (D133). Never kept: not in the ledger, nor with the call's output. */
   pdf?: AttachedPdf;
   /**
-   * Think briefly: Claude 5 models always think, and thinking spends the output limit. Sent to
-   * those only: on any other model asking for an effort can turn thinking on.
+   * How hard to think: "low" to think briefly (Claude 5 models always think, and thinking spends the output limit),
+   * "high" where it pays (a turn that draws, a look at a figure). Sent to those models only: on any other model
+   * asking for an effort can turn thinking on. A reply read as it is written is asked at "low" unless this is "high".
    */
-  effort?: "low";
+  effort?: "low" | "high";
   /**
    * The first message's first block is the same from one call to the next (a document read whole, RT1): on Claude
    * asked directly it gets a cache breakpoint of its own. Other models ignore it.

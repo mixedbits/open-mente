@@ -22,7 +22,7 @@ export interface LlmDeps {
 export interface JsonCallOpts {
   maxTokens?: number;
   /** See `StreamOptions.effort`. */
-  effort?: "low";
+  effort?: "low" | "high";
   onThinking?: () => void;
   /** JPEG photos shown with the prompt (PH9); then `chain` must hold only models that can see them. */
   images?: Buffer[];

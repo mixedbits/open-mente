@@ -1,4 +1,4 @@
-import { FIGURES_BRIEF, FIGURES_HELP } from "figurefactory";
+import { FIGURES_BRIEF, FIGURES_HELP, RECIPE_SUBJECTS, recipeFor } from "figurefactory";
 import type { FigureSubject } from "../session/subject-fit.ts";
 import { asksToDraw } from "./sketch.ts";
 
@@ -39,13 +39,43 @@ ${FIGURES_BRIEF}
 
 ${FIGURES_HELP}`;
 
+/** FigureFactory's recipe for each subject group; the general "science" group has none. */
+const RECIPE_OF: Readonly<Record<FigureSubject, string | null>> = {
+  chemistry: "chemistry",
+  biochemistry: "biochemistry",
+  biology: "biology",
+  physics: "physics",
+  "earth-science": "earth-science",
+  "system-design": "computing",
+  science: null,
+};
+
+/** At most this many subject recipes go with one figure rule: a concept rarely spans more, and each is long. */
+const RECIPES_MOST = 2;
+
 /**
- * How each subject group draws (chemistry's structures, biology's cut-aways, a system's boxes and arrows): the one place
- * a group's own guidance goes, after the general rule. None yet: it is to come from FigureFactory's subject recipes.
+ * How each subject group draws (chemistry's structures, biology's cut-aways, a system's boxes and arrows): the
+ * recipes of FigureFactory for the concept's groups, sent only with a figure rule or a turn that asks for a picture.
  */
-export function subjectFigureGuidance(_subjects: readonly FigureSubject[]): string {
-  return "";
+export function subjectFigureGuidance(subjects: readonly FigureSubject[]): string {
+  const recipes: string[] = [];
+  for (const subject of subjects) {
+    const name = RECIPE_OF[subject];
+    const recipe = name ? recipeFor(name) : undefined;
+    if (recipe && !recipes.includes(recipe)) recipes.push(recipe);
+  }
+  return recipes.slice(0, RECIPES_MOST).join("\n\n");
 }
+
+/** The most the subject guidance adds, at the app's four characters a token: the two longest recipes. */
+export const SUBJECT_GUIDANCE_TOKENS = (() => {
+  const lengths = RECIPE_SUBJECTS.map((name) => recipeFor(name)?.length ?? 0).sort((a, b) => b - a);
+  // The line that introduces the guidance in a turn or a look ("How figures are drawn in this subject:").
+  const heading = 60;
+  const separators = (RECIPES_MOST - 1) * 2 + heading;
+  const longest = lengths.slice(0, RECIPES_MOST).reduce((sum, n) => sum + n, separators);
+  return Math.ceil(longest / 4);
+})();
 
 /** The rule for a lesson whose subject groups draw figures; null when none does (no figure text is sent). */
 export function lessonFigureRule(subjects: readonly FigureSubject[]): string | null {
@@ -60,8 +90,8 @@ export function asksForLessonFigures(system: string): boolean {
   return system.includes(LESSON_FIGURE_MARK);
 }
 
-/** What the lesson rule adds to a lesson's input, at the app's four characters a token (no subject guidance yet). */
-export const LESSON_FIGURE_RULE_TOKENS = Math.ceil(LESSON_FIGURE_RULE.length / 4);
+/** What the lesson rule adds to a lesson's input at most, at the app's four characters a token, its subject guidance too. */
+export const LESSON_FIGURE_RULE_TOKENS = Math.ceil(LESSON_FIGURE_RULE.length / 4) + SUBJECT_GUIDANCE_TOKENS;
 
 /** What a turn that asks for a picture carries after the learner's words. */
 function figureNote(placement: string): string {
@@ -73,9 +103,11 @@ function figureNote(placement: string): string {
  * The figures help for a turn, to add after the learner's words: empty unless they ask for a picture. `placement`:
  * where a tutor that replies in JSON puts the block.
  */
-export function figureHelpFor(asked: string, placement = ""): string {
+export function figureHelpFor(asked: string, placement = "", subjects: readonly FigureSubject[] = []): string {
   if (!asksToDraw(asked)) return "";
-  return figureNote(placement);
+  const guidance = subjectFigureGuidance(subjects);
+  if (!guidance) return figureNote(placement);
+  return `${figureNote(placement)}\n\n(How figures are drawn in this subject:\n${guidance})`;
 }
 
 /**
@@ -98,3 +130,20 @@ export const FIGURE_HELP_TOKENS = Math.ceil((figureNote("").length + 300) / 4);
  * 2,250 tokens; rounded up.
  */
 export const FIGURE_OUTPUT_TOKENS = 2400;
+
+/**
+ * What thinking at high effort may add to a call that draws (D166): a turn that asks for a picture, and a look at a
+ * figure. At low effort the live runs wrote 1,100 to 1,800 output tokens a figure, thinking with it; high effort is
+ * assumed to think up to about twice as long before a figure, so 3,000 more tokens, at the high end. The call's output
+ * limit is raised by as much, so thinking can't cut the reply short.
+ */
+export const DRAW_THINKING_TOKENS = 3000;
+
+/**
+ * How a tutor's turn is asked: at high effort, with room for its thinking, when the learner asks for a picture (D166);
+ * as before otherwise. `maxTokens`: the turn's usual output limit.
+ */
+export function drawingTurn(asked: string, maxTokens: number): { maxTokens: number; effort?: "high" } {
+  if (!asksToDraw(asked)) return { maxTokens };
+  return { maxTokens: maxTokens + DRAW_THINKING_TOKENS, effort: "high" };
+}

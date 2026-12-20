@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { FIGURE_AFTER_JSON, FIGURE_HELP_TOKENS, figureHelpFor } from "../draw/figure-rule.ts";
-import { reviseFigure, tutorFigureCall } from "../draw/figure-revise.ts";
+import { drawingTurn, FIGURE_AFTER_JSON, FIGURE_HELP_TOKENS, figureHelpFor } from "../draw/figure-rule.ts";
+import type { FigureStage } from "../draw/figure-revise.ts";
+import { lookAtFigure, tutorFigureLook } from "../draw/figure-look.ts";
 import { keepSpaceSketch } from "../draw/sketchbook.ts";
 import { figureInSentence, readReplyEnd, sketchInSentence } from "./reply-end.ts";
 import { namedWorksIn, type NamedWork } from "../session/suggested.ts";
@@ -412,7 +413,8 @@ const authorsText = (snapshot: Snapshot) => snapshotText(snapshot.blocks.filter(
  * in the saved copy. Its own explanations are kept as that, marked as not from the document.
  */
 export async function askTutor(
-  deps: LlmDeps & { openrouter?: OpenRouterPrices | undefined },
+  /** `onFigure`: a figure is being drawn, or checked (D166), so the page shows a card in its place. */
+  deps: LlmDeps & { openrouter?: OpenRouterPrices | undefined; onFigure?: (stage: FigureStage) => void },
   store: Store,
   goal: Goal,
   input: TutorInput,
@@ -475,7 +477,8 @@ export async function askTutor(
           }
         },
         deps.resolve ?? resolveTarget,
-        { maxTokens: REPLY_TOKENS, live: true, stablePrefix: sent.copy.reads === "whole", ...(deps.signal ? { signal: deps.signal } : {}) },
+        // A question that asks for a picture is asked at high effort, with room for its thinking (D166).
+        { ...drawingTurn(input.question ?? "", REPLY_TOKENS), live: true, stablePrefix: sent.copy.reads === "whole", ...(deps.signal ? { signal: deps.signal } : {}) },
       ),
     );
   };
@@ -513,10 +516,10 @@ export async function askTutor(
   // One the reply has a sign of but that couldn't be read is shown as a picture that couldn't be drawn.
   const sketchLost = !sketch && end.sketchProblem !== null;
   if (sketchLost) console.debug(`space tutor: sketch lost: ${end.sketchProblem} (reply ${replySize})`);
-  // A figure (FE4): from its field or the block after the JSON, else a block written in a sentence; asked for once more
-  // when the engine flags it.
+  // A figure (FE4): from its field or the block after the JSON, else a block written in a sentence; looked at by the
+  // tutor before it is shown (D166).
   const written = end.figure ?? takeFigureFromSentences(sentences);
-  const figure = written ? await reviseFigure(written, tutorFigureCall(deps, { goalId: goal.id })) : null;
+  const figure = written ? await lookedAt(deps, goal, input.question ?? question ?? "", written) : null;
   // Suggested goals: each a short name, no repeats.
   const goals: { title: string; why: string }[] = [];
   for (const g of value.goals ?? []) {
@@ -742,6 +745,13 @@ function takeSketchFromSentences(sentences: TutorSentence[]): string | null {
     return found.sketch;
   }
   return null;
+}
+
+/** The tutor's figure once it has looked at it (D166); the page shows a card meanwhile. */
+async function lookedAt(deps: Parameters<typeof askTutor>[0], goal: Goal, request: string, spec: string): Promise<string> {
+  deps.onFigure?.("drawing");
+  const look = tutorFigureLook(deps, request, { goalId: goal.id }, () => deps.onFigure?.("checking"));
+  return (await lookAtFigure(spec, look)).spec;
 }
 
 /** A figure block the model wrote inside a sentence (FE4), taken out as a sketch is. */

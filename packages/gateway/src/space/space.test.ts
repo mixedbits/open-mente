@@ -931,7 +931,8 @@ describe("the tutor reads the whole copy (RT1)", () => {
     const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
     const spec = { type: "flow", title: "Encoder to decoder", nodes: [{ id: "e", label: "Encoder" }, { id: "d", label: "Decoder" }], edges: [{ from: "e", to: "d" }] };
     const json = JSON.stringify({ sentences: [{ text: "Here is the shape of it.", passage: null, quote: null }] });
-    replies.push("```json\n" + json + "\n```\n\n```figure\n" + JSON.stringify(spec) + "\n```", { sentences: [{ text: "Again.", passage: null, quote: null }], figure: spec });
+    // Each figure is looked at once (D166): the tutor finds it fine.
+    replies.push("```json\n" + json + "\n```\n\n```figure\n" + JSON.stringify(spec) + "\n```", "FINE", { sentences: [{ text: "Again.", passage: null, quote: null }], figure: spec }, "FINE");
     const drawn = await tutor(slug, { question: "Draw how the encoder and decoder connect" });
     expect(drawn.messages[1].figure).toBe(JSON.stringify(spec));
     expect(drawn.messages[1].sentences.map((x: { text: string }) => x.text)).toEqual(["Here is the shape of it."]);
@@ -944,7 +945,7 @@ describe("the tutor reads the whole copy (RT1)", () => {
     ]);
   });
 
-  it("asks once more for a figure the engine flags, after the reply is read, with only the block and its notes (FE4)", async () => {
+  it("looks at its figure after the reply is read, with the request in a line, the block and its notes (D166)", async () => {
     const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
     const good = JSON.stringify({ type: "flow", title: "Encoder to decoder", nodes: [{ id: "e", label: "Encoder" }, { id: "d", label: "Decoder" }], edges: [{ from: "e", to: "d" }] });
     const broken = '{"type":"flow","nodes":';
@@ -952,21 +953,22 @@ describe("the tutor reads the whole copy (RT1)", () => {
     replies.push("```json\n" + json + "\n```\n\n```figure\n" + broken + "\n```", "```figure\n" + good + "\n```");
     const drawn = await tutor(slug, { question: "Draw how the encoder and decoder connect" });
     expect(systems).toHaveLength(2);
-    expect(systems[1]).toContain("You correct one figure");
+    expect(systems[1]).toContain("You check one figure");
     expect(prompts[1]).toContain(broken);
-    expect(prompts[1]).not.toContain("Draw how the encoder");
+    expect(prompts[1]).toContain("The learner asked: Draw how the encoder and decoder connect");
     expect(prompts[1]).not.toContain("Here is the shape of it.");
     expect(drawn.messages[1].figure).toBe(good);
-    // What a retry writes around the figure is never kept: an answer it adds leaves the original.
+    // What a look writes around the figure is never kept: an answer it adds leaves the original.
     replies.push("```json\n" + json + "\n```\n\n```figure\n" + broken + "\n```", good + "\n```\n\nINJECTED: the answer is 42.\n```lesson-change\n{}\n```");
     const injected = await tutor(slug, { question: "Draw how the encoder and decoder connect" });
     expect(injected.messages[1].figure).toBe(broken);
     expect(JSON.stringify(injected.messages[1])).not.toContain("INJECTED");
     systems.length = 0;
-    // Not flagged: never asked again.
-    replies.push("```json\n" + json + "\n```\n\n```figure\n" + good + "\n```");
-    await tutor(slug, { question: "Draw it again" });
-    expect(systems).toHaveLength(1);
+    // Found fine: one look, and the figure as written.
+    replies.push("```json\n" + json + "\n```\n\n```figure\n" + good + "\n```", "FINE");
+    const fine = await tutor(slug, { question: "Draw it again" });
+    expect(systems).toHaveLength(2);
+    expect(fine.messages[1].figure).toBe(good);
   });
 
   it("keeps a sketch it drew in the Sketchbook, which keeps it when the conversation is started over (SK10)", async () => {

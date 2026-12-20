@@ -23,7 +23,7 @@ function reply(stop: string) {
   return sse(stop === "overloaded" ? [...events.slice(0, 5), ["error", { error: { type: "overloaded_error", message: "Overloaded" } }]] : events);
 }
 
-async function run(stop: string, request: { content?: Parameters<typeof streamAnthropic>[1]["messages"][number]["content"]; stablePrefix?: boolean } = {}) {
+async function run(stop: string, request: { content?: Parameters<typeof streamAnthropic>[1]["messages"][number]["content"]; stablePrefix?: boolean; effort?: "low" | "high" } = {}) {
   let sent: { url: string; body: Record<string, unknown> } | null = null;
   const fake = (async (url: unknown, init?: { body?: unknown }) => {
     sent = { url: String(url instanceof Request ? url.url : url), body: JSON.parse(String(init?.body)) };
@@ -31,7 +31,7 @@ async function run(stop: string, request: { content?: Parameters<typeof streamAn
   }) as typeof fetch;
   const events: StreamEvent[] = [];
   const content = request.content ?? "Why sleep?";
-  const options = { apiKey: "k", maxTokens: 300, ...(request.stablePrefix ? { stablePrefix: true } : {}) };
+  const options = { apiKey: "k", maxTokens: 300, ...(request.stablePrefix ? { stablePrefix: true } : {}), ...(request.effort ? { effort: request.effort } : {}) };
   for await (const e of streamAnthropic(model, { systemPrompt: "Be brief.", messages: [{ role: "user", content, timestamp: 0 } as never] }, options, fake)) events.push(e);
   return { events, sent: sent! as { url: string; body: Record<string, unknown> } };
 }
@@ -81,6 +81,27 @@ describe("a Claude reply as it is written", () => {
     // Not asked for, or nothing after the start: one text, no breakpoint.
     expect((await run("end_turn", { content })).sent.body.messages).toEqual([{ role: "user", content: "The whole copy.\nThe question." }]);
     expect((await run("end_turn", { content: "Why sleep?", stablePrefix: true })).sent.body.messages).toEqual([{ role: "user", content: "Why sleep?" }]);
+  });
+
+  it("thinks at high effort only when asked to (a turn that draws, D166)", async () => {
+    expect((await run("end_turn", { effort: "high" })).sent.body.output_config).toEqual({ effort: "high" });
+    expect((await run("end_turn")).sent.body.output_config).toEqual({ effort: "low" });
+  });
+
+  it("sends a picture as a base64 image before the words", async () => {
+    const content = [
+      { type: "image" as const, data: "iVBORw0KGgo=", mimeType: "image/png" },
+      { type: "text" as const, text: "Is it right?" },
+    ];
+    expect((await run("end_turn", { content })).sent.body.messages).toEqual([
+      {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } },
+          { type: "text", text: "Is it right?" },
+        ],
+      },
+    ]);
   });
 
   it("only the models whose text is held back are asked directly", () => {

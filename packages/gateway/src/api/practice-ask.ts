@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { NO_FIGURE_OF_THE_PROBLEM } from "../session/integrity.ts";
 import { loadConfig } from "../config.ts";
-import { figureHelpFor } from "../draw/figure-rule.ts";
-import { holdBackFigures, reviseFigures, tutorFigureCall } from "../draw/figure-revise.ts";
+import { drawingTurn, figureHelpFor } from "../draw/figure-rule.ts";
+import { holdBackFigures } from "../draw/figure-revise.ts";
+import { lookAtFigures, tutorFigureLook } from "../draw/figure-look.ts";
 import { chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
 import { drawsGeometry } from "../session/subject-fit.ts";
@@ -175,8 +176,8 @@ export async function askPracticeTutor({ deps, store, home, req, res }: Practice
   const { send, abort } = openEventStream(res);
   try {
     const content = tutorMessage(body);
-    // A figure block is held until it is checked, and retried once if the engine flags it (FE4).
-    const figures = holdBackFigures({ forward: (d) => send("delta", { text: d }), replace: (text) => send("replace", { text }) });
+    // The first figure is held behind a card until the tutor has looked at it (D166).
+    const figures = holdBackFigures({ forward: (d) => send("delta", { text: d }), replace: (text) => send("replace", { text }) }, { look: true });
     const answer = await withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id }, () =>
       streamWithFallback(
         deps.streamer,
@@ -185,10 +186,12 @@ export async function askPracticeTutor({ deps, store, home, req, res }: Practice
         { systemPrompt, messages: [{ role: "user", content, timestamp: Date.now() }] },
         figures.push,
         resolveTarget,
-        { maxTokens: 4000, signal: abort.signal, live: true },
+        { ...drawingTurn(body.question, 4000), signal: abort.signal, live: true },
       ),
     );
-    const reply = await reviseFigures(answer.text, tutorFigureCall({ streamer: deps.streamer, config, signal: abort.signal }, { goalId: goal.id }));
+    const openrouter = deps.openrouterPrices;
+    const look = tutorFigureLook({ streamer: deps.streamer, config, signal: abort.signal, openrouter }, body.question, { goalId: goal.id }, () => figures.stage("checking"));
+    const reply = await lookAtFigures(answer.text, look);
     figures.finish(reply.text);
     send("done", {});
   } catch (err) {
