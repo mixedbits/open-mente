@@ -148,6 +148,12 @@ describe("lessons draw figures where a figure teaches (FE4)", () => {
     const forces = fit(goal("Learn mechanics"), concept("science", "Forces on an inclined plane"));
     expect(forces.figureSubjects).toEqual(["physics"]);
     expect(forces.vectors).toBe(true);
+    // A physics concept whose title names no subject, under any goal, keeps its vectors.
+    expect(fit(goal("Learn science"), concept("science", "Momentum and collisions")).vectors).toBe(true);
+    expect(fit(goal("Learn chemistry"), concept("science", "Electric fields")).vectors).toBe(true);
+    expect(fit(goal("Learn science"), concept("science", "Velocity and acceleration")).figureSubjects).toEqual(["physics"]);
+    // A general concept on a joint isn't physics.
+    expect(fit(goal("Learn about the body"), concept("general", "Mechanics of the knee")).figureSubjects).toEqual([]);
   });
 
   it("a science concept about an organ or the blood is biology, so it gets biology's drawing guidance", () => {

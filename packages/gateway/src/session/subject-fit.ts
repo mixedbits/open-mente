@@ -53,7 +53,7 @@ const FIGURE_SUBJECTS: readonly { subject: Exclude<FigureSubject, "science">; cl
   { subject: "biochemistry", clear: /\b(?:biochemi\w*|metabolis\w*|enzymes?|glycolysis|krebs cycle|citric acid cycle|amino acids?|nucleic acids?)\b/i, inScience: /\b(?:proteins?|pathways?|dna|rna)\b/i },
   { subject: "chemistry", clear: /\b(?:chemistry|chemical (?:reactions?|bonds?|equations?)|molecul\w*|atoms?|atomic structure|covalent|periodic table|stoichiometr\w*|organic chemistry)\b/i, inScience: /\b(?:reactions?|bonds?|bonding|compounds?|acids?|ions?|ionic|elements?)\b/i },
   { subject: "biology", clear: /\b(?:biolog\w*|anatom\w*|physiolog\w*|genetics|photosynthesis|mitosis|meiosis|cell (?:biology|membranes?|division|structure))\b/i, inScience: /\b(?:cells?|cellular|organs?|organisms?|ecolog\w*|evolution|hearts?|blood|circulatory|lungs?|kidneys?|tissues?|digesti\w*)\b/i },
-  { subject: "physics", clear: /\b(?:physics|thermodynamics|optics|electricity|magnetism|electronics|mechanics|kinematics|newton's (?:laws?|first|second|third)|newtonian)\b/i, inScience: /\b(?:mechanics|circuits?|(?<!intermolecular )forces?|motion|waves?|energy)\b/i },
+  { subject: "physics", clear: /\b(?:physics|thermodynamics|optics|electricity|magnetism|electronics|classical mechanics|quantum mechanics|kinematics|newton's (?:laws?|first|second|third)|newtonian|electric (?:fields?|charges?|currents?|potential)|magnetic fields?|momentum|velocit\w*|accelerat\w*|projectiles?|free-body)\b/i, inScience: /\b(?:mechanics|circuits?|(?<!intermolecular )forces?|motion|waves?|energy)\b/i },
   { subject: "earth-science", clear: /\b(?:earth sciences?|geolog\w*|plate tectonics|volcano\w*|earthquakes?|meteorolog\w*|oceanograph\w*|water cycle|rock cycle|astronom\w*)\b/i, inScience: /\b(?:climate|weather)\b/i },
   { subject: "system-design", clear: /\b(?:system design|systems design|distributed systems?|software architecture|system architecture|computer architecture|computing architecture|computer networks?|operating systems?)\b/i, inScience: /\b(?:engineering|networking|databases?)\b/i },
 ];
@@ -67,12 +67,14 @@ export function subjectFit(goal: Pick<Goal, "statement" | "language" | "audience
   const says = (pattern: RegExp) => !english || pattern.test(words);
   const quantitative = pack === "math" || pack === "science" || (pack === "general" && says(QUANTITATIVE));
   const figureSubjects = figureSubjectsOf(pack, goal.statement, own);
-  // A science concept gets the vectors and geometry blocks only in physics, by its own words: a molecule's bonds and
+  // A science concept gets the vectors and geometry blocks only in physics (or a concept no subject claims), by its own words: a molecule's bonds and
   // angles are a figure's, not a vector diagram's (the blocks are for math objects).
   const mathBlock = (pattern: RegExp) => {
     if (pack !== "science") return says(pattern);
     if (!english) return true;
-    return figureSubjects.includes("physics") && pattern.test(own);
+    // Physics, or a concept no other science claims, by its own words; chemistry, biology and earth science never.
+    const physicsOrUnclaimed = figureSubjects.includes("physics") || figureSubjects.includes("science");
+    return physicsOrUnclaimed && pattern.test(own);
   };
   // Plotting points and graphs start around grade 5; kindergarten to grade 2 has neither.
   const pastK2 = band !== "k2";
