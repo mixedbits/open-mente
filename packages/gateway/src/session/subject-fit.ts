@@ -21,6 +21,8 @@ export interface SubjectFit {
   counting: boolean;
   /** Works of art to show. */
   artworks: boolean;
+  /** Figures the figure engine draws (FE4): subjects where a picture of the thing teaches (molecules, cells, circuits, a system's parts). */
+  figures: boolean;
 }
 
 const QUANTITATIVE = /\b(?:math\w*|algebra|calculus|geometry|statistic\w*|probabilit\w*|engineering|financ\w*|accounting|econom\w*|physics|chemistry|quantitative|numerical|calculat\w*|graphs?|curves?|equations?|formulas?)\b/i;
@@ -36,6 +38,9 @@ const GEOMETRY =
 const COUNTING =
   /\b(?:count\w*|add(?:ing|ition)|subtract\w*|tak(?:e|ing) away|multipl\w*|divi(?:de|ding|sion)|fractions?|place value|number lines?|integers?|negative numbers?|whole numbers?|arithmetic|like terms|percent\w*|ratios?|decimals?|factor(?:s|ing)?|quadratics?)\b/i;
 const ART = /\b(?:arts?|artists?|artworks?|paint\w*|sculpt\w*|architect\w*|drawing|photograph\w*|museums?|aesthetic\w*|visual|illustrat\w*|renaissance|baroque|impressionis\w*|modernis\w*|gothic|cathedrals?|temples?|pyramids?|monuments?|statues?|mosaics?|frescos?|pottery|ceramics|posters?|portraits?|buildings?|drawings?)\b/i;
+/** Subjects where a figure teaches, as a concept planned as "general" or "programming" names them. */
+const FIGURE_SUBJECTS =
+  /\b(?:chemi\w*|biochemi\w*|molecul\w*|reactions?|pathways?|metabolis\w*|enzymes?|proteins?|cells?|cellular|biolog\w*|anatom\w*|physiolog\w*|organs?|genetics?|ecolog\w*|physics|mechanics|thermodynamics|optics|electricity|circuits?|electronics|earth sciences?|geolog\w*|plate tectonics|meteorolog\w*|climate|weather|oceanograph\w*|astronom\w*|engineering|system design|systems design|distributed systems?|software architecture|system architecture|computer architecture|computing architecture|networking|computer networks?|operating systems?|databases?)\b/i;
 
 export function subjectFit(goal: Pick<Goal, "statement" | "language" | "audienceGrade">, concept: Pick<ConceptView, "pack" | "title" | "masteryCriteria">): SubjectFit {
   const { pack } = concept;
@@ -54,7 +59,15 @@ export function subjectFit(goal: Pick<Goal, "statement" | "language" | "audience
     // At school up to grade 8 any math may use them; past that, only a concept about such things.
     counting: pack === "math" && ((band !== null && band !== "912") || says(COUNTING)),
     artworks: pack === "visual-art" || ((pack === "history" || pack === "general" || pack === "writing") && says(ART)),
+    figures: drawsFigures(pack, says(FIGURE_SUBJECTS)),
   };
+}
+
+/** Whether a lesson draws figures: every science concept, and a general or programming one whose words name such a subject. */
+function drawsFigures(pack: ConceptView["pack"], named: boolean): boolean {
+  if (pack === "science") return true;
+  if (pack === "general" || pack === "programming") return named;
+  return false;
 }
 
 /** Whether a tutor draws geometry figures: its concept is about geometry, or, with no concept, its goal is. */

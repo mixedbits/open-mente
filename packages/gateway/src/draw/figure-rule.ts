@@ -20,6 +20,25 @@ When a picture would teach something here better than words, draw one in your re
 /** What the rule adds to every call's input, at the app's four characters a token. */
 export const FIGURE_RULE_TOKENS = Math.ceil(FIGURE_RULE.length / 4);
 
+/**
+ * At most this many figures in a lesson (FE4): a figure is long to write, and the writer is asked for one where it
+ * shows what a section explains, not for a picture book. The high end of a lesson's estimate counts this many.
+ */
+export const LESSON_FIGURES_MOST = 2;
+
+/**
+ * The rule in the lesson writer's instructions, for a subject where a figure teaches (lesson-prompt.ts's picture
+ * rules). A lesson there is asked for a figure, so, unlike a tutor's turn, its instructions carry the whole figures
+ * help after the brief: written without it, most specs would guess at their fields and be flagged.
+ */
+export const LESSON_FIGURE_RULE = `- Figures the app draws. A concept in this subject has at least one figure, in the section where it shows what that section explains (a molecule, a reaction, a pathway, a cell, an organ, a mechanism, a circuit, a system and its parts): a fenced block whose language is "figure", on lines of its own in that section's "body", holding one JSON object (inside the JSON string its quotes are escaped, as any quote is). One figure a section at most, ${LESSON_FIGURES_MOST} in the lesson at most. Where a vectors, graph or geometry block, or an artwork, fits what the section shows, use that instead. A figure never works out, shows or hints at the answer to a check question. Write the section around its figure ("in the figure, ..."), with its labels in the learner's language.
+${FIGURES_BRIEF}
+
+${FIGURES_HELP}`;
+
+/** What the lesson rule adds to a lesson's input, at the app's four characters a token. */
+export const LESSON_FIGURE_RULE_TOKENS = Math.ceil(LESSON_FIGURE_RULE.length / 4);
+
 /** What a turn that asks for a picture carries after the learner's words. */
 function figureNote(placement: string): string {
   const where = placement ? `\n${placement}` : "";

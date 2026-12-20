@@ -8,6 +8,7 @@ import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 import { templateFor, type ChosenTemplate, type PromptOverrides } from "../prompts/overrides.ts";
 import { ASKS_FOR_CODE, LESSON_TEMPLATE, lessonRequest, lessonSystem, MORE_SYSTEM, moreChecksRequest, noCodeHere, type LessonOptions } from "./lesson-prompt.ts";
 import { checkLessonFigures } from "./lesson-figures.ts";
+import { reviseFigures, tutorFigureCall } from "../draw/figure-revise.ts";
 import { proveChecks, proveWorkedExamples, withoutEssays } from "./lesson-prove.ts";
 import { LessonSchema, objectiveId, type CheckQuestion, type Lesson, type LessonFigure, type LessonReading, type VerifiedLesson } from "./lesson-schema.ts";
 
@@ -60,8 +61,8 @@ export async function generateLesson(
   // A fresh lesson's record says which template its instructions were made from (PX5).
   const drafted = await withTemplate(chosen ? null : lessonTemplate(deps.config.prompts), prompt.system, write);
   const { model, reading } = drafted;
-  // Its figures agree with what they state (GM3), before anything else is checked.
-  const value = await checkLessonFigures(deps, drafted.value);
+  // Its figures agree with what they state (GM3), before anything else is checked; a drawn figure the engine flags is asked for once more (FE4).
+  const value = await reviseDrawnFigures(deps, await checkLessonFigures(deps, drafted.value));
   const workedExamples = await proveWorkedExamples(deps.verifier, concept, value.workedExamples);
   if (value.workedExamples.length) recordCodeStep("Prove the worked examples", examplesFound(value.workedExamples.length, workedExamples));
   const asked = await checksToAsk(deps, goal, concept, value.checkQuestions, opts.programming);
@@ -71,6 +72,24 @@ export async function generateLesson(
   const written: VerifiedLesson = { ...value, sections, workedExamples, checkQuestions: asked, ...(reading ? { reading } : {}), ...(standard ? { standard } : {}) };
   const checkQuestions = await coverObjectives(deps, goal, concept, written, opts.programming);
   return { lesson: { ...written, checkQuestions }, model };
+}
+
+/**
+ * The lesson's drawn figures (FE4) checked as a tutor's are: each section's body in turn, and the first figure the engine
+ * flags is asked for once more (`reviseFigures`), its corrected spec spliced in. One retry a lesson at most: the
+ * sections after it are left as written.
+ */
+async function reviseDrawnFigures(deps: LlmDeps, lesson: Lesson): Promise<Lesson> {
+  const call = tutorFigureCall(deps);
+  const sections = [...lesson.sections];
+  for (const [i, section] of sections.entries()) {
+    const revised = await reviseFigures(section.body, call);
+    if (!revised.retried) continue;
+    sections[i] = { ...section, body: revised.text };
+    recordCodeStep("Check the drawn figures", "The engine flagged a figure: it was asked for once more.");
+    return { ...lesson, sections };
+  }
+  return lesson;
 }
 
 /** What proving the worked examples found, as the record of the build says it (PX1). */
