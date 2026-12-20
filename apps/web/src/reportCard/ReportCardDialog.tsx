@@ -12,16 +12,37 @@ import { CARD_RATING_MEANS, cardCounts, cardRating, directionOf, directionText, 
  * A milestone's report card (GI6): its rating in a word, a warning for what was under 80%, each concept's rating, the
  * way its score was heading and what moves it up next (GI6f); then the checkpoint's missed questions, mix-ups, the
  * effort and how each concept got there (its history, GI5). Read from what was recorded: no model is called.
- * `review`: from the roadmap, which concepts can be practised there and how to open one's practice.
+ * `review`: from the roadmap, which concepts can be practised there and how to open one's practice. `lessons`: from
+ * the roadmap, each concept's latest finished lesson and how to open it, so a concept's name links to its lesson.
  */
 export interface Review {
   can: (conceptId: string) => boolean;
   open: (conceptId: string) => void;
 }
 
-export function ReportCardDialog({ slug, stored, onClose, review }: { slug: string; stored: StoredReportCard; onClose: () => void; review?: Review }) {
+export interface Lessons {
+  /** The concept's latest finished lesson, by its session id; undefined with none. */
+  of: (conceptId: string) => string | undefined;
+  open: (sessionId: string) => void;
+}
+
+/** A concept's name, a link to its latest lesson when it has one and lessons can be opened from here. */
+function ConceptName({ id, title, lessons }: { id: string | undefined; title: string; lessons: Lessons | undefined }) {
+  const session = id === undefined ? undefined : lessons?.of(id);
+  if (!lessons || !session) return <InlineText text={title} />;
+  return (
+    <button type="button" className="link concept-lesson" title="Read its latest lesson" aria-label={`${title}: read its latest lesson`} onClick={() => lessons.open(session)}>
+      <InlineText text={title} />
+    </button>
+  );
+}
+
+export function ReportCardDialog({ slug, stored, onClose, review, lessons }: { slug: string; stored: StoredReportCard; onClose: () => void; review?: Review; lessons?: Lessons }) {
   const { card, current } = stored;
   const objectives = hasObjectives(card);
+  // A missed question names its concept by title: linked only when one concept has that title.
+  const titled = card.concepts.filter((c, _, all) => all.filter((o) => o.title === c.title).length === 1);
+  const idByTitle = new Map(titled.map((c) => [c.title, c.id]));
   const rating = cardRating(card);
   const warnings = card.concepts.flatMap((c) => {
     const warning = warningOf(c, card.passedAt);
@@ -73,7 +94,7 @@ export function ReportCardDialog({ slug, stored, onClose, review }: { slug: stri
               const trend = trendOf(c, card.passedAt);
               return (
               <tr key={c.id} className={trend ?? undefined}>
-                <th scope="row"><InlineText text={c.title} /></th>
+                <th scope="row"><ConceptName id={c.id} title={c.title} lessons={lessons} /></th>
                 <td className="rating">
                   <span className={`dots ${ratingOf(c)}`} aria-hidden="true">{dotsOf(c)}</span> {RATING_NAME[ratingOf(c)]}
                   {trend && <span className="slip-tag">{trend}</span>}
@@ -94,7 +115,7 @@ export function ReportCardDialog({ slug, stored, onClose, review }: { slug: stri
             <ul>
               {card.checkpoint.missed.map((m, i) => (
                 <li key={i}>
-                  <InlineText text={questionLine(m.question)} /> <span className="hint">({m.concept})</span>
+                  <InlineText text={questionLine(m.question)} /> <span className="hint">(<ConceptName id={idByTitle.get(m.concept)} title={m.concept} lessons={lessons} />)</span>
                 </li>
               ))}
             </ul>

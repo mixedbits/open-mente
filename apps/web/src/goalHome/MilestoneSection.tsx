@@ -57,7 +57,8 @@ interface Props extends CheckpointProps {
  * concept can be reviewed from the card when this roadmap can practise it (as its row's Practice, not one studied
  * elsewhere or made a goal of its own).
  */
-function ReportCardLinks({ slug, cards, concepts, onPractice }: { slug: string; cards: readonly StoredReportCard[]; concepts: readonly ConceptView[]; onPractice: (conceptId: string) => void }) {
+function ReportCardLinks({ slug, cards, concepts, rows }: { slug: string; cards: readonly StoredReportCard[]; concepts: readonly ConceptView[]; rows: RowTools }) {
+  const { onPractice, onReadLesson, lastLesson } = rows;
   const [open, setOpen] = useState<StoredReportCard | null>(null);
   const practicable = new Set(concepts.filter((c) => c.practice && !c.sameAs && !c.subgoal).map((c) => c.id));
   if (!cards.length) return null;
@@ -79,6 +80,17 @@ function ReportCardLinks({ slug, cards, concepts, onPractice }: { slug: string; 
               onPractice(conceptId);
             },
           }}
+          {...(onReadLesson
+            ? {
+                lessons: {
+                  of: (conceptId: string) => lastLesson.get(conceptId),
+                  open: (sessionId: string) => {
+                    setOpen(null);
+                    onReadLesson(sessionId);
+                  },
+                },
+              }
+            : {})}
         />
       )}
     </span>
@@ -105,7 +117,7 @@ export function MilestoneSection({ g, gi, order, rows, summary, assessments, onA
           <p className="checkpoint"><strong>Checkpoint:</strong> {g.checkpoint}</p>
           <span className="row-end">
             <CheckpointStatus g={g} summary={summary} assessments={assessments} onAssessment={onAssessment} {...(queue ? { queue } : {})} />
-            <ReportCardLinks slug={summary.goal.slug} cards={cards} concepts={summary.concepts} onPractice={rows.onPractice} />
+            <ReportCardLinks slug={summary.goal.slug} cards={cards} concepts={summary.concepts} rows={rows} />
           </span>
         </div>
       )}
