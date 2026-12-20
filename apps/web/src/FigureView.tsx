@@ -86,6 +86,13 @@ function useRoom(element: RefObject<HTMLElement | null>, known: number | undefin
   return room;
 }
 
+/** The picture's classes: still loading, or one turned by dragging (no text selected while dragging it). */
+function pictureClass(drawn: boolean, turns: boolean): string {
+  if (!drawn) return "figure-picture figure-loading";
+  if (turns) return "figure-picture figure-turnable";
+  return "figure-picture";
+}
+
 /**
  * A figure drawn by the engine and mounted by its player, with the app's own Back, Next, Replay and Expand under it.
  * `wide`: the room it has, when known (the dialog); else it is measured.
@@ -139,7 +146,7 @@ function PlayingFigure({ block, onExpand, wide }: { block: string; onExpand?: (o
   const showReplay = steps > 0 && !reduced;
   return (
     <figure ref={frame} className="figure-block">
-      <div ref={host} className={result ? "figure-picture" : "figure-picture figure-loading"} />
+      <div ref={host} className={pictureClass(result !== null, turns)} />
       {(steps > 0 || onExpand) && (
         <div className="sketch-controls">
           {steps > 0 && (

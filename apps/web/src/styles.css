@@ -451,6 +451,8 @@ dialog.sketch-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .figure-block { margin: 10px 0; }
 .figure-picture { max-width: 100%; }
 .figure-picture svg { display: block; margin: 0 auto; max-width: 100%; height: auto; touch-action: none; }
+.figure-turnable svg { cursor: grab; user-select: none; -webkit-user-select: none; }
+.figure-turnable svg:active { cursor: grabbing; }
 .figure-block figcaption { margin-top: 4px; font-size: 13.5px; }
 .figure-block .hint { margin: 4px 0 0; font-size: 13px; }
 .figure-loading { min-height: 120px; margin: 10px 0; border-radius: 16px; background: var(--surface); }
