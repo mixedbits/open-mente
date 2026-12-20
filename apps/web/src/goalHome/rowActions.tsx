@@ -128,7 +128,8 @@ function lessonInQueue(state: Extract<RowState, { kind: "queued" | "building" }>
       <QueueProgress {...itemProgress(queueView, state.item)} />
     </span>
   );
-  const items: Item[] = [{ label: itemActions(state.item).takeOut, hint: "Nothing is built; you can build it again later", onSelect: () => queueChange(c, api.unqueueLesson(state.item.id)) }, ...practice, ...readItem];
+  const hint = state.item.rebuild ? "The lesson there is stays as it was" : "Nothing is built; you can build it again later";
+  const items: Item[] = [{ label: itemActions(state.item).takeOut, hint, onSelect: () => queueChange(c, api.unqueueLesson(state.item.id)) }, ...practice, ...readItem];
   return { main, items };
 }
 

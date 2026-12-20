@@ -117,14 +117,23 @@ describe("a concept row while its lesson is built again (QL1)", () => {
   const c = { id: "a", status: "in_progress" as const };
   const again = (state: QueueItem["state"]): QueueItem => ({ ...item("a", state), rebuild: true });
 
-  it("stays with the lesson there is while the new one waits and is built", () => {
+  it("shows the build while the new one waits and is built, in place of the lesson there is", () => {
     const underWay = { status: "active" as const, fresh: true, focusId: "a" };
     const preparedAhead = { status: "ready" as const, fresh: true, focusId: "a" };
-    expect(rowState(c, facts({ session: underWay, queue: [again("waiting")] })).kind).toBe("open");
-    expect(rowState(c, facts({ session: underWay, queue: [again("building")] })).kind).toBe("open");
-    expect(rowState(c, facts({ session: preparedAhead, queue: [again("waiting")] }))).toEqual({ kind: "built", item: null });
-    expect(rowState(c, facts({ parked: [{ conceptId: "a", status: "ready" }], queue: [again("building")] }))).toEqual({ kind: "built", item: null });
+    const waiting = again("waiting");
+    const building = again("building");
+    expect(rowState(c, facts({ session: underWay, queue: [waiting] }))).toEqual({ kind: "queued", item: waiting });
+    expect(rowState(c, facts({ session: underWay, queue: [building] }))).toEqual({ kind: "building", item: building });
+    expect(rowState(c, facts({ session: preparedAhead, queue: [waiting] }))).toEqual({ kind: "queued", item: waiting });
+    expect(rowState(c, facts({ parked: [{ conceptId: "a", status: "active" }], queue: [building] }))).toEqual({ kind: "building", item: building });
+    expect(rowState(c, facts({ parked: [{ conceptId: "a", status: "ready" }], queue: [building] }))).toEqual({ kind: "building", item: building });
+  });
+
+  it("goes back to the lesson there is when the new one fails", () => {
+    const underWay = { status: "active" as const, fresh: true, focusId: "a" };
+    expect(rowState(c, facts({ session: underWay, queue: [again("failed")] })).kind).toBe("open");
     expect(rowState(c, facts({ parked: [{ conceptId: "a", status: "active" }], queue: [again("failed")] })).kind).toBe("open");
+    expect(rowState(c, facts({ parked: [{ conceptId: "a", status: "ready" }], queue: [again("failed")] }))).toEqual({ kind: "built", item: null });
   });
 
   it("offers the new lesson once it is ready, in place of one under way, set aside or prepared ahead", () => {

@@ -11,8 +11,9 @@ import { itemProgress } from "./queueItems.ts";
  * - `built`: a lesson is ready for it (on the queue's shelf, set aside, or the goal's lesson prepared ahead). Main: Start lesson.
  * - `open`: a lesson on it is under way (or was, and was set aside when another was opened). Main: Continue lesson.
  *
- * A lesson being built again (QL1, "Build it again" in the menu of `built` and `open`) leaves the row to the lesson
- * it replaces while it waits and is built; once it is ready the row is `built`, with the new lesson to start.
+ * A lesson being built again (QL1, "Build it again" in the menu of `built` and `open`) puts the row in `queued`, then
+ * `building`, as a first build does; once it is ready the row is `built`, with the new lesson to start. If the
+ * rebuild fails, the row goes back to the lesson it was to replace.
  * Proficient or mastered, a `built` or `open` row says Start lesson or Continue lesson too (CP1, RV4); the cards due are
  * reviewed from its menu. In `open`, "Build it again" warns that starting the new lesson throws away the one in progress.
  * - `due`: proficient or mastered, with flashcards due. Main: Read lesson, with Review in the menu; Review with no lesson to read.
@@ -50,6 +51,10 @@ export function rowState(c: Pick<ConceptView, "id" | "status">, f: RowFacts): Ro
   // Built again and ready: the new lesson is the one to start, in place of the one under way or built before.
   const rebuilt = onConcept.find((i) => i.rebuild && i.state === "ready");
   if (rebuilt) return { kind: "built", item: rebuilt };
+  // Being built again: the row shows the build, as a first build does, not the lesson it is to replace.
+  const rebuilding = onConcept.find((i) => i.rebuild && (i.state === "waiting" || i.state === "building"));
+  if (rebuilding?.state === "waiting") return { kind: "queued", item: rebuilding };
+  if (rebuilding) return { kind: "building", item: rebuilding };
   if (own?.status === "active" || parked.some((p) => p.status === "active")) return { kind: "open" };
   // A lesson there is, built and not started, keeps its row while a new one is built in its place.
   const stands = (own?.status === "ready" && own.fresh) || parked.length > 0;

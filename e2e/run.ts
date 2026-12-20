@@ -2737,9 +2737,11 @@ try {
     await rebuildToast.getByText(/^(Lesson queued|Building your lesson)$/).waitFor({ timeout: 15_000 });
     const queuedFocus = ((await (await fetch(`${url}/api/lesson-queue`)).json()) as { items: { conceptTitle: string; context: string | null }[] }).items.find((q) => q.conceptTitle === title)?.context;
     if (queuedFocus !== rebuildFocus) throw new Error(`the lesson being built again didn't take its focus: the queue says ${JSON.stringify(queuedFocus)}`);
-    await builtRow.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 5_000 });
+    // QL2: while the new lesson waits and is built, the row shows the build, not the lesson it replaces.
+    await builtRow.locator(".row-status").waitFor({ timeout: 5_000 });
     if (statusOf(builtByQueue) !== "ready") throw new Error("the lesson being built again was thrown away before the new one was started");
     await rebuildToast.getByText("Your lesson is ready").waitFor({ timeout: 300_000 });
+    await builtRow.getByRole("button", { name: "Start lesson" }).waitFor({ timeout: 10_000 });
     if (readyLesson() !== builtByQueue) throw new Error("the lesson there was didn't stay the goal's lesson until the new one was started");
     await rebuildToast.getByRole("button", { name: "Open", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: title }).waitFor({ timeout: 30_000 });
