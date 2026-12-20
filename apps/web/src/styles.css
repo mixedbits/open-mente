@@ -1413,7 +1413,8 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 /* A tutor's conversation never scrolls sideways: its column is the window's width, long words and code wrap, and
    pictures shrink to fit. Only a formula too wide to break scrolls, inside itself. */
 .tutor-log, .workspace .space-tutor .tutor-log { overflow-x: hidden; }
-.tutor-log > *, .tutor-reply > *, .tutor-after > * { min-width: 0; max-width: 100%; }
+.tutor-log > * { min-width: 0; }
+.tutor-reply > *, .tutor-after > * { min-width: 0; max-width: 100%; }
 .tutor-log .tutor-prose, .tutor-log .bubble, .tutor-log .term-card { overflow-wrap: anywhere; }
 .tutor-log img, .tutor-log video, .tutor-log canvas { max-width: 100%; height: auto; }
 .tutor-log svg:not(.katex svg) { max-width: 100%; }

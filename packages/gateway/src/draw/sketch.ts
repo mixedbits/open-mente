@@ -76,14 +76,19 @@ const PICTURE_WORDS = [
 ];
 const SAYS_PICTURE = new RegExp(String.raw`(?<!\p{L})${anyOf(PICTURE_WORDS)}(?!\p{L})`, "iu");
 
-/** English names for a picture, for the asks below: the nouns above, and a few more that are a picture with "a" before them. */
-const A_PICTURE = String.raw`(?:a|an)\s+(?:\p{L}+\s+)?${anyOf([...PICTURE_NOUNS, "figure", "visual", "graphic", "flowchart", "infographic"])}`;
+/** What a drawing is called in English, without the words that also mean something else ("a figure" is often a number, "a schema" a database's). */
+const A_DRAWING = String.raw`(?:a|an)\s+(?:\p{L}+\s+)?${anyOf(["diagram", "sketch", "flowchart", "illustration", "infographic", "drawing", "picture", "chart"])}`;
+/** Those, and a figure or a visual, when asked to show something as one. */
+const A_PICTURE = String.raw`(?:a|an)\s+(?:\p{L}+\s+)?${anyOf(["diagram", "sketch", "flowchart", "illustration", "infographic", "drawing", "picture", "chart", "figure", "visual"])}`;
+/** Verbs that ask for a thing to be put in a picture: "show it as a diagram", "explain OLTP with a figure". */
+const PUT_VERBS = ["show", "explain", "put", "turn", "present", "draw", "depict", "represent", "lay out", "map out", "make"];
 /**
  * A picture asked for in other words: "X me a diagram" whatever the verb (a slip like "dram me a diagram" still asks),
- * a thing put "as a diagram", "with a diagram" or "in a diagram", and "a diagram, please".
+ * something shown, explained or put "as / with / in / into a diagram", and "a diagram, please". Not where a picture
+ * is only mentioned: "is it reported in a figure?", "give me a rough figure", "a figure of speech".
  */
 const ASKED_FOR_IT_AS_A_PICTURE = new RegExp(
-  String.raw`(?<!\p{L})(?:\p{L}+\s+(?:me|us)\s+${A_PICTURE}|(?:as|with|in|into)\s+${A_PICTURE}|${A_PICTURE}s?,?\s+please)(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:\p{L}+\s+(?:me|us)\s+${A_DRAWING}|${anyOf(PUT_VERBS)}(?:\s+\p{L}+){0,2}\s+(?:as|with|in|into)\s+${A_PICTURE}|${A_DRAWING}s?,?\s+please)(?!\p{L})`,
   "iu",
 );
 
