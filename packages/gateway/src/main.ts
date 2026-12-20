@@ -32,6 +32,7 @@ import { shownInPractice } from "./packs/math/pack.ts";
 import { goalDir } from "./workspace/write.ts";
 import { randomBytes } from "node:crypto";
 import { readdirSync } from "node:fs";
+import { announceTheme, sendThemesTo } from "./appearance.ts";
 import { join } from "node:path";
 
 /**
@@ -155,6 +156,9 @@ store.pruneWorksheets(shownInPractice, ({ goalId, code }) => {
 const reminders = new Reminders({ store, config: () => loadConfig(home), notify: (r) => process.stdout.write(notifyLine(r)) });
 reminders.start();
 process.stdout.write(`OPENMENTE_READY ${JSON.stringify({ port: bound, version: VERSION })}\n`);
+// The theme chosen in Settings, for the desktop shell to set its window to; again whenever it is changed.
+sendThemesTo((line) => process.stdout.write(line));
+announceTheme((await loadConfig(home)).theme);
 console.error(`[gateway] listening on http://127.0.0.1:${bound}${webDir ? ` (web: ${webDir})` : ""}`);
 // Only a token made here is printed: the one given is the desktop app's, and its log is kept.
 if (tokenMade) console.error(`[gateway] open http://127.0.0.1:${bound}/#t=${token}`);

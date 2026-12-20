@@ -16,7 +16,7 @@ use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
     webview::NewWindowResponse,
-    AppHandle, Manager, RunEvent, Url, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Manager, RunEvent, Theme, Url, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_notification::NotificationExt as _;
@@ -28,6 +28,8 @@ use tauri_plugin_shell::{
 const READY_PREFIX: &str = "OPENMENTE_READY ";
 /// A reminder from the gateway, e.g. `OPENMENTE_NOTIFY {"title":"Study session at 7:00 PM","body":"..."}`.
 const NOTIFY_PREFIX: &str = "OPENMENTE_NOTIFY ";
+/// The theme chosen in Settings, e.g. `OPENMENTE_THEME dark`: light, dark, or auto (the system's).
+const THEME_PREFIX: &str = "OPENMENTE_THEME ";
 /// Passed by the login item so a login launch starts quietly in the tray.
 const HIDDEN_ARG: &str = "--hidden";
 const AUTOSTART_MARKER: &str = "autostart-initialized";
@@ -84,6 +86,17 @@ pub struct Notify {
 pub fn parse_notify_line(line: &str) -> Option<Notify> {
     let json = line.trim().strip_prefix(NOTIFY_PREFIX)?;
     serde_json::from_str::<Notify>(json).ok()
+}
+
+/// Parses a theme line from the gateway: `Some(None)` for auto (follow the system), `Some(Some(theme))` for light or
+/// dark, `None` for any other line. The page's dark styles follow the window's appearance, so setting it is enough.
+pub fn parse_theme_line(line: &str) -> Option<Option<Theme>> {
+    match line.trim().strip_prefix(THEME_PREFIX)? {
+        "auto" => Some(None),
+        "light" => Some(Some(Theme::Light)),
+        "dark" => Some(Some(Theme::Dark)),
+        _ => None,
+    }
 }
 
 /// A link the app hands to the learner's browser: a web address that isn't the app's own page.
@@ -205,6 +218,12 @@ fn spawn_gateway(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                             *app.state::<GatewayState>().page.lock().unwrap() = Some(url.clone());
                             if let Some(window) = app.get_webview_window("main") {
                                 let _ = window.navigate(url);
+                            }
+                        } else if let Some(theme) = parse_theme_line(line) {
+                            if let Some(window) = app.get_webview_window("main") {
+                                if let Err(err) = window.set_theme(theme) {
+                                    eprintln!("[desktop] could not set the theme: {err}");
+                                }
                             }
                         } else if let Some(n) = parse_notify_line(line) {
                             if let Err(err) = app.notification().builder().title(&n.title).body(&n.body).show() {
@@ -351,8 +370,8 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{app_page, for_the_log, is_external, is_splash, new_token, parse_notify_line, parse_ready_line, stays_in_app, Notify};
-    use tauri::Url;
+    use super::{app_page, for_the_log, is_external, is_splash, new_token, parse_notify_line, parse_ready_line, parse_theme_line, stays_in_app, Notify};
+    use tauri::{Theme, Url};
 
     #[test]
     fn the_splash_is_the_shells_own_page_and_the_app_is_not() {
@@ -428,6 +447,15 @@ mod tests {
         );
         assert_eq!(parse_notify_line("OPENMENTE_NOTIFY {\"title\":1}"), None);
         assert_eq!(parse_notify_line("OPENMENTE_READY {\"port\":1}"), None);
+    }
+
+    #[test]
+    fn parses_theme_line() {
+        assert_eq!(parse_theme_line("OPENMENTE_THEME dark\n"), Some(Some(Theme::Dark)));
+        assert_eq!(parse_theme_line("OPENMENTE_THEME light"), Some(Some(Theme::Light)));
+        assert_eq!(parse_theme_line("OPENMENTE_THEME auto"), Some(None));
+        assert_eq!(parse_theme_line("OPENMENTE_THEME purple"), None);
+        assert_eq!(parse_theme_line("OPENMENTE_NOTIFY {}"), None);
     }
 
     #[test]

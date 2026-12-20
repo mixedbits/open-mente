@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { announceTheme } from "../appearance.ts";
 import { loadConfig, updateConfig } from "../config.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { scheduleStandingWrite, writeGoalWorkspace } from "../workspace/write.ts";
@@ -41,6 +42,7 @@ export async function handleProfileRoutes(ctx: RouteContext, path: string, metho
 
   // Desktop reminders on/off (P3).
   if (path === "/api/settings/reminders") return remindersRoute(ctx, method);
+  if (path === "/api/settings/theme") return themeRoute(ctx, method);
 
   return false;
 }
@@ -85,6 +87,22 @@ async function saveProfile({ req, res, home }: RouteContext, store: Store): Prom
   // Profile shows up in every goal's LEARNER.md.
   for (const g of store.listGoals()) await writeGoalWorkspace(store, home, g.id);
   sendJson(res, 200, { profile });
+}
+
+/** GET and PUT /api/settings/theme: light, dark or auto, for the whole app on this computer. Returns false for any other method. */
+async function themeRoute({ req, res, home }: RouteContext, method: string): Promise<boolean> {
+  if (method === "PUT") {
+    const body = z.strictObject({ theme: z.enum(["auto", "light", "dark"]) }).parse(await readJsonBody(req));
+    const saved = await updateConfig((now) => ({ ...now, theme: body.theme }), home);
+    announceTheme(saved.theme);
+    sendJson(res, 200, { theme: saved.theme });
+    return true;
+  }
+  if (method === "GET") {
+    sendJson(res, 200, { theme: (await loadConfig(home)).theme });
+    return true;
+  }
+  return false;
 }
 
 /** GET and PUT /api/settings/reminders. Returns false for any other method. */
