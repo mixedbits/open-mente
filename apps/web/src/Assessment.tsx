@@ -52,7 +52,7 @@ function finishLabel(busy: boolean, grading: number): string {
  * A starting-point check or a checkpoint exam (M6): questions from the concepts' own packs, answered with no hints or
  * solutions, each answer changeable until it's finished (CQ2); results (and every answer's feedback) then.
  */
-export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged, onOpenGoal = () => {} }: { slug: string; goalStatement: string; start: AssessmentStart; onExit: () => void; /** The queue changed from here (a check was put in it): the toast reads it again. */ onQueueChanged?: () => void; /** Open a goal the tutor beside the check suggested. */ onOpenGoal?: (slug: string) => void }) {
+export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged, onOpenGoal = () => {}, onReadLesson }: { slug: string; goalStatement: string; start: AssessmentStart; onExit: () => void; /** The queue changed from here (a check was put in it): the toast reads it again. */ onQueueChanged?: () => void; /** Open a goal the tutor beside the check suggested. */ onOpenGoal?: (slug: string) => void; /** Read a finished lesson again, from the report card's concept names. */ onReadLesson?: (sessionId: string) => void }) {
   const [a, setA] = useState<AssessmentView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -255,7 +255,7 @@ export function Assessment({ slug, goalStatement, start, onExit, onQueueChanged,
           </p>
           <div className="actions">
             <button type="button" className="btn" onClick={onExit}>Back to goal</button>
-            {a.kind === "checkpoint" && a.result.passed && a.milestoneId && <ReportCardButton slug={slug} milestoneId={a.milestoneId} />}
+            {a.kind === "checkpoint" && a.result.passed && a.milestoneId && <ReportCardButton slug={slug} milestoneId={a.milestoneId} {...(onReadLesson ? { onReadLesson } : {})} />}
           </div>
         </div>
       )}

@@ -4,6 +4,13 @@ import type { GoalSummary } from "../api.ts";
 import type { RowFacts } from "../conceptRow.ts";
 import { isLesson } from "../queueItems.ts";
 
+/** Each concept's latest finished lesson, by its session id, from the goal's finished lessons (newest first). */
+export function latestLessons(lessons: readonly { id: string; conceptId: string }[]): Map<string, string> {
+  const latest = new Map<string, string>();
+  for (const l of lessons) if (!latest.has(l.conceptId)) latest.set(l.conceptId, l.id);
+  return latest;
+}
+
 /** The latest finished lesson on each concept (LS1): read again from its row, at no cost. */
 export function useLastLessons(goal: GoalSummary["goal"], summary: GoalSummary) {
   const [lastLesson, setLastLesson] = useState<Map<string, string>>(new Map());
@@ -12,10 +19,7 @@ export function useLastLessons(goal: GoalSummary["goal"], summary: GoalSummary) 
     api
       .getFinishedLessons(goal.slug)
       .then((r) => {
-        if (!live) return;
-        const latest = new Map<string, string>();
-        for (const l of r.lessons) if (!latest.has(l.conceptId)) latest.set(l.conceptId, l.id);
-        setLastLesson(latest);
+        if (live) setLastLesson(latestLessons(r.lessons));
       })
       .catch(() => {});
     return () => {
