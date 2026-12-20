@@ -2,6 +2,7 @@ import { ICONS, type IconName } from "./icons.ts";
 import { esc, n, roundedRect } from "./svg.ts";
 import { measure, type Weight, widest, wrap } from "./text.ts";
 import { type Hue, LEADING, SPACE, type Theme, TYPE } from "./theme.ts";
+import { outlined } from "./print.ts";
 
 /**
  * The pieces every kind of figure is painted from: the frame it sits in, its heading, a card, an arrowhead, a label
@@ -24,10 +25,11 @@ export function textAt(x: number, y: number, text: string, style: TextStyle): st
   const weight = style.weight === undefined || style.weight === 400 ? "" : ` font-weight="${style.weight}"`;
   const anchor = style.anchor === undefined || style.anchor === "start" ? "" : ` text-anchor="${style.anchor}"`;
   const tracking = style.tracking === undefined ? "" : ` letter-spacing="${n(style.tracking * style.size)}"`;
-  let halo = "";
-  if (style.halo !== undefined) halo = ` stroke="${style.halo}" stroke-width="5" stroke-linejoin="round" paint-order="stroke"`;
   const baseline = y + style.size * 0.35;
-  return `<text x="${n(x)}" y="${n(baseline)}" font-size="${n(style.size)}"${weight}${anchor}${tracking}${halo} fill="${style.fill}">${esc(text)}</text>`;
+  const open = `<text x="${n(x)}" y="${n(baseline)}" font-size="${n(style.size)}"${weight}${anchor}${tracking}`;
+  const close = `>${esc(text)}</text>`;
+  if (style.halo === undefined) return `${open} fill="${style.fill}"${close}`;
+  return outlined(open, ` stroke="${style.halo}" stroke-width="5" stroke-linejoin="round"`, style.fill, close);
 }
 
 /** The width of a caption set in capitals with tracking. */
@@ -125,6 +127,12 @@ export function openFigure(theme: Theme, options: FrameOptions): string {
   return parts.join("");
 }
 
+/** The group every card of a figure is drawn in: under the shadow that lifts them, or plain on paper. */
+export function openCards(theme: Theme, id: string): string {
+  if (theme.print === true) return "<g>";
+  return `<g filter="url(#${id}-lift)">`;
+}
+
 /** The face of a card and the shadow that lifts it, defined once for every card of a figure. */
 function cardDefs(theme: Theme, id: string, width: number, height: number): string {
   const parts: string[] = [];
@@ -132,6 +140,8 @@ function cardDefs(theme: Theme, id: string, width: number, height: number): stri
     `<linearGradient id="${id}-card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${theme.cardTop}"/>` +
       `<stop offset="1" stop-color="${theme.cardBottom}"/></linearGradient>`,
   );
+  // On paper a card is its face and its border: no shadow is asked of a converter that would drop it.
+  if (theme.print === true) return parts.join("");
   // Two shadows: a tight one that grounds the card and a wide soft one that lifts it.
   parts.push(
     `<filter id="${id}-lift" x="-20" y="-20" width="${n(width + 40)}" height="${n(height + 40)}" filterUnits="userSpaceOnUse">` +

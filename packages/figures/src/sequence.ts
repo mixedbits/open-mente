@@ -1,6 +1,6 @@
 import { CAPTION_GAP, type Rendered, roleOf } from "./diagram.ts";
 import { type LineMark, mark, markLine } from "./motion/marks.ts";
-import { arrowHead, caption, cardFace, heading, icon, openFigure, openHead, textAt } from "./paint.ts";
+import { arrowHead, caption, cardFace, heading, icon, openCards, openFigure, openHead, textAt } from "./paint.ts";
 import { quoted, type Report } from "./report.ts";
 import type { SequenceSpec, SequenceStep } from "./spec.ts";
 import { n, roundedRect } from "./svg.ts";
@@ -328,7 +328,7 @@ export function renderSequence(spec: SequenceSpec, theme: Theme, id: string, max
     parts.push(mark(`b${bar.opener}`, barSvg, { parent: `m${bar.opener}`, when: "after" }));
   }
   parts.push(messages.join(""));
-  parts.push(`<g filter="url(#${id}-lift)">`);
+  parts.push(openCards(theme, id));
   for (let k = 0; k < lanes.length; k++) {
     const who = spec.participants[k]!;
     parts.push(mark(`q${k}`, paintCard(theme, id, plan.names[k]!, who.label, who.kind, lanes[k]!.x, top, lanes[k]!.w, cardHeight)));

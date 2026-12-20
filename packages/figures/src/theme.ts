@@ -28,6 +28,11 @@ export interface Hue {
 
 export interface Theme {
   name: "light" | "dark";
+  /**
+   * For paper: nothing is drawn with a filter. Converters to PDF commonly drop filters, and a figure must read as
+   * well without its soft shadows: every card has its border, and a solid's shadow is a flat tone.
+   */
+  print?: boolean;
   font: string;
   /** The page a figure sits on, and the dots of its grid. */
   canvas: string;

@@ -6,6 +6,7 @@
 import type { Box, Pt } from "../svg.ts";
 import { esc, n } from "../svg.ts";
 import { measure, type Weight } from "../text.ts";
+import { outlined } from "../print.ts";
 
 /**
  * `plain` text is in the theme's own ink, and may change to stay readable over a dark or a pale solid; coloured text
@@ -159,13 +160,12 @@ export function drawLabel(label: PlacedLabel, page: string, ink: { dark: string;
   const x = box.x + box.w / 2;
   const baseline = box.y + box.h / 2 + style.size * 0.35;
   let fill = style.fill;
-  let halo = ` stroke="${page}" stroke-width="3" stroke-opacity="0.8" stroke-linejoin="round" paint-order="stroke"`;
-  if (label.under !== undefined) {
-    // Set straight on the face, as a textbook prints a letter on a solid.
-    halo = "";
-    const dark = luminance(label.under) < 0.42;
-    if (style.plain) fill = dark ? ink.pale : ink.dark;
-    else if (dark && style.onDark !== undefined) fill = style.onDark;
-  }
-  return `<text x="${n(x)}" y="${n(baseline)}" font-size="${n(style.size)}"${weight}${italic} text-anchor="middle"${halo} fill="${fill}">${esc(request.text)}</text>`;
+  const open = `<text x="${n(x)}" y="${n(baseline)}" font-size="${n(style.size)}"${weight}${italic} text-anchor="middle"`;
+  const close = `>${esc(request.text)}</text>`;
+  if (label.under === undefined) return outlined(open, ` stroke="${page}" stroke-width="3" stroke-opacity="0.8" stroke-linejoin="round"`, fill, close);
+  // Set straight on the face, as a textbook prints a letter on a solid.
+  const dark = luminance(label.under) < 0.42;
+  if (style.plain) fill = dark ? ink.pale : ink.dark;
+  else if (dark && style.onDark !== undefined) fill = style.onDark;
+  return `${open} fill="${fill}"${close}`;
 }

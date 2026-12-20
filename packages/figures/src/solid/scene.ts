@@ -170,6 +170,8 @@ function drawShadows(scene: Scene3, view: View, theme: Theme, light: Vec3, defs:
     shapes += mark(`o${index}~s`, `<path d="${d}Z"/>`, { parent: `o${index}`, when: "with" });
   }
   if (shapes === "") return "";
+  // On paper the shadow is a flat, fainter tone with a hard edge: it still says where the ground is.
+  if (theme.print === true) return `<g fill="${theme.shadow}" opacity="${theme.name === "dark" ? 0.26 : 0.1}">${shapes}</g>`;
   const blur = defs.shared("ground-shadow", (id) => `<filter id="${id}" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="${n1(Math.max(2, view.scale * scene.size * 0.012))}"/></filter>`);
   const opacity = theme.name === "dark" ? 0.38 : 0.15;
   return `<g fill="${theme.shadow}" opacity="${opacity}" filter="url(#${blur})">${shapes}</g>`;

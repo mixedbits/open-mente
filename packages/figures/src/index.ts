@@ -10,6 +10,7 @@ import { Report } from "./report.ts";
 import { renderSequence } from "./sequence.ts";
 import type { Kept } from "./solid/labels.ts";
 import { renderSolid, type Turn } from "./solid/render.ts";
+import { setPrinting } from "./print.ts";
 import { beginWork, endWork, Work } from "./solid/work.ts";
 import { Stage } from "./solid/stage.ts";
 import type { Scene3 } from "./solid/types.ts";
@@ -230,10 +231,12 @@ function drawFigure(input: unknown, options: RenderOptions): RenderResult {
   // Everything this call draws shares one count of its work, however many views and panels that is.
   const panels = options.stepsAsPanels === true ? Math.min(mostPanels(spec), spec.motion?.steps.length ?? 1) : 1;
   beginWork(new Work(panels));
+  setPrinting(options.print === true);
   try {
     const first = drawRead(spec, input, options, report);
     if (!first.ok || first.svg.length <= MOST_OUTPUT || spec.type !== "solid") return bounded(first);
   } finally {
+    setPrinting(false);
     endWork();
   }
   // A 3D figure that came out too large is drawn once more as plainly as the engine draws anything.
@@ -247,10 +250,12 @@ function drawPlainly(input: unknown, options: RenderOptions, panels: number): Re
   const plain = new Work(panels);
   plain.plain = true;
   beginWork(plain);
+  setPrinting(options.print === true);
   try {
     report.note("figure", "has so much in it that it is drawn plainly, without soft shading or shadows, to keep it small enough to show");
     return bounded(drawRead(spec, input, options, report));
   } finally {
+    setPrinting(false);
     endWork();
   }
 }
@@ -268,7 +273,7 @@ function drawRead(spec: FigureSpec, input: unknown, options: RenderOptions, repo
   let id: unknown = options.id;
   if (typeof id !== "string" || !isPlainId(id)) id = hashId(idSource(input, themeName, maxWidth, options));
   if (typeof id !== "string") throw new Error("a figure has an id");
-  const theme = themeOf(themeName);
+  const theme: Theme = options.print === true ? { ...themeOf(themeName), print: true } : themeOf(themeName);
   const plan = planMotion(spec, spec.motion, report);
   const setting: Setting = { spec, plan, stage: undefined, theme, id, maxWidth };
   if (spec.type === "solid" && plan !== undefined) setting.stage = new Stage(spec, plan);
@@ -333,11 +338,13 @@ function turnable(result: RenderResult, setting: Setting): RenderResult {
     const frameWork = new Work();
     frameWork.held = holding === true;
     beginWork(frameWork);
+    setPrinting(theme.print === true);
     if (plan !== undefined) beginMarks(new Marks(plan, theme, id));
     try {
       return renderSolid(scene, theme, id, maxWidth, new Report(), turn).svg;
     } finally {
       if (plan !== undefined) endMarks();
+      setPrinting(false);
       endWork();
     }
   };

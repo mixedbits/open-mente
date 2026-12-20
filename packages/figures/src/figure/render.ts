@@ -21,6 +21,7 @@ import { buildParts, chooseAnchor, sceneExtent } from "./scene.ts";
 import type { BodyPose, BuiltPart } from "./scene.ts";
 import type { Placement } from "./shapes.ts";
 import type { Figure, Flow, LinkEnd, Part, Scene } from "./types.ts";
+import { outlined } from "../print.ts";
 
 /** A block of label text as placed, for checks and for anything that wants to hit-test labels. */
 export type PlacedLabel = { text: string; box: Box };
@@ -404,7 +405,7 @@ function drawFlows(scene: Scene, placement: Placement, context: Context): DrawnF
       paint = `url(#${id})`;
     }
     // A rim in the surface colour lifts the arrow off whatever it crosses.
-    const arrow = `<path d="${geometry.d}" fill="${paint}" stroke="${context.theme.canvas}" stroke-width="2" stroke-linejoin="round" paint-order="stroke"/>`;
+    const arrow = outlined(`<path d="${geometry.d}"`, ` stroke="${context.theme.canvas}" stroke-width="2" stroke-linejoin="round"`, paint, "/>");
     const { middle, polygon, stations } = geometry;
     // Drawn in or run along, an arrow is followed down its middle by a stroke wide enough to cover its head.
     const cover = width * 2 * HEAD_REACH + 6;

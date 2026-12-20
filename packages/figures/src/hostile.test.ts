@@ -385,3 +385,37 @@ describe("the work and the output of one render", () => {
     expect(ms).toBeLessThan(300);
   });
 });
+
+describe("a figure for paper", () => {
+  it("is drawn without any filter when asked for print, and is otherwise the same figure", () => {
+    const specs: unknown[] = [
+      { type: "architecture", nodes: [{ id: "a", label: "API", kind: "service" }, { id: "b", label: "Store", kind: "database" }], edges: [{ from: "a", to: "b" }] },
+      { type: "sequence", participants: [{ id: "u", label: "User" }, { id: "s", label: "Server" }], messages: [{ from: "u", to: "s", label: "hello" }] },
+      { type: "solid", solids: [{ id: "c", cylinder: [1, 2], label: "Can" }, { box: [1, 1, 1], beside: "c" }] },
+      { type: "illustration", parts: [{ ellipse: [50, 50, 30, 20], material: "water", label: "Pond" }] },
+      { type: "bar", x: ["a", "b"], series: [{ label: "s", values: [1, 2] }] },
+    ];
+    for (const spec of specs) {
+      const screen = draw(spec, { id: "t" });
+      const paper = draw(spec, { id: "t", print: true });
+      expect(paper.svg).not.toMatch(/<filter|filter=|feDropShadow|feGaussianBlur|paint-order/);
+      expect(paper.width).toBe(screen.width);
+      expect(paper.height).toBe(screen.height);
+      expect(paper.notes).toEqual(screen.notes);
+      // The same text, in the same places: a piece that is outlined is there twice, its outline first.
+      const texts = (svg: string): string[] => [...svg.matchAll(/<text x="([^"]+)" y="([^"]+)"[^>]*>([^<]*)<\/text>/g)].map((match) => `${match[1]},${match[2]} ${match[3]}`);
+      expect([...new Set(texts(paper.svg))]).toEqual([...new Set(texts(screen.svg))]);
+      expect(paper.svg).not.toMatch(/<text[^>]* stroke="[^"]+"[^>]* fill="(?!none)/);
+    }
+    // Every card keeps the border that tells it from the page; a solid keeps a shadow, as a flat tone.
+    const cards = draw(specs[0], { print: true }).svg;
+    expect(cards.match(/fill="url\(#[^"]+-card\)" stroke="#[0-9A-Fa-f]+" stroke-width="1.25"/g)!.length).toBe(2);
+    const solids = draw(specs[2], { print: true });
+    expect(solids.svg).toMatch(/<g fill="#[0-9A-Fa-f]+" opacity="0.1"><path/);
+    expect(draw(specs[2]).svg).toContain("feGaussianBlur");
+    // With steps and as panels too, and in a frame drawn again.
+    const stepped = draw({ type: "solid", solids: [{ id: "c", box: 1 }], steps: [{ move: { c: [1, 0, 0] } }] }, { print: true, stepsAsPanels: true });
+    expect(stepped.svg).not.toContain("filter");
+    expect(solids.frame!(0, 40, 20, false)).not.toContain("filter");
+  });
+});

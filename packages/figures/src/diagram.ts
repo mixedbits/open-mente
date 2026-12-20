@@ -2,7 +2,7 @@ import { ROLE_KIND_ALIASES, ROLE_KINDS, type RoleKind } from "./format.ts";
 import type { IconName } from "./icons.ts";
 import { type LineMark, mark, markLine, markRing } from "./motion/marks.ts";
 import { type Box, type Hop, layoutLayered, type LayeredOutput } from "./layered.ts";
-import { arrowHead, caption, captionWidth, cardFace, chip, CHIP, chipWidth, heading, icon, openFigure, textAt } from "./paint.ts";
+import { arrowHead, caption, captionWidth, cardFace, chip, CHIP, chipWidth, heading, icon, openCards, openFigure, textAt } from "./paint.ts";
 import { table } from "./read.ts";
 import { quoted, type Report } from "./report.ts";
 import type { GraphEdge, GraphNode, GraphSpec } from "./spec.ts";
@@ -957,7 +957,7 @@ export function renderDiagram(spec: GraphSpec, theme: Theme, id: string, maxWidt
   }
   // A loop is a line like any other: it can be drawn in, and something can run round it.
   for (const loop of loops) parts.push(markLine(`e${loop.edge}`, loop.line, guideAlong(loop.d, loop.points)));
-  parts.push(`<g filter="url(#${id}-lift)">`);
+  parts.push(openCards(theme, id));
   for (let k = 0; k < count; k++) parts.push(mark(`n${k}`, paintNode(theme, id, views[k]!, nodeBoxes[k]!), { reveal: "rise" }));
   parts.push("</g>");
   for (let k = 0; k < count; k++) parts.push(markRing(`n${k}`, ringOf(views[k]!, nodeBoxes[k]!)));
