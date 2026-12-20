@@ -16,11 +16,11 @@ import { FIGURE_OUTPUT_TOKENS } from "./figure-rule.ts";
  */
 
 /**
- * The width a tutor's figure is checked at: the side panel every tutor replies in (the lesson's, practice's, the
- * goal's, the research tutor's, the advisor's) is 420 px wide by default (`--lesson-panel-w`). The page draws the
- * figure again at the width it really has; this is to catch a diagram too wide for the panel or text too small in it.
+ * The width a tutor's figure is checked at, and laid out at on the page (D165): 680 px, wider than the side panel
+ * every tutor replies in (420 px by default), so an illustration's labels stay beside its parts instead of going in a
+ * numbered key; the page scales the drawing down to the panel, and Expand shows it at full size.
  */
-export const TUTOR_FIGURE_WIDTH = 420;
+export const TUTOR_FIGURE_WIDTH = 680;
 
 /**
  * At most this many of a reply's figure blocks are checked, in order; any after them are shown as written. A reply
@@ -56,7 +56,7 @@ const VERDICTS = new Map<string, RenderResult>();
 const VERDICTS_KEPT = 8;
 
 /** The engine's verdict on a spec at the tutor's width; null when it isn't checked (empty, or over the limit). */
-function verdict(spec: string): RenderResult | null {
+export function verdict(spec: string): RenderResult | null {
   const trimmed = spec.trim();
   if (!trimmed || trimmed.length > FIGURE_CHARS) return null;
   const kept = VERDICTS.get(trimmed);
@@ -79,7 +79,7 @@ const TOO_WIDE_NOTE = /^figure: is \d+ px wide; shown at \d+ px its text would b
  * Too wide for the panel alone isn't: a model seldom makes such a figure narrower, and it reads well expanded to full
  * width. The page still shows the engine's notes as before.
  */
-function worthRetrying(result: RenderResult): boolean {
+export function worthRetrying(result: RenderResult): boolean {
   if (!needsRevision(result)) return false;
   if (!result.ok) return true;
   return result.mustFix.some((note) => !TOO_WIDE_NOTE.test(note));
@@ -108,7 +108,7 @@ function retryMessage(spec: string, notes: string[]): string {
  * around it, other blocks): only `JSON.stringify` of what was parsed goes back between the original fences, so a reply
  * can't put an answer or a lesson change into the tutor's reply.
  */
-function specIn(reply: string): string | null {
+export function specIn(reply: string): string | null {
   const text = plainLines(reply).trim();
   const blocks = textParts(text).filter((p) => p.kind === "fence" && p.line && p.lang === "figure");
   if (blocks.length > 1) return null;
@@ -154,14 +154,14 @@ export async function reviseFigure(spec: string, call: FigureCall): Promise<stri
 }
 
 /** A figure block of a text: where its spec starts and ends. */
-interface Placed {
+export interface Placed {
   spec: string;
   start: number;
   end: number;
 }
 
 /** The first `FIGURES_CHECKED` figure blocks of a text, with where each one's spec is. */
-function figuresOf(text: string): Placed[] {
+export function figuresOf(text: string): Placed[] {
   const placed: Placed[] = [];
   for (const part of textParts(text)) {
     if (part.kind !== "fence" || !part.line || part.lang !== "figure") continue;
@@ -239,19 +239,40 @@ export interface FigureStream {
 }
 
 /**
+ * What stands in a figure's place while the tutor draws and checks it (D165): a block the page shows as a card that
+ * says so ("Drawing the figure…", "Checking the drawing…"). Only the stream carries it: the reply kept never does.
+ */
+export const FIGURE_STATUS_LANG = "figure-status";
+export type FigureStage = "drawing" | "checking";
+export const figureStatus = (stage: FigureStage): string => `\`\`\`${FIGURE_STATUS_LANG}\n${stage}\n\`\`\``;
+
+/**
  * Passes a streamed reply's words on as they are written, holding back each figure block until it is complete and
  * checked: a block the engine doesn't flag is passed on whole; from a flagged one on, nothing more is passed until the
  * reply ends and `finish` is given the reply as it is to be shown (retried, or not). So the learner never sees a figure
  * that is then replaced, and a turn's replay holds only what was shown.
+ *
+ * With `look` (the tutors, D165), the reply's first figure is always held, since the tutor looks at it once the reply
+ * is complete: a card stands in its place from its opening fence on ("drawing"; `stage` turns it to "checking"), the
+ * words after the block go on streaming, and `finish` sends the whole reply in place of what was shown. Any figure after
+ * the first is passed on as written.
  *
  * It reads the text as `reviseFigures` does (the shared fence reader), so the two agree on which blocks are checked:
  * the first `FIGURES_CHECKED`. A figure is closed only at a fence on a line of its own, its line ended; one the reader
  * closes otherwise is held to the end. Line ends are read as "\n", a "\r" split from its "\n" too. Should what was shown
  * still not be the start of the final reply, `finish` sends the whole reply in its place.
  */
-export function holdBackFigures(out: FigureStream): { push: (delta: string) => void; finish: (final: string) => void } {
+export function holdBackFigures(
+  out: FigureStream,
+  options: { look?: boolean } = {},
+): { push: (delta: string) => void; finish: (final: string) => void; stage: (stage: FigureStage) => void } {
+  const look = options.look === true;
+  /** How many of the reply's first figures are held or checked. */
+  const checked = look ? 1 : FIGURES_CHECKED;
   let seen = "";
   let sent = 0;
+  /** What has been passed on: the text up to `sent`, with a card in place of a figure held. */
+  let shown = "";
   let stopped = false;
   /** A "\r" at the end of the last piece, which may be the start of a "\r\n". */
   let pendingReturn = false;
@@ -261,10 +282,26 @@ export function holdBackFigures(out: FigureStream): { push: (delta: string) => v
   let figures = 0;
   /** Whether what is held is an open figure block (not only what may be the start of a fence). */
   let inBlock = false;
+  /** With `look`: the card standing in the first figure's place, once passed on. */
+  let card: FigureStage | null = null;
 
   const pass = (end: number) => {
-    if (end > sent) out.forward(seen.slice(sent, end));
+    if (end > sent) {
+      const piece = seen.slice(sent, end);
+      shown += piece;
+      out.forward(piece);
+    }
     sent = Math.max(sent, end);
+  };
+
+  /** With `look`: the card in place of the figure that starts at `start`, passed on once. */
+  const showCard = (start: number) => {
+    pass(start);
+    if (card) return;
+    card = "drawing";
+    const text = figureStatus(card);
+    shown += text;
+    out.forward(text);
   };
 
   /** A figure part closed by the reader: "closed" at a fence on a line of its own, ended; "open" while that may still come; "odd" otherwise. */
@@ -289,22 +326,28 @@ export function holdBackFigures(out: FigureStream): { push: (delta: string) => v
       const start = offset;
       offset += part.text.length;
       if (part.kind === "text") continue;
-      if (part.kind === "fence" && part.line && part.lang === "figure" && figures < FIGURES_CHECKED) {
+      if (part.kind === "fence" && part.line && part.lang === "figure" && figures < checked) {
         const state = closing(part.text, offset);
         if (state === "open") {
           // Its closing fence has come, the end of its line not yet: read again with the next piece, mark or not.
           inBlock = false;
-          pass(start);
+          if (look) showCard(start);
+          else pass(start);
           return;
         }
         if (state === "odd") {
           // Closed where the final reading may close it differently: held to the end.
-          pass(start);
+          if (look) showCard(start);
+          else pass(start);
           stopped = true;
           return;
         }
         figures++;
-        if (figureFlagged(part.body)) {
+        if (look) {
+          // Its card stands in its place; the words after it go on.
+          showCard(start);
+          sent = offset;
+        } else if (figureFlagged(part.body)) {
           pass(start);
           stopped = true;
           return;
@@ -313,10 +356,11 @@ export function holdBackFigures(out: FigureStream): { push: (delta: string) => v
       settled = offset;
       pass(offset);
     }
-    const opening = figures < FIGURES_CHECKED ? openingAt(seen, Math.max(settled, sent)) : -1;
+    const opening = figures < checked ? openingAt(seen, Math.max(settled, sent)) : -1;
     inBlock = opening >= 0;
     if (inBlock) {
-      pass(opening);
+      if (look) showCard(opening);
+      else pass(opening);
       return;
     }
     pass(seen.length - fencePrefixAtEnd(seen));
@@ -339,15 +383,25 @@ export function holdBackFigures(out: FigureStream): { push: (delta: string) => v
     reread();
   };
 
+  /** With `look`: the card says what is happening now ("checking" while the tutor looks at its drawing). */
+  const stage = (next: FigureStage) => {
+    if (!card || card === next) return;
+    shown = shown.replace(figureStatus(card), figureStatus(next));
+    card = next;
+    out.replace(shown);
+  };
+
   const finish = (final: string) => {
     const text = plainLines(final);
-    if (!text.startsWith(seen.slice(0, sent))) {
+    if (!text.startsWith(shown)) {
       out.replace(text);
+      shown = text;
       sent = text.length;
       return;
     }
-    if (text.length > sent) out.forward(text.slice(sent));
+    if (text.length > shown.length) out.forward(text.slice(shown.length));
+    shown = text;
     sent = text.length;
   };
-  return { push, finish };
+  return { push, finish, stage };
 }
