@@ -65,4 +65,14 @@ describe("the report card on screen (GI6f)", () => {
     expect(text(slipped)).toMatch(/Limits is slipping/);
     expect(slipped).not.toMatch(/Review it now/);
   });
+
+  it("links each concept's name to its latest lesson, in the table and after a missed question; plain text without one", () => {
+    const card = stored([concept({ id: "a", title: "Continuity" }), concept({ id: "b", title: "Extrema" })]);
+    card.card.checkpoint = { score: 0.83, concepts: [], missed: [{ concept: "Continuity", question: "Is it continuous?" }] };
+    const html = renderToStaticMarkup(<ReportCardDialog slug="g" stored={card} onClose={noop} lessons={{ of: (id) => (id === "a" ? "s1" : undefined), open: noop }} />);
+    const links = [...html.matchAll(/<button[^>]*concept-lesson[^>]*>(.*?)<\/button>/g)].map((m) => text(m[1]!).trim());
+    expect(links).toEqual(["Continuity", "Continuity"]);
+    // Opened from where lessons can't be read: names only.
+    expect(renderToStaticMarkup(<ReportCardDialog slug="g" stored={card} onClose={noop} />)).not.toMatch(/concept-lesson/);
+  });
 });

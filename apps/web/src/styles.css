@@ -1686,6 +1686,7 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .slip-warning { background: var(--accent-soft); color: var(--accent-text); border-radius: 8px; padding: 8px 12px; margin: 10px 0; }
 .slip-warning p { margin: 4px 0; }
 .report-concepts .rating { white-space: nowrap; }
+.report-card .concept-lesson { font: inherit; font-weight: inherit; text-align: left; }
 .report-concepts .dots { letter-spacing: 1px; color: var(--ok); }
 .report-concepts .dots.learning { color: inherit; opacity: 0.7; }
 .report-concepts tr.slipping .dots, .report-concepts tr.recovering .dots { color: var(--accent-text); }
