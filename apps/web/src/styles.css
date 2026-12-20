@@ -1409,7 +1409,18 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 
 /* The tutor beside a space's document (RN2): a quiet conversation. The tutor's words sit on the
    panel as prose; a small number marks a sentence that comes from the document. */
-.space-tutor { display: grid; gap: 14px; }
+.space-tutor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+/* A tutor's conversation never scrolls sideways: its column is the window's width, long words and code wrap, and
+   pictures shrink to fit. Only a formula too wide to break scrolls, inside itself. */
+.tutor-log, .workspace .space-tutor .tutor-log { overflow-x: hidden; }
+.tutor-log > * { min-width: 0; }
+.tutor-reply > *, .tutor-after > * { min-width: 0; max-width: 100%; }
+.tutor-log .tutor-prose, .tutor-log .bubble, .tutor-log .term-card { overflow-wrap: anywhere; }
+.tutor-log img, .tutor-log video, .tutor-log canvas { max-width: 100%; height: auto; }
+.tutor-log svg:not(.katex svg) { max-width: 100%; }
+.tutor-log pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+.tutor-log table { display: block; max-width: 100%; overflow-x: auto; }
+.tutor-log .katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
 .space-tutor .tutor-log { overflow: visible; gap: 16px; }
 .space-tutor .bubble.user { max-width: 88%; }
 .space-tutor .bubble blockquote, .tutor-about blockquote { margin: 0 0 6px; padding-left: 10px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 13.5px; }
