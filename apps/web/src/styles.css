@@ -1420,6 +1420,9 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .tutor-log svg:not(.katex svg) { max-width: 100%; }
 .tutor-log pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .tutor-log table { display: block; max-width: 100%; overflow-x: auto; }
+/* The arrow back to the latest message: kept at the foot of the conversation while scrolled up. */
+.tutor-log .to-latest { position: sticky; bottom: 8px; align-self: center; flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-top: auto; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--fg); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); cursor: pointer; z-index: 2; }
+.tutor-log .to-latest:hover { border-color: var(--accent); }
 .tutor-log .katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
 .space-tutor .tutor-log { overflow: visible; gap: 16px; }
 .space-tutor .bubble.user { max-width: 88%; }

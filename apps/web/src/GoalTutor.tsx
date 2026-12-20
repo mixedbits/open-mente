@@ -4,6 +4,7 @@ import { ConfirmButton } from "./Confirm.tsx";
 import { CostHint } from "./CostEstimate.tsx";
 import { FigureStatus, type FigureStage } from "./FigureBlock.tsx";
 import { InlineText, MathText } from "./MathText.tsx";
+import { ToLatest, useLatestMessage } from "./chatScroll.tsx";
 import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 
 /** What a settled proposal says under its changes. */
@@ -45,11 +46,6 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
       current = false;
     };
   }, [slug]);
-  // The newest turn in sight.
-  useEffect(() => {
-    thread.current?.scrollTo({ top: thread.current.scrollHeight });
-    // (Again when the panel opens: a hidden thread can't be scrolled, and loses its place when hidden.)
-  }, [view?.messages.length, waiting, open]);
 
   const ask = async () => {
     const q = question.trim();
@@ -114,6 +110,10 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
     }
   };
   const messages = view?.messages ?? [];
+  // Opened on the latest message, again each time the panel opens (a hidden thread can't be scrolled); followed while
+  // the learner is at the latest, with an arrow back when they scrolled up.
+  const sent = messages.filter((m) => m.role === "user").length + (waiting ? 1 : 0);
+  const latest = useLatestMessage(thread, `${messages.length}|${waiting ?? ""}|${figureStage ?? ""}`, sent, open);
 
   return (
     <div className="goal-tutor">
@@ -157,6 +157,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
               {figureStage && <FigureStatus stage={figureStage} />}
             </>
           )}
+          <ToLatest away={latest.away} onClick={latest.toLatest} />
       </div>
       <StopStatus stopped={!!stopped && !waiting} />
       {error && <p className="error-text" role="alert">{error}</p>}

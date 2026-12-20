@@ -12,6 +12,7 @@ import { FigureStatus, ReplyFigure, type FigureStage } from "./FigureBlock.tsx";
 import { ReplySketch } from "./SketchFigure.tsx";
 import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 import { SuggestedGoals, useStartedGoals } from "./SuggestedGoals.tsx";
+import { ToLatest, useLatestMessage } from "./chatScroll.tsx";
 import { TurnFailed, WAITING_TEXT } from "./TurnFailed.tsx";
 
 /** Something asked for from the document: a selected passage to ask about, or to have explained simply. */
@@ -124,6 +125,7 @@ export function SpaceTutor({
   onCopyChanged,
   copyEdits,
   onVersions,
+  shown = true,
 }: {
   slug: string;
   request: TutorRequest | null;
@@ -147,6 +149,8 @@ export function SpaceTutor({
   copyEdits: number;
   /** Open the copy's versions (RT6), from a change made here. */
   onVersions: () => void;
+  /** Whether the conversation is in view: it opens on its latest message each time it is. */
+  shown?: boolean;
 }) {
   const [view, setView] = useState<SpaceView | null>(null);
   const [messages, setMessages] = useState<SpaceMessage[] | null>(null);
@@ -187,7 +191,7 @@ export function SpaceTutor({
   /** The last turn failed: what it was, why, and what it spent (JB1). */
   const [failed, setFailed] = useState<TutorTurnView | null>(null);
   const [undoing, setUndoing] = useState(false);
-  const end = useRef<HTMLDivElement | null>(null);
+  const logRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -222,12 +226,9 @@ export function SpaceTutor({
       clearTimeout(t);
     };
   }, [asked, current?.sourceId, copyEdits]);
-  // A new turn is brought into view; opening the space with a conversation already in it doesn't move the page.
-  const shown = useRef(false);
-  useEffect(() => {
-    if (shown.current) end.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    else shown.current = messages !== null;
-  }, [messages?.length, waiting, arriving.length]);
+  // Opened on the latest message; a new turn is followed while the learner is at the latest, with an arrow back when they scrolled up.
+  const turnsSent = (messages ?? []).filter((m) => m.role === "user").length + (waiting ? 1 : 0);
+  const latest = useLatestMessage(logRef, `${messages?.length ?? -1}|${!!waiting}|${arriving.length}|${changingCopy}|${figureStage ?? ""}`, turnsSent, shown);
 
   /** The document open, so the tutor reads it first, and where in it the learner is, when the reader knows. */
   function readingNow(): { reading?: { sourceId: number; block?: number } } {
@@ -494,7 +495,7 @@ export function SpaceTutor({
           )}
         </div>
       )}
-      <div className="tutor-log" aria-live="polite" aria-relevant="additions">
+      <div className="tutor-log" aria-live="polite" aria-relevant="additions" ref={logRef}>
         {messages?.map((m, i) => {
           if (m.role === "user") {
             return (
@@ -631,7 +632,7 @@ export function SpaceTutor({
             Changing your copy
           </div>
         )}
-        <div ref={end} />
+        <ToLatest away={latest.away} onClick={latest.toLatest} />
       </div>
       <StopStatus stopped={!!stopped && !waiting} />
       {error && <p className="error-text" role="alert">{error}</p>}
