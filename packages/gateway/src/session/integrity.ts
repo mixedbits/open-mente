@@ -12,15 +12,15 @@ export const NO_OUTSIDE_HELP_REPLY =
   "Your course doesn't allow outside help on graded work, so I can't help with this one. I can teach the same idea on a different example: ask me about the concept itself, and I'll make up a practice problem like it.";
 
 /**
- * Said only where there is graded work or a check (SK13): the tutors may draw unasked, so a picture of the problem
+ * Said only where there is graded work or a check (SK13, FE4): the tutors may draw unasked, so a picture of the problem
  * itself is ruled out there. Not in the ordinary instructions, which stay the same and cached.
  */
-export const NO_SKETCH_OF_THE_PROBLEM = "Draw no sketch of a check question or of the graded problem; a sketch may only show a general idea on a different example.";
+export const NO_FIGURE_OF_THE_PROBLEM = "Draw no figure or other picture of a check question or of the graded problem; a picture may only show a general idea on a different example.";
 
 export const GRADED_RULES = `This question is about GRADED work (an assignment, exam or anything that counts toward a grade). Follow the integrity policy strictly:
 - Do: give feedback on the learner's own work, point to where and why something is weak, ask guiding questions, check their reasoning step by step, or teach the skill on a different, parallel example.
 - Never: write sentences, paragraphs, a thesis or an outline for the deliverable, or give the final answer or a full solution to the graded problem — not even "as an example".
-- ${NO_SKETCH_OF_THE_PROBLEM}`;
+- ${NO_FIGURE_OF_THE_PROBLEM}`;
 
 /** The longest reply a tutor writes without a change to the lesson, in tokens: a graded reply's reviewer reads all of it. */
 export const TUTOR_REPLY_TOKENS = 4000;

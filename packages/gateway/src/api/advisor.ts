@@ -1,12 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
-import { SKETCH_HELP_TOKENS, sketchHelpFor } from "../draw/sketch.ts";
+import { FIGURE_HELP_TOKENS, FIGURE_OUTPUT_TOKENS, figureHelpFor } from "../draw/figure-rule.ts";
+import { holdBackFigures, reviseFigures, tutorFigureCall } from "../draw/figure-revise.ts";
 import { ADVISOR_CHARS, ADVISOR_HISTORY, advisorMessages, advisorSystemPrompt, clearAdvisor, keepAdvisorTurn, startAdvisedGoal } from "../goal/advisor.ts";
 import { chainFor, ModelCallError, resolveTarget, streamWithFallback, type Streamer } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { estimateCalls } from "../usage/estimate.ts";
-import { quickEstimate } from "../usage/features.ts";
+import { figureRetry, quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { withUsage } from "../usage/scope.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -58,7 +59,7 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
     // What goes with every question: the instructions with the learner's goals, and the recent turns, at about four characters a token.
     const history = learner ? advisorMessages(store, learner.id).slice(-ADVISOR_HISTORY).reduce((n, m) => n + m.text.length, 0) : 0;
     const extraInput = learner ? Math.ceil((advisorSystemPrompt(store, learner).length + history) / 4) : 0;
-    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [{ purpose: "tutor", calls: [1, 1], extraInput, mayAddInput: SKETCH_HELP_TOKENS }])) : null;
+    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [{ purpose: "tutor", calls: [1, 1], extraInput, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: FIGURE_OUTPUT_TOKENS }, figureRetry()])) : null;
     sendJson(res, 200, { messages: learner ? advisorMessages(store, learner.id) : [], ask: model ? { estimate, model } : null });
     return true;
   }
@@ -80,18 +81,22 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
       .slice(-ADVISOR_HISTORY)
       .map((m) => `${m.role === "user" ? "Learner" : "Advisor"}: ${m.text.slice(0, 4000)}`)
       .join("\n\n");
-    const { text } = await withUsage({ purpose: "tutor", role: "tutor" }, () =>
+    // A figure block is held until it is checked, and retried once if the engine flags it (FE4).
+    const figures = holdBackFigures((d) => send("delta", { text: d }));
+    const answer = await withUsage({ purpose: "tutor", role: "tutor" }, () =>
       streamWithFallback(
         deps.streamer,
         chainFor(config, "tutor"),
         config,
-        // A question that asks for a picture carries the sketch help after it (SK2).
-        { systemPrompt: advisorSystemPrompt(store, learner), messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\nLearner: ` : ""}${question}${sketchHelpFor(question)}`, timestamp: Date.now() }] },
-        (d) => send("delta", { text: d }),
+        // A question that asks for a picture carries the figures help after it (SK2, FE4).
+        { systemPrompt: advisorSystemPrompt(store, learner), messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\nLearner: ` : ""}${question}${figureHelpFor(question)}`, timestamp: Date.now() }] },
+        figures.push,
         resolveTarget,
         { maxTokens: 3000, signal: abort.signal, live: true },
       ),
     );
+    const { text } = await reviseFigures(answer.text, tutorFigureCall({ streamer: deps.streamer, config, signal: abort.signal }));
+    figures.finish(text);
     // A reply stopped half way (the learner left the page) isn't kept.
     if (!abort.signal.aborted && text.trim()) keepAdvisorTurn(store, learner.id, question, text.trim());
     send("done", {});

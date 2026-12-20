@@ -1,12 +1,11 @@
-import { hasDrawing, read, SKETCH_BRIEF, SKETCH_HELP, still } from "@openmente/sketch";
+import { hasDrawing, read, still } from "@openmente/sketch";
 import { fencedBlocks } from "@openmente/sketch/fences";
 import type { Drawn } from "./drawings.ts";
 
 /**
- * The sketchbook in the tutors (SK2, D139). A tutor is told the whole drawing language only in a turn that asks for a
- * picture, after the learner's words: its instructions stay the same from one turn to the next, so a provider's cache
- * of them (and of a research space's copies, RT1) still holds. The tutors that reply in text (a lesson's, practice's)
- * carry a short rule and the language's core in their instructions too, so they can draw unasked (SK13).
+ * Sketches (SK2, D139): reading a turn for a request to draw, and the `sketch` blocks already written, drawn as stills.
+ * From FE4 the tutors are told about figures instead (`figure-rule.ts`) and write no new sketches; the blocks already
+ * in lessons and saved replies still draw.
  */
 
 /** Joined as one choice in a regular expression. */
@@ -59,40 +58,6 @@ const SAYS_PICTURE = new RegExp(String.raw`(?<!\p{L})${anyOf(PICTURE_WORDS)}(?!\
 export function asksToDraw(text: string): boolean {
   return ASKED_TO_DRAW.test(text) || ASKED_FOR_A_PICTURE.test(text) || SAYS_PICTURE.test(text);
 }
-
-/** What a turn that asks for a picture carries after the learner's words. */
-function sketchNote(placement: string): string {
-  const where = placement ? ` ${placement}` : "";
-  return `\n\n(If a picture would help answer this, you can draw one: ${SKETCH_HELP}${where})`;
-}
-
-/**
- * The sketch help for a turn, to add after the learner's words: empty unless they ask for a picture. `placement`: where
- * a tutor that replies in JSON puts the block.
- */
-export function sketchHelpFor(asked: string, placement = ""): string {
-  if (!asksToDraw(asked)) return "";
-  return sketchNote(placement);
-}
-
-/**
- * The help's tokens, at about four characters a token (with the longest placement): what a turn that asks for a
- * picture adds to its input, counted at the high end of a tutor's estimate.
- */
-export const SKETCH_HELP_TOKENS = Math.ceil((sketchNote("").length + 300) / 4);
-
-/**
- * What a tutor that replies in text is told in its instructions, every turn (SK13): it may draw unasked when a picture
- * helps, under the rules its words keep, with the language's core. In the instructions, so it is part of what a provider
- * caches and costs little after the first turn; the whole help still comes after a turn that asks for a picture.
- */
-export const SKETCH_RULE = `You can draw. When a picture would make a point clearer than words (a process, a structure, a relationship, a comparison), draw a small one in your reply, even unasked; most replies need none. A picture keeps every rule your words keep: it never works out, shows or hints at the answer to a problem the learner is solving or to a check question. ${SKETCH_BRIEF}`;
-
-/** What the rule adds to every call's input, at about four characters a token. */
-export const SKETCH_RULE_TOKENS = Math.ceil(SKETCH_RULE.length / 4);
-
-/** What a sketch may add to a reply's output, at the high end: a long one, about 8,000 characters (SK13). */
-export const SKETCH_OUTPUT_TOKENS = 2000;
 
 /**
  * The lines of each sketch block in a text, as written, with where its fence starts: its fence on a line of its own,

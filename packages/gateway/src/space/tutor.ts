@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { SKETCH_HELP_TOKENS, sketchHelpFor } from "../draw/sketch.ts";
+import { FIGURE_AFTER_JSON, FIGURE_HELP_TOKENS, figureHelpFor } from "../draw/figure-rule.ts";
+import { reviseFigure, tutorFigureCall } from "../draw/figure-revise.ts";
 import { keepSpaceSketch } from "../draw/sketchbook.ts";
 import { figureInSentence, readReplyEnd, sketchInSentence } from "./reply-end.ts";
 import { namedWorksIn, type NamedWork } from "../session/suggested.ts";
@@ -181,13 +182,6 @@ const ReplySchema = z.object({
   change: z.unknown().optional().transform(saysChange),
 });
 
-/**
- * Where this tutor puts a picture it is asked for (SK2): it replies in JSON, a sentence at a time, so the block goes
- * after the JSON's block, as written in any other tutor's text (SK9). Not in a JSON string: there every quote and line
- * of it must be escaped, and one that isn't loses the reply's goals and artworks with it.
- */
-const SKETCH_PLACEMENT = "Here the picture isn't put in a sentence: write the JSON's block first, then the sketch block, on lines of its own after it.";
-
 /** How a quote is copied from a passage: in a reply asked to cite, and in the sources asked for after one (RT7). */
 const QUOTE_RULES = `A quote is 5 to 40 consecutive words copied character for character from one passage, the words that show it. Don't correct, shorten or join the words. A passage can hold a table, in Markdown ("〃" in a cell: the same as the cell above it); a quote from it is cells that follow one another in a row, copied with the bars between them, and when a row is too short to quote, it goes on into the next row.`;
 
@@ -213,10 +207,10 @@ Rules:
 
 /**
  * What a question needs besides the copies, at most, in tokens: the instructions, what the question adds (`TUTOR_CHARS`
- * and its lines, counted as Latin text, about four characters a token, with the sketch help a question that asks for a
- * picture carries, SK2) and the reply. The copies get the rest of the window.
+ * and its lines, counted as Latin text, about four characters a token, with the figures help a question that asks for a
+ * picture carries, SK2, FE4) and the reply. The copies get the rest of the window.
  */
-export const TUTOR_RESERVE_TOKENS = tokensOf(SYSTEM) + Math.ceil((TUTOR_CHARS + QUESTION_LINES_CHARS) / 4) + SKETCH_HELP_TOKENS + REPLY_TOKENS;
+export const TUTOR_RESERVE_TOKENS = tokensOf(SYSTEM) + Math.ceil((TUTOR_CHARS + QUESTION_LINES_CHARS) / 4) + FIGURE_HELP_TOKENS + REPLY_TOKENS;
 
 /** Sentence punctuation, quotes and spaces: what can sit around a term without being part of it. */
 const AROUND = String.raw`\s.,;:!?"'“”‘’«»—–`;
@@ -359,7 +353,7 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
               `The learner selected the words "${flat(term)}" in the document and asks you to explain them simply. They name a concept: say in plain words what it is (your own explanation), then, where the passages show it, how this document uses it. Explain the concept itself. Don't remark on the selection: not that it is short, a fragment, or cut from a sentence. This reply also has "goals", with one entry: a goal for learning this concept properly, which the learner can start from the definition. Don't mention it in the sentences.`
             : "The learner asks you to explain the selected passage simply: say what it means in plainer words, then what in it matters. Don't remark on the selection itself (its length, or where it starts and ends).",
         ]
-      : ["The learner's question:", question, ...(term ? [`(It is about the words "${flat(term)}", which they selected in the document: take them as the concept they name.)`] : []), ...sketchLines(input.question)]),
+      : ["The learner's question:", question, ...(term ? [`(It is about the words "${flat(term)}", which they selected in the document: take them as the concept they name.)`] : []), ...figureLines(input.question)]),
   ].join("\n");
   // The copies start the prompt, as a block of their own, so it is the same from one question to the next.
   const user = copy.prefix ? `${copy.prefix}\n\n${rest}` : rest;
@@ -367,9 +361,13 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
   return { copy, passages, user, content };
 }
 
-/** The sketch help, after a question that asks for a picture (SK2): in the question's part of the prompt, so the copies before it stay the same. */
-function sketchLines(question: string | null): string[] {
-  const help = sketchHelpFor(question ?? "", SKETCH_PLACEMENT).trim();
+/**
+ * The figures help, after a question that asks for a picture (SK2, FE4): in the question's part of the prompt, so the
+ * copies before it stay the same. The figure goes after the JSON's block, as sketches did: in a sentence's string every
+ * quote of it must be escaped, and one that isn't loses the reply's goals and artworks with it.
+ */
+function figureLines(question: string | null): string[] {
+  const help = figureHelpFor(question ?? "", FIGURE_AFTER_JSON).trim();
   return help ? [help] : [];
 }
 
@@ -515,8 +513,10 @@ export async function askTutor(
   // One the reply has a sign of but that couldn't be read is shown as a picture that couldn't be drawn.
   const sketchLost = !sketch && end.sketchProblem !== null;
   if (sketchLost) console.debug(`space tutor: sketch lost: ${end.sketchProblem} (reply ${replySize})`);
-  // A figure (FE4): from its field or the block after the JSON, else a block written in a sentence.
-  const figure = end.figure ?? takeFigureFromSentences(sentences);
+  // A figure (FE4): from its field or the block after the JSON, else a block written in a sentence; asked for once more
+  // when the engine flags it.
+  const written = end.figure ?? takeFigureFromSentences(sentences);
+  const figure = written ? await reviseFigure(written, tutorFigureCall(deps, { goalId: goal.id })) : null;
   // Suggested goals: each a short name, no repeats.
   const goals: { title: string; why: string }[] = [];
   for (const g of value.goals ?? []) {

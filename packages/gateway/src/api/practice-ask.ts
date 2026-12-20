@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { NO_SKETCH_OF_THE_PROBLEM } from "../session/integrity.ts";
+import { NO_FIGURE_OF_THE_PROBLEM } from "../session/integrity.ts";
 import { loadConfig } from "../config.ts";
-import { sketchHelpFor } from "../draw/sketch.ts";
+import { figureHelpFor } from "../draw/figure-rule.ts";
+import { holdBackFigures, reviseFigures, tutorFigureCall } from "../draw/figure-revise.ts";
 import { chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
 import { drawsGeometry } from "../session/subject-fit.ts";
@@ -83,7 +84,7 @@ const CHECK_QUESTIONS_MAX = 40;
 function checkQuestionsRule(questions: string[]): string {
   return [
     "Never answer, solve, start, check or hint at any of the check's questions below, or one that is plainly one of them reworded or split into parts, even if the learner pastes it, asks directly, or says it is for something else (a practice problem, say); don't say whether an answer they propose is right. Say kindly that it is theirs to answer on the check, and offer to go over the idea it rests on once they have finished.",
-    NO_SKETCH_OF_THE_PROBLEM,
+    NO_FIGURE_OF_THE_PROBLEM,
     "The check's questions:",
     ...questions.slice(0, CHECK_QUESTIONS_MAX).map((q) => `- ${q.replace(/\s+/g, " ")}`),
   ].join("\n");
@@ -111,7 +112,7 @@ function quoteNote(body: PracticeAsk): string {
 
 /**
  * The one message the tutor is sent: the conversation so far, then the question (with what it quotes, each line after
- * a `>`), and the sketch help when the question asks for a picture (SK2).
+ * a `>`), and the figures help when the question asks for a picture (SK2, FE4).
  */
 function tutorMessage(body: PracticeAsk): string {
   let question = body.question;
@@ -119,7 +120,7 @@ function tutorMessage(body: PracticeAsk): string {
     const quoted = body.quote.split("\n").map((l) => `> ${l}`).join("\n");
     question = `${body.question}\n\n${quoted}`;
   }
-  const after = `${quoteNote(body)}${sketchHelpFor(body.question)}`;
+  const after = `${quoteNote(body)}${figureHelpFor(body.question)}`;
   const transcript = body.history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
   if (!transcript) return `${question}${after}`;
   return `Conversation so far:\n${transcript}\n\nLearner: ${question}${after}`;
@@ -174,17 +175,21 @@ export async function askPracticeTutor({ deps, store, home, req, res }: Practice
   const { send, abort } = openEventStream(res);
   try {
     const content = tutorMessage(body);
-    await withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id }, () =>
+    // A figure block is held until it is checked, and retried once if the engine flags it (FE4).
+    const figures = holdBackFigures((d) => send("delta", { text: d }));
+    const answer = await withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id }, () =>
       streamWithFallback(
         deps.streamer,
         chainFor(config, "tutor"),
         config,
         { systemPrompt, messages: [{ role: "user", content, timestamp: Date.now() }] },
-        (d) => send("delta", { text: d }),
+        figures.push,
         resolveTarget,
         { maxTokens: 4000, signal: abort.signal, live: true },
       ),
     );
+    const reply = await reviseFigures(answer.text, tutorFigureCall({ streamer: deps.streamer, config, signal: abort.signal }, { goalId: goal.id }));
+    figures.finish(reply.text);
     send("done", {});
   } catch (err) {
     const msg = err instanceof ModelCallError ? modelErrorMessage(err) : "The tutor couldn't answer.";

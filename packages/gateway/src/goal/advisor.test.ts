@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Model } from "@openclaw/ai";
 import { SKETCH_HELP } from "@openmente/sketch";
+import { FIGURES_HELP } from "figurefactory";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
@@ -59,16 +60,32 @@ afterEach(async () => {
 });
 
 describe("the advisor (AD1, AD2)", () => {
-  it("is given the sketch help only in a turn that asks for a picture, after the question; its instructions stay the same (SK2)", async () => {
+  it("is given the figures help only in a turn that asks for a picture, after the question, never the sketch help; its instructions stay the same (SK2, FE4)", async () => {
     replies.push("Tell me more.", "Here it is.");
     await ask("What should I learn next?");
     await ask("Can you draw a map of how my goals connect?");
     expect(prompts[1]!.system).toBe(prompts[0]!.system);
-    expect(prompts[0]!.user).not.toContain(SKETCH_HELP);
+    expect(prompts[0]!.user).not.toContain(FIGURES_HELP);
+    expect(prompts[1]!.user).toContain(FIGURES_HELP);
+    for (const p of prompts) expect(`${p.system}${p.user}`).not.toContain(SKETCH_HELP.slice(0, 80));
     expect(prompts[1]!.user).toMatch(/Learner: Can you draw a map of how my goals connect\?\n\n\(If a picture would help answer this, you can draw one:/);
     // What is kept is the question alone.
     const view = await (await fetch(`${base}/api/advisor`)).json();
     expect(view.messages[2].text).toBe("Can you draw a map of how my goals connect?");
+  });
+
+  it("asks once more for a figure the engine flags; the broken one is never streamed, and the fix is what is kept (FE4)", async () => {
+    const good = JSON.stringify({ type: "flow", title: "Your goals", nodes: [{ id: "a", label: "Algebra" }, { id: "b", label: "Music" }], edges: [{ from: "a", to: "b" }] });
+    const broken = '{"type":"flow","nodes":';
+    replies.push(`Like this:\n\n\`\`\`figure\n${broken}\n\`\`\`\n\nThen pick one.`, `\`\`\`figure\n${good}\n\`\`\``);
+    const { reply } = await ask("Can you draw how my goals connect?");
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]!.system).toContain("You correct one figure");
+    expect(prompts[1]!.user).toContain(broken);
+    expect(reply).toBe(`Like this:\n\n\`\`\`figure\n${good}\n\`\`\`\n\nThen pick one.`);
+    expect(reply).not.toContain(broken);
+    const view = await (await fetch(`${base}/api/advisor`)).json();
+    expect(view.messages.at(-1).text).toBe(reply);
   });
 
   it("answers as a tutor does, streamed, told it plans courses and shown the learner's goals; the turn is kept, with what a reply costs", async () => {

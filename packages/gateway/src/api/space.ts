@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome, type Config } from "../config.ts";
-import { SKETCH_HELP_TOKENS } from "../draw/sketch.ts";
+import { FIGURE_HELP_TOKENS, FIGURE_OUTPUT_TOKENS } from "../draw/figure-rule.ts";
 import { addSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { withBuildRecord } from "../models/build-record.ts";
@@ -17,7 +17,7 @@ import { keepRecord } from "../state/build-records.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { DEFAULT_PROFILES, estimateCalls, estimatePlan, estimateSession, type EstimateContext, type Part } from "../usage/estimate.ts";
 import { cachedUntil, copyTokenLimit, tokensOf, tutorCopy, writesCache, type TutorCopy } from "../space/copy.ts";
-import { quickEstimate } from "../usage/features.ts";
+import { figureRetry, quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -408,8 +408,8 @@ async function spaceEstimates(ctx: EstimateContext, store: Store, goal: Goal) {
       const plan = await estimatePlan(ctx, planningChars(store, goal));
       return Promise.all(DEPTHS.map(async (d) => ({ depth: d, plan, sessions: await estimateSession(ctx, DEPTH_INFO[d].concepts) })));
     }),
-    // One question to the tutor about the first document (RT1).
-    quickEstimate(() => estimateCalls(ctx, [question.part])),
+    // One question to the tutor about the first document (RT1), and the retry of a flagged figure (FE4).
+    quickEstimate(() => estimateCalls(ctx, [question.part, figureRetry()])),
     // Explaining a reply back: one grading call, once more if its reply can't be used.
     quickEstimate(() => estimateCalls(ctx, [{ purpose: "grade", calls: [1, 2] }])),
   ]);
@@ -443,8 +443,8 @@ async function questionPart(config: Config, store: Store, goal: Goal, open: numb
   const writes = !!ref && copy.reads === "whole" && writesCache(ref, config);
   const rest = DEFAULT_PROFILES.tutor.input + Math.ceil(TUTOR_CHARS / 4) + copy.sectionsTokens;
   const input = copyInput(tokensOf(copy.prefix), until !== null, writes);
-  // A question that asks for a picture carries the sketch help too (SK2). The reply has no quotes unless asked (RT7).
-  const part: Part = { purpose: "tutor", calls: [1, 2], wholeInput: rest + input.sent, cache: input.cache, mayAddInput: SKETCH_HELP_TOKENS, extraOutputUntilCalibrated: -CITATIONS_OUTPUT };
+  // A question that asks for a picture carries the figures help too, and its reply a figure (SK2, FE4). The reply has no quotes unless asked (RT7).
+  const part: Part = { purpose: "tutor", calls: [1, 2], wholeInput: rest + input.sent, cache: input.cache, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: FIGURE_OUTPUT_TOKENS, extraOutputUntilCalibrated: -CITATIONS_OUTPUT };
   return { part, copy, until };
 }
 
@@ -471,7 +471,7 @@ async function sendAskEstimate({ deps, store, home, req, res }: SpaceContext, go
   const open = Number(new URL(req.url ?? "/", "http://gateway").searchParams.get("open")) || null;
   const { part, copy, until } = await questionPart(config, store, goal, open, deps.openrouterPrices);
   const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
-  const [estimate, sources] = await Promise.all([quickEstimate(() => estimateCalls(ctx, [part])), quickEstimate(() => estimateCalls(ctx, [sourcesPart(part)]))]);
+  const [estimate, sources] = await Promise.all([quickEstimate(() => estimateCalls(ctx, [part, figureRetry()])), quickEstimate(() => estimateCalls(ctx, [sourcesPart(part)]))]);
   const cached = until === null ? null : { tokens: tokensOf(copy.prefix), until: new Date(until).toISOString() };
   sendJson(res, 200, { ask: { estimate, sources, model: tutors[0], local: allLocal(tutors), reads: copy.reads, cached } });
 }
