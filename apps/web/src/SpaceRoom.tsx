@@ -161,7 +161,7 @@ export function SpaceRoom({
   const materialRow = (m: SpaceView["material"][number]) => (
     <div key={m.sourceId} className="contents-doc">
       <button type="button" className={m.sourceId === sourceId ? "active" : ""} aria-current={m.sourceId === sourceId ? "true" : undefined} onClick={() => (setSwitching(false), open(m.sourceId))}>{m.title}</button>
-      <ConfirmButton className="link" label={`Remove ${m.title}`} ask={`Remove "${m.title}" from this space? Its saved copy and highlights' marks go with it; your notes stay.`} yes="Remove it" onConfirm={() => void api.deleteSource(m.sourceId).then(load).catch((e: Error) => setError(e.message))}>
+      <ConfirmButton className="link" label={`Remove ${m.title}`} ask={`Remove "${m.title}" from this space? Its saved copy and highlights' marks go with it; your notes stay.`} yes="Remove it" onConfirm={() => void api.deleteSource(m.sourceId).then(() => (setSwitching(false), load())).catch((e: Error) => setError(e.message))}>
         Remove
       </ConfirmButton>
     </div>
@@ -227,19 +227,20 @@ export function SpaceRoom({
         {view && (several || !adding) && (
           <nav className="space-contents" aria-label="Materials">
             {/* Only the material open shows; Switch lists them all, to open another or remove one. */}
+            {/* Nothing open that is listed (one removed, opened from an old citation): the list shows, to pick another. */}
             {several && !switching && current && (
               <div className="contents-current">
                 <span className="contents-title">{current.title}</span>
                 <button type="button" className="btn ghost small" aria-expanded={false} onClick={() => setSwitching(true)}>Switch ({view.material.length}) ▾</button>
               </div>
             )}
-            {several && switching && (
+            {several && (switching || !current) && (
               <>
                 {view.material.map(materialRow)}
-                <button type="button" className="btn ghost small contents-close" aria-expanded onClick={() => setSwitching(false)}>Done ▴</button>
+                {current && <button type="button" className="btn ghost small contents-close" aria-expanded onClick={() => setSwitching(false)}>Done ▴</button>}
               </>
             )}
-            {!adding && (!several || switching) && <button type="button" className="btn ghost small" onClick={() => setAdding(true)}>+ Add material</button>}
+            {!adding && (!several || switching || !current) && <button type="button" className="btn ghost small" onClick={() => setAdding(true)}>+ Add material</button>}
           </nav>
         )}
 
@@ -261,7 +262,7 @@ export function SpaceRoom({
               onNoted={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
               askCost={askEstimate ? costText(askEstimate) : null}
               onPlace={(block) => {
-                reading.current = { sourceId, block };
+                reading.current = block === null ? null : { sourceId, block };
               }}
               onAsk={(text, explain) => {
                 setTab("tutor");

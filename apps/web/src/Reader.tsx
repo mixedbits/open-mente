@@ -249,7 +249,8 @@ export function Reader({
   /** What a question to the tutor costs, to show on "Explain simply", which asks at once. */
   askCost?: string | null;
   /** Where the learner is (RT1): the block of the copy at the top of the view, as it changes. */
-  onPlace?: (block: number) => void;
+  /** Where the learner is in the copy, as they scroll the reader; null on the original, where it isn't known. */
+  onPlace?: (block: number | null) => void;
   /** Open a note where the page around the reader keeps the notebook. */
   onOpenNote?: (noteId: number) => void;
   onBack: () => void;
@@ -395,7 +396,9 @@ export function Reader({
   const placeTo = useRef(onPlace);
   placeTo.current = onPlace;
   useEffect(() => {
-    if (!loaded || original) return;
+    if (!loaded) return;
+    // On the original the place isn't known: an earlier one in the reader isn't sent as if it were where they are.
+    if (original) return void placeTo.current?.(null);
     let frame = 0;
     const report = () => {
       frame = 0;
