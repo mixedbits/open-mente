@@ -9,9 +9,10 @@ import { FIGURE_OUTPUT_TOKENS } from "./figure-rule.ts";
 /**
  * One automatic retry of a tutor's figure (FE4, D161 rule 4): once a reply is complete, its figure blocks are drawn
  * here as the page will show them, and when the engine says one is wrong to show (`needsRevision`: refused, or a
- * must-fix note other than "too wide for the panel"), the tutor's model is asked once for a corrected block. The call sends that block and the engine's
- * notes, nothing else the model wrote. The corrected block takes its place only if the engine no longer flags it;
- * otherwise the original stays and the page shows the engine's quiet failure note. Never more than one retry a reply.
+ * must-fix note other than "too wide for the panel"), the tutor's model is asked once for a corrected block. The
+ * call sends that block and the engine's notes, nothing else the model wrote. The corrected block takes its place only
+ * if the engine no longer flags it; otherwise the original stays and the page shows the engine's quiet failure note.
+ * Never more than one retry a reply.
  */
 
 /**
