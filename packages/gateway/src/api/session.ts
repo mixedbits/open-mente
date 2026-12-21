@@ -12,6 +12,7 @@ import { cancelPreparing, currentSession, finishedLessons, prepareSession, rateC
 import { reportProblem } from "./session-report.ts";
 import { answerStudent, appealTeach, simplify, teach } from "./session-teach.ts";
 import { sessionView } from "./session-view.ts";
+import { lessonModeRoutes } from "./session-mode.ts";
 import { readVersion, restoreVersion } from "./session-versions.ts";
 import { lessonConversation, sendTurnEvents, StopSchema, tutorTurnsFor } from "./tutor-turns.ts";
 
@@ -41,7 +42,7 @@ const LESSON_ROUTES: Record<string, (ctx: LessonContext) => Promise<void>> = {
 /** `/api/goals/:id/session*`, `/api/goals/:id/reviews`, `/api/goals/:id/lessons`, `/api/sessions/:id/*`. */
 export async function handleSession(deps: SessionDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/(session|session\/prepare|session\/cancel|session\/parked\/remove|reviews|lessons)$/.exec(path);
-  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|teach-simplify|ask|report|restore|more-checks|complete)$/.exec(path);
+  const sessionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/(start|step|check|check-appeal|teach|teach-answer|teach-appeal|teach-simplify|ask|report|restore|more-checks|complete|lesson-mode)$/.exec(path);
   const finishedRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)$/.exec(path);
   const versionRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/versions\/(\d{1,4})$/.exec(path);
   const turnRoute = /^\/api\/sessions\/([A-Za-z0-9-]+)\/ask\/(turn|stop|turns\/(\d+))$/.exec(path);
@@ -165,6 +166,11 @@ async function lessonRoutes(ctx: SessionContext, sessionId: string, action: stri
     toHttp(err);
   }
   const goal = store.getGoal(s.goalId);
+  // Guided by the reading or written for me (GU2): read, or chosen before the lesson is started.
+  if (action === "lesson-mode") {
+    await lessonModeRoutes(ctx, s, method);
+    return true;
+  }
   if (method !== "POST") return false;
 
   if (action === "start") {

@@ -4,7 +4,7 @@ import type { SchoolGrade } from "./learners.ts";
 import type { SessionSource } from "./library.ts";
 import type { PracticeItem } from "./practice.ts";
 import type { TeachState } from "./teach.ts";
-import type { UsageTotals } from "./usage.ts";
+import type { Estimate, UsageTotals } from "./usage.ts";
 import { followTurn, newTurnKey, stopOnAbort, STOPPED_ELSEWHERE, type StopWhich, type TurnEnd, type TutorTurnView } from "./turns.ts";
 
 // ---------- study sessions (M5) ----------
@@ -38,6 +38,8 @@ export interface Lesson {
   tooBig?: string | null;
   commonMistakes: string[];
   cards: { front: string; back: string }[];
+  /** A guided lesson (GU1b): its readings are its body, with no sections of its own; its check is written from them. */
+  guided?: boolean;
   /** A check question; "problem": worked out by hand (math and the sciences). Its rubric and answer come once it is answered. */
   checkQuestions: { /** Asked for while checking: practice only, not one of the lesson's own. */ extra?: boolean; question: string; kind?: "problem" | "explain" | "choice"; rubric?: string[]; answer?: string | null; /** Multiple choice: the options, and the key once answered. */ options?: string[]; correctIndex?: number; /** The objective it serves (LQ1): "O1" for the lesson's first. */ objective?: string }[];
 }
@@ -345,3 +347,18 @@ export function lessonVersion(sessionId: string, n: number): Promise<{ n: number
 export function restoreVersion(sessionId: string, n: number, latest: number, undo = false): Promise<{ session: SessionView }> {
   return call(`/api/sessions/${sessionId}/restore`, { n, latest, ...(undo ? { undo: true } : {}) });
 }
+
+/** How a lesson is taught (GU2): guided by its reading or written for the learner, and what the other way costs (or that it is kept). */
+export interface LessonMode {
+  mode: "guided" | "written";
+  /** It has a reading kept to be guided by. */
+  guidable: boolean;
+  /** Not started yet: the other way can be chosen. */
+  canSwitch: boolean;
+  other: { mode: "guided" | "written"; kept: boolean; estimate: Estimate | null };
+}
+
+export const getLessonMode = (sessionId: string) => call<LessonMode>(`/api/sessions/${sessionId}/lesson-mode`);
+
+/** Taught the other way from now (GU2): this lesson is written so, or the one kept is brought back. */
+export const setLessonMode = (sessionId: string, mode: "guided" | "written") => send<{ session: SessionView }>("POST", `/api/sessions/${sessionId}/lesson-mode`, { mode });

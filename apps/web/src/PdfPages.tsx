@@ -227,15 +227,21 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
     const onChange = () => {
       const sel = window.getSelection();
       const el = box.current;
-      const inside = !!el && !!sel && sel.rangeCount > 0 && !sel.isCollapsed && el.contains(sel.anchorNode) && el.contains(sel.focusNode);
-      if (!inside) {
+      const range = el && sel && sel.rangeCount > 0 && !sel.isCollapsed ? sel.getRangeAt(0).cloneRange() : null;
+      // The part on the pages: a triple click on a last line ends just past them.
+      if (range && el && (el.contains(range.startContainer) || el.contains(range.endContainer))) {
+        if (!el.contains(range.startContainer)) range.setStart(el, 0);
+        if (!el.contains(range.endContainer)) range.setEnd(el, el.childNodes.length);
+      }
+      const text = range && el && el.contains(range.startContainer) && el.contains(range.endContainer) ? range.toString().trim() : "";
+      if (!text) {
         if (selecting.current) selectTo.current(null);
         selecting.current = false;
         return;
       }
-      const r = sel!.getRangeAt(0).getBoundingClientRect();
+      const r = range!.getBoundingClientRect();
       selecting.current = true;
-      selectTo.current({ text: sel!.toString(), place: { x: r.left + r.width / 2, top: Math.max(0, r.top), bottom: Math.min(window.innerHeight, r.bottom) } });
+      selectTo.current({ text, place: { x: r.left + r.width / 2, top: Math.max(0, r.top), bottom: Math.min(window.innerHeight, r.bottom) } });
     };
     document.addEventListener("selectionchange", onChange);
     return () => document.removeEventListener("selectionchange", onChange);

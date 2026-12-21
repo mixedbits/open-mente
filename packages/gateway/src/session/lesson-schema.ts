@@ -150,6 +150,8 @@ export type VerifiedLesson = Omit<Lesson, "workedExamples" | "checkQuestions"> &
    * the lesson's own, never changed.
    */
   grading?: LessonGrading;
+  /** A guided lesson (GU1b, D169): its readings are its body, so it has no sections of its own; its check is written from them. */
+  guided?: boolean;
 };
 
 /** What grading reads of a lesson (LC1): see `VerifiedLesson.grading`. */

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { DueCard, PracticeItem, SessionView } from "../api.ts";
 import { standing } from "../GoalHome.tsx";
 import { mixUp } from "./steps.ts";
@@ -8,7 +9,8 @@ function lessonContents({ session, dueCards, items, reviewItems }: { session: Se
   return (
     <ul className="rubric">
       {dueCards.length > 0 && <li>Warm-up: {dueCards.length} flashcard{dueCards.length === 1 ? "" : "s"} from what you've studied</li>}
-      {session.lesson && <li>Explanation: {session.lesson.title}{session.lesson.workedExamples.length ? ` (${session.lesson.workedExamples.length} worked examples)` : ""}</li>}
+      {session.lesson?.guided && <li>Reading: {session.lesson.title}, the course's own pages with your tutor beside them</li>}
+      {session.lesson && !session.lesson.guided && <li>Explanation: {session.lesson.title}{session.lesson.workedExamples.length ? ` (${session.lesson.workedExamples.length} worked examples)` : ""}</li>}
       {session.lesson?.checkQuestions.length ? <li>Check: {session.lesson.checkQuestions.length} question{session.lesson.checkQuestions.length === 1 ? "" : "s"}{session.lesson.checkQuestions.some((q) => q.kind === "problem") ? ", mostly problems to work out" : " in your own words"}</li> : null}
       {items.length > 0 && <li>Practice: {items.length} checked problems</li>}
       {items.length === 0 && session.practicePending && <li>Practice: about {bp.practiceCount} checked problems, made when you get to them</li>}
@@ -21,13 +23,17 @@ function lessonContents({ session, dueCards, items, reviewItems }: { session: Se
 }
 
 /** A lesson that is ready and not started: what it holds, and Start. */
-export function lessonOverview({ session, dueCards, items, reviewItems, busy, onStart }: {
+export function lessonOverview({ session, dueCards, items, reviewItems, busy, onStart, modeChoice, startHeld = false }: {
   session: SessionView;
   dueCards: DueCard[];
   items: PracticeItem[];
   reviewItems: PracticeItem[];
   busy: boolean;
   onStart: () => void;
+  /** Guided by the reading · Written for me (GU2), when the lesson has a reading. */
+  modeChoice?: ReactNode;
+  /** Start waits while the lesson is being set up the other way. */
+  startHeld?: boolean;
 }) {
   const bp = session.blueprint;
   return (
@@ -42,9 +48,10 @@ export function lessonOverview({ session, dueCards, items, reviewItems, busy, on
           </p>
         )}
         {lessonContents({ session, dueCards, items, reviewItems })}
+        {modeChoice}
       </div>
       <div className="cta">
-        <button type="button" className="btn" disabled={busy} onClick={onStart}>
+        <button type="button" className="btn" disabled={busy || startHeld} onClick={onStart}>
           {busy ? "Starting…" : "Start"}
         </button>
       </div>

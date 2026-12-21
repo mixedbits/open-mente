@@ -128,7 +128,8 @@ const AFTER_CHECK = "The learner is taking this lesson's check. You can't change
  * the question is about graded work, or a check of the goal is open (a finished lesson's tutor is outside it, LS3).
  */
 function changeGate(ctx: LessonContext, graded: boolean | undefined): "yes" | "after-check" | "no" {
-  if (!ctx.assets.lesson || graded || checkOpen(ctx.store, ctx.goal)) return "no";
+  // A guided lesson (GU1b) has no text of its own to change: its readings are its body.
+  if (!ctx.assets.lesson || ctx.assets.lesson.guided || graded || checkOpen(ctx.store, ctx.goal)) return "no";
   if (ctx.session.status !== "active") return "yes";
   const asked = ctx.assets.lesson.checkQuestions.length;
   const answered = new Set(checksOf(ctx.session).map((c) => c.index)).size;
