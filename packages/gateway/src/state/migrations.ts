@@ -1411,4 +1411,17 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX figures_by_document ON figures (document_id, page);
   ALTER TABLE course_resources ADD COLUMN pages TEXT;
   `,
+  // 84 — the files chosen with a course's CSV at Create (SC2c): each named by a row, by its name (lower case, without a
+  // folder). A PDF is kept under <home>/documents/course/<goal> until its row is downloaded; any other file as its text.
+  `
+  CREATE TABLE course_files (
+    goal_id     TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    file        TEXT,
+    text        TEXT,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (goal_id, name)
+  );
+  `,
 ];

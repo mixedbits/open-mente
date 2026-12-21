@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guessRoles, pagesIn, parseCsv, readCourse, readCsvTable, resourcesOf, type CsvRole } from "./courseCsv.ts";
+import { fileKey, guessRoles, matchCourseFiles, pagesIn, parseCsv, readCourse, readCsvTable, resourcesOf, type CsvRole } from "./courseCsv.ts";
 
 const OCW = "https://ocw.mit.edu/courses/6-042j-mathematics-for-computer-science-fall-2010/resources";
 /** MIT 6.042's breakdown, as Joel gave it (2026-12-20), cut to its first two parts. */
@@ -121,5 +121,17 @@ describe("a pages column (SC2b)", () => {
     expect(guessRoles(readCsvTable(RANGES)!)).toEqual(["lesson", "resource", "pages"]);
     expect(pagesIn("40-31")).toBeNull();
     expect(pagesIn("ch. 3")).toBeNull();
+  });
+});
+
+describe("files chosen with the CSV (SC2c)", () => {
+  const lesson = (title: string, resources: string[]) => ({ title, ref: title, description: null, resources, pages: null });
+  const outline = { groups: [{ title: null, lessons: [lesson("Propositions", ["readings/Book.pdf"]), lesson("Induction", ["book.pdf", "https://course.test/notes.pdf"]), lesson("Sets", ["sets.txt"])] }] };
+  it("matches a cell's file name to a chosen file by its name, without its folder or its case, once", () => {
+    expect(fileKey("https://course.test/book.pdf")).toBeNull();
+    const { matched, unnamed, missing } = matchCourseFiles(outline, [{ name: "BOOK.pdf" }, { name: "slides.pdf" }]);
+    expect(matched).toEqual([{ name: "BOOK.pdf" }]);
+    expect(unnamed).toEqual([{ name: "slides.pdf" }]);
+    expect(missing).toEqual(["sets.txt"]);
   });
 });

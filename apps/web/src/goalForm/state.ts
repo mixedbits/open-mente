@@ -63,6 +63,8 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
   const [csvRoles, setCsvRoles] = useState<CsvRole[] | null>(null);
   /** "Use it as text instead": a CSV in the box is notes, not a course's rows. */
   const [csvOff, setCsvOff] = useState(false);
+  /** The files chosen with a CSV (SC2c): those its rows name are kept for them once the goal is made. Not kept in the draft. */
+  const [csvFiles, setCsvFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   /** A PDF chosen as the goal's document: kept with the goal once it exists, for planning (D133) and, read whole, for lessons (D97). */
   const [pdf, setPdf] = useState<ChosenPdf | null>(() => (restored ? keptPdf(learnerId) : null));
@@ -113,6 +115,7 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
     setSourceText(blank.sourceText);
     setCsvRoles(null);
     setCsvOff(false);
+    setCsvFiles([]);
     setPdf(null);
     setPdfLost(false);
     setDraftShown(false);
@@ -151,7 +154,7 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
     kind, setKind, statement, setStatement, why, setWhy, deadline, setDeadline, hours, setHours,
     start, setStart, startNote, setStartNote, target, setTarget, targetNote, setTargetNote,
     setGrade, setGradeTouched, namedGrade, grade, mode, setMode, noOutsideHelp, setNoOutsideHelp,
-    sourceText, setSourceText, setCsvRoles, setCsvOff, csvCourse, busy, setBusy, pdf, setPdf, pdfChoice, reading, setReading, docProblem, setDocProblem,
+    sourceText, setSourceText, setCsvRoles, setCsvOff, csvCourse, csvFiles, setCsvFiles, busy, setBusy, pdf, setPdf, pdfChoice, reading, setReading, docProblem, setDocProblem,
     confirmDelete, setConfirmDelete, error, setError, pdfLost, setPdfLost, draftShown, clearForm,
     dated, wholePdf, started, scope, rescoped, today,
   };

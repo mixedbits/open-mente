@@ -282,3 +282,30 @@ export function readCourse({ header, rows }: CsvTable, roles: readonly CsvRole[]
   }
   return { outline: { groups }, lessons, problems, skipped };
 }
+
+/** A cell's file name as it is matched to a file chosen with the CSV (SC2c): without its folder, in lower case, as the gateway matches it. Null for a link. */
+export function fileKey(address: string): string | null {
+  if (/^https?:\/\//i.test(address.trim())) return null;
+  return address.trim().split(/[\\/]/).pop()!.trim().toLowerCase() || null;
+}
+
+/**
+ * The files chosen with a course's CSV, matched to the file names its rows give (SC2c): each named file once (a
+ * textbook named on several rows is kept once, for each of them), the files no row names (not kept), and the names
+ * no file was chosen for (added on the course's page, with Add the file).
+ */
+export function matchCourseFiles<F extends { name: string }>(outline: CourseOutline, files: readonly F[]): { matched: F[]; unnamed: F[]; missing: string[] } {
+  const named = new Map<string, string>();
+  for (const g of outline.groups) for (const l of g.lessons) for (const r of l.resources) {
+    const key = fileKey(r);
+    if (key && !named.has(key)) named.set(key, r.trim().split(/[\\/]/).pop()!.trim());
+  }
+  const byKey = new Map<string, F>();
+  const unnamed: F[] = [];
+  for (const f of files) {
+    const key = fileKey(f.name)!;
+    if (named.has(key)) byKey.set(key, f);
+    else unnamed.push(f);
+  }
+  return { matched: [...byKey.values()], unnamed, missing: [...named].filter(([k]) => !byKey.has(k)).map(([, name]) => name) };
+}

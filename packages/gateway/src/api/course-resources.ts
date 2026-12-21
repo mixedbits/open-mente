@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { openmenteHome } from "../config.ts";
 import { addCourseFigure, dropCourseStash, stashCoursePdf } from "../course/documents.ts";
-import { failCourseResource, fetchCourseResource, getCourseResource, keepCourseDocument, keepCourseText, listCourseResources } from "../course/resources.ts";
+import { keepChosenFile } from "../course/files.ts";
+import { dropChosenOf, failCourseResource, fetchCourseResource, getCourseResource, keepCourseDocument, keepCourseText, listCourseResources } from "../course/resources.ts";
 import { MAX_FIGURE_BYTES, MAX_PAGES } from "../goal/document.ts";
 import { MAX_PDF_BYTES } from "../goal/pdf.ts";
 import type { Fetch } from "../library/safe-fetch.ts";
@@ -41,6 +42,12 @@ const FigureSchema = z.strictObject({
 /** A PDF the learner added for a resource: the file, base64, as a goal's PDF is sent (requests are JSON). */
 const FileSchema = z.strictObject({ data: z.string().min(1).max(Math.ceil(MAX_PDF_BYTES * 1.4)) });
 
+const ChosenSchema = z.strictObject({
+  name: z.string().trim().min(1).max(300),
+  data: z.string().min(1).max(Math.ceil(MAX_PDF_BYTES * 1.4)).optional(),
+  text: z.string().max(700_000).optional(),
+});
+
 function pdfOf(data: string): Buffer {
   const bytes = Buffer.from(data, "base64");
   if (bytes.length > MAX_PDF_BYTES) throw new HttpError(413, "too_large", "That PDF is over 30 MB.");
@@ -58,12 +65,22 @@ function pdfOf(data: string): Buffer {
  */
 export async function handleCourseResources(deps: CourseResourcesDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const list = /^\/api\/goals\/([A-Za-z0-9-]+)\/course-resources$/.exec(path);
+  const chosen = /^\/api\/goals\/([A-Za-z0-9-]+)\/course-files$/.exec(path);
   const one = /^\/api\/course-resources\/(\d+)\/(download|text|failed|file|document|figures)$/.exec(path);
-  if (!list && !one) return false;
+  if (!list && !one && !chosen) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Resources aren't available.");
   const home = deps.home ?? openmenteHome();
   try {
+    if (chosen && req.method === "POST") {
+      // A file chosen with the CSV at Create (SC2c): a PDF's bytes, or another file's text, kept for the rows naming it.
+      const goal = store.getGoal(chosen[1]!);
+      const body = ChosenSchema.parse(await readJsonBody(req, Math.ceil(MAX_PDF_BYTES * 1.5)));
+      if ((body.data === undefined) === (body.text === undefined)) throw new HttpError(400, "invalid", "Send the PDF or the text.");
+      await keepChosenFile(store, home, goal.id, { name: body.name, ...(body.data !== undefined ? { pdf: pdfOf(body.data) } : { text: body.text! }) }, new Date());
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
     if (list && req.method === "GET") {
       sendJson(res, 200, { resources: listCourseResources(store, store.getGoal(list[1]!).id) });
       return true;
@@ -72,7 +89,7 @@ export async function handleCourseResources(deps: CourseResourcesDeps, req: Inco
       const id = Number(one[1]);
       const resource = getCourseResource(store, id);
       if (one[2] === "download") {
-        const fetched = await fetchCourseResource(store, id, learnerLinkFetch(req, deps.fetchPage));
+        const fetched = await fetchCourseResource(store, id, learnerLinkFetch(req, deps.fetchPage), home);
         if (fetched.kind === "kept") {
           sendJson(res, 200, { resource: fetched.resource });
           return true;
@@ -80,7 +97,7 @@ export async function handleCourseResources(deps: CourseResourcesDeps, req: Inco
         // A PDF: kept until its pages are, for its document's file (SC2b); the page reads it, as a chosen file is
         // read (D50), and sends its pages back.
         await stashCoursePdf(home, resource.goalId, id, fetched.bytes);
-        res.writeHead(200, { "content-type": "application/pdf", "content-length": fetched.bytes.length, "x-resource-url": encodeURI(fetched.url), "cache-control": "no-store", "x-content-type-options": "nosniff" });
+        res.writeHead(200, { "content-type": "application/pdf", "content-length": fetched.bytes.length, "x-resource-url": encodeURI(fetched.url), ...(fetched.name ? { "x-resource-name": encodeURIComponent(fetched.name) } : {}), "cache-control": "no-store", "x-content-type-options": "nosniff" });
         res.end(fetched.bytes);
         return true;
       }
@@ -88,7 +105,10 @@ export async function handleCourseResources(deps: CourseResourcesDeps, req: Inco
         const body = FailedSchema.parse(await readJsonBody(req, 4_000));
         const failed = failCourseResource(store, id, body.problem);
         // The PDF kept for its pages is of no use now: its file is added again, if at all.
-        if (failed.status !== "kept") await dropCourseStash(home, resource.goalId, id);
+        if (failed.status !== "kept") {
+          await dropCourseStash(home, resource.goalId, id);
+          await dropChosenOf(store, home, resource);
+        }
         sendJson(res, 200, { resource: failed });
         return true;
       }
@@ -112,7 +132,10 @@ export async function handleCourseResources(deps: CourseResourcesDeps, req: Inco
         return true;
       }
       const body = TextSchema.parse(await readJsonBody(req, 2_500_000));
-      sendJson(res, 200, { resource: keepCourseText(store, id, { title: body.title, text: body.text, url: body.url ?? null }) });
+      const kept = keepCourseText(store, id, { title: body.title, text: body.text, url: body.url ?? null });
+      // A file chosen at Create for it is let go: its rows have their text now.
+      await dropChosenOf(store, home, resource);
+      sendJson(res, 200, { resource: kept });
       return true;
     }
   } catch (err) {

@@ -96,7 +96,7 @@ function lessonsUse(pdf: ChosenPdf): string {
 
 /** A new goal's document: a syllabus or an exam outline, or material to learn from. */
 export function documentSection(form: GoalFormState) {
-  const { dated, wholePdf, pdf, setPdf, pdfChoice, pdfLost, setPdfLost, sourceText, setSourceText, csvCourse, setCsvRoles, setCsvOff } = form;
+  const { dated, wholePdf, pdf, setPdf, pdfChoice, pdfLost, setPdfLost, sourceText, setSourceText, csvCourse, setCsvRoles, setCsvOff, csvFiles, setCsvFiles } = form;
 
   /** A file chosen: what it read goes in the box, and a PDF lost since the app closed is no longer missed. A CSV is read afresh. */
   function chooseFile(text: string) {
@@ -104,6 +104,7 @@ export function documentSection(form: GoalFormState) {
     setPdfLost(false);
     setCsvRoles(null);
     setCsvOff(false);
+    setCsvFiles([]);
   }
 
   return (
@@ -137,7 +138,7 @@ export function documentSection(form: GoalFormState) {
           onChange={(e) => setSourceText(e.target.value)}
         />
       </label>
-      {csvCourse && <CsvCourse {...csvCourse} onRoles={setCsvRoles} onText={() => setCsvOff(true)} />}
+      {csvCourse && <CsvCourse {...csvCourse} files={csvFiles} onFiles={setCsvFiles} onRoles={setCsvRoles} onText={() => setCsvOff(true)} />}
       {pdf && <ChosenPdfOptions pdf={pdf} box={sourceText} choice={pdfChoice} onChange={setPdf} />}
     </div>
   );
