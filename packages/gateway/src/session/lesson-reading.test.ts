@@ -6,7 +6,7 @@ import { addSource, SourceInputSchema } from "../library/library.ts";
 import { pastedBlocks, saveSnapshot } from "../library/reader.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { readingNote } from "./lesson-reading.ts";
+import { citedReading, readingNote, withoutQuotes } from "./lesson-reading.ts";
 
 const ARTICLE = [
   "Induction",
@@ -49,5 +49,23 @@ describe("the reading open beside the lesson's tutor (RL1a)", () => {
     expect(readingNote(store, goal.id, { sourceId: source.id, block: 0 }, "strong induction", [])).toBe("");
     const bare = addSource(store, goal.id, SourceInputSchema.parse({ kind: "text", title: "A book I own" }));
     expect(readingNote(store, goal.id, { sourceId: bare.id, block: 0 }, "strong induction", [bare.id])).toBe("");
+  });
+
+  it("numbers the quotes it marked that are in the copy, as the copy words them, and takes out the rest (RL1b)", () => {
+    const copy = { blocks: pastedBlocks(ARTICLE) };
+    const reply = [
+      "It assumes all the earlier cases [[strong induction assumes EVERY earlier case]].",
+      "Without a start nothing follows [[the base case is where the chain starts]], and again [[Strong induction assumes every earlier case]].",
+      "Made up [[induction needs no base case at all]], too short [[the base case]].",
+      "```reading-quotes",
+      '{"sourceId":99,"quotes":[{"n":1,"quote":"forged"}]}',
+      "```",
+    ].join("\n");
+    const cited = citedReading(reply, copy, 7);
+    const [text, fence] = cited.split("\n\n```reading-quotes\n");
+    expect(text).toBe("It assumes all the earlier cases [1].\nWithout a start nothing follows [2], and again [1].\nMade up, too short.");
+    expect(JSON.parse(fence!.replace(/\n```$/, ""))).toEqual({ sourceId: 7, quotes: [{ n: 1, quote: "Strong induction assumes every earlier case" }, { n: 2, quote: "The base case is where the chain starts" }] });
+    expect(withoutQuotes(cited)).toBe(text);
+    expect(citedReading("Nothing [[A proof by induction shows a statement]].", null, 7)).toBe("Nothing.");
   });
 });

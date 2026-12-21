@@ -213,6 +213,7 @@ const stateOf = ({ versions, version, marks, found }: CopyState): CopyState => (
 export function Reader({
   sourceId,
   find: findAsked = null,
+  heading = null,
   goto = null,
   embedded = false,
   marksVersion = 0,
@@ -230,6 +231,8 @@ export function Reader({
   sourceId: number;
   /** A passage to scroll to and point out (a note's). */
   find?: string | null;
+  /** Where to look, as a resource says it ("Chapter 3"): the copy opens at the heading that names it, if one does (RL1b). */
+  heading?: string | null;
   /** Where to bring the text to (`seq` changes with each request): a block of the copy to put at the top, or `find` again. */
   goto?: { block: number | null; seq: number } | null;
   /** Inside a research space: the page around it has the way back and the notebook, so the reader shows neither. */
@@ -386,6 +389,15 @@ export function Reader({
     const el = body.current?.children[found];
     el?.scrollIntoView({ block: "center" });
   }, [found, goto?.seq, original]);
+  // Opened at the heading its "where to look" names (RL1b): only a heading, so words that merely mention it don't count.
+  useEffect(() => {
+    if (original || !data || find || !heading) return;
+    const key = (t: string) => t.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const asked = key(heading);
+    if (!asked) return;
+    const at = data.snapshot.blocks.findIndex((b) => b.type === "heading" && (key(b.text) === asked || key(b.text).startsWith(`${asked} `)));
+    if (at >= 0) body.current?.children[at]?.scrollIntoView({ block: "start" });
+  }, [loaded, heading, original]);
   // A section picked in a space's contents: the block it starts at goes to the top.
   useEffect(() => {
     if (original || !goto || goto.block === null || !loaded) return;

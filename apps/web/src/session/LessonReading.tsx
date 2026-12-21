@@ -4,8 +4,10 @@ import { Reader } from "../Reader.tsx";
  * One of the lesson's resources, read in the lesson's column in place of its text (RL1a, D171), as a research space
  * shows it: Reader or Original, highlights into the goal's notebook, and a selection taken to the tutor beside it.
  */
-export function LessonReading({ source, askCost, onAsk, onPlace, onNoted, onOpenNote, onBack, onNotebooks }: {
-  source: { id: number; title: string };
+export function LessonReading({ source, find, askCost, onAsk, onPlace, onNoted, onOpenNote, onBack, onNotebooks }: {
+  /** Where to look (its locator) opens it at that heading; `find`, a quote of the tutor's, at those words, again with each `seq` (RL1b). */
+  source: { id: number; title: string; locator: string | null };
+  find: { quote: string; seq: number } | null;
   /** What a question to the tutor costs, on Explain simply, which asks at once. */
   askCost: string | null;
   onAsk: (text: string, explain: boolean) => void;
@@ -22,7 +24,7 @@ export function LessonReading({ source, askCost, onAsk, onPlace, onNoted, onOpen
         <button type="button" className="btn ghost small" onClick={onBack}>← Back to the lesson</button>
         <span className="muted">Reading for this lesson, with your tutor beside it</span>
       </div>
-      <Reader key={source.id} sourceId={source.id} embedded askCost={askCost} onAsk={onAsk} onPlace={onPlace} onNoted={onNoted} onOpenNote={onOpenNote} onBack={onBack} onNotebooks={onNotebooks} />
+      <Reader key={source.id} sourceId={source.id} heading={source.locator} find={find?.quote ?? null} goto={find ? { block: null, seq: find.seq } : null} embedded askCost={askCost} onAsk={onAsk} onPlace={onPlace} onNoted={onNoted} onOpenNote={onOpenNote} onBack={onBack} onNotebooks={onNotebooks} />
     </div>
   );
 }

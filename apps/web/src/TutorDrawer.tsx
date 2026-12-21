@@ -154,6 +154,7 @@ export function TutorDrawer({
   reveal = null,
   rejoin,
   askNow = null,
+  onOpenQuote,
 }: {
   /** The conversation so far. */
   initial: TutorMessage[];
@@ -201,6 +202,8 @@ export function TutorDrawer({
   rejoin?: TutorRejoin;
   /** Ask about the quote at once, with this question (a reading's Explain simply, RL1a); `seq` asks again. */
   askNow?: { question: string; seq: number } | null;
+  /** A numbered quote from the lesson's reading, in a reply: opens the reading at its words (RL1b). */
+  onOpenQuote?: (sourceId: number, quote: string) => void;
 }) {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // A new highlight: the question box is where the learner types next, also when the drawer was already open.
@@ -238,7 +241,10 @@ export function TutorDrawer({
     try {
       const q = asked?.role === "user" ? quoted(asked.text) : { rest: "", quote: null };
       // What was shown is what is kept: the goal lines became buttons and the artwork lines pictures, and aren't part of the note.
-      await onKeep(q.rest, replyParts(reply.text).rest || reply.text, q.quote);
+      // Its numbers keep their quotes from the reading (RL1b), each on a line after the reply.
+      const parts = replyParts(reply.text);
+      const quotes = (parts.cited?.quotes ?? []).map((c) => `[${c.n}] “${c.quote}”`);
+      await onKeep(q.rest, [parts.rest || reply.text, ...quotes].join("\n\n"), q.quote);
     } catch (e) {
       setKept((k) => {
         const next = new Set(k);
@@ -467,6 +473,19 @@ export function TutorDrawer({
                   <MathText text={m.role === "assistant" ? replyParts(m.text, busy && i === messages.length - 1).rest : m.text} movable={m.role === "assistant"} live={m.role === "assistant" && busy && i === messages.length - 1} />
                   {/* Works of art the tutor named are looked up and shown (D89), once the reply has finished: a name half written would be looked up as it is. */}
                   {m.role === "assistant" && !(busy && i === messages.length - 1) && <TutorArtworks works={replyParts(m.text).works} />}
+                  {/* The reply's quotes from the reading, each checked against its copy: opens the reading at them (RL1b). */}
+                  {m.role === "assistant" && onOpenQuote && !(busy && i === messages.length - 1) && replyParts(m.text).cited && (
+                    <ol className="tutor-sources" aria-label="From the reading">
+                      {replyParts(m.text).cited!.quotes.map((q) => (
+                        <li key={q.n}>
+                          <button type="button" title={`“${q.quote}”`} onClick={() => onOpenQuote(replyParts(m.text).cited!.sourceId, q.quote)}>
+                            <span className="cite" aria-hidden="true">{q.n}</span>
+                            <span>“{q.quote}”</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
                   {/* Goals the tutor suggested, once the reply has finished: each can be started as a goal of its own (D67). */}
                   {m.role === "assistant" && !(busy && i === messages.length - 1) && (
                     <SuggestedGoals
