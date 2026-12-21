@@ -3,6 +3,7 @@ import { ConfirmButton } from "./Confirm.tsx";
 import * as api from "./api.ts";
 import { CostHint, RoadmapCost, useGoalEstimate } from "./CostEstimate.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
+import { ModelChoice } from "./ModelChoice.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { ChosenPdfOptions, chosenPdfCost, KeptPdfOptions, useChosenPdfChoice } from "./PdfOptions.tsx";
 import { isScan, keepShownPick, keepWithGoal, pdfProblem, shownPick, type ChosenPdf } from "./pdfChoice.ts";
@@ -222,7 +223,9 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
   /** Counts the changes to what the roadmap is planned from, which its estimate follows. */
   const [sourceChanges, setSourceChanges] = useState(0);
   const sourceChanged = () => setSourceChanges((n) => n + 1);
-  const estimate = useGoalEstimate(goal.slug, `${plan?.id}:${summary.plan?.plan.timeFit.totalHours}:${sourceChanges}`);
+  /** Counts the planner's model changed on this page (MI1): the estimate follows it. */
+  const [modelChanges, setModelChanges] = useState(0);
+  const estimate = useGoalEstimate(goal.slug, `${plan?.id}:${summary.plan?.plan.timeFit.totalHours}:${sourceChanges}:${modelChanges}`);
   const costs = useActionEstimates();
   const [feedback, setFeedback] = useState("");
   const [rejecting, setRejecting] = useState(false);
@@ -394,6 +397,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
           <div className="cta">
             <button type="button" className="btn" onClick={() => void generate(null)}>Build my roadmap</button>
             {buildCost && <CostHint estimate={buildCost} />}
+            <ModelChoice role="planner" onChanged={() => setModelChanges((n) => n + 1)} />
           </div>
         </div>
       )}
@@ -483,6 +487,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
                 {feedback.trim() ? "Redo with these changes" : "Try a different draft"}
               </button>
               {planCost && <CostHint estimate={planCost} />}
+              <ModelChoice role="planner" onChanged={() => setModelChanges((n) => n + 1)} />
               <button type="button" className="btn" disabled={approving} onClick={() => void approve()}>
                 {approving ? "Approving…" : "Approve roadmap"}
               </button>
