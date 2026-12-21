@@ -56,7 +56,9 @@ export async function readAssignmentPage(
   const fenced = /^```[a-z]*\n([\s\S]*?)\n?```$/.exec(r.text.trim());
   let text = (fenced ? fenced[1]! : r.text).trim();
   // A blank back, a cover, a page that is all figure: nothing to add, and no reason to stop the pages after it.
-  if (text.includes(NOTHING)) text = "";
+  if (text.includes(NOTHING)) return { text: "", model: r.ref };
+  // Nothing written at all isn't a blank page: said, so it is read again.
+  if (!text) throw new Error("The model answered with no text. Try again.");
   if (r.stopReason === "length" || text.length > PAGE_TEXT_CHARS) text = `${text.slice(0, PAGE_TEXT_CHARS - 20)}\n[… cut off here]`;
   return { text, model: r.ref };
 }

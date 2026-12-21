@@ -216,6 +216,9 @@ describe("an assignment's pages as pictures (HW1b)", () => {
       // A page that shows no assignment.
       reply = "[no assignment text found]";
       expect(await (await call(`/api/goals/${g.slug}/assignments/read`, "POST", { page })).json()).toMatchObject({ text: "" });
+      // No answer at all isn't a blank page.
+      reply = "";
+      expect((await call(`/api/goals/${g.slug}/assignments/read`, "POST", { page })).status).toBe(502);
 
       const a = addAssignment(store, g.id, { title: "PS2", material: "1. Prove it.\n2. Count them." });
       // The second sent twice (its first answer lost): kept once.
