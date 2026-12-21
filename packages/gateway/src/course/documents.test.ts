@@ -128,6 +128,14 @@ describe("a course's PDFs kept as documents (SC2b)", () => {
     expect(await readdir(courseDocsDir(home, goal.id))).toEqual([]);
   });
 
+  it("lets go of a downloaded PDF the page couldn't read", async () => {
+    const { goal, resources } = await approvedCourse();
+    await post(`/api/course-resources/${resources[0]!.id}/download`);
+    expect(await readdir(courseDocsDir(home, goal.id))).toEqual([`r${resources[0]!.id}.pdf`]);
+    expect((await (await post(`/api/course-resources/${resources[0]!.id}/failed`, { problem: "It has a password." })).json()).resource.status).toBe("failed");
+    expect(await readdir(courseDocsDir(home, goal.id))).toEqual([]);
+  });
+
   it("goes with its goal: the PDFs' folder too", async () => {
     const { goal, resources } = await approvedCourse();
     await post(`/api/course-resources/${resources[0]!.id}/download`);

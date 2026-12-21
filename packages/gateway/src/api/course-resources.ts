@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { openmenteHome } from "../config.ts";
-import { addCourseFigure, stashCoursePdf } from "../course/documents.ts";
+import { addCourseFigure, dropCourseStash, stashCoursePdf } from "../course/documents.ts";
 import { failCourseResource, fetchCourseResource, getCourseResource, keepCourseDocument, keepCourseText, listCourseResources } from "../course/resources.ts";
 import { MAX_FIGURE_BYTES, MAX_PAGES } from "../goal/document.ts";
 import { MAX_PDF_BYTES } from "../goal/pdf.ts";
@@ -86,7 +86,10 @@ export async function handleCourseResources(deps: CourseResourcesDeps, req: Inco
       }
       if (one[2] === "failed") {
         const body = FailedSchema.parse(await readJsonBody(req, 4_000));
-        sendJson(res, 200, { resource: failCourseResource(store, id, body.problem) });
+        const failed = failCourseResource(store, id, body.problem);
+        // The PDF kept for its pages is of no use now: its file is added again, if at all.
+        if (failed.status !== "kept") await dropCourseStash(home, resource.goalId, id);
+        sendJson(res, 200, { resource: failed });
         return true;
       }
       if (one[2] === "file") {
