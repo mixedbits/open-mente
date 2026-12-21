@@ -8,7 +8,7 @@ import type { ChangeOffer, ConversationChange, Estimate, HeldChange, PricedChang
 import { CostHint, costText, modelsText, useModelsChanged } from "./CostEstimate.tsx";
 import { ModelChoice } from "./ModelChoice.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
-import { InlineText, MathText } from "./MathText.tsx";
+import { holdsBlocks, InlineText, MathText } from "./MathText.tsx";
 import { FigureStatus, ReplyFigure, type FigureStage } from "./FigureBlock.tsx";
 import { ReplySketch } from "./SketchFigure.tsx";
 import { keptAfterStop, SendOrStop, sendsOnEnter, stopOnEscape, submitLikeItsButton, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
@@ -83,11 +83,6 @@ export function keptText(reply: SpaceMessage): string {
 /** The document's words behind a reply, each once, in the order they are first used: what the numbers in the text count. */
 const citedIn = (sentences: TutorSentence[]) => sentences.filter((s) => s.quote && s.sourceId !== null).filter((s, k, all) => all.findIndex((x) => x.quote === s.quote) === k);
 
-/** A sentence that is a table, a list or a heading (or holds one): shown as that, not run into the paragraph. */
-export function isBlockSentence(text: string): boolean {
-  return /(^|\n)\s*(\|.*\||#{1,6}\s|[-*•]\s|\d+[.)]\s)/.test(text);
-}
-
 /**
  * A reply as prose. A sentence that comes from the document ends with a small number: press it to
  * open the document at those words. `live`: the reply is still being written, and each sentence
@@ -103,7 +98,7 @@ function Prose({ sentences, cited = citedIn(sentences), live = false, onRead }: 
   // Sentences run together as a paragraph; one that is a table, a list or a heading is shown as one, between them.
   const runs: { block: boolean; items: { s: TutorSentence; j: number }[] }[] = [];
   sentences.forEach((s, j) => {
-    const block = isBlockSentence(s.text);
+    const block = holdsBlocks(s.text);
     const last = runs[runs.length - 1];
     if (last && !block && !last.block) last.items.push({ s, j });
     else runs.push({ block, items: [{ s, j }] });

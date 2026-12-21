@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { displayTex, FormulaText, InlineText, MathText, tableCells, unescapeTex } from "./MathText.tsx";
+import { displayTex, FormulaText, holdsBlocks, InlineText, MathText, tableCells, unescapeTex } from "./MathText.tsx";
 
 describe("a quoted passage (FormulaText)", () => {
   const shown = (t: string) => renderToStaticMarkup(<FormulaText text={t} />);
@@ -254,5 +254,20 @@ describe("MathText", () => {
     const html = renderToStaticMarkup(<MathText text={"**Minimize $x^*$** now"} />);
     expect(html).toContain("<strong>Minimize <span class=\"math-inline\">");
     expect(html).not.toContain("**");
+  });
+});
+
+describe("holdsBlocks", () => {
+  it("finds the tables, lists and headings MathText draws", () => {
+    expect(holdsBlocks("| a | b |\n|---|---|\n| 1 | 2 |")).toBe(true);
+    expect(holdsBlocks("a | b\n--|--\n1 | 2")).toBe(true);
+    expect(holdsBlocks("Two kinds:\n- one\n- two")).toBe(true);
+    expect(holdsBlocks("## Replication")).toBe(true);
+  });
+  it("leaves prose that only looks like one", () => {
+    expect(holdsBlocks("|x| < 1 means the series converges.")).toBe(false);
+    expect(holdsBlocks("# of trials grows as n does.")).toBe(false);
+    expect(holdsBlocks("- 3x = 6 gives x = -2.")).toBe(false);
+    expect(holdsBlocks("The total is\n2. Then we add.")).toBe(false);
   });
 });
