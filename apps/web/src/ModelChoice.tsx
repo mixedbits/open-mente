@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { invalidateActionEstimates } from "./CostEstimate.tsx";
 import * as api from "./api/setup.ts";
 
 /** A model's name without its provider: "anthropic/claude-opus-5-5" reads as claude-opus-5-5. */
@@ -11,11 +12,21 @@ const JOB: Record<api.Role, string> = { planner: "Planner", tutor: "Tutor", grad
  * the job's model, the same as on the Model page: kept, and used everywhere the job runs. `onChanged`: the costs
  * shown beside it follow the new model.
  */
-export function ModelChoice({ role, onChanged }: { role: api.Role; onChanged?: () => void }) {
+export function ModelChoice({ role, onChanged, disabled = false }: { role: api.Role; onChanged?: () => void; disabled?: boolean }) {
   const [roles, setRoles] = useState<Awaited<ReturnType<typeof api.getRoles>> | null>(null);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const box = useRef<HTMLSpanElement | null>(null);
+  // A click anywhere else closes the list.
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
   useEffect(() => {
     let live = true;
     api
@@ -26,7 +37,9 @@ export function ModelChoice({ role, onChanged }: { role: api.Role; onChanged?: (
       live = false;
     };
   }, []);
-  const current = roles ? (roles.roles[role] ?? roles.primary) : null;
+  // A job's model that is no longer connected isn't used: the main model is, as the Model page says.
+  const own = roles?.roles[role];
+  const current = roles ? (own && roles.available.some((m) => m.ref === own) ? own : roles.primary) : null;
   // Nothing to choose between: the picker isn't shown.
   if (!roles || !current || roles.available.length < 2) return null;
 
@@ -37,6 +50,7 @@ export function ModelChoice({ role, onChanged }: { role: api.Role; onChanged?: (
     setError(null);
     try {
       await api.saveRoles({ [role]: ref });
+      invalidateActionEstimates();
       setRoles((r) => (r ? { ...r, roles: { ...r.roles, [role]: ref } } : r));
       onChanged?.();
     } catch (e) {
@@ -47,15 +61,26 @@ export function ModelChoice({ role, onChanged }: { role: api.Role; onChanged?: (
   }
 
   return (
-    <span className="model-choice" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
-      <button type="button" className="btn ghost small" aria-haspopup="listbox" aria-expanded={open} disabled={saving} title={`${JOB[role]} model: ${current}. Change it here or on the Model page.`} onClick={() => setOpen((o) => !o)}>
+    <span
+      ref={box}
+      className="model-choice"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open) return;
+        // Only the list closes: a dialog around it stays open.
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        box.current?.querySelector<HTMLButtonElement>("button")?.focus();
+      }}
+    >
+      <button type="button" className="btn ghost small" aria-haspopup="true" aria-expanded={open} disabled={saving || disabled} title={`${JOB[role]} model: ${current}. Change it here or on the Model page.`} onClick={() => setOpen((o) => !o)}>
         {JOB[role]} model: <code>{shortName(current)}</code> ▾
       </button>
       {open && (
-        <ul className="model-choice-list" role="listbox" aria-label={`${JOB[role]} model`}>
+        <ul className="model-choice-list" aria-label={`${JOB[role]} model`}>
           {roles.available.map((m) => (
-            <li key={m.ref} role="option" aria-selected={m.ref === current}>
-              <button type="button" onClick={() => void pick(m.ref)}>
+            <li key={m.ref}>
+              <button type="button" aria-current={m.ref === current} autoFocus={m.ref === current} onClick={() => void pick(m.ref)}>
                 <span>{m.ref === current ? "✓ " : ""}{m.label}</span>
                 {m.label !== shortName(m.ref) && <code>{shortName(m.ref)}</code>}
               </button>

@@ -26,6 +26,12 @@ export function useRoadmapRedo(goal: GoalSummary["goal"], onChanged: () => void)
       setRedo((r) => (r?.slug === slug ? { ...r, error: (e as Error).message } : r));
     }
   }
+  /** What it would cost worked out again (the planner's model changed in the dialog, MI1): the rest of the dialog stays as it is. */
+  async function refreshCost() {
+    const slug = goal.slug;
+    const info = await api.getRedoImpact(slug).catch(() => null);
+    if (info) setRedo((r) => (r?.slug === slug ? { ...r, info } : r));
+  }
   /** Returns why it couldn't be done, or null. */
   async function startOver(prompt?: PromptChoice): Promise<string | null> {
     if (!redo || redo.slug !== goal.slug) return null;
@@ -43,7 +49,7 @@ export function useRoadmapRedo(goal: GoalSummary["goal"], onChanged: () => void)
       return message;
     }
   }
-  return { redo, setRedo, openRedo, startOver };
+  return { redo, setRedo, openRedo, refreshCost, startOver };
 }
 
 type RoadmapRedo = ReturnType<typeof useRoadmapRedo>;
@@ -110,7 +116,7 @@ export function RedoDialog({ redo, setRedo, startOver, onModelChanged }: { redo:
       )}
       {redo.error && <p className="error-text" role="alert">{redo.error}</p>}
       <div className="actions">
-        <ModelChoice role="planner" onChanged={onModelChanged} />
+        <ModelChoice role="planner" disabled={redo.busy} onChanged={onModelChanged} />
         <button type="button" className="btn ghost" disabled={redo.busy} onClick={() => setRedo(null)} autoFocus>Keep my roadmap</button>
         <button type="button" className="btn danger" disabled={!redo.info || redo.busy} onClick={() => void startOver(prompts.choice)}>
           {redo.busy ? "Deleting…" : "Delete progress and start over"}

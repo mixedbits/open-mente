@@ -127,7 +127,8 @@ let actionsCache: { at: number; promise: Promise<ActionEstimates | null> } | nul
  * What each kind of action costs with the configured models (GET /api/usage/actions), shared by
  * every button on the page and refreshed after a minute. Null while loading or without a model.
  */
-export function useActionEstimates(): ActionEstimates | null {
+/** `version`: worked out again when it changes (the page changed a model, MI1). */
+export function useActionEstimates(version: unknown = null): ActionEstimates | null {
   const [actions, setActions] = useState<ActionEstimates | null>(null);
   useEffect(() => {
     let live = true;
@@ -143,7 +144,7 @@ export function useActionEstimates(): ActionEstimates | null {
     return () => {
       live = false;
     };
-  }, []);
+  }, [version]);
   return actions;
 }
 

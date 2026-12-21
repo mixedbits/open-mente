@@ -226,7 +226,7 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
   /** Counts the planner's model changed on this page (MI1): the estimate follows it. */
   const [modelChanges, setModelChanges] = useState(0);
   const estimate = useGoalEstimate(goal.slug, `${plan?.id}:${summary.plan?.plan.timeFit.totalHours}:${sourceChanges}:${modelChanges}`);
-  const costs = useActionEstimates();
+  const costs = useActionEstimates(modelChanges);
   const [feedback, setFeedback] = useState("");
   const [rejecting, setRejecting] = useState(false);
   const [approving, setApproving] = useState(false);
