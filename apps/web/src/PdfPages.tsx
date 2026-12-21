@@ -266,3 +266,29 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
     </div>
   );
 }
+
+/** Words that ask about what a page shows rather than says: its figures, tables and drawings (GU3b). */
+const ABOUT_THE_PICTURE = /\b(figures?|fig\.|tables?(?! of contents)|diagrams?|graphs?|charts?|images?|drawings?|illustrations?|photos?|this page)\b/i;
+
+/** Whether a question to the tutor should send the page on screen as a picture: always for a scan, else when it asks what the page shows. */
+export function sendsPicture(question: string, scan: boolean): boolean {
+  return scan || ABOUT_THE_PICTURE.test(question);
+}
+
+/** A page drawn on screen, as a JPEG in base64 for the tutor to see (GU3b): at most 1,600 pixels across; null when it isn't drawn. */
+export function pagePicture(page: number): string | null {
+  const drawn = document.querySelector<HTMLCanvasElement>(`.pdf-page[data-page="${page}"] canvas`);
+  if (!drawn || !drawn.width || !drawn.height) return null;
+  const scale = Math.min(1, 1600 / drawn.width);
+  const out = document.createElement("canvas");
+  out.width = Math.round(drawn.width * scale);
+  out.height = Math.round(drawn.height * scale);
+  const g = out.getContext("2d");
+  if (!g) return null;
+  // (A page's white is its canvas's: a transparent one would turn black in a JPEG.)
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, out.width, out.height);
+  g.drawImage(drawn, 0, 0, out.width, out.height);
+  const url = out.toDataURL("image/jpeg", 0.82);
+  return url.startsWith("data:image/jpeg;base64,") ? url.slice("data:image/jpeg;base64,".length) : null;
+}

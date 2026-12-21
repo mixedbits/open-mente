@@ -20,6 +20,7 @@ import { learnStep } from "./session/learnStep.tsx";
 import { guidedStep, lessonReadings } from "./session/guidedStep.tsx";
 import { LessonModeChoice } from "./session/LessonModeChoice.tsx";
 import { LessonReading } from "./session/LessonReading.tsx";
+import { pagePicture, sendsPicture } from "./PdfPages.tsx";
 import { costText } from "./CostEstimate.tsx";
 import { LessonBeingBuilt } from "./session/LessonBeingBuilt.tsx";
 import { lessonOverview } from "./session/lessonOverview.tsx";
@@ -164,6 +165,17 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     if (readingOpen?.id !== source.id) readingPlace.current = readingPage.current = null;
     setReadingOpen({ id: source.id, title: source.title, locator: source.locator ?? null });
     setReadingFind((f) => ({ quote, seq: (f?.seq ?? 0) + 1 }));
+  }
+  /**
+   * The reading open, as a question is asked with it: where in it, and the PDF page on screen as a picture when the
+   * tutor should see it (GU3b): a scan's, or one whose figures are asked about.
+   */
+  function readingAsked(question: string, quoted: boolean) {
+    const open = readingOpen!;
+    const page = readingPage.current;
+    const scan = [...(session?.sources ?? []), ...(session?.reading ? [session.reading] : [])].some((s) => s.id === open.id && s.scan);
+    const picture = page && sendsPicture(question, scan) ? pagePicture(page) : null;
+    return { sourceId: open.id, block: readingPlace.current, page, picture, quoted };
   }
   /** A selection in the reading, taken to the tutor: to ask about it, or explained simply at once. */
   function askFromReading(text: string, explain: boolean) {
@@ -746,7 +758,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             await api.askTutor(session.id, q, onDelta, o.signal, o.graded, o.onChecking, o.quote, o.problem, o.graph, (change, next) => {
               made = change;
               lessonChanged(next);
-            }, o.onChanging, o.onQueued, readingOpen && step === "learn" ? { sourceId: readingOpen.id, block: readingPlace.current, page: readingPage.current, quoted: !!o.quote && quoteFromReading } : null);
+            }, o.onChanging, o.onQueued, readingOpen && step === "learn" ? readingAsked(q, !!o.quote && quoteFromReading) : null);
             return made;
           }}
           rejoin={lessonRejoin(session.id, lessonChanged, () => lessonNow(slug, session.id))}

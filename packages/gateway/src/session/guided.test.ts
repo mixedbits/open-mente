@@ -29,8 +29,8 @@ const GUIDED = {
 };
 
 /** A model that sets up guided lessons, and says what it was sent. */
-function model(): Streamer & { sent: { system: string; user: string }[]; replies: string[] } {
-  const sent: { system: string; user: string }[] = [];
+function model(): Streamer & { sent: { system: string; user: string; content: unknown }[]; replies: string[] } {
+  const sent: { system: string; user: string; content: unknown }[] = [];
   /** Replies to give first, in order; then the guided lesson. */
   const replies: string[] = [];
   return {
@@ -38,7 +38,8 @@ function model(): Streamer & { sent: { system: string; user: string }[]; replies
     replies,
     streamSimple: (_m, c) =>
       (async function* (): AsyncGenerator<StreamEvent> {
-        sent.push({ system: String(c.systemPrompt ?? ""), user: String(c.messages[0]!.content) });
+        const content = c.messages[0]!.content;
+        sent.push({ system: String(c.systemPrompt ?? ""), user: Array.isArray(content) ? content.map((x: { text?: string }) => x.text ?? "").join("") : String(content), content });
         yield { type: "text_delta", delta: replies.shift() ?? JSON.stringify(GUIDED) };
         yield { type: "done", reason: "stop" };
       })(),
@@ -155,5 +156,45 @@ describe("a guided lesson (GU1b)", () => {
     const first = preparer.switchMode(store.session(ready.id), "written");
     await expect(preparer.switchMode(store.session(ready.id), "written")).rejects.toThrow(/already/);
     await first.catch(() => {});
+  });
+});
+
+describe("the page on screen, seen as a picture (GU3b)", () => {
+  it("is sent with a question where the tutor's model sees pictures, and not where it doesn't", async () => {
+    // The local model's server says whether it sees pictures (Ollama's /api/show).
+    let vision = true;
+    const { createServer } = await import("node:http");
+    const ollama = createServer((_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ capabilities: vision ? ["completion", "vision"] : ["completion"] }));
+    });
+    const port = await listen(ollama, 0);
+    try {
+      const { forgetVision } = await import("../models/vision.ts");
+      await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test", providers: { ollama: { baseUrl: `http://127.0.0.1:${port}/v1` } } } }), home);
+      const source = keepReading();
+      asCsvCourse();
+      const ready = await preparer.prepare(goal.id, undefined, conceptId);
+      await fetch(`${base}/api/sessions/${ready.id}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      const picture = Buffer.from("a jpeg, as the page sends it").toString("base64");
+      const ask = async (question: string) => {
+        const res = await fetch(`${base}/api/sessions/${ready.id}/ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question, reading: { sourceId: source.id, block: null, page: 1, picture } }) });
+        await res.text();
+        return streamer.sent.at(-1)!;
+      };
+      streamer.replies.push("The figure shows the chain of cases.");
+      const seen = await ask("What does the figure show?");
+      expect(seen.content).toEqual([expect.objectContaining({ type: "image", data: picture, mimeType: "image/jpeg" }), expect.objectContaining({ type: "text" })]);
+      expect(seen.user).toContain("That page is also attached as a picture");
+
+      vision = false;
+      forgetVision();
+      streamer.replies.push("I can't see the figure.");
+      const unseen = await ask("And the table?");
+      expect(typeof unseen.content).toBe("string");
+      expect(unseen.user).not.toContain("attached as a picture");
+    } finally {
+      await new Promise((r) => ollama.close(r));
+    }
   });
 });

@@ -159,6 +159,9 @@ describe("a course's PDFs kept as documents (SC2b)", () => {
     const note = readingNote(store, goal.id, { sourceId: scan.sourceId, block: null, page: 2 }, "what does it say", [scan.sourceId]);
     expect(note).toContain("at page 2. It is a scan");
     expect(note).toContain("you can't see them");
+    // Seen as a picture (GU3b): read from it.
+    const seen = readingNote(store, goal.id, { sourceId: scan.sourceId, block: null, page: 2 }, "what does it say", [scan.sourceId], true);
+    expect(seen).toContain("a scan, at page 2. That page is attached as a picture");
   });
 
   it("marks a scan it has no file of on its row", async () => {
