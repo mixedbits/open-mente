@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { TutorCard } from "./tutor.tsx";
 import type { PhoneState } from "./usePhone.ts";
 
-const phone = (over: Partial<PhoneState>) => ({ canAskTutor: true, tutorCost: null, tutorAsked: null, askTutor: async () => {}, busy: null, ...over }) as unknown as PhoneState;
+const phone = (over: Partial<PhoneState>) => ({ canAskTutor: true, tutorCost: null, tutorGraded: true, tutorAsked: null, askTutor: async () => {}, busy: null, ...over }) as unknown as PhoneState;
 
 describe("a photo of my work, to the lesson's tutor (PT1)", () => {
   it("is offered only where the tutor's model sees pictures", () => {
@@ -12,6 +12,9 @@ describe("a photo of my work, to the lesson's tutor (PT1)", () => {
     expect(html).toContain("Ask your tutor");
     expect(html).toContain("Take a photo of my work");
     expect(html).toContain('capture="environment"');
+    expect(html).toContain("in the lesson on your computer");
+    // Beside practice or a worksheet (PT1b): their tutor, with no graded work.
+    expect(renderToStaticMarkup(<TutorCard phone={phone({ tutorGraded: false })} />)).toContain("beside this page on your computer");
   });
 
   it("shows the question asked with its photo, and the reply once it is written", () => {

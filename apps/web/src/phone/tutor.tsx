@@ -8,7 +8,7 @@ import type { PhoneState } from "./usePhone.ts";
  * shows the reply as it is written; here once it is. Only where the tutor's model can see pictures.
  */
 export function TutorCard({ phone }: { phone: PhoneState }) {
-  const { canAskTutor, tutorCost, tutorAsked, askTutor, busy } = phone;
+  const { canAskTutor, tutorCost, tutorGraded, tutorAsked, askTutor, busy } = phone;
   const [file, setFile] = useState<File | null>(null);
   const [shot, setShot] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
@@ -25,7 +25,7 @@ export function TutorCard({ phone }: { phone: PhoneState }) {
   async function send() {
     if (!file) return;
     // Cleared once answered; otherwise kept, to ask again.
-    if (!(await askTutor(file, question, graded))) return;
+    if (!(await askTutor(file, question, tutorGraded && graded))) return;
     setFile(null);
     setQuestion("");
   }
@@ -33,7 +33,7 @@ export function TutorCard({ phone }: { phone: PhoneState }) {
     <section>
       <h2>Ask your tutor</h2>
       <div className="phone-question phone-tutor">
-        <p className="hint">Take a photo of your work and ask about it. Your tutor answers here and in the lesson on your computer.</p>
+        <p className="hint">Take a photo of your work and ask about it. Your tutor answers here and {tutorGraded ? "in the lesson" : "beside this page"} on your computer.</p>
         <label className={`btn secondary ${busy !== null ? "disabled" : ""}`}>
           {file ? "Take the photo again" : "Take a photo of my work"}
           <input
@@ -55,10 +55,12 @@ export function TutorCard({ phone }: { phone: PhoneState }) {
               <span>Your question</span>
               <textarea rows={2} value={question} disabled={asking} placeholder="Is this right? Where did I go wrong?" onChange={(e) => setQuestion(e.target.value)} />
             </label>
+            {tutorGraded && (
             <label className="check">
               <input type="checkbox" checked={graded} disabled={asking} onChange={(e) => setGraded(e.target.checked)} />
               <span>This is for graded work: the tutor gives feedback and guiding questions, never the answer</span>
             </label>
+            )}
             <div className="phone-send">
               <button type="button" className="btn" disabled={busy !== null} onClick={() => void send()}>
                 {asking ? "Your tutor is answering…" : "Ask my tutor"}

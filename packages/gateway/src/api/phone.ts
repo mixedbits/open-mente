@@ -205,8 +205,19 @@ export function phoneNote(store: Store): PhoneNote {
  * on the computer do: the same graders and reader, evidence, usage records and integrity rules.
  * And what one model grading and one reading cost, for the phone to show by its buttons.
  */
-export function phoneGrading(base: () => string, token: string): { submit: PhoneSubmit; gradeCost: () => Promise<unknown>; read: PhoneRead; readCost: () => Promise<unknown>; photoCost: () => Promise<unknown>; tutor: PhoneTutor; tutorCost: () => Promise<unknown> } {
+export function phoneGrading(base: () => string, token: string, store?: Store): { submit: PhoneSubmit; gradeCost: () => Promise<unknown>; read: PhoneRead; readCost: () => Promise<unknown>; photoCost: () => Promise<unknown>; tutor: PhoneTutor; tutorCost: (sessionId: string) => Promise<unknown> } {
   const cached = new Map<string, { at: number; value: unknown }>();
+  /** The goal (and concept) of a practice page's or a worksheet's link (PT1b); null for a lesson's. */
+  const practiceTutorOf = (key: string): { goal: string; conceptId: string | null } | null => {
+    if (!key.includes(":")) return null;
+    if (!store) throw new Error("The tutor beside this page can't be asked from here.");
+    if (key.startsWith("practice:")) {
+      const conceptId = key.slice("practice:".length);
+      return { goal: store.conceptWithGoal(conceptId).goal.id, conceptId };
+    }
+    if (key.startsWith("worksheet:")) return { goal: store.worksheet(key.slice("worksheet:".length)).goalId, conceptId: null };
+    throw new Error("A check has no tutor to ask.");
+  };
   const toGateway = egressFetch("phone");
   const local = async <T>(path: string, body?: unknown): Promise<T> => {
     const headers = { [TOKEN_HEADER]: token, "content-type": "application/json" };
@@ -239,18 +250,20 @@ export function phoneGrading(base: () => string, token: string): { submit: Phone
     photoCost: () => cost("gradePhoto"),
     // Asked in the lesson's tutor (PT1), as Send there asks: the turn's events are read to its end, for its reply.
     tutor: async (sessionId, question, photo, graded) => {
-      const res = await toGateway(`${base()}/api/sessions/${encodeURIComponent(sessionId)}/ask`, {
+      // A lesson's tutor (PT1), or the one beside practice or a worksheet (PT1b), asked as their pages ask them.
+      const beside = practiceTutorOf(sessionId);
+      const res = await toGateway(beside ? `${base()}/api/goals/${encodeURIComponent(beside.goal)}/practice/ask` : `${base()}/api/sessions/${encodeURIComponent(sessionId)}/ask`, {
         method: "POST",
         headers: { [TOKEN_HEADER]: token, "content-type": "application/json" },
-        body: JSON.stringify({ question, photo: photo.toString("base64"), ...(graded ? { graded: true } : {}) }),
+        body: JSON.stringify(beside ? { question, photo: photo.toString("base64"), ...(beside.conceptId ? { conceptId: beside.conceptId } : {}) } : { question, photo: photo.toString("base64"), ...(graded ? { graded: true } : {}) }),
       });
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? `The tutor couldn't answer (${res.status}).`);
       return { reply: replyOfTurn(await res.text()) };
     },
-    tutorCost: () => cost("lessonTutorPhoto"),
+    tutorCost: (sessionId) => cost(sessionId.includes(":") ? "tutorPhoto" : "lessonTutorPhoto"),
   };
   // Worked out at most once a minute: the phone asks every few seconds.
-  async function cost(action: "grade" | "handwriting" | "gradePhoto" | "lessonTutorPhoto"): Promise<unknown> {
+  async function cost(action: "grade" | "handwriting" | "gradePhoto" | "lessonTutorPhoto" | "tutorPhoto"): Promise<unknown> {
     const had = cached.get(action);
     if (had && Date.now() - had.at < 60_000) return had.value;
     const value = await local<{ actions: Record<string, unknown> | null }>("/api/usage/actions").then((r) => r.actions?.[action] ?? null);

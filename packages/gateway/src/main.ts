@@ -131,7 +131,7 @@ const exams = new StandingExams({ store, streamer, verifier, art });
 // Grading an answer submitted on the phone (PH4) goes through this gateway's own routes (set once it listens).
 let self = "";
 const phone = new PhoneLinks({
-  ...phoneGrading(() => self, token),
+  ...phoneGrading(() => self, token, store),
   webDir,
   questions: (id) => phoneQuestions(store, id),
   note: phoneNote(store),

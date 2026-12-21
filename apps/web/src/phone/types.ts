@@ -64,6 +64,8 @@ export interface Opened {
   /** A photo of their work can be shown to the lesson's tutor (PT1), at this cost a reply. */
   tutor?: boolean;
   tutorCost?: Estimate | null;
+  /** The tutor is a lesson's, where a question can be about graded work (beside practice or a worksheet, it isn't: PT1b). */
+  tutorGraded?: boolean;
   /** A photo of their notes can be kept in the goal's notebook (PT2). */
   notes?: boolean;
 }

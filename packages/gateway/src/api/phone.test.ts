@@ -400,4 +400,34 @@ describe("grading from the phone through the gateway's own routes (D152)", () =>
       await new Promise((r) => stand.close(r));
     }
   });
+  it("asks a worksheet's or a practice page's tutor about a photo at that page's route, with its goal and concept (PT1b)", async () => {
+    const asked: { path: string; body: Record<string, unknown> }[] = [];
+    const stand = createServer((req, res) => {
+      let body = "";
+      req.on("data", (d) => (body += d));
+      req.on("end", () => {
+        asked.push({ path: req.url ?? "", body: JSON.parse(body) });
+        res.writeHead(200, { "content-type": "text/event-stream" }).end('event: delta\ndata: {"text":"Check your base case."}\n\nevent: done\ndata: {}\n\n');
+      });
+    });
+    const standBase = `http://127.0.0.1:${await listen(stand, 0)}`;
+    setGatewayHost(new URL(standBase).host);
+    try {
+      const s = store.session(sessionId);
+      const conceptId = (s.blueprint as { focus: { conceptId: string } }).focus.conceptId;
+      const itemId = store.addItem(conceptId, "general", "short", { type: "short", prompt: "Why?", rubric: ["x"], solution: "y", hints: [], difficulty: 2 }, 2, null);
+      const sheet = store.createWorksheet(s.goalId, "Sheet", [itemId]);
+      const { tutor } = phoneGrading(() => standBase, TEST_TOKEN, store);
+      const jpeg = Buffer.from([0xff, 0xd8, 0xff, 1]);
+      expect(await tutor(`worksheet:${sheet.id}`, "Is this right?", jpeg, true)).toEqual({ reply: "Check your base case." });
+      expect(await tutor(`practice:${conceptId}`, "And this?", jpeg, false)).toEqual({ reply: "Check your base case." });
+      expect(asked.map((a) => a.path)).toEqual([`/api/goals/${s.goalId}/practice/ask`, `/api/goals/${s.goalId}/practice/ask`]);
+      expect(asked[0]!.body).toEqual({ question: "Is this right?", photo: jpeg.toString("base64") });
+      expect(asked[1]!.body).toEqual({ question: "And this?", photo: jpeg.toString("base64"), conceptId });
+      await expect(tutor("assessment:a1", "x", jpeg, false)).rejects.toThrow(/no tutor/);
+    } finally {
+      setGatewayHost(new URL(base).host);
+      await new Promise((r) => stand.close(r));
+    }
+  });
 });

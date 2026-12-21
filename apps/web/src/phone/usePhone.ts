@@ -39,6 +39,7 @@ export function usePhone() {
   /** Asking the lesson's tutor about a photo of their work (PT1): whether it can be, what a reply costs, and the last asked. */
   const [canAskTutor, setCanAskTutor] = useState(false);
   const [tutorCost, setTutorCost] = useState<Estimate | null>(null);
+  const [tutorGraded, setTutorGraded] = useState(false);
   const [tutorAsked, setTutorAsked] = useState<{ shot: string; question: string; reply: string | null } | null>(null);
   /** Keeping photos of their notes in the notebook (PT2): whether it can be, and the note this phone is adding pages to. */
   const [canNote, setCanNote] = useState(false);
@@ -69,6 +70,7 @@ export function usePhone() {
     setAsked(r.asked ?? null);
     setCanAskTutor(!!r.tutor);
     if (r.tutorCost) setTutorCost(r.tutorCost);
+    setTutorGraded(!!r.tutorGraded);
     setCanNote(!!r.notes);
   };
   // A question newly asked from the computer is scrolled to, once (the next look brings the same one).
@@ -267,6 +269,7 @@ export function usePhone() {
     newNote: () => setNoting(null),
     canAskTutor,
     tutorCost,
+    tutorGraded,
     tutorAsked,
     askTutor,
     /** Whether the link came with its key: without one there is nothing to open. */

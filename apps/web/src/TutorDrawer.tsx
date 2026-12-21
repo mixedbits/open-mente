@@ -158,6 +158,7 @@ export function TutorDrawer({
   onOpenQuote,
   showModel = false,
   lookAgain = 0,
+  elsewhere = [],
 }: {
   /** The conversation so far. */
   initial: TutorMessage[];
@@ -211,6 +212,8 @@ export function TutorDrawer({
   showModel?: boolean;
   /** A turn was asked elsewhere (the phone, PT1): when this changes, the one under way is followed, or the conversation read again. */
   lookAgain?: number;
+  /** Turns asked elsewhere of a tutor whose conversation is the page's (PT1b, from the phone): added to it as they come. */
+  elsewhere?: TutorMessage[];
 }) {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // A new highlight: the question box is where the learner types next, also when the drawer was already open.
@@ -333,6 +336,15 @@ export function TutorDrawer({
     if (turn.state === "failed") setFailed(turn);
     else void followBack(turn);
   }
+
+  // Turns asked elsewhere, of a conversation not kept (PT1b): added once this panel's own turn, if any, has ended.
+  const addedFrom = useRef(0);
+  useEffect(() => {
+    if (busy || elsewhere.length <= addedFrom.current) return;
+    const added = elsewhere.slice(addedFrom.current);
+    addedFrom.current = elsewhere.length;
+    setMessages((m) => [...m, ...added]);
+  }, [elsewhere, busy]);
 
   // A turn asked elsewhere (PT1): followed once this panel's own turn, if any, has ended.
   const lookedFor = useRef(lookAgain);

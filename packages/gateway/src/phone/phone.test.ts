@@ -138,7 +138,7 @@ describe("answering a lesson from a phone (PH1)", () => {
     const opened = await c.call({ op: "open" });
     // The reply says it is the computer's, and which request it answers.
     // No grader or reader given: nothing is gradable here, no photo is read here, and no cost is asked for.
-    expect(opened).toEqual({ tutor: false, tutorCost: null, notes: false, title: "Limits", questions: lesson!.questions.map((q) => ({ ...q, gradable: false })), drafts: [], photos: [], cost: null, read: false, readCost: null, photoCost: null, asked: null, dir: "s", re: 1 });
+    expect(opened).toEqual({ tutor: false, tutorCost: null, tutorGraded: false, notes: false, title: "Limits", questions: lesson!.questions.map((q) => ({ ...q, gradable: false })), drafts: [], photos: [], cost: null, read: false, readCost: null, photoCost: null, asked: null, dir: "s", re: 1 });
     expect(phone.status("s1")).toMatchObject({ connected: true });
     const sent = await c.call({ op: "answer", key: "check:0", text: "Because the limit is about values near a, not at a." });
     expect(sent.drafts).toMatchObject([{ key: "check:0", text: "Because the limit is about values near a, not at a." }]);
@@ -545,7 +545,7 @@ describe("answering a lesson from a phone (PH1)", () => {
     let answering: (() => void) | null = null;
     const tutored = new PhoneLinks({
       webDir,
-      questions: (id) => (id === "s1" || id === "practice:c1" ? lesson : null),
+      questions: (id) => (id === "s1" || id === "practice:c1" || id === "assessment:a1" ? lesson : null),
       address: () => "127.0.0.1",
       sees: async () => sees,
       tutor: async (sessionId, question, photo, graded) => {
@@ -575,8 +575,17 @@ describe("answering a lesson from a phone (PH1)", () => {
       expect(await c.call({ op: "tutor", data: jpeg.toString("base64"), text: "again" })).toMatchObject({ error: "busy" });
       answering!();
       expect(await slow).toMatchObject({ ok: true });
-      // A practice page's link has no lesson tutor; a tutor whose models can't see pictures isn't offered.
-      expect(await client((await tutored.open("practice:c1")).url).call({ op: "open" })).toMatchObject({ tutor: false });
+      expect(tutored.status("s1")).toMatchObject({ tutorTurns: [] });
+      // Beside a practice page (PT1b): its tutor, never as graded work, and each turn kept for the page on the computer.
+      const p = client((await tutored.open("practice:c1")).url);
+      expect(await p.call({ op: "open" })).toMatchObject({ tutor: true });
+      expect(await p.call({ op: "tutor", data: jpeg.toString("base64"), text: "Is my setup right?", graded: true })).toMatchObject({ ok: true });
+      expect(asked.at(-1)).toEqual({ sessionId: "practice:c1", question: "Is my setup right?", bytes: jpeg.length, graded: false });
+      expect(tutored.status("practice:c1")).toMatchObject({ tutorAsks: 2, tutorTurns: [{ question: "Is my setup right?", reply: "Your second line drops a sign." }] });
+      // A check's link has none; a tutor whose models can't see pictures isn't offered.
+      const check = client((await tutored.open("assessment:a1")).url);
+      expect(await check.call({ op: "open" })).toMatchObject({ tutor: false });
+      expect(await check.call({ op: "tutor", data: jpeg.toString("base64") })).toMatchObject({ error: "unknown" });
       sees = false;
       expect(await c.call({ op: "open" })).toMatchObject({ tutor: false });
     } finally {

@@ -14,6 +14,8 @@ import type { Goal, Store } from "../state/store.ts";
 import { needsPledge } from "../assessment/assessments.ts";
 import { HttpError, readJsonBody } from "./http.ts";
 import { modelErrorMessage, openEventStream, toHttp, type PracticeContext } from "./practice-shared.ts";
+import { PHOTO_MAX, PHOTO_NOTE } from "./session-ask.ts";
+import { visionChain } from "../models/vision.ts";
 
 /** What the tutor beside a practice page or a worksheet is asked: the question, what it is about, and the conversation so far (kept by the page). */
 const PracticeAskSchema = z.strictObject({
@@ -26,6 +28,8 @@ const PracticeAskSchema = z.strictObject({
   history: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), text: z.string().max(8000) })).max(10).default([]),
   /** Asked beside a checkpoint or starting-point check that is open (CT1): the tutor explains, and answers none of its questions. */
   assessmentId: z.string().max(64).optional().nullable(),
+  /** A photo of the learner's own work, taken on their phone (PT1b): a JPEG in base64, seen by a model that sees pictures. */
+  photo: z.string().max(PHOTO_MAX).regex(/^[A-Za-z0-9+/]+=*$/).optional(),
 });
 type PracticeAsk = z.infer<typeof PracticeAskSchema>;
 
@@ -168,25 +172,30 @@ export function openCheckGuard(store: Store, goal: Goal): string | null {
  * with no lesson behind it; the conversation is the page's and is not kept.
  */
 export async function askPracticeTutor({ deps, store, home, req, res }: PracticeContext, slug: string): Promise<void> {
-  const body = PracticeAskSchema.parse(await readJsonBody(req, 200_000));
+  // (Room for a photo from the phone, PT1b.)
+  const body = PracticeAskSchema.parse(await readJsonBody(req, PHOTO_MAX + 200_000));
   const { goal, concept } = goalAndConcept(store, slug, body.conceptId);
   const systemPrompt = instructionsFor(store, goal, concept, body);
   const config = await loadConfig(home);
   if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+  // A photo of their work from the phone (PT1b): asked only of the tutor's models that see pictures.
+  const sees = body.photo ? await visionChain(config, "tutor", { openrouter: deps.openrouterPrices }) : null;
+  if (sees && !sees.length) throw new HttpError(409, "no_vision", "Your tutor's model can't see pictures, so it can't look at your photo. Choose a model that can in Settings, or type your question.");
   const { send, abort } = openEventStream(res);
   try {
-    const content = tutorMessage(body);
+    const text = tutorMessage(body) + (body.photo ? PHOTO_NOTE : "");
+    const content = body.photo ? [{ type: "image" as const, data: body.photo, mimeType: "image/jpeg" }, { type: "text" as const, text }] : text;
     // The first figure is held behind a card until the tutor has looked at it (D166).
     const figures = holdBackFigures({ forward: (d) => send("delta", { text: d }), replace: (text) => send("replace", { text }) }, { look: true });
     const answer = await withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id }, () =>
       streamWithFallback(
         deps.streamer,
-        chainFor(config, "tutor"),
+        sees ?? chainFor(config, "tutor"),
         config,
         { systemPrompt, messages: [{ role: "user", content, timestamp: Date.now() }] },
         figures.push,
         resolveTarget,
-        { ...drawingTurn(body.question, 4000), signal: abort.signal, live: true },
+        { ...drawingTurn(body.question, 4000), signal: abort.signal, live: true, ...(sees ? { images: true } : {}) },
       ),
     );
     const openrouter = deps.openrouterPrices;
