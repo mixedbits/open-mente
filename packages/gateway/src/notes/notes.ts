@@ -258,12 +258,23 @@ export function updateNote(store: Store, id: number, input: NoteInput): Note {
   return getNote(store, id);
 }
 
-/** Pictures are what the phone adds to a note (PT2): those in `was` that `doc` lacks, kept after it. */
+/**
+ * The phone adds pages at a note's end (PT2): the pictures ending `was` that `doc` has nowhere (a picture taken out of
+ * the middle, or moved into a list, isn't brought back), kept after it.
+ */
 function withPicturesOf(doc: Record<string, unknown>, was: unknown): Record<string, unknown> {
-  const src = (n: Node) => (n.type === "image" ? String(n.attrs?.src ?? "") : null);
-  const has = new Set(((doc as Node).content ?? []).map(src));
-  const gained = ((was as Node).content ?? []).filter((n) => src(n) !== null && !has.has(src(n)));
-  return gained.length ? { ...doc, content: [...((doc as Node).content ?? []), ...gained] } : doc;
+  const has = new Set<string>();
+  const walk = (n: Node) => {
+    if (n.type === "image") has.add(String(n.attrs?.src ?? ""));
+    n.content?.forEach(walk);
+  };
+  walk(doc as Node);
+  const end: Node[] = [];
+  for (const n of [...((was as Node).content ?? [])].reverse()) {
+    if (n.type !== "image") break;
+    if (!has.has(String(n.attrs?.src ?? ""))) end.unshift(n);
+  }
+  return end.length ? { ...doc, content: [...((doc as Node).content ?? []), ...end] } : doc;
 }
 
 export function deleteNote(store: Store, id: number): void {

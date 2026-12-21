@@ -306,6 +306,14 @@ describe("the computer's side of answering from a phone", () => {
     const fresh = await put(r.note.updatedAt);
     expect(fresh.stale).toBe(false);
     expect(fresh.note.doc.content.map((n) => n.type)).toEqual(["image", "paragraph"]);
+    // A picture taken out of the middle while a page came isn't brought back; the page is, once.
+    const stale = fresh.note.updatedAt;
+    await new Promise((r) => setTimeout(r, 5));
+    keep(sessionId, Buffer.from([0xff, 0xd8, 0xff, 7]), "", noteId);
+    const moved = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Base case first" }] }] };
+    const r2 = await fetch(`${base}/api/notes/${noteId}`, { method: "PUT", headers: { ...json, "x-openmente-token": TEST_TOKEN }, body: JSON.stringify({ doc: moved, base: stale }) }).then((r) => r.json() as Promise<{ note: { doc: { content: { type: string; attrs?: { src: string } }[] } } }>);
+    expect(r2.note.doc.content.map((n) => n.type)).toEqual(["paragraph", "image"]);
+    expect(r2.note.doc.content[1]!.attrs!.src).toContain(Buffer.from([0xff, 0xd8, 0xff, 7]).toString("base64"));
   });
 
   it("leaves out the teach-back for a student in kindergarten to grade 2 (LR5)", async () => {

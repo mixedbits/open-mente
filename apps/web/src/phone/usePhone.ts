@@ -42,7 +42,7 @@ export function usePhone() {
   const [tutorAsked, setTutorAsked] = useState<{ shot: string; question: string; reply: string | null } | null>(null);
   /** Keeping photos of their notes in the notebook (PT2): whether it can be, and the note this phone is adding pages to. */
   const [canNote, setCanNote] = useState(false);
-  const [noting, setNoting] = useState<{ noteId: number; pages: number; title: string } | null>(null);
+  const [noting, setNoting] = useState<{ noteId: number; pages: number; title: string; restarted?: boolean } | null>(null);
 
   const fail = (e: unknown) => {
     if (!(e instanceof LinkError)) return setError((e as Error).message);
@@ -248,7 +248,8 @@ export function usePhone() {
       const bytes = await shrink(file, NOTE_PAGE);
       const r = await send<{ noteId: number; pages: number }>(key.current, { op: "note", data: base64(bytes), ...(more && noting ? { noteId: noting.noteId } : { title }) });
       // A note deleted on the computer since: the page started a new one, unnamed.
-      setNoting({ noteId: r.noteId, pages: r.pages, title: more && noting ? (r.noteId === noting.noteId ? noting.title : "") : title });
+      const restarted = more && !!noting && r.noteId !== noting.noteId;
+      setNoting({ noteId: r.noteId, pages: r.pages, title: restarted ? "" : more && noting ? noting.title : title, restarted });
       return true;
     } catch (e) {
       fail(e);

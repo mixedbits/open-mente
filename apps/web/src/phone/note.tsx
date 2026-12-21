@@ -31,6 +31,7 @@ export function NoteCard({ phone }: { phone: PhoneState }) {
       <div className="phone-question phone-tutor">
         {noting ? (
           <p className="hint" role="status">
+            {noting.restarted && "That note was deleted or moved on your computer, so this page started a new one. "}
             Kept in your notebook{noting.title ? `: “${noting.title}”` : ""}, {noting.pages === 1 ? "1 page" : `${noting.pages} pages`}. Take another photo to add a page.{" "}
             <button type="button" className="btn small secondary" disabled={busy !== null} onClick={() => { newNote(); setFile(null); }}>
               Start a new note
