@@ -453,6 +453,7 @@ None open.
 | Math | Python + SymPy verifier in WebAssembly (offline), verified practice items, deterministic grading | `packages/gateway/src/verify`, `src/packs/math` |
 | State | SQLite learner model, mastery from evidence, FSRS reviews, readable workspace files | `packages/gateway/src/state`, `src/workspace` |
 | Usage & cost | Model call ledger (every call, priced at call time), price table, estimates calibrated from history, monthly budget gating background preparation, Settings → Usage | `packages/gateway/src/usage`, `apps/web/src/Usage.tsx` |
+| Research | The research tutor's replies show their tables, lists and headings as such (a sentence holding one was run into the paragraph as raw Markdown), and its own words are lighter in dark mode, where the muted grey was too dim to read at length | `apps/web/src/SpaceTutor.tsx` |
 
 ## Dogfooding (not a backlog item)
 

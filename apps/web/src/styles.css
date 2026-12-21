@@ -1436,8 +1436,15 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .tutor-reply { display: grid; gap: 10px; min-width: 0; }
 .tutor-after { min-width: 0; }
 .tutor-prose { font-size: 15px; line-height: 1.6; }
+.tutor-prose > p { margin: 0 0 0.6em; }
+.tutor-prose > p:last-child { margin-bottom: 0; }
+/* A table, a list or a heading in a reply (shown as one, not run into the paragraph). */
+.tutor-prose > div.tutor-s { margin: 0.4em 0 0.7em; }
+.tutor-prose > div.tutor-s table { font-size: 13.5px; }
 /* A sentence of the tutor's own, beside those the document backs. */
+/* The tutor's own words, set back from the document's: in dark mode the muted grey is too dim to read at length. */
 .tutor-s.own { color: var(--muted); }
+@media (prefers-color-scheme: dark) { .tutor-s.own { color: color-mix(in srgb, var(--fg) 80%, var(--muted)); } }
 .cite { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 3px; padding: 0 4px; border: 0; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); font: inherit; font-size: 11px; font-weight: 650; line-height: 1; vertical-align: 2px; cursor: pointer; }
 button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent); color: var(--accent-fg); }
 .tutor-after { display: grid; gap: 10px; }
@@ -1808,3 +1815,4 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 /* A CSV course's draft, filled in by the planner (SC1b). */
 .fill-in { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .fill-in .hint { flex-basis: 100%; margin: 0; }
+.tutor-log .tutor-prose td, .tutor-log .tutor-prose th { overflow-wrap: break-word; }

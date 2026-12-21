@@ -8,7 +8,7 @@ import type { ChangeOffer, ConversationChange, Estimate, HeldChange, PricedChang
 import { CostHint, costText, modelsText, useModelsChanged } from "./CostEstimate.tsx";
 import { ModelChoice } from "./ModelChoice.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
-import { InlineText } from "./MathText.tsx";
+import { InlineText, MathText } from "./MathText.tsx";
 import { FigureStatus, ReplyFigure, type FigureStage } from "./FigureBlock.tsx";
 import { ReplySketch } from "./SketchFigure.tsx";
 import { keptAfterStop, SendOrStop, sendsOnEnter, stopOnEscape, submitLikeItsButton, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
@@ -83,6 +83,11 @@ export function keptText(reply: SpaceMessage): string {
 /** The document's words behind a reply, each once, in the order they are first used: what the numbers in the text count. */
 const citedIn = (sentences: TutorSentence[]) => sentences.filter((s) => s.quote && s.sourceId !== null).filter((s, k, all) => all.findIndex((x) => x.quote === s.quote) === k);
 
+/** A sentence that is a table, a list or a heading (or holds one): shown as that, not run into the paragraph. */
+export function isBlockSentence(text: string): boolean {
+  return /(^|\n)\s*(\|.*\||#{1,6}\s|[-*•]\s|\d+[.)]\s)/.test(text);
+}
+
 /**
  * A reply as prose. A sentence that comes from the document ends with a small number: press it to
  * open the document at those words. `live`: the reply is still being written, and each sentence
@@ -90,18 +95,42 @@ const citedIn = (sentences: TutorSentence[]) => sentences.filter((s) => s.quote 
  */
 function Prose({ sentences, cited = citedIn(sentences), live = false, onRead }: { sentences: TutorSentence[]; /** The reply's quotes, when these are only some of its sentences: the numbers count across the whole reply. */ cited?: TutorSentence[]; live?: boolean; onRead: (sourceId: number, passage?: string) => void }) {
   const numberOf = (quote: string) => cited.findIndex((c) => c.quote === quote) + 1;
+  const mark = (s: TutorSentence) =>
+    s.quote && s.sourceId !== null ? (
+      <button type="button" className="cite" title={`“${s.quote}”`} aria-label={`Source ${numberOf(s.quote)}: open the document at these words`} onClick={() => onRead(s.sourceId!, s.quote!)}>{numberOf(s.quote)}</button>
+    ) : null;
+  const own = (s: TutorSentence) => ({ className: s.quote ? "tutor-s" : "tutor-s own", ...(s.quote ? {} : { title: "The tutor's own words, not the document's" }) });
+  // Sentences run together as a paragraph; one that is a table, a list or a heading is shown as one, between them.
+  const runs: { block: boolean; items: { s: TutorSentence; j: number }[] }[] = [];
+  sentences.forEach((s, j) => {
+    const block = isBlockSentence(s.text);
+    const last = runs[runs.length - 1];
+    if (last && !block && !last.block) last.items.push({ s, j });
+    else runs.push({ block, items: [{ s, j }] });
+  });
   return (
-    <p className={`tutor-prose ${live ? "live" : ""}`}>
-      {sentences.map((s, j) => (
-        <span key={j} className={s.quote ? "tutor-s" : "tutor-s own"} {...(s.quote ? {} : { title: "The tutor's own words, not the document's" })}>
-          {/* A sentence is one run of text: display math is shown in line, and a stray line break is a space. */}
-          <InlineText text={s.text.replace(/\$\$/g, "$").replace(/\s*\n+\s*/g, " ")} />
-          {s.quote && s.sourceId !== null && (
-            <button type="button" className="cite" title={`“${s.quote}”`} aria-label={`Source ${numberOf(s.quote)}: open the document at these words`} onClick={() => onRead(s.sourceId!, s.quote!)}>{numberOf(s.quote)}</button>
-          )}{" "}
-        </span>
-      ))}
-    </p>
+    <div className={`tutor-prose ${live ? "live" : ""}`}>
+      {runs.map((run) =>
+        run.block ? (
+          run.items.map(({ s, j }) => (
+            <div key={j} {...own(s)}>
+              <MathText text={s.text} />
+              {mark(s)}
+            </div>
+          ))
+        ) : (
+          <p key={run.items[0]!.j}>
+            {run.items.map(({ s, j }) => (
+              <span key={j} {...own(s)}>
+                {/* A sentence is one run of text: display math is shown in line, and a stray line break is a space. */}
+                <InlineText text={s.text.replace(/\$\$/g, "$").replace(/\s*\n+\s*/g, " ")} />
+                {mark(s)}{" "}
+              </span>
+            ))}
+          </p>
+        ),
+      )}
+    </div>
   );
 }
 
