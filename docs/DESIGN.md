@@ -2247,8 +2247,9 @@ on it (a guided lesson is a lesson whose reading is its whole body).
     text: a PDF's or a text file's (read in the browser, as a goal's materials are) or pasted, kept
     whole. Code splits it: a question starts on a line numbered one more than the last ("3.", "3)",
     "(3)", "Problem 3", "Question 3:", "Q3"; not "3.5"), indented no more than the first, so steps
-    numbered inside a question stay in it; where the text has headers ("Problem 1"), only they start
-    questions, so a numbered list of instructions isn't taken for them; what comes before the first
+    numbered inside a question stay in it (a PDF's text has no indentation: there a list from 1 inside
+    a question is followed, and a number that is the next of both stays in it); where the text has two
+    or more headers ("Problem 1"), only they start questions, so a numbered list of instructions isn't taken for them; what comes before the first
     is shown above them as its instructions; with no numbering it is one question. Nothing is cut
     (past 60 questions, the rest stays in the last). **Correct the split** edits a question and its number, joins it to the next (their
     working together), removes it or adds one. Each question's working is saved as it is written

@@ -60,6 +60,15 @@ describe("splitting an assignment into questions (HW1a)", () => {
     expect(splitQuestions("1. A\n2. B\n  1. x\n  2. y\n  3. z\n3. C").questions.map((q) => q.prompt)).toEqual(["A", "B\n  1. x\n  2. y\n  3. z", "C"]);
   });
 
+  it("keeps steps numbered inside a question in it without indentation, as a PDF's text comes", () => {
+    expect(splitQuestions("1. Prove it.\n1. base\n2. step\n2. Next.\n3. Last.").questions.map((q) => q.prompt)).toEqual(["Prove it.\n1. base\n2. step", "Next.", "Last."]);
+    expect(splitQuestions("1. A\n2. B\n1. x\n2. y\n3. z\n3. C").questions.map((q) => q.prompt)).toEqual(["A", "B\n1. x\n2. y\n3. z", "C"]);
+  });
+
+  it("doesn't take one stray header for the questions' style", () => {
+    expect(splitQuestions("Q1 counts double.\n1. one\n2. two").questions.map((q) => q.label)).toEqual(["1", "2"]);
+  });
+
   it("takes headers over a numbered list of instructions", () => {
     const { intro, questions } = splitQuestions("Rules:\n1) show work\n2) be neat\nProblem 1 First\nProblem 2 Second");
     expect(intro).toBe("Rules:\n1) show work\n2) be neat");

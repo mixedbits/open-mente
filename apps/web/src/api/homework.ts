@@ -28,6 +28,8 @@ export interface Assignment extends AssignmentSummary {
 export const MAX_ASSIGNMENT_TEXT = 200_000;
 /** The most questions an assignment has. */
 export const MAX_ASSIGNMENT_QUESTIONS = 60;
+/** The longest working on one question. */
+export const MAX_ASSIGNMENT_WORKING = 20_000;
 
 export const listAssignments = (slug: string, conceptId?: string | null) =>
   call<{ assignments: AssignmentSummary[] }>(`/api/goals/${encodeURIComponent(slug)}/assignments${conceptId ? `?concept=${encodeURIComponent(conceptId)}` : ""}`).then((r) => r.assignments);

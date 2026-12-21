@@ -242,6 +242,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
       {editing ? (
         <div className="homework-split">
           <p className="hint">Fix how the questions were split: edit one, join it to the next, or remove it. Your working stays with its question.</p>
+          {editing.some((q) => q.working.length > api.MAX_ASSIGNMENT_WORKING) && <p className="error-text" role="alert">A joined question's working is longer than one can be ({api.MAX_ASSIGNMENT_WORKING.toLocaleString()} characters): join fewer.</p>}
           <ol role="list">
             {editing.map((q, i) => (
               <li key={i} className="homework-split-row">
@@ -266,7 +267,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
           </ol>
           <div className="actions">
             <button type="button" className="btn ghost small" disabled={editing.length >= api.MAX_ASSIGNMENT_QUESTIONS} onClick={() => setEditing([...editing, { label: String(editing.length + 1), prompt: "", working: "" }])}>Add a question</button>
-            <button type="button" className="btn primary small" disabled={busy || editing.some((q) => !q.prompt.trim()) || editing.reduce((n, q) => n + q.prompt.trim().length, 0) > api.MAX_ASSIGNMENT_TEXT} onClick={() => void saveSplit(editing)}>{busy ? "Saving…" : "Save the questions"}</button>
+            <button type="button" className="btn primary small" disabled={busy || editing.some((q) => !q.prompt.trim()) || editing.reduce((n, q) => n + q.prompt.trim().length, 0) > api.MAX_ASSIGNMENT_TEXT || editing.some((q) => q.working.length > api.MAX_ASSIGNMENT_WORKING)} onClick={() => void saveSplit(editing)}>{busy ? "Saving…" : "Save the questions"}</button>
             <button type="button" className="btn ghost small" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
           </div>
         </div>
@@ -282,6 +283,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
                 <WorkedAnswer
                   value={q.working}
                   rows={5}
+                  max={api.MAX_ASSIGNMENT_WORKING}
                   label={`Your working for question ${q.label}`}
                   placeholder="Your working"
                   onChange={(text) => {

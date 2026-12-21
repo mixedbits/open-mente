@@ -88,21 +88,31 @@ const START = /^(\s*)(?:(?:problem|question|exercise|q)\s*\.?\s*(\d{1,3})(?![.,]
 export function splitQuestions(material: string): { intro: string; questions: { label: string; prompt: string }[] } {
   const lines = material.replace(/\r\n?/g, "\n").split("\n");
   const starts = lines.map((line) => START.exec(line));
-  const headers = starts.some((m) => m?.[2] !== undefined && Number(m[2]) <= 1);
+  // Headers count once there are two of them (a stray "Q1 counts double." isn't the style of the questions); then
+  // only they start questions, and otherwise none does.
+  const headers = starts.filter((m) => m?.[2] !== undefined).length >= 2 && starts.some((m) => m?.[2] !== undefined && Number(m[2]) <= 1);
   const intro: string[] = [];
   const questions: { label: string; lines: string[] }[] = [];
   let last = -1;
   let indent = 0;
+  // A list numbered inside the current question, from 1 (a PDF's text keeps no indentation to tell it by): its last.
+  let inner = 0;
   lines.forEach((line, i) => {
     const m = starts[i];
-    const n = m && (!headers || m[2] !== undefined) ? Number(m[2] ?? m[3] ?? m[4]) : NaN;
-    // The first question may be numbered from 0 or 1 (a list that starts later is taken as it is).
-    const next = questions.length ? n === last + 1 && m![1]!.length <= indent : n <= 2;
+    const n = m && (headers ? m[2] !== undefined : m[2] === undefined) ? Number(m[2] ?? m[3] ?? m[4]) : NaN;
+    // The first question may be numbered from 0 or 1 (a list that starts later is taken as it is). A number that is
+    // the next of both the questions and a list inside one stays in the list.
+    const next = questions.length ? n === last + 1 && m![1]!.length <= indent && (!inner || n !== inner + 1) : n <= 2;
     if (next && questions.length < MAX_QUESTIONS) {
       if (!questions.length) indent = m![1]!.length;
       last = n;
+      inner = 0;
       questions.push({ label: String(n), lines: [line.slice(m![0].length)] });
-    } else if (questions.length) questions.at(-1)!.lines.push(line);
+      return;
+    }
+    // (One indented deeper than the questions is told by that.)
+    if (questions.length && m && Number.isFinite(n) && m[1]!.length <= indent && (n === 1 || (inner && n === inner + 1))) inner = n;
+    if (questions.length) questions.at(-1)!.lines.push(line);
     else intro.push(line);
   });
   const tidy = (ls: string[]) => ls.join("\n").replace(/\n{3,}/g, "\n\n").trim();
