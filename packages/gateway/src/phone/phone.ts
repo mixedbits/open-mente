@@ -70,6 +70,12 @@ export type PhoneSubmit = (sessionId: string, question: PhoneQuestion, text: str
  */
 export type PhoneTutor = (sessionId: string, question: string, photo: Buffer, graded: boolean) => Promise<{ reply: string }>;
 
+/**
+ * Keeping a photo of the learner's notes in the goal's notebook (PT2): a new note from the lesson, or one more page of a
+ * note this link made. Its id, and how many pages it has.
+ */
+export type PhoneNote = (sessionId: string, photo: Buffer, title: string, noteId: number | null) => { noteId: number; pages: number };
+
 /** Reading a question's photo into text, as Read my handwriting on the computer would (PH5): what was read, and which photo it was. */
 export type PhoneRead = (sessionId: string, key: string) => Promise<{ text: string; at: string | null }>;
 
@@ -121,6 +127,11 @@ interface Link {
   /** Questions asked of the tutor with a photo (PT1): how many (the computer follows the turn when this changes), and whether one is being answered. */
   tutorAsks: number;
   tutoring: boolean;
+  /** The notes this link made from photos (PT2): only these get more pages; and how many photos it has kept so (the computer reads its notes again when this changes). */
+  notes: Set<number>;
+  noted: number;
+  /** The note the last photo went to, for the computer to open. */
+  lastNote: number | null;
 }
 
 /** How long a link lives, and how much one answer (what a written answer may hold on the computer) and one request may hold. */
@@ -143,6 +154,9 @@ const RATE = { refused: 40, ms: 10_000 };
 const SUBMITS = { perQuestion: 5, perLink: 40, gapMs: 3000 };
 /** Questions a link may put to the tutor with a photo (PT1): each is a reply. */
 const TUTOR_ASKS = 30;
+/** Photos a link may keep in the notebook (PT2), and a photo's largest size there: what a note keeps of a pasted picture. */
+const NOTE_PHOTOS = 40;
+export const NOTE_PHOTO_BYTES = 375_000;
 /** What a question to the tutor from the phone may hold, as one typed on the computer may. */
 const TUTOR_QUESTION_CHARS = 4000;
 /** Photos a link may have read on the phone (PH5): each is a model call. Twice the photos a link holds, for a reading again. */
@@ -257,6 +271,8 @@ export interface PhoneOptions {
   tutor?: PhoneTutor;
   /** What a tutor's reply to a photo costs, for the phone to show by Send. */
   tutorCost?: () => Promise<unknown>;
+  /** Keep a photo of the learner's notes in the goal's notebook (PT2). Without one, the phone doesn't offer it. */
+  note?: PhoneNote;
   /** Where to listen (tests use this computer itself). */
   address?: () => string | null;
 }
@@ -286,7 +302,7 @@ export class PhoneLinks {
     const at = await this.listen();
     // Looked up once listening: two opens for one lesson at the same moment leave one link, not two.
     const earlier = this.forSession(sessionId);
-    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), photos: new Map(), graded: 0, grading: new Set(), submits: new Map(), lastSubmit: 0, read: new Map(), reads: 0, reading: false, lastSeen: null, asked: null, tutorAsks: 0, tutoring: false };
+    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), photos: new Map(), graded: 0, grading: new Set(), submits: new Map(), lastSubmit: 0, read: new Map(), reads: 0, reading: false, lastSeen: null, asked: null, tutorAsks: 0, tutoring: false, notes: new Set(), noted: 0, lastNote: null };
     const first = ask ? lesson.questions.find((q) => q.key === ask && q.typed) : undefined;
     if (first) link.asked = { key: first.key, n: 1, was: standing(first) };
     this.links.set(link.id, link);
@@ -297,10 +313,10 @@ export class PhoneLinks {
   }
 
   /** The link open for a lesson: whether a phone has connected, the drafts it sent, and the question asked of it (PH12). */
-  status(sessionId: string): { open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos: PhonePhoto[]; graded: number; asked: string | null; tutorAsks: number } | { open: false } {
+  status(sessionId: string): { open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos: PhonePhoto[]; graded: number; asked: string | null; tutorAsks: number; noted: number; lastNote: number | null } | { open: false } {
     const link = this.forSession(sessionId);
     if (!link) return { open: false };
-    return { open: true, connected: link.device !== null, expiresAt: new Date(link.expiresAt).toISOString(), drafts: [...link.drafts.values()], photos: photosOf(link), graded: link.graded, asked: askedOf(link, this.opts.questions(sessionId)?.questions)?.key ?? null, tutorAsks: link.tutorAsks };
+    return { open: true, connected: link.device !== null, expiresAt: new Date(link.expiresAt).toISOString(), drafts: [...link.drafts.values()], photos: photosOf(link), graded: link.graded, asked: askedOf(link, this.opts.questions(sessionId)?.questions)?.key ?? null, tutorAsks: link.tutorAsks, noted: link.noted, lastNote: link.lastNote };
   }
 
   /**
@@ -537,7 +553,7 @@ export class PhoneLinks {
 
   /** Decrypt one request, act on it, and encrypt the reply (`over`: the link ends with it). Null when the request wasn't made with the link's key. */
   private async answer(link: Link, body: string): Promise<{ body: string; over?: boolean } | null> {
-    let request: { dir?: unknown; device?: unknown; seq?: unknown; op?: unknown; key?: unknown; text?: unknown; data?: unknown; photo?: unknown; has?: unknown; graded?: unknown };
+    let request: { dir?: unknown; device?: unknown; seq?: unknown; op?: unknown; key?: unknown; text?: unknown; data?: unknown; photo?: unknown; has?: unknown; graded?: unknown; title?: unknown; noteId?: unknown };
     try {
       const { n, c } = JSON.parse(body) as { n: string; c: string };
       const nonce = unb64(n);
@@ -549,7 +565,7 @@ export class PhoneLinks {
       if (!parsed || typeof parsed !== "object" || (parsed as { dir?: unknown }).dir !== "c") return null;
       request = parsed;
       // Only a photo may be large.
-      if (request.op !== "photo" && request.op !== "tutor" && body.length > REQUEST_BYTES) return null;
+      if (request.op !== "photo" && request.op !== "tutor" && request.op !== "note" && body.length > REQUEST_BYTES) return null;
     } catch {
       return null;
     }
@@ -591,7 +607,9 @@ export class PhoneLinks {
       // A photo of their work to ask the lesson's tutor about (PT1): a lesson's link only, where the tutor's model can see it.
       const tutor = !!this.opts.tutor && isLesson(link.sessionId) && !!(await this.opts.sees?.("tutor").catch(() => false));
       const tutorCost = tutor ? await this.opts.tutorCost?.().catch(() => null) : null;
-      return seal({ tutor, tutorCost: tutorCost ?? null, title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, ...withFigures(q.prompt, has), gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null, asked: askedOf(link, lesson.questions) });
+      // A photo of their notes to keep in the notebook (PT2): a lesson's link only.
+      const notes = !!this.opts.note && isLesson(link.sessionId);
+      return seal({ tutor, tutorCost: tutorCost ?? null, notes, title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, ...withFigures(q.prompt, has), gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null, asked: askedOf(link, lesson.questions) });
     }
     // Submit (PH4): graded at once, as on the computer; the phone is told how it went.
     if (request.op === "submit") {
@@ -668,6 +686,25 @@ export class PhoneLinks {
         link.tutoring = false;
         // Counted again once it has ended: a computer that looked before the turn had started looks once more.
         link.tutorAsks++;
+      }
+    }
+    // A photo of their notes, kept in the goal's notebook (PT2): a new note, or one more page of one this link made.
+    if (request.op === "note") {
+      if (!this.opts.note || !isLesson(link.sessionId)) return seal({ error: "unknown" });
+      const data = typeof request.data === "string" ? Buffer.from(request.data, "base64") : null;
+      if (!data || data.length < 100 || data.length > NOTE_PHOTO_BYTES || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) return seal({ error: "bad_photo" });
+      const more = typeof request.noteId === "number" ? request.noteId : null;
+      if (more !== null && !link.notes.has(more)) return seal({ error: "unknown" });
+      if (link.noted >= NOTE_PHOTOS) return seal({ error: "note_limit" });
+      const title = (typeof request.title === "string" ? request.title : "").trim().slice(0, 200);
+      try {
+        const kept = this.opts.note(link.sessionId, data, title, more);
+        link.notes.add(kept.noteId);
+        link.noted++;
+        link.lastNote = kept.noteId;
+        return seal({ ok: true, ...kept });
+      } catch (err) {
+        return seal({ error: "note", message: ((err as Error).message || "It couldn't be kept.").slice(0, 300) });
       }
     }
     if (request.op === "answer") {

@@ -3,7 +3,8 @@ import type { OpenRouterPrices } from "../usage/prices.ts";
 import { visionChain } from "../models/vision.ts";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
-import type { PhoneLinks, PhoneQuestion, PhoneRead, PhoneSubmit, PhoneTutor } from "../phone/phone.ts";
+import type { PhoneLinks, PhoneNote, PhoneQuestion, PhoneRead, PhoneSubmit, PhoneTutor } from "../phone/phone.ts";
+import { addNote, getNote, goalNotebook, MAX_DOC_CHARS, updateNote } from "../notes/notes.ts";
 import { readHandwriting } from "../phone/read.ts";
 import { withUsage } from "../usage/scope.ts";
 import { offersTeachBack } from "../learner/band.ts";
@@ -162,6 +163,33 @@ export function phoneQuestions(store: Store, key: string): { title: string; ques
     }
   }
   return lessonQuestions(store, key);
+}
+
+/**
+ * Keeping a photo of the learner's notes in their goal's notebook (PT2): the first makes a note from the lesson (where it
+ * came from, as a quote card says), each later one is one more page of it. A note that would pass the cap isn't changed.
+ */
+export function phoneNote(store: Store): PhoneNote {
+  return (sessionId, photo, title, noteId) => {
+    const image = { type: "image", attrs: { src: `data:image/jpeg;base64,${photo.toString("base64")}` } };
+    if (noteId !== null) {
+      const cur = getNote(store, noteId);
+      const content = [...(((cur.doc as { content?: unknown[] }).content) ?? []), image];
+      const doc = { ...(cur.doc as object), type: "doc", content };
+      if (JSON.stringify(doc).length > MAX_DOC_CHARS) throw new Error("This note is full: start a new note for more pages.");
+      updateNote(store, noteId, { doc });
+      return { noteId, pages: content.filter((n) => (n as { type?: string }).type === "image").length };
+    }
+    const s = store.session(sessionId);
+    const focus = (s.blueprint as { focus?: { title?: string; conceptId?: string } | null }).focus;
+    const label = (focus?.title ?? "Your lesson").slice(0, 200);
+    const note = addNote(store, goalNotebook(store, s.goalId).id, {
+      title: title || `Notes: ${label}`.slice(0, 200),
+      doc: { type: "doc", content: [image] },
+      origin: { kind: "session", label, sessionId, ...(focus?.conceptId ? { conceptId: focus.conceptId } : {}) },
+    });
+    return { noteId: note.id, pages: 1 };
+  };
 }
 
 /**

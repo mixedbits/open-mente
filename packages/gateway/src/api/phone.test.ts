@@ -13,7 +13,8 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
-import { lessonQuestions, phoneGrading, phoneQuestions } from "./phone.ts";
+import { lessonQuestions, phoneGrading, phoneNote, phoneQuestions } from "./phone.ts";
+import { getNote, listNotes, goalNotebook, MAX_DOC_CHARS } from "../notes/notes.ts";
 import { setGatewayHost } from "../net/egress.ts";
 import { sessionView } from "./session-view.ts";
 import { SessionPreparer } from "../session/prepare.ts";
@@ -258,6 +259,29 @@ describe("the computer's side of answering from a phone", () => {
     expect(graded.result).toEqual({ score: 0.75, correct: null, feedback: "The rubric says near, not at." });
     store.updateSession(sessionId, { progress: { ...s.progress, checks: [{ index: 0, answer: "x", score: 0.75, feedback: "Close: say what the limit looks at.", misconception: null }] } });
     expect(JSON.stringify(lessonQuestions(store, sessionId))).not.toContain("near, not at");
+  });
+
+  it("keeps a photo of the learner's notes as a note from the lesson, and later ones as its pages (PT2)", () => {
+    const keep = phoneNote(store);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
+    const first = keep(sessionId, jpeg, "", null);
+    expect(first.pages).toBe(1);
+    const note = getNote(store, first.noteId);
+    const s = store.session(sessionId);
+    expect(note.notebookId).toBe(goalNotebook(store, s.goalId).id);
+    expect(note.title).toBe("Notes: Limits");
+    expect(note.origin).toMatchObject({ kind: "session", label: "Limits", sessionId, conceptId: expect.any(String) });
+    expect(note.doc).toEqual({ type: "doc", content: [{ type: "image", attrs: { src: `data:image/jpeg;base64,${jpeg.toString("base64")}` } }] });
+    expect(keep(sessionId, jpeg, "ignored", first.noteId)).toEqual({ noteId: first.noteId, pages: 2 });
+    expect((getNote(store, first.noteId).doc as { content: unknown[] }).content).toHaveLength(2);
+    // A title given names it.
+    expect(getNote(store, keep(sessionId, jpeg, "Ch. 3 working", null).noteId).title).toBe("Ch. 3 working");
+    expect(listNotes(store, note.notebookId)).toHaveLength(2);
+    // A note that would pass the cap isn't changed.
+    const big = Buffer.alloc(Math.ceil(MAX_DOC_CHARS * 0.6));
+    keep(sessionId, big, "", first.noteId);
+    expect(() => keep(sessionId, big, "", first.noteId)).toThrow(/new note/);
+    expect((getNote(store, first.noteId).doc as { content: unknown[] }).content).toHaveLength(3);
   });
 
   it("leaves out the teach-back for a student in kindergarten to grade 2 (LR5)", async () => {

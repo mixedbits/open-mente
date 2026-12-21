@@ -138,7 +138,7 @@ describe("answering a lesson from a phone (PH1)", () => {
     const opened = await c.call({ op: "open" });
     // The reply says it is the computer's, and which request it answers.
     // No grader or reader given: nothing is gradable here, no photo is read here, and no cost is asked for.
-    expect(opened).toEqual({ tutor: false, tutorCost: null, title: "Limits", questions: lesson!.questions.map((q) => ({ ...q, gradable: false })), drafts: [], photos: [], cost: null, read: false, readCost: null, photoCost: null, asked: null, dir: "s", re: 1 });
+    expect(opened).toEqual({ tutor: false, tutorCost: null, notes: false, title: "Limits", questions: lesson!.questions.map((q) => ({ ...q, gradable: false })), drafts: [], photos: [], cost: null, read: false, readCost: null, photoCost: null, asked: null, dir: "s", re: 1 });
     expect(phone.status("s1")).toMatchObject({ connected: true });
     const sent = await c.call({ op: "answer", key: "check:0", text: "Because the limit is about values near a, not at a." });
     expect(sent.drafts).toMatchObject([{ key: "check:0", text: "Because the limit is about values near a, not at a." }]);
@@ -581,6 +581,41 @@ describe("answering a lesson from a phone (PH1)", () => {
       expect(await c.call({ op: "open" })).toMatchObject({ tutor: false });
     } finally {
       tutored.shutdown();
+    }
+  });
+  it("keeps a photo of the learner's notes in the notebook, and more pages only of a note this link made (PT2)", async () => {
+    const kept: { sessionId: string; bytes: number; title: string; noteId: number | null }[] = [];
+    const noting = new PhoneLinks({
+      webDir,
+      questions: (id) => (id === "s1" || id === "practice:c1" ? lesson : null),
+      address: () => "127.0.0.1",
+      note: (sessionId, photo, title, noteId) => {
+        kept.push({ sessionId, bytes: photo.length, title, noteId });
+        if (title === "full") throw new Error("This note is full: start a new note for more pages.");
+        return { noteId: noteId ?? 7, pages: kept.length };
+      },
+    });
+    try {
+      const c = client((await noting.open("s1")).url);
+      expect(await c.call({ op: "open" })).toMatchObject({ notes: true });
+      const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(5000)]);
+      expect(await c.call({ op: "note", data: jpeg.toString("base64"), title: " Page one " })).toMatchObject({ ok: true, noteId: 7, pages: 1 });
+      expect(await c.call({ op: "note", data: jpeg.toString("base64"), noteId: 7 })).toMatchObject({ ok: true, noteId: 7, pages: 2 });
+      expect(kept).toEqual([{ sessionId: "s1", bytes: jpeg.length, title: "Page one", noteId: null }, { sessionId: "s1", bytes: jpeg.length, title: "", noteId: 7 }]);
+      // Counted for the computer, which reads its notes again.
+      expect(noting.status("s1")).toMatchObject({ noted: 2, lastNote: 7 });
+      // Another note isn't this link's to add to; a photo that isn't a JPEG isn't kept.
+      expect(await c.call({ op: "note", data: jpeg.toString("base64"), noteId: 3 })).toMatchObject({ error: "unknown" });
+      expect(await c.call({ op: "note", data: Buffer.from("not a picture".repeat(20)).toString("base64") })).toMatchObject({ error: "bad_photo" });
+      expect(kept).toHaveLength(2);
+      // A note that can't take it says why.
+      expect(await c.call({ op: "note", data: jpeg.toString("base64"), title: "full" })).toMatchObject({ error: "note", message: expect.stringMatching(/new note/) });
+      // Only a lesson's link keeps notes.
+      const p = client((await noting.open("practice:c1")).url);
+      expect(await p.call({ op: "open" })).toMatchObject({ notes: false });
+      expect(await p.call({ op: "note", data: jpeg.toString("base64") })).toMatchObject({ error: "unknown" });
+    } finally {
+      noting.shutdown();
     }
   });
 });

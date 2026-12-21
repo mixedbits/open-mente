@@ -64,6 +64,8 @@ export interface Opened {
   /** A photo of their work can be shown to the lesson's tutor (PT1), at this cost a reply. */
   tutor?: boolean;
   tutorCost?: Estimate | null;
+  /** A photo of their notes can be kept in the goal's notebook (PT2). */
+  notes?: boolean;
 }
 
 export interface Asked {

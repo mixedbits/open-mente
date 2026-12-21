@@ -3,7 +3,7 @@ import "./net/gate-on.ts";
 import { setGatewayHost } from "./net/egress.ts";
 import { visionChain } from "./models/vision.ts";
 import { loadConfig, openmenteHome, tightenPrivateHome } from "./config.ts";
-import { phoneGrading, phoneQuestions } from "./api/phone.ts";
+import { phoneGrading, phoneNote, phoneQuestions } from "./api/phone.ts";
 import { PhoneLinks } from "./phone/phone.ts";
 import { createStreamer } from "./models/runtime.ts";
 import { statePath } from "./state/db.ts";
@@ -134,6 +134,7 @@ const phone = new PhoneLinks({
   ...phoneGrading(() => self, token),
   webDir,
   questions: (id) => phoneQuestions(store, id),
+  note: phoneNote(store),
   // Whether a photo can be read or graded here (PH9): by a model that can see it.
   sees: async (role) => (await visionChain(await loadConfig(home), role, { openrouter: openrouterPrices })).length > 0, ...(process.env.OPENMENTE_PHONE_HOST ? { address: () => process.env.OPENMENTE_PHONE_HOST ?? null } : {}) });
 const server = createGateway({ token, phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });

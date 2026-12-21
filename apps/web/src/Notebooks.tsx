@@ -326,7 +326,7 @@ export function NotebookPane({
             </figure>
           )}
           <Suspense fallback={<p className="muted thinking">Opening the editor…</p>}>
-            <NoteEditor key={note.id} doc={note.doc} links={links} autoFocus={fresh === note.id} onChange={(doc) => edit(note.id, { doc })} />
+            <NoteEditor key={`${note.id}:${note.updatedAt}`} doc={note.doc} links={links} autoFocus={fresh === note.id} onChange={(doc) => edit(note.id, { doc })} />
           </Suspense>
           {note.origin?.by === "tutor" && <p className="hint note-kind">A reply from your tutor that you kept{note.origin.label ? `, from a lesson on ${note.origin.label}` : ""}.</p>}
           {!footer && noteFoot(note)}

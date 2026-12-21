@@ -211,7 +211,7 @@ function Qr({ modules }: { modules: boolean[][] }) {
  * questions and shows its QR code. While the link is open, what the phone sends is read every
  * couple of seconds and offered beside each answer box (through `PhoneDraft`).
  */
-export function PhoneAnswers({ target, children, onGraded, onTutorAsked }: {
+export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted }: {
   /** The page's address (a lesson's, a practice page's, a worksheet's: see `api.phonePath`), or null when there is nothing to answer. */
   target: string | null;
   children: (button: ReactNode) => ReactNode;
@@ -219,6 +219,8 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked }: {
   onGraded?: () => void;
   /** The phone asked the lesson's tutor about a photo (PT1): the tutor's reply is followed. */
   onTutorAsked?: () => void;
+  /** The phone kept a photo in the notebook (PT2): the note it went to. */
+  onNoted?: (noteId: number) => void;
 }) {
   const [link, setLink] = useState<Link | null>(null);
   const [status, setStatus] = useState<{ connected: boolean; drafts: Draft[]; photos: Photo[]; asked?: string | null } | null>(null);
@@ -233,6 +235,10 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked }: {
   const tutorRef = useRef(0);
   const onTutorRef = useRef(onTutorAsked);
   onTutorRef.current = onTutorAsked;
+  /** How many photos the phone had kept in the notebook, as last seen (PT2). */
+  const notedRef = useRef(0);
+  const onNotedRef = useRef(onNoted);
+  onNotedRef.current = onNoted;
   /** The page shown now: a reply that comes back after it changed is for the old one (PH12). */
   const targetRef = useRef(target);
   targetRef.current = target;
@@ -253,6 +259,7 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked }: {
         if (!live || !s.open) return;
         gradedRef.current = s.graded ?? 0;
         tutorRef.current = s.tutorAsks ?? 0;
+        notedRef.current = s.noted ?? 0;
         setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [], asked: s.asked ?? null });
         if (s.sees) setSees(s.sees);
       })
@@ -281,6 +288,11 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked }: {
             tutorRef.current = s.tutorAsks ?? 0;
             onTutorRef.current?.();
           }
+          // The phone kept a photo in the notebook since (PT2): its note is opened, read again with the page.
+          if (s.open && (s.noted ?? 0) !== notedRef.current) {
+            notedRef.current = s.noted ?? 0;
+            if (s.lastNote != null) onNotedRef.current?.(s.lastNote);
+          }
           if (s.open) {
             setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [], asked: s.asked ?? null });
             if (s.sees) setSees(s.sees);
@@ -308,6 +320,7 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked }: {
       setLink(await api.openPhoneLink(target, ask));
       gradedRef.current = 0;
       tutorRef.current = 0;
+      notedRef.current = 0;
       setStatus({ connected: false, drafts: [], photos: [], asked: ask ?? null });
       setShown(true);
     } catch (e) {
@@ -384,7 +397,7 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked }: {
                 <strong>{status?.connected ? "Your phone is connected." : "Scan this with your phone's camera."}</strong>
               </p>
               <p className="hint">
-                It opens these questions in the phone's browser; both must be on the same Wi-Fi. What you send is encrypted. An answer you submit there is graded there and shows here too; a photo of your work can be read there or here, or, in a lesson, shown to your tutor there. The link works on the first phone that opens it, for this page, for 3 hours.
+                It opens these questions in the phone's browser; both must be on the same Wi-Fi. What you send is encrypted. An answer you submit there is graded there and shows here too; a photo of your work can be read there or here, or, in a lesson, shown to your tutor there or kept in your notebook. The link works on the first phone that opens it, for this page, for 3 hours.
               </p>
             </>
           ) : (
