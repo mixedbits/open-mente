@@ -219,14 +219,18 @@ export function pageJpeg(base64: string): Buffer {
   return data;
 }
 
-/** One more page of an assignment, after the others; its number of pages now. */
-export function addPage(store: Store, id: number, jpeg: Buffer): number {
+/**
+ * Page `position` (from 0) of an assignment: the next one, or one sent again (its first answer was lost), which takes
+ * its own place. Its number of pages now.
+ */
+export function putPage(store: Store, id: number, position: number, jpeg: Buffer): number {
   getAssignment(store, id);
   return store.db.tx(() => {
     const n = store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM assignment_files WHERE assignment_id = ?", id)!.n;
-    if (n >= MAX_PAGES) throw new StateError("conflict", `An assignment keeps at most ${MAX_PAGES} pages.`);
-    store.db.run("INSERT INTO assignment_files (assignment_id, position, data) VALUES (?, ?, ?)", id, n, jpeg);
-    return n + 1;
+    if (position >= MAX_PAGES) throw new StateError("conflict", `An assignment keeps at most ${MAX_PAGES} pages.`);
+    if (position > n) throw new StateError("invalid", "The pages before that one haven't been sent.");
+    store.db.run("INSERT OR REPLACE INTO assignment_files (assignment_id, position, data) VALUES (?, ?, ?)", id, position, jpeg);
+    return Math.max(n, position + 1);
   });
 }
 

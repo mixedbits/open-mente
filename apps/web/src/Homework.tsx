@@ -37,18 +37,13 @@ const workedLine = (a: api.AssignmentSummary) => `${a.worked} of ${a.questions} 
  */
 export function Homework({ slug, lessons, conceptId = null }: { slug: string; lessons: { id: string; title: string }[]; /** One lesson's homework (its tab): added for it. */ conceptId?: string | null }) {
   const [list, setList] = useState<api.AssignmentSummary[] | null>(null);
-  const [reading, setReading] = useState({ readable: true, maxPages: 20 });
   const [open, setOpen] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   useEffect(() => {
     let live = true;
-    api.listAssignments(slug, conceptId).then((l) => {
-      if (!live) return;
-      setList(l.assignments);
-      setReading({ readable: l.readable, maxPages: l.maxPages });
-    }).catch((e: Error) => live && setError(e.message));
+    api.listAssignments(slug, conceptId).then((l) => live && setList(l)).catch((e: Error) => live && setError(e.message));
     return () => {
       live = false;
     };
@@ -90,7 +85,6 @@ export function Homework({ slug, lessons, conceptId = null }: { slug: string; le
           slug={slug}
           lessons={lessons}
           conceptId={conceptId}
-          reading={reading}
           onAdded={(a) => {
             setAdding(false);
             setOpen(a.id);
@@ -125,30 +119,50 @@ async function pagesOf(files: File[], most: number, onProgress: (text: string) =
         // One page past the room there is, to tell when some are left out.
         const room = most - pages.length;
         const drawn = await drawPages(await file.arrayBuffer(), Array.from({ length: room + 1 }, (_, i) => i + 1), (done) => onProgress(`Preparing ${file.name}: page ${done}…`));
+        const last = drawn.at(-1)?.page ?? 0;
+        const missing = Array.from({ length: last }, (_, i) => i + 1).filter((n) => !drawn.some((d) => d.page === n));
+        if (missing.length) problems.push(`Page ${missing.join(", ")} of ${file.name} couldn't be drawn.`);
         if (!drawn.length) problems.push(`${file.name} has no page that could be drawn.`);
         if (drawn.length > room) problems.push(`Only the first ${room} pages of ${file.name} were taken: an assignment keeps at most ${most}.`);
-        pages.push(...drawn.slice(0, room).map((d) => d.data));
+        for (const d of drawn.slice(0, room)) {
+          // A page too large to send (a noisy scan) is made smaller, as a photo is.
+          const large = d.data.length > api.MAX_PAGE_BASE64;
+          pages.push(large ? base64(await shrink(new File([Uint8Array.from(atob(d.data), (c) => c.charCodeAt(0))], file.name))) : d.data);
+        }
       } else pages.push(base64(await shrink(file)));
-    } catch (e) {
-      problems.push(`${file.name}: ${(e as Error).message}`);
+    } catch {
+      problems.push(`${file.name} couldn't be opened. A JPEG, a PNG or a PDF works.`);
     }
   }
   return { pages, problem: problems.join(" ") || null };
 }
 
-function AddAssignment({ slug, lessons, conceptId, reading, onAdded, onCancel }: { slug: string; lessons: { id: string; title: string }[]; conceptId: string | null; /** Whether a page's picture can be read here, and how many are kept. */ reading: { readable: boolean; maxPages: number }; onAdded: (a: api.Assignment) => void; onCancel: () => void }) {
+function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: string; lessons: { id: string; title: string }[]; conceptId: string | null; onAdded: (a: api.Assignment) => void; onCancel: () => void }) {
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
   const [lesson, setLesson] = useState(conceptId ?? "");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Its pages as pictures (HW1b), and how many of them were read into the text. */
-  const [pages, setPages] = useState<string[]>([]);
-  const [read, setRead] = useState(0);
+  /** Its pages as pictures (HW1b), each with whether it was read into the text. */
+  const [pages, setPages] = useState<{ data: string; read: boolean }[]>([]);
+  const unread = pages.filter((p) => !p.read).length;
+  const [readable, setReadable] = useState(true);
+  useEffect(() => {
+    let live = true;
+    api.pagesReadable(slug).then((r) => live && setReadable(r)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [slug]);
+  /** The reading under way: stopped by Stop, and when the form goes (each page is paid for). */
+  const reading = useRef<AbortController | null>(null);
+  useEffect(() => () => reading.current?.abort(), []);
+  const textNow = useRef(text);
+  textNow.current = text;
   const [progress, setProgress] = useState<string | null>(null);
-  /** Made, with this many of its pages sent: a page that fails is sent again without making it twice. */
-  const made = useRef<{ a: api.Assignment; sent: number } | null>(null);
+  /** Made, but not all its pages sent: they can be sent again, and nothing else changed here. */
+  const [made, setMade] = useState<api.Assignment | null>(null);
   const costs = useActionEstimates();
   const ready = title.trim() && text.trim();
   const working = busy || progress !== null;
@@ -157,40 +171,55 @@ function AddAssignment({ slug, lessons, conceptId, reading, onAdded, onCancel }:
     if (!files.length) return;
     setError(null);
     setProgress("Preparing the pages…");
-    const got = await pagesOf(files, reading.maxPages - pages.length, setProgress);
-    setPages((p) => [...p, ...got.pages]);
+    const got = await pagesOf(files, api.MAX_ASSIGNMENT_PAGES - pages.length, setProgress);
+    setPages((p) => [...p, ...got.pages.map((data) => ({ data, read: false }))]);
     setError(got.problem);
     setProgress(null);
   }
   /** Each page not read yet, in order, into the text as it comes: stopped by one that fails, to be asked again. */
   async function readPages() {
+    const stop = new AbortController();
+    reading.current = stop;
     setError(null);
-    for (let i = read; i < pages.length; i++) {
+    const empty: number[] = [];
+    for (const [i, page] of pages.entries()) {
+      if (page.read) continue;
       setProgress(`Reading page ${i + 1} of ${pages.length}…`);
       try {
-        const got = await api.readAssignmentPage(slug, pages[i]!);
-        setText((t) => [t.trimEnd(), got].filter(Boolean).join("\n\n"));
-        setRead(i + 1);
+        const got = await api.readAssignmentPage(slug, page.data, stop.signal);
+        if (stop.signal.aborted) return;
+        if (!got) empty.push(i + 1);
+        const next = [textNow.current.trimEnd(), got].filter(Boolean).join("\n\n");
+        if (next.length > api.MAX_ASSIGNMENT_TEXT) throw new Error("its text doesn't fit: an assignment is at most 200,000 characters.");
+        textNow.current = next;
+        setText(next);
+        setPages((ps) => ps.map((p) => (p === page ? { ...p, read: true } : p)));
       } catch (e) {
+        if (stop.signal.aborted) return;
+        setProgress(null);
         setError(`Page ${i + 1}: ${(e as Error).message}`);
-        break;
+        return;
       }
     }
+    setProgress(null);
+    if (empty.length) setError(`No text was found on page ${empty.join(", ")}. It is kept with the assignment.`);
+  }
+  function stopReading() {
+    reading.current?.abort();
     setProgress(null);
   }
   async function add() {
     setBusy(true);
     setError(null);
+    let a = made;
     try {
-      made.current ??= { a: await api.addAssignment(slug, { title: title.trim(), due: due || null, conceptId: lesson || null, material: text }), sent: 0 };
-      const now = made.current;
-      while (now.sent < pages.length) {
-        await api.addAssignmentPage(now.a.id, pages[now.sent]!);
-        now.sent++;
-      }
-      onAdded(now.a);
+      a ??= await api.addAssignment(slug, { title: title.trim(), due: due || null, conceptId: lesson || null, material: text });
+      setMade(a);
+      // (A page already there is put in its own place again.)
+      for (const [i, p] of pages.entries()) await api.addAssignmentPage(a.id, i, p.data);
+      onAdded(a);
     } catch (e) {
-      setError(made.current ? `The assignment was added, but not all its pages: ${(e as Error).message}` : (e as Error).message);
+      setError(a ? `The assignment was added, but not all its pages: ${(e as Error).message}` : (e as Error).message);
       setBusy(false);
     }
   }
@@ -202,6 +231,7 @@ function AddAssignment({ slug, lessons, conceptId, reading, onAdded, onCancel }:
         if (ready && !working) void add();
       }}
     >
+      <fieldset disabled={busy || !!made}>
       <label>
         Title
         <input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder="Problem set 3" />
@@ -225,18 +255,19 @@ function AddAssignment({ slug, lessons, conceptId, reading, onAdded, onCancel }:
         maxChars={api.MAX_ASSIGNMENT_TEXT}
         label="Upload a PDF or text file"
         onText={(t, name) => {
-          setText(t);
+          // Pages were read into the text already: added after them, not in their place.
+          setText((was) => (pages.some((p) => p.read) ? `${was.trimEnd()}\n\n${t}`.slice(0, api.MAX_ASSIGNMENT_TEXT) : t));
           if (!title.trim()) setTitle(name.slice(0, 200));
         }}
       />
       <div className="homework-pages-pick">
         <div className="actions">
-          <label className={`btn ghost small file-pick ${working || pages.length >= reading.maxPages ? "disabled" : ""}`}>
+          <label className={`btn ghost small file-pick ${working || made || pages.length >= api.MAX_ASSIGNMENT_PAGES ? "disabled" : ""}`}>
             <input
               type="file"
               multiple
               accept="image/*,.pdf,application/pdf"
-              disabled={working || pages.length >= reading.maxPages}
+              disabled={working || pages.length >= api.MAX_ASSIGNMENT_PAGES}
               onChange={(e) => {
                 void choose([...(e.target.files ?? [])]);
                 e.target.value = "";
@@ -244,39 +275,42 @@ function AddAssignment({ slug, lessons, conceptId, reading, onAdded, onCancel }:
             />
             {pages.length ? "Add more pages" : "Add photos or a scanned PDF"}
           </label>
-          {pages.length > read && reading.readable && (
+          {unread > 0 && readable && (
             <>
               <button type="button" className="btn secondary small" disabled={working} onClick={() => void readPages()}>
-                {read ? "Read the rest" : pages.length === 1 ? "Read the page" : `Read the ${pages.length} pages`}
+                {unread < pages.length ? "Read the rest" : pages.length === 1 ? "Read the page" : `Read the ${pages.length} pages`}
               </button>
               {costs?.assignmentPage && <span className="hint">{costText(costs.assignmentPage, "a page")}</span>}
             </>
           )}
         </div>
-        {progress && <p className="hint" role="status">{progress}</p>}
+        {progress && (
+          <p className="hint" role="status">
+            {progress} {progress.startsWith("Reading") && <button type="button" className="link" onClick={stopReading}>Stop</button>}
+          </p>
+        )}
         {pages.length > 0 && (
           <ol className="homework-thumbs" role="list">
             {pages.map((p, i) => (
               <li key={i}>
-                <img src={`data:image/jpeg;base64,${p}`} alt={`Page ${i + 1}`} />
-                {i >= read && (
-                  <button type="button" className="btn ghost small" disabled={working} aria-label={`Remove page ${i + 1}`} onClick={() => setPages(pages.filter((_, j) => j !== i))}>Remove</button>
-                )}
+                <img src={`data:image/jpeg;base64,${p.data}`} alt={`Page ${i + 1}`} />
+                <button type="button" className="btn ghost small" disabled={working} aria-label={`Remove page ${i + 1}`} onClick={() => setPages(pages.filter((_, j) => j !== i))}>Remove</button>
               </li>
             ))}
           </ol>
         )}
-        {!reading.readable && <p className="hint">None of your tutor's models can see pictures, so pages can be kept with the assignment but not read: type or paste its questions below.</p>}
+        {!readable && <p className="hint">Your tutor has no model that can see pictures, so pages can be kept with the assignment but not read: type or paste its questions below.</p>}
       </div>
       <label>
         The assignment's text
         <textarea rows={10} value={text} maxLength={api.MAX_ASSIGNMENT_TEXT} onChange={(e) => setText(e.target.value)} placeholder="Paste the assignment, or upload its PDF above. Its numbered questions are split out for you to check." />
       </label>
-      {read > 0 && <p className="hint">Read from the pictures: check it against the pages before you add it.</p>}
+      {unread < pages.length && <p className="hint">Read from the pictures: check it against the pages before you add it.</p>}
+      </fieldset>
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="actions">
-        <button type="submit" className="btn primary small" disabled={!ready || working}>{busy ? "Adding…" : made.current ? "Send the pages again" : "Add it"}</button>
-        <button type="button" className="btn ghost small" disabled={working} onClick={() => (made.current ? onAdded(made.current.a) : onCancel())}>{made.current ? "Open it without them" : "Cancel"}</button>
+        <button type="submit" className="btn primary small" disabled={!ready || working}>{busy ? "Adding…" : made ? "Send the pages again" : "Add it"}</button>
+        <button type="button" className="btn ghost small" disabled={busy} onClick={() => (made ? onAdded(made) : onCancel())}>{made ? "Open it without them" : "Cancel"}</button>
       </div>
     </form>
   );

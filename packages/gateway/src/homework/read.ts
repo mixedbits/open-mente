@@ -25,11 +25,12 @@ Rules:
 /** The most a page's reading may be. */
 export const PAGE_TEXT_CHARS = 20_000;
 
+/** The page's text, or "" where it has none. */
 export async function readAssignmentPage(
   deps: { streamer: Streamer; config: Config; chain: string[]; resolve?: (ref: string, config: Config) => Promise<ModelTarget>; signal?: AbortSignal },
   page: Buffer,
 ): Promise<{ text: string; model: string }> {
-  const r = await withUsage({ role: "tutor", purpose: "handwriting" }, () =>
+  const r = await withUsage({ role: "tutor", purpose: "assignment_page" }, () =>
     streamWithFallback(
       deps.streamer,
       deps.chain,
@@ -54,7 +55,8 @@ export async function readAssignmentPage(
   );
   const fenced = /^```[a-z]*\n([\s\S]*?)\n?```$/.exec(r.text.trim());
   let text = (fenced ? fenced[1]! : r.text).trim();
-  if (!text || text.includes(NOTHING)) throw new Error("No assignment could be read on that page.");
+  // A blank back, a cover, a page that is all figure: nothing to add, and no reason to stop the pages after it.
+  if (text.includes(NOTHING)) text = "";
   if (r.stopReason === "length" || text.length > PAGE_TEXT_CHARS) text = `${text.slice(0, PAGE_TEXT_CHARS - 20)}\n[… cut off here]`;
   return { text, model: r.ref };
 }

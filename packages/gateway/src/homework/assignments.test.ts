@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { addAssignment, addPage, AssignmentPatchSchema, getAssignment, getPage, listAssignments, MAX_PAGES, saveWorking, splitQuestions, updateAssignment } from "./assignments.ts";
+import { addAssignment, AssignmentPatchSchema, getAssignment, getPage, listAssignments, MAX_PAGES, putPage, saveWorking, splitQuestions, updateAssignment } from "./assignments.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
@@ -201,7 +201,7 @@ describe("an assignment's pages as pictures (HW1b)", () => {
       forgetVision();
       await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test", providers: { ollama: { baseUrl: `http://127.0.0.1:${port}/v1` } } } }), home);
       const g = goal();
-      expect(((await (await call(`/api/goals/${g.slug}/assignments`)).json()) as { readable: boolean }).readable).toBe(true);
+      expect(((await (await call(`/api/goals/${g.slug}/assignments/read`)).json()) as { readable: boolean }).readable).toBe(true);
       const page = jpeg(900_000);
       const read = await call(`/api/goals/${g.slug}/assignments/read`, "POST", { page });
       expect(read.status).toBe(200);
@@ -215,19 +215,22 @@ describe("an assignment's pages as pictures (HW1b)", () => {
       expect(asked).toHaveLength(1);
       // A page that shows no assignment.
       reply = "[no assignment text found]";
-      expect((await call(`/api/goals/${g.slug}/assignments/read`, "POST", { page })).status).toBe(502);
+      expect(await (await call(`/api/goals/${g.slug}/assignments/read`, "POST", { page })).json()).toMatchObject({ text: "" });
 
       const a = addAssignment(store, g.id, { title: "PS2", material: "1. Prove it.\n2. Count them." });
-      for (const n of [100, 200]) expect((await call(`/api/assignments/${a.id}/pages`, "POST", { data: jpeg(n) })).status).toBe(201);
+      // The second sent twice (its first answer lost): kept once.
+      for (const [position, n] of [[0, 100], [1, 200], [1, 200]]) expect((await call(`/api/assignments/${a.id}/pages`, "POST", { position, data: jpeg(n) })).status).toBe(201);
+      expect((await call(`/api/assignments/${a.id}/pages`, "POST", { position: 3, data: jpeg() })).status).toBe(400);
       expect(getAssignment(store, a.id).pages).toBe(2);
       const second = await call(`/api/assignments/${a.id}/pages/1`);
       expect(second.headers.get("content-type")).toBe("image/jpeg");
+      expect(second.headers.get("cache-control")).toBe("no-store");
       expect((await second.arrayBuffer()).byteLength).toBe(203);
       expect((await call(`/api/assignments/${a.id}/pages/2`)).status).toBe(404);
 
       vision = false;
       forgetVision();
-      expect(((await (await call(`/api/goals/${g.slug}/assignments`)).json()) as { readable: boolean }).readable).toBe(false);
+      expect(((await (await call(`/api/goals/${g.slug}/assignments/read`)).json()) as { readable: boolean }).readable).toBe(false);
       const refused = await call(`/api/goals/${g.slug}/assignments/read`, "POST", { page });
       expect(refused.status).toBe(409);
       expect(((await refused.json()) as { message: string }).message).toMatch(/can see pictures/);
@@ -241,8 +244,8 @@ describe("an assignment's pages as pictures (HW1b)", () => {
     const g = goal();
     const a = addAssignment(store, g.id, { title: "x", material: "1. a" });
     const page = Buffer.from(jpeg(), "base64");
-    for (let i = 0; i < MAX_PAGES; i++) addPage(store, a.id, page);
-    expect(() => addPage(store, a.id, page)).toThrow(/at most/);
+    for (let i = 0; i < MAX_PAGES; i++) putPage(store, a.id, i, page);
+    expect(() => putPage(store, a.id, MAX_PAGES, page)).toThrow(/at most/);
     expect(getPage(store, a.id, 0).equals(page)).toBe(true);
     store.db.run("DELETE FROM assignments WHERE id = ?", a.id);
     expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM assignment_files")!.n).toBe(0);

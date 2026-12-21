@@ -586,7 +586,8 @@ dialog.sketch-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .homework { display: grid; gap: 12px; }
 .homework-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .homework-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
-.homework-add { display: grid; gap: 10px; max-width: 46rem; }
+.homework-add, .homework-add fieldset { display: grid; gap: 10px; max-width: 46rem; }
+.homework-add fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .homework-add label, .homework-split label { display: grid; gap: 4px; }
 .homework-questions, .homework-split ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 18px; }
 .homework-question { display: flex; gap: 8px; align-items: baseline; }

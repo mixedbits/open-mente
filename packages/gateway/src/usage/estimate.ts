@@ -31,6 +31,7 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
   sources: "tutor",
   goals: "tutor",
   handwriting: "tutor",
+  assignment_page: "tutor",
   checks: "tutor",
   figures: "tutor",
   figure_retry: "tutor",
@@ -66,6 +67,8 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   goals: { input: 600, output: 1200, cacheRead: 0 },
   /** Reading a photo of handwritten work (PH2): the picture is most of the input. Estimated, not yet measured. */
   handwriting: { input: 2200, output: 600, cacheRead: 0 },
+  /** Copying a page of an assignment from its picture (HW1b): the same, with a page of text out. Estimated, not yet measured. */
+  assignment_page: { input: 2200, output: 1500, cacheRead: 0 },
   /** Writing more check questions while checking (CK2). Estimated, not yet measured. */
   checks: { input: 1200, output: 1100, cacheRead: 0 },
   /** Fixing a lesson's geometry figures that disagree with their labels (GM3). Estimated, not yet measured. */

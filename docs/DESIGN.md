@@ -2261,7 +2261,8 @@ on it (a guided lesson is a lesson whose reading is its whole body).
     detection), told to copy the page with its numbering, to leave handwritten answers out and never
     to answer. The text goes into the add form, to be checked against the pages, and is split by code
     as any other. The pages are kept in the database (`assignment_files`), so they go with their
-    assignment, and are shown beside its questions; pages with no model to read them are kept too.
+    assignment, and are shown beside its questions; a page with no text on it is kept and passed
+    over, Stop or leaving the form stops the model, and pages with no model to read them are kept too.
 - **The homework tutor (HW2)** follows §11 for graded work, at its strictest, whether the assignment
   is graded or not:
   - **Never:** the answer, a final result, a full solution, the next step written for the learner, or
