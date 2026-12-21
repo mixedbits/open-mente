@@ -19,7 +19,7 @@ export function lessonReadings(session: SessionView): SessionSource[] {
  * tabs), the one open shown as a research space shows it with the tutor beside it, and **I've read it**, which opens
  * the check written from them. Reading alone records nothing.
  */
-export function guidedStep({ lesson, readings, open, reading, practiceNext, practiceCost, onPick, onNext }: {
+export function guidedStep({ lesson, readings, open, reading, practiceNext, practiceCost, onPick, onNext, phoneButton = null }: {
   lesson: Lesson;
   readings: SessionSource[];
   /** The reading shown. */
@@ -29,6 +29,8 @@ export function guidedStep({ lesson, readings, open, reading, practiceNext, prac
   practiceCost: Estimate | undefined;
   onPick: (source: SessionSource) => void;
   onNext: () => void;
+  /** Answer on my phone, where the tutor can be shown a photo of work on paper (PT1). */
+  phoneButton?: ReactNode;
 }) {
   return (
     <>
@@ -58,6 +60,7 @@ export function guidedStep({ lesson, readings, open, reading, practiceNext, prac
       <div className="actions">
         <button type="button" className="btn" onClick={onNext}>I've read it, check me</button>
         {practiceNext && <ActionCost estimate={practiceCost} />}
+        {phoneButton && <span className="row-end">{phoneButton}</span>}
       </div>
     </>
   );

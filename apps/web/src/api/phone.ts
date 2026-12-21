@@ -27,7 +27,7 @@ export interface PhonePhoto {
   bytes: number;
 }
 export const phoneStatus = (target: string) =>
-  call<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[]; /** Answers the phone had graded (PH4). */ graded?: number; /** The question asked of the phone, until it is answered (PH12). */ asked?: string | null; /** What a photo can be used for here (PH9): read by the tutor's model, graded by the grader's. */ sees?: PhoneSees } | { open: false }>(phonePath(target));
+  call<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[]; /** Answers the phone had graded (PH4). */ graded?: number; /** The question asked of the phone, until it is answered (PH12). */ asked?: string | null; /** Questions the phone put to the lesson's tutor with a photo (PT1). */ tutorAsks?: number; /** What a photo can be used for here (PH9): read by the tutor's model, graded by the grader's. */ sees?: PhoneSees } | { open: false }>(phonePath(target));
 /** Whether the tutor's models can read a photo into text, and the grader's grade one as it is (PH9): only models that can see pictures. */
 export interface PhoneSees {
   read: boolean;

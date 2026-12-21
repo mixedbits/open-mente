@@ -21,6 +21,8 @@ function refused(value: { error?: string }) {
   if (value.error === "bad_photo") throw new Error("That photo couldn't be used. Try taking it again.");
   if (value.error === "too_many_photos") throw new Error("This link already has as many photos as it takes. Take one back first.");
   if (value.error === "no_photo") throw new Error("That photo isn't on your computer any more. Take it again.");
+  if (value.error === "tutor_limit") throw new Error("That's as many photos as this link asks your tutor about. Ask the rest on your computer.");
+  if (value.error === "tutor") throw new Error((value as { message?: string }).message || "Your tutor couldn't answer. Try again.");
   if (value.error === "read_limit") throw new Error("That's as many photos as this link reads. Read the rest on your computer.");
   if (value.error === "no_vision") throw new Error("Your grading model can't see pictures. Read the photo into text instead, or type your answer.");
   if (value.error === "not_photo") throw new Error("This one can't be graded from a photo. Type your answer, or read the photo into text.");

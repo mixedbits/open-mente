@@ -61,6 +61,9 @@ export interface Opened {
   photoCost?: Estimate | null;
   /** The question the computer asked to be answered here (PH12); `n` changes each time one is asked. */
   asked?: Asked | null;
+  /** A photo of their work can be shown to the lesson's tutor (PT1), at this cost a reply. */
+  tutor?: boolean;
+  tutorCost?: Estimate | null;
 }
 
 export interface Asked {

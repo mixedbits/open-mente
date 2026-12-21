@@ -138,7 +138,7 @@ describe("answering a lesson from a phone (PH1)", () => {
     const opened = await c.call({ op: "open" });
     // The reply says it is the computer's, and which request it answers.
     // No grader or reader given: nothing is gradable here, no photo is read here, and no cost is asked for.
-    expect(opened).toEqual({ title: "Limits", questions: lesson!.questions.map((q) => ({ ...q, gradable: false })), drafts: [], photos: [], cost: null, read: false, readCost: null, photoCost: null, asked: null, dir: "s", re: 1 });
+    expect(opened).toEqual({ tutor: false, tutorCost: null, title: "Limits", questions: lesson!.questions.map((q) => ({ ...q, gradable: false })), drafts: [], photos: [], cost: null, read: false, readCost: null, photoCost: null, asked: null, dir: "s", re: 1 });
     expect(phone.status("s1")).toMatchObject({ connected: true });
     const sent = await c.call({ op: "answer", key: "check:0", text: "Because the limit is about values near a, not at a." });
     expect(sent.drafts).toMatchObject([{ key: "check:0", text: "Because the limit is about values near a, not at a." }]);
@@ -537,5 +537,49 @@ describe("answering a lesson from a phone (PH1)", () => {
   it("says so when this computer isn't on a local network", async () => {
     const offline = new PhoneLinks({ webDir, questions: () => lesson, address: () => null });
     await expect(offline.open("s1")).rejects.toThrow(/same Wi-Fi/);
+  });
+
+  it("asks the lesson's tutor about a photo of the learner's work, where its model sees pictures, and counts it for the computer (PT1)", async () => {
+    const asked: { sessionId: string; question: string; bytes: number; graded: boolean }[] = [];
+    let sees = true;
+    let answering: (() => void) | null = null;
+    const tutored = new PhoneLinks({
+      webDir,
+      questions: (id) => (id === "s1" || id === "practice:c1" ? lesson : null),
+      address: () => "127.0.0.1",
+      sees: async () => sees,
+      tutor: async (sessionId, question, photo, graded) => {
+        asked.push({ sessionId, question, bytes: photo.length, graded });
+        if (question === "slow") await new Promise<void>((r) => (answering = r));
+        return { reply: "Your second line drops a sign." };
+      },
+    });
+    try {
+      const c = client((await tutored.open("s1")).url);
+      expect(await c.call({ op: "open" })).toMatchObject({ tutor: true });
+      const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(5000)]);
+      const r = await c.call({ op: "tutor", data: jpeg.toString("base64"), text: "Where did I go wrong?", graded: true });
+      expect(r).toMatchObject({ ok: true, reply: "Your second line drops a sign." });
+      expect(asked).toEqual([{ sessionId: "s1", question: "Where did I go wrong?", bytes: jpeg.length, graded: true }]);
+      expect(tutored.status("s1")).toMatchObject({ tutorAsks: 1 });
+      // With no words, it asks whether the work is right.
+      await c.call({ op: "tutor", data: jpeg.toString("base64"), text: " " });
+      expect(asked[1]!.question).toMatch(/is it right/);
+      // Not a JPEG: refused, and nothing asked.
+      expect(await c.call({ op: "tutor", data: Buffer.from("not a picture".repeat(20)).toString("base64") })).toMatchObject({ error: "bad_photo" });
+      expect(asked).toHaveLength(2);
+      // One at a time.
+      const slow = c.call({ op: "tutor", data: jpeg.toString("base64"), text: "slow" });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(await c.call({ op: "tutor", data: jpeg.toString("base64"), text: "again" })).toMatchObject({ error: "busy" });
+      answering!();
+      expect(await slow).toMatchObject({ ok: true });
+      // A practice page's link has no lesson tutor; a tutor whose models can't see pictures isn't offered.
+      expect(await client((await tutored.open("practice:c1")).url).call({ op: "open" })).toMatchObject({ tutor: false });
+      sees = false;
+      expect(await c.call({ op: "open" })).toMatchObject({ tutor: false });
+    } finally {
+      tutored.shutdown();
+    }
   });
 });

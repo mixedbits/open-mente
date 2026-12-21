@@ -143,6 +143,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const guidedReadings = session?.lesson?.guided ? lessonReadings(session) : [];
   // Another session (a lesson built again, the next one): its own readings.
   useEffect(() => setReadingOpen(null), [session?.id]);
+  /** Turns asked from the phone (PT1): the tutor follows the newest. */
+  const [tutorLook, setTutorLook] = useState(0);
   /** The lesson is being set up the other way (GU2): Start waits. */
   const [switching, setSwitching] = useState(false);
   const readingOpen = readingChosen ?? (guidedReadings[0] ? { id: guidedReadings[0].id, title: guidedReadings[0].title, locator: guidedReadings[0].locator ?? null } : null);
@@ -617,7 +619,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         readingPlace.current = readingPage.current = null;
         setReadingFind(null);
         setReadingOpen({ id: s.id, title: s.title, locator: s.locator ?? null });
-      }, onNext: () => void go(nextAfter("learn")) });
+      }, onNext: () => void go(nextAfter("learn")), phoneButton });
     }
     if (step === "learn" && current.lesson) {
       const practiceNext = nextAfter("learn") === "practice" && current.practicePending;
@@ -625,7 +627,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         readingPlace.current = readingPage.current = null;
         setReadingFind(null);
         setReadingOpen({ id: s.id, title: s.title, locator: s.locator ?? null });
-      } });
+      }, phoneButton });
     }
     if (step === "check" && current.lesson && rereading) return <p className="muted thinking">Loading your answers</p>;
     if (step === "check" && current.lesson) {
@@ -654,6 +656,11 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     <PhoneAnswers
       target={session && active && !summary ? `/api/sessions/${session.id}` : null}
       onGraded={phoneGraded}
+      onTutorAsked={() => {
+        // Asked from the phone, with a photo (PT1): the tutor opens, following the reply.
+        panels.showTutor();
+        setTutorLook((n) => n + 1);
+      }}
     >
     {(phoneButton) => (
     <section className={`page session workspace ${panelOpen ? "with-tutor" : ""}`}>
@@ -762,6 +769,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             return made;
           }}
           rejoin={lessonRejoin(session.id, lessonChanged, () => lessonNow(slug, session.id))}
+          lookAgain={tutorLook}
           reread={() => lessonMessages(slug, session.id)}
           reveal={panels.reveal}
           estimate={costs?.lessonTutor}

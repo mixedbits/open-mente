@@ -36,6 +36,10 @@ export function usePhone() {
   const [asked, setAsked] = useState<Asked | null>(null);
   const [waiting, setWaiting] = useState(false);
   const scrolledFor = useRef(0);
+  /** Asking the lesson's tutor about a photo of their work (PT1): whether it can be, what a reply costs, and the last asked. */
+  const [canAskTutor, setCanAskTutor] = useState(false);
+  const [tutorCost, setTutorCost] = useState<Estimate | null>(null);
+  const [tutorAsked, setTutorAsked] = useState<{ shot: string; question: string; reply: string | null } | null>(null);
 
   const fail = (e: unknown) => {
     if (!(e instanceof LinkError)) return setError((e as Error).message);
@@ -60,6 +64,8 @@ export function usePhone() {
     took(r.drafts);
     hasPhotos(r.photos ?? []);
     setAsked(r.asked ?? null);
+    setCanAskTutor(!!r.tutor);
+    if (r.tutorCost) setTutorCost(r.tutorCost);
   };
   // A question newly asked from the computer is scrolled to, once (the next look brings the same one).
   useEffect(() => {
@@ -199,7 +205,39 @@ export function usePhone() {
     }
   }
 
+  /**
+   * Show a photo of their work to the lesson's tutor, with a question (PT1): asked as in the tutor on the computer,
+   * where the reply shows as it is written; here once it is.
+   */
+  async function askTutor(file: File, question: string, graded: boolean) {
+    if (busy || !key.current) return;
+    setBusy("tutor");
+    setError(null);
+    let shot: string | null = null;
+    try {
+      const bytes = await shrink(file);
+      shot = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "image/jpeg" }));
+      setTutorAsked((was) => {
+        if (was) URL.revokeObjectURL(was.shot);
+        return { shot: shot!, question, reply: null };
+      });
+      const r = await send<{ reply: string }>(key.current, { op: "tutor", data: base64(bytes), text: question, ...(graded ? { graded: true } : {}) });
+      setTutorAsked((was) => (was && was.shot === shot ? { ...was, reply: r.reply } : was));
+    } catch (e) {
+      // Not answered: nothing of it stays here.
+      setTutorAsked((was) => (was && was.shot === shot ? null : was));
+      if (shot) URL.revokeObjectURL(shot);
+      fail(e);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return {
+    canAskTutor,
+    tutorCost,
+    tutorAsked,
+    askTutor,
     /** Whether the link came with its key: without one there is nothing to open. */
     linked: !!key.current,
     lesson,

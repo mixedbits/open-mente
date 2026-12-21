@@ -1,4 +1,5 @@
 import { questionCard } from "./question.tsx";
+import { TutorCard } from "./tutor.tsx";
 import type { Question } from "./types.ts";
 import type { PhoneState } from "./usePhone.ts";
 
@@ -16,6 +17,7 @@ export function lessonPage(lesson: { title: string; questions: Question[] }, pho
           Your computer asked for a question: go to it
         </button>
       )}
+      <TutorCard phone={phone} />
       {groups.map((g) => (
         <section key={g}>
           <h2>{g}</h2>
