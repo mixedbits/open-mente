@@ -1,7 +1,7 @@
 import { parseHTML } from "linkedom";
 import { MAX_PDF_BYTES } from "../goal/pdf.ts";
-import { addSource, getSource, SourceInputSchema } from "../library/library.ts";
-import { addFromHtml, MAX_PAGE_BYTES, pasteSnapshot, ReaderError, sameLink } from "../library/reader.ts";
+import { addSource, confirmSource, getSource, SourceInputSchema } from "../library/library.ts";
+import { addFromHtml, getSnapshot, MAX_PAGE_BYTES, pasteSnapshot, ReaderError, sameLink } from "../library/reader.ts";
 import { download, DownloadError, type Fetch } from "../library/safe-fetch.ts";
 import type { StoredPlan } from "../planner/planner.ts";
 import { StateError, type Store } from "../state/store.ts";
@@ -154,7 +154,10 @@ export async function fetchCourseResource(store: Store, id: number, fetchImpl: F
       return { kind: "kept", resource: getCourseResource(store, id) };
     }
     if (isPdf(res.type, res.bytes)) return { kind: "pdf", bytes: res.bytes, url: res.url };
-    if (res.bytes.length > MAX_PAGE_BYTES) throw new DownloadError("too_large");
+    if (res.bytes.length > MAX_PAGE_BYTES) {
+      mark(store, id, "failed", "That page is larger than a page can be saved (6 MB). Add its file, or the part you need.");
+      return { kind: "kept", resource: getCourseResource(store, id) };
+    }
     const html = new TextDecoder().decode(res.bytes);
     // One step, on the same site, to the PDF the page is around.
     const pdfUrl = onePdfOn(html, res.url);
@@ -180,6 +183,12 @@ const COPY_MAX = 600_000;
  * A resource's text, read in the browser from its PDF (downloaded, or the file the learner added): kept as a library
  * source for its lesson, with the text as its copy to read and the start of it as what lessons teach from.
  */
+/** A PDF the page couldn't read (one with a password, or broken): marked on its row, for its file to be added. */
+export function failCourseResource(store: Store, id: number, problem: string): CourseResource {
+  if (getCourseResource(store, id).status !== "kept") mark(store, id, "failed", problem);
+  return getCourseResource(store, id);
+}
+
 export function keepCourseText(store: Store, id: number, input: { title: string; text: string; url: string | null }): CourseResource {
   const resource = getCourseResource(store, id);
   const text = input.text.trim();
@@ -189,12 +198,14 @@ export function keepCourseText(store: Store, id: number, input: { title: string;
   }
   const url = input.url && /^https?:\/\//i.test(input.url) ? input.url : null;
   store.db.tx(() => {
-    const same = url ? store.db.all<{ id: number; url: string }>("SELECT id, url FROM library_sources WHERE goal_id = ? AND url IS NOT NULL", resource.goalId).find((r) => sameLink(r.url) === sameLink(url)) : undefined;
+    const same = url ? store.db.all<{ id: number; url: string; status: string }>("SELECT id, url, status FROM library_sources WHERE goal_id = ? AND url IS NOT NULL", resource.goalId).find((r) => sameLink(r.url) === sameLink(url)) : undefined;
+    // A source with the same link is this one (a tutor's suggestion, or saved before): kept, not suggested.
+    if (same?.status === "suggested") confirmSource(store, same.id);
     const sourceId =
       same?.id ??
       addSource(store, resource.goalId, SourceInputSchema.parse({ kind: "text", title: input.title.slice(0, 300), url, excerpt: text.slice(0, EXCERPT_MAX), concepts: [] })).id;
     // Its copy to read, however short: a course's reading, not a passage pasted by hand.
-    if (!same) pasteSnapshot(store, sourceId, text.slice(0, COPY_MAX));
+    if (!getSnapshot(store, sourceId)) pasteSnapshot(store, sourceId, text.slice(0, COPY_MAX));
     attach(store, getSource(store, sourceId).id, resource.conceptId);
     mark(store, id, "kept", null, sourceId);
   });

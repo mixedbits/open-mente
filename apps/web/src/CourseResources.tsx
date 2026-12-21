@@ -60,7 +60,14 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
       try {
         const got = await api.downloadCourseResource(r.id);
         if ("resource" in got) put(got.resource);
-        else await keepPdf(r, got.pdf, got.url);
+        else {
+          try {
+            await keepPdf(r, got.pdf, got.url);
+          } catch (err) {
+            // Its PDF came but can't be read here (a password, a broken file): said on its row, with Add the file.
+            put((await api.failCourseResource(r.id, `${(err as Error).message} Add the file's text another way.`.slice(0, 300))).resource);
+          }
+        }
       } catch (err) {
         setError(`${r.lesson}: ${(err as Error).message}`);
       }

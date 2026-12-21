@@ -2070,8 +2070,10 @@ A page with exactly one `.pdf` link on its own host is followed one step to it; 
 `source_concepts` with `assign = 0`: it is the lesson's resource, not its assigned reading (that would make
 the lesson a guide to it). A refusal (401, 402, 403), a fetch that fails, a PDF with no text (a scan) and a
 file name are marked failed on their row with **Add the file**, which keeps the text of a file the learner
-chooses. Endpoints: `GET /api/goals/:id/course-resources`, `POST /api/course-resources/:id/download`,
-`POST /api/course-resources/:id/text`.
+chooses; so is a PDF the browser can't read (a password, a broken file), which it reports. A page over 6 MB is
+refused as too large to save. A source with the same link already in the library (one the tutor suggested, or
+saved before) is the one kept: confirmed, and given the text as its copy if it has none. Endpoints:
+`GET /api/goals/:id/course-resources`, `POST /api/course-resources/:id/download`, `POST …/text`, `POST …/failed`.
 
 ### A lesson's resources, read in the lesson (RL1; D171)
 

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 import { ConfigSchema, saveConfig } from "../config.ts";
-import { listSources } from "../library/library.ts";
+import { addSource, listSources, SourceInputSchema } from "../library/library.ts";
 import { getSnapshot, type Fetch } from "../library/reader.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
@@ -113,6 +113,25 @@ describe("a course's resources from its CSV (SC2a)", () => {
     // The added file, for a resource named by its file: the same.
     const file = await (await post(`/api/course-resources/${resources[2]!.id}/text`, { title: "week1-slides", text, url: null })).json();
     expect(file.resource.status).toBe("kept");
+  });
+
+  it("keeps the text in a source the tutor suggested with the same link, confirmed, with its copy to read", async () => {
+    const { goal, resources } = await approvedCourse();
+    const suggested = addSource(store, goal.id, SourceInputSchema.parse({ kind: "paper", title: "Chapter 1", url: "https://course.test/files/chap01.pdf", concepts: [] }), "suggested");
+    const text = "A proposition is a statement that is either true or false. ".repeat(10);
+    const kept = await (await post(`/api/course-resources/${resources[0]!.id}/text`, { title: "Chapter 1: Propositions", text, url: "https://course.test/files/chap01.pdf" })).json();
+    expect(kept.resource).toMatchObject({ status: "kept", sourceId: suggested.id });
+    expect(listSources(store, goal.id).find((s) => s.id === suggested.id)?.status).toBe("active");
+    expect(getSnapshot(store, suggested.id)?.via).toBe("paste");
+  });
+
+  it("marks a PDF the page couldn't read, for its file to be added, and leaves a kept one kept", async () => {
+    const { resources } = await approvedCourse();
+    const failed = await (await post(`/api/course-resources/${resources[0]!.id}/failed`, { problem: "That PDF is password-protected." })).json();
+    expect(failed.resource).toMatchObject({ status: "failed", problem: "That PDF is password-protected." });
+    const text = "A proposition is a statement that is either true or false. ".repeat(10);
+    expect((await (await post(`/api/course-resources/${resources[0]!.id}/text`, { title: "Chapter 1", text, url: null })).json()).resource.status).toBe("kept");
+    expect((await (await post(`/api/course-resources/${resources[0]!.id}/failed`, { problem: "Again." })).json()).resource.status).toBe("kept");
   });
 
   it("isn't queued for a planner's draft, and starts again when the roadmap is approved again", async () => {
