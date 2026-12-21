@@ -98,16 +98,26 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
     return () => seen.disconnect();
   }, [failed]);
 
-  // A page is drawn as it comes near the view, again when the width changes.
+  // A page is drawn as it comes near the view, again when the width changes, and let go when it is far from it:
+  // a browser gives a page only so much canvas (a long textbook's every page drawn would leave the later ones blank).
   useEffect(() => {
     const el = box.current;
     if (!doc || !el || !width) return;
-    const drawn = new Set<number>();
+    /** Each page drawn, or being drawn, with the drawing it is: one let go meanwhile isn't finished. */
+    const drawn = new Map<number, object>();
+    const free = (holder: HTMLElement) => {
+      if (!drawn.delete(Number(holder.dataset.page))) return;
+      const canvas = holder.querySelector("canvas");
+      if (canvas) canvas.width = canvas.height = 0;
+      holder.replaceChildren();
+    };
     const draw = async (holder: HTMLElement) => {
       const n = Number(holder.dataset.page);
       if (drawn.has(n)) return;
-      drawn.add(n);
+      const mine = {};
+      drawn.set(n, mine);
       const page = await doc.pdf.getPage(n);
+      if (drawn.get(n) !== mine) return;
       const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
       const ratio = window.devicePixelRatio || 1;
       const canvas = document.createElement("canvas");
@@ -120,13 +130,21 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
       layer.style.setProperty("--total-scale-factor", String(viewport.scale));
       holder.replaceChildren(canvas, layer);
       const ctx = canvas.getContext("2d");
-      if (!ctx) return;
+      if (!ctx) return void drawn.delete(n);
       await page.render({ canvas, canvasContext: ctx, viewport, ...(ratio !== 1 ? { transform: [ratio, 0, 0, ratio, 0, 0] } : {}) }).promise.catch(() => {});
       await new doc.pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: layer, viewport }).render().catch(() => {});
     };
-    const near = new IntersectionObserver((entries) => entries.forEach((e) => e.isIntersecting && void draw(e.target as HTMLElement)), { rootMargin: "1200px 0px" });
-    el.querySelectorAll<HTMLElement>(".pdf-page").forEach((p) => near.observe(p));
-    return () => near.disconnect();
+    const page = (e: IntersectionObserverEntry) => e.target as HTMLElement;
+    const near = new IntersectionObserver((entries) => entries.forEach((e) => e.isIntersecting && void draw(page(e)).catch(() => drawn.delete(Number(page(e).dataset.page)))), { rootMargin: "1200px 0px" });
+    const far = new IntersectionObserver((entries) => entries.forEach((e) => !e.isIntersecting && free(page(e))), { rootMargin: "4000px 0px" });
+    el.querySelectorAll<HTMLElement>(".pdf-page").forEach((p) => {
+      near.observe(p);
+      far.observe(p);
+    });
+    return () => {
+      near.disconnect();
+      far.disconnect();
+    };
   }, [doc, width]);
 
   const pageEl = (n: number) => box.current?.querySelector<HTMLElement>(`.pdf-page[data-page="${n}"]`) ?? null;
@@ -138,9 +156,13 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
     if (startPage && startPage > 1 && startPage <= sizes.length) pageEl(startPage)?.scrollIntoView({ block: "start" });
   }, [sizes, width]);
 
-  // A quote: its page brought into view and pointed out for a moment.
+  // A quote: its page brought into view and pointed out for a moment, once each time it is asked (not again when the
+  // column's width changes).
+  const handled = useRef<string | null>(null);
   useEffect(() => {
     if (!doc || !find || !width) return;
+    const asked = `${find.seq}:${find.text}`;
+    if (handled.current === asked) return;
     let live = true;
     texts.current ??= (async () => {
       const out: string[] = [];
@@ -150,13 +172,21 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
       }
       return out;
     })();
-    void texts.current.then((pages) => {
-      const n = live ? pageOf(pages, find.text) : null;
-      if (!n) return;
-      opened.current = true;
-      pageEl(n)?.scrollIntoView({ block: "start", behavior: "smooth" });
-      setFound(n);
-    });
+    void texts.current.then(
+      (pages) => {
+        if (!live) return;
+        handled.current = asked;
+        const n = pageOf(pages, find.text);
+        if (!n) return;
+        opened.current = true;
+        pageEl(n)?.scrollIntoView({ block: "start", behavior: "smooth" });
+        setFound(n);
+      },
+      // A page that couldn't be read: the text is read again the next time.
+      () => {
+        texts.current = null;
+      },
+    );
     return () => {
       live = false;
     };
