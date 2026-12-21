@@ -103,6 +103,8 @@ export interface Snapshot {
   original: boolean;
   /** A course PDF kept with its file (SC2b): shown as its pages too (GU1a). */
   pdf?: boolean;
+  /** A scan (GU3a): its pages are pictures, with no text; shown only as its pages. */
+  scan?: boolean;
   /** What the copy left out of the page (PI1): plain text, never given to the tutor. */
   leftOut?: CopyLeftOut;
 }

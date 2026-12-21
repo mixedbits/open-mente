@@ -19,7 +19,7 @@ import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prom
 import { UnreadableReplyError } from "../session/llm.ts";
 import { friendlyModelError } from "./setup.ts";
 import { learnerLinkFetch } from "../net/egress.ts";
-import { documentFileOfSource, documentFilesOfSource, removeDocumentFiles } from "../course/documents.ts";
+import { documentFileOfSource, documentFilesOfSource, isScanSource, removeDocumentFiles } from "../course/documents.ts";
 import { readFile } from "node:fs/promises";
 
 const AssessSchema = z.strictObject({ response: z.string().trim().min(1).max(6000) });
@@ -199,10 +199,11 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
     if (one && one[2] === "snapshot" && method === "GET") {
       const source = getSource(store, Number(one[1]));
       const snapshot = getSnapshot(store, source.id);
-      if (!snapshot) throw new HttpError(404, "not_found", "This resource has no saved copy yet.");
-      // A course PDF kept with its file (SC2b) is shown as its pages too (GU1a).
+      // A course PDF kept with its file (SC2b) is shown as its pages too (GU1a); a scan's pages are all there is (GU3a).
       const pdf = documentFileOfSource(store, deps.home ?? openmenteHome(), source.id) !== null;
-      sendJson(res, 200, { source: { id: source.id, title: source.title, url: source.url, goalSlug: store.getGoal(source.goalId).slug }, snapshot: { ...snapshot, pdf } });
+      const shown = snapshot ? { ...snapshot, pdf } : pdf && isScanSource(store, source.id) ? scanCopy(source) : null;
+      if (!shown) throw new HttpError(404, "not_found", "This resource has no saved copy yet.");
+      sendJson(res, 200, { source: { id: source.id, title: source.title, url: source.url, goalSlug: store.getGoal(source.goalId).slug }, snapshot: shown });
       return true;
     }
     if (one && method === "POST") {
@@ -243,4 +244,9 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
     toHttp(err);
   }
   throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+}
+
+/** A scan's copy (GU3a): no text, only its pages to show. */
+function scanCopy(source: { id: number; title: string; url: string | null; createdAt: string }) {
+  return { sourceId: source.id, url: source.url, title: source.title, byline: null, site: null, published: null, retrievedAt: source.createdAt, via: "link" as const, blocks: [], words: 0, original: false, leftOut: { hidden: [], pictures: [] }, pdf: true, scan: true };
 }

@@ -5,7 +5,7 @@ import { addFromHtml, getSnapshot, MAX_PAGE_BYTES, pasteSnapshot, ReaderError, s
 import { download, DownloadError, type Fetch } from "../library/safe-fetch.ts";
 import type { StoredPlan } from "../planner/planner.ts";
 import { StateError, type Store } from "../state/store.ts";
-import { dropCourseStash, pagesLocator, saveCourseDocument } from "./documents.ts";
+import { dropCourseStash, hasCourseStash, pagesLocator, saveCourseDocument } from "./documents.ts";
 import { chosenFile, chosenFileNames, dropChosenFile, fileKey } from "./files.ts";
 
 /**
@@ -242,9 +242,9 @@ function keepSource(store: Store, resource: CourseResource & { goalId: string },
   const same = url ? store.db.all<{ id: number; url: string; status: string }>("SELECT id, url, status FROM library_sources WHERE goal_id = ? AND url IS NOT NULL", resource.goalId).find((r) => sameLink(r.url) === sameLink(url)) : undefined;
   // A source with the same link is this one: kept, not suggested.
   if (same?.status === "suggested") confirmSource(store, same.id);
-  const sourceId = same?.id ?? addSource(store, resource.goalId, SourceInputSchema.parse({ kind: "text", title: title.slice(0, 300), url, excerpt: text.slice(0, EXCERPT_MAX), concepts: [] })).id;
-  // Its copy to read, however short: a course's reading, not a passage pasted by hand.
-  if (!getSnapshot(store, sourceId)) pasteSnapshot(store, sourceId, text.slice(0, COPY_MAX));
+  const sourceId = same?.id ?? addSource(store, resource.goalId, SourceInputSchema.parse({ kind: "text", title: title.slice(0, 300), url, excerpt: text ? text.slice(0, EXCERPT_MAX) : null, concepts: [] })).id;
+  // Its copy to read, however short: a course's reading, not a passage pasted by hand. (A scan has none: its pages are its copy, GU3a.)
+  if (text && !getSnapshot(store, sourceId)) pasteSnapshot(store, sourceId, text.slice(0, COPY_MAX));
   attach(store, getSource(store, sourceId).id, resource.conceptId, resource.pages);
   mark(store, resource.id, "kept", null, sourceId);
   // A file named on other rows too (a textbook read by chapters, SC2c) is kept once: each of those rows' lessons reads it, at its own pages.
@@ -289,7 +289,8 @@ export async function keepCourseDocument(store: Store, home: string, id: number,
     return resource;
   }
   const text = input.pages.map((p) => p.trim()).filter(Boolean).join("\n\n");
-  if (!text) {
+  // A scan is kept with its file, to be read as its pages (GU3a); with no file (too big to send), it can't be.
+  if (!text && !(await hasCourseStash(home, resource.goalId, id))) {
     mark(store, id, "failed", SCAN);
     await dropCourseStash(home, resource.goalId, id);
     return getCourseResource(store, id);

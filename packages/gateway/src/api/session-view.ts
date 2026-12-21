@@ -140,7 +140,13 @@ function withCopy<S extends { id: number }>(store: Store, goalId: string, source
   const ids = sources.map((x) => x.id);
   const kept = new Set(
     store.db
-      .all<{ id: number }>(`SELECT s.id FROM library_sources s JOIN snapshots sn ON sn.source_id = s.id WHERE s.goal_id = ? AND s.status = 'active' AND s.id IN (${ids.map(() => "?").join(",")})`, goalId, ...ids)
+      // (A scan's copy is its pages, GU3a: a course PDF kept with its file.)
+      .all<{ id: number }>(
+        `SELECT s.id FROM library_sources s WHERE s.goal_id = ? AND s.status = 'active' AND s.id IN (${ids.map(() => "?").join(",")})
+         AND (EXISTS (SELECT 1 FROM snapshots sn WHERE sn.source_id = s.id) OR EXISTS (SELECT 1 FROM course_documents d WHERE d.source_id = s.id AND d.file IS NOT NULL))`,
+        goalId,
+        ...ids,
+      )
       .map((r) => r.id),
   );
   return sources.map((x) => ({ ...x, copy: kept.has(x.id) }));

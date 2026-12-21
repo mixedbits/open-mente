@@ -142,13 +142,29 @@ describe("a course's PDFs kept as documents (SC2b)", () => {
     expect(store.db.get("SELECT 1 FROM course_documents WHERE id = ?", kept.documentId)).toBeUndefined();
   });
 
-  it("marks a scan with no text on its row, and keeps no file for it", async () => {
-    const { goal, resources } = await approvedCourse();
+  it("keeps a scan with its file, to be shown as its pages, and tells the tutor it can't read them (GU3a)", async () => {
+    const { goal, resources, concept } = await approvedCourse();
     await post(`/api/course-resources/${resources[0]!.id}/download`);
-    const scan = (await (await post(`/api/course-resources/${resources[0]!.id}/document`, { title: "Propositions: book.pdf", pages: ["", " "], url: null })).json()).resource;
+    const scan = (await (await post(`/api/course-resources/${resources[0]!.id}/document`, { title: "Propositions: book.pdf", pages: ["", " "], url: "https://course.test/book.pdf" })).json()).resource;
+    expect(scan.status).toBe("kept");
+    expect(await readdir(courseDocsDir(home, goal.id))).toEqual([`d${scan.documentId}.pdf`]);
+    // No text: its pages are its copy.
+    const { snapshot } = await (await fetch(`${base}/api/library/${scan.sourceId}/snapshot`)).json();
+    expect(snapshot).toMatchObject({ pdf: true, scan: true, blocks: [] });
+    expect((await fetch(`${base}/api/library/${scan.sourceId}/pdf`)).status).toBe(200);
+    expect(courseDocumentsForConcept(store, concept("Propositions"))).toBeNull();
+    const note = readingNote(store, goal.id, { sourceId: scan.sourceId, block: null, page: 2 }, "what does it say", [scan.sourceId]);
+    expect(note).toContain("at page 2. It is a scan");
+    expect(note).toContain("you can't see them");
+  });
+
+  it("marks a scan it has no file of on its row", async () => {
+    const { goal, resources } = await approvedCourse();
+    const locked = resources[2]!;
+    const scan = (await (await post(`/api/course-resources/${locked.id}/document`, { title: "Private notes: notes.pdf", pages: [""], url: null })).json()).resource;
     expect(scan.status).toBe("failed");
     expect(scan.problem).toMatch(/scan/);
-    expect(await readdir(courseDocsDir(home, goal.id))).toEqual([]);
+    expect(existsSync(courseDocsDir(home, goal.id)) ? await readdir(courseDocsDir(home, goal.id)) : []).toEqual([]);
   });
 
   it("lets go of a downloaded PDF the page couldn't read", async () => {

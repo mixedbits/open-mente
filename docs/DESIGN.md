@@ -2207,6 +2207,12 @@ on it (a guided lesson is a lesson whose reading is its whole body).
   (detected as for photos, PH9) the page on screen is sent as a picture with a question; elsewhere the
   tutor says it can't read the page and the check can't be written. The same picture route lets the
   tutor see a figure or a table it is asked about on any PDF (a saved page's pictures are not sent).
+- **As built (GU3a):** a CSV course's PDF with no text is kept with its file (the gateway has the download, or
+  the file the learner added) and no copy of text; its source counts as one the lesson can open, and its copy is
+  served as a scan (`snapshot.scan`, no blocks), which the reader shows only as its pages, with a line saying they
+  are pictures. The tutor, asked with a scan open, is told it can't see its pages (and at which page the learner
+  is), so it says so and asks for the words. A scan with no file (over 30 MB) is still refused on its row. Not yet
+  (GU3b): pictures sent to a model that sees them, and a lesson guided by a scan.
 
 ### Homework (HW1–HW3; D170)
 

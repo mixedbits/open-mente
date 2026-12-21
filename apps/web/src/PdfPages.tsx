@@ -42,7 +42,8 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
   /** The page at the top of the view, as it changes. */
   onPage: (page: number | null) => void;
   /** The PDF can't be shown: its text instead. */
-  onShowText: () => void;
+  /** Its text instead (none for a scan). */
+  onShowText?: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<{ pdf: Doc; pdfjs: { TextLayer: new (o: { textContentSource: ReadableStream; container: HTMLElement; viewport: unknown }) => { render: () => Promise<void> } } } | null>(null);
@@ -251,7 +252,7 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
     return (
       <div className="panel pdf-pages-failed">
         <p className="muted">The PDF couldn't be shown here.</p>
-        <button type="button" className="btn secondary small" onClick={onShowText}>Show its text</button>
+        {onShowText && <button type="button" className="btn secondary small" onClick={onShowText}>Show its text</button>}
       </div>
     );
   }
