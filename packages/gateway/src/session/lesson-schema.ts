@@ -39,6 +39,8 @@ export interface LessonFigure {
   caption: string;
   page: number;
   code?: string;
+  /** The course reading it is from (SC2b), when not the goal's own document. */
+  from?: string;
 }
 /** The codes a writer put in a section's "figures", read leniently. */
 const figureCodes = (value: unknown): LessonFigure[] =>

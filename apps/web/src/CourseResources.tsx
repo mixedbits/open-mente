@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { CourseResource } from "./api.ts";
-import { FileTextButton } from "./FileTextButton.tsx";
-import { readFileText } from "./fileText.ts";
+import { ACCEPT, FileTextError, readFileText } from "./fileText.ts";
+import { base64 } from "./phone/encoding.ts";
 
 /** Most of a resource's text read into its copy (the gateway's own limit). */
 const MAX_TEXT = 600_000;
+/** The largest PDF the gateway keeps as a file (goal/pdf.ts). */
+const MAX_PDF_BYTES = 30 * 1024 * 1024;
 
 /** How many links come from each site, the most first. */
 function bySite(resources: readonly CourseResource[]): [string, number][] {
@@ -15,7 +17,7 @@ function bySite(resources: readonly CourseResource[]): [string, number][] {
 }
 
 function statusLine(r: CourseResource): string {
-  if (r.status === "kept") return "Kept in your resources, for this lesson.";
+  if (r.status === "kept") return r.documentId ? "Kept in your resources for this lesson, with its pages and any figures in it." : "Kept in your resources, for this lesson.";
   if (r.status === "failed") return r.problem ?? "It couldn't be kept.";
   return r.kind === "file" ? "A file to add." : "Not downloaded yet.";
 }
@@ -47,10 +49,27 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
   const waiting = resources.filter((r) => r.status === "waiting" && r.kind === "link");
   const sites = bySite(waiting);
 
-  /** A PDF's text, kept for the lesson; a scan (no text) is said to be one. */
-  async function keepPdf(r: CourseResource, pdf: File, url: string | null) {
-    const read = await readFileText(pdf, MAX_TEXT, true);
-    put((await api.keepCourseText(r.id, { title: `${r.lesson}: ${pdf.name}`.slice(0, 300), text: read.text, url })).resource);
+  /**
+   * A PDF kept for the lesson as a course document (SC2b): read here page by page with its figures, as a goal's
+   * course document is; a scan (no text) is said to be one. `added`: the learner chose it, so the file is sent too
+   * (a downloaded one is kept by the gateway already). Says how many figures couldn't be kept.
+   */
+  async function keepPdf(r: CourseResource, pdf: File, url: string | null, added = false): Promise<string | null> {
+    const bytes = await pdf.arrayBuffer();
+    const { readCourseDocument } = await import("./pdfFigures.ts");
+    // (pdf.js takes the bytes it is given: a copy is read, and the file sent whole.)
+    const doc = await readCourseDocument(bytes.slice(0), (page, pages) => setProgress(`Reading ${pdf.name}: page ${page} of ${pages}…`));
+    // Over the gateway's 30 MB its pages are still kept, without the file.
+    if (added && bytes.byteLength <= MAX_PDF_BYTES) await api.addCourseFile(r.id, base64(new Uint8Array(bytes)));
+    const kept = (await api.keepCourseDocument(r.id, { title: `${r.lesson}: ${pdf.name}`.slice(0, 300), pages: doc.pages, url })).resource;
+    put(kept);
+    if (kept.status !== "kept" || !kept.documentId) return null;
+    let lost = 0;
+    for (const [i, figure] of doc.figures.entries()) {
+      setProgress(`Keeping the figures of ${pdf.name}: ${i + 1} of ${doc.figures.length}…`);
+      await api.addCourseFigure(r.id, figure).catch(() => lost++);
+    }
+    return lost ? `${r.lesson}: ${lost} of the ${doc.figures.length} figures of ${pdf.name} couldn't be kept.` : null;
   }
 
   async function downloadAll() {
@@ -62,7 +81,8 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
         if ("resource" in got) put(got.resource);
         else {
           try {
-            await keepPdf(r, got.pdf, got.url);
+            const note = await keepPdf(r, got.pdf, got.url);
+            if (note) setError(note);
           } catch (err) {
             // Its PDF came but can't be read here (a password, a broken file): said on its row, with Add the file.
             put((await api.failCourseResource(r.id, `${(err as Error).message} Add the file's text another way.`.slice(0, 300))).resource);
@@ -77,13 +97,22 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
     onKept();
   }
 
-  async function addFile(r: CourseResource, text: string, name: string) {
+  /** The file the learner added for a row: a PDF kept page by page with its figures (SC2b), any other its text. */
+  async function addFile(r: CourseResource, file: File) {
     setError(null);
     try {
-      put((await api.keepCourseText(r.id, { title: `${r.lesson}: ${name}`.slice(0, 300), text, url: null })).resource);
+      if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+        const note = await keepPdf(r, file, null, true);
+        if (note) setError(note);
+      } else {
+        const read = await readFileText(file, MAX_TEXT);
+        put((await api.keepCourseText(r.id, { title: `${r.lesson}: ${file.name.replace(/\.[^.]+$/, "")}`.slice(0, 300), text: read.text, url: null })).resource);
+      }
       onKept();
     } catch (err) {
-      setError((err as Error).message);
+      setError(`${r.lesson}: ${err instanceof FileTextError ? err.message : (err as Error).message || "That file couldn't be read."}`);
+    } finally {
+      setProgress(null);
     }
   }
 
@@ -113,10 +142,23 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
           {resources.map((r) => (
             <li key={r.id} className={`course-resource ${r.status}`}>
               <strong>{r.lesson}</strong>{" "}
+              {r.pages && <span className="hint">{/–/.test(r.pages) ? `pages ${r.pages}` : `page ${r.pages}`}</span>}{" "}
               <span className="muted course-resource-address" title={r.address}>{r.address}</span>
               <span className={r.status === "failed" ? "error-text" : "hint"}>{statusLine(r)}</span>
               {r.status !== "kept" && (r.status === "failed" || r.kind === "file") && (
-                <FileTextButton maxChars={MAX_TEXT} label="Add the file" onText={(text, name) => void addFile(r, text, name)} />
+                <label className={`btn ghost small file-pick ${progress ? "disabled" : ""}`}>
+                  <input
+                    type="file"
+                    accept={ACCEPT}
+                    disabled={!!progress}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (file) void addFile(r, file);
+                    }}
+                  />
+                  Add the file
+                </label>
               )}
             </li>
           ))}

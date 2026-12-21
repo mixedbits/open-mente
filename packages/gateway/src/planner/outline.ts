@@ -26,6 +26,8 @@ export const OutlineSchema = z
                 description: z.string().trim().max(500).nullable(),
                 /** Its row's links and file names (SC2a), kept to download once the roadmap is approved. */
                 resources: z.array(z.string().trim().min(1).max(2000)).max(8).default([]),
+                /** Its row's pages ("12–30", "7"), which of its PDF's pages the lesson reads (SC2b). */
+                pages: z.string().trim().regex(/^\d{1,5}(?:–\d{1,5})?$/).nullable().default(null),
               }),
             )
             .min(1),
@@ -115,6 +117,16 @@ export function draftFromOutline(outline: Outline, goal: Goal): Draft {
   const problems = validateDraft(draft);
   if (problems.length) throw new Error(`The CSV's roadmap doesn't hold: ${problems.join(" ")}`);
   return draft;
+}
+
+/** Each lesson's pages, where its row gives them, by its concept's key (SC2b). */
+export function outlinePages(outline: Outline, draft: Draft): Record<string, string> {
+  const lessons = outline.groups.flatMap((g) => g.lessons);
+  const out: Record<string, string> = {};
+  draft.concepts.forEach((c, i) => {
+    if (lessons[i]?.pages) out[c.key] = lessons[i]!.pages!;
+  });
+  return out;
 }
 
 /** Each lesson's resources, by the key its concept has in the draft made from the same outline. */

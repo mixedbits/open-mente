@@ -2083,6 +2083,25 @@ refused as too large to save. A source with the same link already in the library
 saved before) is the one kept: confirmed, and given the text as its copy if it has none. Endpoints:
 `GET /api/goals/:id/course-resources`, `POST /api/course-resources/:id/download`, `POST …/text`, `POST …/failed`.
 
+**As built (SC2b).** A PDF resource is read in the browser by `readCourseDocument` (as a goal's course document,
+D97) and kept as the document of its library source (`course/documents.ts`; migration 83: `course_documents`, one
+a source, `course_document_pages`, and `figures.document_id`, null for the goal's own document, whose functions now
+read only theirs). The downloaded PDF is kept by the gateway at download (a file the learner adds is sent as base64:
+requests are JSON) and becomes the document's file, `<home>/documents/course/<goal>/d<id>.pdf`, once its pages are
+posted (`POST …/document` { title, pages, url }; `POST …/file` { data }; `POST …/figures`). A PDF with no text is a
+scan, marked as in SC2a, and no file is kept. Its text, joined, is the source's excerpt and copy as before. **Pages:**
+the CSV reader finds a Pages column (at least 80% of its cells ranges, `12-30`, `pp. 4–9`, `12 to 30`, and not in runs;
+or a header `pages`/`pp`/`page range` over ranges or single pages); the outline carries each lesson's (`12–30`), the
+stored plan keeps them by concept key, and the resource row has them; attached, they are the source's "where to
+look" (`pages 12–30`, a locator the learner set stays). They are the PDF's own page numbers, from 1, not the printed
+ones. **Lessons** (`courseDocumentsForConcept`): from each document of the concept's attached sources, the pages in
+its range (or all) when they fit its share of 9,000 characters, else the pages most about the concept within them
+(`pagesAbout`, the goal document's own scoring, now shared), else the range's first pages; with their numbers, as
+material; and the figures on those pages, coded after the goal document's (10 in all), each with the reading's title,
+which the page shows ("From “…”, page N"). `sourcesFor` sends no excerpt for a source with a document, so the text
+isn't given twice. The writer's instructions are unchanged (they are pinned, PX5). The same link on an earlier kept row
+is attached without fetching it again. Deleting the source removes its figures and file; deleting the goal, its folder.
+
 ### A lesson's resources, read in the lesson (RL1; D171)
 
 Joel, 2026-12-21, from a goal's Resources panel: "resources should get the research treatment in a lesson,

@@ -32,6 +32,13 @@ describe("a figure from the learner's document", () => {
     expect(caption).not.toContain("$y");
     expect(caption).toContain("The plot of ");
   });
+
+  it("names the course reading a figure is from (SC2b), and the goal's document otherwise", () => {
+    const lesson = { intro: "An intro.", sections: [{ heading: "H", body: "A body.", figures: [{ id: "f1", caption: "", page: 4 }, { id: "f2", caption: "", page: 2, from: "Propositions: book.pdf" }] }], workedExamples: [], keyIdeas: [], commonMistakes: [] } as unknown as Lesson;
+    const html = renderToStaticMarkup(<LessonView lesson={lesson} />);
+    expect(html).toContain("From your course document, page 4");
+    expect(html).toContain("From “Propositions: book.pdf”, page 2");
+  });
 });
 
 describe("the lesson's resources (RL1a)", () => {

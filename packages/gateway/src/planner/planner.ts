@@ -190,6 +190,8 @@ export const StoredPlanSchema = z.object({
   madeFrom: z.literal("csv").optional(),
   /** With `madeFrom`: each lesson's links and file names, by its concept key, to download once it is approved (SC2a). */
   resources: z.record(z.string(), z.array(z.string().max(2000)).max(8)).optional(),
+  /** With `resources`: each lesson's pages of its PDF, where its row gives them (SC2b). */
+  pages: z.record(z.string(), z.string().max(20)).optional(),
   /** With `madeFrom`: the planner filled in what the rows left out (SC1b); `model` is the planner's. */
   filled: z.boolean().optional(),
   attempts: z.number(),

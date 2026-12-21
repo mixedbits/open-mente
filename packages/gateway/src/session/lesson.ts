@@ -224,7 +224,7 @@ function placeFigures(sections: Lesson["sections"], offeredFigures: LessonOption
       const offered = offeredFigures?.find((o) => o.code.toLowerCase() === (f.code ?? "").toLowerCase());
       if (!offered || used.has(offered.id) || figures.length === 2) continue;
       used.add(offered.id);
-      figures.push({ id: offered.id, caption: offered.caption, page: offered.page });
+      figures.push({ id: offered.id, caption: offered.caption, page: offered.page, ...(offered.from ? { from: offered.from } : {}) });
     }
     return { ...s, figures };
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guessRoles, parseCsv, readCourse, readCsvTable, resourcesOf, type CsvRole } from "./courseCsv.ts";
+import { guessRoles, pagesIn, parseCsv, readCourse, readCsvTable, resourcesOf, type CsvRole } from "./courseCsv.ts";
 
 const OCW = "https://ocw.mit.edu/courses/6-042j-mathematics-for-computer-science-fall-2010/resources";
 /** MIT 6.042's breakdown, as Joel gave it (2026-12-20), cut to its first two parts. */
@@ -69,7 +69,7 @@ describe("readCourse", () => {
     expect(read.problems).toEqual([]);
     expect(read.lessons).toBe(8);
     expect(read.outline.groups.map((g) => [g.title, g.lessons.length])).toEqual([["Part I: Proofs", 4], ["Part II: Structures", 4]]);
-    expect(read.outline.groups[0]!.lessons[0]).toEqual({ title: "Propositions", ref: "Part I: Proofs, Chapter 1: Propositions", description: null, resources: [`${OCW}/mit6_042jf10_chap01/`] });
+    expect(read.outline.groups[0]!.lessons[0]).toEqual({ title: "Propositions", ref: "Part I: Proofs, Chapter 1: Propositions", description: null, resources: [`${OCW}/mit6_042jf10_chap01/`], pages: null });
     // A row with no link has none.
     expect(read.outline.groups[1]!.lessons[3]!.resources).toEqual([]);
   });
@@ -106,5 +106,20 @@ describe("readCourse", () => {
 describe("resourcesOf", () => {
   it("takes each resource column's cell, split at semicolons", () => {
     expect(resourcesOf(["x", "a.pdf; https://e.org/b", ""], ["lesson", "resource", "resource"])).toEqual(["a.pdf", "https://e.org/b"]);
+  });
+});
+
+describe("a pages column (SC2b)", () => {
+  it("is found by its ranges, or by its header with pages alone, and each row's pages go with its lesson", () => {
+    const BOOK = "topic,reading,pp\nLogic,book.pdf,1-12\nSets,book.pdf,13–30\nRelations,book.pdf,p. 31\n";
+    const table = readCsvTable(BOOK)!;
+    const roles = guessRoles(table);
+    expect(roles).toEqual(["lesson", "resource", "pages"]);
+    expect(readCourse(table, roles).outline.groups[0]!.lessons.map((l) => l.pages)).toEqual(["1–12", "13–30", "31"]);
+    // Without a header saying so, single numbers are a lesson's number, not its pages.
+    const RANGES = "topic,reading,where\nLogic,book.pdf,1-12\nSets,book.pdf,13 to 30\nRelations,book.pdf,pp. 31-40\n";
+    expect(guessRoles(readCsvTable(RANGES)!)).toEqual(["lesson", "resource", "pages"]);
+    expect(pagesIn("40-31")).toBeNull();
+    expect(pagesIn("ch. 3")).toBeNull();
   });
 });

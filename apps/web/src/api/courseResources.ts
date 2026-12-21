@@ -11,6 +11,10 @@ export interface CourseResource {
   status: "waiting" | "kept" | "failed";
   problem: string | null;
   sourceId: number | null;
+  /** The pages of it its row names ("12–30"), for its lesson to read (SC2b). */
+  pages: string | null;
+  /** The course document its PDF was kept as (SC2b), for its figures. */
+  documentId: number | null;
 }
 
 export const listCourseResources = (slug: string) => call<{ resources: CourseResource[] }>(`/api/goals/${encodeURIComponent(slug)}/course-resources`);
@@ -44,3 +48,14 @@ export const keepCourseText = (id: number, body: { title: string; text: string; 
 /** A PDF the page couldn't read, marked on its row so its file can be added instead. */
 export const failCourseResource = (id: number, problem: string) =>
   send<{ resource: CourseResource }>("POST", `/api/course-resources/${id}/failed`, { problem });
+
+/** A PDF the learner added for a resource (SC2b), base64: kept with its document once its pages are. */
+export const addCourseFile = (id: number, data: string) => send<{ resource: CourseResource }>("POST", `/api/course-resources/${id}/file`, { data });
+
+/** A resource's PDF read page by page (SC2b): kept as its text is, and as a course document of its lesson's. */
+export const keepCourseDocument = (id: number, body: { title: string; pages: string[]; url: string | null }) =>
+  send<{ resource: CourseResource }>("POST", `/api/course-resources/${id}/document`, body);
+
+/** One figure cut from a resource's PDF. */
+export const addCourseFigure = (id: number, figure: { page: number; caption: string; width: number; height: number; contentType: string; data: string }) =>
+  send<{ figure: { id: string } }>("POST", `/api/course-resources/${id}/figures`, figure);

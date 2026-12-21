@@ -5,6 +5,7 @@ import { addFromHtml, getSnapshot, MAX_PAGE_BYTES, pasteSnapshot, ReaderError, s
 import { download, DownloadError, type Fetch } from "../library/safe-fetch.ts";
 import type { StoredPlan } from "../planner/planner.ts";
 import { StateError, type Store } from "../state/store.ts";
+import { dropCourseStash, pagesLocator, saveCourseDocument } from "./documents.ts";
 
 /**
  * A course's resources from its CSV (SC2a, D168): each lesson row's links and file names wait, once the roadmap is
@@ -30,9 +31,13 @@ export interface CourseResource {
   problem: string | null;
   /** The library source it was kept as. */
   sourceId: number | null;
+  /** The pages of it its row names ("12–30"), for its lesson to read (SC2b). */
+  pages: string | null;
+  /** The course document its PDF was kept as (SC2b), for its figures. */
+  documentId: number | null;
 }
 
-type Row = { id: number; concept_id: string; title: string; address: string; status: ResourceStatus; problem: string | null; source_id: number | null };
+type Row = { id: number; concept_id: string; title: string; address: string; status: ResourceStatus; problem: string | null; source_id: number | null; pages: string | null; document_id: number | null };
 
 const isLink = (address: string) => /^https?:\/\/\S+$/i.test(address);
 
@@ -46,7 +51,7 @@ function siteOf(address: string): string | null {
 }
 
 function toResource(r: Row): CourseResource {
-  return { id: r.id, conceptId: r.concept_id, lesson: r.title, address: r.address, kind: isLink(r.address) ? "link" : "file", site: siteOf(r.address), status: r.status, problem: r.problem, sourceId: r.source_id };
+  return { id: r.id, conceptId: r.concept_id, lesson: r.title, address: r.address, kind: isLink(r.address) ? "link" : "file", site: siteOf(r.address), status: r.status, problem: r.problem, sourceId: r.source_id, pages: r.pages, documentId: r.document_id };
 }
 
 /** The roadmap made from a CSV was approved: its lessons' resources wait to be downloaded, in the CSV's order. */
@@ -63,26 +68,29 @@ export function queueCourseResources(store: Store, goalId: string, plan: StoredP
       if (!conceptId) continue;
       for (const address of plan.resources![c.key] ?? []) {
         store.db.run(
-          "INSERT INTO course_resources (goal_id, concept_id, position, address, status, problem) VALUES (?, ?, ?, ?, 'waiting', ?)",
+          "INSERT INTO course_resources (goal_id, concept_id, position, address, status, problem, pages) VALUES (?, ?, ?, ?, 'waiting', ?, ?)",
           goalId,
           conceptId,
           position++,
           address,
           isLink(address) ? null : "A file, not a link: add it.",
+          plan.pages?.[c.key] ?? null,
         );
       }
     }
   });
 }
 
+const DOC = "LEFT JOIN course_documents d ON d.source_id = r.source_id";
+
 export function listCourseResources(store: Store, goalId: string): CourseResource[] {
   return store.db
-    .all<Row>("SELECT r.id, r.concept_id, c.title, r.address, r.status, r.problem, r.source_id FROM course_resources r JOIN concepts c ON c.id = r.concept_id WHERE r.goal_id = ? ORDER BY r.position", goalId)
+    .all<Row>(`SELECT r.id, r.concept_id, c.title, r.address, r.status, r.problem, r.source_id, r.pages, d.id AS document_id FROM course_resources r JOIN concepts c ON c.id = r.concept_id ${DOC} WHERE r.goal_id = ? ORDER BY r.position`, goalId)
     .map(toResource);
 }
 
 export function getCourseResource(store: Store, id: number): CourseResource & { goalId: string } {
-  const r = store.db.get<Row & { goal_id: string }>("SELECT r.id, r.goal_id, r.concept_id, c.title, r.address, r.status, r.problem, r.source_id FROM course_resources r JOIN concepts c ON c.id = r.concept_id WHERE r.id = ?", id);
+  const r = store.db.get<Row & { goal_id: string }>(`SELECT r.id, r.goal_id, r.concept_id, c.title, r.address, r.status, r.problem, r.source_id, r.pages, d.id AS document_id FROM course_resources r JOIN concepts c ON c.id = r.concept_id ${DOC} WHERE r.id = ?`, id);
   if (!r) throw new StateError("not_found", "That resource isn't in the course.");
   return { ...toResource(r), goalId: r.goal_id };
 }
@@ -91,9 +99,17 @@ function mark(store: Store, id: number, status: ResourceStatus, problem: string 
   store.db.run("UPDATE course_resources SET status = ?, problem = ?, source_id = COALESCE(?, source_id) WHERE id = ?", status, problem, sourceId, id);
 }
 
-/** The kept source is the lesson's: attached to its concept, as the learner attaches one (N1). */
-function attach(store: Store, sourceId: number, conceptId: string): void {
-  store.db.run("INSERT OR IGNORE INTO source_concepts (source_id, concept_id, locator, assign) VALUES (?, ?, NULL, 0)", sourceId, conceptId);
+/**
+ * The kept source is the lesson's: attached to its concept, as the learner attaches one (N1), with its row's pages as
+ * where to look (SC2b). Where to look that the learner set stays.
+ */
+function attach(store: Store, sourceId: number, conceptId: string, pages: string | null = null): void {
+  store.db.run(
+    "INSERT INTO source_concepts (source_id, concept_id, locator, assign) VALUES (?, ?, ?, 0) ON CONFLICT (source_id, concept_id) DO UPDATE SET locator = COALESCE(source_concepts.locator, excluded.locator)",
+    sourceId,
+    conceptId,
+    pagesLocator(pages),
+  );
 }
 
 /** What downloading a resource came to: kept (a page saved), or a PDF for the browser to read. */
@@ -147,6 +163,18 @@ export async function fetchCourseResource(store: Store, id: number, fetchImpl: F
   const resource = getCourseResource(store, id);
   if (resource.status === "kept") return { kind: "kept", resource };
   if (resource.kind === "file") throw new StateError("invalid", "This is a file's name, not a link: add the file.");
+  // The same link on an earlier row (a textbook, its chapters by pages) is kept once: this row's lesson reads it too.
+  const same = store.db.get<{ source_id: number }>(
+    "SELECT r.source_id FROM course_resources r JOIN library_sources s ON s.id = r.source_id WHERE r.goal_id = ? AND r.address = ? AND r.status = 'kept' AND r.id != ?",
+    resource.goalId,
+    resource.address,
+    id,
+  );
+  if (same) {
+    attach(store, same.source_id, resource.conceptId, resource.pages);
+    mark(store, id, "kept", null, same.source_id);
+    return { kind: "kept", resource: getCourseResource(store, id) };
+  }
   try {
     const res = await get(resource.address, fetchImpl, PAGE_OR_PDF);
     if (!res.ok || !res.bytes) {
@@ -166,7 +194,7 @@ export async function fetchCourseResource(store: Store, id: number, fetchImpl: F
       if (pdf.ok && pdf.bytes && isPdf(pdf.type, pdf.bytes)) return { kind: "pdf", bytes: pdf.bytes, url: pdf.url };
     }
     const { source } = await addFromHtml(store, resource.goalId, res.url, html, fetchImpl);
-    attach(store, source.id, resource.conceptId);
+    attach(store, source.id, resource.conceptId, resource.pages);
     mark(store, id, "kept", null, source.id);
   } catch (err) {
     mark(store, id, "failed", problemOf(err));
@@ -189,25 +217,47 @@ export function failCourseResource(store: Store, id: number, problem: string): C
   return getCourseResource(store, id);
 }
 
+/** The library source a resource's text is kept as: one with the same link (a tutor's suggestion, or saved before), or a new one. */
+function keepSource(store: Store, resource: CourseResource & { goalId: string }, title: string, text: string, url: string | null): number {
+  const same = url ? store.db.all<{ id: number; url: string; status: string }>("SELECT id, url, status FROM library_sources WHERE goal_id = ? AND url IS NOT NULL", resource.goalId).find((r) => sameLink(r.url) === sameLink(url)) : undefined;
+  // A source with the same link is this one: kept, not suggested.
+  if (same?.status === "suggested") confirmSource(store, same.id);
+  const sourceId = same?.id ?? addSource(store, resource.goalId, SourceInputSchema.parse({ kind: "text", title: title.slice(0, 300), url, excerpt: text.slice(0, EXCERPT_MAX), concepts: [] })).id;
+  // Its copy to read, however short: a course's reading, not a passage pasted by hand.
+  if (!getSnapshot(store, sourceId)) pasteSnapshot(store, sourceId, text.slice(0, COPY_MAX));
+  attach(store, getSource(store, sourceId).id, resource.conceptId, resource.pages);
+  mark(store, resource.id, "kept", null, sourceId);
+  return sourceId;
+}
+
+const SCAN = "It's a scan, with no text in it to read yet: add the file's text another way, or go on without it.";
+
 export function keepCourseText(store: Store, id: number, input: { title: string; text: string; url: string | null }): CourseResource {
   const resource = getCourseResource(store, id);
   const text = input.text.trim();
   if (!text) {
-    mark(store, id, "failed", "It's a scan, with no text in it to read yet: add the file's text another way, or go on without it.");
+    mark(store, id, "failed", SCAN);
     return getCourseResource(store, id);
   }
   const url = input.url && /^https?:\/\//i.test(input.url) ? input.url : null;
-  store.db.tx(() => {
-    const same = url ? store.db.all<{ id: number; url: string; status: string }>("SELECT id, url, status FROM library_sources WHERE goal_id = ? AND url IS NOT NULL", resource.goalId).find((r) => sameLink(r.url) === sameLink(url)) : undefined;
-    // A source with the same link is this one (a tutor's suggestion, or saved before): kept, not suggested.
-    if (same?.status === "suggested") confirmSource(store, same.id);
-    const sourceId =
-      same?.id ??
-      addSource(store, resource.goalId, SourceInputSchema.parse({ kind: "text", title: input.title.slice(0, 300), url, excerpt: text.slice(0, EXCERPT_MAX), concepts: [] })).id;
-    // Its copy to read, however short: a course's reading, not a passage pasted by hand.
-    if (!getSnapshot(store, sourceId)) pasteSnapshot(store, sourceId, text.slice(0, COPY_MAX));
-    attach(store, getSource(store, sourceId).id, resource.conceptId);
-    mark(store, id, "kept", null, sourceId);
-  });
+  store.db.tx(() => keepSource(store, resource, input.title, text, url));
+  return getCourseResource(store, id);
+}
+
+/**
+ * A resource's PDF, read in the browser page by page (SC2b): kept as a library source for its lesson, as its text is,
+ * and as that source's document (its pages, then its figures, and the PDF stashed when it was downloaded or added).
+ */
+export async function keepCourseDocument(store: Store, home: string, id: number, input: { title: string; pages: readonly string[]; url: string | null }, now: Date): Promise<CourseResource> {
+  const resource = getCourseResource(store, id);
+  const text = input.pages.map((p) => p.trim()).filter(Boolean).join("\n\n");
+  if (!text) {
+    mark(store, id, "failed", SCAN);
+    await dropCourseStash(home, resource.goalId, id);
+    return getCourseResource(store, id);
+  }
+  const url = input.url && /^https?:\/\//i.test(input.url) ? input.url : null;
+  const sourceId = store.db.tx(() => keepSource(store, resource, input.title, text, url));
+  await saveCourseDocument(store, home, resource.goalId, sourceId, id, { title: input.title, pages: input.pages }, now);
   return getCourseResource(store, id);
 }

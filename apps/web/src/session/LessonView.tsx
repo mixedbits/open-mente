@@ -125,7 +125,7 @@ function DocFigures({ figures }: { figures: NonNullable<Section["figures"]> }) {
           <img src={api.figureImage(f.id)} alt={f.caption || `A figure from page ${f.page} of your document`} loading="lazy" />
           <figcaption>
             {f.caption && <span className="figure-text"><InlineText text={f.caption} /></span>}
-            <span className="hint figure-source">From your course document, page {f.page}</span>
+            <span className="hint figure-source">From {f.from ? `“${f.from}”` : "your course document"}, page {f.page}</span>
           </figcaption>
         </figure>
       ))}

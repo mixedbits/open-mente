@@ -1387,4 +1387,28 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX course_resources_goal ON course_resources (goal_id, position);
   `,
+  // 83 — a course's PDFs kept as documents (SC2b, D168; D97 had one document a goal): each PDF resource kept from a
+  // CSV is a document of its library source, with its text page by page, its figures, and the file (under
+  // <home>/documents/course/<goal>). A figure is of the goal's own document (document_id NULL) or of one of these.
+  // A row's pages, as the CSV gave them, say which of its document's pages the lesson reads.
+  `
+  CREATE TABLE course_documents (
+    id          INTEGER PRIMARY KEY,
+    goal_id     TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    source_id   INTEGER NOT NULL UNIQUE REFERENCES library_sources(id) ON DELETE CASCADE,
+    title       TEXT NOT NULL,
+    file        TEXT,
+    bytes       INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL
+  );
+  CREATE TABLE course_document_pages (
+    document_id INTEGER NOT NULL REFERENCES course_documents(id) ON DELETE CASCADE,
+    page        INTEGER NOT NULL,
+    text        TEXT NOT NULL,
+    PRIMARY KEY (document_id, page)
+  );
+  ALTER TABLE figures ADD COLUMN document_id INTEGER REFERENCES course_documents(id) ON DELETE CASCADE;
+  CREATE INDEX figures_by_document ON figures (document_id, page);
+  ALTER TABLE course_resources ADD COLUMN pages TEXT;
+  `,
 ];
