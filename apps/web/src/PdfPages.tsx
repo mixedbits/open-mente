@@ -268,7 +268,7 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
 }
 
 /** Words that ask about what a page shows rather than says: its figures, tables and drawings (GU3b). */
-const ABOUT_THE_PICTURE = /\b(figures?|fig\.|tables?|diagrams?|graphs?|charts?|plots?|pictures?|images?|drawings?|sketch(es)?|illustrations?|photos?|maps?|this page|the page)\b/i;
+const ABOUT_THE_PICTURE = /\b(figures?|fig\.|tables?(?! of contents)|diagrams?|graphs?|charts?|images?|drawings?|illustrations?|photos?|this page)\b/i;
 
 /** Whether a question to the tutor should send the page on screen as a picture: always for a scan, else when it asks what the page shows. */
 export function sendsPicture(question: string, scan: boolean): boolean {

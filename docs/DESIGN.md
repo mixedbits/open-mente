@@ -2215,10 +2215,10 @@ on it (a guided lesson is a lesson whose reading is its whole body).
   (GU3b): pictures sent to a model that sees them, and a lesson guided by a scan.
 - **As built (GU3b):** a question to the lesson's tutor with a PDF shown as its pages sends the page on screen as a
   picture (its canvas as a JPEG, at most 1,600 pixels across): always for a scan, and for any PDF when the question
-  asks what the page shows (a figure, table, diagram, graph, chart, picture, …, or "this page"). The gateway asks the
+  asks what the page shows (a figure, table, diagram, graph, chart, image, …, or "this page"). The gateway asks the
   tutor's models that see pictures (as for photos, PH9) with it, telling it the page is attached as it looks; with
   none, the picture goes unused and a scan's note says it can't be seen. Only the page on screen is sent; a figure
-  is seen on its page. Not yet (GU3c): a lesson guided by a scan, whose frame and check need its pages seen at
+  is seen on its page, as drawn on screen (so a narrow column on a 1× display sends a small picture). Not yet (GU3c): a lesson guided by a scan, whose frame and check need its pages seen at
   build time.
 
 ### Homework (HW1–HW3; D170)

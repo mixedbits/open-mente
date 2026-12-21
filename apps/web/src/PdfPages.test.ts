@@ -27,5 +27,7 @@ describe("a page sent to the tutor as a picture (GU3b)", () => {
     expect(sendsPicture("Explain the table on this page", false)).toBe(true);
     expect(sendsPicture("Why is the base case needed?", false)).toBe(false);
     expect(sendsPicture("Is this configurable?", false)).toBe(false);
+    expect(sendsPicture("Where is it in the table of contents?", false)).toBe(false);
+    expect(sendsPicture("What's the big picture here?", false)).toBe(false);
   });
 });
