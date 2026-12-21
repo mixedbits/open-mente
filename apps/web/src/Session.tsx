@@ -154,6 +154,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     // (As long as the tutor's request takes; a longer problem is put to it from its start.)
     setQuoteText(text.slice(0, 6000));
     setQuoteIsProblem(true);
+    setQuoteFromReading(false);
     panels.showTutor();
   };
   /**
@@ -164,6 +165,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     setGraph((g) => ({ ...g, start: now.text, seq: g.seq + 1, view: { range: now.range, sliders: now.sliders } }));
     setQuoteText(block.slice(0, 6000));
     setQuoteIsProblem(false);
+    setQuoteFromReading(false);
     panels.showTutor();
   };
   const [busy, setBusy] = useState(false);
@@ -328,6 +330,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
 
   async function go(next: SessionStep) {
     setStepState(next);
+    // The reading is the learn step's: another step, and back, shows the lesson again.
+    if (next !== "learn") setReadingOpen(null);
     setReached((r) => laterStep(r, next));
     window.scrollTo({ top: 0 });
     if (session?.status !== "active") return;
@@ -422,6 +426,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     handledShows.add(showNote.seq);
     if (showNote.sessionId !== session.id || session.status !== "active") return setShowGone(true);
     setPendingShow(showNote.noteId);
+    setReadingOpen(null);
     if (step !== "learn") void go("learn");
   }, [showNote?.seq, session?.id]);
   const openNote = panels.openNote;
@@ -432,7 +437,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     // Only a passage highlighted in this explanation's own text is reported when it can't be found: one from a
     // question, or from an earlier lesson on the concept, was never in it.
     here.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor && n.origin.sessionId === session?.id })),
-    { onOpen: openNote, version: `${session?.id}:${step}:${fingerprint(JSON.stringify(session?.lesson ?? null))}:${rereading}` },
+    { onOpen: openNote, version: `${session?.id}:${step}:${fingerprint(JSON.stringify(session?.lesson ?? null))}:${rereading}:${readingOpen?.id ?? ""}` },
   );
 
   // Once the explanation's marks are placed, the passage asked for is brought into view and pointed out.
@@ -522,7 +527,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     if (note.origin?.kind === "session" && note.origin.sessionId === session?.id) {
       // Highlighted in a question or a problem rather than the explanation: that has no place to show it in.
       if (!note.origin.anchor) return "This was highlighted outside the explanation: in a question of this lesson, or in your conversation with the tutor.";
-      if (step === "learn" && marks.reveal(note.id)) return;
+      if (step === "learn" && !readingOpen && marks.reveal(note.id)) return;
+      // (The reading, open in the explanation's place, gives it back.)
+      setReadingOpen(null);
       setShowMissed(false);
       setPendingShow(note.id);
       if (step !== "learn") void go("learn");

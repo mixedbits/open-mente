@@ -283,8 +283,10 @@ export function TutorDrawer({
   /** A question asked from outside the box (RL1a's Explain simply): sent once its quote is in. */
   const askedNow = useRef(0);
   useEffect(() => {
-    if (!askNow || askNow.seq === askedNow.current || !quote || busy) return;
+    if (!askNow || askNow.seq === askedNow.current || !quote) return;
     askedNow.current = askNow.seq;
+    // Asked while a reply is coming: left in the box, quoted, for the learner to send, never sent later by itself.
+    if (busy) return setQuestion(askNow.question);
     void ask(askNow.question);
     // (Only when asked, once the quote it is about is in.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
