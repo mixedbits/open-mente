@@ -1459,4 +1459,13 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (assignment_id, position)
   );
   `,
+  // 88 — an assignment's pages as pictures (HW1b): photos or a scan's pages, JPEGs, in order, read into its text.
+  `
+  CREATE TABLE assignment_files (
+    assignment_id INTEGER NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+    position      INTEGER NOT NULL,
+    data          BLOB NOT NULL,
+    PRIMARY KEY (assignment_id, position)
+  );
+  `,
 ];

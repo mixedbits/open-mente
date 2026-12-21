@@ -65,6 +65,8 @@ const TOKEN_IN_ADDRESS_ROUTES = [
   /^\/api\/figures\/[^/]+\/image$/,
   /^\/api\/library\/\d+\/snapshot\/image\/\d+$/,
   /^\/api\/library\/\d+\/original$/,
+  // A page of an assignment, kept as a picture (HW1b).
+  /^\/api\/assignments\/\d+\/pages\/\d+$/,
   // A photo the phone sent, under a lesson's, a worksheet's, a practice page's or a check's address.
   /^\/api\/.+\/phone\/photo\/[^/]+$/,
 ];
