@@ -1,3 +1,4 @@
+import { isScanSource } from "../course/documents.ts";
 import { bandOf, offersTeachBack } from "../learner/band.ts";
 import type { Blueprint } from "../session/blueprint.ts";
 import type { CheckQuestion, VerifiedLesson } from "../session/lesson.ts";
@@ -134,8 +135,11 @@ export function sessionView(store: Store, s: SessionRow, fresh: boolean) {
   };
 }
 
-/** The lesson's resources, each with whether it has a saved copy, still in its goal's library, to open in the lesson (RL1a). */
-function withCopy<S extends { id: number }>(store: Store, goalId: string, sources: readonly S[]): (S & { copy: boolean })[] {
+/**
+ * The lesson's resources, each with whether it has a saved copy, still in its goal's library, to open in the lesson
+ * (RL1a), and whether that copy is a scan's pages (GU3a).
+ */
+function withCopy<S extends { id: number }>(store: Store, goalId: string, sources: readonly S[]): (S & { copy: boolean; scan?: true })[] {
   if (!sources.length) return [];
   const ids = sources.map((x) => x.id);
   const kept = new Set(
@@ -143,5 +147,7 @@ function withCopy<S extends { id: number }>(store: Store, goalId: string, source
       .all<{ id: number }>(`SELECT s.id FROM library_sources s JOIN snapshots sn ON sn.source_id = s.id WHERE s.goal_id = ? AND s.status = 'active' AND s.id IN (${ids.map(() => "?").join(",")})`, goalId, ...ids)
       .map((r) => r.id),
   );
-  return sources.map((x) => ({ ...x, copy: kept.has(x.id) }));
+  const active = new Set(store.db.all<{ id: number }>(`SELECT id FROM library_sources WHERE goal_id = ? AND status = 'active' AND id IN (${ids.map(() => "?").join(",")})`, goalId, ...ids).map((r) => r.id));
+  // A scan's copy is its pages, with no text (GU3a).
+  return sources.map((x) => (kept.has(x.id) ? { ...x, copy: true } : active.has(x.id) && isScanSource(store, x.id) ? { ...x, copy: true, scan: true as const } : { ...x, copy: false }));
 }

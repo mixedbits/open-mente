@@ -1,7 +1,7 @@
 import { quoteFrom, quoteInText, type Block } from "../library/reader.ts";
 import { passagesFor } from "../space/passages.ts";
 import type { Store } from "../state/store.ts";
-import { documentPageOfSource } from "../course/documents.ts";
+import { documentPageOfSource, isScanSource } from "../course/documents.ts";
 
 /**
  * A resource of the lesson open beside its tutor (RL1a, D171): the tutor is given what the learner has on screen
@@ -57,7 +57,7 @@ const quoted = (text: string) => text.split("\n").map((l) => `> ${l}`).join("\n"
  */
 export function readingNote(store: Store, goalId: string, open: OpenReading, query: string, lessonSources: readonly number[]): string {
   const copy = readable(store, goalId, open.sourceId, lessonSources);
-  if (!copy) return "";
+  if (!copy) return scanNote(store, goalId, open, lessonSources);
   const page = open.page ? documentPageOfSource(store, open.sourceId, open.page)?.trim().slice(0, ON_SCREEN_CHARS * 2) || null : null;
   const screen = page ?? (open.block === null || open.block === undefined ? "" : onScreen(copy.blocks, open.block));
   const picked = passagesFor(store, goalId, query, BY_WORDS, open.sourceId).filter((p) => !screen.includes(p.passage.slice(0, 200)));
@@ -67,6 +67,14 @@ export function readingNote(store: Store, goalId: string, open: OpenReading, que
     ...picked.map((p) => `${p.where ? `From "${p.where}"` : "From it"}:\n${quoted(p.passage)}`),
   ];
   return parts.filter(Boolean).join("\n\n");
+}
+
+/** A scan open beside the tutor (GU3a): its pages are pictures, with no text the tutor can read. */
+function scanNote(store: Store, goalId: string, open: OpenReading, lessonSources: readonly number[]): string {
+  if (!lessonSources.includes(open.sourceId) || !isScanSource(store, open.sourceId)) return "";
+  const title = store.db.get<{ title: string }>("SELECT title FROM library_sources WHERE id = ? AND goal_id = ? AND status = 'active'", open.sourceId, goalId)?.title;
+  if (!title) return "";
+  return `\n\n(The learner has one of this lesson's resources open beside you: "${title}"${open.page ? `, at page ${open.page}` : ""}. It is a scan: its pages are pictures, and you can't see them. Don't guess what it says. When asked about it, say you can't read the scanned pages, and ask them to type the words, the formula or the question they mean.)`;
 }
 
 /** A quote the tutor marked in its reply, checked against the copy (RL1b): numbered in the reply, opened in the reading. */

@@ -308,7 +308,7 @@ export function Reader({
   const original = wantsOriginal && !!data?.snapshot.original;
   /** A course PDF kept with its file (GU1a) opens as its pages; **Text** shows the copy. */
   const [wantsPages, setWantsPages] = useState(true);
-  const pages = wantsPages && !!data?.snapshot.pdf;
+  const pages = (wantsPages || !!data?.snapshot.scan) && !!data?.snapshot.pdf;
   const pagesShown = useRef(false);
   pagesShown.current = pages;
   /** The original across the window's full width, not the page's column. */
@@ -659,7 +659,7 @@ export function Reader({
         <div className="head-row">
           {!embedded && <button type="button" className="btn ghost small" onClick={onBack}>← Back</button>}
           {snapshot.original && <ViewSwitch original={original} onPick={show} />}
-          {snapshot.pdf && (
+          {snapshot.pdf && !snapshot.scan && (
             <ViewSwitch
               original={pages}
               labels={["Pages", "Text"]}
@@ -704,6 +704,7 @@ export function Reader({
         {/* In a space the page around the reader names the document. */}
         {!embedded && <h1>{snapshot.title}</h1>}
         <p className="muted">{[snapshot.byline, embedded ? null : snapshot.site, when].filter(Boolean).join(" · ")}</p>
+        {snapshot.scan && <p className="muted reader-scan">A scan: its pages are pictures, with no text to select, note or ask your tutor about. Type the words you mean to ask about them.</p>}
         {replay && <ReplayOfferView replay={replay} busy={replaying} onMake={() => void makeReplay()} onLeave={() => void leaveReplay()} />}
         <TakenOutHighlights highlights={now.takenOut} />
       </div>
@@ -728,7 +729,7 @@ export function Reader({
           find={pagesFind}
           onSelect={selectOnOriginal}
           onPage={(page) => onPage?.(page)}
-          onShowText={() => setWantsPages(false)}
+          onShowText={snapshot.scan ? undefined : () => setWantsPages(false)}
         />
       )}
       {(original || pages) && notInCopy && (

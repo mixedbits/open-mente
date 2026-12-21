@@ -5,10 +5,13 @@ import { MathText } from "../MathText.tsx";
 
 type Lesson = NonNullable<SessionView["lesson"]>;
 
-/** A lesson's readings with a copy to show (RL1a), each once: its assigned reading first, then its other resources, in order. */
+/**
+ * A guided lesson's readings (RL1a), each once: its assigned reading first, then its other resources, in order; those
+ * with a copy of text, which its frame and check were written from (a scan's pages aren't yet, GU3b).
+ */
 export function lessonReadings(session: SessionView): SessionSource[] {
   const all = [...(session.reading ? [session.reading] : []), ...(session.sources ?? [])];
-  return all.filter((s, i) => s.copy && all.findIndex((x) => x.id === s.id) === i);
+  return all.filter((s, i) => s.copy && !s.scan && all.findIndex((x) => x.id === s.id) === i);
 }
 
 /**

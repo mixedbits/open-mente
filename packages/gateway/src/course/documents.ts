@@ -117,6 +117,19 @@ export function documentFileOfSource(store: Store, home: string, sourceId: numbe
   return d?.file ? join(courseDocsDir(home, d.goal_id), d.file) : null;
 }
 
+/** Whether a course PDF was kept as stashed for its row (a scan is kept only with its file, to be shown as its pages). */
+export async function hasCourseStash(home: string, goalId: string, resourceId: number): Promise<boolean> {
+  return import("node:fs/promises").then((fs) => fs.stat(stashPath(home, goalId, resourceId)).then((s) => s.size > 0, () => false));
+}
+
+/** A source kept as a scan (GU3a): a course PDF kept with its file and no text in any of its pages. */
+export function isScanSource(store: Store, sourceId: number): boolean {
+  return !!store.db.get(
+    "SELECT 1 FROM course_documents d WHERE d.source_id = ? AND d.file IS NOT NULL AND NOT EXISTS (SELECT 1 FROM course_document_pages p WHERE p.document_id = d.id AND p.text != '')",
+    sourceId,
+  );
+}
+
 /** A page of a source's document, as kept: what the learner has on screen when its PDF is shown as pages (GU1a). */
 export function documentPageOfSource(store: Store, sourceId: number, page: number): string | null {
   return (
